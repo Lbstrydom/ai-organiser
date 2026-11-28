@@ -15,6 +15,14 @@ export interface BatchProcessResult {
     errors: Array<{ file: string; error: string }>;
 }
 
+/** The message of a processor that reported failure by returning `{ success: false }`, else null. */
+function failureMessage(result: unknown): string | null {
+    if (!result || typeof result !== 'object') return null;
+    const { success, message } = result as { success?: unknown; message?: unknown };
+    if (success !== false) return null;
+    return typeof message === 'string' && message ? message : 'Unknown error';
+}
+
 export class BatchProcessor {
     private readonly options: BatchProcessorOptions;
     private isCancelled: boolean = false;
@@ -37,6 +45,8 @@ export class BatchProcessor {
         files: TFile[],
         processor: (file: TFile) => Promise<T>
     ): Promise<BatchProcessResult> {
+        // A cancel belongs to the batch it was asked of, not to later ones.
+        this.isCancelled = false;
         const totalFiles = files.length;
         let processedCount = 0;
         let successCount = 0;
@@ -60,8 +70,10 @@ export class BatchProcessor {
                 const batchResults = await Promise.all(
                     batch.map(async (file: TFile) => {
                         try {
-                            await processor(file);
-                            return true;
+                            const failure = failureMessage(await processor(file));
+                            if (failure === null) return true;
+                            errors.push({ file: file.path, error: failure });
+                            return false;
                         } catch (error) {
                             const errorMessage = error instanceof Error ? error.message : 'Unknown error';
                             errors.push({ file: file.path, error: errorMessage });

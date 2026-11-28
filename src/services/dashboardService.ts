@@ -36,7 +36,7 @@ function parseBaseMapping(content: string): Record<string, unknown> {
 export function validateBaseContent(content: string): string | null {
     let root: Record<string, unknown>;
     try {
-        root = parseBaseMapping(content);
+        root = parseBaseMapping(unfence(content));
     } catch (error) {
         return error instanceof Error ? error.message : String(error);
     }
@@ -95,14 +95,20 @@ function nativeFilter(node: unknown, path: Set<object> = new Set(), budget = { n
     return out;
 }
 
-/** A document written with front-matter style fences: the text between the first two `---` lines (the whole text when there is no closing fence). */
+/**
+ * A document written with front-matter style fences: the text between the two `---` lines.
+ * The text is returned whole when there is no closing fence, or when anything follows it
+ * (that is a second YAML document, refused rather than silently cut).
+ */
 function unfence(content: string): string {
     const lines = content.split(/\r?\n/);
     // A fence is `---` at column 0 (an indented one is block-scalar text).
     const fence = /^---[ \t]*$/;
     if (!fence.test(lines[0] ?? '')) return content;
     const close = lines.findIndex((l, i) => i > 0 && fence.test(l));
-    return close === -1 ? content : lines.slice(1, close).join('\n');
+    if (close === -1 || lines.slice(close + 1).some(l => l.trim() !== '')) return content;
+    const eol = content.includes('\r\n') ? '\r\n' : '\n';
+    return lines.slice(1, close).join(eol) + eol;
 }
 
 /** A template-dialect column as a Bases `order` entry. */
@@ -123,7 +129,8 @@ function nativeColumn(column: string): string {
  * unchanged; a dialect document becomes one table view. Invalid YAML throws like the other helpers.
  */
 export function toNativeBase(content: string): string {
-    const root = parseBaseMapping(unfence(content));
+    const body = unfence(content);
+    const root = parseBaseMapping(body);
     const hasViews = Array.isArray(root.views) && root.views.length > 0;
     const hasTemplateShape = typeof root.name === 'string' && root.name.trim() !== ''
         && Array.isArray(root.columns) && root.columns.length > 0;
@@ -268,11 +275,14 @@ export class DashboardService {
             return content;
         }
 
+        // A fenced document is edited as the single YAML document between its fences.
+        const text = unfence(content);
+
         // Bases string literal: backslash and quote are escaped here; the YAML layer
         // (single quotes doubled, etc.) is done by the serializer below.
         const folderFilter = `file.inFolder("${folderPath.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}")`;
 
-        const before = parseBaseMapping(content);
+        const before = parseBaseMapping(text);
         const existing = before.filters;
         let scoped: unknown;
         if (existing === undefined || existing === null) {
@@ -283,11 +293,11 @@ export class DashboardService {
             scoped = { and: [folderFilter, existing] };
         }
 
-        const eol = content.includes('\r\n') ? '\r\n' : '\n';
+        const eol = text.includes('\r\n') ? '\r\n' : '\n';
         const rendered = yaml
             .dump({ filters: scoped }, { quotingType: "'", forceQuotes: true, lineWidth: -1 })
             .replaceAll('\n', eol);
-        const lines = content.split('\n');
+        const lines = text.split('\n');
 
         // The top-level `filters` entry: a column-0 line, plain or quoted key.
         const keyLine = /^["']?filters["']?[ \t]*:/;
@@ -308,7 +318,7 @@ export class DashboardService {
         } else {
             const columnsAt = lines.findIndex(l => /^(?:columns|views)[ \t]*:/.test(l));
             if (columnsAt === -1) {
-                out = content + (content.endsWith('\n') ? '' : eol) + rendered;
+                out = text + (text.endsWith('\n') ? '' : eol) + rendered;
             } else {
                 out = [...lines.slice(0, columnsAt), rendered.slice(0, -1), ...lines.slice(columnsAt)].join('\n');
             }

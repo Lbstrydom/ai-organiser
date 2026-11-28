@@ -16,6 +16,8 @@ import type { SlideDeckIr } from '../../../services/presentationIr/slideIr';
 import type { ResolvedBrandAssets } from '../../../services/export/brand/brandRenderContext';
 import { extractDeckTitle } from '../../../services/prompts/presentationChatPrompts';
 import { logger } from '../../../utils/logger';
+import { assertWritable } from '../../../core/protectedPaths';
+import { describeError, formatGuidance } from '../../../core/friendlyErrors';
 
 export class PresentationExporter {
     /**
@@ -92,7 +94,10 @@ export class PresentationExporter {
         const title = extractDeckTitle(html);
         const folder = getOutputFolder(ctx);
         const fileName = sanitizeFileName(title) + '.html';
+        // The folder setting is user text: check it before touching the vault.
+        assertWritableExport(ctx, `${folder}/${fileName}`);
         const path = await getAvailablePath(ctx, folder, fileName);
+        assertWritableExport(ctx, path);
         await ctx.app.vault.create(path, html);
         return path;
     }
@@ -105,12 +110,19 @@ function getOutputFolder(ctx: ModalContext): string {
     return `${ctx.plugin.settings.pluginFolder}/${sub}`;
 }
 
+/** Deck exports never touch a protected folder; the error says what to do. */
+function assertWritableExport(ctx: ModalContext, path: string): void {
+    if (assertWritable(ctx.plugin.settings.protectedFolders, 'create', path).ok) return;
+    throw new Error(formatGuidance(describeError(ctx.plugin.t, 'protected-path')));
+}
+
 function sanitizeFileName(name: string): string {
     return name.replace(/[/\\:*?"<>|]/g, '-').replace(/-+/g, '-').trim() || 'Presentation';
 }
 
 async function getAvailablePath(ctx: ModalContext, folder: string, fileName: string): Promise<string> {
     if (!ctx.app.vault.getAbstractFileByPath(folder)) {
+        assertWritableExport(ctx, `${folder}/x`);
         await ctx.app.vault.createFolder(folder);
     }
     const base = `${folder}/${fileName}`;
