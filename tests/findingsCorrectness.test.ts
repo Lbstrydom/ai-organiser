@@ -12,7 +12,7 @@ import { TagOperations } from '../src/utils/tagOperations';
 import { TagUtils } from '../src/utils/tagUtils';
 import { parseClusterResponse } from '../src/services/canvas/clusterBoard';
 import { runSweep, type SweepDeps } from '../src/services/inboxSweep/sweepService';
-import { toNativeBase, validateBaseContent } from '../src/services/dashboardService';
+import { DashboardService, toNativeBase, validateBaseContent } from '../src/services/dashboardService';
 import { describeError, formatGuidance } from '../src/core/friendlyErrors';
 import { en } from '../src/i18n/en';
 import { ok } from '../src/core/result';
@@ -134,11 +134,13 @@ describe('a fenced dashboard file', () => {
         expect(validateBaseContent(dialect)).toBeNull();
     });
 
-    it('is written without fences, as one YAML document', () => {
+    it('can be scoped to a folder, giving one YAML document', () => {
+        const service = Object.create(DashboardService.prototype) as { injectFolderFilter(c: string, f: string): string };
         for (const content of [native, dialect]) {
-            const out = toNativeBase(content);
-            expect(out).not.toMatch(/^---/m);
-            expect((yaml.load(out) as { views: unknown[] }).views).toHaveLength(1);
+            const out = service.injectFolderFilter(toNativeBase(content), 'Projects');
+            const doc = yaml.load(out) as { views: unknown[]; filters: unknown };
+            expect(doc.views).toHaveLength(1);
+            expect(doc.filters).toBe('file.inFolder("Projects")');
         }
     });
 

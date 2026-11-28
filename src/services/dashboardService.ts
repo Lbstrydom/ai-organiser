@@ -125,8 +125,8 @@ function nativeColumn(column: string): string {
  *
  * The plugin's own template dialect (`name` + `columns`, filters written `property.<name>`) is
  * not read by Obsidian: such a file opens with 0 results and a single file-name column. A
- * document that already has a `views` list (or is not a dialect document at all) keeps its text,
- * without any surrounding fences; a dialect document becomes one table view. Invalid YAML throws like the other helpers.
+ * document that already has a `views` list (or is not a dialect document at all) is returned
+ * unchanged; a dialect document becomes one table view. Invalid YAML throws like the other helpers.
  */
 export function toNativeBase(content: string): string {
     const body = unfence(content);
@@ -134,7 +134,7 @@ export function toNativeBase(content: string): string {
     const hasViews = Array.isArray(root.views) && root.views.length > 0;
     const hasTemplateShape = typeof root.name === 'string' && root.name.trim() !== ''
         && Array.isArray(root.columns) && root.columns.length > 0;
-    if (hasViews || !hasTemplateShape) return body;
+    if (hasViews || !hasTemplateShape) return content;
 
     const out: Record<string, unknown> = {};
     if (root.filters !== undefined && root.filters !== null) out.filters = nativeFilter(root.filters);
@@ -275,11 +275,14 @@ export class DashboardService {
             return content;
         }
 
+        // A fenced document is edited as the single YAML document between its fences.
+        const text = unfence(content);
+
         // Bases string literal: backslash and quote are escaped here; the YAML layer
         // (single quotes doubled, etc.) is done by the serializer below.
         const folderFilter = `file.inFolder("${folderPath.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}")`;
 
-        const before = parseBaseMapping(content);
+        const before = parseBaseMapping(text);
         const existing = before.filters;
         let scoped: unknown;
         if (existing === undefined || existing === null) {
@@ -290,11 +293,11 @@ export class DashboardService {
             scoped = { and: [folderFilter, existing] };
         }
 
-        const eol = content.includes('\r\n') ? '\r\n' : '\n';
+        const eol = text.includes('\r\n') ? '\r\n' : '\n';
         const rendered = yaml
             .dump({ filters: scoped }, { quotingType: "'", forceQuotes: true, lineWidth: -1 })
             .replaceAll('\n', eol);
-        const lines = content.split('\n');
+        const lines = text.split('\n');
 
         // The top-level `filters` entry: a column-0 line, plain or quoted key.
         const keyLine = /^["']?filters["']?[ \t]*:/;
@@ -315,7 +318,7 @@ export class DashboardService {
         } else {
             const columnsAt = lines.findIndex(l => /^(?:columns|views)[ \t]*:/.test(l));
             if (columnsAt === -1) {
-                out = content + (content.endsWith('\n') ? '' : eol) + rendered;
+                out = text + (text.endsWith('\n') ? '' : eol) + rendered;
             } else {
                 out = [...lines.slice(0, columnsAt), rendered.slice(0, -1), ...lines.slice(columnsAt)].join('\n');
             }
