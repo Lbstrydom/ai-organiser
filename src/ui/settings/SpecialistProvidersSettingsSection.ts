@@ -10,6 +10,7 @@ import { BaseSettingSection } from './BaseSettingSection';
 import { PLUGIN_SECRET_IDS, PROVIDER_TO_SECRET_ID } from '../../core/secretIds';
 import type { AdapterType } from '../../services/adapters';
 import { buildProviderOptions, PROVIDER_DEFAULT_MODEL } from '../../services/adapters/providerRegistry';
+import { getProviderModels } from '../../services/adapters/modelRegistry';
 import { isAzureMode } from '../../services/azure/endpointResolver';
 
 export class SpecialistProvidersSettingsSection extends BaseSettingSection {
@@ -320,37 +321,13 @@ export class SpecialistProvidersSettingsSection extends BaseSettingSection {
                     .setName(pdf?.model || 'Model')
                     .setDesc(pdf?.modelDesc || 'Model to use for PDF analysis')
                     .addDropdown(dropdown => {
-                        const claudeLabels = {
-                            default: 'Default (latest sonnet)',
-                            opus55: 'Claude opus 5.5 (highest quality)',
-                            opus47: 'Claude opus 4.7',
-                            sonnet55: 'Claude sonnet 5.5 (recommended)',
-                            sonnet: 'Claude sonnet 4.6',
-                            opus: 'Claude opus 4.6 (legacy)',
-                            sonnet45: 'Claude sonnet 4.5 (legacy)',
-                            haiku: 'Claude haiku 4.5 (fastest)',
-                        };
-                        const geminiLabels = {
-                            default: 'Default (latest flash)',
-                            flash: 'Gemini 3 flash (recommended)',
-                            pro: 'Gemini 3.1 pro (higher quality)',
-                        };
-                        if (selectedPdfProvider === 'claude') {
-                            dropdown
-                                .addOption('', claudeLabels.default)
-                                .addOption('claude-opus-5-5', claudeLabels.opus55)
-                                .addOption('claude-sonnet-5-5', claudeLabels.sonnet55)
-                                .addOption('claude-opus-4-7', claudeLabels.opus47)
-                                .addOption('claude-sonnet-4-6', claudeLabels.sonnet)
-                                .addOption('claude-opus-4-6', claudeLabels.opus)
-                                .addOption('claude-sonnet-4-5-20250929', claudeLabels.sonnet45)
-                                .addOption('claude-haiku-4-5-20251001', claudeLabels.haiku);
-                        } else {
-                            dropdown
-                                .addOption('', geminiLabels.default)
-                                .addOption('gemini-3-flash-preview', geminiLabels.flash)
-                                .addOption('gemini-3.1-pro-preview', geminiLabels.pro);
-                        }
+                        const provider = selectedPdfProvider === 'claude' ? 'claude' : 'gemini';
+                        // The registry is the model list; an unlisted stored value stays selectable.
+                        const models = getProviderModels(provider);
+                        const stored = this.plugin.settings.pdfModel;
+                        dropdown.addOption('', provider === 'claude' ? 'Default (latest sonnet)' : 'Default (latest flash)');
+                        for (const [id, label] of Object.entries(models)) dropdown.addOption(id, label);
+                        if (stored && !Object.prototype.hasOwnProperty.call(models, stored)) dropdown.addOption(stored, stored);
                         dropdown
                             .setValue(this.plugin.settings.pdfModel)
                             .onChange((value) => {
