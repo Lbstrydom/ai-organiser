@@ -26,7 +26,7 @@ interface CatalogEntry {
 }
 
 /** Catalog version — incremented when models are added/removed/renamed */
-export const CATALOG_VERSION = '2026-10-05';
+export const CATALOG_VERSION = '2026-11-28';
 
 /**
  * Model ID aliases for migration (old → new).
@@ -90,6 +90,20 @@ export const MODEL_CATALOG: CatalogEntry[] = [
 		name: 'Claude Opus 5.5',
 		provider: 'azure-claude',
 		capabilities: { vision: true, tools: true, reasoning: true, maxContextK: 1024 },
+	},
+	{
+		id: 'claude-haiku-4-5' as ModelId,
+		name: 'Claude Haiku 4.5',
+		provider: 'azure-claude',
+		superseded: true,
+		capabilities: { vision: true, tools: true, reasoning: false, maxContextK: 200 },
+	},
+	{
+		id: 'claude-haiku-5-5' as ModelId,
+		name: 'Claude Haiku 5.5',
+		provider: 'azure-claude',
+		// The fast tier: a 200K window, unlike the 1M Sonnet and Opus entries.
+		capabilities: { vision: true, tools: true, reasoning: true, maxContextK: 200 },
 	},
 	{
 		id: 'gpt-5.3-chat' as ModelId,
@@ -242,11 +256,12 @@ export function getAzureClaudeModels(): Array<{ id: string; name: string }> {
 
 const toPreset = (m: CatalogEntry): { id: string; name: string } => ({ id: m.id as string, name: m.name });
 
-/** Newest version first; Sonnet before Opus within a version. */
+/** Newest version first; Sonnet, then Opus, then Haiku within a version. */
 function azureClaudeNewestFirst(): CatalogEntry[] {
 	const rank = (m: CatalogEntry): [number, number, number] => {
 		const parts = parseClaudeModel(m.id);
-		return [parts?.major ?? 0, parts?.minor ?? 0, parts?.tier === 'sonnet' ? 1 : 0];
+		const tier = parts?.tier === 'sonnet' ? 2 : parts?.tier === 'opus' ? 1 : 0;
+		return [parts?.major ?? 0, parts?.minor ?? 0, tier];
 	};
 	return MODEL_CATALOG
 		.filter(m => m.provider === 'azure-claude')

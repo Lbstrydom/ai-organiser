@@ -56,7 +56,7 @@ describe('catalog', () => {
     it('offers the current Claude models, newest first, including the Azure default', () => {
         const ids = getAzureModelPresets('claude').map(p => p.id);
         expect(ids[0]).toBe(AZURE_DEFAULT_CLAUDE_MODEL);
-        expect(ids).toEqual(['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-sonnet-5', 'claude-opus-5']);
+        expect(ids).toEqual(['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5', 'claude-sonnet-5', 'claude-opus-5']);
     });
 
     it('knows every Claude model for the "Claude model" field, older ones too', () => {
@@ -109,10 +109,10 @@ describe('"Claude model" picker', () => {
     });
 
     it('keeps a stored value that is not in the list, unchanged', async () => {
-        const { plugin, control } = await render({ azureClaudeModel: 'claude-haiku-4-5' });
-        expect(options(control(az.claudeModel, 'dropdown'))).toContain('claude-haiku-4-5');
-        expect(control(az.claudeModel, 'dropdown').value).toBe('claude-haiku-4-5');
-        expect(plugin.settings.azureClaudeModel).toBe('claude-haiku-4-5');
+        const { plugin, control } = await render({ azureClaudeModel: 'claude-haiku-4-0' });
+        expect(options(control(az.claudeModel, 'dropdown'))).toContain('claude-haiku-4-0');
+        expect(control(az.claudeModel, 'dropdown').value).toBe('claude-haiku-4-0');
+        expect(plugin.settings.azureClaudeModel).toBe('claude-haiku-4-0');
     });
 
     it('"None" sends byte-identical requests to a setup that never had the field', async () => {
@@ -153,8 +153,6 @@ describe('PDF provider in Azure mode', () => {
 
 describe('settings screens name no model themselves', () => {
     const MODEL_ID = /['"`](claude|gpt|gemini|o\d|whisper|text-embedding|deepseek|qwen|llama|mistral|voyage|embed)-[A-Za-z0-9._-]*\d[A-Za-z0-9._-]*['"`]/g;
-    /** Older specialist PDF list (direct providers), recorded as a finding; nothing may be added to it. */
-    const KNOWN: Record<string, number> = { 'SpecialistProvidersSettingsSection.ts': 9 };
     const dir = join(__dirname, '..', 'src', 'ui', 'settings');
 
     it('the pattern finds a hard-coded id', () => {
@@ -169,6 +167,6 @@ describe('settings screens name no model themselves', () => {
             const hits = code.match(MODEL_ID)?.length ?? 0;
             if (hits) found[file] = hits;
         }
-        expect(found).toEqual(KNOWN);
+        expect(found).toEqual({});
     });
 });
