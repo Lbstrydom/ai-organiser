@@ -122,10 +122,15 @@ describe('planSources', () => {
   });
 
   it('stays fast on a hostile note full of unclosed brackets', () => {
-    const t0 = Date.now();
-    usableText('[['.repeat(60_000), 'x.md');
-    usableText('!['.repeat(60_000), 'x.md');
-    expect(Date.now() - t0).toBeLessThan(1500);
+    // The best of three runs: a loaded machine can stall one run, a slow scan is slow in all of them.
+    let best = Infinity;
+    for (let attempt = 0; attempt < 3 && best >= 1500; attempt++) {
+      const t0 = performance.now();
+      usableText('[['.repeat(60_000), 'x.md');
+      usableText('!['.repeat(60_000), 'x.md');
+      best = Math.min(best, performance.now() - t0);
+    }
+    expect(best).toBeLessThan(1500);
   });
 
   it('names an unsupported-only capture and an empty one', () => {

@@ -185,6 +185,9 @@ async function runSweepUnguarded(deps: SweepDeps, options: SweepOptions): Promis
             out.failed++;
             continue;
         }
+        // Renamed or deleted while the model worked: a proposal under the old path would file
+        // against the wrong note, so it stays unswept for the next run.
+        if (deps.currentPath && deps.currentPath(guarded.path) !== guarded.path) { out.failed++; continue; }
         const parsed = parseSweepResponse(answer.value, promptText(guarded, options.maxChars).text, contexts);
         // An answer we cannot read is a failure for this note, never "nothing to do": it stays unswept.
         if (parsed.malformed) { out.failed++; continue; }

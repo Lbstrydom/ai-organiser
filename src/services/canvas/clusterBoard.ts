@@ -173,13 +173,16 @@ export function parseClusterResponse(response: string, noteCount: number): Clust
     if (!Array.isArray(clustersValue)) return null;
 
     const clusters: ClusterDescriptor[] = [];
+    // A note belongs to the first cluster that names it.
+    const assigned = new Set<number>();
 
     for (const cluster of clustersValue) {
         if (!cluster || typeof cluster !== 'object') continue;
         const clusterObj = cluster as Record<string, unknown>;
         const label = typeof clusterObj.label === 'string' ? clusterObj.label.trim() : '';
-        const indexes = extractIndexes(clusterObj, noteCount);
+        const indexes = extractIndexes(clusterObj, noteCount).filter(index => !assigned.has(index));
         if (!label || indexes.length === 0) continue;
+        indexes.forEach(index => assigned.add(index));
         clusters.push({ label, nodeIds: indexes.map(String) });
     }
 
@@ -191,8 +194,10 @@ function extractIndexes(cluster: Record<string, unknown>, noteCount: number): nu
     if (!Array.isArray(candidates)) return [];
 
     const indexes = candidates
-        .map((value: unknown) => typeof value === 'number' ? value : Number(value))
-        .filter((value: number) => Number.isFinite(value) && value >= 0 && value < noteCount);
+        // A number or numeric text only: `Number(null)` and `Number('')` would read as note 0.
+        .map((value: unknown) => typeof value === 'number' ? value
+            : typeof value === 'string' && value.trim() ? Number(value) : NaN)
+        .filter((value: number) => Number.isInteger(value) && value >= 0 && value < noteCount);
 
     return Array.from(new Set(indexes));
 }
