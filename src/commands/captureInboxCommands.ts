@@ -26,6 +26,8 @@ import { buildCaptureFolderContext } from '../services/captureInbox/captureClass
 import { captureBlocker, captureSetupConfirmed, remapSharedScope } from '../services/captureInbox/captureConfig';
 import { getCaptureController, setCaptureController, type CaptureController } from '../services/captureInbox/captureController';
 import { buildRuntimeDeps } from '../services/captureInbox/captureDepsFactory';
+import { taskReach } from '../services/captureInbox/captureTaskReach';
+import { sweepPolicy } from '../services/inboxSweep/sweepCommit';
 import { CaptureJournalStore } from '../services/captureInbox/captureJournalStore';
 import { processAgain, retryCapture } from '../services/captureInbox/captureProcessor';
 import { CaptureRuntime } from '../services/captureInbox/captureRuntime';
@@ -170,6 +172,18 @@ function makeController(plugin: AIOrganiserPlugin, store: CaptureJournalStore, r
             if (res.ok) return res.value;
             guidance(plugin, res.error);
             return null;
+        },
+
+        async taskReach(id, tasks) {
+            const entry = getEntry(store.get(), id);
+            if (!entry) return null;
+            const s = plugin.settings;
+            return taskReach({
+                sweepOn: () => isFeatureEnabled(s, 'inbox-sweep'),
+                maxChars: () => sweepPolicy(plugin).maxNoteChars,
+                scope: () => ({ skipFolders: s.sweepSkipFolders, skipSourceLinked: s.sweepSkipSourceLinked }),
+                readNote: (path) => deps.writer.port.readNote(path),
+            }, entry, tasks);
         },
 
         async markProcessed(id) {

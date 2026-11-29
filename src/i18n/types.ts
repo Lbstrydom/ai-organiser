@@ -4859,6 +4859,11 @@ export interface Translations {
         sweepHeldPlain: string;
         tasksLabel: string;
         tasksExplain: string;
+        tasksWritten: string;
+        taskText: string;
+        taskRemove: string;
+        taskReachWarning: string;
+        taskReachReasons: Record<'sweep-off' | 'too-long' | 'skip-folder' | 'source-link' | 'unknown', string>;
         dequeueExplain: string;
         dequeue: string;
         dequeuedLine: string;

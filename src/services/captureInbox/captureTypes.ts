@@ -207,6 +207,7 @@ export const CAPTURE_ERROR_CODES = [
     'capture-journal-corrupt',
     CAPTURE_TAGGING_FAILED,
     'capture-destination-invalid',
+    'capture-excluded-tasks',
 ] as const;
 export type CaptureErrorCode = (typeof CAPTURE_ERROR_CODES)[number];
 

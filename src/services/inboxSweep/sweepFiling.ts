@@ -19,6 +19,8 @@ import { assertWritable, isInsideOrEqual, normalisePath } from '../../core/prote
 import { referrersProtectedActive } from '../../utils/protectedGuard';
 import { isFeatureEnabled } from '../featureService';
 import { logger } from '../../utils/logger';
+import { getOutputSubfolderPath } from '../../core/settings';
+import { ensureFolderExists } from '../../utils/minutesUtils';
 import { plural } from '../../utils/plural';
 import type { ParaKind, ParaRoot } from '../projects/paraRoots';
 import { normaliseParaRoots } from '../projects/paraRoots';
@@ -30,6 +32,8 @@ import { buildSnapshot } from './noteSnapshot';
 const FILING_KINDS: readonly ParaKind[] = ['projects', 'areas', 'reference', 'archive'];
 /** How deep below a root the folder list goes: the root, its folders and theirs. */
 const MAX_DEPTH = 2;
+/** The plugin's archive folder under the output root. */
+const PLUGIN_ARCHIVE_SUBFOLDER = 'Archive';
 /** The list is a dropdown, not a vault map. */
 const MAX_FOLDERS = 200;
 
@@ -52,11 +56,26 @@ export function filingFolders(roots: readonly ParaRoot[], folders: readonly stri
     return out.slice(0, MAX_FOLDERS);
 }
 
-/** The folders the review offers for this vault, from the shared PARA roots. */
+/**
+ * The plugin's own archive folder, offered as a destination only while no PARA archive root is set, so a note can be
+ * archived without any folder setup. Null when there is an archive root, or when the folder is protected or overlaps an
+ * inbox folder. It is created when the first note is filed there.
+ */
+export function pluginArchiveFolder(settings: AIOrganiserPlugin['settings']): string | null {
+    if (normaliseParaRoots(settings.paraRoots).some((r) => r.kind === 'archive')) return null;
+    const folder = normalisePath(getOutputSubfolderPath(settings, PLUGIN_ARCHIVE_SUBFOLDER));
+    const overlapsInbox = (settings.sweepInboxFolders ?? []).map(normalisePath).some((i) => i !== '' && (isInsideOrEqual(folder, i) || isInsideOrEqual(i, folder)));
+    if (overlapsInbox || (settings.protectedFolders ?? []).some((p) => isInsideOrEqual(folder, p))) return null;
+    return folder;
+}
+
+/** The folders the review offers for this vault: the plugin archive (when no archive root is set), then the PARA folders. */
 export function filingFoldersFor(plugin: AIOrganiserPlugin): string[] {
     const files = plugin.app?.vault?.getAllLoadedFiles?.() ?? [];
     const folders = files.filter((f): f is TFolder => f instanceof TFolder).map((f) => f.path);
-    return filingFolders(normaliseParaRoots(plugin.settings.paraRoots), folders, plugin.settings.protectedFolders ?? []);
+    const own = pluginArchiveFolder(plugin.settings);
+    const para = filingFolders(normaliseParaRoots(plugin.settings.paraRoots), folders, plugin.settings.protectedFolders ?? []);
+    return own === null ? para : [own, ...para.filter((p) => p !== own)];
 }
 
 type Outcome = { kind: 'moved' } | { kind: 'trashed' } | { kind: 'skipped'; reason: 'changed' | 'protected' | 'name-taken' | 'folder-gone' | 'blocked' | 'gone' | 'failed'; name: string; folder?: string };
@@ -77,6 +96,10 @@ async function fileOne(plugin: AIOrganiserPlugin, d: Disposition): Promise<Outco
         return { kind: 'trashed' };
     }
     const folder = normalisePath(filing.folder);
+    if (folder === pluginArchiveFolder(plugin.settings) && !plugin.app.vault.getAbstractFileByPath(folder)) {
+        if (!assertWritable(plugin.settings, 'create', folder).ok) return { kind: 'skipped', reason: 'protected', name };
+        await ensureFolderExists(plugin.app.vault, folder);
+    }
     if (!(plugin.app.vault.getAbstractFileByPath(folder) instanceof TFolder)) return { kind: 'skipped', reason: 'folder-gone', name, folder };
     const target = `${folder}/${file.name}`;
     if (normalisePath(file.path) === normalisePath(target)) return { kind: 'moved' };

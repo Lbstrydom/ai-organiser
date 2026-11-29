@@ -10,7 +10,8 @@ import { userText } from '../src/services/captureInbox/textFirst';
 import { getEntry, heldPaths, upsertEntry } from '../src/services/captureInbox/captureJournal';
 import { clearHeldMirror, setCaptureActive, setHeldMirror } from '../src/services/captureInbox/heldMirror';
 import { sweepPolicy, sweepRunPolicy } from '../src/services/inboxSweep/sweepCommit';
-import { estimateSweep } from '../src/services/inboxSweep/sweepService';
+import { estimateSweep, runSweep } from '../src/services/inboxSweep/sweepService';
+import { taskReach } from '../src/services/captureInbox/captureTaskReach';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
 import { ok, err, type Result } from '../src/core/result';
 import { emptyJournal, type CaptureConfig, type CaptureEntry, type CaptureJournal } from '../src/services/captureInbox/captureTypes';
@@ -173,10 +174,10 @@ describe('spoken tasks through Accept and Create note', () => {
     expect(lines(s.files.get(ID)!)).toEqual(['- [ ] Saved task']);
   });
 
-  it('judges an edited task by the keep-out rules before writing anything', async () => {
+  it('judges an edited task by the keep-out rules, writes nothing, and says where the tasks stay', async () => {
     const s = setup();
     await seed(s);
-    expect((await acceptCapture(s.deps, ID, { tasks: ['Call ACME'] })).ok).toBe(false);
+    expect(await acceptCapture(s.deps, ID, { tasks: ['Call ACME'] })).toEqual(err('capture-excluded-tasks'));
     expect(s.files.get(ID)).toBe('From the train\n![[Memo.m4a]]\n');
   });
 
@@ -219,4 +220,52 @@ describe('the sweep sees them', () => {
     expect(lines(s.files.get(ID)!)).toContain('- [ ] Task: call the plumber.');
   });
 
+});
+
+describe('from held to the sweep review', () => {
+  afterEach(() => { setCaptureActive(false); clearHeldMirror(); });
+
+  it('held until Accept; then the sweep sends the task lines for review and nothing marks the note swept', async () => {
+    const s = setup();
+    await seed(s);
+    setCaptureActive(true);
+    const settings = { ...structuredClone(DEFAULT_SETTINGS), sweepInboxFolders: ['Inbox'], sweepNothingToExclude: true, featureFlags: { 'capture-inbox': true, 'inbox-sweep': true }, featureSetupCompletedAt: { 'capture-inbox': 'x' } };
+    const plugin = { settings } as never;
+    const prompts: string[] = [];
+    const sweep = async () => {
+      setHeldMirror(heldPaths(s.journal));
+      const res = await runSweep({
+        candidates: () => [ID], readText: async () => s.files.get(ID)!, policy: () => sweepRunPolicy(plugin), basePolicy: () => sweepPolicy(plugin), ledger: () => settings.sweepLedger,
+        complete: async (prompt) => { prompts.push(prompt); return ok(JSON.stringify({ next_actions: [{ text: 'Call the plumber', evidence: 'Task: call the plumber.' }] })); },
+      }, { maxNotes: 5, maxChars: 12000 });
+      if (!res.ok) throw new Error(res.error);
+      return res.value;
+    };
+    expect((await sweep()).notes).toEqual([]);
+    expect(prompts).toEqual([]);
+    await acceptCapture(s.deps, ID);
+    const after = await sweep();
+    expect(prompts[0]).toContain('- [ ] Task: call the plumber.');
+    expect(after.notes.map((n) => n.path)).toEqual([ID]);
+    expect(after.notes[0].items.length).toBeGreaterThan(0);
+    await createOrganisedNote(s.deps, ID);
+    expect(settings.sweepLedger).toEqual({});
+  });
+});
+
+describe('will the sweep read them', () => {
+  const entry: CaptureEntry = { id: ID, state: 'awaiting_review', fingerprint: 'f', processingVersion: 1, attempts: 0, createdAt: 1, updatedAt: 1, source: 'transcript', text: SAID };
+  const reach = (over: Partial<Parameters<typeof taskReach>[0]> = {}, tasks = ['Pay rent']) => taskReach({
+    sweepOn: () => true, maxChars: () => 20_000, scope: () => ({ skipFolders: [], skipSourceLinked: false }), readNote: async () => 'mine\n', ...over,
+  }, entry, tasks);
+
+  it('names why not', async () => {
+    expect(await reach()).toBeNull();
+    expect(await reach({ sweepOn: () => false })).toBe('sweep-off');
+    expect(await reach({ maxChars: () => 20 })).toBe('too-long');
+    expect(await reach({ scope: () => ({ skipFolders: ['Inbox'], skipSourceLinked: false }) })).toBe('skip-folder');
+    expect(await reach({ scope: () => ({ skipFolders: [], skipSourceLinked: true }), readNote: async () => '---\nsource: https://example.com\n---\nx\n' })).toBe('source-link');
+    expect(await reach({ readNote: async () => null })).toBe('unknown');
+    expect(await reach({ sweepOn: () => false }, [])).toBeNull();
+  });
 });

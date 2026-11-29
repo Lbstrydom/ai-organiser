@@ -179,6 +179,9 @@ async function currentAttachments(deps: WriterDeps, entry: CaptureEntry): Promis
 const writtenExclusion = (id: string, content: BlockContent, policy: SweepPolicy) =>
     machineTextExclusion(id, content.machineText, policy) ?? machineTextExclusion(id, (content.tasks ?? []).join('\n'), policy);
 
+/** A refusal under the keep-out rules; when tasks were about to be written it also says where they stay. */
+const refusedCode = (content: BlockContent): string => (content.tasks?.length ? 'capture-excluded-tasks' : 'capture-changed');
+
 async function acceptNote(deps: WriterDeps, entry: CaptureEntry, content: BlockContent, policy: SweepPolicy, edited: boolean): Promise<Result<void>> {
     const id = entry.id;
     const current = await deps.port.readNote(id);
@@ -191,7 +194,7 @@ async function acceptNote(deps: WriterDeps, entry: CaptureEntry, content: BlockC
     const excluded = exclusionReason(id, current, policy) ?? writtenExclusion(id, content, policy);
     if (excluded) {
         await deps.journal.mutate((j) => finish(bumpBucket(j, 'skipped', 'excluded'), id, 'skipped', deps.now(), undefined, 'excluded'));
-        return err('capture-changed');
+        return err(refusedCode(content));
     }
     // Predict the insertion now so a crash between the write and the journal update can still strip it.
     const uid = uidOf(entry);
@@ -234,7 +237,7 @@ async function acceptBareMedia(deps: WriterDeps, entry: CaptureEntry, content: B
     const excluded = writtenExclusion(id, content, policy);
     if (excluded) {
         await deps.journal.mutate((j) => finish(bumpBucket(j, 'skipped', 'excluded'), id, 'skipped', deps.now(), undefined, 'excluded'));
-        return err('capture-changed');
+        return err(refusedCode(content));
     }
     // Crash recovery: a companion for this capture may already exist. A file that merely sits at the
     // journalled path is adopted only when it carries THIS capture's id.

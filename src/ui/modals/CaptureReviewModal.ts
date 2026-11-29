@@ -15,6 +15,7 @@ import { getEntry, isPlainCapture, suggestionOf } from '../../services/captureIn
 import { spokenTasks } from '../../services/captureInbox/spokenTasks';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { listen } from '../utils/domUtils';
+import { logger } from '../../utils/logger';
 import { plural } from '../../utils/plural';
 import { endSentence } from '../../services/captureInbox/providerErrorText';
 import { CAPTURE_TAGGING_FAILED, type CaptureEntry, type CaptureProposal } from '../../services/captureInbox/captureTypes';
@@ -23,7 +24,10 @@ const parseTags = (text: string): string[] => text.split(/[,\n]+/).map((t) => t.
 
 export class CaptureReviewModal extends Modal {
     private cleanups: (() => void)[] = [];
-    private edits: { text: string | null; tasks: string | null; title: string | null; tags: string | null; folder: string | null | undefined } = { text: null, tasks: null, title: null, tags: null, folder: undefined };
+    private edits: { text: string | null; title: string | null; tags: string | null; folder: string | null | undefined } = { text: null, title: null, tags: null, folder: undefined };
+    /** The person's changes to found tasks, keyed by the sentence and wording they came from, so editing the transcript keeps them */
+    private taskEdits = new Map<string, { text?: string; removed?: boolean }>();
+    private reachRun = 0;
     private unsubscribe: (() => void) | null = null;
     private busy = false;
 
@@ -102,18 +106,16 @@ export class CaptureReviewModal extends Modal {
             if (accepted) machine.setAttribute('readonly', 'true');
             else this.cleanups.push(listen(machine, 'input', () => {
                 this.edits.text = machine?.value ?? null;
-                // The task list follows the transcript until the list itself is edited.
-                if (taskArea && this.edits.tasks === null) taskArea.value = spokenTasks(machine?.value ?? '').map((x) => x.text).join('\n');
+                // The task rows follow the transcript; changes already made to a row stay with its sentence.
+                drawTasks?.();
             }));
         }
-        let taskArea: HTMLTextAreaElement | null = null;
-        if (hasMachineText && (!accepted || entry.tasks !== undefined)) {
-            contentEl.createEl('label', { text: t.tasksLabel, attr: { for: 'ai-organiser-capture-tasks' } });
-            taskArea = contentEl.createEl('textarea', { cls: 'ai-organiser-capture-text', attr: { id: 'ai-organiser-capture-tasks', rows: '3' } });
-            taskArea.value = accepted ? (entry.tasks ?? []).join('\n') : this.edits.tasks ?? spokenTasks(this.edits.text ?? entry.text ?? '').map((x) => x.text).join('\n');
-            if (accepted) taskArea.readOnly = true;
-            else this.cleanups.push(listen(taskArea, 'input', () => { this.edits.tasks = taskArea?.value ?? null; }));
-            contentEl.createDiv({ cls: 'ai-organiser-capture-reason', text: t.tasksExplain });
+        let drawTasks: (() => void) | null = null;
+        if (hasMachineText && !accepted) drawTasks = this.taskSection(contentEl.createDiv(), entry);
+        else if (accepted && entry.tasks && entry.tasks.length > 0) {
+            contentEl.createEl('p', { text: t.tasksWritten });
+            const list = contentEl.createEl('ul');
+            for (const task of entry.tasks) list.createEl('li', { text: task });
         }
         const audioCount = (entry.attachments ?? []).filter((a) => a.kind === 'audio').length;
         if (entry.source === 'note-text' && audioCount > 0 && !accepted) {
@@ -124,9 +126,12 @@ export class CaptureReviewModal extends Modal {
         if (!entry.unwritten) {
             const acceptRow = contentEl.createDiv({ cls: 'ai-organiser-capture-actions' });
             const acceptBtn = this.button(acceptRow, t.acceptText, () => this.run(async () => {
-                const tasks = taskArea ? taskArea.value.split('\n').filter((l) => l.trim() !== '') : undefined;
+                const tasks = drawTasks ? this.keptTasks(entry) : undefined;
+                // Asked before the write: afterwards the note already holds them.
+                const reach = tasks && tasks.length > 0 ? await this.ctl.taskReach(this.id, tasks) : null;
                 const ok = await this.ctl.accept(this.id, { machineText: this.edits.text ?? undefined, proposal: this.proposal(entry), tasks });
                 if (ok) new Notice(t.acceptedNotice, 4000);
+                if (ok && reach) new Notice(t.taskReachWarning.replace('{reason}', t.taskReachReasons[reach]), 12000);
             }), !plain);
             if (accepted) acceptBtn.setDisabled(true);
             contentEl.createDiv({ cls: 'ai-organiser-capture-reason', text: plain ? t.acceptOptionalExplain : t.acceptExplain });
@@ -227,6 +232,57 @@ export class CaptureReviewModal extends Modal {
         }
 
         this.footer(contentEl, !accepted);
+    }
+
+    /** The tasks found in the machine text as it reads now, with the person's changes. */
+    private taskRows(entry: CaptureEntry): { key: string; text: string; source: string }[] {
+        return spokenTasks(this.edits.text ?? entry.text ?? '').flatMap((found) => {
+            const key = `${found.source}\u0000${found.text}`;
+            const change = this.taskEdits.get(key);
+            return change?.removed ? [] : [{ key, text: change?.text ?? found.text, source: found.source }];
+        });
+    }
+
+    private keptTasks(entry: CaptureEntry): string[] {
+        return this.taskRows(entry).map((r) => r.text.trim()).filter(Boolean);
+    }
+
+    /**
+     * One row per found task: its wording (editable), Remove, and the sentence it came from. Every row left here is
+     * written at Accept; the inbox sweep's review is where it is approved. Returns the redraw.
+     */
+    private taskSection(box: HTMLElement, entry: CaptureEntry): () => void {
+        const t = this.plugin.t.captureInbox;
+        let rowCleanups: (() => void)[] = [];
+        this.cleanups.push(() => { for (const c of rowCleanups) c(); rowCleanups = []; });
+        const draw = (): void => {
+            for (const c of rowCleanups) c();
+            rowCleanups = [];
+            box.empty();
+            const rows = this.taskRows(entry);
+            if (rows.length === 0) return;
+            box.createEl('p', { text: t.tasksLabel });
+            box.createDiv({ cls: 'ai-organiser-capture-reason', text: t.tasksExplain });
+            const warning = box.createDiv({ cls: 'ai-organiser-capture-warning', attr: { role: 'status' } });
+            const judge = (): void => {
+                const run = ++this.reachRun;
+                void this.ctl.taskReach(this.id, this.keptTasks(entry))
+                    .catch((e: unknown) => { logger.warn('CaptureInbox', 'Could not check whether the sweep reads the tasks', e); return 'unknown' as const; })
+                    .then((reach) => { if (run === this.reachRun) warning.setText(reach ? t.taskReachWarning.replace('{reason}', t.taskReachReasons[reach]) : ''); });
+            };
+            for (const row of rows) {
+                const line = box.createDiv({ cls: 'ai-organiser-capture-task' });
+                const input = line.createEl('input', { type: 'text', cls: 'ai-organiser-capture-task-text', attr: { 'aria-label': t.taskText } });
+                input.value = row.text;
+                rowCleanups.push(listen(input, 'input', () => { this.taskEdits.set(row.key, { text: input.value }); judge(); }));
+                const remove = line.createEl('button', { text: t.taskRemove });
+                rowCleanups.push(listen(remove, 'click', () => { this.taskEdits.set(row.key, { removed: true }); draw(); }));
+                line.createDiv({ cls: 'ai-organiser-capture-reason', text: `“${row.source}”` });
+            }
+            judge();
+        };
+        draw();
+        return draw;
     }
 
     private proposal(entry: CaptureEntry): CaptureProposal {
