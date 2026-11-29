@@ -93,6 +93,8 @@ export interface CaptureEntry {
     /** The text the user wrote in the note, as typed (held for the review preview, at most MAX_HELD_CHARS; the organised note copies the live note) */
     noteText?: string;
     proposal?: CaptureProposal;
+    /** The spoken tasks as accepted (set only for a capture with audio): written below the block, and into the new note */
+    tasks?: string[];
     inserted?: InsertedSpans;
     /** The attachments this capture was judged with (path, size, kind) */
     attachments?: CaptureAttachmentRef[];
@@ -183,6 +185,9 @@ export const CAPTURE_STATUS_ACCEPTED = 'accepted-text';
 export const CAPTURE_STATUS_PROCESSED = 'processed';
 export const CAPTURE_BLOCK_START = '<!-- aio:capture -->';
 export const CAPTURE_BLOCK_END = '<!-- /aio:capture -->';
+/** Around the real task lines Accept adds below the block; what is between them is the user's afterwards. */
+export const CAPTURE_TASKS_START = '<!-- aio:capture-tasks -->';
+export const CAPTURE_TASKS_END = '<!-- /aio:capture-tasks -->';
 
 /** The tagging step gave nothing usable. */
 export const CAPTURE_TAGGING_FAILED = 'capture-tagging-failed';

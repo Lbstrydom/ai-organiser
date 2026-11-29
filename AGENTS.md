@@ -300,7 +300,7 @@ Repo-wide rules that bind *every* subsystem are in
 
 | Subsystem | What it is | Read it when |
 |---|---|---|
-| Capture inbox | The Clarify step before the sweep: reading of captures already in the inbox folders (attached audio always transcribed), review-first, the original changed only by the user's choice (insertion at Accept, one status-value change for Mark as processed, a move to the archive after Create note), a plain note organised without any write to it, the user's text kept as typed, held captures kept out of the sweep, one inbox and one privacy policy shared with the sweep | Changing what reaches a provider, the journal, the Accept write, the archive move, `sweepRunPolicy`, or the shared setup steps |
+| Capture inbox | The Clarify step before the sweep: reading of captures already in the inbox folders (attached audio always transcribed), review-first, the original changed only by the user's choice (insertion at Accept, including task lines for spoken tasks, one status-value change for Mark as processed, a move to the archive after Create note), a plain note organised without any write to it, the user's text kept as typed, held captures kept out of the sweep, one inbox and one privacy policy shared with the sweep | Changing what reaches a provider, the journal, the Accept write, the archive move, `sweepRunPolicy`, or the shared setup steps |
 
 ### [Vault Upkeep](docs/features/vault-upkeep.md)
 

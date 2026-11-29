@@ -11,8 +11,9 @@
  *   4. `setCaptureProcessed`  - the user's explicit Mark as processed (and Undo): the value of the plugin's own
  *                               `capture-status` line, and nothing else.
  *
- * The original is touched by insertion only, and only after the user accepted; the one later change is the value
- * of the status line the plugin itself inserted, and only when the user chooses it.
+ * This file touches the original by insertion only, and only after the user accepted (the block, two keys and, for a
+ * spoken capture, its task lines below the block); the one later change it makes is the value of the status line the
+ * plugin itself inserted, and only when the user chooses it. Moving originals is captureArchive's.
  */
 import { TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
@@ -22,13 +23,14 @@ import { logger } from '../../utils/logger';
 import { applyNoteEdit } from '../noteEdit/applyNoteEdit';
 import { sha256Hex } from '../attachmentDuplicateService';
 import { exclusionReason, type SweepPolicy } from '../inboxSweep/sweepGuard';
-import { addAlias, bump, bumpBucket, finish, getEntry, isPlainCapture, pruneFinished, rekey, suggestionOf, upsertEntry } from './captureJournal';
+import { addAlias, bump, bumpBucket, finish, getEntry, hasSpokenText, isPlainCapture, pruneFinished, rekey, suggestionOf, upsertEntry } from './captureJournal';
 import { rowTitle } from './captureQueueModel';
 import {
     applyAccept,
     computeFingerprint,
     findCaptureBlock,
     normaliseForFingerprint,
+    readTaskRegion,
     stripCaptureInsertions,
     type BlockContent,
 } from './enrichmentBlock';
@@ -36,6 +38,7 @@ import { checkDestination, machineTextExclusion, pathExclusion } from './capture
 import { sanitiseTitle, uniquePath } from './titleSanitiser';
 import { readCaptureId, readCaptureStatus, setCaptureStatus } from './frontmatterKey';
 import { userText } from './textFirst';
+import { spokenTasks, taskTexts } from './spokenTasks';
 import { CAPTURE_STATUS_ACCEPTED, CAPTURE_STATUS_PROCESSED, type CaptureConfig, type CaptureEntry, type CaptureJournal, type CaptureProposal, type InsertedSpans } from './captureTypes';
 
 export const ORGANISED_FROM_KEY = 'capture-from';
@@ -78,6 +81,8 @@ export interface WriterDeps {
 export interface AcceptEdits {
     machineText?: string;
     proposal?: CaptureProposal;
+    /** The spoken tasks as the user left them in the review */
+    tasks?: string[];
 }
 
 /** The id written into the note: stable across renames (the journal id is a path). */
@@ -137,11 +142,14 @@ async function acceptLocked(deps: WriterDeps, id: string, edits: AcceptEdits, op
     const machineText = (edits.machineText ?? entry.text ?? '').slice(0, 60_000);
     const offered = suggestionOf(entry) ?? { title: '', tags: [], folder: null };
     const proposal = edits.proposal ?? offered;
-    const content: BlockContent = { machineText, proposal, source: entry.source ?? 'note-text' };
-    const edited = !!entry.edited || machineText !== (entry.text ?? '') || JSON.stringify(proposal) !== JSON.stringify(offered);
+    const heard = hasSpokenText(entry) ? spokenTasks(machineText) : undefined;
+    const tasks = heard === undefined ? undefined : taskTexts(edits.tasks ?? entry.tasks ?? heard);
+    const content: BlockContent = { machineText, proposal, source: entry.source ?? 'note-text', tasks };
+    const edited = !!entry.edited || machineText !== (entry.text ?? '') || JSON.stringify(proposal) !== JSON.stringify(offered)
+        || (edits.tasks !== undefined && JSON.stringify(tasks) !== JSON.stringify(heard));
 
     // Write-ahead: from here a crash can be recovered from `accept_pending_write` alone.
-    const marked = await deps.journal.mutate((j) => upsertEntry(j, { ...entry, uid: uidOf(entry), state: 'accept_pending_write', text: machineText, proposal, edited, updatedAt: deps.now() }), { durable: true });
+    const marked = await deps.journal.mutate((j) => upsertEntry(j, { ...entry, uid: uidOf(entry), state: 'accept_pending_write', text: machineText, proposal, tasks, edited, updatedAt: deps.now() }), { durable: true });
     if (!marked.ok) {
         // The intent could not be saved: writing now would leave nothing to recover from.
         logger.error('CaptureInbox', `Could not save the write-ahead marker (${marked.error})`);
@@ -167,6 +175,9 @@ async function currentAttachments(deps: WriterDeps, entry: CaptureEntry): Promis
     return out;
 }
 
+/** Everything machine-made that Accept writes, judged together by the keep-out rules. */
+const writtenText = (content: BlockContent): string => [content.machineText, ...(content.tasks ?? [])].join('\n');
+
 async function acceptNote(deps: WriterDeps, entry: CaptureEntry, content: BlockContent, policy: SweepPolicy, edited: boolean): Promise<Result<void>> {
     const id = entry.id;
     const current = await deps.port.readNote(id);
@@ -176,7 +187,7 @@ async function acceptNote(deps: WriterDeps, entry: CaptureEntry, content: BlockC
         return backToReview(deps, id, 'capture-changed');
     }
     if (await deps.isSwept(id, current)) return backToReview(deps, id, 'capture-swept');
-    const excluded = exclusionReason(id, current, policy) ?? machineTextExclusion(id, content.machineText, policy);
+    const excluded = exclusionReason(id, current, policy) ?? machineTextExclusion(id, writtenText(content), policy);
     if (excluded) {
         await deps.journal.mutate((j) => finish(bumpBucket(j, 'skipped', 'excluded'), id, 'skipped', deps.now(), undefined, 'excluded'));
         return err('capture-changed');
@@ -219,7 +230,7 @@ async function acceptBareMedia(deps: WriterDeps, entry: CaptureEntry, content: B
     if (!attachments || (await computeFingerprint('', attachments, undefined)) !== entry.fingerprint) {
         return backToReview(deps, id, 'capture-changed');
     }
-    const excluded = machineTextExclusion(id, content.machineText, policy);
+    const excluded = machineTextExclusion(id, writtenText(content), policy);
     if (excluded) {
         await deps.journal.mutate((j) => finish(bumpBucket(j, 'skipped', 'excluded'), id, 'skipped', deps.now(), undefined, 'excluded'));
         return err('capture-changed');
@@ -279,12 +290,19 @@ function yamlList(items: readonly string[]): string {
 
 const basenameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
 
-/** The text of the organised note: what the user wrote, then the accepted machine text. */
-export function organisedBody(entry: CaptureEntry, liveNote?: string): string {
+/**
+ * The text of the organised note: what the user wrote, the accepted machine text, then the task lines as the capture
+ * note holds them now. Where tasks are listed, the same open boxes inside the machine text are escaped, so each task
+ * is in the note once.
+ */
+export function organisedBody(entry: CaptureEntry, liveNote?: string, taskNote?: string): string {
     // The user's text is copied from the note itself as it is NOW (the held copy is only the review preview: it is cut at the held limit and an older build stored it stripped).
     const mine = liveNote !== undefined ? userText(liveNote, basenameOf(entry.id)) : entry.noteText;
     // The user's text is joined as it is; only the machine text is tidied.
-    return [mine, entry.text?.trim()].filter((p): p is string => !!p).join('\n\n');
+    if (entry.tasks === undefined) return [mine, entry.text?.trim()].filter((p): p is string => !!p).join('\n\n');
+    const machine = entry.text?.trim().replace(/^(\s*(?:[-*+]|\d+[.)])\s+)\[ \]/gm, '$1\\[ ]');
+    const tasks = taskNote === undefined ? '' : readTaskRegion(taskNote).join('\n');
+    return [mine, machine, tasks].filter((p): p is string => !!p).join('\n\n');
 }
 
 /**
@@ -343,7 +361,7 @@ async function organiseLocked(deps: WriterDeps, id: string, edits: OrganiseEdits
         ...(tags.length > 0 ? [`tags: ${yamlList(tags)}`] : []),
         '---',
         '',
-        organisedBody(entry, entry.hasNote === false ? undefined : sourceText),
+        organisedBody(entry, entry.hasNote === false ? undefined : sourceText, sourceText),
         '',
         `Source: [[${source}]]`,
         '',

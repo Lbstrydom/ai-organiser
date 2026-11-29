@@ -4859,6 +4859,10 @@ export interface Translations {
         createExplain: string;
         acceptOptionalExplain: string;
         sweepHeldPlain: string;
+        tasksLabel: string;
+        tasksExplain: string;
+        archiveTasksWarning: string;
+        archiveTasksWarningNow: string;
         archiveToggle: string;
         archiveNow: string;
         archiveExplain: string;

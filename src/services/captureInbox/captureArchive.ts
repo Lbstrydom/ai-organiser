@@ -22,6 +22,7 @@ import { findOccurrences } from '../offload/referenceOccurrences';
 import { getEntry, pruneFinished, rekey, upsertEntry } from './captureJournal';
 import { createWriterPort, exclusive, ORGANISED_FROM_KEY, type JournalAccess } from './captureWriter';
 import { uniquePath } from './titleSanitiser';
+import { openTaskLines } from './spokenTasks';
 import type { CaptureConfig, CaptureEntry, CaptureJournal } from './captureTypes';
 
 export interface ArchivePort {
@@ -80,6 +81,22 @@ function relocate(journal: CaptureJournal, uid: string, move: Move): CaptureJour
         companionPath: e.companionPath === move.from ? move.to : e.companionPath,
         attachments: e.attachments?.map((a) => (a.path === move.from ? { ...a, path: move.to } : a)),
     });
+}
+
+export interface PendingTaskDeps {
+    /** The inbox sweep is on: without it nothing is waiting to read the note */
+    sweepOn(): boolean;
+    isSwept(path: string, text: string): Promise<boolean>;
+    readNote(path: string): Promise<string | null>;
+}
+
+/** Open tasks in the capture note that the inbox sweep has not processed: archiving the note would take them out of its reach. */
+export async function unsweptTaskCount(deps: PendingTaskDeps, journal: CaptureJournal, id: string): Promise<number> {
+    const entry = getEntry(journal, id);
+    if (!deps.sweepOn() || !entry || entry.archivedAt !== undefined || !entry.id.toLowerCase().endsWith('.md')) return 0;
+    const text = await deps.readNote(entry.id);
+    if (text === null || (await deps.isSwept(entry.id, text))) return 0;
+    return openTaskLines(text).length;
 }
 
 export async function archiveOriginals(deps: ArchiveDeps, id: string): Promise<Result<ArchiveOutcome>> {

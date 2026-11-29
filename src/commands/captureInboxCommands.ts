@@ -25,7 +25,7 @@ import { plural } from '../utils/plural';
 import { buildCaptureFolderContext } from '../services/captureInbox/captureClassify';
 import { captureBlocker, captureSetupConfirmed, remapSharedScope } from '../services/captureInbox/captureConfig';
 import { getCaptureController, setCaptureController, type CaptureController } from '../services/captureInbox/captureController';
-import { archiveOriginals } from '../services/captureInbox/captureArchive';
+import { archiveOriginals, unsweptTaskCount } from '../services/captureInbox/captureArchive';
 import { buildArchiveDeps, buildRuntimeDeps } from '../services/captureInbox/captureDepsFactory';
 import { getCaptureArchiveFullPath } from '../core/settings';
 import { CaptureJournalStore } from '../services/captureInbox/captureJournalStore';
@@ -185,6 +185,14 @@ function makeController(plugin: AIOrganiserPlugin, store: CaptureJournalStore, r
 
         archiveFolder() { return getCaptureArchiveFullPath(plugin.settings); },
 
+        pendingTasks(id) {
+            return unsweptTaskCount({
+                sweepOn: () => isFeatureEnabled(plugin.settings, 'inbox-sweep'),
+                isSwept: (path, text) => deps.writer.isSwept(path, text),
+                readNote: (path) => deps.writer.port.readNote(path),
+            }, store.get(), id);
+        },
+
         async markProcessed(id) {
             const entry = getEntry(store.get(), id);
             if (!entry) return failed('capture-changed');
@@ -237,7 +245,7 @@ function makeController(plugin: AIOrganiserPlugin, store: CaptureJournalStore, r
             await store.mutate((j) => {
                 const e = getEntry(j, id);
                 if (!e || e.state !== 'awaiting_review') return j;
-                return upsertEntry(j, { ...e, state: 'waiting_for_stable', text: undefined, noteText: undefined, proposal: undefined, updatedAt: Date.now() });
+                return upsertEntry(j, { ...e, state: 'waiting_for_stable', text: undefined, noteText: undefined, proposal: undefined, tasks: undefined, updatedAt: Date.now() });
             });
             await controller.processNow();
         },

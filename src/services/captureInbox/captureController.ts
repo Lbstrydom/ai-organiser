@@ -19,6 +19,8 @@ export interface CaptureController {
     archive(id: string): Promise<string | null>;
     /** The vault folder originals are moved to. */
     archiveFolder(): string;
+    /** Open tasks in the capture note that the inbox sweep has not processed yet. */
+    pendingTasks(id: string): Promise<number>;
     /** Preview, then mark the original processed (one property on the note; nothing moves). True when it was marked. */
     markProcessed(id: string): Promise<boolean>;
     /** Put the status back as Accept wrote it. True when it was restored. */

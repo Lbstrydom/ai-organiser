@@ -3,7 +3,7 @@
  * is not what was said. The user's own words are kept as typed, above the transcript. Images stay
  * text-first: a note with usable text has its images read only when the setting asks for it. Pure.
  */
-import { CAPTURE_BLOCK_END, CAPTURE_BLOCK_START } from './captureTypes';
+import { CAPTURE_BLOCK_END, CAPTURE_BLOCK_START, CAPTURE_TASKS_END, CAPTURE_TASKS_START } from './captureTypes';
 import type { CaptureSource, SkipReason } from './captureTypes';
 
 const FRONTMATTER = /^---[ \t]*\r?\n(?:[\s\S]*?\r?\n)?(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/;
@@ -25,6 +25,17 @@ function stripNoise(text: string): string {
         .replace(/\b\d{1,2}:\d{2}(?::\d{2})?\b/g, ' ');
 }
 
+/** The text without what the plugin added: its block and the task lines below it. */
+function withoutPluginBlocks(body: string): string {
+    let text = body;
+    for (const [from, to] of [[CAPTURE_BLOCK_START, CAPTURE_BLOCK_END], [CAPTURE_TASKS_START, CAPTURE_TASKS_END]]) {
+        const start = text.indexOf(from);
+        const end = text.indexOf(to);
+        if (start !== -1 && end > start) text = text.slice(0, start) + text.slice(end + to.length);
+    }
+    return text;
+}
+
 const squash = (s: string): string => s.replace(/\s+/g, ' ').trim().toLowerCase();
 
 /**
@@ -33,10 +44,7 @@ const squash = (s: string): string => s.replace(/\s+/g, ' ').trim().toLowerCase(
  * into a note; it is never fed to a prompt or a word count (use {@link usableText} for those).
  */
 export function userText(body: string, fileName: string): string {
-    let text = body.replace(FRONTMATTER, '');
-    const start = text.indexOf(CAPTURE_BLOCK_START);
-    const end = text.indexOf(CAPTURE_BLOCK_END);
-    if (start !== -1 && end > start) text = text.slice(0, start) + text.slice(end + CAPTURE_BLOCK_END.length);
+    const text = withoutPluginBlocks(body.replace(FRONTMATTER, ''));
     // Only a HEADING that repeats the file name goes (a transport adds it); every other line, its indentation and its line endings stay as typed.
     // Compared exactly (case and spacing aside): a heading that differs in a date or a link is the user's own words.
     const nameKey = squash(fileName.replace(/\.[^.]+$/, ''));
@@ -66,10 +74,7 @@ export function usableText(body: string, fileName: string): string {
 }
 
 function ownText(body: string, fileName: string, keep: (line: string) => string): string {
-    let text = body.slice(0, MAX_SCAN_CHARS).replace(FRONTMATTER, '');
-    const start = text.indexOf(CAPTURE_BLOCK_START);
-    const end = text.indexOf(CAPTURE_BLOCK_END);
-    if (start !== -1 && end > start) text = text.slice(0, start) + text.slice(end + CAPTURE_BLOCK_END.length);
+    const text = withoutPluginBlocks(body.slice(0, MAX_SCAN_CHARS).replace(FRONTMATTER, ''));
     const nameKey = squash(stripNoise(fileName.replace(/\.[^.]+$/, '')));
     return text
         .split(/\r?\n/)

@@ -11,9 +11,11 @@
 import { App, ButtonComponent, Modal, Notice } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import type { CaptureController } from '../../services/captureInbox/captureController';
-import { getEntry, isPlainCapture, suggestionOf } from '../../services/captureInbox/captureJournal';
+import { getEntry, hasSpokenText, isPlainCapture, suggestionOf } from '../../services/captureInbox/captureJournal';
+import { spokenTasks } from '../../services/captureInbox/spokenTasks';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { listen } from '../utils/domUtils';
+import { logger } from '../../utils/logger';
 import { plural } from '../../utils/plural';
 import { endSentence } from '../../services/captureInbox/providerErrorText';
 import { CAPTURE_TAGGING_FAILED, type CaptureEntry, type CaptureProposal } from '../../services/captureInbox/captureTypes';
@@ -22,11 +24,13 @@ const parseTags = (text: string): string[] => text.split(/[,\n]+/).map((t) => t.
 
 export class CaptureReviewModal extends Modal {
     private cleanups: (() => void)[] = [];
-    private edits: { text: string | null; title: string | null; tags: string | null; folder: string | null | undefined } = { text: null, title: null, tags: null, folder: undefined };
+    private edits: { text: string | null; tasks: string | null; title: string | null; tags: string | null; folder: string | null | undefined } = { text: null, tasks: null, title: null, tags: null, folder: undefined };
     private unsubscribe: (() => void) | null = null;
     private busy = false;
-    /** "Move originals to the archive", offered with Create note: ticked until the user unticks it */
-    private archive = true;
+    /** "Move originals to the archive", offered with Create note. null = untouched: ticked, unless the sweep still has tasks to read */
+    private archiveChoice: boolean | null = null;
+    /** Open tasks the sweep has not processed, as last counted */
+    private pending = 0;
     /** The capture's own id: the journal id is a path, which moving to the archive changes */
     private uid: string | null = null;
     private id: string;
@@ -116,7 +120,20 @@ export class CaptureReviewModal extends Modal {
             machine = contentEl.createEl('textarea', { cls: 'ai-organiser-capture-text', attr: { id: 'ai-organiser-capture-machine', rows: '8' } });
             machine.value = this.edits.text ?? entry.text ?? '';
             if (accepted) machine.setAttribute('readonly', 'true');
-            else this.cleanups.push(listen(machine, 'input', () => { this.edits.text = machine?.value ?? null; }));
+            else this.cleanups.push(listen(machine, 'input', () => {
+                this.edits.text = machine?.value ?? null;
+                // The task list follows the transcript until the list itself is edited.
+                if (taskArea && this.edits.tasks === null) taskArea.value = spokenTasks(machine?.value ?? '').join('\n');
+            }));
+        }
+        let taskArea: HTMLTextAreaElement | null = null;
+        if (hasSpokenText(entry) && (!accepted || entry.tasks !== undefined)) {
+            contentEl.createEl('label', { text: t.tasksLabel, attr: { for: 'ai-organiser-capture-tasks' } });
+            taskArea = contentEl.createEl('textarea', { cls: 'ai-organiser-capture-text', attr: { id: 'ai-organiser-capture-tasks', rows: '3' } });
+            taskArea.value = accepted ? (entry.tasks ?? []).join('\n') : this.edits.tasks ?? spokenTasks(this.edits.text ?? entry.text ?? '').join('\n');
+            if (accepted) taskArea.readOnly = true;
+            else this.cleanups.push(listen(taskArea, 'input', () => { this.edits.tasks = taskArea?.value ?? null; }));
+            contentEl.createDiv({ cls: 'ai-organiser-capture-reason', text: t.tasksExplain });
         }
         const audioCount = (entry.attachments ?? []).filter((a) => a.kind === 'audio').length;
         if (entry.source === 'note-text' && audioCount > 0 && !accepted) {
@@ -127,7 +144,8 @@ export class CaptureReviewModal extends Modal {
         if (!entry.unwritten) {
             const acceptRow = contentEl.createDiv({ cls: 'ai-organiser-capture-actions' });
             const acceptBtn = this.button(acceptRow, t.acceptText, () => this.run(async () => {
-                const ok = await this.ctl.accept(this.id, { machineText: this.edits.text ?? undefined, proposal: this.proposal(entry) });
+                const tasks = taskArea ? taskArea.value.split('\n').filter((l) => l.trim() !== '') : undefined;
+                const ok = await this.ctl.accept(this.id, { machineText: this.edits.text ?? undefined, proposal: this.proposal(entry), tasks });
                 if (ok) new Notice(t.acceptedNotice, 4000);
             }), !plain);
             if (accepted) acceptBtn.setDisabled(true);
@@ -173,17 +191,19 @@ export class CaptureReviewModal extends Modal {
             const path = await this.ctl.organise(this.id, { title: this.edits.title ?? undefined, tags: this.edits.tags === null ? undefined : parseTags(this.edits.tags), folder: folderNow() });
             if (!path) return;
             new Notice(t.organisedNotice.replace('{path}', path), 5000);
-            if (this.archive) await this.moveOriginals();
+            // Untouched, the box means "yes" only while no task would be taken from the sweep: counted again here, so a quick click is safe.
+            if (this.archiveChoice ?? ((await this.ctl.pendingTasks(this.id)) === 0)) await this.moveOriginals();
         }), plain);
         contentEl.createDiv({ cls: 'ai-organiser-capture-reason', text: t.createExplain });
         const archiveExplain = t.archiveExplain.replace('{folder}', this.ctl.archiveFolder());
         if (entry.state !== 'organised') {
             const row = contentEl.createEl('label', { cls: 'ai-organiser-capture-checkrow', attr: { for: 'ai-organiser-capture-archive' } });
             const box = row.createEl('input', { type: 'checkbox', attr: { id: 'ai-organiser-capture-archive' } });
-            box.checked = this.archive;
+            box.checked = this.archiveChoice ?? this.pending === 0;
             row.createSpan({ text: t.archiveToggle });
-            this.cleanups.push(listen(box, 'change', () => { this.archive = box.checked; }));
+            this.cleanups.push(listen(box, 'change', () => { this.archiveChoice = box.checked; }));
             contentEl.createDiv({ cls: 'ai-organiser-capture-reason', text: archiveExplain });
+            this.warnPendingTasks(contentEl, t.archiveTasksWarning, () => { box.checked = this.archiveChoice ?? this.pending === 0; });
         }
         const noFolderNote = contentEl.createDiv({ cls: 'ai-organiser-capture-reason', text: t.noFolderToCreate });
         // Nothing can be created without a folder: say so instead of failing after the click.
@@ -230,6 +250,7 @@ export class CaptureReviewModal extends Modal {
             } else {
                 if (entry.state === 'organised') {
                     contentEl.createEl('p', { text: archiveExplain });
+                    this.warnPendingTasks(contentEl, t.archiveTasksWarningNow);
                     this.button(contentEl, t.archiveNow, () => this.run(() => this.moveOriginals()));
                 }
                 const unwritten = !!entry.unwritten;
@@ -248,6 +269,17 @@ export class CaptureReviewModal extends Modal {
         }
 
         this.footer(contentEl, !accepted);
+    }
+
+    /** A plain warning, filled in once the note has been read, when archiving would take open tasks out of the sweep. */
+    private warnPendingTasks(parent: HTMLElement, text: string, onCount?: () => void): void {
+        const warning = parent.createDiv({ cls: 'ai-organiser-capture-warning', attr: { role: 'status' } });
+        const show = (): void => {
+            warning.setText(this.pending > 0 ? plural(text, this.pending, 'count').replace('{count}', String(this.pending)) : '');
+            onCount?.();
+        };
+        show();
+        void this.ctl.pendingTasks(this.id).then((n) => { this.pending = n; show(); }).catch((e: unknown) => logger.warn('CaptureInbox', 'Could not count open tasks', e));
     }
 
     private proposal(entry: CaptureEntry): CaptureProposal {

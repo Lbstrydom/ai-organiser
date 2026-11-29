@@ -14,13 +14,13 @@ It does **not** move captures into the vault. How a capture gets into the folder
 | Reflect | the inbox sweep, vault upkeep | existing |
 | Engage | tasks the sweep proposes and the Google Tasks export | existing: **the sweep is the only task consumer** |
 
-There is no task extraction, task review or export in this feature.
+This feature has no task review and no export, and asks no model for tasks. It only writes [spoken tasks](#spoken-tasks) as ordinary task lines for you, Obsidian and the sweep to read.
 
 ## What the user does
 
 `Set up capture inbox` (inbox folders and an optional destination folder; **what to keep out**, which is required; limits, the privacy statement and a preview that counts without contacting a provider). `Process capture inbox` shows an estimate (counts, megabytes of audio, images, a cost range) and the privacy statement, then processes one capture at a time. A status-bar item shows "N captures to review"; `Review captures` opens a compact queue. The review window has separate consequences:
 
-1. **Add suggestions to this note.** Adds one labelled section and two properties to the note. A capture with audio or an image must be accepted this way before 2 and 3 are offered. For a capture with neither (a note you wrote) it is optional.
+1. **Add suggestions to this note.** Adds one labelled section and two properties to the note, and the spoken tasks listed in the window below that section. A capture with audio or an image must be accepted this way before 2 and 3 are offered. For a capture with neither (a note you wrote) it is optional.
 2. **Create note in <folder>.** A new note with your text, then the transcript or image text, and a link back. For a note with no audio and no image it works straight from review and writes nothing into your note.
 3. **Run inbox sweep (all inbox notes).** The existing sweep, with its own confirmation, review and export gates. It covers the whole inbox, not only this capture.
 4. **Move originals to the archive** (a ticked box beside Create note, and a button on an organised capture). See [The archive move](#the-archive-move).
@@ -42,13 +42,14 @@ The inbox folders and the keep-out rules are the inbox sweep's settings (`sweepI
 | Journal | `captureJournal.ts`, `captureJournalStore.ts` | Data-only key `capture-inbox-journal`. A stage marker is written before every provider call and results are stored before the next stage (at most 50 KB per entry). Nothing is stored for a capture the guard excluded. |
 | Review | `ui/modals/CaptureReviewModal.ts`, `CaptureInboxQueueModal.ts`, `ui/components/CaptureInboxStatusBar.ts` | See above. |
 | Write | `captureWriter.ts` | The only code that writes text. Accept = one `applyNoteEdit` composite (`review: false`, the window is the gate) inserting the block and two keys; for a bare media capture it creates a companion note. |
+| Spoken tasks | `spokenTasks.ts` | Pure: open checkboxes and cue sentences in a transcript; the same list is shown, editable, in the review. |
 | Archive | `captureArchive.ts` | The only code that moves a file. Runs only on the user's choice, after Create note. |
 
 ## Invariants
 
-- **The plugin changes an original only on the user's explicit choice, and in exactly three ways:** (a) Accept inserts the block and two keys, once, by insertion only; (b) Mark as processed (and its Undo) changes the value of the plugin's own `capture-status` line; (c) after Create note, **Move originals to the archive** moves the note or companion, and the audio and images only that capture uses, out of the inbox. A move writes no text of its own (Obsidian's rename rewrites links), renames only to avoid overwriting, and never trashes. Creating the organised note for a plain capture changes nothing in the original. The block lives between `<!-- aio:capture -->` and `<!-- /aio:capture -->`; the keys are `capture-id` (a stable id, not the path) and `capture-status`. The fingerprint (note with the block and keys removed, whitespace-normalised, plus attachment sizes) is unchanged by the plugin's own write.
+- **The plugin changes an original only on the user's explicit choice, and in exactly three ways:** (a) Accept inserts the block, two keys and (for a spoken capture with tasks) the task lines below the block, in one write, once, by insertion only; (b) Mark as processed (and its Undo) changes the value of the plugin's own `capture-status` line; (c) after Create note, **Move originals to the archive** moves the note or companion, and the audio and images only that capture uses, out of the inbox. A move writes no text of its own (Obsidian's rename rewrites links), renames only to avoid overwriting, and never trashes. Creating the organised note for a plain capture changes nothing in the original. The block lives between `<!-- aio:capture -->` and `<!-- /aio:capture -->`, the task lines between `<!-- aio:capture-tasks -->` and `<!-- /aio:capture-tasks -->`; the keys are `capture-id` (a stable id, not the path) and `capture-status`. The fingerprint (note with the block, task lines and keys removed, whitespace-normalised, plus attachment sizes) is unchanged by the plugin's own write.
 - **Accept refuses and writes nothing** when the note changed since it was processed, when the sweep already read it, when the guard now excludes it, on a damaged capture section, an unclosed code fence or unreadable properties, or when the journal could not save the write-ahead marker. The check is repeated inside the atomic edit.
-- **Machine text cannot open structure in your note:** code fences, checkboxes and `#tags` are defused, and the block must be findable again after it is written.
+- **Machine text cannot open structure in your note:** code fences, checkboxes and `#tags` are defused, and the block must be findable again after it is written. The one deliberate exception is the task lines you saw in the review: real checkboxes, whose wording is itself defused (no tags, links, embeds or comments).
 - **Held captures are invisible to the sweep.** `sweepRunPolicy` adds every capture not yet accepted to the sweep's exclusions (exact paths). Until the journal has loaded the sweep refuses to run (`sweep-capture-loading`). The held set is frozen for the length of a sweep run. With the feature off `sweepRunPolicy` is exactly `sweepPolicy`.
 - **AI hand-backs are skipped.** While the hand-back review exists (`ai-workspaces` and `capture-inbox` both on), a note that `looksLikeHandback` (a level 1-3 `Handoff` heading outside code, an `aio:handoff` marker or `aio-handback: true`) is skipped with reason `handback`: no tagging call, no queue entry, and Process lists it only under hand-backs. A hand-back already queued leaves the queue on the next look. Why: Accept writes into the note, and `handbackIdOf` hashes the whole note, so the hand-back id and every item id would change and a later **Review AI hand-back** would add its decisions and questions again. The check runs after the keep-out guard (its media stays claimed) and again on the live note before any provider call. With either feature off `skipHandbacks` is false and the scan is byte-identical; turning the review off later offers the note as a capture again.
 - **No provider call without the guard**, and an in-flight call cannot be aborted: its result is discarded before it is stored if the run was cancelled or the feature was switched off.
@@ -58,6 +59,22 @@ The inbox folders and the keep-out rules are the inbox sweep's settings (`sweepI
 - **Creating a note never moves the original.** "Create note" makes a new note and links back. The move is the separate archive step; with the box unticked, Create note writes exactly what it wrote before the archive existed (pinned in `captureProductPr`).
 - **A plain capture needs no Accept** (`isPlainCapture`: a note, no audio, no image, no machine text). Create note goes from `awaiting_review` to `organised` (`unwritten`), refuses if the note changed since it was read, judges the live note with the guard, and writes only the new note. With no `capture-status` to change, its queue exit is **Remove from the queue** (journal only, undoable). Without a `capture-id` in the note, a second device that shares the vault does not know it was handled and offers it again.
 
+## Spoken tasks
+
+For a capture with audio, the review shows **Tasks heard (one per line)**, editable until Accept. It is filled, with no provider call, from the machine text: open checkboxes, and sentences that **start** with `task:`, `to do:` / `to-do:` / `todo:`, `action item:` or `remind me to` (optionally after "and", "also", "please", "can you" and the like). Ordinary speech ("I need to…") is left to the sweep. At most 20 tasks of 300 characters, each once. In a capture with audio and images, checkboxes read from an image count too. The cues depend on the transcription writing them that way; the list follows your edits of the transcript until you edit the list itself.
+
+**What Accept writes**, in the same edit as the block, directly below it (in the companion note for a bare media capture):
+
+```markdown
+<!-- aio:capture-tasks -->
+- [ ] Call the plumber
+<!-- /aio:capture-tasks -->
+```
+
+- Nothing is written for an empty list. A task the note already lists (as any checkbox) is not added, and a note that already has the region gets no second one, so a repeated or recovered write never duplicates. The tasks are saved with the write-ahead marker, and the keep-out rules judge them with the transcript before writing.
+- After Accept the lines are yours. **Create note** copies them as the capture note holds them then (a tick or an edit carries over, deleted lines stay deleted), after the transcript, and escapes the same open boxes inside the transcript so each is in the new note once. The task therefore exists in the original and in the new note until the original is archived or you tick one.
+- The sweep reads the original once Accept releases it, and proposes tasks through its own review before anything reaches Google Tasks. It never reads the new note (outside the inbox).
+
 ## The archive move
 
 Offered as **Move originals to the archive**, ticked, beside Create note, and as a button on any organised capture whose originals are still in the inbox (an unticked box, a refusal or an interruption). Archive folder: `captureArchiveFolder` under the plugin output root (default `Capture Archive`); it is a plugin-managed folder while the feature is on, so protected folders may not overlap it and it is not tagged or indexed.
@@ -66,6 +83,7 @@ Offered as **Move originals to the archive**, ticked, beside Create note, and as
 - **How:** `fileManager.renameFile`, so links follow Obsidian's "Automatically update internal links" setting (with it off, Obsidian asks). A taken name gets a numbered suffix.
 - **Refusals move nothing:** a protected note, referrer or archive folder (`capture-archive-refused`), an archive folder overlapping an inbox, or a new note the link index has not read yet (`capture-archive-not-ready`). A missing new note is `capture-changed`: originals never move without it.
 - **Interrupted:** the plan is journalled durably before the first rename. Media moves before the note, so a half-moved capture keeps claiming its audio and is never read again. Running it again records any landed move and finishes the rest (`capture-archive-failed` says how). Nothing resumes by itself at start-up.
+- **Tasks the sweep has not processed:** while the inbox sweep is on, a capture note that holds open tasks (spoken or typed) and has not been swept at its current text shows a warning, and the box is **not** ticked unless you tick it (counted again at the click). The later button carries the same warning. Run the sweep and the box is ticked again. With the sweep off there is no warning.
 - **Afterwards** the capture leaves the queue. Archived notes are outside the inbox, so **the inbox sweep no longer reads them**: run the sweep first, or leave the box unticked, when you want it to find tasks in the original.
 
 ## What reaches a provider
@@ -102,7 +120,7 @@ Shared (the sweep's): `sweepInboxFolders`, `sweepExcludedFolders`, `sweepExclude
 
 ## Known limits (deliberate)
 
-- **Not changed here (design or other surfaces):** a spoken task in a transcript stays an escaped checkbox inside the block (it is machine text; the sweep reads the note's own text); several plugin inboxes (newsletters, recordings, Kindle) still need to be pointed at the capture inbox by hand.
+- **Not changed here (design or other surfaces):** several plugin inboxes (newsletters, recordings, Kindle) still need to be pointed at the capture inbox by hand.
 - **While a sweep runs the held set is frozen**, so a capture that arrives during the run is held from the next run on. The sweep's own scope is fixed at its start, and the policy fail-closes if it does change.
 - **If the capture feature fails to start** (its journal cannot load) the sweep keeps waiting rather than read held captures; reload the plugin after fixing the cause.
 - **A line that equals the note's file name is ignored as written text, heading or not**, so a transport's repeated title does not count as the user's words. A genuine note whose only line is its own title is treated as having no text.
@@ -118,12 +136,12 @@ The plugin does not ship or depend on a transport. Options that work today: a **
 
 ## Pilot measure
 
-For a small consent-based pilot (3 to 5 people, two weeks, a dedicated folder), read the on-device "Capture inbox activity" counts (processed, accepted, skipped by you, failed). They are local counters only: no network, no telemetry, and the volunteer copies them out with the "Copy summary" button. Success: at least 70% of processed captures accepted with at most one edit; at most 5% failing non-retriably; a median decision time under 30 seconds; zero originals changed outside the block and two keys, zero files moved that the user did not choose to archive, zero writes into a protected folder, zero duplicates; no unexpected upload. A breach of the last two stops the pilot.
+For a small consent-based pilot (3 to 5 people, two weeks, a dedicated folder), read the on-device "Capture inbox activity" counts (processed, accepted, skipped by you, failed). They are local counters only: no network, no telemetry, and the volunteer copies them out with the "Copy summary" button. Success: at least 70% of processed captures accepted with at most one edit; at most 5% failing non-retriably; a median decision time under 30 seconds; zero originals changed outside the block, task lines and two keys, zero files moved that the user did not choose to archive, zero writes into a protected folder, zero duplicates; no unexpected upload. A breach of the last two stops the pilot.
 
 ## Out of scope
 
-A second Gmail label through the newsletter script (captures need their own consumer, and the newsletter's date-based retention would delete them); an in-plugin quick-capture window; deleting originals, or moving them without the user's choice; a triage board or leaf view; live transcription; any transport, phone app, mail server or share extension; automatic acceptance; our own task extraction or export; per-folder routing rules.
+A second Gmail label through the newsletter script (captures need their own consumer, and the newsletter's date-based retention would delete them); an in-plugin quick-capture window; deleting originals, or moving them without the user's choice; a triage board or leaf view; live transcription; any transport, phone app, mail server or share extension; automatic acceptance; asking a model for tasks, or our own task export; per-folder routing rules.
 
 ## Tests
 
-`captureInboxStateMachine`, `captureInboxJournal`, `captureInboxJournalStore`, `captureInboxStability`, `captureInboxMedia`, `captureInboxTextFirst`, `captureInboxBlock` (the insertions-only invariant), `captureInboxClassify`, `captureInboxPolicy`, `captureInboxTitle`, `captureInboxScanner`, `captureInboxWriter`, `captureInboxProcessor` (spies prove excluded text never reaches a provider), `captureInboxRuntime` (recovery), `captureInboxSharedSettings`, `captureInboxSweepInterop`, `captureInboxOffPath`, `captureCorrectnessTagging`, `captureCorrectnessCounts`, `guidedSetupStaleMessage`, `captureInboxSkipsHandbacks` (hand-backs skipped, the off path pinned, the id-change regression), `captureInboxUi`, `captureProductPr`, `captureProductPrReview`, `inboxSweepWizardSteps` (the sweep wizard, pinned before its steps were shared), `audioTranscriptionExtension`.
+`captureInboxStateMachine`, `captureInboxJournal`, `captureInboxJournalStore`, `captureInboxStability`, `captureInboxMedia`, `captureInboxTextFirst`, `captureInboxBlock` (the insertions-only invariant), `captureInboxClassify`, `captureInboxPolicy`, `captureInboxTitle`, `captureInboxScanner`, `captureInboxWriter`, `captureInboxProcessor` (spies prove excluded text never reaches a provider), `captureInboxRuntime` (recovery), `captureInboxSharedSettings`, `captureInboxSweepInterop`, `captureInboxOffPath`, `captureCorrectnessTagging`, `captureCorrectnessCounts`, `guidedSetupStaleMessage`, `captureInboxSkipsHandbacks` (hand-backs skipped, the off path pinned, the id-change regression), `captureInboxUi`, `captureProductPr`, `captureProductPrReview`, `captureSpokenTasks`, `inboxSweepWizardSteps` (the sweep wizard, pinned before its steps were shared), `audioTranscriptionExtension`.

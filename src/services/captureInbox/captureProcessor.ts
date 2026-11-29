@@ -166,7 +166,7 @@ export async function syncEntries(deps: CaptureDeps, scan: ScanOutcome, opts: { 
                 hard.push((j) => {
                     const live = getEntry(j, skip.id);
                     if (!live || ['processing', 'accept_pending_write', 'accepted', 'organised'].includes(live.state)) return j;
-                    return finish(bumpBucket(upsertEntry(j, { ...live, text: undefined, noteText: undefined, proposal: undefined }), 'skipped', skip.reason), skip.id, 'skipped', now, revision, skip.reason);
+                    return finish(bumpBucket(upsertEntry(j, { ...live, text: undefined, noteText: undefined, proposal: undefined, tasks: undefined }), 'skipped', skip.reason), skip.id, 'skipped', now, revision, skip.reason);
                 });
             }
             continue;
@@ -191,7 +191,7 @@ export async function syncEntries(deps: CaptureDeps, scan: ScanOutcome, opts: { 
             hard.push((j) => {
                 const live = getEntry(j, cap.id);
                 if (!live || live.state === 'processing' || live.state === 'accept_pending_write') return j;
-                return finish(bumpBucket(upsertEntry(j, { ...live, text: undefined, noteText: undefined, proposal: undefined }), 'skipped', 'attachment-missing'), cap.id, 'skipped', now, undefined, 'attachment-missing');
+                return finish(bumpBucket(upsertEntry(j, { ...live, text: undefined, noteText: undefined, proposal: undefined, tasks: undefined }), 'skipped', 'attachment-missing'), cap.id, 'skipped', now, undefined, 'attachment-missing');
             });
             continue;
         }
@@ -218,7 +218,7 @@ export async function syncEntries(deps: CaptureDeps, scan: ScanOutcome, opts: { 
             const to = reviewing || entry.needsConfirm || !stable ? 'waiting_for_stable' : 'ready';
             hard.push(unlessMoved(entry, {
                 ...entry, state: to, fingerprint: cap.fingerprint, attachments, observed: outcome.observed, needsConfirm: reviewing || entry.needsConfirm, waitReason,
-                text: undefined, noteText: undefined, proposal: undefined, taggingFailed: undefined, attempts: 0, retriable: undefined, failedStage: undefined, stage: undefined, updatedAt: now,
+                text: undefined, noteText: undefined, proposal: undefined, tasks: undefined, taggingFailed: undefined, attempts: 0, retriable: undefined, failedStage: undefined, stage: undefined, updatedAt: now,
             }));
             continue;
         }
@@ -251,7 +251,7 @@ export async function syncEntries(deps: CaptureDeps, scan: ScanOutcome, opts: { 
         hard.push((j) => {
             const live = getEntry(j, entry.id);
             if (!live || !['new', 'waiting_for_stable', 'ready', 'awaiting_review', 'failed'].includes(live.state)) return j;
-            return finish(bumpBucket(upsertEntry(j, { ...live, text: undefined, noteText: undefined, proposal: undefined }), 'skipped', 'nothing-to-process'), entry.id, 'skipped', now, revision, 'nothing-to-process');
+            return finish(bumpBucket(upsertEntry(j, { ...live, text: undefined, noteText: undefined, proposal: undefined, tasks: undefined }), 'skipped', 'nothing-to-process'), entry.id, 'skipped', now, revision, 'nothing-to-process');
         });
     }
 
@@ -537,7 +537,7 @@ async function handleFailure(deps: CaptureDeps, id: string, error: unknown): Pro
             const e = getEntry(j, id);
             if (!e) return j;
             // Nothing is persisted for a skipped capture: not the text, not a proposal.
-            return finish(bumpBucket(upsertEntry(j, { ...e, text: undefined, noteText: undefined, proposal: undefined, skipReason: error.reason }), 'skipped', error.reason), id, 'skipped', now, revision, error.reason);
+            return finish(bumpBucket(upsertEntry(j, { ...e, text: undefined, noteText: undefined, proposal: undefined, tasks: undefined, skipReason: error.reason }), 'skipped', error.reason), id, 'skipped', now, revision, error.reason);
         });
         return 'skipped';
     }

@@ -11,13 +11,17 @@ import {
     CAPTURE_BLOCK_END,
     CAPTURE_BLOCK_START,
     CAPTURE_STATUS_ACCEPTED,
+    CAPTURE_TASKS_END,
+    CAPTURE_TASKS_START,
     type CaptureAttachmentRef,
     type CaptureProposal,
     type CaptureSource,
     type InsertedSpans,
 } from './captureTypes';
+import { taskKey } from './spokenTasks';
 
 export const CAPTURE_MARKERS: BlockMarkers = { start: CAPTURE_BLOCK_START, end: CAPTURE_BLOCK_END };
+export const CAPTURE_TASK_MARKERS: BlockMarkers = { start: CAPTURE_TASKS_START, end: CAPTURE_TASKS_END };
 
 const SOURCE_LABEL: Record<CaptureSource, string> = {
     'note-text': 'note text',
@@ -54,6 +58,22 @@ export interface BlockContent {
     machineText: string;
     proposal: CaptureProposal;
     source: CaptureSource;
+    /** Spoken tasks (already cleaned by `taskTexts`): real task lines below the block */
+    tasks?: readonly string[];
+}
+
+/** The lines between the task markers as the note holds them now (ticks and edits included). */
+export function readTaskRegion(text: string): string[] {
+    const found = findMarkedBlock(text, CAPTURE_TASK_MARKERS);
+    if (!found.ok || found.value === null) return [];
+    return found.value.text.slice(CAPTURE_TASKS_START.length, -CAPTURE_TASKS_END.length).split(/\r?\n/).filter((l) => l.trim() !== '');
+}
+
+/** The task region to add, or null: none to add, already there, or the note already lists each of them. */
+function taskRegionFor(current: string, tasks: readonly string[]): string | null {
+    const have = new Set(current.split(/\r?\n/).filter((l) => /^\s*(?:[-*+]|\d+[.)])\s+\[[^\]]?\]/.test(l)).map(taskKey));
+    const fresh = tasks.filter((t) => !have.has(taskKey(t)));
+    return fresh.length === 0 ? null : [CAPTURE_TASKS_START, ...fresh.map((t) => `- [ ] ${t}`), CAPTURE_TASKS_END].join('\n');
 }
 
 /** Plain lines only: no checkboxes, no `#tags`, no `[[links]]` or embeds, so nothing is indexed, swept or pulled in twice. */
@@ -95,7 +115,11 @@ export function applyAccept(current: string, id: string, content: BlockContent):
         return readCaptureId(current) === id ? ok({ text: current, inserted: null }) : err('capture-changed');
     }
     const eol = current.includes('\r\n') ? '\r\n' : '\n';
-    const block = renderCaptureBlock(content).replaceAll('\n', eol);
+    // Task lines are added once: a region already in the note is left as it is.
+    const region = findMarkedBlock(current, CAPTURE_TASK_MARKERS);
+    if (!region.ok) return err('capture-marker-conflict');
+    const taskRegion = region.value === null ? taskRegionFor(current, content.tasks ?? []) : null;
+    const block = [renderCaptureBlock(content), taskRegion].filter((p): p is string => p !== null).join('\n\n').replaceAll('\n', eol);
     const withBlock = replaceMarkedBlock(current, block, CAPTURE_MARKERS);
     if (!withBlock.ok) return err('capture-marker-conflict');
     // `replaceMarkedBlock` adds only whitespace separators and a trailing newline.
@@ -104,17 +128,21 @@ export function applyAccept(current: string, id: string, content: BlockContent):
     // The block just written must be findable again, or the fingerprint could never ignore it.
     const written = findCaptureBlock(withKeys.value.text);
     if (!written.ok || written.value === null) return err('capture-marker-conflict');
+    const writtenTasks = findMarkedBlock(withKeys.value.text, CAPTURE_TASK_MARKERS);
+    if (!writtenTasks.ok || (taskRegion !== null && writtenTasks.value === null)) return err('capture-marker-conflict');
     return ok({
         text: withKeys.value.text,
         inserted: { separatorAdded: withBlock.value.length > current.length + block.length + 1, frontmatterCreated: withKeys.value.frontmatterCreated },
     });
 }
 
-/** Remove the plugin's insertions (block and keys). Whitespace at the tail is normalised by the fingerprint, not here. */
+/** Remove the plugin's insertions (block, task lines and keys). Whitespace at the tail is normalised by the fingerprint, not here. */
 export function stripCaptureInsertions(text: string, inserted: Pick<InsertedSpans, 'frontmatterCreated'>): string {
     let out = text;
     const block = findCaptureBlock(out);
     if (block.ok && block.value) out = out.slice(0, block.value.start) + out.slice(block.value.end);
+    const tasks = findMarkedBlock(out, CAPTURE_TASK_MARKERS);
+    if (tasks.ok && tasks.value) out = out.slice(0, tasks.value.start) + out.slice(tasks.value.end);
     return stripCaptureKeys(out, { frontmatterCreated: inserted.frontmatterCreated });
 }
 
