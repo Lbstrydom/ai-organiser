@@ -3,8 +3,11 @@
  * Private staged-file guard.
  *
  * Fails a commit that stages a private artefact: anything under `.vault-private/`,
- * `docs/plans/`, `docs/completed/`, a generated agent-index file, or any file whose
- * content contains a marker string listed in the gitignored `.vault-private/guard.json`.
+ * `docs/plans/`, `docs/completed/`, a generated agent-index file, any file whose
+ * content contains a marker string listed in the gitignored `.vault-private/guard.json`,
+ * or any file that names a real Azure resource (see `findAzureResourceNames`). That
+ * last rule also runs over the whole tracked tree in `tests/checkPrivateStaged.test.ts`,
+ * so CI enforces it without the hook.
  *
  * Opt-in by installation: the hook installed by `scripts/install-private-hook.mjs`
  * sets `AIO_PRIVATE_GUARD=1`. With that flag the script fails closed (exit 2) when the
@@ -28,6 +31,56 @@ export const DEFAULT_PATH_RULES = Object.freeze([
 	'**/agent-index*.jsonl*',
 	'agent-index*.jsonl*',
 ]);
+
+/**
+ * Resource labels that are invented examples and may appear in tracked files.
+ * Add a label here only when it names no real resource.
+ */
+export const AZURE_PLACEHOLDER_LABELS = Object.freeze([
+	'a', 'evil', 'example', 'example-apim', 'example-resource', 'foo', 'insecure', 'my-apim',
+	'my-resource', 'my-speech', 'new', 'o', 'other', 'r', 'res', 'test', 'valid', 'x',
+]);
+
+/** Domains whose first label is the name of a tenant's own resource. Domains only: safe to publish. */
+export const AZURE_RESOURCE_DOMAINS = Object.freeze([
+	// AI and API surfaces
+	'azure-api.net', 'services.ai.azure.com', 'openai.azure.com', 'openai.azure.us',
+	'cognitiveservices.azure.com', 'inference.ai.azure.com',
+	// Hosting, secrets, search, identity, registry, messaging
+	'azurewebsites.net', 'azurecontainerapps.io', 'vault.azure.net', 'search.windows.net',
+	'onmicrosoft.com', 'azurecr.io', 'servicebus.windows.net',
+	// Storage and data
+	'blob.core.windows.net', 'file.core.windows.net', 'queue.core.windows.net', 'table.core.windows.net',
+	'dfs.core.windows.net', 'database.windows.net', 'documents.azure.com', 'redis.cache.windows.net',
+]);
+const AZURE_HOST_RE = new RegExp(
+	`(?<![a-z0-9-])([a-z0-9][a-z0-9-]*)\\.(?:${AZURE_RESOURCE_DOMAINS.join('|').replaceAll('.', '\\.')})(?![a-z0-9-])`,
+	'gi',
+);
+/** A resource name written without its domain: owner, environment, then resource kind. */
+const AZURE_BARE_NAME_RE =
+	/(?<![a-z0-9-])(?:[a-z0-9]+-)+(?:dev|test|tst|qa|uat|stg|staging|prd|prod)-(?:apim|aif|aoai|openai|foundry|kv|rg)(?![a-z0-9])/i;
+
+/**
+ * Find names of real Azure resources. This repo is public, so only placeholders may appear.
+ * The rules are structural on purpose: listing the real names here would publish them.
+ * Returns line numbers and rule ids, never the matched text (CI logs are public too).
+ * @param {string} text
+ * @returns {{line: number, rule: 'azure-host'|'azure-resource-name'}[]}
+ */
+export function findAzureResourceNames(text) {
+	const found = [];
+	const lines = text.split('\n');
+	for (let i = 0; i < lines.length; i++) {
+		const hosts = [...lines[i].matchAll(AZURE_HOST_RE)];
+		if (hosts.some((m) => !AZURE_PLACEHOLDER_LABELS.includes(m[1].toLowerCase()))) {
+			found.push({ line: i + 1, rule: 'azure-host' });
+		} else if (AZURE_BARE_NAME_RE.test(lines[i])) {
+			found.push({ line: i + 1, rule: 'azure-resource-name' });
+		}
+	}
+	return found;
+}
 
 /** Convert a rule glob to an anchored regular expression. */
 export function globToRegExp(glob) {
@@ -85,13 +138,17 @@ export function checkStaged(entries, readBlob, rules = {}) {
 				break;
 			}
 		}
-		if (blocked || markers.length === 0) continue;
+		if (blocked) continue;
 		const blob = readBlob(entry);
 		if (blob == null) continue;
-		const text = (typeof blob === 'string' ? blob : blob.toString('utf8')).toLowerCase();
-		if (markers.some((m) => text.includes(m))) {
+		const text = typeof blob === 'string' ? blob : blob.toString('utf8');
+		const lower = text.toLowerCase();
+		if (markers.some((m) => lower.includes(m))) {
 			violations.push({ path, rule: 'content-marker' });
+			continue;
 		}
+		const [azure] = findAzureResourceNames(text);
+		if (azure) violations.push({ path, rule: `${azure.rule}:line ${azure.line}` });
 	}
 	return { ok: violations.length === 0, violations };
 }

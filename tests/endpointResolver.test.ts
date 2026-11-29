@@ -36,10 +36,10 @@ describe('normalizeEndpointUrl', () => {
 	// only a pasted API route is rejected, which is what the old blanket
 	// no-path rule was actually guarding against.
 	it('preserves an APIM base path and strips the trailing slash', () => {
-		expect(normalizeEndpointUrl('https://gd-ai-dev-apim.azure-api.net/foundry'))
-			.toBe('https://gd-ai-dev-apim.azure-api.net/foundry');
-		expect(normalizeEndpointUrl('https://gd-ai-dev-apim.azure-api.net/foundry/'))
-			.toBe('https://gd-ai-dev-apim.azure-api.net/foundry');
+		expect(normalizeEndpointUrl('https://example-apim.azure-api.net/foundry'))
+			.toBe('https://example-apim.azure-api.net/foundry');
+		expect(normalizeEndpointUrl('https://example-apim.azure-api.net/foundry/'))
+			.toBe('https://example-apim.azure-api.net/foundry');
 	});
 
 	it('rejects an endpoint that already contains the API path', () => {
@@ -98,11 +98,11 @@ describe('chat endpoint', () => {
 
 	it('APIM base path is carried into the deployment-qualified chat route', () => {
 		const url = getOpenAIChatEndpoint(base({
-			azureOpenAIEndpoint: 'https://gd-ai-dev-apim.azure-api.net/foundry',
+			azureOpenAIEndpoint: 'https://example-apim.azure-api.net/foundry',
 			azureRoutingMode: 'deployment-based',
 			azureDeployments: { chat: 'gpt-5.5' },
 		}));
-		expect(url).toBe('https://gd-ai-dev-apim.azure-api.net/foundry/openai/deployments/gpt-5.5/chat/completions?api-version=2025-03-01-preview');
+		expect(url).toBe('https://example-apim.azure-api.net/foundry/openai/deployments/gpt-5.5/chat/completions?api-version=2025-03-01-preview');
 	});
 
 	it('deployment-based falls back to azureGPTModel as the deployment name', () => {
@@ -131,11 +131,11 @@ describe('embeddings endpoint', () => {
 
 	it('APIM base path is carried into the deployment-qualified embeddings route', () => {
 		const url = getOpenAIEmbeddingsEndpoint(base({
-			azureOpenAIEndpoint: 'https://gd-ai-dev-apim.azure-api.net/foundry',
+			azureOpenAIEndpoint: 'https://example-apim.azure-api.net/foundry',
 			azureRoutingMode: 'deployment-based',
 			azureDeployments: { embeddings: 'text-embedding-3-large' },
 		}));
-		expect(url).toBe('https://gd-ai-dev-apim.azure-api.net/foundry/openai/deployments/text-embedding-3-large/embeddings?api-version=2025-03-01-preview');
+		expect(url).toBe('https://example-apim.azure-api.net/foundry/openai/deployments/text-embedding-3-large/embeddings?api-version=2025-03-01-preview');
 	});
 
 	it('embeddings api-version is independent of the chat pin', () => {

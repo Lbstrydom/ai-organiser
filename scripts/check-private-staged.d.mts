@@ -16,6 +16,9 @@ export interface StagedRules {
 }
 
 export declare const DEFAULT_PATH_RULES: readonly string[];
+export declare const AZURE_PLACEHOLDER_LABELS: readonly string[];
+export declare const AZURE_RESOURCE_DOMAINS: readonly string[];
+export declare function findAzureResourceNames(text: string): { line: number; rule: 'azure-host' | 'azure-resource-name' }[];
 export declare function globToRegExp(glob: string): RegExp;
 export declare function checkStaged(
 	entries: StagedEntry[],
