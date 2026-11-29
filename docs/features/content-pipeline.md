@@ -241,6 +241,8 @@ Translate note content and external sources (URLs, YouTube, PDFs, documents, aud
 
 **Patterns**: Modal reuse via config, sequential processing with error isolation, content chunking, privacy consent gating, wikilink + URL source cleanup after processing.
 
+**Cut-off replies** (a `max_tokens` / `length` stop reason, `services/adapters/truncation.ts`; both services report `truncated`): a partial translation is never written. A text chunk is halved and retried (up to 3 levels). A multimodal PDF is asked for again with the model's full output limit (`getModelOutputLimit`, 10-minute timeout); if that does not finish, the extracted text is translated in parts, and with no text the source fails with `translation-truncated`.
+
 ## Enhanced Pending Integration
 
 **Status**: ✅ Implemented (February 2026)

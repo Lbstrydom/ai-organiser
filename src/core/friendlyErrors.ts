@@ -256,6 +256,8 @@ export const GUIDANCE_CODES = [
     // Presentation
     'polish-failed',
     'polish-unavailable',
+    // Translation
+    'translation-truncated',
 ] as const;
 
 export type GuidanceCode = (typeof GUIDANCE_CODES)[number];

@@ -1710,6 +1710,7 @@ export const en: Translations = {
         transcribingForTranslation: "Transcribing audio for translation...",
         multiSourceTranslateComplete: "Translation complete",
         multiSourceTranslatePartial: "{success} of {total} sources translated successfully",
+        pdfTranslationTooLongFallback: "The PDF is too long to translate in one reply. Translating its text in parts instead.",
         pdfNotTextExtractable: "PDF contains images/scans and requires a multimodal provider (claude/gemini)",
         audioTranscriptionKeyMissing: "Audio transcription requires an OpenAI or groq API key",
         improvementFailed: "Improvement failed",
@@ -4164,6 +4165,7 @@ export const en: Translations = {
         }
     },
     guidance: {
+        "translation-truncated": { message: "The translation was too long for the model to finish, so it was not added.", nextStep: "Split the source into smaller parts and translate each one, or choose a model that allows longer replies. A PDF with selectable text saved in your vault is translated in parts." },
         "protected-path": { message: "This folder is protected, so AI Organiser did not change it.", nextStep: "To allow changes, remove the folder from protected folders in settings." },
         "output-overlap": { message: "A plugin output folder is inside a folder you chose.", nextStep: "Choose a different output folder in settings first, or protect a different folder." },
         "target-missing": { message: "The note no longer exists.", nextStep: "Open the note again and re-run the command." },

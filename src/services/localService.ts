@@ -3,6 +3,7 @@ import type { OptionName, DropReason, AdjustReason } from './llm/optionCapabilit
 import { StreamLifecycle } from './llm/streamLifecycle';
 import { consumeSseResponse } from './llm/streamConsumer';
 import { isClaudeModelId } from './adapters/modelCapabilities';
+import { isTruncatedResponse } from './adapters/truncation';
 import { abortableRequestUrl } from '../utils/abortableRequestUrl';
 import { abortableSleep } from '../utils/abortableSleep';
 import { joinPromptParts } from './prompts/promptParts';
@@ -368,7 +369,10 @@ export class LocalLLMService extends BaseLLMService implements SummarizableLLMSe
 
             const content = data.choices[0]?.message?.content || '';
             const reported = typeof data.model === 'string' && data.model.trim() ? data.model : undefined;
-            return { success: true, content, fidelity: this.buildFidelity(options, body, reported) };
+            return {
+                success: true, content, fidelity: this.buildFidelity(options, body, reported),
+                ...(isTruncatedResponse(data) ? { truncated: true } : {}),
+            };
         } catch (error) {
             const errorMessage = error instanceof Error ? error.message : 'Unknown error';
             return { success: false, error: errorMessage };

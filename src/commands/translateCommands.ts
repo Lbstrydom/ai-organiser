@@ -41,6 +41,7 @@ import { PdfService } from '../services/pdfService';
 import { DocumentExtractionService } from '../services/documentExtractionService';
 import { getYouTubeGeminiApiKey, getAudioTranscriptionApiKey } from '../services/apiKeyHelpers';
 import { translatePdfWithLLM } from '../services/pdfTranslationService';
+import { describeError, formatGuidance } from '../core/friendlyErrors';
 import {
     transcribeYouTubeWithGemini,
     summarizeYouTubeWithGemini
@@ -62,6 +63,26 @@ interface TranslatedSource {
     success: boolean;
     translation?: string;
     error?: string;
+    code?: TruncationCode;
+}
+
+type TruncationCode = 'translation-truncated';
+
+/** Thrown when a translation stays cut off; its message says what to do. */
+class TranslationTruncatedError extends Error {
+    readonly code: TruncationCode = 'translation-truncated';
+}
+
+/** The code to record on a source that failed with `error`, if it failed for length. */
+function truncationCode(error: unknown): { code?: TruncationCode } {
+    return error instanceof TranslationTruncatedError ? { code: error.code } : {};
+}
+
+/** How often a cut-off chunk is halved before the translation is given up. */
+const MAX_TRUNCATION_SPLITS = 3;
+
+function truncatedMessage(plugin: AIOrganiserPlugin): string {
+    return formatGuidance(describeError(plugin.t, 'translation-truncated'));
 }
 
 function isPdfPageLimitError(error?: string): boolean {
@@ -341,7 +362,7 @@ async function translateSelection(
 async function translateWithLLM(
     plugin: AIOrganiserPlugin,
     prompt: string
-): Promise<{ success: boolean; content?: string; error?: string }> {
+): Promise<{ success: boolean; content?: string; error?: string; truncated?: boolean }> {
     // D3: hold the foreground gate so background indexing yields during translation.
     // Status bar is owned by each command's ProgressReporter (waiting-state-ux
     // Cluster B) — no nested busy indicator here (would fight the broker).
@@ -476,7 +497,8 @@ async function handleMultiSourceTranslate(
                         title: view.file.basename,
                         date: today,
                         success: false,
-                        error: e instanceof Error ? e.message : 'Unknown error'
+                        error: e instanceof Error ? e.message : 'Unknown error',
+                        ...truncationCode(e)
                     });
                 }
                 processedCount++;
@@ -496,7 +518,8 @@ async function handleMultiSourceTranslate(
                         title: url,
                         date: today,
                         success: false,
-                        error: e instanceof Error ? e.message : 'Network error'
+                        error: e instanceof Error ? e.message : 'Network error',
+                        ...truncationCode(e)
                     });
                 }
                 processedCount++;
@@ -516,7 +539,8 @@ async function handleMultiSourceTranslate(
                         title: url,
                         date: today,
                         success: false,
-                        error: e instanceof Error ? e.message : 'Could not process video'
+                        error: e instanceof Error ? e.message : 'Could not process video',
+                        ...truncationCode(e)
                     });
                 }
                 processedCount++;
@@ -540,7 +564,8 @@ async function handleMultiSourceTranslate(
                         title: pdfTitle,
                         date: today,
                         success: false,
-                        error: e instanceof Error ? e.message : 'Unknown error'
+                        error: e instanceof Error ? e.message : 'Unknown error',
+                        ...truncationCode(e)
                     });
                 }
                 processedCount++;
@@ -563,7 +588,8 @@ async function handleMultiSourceTranslate(
                         title: docTitle,
                         date: today,
                         success: false,
-                        error: e instanceof Error ? e.message : 'Unknown error'
+                        error: e instanceof Error ? e.message : 'Unknown error',
+                        ...truncationCode(e)
                     });
                 }
                 processedCount++;
@@ -587,7 +613,8 @@ async function handleMultiSourceTranslate(
                         title: audioTitle,
                         date: today,
                         success: false,
-                        error: e instanceof Error ? e.message : 'Unknown error'
+                        error: e instanceof Error ? e.message : 'Unknown error',
+                        ...truncationCode(e)
                     });
                 }
                 processedCount++;
@@ -626,7 +653,7 @@ async function handleMultiSourceTranslate(
                         }
                     } catch (e) {
                         logger.error('Summary', 'Error translating image:', e);
-                        allSources.push({ type: 'image', url: image.path, title: imageTitle, date: today, success: false, error: e instanceof Error ? e.message : 'Unknown error' });
+                        allSources.push({ type: 'image', url: image.path, title: imageTitle, date: today, success: false, error: e instanceof Error ? e.message : 'Unknown error', ...truncationCode(e) });
                     }
                     processedCount++;
                 }
@@ -641,9 +668,37 @@ async function handleMultiSourceTranslate(
 // ─── Source Extraction + Translation Functions ──────────────────────
 
 /**
+ * Translate one chunk. A cut-off reply is never kept: the chunk is halved and each half is
+ * translated, and if that stays cut off this throws with what to do next. Null on any other failure.
+ */
+async function translateChunk(
+    plugin: AIOrganiserPlugin,
+    chunk: string,
+    options: Parameters<typeof buildTranslatePrompt>[0],
+    splitsLeft = MAX_TRUNCATION_SPLITS
+): Promise<string | null> {
+    const prompt = insertContentIntoTranslatePrompt(buildTranslatePrompt(options), chunk);
+    const response = await translateWithLLM(plugin, prompt);
+    if (!response.truncated) {
+        return response.success && response.content ? response.content : null;
+    }
+
+    const halves = splitsLeft > 0 ? chunkContent(chunk, Math.ceil(chunk.length / 2)) : [];
+    if (halves.length < 2) throw new TranslationTruncatedError(truncatedMessage(plugin));
+
+    const translated: string[] = [];
+    for (const half of halves) {
+        const part = await translateChunk(plugin, half, options, splitsLeft - 1);
+        if (!part) return null;
+        translated.push(part);
+    }
+    return translated.join('\n\n');
+}
+
+/**
  * Translate text content with chunking support
  */
-async function translateSourceContent(
+export async function translateSourceContent(
     plugin: AIOrganiserPlugin,
     text: string,
     targetLanguage: string,
@@ -658,27 +713,19 @@ async function translateSourceContent(
         const chunks = chunkContent(text, maxChars);
         const translatedChunks: string[] = [];
         for (let i = 0; i < chunks.length; i++) {
-            const promptTemplate = buildTranslatePrompt({
+            const translated = await translateChunk(plugin, chunks[i], {
                 targetLanguage, sourceType, sourceTitle,
                 chunkIndex: i + 1,
                 chunkTotal: chunks.length,
             });
-            const prompt = insertContentIntoTranslatePrompt(promptTemplate, chunks[i]);
-            const response = await translateWithLLM(plugin, prompt);
-            if (response.success && response.content) {
-                translatedChunks.push(response.content);
-            } else {
-                // If any chunk fails, return null
-                return null;
-            }
+            // If any chunk fails, return null
+            if (!translated) return null;
+            translatedChunks.push(translated);
         }
         return translatedChunks.join('\n\n');
     }
 
-    const promptTemplate = buildTranslatePrompt({ targetLanguage, sourceType, sourceTitle });
-    const prompt = insertContentIntoTranslatePrompt(promptTemplate, text);
-    const response = await translateWithLLM(plugin, prompt);
-    return response.success && response.content ? response.content : null;
+    return translateChunk(plugin, text, { targetLanguage, sourceType, sourceTitle });
 }
 
 /**
@@ -882,7 +929,7 @@ async function extractAndTranslateYouTube(
 /**
  * Extract PDF content and translate (two-tier: text extraction → multimodal fallback)
  */
-async function extractAndTranslatePdf(
+export async function extractAndTranslatePdf(
     plugin: AIOrganiserPlugin,
     pdfService: PdfService,
     pdfPath: string,
@@ -982,7 +1029,8 @@ async function extractAndTranslatePdf(
 
     const response = await translatePdfWithLLM(plugin, pdfResult.content, prompt);
 
-    if ((!response.success || !response.content) && isPdfPageLimitError(response.error)) {
+    const cutOff = response.code === 'translation-truncated';
+    if ((!response.success || !response.content) && (cutOff || isPdfPageLimitError(response.error))) {
         const documentService = new DocumentExtractionService(plugin.app);
         let fallbackText: string | null = null;
 
@@ -1008,8 +1056,11 @@ async function extractAndTranslatePdf(
             }
         }
 
-        if (fallbackText) {
-            new Notice('PDF exceeds multimodal page limit. Falling back to text extraction and chunked translation.', 5000);
+        // A cut-off scan may hold a few stray characters of text; those are not the document.
+        if (fallbackText && (!cutOff || fallbackText.trim().length > 50)) {
+            new Notice(cutOff
+                ? plugin.t.messages.pdfTranslationTooLongFallback
+                : 'PDF exceeds multimodal page limit. Falling back to text extraction and chunked translation.', 5000);
             const translated = await translateSourceContent(
                 plugin,
                 fallbackText,
@@ -1038,7 +1089,10 @@ async function extractAndTranslatePdf(
         date: today,
         success: response.success && !!response.content,
         translation: response.content || undefined,
-        error: response.success ? undefined : (response.error || 'Failed to translate PDF via multimodal')
+        error: response.success
+            ? undefined
+            : cutOff ? truncatedMessage(plugin) : (response.error || 'Failed to translate PDF via multimodal'),
+        code: response.code
     };
 }
 
@@ -1401,5 +1455,10 @@ async function assembleTranslatedOutput(
                 .replace('{total}', String(totalCount)),
             5000
         );
+        // A source left out for length needs the user to act, so name it.
+        const tooLong = allSources.filter(s => s.code === 'translation-truncated');
+        if (tooLong.length > 0) {
+            new Notice(`${tooLong.map(s => s.title).join(', ')}: ${truncatedMessage(plugin)}`, 10000);
+        }
     }
 }

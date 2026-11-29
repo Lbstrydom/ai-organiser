@@ -4,6 +4,45 @@ import { PdfContent } from './pdfService';
 import { isAzureMode } from './azure/endpointResolver';
 import { getAzureApiKey, resolveEndpoint } from './apiKeyHelpers';
 import { azureCapabilityModel, effectiveAzureClaudeDeployment } from './azure/azureModelSync';
+import { getModelOutputLimit } from './tokenLimits';
+import { logger } from '../utils/logger';
+import { REQUEST_TIMEOUT_ERROR } from './baseService';
+import type { ContentPart } from './adapters/types';
+import type { MultimodalOptions, MultimodalResult } from './types';
+
+/** The output budget of the first request; enough for a short PDF. */
+const FIRST_PASS_TOKENS = 4096;
+/** A reply at the model's full output limit takes minutes, far past the ordinary summarize timeout. */
+const FULL_LENGTH_TIMEOUT_MS = 10 * 60 * 1000;
+
+export interface PdfTranslationResult {
+    success: boolean;
+    content?: string;
+    error?: string;
+    /** Set when the translation is too long to finish in one reply. No partial text is returned. */
+    code?: 'translation-truncated';
+}
+
+/**
+ * Ask for the translation; if the reply is cut off, ask once more with the model's full output
+ * limit. A cut-off reply is never returned as a translation. A second request that is cut off
+ * or runs out of time is a length failure; any other failure of it is returned as it is.
+ */
+async function translateInFull(
+    service: { sendMultimodal(parts: ContentPart[], options?: MultimodalOptions): Promise<MultimodalResult> },
+    parts: ContentPart[],
+    outputLimit: number,
+): Promise<PdfTranslationResult> {
+    const first = await service.sendMultimodal(parts, { maxTokens: FIRST_PASS_TOKENS });
+    if (!first.truncated) return first;
+
+    if (outputLimit > (first.outputBudget ?? FIRST_PASS_TOKENS)) {
+        const full = await service.sendMultimodal(parts, { maxTokens: outputLimit, timeoutMs: FULL_LENGTH_TIMEOUT_MS });
+        if (!full.truncated && full.error !== REQUEST_TIMEOUT_ERROR) return full;
+        logger.warn('LLM', 'PDF translation did not complete at the full output limit:', full.error ?? 'truncated');
+    }
+    return { success: false, code: 'translation-truncated', error: 'PDF translation was cut off at the model output limit' };
+}
 
 export interface PdfProviderConfig {
     provider: 'claude' | 'gemini' | 'azure-claude';
@@ -155,7 +194,7 @@ export async function translatePdfWithLLM(
     plugin: AIOrganiserPlugin,
     pdfContent: PdfContent,
     prompt: string
-): Promise<{ success: boolean; content?: string; error?: string }> {
+): Promise<PdfTranslationResult> {
     try {
         const pdfConfig = await getPdfProviderConfig(plugin);
 
@@ -168,16 +207,16 @@ export async function translatePdfWithLLM(
 
         // Create a cloud service with the PDF provider config
         const { CloudLLMService } = await import('./cloudService');
+        const parts: ContentPart[] = [
+            { type: 'document', data: pdfContent.base64Data, mediaType: 'application/pdf' },
+            { type: 'text', text: prompt }
+        ];
+        const outputLimit = getModelOutputLimit(pdfConfig.provider, pdfConfig.capabilityModel || pdfConfig.model);
 
         // If main provider matches PDF provider, use existing service
         if (pdfUsesMainService(plugin.settings, pdfConfig)) {
             const cloudService = plugin.llmService as InstanceType<typeof CloudLLMService>;
-            const parts = [
-                { type: 'document' as const, data: pdfContent.base64Data, mediaType: 'application/pdf' },
-                { type: 'text' as const, text: prompt }
-            ];
-            const response = await cloudService.sendMultimodal(parts, { maxTokens: 4096 });
-            return response;
+            return await translateInFull(cloudService, parts, outputLimit);
         }
 
         // Create temporary service with PDF provider config. Azure-claude uses
@@ -200,11 +239,7 @@ export async function translatePdfWithLLM(
         }, plugin.app);
 
         try {
-            const parts = [
-                { type: 'document' as const, data: pdfContent.base64Data, mediaType: 'application/pdf' },
-                { type: 'text' as const, text: prompt }
-            ];
-            return await pdfCloudService.sendMultimodal(parts, { maxTokens: 4096 });
+            return await translateInFull(pdfCloudService, parts, outputLimit);
         } finally {
             // Dispose the temp service so any in-flight request timeout is cleared
             // and aborted (H13/M5) — it is not the long-lived plugin.llmService.

@@ -6,6 +6,9 @@ import { isClaudeModelId } from './adapters/modelCapabilities';
 import { App, Platform } from 'obsidian';
 import { logger } from '../utils/logger';
 
+/** The error text of a request that ran past its timeout. */
+export const REQUEST_TIMEOUT_ERROR = 'Request timeout';
+
 /**
  * Base class for LLM service implementations
  * Provides common functionality for tag analysis and request handling
@@ -61,7 +64,7 @@ export abstract class BaseLLMService {
     protected async requestWithTimeout<T>(request: Promise<T>, timeoutMs: number): Promise<T> {
         let timeoutId: number | null = null;
         const timeoutPromise = new Promise<never>((_, reject) => {
-            timeoutId = window.setTimeout(() => reject(new Error('Request timeout')), timeoutMs);
+            timeoutId = window.setTimeout(() => reject(new Error(REQUEST_TIMEOUT_ERROR)), timeoutMs);
         });
 
         try {

@@ -180,6 +180,26 @@ export interface SummarizeResult {
     content?: string;
     error?: string;
     fidelity?: Fidelity;
+    /** The reply stopped because it ran out of room: `content`, if any, is only the start. */
+    truncated?: boolean;
+}
+
+/** Per-call options of a multimodal request. */
+export interface MultimodalOptions {
+    maxTokens?: number;
+    /** Overrides the summarize timeout for this request. */
+    timeoutMs?: number;
+}
+
+/** The result of a multimodal request. */
+export interface MultimodalResult {
+    success: boolean;
+    content?: string;
+    error?: string;
+    /** The reply stopped because it ran out of room: `content`, if any, is only the start. */
+    truncated?: boolean;
+    /** The output budget that was sent, reported with `truncated` (an adapter may raise the requested one). */
+    outputBudget?: number;
 }
 
 /**
@@ -215,8 +235,8 @@ export interface MultimodalLLMService extends SummarizableLLMService {
      */
     sendMultimodal(
         parts: ContentPart[],
-        options?: { maxTokens?: number }
-    ): Promise<{ success: boolean; content?: string; error?: string }>;
+        options?: MultimodalOptions
+    ): Promise<MultimodalResult>;
 
     /**
      * Query the provider's multimodal capability level

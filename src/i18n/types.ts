@@ -1691,6 +1691,7 @@ export interface Translations {
         transcribingForTranslation: string;
         multiSourceTranslateComplete: string;
         multiSourceTranslatePartial: string;
+        pdfTranslationTooLongFallback: string;
         pdfNotTextExtractable: string;
         audioTranscriptionKeyMissing: string;
         improvementFailed: string;

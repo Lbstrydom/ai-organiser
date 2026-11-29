@@ -1,5 +1,6 @@
 import { openaiUsesMaxCompletionTokens, openaiUsesReasoningParams } from './adapters/modelCapabilities';
-import { LLMResponse, LLMServiceConfig, ConnectionTestResult, ConnectionTestError, MultimodalLLMService, SummarizeOptions, SummarizeResult, StreamSummarizeResult, Fidelity, GenerateTagsOptions, LanguageCode } from './types';
+import { LLMResponse, LLMServiceConfig, ConnectionTestResult, ConnectionTestError, MultimodalLLMService, SummarizeOptions, SummarizeResult, StreamSummarizeResult, Fidelity, GenerateTagsOptions, LanguageCode, MultimodalOptions, MultimodalResult } from './types';
+import { isTruncatedResponse, TruncatedOutputError } from './adapters/truncation';
 import { getOptionCapabilities, type OptionName, type DropReason, type AdjustReason } from './llm/optionCapabilities';
 import { requestedModelName, withModelGuidance } from './modelNames/modelNotFound';
 import { BaseLLMService } from './baseService';
@@ -645,11 +646,11 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
     async summarizeText(prompt: string, options?: SummarizeOptions): Promise<SummarizeResult> {
         this.noteCall(options?.label ?? 'chat');
         try {
-            const { content, fidelity } = await this.sendSummarizeRequest(prompt, options);
-            return { success: true, content, fidelity };
+            const { content, fidelity, truncated } = await this.sendSummarizeRequest(prompt, options);
+            return { success: true, content, fidelity, ...(truncated ? { truncated } : {}) };
         } catch (error) {
             const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-            return { success: false, error: errorMessage };
+            return { success: false, error: errorMessage, ...(error instanceof TruncatedOutputError ? { truncated: true } : {}) };
         }
     }
 
@@ -659,7 +660,7 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
      * @returns Promise resolving to the response content
      */
     /** Parse the raw text from a successful summarize response, throwing on empty/malformed content. */
-    private parseSummarizeResponseText(responseText: string, label: string): { content: string; reportedModel?: string } {
+    private parseSummarizeResponseText(responseText: string, label: string): { content: string; reportedModel?: string; truncated?: boolean } {
         const data = JSON.parse(responseText);
         this.logResponseUsage(label, data);
         logger.debug('LLM', 'Summarize response keys:', data && typeof data === 'object' && !Array.isArray(data) ? Object.keys(data) : typeof data);
@@ -670,7 +671,11 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
         if (content) {
             // llm-option-fidelity D1: the id the response carries, kept apart from the id requested.
             const reported = data && typeof data === 'object' && !Array.isArray(data) ? (data as Record<string, unknown>).model : undefined;
-            return { content, ...(typeof reported === 'string' && reported.trim() ? { reportedModel: reported } : {}) };
+            return {
+                content,
+                ...(typeof reported === 'string' && reported.trim() ? { reportedModel: reported } : {}),
+                ...(isTruncatedResponse(data) ? { truncated: true } : {}),
+            };
         }
         // No content — classify why and throw a useful error. (Phase 1B F9)
         const stopReason = data.stop_reason ?? data.choices?.[0]?.finish_reason;
@@ -686,12 +691,12 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
         const responseKeys = typeof data === 'object' && !Array.isArray(data) ? Object.keys(data) : typeof data;
         const blocks = Array.isArray(data.content) ? data.content as Array<{ type?: string }> : [];
         const blockTypes = blocks.map((b) => b?.type).filter((t): t is string => !!t);
-        if (stopReason === 'length' || stopReason === 'max_tokens') {
+        if (isTruncatedResponse(data)) {
             const thinkingOnly = blockTypes.length > 0 && blockTypes.every((t) => t === 'thinking');
             logger.warn('LLM', 'Model output truncated at max_tokens with no visible text.', {
                 stopReason, blockTypes, thinkingOnly, choices0: choices0Str,
             });
-            return new Error(thinkingOnly
+            return new TruncatedOutputError(thinkingOnly
                 ? 'Model exhausted token budget on reasoning before producing output. Try a non-reasoning model for this task, or shorten the input.'
                 : 'Model output truncated — the response exceeded the token limit. Try a shorter input.');
         }
@@ -714,7 +719,7 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
         return { url: this.adapter.getEndpoint(), headers: this.adapter.getHeaders(), body };
     }
 
-    private async sendSummarizeRequest(prompt: string, options?: SummarizeOptions): Promise<{ content: string; fidelity: Fidelity }> {
+    private async sendSummarizeRequest(prompt: string, options?: SummarizeOptions): Promise<{ content: string; fidelity: Fidelity; truncated?: boolean }> {
         const validationError = this.validateCloudConfig();
         if (validationError) throw new Error(validationError);
 
@@ -764,7 +769,11 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
         const responseText = response.text;
         try {
             const parsed = this.parseSummarizeResponseText(responseText, options?.label ?? 'chat');
-            return { content: parsed.content, fidelity: this.buildFidelity(options, requestBody, parsed.reportedModel) };
+            return {
+                content: parsed.content,
+                fidelity: this.buildFidelity(options, requestBody, parsed.reportedModel),
+                truncated: parsed.truncated,
+            };
         } catch (error) {
             if (error instanceof Error) throw error;
             throw new Error(`Failed to parse response: ${responseText.substring(0, 100)}...`);
@@ -1017,13 +1026,13 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
      * Send multimodal content (text, images, documents) to the LLM
      * Unified method that replaces analyzeImage, summarizePdf, and analyzeMultipleContent
      * @param parts - Array of content parts (text, image, or document)
-     * @param options - Optional configuration including maxTokens
-     * @returns Promise resolving to LLM response
+     * @param options - Optional configuration including maxTokens and a request timeout
+     * @returns Promise resolving to LLM response. `truncated` marks a reply that ran out of room.
      */
     async sendMultimodal(
         parts: ContentPart[],
-        options?: { maxTokens?: number }
-    ): Promise<{ success: boolean; content?: string; error?: string }> {
+        options?: MultimodalOptions
+    ): Promise<MultimodalResult> {
         try {
             const validationError = this.validateCloudConfig();
             if (validationError) {
@@ -1057,7 +1066,7 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
                 body: JSON.stringify(requestBody),
                 throw: false,
             };
-            const timeoutMs = this.getSummarizeTimeoutMs(); // configurable summarize timeout for multimodal
+            const timeoutMs = options?.timeoutMs ?? this.getSummarizeTimeoutMs(); // configurable summarize timeout for multimodal
 
             // Non-Azure: the existing single call (byte-identical). Azure: paced +
             // retried + conservative >TPM fail-fast (PDF is the high-TPM workload).
@@ -1086,12 +1095,16 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
             const data = JSON.parse(response.text);
             this.logResponseUsage('multimodal', data);
             const content = this.adapter.parseResponseContent(data);
+            const sent: unknown = requestBody.max_tokens ?? requestBody.max_completion_tokens;
+            const cutOff = isTruncatedResponse(data)
+                ? { truncated: true, ...(typeof sent === 'number' ? { outputBudget: sent } : {}) }
+                : {};
 
             if (!content) {
-                throw new Error('No content found in response');
+                return { success: false, error: 'No content found in response', ...cutOff };
             }
 
-            return { success: true, content };
+            return { success: true, content, ...cutOff };
 
         } catch (error) {
             const errorMessage = error instanceof Error ? error.message : 'Unknown error';
