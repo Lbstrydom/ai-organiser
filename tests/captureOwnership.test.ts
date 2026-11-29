@@ -8,7 +8,7 @@ import { applyAccept, computeFingerprint, normaliseForFingerprint, stripCaptureI
 import { readCaptureId, readCaptureStatus, setCaptureKeys, setCaptureStatus } from '../src/services/captureInbox/frontmatterKey';
 import { acceptCapture, createOrganisedNote, type JournalAccess, type WriterDeps, type WriterPort } from '../src/services/captureInbox/captureWriter';
 import { taskReach } from '../src/services/captureInbox/captureTaskReach';
-import { planSources, usableText } from '../src/services/captureInbox/textFirst';
+import { planSources, usableText, userText } from '../src/services/captureInbox/textFirst';
 import { getEntry, upsertEntry } from '../src/services/captureInbox/captureJournal';
 import { ok, err } from '../src/core/result';
 import { emptyJournal, type CaptureConfig, type CaptureEntry, type CaptureJournal } from '../src/services/captureInbox/captureTypes';
@@ -40,6 +40,12 @@ describe('a task section the user left', () => {
   it('stays the user\'s after a refused write left a record behind', async () => {
     const stale = { frontmatterCreated: false, tasksCreated: true };
     expect(normaliseForFingerprint(stripCaptureInsertions(HAND, stale))).toBe(normaliseForFingerprint(HAND));
+  });
+
+  it('is not taken out of the user\'s text on a record alone', () => {
+    const stale = { tasksCreated: true };
+    expect(userText(SECTION, 'Memo.md', stale)).toBe(SECTION);
+    expect(userText(HAND, 'Memo.md', stale)).toContain(SECTION);
   });
 
   it('while the section Accept wrote is the plugin\'s, and strips back exactly', () => {
@@ -136,6 +142,24 @@ describe('the status line', () => {
   it('repeating a status leaves every byte as it is', () => {
     expect(setCaptureStatus(note('processed'), 'processed')).toEqual(ok(note('processed')));
     expect(props(note('processed')).description).toBe('first capture-status: accepted-text last');
+  });
+
+  it.each([
+    'meta: &meta\n  self: *meta',
+    'meta: &m {self: *m}',
+    'a: &x [1, 2]\nb: *x\nwhen: 2026-05-01\nnested:\n  deep: {k: v}',
+  ])('keeps recursive, shared and nested values and returns a result: %s', (other) => {
+    const text = `---\n${other}\ncapture-status: accepted-text\n---\nbody\n`;
+    expect(setCaptureStatus(text, 'processed')).toEqual(ok(text.replace('capture-status: accepted-text', 'capture-status: processed')));
+  });
+
+  it('finds the real property after any number of look-alike lines, without trying each', () => {
+    const noise = 'capture-status: accepted-text\n'.repeat(5000);
+    const text = `---\ndescription: "x\n${noise}y"\ncapture-status: accepted-text\n---\n`;
+    const started = performance.now();
+    const r = setCaptureStatus(text, 'processed');
+    expect(performance.now() - started).toBeLessThan(1500);
+    expect(r.ok && r.value.endsWith('y"\ncapture-status: processed\n---\n')).toBe(true);
   });
 
   it('refuses when there is no such root property, or only text that looks like it', () => {

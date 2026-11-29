@@ -124,8 +124,23 @@ export function readCaptureStatus(text: string): string | null {
 /** A line that can be the root `capture-status` key: at the margin, the exact name, then a colon and a space or the end. */
 const STATUS_LINE = new RegExp(`^${CAPTURE_STATUS_KEY}:(?=[ \\t]|$)`);
 
-/** Every property but the status, as one comparable string (names, order and values). */
-const otherProperties = (properties: Record<string, unknown>): string => JSON.stringify(Object.entries(properties).filter(([name]) => name !== CAPTURE_STATUS_KEY));
+/**
+ * Every property but the status, as one comparable string (names, order and values). Written as YAML, which also writes
+ * the recursive and shared aliases that frontmatter may hold.
+ */
+const otherProperties = (properties: Record<string, unknown>): string => yaml.dump(Object.entries(properties).filter(([name]) => name !== CAPTURE_STATUS_KEY));
+
+/** False also when the values cannot be compared: nothing is written on a doubt. */
+function sameOthers(before: Record<string, unknown>, after: Record<string, unknown>): boolean {
+    try {
+        return otherProperties(after) === otherProperties(before);
+    } catch {
+        return false;
+    }
+}
+
+/** How many look-alike lines are tried, from the last: each try parses the frontmatter again. */
+const MAX_STATUS_CANDIDATES = 10;
 
 /**
  * Change the value of the root `capture-status` property in the frontmatter and nothing else (same line, same ending).
@@ -148,9 +163,11 @@ export function setCaptureStatus(text: string, status: string): Result<string> {
     const lines = body.match(/[^\n]*\n|[^\n]+$/g) ?? [];
     // A line that merely looks like the key (inside a quoted value over several lines) is told apart by what rewriting it
     // does: only the real property changes the status and leaves every other value as it was.
-    for (const [index, line] of lines.entries()) {
+    const candidates = lines.flatMap((line, index) => (STATUS_LINE.test(line.replace(/\r?\n$/, '')) ? [index] : []));
+    // From the last: the plugin appends its keys at the end of the block.
+    for (const index of candidates.reverse().slice(0, MAX_STATUS_CANDIDATES)) {
+        const line = lines[index];
         const bare = line.replace(/\r?\n$/, '');
-        if (!STATUS_LINE.test(bare)) continue;
         // Only the value is replaced: an inline comment or spacing the user added after it stays.
         const parts = /^(capture-status:)([ \t]*)("[^"]*"|'[^']*'|[^\s#]+)?(.*)$/.exec(bare);
         if (!parts) continue;
@@ -160,7 +177,7 @@ export function setCaptureStatus(text: string, status: string): Result<string> {
         const rewritten = `${key}${gap === '' ? ' ' : gap}${scalar(status)}${tail}${line.slice(bare.length)}`;
         const candidate = lines.map((l, i) => (i === index ? rewritten : l)).join('');
         const after = parse(candidate);
-        if (after?.[CAPTURE_STATUS_KEY] !== status || otherProperties(after) !== otherProperties(before)) continue;
+        if (after?.[CAPTURE_STATUS_KEY] !== status || !sameOthers(before, after)) continue;
         return ok(text.slice(0, region.bodyStart) + candidate + text.slice(region.closerStart));
     }
     return err('capture-status-missing');

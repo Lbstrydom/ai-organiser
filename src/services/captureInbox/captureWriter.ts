@@ -301,7 +301,7 @@ const basenameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 
  */
 export function organisedBody(entry: CaptureEntry, liveNote?: string, tasks?: { lines: readonly string[]; trackedIn: string }): string {
     // The user's text is copied from the note itself as it is NOW (the held copy is only the review preview: it is cut at the held limit and an older build stored it stripped).
-    const mine = liveNote !== undefined ? userText(liveNote, basenameOf(entry.id), ownsTaskRegion(liveNote, entry.inserted)) : entry.noteText;
+    const mine = liveNote !== undefined ? userText(liveNote, basenameOf(entry.id), entry.inserted) : entry.noteText;
     // The user's text is joined as it is; only the machine text is tidied.
     const machine = entry.text?.trim().split('\n').map((l) => l.replace(LIST_BOX, (_box, lead: string, mark: string) => (mark === ' ' ? `${lead}\\[ ]` : `${lead}[${mark}]`))).join('\n');
     const bullets = (tasks?.lines ?? []).map((l) => l.replace(/^(\s*(?:[-*+]|\d+[.)])\s+)\[[^\]]?\]\s*/, '$1'));

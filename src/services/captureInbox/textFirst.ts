@@ -5,7 +5,8 @@
  */
 import { findMarkedBlock } from '../../utils/ownedBlock';
 import { CAPTURE_BLOCK_END, CAPTURE_BLOCK_START, CAPTURE_TASKS_END, CAPTURE_TASKS_START } from './captureTypes';
-import type { CaptureSource, SkipReason } from './captureTypes';
+import type { CaptureSource, InsertedSpans, SkipReason } from './captureTypes';
+import { ownsTaskRegion } from './enrichmentBlock';
 
 const FRONTMATTER = /^---[ \t]*\r?\n(?:[\s\S]*?\r?\n)?(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/;
 /** A run of letters or digits is a word; each Han, Hiragana or Katakana character counts as one (no spaces in those scripts). */
@@ -31,7 +32,9 @@ function stripNoise(text: string): string {
  * it. Found by the shared owned-block grammar. Marker text in a sentence or a code fence, damaged markers and a task
  * section the user left stay: they cannot be shown to be the plugin's.
  */
-function withoutPluginBlocks(body: string, ownTasks: boolean): string {
+function withoutPluginBlocks(body: string, inserted?: Pick<InsertedSpans, 'tasksCreated'>): string {
+    // The one ownership rule, judged on the note as it is: a record AND the block it was written with.
+    const ownTasks = ownsTaskRegion(body, inserted);
     let text = body;
     const owned = [[CAPTURE_BLOCK_START, CAPTURE_BLOCK_END], ...(ownTasks ? [[CAPTURE_TASKS_START, CAPTURE_TASKS_END]] : [])];
     for (const [start, end] of owned) {
@@ -48,8 +51,8 @@ const squash = (s: string): string => s.replace(/\s+/g, ' ').trim().toLowerCase(
  * merely repeats the file name) and the blank lines around it. Links, URLs, dates, clock times, indentation and line endings stay. This is the text that is shown, held and copied
  * into a note; it is never fed to a prompt or a word count (use {@link usableText} for those).
  */
-export function userText(body: string, fileName: string, ownTasks = false): string {
-    const text = withoutPluginBlocks(body.replace(FRONTMATTER, ''), ownTasks);
+export function userText(body: string, fileName: string, inserted?: Pick<InsertedSpans, 'tasksCreated'>): string {
+    const text = withoutPluginBlocks(body.replace(FRONTMATTER, ''), inserted);
     // Only a HEADING that repeats the file name goes (a transport adds it); every other line, its indentation and its line endings stay as typed.
     // Compared exactly (case and spacing aside): a heading that differs in a date or a link is the user's own words.
     const nameKey = squash(fileName.replace(/\.[^.]+$/, ''));
@@ -80,7 +83,7 @@ export function usableText(body: string, fileName: string): string {
 
 function ownText(body: string, fileName: string, keep: (line: string) => string): string {
     // Words are counted before Accept, when no task section is the plugin's yet.
-    const text = withoutPluginBlocks(body.slice(0, MAX_SCAN_CHARS).replace(FRONTMATTER, ''), false);
+    const text = withoutPluginBlocks(body.slice(0, MAX_SCAN_CHARS).replace(FRONTMATTER, ''));
     const nameKey = squash(stripNoise(fileName.replace(/\.[^.]+$/, '')));
     return text
         .split(/\r?\n/)

@@ -67,7 +67,7 @@ describe('the second insertion', () => {
     expect(applyAccept(first.value.text, 'uid', content)).toEqual(ok({ text: first.value.text, inserted: null }));
     expect(normaliseForFingerprint(stripCaptureInsertions(first.value.text, first.value.inserted!))).toBe(normaliseForFingerprint(src));
     // the section Accept wrote leaves the user's text only when the plugin is known to have written it
-    expect(userText(first.value.text, 'n.md', true)).toBe('My caption\n![[a.m4a]]');
+    expect(userText(first.value.text, 'n.md', first.value.inserted!)).toBe('My caption\n![[a.m4a]]');
     expect(userText(first.value.text, 'n.md')).toContain('- [ ] Call the plumber');
   });
 
