@@ -5,7 +5,7 @@
  */
 import { vi, describe, it, expect, afterEach } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, existsSync, realpathSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, existsSync, realpathSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
@@ -14,6 +14,8 @@ import {
 	parseRawDiff,
 	run,
 	DEFAULT_PATH_RULES,
+	findAzureResourceNames,
+	AZURE_RESOURCE_DOMAINS,
 } from '../scripts/check-private-staged.mjs';
 import { buildHookScript, planInstall, installHook, resolveHooksDir, HOOK_MARKER } from '../scripts/install-private-hook.mjs';
 
@@ -24,6 +26,54 @@ const noBlob = () => null;
 
 // These tests spawn git and node child processes; under full-suite load the 5 s default is too tight.
 vi.setConfig({ testTimeout: 30_000 });
+
+describe('Azure resource names (public repo)', () => {
+	// Assembled at run time so this file does not trip the rule it tests.
+	const label = ['acme', 'dev', 'apim'].join('-');
+
+	it('flags a real-looking host on every resource domain (positive controls)', () => {
+		expect(AZURE_RESOURCE_DOMAINS).toEqual(expect.arrayContaining([
+			'azure-api.net', 'services.ai.azure.com', 'openai.azure.com', 'cognitiveservices.azure.com',
+		]));
+		for (const domain of AZURE_RESOURCE_DOMAINS) {
+			const host = ['contoso-hub', domain].join('.');
+			expect(findAzureResourceNames(`first line\nurl: https://${host}/path`), domain)
+				.toEqual([{ line: 2, rule: 'azure-host' }]);
+		}
+	});
+
+	it('flags a resource name written without its domain', () => {
+		expect(findAzureResourceNames(`resource "${label}"`)).toEqual([{ line: 1, rule: 'azure-resource-name' }]);
+	});
+
+	it('passes placeholders and generic forms (negative control)', () => {
+		const text = [
+			'https://example-apim.azure-api.net/foundry',
+			'https://my-resource.openai.azure.com',
+			'https://<resource>.cognitiveservices.azure.com',
+			'*.services.ai.azure.com',
+			'branch switch-to-apim',
+		].join('\n');
+		expect(findAzureResourceNames(text)).toEqual([]);
+	});
+
+	it('blocks a staged file with no markers configured, without echoing the name', () => {
+		const res = checkStaged([{ status: 'A', path: 'notes.md' }], () => `https://${label}.azure-api.net`);
+		expect(res).toEqual({ ok: false, violations: [{ path: 'notes.md', rule: 'azure-host:line 1' }] });
+	});
+
+	it('finds none in any tracked file', () => {
+		const root = resolve(__dirname, '..');
+		const listed = spawnSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+		expect(listed.status).toBe(0);
+		const files = listed.stdout.split('\0').filter(Boolean);
+		expect(files).toContain('status.md');
+		const hits = files
+			.filter((f) => existsSync(join(root, f)) && statSync(join(root, f)).isFile())
+			.flatMap((f) => findAzureResourceNames(readFileSync(join(root, f), 'utf8')).map((h) => `${f}:${h.line} ${h.rule}`));
+		expect(hits, 'replace real Azure names with a placeholder such as example-resource').toEqual([]);
+	});
+});
 
 describe('globToRegExp', () => {
 	it('treats ** as crossing folders and * as staying in one', () => {

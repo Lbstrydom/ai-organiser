@@ -210,7 +210,7 @@ Type-check clean. `npx vitest run`: 379 files / 6755 tests passed (3 new), 2/3 s
 Two independent, generic (non-tenant-specific) features requested in the same field session.
 
 ### Azure config export/import
-A team sharing one Azure resource had been syncing config field-by-field over chat (endpoint values, routing mode, deployment names) — slow and error-prone (this is exactly how the earlier `gd-ai-dev-aif.openai.azure.com` endpoint mix-up happened). Added a generic settings snapshot mechanism, not a Wärtsilä-specific one — any team on a shared Azure resource has the same problem.
+A team sharing one Azure resource had been syncing config field-by-field over chat (endpoint values, routing mode, deployment names) — slow and error-prone (this is exactly how the earlier `example-resource.openai.azure.com` endpoint mix-up happened). Added a generic settings snapshot mechanism, not a Wärtsilä-specific one — any team on a shared Azure resource has the same problem.
 
 - **[src/services/azure/azureConfigTransfer.ts](src/services/azure/azureConfigTransfer.ts)** (new) — `buildAzureConfigExport()`/`applyAzureConfigImport()`. Pure functions; export excludes `azureApiKey` and everything in SecretStorage by construction (the export shape simply has no field for it) — each person still enters their own key. Import type-checks every field from untrusted pasted JSON and skips anything malformed rather than throwing or coercing, mirroring the existing defensive style in `endpointResolver.ts`'s `capabilityDeployment`.
 - **[src/ui/modals/AzureConfigImportModal.ts](src/ui/modals/AzureConfigImportModal.ts)** (new) — paste-in target, standard modal lifecycle.
@@ -399,7 +399,7 @@ A happy-path re-run would have proven nothing: "green with the capability set" i
 Phase 2 shows a stale legacy value cannot break embeddings; phase 3 shows the capability field is genuinely consulted rather than inert. Chat stayed green throughout — a different deployment on a different route, correctly unaffected. This matches the `the per-capability deployment SSOT wins over the legacy field` unit assertion in `tests/endpointResolver.test.ts`, now confirmed against the real APIM endpoint.
 
 ### Final vault state
-`azureOpenAIEndpoint=https://gd-ai-dev-apim.azure-api.net/foundry` · `azureRoutingMode=deployment-based` · `azureDeployments={chat: gpt-5.5, embeddings: text-embedding-3-large}` · `azureCapabilities.embeddings={mode: azure, deployment: text-embedding-3-large}` · `azureApiVersionOverride={chat, embeddings: 2025-03-01-preview}`.
+`azureOpenAIEndpoint=https://example-apim.azure-api.net/foundry` · `azureRoutingMode=deployment-based` · `azureDeployments={chat: gpt-5.5, embeddings: text-embedding-3-large}` · `azureCapabilities.embeddings={mode: azure, deployment: text-embedding-3-large}` · `azureApiVersionOverride={chat, embeddings: 2025-03-01-preview}`.
 
 ### Next Steps
 None outstanding.
@@ -408,11 +408,11 @@ None outstanding.
 
 ## 2026-08-12 (b) — Switch to the APIM-fronted Azure endpoint (`azure-api.net/foundry`) ✅
 
-Follow-up to the entry below, and the reason its api-version bump mattered. The user pointed the plugin at the NEW Azure config in `.env` (lines 57+): `AZURE_OPENAI_ENDPOINT=https://gd-ai-dev-apim.azure-api.net/foundry`, `AZURE_OPENAI_API_VERSION=2025-03-01-preview`, `AZURE_OPENAI_GPT_DEPLOYMENT=gpt-5.5`; the Foundry/Claude endpoint (`gd-ai-dev-aif.services.ai.azure.com`) is unchanged.
+Follow-up to the entry below, and the reason its api-version bump mattered. The user pointed the plugin at the NEW Azure config in `.env` (lines 57+): `AZURE_OPENAI_ENDPOINT=https://example-apim.azure-api.net/foundry`, `AZURE_OPENAI_API_VERSION=2025-03-01-preview`, `AZURE_OPENAI_GPT_DEPLOYMENT=gpt-5.5`; the Foundry/Claude endpoint (`example-resource.services.ai.azure.com`) is unchanged.
 
 **The plugin could not target that endpoint at all.** Two independent hard blocks, both hit before any request was made:
 1. `normalizeEndpointUrl` threw on ANY path — so the `/foundry` APIM prefix was unconfigurable, not merely mishandled.
-2. `settingsValidator` anchored hosts to `*.services.ai.azure.com` / `*.openai.azure.com`; `gd-ai-dev-apim.azure-api.net` matched neither, so config validation failed the service init.
+2. `settingsValidator` anchored hosts to `*.services.ai.azure.com` / `*.openai.azure.com`; `example-apim.azure-api.net` matched neither, so config validation failed the service init.
 
 This is exactly the "APIM front-end exposing the standard deployment-qualified API" case the upstream fix named, and the previous entry's api-version work was necessary but not sufficient for it.
 
@@ -423,7 +423,7 @@ This is exactly the "APIM front-end exposing the standard deployment-qualified A
 
 ### Live verification — verified, on the real APIM endpoint
 Driven through the CDP harness (`scripts/persona-harness/switch-to-apim-azure.mjs`, `apim-basepath-control.mjs`, gitignored scratch). The APIM subscription key was written to SecretStorage (`ai-organiser-azure-openai-key`) — never logged, never in `data.json`.
-- **All 7 surfaces green** against `https://gd-ai-dev-apim.azure-api.net/foundry` with deployment-based routing, `chat=gpt-5.5`, `api-version=2025-03-01-preview`: Azure Claude · **Azure OpenAI chat** · **embeddings** · **Whisper** · Claude web search · Speech voice · Speech transcription.
+- **All 7 surfaces green** against `https://example-apim.azure-api.net/foundry` with deployment-based routing, `chat=gpt-5.5`, `api-version=2025-03-01-preview`: Azure Claude · **Azure OpenAI chat** · **embeddings** · **Whisper** · Claude web search · Speech voice · Speech transcription.
 - **Base-path control** (green alone would also be what a silently-dropped prefix looks like): stripping `/foundry` to the APIM root turned **chat, embeddings AND Whisper** to `deployment/endpoint not found` while Claude and both Speech surfaces — which live on other hosts — stayed green; restoring `/foundry` recovered all seven. The prefix is genuinely transmitted, not incidental.
 
 ### A verification bug worth recording
@@ -462,7 +462,7 @@ Upstream's bug survived a green suite for its entire life because tests asserted
 - **6559 unit tests green** (365 files, +1 new) · `tsc --noEmit` clean · `npm run lint` 0 errors · `npm run context:check` 0 HIGH.
 
 ### Live verification — verified
-Real "Test Azure connection" button (production `testAzureConnection`, real SecretStorage key, real HTTP) against `gd-ai-dev-aif`, driven through the Playwright/CDP persona harness (`scripts/persona-harness/diag-azure-routing-live.mjs` + `diag-azure-routing-control.mjs`, both gitignored scratch). Obsidian was closed and relaunched with the debug port; settings were snapshot-restored (`ok=true`, back to `model-based` / `azureDeployments: {}`).
+Real "Test Azure connection" button (production `testAzureConnection`, real SecretStorage key, real HTTP) against `example-resource`, driven through the Playwright/CDP persona harness (`scripts/persona-harness/diag-azure-routing-live.mjs` + `diag-azure-routing-control.mjs`, both gitignored scratch). Obsidian was closed and relaunched with the debug port; settings were snapshot-restored (`ok=true`, back to `model-based` / `azureDeployments: {}`).
 - **model-based (current setup)** — all 7 surfaces green.
 - **deployment-based @ `2025-03-01-preview`** (chat=`gpt-5.5`, embed=`text-embedding-3-large`) — all 7 surfaces green. The bumped api-version is live-valid on the resource.
 - **Green alone proved nothing**, since it's also what a failed routing-mode flip looks like. Two live controls settle it: (1) deployment-based + bogus deployment `zz-not-a-real-deployment` → `✗ Azure OpenAI chat: deployment/endpoint not found` + `✗ embeddings`, while Claude/Whisper/Speech stayed green — the deployment name is genuinely in the PATH; (2) model-based + the *same* bogus name → all 7 green, proving control 1's red came from the routing mode and not from the settings write. Settings were read back mid-phase, not just before/after, so a failed write couldn't masquerade as a pass.
