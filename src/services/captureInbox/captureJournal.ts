@@ -45,6 +45,14 @@ export function suggestionOf(entry: CaptureEntry): CaptureProposal | undefined {
     return entry.taggingFailed && !entry.edited && entry.state === 'awaiting_review' ? undefined : entry.proposal;
 }
 
+/**
+ * A note with no audio, no image and no machine text: there is nothing the plugin read for the user to check, so Create note
+ * needs no Accept and writes nothing into the note.
+ */
+export function isPlainCapture(entry: CaptureEntry): boolean {
+    return entry.hasNote !== false && entry.source === 'note-text' && (entry.attachments?.length ?? 0) === 0 && !entry.text?.trim();
+}
+
 export function removeEntry(journal: CaptureJournal, id: string): CaptureJournal {
     const { [id]: _dropped, ...rest } = journal.entries;
     void _dropped;
@@ -175,7 +183,7 @@ export function pruneFinished(journal: CaptureJournal, now: number, keep = KEEP_
     let next = journal;
     let spare = KEEP_UNMARKED;
     for (const e of done.slice(keep)) {
-        if (e.processedAt === undefined && spare > 0) {
+        if (e.processedAt === undefined && e.archivedAt === undefined && spare > 0) {
             spare--;
             continue;
         }

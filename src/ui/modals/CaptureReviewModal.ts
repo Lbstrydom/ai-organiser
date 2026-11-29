@@ -1,15 +1,17 @@
 /**
- * Review one capture. Three separate consequences, each its own button:
- *   1. Accept text   - adds one labelled section and two properties to the note (nothing else).
- *   2. Create note   - a NEW note in a folder you pick, with a link back. The original is not moved.
- *   3. Run sweep     - the existing inbox sweep, with its own confirmation and review.
+ * Review one capture. Separate consequences, each its own control:
+ *   1. Add suggestions - one labelled section and two properties in the original (nothing else).
+ *   2. Create note     - a NEW note in a folder you pick, with a link back.
+ *   3. Run sweep       - the existing inbox sweep, with its own confirmation and review.
+ *   4. Inbox           - move the originals to the archive (offered with Create note, ticked), or mark them processed.
  * Machine text (a transcript or text read from an image) must be accepted before 2 and 3 are offered:
- * recognition errors are seen first. There is no task extraction here; the sweep owns tasks.
+ * recognition errors are seen first. A note with no audio and no image has nothing to check: Create note is
+ * offered at once and writes nothing into it. There is no task extraction here; the sweep owns tasks.
  */
 import { App, ButtonComponent, Modal, Notice } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import type { CaptureController } from '../../services/captureInbox/captureController';
-import { getEntry, suggestionOf } from '../../services/captureInbox/captureJournal';
+import { getEntry, isPlainCapture, suggestionOf } from '../../services/captureInbox/captureJournal';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { listen } from '../utils/domUtils';
 import { plural } from '../../utils/plural';
@@ -23,9 +25,15 @@ export class CaptureReviewModal extends Modal {
     private edits: { text: string | null; title: string | null; tags: string | null; folder: string | null | undefined } = { text: null, title: null, tags: null, folder: undefined };
     private unsubscribe: (() => void) | null = null;
     private busy = false;
+    /** "Move originals to the archive", offered with Create note: ticked until the user unticks it */
+    private archive = true;
+    /** The capture's own id: the journal id is a path, which moving to the archive changes */
+    private uid: string | null = null;
+    private id: string;
 
-    constructor(app: App, private readonly plugin: AIOrganiserPlugin, private readonly ctl: CaptureController, private readonly id: string) {
+    constructor(app: App, private readonly plugin: AIOrganiserPlugin, private readonly ctl: CaptureController, id: string) {
         super(app);
+        this.id = id;
     }
 
     onOpen(): void {
@@ -36,7 +44,18 @@ export class CaptureReviewModal extends Modal {
     }
 
     private entry(): CaptureEntry | undefined {
-        return getEntry(this.ctl.store.get(), this.id);
+        const journal = this.ctl.store.get();
+        const found = getEntry(journal, this.id) ?? (this.uid ? Object.values(journal.entries).find((e) => e.uid === this.uid) : undefined);
+        if (found) {
+            this.id = found.id;
+            this.uid = found.uid ?? null;
+        }
+        return found;
+    }
+
+    private async moveOriginals(): Promise<void> {
+        const moved = await this.ctl.archive(this.id);
+        if (moved) this.id = moved;
     }
 
     private run(work: () => Promise<unknown>): void {
@@ -81,6 +100,8 @@ export class CaptureReviewModal extends Modal {
 
         const accepted = entry.state === 'accepted' || entry.state === 'organised';
         const hasMachineText = !!entry.text && entry.text.trim() !== '';
+        // Nothing was read for the user to check: Create note needs no Accept.
+        const plain = entry.state === 'awaiting_review' && isPlainCapture(entry);
 
         // 1. Text
         contentEl.createEl('h3', { text: t.reviewHeadingText });
@@ -102,17 +123,20 @@ export class CaptureReviewModal extends Modal {
             contentEl.createEl('p', { text: t.audioNotTranscribed });
             this.button(contentEl, t.transcribeAnyway, () => this.run(() => this.ctl.transcribeAnyway(this.id)));
         }
-        const acceptRow = contentEl.createDiv({ cls: 'ai-organiser-capture-actions' });
-        const acceptBtn = this.button(acceptRow, t.acceptText, () => this.run(async () => {
-            const ok = await this.ctl.accept(this.id, { machineText: this.edits.text ?? undefined, proposal: this.proposal(entry) });
-            if (ok) new Notice(t.acceptedNotice, 4000);
-        }), true);
-        if (accepted) acceptBtn.setDisabled(true);
-        contentEl.createDiv({ cls: 'ai-organiser-capture-reason', text: t.acceptExplain });
+        // A note created without Accept has nothing left to add: the button is gone, not greyed.
+        if (!entry.unwritten) {
+            const acceptRow = contentEl.createDiv({ cls: 'ai-organiser-capture-actions' });
+            const acceptBtn = this.button(acceptRow, t.acceptText, () => this.run(async () => {
+                const ok = await this.ctl.accept(this.id, { machineText: this.edits.text ?? undefined, proposal: this.proposal(entry) });
+                if (ok) new Notice(t.acceptedNotice, 4000);
+            }), !plain);
+            if (accepted) acceptBtn.setDisabled(true);
+            contentEl.createDiv({ cls: 'ai-organiser-capture-reason', text: plain ? t.acceptOptionalExplain : t.acceptExplain });
+        }
 
         // 2. Organise
-        // Both later consequences wait for Accept: nothing is written to your note as a side effect of another button.
-        const needsAccept = !accepted;
+        // Later consequences wait for Accept when there is machine text to check: nothing is written to your note as a side effect of another button.
+        const needsAccept = !accepted && !plain;
         contentEl.createEl('h3', { text: t.reviewHeadingOrganise });
         // A failed tagging step is said plainly, with what to do, and nothing is presented as its proposal: the fields
         // are for the person to fill in, or Retry asks again.
@@ -147,9 +171,20 @@ export class CaptureReviewModal extends Modal {
         this.cleanups.push(listen(select, 'change', () => { this.edits.folder = select.value === '' ? null : select.value; }));
         const createBtn = this.button(contentEl, t.createNote.replace('{folder}', currentFolder ?? '…'), () => this.run(async () => {
             const path = await this.ctl.organise(this.id, { title: this.edits.title ?? undefined, tags: this.edits.tags === null ? undefined : parseTags(this.edits.tags), folder: folderNow() });
-            if (path) new Notice(t.organisedNotice.replace('{path}', path), 5000);
-        }));
+            if (!path) return;
+            new Notice(t.organisedNotice.replace('{path}', path), 5000);
+            if (this.archive) await this.moveOriginals();
+        }), plain);
         contentEl.createDiv({ cls: 'ai-organiser-capture-reason', text: t.createExplain });
+        const archiveExplain = t.archiveExplain.replace('{folder}', this.ctl.archiveFolder());
+        if (entry.state !== 'organised') {
+            const row = contentEl.createEl('label', { cls: 'ai-organiser-capture-checkrow', attr: { for: 'ai-organiser-capture-archive' } });
+            const box = row.createEl('input', { type: 'checkbox', attr: { id: 'ai-organiser-capture-archive' } });
+            box.checked = this.archive;
+            row.createSpan({ text: t.archiveToggle });
+            this.cleanups.push(listen(box, 'change', () => { this.archive = box.checked; }));
+            contentEl.createDiv({ cls: 'ai-organiser-capture-reason', text: archiveExplain });
+        }
         const noFolderNote = contentEl.createDiv({ cls: 'ai-organiser-capture-reason', text: t.noFolderToCreate });
         // Nothing can be created without a folder: say so instead of failing after the click.
         const syncCreate = (): void => {
@@ -179,25 +214,36 @@ export class CaptureReviewModal extends Modal {
             const sweepCap = Math.max(this.plugin.settings.sweepMaxChars, 20_000);
             if (`${entry.noteText ?? ''}${entry.text ?? ''}`.length > sweepCap) contentEl.createEl('p', { text: t.sweepLongWarning, cls: 'ai-organiser-capture-warning' });
             const sweepBtn = this.button(contentEl, t.runSweep, () => { this.close(); void this.ctl.runSweep(); });
-            if (needsAccept) {
+            // A capture is held out of the sweep until it is accepted, organised or skipped.
+            if (!accepted) {
                 sweepBtn.setDisabled(true);
-                contentEl.createDiv({ cls: 'ai-organiser-capture-reason', text: t.needsAcceptFirst });
+                contentEl.createDiv({ cls: 'ai-organiser-capture-reason', text: plain ? t.sweepHeldPlain : t.needsAcceptFirst });
             }
         }
 
-        // 4. Inbox: the original is never moved or deleted; the user may mark it processed (previewed, undoable).
+        // 4. Inbox: nothing is deleted. After Create note the originals may move to the archive; before that, or instead,
+        // the user may mark the capture processed (previewed, undoable). A note nothing was written to only leaves the queue.
         if (accepted) {
             contentEl.createEl('h3', { text: t.reviewHeadingInbox });
-            if (entry.processedAt !== undefined) {
-                contentEl.createEl('p', { text: t.processedLine });
-                this.button(contentEl, t.undoProcessed, () => this.run(async () => {
-                    if (await this.ctl.unmarkProcessed(this.id)) new Notice(t.unmarkedNotice, 4000);
-                }));
+            if (entry.archivedAt !== undefined) {
+                contentEl.createEl('p', { text: t.archivedLine });
             } else {
-                contentEl.createEl('p', { text: t.inboxExplain });
-                this.button(contentEl, t.markProcessed, () => this.run(async () => {
-                    if (await this.ctl.markProcessed(this.id)) new Notice(t.markedProcessedNotice, 4000);
-                }));
+                if (entry.state === 'organised') {
+                    contentEl.createEl('p', { text: archiveExplain });
+                    this.button(contentEl, t.archiveNow, () => this.run(() => this.moveOriginals()));
+                }
+                const unwritten = !!entry.unwritten;
+                if (entry.processedAt !== undefined) {
+                    contentEl.createEl('p', { text: unwritten ? t.dequeuedLine : t.processedLine });
+                    this.button(contentEl, unwritten ? t.dequeueUndo : t.undoProcessed, () => this.run(async () => {
+                        if ((await this.ctl.unmarkProcessed(this.id)) && !unwritten) new Notice(t.unmarkedNotice, 4000);
+                    }));
+                } else {
+                    contentEl.createEl('p', { text: unwritten ? t.dequeueExplain : t.inboxExplain });
+                    this.button(contentEl, unwritten ? t.dequeue : t.markProcessed, () => this.run(async () => {
+                        if (await this.ctl.markProcessed(this.id)) new Notice(unwritten ? t.dequeuedNotice : t.markedProcessedNotice, 4000);
+                    }));
+                }
             }
         }
 

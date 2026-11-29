@@ -11,10 +11,9 @@ describe('outlayOf: what one capture really sends', () => {
   const audio = { path: 'Inbox/a.m4a', ext: 'm4a', kind: 'audio' as const, size: 2 * 1024 * 1024 };
   const image = { path: 'Inbox/p.png', ext: 'png', kind: 'image' as const, size: 1000 };
 
-  it('audio under a note that already has text is not sent: the text is', () => {
-    expect(outlayOf(withFiles('Typed words for the note', [audio]), params)).toEqual({ sends: true, audioBytes: 0, images: 0 });
+  it('attached audio is always counted as sent, with or without a caption', () => {
+    expect(outlayOf(withFiles('Typed words for the note', [audio]), params)).toEqual({ sends: true, audioBytes: 2 * 1024 * 1024, images: 0 });
     expect(outlayOf(withFiles('', [audio]), params)).toEqual({ sends: true, audioBytes: 2 * 1024 * 1024, images: 0 });
-    expect(outlayOf(withFiles('Typed words for the note', [audio]), params, true).audioBytes).toBe(2 * 1024 * 1024);
   });
 
   it('an image is not counted while image reading is off, and a capture with nothing to read sends nothing', () => {

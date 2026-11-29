@@ -26,6 +26,8 @@ import { pathExclusion } from './capturePolicy';
 import type { RuntimeDeps } from './captureRuntime';
 import { createVaultPort } from './captureVaultPort';
 import { createWriterPort, type WriterDeps } from './captureWriter';
+import { createArchivePort, type ArchiveDeps } from './captureArchive';
+import { getCaptureArchiveFullPath } from '../../core/settings';
 
 const sweptCheck = (plugin: AIOrganiserPlugin) => async (path: string, text: string): Promise<boolean> =>
     isSwept(plugin.settings.sweepLedger, path, await sha256Hex(new TextEncoder().encode(text).buffer));
@@ -49,6 +51,17 @@ export async function previewCaptureInbox(plugin: AIOrganiserPlugin, config: Cap
     if (!all.ok) return err(all.error);
     const counts = countCaptureRun(next.value, journal, config, isFeatureEnabled(plugin.settings, 'digitisation'));
     return ok({ ready: counts.captures + counts.later, older: counts.older, keptOut: all.value.skipped.filter((s) => s.reason === 'excluded').length });
+}
+
+export function buildArchiveDeps(plugin: AIOrganiserPlugin, store: CaptureJournalStore): ArchiveDeps {
+    return {
+        port: createArchivePort(plugin),
+        journal: store,
+        config: () => readCaptureConfig(plugin.settings),
+        archiveFolder: () => getCaptureArchiveFullPath(plugin.settings),
+        protectedFolders: () => plugin.settings.protectedFolders,
+        now: () => Date.now(),
+    };
 }
 
 export function buildRuntimeDeps(plugin: AIOrganiserPlugin, store: CaptureJournalStore): RuntimeDeps {

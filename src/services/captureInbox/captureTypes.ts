@@ -102,8 +102,6 @@ export interface CaptureEntry {
     companionPath?: string;
     /** The user edited the machine text or the proposal in the review */
     edited?: boolean;
-    /** "Transcribe the audio anyway": transcribe even though the note already has text */
-    forceTranscribe?: boolean;
     /** Edited while it was awaiting review: it waits for an explicit "Process again" (it spends money) */
     needsConfirm?: boolean;
     /** Why a settling capture is waiting: a file it refers to has not arrived (a countdown would never end) */
@@ -114,6 +112,12 @@ export interface CaptureEntry {
     organise?: { targetPath: string; createdPath?: string };
     /** The user marked this capture processed (the note's `capture-status` says so too): when. Cleared by Undo. */
     processedAt?: number;
+    /** A plain note organised without Accept: nothing was written to the original, so it has no `capture-status` */
+    unwritten?: boolean;
+    /** The move of the originals to the archive, journalled before the first file moves so it can be finished after a crash */
+    archive?: { moves: { from: string; to: string }[] };
+    /** The originals left the inbox: when */
+    archivedAt?: number;
     createdAt: number;
     updatedAt: number;
 }
@@ -200,6 +204,9 @@ export const CAPTURE_ERROR_CODES = [
     'capture-journal-corrupt',
     CAPTURE_TAGGING_FAILED,
     'capture-destination-invalid',
+    'capture-archive-refused',
+    'capture-archive-not-ready',
+    'capture-archive-failed',
 ] as const;
 export type CaptureErrorCode = (typeof CAPTURE_ERROR_CODES)[number];
 

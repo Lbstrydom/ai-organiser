@@ -4782,6 +4782,8 @@ export interface Translations {
         maxAttachmentDesc: string;
         minWordsName: string;
         minWordsDesc: string;
+        archiveFolderName: string;
+        archiveFolderDesc: string;
         digitiseImagesName: string;
         digitiseImagesDesc: string;
         stabilityName: string;
@@ -4855,6 +4857,19 @@ export interface Translations {
         skipMore: string;
         acceptExplain: string;
         createExplain: string;
+        acceptOptionalExplain: string;
+        sweepHeldPlain: string;
+        archiveToggle: string;
+        archiveNow: string;
+        archiveExplain: string;
+        archivedLine: string;
+        archivedNotice: string;
+        archiveKeptNotice: string;
+        dequeueExplain: string;
+        dequeue: string;
+        dequeuedLine: string;
+        dequeueUndo: string;
+        dequeuedNotice: string;
         createdLine: string;
         openNewNote: string;
         noFolderToCreate: string;

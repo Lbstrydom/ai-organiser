@@ -364,7 +364,6 @@ async function processOne(deps: CaptureDeps, id: string, cap: ScannedCapture, ct
             digitiseImagesWithText: config.digitiseImages,
             digitisationEnabled: deps.digitisationEnabled(),
             maxImages: config.maxImagesPerCapture,
-            forceTranscribe: getEntry(deps.journal.get(), id)?.forceTranscribe,
         });
         if (plan.skip || !plan.source) throw new Skip(plan.skip ?? 'nothing-to-process');
 

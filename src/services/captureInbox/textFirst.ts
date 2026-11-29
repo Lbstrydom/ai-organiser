@@ -1,7 +1,7 @@
 /**
- * Text-first source selection. A capture that already carries usable text is never uploaded as
- * audio: dictation and typed notes are the common case, and a transcript would cost money and add
- * errors to words the user already has. Pure.
+ * Source selection. Attached audio is always transcribed: a short caption ("voice note from the train")
+ * is not what was said. The user's own words are kept as typed, above the transcript. Images stay
+ * text-first: a note with usable text has its images read only when the setting asks for it. Pure.
  */
 import { CAPTURE_BLOCK_END, CAPTURE_BLOCK_START } from './captureTypes';
 import type { CaptureSource, SkipReason } from './captureTypes';
@@ -97,8 +97,6 @@ export interface TextFirstInput {
     /** The existing `digitisation` feature flag */
     digitisationEnabled: boolean;
     maxImages: number;
-    /** The user's explicit "Transcribe the audio anyway" */
-    forceTranscribe?: boolean;
 }
 
 export interface TextFirstPlan {
@@ -107,8 +105,6 @@ export interface TextFirstPlan {
     transcribeAudio: boolean;
     /** How many images to digitise (already capped) */
     digitiseImages: number;
-    /** Audio is attached but not transcribed because the note already has text */
-    audioSkippedBecauseText: boolean;
     skip?: SkipReason;
 }
 
@@ -116,25 +112,15 @@ export function planSources(input: TextFirstInput): TextFirstPlan {
     const hasUsable = wordCount(usableText(input.body, input.fileName)) >= Math.max(1, input.minWords);
     const imagesAllowed = input.digitisationEnabled ? Math.min(input.imageCount, Math.max(0, input.maxImages)) : 0;
 
-    let transcribeAudio = false;
-    let digitise = 0;
-    let audioSkippedBecauseText = false;
-
-    if (hasUsable) {
-        transcribeAudio = !!input.forceTranscribe && input.audioCount > 0;
-        audioSkippedBecauseText = input.audioCount > 0 && !transcribeAudio;
-        digitise = input.digitiseImagesWithText ? imagesAllowed : 0;
-    } else {
-        transcribeAudio = input.audioCount > 0;
-        digitise = imagesAllowed;
-    }
+    const transcribeAudio = input.audioCount > 0;
+    const digitise = hasUsable && !input.digitiseImagesWithText ? 0 : imagesAllowed;
 
     const pieces = [hasUsable, transcribeAudio, digitise > 0].filter(Boolean).length;
     if (pieces === 0) {
         let skip: SkipReason = 'nothing-to-process';
         if (input.imageCount > 0 && !input.digitisationEnabled && input.audioCount === 0) skip = 'digitisation-off';
         else if (input.unsupportedCount > 0 && input.audioCount === 0 && input.imageCount === 0) skip = 'unsupported';
-        return { source: null, useNoteText: false, transcribeAudio: false, digitiseImages: 0, audioSkippedBecauseText, skip };
+        return { source: null, useNoteText: false, transcribeAudio: false, digitiseImages: 0, skip };
     }
 
     let source: CaptureSource;
@@ -143,5 +129,5 @@ export function planSources(input: TextFirstInput): TextFirstPlan {
     else if (transcribeAudio) source = 'transcript';
     else source = 'digitised';
 
-    return { source, useNoteText: hasUsable, transcribeAudio, digitiseImages: digitise, audioSkippedBecauseText };
+    return { source, useNoteText: hasUsable, transcribeAudio, digitiseImages: digitise };
 }

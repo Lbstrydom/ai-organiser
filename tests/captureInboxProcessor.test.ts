@@ -106,17 +106,18 @@ async function scanOk(...args: Parameters<typeof scanInbox>): Promise<ScanOutcom
 }
 
 describe('text first and the privacy order', () => {
-  it('a note with usable text and audio never calls transcription, and writes nothing', async () => {
+  it('a note with a caption and audio transcribes the audio, keeps the caption as typed, and writes nothing', async () => {
     const w = world();
-    w.addNote('Inbox/a.md', 'Call the plumber about the leak tomorrow\n![[x.mp3]]', ['Inbox/x.mp3']);
+    w.addNote('Inbox/a.md', 'Voice note from the train. Needs transcribing.\n![[x.mp3]]', ['Inbox/x.mp3']);
     w.addMedia('Inbox/x.mp3', MP3);
     const s = await w.go();
-    expect(w.calls.transcribe).toEqual([]);
+    expect(w.calls.transcribe).toHaveLength(1);
     expect(s.awaitingReview).toBe(1);
     const e = getEntry(w.journal(), 'Inbox/a.md')!;
     expect(e.state).toBe('awaiting_review');
-    expect(e.source).toBe('note-text');
-    expect(e.noteText).toContain('plumber');
+    expect(e.source).toBe('mixed');
+    expect(e.noteText).toBe('Voice note from the train. Needs transcribing.\n![[x.mp3]]');
+    expect(e.text).toContain('plumber');
     expect(e.proposal).toMatchObject({ title: 'Call plumber', tags: ['home'], folder: 'Areas/Home' });
   });
 

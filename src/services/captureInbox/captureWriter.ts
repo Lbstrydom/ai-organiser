@@ -22,7 +22,7 @@ import { logger } from '../../utils/logger';
 import { applyNoteEdit } from '../noteEdit/applyNoteEdit';
 import { sha256Hex } from '../attachmentDuplicateService';
 import { exclusionReason, type SweepPolicy } from '../inboxSweep/sweepGuard';
-import { addAlias, bump, bumpBucket, finish, getEntry, pruneFinished, rekey, suggestionOf, upsertEntry } from './captureJournal';
+import { addAlias, bump, bumpBucket, finish, getEntry, isPlainCapture, pruneFinished, rekey, suggestionOf, upsertEntry } from './captureJournal';
 import { rowTitle } from './captureQueueModel';
 import {
     applyAccept,
@@ -86,7 +86,7 @@ const uidOf = (entry: CaptureEntry): string => entry.uid ?? entry.id;
 /** One action at a time per capture: a double click or an overlapping recovery must not race the write. */
 const inFlight = new Set<string>();
 
-async function exclusive<T>(id: string, busy: T, work: () => Promise<T>, failed: T = busy): Promise<T> {
+export async function exclusive<T>(id: string, busy: T, work: () => Promise<T>, failed: T = busy): Promise<T> {
     if (inFlight.has(id)) return busy;
     inFlight.add(id);
     try {
@@ -297,11 +297,14 @@ export async function createOrganisedNote(deps: WriterDeps, id: string, edits: O
 
 async function organiseLocked(deps: WriterDeps, id: string, edits: OrganiseEdits): Promise<Result<string>> {
     const entry = getEntry(deps.journal.get(), id);
-    if (!entry || (entry.state !== 'accepted' && entry.state !== 'organised')) return err('capture-changed');
+    // A plain note goes straight from review to organised: it has nothing to Accept, and nothing is written to it.
+    const unaccepted = !!entry && entry.state === 'awaiting_review' && isPlainCapture(entry);
+    if (!entry || (!unaccepted && entry.state !== 'accepted' && entry.state !== 'organised')) return err('capture-changed');
     if (entry.organise?.createdPath && deps.port.pathExists(entry.organise.createdPath)) return ok(entry.organise.createdPath);
+    const unwritten = unaccepted ? { unwritten: true } : {};
     const existing = deps.port.findNoteByFrontmatter(ORGANISED_FROM_KEY, uidOf(entry));
     if (existing) {
-        await deps.journal.mutate((j) => upsertEntry(j, { ...getEntry(j, entry.id)!, state: 'organised', organise: { targetPath: existing, createdPath: existing }, updatedAt: deps.now() }));
+        await deps.journal.mutate((j) => upsertEntry(j, { ...getEntry(j, entry.id)!, ...unwritten, state: 'organised', organise: { targetPath: existing, createdPath: existing }, updatedAt: deps.now() }));
         return ok(existing);
     }
 
@@ -312,6 +315,8 @@ async function organiseLocked(deps: WriterDeps, id: string, edits: OrganiseEdits
     if (sourceText === null || machineTextExclusion(sourcePath, sourceText, policy) !== null || machineTextExclusion(sourcePath, entry.text ?? '', policy) !== null || machineTextExclusion(sourcePath, entry.noteText ?? '', policy) !== null) {
         return err('capture-source-excluded');
     }
+    // Without an Accept to check it, the note must still be the one that was reviewed.
+    if (unaccepted && (await computeFingerprint(sourceText, [], entry.inserted)) !== entry.fingerprint) return err('capture-changed');
 
     const folder = edits.folder !== undefined ? edits.folder : entry.proposal?.folder ?? null;
     if (!folder) return err('capture-destination-refused');
@@ -350,7 +355,11 @@ async function organiseLocked(deps: WriterDeps, id: string, edits: OrganiseEdits
     if (!created.ok) return err('capture-write-failed');
     await deps.journal.mutate((j) => {
         const e = getEntry(j, entry.id);
-        return e ? pruneFinished(upsertEntry(j, { ...e, state: 'organised', organise: { targetPath: target, createdPath: created.value }, updatedAt: deps.now() }), deps.now()) : j;
+        if (!e) return j;
+        const next = upsertEntry(j, { ...e, ...unwritten, state: 'organised', organise: { targetPath: target, createdPath: created.value }, updatedAt: deps.now() });
+        // For a plain note creating it is the acceptance: counted once, as Accept would count it.
+        const changed = edits.title !== undefined || edits.tags !== undefined || edits.folder !== undefined;
+        return pruneFinished(unaccepted ? bump(next, changed ? 'acceptedEdited' : 'acceptedUnchanged') : next, deps.now());
     });
     return ok(created.value);
 }
@@ -387,6 +396,8 @@ export async function setCaptureProcessed(deps: WriterDeps, id: string, processe
 async function processedLocked(deps: WriterDeps, id: string, processed: boolean): Promise<Result<void>> {
     const entry = getEntry(deps.journal.get(), id);
     if (!entry || (entry.state !== 'accepted' && entry.state !== 'organised')) return err('capture-changed');
+    // A note nothing was ever written to has no property to change: only the queue remembers the choice.
+    if (entry.unwritten) return recordProcessed(deps, id, entry, processed);
     const path = processedTarget(entry);
     const uid = uidOf(entry);
     const current = await deps.port.readNote(path);
@@ -406,6 +417,10 @@ async function processedLocked(deps: WriterDeps, id: string, processed: boolean)
             return err(written.error === 'protected-path' ? 'capture-write-failed' : written.error);
         }
     }
+    return recordProcessed(deps, id, entry, processed);
+}
+
+async function recordProcessed(deps: WriterDeps, id: string, entry: CaptureEntry, processed: boolean): Promise<Result<void>> {
     // Repeating the same choice changes nothing durable.
     if ((entry.processedAt !== undefined) === processed) return ok(undefined);
     const recorded = await deps.journal.mutate((j) => {

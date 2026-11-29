@@ -10,7 +10,8 @@ const TRANSITIONS: Readonly<Record<CaptureState, readonly CaptureState[]>> = {
     ready: ['processing', 'waiting_for_stable', 'skipped'],
     processing: ['processing', 'awaiting_review', 'failed', 'skipped'],
     failed: ['ready', 'waiting_for_stable', 'skipped_by_user'],
-    awaiting_review: ['waiting_for_stable', 'skipped_by_user', 'accept_pending_write'],
+    // `organised` directly: a plain note needs no Accept (nothing is written to it).
+    awaiting_review: ['waiting_for_stable', 'skipped_by_user', 'accept_pending_write', 'organised'],
     accept_pending_write: ['accepted', 'awaiting_review'],
     accepted: ['organised'],
     organised: [],

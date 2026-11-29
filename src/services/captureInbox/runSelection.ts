@@ -49,7 +49,7 @@ export interface Outlay {
  * What one capture will really send, by the same rules the run uses (text first, image reading on or off): an image that
  * will be skipped, or audio that a note's own text makes unnecessary, is not counted as sent. Pure.
  */
-export function outlayOf(capture: ScannedCapture, params: OutlayParams, forceTranscribe?: boolean): Outlay {
+export function outlayOf(capture: ScannedCapture, params: OutlayParams): Outlay {
     const name = capture.id.slice(capture.id.lastIndexOf('/') + 1);
     const audio = capture.attachments.filter((a) => a.kind === 'audio');
     const images = capture.attachments.filter((a) => a.kind === 'image');
@@ -63,7 +63,6 @@ export function outlayOf(capture: ScannedCapture, params: OutlayParams, forceTra
         digitiseImagesWithText: params.digitiseImagesWithText,
         digitisationEnabled: params.digitisationEnabled,
         maxImages: params.maxImages,
-        forceTranscribe,
     });
     if (plan.skip || !plan.source) return { sends: false, audioBytes: 0, images: 0 };
     return {
@@ -94,7 +93,7 @@ export interface CaptureRunCounts {
 export function countCaptureRun(scan: ScanOutcome, journal: CaptureJournal, config: CaptureConfig, digitisationEnabled: boolean): CaptureRunCounts {
     const { sent, later } = selectForRun(scan.captures, (id) => getEntry(journal, id)?.state, config.maxPerRun);
     const params: OutlayParams = { minWords: config.minWords, digitiseImagesWithText: config.digitiseImages, digitisationEnabled, maxImages: config.maxImagesPerCapture };
-    const outlays = sent.map((c) => outlayOf(c, params, getEntry(journal, c.id)?.forceTranscribe));
+    const outlays = sent.map((c) => outlayOf(c, params));
     return {
         ids: sent.map((c) => c.id),
         captures: outlays.filter((o) => o.sends).length,
