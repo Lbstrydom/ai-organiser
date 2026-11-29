@@ -10056,8 +10056,17 @@
     max-width: 100%;
 }
 
-/* Stays on screen after a feature switch, because the transient notice is easy to miss. */
+/* The one reload prompt after feature switches; it stays in view while you scroll the list. */
 .ai-organiser-reload-pending {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--size-4-2);
+    background: var(--background-secondary);
     border-left: 3px solid var(--interactive-accent);
     padding: var(--size-4-2) var(--size-4-3);
     margin-bottom: var(--size-4-3);

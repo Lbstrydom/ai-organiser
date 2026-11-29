@@ -14,6 +14,8 @@ import {
     resolveDisable,
     dependentsOf,
 } from '../../services/featureService';
+import { reloadSelf } from '../../services/pluginLifecycle';
+import { describeError, formatGuidance } from '../../core/friendlyErrors';
 
 /**
  * Features settings section (FT-5/FT-6/FT-8) — the single writer of `featureFlags` and the
@@ -24,9 +26,7 @@ import {
  */
 export class FeaturesSettingsSection extends BaseSettingSection {
     display(): void {
-        if (this.plugin.featureReloadPending) {
-            this.containerEl.createDiv({ cls: 'setting-item-description ai-organiser-reload-pending', text: this.plugin.t.features.reloadPending, attr: { role: 'status' } });
-        }
+        this.renderReloadBanner();
         for (const group of projectSettingsGroups(FEATURE_REGISTRY)) {
             this.createSectionHeader(
                 settingsGroupLabel(group, this.plugin.t),
@@ -35,6 +35,28 @@ export class FeaturesSettingsSection extends BaseSettingSection {
             );
             for (const def of group.features) this.renderToggle(def.id);
         }
+    }
+
+    /**
+     * One banner for however many switches changed: commands and views register at load, so the
+     * button reloads AI Organiser itself (Obsidian stays open).
+     */
+    private renderReloadBanner(): void {
+        if (!this.plugin.featureReloadPending) return;
+        const t = this.plugin.t;
+        const banner = this.containerEl.createDiv({ cls: 'ai-organiser-reload-pending', attr: { role: 'status' } });
+        banner.createDiv({ cls: 'setting-item-description', text: t.features.reloadPending });
+        const button = banner.createEl('button', { cls: 'mod-cta', text: t.features.reloadNow });
+        let reloading = false;
+        button.addEventListener('click', () => {
+            if (reloading) return;
+            reloading = true;
+            const failed = formatGuidance(describeError(t, 'features-reload-failed'));
+            // A reload that fails later frees the button, so it can be tried again.
+            if (reloadSelf(this.plugin.app, this.plugin.manifest.id, failed, () => { reloading = false; }).ok) return;
+            reloading = false;
+            new Notice(formatGuidance(describeError(t, 'features-reload-unsupported')), 8000);
+        });
     }
 
     private renderToggle(id: FeatureId): void {

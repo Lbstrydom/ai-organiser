@@ -12,8 +12,8 @@ export interface Translations {
         turnOffName: string;
         turnOffDesc: string;
         turnOffShow: string;
-        reloadNotice: string;
         reloadPending: string;
+        reloadNow: string;
         alsoEnabled: string;            // "Also enabled: {features}"
         disableConfirmTitle: string;
         disableConfirmBody: string;     // "...{feature}...{dependents}"
@@ -2422,6 +2422,8 @@ export interface Translations {
             setupFailed: string;
             closeButton: string;
             ramWarning: string;
+            whisperViaOllama: string;
+            whisperCloudOnly: string;
             ramRecommendation: string;
             commandCopied: string;
             applySettings: string;

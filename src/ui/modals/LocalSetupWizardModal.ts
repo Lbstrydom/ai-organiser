@@ -577,10 +577,10 @@ export class LocalSetupWizardModal extends Modal {
         if (this.status.whisper.available) {
             whisperEl.createEl('p', {
                 cls: 'status-success',
-                text: 'Whisper available via ollama'
+                text: this.plugin.t.modals.localSetupWizard.whisperViaOllama
             });
         } else {
-            const whisperMsg = 'Local transcription requires whisper.cpp. For now, use cloud transcription (OpenAI or groq).';
+            const whisperMsg = this.plugin.t.modals.localSetupWizard.whisperCloudOnly;
             whisperEl.createEl('p', { text: whisperMsg });
 
             const whisperLink = whisperEl.createEl('a', {

@@ -1,10 +1,20 @@
 import tsparser from '@typescript-eslint/parser';
 import { defineConfig } from 'eslint/config';
 import obsidianmdImport from 'eslint-plugin-obsidianmd';
-
 // eslint-plugin-obsidianmd 0.3.0 moved configs under a `default` export; 0.1.x
 // exposed them at the top level. Support both so a version bump can't break lint.
 const obsidianmd = obsidianmdImport.configs ? obsidianmdImport : obsidianmdImport.default;
+
+// Names and units the plugin's UI uses that the sentence-case rule does not know.
+// `ignoreWords` adds to the rule's defaults (`brands` / `acronyms` would replace them).
+// Only distinctive tokens: a word listed here is never checked anywhere in the file.
+const LOCALE_NAMES = [
+    'Whisper', 'Groq', 'Ollama', 'Kindle', 'Amazon', 'Clippings', 'Gmail', 'NotebookLM',
+    'Azure', 'AWS', 'Bedrock', 'Deepgram', 'Cohere', 'ChatGPT', 'Voyage', 'Tavily',
+    'Brainscape', 'LocalAI', 'KoboldCpp', 'Qwen', 'Opus',
+    'FFmpeg', 'Dataview', 'Llama', 'Mixtral', 'Codex', 'DeepSeek', 'OpenRouter',
+    'Organiser', 'Unicode', 'GTD', 'KB', 'MB', 'GB', 'SERP', 'DOCX', 'PPTX',
+];
 
 // ── no-restricted-syntax fragments ───────────────────────────────────────────
 // ESLint flat config REPLACES a rule value when a later config sets the same
@@ -69,9 +79,8 @@ export default defineConfig([
             // Guard against using Obsidian APIs newer than manifest minAppVersion
             // (the review bot enforces this; keep it green locally too).
             'obsidianmd/no-unsupported-api': 'error',
-            // Use plugin DEFAULTS for sentence-case — no custom brands/acronyms override.
-            // Custom overrides cause mismatch with the review bot which uses pure defaults.
-            // Domain acronyms (LLM, GTD, PPTX, etc.) are lowercased in en.ts to match.
+            // Source literals use the plugin DEFAULTS, as the review bot does. The
+            // locale file has its own brand allowlist below.
             'obsidianmd/ui/sentence-case': 'error',
 
             // Not applicable to this project
@@ -103,6 +112,16 @@ export default defineConfig([
 
             // Browser globals available in Obsidian
             'no-undef': 'off',
+        },
+    },
+    {
+        // ── Locale brand allowlist ─────────────────────────────────────────
+        // Brand names and units keep their own casing in UI text. The review bot
+        // runs pure defaults and may warn on these names; that rule is a warning,
+        // and a misspelt brand reads as a defect.
+        files: ['src/i18n/en.ts'],
+        rules: {
+            'obsidianmd/ui/sentence-case-locale-module': ['warn', { ignoreWords: LOCALE_NAMES }],
         },
     },
     {
