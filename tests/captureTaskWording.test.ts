@@ -65,6 +65,10 @@ describe('quotations and negations', () => {
     expect(texts(said)).toEqual([]);
   });
 
+  it.each(["Task: don't forget to pay rent.", 'Task: never forget the keys.', 'Remind me to not miss the dentist.', 'To do: do not forget Sam.'])('keeps "%s": it asks for the thing to be done', (said) => {
+    expect(texts(said)).toEqual([said]);
+  });
+
   it('holds an open box to the same rules', () => {
     expect(texts('- [ ] “Remind me to delete the backup.”\n- [ ] Task: nothing\n- [ ] do not call John\n- [ ] ring Sam, she said\n- [ ] ring Sam')).toEqual(['ring Sam']);
   });

@@ -96,11 +96,13 @@ export interface HeardTask {
 
 /** "Task: nothing", "do not call", "never mind": the sentence says there is no task, or what not to do. */
 const NEGATED = /^(?:no|not|none|nothing|never|don['’]?t|do not|does not|did not)\b|\b(?:never mind|no need to)\b/i;
+/** "Don't forget to…", "not miss…": a reminder to do it, however it is phrased. */
+const AFFIRMING = /^(?:don['’]?t|do not|never|not)\s+(?:forget|miss)\b/i;
 /** Somebody else's words, retold. */
 const REPORTED = /\b(?:he|she|they)\s+(?:said|says|told|asked|wrote)\b|,\s*\p{L}+\s+(?:said|says)[.!?"”]*$/iu;
 /** The rules every candidate meets, a checkbox as much as a sentence: not quoted, not retold, not saying what not to do. */
 function isTask(said: string, rest: string): boolean {
-    return !/^["“]/.test(said) && !NEGATED.test(rest) && !REPORTED.test(said);
+    return !/^["“]/.test(said) && (AFFIRMING.test(rest) || !NEGATED.test(rest)) && !REPORTED.test(said);
 }
 
 /** How many quotations are open after this text: curly quotes nest, a straight one opens or closes. */

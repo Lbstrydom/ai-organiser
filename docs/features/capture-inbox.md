@@ -63,7 +63,7 @@ The inbox folders and the keep-out rules are the inbox sweep's settings (`sweepI
 Only **machine text** (a transcript, or text read from an image) is searched, never what you typed, and no provider is called for it. A task is:
 
 - an open checkbox in that text (a ticked one never is), or
-- a whole sentence that **starts** with `remind me to`, `task:` or `to do:` (`to-do:`, `todo:`). "To do" counts only with its colon. A sentence inside a quotation, retold speech ("…, she said", "he told…") and "Task: nothing" / "never mind" are left alone. Ordinary speech ("I need to…") is left to the sweep.
+- a whole sentence that **starts** with `remind me to`, `task:` or `to do:` (`to-do:`, `todo:`). "To do" counts only with its colon. A sentence inside a quotation, retold speech ("…, she said", "he told…") and "Task: nothing" / "never mind" / "do not call…" are left alone ("don't forget…" and "not miss…" are tasks). Ordinary speech ("I need to…") is left to the sweep.
 
 The sentence is proposed **verbatim and untrimmed** (only tags, links, embeds and comment markers are escaped); a full stop after a common abbreviation or a single letter does not cut it. The cues depend on the transcription writing them that way. The detection is a short word list, so it can miss or over-match: that is why the review shows each row with its source sentence.
 
