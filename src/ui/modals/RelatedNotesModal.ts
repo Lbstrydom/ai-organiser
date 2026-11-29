@@ -1,6 +1,7 @@
-import { App, Modal, TFile } from 'obsidian';
+import { App, Modal, Notice, TFile } from 'obsidian';
 import { toModelText } from '../../utils/excalidrawContent';
 import { logger } from '../../utils/logger';
+import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import type AIOrganiserPlugin from '../../main';
 import { RAGService } from '../../services/ragService';
 import { isFeatureEnabled } from '../../services/featureService';
@@ -13,6 +14,8 @@ export class RelatedNotesModal extends Modal {
     private statusEl: HTMLElement | null = null;
     private listEl: HTMLElement | null = null;
     private folderScope: string | null = null;
+    /** Bumped by every fetch and on close: only the newest request may write to the window. */
+    private requestGeneration = 0;
 
     constructor(app: App, plugin: AIOrganiserPlugin) {
         super(app);
@@ -103,10 +106,18 @@ export class RelatedNotesModal extends Modal {
         await this.fetchRelatedNotes();
     }
 
+    onClose(): void {
+        this.requestGeneration++;
+        this.contentEl.empty();
+    }
+
     private async fetchRelatedNotes(): Promise<void> {
         if (!this.statusEl || !this.listEl) {
             return;
         }
+
+        const generation = ++this.requestGeneration;
+        const superseded = (): boolean => generation !== this.requestGeneration;
 
         if (!this.ragService) {
             this.initializeRAGService();
@@ -136,16 +147,19 @@ export class RelatedNotesModal extends Modal {
 
         try {
             const content = toModelText(await this.app.vault.cachedRead(currentFile), currentFile.path);
+            if (superseded()) return;
             if (!content.trim()) {
                 this.statusEl.setText(this.plugin.t.messages.noContent);
                 return;
             }
 
             const limit = this.plugin.settings.relatedNotesCount || 15;
-            this.results = await this.ragService.getRelatedNotes(
+            const results = await this.ragService.getRelatedNotes(
                 currentFile, content, limit,
                 { folderScope: this.folderScope }
             );
+            if (superseded()) return;
+            this.results = results;
             if (this.results.length === 0) {
                 this.statusEl.setText(this.plugin.t.messages.noRelatedNotes);
                 return;
@@ -155,6 +169,7 @@ export class RelatedNotesModal extends Modal {
             this.renderResults();
         } catch (error) {
             logger.error('Search', 'Related notes modal error:', error);
+            if (superseded()) return;
             this.statusEl.setText(this.plugin.t.messages.relatedNotesFailed);
             this.listEl.empty();
         }
@@ -181,9 +196,15 @@ export class RelatedNotesModal extends Modal {
     }
 
     private async openNote(filePath: string): Promise<void> {
-        const file = this.app.vault.getFileByPath(filePath);
-        if (file && file instanceof TFile) {
-            await this.app.workspace.openLinkText(filePath, '', false);
+        try {
+            const file = this.app.vault.getFileByPath(filePath);
+            if (file instanceof TFile) {
+                await this.app.workspace.openLinkText(filePath, '', false);
+                return;
+            }
+        } catch (error) {
+            logger.error('Search', `Could not open ${filePath}`, error);
         }
+        new Notice(formatGuidance(describeError(this.plugin.t, 'note-open-failed')));
     }
 }

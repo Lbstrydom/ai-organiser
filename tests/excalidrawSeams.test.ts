@@ -20,6 +20,7 @@ vi.mock('../src/services/webContentService', () => ({ fetchArticle: vi.fn() }));
 vi.mock('../src/utils/busyIndicator', () => ({ withBusyIndicator: (_p: unknown, fn: () => unknown) => fn() }));
 
 import { App, createTFile } from './mocks/obsidian';
+import { en } from '../src/i18n/en';
 import { FreeChatModeHandler } from '../src/ui/chat/FreeChatModeHandler';
 import { ProjectService } from '../src/services/chat/projectService';
 import { MultiSourceOrchestrator } from '../src/services/multiSource/multiSourceOrchestrator';
@@ -33,7 +34,7 @@ function chatCtx(): any {
     return {
         plugin: {
             settings: { serviceType: 'cloud', cloudServiceType: 'claude', interfaceLanguage: 'en' },
-            t: { modals: { unifiedChat: { freeAttachExtractFailed: 'Could not read {name}' } } },
+            t: en,
         },
         app: {}, fullPlugin: {}, options: {},
     };
@@ -64,7 +65,9 @@ describe('chat attachments: vault note picker', () => {
         const { h, notify } = chatHarness({ 'Blank.excalidraw.md': drawing({ elements: [] }) });
         h.openVaultFilePicker(chatCtx(), { notify });
         picker.onChoose!(createTFile('Blank.excalidraw.md'));
-        await vi.waitFor(() => expect(notify).toHaveBeenCalledWith('Could not read Blank.excalidraw.md'));
+        await vi.waitFor(() => expect(notify).toHaveBeenCalledWith(
+            expect.stringContaining(`Blank.excalidraw.md: ${en.guidance['attachment-empty'].message}`),
+        ));
         expect(h.attachments).toHaveLength(0);
     });
 

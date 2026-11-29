@@ -126,7 +126,7 @@ beforeEach(() => {
 describe('handlePolish — routing', () => {
     it('single-slide IR deck bypasses the modal and runs whole-deck polish', async () => {
         const handler = makeHandler({ deckIr: oneSlideDeck });
-        const polishSpy = vi.spyOn(handler as any, 'polishDeckIr').mockResolvedValue(undefined);
+        const polishSpy = vi.spyOn(handler as any, 'polishDeckIr').mockResolvedValue(ok(undefined));
         await (handler as never as { handlePolish: (c: never, cb: never) => Promise<void> })
             .handlePolish(makeCtx(), makeCallbacks());
         expect(PolishSelectorModalMock).not.toHaveBeenCalled();
@@ -184,7 +184,7 @@ describe('handlePolish — submit outcomes', () => {
 
     it('All slides → existing polishDeckIr, selective service NOT called', async () => {
         const handler = makeHandler();
-        const polishSpy = vi.spyOn(handler as any, 'polishDeckIr').mockResolvedValue(undefined);
+        const polishSpy = vi.spyOn(handler as any, 'polishDeckIr').mockResolvedValue(ok(undefined));
         const opts = await openAndGetOpts(handler);
         const res = await opts.onSubmit({ kind: 'all' }, new AbortController().signal);
         expect(res).toEqual({ ok: true });

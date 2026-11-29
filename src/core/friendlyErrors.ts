@@ -248,6 +248,13 @@ export const GUIDANCE_CODES = [
     // Model or deployment names
     'model-not-found',
     'model-replace-unsaved',
+    // Related notes
+    'note-open-failed',
+    // Chat attachments
+    'attachment-read-failed',
+    'attachment-empty',
+    // Presentation
+    'polish-failed',
 ] as const;
 
 export type GuidanceCode = (typeof GUIDANCE_CODES)[number];

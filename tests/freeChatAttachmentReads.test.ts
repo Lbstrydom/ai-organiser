@@ -1,0 +1,121 @@
+/**
+ * Chat attachments: a file that could not be read is reported as a failure. It is never
+ * treated as an empty note, and a parse failure never attaches the file's raw bytes.
+ */
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+const notices = vi.hoisted(() => [] as string[]);
+const extractText = vi.hoisted(() => vi.fn());
+const parseOffice = vi.hoisted(() => vi.fn());
+const readFile = vi.hoisted(() => vi.fn());
+
+vi.mock('obsidian', async () => {
+    const actual = await vi.importActual<typeof import('./mocks/obsidian')>('./mocks/obsidian');
+    return { ...actual, Notice: class { constructor(message: string) { notices.push(message); } } };
+});
+vi.mock('../src/services/documentExtractionService', () => ({
+    DocumentExtractionService: class { extractText = extractText; },
+}));
+vi.mock('../src/utils/desktopRequire', async (orig) => ({
+    ...(await (orig() as Promise<Record<string, unknown>>)),
+    getFs: () => ({ promises: { readFile } }),
+}));
+vi.mock('officeparser', () => ({ parseOffice }));
+
+import { FreeChatModeHandler } from '../src/ui/chat/FreeChatModeHandler';
+import { createTFile } from './mocks/obsidian';
+import { en } from '../src/i18n/en';
+
+function setup(files: Record<string, ReturnType<typeof createTFile>> = {}) {
+    const app = {
+        vault: {
+            getAbstractFileByPath: (p: string) => files[p] ?? null,
+            read: vi.fn(async () => ''),
+        },
+    } as any;
+    const handler = new FreeChatModeHandler(app) as any;
+    const settings = { serviceType: 'cloud', cloudServiceType: 'claude', cloudModel: 'latest-sonnet' };
+    const ctx = { app, plugin: { t: en, settings }, fullPlugin: { t: en, settings }, options: {} } as any;
+    return { app, handler, ctx };
+}
+
+const restore = (handler: any, path: string) => handler.restoreState({
+    selectedModel: '',
+    attachments: [{ path, name: path.split('/').pop(), mtime: 0, included: true }],
+});
+
+const readFailed = (name: string) => `${name}: ${en.guidance['attachment-read-failed'].message}`;
+
+beforeEach(() => {
+    notices.length = 0;
+    extractText.mockReset();
+    parseOffice.mockReset();
+    readFile.mockReset();
+});
+
+describe('re-reading an attachment before a send', () => {
+    it('reports a failed extraction', async () => {
+        const { handler, ctx } = setup({ 'Docs/a.pdf': createTFile('Docs/a.pdf') });
+        extractText.mockResolvedValue({ success: false, error: 'corrupt' });
+        restore(handler, 'Docs/a.pdf');
+        await handler.buildPrompt('q', '', ctx);
+        expect(notices).toEqual([expect.stringContaining(readFailed('a.pdf'))]);
+    });
+
+    it('reports a file that is no longer there', async () => {
+        const { handler, ctx } = setup();
+        restore(handler, 'Docs/gone.md');
+        await handler.buildPrompt('q', '', ctx);
+        expect(notices).toEqual([expect.stringContaining(readFailed('gone.md'))]);
+    });
+
+    it('reports a thrown read', async () => {
+        const { app, handler, ctx } = setup({ 'Docs/a.md': createTFile('Docs/a.md') });
+        app.vault.read.mockRejectedValue(new Error('locked'));
+        restore(handler, 'Docs/a.md');
+        await handler.buildPrompt('q', '', ctx);
+        expect(notices).toEqual([expect.stringContaining(readFailed('a.md'))]);
+    });
+
+    it('says nothing about a note that is really empty', async () => {
+        const { handler, ctx } = setup({ 'Docs/empty.md': createTFile('Docs/empty.md') });
+        restore(handler, 'Docs/empty.md');
+        await handler.buildPrompt('q', '', ctx);
+        expect(notices).toEqual([]);
+    });
+
+    it('does not send the raw bytes of an external file that cannot be parsed', async () => {
+        const { handler, ctx } = setup();
+        readFile.mockResolvedValue(Buffer.from('PK-binary-bytes'));
+        parseOffice.mockRejectedValue(new Error('bad zip'));
+        restore(handler, '/outside/a.docx');
+        const sent = await handler.buildPrompt('q', '', ctx);
+        expect(`${sent.stablePrefix ?? ''}${sent.prompt}`).not.toContain('PK-binary-bytes');
+        expect(notices).toEqual([expect.stringContaining(readFailed('a.docx'))]);
+    });
+});
+
+describe('attaching an external file', () => {
+    const add = async (handler: any, ctx: any, path: string) => {
+        const notify = vi.fn();
+        await handler.addExternalAttachment(path, ctx, { notify });
+        return notify;
+    };
+
+    it('refuses a file that cannot be parsed and says it could not be read', async () => {
+        const { handler, ctx } = setup();
+        readFile.mockResolvedValue(Buffer.from('PK-binary-bytes'));
+        parseOffice.mockRejectedValue(new Error('bad zip'));
+        const notify = await add(handler, ctx, '/outside/a.docx');
+        expect(handler.getAttachments()).toHaveLength(0);
+        expect(notify).toHaveBeenCalledWith(expect.stringContaining(readFailed('a.docx')));
+    });
+
+    it('says an empty file has no text, not that it failed', async () => {
+        const { handler, ctx } = setup();
+        readFile.mockResolvedValue(Buffer.from('  '));
+        const notify = await add(handler, ctx, '/outside/a.txt');
+        expect(handler.getAttachments()).toHaveLength(0);
+        expect(notify).toHaveBeenCalledWith(expect.stringContaining(en.guidance['attachment-empty'].message));
+    });
+});
