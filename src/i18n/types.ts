@@ -4863,6 +4863,7 @@ export interface Translations {
         tasksExplain: string;
         archiveTasksWarning: string;
         archiveTasksWarningNow: string;
+        archiveTasksUnknown: string;
         archiveToggle: string;
         archiveNow: string;
         archiveExplain: string;

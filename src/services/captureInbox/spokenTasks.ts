@@ -5,10 +5,8 @@
  */
 import { nonBodyLines } from '../../utils/markdownRegions';
 
-export const MAX_TASKS = 20;
-export const MAX_TASK_CHARS = 300;
-
 const OPEN_TASK = /^\s*(?:[-*+]|\d+[.)])\s+\[ \]\s+(.*)$/;
+const ANY_TASK = /^\s*(?:[-*+]|\d+[.)])\s+\[[^\]]?\]/;
 const LIST_PREFIX = /^\s*(?:(?:[-*+]|\d+[.)])\s+)?(?:\[[ xX]?\]\s*)?/;
 const CUE = /^(?:(?:and|also|oh|so|then|okay|ok|please|can you|could you)\b,?\s+)*(?:(?:task|to[- ]?do|action item)\s*:|remind me to\b)\s*(.*)$/i;
 
@@ -22,6 +20,11 @@ function bodyLines(text: string): string[] {
 /** The open task lines of a note, as written (trimmed). */
 export function openTaskLines(text: string): string[] {
     return bodyLines(text).filter((l) => OPEN_TASK.test(l)).map((l) => l.trim());
+}
+
+/** Every checkbox line of a note, ticked or not (nothing inside code or frontmatter). */
+export function checkboxLines(text: string): string[] {
+    return bodyLines(text).filter((l) => ANY_TASK.test(l));
 }
 
 /** What makes two tasks the same one: letters and digits, case aside. */
@@ -39,17 +42,16 @@ function defuse(text: string): string {
         .replaceAll('![', '!\\[');
 }
 
-/** Task wordings ready to be written: one line each, no list marker, no repeats, bounded. */
+/** Task wordings ready to be written: one line each, no list marker, no repeats. Nothing is cut or dropped: the person sees the list. */
 export function taskTexts(raw: readonly string[]): string[] {
     const seen = new Set<string>();
     const out: string[] = [];
     for (const entry of raw) {
-        const text = defuse(entry.replace(/\s+/g, ' ').replace(LIST_PREFIX, '').trim().slice(0, MAX_TASK_CHARS).trim());
+        const text = defuse(entry.replace(/\s+/g, ' ').replace(LIST_PREFIX, '').trim());
         const key = taskKey(text);
         if (key === '' || seen.has(key)) continue;
         seen.add(key);
         out.push(text);
-        if (out.length === MAX_TASKS) break;
     }
     return out;
 }
@@ -58,9 +60,10 @@ export function taskTexts(raw: readonly string[]): string[] {
 export function spokenTasks(transcript: string): string[] {
     const found: string[] = [];
     for (const line of bodyLines(transcript)) {
-        const box = OPEN_TASK.exec(line);
-        if (box) {
-            found.push(box[1]);
+        if (ANY_TASK.test(line)) {
+            // Only an open box is a task; a ticked one is done whatever it says.
+            const open = OPEN_TASK.exec(line)?.[1];
+            if (open !== undefined) found.push(CUE.exec(open)?.[1] || open);
             continue;
         }
         for (const sentence of line.replace(/([.!?])\s+/g, '$1\n').split('\n')) {

@@ -216,8 +216,8 @@ describe('the sweep sees them', () => {
     await seed(s);
     await acceptCapture(s.deps, ID);
     const check = (sweepOn: boolean, swept: boolean) => unsweptTaskCount({ sweepOn: () => sweepOn, isSwept: async () => swept, readNote: s.deps.port.readNote }, s.journal, ID);
-    expect(await check(true, false)).toBe(2);
-    expect(await check(true, true)).toBe(0);
-    expect(await check(false, false)).toBe(0);
+    expect(await check(true, false)).toEqual(ok(2));
+    expect(await check(true, true)).toEqual(ok(0));
+    expect(await check(false, false)).toEqual(ok(0));
   });
 });

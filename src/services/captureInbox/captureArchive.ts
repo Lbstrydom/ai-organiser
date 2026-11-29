@@ -90,13 +90,23 @@ export interface PendingTaskDeps {
     readNote(path: string): Promise<string | null>;
 }
 
-/** Open tasks in the capture note that the inbox sweep has not processed: archiving the note would take them out of its reach. */
-export async function unsweptTaskCount(deps: PendingTaskDeps, journal: CaptureJournal, id: string): Promise<number> {
-    const entry = getEntry(journal, id);
-    if (!deps.sweepOn() || !entry || entry.archivedAt !== undefined || !entry.id.toLowerCase().endsWith('.md')) return 0;
-    const text = await deps.readNote(entry.id);
-    if (text === null || (await deps.isSwept(entry.id, text))) return 0;
-    return openTaskLines(text).length;
+/**
+ * Open tasks in the capture note that the inbox sweep has not processed: archiving the note would take them out of its
+ * reach. A note that cannot be checked is an error, never "none".
+ */
+export async function unsweptTaskCount(deps: PendingTaskDeps, journal: CaptureJournal, id: string): Promise<Result<number>> {
+    try {
+        const entry = getEntry(journal, id);
+        // Before a bare media capture is accepted there is no note, so no task in one.
+        if (!deps.sweepOn() || !entry || entry.archivedAt !== undefined || !entry.id.toLowerCase().endsWith('.md')) return ok(0);
+        const text = await deps.readNote(entry.id);
+        if (text === null) return err('capture-changed');
+        if (await deps.isSwept(entry.id, text)) return ok(0);
+        return ok(openTaskLines(text).length);
+    } catch (e) {
+        logger.warn('CaptureInbox', 'Could not check a note for open tasks', e);
+        return err('capture-changed');
+    }
 }
 
 export async function archiveOriginals(deps: ArchiveDeps, id: string): Promise<Result<ArchiveOutcome>> {
@@ -107,7 +117,11 @@ async function archiveLocked(deps: ArchiveDeps, id: string): Promise<Result<Arch
     const first = getEntry(deps.journal.get(), id);
     // Only after the new note exists: the originals are never moved out from under a capture that still needs them.
     if (!first || first.state !== 'organised') return err('capture-changed');
-    if (first.archivedAt !== undefined) return ok({ id: first.id, moved: [], kept: [] });
+    if (first.archivedAt !== undefined) {
+        // A repeat after a failed save: success only once it is on disk.
+        const kept = await deps.journal.mutate((j) => j, { durable: true });
+        return kept.ok ? ok({ id: first.id, moved: [], kept: [] }) : err('capture-write-failed');
+    }
     const uid = first.uid ?? first.id;
 
     // A move that landed before the journal was told (a crash) is recorded now.
@@ -133,6 +147,8 @@ async function archiveLocked(deps: ArchiveDeps, id: string): Promise<Result<Arch
     if (!(await deps.port.waitUntilIndexed(created))) return err('capture-archive-not-ready');
 
     const note = entry.id;
+    // An original that is gone was not archived: nothing else of the capture is moved on its behalf.
+    if (!deps.port.exists(note)) return err('capture-changed');
     const taken = new Set<string>();
     const target = (path: string): string => {
         const name = basename(path);
@@ -141,20 +157,22 @@ async function archiveLocked(deps: ArchiveDeps, id: string): Promise<Result<Arch
         taken.add(to.toLowerCase());
         return to;
     };
-    const allowed = async (move: Move): Promise<boolean> =>
-        !deps.port.blocked(move.from) && assertWritable(deps.protectedFolders(), 'rename', [move.from, move.to, ...(await deps.port.referrersOf(move.from))]).ok;
+    const allowed = async (move: Move, referrers?: string[]): Promise<boolean> =>
+        !deps.port.blocked(move.from) && assertWritable(deps.protectedFolders(), 'rename', [move.from, move.to, ...(referrers ?? (await deps.port.referrersOf(move.from)))]).ok;
 
     const moves: Move[] = [];
     const kept: string[] = [];
     const own = new Set([note, created]);
     for (const att of entry.attachments ?? []) {
+        // Only the audio and images the capture was read from: anything else stays where it is.
+        if (att.kind !== 'audio' && att.kind !== 'image') continue;
         if (!inInbox(att.path) || !deps.port.exists(att.path) || moves.some((m) => m.from === att.path)) continue;
         const move = { from: att.path, to: target(att.path) };
-        const shared = (await deps.port.referrersOf(att.path)).some((r) => !own.has(r));
-        if (shared || !(await allowed(move))) kept.push(att.path);
+        const referrers = await deps.port.referrersOf(att.path);
+        if (referrers.some((r) => !own.has(r)) || !(await allowed(move, referrers))) kept.push(att.path);
         else moves.push(move);
     }
-    if (inInbox(note) && deps.port.exists(note)) {
+    if (inInbox(note)) {
         const move = { from: note, to: target(note) };
         // A note that may not move stops everything: nothing is half-archived by choice.
         if (!(await allowed(move))) return err(REFUSED);
@@ -180,14 +198,16 @@ async function archiveLocked(deps: ArchiveDeps, id: string): Promise<Result<Arch
                 return err('capture-archive-failed');
             }
             moved.push(move.to);
-            await deps.journal.mutate((j) => relocate(j, uid, move));
+            // Not recorded: stop here. The plan on disk lets the next run finish.
+            const recorded = await deps.journal.mutate((j) => relocate(j, uid, move), { durable: true });
+            if (!recorded.ok) return err('capture-write-failed');
         }
     }
 
     const finished = await deps.journal.mutate((j) => {
         const e = byUid(j, uid);
         return e ? pruneFinished(upsertEntry(j, { ...e, archivedAt: deps.now(), updatedAt: deps.now() }), deps.now()) : j;
-    });
+    }, { durable: true });
     if (!finished.ok) return err('capture-write-failed');
     return ok({ id: byUid(deps.journal.get(), uid)?.id ?? moves.find((m) => m.from === note)?.to ?? note, moved, kept });
 }

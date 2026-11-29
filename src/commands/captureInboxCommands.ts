@@ -185,12 +185,13 @@ function makeController(plugin: AIOrganiserPlugin, store: CaptureJournalStore, r
 
         archiveFolder() { return getCaptureArchiveFullPath(plugin.settings); },
 
-        pendingTasks(id) {
-            return unsweptTaskCount({
+        async pendingTasks(id) {
+            const res = await unsweptTaskCount({
                 sweepOn: () => isFeatureEnabled(plugin.settings, 'inbox-sweep'),
                 isSwept: (path, text) => deps.writer.isSwept(path, text),
                 readNote: (path) => deps.writer.port.readNote(path),
             }, store.get(), id);
+            return res.ok ? res.value : null;
         },
 
         async markProcessed(id) {

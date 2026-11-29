@@ -3,6 +3,7 @@
  * is not what was said. The user's own words are kept as typed, above the transcript. Images stay
  * text-first: a note with usable text has its images read only when the setting asks for it. Pure.
  */
+import { findMarkedBlock } from '../../utils/ownedBlock';
 import { CAPTURE_BLOCK_END, CAPTURE_BLOCK_START, CAPTURE_TASKS_END, CAPTURE_TASKS_START } from './captureTypes';
 import type { CaptureSource, SkipReason } from './captureTypes';
 
@@ -25,13 +26,15 @@ function stripNoise(text: string): string {
         .replace(/\b\d{1,2}:\d{2}(?::\d{2})?\b/g, ' ');
 }
 
-/** The text without what the plugin added: its block and the task lines below it. */
+/**
+ * The text without what the plugin added: its block and the task lines below it, found by the shared owned-block grammar.
+ * Marker text in a sentence or a code fence, and damaged markers, stay: they cannot be shown to be the plugin's.
+ */
 function withoutPluginBlocks(body: string): string {
     let text = body;
-    for (const [from, to] of [[CAPTURE_BLOCK_START, CAPTURE_BLOCK_END], [CAPTURE_TASKS_START, CAPTURE_TASKS_END]]) {
-        const start = text.indexOf(from);
-        const end = text.indexOf(to);
-        if (start !== -1 && end > start) text = text.slice(0, start) + text.slice(end + to.length);
+    for (const [start, end] of [[CAPTURE_BLOCK_START, CAPTURE_BLOCK_END], [CAPTURE_TASKS_START, CAPTURE_TASKS_END]]) {
+        const found = findMarkedBlock(text, { start, end });
+        if (found.ok && found.value) text = text.slice(0, found.value.start) + text.slice(found.value.end);
     }
     return text;
 }
@@ -114,13 +117,16 @@ export interface TextFirstPlan {
 }
 
 export function planSources(input: TextFirstInput): TextFirstPlan {
-    const hasUsable = wordCount(usableText(input.body, input.fileName)) >= Math.max(1, input.minWords);
+    const words = wordCount(usableText(input.body, input.fileName));
+    const hasUsable = words >= Math.max(1, input.minWords);
     const imagesAllowed = input.digitisationEnabled ? Math.min(input.imageCount, Math.max(0, input.maxImages)) : 0;
 
     const transcribeAudio = input.audioCount > 0;
     const digitise = hasUsable && !input.digitiseImagesWithText ? 0 : imagesAllowed;
+    // Beside a transcript even a two-word caption is the user's own text and is kept; the word threshold only decides about images.
+    const useNoteText = hasUsable || (transcribeAudio && words > 0);
 
-    const pieces = [hasUsable, transcribeAudio, digitise > 0].filter(Boolean).length;
+    const pieces = [useNoteText, transcribeAudio, digitise > 0].filter(Boolean).length;
     if (pieces === 0) {
         let skip: SkipReason = 'nothing-to-process';
         if (input.imageCount > 0 && !input.digitisationEnabled && input.audioCount === 0) skip = 'digitisation-off';
@@ -130,9 +136,9 @@ export function planSources(input: TextFirstInput): TextFirstPlan {
 
     let source: CaptureSource;
     if (pieces > 1) source = 'mixed';
-    else if (hasUsable) source = 'note-text';
+    else if (useNoteText) source = 'note-text';
     else if (transcribeAudio) source = 'transcript';
     else source = 'digitised';
 
-    return { source, useNoteText: hasUsable, transcribeAudio, digitiseImages: digitise };
+    return { source, useNoteText, transcribeAudio, digitiseImages: digitise };
 }

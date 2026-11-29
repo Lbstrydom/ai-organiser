@@ -29,8 +29,8 @@ export class CaptureReviewModal extends Modal {
     private busy = false;
     /** "Move originals to the archive", offered with Create note. null = untouched: ticked, unless the sweep still has tasks to read */
     private archiveChoice: boolean | null = null;
-    /** Open tasks the sweep has not processed, as last counted */
-    private pending = 0;
+    /** Open tasks the sweep has not processed, as last counted; null = the note could not be checked */
+    private pending: number | null = 0;
     /** The capture's own id: the journal id is a path, which moving to the archive changes */
     private uid: string | null = null;
     private id: string;
@@ -275,7 +275,8 @@ export class CaptureReviewModal extends Modal {
     private warnPendingTasks(parent: HTMLElement, text: string, onCount?: () => void): void {
         const warning = parent.createDiv({ cls: 'ai-organiser-capture-warning', attr: { role: 'status' } });
         const show = (): void => {
-            warning.setText(this.pending > 0 ? plural(text, this.pending, 'count').replace('{count}', String(this.pending)) : '');
+            const n = this.pending;
+            warning.setText(n === null ? this.plugin.t.captureInbox.archiveTasksUnknown : n > 0 ? plural(text, n, 'count') : '');
             onCount?.();
         };
         show();

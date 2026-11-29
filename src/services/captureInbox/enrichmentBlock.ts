@@ -18,7 +18,7 @@ import {
     type CaptureSource,
     type InsertedSpans,
 } from './captureTypes';
-import { taskKey } from './spokenTasks';
+import { checkboxLines, taskKey } from './spokenTasks';
 
 export const CAPTURE_MARKERS: BlockMarkers = { start: CAPTURE_BLOCK_START, end: CAPTURE_BLOCK_END };
 export const CAPTURE_TASK_MARKERS: BlockMarkers = { start: CAPTURE_TASKS_START, end: CAPTURE_TASKS_END };
@@ -62,16 +62,17 @@ export interface BlockContent {
     tasks?: readonly string[];
 }
 
-/** The lines between the task markers as the note holds them now (ticks and edits included). */
-export function readTaskRegion(text: string): string[] {
+/** The lines between the task markers as the note holds them now (ticks and edits included). No region: none. Damaged markers: an error. */
+export function readTaskRegion(text: string): Result<string[]> {
     const found = findMarkedBlock(text, CAPTURE_TASK_MARKERS);
-    if (!found.ok || found.value === null) return [];
-    return found.value.text.slice(CAPTURE_TASKS_START.length, -CAPTURE_TASKS_END.length).split(/\r?\n/).filter((l) => l.trim() !== '');
+    if (!found.ok) return err('capture-marker-conflict');
+    if (found.value === null) return ok([]);
+    return ok(found.value.text.slice(CAPTURE_TASKS_START.length, -CAPTURE_TASKS_END.length).split(/\r?\n/).filter((l) => l.trim() !== ''));
 }
 
 /** The task region to add, or null: none to add, already there, or the note already lists each of them. */
 function taskRegionFor(current: string, tasks: readonly string[]): string | null {
-    const have = new Set(current.split(/\r?\n/).filter((l) => /^\s*(?:[-*+]|\d+[.)])\s+\[[^\]]?\]/.test(l)).map(taskKey));
+    const have = new Set(checkboxLines(current).map(taskKey));
     const fresh = tasks.filter((t) => !have.has(taskKey(t)));
     return fresh.length === 0 ? null : [CAPTURE_TASKS_START, ...fresh.map((t) => `- [ ] ${t}`), CAPTURE_TASKS_END].join('\n');
 }

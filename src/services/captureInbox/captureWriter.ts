@@ -175,8 +175,9 @@ async function currentAttachments(deps: WriterDeps, entry: CaptureEntry): Promis
     return out;
 }
 
-/** Everything machine-made that Accept writes, judged together by the keep-out rules. */
-const writtenText = (content: BlockContent): string => [content.machineText, ...(content.tasks ?? [])].join('\n');
+/** Everything machine-made that Accept writes, judged by the keep-out rules: each on its own, so the tasks do not count against the transcript's size cap. */
+const writtenExclusion = (id: string, content: BlockContent, policy: SweepPolicy) =>
+    machineTextExclusion(id, content.machineText, policy) ?? machineTextExclusion(id, (content.tasks ?? []).join('\n'), policy);
 
 async function acceptNote(deps: WriterDeps, entry: CaptureEntry, content: BlockContent, policy: SweepPolicy, edited: boolean): Promise<Result<void>> {
     const id = entry.id;
@@ -187,7 +188,7 @@ async function acceptNote(deps: WriterDeps, entry: CaptureEntry, content: BlockC
         return backToReview(deps, id, 'capture-changed');
     }
     if (await deps.isSwept(id, current)) return backToReview(deps, id, 'capture-swept');
-    const excluded = exclusionReason(id, current, policy) ?? machineTextExclusion(id, writtenText(content), policy);
+    const excluded = exclusionReason(id, current, policy) ?? writtenExclusion(id, content, policy);
     if (excluded) {
         await deps.journal.mutate((j) => finish(bumpBucket(j, 'skipped', 'excluded'), id, 'skipped', deps.now(), undefined, 'excluded'));
         return err('capture-changed');
@@ -230,7 +231,7 @@ async function acceptBareMedia(deps: WriterDeps, entry: CaptureEntry, content: B
     if (!attachments || (await computeFingerprint('', attachments, undefined)) !== entry.fingerprint) {
         return backToReview(deps, id, 'capture-changed');
     }
-    const excluded = machineTextExclusion(id, writtenText(content), policy);
+    const excluded = writtenExclusion(id, content, policy);
     if (excluded) {
         await deps.journal.mutate((j) => finish(bumpBucket(j, 'skipped', 'excluded'), id, 'skipped', deps.now(), undefined, 'excluded'));
         return err('capture-changed');
@@ -295,14 +296,13 @@ const basenameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 
  * note holds them now. Where tasks are listed, the same open boxes inside the machine text are escaped, so each task
  * is in the note once.
  */
-export function organisedBody(entry: CaptureEntry, liveNote?: string, taskNote?: string): string {
+export function organisedBody(entry: CaptureEntry, liveNote?: string, taskLines: readonly string[] = []): string {
     // The user's text is copied from the note itself as it is NOW (the held copy is only the review preview: it is cut at the held limit and an older build stored it stripped).
     const mine = liveNote !== undefined ? userText(liveNote, basenameOf(entry.id)) : entry.noteText;
     // The user's text is joined as it is; only the machine text is tidied.
     if (entry.tasks === undefined) return [mine, entry.text?.trim()].filter((p): p is string => !!p).join('\n\n');
     const machine = entry.text?.trim().replace(/^(\s*(?:[-*+]|\d+[.)])\s+)\[ \]/gm, '$1\\[ ]');
-    const tasks = taskNote === undefined ? '' : readTaskRegion(taskNote).join('\n');
-    return [mine, machine, tasks].filter((p): p is string => !!p).join('\n\n');
+    return [mine, machine, taskLines.join('\n')].filter((p): p is string => !!p).join('\n\n');
 }
 
 /**
@@ -318,12 +318,13 @@ async function organiseLocked(deps: WriterDeps, id: string, edits: OrganiseEdits
     // A plain note goes straight from review to organised: it has nothing to Accept, and nothing is written to it.
     const unaccepted = !!entry && entry.state === 'awaiting_review' && isPlainCapture(entry);
     if (!entry || (!unaccepted && entry.state !== 'accepted' && entry.state !== 'organised')) return err('capture-changed');
-    if (entry.organise?.createdPath && deps.port.pathExists(entry.organise.createdPath)) return ok(entry.organise.createdPath);
+    // A repeat after a failed save: success only once the journal that says "organised" is on disk.
+    if (entry.organise?.createdPath && deps.port.pathExists(entry.organise.createdPath)) return saved(await deps.journal.mutate((j) => j, { durable: true }), entry.organise.createdPath);
     const unwritten = unaccepted ? { unwritten: true } : {};
     const existing = deps.port.findNoteByFrontmatter(ORGANISED_FROM_KEY, uidOf(entry));
     if (existing) {
-        await deps.journal.mutate((j) => upsertEntry(j, { ...getEntry(j, entry.id)!, ...unwritten, state: 'organised', organise: { targetPath: existing, createdPath: existing }, updatedAt: deps.now() }));
-        return ok(existing);
+        const adopted = await deps.journal.mutate((j) => upsertEntry(j, { ...getEntry(j, entry.id)!, ...unwritten, state: 'organised', organise: { targetPath: existing, createdPath: existing }, updatedAt: deps.now() }), { durable: true });
+        return saved(adopted, existing);
     }
 
     // The note may have been tagged, moved or reworded since Accept: judge it as it is now before its text is copied anywhere.
@@ -354,6 +355,10 @@ async function organiseLocked(deps: WriterDeps, id: string, edits: OrganiseEdits
     const guard = assertWritable({ protectedFolders: deps.protectedFolders() }, 'create', target);
     if (!guard.ok) return err('capture-destination-refused');
 
+    // The task lines are copied as the capture note holds them now; markers that cannot be read refuse, so none is silently lost.
+    const taskLines = entry.tasks === undefined ? ok<string[]>([]) : readTaskRegion(sourceText);
+    if (!taskLines.ok) return err(taskLines.error);
+
     const source = entry.hasNote === false ? entry.companionPath ?? entry.id : entry.id;
     const note = [
         '---',
@@ -361,26 +366,30 @@ async function organiseLocked(deps: WriterDeps, id: string, edits: OrganiseEdits
         ...(tags.length > 0 ? [`tags: ${yamlList(tags)}`] : []),
         '---',
         '',
-        organisedBody(entry, entry.hasNote === false ? undefined : sourceText, sourceText),
+        organisedBody(entry, entry.hasNote === false ? undefined : sourceText, taskLines.value),
         '',
         `Source: [[${source}]]`,
         '',
     ].join('\n');
 
     // Intent first: a crash after the create but before the journal update is recovered by `capture-from`.
-    await deps.journal.mutate((j) => upsertEntry(j, { ...getEntry(j, entry.id)!, organise: { targetPath: target }, updatedAt: deps.now() }));
+    const intent = await deps.journal.mutate((j) => upsertEntry(j, { ...getEntry(j, entry.id)!, organise: { targetPath: target }, updatedAt: deps.now() }), { durable: true });
+    if (!intent.ok) return err('capture-write-failed');
     const created = await deps.port.createNote(target, note);
     if (!created.ok) return err('capture-write-failed');
-    await deps.journal.mutate((j) => {
+    const recorded = await deps.journal.mutate((j) => {
         const e = getEntry(j, entry.id);
         if (!e) return j;
         const next = upsertEntry(j, { ...e, ...unwritten, state: 'organised', organise: { targetPath: target, createdPath: created.value }, updatedAt: deps.now() });
         // For a plain note creating it is the acceptance: counted once, as Accept would count it.
         const changed = edits.title !== undefined || edits.tags !== undefined || edits.folder !== undefined;
         return pruneFinished(unaccepted ? bump(next, changed ? 'acceptedEdited' : 'acceptedUnchanged') : next, deps.now());
-    });
-    return ok(created.value);
+    }, { durable: true });
+    return saved(recorded, created.value);
 }
+
+/** The new note's path, or an error when the journal could not record it (choosing Create note again adopts the note). */
+const saved = (result: Result<unknown>, path: string): Result<string> => (result.ok ? ok(path) : err('capture-write-failed'));
 
 /** The user rejects or skips a capture: nothing is written; the decision is remembered. */
 export async function skipCapture(deps: WriterDeps, id: string): Promise<Result<void>> {
