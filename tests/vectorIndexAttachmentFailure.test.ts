@@ -14,6 +14,7 @@ vi.mock('../src/services/vector/attachmentTextIndexer', async () => {
 });
 
 import { makeHarness } from './helpers/excalidrawIndexHarness';
+import { drawingNote } from './helpers/excalidrawFixture';
 
 const PATH = 'Notes/WithDoc.md';
 const withAttachment = {
@@ -45,6 +46,20 @@ describe('indexer: failed attachment collection on a note with words', () => {
 
         expect(contents(h)).toEqual(['attachment text', 'second words ![[Report.docx]]']);
         expect(h.hashes.has(PATH)).toBe(false);
+    });
+
+    it('retries a wordless drawing whose forced re-index failed', async () => {
+        const h = makeHarness({ indexAttachmentText: true });
+        collectSpy.mockResolvedValueOnce(withAttachment);
+        const file = h.setNote('Drawings/OnlyAtt.excalidraw.md', drawingNote({ elements: [], embeds: ['f1: [[Report.docx]]'] }));
+        await h.service.indexNote(file as never);
+        expect(h.hashes.has(file.path)).toBe(true);
+
+        collectSpy.mockResolvedValue(failed);
+        await h.service.forceReindexNote(file as never);
+        expect(h.hashes.has(file.path)).toBe(false);
+        await h.service.indexNote(file as never);
+        expect(collectSpy).toHaveBeenCalledTimes(3);
     });
 
     it('retries after a forced re-index of an unchanged note fails', async () => {

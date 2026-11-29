@@ -123,6 +123,7 @@ describe('deferred storyline materialization', () => {
         const ctx: unknown = {
             app: { vault },
             plugin: { t: en, settings: { pluginFolder: 'AI-Organiser', presentationOutputFolder: 'Presentations' } },
+            fullPlugin: { app: { vault, workspace: { getLeavesOfType: () => [] } }, t: en, settings: {} },
         };
 
         setPending(h);

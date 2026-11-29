@@ -74,7 +74,7 @@ async function savedStoryline() {
     const { vault, files } = memoryVault();
     const handler = new PresentationModeHandler() as any;
     const settings = { pluginFolder: 'AI-Organiser', presentationOutputFolder: 'Presentations', summaryLanguage: 'en' };
-    const ctx = { app: { vault }, plugin: { t: en, settings }, fullPlugin: { t: en, settings } } as any;
+    const ctx = { app: { vault }, plugin: { t: en, settings }, fullPlugin: { app: { vault, workspace: { getLeavesOfType: () => [] } }, t: en, settings } } as any;
     handler.pendingStoryline = { catalog: [], storyboard: {}, storylineMarkdown: FIRST, deckName: 'My Deck' };
     await handler.saveStorylineNote(ctx, handler.pendingStoryline);
     vi.spyOn(handler, 'resolveRoleRun').mockResolvedValue({ context: {}, modelOverride: '' });
@@ -152,6 +152,14 @@ describe('whole-deck polish when the refine fails', () => {
         expect(handler.deck.deckIr).toBe(coffeeDeckIr);
         expect(handler.deck.phase).toBe('preview-ready');
         expect(handler.run.isLocked()).toBe(false);
+    });
+
+    it('does not report success for a deck with nothing to refine', async () => {
+        const handler = deckHandler();
+        handler.deck.deckIr = null; // a restored HTML-only session
+        const callbacks = { notify: vi.fn(), showThinking: vi.fn(), hideThinking: vi.fn(), rerenderActions: vi.fn() };
+        await handler.runWholeDeckPolish(polishCtx(), callbacks);
+        expect(callbacks.notify.mock.calls).toEqual([[expect.stringContaining(en.guidance['polish-unavailable'].message)]]);
     });
 
     it('returns an error to the polish window', async () => {

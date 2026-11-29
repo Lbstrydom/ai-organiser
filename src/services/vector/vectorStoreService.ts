@@ -489,7 +489,10 @@ export class VectorStoreService implements AttachmentConsumer {
             // not "no attachment text": keep what is indexed and leave the identity unrecorded so the
             // next pass retries.
             if (drawing && documents.length === 0) {
-                if (attachmentsFailed) return false;
+                if (attachmentsFailed) {
+                    changeTracker?.removeHash(file.path); // a forced re-index may hold a matching one
+                    return false;
+                }
                 await this.dropNoteDocuments(file.path, contentHash);
                 return true;
             }
