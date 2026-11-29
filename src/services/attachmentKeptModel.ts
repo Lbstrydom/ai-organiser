@@ -8,6 +8,10 @@
 import { isProtectedPath } from '../core/protectedPaths';
 import type { CoverageFailure } from './embedScanService';
 import type { BlockerRef, Eligibility } from './attachmentEligibility';
+import { removalPrecheck, type RemovalBlock } from './attachmentUnlinkService';
+
+/** The blocks only the note text reveals: the card says them, since no entry line does. */
+export type CardRemovalBlock = Exclude<RemovalBlock, 'other-blocker' | 'canvas' | 'protected'>;
 
 export type KeptAction =
     | { kind: 'open-note'; path: string }
@@ -42,7 +46,7 @@ export interface KeptCard {
     /** Actions for the file as a whole (remove the links and delete, scan again) */
     fileActions: KeptAction[];
     /** Things to say about the file as a whole */
-    notes: Array<'links-not-removable'>;
+    notes: Array<{ type: 'links-not-removable'; block: CardRemovalBlock; notePath?: string }>;
 }
 
 export interface KeptContext {
@@ -58,13 +62,16 @@ function assertNever(reason: never): never {
     throw new Error(`Unhandled reason: ${String(reason)}`);
 }
 
+export type CardRemoval =
+    | { status: 'removable' }
+    | { status: 'blocked'; block: RemovalBlock; notePath?: string };
+
 export interface DescribeKeptOptions {
     /**
-     * Whether every link to the file can be removed automatically (a plan exists for each referring note).
-     * False when a link sits in the note properties or a code block, or the index knows a link the text does not
-     * show. Absent means "not checked": the action is offered and the click re-checks.
+     * What `assessLinkRemoval` found in the note text. Removal is offered only on `removable`; absent means "not
+     * checked" and offers nothing. The click assesses again before anything is shown or written.
      */
-    linksRemovable?: boolean;
+    removal?: CardRemoval;
 }
 
 export function describeKept(
@@ -130,17 +137,16 @@ export function describeKept(
         }
     }
 
-    // Removing the links is offered only when it alone would make the file deletable: the only thing in the
-    // way is plain references from notes that may be edited. Anything else (a canvas, a protected note, an
-    // ambiguous name, an unreadable referrer) still blocks after the links are gone.
-    const onlyReferenced = eligibility.reasons.length === 1 && eligibility.reasons[0] === 'still-referenced';
-    const removable =
-        onlyReferenced &&
-        referrers.length > 0 &&
-        referrers.every((r) => r.extension === 'md' && !isProtectedPath(ctx.protectedFolders, r.path));
-    // Offer only what can succeed: when a link cannot be edited automatically, say so instead of offering the button.
-    const offerable = removable && opts.linksRemovable !== false;
-    if (removable && opts.linksRemovable === false && ctx.linkRemoval !== 'unavailable') notes.push('links-not-removable');
+    // Offer only what can succeed. The unlink service decides; a block the entries do not already explain
+    // is said on the card instead of offering the button.
+    const removable = removalPrecheck(eligibility, ctx.protectedFolders) === null;
+    const offerable = removable && opts.removal?.status === 'removable';
+    if (removable && opts.removal?.status === 'blocked' && ctx.linkRemoval !== 'unavailable') {
+        const { block, notePath } = opts.removal;
+        if (block !== 'other-blocker' && block !== 'canvas' && block !== 'protected') {
+            notes.push({ type: 'links-not-removable', block, notePath });
+        }
+    }
     if (offerable && ctx.linkRemoval === 'on') addFileAction({ kind: 'remove-link-and-delete' });
     if (offerable && ctx.linkRemoval === 'off') addFileAction({ kind: 'enable-link-removal' });
 

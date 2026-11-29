@@ -198,7 +198,7 @@ describe('Find embeds results layout', () => {
 	it('keeps the Large badge and the Find duplicates and Suggest a home entry points', () => {
 		const { el } = open(result());
 		expect(el.querySelectorAll('.ai-organiser-embed-scan-orphan-row .ai-organiser-embed-scan-badge.large').length).toBe(3);
-		expect(el.textContent).toContain(en.embedScan.largeChip);
+		expect(el.textContent).toContain('Large files (20 MB or more)');
 	});
 
 	it('keeps links to missing files in their own collapsed group so "in use" stays truthful', () => {

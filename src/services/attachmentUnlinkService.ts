@@ -17,7 +17,9 @@
  */
 import type AIOrganiserPlugin from '../main';
 import { Result, ok, err, type BatchResult } from '../core/result';
-import { nonBodyLines } from '../utils/markdownRegions';
+import { nonBodyLines, frontmatterLineCount } from '../utils/markdownRegions';
+import { isProtectedPath } from '../core/protectedPaths';
+import type { Eligibility } from './attachmentEligibility';
 import { isFeatureEnabled } from './featureService';
 import { applyNoteEdit, type CompositeTarget } from './noteEdit/applyNoteEdit';
 import { extractReferenceSpansFromLine, isExternalUrl, normalizeEmbedPath, referenceLinktext } from './embedScanService';
@@ -41,12 +43,72 @@ export interface NotePlan {
     nextText: string;
 }
 
+/** Where a reference sits that this action does not edit, or why editing it is unsafe. */
+export type TextBlock = 'properties' | 'code' | 'unsafe';
+
 export type PlanResult =
-    | { status: 'ok'; plan: NotePlan }
+    /** `leftover`: another reference in the note stays after this plan, so the file would still be in use */
+    | { status: 'ok'; plan: NotePlan; leftover?: TextBlock }
     /** No reference to the file in this note any more */
     | { status: 'nothing' }
     /** References exist, but only where this action does not edit (frontmatter, code) */
-    | { status: 'not-removable' };
+    | { status: 'not-removable'; reason: TextBlock };
+
+/** Why "Remove the link and delete" cannot succeed for a kept file. */
+export type RemovalBlock =
+    | TextBlock
+    /** Something besides plain references keeps the file (ambiguity, unreadable, changed, missing, protected file) */
+    | 'other-blocker'
+    | 'canvas'
+    | 'protected'
+    /** The link index knows a reference the note text does not show */
+    | 'not-found'
+    | 'unreadable';
+
+export type RemovalAssessment =
+    | { removable: true; plans: NotePlan[] }
+    | { removable: false; block: RemovalBlock; notePath?: string };
+
+/** The part of the decision that needs no note text. Null: nothing rules removal out yet. */
+export function removalPrecheck(eligibility: Eligibility, protectedFolders: readonly string[]): RemovalBlock | null {
+    if (eligibility.reasons.length !== 1 || eligibility.reasons[0] !== 'still-referenced') return 'other-blocker';
+    const referrers = eligibility.blockers?.referrers ?? [];
+    if (referrers.length === 0) return 'other-blocker';
+    if (referrers.some((r) => r.extension !== 'md')) return 'canvas';
+    if (referrers.some((r) => isProtectedPath(protectedFolders, r.path))) return 'protected';
+    return null;
+}
+
+/**
+ * The one decision on whether removing links would free a file: the card asks it before offering the action,
+ * and the action asks it again before showing the preview. Removable only when every reference in every
+ * referring note can be edited. `plans` may be empty (no referring note holds a link any more).
+ */
+export async function assessLinkRemoval(input: {
+    filePath: string;
+    eligibility: Eligibility;
+    protectedFolders: readonly string[];
+    /** The note's current text, or null when it cannot be read */
+    readNote: (notePath: string) => Promise<string | null>;
+    resolve: Resolve;
+}): Promise<RemovalAssessment> {
+    const early = removalPrecheck(input.eligibility, input.protectedFolders);
+    if (early) return { removable: false, block: early };
+    const plans: NotePlan[] = [];
+    let missing: string | undefined;
+    for (const notePath of new Set((input.eligibility.blockers?.referrers ?? []).map((r) => r.path))) {
+        const text = await input.readNote(notePath);
+        if (text === null) return { removable: false, block: 'unreadable', notePath };
+        const planned = planLinkRemoval(text, input.filePath, notePath, input.resolve);
+        if (planned.status === 'nothing') { missing ??= notePath; continue; }
+        if (planned.status === 'not-removable') return { removable: false, block: planned.reason, notePath };
+        if (planned.leftover) return { removable: false, block: planned.leftover, notePath };
+        plans.push(planned.plan);
+    }
+    // Every note has lost its link: the caller re-checks the file. Only some: one reference cannot be found.
+    if (missing !== undefined && plans.length > 0) return { removable: false, block: 'not-found', notePath: missing };
+    return { removable: true, plans };
+}
 
 export type UnlinkStatus = 'written' | 'stale' | 'refused-protected' | 'failed' | 'skipped';
 
@@ -149,8 +211,8 @@ export function planLinkRemoval(text: string, filePath: string, notePath: string
     const mask = nonBodyLines(lines);
     const next: Array<string | null> = lines.map((l) => l);
     const changes: LineChange[] = [];
-    let inBody = false;
-    let outsideBody = false;
+    const frontmatter = frontmatterLineCount(lines);
+    let outside: TextBlock | undefined;
 
     for (let i = 0; i < lines.length; i++) {
         const raw = lines[i];
@@ -166,11 +228,11 @@ export function planLinkRemoval(text: string, filePath: string, notePath: string
             return hit === filePath;
         });
         if (hits.length === 0) continue;
-        if (mask[i]) { outsideBody = true; continue; }
+        if (mask[i]) { outside ??= i < frontmatter ? 'properties' : 'code'; continue; }
         // A reference written inside inline code is literal text, not a link: leave it alone.
         const live = hits.filter((h) => !inInlineCode(lines, mask, i, h.start, h.end));
-        if (live.length === 0) { outsideBody = true; continue; }
-        inBody = true;
+        if (live.length < hits.length) outside ??= 'code';
+        if (live.length === 0) continue;
         // Rewrite by position (last first), so identical text elsewhere on the line is never touched.
         let edited = line;
         for (const hit of [...live].sort((a, b) => b.start - a.start)) {
@@ -178,7 +240,7 @@ export function planLinkRemoval(text: string, filePath: string, notePath: string
         }
         // A line the removal emptied (or left as a bare list marker) goes, unless that would orphan the
         // list item's own continuation or children.
-        if (createsBlockSyntax(line, edited)) return { status: 'not-removable' };
+        if (createsBlockSyntax(line, edited)) return { status: 'not-removable', reason: 'unsafe' };
         let after: string | null = edited;
         if (edited.trim() === '') {
             after = null;
@@ -191,7 +253,7 @@ export function planLinkRemoval(text: string, filePath: string, notePath: string
         next[i] = after === null ? null : after + cr;
     }
 
-    if (changes.length === 0) return { status: outsideBody && !inBody ? 'not-removable' : 'nothing' };
+    if (changes.length === 0) return outside ? { status: 'not-removable', reason: outside } : { status: 'nothing' };
 
     // Dropping a line must not leave two blank lines in a row. The extra blank line that goes with it is a
     // change like any other: it is listed, so the preview shows it and the approved plan covers it.
@@ -211,7 +273,8 @@ export function planLinkRemoval(text: string, filePath: string, notePath: string
     }
     changes.sort((x, y) => x.line - y.line);
     const nextText = out.join('\n');
-    return { status: 'ok', plan: { notePath, baseline: text, changes, nextText } };
+    const plan = { notePath, baseline: text, changes, nextText };
+    return outside ? { status: 'ok', plan, leftover: outside } : { status: 'ok', plan };
 }
 
 function sameChanges(a: readonly LineChange[], b: readonly LineChange[]): boolean {
@@ -257,7 +320,8 @@ export async function removeLinks(
             baseline: plan.baseline,
             recompute: (current) => {
                 const replan = planLinkRemoval(current, filePath, plan.notePath, resolveFrom);
-                if (replan.status !== 'ok') return err('link-changed');
+                // A reference that would stay means the file could not be freed: look again before writing.
+                if (replan.status !== 'ok' || replan.leftover) return err('link-changed');
                 // The approved plan, and nothing else, is what may be written.
                 if (!sameChanges(replan.plan.changes, plan.changes)) return err('link-changed');
                 return ok({ content: replan.plan.nextText });

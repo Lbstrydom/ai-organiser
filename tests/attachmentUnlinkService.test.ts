@@ -138,6 +138,15 @@ describe('planLinkRemoval', () => {
 		expect(mixed.nextText).toBe('```\n![[meeting.m4a]]\n```');
 	});
 
+	it('says when a reference would stay, and why', () => {
+		const res = (text: string) => planLinkRemoval(text, FILE, 'Notes/a.md', resolve);
+		expect(res('---\nrec: "[[meeting.m4a]]"\n---\n![[meeting.m4a]]')).toMatchObject({ status: 'ok', leftover: 'properties' });
+		expect(res('![[meeting.m4a]]\n```\n![[meeting.m4a]]\n```')).toMatchObject({ status: 'ok', leftover: 'code' });
+		expect(res('real ![[meeting.m4a]] and `![[meeting.m4a]]`')).toMatchObject({ status: 'ok', leftover: 'code' });
+		expect(res('---\nrec: "[[meeting.m4a]]"\n---\n')).toEqual({ status: 'not-removable', reason: 'properties' });
+		expect(res('![[meeting.m4a]]')).not.toHaveProperty('leftover');
+	});
+
 	it('keeps CRLF line endings', () => {
 		const plan = planOf('a\r\n![[meeting.m4a]]\r\nb\r\n');
 		expect(plan.nextText).toBe('a\r\nb\r\n');
@@ -195,6 +204,14 @@ describe('removeLinks', () => {
 		if (res.status !== 'ok') throw new Error('no plan');
 		return res.plan;
 	};
+
+	it('refuses to write when a reference that would stay appeared after the preview', async () => {
+		const live = { 'Notes/a.md': '![[meeting.m4a]]\n\n`![[meeting.m4a]]`' };
+		fakeStore(live);
+		const res = await removeLinks(plugin(), FILE, [planFor('Notes/a.md', '![[meeting.m4a]]\n\nx')]);
+		expect(flat(res, ['Notes/a.md'])).toEqual(['Notes/a.md:stale']);
+		expect(live['Notes/a.md']).toBe('![[meeting.m4a]]\n\n`![[meeting.m4a]]`');
+	});
 
 	it('writes the approved plan through applyNoteEdit without a second review', async () => {
 		const live = { 'Notes/a.md': 'x\n![[meeting.m4a]]\ny' };

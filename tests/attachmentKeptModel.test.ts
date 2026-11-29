@@ -10,11 +10,12 @@ const elig = (reasons: IneligibleReason[], blockers: Eligibility['blockers'] = {
 	referenceCount,
 	blockers,
 });
+const removable = { removal: { status: 'removable' as const } };
 const noteRef = (path: string, line = 3) => ({ path, extension: 'md' as const, lineNumber: line, linktext: 'meeting.m4a' });
 
 describe('describeKept', () => {
 	it('names every referencing note with an Open note action, and offers remove-and-delete when only notes block', () => {
-		const card = describeKept(file, elig(['still-referenced'], { referrers: [noteRef('A.md'), noteRef('B.md', 9)], sameNameFiles: [], unreadable: [] }, 2), ctx());
+		const card = describeKept(file, elig(['still-referenced'], { referrers: [noteRef('A.md'), noteRef('B.md', 9)], sameNameFiles: [], unreadable: [] }, 2), ctx(), removable);
 		expect(card.entries.map((e) => e.item.type)).toEqual(['referenced', 'referenced']);
 		expect(card.entries[0].actions).toEqual([{ kind: 'open-note', path: 'A.md' }]);
 		expect(card.fileActions).toEqual([{ kind: 'remove-link-and-delete' }]);
@@ -22,28 +23,29 @@ describe('describeKept', () => {
 
 	it('offers a one-click enable instead when link removal is off, and nothing when unavailable', () => {
 		const e = elig(['still-referenced'], { referrers: [noteRef('A.md')], sameNameFiles: [], unreadable: [] }, 1);
-		expect(describeKept(file, e, ctx({ linkRemoval: 'off' })).fileActions).toEqual([{ kind: 'enable-link-removal' }]);
-		expect(describeKept(file, e, ctx({ linkRemoval: 'unavailable' })).fileActions).toEqual([]);
+		expect(describeKept(file, e, ctx({ linkRemoval: 'off' }), removable).fileActions).toEqual([{ kind: 'enable-link-removal' }]);
+		expect(describeKept(file, e, ctx({ linkRemoval: 'unavailable' }), removable).fileActions).toEqual([]);
 	});
 
 	it('offers nothing and says why when the links cannot be removed automatically', () => {
 		const e = elig(['still-referenced'], { referrers: [noteRef('A.md')], sameNameFiles: [], unreadable: [] }, 1);
-		const on = describeKept(file, e, ctx(), { linksRemovable: false });
+		const on = describeKept(file, e, ctx(), { removal: { status: 'blocked', block: 'code', notePath: 'A.md' } });
 		expect(on.fileActions).toEqual([]);
-		expect(on.notes).toEqual(['links-not-removable']);
-		const off = describeKept(file, e, ctx({ linkRemoval: 'off' }), { linksRemovable: false });
+		expect(on.notes).toEqual([{ type: 'links-not-removable', block: 'code', notePath: 'A.md' }]);
+		const off = describeKept(file, e, ctx({ linkRemoval: 'off' }), { removal: { status: 'blocked', block: 'code', notePath: 'A.md' } });
 		expect(off.fileActions).toEqual([]);
-		expect(off.notes).toEqual(['links-not-removable']);
+		expect(off.notes).toEqual([{ type: 'links-not-removable', block: 'code', notePath: 'A.md' }]);
 		// removal unavailable on this host: nothing to explain either
-		expect(describeKept(file, e, ctx({ linkRemoval: 'unavailable' }), { linksRemovable: false }).notes).toEqual([]);
+		expect(describeKept(file, e, ctx({ linkRemoval: 'unavailable' }), { removal: { status: 'blocked', block: 'code', notePath: 'A.md' } }).notes).toEqual([]);
 	});
 
-	it('an unchecked or removable card behaves as before and carries no note', () => {
+	it('offers removal only on an assessment that says removable; an unchecked card offers nothing', () => {
 		const e = elig(['still-referenced'], { referrers: [noteRef('A.md')], sameNameFiles: [], unreadable: [] }, 1);
-		for (const opts of [{}, { linksRemovable: true }, { linksRemovable: undefined }]) {
-			const card = describeKept(file, e, ctx(), opts);
-			expect(card.fileActions).toEqual([{ kind: 'remove-link-and-delete' }]);
-			expect(card.notes).toEqual([]);
+		const card = describeKept(file, e, ctx(), removable);
+		expect(card.fileActions).toEqual([{ kind: 'remove-link-and-delete' }]);
+		expect(card.notes).toEqual([]);
+		for (const linkRemoval of ['on', 'off'] as const) {
+			expect(describeKept(file, e, ctx({ linkRemoval })).fileActions).toEqual([]);
 		}
 	});
 

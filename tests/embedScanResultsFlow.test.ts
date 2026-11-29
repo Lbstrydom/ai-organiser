@@ -131,7 +131,7 @@ describe('kept files', () => {
 		reval.mockResolvedValue({ ok: true, value: new Map([[REC, kept()]]) });
 		await selectAndDelete(h);
 		(keptPanel(h)!.querySelector('button') as HTMLElement).click();
-		expect((h.modal as unknown as { app: { workspace: { openLinkText: ReturnType<typeof vi.fn> } } }).app.workspace.openLinkText).toHaveBeenCalledWith(NOTE, '', false);
+		expect((h.modal as unknown as { app: { workspace: { openLinkText: ReturnType<typeof vi.fn> } } }).app.workspace.openLinkText).toHaveBeenCalledWith(NOTE, '', 'tab', { active: false });
 	});
 
 	it('a changed file offers Scan again inline', async () => {
@@ -360,7 +360,7 @@ describe('Remove the link and delete', () => {
 		expect(labels).toContain('Open note');
 		expect(labels).not.toContain('Remove the link and delete');
 		expect(labels).not.toContain('Turn on and continue');
-		expect(keptPanel(h)!.textContent).toContain('cannot be removed automatically');
+		expect(keptPanel(h)!.textContent).toContain('in its properties, which are not edited automatically');
 		expect(keptPanel(h)!.querySelector('.ai-organiser-embed-scan-kept-note')).not.toBeNull();
 	});
 
@@ -370,7 +370,7 @@ describe('Remove the link and delete', () => {
 		reval.mockResolvedValueOnce({ ok: true, value: new Map([[REC, kept()]]) });
 		await selectAndDelete(h);
 		expect(buttonLabels(keptPanel(h))).not.toContain('Remove the link and delete');
-		expect(keptPanel(h)!.textContent).toContain('cannot be removed automatically');
+		expect(keptPanel(h)!.textContent).toContain('mentions this file in code');
 	});
 
 	it('also does not offer the one-click enable when removal is off but would fail anyway', async () => {
@@ -379,7 +379,7 @@ describe('Remove the link and delete', () => {
 		reval.mockResolvedValueOnce({ ok: true, value: new Map([[REC, kept()]]) });
 		await selectAndDelete(h);
 		expect(buttonLabels(keptPanel(h))).not.toContain('Turn on and continue');
-		expect(keptPanel(h)!.textContent).toContain('cannot be removed automatically');
+		expect(keptPanel(h)!.textContent).toContain('in its properties');
 	});
 
 	it('a link only the index knows (the text shows none) is not offered for removal either', async () => {
@@ -388,7 +388,7 @@ describe('Remove the link and delete', () => {
 		reval.mockResolvedValueOnce({ ok: true, value: new Map([[REC, kept()]]) });
 		await selectAndDelete(h);
 		expect(buttonLabels(keptPanel(h))).not.toContain('Remove the link and delete');
-		expect(keptPanel(h)!.textContent).toContain('cannot be removed automatically');
+		expect(keptPanel(h)!.textContent).toContain('cannot be found in its text');
 	});
 
 	it('a note that cannot be planned at click time still ends in visible card text, not only a fading notice', async () => {
@@ -400,7 +400,7 @@ describe('Remove the link and delete', () => {
 		await flush();
 		expect(previews).toHaveLength(0);
 		expect(mockNotices.some((n) => n.includes('cannot be removed automatically'))).toBe(true);
-		expect(keptPanel(h)!.textContent).toContain('cannot be removed automatically');
+		expect(keptPanel(h)!.textContent).toContain('in its properties');
 		expect(buttonLabels(keptPanel(h))).not.toContain('Remove the link and delete');
 	});
 

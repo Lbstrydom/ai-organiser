@@ -3884,6 +3884,7 @@ export interface Translations {
         explainerDismiss: string;
         largeChip: string;
         largeBadge: string;
+        largeBadgeTitle: string;
         duplicateBadge: string;
         duplicateBadgeTitle: string;
         findDuplicates: string;
@@ -3912,6 +3913,11 @@ export interface Translations {
         egressBasic: string;
         reasonReferenced: string;
         reasonAmbiguous: string;
+        ambiguousNextStep: string;
+        ambiguousLinkIn: string;
+        openedInTab: string;
+        orphansNotChecked: string;
+        linkedButton: string;
         reasonCanvas: string;
         reasonIncomplete: string;
         reasonChanged: string;
@@ -3927,7 +3933,12 @@ export interface Translations {
         keptReasonsTitle: string;
         keptPanelLabel: string;
         keptIntro: string;
-        keptLinksNotRemovable: string;
+        keptBlockProperties: string;
+        keptBlockCode: string;
+        keptBlockUnsafe: string;
+        keptBlockNotFound: string;
+        keptBlockUnreadable: string;
+        keptBlockSomeNote: string;
         keptUsedIn: string;
         keptUsedInCanvas: string;
         keptUsedInUnknown: string;

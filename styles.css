@@ -10672,3 +10672,54 @@
     padding-block: var(--size-4-2);
     font-weight: var(--font-semibold);
 }
+
+/* Find embeds: in-use reasons are information, the next step for a shared name, and the name that opens a file. */
+.ai-organiser-embed-scan-banner.hidden {
+    display: none;
+}
+
+.ai-organiser-embed-scan-reason.is-in-use {
+    color: var(--text-muted);
+}
+
+.ai-organiser-embed-scan-scope-note {
+    margin-bottom: 8px;
+    font-size: var(--font-ui-smaller);
+    color: var(--text-muted);
+}
+
+.ai-organiser-embed-scan-next-step {
+    flex-basis: 100%;
+    order: 4;
+    overflow-wrap: anywhere;
+}
+
+.ai-organiser-embed-scan-orphan-row .ai-organiser-embed-scan-next-step .ai-organiser-embed-scan-action-btn {
+    margin-top: 4px;
+    margin-inline-start: 0;
+}
+
+.ai-organiser-embed-scan-orphan-row .ai-organiser-embed-scan-open-name {
+    height: auto;
+    justify-content: flex-start;
+    padding: 0;
+    border: none;
+    background: transparent;
+    box-shadow: none;
+    text-align: start;
+    cursor: pointer;
+}
+
+.ai-organiser-embed-scan-orphan-row .ai-organiser-embed-scan-open-name:hover {
+    text-decoration: underline;
+}
+
+.ai-organiser-embed-scan-orphan-row .ai-organiser-embed-scan-open-name:focus-visible {
+    box-shadow: 0 0 0 2px var(--interactive-accent);
+}
+
+@media (max-width: 600px) {
+    .ai-organiser-embed-scan-orphan-row .ai-organiser-embed-scan-open-name {
+        min-height: 44px;
+    }
+}
