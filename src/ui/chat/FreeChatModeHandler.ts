@@ -13,6 +13,9 @@ import { IndexingChoiceModal } from '../modals/IndexingChoiceModal';
 import { resolveLocalOnnxEmbeddingService } from '../../services/embeddings/embeddingServiceFactory';
 import type { AIOrganiserSettings } from '../../core/settings';
 import { mainCapabilityModel } from '../../services/azure/azureModelSync';
+import { err, ok, type Result } from '../../core/result';
+import { describeError, formatGuidance } from '../../core/friendlyErrors';
+import { logger } from '../../utils/logger';
 
 export interface AttachmentEntry {
     path: string;
@@ -39,6 +42,9 @@ const BUDGET_FRACTION_PROJECT_MEMORY = 0.03;
 const BUDGET_FRACTION_HISTORY = 0.30;
 const BUDGET_FRACTION_INDEXED_RAG = 0.25;
 const BUDGET_FRACTION_FLAT_ATT = 0.20;
+
+const OFFICE_EXTENSIONS = ['docx', 'xlsx', 'pptx', 'pdf', 'rtf'];
+const MAX_EXTERNAL_ATTACHMENT_CHARS = 200000;
 
 export class FreeChatModeHandler implements ChatModeHandler {
     readonly mode: ChatMode = 'free';
@@ -271,7 +277,8 @@ export class FreeChatModeHandler implements ChatModeHandler {
         );
         for (const att of flatAttsAll) {
             if (!att.extractedText) {
-                await this.tryReextractAttachment(att);
+                const reread = await this.tryReextractAttachment(att);
+                if (!reread.ok) new Notice(this.attachmentMessage(ctx, att.name, reread.error));
             }
         }
         const flatAtts = flatAttsAll.filter(a => a.extractedText);
@@ -420,34 +427,14 @@ export class FreeChatModeHandler implements ChatModeHandler {
     private async addExternalAttachment(filePath: string, ctx: ModalContext, callbacks: ActionCallbacks): Promise<void> {
         const fileName = filePath.split(/[\\/]/).pop() ?? 'unknown';
         try {
-            const fsMod = getFs();
-            if (!fsMod) {
-                callbacks.notify(ctx.plugin.t.modals.unifiedChat.freeAttachExternalFailed.replace('{name}', fileName));
+            const read = await this.readExternalAttachment(filePath);
+            if (!read.ok) {
+                callbacks.notify(this.attachmentMessage(ctx, fileName, read.error));
                 return;
             }
-            const buffer = await fsMod.promises.readFile(filePath);
-
-            if (!this.documentService) {
-                this.documentService = new DocumentExtractionService(this.app);
-            }
-
-            const ext = (filePath.split('.').pop() ?? '').toLowerCase();
-            let text: string;
-            if (['docx', 'xlsx', 'pptx', 'pdf', 'rtf'].includes(ext)) {
-                try {
-                    const officeParser = await import('officeparser');
-                    const ab: ArrayBuffer = buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength);
-                    const result = await officeParser.parseOffice(ab);
-                    text = result.toText().slice(0, 200000);
-                } catch {
-                    text = buffer.toString('utf-8').slice(0, 200000);
-                }
-            } else {
-                text = buffer.toString('utf-8').slice(0, 200000);
-            }
-
+            const text = read.value;
             if (!text.trim()) {
-                callbacks.notify(ctx.plugin.t.modals.unifiedChat.freeAttachExtractFailed.replace('{name}', fileName));
+                callbacks.notify(this.attachmentMessage(ctx, fileName, 'attachment-empty'));
                 return;
             }
 
@@ -465,8 +452,9 @@ export class FreeChatModeHandler implements ChatModeHandler {
                 });
                 this.rerenderContext(ctx);
             }
-        } catch {
-            callbacks.notify(ctx.plugin.t.modals.unifiedChat.freeAttachExternalFailed.replace('{name}', fileName));
+        } catch (e) {
+            logger.warn('Chat', `Attaching ${fileName} failed`, e);
+            callbacks.notify(this.attachmentMessage(ctx, fileName, 'attachment-read-failed'));
         }
     }
 
@@ -477,21 +465,15 @@ export class FreeChatModeHandler implements ChatModeHandler {
                 void (async () => {
                     if (this.attachments.some(a => a.path === file.path)) return;
 
-                    if (!this.documentService) {
-                        this.documentService = new DocumentExtractionService(this.app);
-                    }
-
                     try {
-                        let text: string;
-                        if (file.extension === 'md') {
-                            text = toModelText(await this.app.vault.read(file), file.path);
-                        } else {
-                            const result = await this.documentService.extractText(file);
-                            text = result.success ? result.text ?? '' : '';
+                        const read = await this.readVaultAttachment(file);
+                        if (!read.ok) {
+                            callbacks.notify(this.attachmentMessage(ctx, file.name, read.error));
+                            return;
                         }
-
+                        const text = read.value;
                         if (!text.trim()) {
-                            callbacks.notify(ctx.plugin.t.modals.unifiedChat.freeAttachExtractFailed.replace('{name}', file.name));
+                            callbacks.notify(this.attachmentMessage(ctx, file.name, 'attachment-empty'));
                             return;
                         }
 
@@ -506,8 +488,9 @@ export class FreeChatModeHandler implements ChatModeHandler {
                             });
                             this.rerenderContext(ctx);
                         }
-                    } catch {
-                        callbacks.notify(ctx.plugin.t.modals.unifiedChat.freeAttachExtractFailed.replace('{name}', file.name));
+                    } catch (e) {
+                        logger.warn('Chat', `Attaching ${file.name} failed`, e);
+                        callbacks.notify(this.attachmentMessage(ctx, file.name, 'attachment-read-failed'));
                     }
                 })();
             }
@@ -692,47 +675,57 @@ export class FreeChatModeHandler implements ChatModeHandler {
         entry.indexState = chunkCount > 0 ? 'indexed' : 'error';
     }
 
-    private async tryReextractAttachment(att: AttachmentEntry): Promise<void> {
-        try {
-            const isAbsolutePath = /^[A-Za-z]:[/\\]/.test(att.path) || att.path.startsWith('/');
-            if (!isAbsolutePath) {
-                // Vault file
-                if (!this.documentService) {
-                    this.documentService = new DocumentExtractionService(this.app);
-                }
-                const file = this.app.vault.getAbstractFileByPath(att.path);
-                if (file instanceof TFile) {
-                    if (file.extension === 'md') {
-                        att.extractedText = toModelText(await this.app.vault.read(file), file.path);
-                    } else {
-                        const res = await this.documentService.extractText(file);
-                        att.extractedText = res.success ? res.text ?? '' : '';
-                    }
-                    att.charCount = att.extractedText.length;
-                }
-            } else {
-                // External (native-picker) file (desktop-only)
-                const fsMod = getFs();
-                if (!fsMod) return;
-                const buffer = await fsMod.promises.readFile(att.path);
-                const ext = (att.path.split('.').pop() ?? '').toLowerCase();
-                if (['docx', 'xlsx', 'pptx', 'pdf', 'rtf'].includes(ext)) {
-                    try {
-                        const officeParser = await import('officeparser');
-                        const ab: ArrayBuffer = buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength);
-                        const result = await officeParser.parseOffice(ab);
-                        att.extractedText = result.toText().slice(0, 200000);
-                    } catch {
-                        att.extractedText = buffer.toString('utf-8').slice(0, 200000);
-                    }
-                } else {
-                    att.extractedText = buffer.toString('utf-8').slice(0, 200000);
-                }
-                att.charCount = att.extractedText.length;
-            }
-        } catch {
-            // Re-extraction failed — leave empty, attachment will be silently skipped
+    /** Fill an attachment's missing text. An error means the file was not read, not that it is empty. */
+    private async tryReextractAttachment(att: AttachmentEntry): Promise<Result<void>> {
+        const isAbsolutePath = /^[A-Za-z]:[/\\]/.test(att.path) || att.path.startsWith('/');
+        let read: Result<string>;
+        if (isAbsolutePath) {
+            read = await this.readExternalAttachment(att.path);
+        } else {
+            const file = this.app.vault.getAbstractFileByPath(att.path);
+            read = file instanceof TFile ? await this.readVaultAttachment(file) : err('attachment-read-failed');
         }
+        if (!read.ok) return err(read.error);
+        att.extractedText = read.value;
+        att.charCount = read.value.length;
+        return ok(undefined);
+    }
+
+    private async readVaultAttachment(file: TFile): Promise<Result<string>> {
+        try {
+            if (file.extension === 'md') return ok(toModelText(await this.app.vault.read(file), file.path));
+            this.documentService ??= new DocumentExtractionService(this.app);
+            const result = await this.documentService.extractText(file);
+            if (result.success) return ok(result.text ?? '');
+            logger.warn('Chat', `Could not extract ${file.path}`, result.error);
+        } catch (e) {
+            logger.warn('Chat', `Could not read ${file.path}`, e);
+        }
+        return err('attachment-read-failed');
+    }
+
+    /** A file from the native picker (desktop only). A document that will not parse is a failure, never its raw bytes. */
+    private async readExternalAttachment(filePath: string): Promise<Result<string>> {
+        const fsMod = getFs();
+        if (!fsMod) return err('attachment-read-failed');
+        try {
+            const buffer = await fsMod.promises.readFile(filePath);
+            const ext = (filePath.split('.').pop() ?? '').toLowerCase();
+            if (!OFFICE_EXTENSIONS.includes(ext)) {
+                return ok(buffer.toString('utf-8').slice(0, MAX_EXTERNAL_ATTACHMENT_CHARS));
+            }
+            const officeParser = await import('officeparser');
+            const ab: ArrayBuffer = buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength);
+            const result = await officeParser.parseOffice(ab);
+            return ok(result.toText().slice(0, MAX_EXTERNAL_ATTACHMENT_CHARS));
+        } catch (e) {
+            logger.warn('Chat', `Could not read ${filePath}`, e);
+            return err('attachment-read-failed');
+        }
+    }
+
+    private attachmentMessage(ctx: ModalContext, name: string, code: string): string {
+        return `${name}: ${formatGuidance(describeError(ctx.plugin.t, code))}`;
     }
 
     private getMaxAttachmentChars(ctx: ModalContext): number {

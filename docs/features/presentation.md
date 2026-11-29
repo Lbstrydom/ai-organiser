@@ -45,6 +45,11 @@ A McKinsey/BCG-quality semantic layer ABOVE the existing IR deck: action-titled,
 
 **Embedding-queue init-race tolerance (`embeddingQueue.ts`, 2026-06-08):** on plugin load a vault re-index can enqueue chunks before the async embedding service finishes initializing; `drainOnce` now waits a bounded `MAX_NULL_SERVICE_WAITS=8 × NULL_SERVICE_RETRY_MS=1500ms` for the service to appear instead of dropping all pending chunks on the first null (`failing N pending chunks — no embedding service`). It only fails when the service is genuinely absent (no key + no ONNX fallback); the wait counter resets once the service appears.
 
+### Saved-note, polish and scan guards (2026-11)
+- **Hand edits win.** `pendingStoryline.savedNoteMarkdown` holds what was last written (persisted in the snapshot). `updateStorylineNote` overwrites only a note that still matches it (line endings and trailing space ignored); otherwise the note stays, a new one is written and a Notice names both. A snapshot without the field never overwrites. Hand edits are NOT merged into a revision or into Create deck; `build-presentation-from-storyline` builds from the edited note.
+- **A failed whole-deck polish says so.** `polishDeckIr` returns `Result` (`polish-failed`); neither the toolbar path nor the selector window may report success, and the deck stays in `preview-ready`.
+- **The background quality scan commits only to the deck it read** (deck IR identity, HTML for a deck without one).
+
 ### Key patterns
 - **Deterministic-first**: grounding is pure code; the LLM critic only judges what the deterministic tier marks inferential (blind payload — no fabricated-number rubber-stamp).
 - **Round-trip fidelity**: the user's storyline edits survive the build (anchors carry machine state; prose carries titles/bullets).

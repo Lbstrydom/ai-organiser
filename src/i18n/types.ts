@@ -2906,6 +2906,7 @@ export interface Translations {
             storylineRevisedInChat: string;         // consultant mode: in-memory storyline revised, still in review
             storylineSaved: string;                 // consultant mode: storyline materialized to a .md ({name})
             storylineWriteFailed: string;           // consultant mode: storyline note write failed
+            storylineEditsKept: string;             // saved note was edited by hand: {name} kept, {newName} written
             storylineBuildFailed: string;           // consultant mode: build-from-storyline failed
             storylineReviseFailed: string;          // consultant mode: storyline revision failed
             criticSameModel: string;                // consultant mode: notice when the critic ran on the generator's model
@@ -2958,8 +2959,6 @@ export interface Translations {
             cancelGeneration: string;            // Cancel button aria-label
             // Attachments
             freeAttachPickerPlaceholder: string;
-            freeAttachExternalFailed: string;
-            freeAttachExtractFailed: string;
             // === Plan 2: Chat UX Improvements ===
             // Project Dropdown
             projectDropdownLabel: string;

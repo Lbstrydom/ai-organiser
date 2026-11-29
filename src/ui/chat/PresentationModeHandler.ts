@@ -38,6 +38,7 @@ import { buildEvidenceCatalog } from '../../services/presentationIr/evidenceCata
 import { runStoryboardStage, buildDeckFromStoryboard, buildDeckFromStoryline, reviseStoryboard, looksLikeBuildCommand } from '../../services/chat/consultantStoryboardPipeline';
 import { maxStoryboardSlides } from '../../services/presentationIr/storyboardService';
 import { classifyStorylineNote } from '../../services/chat/storylineNote';
+import { applyNoteEdit } from '../../services/noteEdit/applyNoteEdit';
 import { resolvePresentationRole, settingForRole, type PresentationRole, type ResolvedRole, type Independence } from '../../services/presentationIr/presentationModelResolver';
 import { routeRole, type DowngradeReason } from '../../services/llm/optionCapabilities';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
@@ -112,6 +113,9 @@ interface RoleRun {
     modelOverride: string;
     downgrade?: { reason: DowngradeReason; ranOn: 'main'; provider: string; model: string };
 }
+
+/** The saved storyline note no longer holds what was written to it. */
+const STORYLINE_EDITED = 'storyline-edited';
 
 export class PresentationModeHandler implements ChatModeHandler {
     readonly mode: ChatMode = 'presentation';
@@ -212,6 +216,8 @@ export class PresentationModeHandler implements ChatModeHandler {
         storylineMarkdown: string;
         deckName: string;
         savedNotePath?: string;
+        /** What was last written to `savedNotePath`: a note that differs was edited by hand and is never overwritten. */
+        savedNoteMarkdown?: string;
     } | null = null;
     private readonly editScope = new EditScopeController({
         getOperation: () => this.deriveOperation(),
@@ -936,7 +942,7 @@ export class PresentationModeHandler implements ChatModeHandler {
         if (pending.savedNotePath) {
             try {
                 const f = r.ctx.app.vault.getAbstractFileByPath(pending.savedNotePath);
-                if (f instanceof TFile) await this.updateStorylineNote(r.ctx, f, revised.value.storylineMarkdown);
+                if (f instanceof TFile) await this.saveStorylineNote(r.ctx, pending);
                 else pending.savedNotePath = undefined; // moved/deleted — drop the stale link
             } catch (e) {
                 logger.warn('Presentation', `[storyline] saved-note sync failed (revision still applied): ${e instanceof Error ? e.message : String(e)}`);
@@ -946,21 +952,34 @@ export class PresentationModeHandler implements ChatModeHandler {
         return { early: `${revised.value.storylineMarkdown}\n\n---\n\n${t.storylineRevisedInChat}` };
     }
 
-    /** Materialize / update the storyline `.md` for `pending` (the Save action +
-     *  build provenance copy). Writes once, then updates `savedNotePath` in place. */
+    /** Materialize / update the storyline `.md` for `pending` (the Save action, a
+     *  revision, the build provenance copy). Updates `savedNotePath` in place unless
+     *  it was edited by hand; then that note stays and a new one is written. */
     private async saveStorylineNote(
         ctx: ModalContext,
         pending: NonNullable<PresentationModeHandler['pendingStoryline']>,
     ): Promise<string> {
+        const markdown = pending.storylineMarkdown;
+        let editedByHand: string | undefined;
         if (pending.savedNotePath) {
             const existing = ctx.app.vault.getAbstractFileByPath(pending.savedNotePath);
             if (existing instanceof TFile) {
-                await this.updateStorylineNote(ctx, existing, pending.storylineMarkdown);
-                return pending.savedNotePath;
+                if (await this.updateStorylineNote(ctx, existing, markdown, pending.savedNoteMarkdown)) {
+                    pending.savedNoteMarkdown = markdown;
+                    return existing.path;
+                }
+                editedByHand = existing.path;
             }
         }
-        const path = await this.writeStorylineNote(ctx, pending.storylineMarkdown, pending.deckName);
+        const path = await this.writeStorylineNote(ctx, markdown, pending.deckName);
         pending.savedNotePath = path;
+        pending.savedNoteMarkdown = markdown;
+        if (editedByHand) {
+            const fileName = (p: string): string => p.split('/').pop() ?? p;
+            new Notice(ctx.plugin.t.modals.unifiedChat.storylineEditsKept
+                .replace('{name}', fileName(editedByHand))
+                .replace('{newName}', fileName(path)), 10000);
+        }
         return path;
     }
 
@@ -970,9 +989,22 @@ export class PresentationModeHandler implements ChatModeHandler {
         throw new Error(formatGuidance(describeError(ctx.plugin.t, 'protected-path')));
     }
 
-    private async updateStorylineNote(ctx: ModalContext, file: TFile, markdown: string): Promise<void> {
+    /** Overwrite the saved note only while it still holds `lastWritten` (or already holds
+     *  `markdown`). Returns false, writing nothing new, for a note edited since. */
+    private async updateStorylineNote(ctx: ModalContext, file: TFile, markdown: string, lastWritten: string | undefined): Promise<boolean> {
         this.assertStorylineWritable(ctx, 'modify', file.path);
-        await ctx.app.vault.modify(file, markdown);
+        const normalise = (s: string): string => s.replace(/\r\n/g, '\n').trimEnd();
+        const ours = [markdown, ...(lastWritten === undefined ? [] : [lastWritten])].map(normalise);
+        const written = await applyNoteEdit(ctx.fullPlugin, {
+            kind: 'composite',
+            filePath: file.path,
+            baseline: lastWritten ?? markdown,
+            // Compared inside the atomic write, so an edit made meanwhile is never lost.
+            recompute: (current) => ours.includes(normalise(current)) ? ok({ content: markdown }) : err(STORYLINE_EDITED),
+        }, { review: false });
+        if (written.ok) return true;
+        if (written.error === STORYLINE_EDITED) return false;
+        throw new Error(formatGuidance(describeError(ctx.plugin.t, written.error)));
     }
 
     /** Write the dot-dash storyline `.md` to the presentation output folder + open it. */
@@ -996,15 +1028,16 @@ export class PresentationModeHandler implements ChatModeHandler {
         return path;
     }
 
-    /** Polish an IR-backed deck by refining the IR (keeps it canonical). */
+    /** Polish an IR-backed deck by refining the IR (keeps it canonical). An error means
+     *  nothing was committed; a cancelled or superseded run is the caller's to detect. */
     private async polishDeckIr(
         ctx: ModalContext,
         llmCtx: LLMFacadeContext,
         theme: BrandTheme,
         abort: AbortController,
         superseded: () => boolean = () => false,
-    ): Promise<void> {
-        if (!this.deck.deckIr) return;
+    ): Promise<Result<void>> {
+        if (!this.deck.deckIr) return err('polish-unavailable'); // an HTML-only session has nothing to refine
         this.runQualityCheck();
         const findings = this.deck.qualityResult?.findings ?? [];
         const polishRequest = findings.length > 0
@@ -1019,9 +1052,16 @@ export class PresentationModeHandler implements ChatModeHandler {
             outputLanguage: ctx.plugin.settings.summaryLanguage,
             signal: abort.signal,
         });
-        if (abort.signal.aborted || superseded() || !refined.ok) return;
+        if (abort.signal.aborted || superseded()) return ok(undefined);
+        if (!refined.ok) {
+            logger.error('Presentation', `[IR-polish] failed: ${refined.error}`);
+            return err('polish-failed');
+        }
         const built = buildHtmlFromDeckIr(refined.value, exportTheme, theme.css, ctx.plugin.settings.summaryLanguage, ctx.plugin.t.progress.presentation.slideRenderFailed);
-        if (!built.ok) return;
+        if (!built.ok) {
+            logger.error('Presentation', `[IR-polish] IR→HTML failed: ${built.error}`);
+            return err('polish-failed');
+        }
         this.commitDeckMutation({
             deckIr: refined.value,
             html: built.value,
@@ -1029,6 +1069,7 @@ export class PresentationModeHandler implements ChatModeHandler {
             llmCtx,
             signal: abort.signal,
         });
+        return ok(undefined);
     }
 
     /**
@@ -1662,6 +1703,7 @@ export class PresentationModeHandler implements ChatModeHandler {
                         catalog: p.catalog,
                         deckName: p.deckName,
                         ...(p.savedNotePath ? { savedNotePath: p.savedNotePath } : {}),
+                        ...(p.savedNoteMarkdown !== undefined ? { savedNoteMarkdown: p.savedNoteMarkdown } : {}),
                     },
                     createdAt: new Date().toISOString(),
                     lastActiveAt: new Date().toISOString(),
@@ -1691,7 +1733,7 @@ export class PresentationModeHandler implements ChatModeHandler {
         // The storyline message itself is restored via the normal chat history.
         const d = data as { html?: unknown; pendingStoryline?: unknown } | null;
         if (d && !d.html && d.pendingStoryline && typeof d.pendingStoryline === 'object') {
-            const p = d.pendingStoryline as { storyboard?: unknown; catalog?: unknown; deckName?: unknown; savedNotePath?: unknown };
+            const p = d.pendingStoryline as { storyboard?: unknown; catalog?: unknown; deckName?: unknown; savedNotePath?: unknown; savedNoteMarkdown?: unknown };
             const sb = validateStoryboard(p.storyboard);
             if (!sb.ok) return false;
             const deckName = typeof p.deckName === 'string' ? p.deckName : 'Storyline';
@@ -1701,6 +1743,7 @@ export class PresentationModeHandler implements ChatModeHandler {
                 storylineMarkdown: storyboardToMarkdown(sb.value, { deckName }),
                 deckName,
                 ...(typeof p.savedNotePath === 'string' ? { savedNotePath: p.savedNotePath } : {}),
+                ...(typeof p.savedNoteMarkdown === 'string' ? { savedNoteMarkdown: p.savedNoteMarkdown } : {}),
             };
             this.deck.phase = 'storyline-review';
             return true;
@@ -1967,14 +2010,22 @@ export class PresentationModeHandler implements ChatModeHandler {
             const llmCtx = this.getLLMContext(ctx);
             const theme = await this.getTheme(ctx);
 
-            // The deck is always IR-backed — polish via the IR (keeps export
+            // Polish via the IR (keeps export
             // faithful). polishDeckIr runs the autodetect scan + general/issue
             // refine and routes through commitDeckMutation.
-            if (this.deck.deckIr) {
-                await this.polishDeckIr(ctx, llmCtx, theme, abort);
+            const polished = await this.polishDeckIr(ctx, llmCtx, theme, abort);
+            if (!polished.ok && !abort.signal.aborted) {
+                this.setPhase('preview-ready'); // the deck is intact
+                callbacks.notify(formatGuidance(describeError(ctx.plugin.t, polished.error)));
+                return;
+            }
+            if (abort.signal.aborted) {
+                // Never report success for a cancelled run, nor touch a successor's phase.
+                if (!this.run.isLocked()) this.resetPhaseAfterCancel();
+                return;
             }
 
-            if (this.brandEnabled && theme.auditChecklist.length > 0 && !abort.signal.aborted) {
+            if (this.brandEnabled && theme.auditChecklist.length > 0) {
                 this.setPhase('auditing');
                 await this.runAudit(llmCtx, theme, abort.signal);
             }
@@ -2077,11 +2128,14 @@ export class PresentationModeHandler implements ChatModeHandler {
             if (signal.aborted) localAbort.abort();
             else signal.addEventListener('abort', onAbort);
             try {
-                await this.polishDeckIr(ctx, llmCtx, theme, localAbort, () => !this.run.owns(held));
+                const polished = await this.polishDeckIr(ctx, llmCtx, theme, localAbort, () => !this.run.owns(held));
+                if (stale()) return cancelled;
+                return polished.ok
+                    ? { ok: true }
+                    : { ok: false, error: formatGuidance(describeError(ctx.plugin.t, polished.error)) };
             } finally {
                 signal.removeEventListener('abort', onAbort);
             }
-            return stale() ? cancelled : { ok: true };
         }
 
         // Selective path — wrapped in withProgressResult so the reporter owns
@@ -2473,9 +2527,12 @@ export class PresentationModeHandler implements ChatModeHandler {
     private async runBackgroundQualityScan(ctx: LLMFacadeContext, signal: AbortSignal, modelOverride = ''): Promise<void> {
         if (!this.deck.html) return;
         const slideCount = countSlides(this.deck.html);
+        // The IR identifies the deck across a re-theme; a deck without one is its HTML.
+        const identity = (): unknown => this.deck.deckIr ?? this.deck.html;
+        const scanned = identity();
 
         const fastResult = await runFastScan(ctx, this.deck.html, slideCount, signal, modelOverride);
-        if (signal.aborted || !fastResult.ok) return;
+        if (signal.aborted || !fastResult.ok || identity() !== scanned) return;
 
         // Merge with existing deterministic findings
         const merged = deduplicateFindings(

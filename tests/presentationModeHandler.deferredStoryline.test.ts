@@ -115,11 +115,15 @@ describe('deferred storyline materialization', () => {
             }),
             createFolder: vi.fn(async () => {}),
             create: vi.fn(async (p: string) => { created.push(p); fileExists = true; return savedFile; }),
-            modify: vi.fn(async (_f: unknown, _c: string) => { modified.push(savedFile.path); }),
+            process: vi.fn(async (_f: unknown, fn: (current: string) => string) => {
+                modified.push(savedFile.path);
+                return fn('# My Deck\n\n## A so-what title\n- supporting point');
+            }),
         };
         const ctx: unknown = {
             app: { vault },
             plugin: { t: en, settings: { pluginFolder: 'AI-Organiser', presentationOutputFolder: 'Presentations' } },
+            fullPlugin: { app: { vault, workspace: { getLeavesOfType: () => [] } }, t: en, settings: {} },
         };
 
         setPending(h);

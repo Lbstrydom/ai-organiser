@@ -445,7 +445,8 @@ export class VectorStoreService implements AttachmentConsumer {
             // chunk Office-XML attachments and append them as same-note documents tagged
             // `sourceAttachment`. PDFs are deferred to Phase 4. The host note replace-on-
             // upsert (persist below removes ALL of this note's docs) keeps these in sync —
-            // a deleted attachment's chunks drop on the next (forced) re-index.
+            // a deleted attachment's chunks drop on the next (forced) re-index. The exception
+            // is a failed collection: the stored attachment docs stay until one succeeds.
             let attachmentsFailed = false;
             if (this.settings.indexAttachmentText) {
                 // A drawing's embedded files live in its Embedded Files section; hand the collector exactly
@@ -479,6 +480,7 @@ export class VectorStoreService implements AttachmentConsumer {
                     }
                 } else {
                     attachmentsFailed = true;
+                    logger.warn('Search', `Attachment collection failed for ${file.path}; keeping existing attachment documents`, attRes.error);
                 }
             }
 
@@ -488,7 +490,7 @@ export class VectorStoreService implements AttachmentConsumer {
             // next pass retries.
             if (drawing && documents.length === 0) {
                 if (attachmentsFailed) {
-                    logger.warn('Search', `Attachment collection failed for ${file.path}; keeping existing documents`);
+                    changeTracker?.removeHash(file.path); // a forced re-index may hold a matching one
                     return false;
                 }
                 await this.dropNoteDocuments(file.path, contentHash);
@@ -505,12 +507,18 @@ export class VectorStoreService implements AttachmentConsumer {
                     documents[i].embedding = embeddings[i] || [];
                 }
                 const oldDocs = await this.vectorStore.getDocumentsByFile(file.path);
-                if (oldDocs.length > 0) {
-                    await this.vectorStore.remove(oldDocs.map(d => d.id));
+                // A failed collection is not "no attachments": replace only the note's own text.
+                const replaced = attachmentsFailed
+                    ? oldDocs.filter(d => !d.metadata?.sourceAttachment)
+                    : oldDocs;
+                if (replaced.length > 0) {
+                    await this.vectorStore.remove(replaced.map(d => d.id));
                 }
                 if (documents.length > 0) {
                     await this.vectorStore.upsert(documents);
-                    changeTracker?.updateHash(file.path, contentHash);
+                    // Incomplete: leave no identity (a forced re-index may hold a matching one) so the next pass retries.
+                    if (attachmentsFailed) changeTracker?.removeHash(file.path);
+                    else changeTracker?.updateHash(file.path, contentHash);
                     this.searchCache.invalidateForFile(file.path);
                 }
             };

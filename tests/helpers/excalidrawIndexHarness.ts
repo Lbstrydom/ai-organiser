@@ -51,8 +51,11 @@ export function makeHarness(settings: Record<string, unknown> = {}): Harness {
         remove: vi.fn(async (ids: string[]) => {
             for (const [p, list] of docs) docs.set(p, list.filter((d) => !ids.includes(d.id)));
         }),
-        upsert: vi.fn(async (list: { id: string; filePath: string; content: string }[]) => {
-            for (const d of list) docs.set(d.filePath, [...(docs.get(d.filePath) ?? []), { id: d.id, content: d.content }]);
+        upsert: vi.fn(async (list: { id: string; filePath: string; content: string; metadata?: { sourceAttachment?: unknown } }[]) => {
+            for (const d of list) {
+                const stored = { id: d.id, content: d.content, ...(d.metadata?.sourceAttachment ? { metadata: { sourceAttachment: d.metadata.sourceAttachment } } : {}) };
+                docs.set(d.filePath, [...(docs.get(d.filePath) ?? []), stored]);
+            }
         }),
     };
 
