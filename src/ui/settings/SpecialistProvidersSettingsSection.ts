@@ -278,6 +278,8 @@ export class SpecialistProvidersSettingsSection extends BaseSettingSection {
                         .addOption('gemini', 'Gemini (Google)')
                         .setValue(selectedPdfProvider)
                         .onChange((value) => {
+                            // A model name belongs to one vendor: it does not follow the provider.
+                            if (value !== selectedPdfProvider) this.plugin.settings.pdfModel = '';
                             this.plugin.settings.pdfProvider = value as 'auto' | 'claude' | 'gemini';
                             void this.plugin.saveSettings();
                             this.settingTab.display();

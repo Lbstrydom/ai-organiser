@@ -60,7 +60,9 @@ export class LLMSettingsSection extends BaseSettingSection {
     display(): void {
         this.createSectionHeader(this.plugin.t.settings.llm.title, 'bot');
         this.renderSecretStorageMigrationNotice();
-        if (this.plugin.settings.azureFirstMode) {
+        const s = this.plugin.settings;
+        // An Azure provider is configured only through the Azure fields, however it was chosen.
+        if (s.azureFirstMode || (s.serviceType !== 'local' && isAzureMode(s))) {
             this.renderAzureLayout();
         } else {
             this.renderStandardLayout();
