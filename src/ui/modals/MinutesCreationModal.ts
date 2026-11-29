@@ -57,6 +57,7 @@ import { enableAutoExpand } from '../../utils/uiUtils';
 import { validateTranscriptCompleteness } from '../../services/transcriptQualityService';
 import { sanitizeTranscriptPaste } from '../../utils/transcriptSanitizer';
 import { listen } from '../utils/domUtils';
+import { transcriptionUnavailableMessage } from '../../services/azure/resolveAzureCapability';
 
 // ContextDocument interface removed - using DocumentItem from DocumentHandlingController
 
@@ -2093,8 +2094,8 @@ export class MinutesCreationModal extends Modal {
         // Check for transcription provider
         const provider = await this.getTranscriptionProvider();
         if (!provider) {
-            new Notice(this.plugin.t.minutes?.noTranscriptionProvider ||
-                'Configure OpenAI or Groq API key for transcription');
+            new Notice(await transcriptionUnavailableMessage(this.plugin, this.plugin.t.minutes?.noTranscriptionProvider ||
+                'Configure OpenAI or Groq API key for transcription'));
             return;
         }
 

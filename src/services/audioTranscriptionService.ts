@@ -12,6 +12,11 @@ import { abortableRequestUrl } from '../utils/abortableRequestUrl';
 // Value import only — diarization/types has no back-imports (no cycle).
 import { DEEPGRAM_MAX_FILE_BYTES as SHARED_AUDIO_MAX_FILE_BYTES } from './diarization/types';
 import { PROVIDER_ENDPOINT } from './adapters/providerRegistry';
+import { transcriptionModelFamily } from './adapters/modelCapabilities';
+import { withTranscribeApiVersion } from './azure/endpointResolver';
+import { isModelNotFound } from './modelNames/modelNotFound';
+import { formatGuidance, type GuidanceCode } from '../core/friendlyErrors';
+import { getTranslations } from '../i18n';
 import { err, ok, type Result } from '../core/result';
 import { validateChunkQuality, stitchOverlappingTranscripts } from './transcriptQualityService';
 import { SEGMENT_OVERLAP_SECONDS } from './audioCompressionService';
@@ -46,7 +51,7 @@ export const PROVIDER_PRODUCES_TIMESTAMPS: Record<TranscriptionProvider, boolean
  * `azure/endpointResolver.getWhisperEndpoint(settings)` (carries the
  * `deployments/<dep>/audio/transcriptions?api-version=2024-10-21` pattern) and
  * passed in as `options.azureEndpoint`. Azure auth uses the `api-key` header
- * (not `Authorization: Bearer`); the model name is the deployment ('whisper').
+ * (not `Authorization: Bearer`); the deployment in the URL selects the model.
  */
 // Direct-provider endpoints (Azure is resolved dynamically, so excluded here).
 const WHISPER_ENDPOINT: Record<Exclude<TranscriptionProvider, 'azure' | 'azure-speech' | 'openai-gpt-audio'>, string> = {
@@ -80,6 +85,8 @@ export interface TranscriptionResult {
     success: boolean;
     transcript?: string;
     error?: string;
+    /** Set when `error` is the guidance text for a known failure. */
+    errorCode?: GuidanceCode;
     duration?: number;
     /** Whisper verbose_json segments with timestamps and quality signals (Phase 4b TRA) */
     segments?: WhisperSegment[];
@@ -205,6 +212,80 @@ export function getAudioMimeType(extension: string): string {
     return mimeTypes[extension.toLowerCase()] || 'audio/mpeg';
 }
 
+/** How one upload differs from the Whisper default shape. */
+interface TranscriptionShape {
+    responseFormat?: 'verbose_json' | 'json';
+    model?: string;
+}
+
+/** An Azure 400 saying the deployment does not take the Whisper request shape. */
+function rejectsWhisperShape(response: import('obsidian').RequestUrlResponse): boolean {
+    return response.status === 400
+        && /response_format|verbose_json|api.?version/i.test(response.text ?? '');
+}
+
+/**
+ * POST one file to the provider's transcription route. Non-Azure: one Whisper-shaped
+ * request. Azure `gpt-*-transcribe` deployments accept only `json` (so no timestamps)
+ * and take a `model` field; a deployment with a custom name is asked the Whisper way
+ * first and resent in that shape only if Azure refuses it.
+ */
+async function postTranscription(
+    audio: ArrayBuffer,
+    fileName: string,
+    extension: string,
+    options: TranscriptionOptions,
+    timeoutMs?: number,
+): Promise<import('obsidian').RequestUrlResponse> {
+    const endpoint = getWhisperEndpoint(options);
+    // Create form data manually for Obsidian's requestUrl
+    const boundary = '----FormBoundary' + Math.random().toString(36).substring(2);
+    const send = (url: string, shape: TranscriptionShape = {}) => pacedWhisperRequest(url, {
+        url,
+        method: 'POST',
+        headers: {
+            ...getTranscriptionAuthHeaders(options),
+            'Content-Type': `multipart/form-data; boundary=${boundary}`
+        },
+        body: buildMultipartFormData(audio, fileName, extension, options, boundary, shape),
+        throw: false
+    }, timeoutMs);
+
+    if (options.provider !== 'azure') return send(endpoint);
+
+    const deployment = extractWhisperDeployment(endpoint);
+    const family = transcriptionModelFamily(deployment);
+    const gptShape: TranscriptionShape = { responseFormat: 'json', model: deployment };
+    if (family === 'gpt-transcribe') return send(endpoint, gptShape);
+    const response = await send(endpoint);
+    if (family === 'whisper' || !rejectsWhisperShape(response)) return response;
+    return send(withTranscribeApiVersion(endpoint), gptShape);
+}
+
+/** The failed result for a non-200 transcription response. */
+function transcriptionApiError(
+    response: import('obsidian').RequestUrlResponse,
+    options: TranscriptionOptions,
+): TranscriptionResult {
+    const errorText = typeof response.json === 'object'
+        ? JSON.stringify(response.json)
+        : response.text;
+    if (options.provider === 'azure' && isModelNotFound(response.status, errorText)) {
+        const t = getTranslations();
+        const errorCode = 'azure-transcription-deployment-missing';
+        const name = extractWhisperDeployment(options.azureEndpoint ?? '');
+        return {
+            success: false,
+            errorCode,
+            error: `${formatGuidance(t.guidance[errorCode])} ${t.modals.modelReplace.requestedName}: "${name}".`,
+        };
+    }
+    return {
+        success: false,
+        error: `API error (${response.status}): ${errorText}`
+    };
+}
+
 /**
  * Transcribe audio file using Whisper API
  */
@@ -255,44 +336,14 @@ export async function transcribeAudio(
             };
         }
 
-        // Get the appropriate endpoint and prepare the request
-        const endpoint = getWhisperEndpoint(effectiveOptions);
-
-        // Create form data manually for Obsidian's requestUrl
-        const boundary = '----FormBoundary' + Math.random().toString(36).substring(2);
-        const formData = buildMultipartFormData(
-            arrayBuffer,
-            file.name,
-            file.extension,
-            effectiveOptions,
-            boundary
-        );
-
         // Make the API request with a 10-minute timeout (Whisper typically returns
         // in 1-2 min for 25MB). The timeout + abort + lease cleanup live INSIDE
         // pacedWhisperRequest — no leaked timer, no zombie retry loop on timeout.
         const timeoutMs = 600000; // 10 minutes
 
-        const response = await pacedWhisperRequest(endpoint, {
-            url: endpoint,
-            method: 'POST',
-            headers: {
-                ...getTranscriptionAuthHeaders(effectiveOptions),
-                'Content-Type': `multipart/form-data; boundary=${boundary}`
-            },
-            body: formData,
-            throw: false
-        }, timeoutMs);
+        const response = await postTranscription(arrayBuffer, file.name, file.extension, effectiveOptions, timeoutMs);
 
-        if (response.status !== 200) {
-            const errorText = typeof response.json === 'object'
-                ? JSON.stringify(response.json)
-                : response.text;
-            return {
-                success: false,
-                error: `API error (${response.status}): ${errorText}`
-            };
-        }
+        if (response.status !== 200) return transcriptionApiError(response, effectiveOptions);
 
         const result = response.json;
 
@@ -353,23 +404,11 @@ export async function transcribeAudioFromData(
             };
         }
 
-        // Get the appropriate endpoint and prepare the request
-        const endpoint = getWhisperEndpoint(effectiveOptions);
-
-        // Create form data manually for Obsidian's requestUrl
-        const boundary = '----FormBoundary' + Math.random().toString(36).substring(2);
         // Exact-slice to avoid subarray corruption when audioData is a view over a larger buffer
         const exactBuffer = audioData.buffer.slice(
             audioData.byteOffset,
             audioData.byteOffset + audioData.byteLength
         ) as ArrayBuffer;
-        const formData = buildMultipartFormData(
-            exactBuffer,
-            fileName,
-            options.extension ?? 'mp3', // Compressed files are always MP3 unless the caller says otherwise
-            effectiveOptions,
-            boundary
-        );
 
         // Make the API request with 10 minute timeout
         const timeoutMs = 600000; // 10 minutes
@@ -378,28 +417,16 @@ export async function transcribeAudioFromData(
             window.setTimeout(() => reject(new Error('Transcription request timeout (10 minutes)')), timeoutMs);
         });
 
-        const requestPromise = pacedWhisperRequest(endpoint, {
-            url: endpoint,
-            method: 'POST',
-            headers: {
-                ...getTranscriptionAuthHeaders(effectiveOptions),
-                'Content-Type': `multipart/form-data; boundary=${boundary}`
-            },
-            body: formData,
-            throw: false
-        });
+        const requestPromise = postTranscription(
+            exactBuffer,
+            fileName,
+            options.extension ?? 'mp3', // Compressed files are always MP3 unless the caller says otherwise
+            effectiveOptions,
+        );
 
         const response = await Promise.race([requestPromise, timeoutPromise]);
 
-        if (response.status !== 200) {
-            const errorText = typeof response.json === 'object'
-                ? JSON.stringify(response.json)
-                : response.text;
-            return {
-                success: false,
-                error: `API error (${response.status}): ${errorText}`
-            };
-        }
+        if (response.status !== 200) return transcriptionApiError(response, effectiveOptions);
 
         const result = response.json;
 
@@ -871,7 +898,8 @@ function buildMultipartFormData(
     fileName: string,
     extension: string,
     options: TranscriptionOptions,
-    boundary: string
+    boundary: string,
+    shape: TranscriptionShape = {},
 ): ArrayBuffer {
     const mimeType = getAudioMimeType(extension);
 
@@ -887,11 +915,12 @@ function buildMultipartFormData(
     parts.push(fileData);
     parts.push('\r\n');
 
-    // Model part — OMITTED for Azure: the deployment encoded in the URL is the
+    // Model part — OMITTED for Azure Whisper: the deployment encoded in the URL is the
     // authoritative model selector, and a static `model` field conflicts with
-    // deployment-scoped semantics. openai/groq still require it.
-    if (options.provider !== 'azure') {
-        const model = getWhisperModel(options.provider);
+    // deployment-scoped semantics. openai/groq still require it, and an Azure
+    // `gpt-*-transcribe` upload carries its deployment name (`shape.model`).
+    const model = options.provider !== 'azure' ? getWhisperModel(options.provider) : shape.model;
+    if (model) {
         parts.push(
             `--${boundary}\r\n` +
             `Content-Disposition: form-data; name="model"\r\n\r\n` +
@@ -903,7 +932,7 @@ function buildMultipartFormData(
     parts.push(
         `--${boundary}\r\n` +
         `Content-Disposition: form-data; name="response_format"\r\n\r\n` +
-        `verbose_json\r\n`
+        `${shape.responseFormat ?? 'verbose_json'}\r\n`
     );
 
     // Language (optional)
@@ -1018,41 +1047,11 @@ export async function transcribeExternalAudio(
         const fileName = path.basename(normalizedPath);
         const extension = path.extname(normalizedPath).slice(1).toLowerCase();
 
-        // Get the appropriate endpoint and prepare the request
-        const endpoint = getWhisperEndpoint(options);
-
-        // Create form data manually for Obsidian's requestUrl
-        const boundary = '----FormBoundary' + Math.random().toString(36).substring(2);
-        const formData = buildMultipartFormData(
-            arrayBuffer,
-            fileName,
-            extension,
-            options,
-            boundary
-        );
-
         // Make the API request (Azure-paced when the endpoint is an Azure host;
         // `throw:false` so the pacer can read a 429 status and retry).
-        const response = await pacedWhisperRequest(endpoint, {
-            url: endpoint,
-            method: 'POST',
-            headers: {
-                ...getTranscriptionAuthHeaders(options),
-                'Content-Type': `multipart/form-data; boundary=${boundary}`
-            },
-            body: formData,
-            throw: false
-        });
+        const response = await postTranscription(arrayBuffer, fileName, extension, options);
 
-        if (response.status !== 200) {
-            const errorText = typeof response.json === 'object'
-                ? JSON.stringify(response.json)
-                : response.text;
-            return {
-                success: false,
-                error: `API error (${response.status}): ${errorText}`
-            };
-        }
+        if (response.status !== 200) return transcriptionApiError(response, options);
 
         const result = response.json;
 
@@ -1227,7 +1226,8 @@ export async function transcribeChunkedAudio(
             if (!result.success || !result.transcript) {
                 return {
                     success: false,
-                    error: `Failed to transcribe chunk ${i + 1}: ${result.error || 'Unknown error'}`
+                    error: `Failed to transcribe chunk ${i + 1}: ${result.error || 'Unknown error'}`,
+                    ...(result.errorCode ? { errorCode: result.errorCode } : {}),
                 };
             }
 

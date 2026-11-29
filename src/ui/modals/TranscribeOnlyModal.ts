@@ -49,6 +49,7 @@ import { getAudioTranscriptionApiKey } from '../../services/apiKeyHelpers';
 import { DiarizationPrivacyModal } from './DiarizationPrivacyModal';
 import { DEEPGRAM_LARGE_FILE_WARN_BYTES } from '../../services/diarization/types';
 import type { DiarizationResult } from '../../services/diarization/types';
+import { transcriptionUnavailableMessage } from '../../services/azure/resolveAzureCapability';
 
 export class TranscribeOnlyModal extends Modal {
     private readonly plugin: AIOrganiserPlugin;
@@ -268,8 +269,8 @@ export class TranscribeOnlyModal extends Modal {
         if (!this.audioFile) return;
         const apiKeyResult = await getAudioTranscriptionApiKey(this.plugin);
         if (!apiKeyResult) {
-            new Notice(this.plugin.t.minutes.noTranscriptionProvider ||
-                'Configure OpenAI or Groq API key for transcription');
+            new Notice(await transcriptionUnavailableMessage(this.plugin, this.plugin.t.minutes.noTranscriptionProvider ||
+                'Configure OpenAI or Groq API key for transcription'));
             return;
         }
         this.setTranscribing(true);

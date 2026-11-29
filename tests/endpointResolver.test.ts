@@ -273,6 +273,7 @@ describe('versionless v1 surfaces never carry an api-version', () => {
 		[false, true].map(azureClaudeViaOpenAIGateway => base({
 			azureRoutingMode,
 			azureClaudeViaOpenAIGateway,
+			azureWhisperDeployment: 'whisper',
 			azureApiVersionOverride: pins,
 			azureSpeechEndpoint: 'https://my-speech.cognitiveservices.azure.com',
 			azureSpeechRegion: 'swedencentral',

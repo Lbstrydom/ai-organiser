@@ -51,6 +51,7 @@ function makePlugin(settingsOverrides: Record<string, unknown> = {}): any {
 		embeddingProvider: 'openai',
 		enableSemanticSearch: true,
 		audioTranscriptionProvider: 'openai',
+		azureWhisperDeployment: 'whisper',
 		taskModels: {},
 		providerSettings: {},
 		...settingsOverrides,

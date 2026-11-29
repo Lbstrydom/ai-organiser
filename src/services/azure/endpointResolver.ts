@@ -5,6 +5,7 @@
 
 import { AZURE_DEFAULT_GPT_MODEL } from '../../core/azureDefaults';
 import { type Result, ok, err } from '../../core/result';
+import { transcriptionModelFamily } from '../adapters/modelCapabilities';
 
 // ── Path Constants ──────────────────────────────────────────────────────────────
 
@@ -19,6 +20,9 @@ const AZURE_API_VERSIONS = {
 	// 2026-11-29: newer versions unverified. No transcription deployment existed on
 	// either probed resource, so no real transcript could be produced.
 	whisper: '2024-10-21',
+	// `gpt-*-transcribe` deployments on the same route. From Microsoft's preview
+	// reference, which lists them; not proven live (no such deployment existed).
+	transcribe: '2025-04-01-preview',
 	// Deployment-qualified chat/embeddings paths REQUIRE a DATED api-version.
 	// (The undated `preview` sentinel belongs to the model-based `/openai/v1/*`
 	// surface, which correctly omits the parameter entirely.)
@@ -180,9 +184,27 @@ export function getOpenAIEmbeddingsEndpoint(settings: EndpointSettings): OpenAIE
 	return (normalizeEndpointUrl(settings.azureOpenAIEndpoint) + OPENAI_EMBEDDINGS_PATH) as OpenAIEmbeddingsEndpoint;
 }
 
+/** The Azure OpenAI deployment transcription would call; '' when none is named. */
+export function getTranscriptionDeployment(settings: EndpointSettings): string {
+	const shared = typeof settings.azureWhisperDeployment === 'string' ? settings.azureWhisperDeployment.trim() : '';
+	return capabilityDeployment(settings, 'transcription') ?? shared;
+}
+
+/** The same upload URL on the `gpt-*-transcribe` api-version. A user's own pin is kept. */
+export function withTranscribeApiVersion(url: string): string {
+	return url.replace(
+		`api-version=${AZURE_API_VERSIONS.whisper}`,
+		`api-version=${AZURE_API_VERSIONS.transcribe}`,
+	);
+}
+
 export function getWhisperEndpoint(settings: EndpointSettings): WhisperEndpoint {
-	const deployment = capabilityDeployment(settings, 'transcription') ?? settings.azureWhisperDeployment ?? 'whisper';
-	const apiVersion = settings.azureApiVersionOverride?.whisper ?? AZURE_API_VERSIONS.whisper;
+	const deployment = getTranscriptionDeployment(settings);
+	if (!deployment) throw new Error('Azure transcription deployment name is required');
+	const pinned = transcriptionModelFamily(deployment) === 'gpt-transcribe'
+		? AZURE_API_VERSIONS.transcribe
+		: AZURE_API_VERSIONS.whisper;
+	const apiVersion = settings.azureApiVersionOverride?.whisper ?? pinned;
 	return (
 		normalizeEndpointUrl(settings.azureOpenAIEndpoint) +
 		WHISPER_PATH_PREFIX + deployment +

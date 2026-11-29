@@ -724,9 +724,10 @@ export interface AIOrganiserSettings {
     azureFastModel: { openai?: string; claude?: string };
     /** Azure AI Foundry endpoint host (Claude) — e.g. https://<your-resource>.services.ai.azure.com */
     azureAIEndpoint: string;
-    /** Azure OpenAI endpoint host (GPT/embeddings/Whisper) — e.g. https://<your-resource>.openai.azure.com */
+    /** Azure OpenAI endpoint host (GPT/embeddings/transcription) — e.g. https://<your-resource>.openai.azure.com */
     azureOpenAIEndpoint: string;
-    /** Deployment name for audio transcription (default 'whisper'). */
+    /** Azure OpenAI deployment name for audio transcription. Empty by default (Whisper is
+     *  retiring); used only while Azure AI Speech is not set up. */
     azureWhisperDeployment: string;
     /** GPT model id used by the Azure OpenAI surface. */
     azureGPTModel: string;
@@ -828,7 +829,7 @@ export const DEFAULT_AZURE_DEPLOYMENT_RPM: Record<string, number> = {
     // chat/completion models + Whisper transcription. Deliberately EXCLUDED:
     //  • embeddings (text-embedding-*) — routed through the cap-1 embedding queue,
     //    not the pacer, so an RPM override here would be a dead no-op;
-    //  • gpt-4o-transcribe(-diarize) — not wired (transcription uses `whisper`);
+    //  • gpt-4o-transcribe(-diarize) — user-named deployments, paced at the global fallback;
     //  • embed-v-4-0 — the visual lane isn't implemented yet;
     //  • gpt-5.3-chat / claude-opus-4-6 — superseded (migrated to gpt-5.5 / opus-4-7).
     // nano + haiku are kept as the fast-triage tier so pacing is correct if a user
@@ -1280,7 +1281,7 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     azureFastModel: {},
     azureAIEndpoint: '',
     azureOpenAIEndpoint: '',
-    azureWhisperDeployment: 'whisper',
+    azureWhisperDeployment: '',
     azureGPTModel: AZURE_DEFAULT_GPT_MODEL,
     azureRoutingMode: 'model-based',
     azureDeployments: {},
@@ -1307,7 +1308,7 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
         chat: AZURE_DEFAULT_CLAUDE_MODEL,
         mermaid: AZURE_DEFAULT_CLAUDE_MODEL,
         embeddings: 'text-embedding-3-large',
-        transcription: 'whisper',
+        transcription: '',
     },
 };
 

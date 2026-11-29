@@ -17,7 +17,7 @@ import { ReplaceModelNameModal } from '../modals/ReplaceModelNameModal';
 import { AzureConfigImportModal } from '../modals/AzureConfigImportModal';
 import { isAzureMode } from '../../services/azure/endpointResolver';
 import { applyAzureClaudeDeployment, applyAzureGptModel } from '../../services/azure/azureModelSync';
-import { capabilityChoice, usesWhisperDeployment } from '../../services/azure/resolveAzureCapability';
+import { capabilityChoice, usesWhisperDeployment, whisperRetirementNotice } from '../../services/azure/resolveAzureCapability';
 import { getCapability, type AzureCapabilityId } from '../../services/azure/azureCapabilities';
 import {
     AZURE_ADVANCED,
@@ -614,6 +614,7 @@ export class LLMSettingsSection extends BaseSettingSection {
         id: DeploymentFieldId,
         desc: string,
         name: string = this.plugin.t.settings.llm.azure.deployment,
+        onEdit?: () => void,
     ): Setting {
         const az = this.plugin.t.settings.llm.azure;
         const field = resolveDeploymentField(this.plugin.settings, id);
@@ -626,6 +627,7 @@ export class LLMSettingsSection extends BaseSettingSection {
                     .onChange((value) => {
                         setDeploymentField(this.plugin.settings, id, field.source, value);
                         void this.plugin.saveSettings();
+                        onEdit?.();
                     });
                 if (field.isOverride) {
                     // Clearing an override puts the shared value back in effect: show it.
@@ -641,9 +643,27 @@ export class LLMSettingsSection extends BaseSettingSection {
         this.renderGroupHeading(az.groupTranscription);
         this.azureCapabilityRows()?.renderCapability('transcription', { label: az.source, withDeployment: false });
         this.azureCapabilityRows()?.renderSpeechEndpoint();
-        const whisper = this.renderDeploymentText('transcription', az.whisperDeploymentDesc, az.whisperDeployment);
-        // Asked only when Whisper would be called; the stored value is kept either way.
-        void usesWhisperDeployment(this.plugin).then(used => { if (!used) whisper.settingEl.hide(); });
+        let note: HTMLElement | undefined;
+        let latest = 0;
+        // Asked only when the deployment would be called; the stored value is kept either way.
+        const refresh = async (): Promise<void> => {
+            const turn = ++latest;
+            const used = await usesWhisperDeployment(this.plugin);
+            let text = '';
+            if (used) {
+                text = resolveDeploymentField(this.plugin.settings, 'transcription').value.trim()
+                    ? await whisperRetirementNotice(this.plugin) ?? ''
+                    : az.transcriptionDeploymentNeeded;
+            }
+            if (turn !== latest) return; // a later edit owns the note
+            field.settingEl.toggle(used);
+            note?.setText(text);
+            note?.toggle(!!text);
+        };
+        const field = this.renderDeploymentText(
+            'transcription', az.whisperDeploymentDesc, az.whisperDeployment, () => { void refresh(); });
+        note = this.containerEl.createDiv({ cls: 'setting-item-description ai-organiser-azure-transcription-note' });
+        void refresh();
         this.azureCapabilityRows()?.renderDiarization();
     }
 
@@ -920,6 +940,7 @@ export class LLMSettingsSection extends BaseSettingSection {
                 cls: `ai-organiser-azure-test-row ${s.ok ? 'success' : 'error'}`,
                 text: `${s.ok ? '✓' : '✗'} ${label}: ${called ? `${called} — ` : ''}${s.message}`,
             });
+            if (s.notice) container.createDiv({ cls: 'ai-organiser-azure-test-row', text: s.notice });
         }
 
         // A failed check against an API Management gateway left on the defaults is

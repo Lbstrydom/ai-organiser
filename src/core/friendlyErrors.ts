@@ -261,6 +261,9 @@ export const GUIDANCE_CODES = [
     'translation-truncated',
     // Visual search
     'azure-foundry-key-missing',
+    // Azure transcription
+    'azure-transcription-deployment-missing',
+    'azure-transcription-not-set-up',
 ] as const;
 
 export type GuidanceCode = (typeof GUIDANCE_CODES)[number];

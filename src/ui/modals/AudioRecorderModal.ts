@@ -23,6 +23,7 @@ import { insertAtCursor } from '../../utils/editorUtils';
 import { DEFAULT_RECORDING_FOLDER } from '../../core/constants';
 import { getOutputSubfolderPath } from '../../core/settings';
 import { listen } from '../utils/domUtils';
+import { transcriptionUnavailableMessage } from '../../services/azure/resolveAzureCapability';
 
 export interface RecorderOptions {
     mode: 'standalone' | 'minutes' | 'multi-source';
@@ -429,11 +430,12 @@ export class AudioRecorderModal extends Modal {
                 // No silent no-op: name the missing provider so the user knows
                 // what to fix. In Azure mode this means the Azure OpenAI
                 // endpoint / shared key; otherwise OpenAI or Groq.
-                new Notice(
+                new Notice(await transcriptionUnavailableMessage(
+                    this.plugin,
                     isAzureMode(this.plugin.settings)
                         ? 'Transcription provider not configured — set your Azure OpenAI endpoint and key in AI provider settings.'
                         : 'Transcription provider not configured — add an OpenAI or Groq key in settings.',
-                );
+                ));
                 return undefined;
             }
 

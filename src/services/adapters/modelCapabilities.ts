@@ -566,3 +566,31 @@ export function resolveSpecialistModel(
         : pools.staticIds;
     return resolveLatestModel(provider, modelId, available) ?? modelId;
 }
+
+// ── Audio transcription (Azure OpenAI file upload) ──────────────────────────
+
+/** Azure OpenAI Whisper retires on this date (checked 2026-11-29). */
+export const AZURE_WHISPER_RETIREMENT_DATE = '2026-12-15';
+
+export type TranscriptionModelFamily = 'whisper' | 'gpt-transcribe' | 'unknown';
+
+/**
+ * Family of a transcription model id or Azure deployment name. Deployment names are
+ * user-chosen, so a custom name that says neither reads as `unknown`.
+ */
+export function transcriptionModelFamily(id: string | undefined | null): TranscriptionModelFamily {
+    const name = (id ?? '').toLowerCase();
+    // Checked first: `gpt-4o-transcribe-was-whisper` is the replacement, not Whisper.
+    if (/gpt.*transcribe/.test(name)) return 'gpt-transcribe';
+    return name.includes('whisper') ? 'whisper' : 'unknown';
+}
+
+/** Retirement facts for an Azure transcription deployment that is Whisper, else null. */
+export function azureWhisperRetirement(
+    deployment: string | undefined | null,
+    now: Date = new Date(),
+): { date: string; retired: boolean } | null {
+    if (transcriptionModelFamily(deployment) !== 'whisper') return null;
+    const date = AZURE_WHISPER_RETIREMENT_DATE;
+    return { date, retired: now.getTime() >= Date.parse(`${date}T00:00:00Z`) };
+}

@@ -27,6 +27,7 @@ import {
 import {
     isAzureMode,
     getWhisperEndpoint,
+    getTranscriptionDeployment,
     getOpenAIEmbeddingsEndpoint,
     getClaudeMessagesEndpoint,
     getSpeechEndpoint,
@@ -36,6 +37,9 @@ import {
 } from './endpointResolver';
 import { getAzureApiKey, getFoundryApiKey } from './azureKey';
 import { resolveAzureSpeechCredential } from './azureSpeechCredential';
+import { azureWhisperRetirement } from '../adapters/modelCapabilities';
+import { formatGuidance } from '../../core/friendlyErrors';
+import { getTranslations } from '../../i18n';
 
 export type AzureUnavailableReason =
     | 'off' | 'no-deployment' | 'no-endpoint' | 'no-key' | 'no-byo-key' | 'no-azure-path'
@@ -113,6 +117,8 @@ function azureNeedsDeployment(capId: AzureCapabilityId, settings: AIOrganiserPlu
     // The Foundry `/models` routes are model-in-body — the deployment/model name is
     // ALWAYS required regardless of routing mode (no conventional default; H6 no-fabrication).
     if (capId === 'visual-embeddings') return true;
+    // The Azure OpenAI audio upload route is deployment-qualified in either routing mode.
+    if (capId === 'transcription') return true;
     // OpenAI-surface capabilities only need a named deployment in deployment-based routing.
     return settings.azureRoutingMode === 'deployment-based';
 }
@@ -136,7 +142,7 @@ function azureDeploymentFor(capId: AzureCapabilityId, plugin: AIOrganiserPlugin)
     // No fabrication (H6): return the explicitly-configured deployment or ''.
     // The endpoint builders apply their own conventional default for direct callers.
     // ('visual-embeddings' has NO legacy fallback field — capability deployment only.)
-    if (capId === 'transcription') return settings.azureWhisperDeployment || '';
+    if (capId === 'transcription') return getTranscriptionDeployment(settings);
     if (capId === 'embeddings') return settings.azureDeployments?.embeddings || '';
     return '';
 }
@@ -264,6 +270,34 @@ export async function usesWhisperDeployment(plugin: AIOrganiserPlugin): Promise<
     if (plugin.settings.azureSpeechRequired === true) return false;
     const serving = await resolveAzureCapability(plugin, 'transcription');
     return !(serving.kind === 'azure' && serving.surface === 'azure-speech');
+}
+
+/** The retirement notice for the Whisper deployment transcription would call, else null. */
+export async function whisperRetirementNotice(
+    plugin: AIOrganiserPlugin,
+    now: Date = new Date(),
+): Promise<string | null> {
+    if (!isAzureMode(plugin.settings) || !await usesWhisperDeployment(plugin)) return null;
+    const retirement = azureWhisperRetirement(getTranscriptionDeployment(plugin.settings), now);
+    if (!retirement) return null;
+    const az = getTranslations().settings.llm.azure;
+    return (retirement.retired ? az.whisperRetiredNotice : az.whisperRetiringNotice)
+        .replace('{date}', retirement.date);
+}
+
+/**
+ * What to tell a user whose transcription could not be resolved: the Azure setup guidance
+ * when no deployment is named, otherwise the caller's own message.
+ */
+export async function transcriptionUnavailableMessage(
+    plugin: AIOrganiserPlugin,
+    fallback: string,
+): Promise<string> {
+    if (!isAzureMode(plugin.settings)) return fallback;
+    const res = await resolveAzureCapability(plugin, 'transcription');
+    return res.kind === 'unavailable' && res.reason === 'no-deployment'
+        ? formatGuidance(plugin.t.guidance['azure-transcription-not-set-up'])
+        : fallback;
 }
 
 /** Convenience guard for callers: only consult the resolver in Azure mode. */
