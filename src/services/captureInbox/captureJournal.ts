@@ -6,6 +6,7 @@ import {
     CaptureCounters,
     CaptureEntry,
     CaptureJournal,
+    CaptureProposal,
     CaptureState,
     CaptureTombstone,
     SkipReason,
@@ -33,6 +34,15 @@ export function upsertEntry(journal: CaptureJournal, entry: CaptureEntry): Captu
     const { [entry.id]: _dropped, ...rest } = journal.tombstones;
     void _dropped;
     return { ...journal, entries: { ...journal.entries, [entry.id]: entry }, tombstones: rest };
+}
+
+/**
+ * The title, tags and folder a capture may show or use. None while its tagging step has failed: nothing the step did
+ * not produce is presented as a proposal (earlier builds stored a title cut from the text). What the person typed
+ * before a refused write (`edited`) is theirs and stays.
+ */
+export function suggestionOf(entry: CaptureEntry): CaptureProposal | undefined {
+    return entry.taggingFailed && !entry.edited && entry.state === 'awaiting_review' ? undefined : entry.proposal;
 }
 
 export function removeEntry(journal: CaptureJournal, id: string): CaptureJournal {

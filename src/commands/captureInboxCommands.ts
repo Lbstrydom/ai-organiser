@@ -24,14 +24,14 @@ import type { ScanOutcome } from '../services/captureInbox/captureScanner';
 import { plural } from '../utils/plural';
 import { buildCaptureFolderContext } from '../services/captureInbox/captureClassify';
 import { captureBlocker, captureSetupConfirmed, remapSharedScope } from '../services/captureInbox/captureConfig';
-import type { CaptureController } from '../services/captureInbox/captureController';
+import { getCaptureController, setCaptureController, type CaptureController } from '../services/captureInbox/captureController';
 import { buildRuntimeDeps } from '../services/captureInbox/captureDepsFactory';
 import { CaptureJournalStore } from '../services/captureInbox/captureJournalStore';
 import { processAgain, retryCapture } from '../services/captureInbox/captureProcessor';
 import { CaptureRuntime } from '../services/captureInbox/captureRuntime';
 import { acceptCapture, createOrganisedNote, processedTarget, setCaptureProcessed, skipCapture, type AcceptEdits, type OrganiseEdits } from '../services/captureInbox/captureWriter';
 import { runNoticeLines } from '../services/captureInbox/runNotice';
-import { outlayOf, selectForRun } from '../services/captureInbox/runSelection';
+import { countCaptureRun } from '../services/captureInbox/runSelection';
 import { clearHeldMirror, setCaptureActive, setCaptureCorrupt, setHeldMirror } from '../services/captureInbox/heldMirror';
 import { estimateCost, formatEstimate } from '../services/captureInbox/costEstimate';
 import { CaptureInboxStatusBar } from '../ui/components/CaptureInboxStatusBar';
@@ -42,7 +42,6 @@ import { openCaptureInboxSetup } from '../ui/modals/CaptureInboxSetupModal';
 import { ConfirmationModal } from '../ui/modals/ConfirmationModal';
 import { openInboxSweepSetup, runInboxSweep, sweepBlocker } from './inboxSweepCommands';
 
-const controllers = new WeakMap<Plugin, CaptureController>();
 const corruptStores = new WeakMap<Plugin, CaptureJournalStore>();
 
 /** The journal store when its saved data could not be read (the settings offer a reset), else null. */
@@ -50,10 +49,7 @@ export function getCorruptJournalStore(plugin: AIOrganiserPlugin): CaptureJourna
     return corruptStores.get(plugin) ?? null;
 }
 
-/** The live controller, or null when the feature is off or has not finished loading. */
-export function getCaptureController(plugin: AIOrganiserPlugin): CaptureController | null {
-    return controllers.get(plugin) ?? null;
-}
+export { getCaptureController };
 
 const guidance = (plugin: AIOrganiserPlugin, code: string, ms = 9000): void => {
     new Notice(formatGuidance(describeError(plugin.t, code)), ms);
@@ -110,18 +106,13 @@ function makeController(plugin: AIOrganiserPlugin, store: CaptureJournalStore, r
             const settling = queueCounts(journal).settling;
             // What a run would really send: captures that are settled (or, for the existing notes the box adds, old enough to need no settling), at most one run's worth.
             const estimateOf = (s: ScanOutcome): RunEstimate => {
-                const { sent, later } = selectForRun(s.captures, (id) => getEntry(journal, id)?.state, config.maxPerRun);
                 // By the run's own text-first rules: audio a note's text makes unnecessary, an image that is skipped (image reading off) or a capture with nothing to read sends nothing.
-                const params = { minWords: config.minWords, digitiseImagesWithText: config.digitiseImages, digitisationEnabled: deps.digitisationEnabled(), maxImages: config.maxImagesPerCapture };
-                const outlays = sent.map((c) => outlayOf(c, params, getEntry(journal, c.id)?.forceTranscribe));
-                const sending = outlays.filter((o) => o.sends).length;
-                const audioBytes = outlays.reduce((n, o) => n + o.audioBytes, 0);
-                const images = outlays.reduce((n, o) => n + o.images, 0);
+                const { ids, captures: sending, later, audioBytes, images, older } = countCaptureRun(s, journal, config, deps.digitisationEnabled());
                 const audioMB = audioBytes / (1024 * 1024);
                 // Audio and images go to the transcription and vision providers, which are not the local text model.
                 const sendsMedia = audioBytes > 0 || images > 0;
                 const provider = isAzureMode(plugin.settings) ? 'azure' : plugin.settings.serviceType === 'local' && !sendsMedia ? 'local' : 'cloud';
-                return { ids: sent.map((c) => c.id), captures: sending, later, audioMB, images, cost: formatEstimate(estimateCost({ captures: sending, audioMB, images }), provider) };
+                return { ids, older, captures: sending, later, audioMB, images, cost: formatEstimate(estimateCost({ captures: sending, audioMB, images }), provider) };
             };
             const base = estimateOf(scan);
             if (base.captures === 0 && scan.olderIgnored === 0) {
@@ -139,7 +130,7 @@ function makeController(plugin: AIOrganiserPlugin, store: CaptureJournalStore, r
                 if (!previewed.ok) { new Notice(t.scanFailed, 6000); return; }
                 withExisting = estimateOf(previewed.value);
             }
-            const answer = await confirmRun(plugin, { base, withExisting, cap: config.maxPerRun, older: scan.olderIgnored, settling });
+            const answer = await confirmRun(plugin, { base, withExisting, cap: config.maxPerRun, older: base.older, settling });
             if (!answer.confirmed) return;
             if (plugin.settings.captureConfirmedAt === '') {
                 plugin.settings.captureConfirmedAt = new Date().toISOString();
@@ -202,6 +193,15 @@ function makeController(plugin: AIOrganiserPlugin, store: CaptureJournalStore, r
 
         async retry(id) {
             if (await retryCapture(deps, id)) new Notice(t.retryNotice, 6000);
+        },
+
+        async retrySuggestions(id) {
+            const res = await runtime.retag(id);
+            if (res.ok) new Notice(t.suggestionsReady, 5000);
+            else if (res.error === 'capture-busy') new Notice(t.alreadyRunning, 5000);
+            else if (res.error === 'capture-unavailable') new Notice(t.notVisible, 6000);
+            else if (res.error === 'capture-scan-failed') new Notice(t.scanFailed, 6000);
+            else guidance(plugin, res.error);
         },
 
         async retrySkipped(id) {
@@ -294,7 +294,7 @@ async function start(plugin: AIOrganiserPlugin): Promise<void> {
     const deps = buildRuntimeDeps(plugin, store);
     const runtime = new CaptureRuntime(deps);
     const controller = makeController(plugin, store, runtime, deps);
-    controllers.set(plugin, controller);
+    setCaptureController(plugin, controller);
     const bar = new CaptureInboxStatusBar(plugin, controller);
 
     plugin.register(() => {
@@ -303,7 +303,7 @@ async function start(plugin: AIOrganiserPlugin): Promise<void> {
         unsubscribe();
         void store.dispose();
         clearHeldMirror();
-        controllers.delete(plugin);
+        setCaptureController(plugin, null);
     });
 
     let ready = false;

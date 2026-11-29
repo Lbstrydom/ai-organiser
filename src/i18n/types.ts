@@ -4693,6 +4693,8 @@ export interface Translations {
         previewWorking: string;
         previewResult: string;
         previewHeld: string;
+        previewLater: string;
+        previewLeftOut: string;
         confirmTitle: string;
         confirmBody: string;
         privacyNotice: string;
@@ -4786,7 +4788,9 @@ export interface Translations {
         stepPreview: string;
         previewHelp: string;
         previewWorking: string;
-        previewResult: string;
+        previewReady: string;
+        previewKept: string;
+        previewOlder: string;
         confirmTitle: string;
         confirmBody: string;
         confirmOlder: string;
@@ -4846,6 +4850,10 @@ export interface Translations {
         rowReview: string;
         rowOpen: string;
         rowRetry: string;
+        retrySuggestions: string;
+        retryingSuggestions: string;
+        suggestionsReady: string;
+        noFolderChosen: string;
         rowSkip: string;
         processNow: string;
         close: string;

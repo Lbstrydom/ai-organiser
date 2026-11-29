@@ -9,12 +9,12 @@
 import { App, ButtonComponent, Modal, Notice } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import type { CaptureController } from '../../services/captureInbox/captureController';
-import { getEntry } from '../../services/captureInbox/captureJournal';
+import { getEntry, suggestionOf } from '../../services/captureInbox/captureJournal';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { listen } from '../utils/domUtils';
 import { plural } from '../../utils/plural';
 import { endSentence } from '../../services/captureInbox/providerErrorText';
-import type { CaptureEntry, CaptureProposal } from '../../services/captureInbox/captureTypes';
+import { CAPTURE_TAGGING_FAILED, type CaptureEntry, type CaptureProposal } from '../../services/captureInbox/captureTypes';
 
 const parseTags = (text: string): string[] => text.split(/[,\n]+/).map((t) => t.trim().replace(/^#/, '')).filter(Boolean);
 
@@ -114,22 +114,31 @@ export class CaptureReviewModal extends Modal {
         // Both later consequences wait for Accept: nothing is written to your note as a side effect of another button.
         const needsAccept = !accepted;
         contentEl.createEl('h3', { text: t.reviewHeadingOrganise });
-        // A failed tagging step is said plainly, with what to do, instead of leaving empty fields to be misread as "nothing to suggest".
-        if (entry.taggingFailed && !accepted) contentEl.createEl('p', { text: guidanceMessage(this.plugin, 'capture-tagging-failed'), cls: 'ai-organiser-capture-warning' });
-        const titleInput = this.field(contentEl, t.titleLabel, 'ai-organiser-capture-title', this.edits.title ?? entry.proposal?.title ?? '', (v) => { this.edits.title = v; });
-        void titleInput;
-        this.field(contentEl, t.tagsLabel, 'ai-organiser-capture-tags', this.edits.tags ?? (entry.proposal?.tags ?? []).join(', '), (v) => { this.edits.tags = v; });
+        // A failed tagging step is said plainly, with what to do, and nothing is presented as its proposal: the fields
+        // are for the person to fill in, or Retry asks again.
+        const taggingFailed = !!entry.taggingFailed && !accepted;
+        const suggestion = suggestionOf(entry);
+        if (taggingFailed) {
+            contentEl.createEl('p', { text: guidanceMessage(this.plugin, CAPTURE_TAGGING_FAILED), cls: 'ai-organiser-capture-warning', attr: { role: 'alert' } });
+            const retry = this.button(contentEl, t.retrySuggestions, () => this.run(async () => {
+                retry.setDisabled(true);
+                retry.setButtonText(t.retryingSuggestions);
+                await this.ctl.retrySuggestions(this.id);
+            }));
+        }
+        this.field(contentEl, t.titleLabel, 'ai-organiser-capture-title', this.edits.title ?? suggestion?.title ?? '', (v) => { this.edits.title = v; });
+        this.field(contentEl, t.tagsLabel, 'ai-organiser-capture-tags', this.edits.tags ?? (suggestion?.tags ?? []).join(', '), (v) => { this.edits.tags = v; });
         const folders = this.ctl.folderOptions();
         const offered = new Set(folders);
         // A folder that is no longer offered (kept out or protected since) counts as no folder: the select shows none, and so does the button.
         const folderNow = (): string | null => {
-            const chosen = this.edits.folder !== undefined ? this.edits.folder : entry.proposal?.folder ?? null;
+            const chosen = this.edits.folder !== undefined ? this.edits.folder : suggestion?.folder ?? null;
             return chosen !== null && offered.has(chosen) ? chosen : null;
         };
         const currentFolder = folderNow();
         contentEl.createEl('label', { text: t.folderLabel, attr: { for: 'ai-organiser-capture-folder' } });
         const select = contentEl.createEl('select', { attr: { id: 'ai-organiser-capture-folder' } });
-        select.createEl('option', { text: t.noFolder, attr: { value: '' } });
+        select.createEl('option', { text: taggingFailed ? t.noFolderChosen : t.noFolder, attr: { value: '' } });
         // Only folders that are allowed NOW are offered (a stored proposal that has since been kept out is dropped).
         for (const folder of new Set(folders)) {
             const option = select.createEl('option', { text: folder, attr: { value: folder } });
@@ -196,10 +205,11 @@ export class CaptureReviewModal extends Modal {
     }
 
     private proposal(entry: CaptureEntry): CaptureProposal {
+        const suggestion = suggestionOf(entry);
         return {
-            title: this.edits.title ?? entry.proposal?.title ?? '',
-            tags: this.edits.tags === null ? entry.proposal?.tags ?? [] : parseTags(this.edits.tags),
-            folder: this.edits.folder !== undefined ? this.edits.folder : entry.proposal?.folder ?? null,
+            title: this.edits.title ?? suggestion?.title ?? '',
+            tags: this.edits.tags === null ? suggestion?.tags ?? [] : parseTags(this.edits.tags),
+            folder: this.edits.folder !== undefined ? this.edits.folder : suggestion?.folder ?? null,
         };
     }
 

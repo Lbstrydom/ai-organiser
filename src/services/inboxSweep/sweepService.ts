@@ -50,6 +50,8 @@ export interface SweepDeps {
     complete(prompt: string, signal?: AbortSignal): Promise<Result<string>>;
     /** The CURRENT policy; read again for every note and before every call */
     policy(): SweepPolicy;
+    /** The policy without the capture inbox's hold, so a count can tell a held note from one the rules keep out. Absent: nothing is held. */
+    basePolicy?(): SweepPolicy;
     ledger(): SweepLedger;
     /** The contexts this run offers; read once at its start. Absent: the built-in set. */
     contexts?(): readonly string[];
@@ -70,8 +72,26 @@ export interface SweepOptions {
     onProgress?: (done: number, total: number, path: string) => void;
 }
 
-/** How many notes a run would send and roughly how many characters, for the cost confirmation. */
-export async function estimateSweep(deps: SweepDeps, options: Pick<SweepOptions, 'maxNotes' | 'maxChars'>): Promise<Result<{ notes: number; chars: number }>> {
+/** What the next run does with every note in the inbox folders. Each note is counted exactly once. */
+export interface SweepCounts {
+    /** Notes this run would send (at most `maxNotes`), and roughly how many characters */
+    notes: number;
+    chars: number;
+    /** Readable notes beyond this run's limit */
+    later: number;
+    /** Kept out by the rules (or unreadable to them) */
+    keptOut: number;
+    /** Held by the capture inbox until reviewed */
+    held: number;
+    /** Already swept, an AI hand-back, or reading left to the capture inbox */
+    leftOut: number;
+}
+
+/**
+ * The one count of the sweep's inbox: the setup preview, the cost confirmation and the run's held line all come from it,
+ * by the run's own rules, so they cannot disagree. Reads notes only; no provider is contacted.
+ */
+export async function estimateSweep(deps: SweepDeps, options: Pick<SweepOptions, 'maxNotes' | 'maxChars'>): Promise<Result<SweepCounts>> {
     try {
         return ok(await estimateUnguarded(deps, options));
     } catch (e) {
@@ -80,21 +100,28 @@ export async function estimateSweep(deps: SweepDeps, options: Pick<SweepOptions,
     }
 }
 
-async function estimateUnguarded(deps: SweepDeps, options: Pick<SweepOptions, 'maxNotes' | 'maxChars'>): Promise<{ notes: number; chars: number }> {
-    let notes = 0;
-    let chars = 0;
+async function estimateUnguarded(deps: SweepDeps, options: Pick<SweepOptions, 'maxNotes' | 'maxChars'>): Promise<SweepCounts> {
+    const counts: SweepCounts = { notes: 0, chars: 0, later: 0, keptOut: 0, held: 0, leftOut: 0 };
+    const judge = async (path: string, text: string, policy: SweepPolicy) => {
+        const snap = await buildSnapshot(path, text, await policyRevisionOf(policy));
+        return { snap, allowed: guardSnapshot(snap, { ...policy, maxNoteChars: Math.max(policy.maxNoteChars, options.maxChars) }, snap.policyRevision).allowed };
+    };
     for (const path of deps.candidates()) {
-        if (notes >= options.maxNotes) break;
         const text = await deps.readText(path);
         if (text === null) continue;
-        const policy = deps.policy();
-        const snap = await buildSnapshot(path, text, await policyRevisionOf(policy));
-        const judged = guardSnapshot(snap, { ...policy, maxNoteChars: Math.max(policy.maxNoteChars, options.maxChars) }, snap.policyRevision);
-        if (!judged.allowed || isSwept(deps.ledger(), path, snap.contentHash) || isSkippedHandback(deps, text) || isSkippedReading(deps, path, text)) continue;
-        notes++;
-        chars += Math.min(text.length, options.maxChars);
+        const { snap, allowed } = await judge(path, text, deps.policy());
+        if (!allowed) {
+            const base = deps.basePolicy?.();
+            if (base && (await judge(path, text, base)).allowed) counts.held++;
+            else counts.keptOut++;
+        } else if (isSwept(deps.ledger(), path, snap.contentHash) || isSkippedHandback(deps, text) || isSkippedReading(deps, path, text)) counts.leftOut++;
+        else if (counts.notes >= options.maxNotes) counts.later++;
+        else {
+            counts.notes++;
+            counts.chars += Math.min(text.length, options.maxChars);
+        }
     }
-    return { notes, chars };
+    return counts;
 }
 
 /** An AI hand-back is left to its own review, but only while AI workspaces are on; otherwise the sweep reads it like any note. */

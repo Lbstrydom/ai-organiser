@@ -7,9 +7,7 @@
 import { Setting } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { Result, ok, err } from '../../core/result';
-import { isInsideOrEqual, normalisePath } from '../../core/protectedPaths';
-import { guardSnapshot, policyRevisionOf, propertiesAreReadable, type SweepPolicy } from '../../services/inboxSweep/sweepGuard';
-import { buildSnapshot } from '../../services/inboxSweep/noteSnapshot';
+import { propertiesAreReadable, type SweepPolicy } from '../../services/inboxSweep/sweepGuard';
 import { FolderListEditor } from './FolderListEditor';
 
 /** One entry per line or comma. */
@@ -108,27 +106,16 @@ export function renderKeepOut(plugin: AIOrganiserPlugin, el: HTMLElement, d: Sco
     new Setting(el).setName(c.nothingToKeepOut).setDesc(c.nothingToKeepOutDesc).addToggle((tg) => tg.setValue(d.nothing).onChange((v) => { d.nothing = v; }));
 }
 
-/** Count what the draft's rules would let through and keep out. Reads local notes only; no provider is contacted. */
-export async function previewScope(plugin: AIOrganiserPlugin, d: ScopeDraft, base: SweepPolicy): Promise<{ allowed: number; kept: number }> {
-    const policy: SweepPolicy = {
+/** The policy the draft's keep-out rules would give once saved: what a setup preview counts under. */
+export function draftPolicy(base: SweepPolicy, d: ScopeDraft): SweepPolicy {
+    const v = scopeValues(d);
+    return {
         ...base,
-        excludedFolders: d.excludedFolders,
-        excludedTags: lines(d.tags),
-        excludedProperties: propertyLines(d.properties),
-        excludedTerms: lines(d.terms),
+        excludedFolders: v.sweepExcludedFolders,
+        excludedTags: v.sweepExcludedTags,
+        excludedProperties: v.sweepExcludedProperties,
+        excludedTerms: v.sweepExcludedTerms,
     };
-    const revision = await policyRevisionOf(policy);
-    const folders = d.inbox.map(normalisePath);
-    let allowed = 0;
-    let kept = 0;
-    for (const f of plugin.app.vault.getMarkdownFiles()) {
-        if (!folders.some((folder) => isInsideOrEqual(normalisePath(f.path), folder))) continue;
-        const text = await plugin.app.vault.cachedRead(f);
-        const snap = await buildSnapshot(f.path, text, revision);
-        if (guardSnapshot(snap, policy, revision).allowed) allowed++;
-        else kept++;
-    }
-    return { allowed, kept };
 }
 
 /**

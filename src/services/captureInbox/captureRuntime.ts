@@ -16,7 +16,7 @@ import { err, type Result } from '../../core/result';
 import { logger } from '../../utils/logger';
 import { reconcile } from './captureJournal';
 import { settleRemainingMs } from './captureQueueModel';
-import { runJobs, syncEntries, type CaptureDeps, type RunSummary } from './captureProcessor';
+import { retagCapture, runJobs, syncEntries, type CaptureDeps, type RunSummary } from './captureProcessor';
 import { CAPTURE_FILE_MISSING, scanInbox, type ScanOutcome } from './captureScanner';
 import { finishBareAccept, noteHasBlockFor, retryPendingWrites, type WriterDeps } from './captureWriter';
 
@@ -248,6 +248,41 @@ export class CaptureRuntime {
         } catch (e) {
             logger.error('CaptureInbox', 'Run failed', e);
             return null;
+        } finally {
+            this.armSettleRescan(startedAt);
+            this.setIdle();
+            this.replayHint();
+        }
+    }
+
+    /**
+     * The person asks again for the suggestions of one capture whose tagging step failed. It shares the run mutex and
+     * the run precondition, looks at the inbox first, and sends nothing but that one tagging call.
+     */
+    async retag(id: string): Promise<Result<void>> {
+        const { deps } = this;
+        try {
+            if (!this.usable() || !deps.isVisible()) return err('capture-unavailable');
+            // A look at the inbox is not a run: wait for it instead of refusing.
+            if (this.running && this.kind === 'refresh') await this.whenIdle();
+            if (this.running) return err('capture-busy');
+            const blocker = deps.blocker();
+            if (blocker !== null) return err(blocker);
+        } catch (e) {
+            logger.warn('CaptureInbox', 'Retag could not start', e);
+            return err('capture-scan-failed');
+        }
+        this.begin('run');
+        this.cancelFlag = false;
+        const startedAt = deps.now();
+        try {
+            const scanned = await this.scan();
+            if (!scanned.ok) return err(scanned.error);
+            await syncEntries(deps, scanned.value);
+            return await retagCapture(deps, scanned.value, id, { cancelled: () => this.cancelFlag });
+        } catch (e) {
+            logger.warn('CaptureInbox', 'Retag failed', e);
+            return err('capture-scan-failed');
         } finally {
             this.armSettleRescan(startedAt);
             this.setIdle();

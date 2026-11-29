@@ -1,6 +1,6 @@
 /**
- * What the capture windows may ask of the feature. An interface only: the registrar implements it, the
- * modals and the settings section depend on this, not on each other.
+ * What the capture windows may ask of the feature, and where the live one is found. The registrar implements and
+ * registers it; the modals and the settings section depend on this, not on each other.
  */
 import type { CaptureJournalStore } from './captureJournalStore';
 import type { AcceptEdits, OrganiseEdits } from './captureWriter';
@@ -29,6 +29,8 @@ export interface CaptureController {
     /** Open the inbox sweep setup. */
     openSweepSetup(): void;
     retry(id: string): Promise<void>;
+    /** Ask again for the title, tags and folder after the tagging step failed. Sends the held text only. */
+    retrySuggestions(id: string): Promise<void>;
     /** Confirm processing an edited capture again. */
     processAgain(id: string): Promise<void>;
     /** Transcribe the audio even though the note already has text. */
@@ -39,4 +41,16 @@ export interface CaptureController {
     sweepAvailable(): boolean;
     runSweep(): Promise<void>;
     openNote(path: string): void;
+}
+
+const controllers = new WeakMap<object, CaptureController>();
+
+/** The live controller, or null when the feature is off or has not finished loading. */
+export function getCaptureController(plugin: object): CaptureController | null {
+    return controllers.get(plugin) ?? null;
+}
+
+export function setCaptureController(plugin: object, controller: CaptureController | null): void {
+    if (controller) controllers.set(plugin, controller);
+    else controllers.delete(plugin);
 }

@@ -10,7 +10,7 @@
  */
 import type { LanguageCode } from '../types';
 import type { PromptParts } from '../prompts/promptParts';
-import { Result } from '../../core/result';
+import { Result, ok, err } from '../../core/result';
 import { sha256Hex } from '../attachmentDuplicateService';
 import { isInsideOrEqual, normalisePath } from '../../core/protectedPaths';
 import { rankByTitleOverlap } from '../attachmentHomeService';
@@ -30,6 +30,7 @@ import { friendlyProviderError } from './providerErrorText';
 import { titleSeed } from './titleSanitiser';
 import type { JournalAccess } from './captureWriter';
 import {
+    CAPTURE_TAGGING_FAILED,
     MAX_ATTEMPTS,
     MAX_HELD_CHARS,
     PROCESSING_VERSION,
@@ -426,13 +427,15 @@ async function processOne(deps: CaptureDeps, id: string, cap: ScannedCapture, ct
         const beforeTagging = await stillAllowed(deps, cap, machineText);
         if (beforeTagging) throw new Skip(beforeTagging);
         const promptNote = plan.useNoteText ? usableText(cap.text, basename(id)).slice(0, MAX_HELD_CHARS) : '';
-        const { proposal, taggingFailed } = await classify(deps, cap, `${promptNote}\n\n${machineText}`.trim(), config, taxonomy);
+        const suggested = await classify(deps, cap, classifyText(promptNote, machineText), config, taxonomy);
         checkCancel();
 
         await deps.journal.mutate((j) => {
             const e = getEntry(j, id);
             if (!e) return j;
-            return bump(upsertEntry(j, { ...e, state: 'awaiting_review', stage: undefined, proposal, taggingFailed: taggingFailed || undefined, retriable: undefined, failedStage: undefined, updatedAt: deps.now() }), 'processed');
+            // A failed tagging step is not a failed capture: it is reviewable, with the failure instead of a proposal.
+            const outcome = suggested.ok ? { proposal: suggested.value, taggingFailed: undefined } : { proposal: undefined, taggingFailed: true };
+            return bump(upsertEntry(j, { ...e, ...outcome, state: 'awaiting_review', stage: undefined, retriable: undefined, failedStage: undefined, updatedAt: deps.now() }), 'processed');
         });
         // The write must have landed on a live entry; if it vanished (skipped, deleted) there is nothing to review.
         if (getEntry(deps.journal.get(), id)?.state !== 'awaiting_review') throw new Cancelled();
@@ -442,32 +445,81 @@ async function processOne(deps: CaptureDeps, id: string, cap: ScannedCapture, ct
     }
 }
 
-async function classify(deps: CaptureDeps, cap: ScannedCapture, text: string, config: CaptureConfig, taxonomy: string): Promise<{ proposal: CaptureProposal; taggingFailed: boolean }> {
+/** The text the tagging step is sent: the first run and a retry build it here, so a retry never sends more. */
+const classifyText = (promptNote: string, machineText: string): string => `${promptNote}\n\n${machineText}`.trim();
+
+/** An answer with no tag, no title and no offered folder proposes nothing. */
+const saysNothing = (raw: RawProposal, parsed: CaptureProposal): boolean =>
+    parsed.tags.length === 0 && parsed.folder === null && !(typeof raw.suggestedTitle === 'string' && raw.suggestedTitle.trim() !== '');
+
+/** The title, tags and folder, or `capture-tagging-failed`. Never a made-up proposal for a call that gave none. */
+async function classify(deps: CaptureDeps, cap: ScannedCapture, text: string, config: CaptureConfig, taxonomy: string): Promise<Result<CaptureProposal>> {
     const root = config.destinationRoot;
     const ctx = buildCaptureFolderContext(root, deps.listFolders(), (p) => deps.folderAllowed(p));
     // The fallback title comes from what the user wrote (a clock time or date in it stays), not from the stripped prompt text.
     const fallbackTitle = titleSeed(cap.text, text) || basename(cap.id).replace(/\.[^.]+$/, '');
     const allowed = ctx?.subfolders ?? [];
-    let raw: RawProposal = {};
-    let taggingFailed = false;
-    // Last-resort destination without a model: the folder whose name shares words with the text.
+    // A destination the model did not name: the folder whose name shares words with the text.
     const lexical = (): string | null => rankByTitleOverlap('', text.slice(0, 600), allowed)[0]?.path ?? null;
     try {
         const parts = buildCaptureClassifyPrompt({ text, taxonomyPrompt: taxonomy, maxTags: deps.maxTags(), language: deps.language(), maxChars: config.maxTextChars, folderContext: ctx });
         const res = await deps.classify(parts);
-        if (res.ok) raw = res.value;
-        else {
-            taggingFailed = true;
+        if (!res.ok) {
             logger.debug('CaptureInbox', `Tagging failed: ${String(res.error).slice(0, 300)}`);
+            return err(CAPTURE_TAGGING_FAILED);
         }
+        const proposal = parseProposal(res.value, allowed, root, { maxTags: deps.maxTags(), fallbackTitle, formatTags: (tags) => deps.formatTags(tags) });
+        if (saysNothing(res.value, proposal)) return err(CAPTURE_TAGGING_FAILED);
+        if (ctx && proposal.folder === null) proposal.folder = lexical();
+        return ok(proposal);
     } catch (e) {
         logger.debug('CaptureInbox', 'Tagging threw', e);
-        // A failed proposal degrades to a title from the text; the capture is still reviewable, and the review says the tagging step failed.
-        taggingFailed = true;
+        return err(CAPTURE_TAGGING_FAILED);
     }
-    const proposal = parseProposal(raw, allowed, root, { maxTags: deps.maxTags(), fallbackTitle, formatTags: (tags) => deps.formatTags(tags) });
-    if (ctx && proposal.folder === null) proposal.folder = lexical();
-    return { proposal, taggingFailed };
+}
+
+/**
+ * The person asks for the suggestions again after a failed tagging step. Only that step runs, on the text already held:
+ * no audio or image is read or sent again. `scan` is a fresh look at the inbox; a capture that changed since, or that
+ * the guard now excludes, sends nothing. The capture stays in review throughout, so a crash changes nothing and no
+ * stage marker is needed. Never rejects.
+ */
+export async function retagCapture(deps: CaptureDeps, scan: ScanOutcome, id: string, ctl: RunControl): Promise<Result<void>> {
+    try {
+        const before = getEntry(deps.journal.get(), id);
+        if (!before || before.state !== 'awaiting_review' || !before.taggingFailed) return err('capture-changed');
+        /** The entry is still the one the retry was asked for. */
+        const unmoved = (e: CaptureEntry | undefined): boolean => !!e && e.state === 'awaiting_review' && e.updatedAt === before.updatedAt && e.fingerprint === before.fingerprint;
+        const cap = scan.captures.find((c) => c.id === before.id);
+        if (!cap || cap.fingerprint !== before.fingerprint) return err('capture-changed');
+        const config = deps.config();
+        const machineText = before.text ?? '';
+        const taxonomy = await deps.taxonomyPrompt();
+        // The last thing awaited before the call is the guard, on the note as it is now.
+        const excluded = await stillAllowed(deps, cap, machineText);
+        if (!unmoved(getEntry(deps.journal.get(), before.id)) || ctl.cancelled()) return err('capture-changed');
+        if (excluded) {
+            await handleFailure(deps, before.id, new Skip(excluded));
+            return err('capture-source-excluded');
+        }
+        // `noteText` is held only when the first run used the note's own words.
+        const promptNote = before.noteText ? usableText(cap.text, basename(before.id)).slice(0, MAX_HELD_CHARS) : '';
+        const suggested = await classify(deps, cap, classifyText(promptNote, machineText), config, taxonomy);
+        if (ctl.cancelled() || !deps.isEnabled()) return err('capture-changed');
+        if (!suggested.ok) return err(suggested.error);
+        let applied = false;
+        const saved = await deps.journal.mutate((j) => {
+            const e = getEntry(j, before.id);
+            if (!e || !unmoved(e)) return j;
+            applied = true;
+            return upsertEntry(j, { ...e, proposal: suggested.value, taggingFailed: undefined, updatedAt: deps.now() });
+        });
+        if (!saved.ok) return err('capture-write-failed');
+        return applied ? ok(undefined) : err('capture-changed');
+    } catch (e) {
+        if (!(e instanceof Cancelled)) logger.warn('CaptureInbox', 'Retrying the suggestions failed', e);
+        return err(e instanceof Cancelled ? 'capture-changed' : CAPTURE_TAGGING_FAILED);
+    }
 }
 
 async function handleFailure(deps: CaptureDeps, id: string, error: unknown): Promise<JobOutcome> {

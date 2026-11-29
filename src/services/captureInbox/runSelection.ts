@@ -5,8 +5,9 @@
  * that has no journal entry yet is one the "Also process existing notes" box would add: it is old by definition
  * and needs no settling, so it counts as ready. Captures that are still settling are not sent by this run.
  */
-import type { ScannedCapture } from './captureScanner';
-import type { CaptureState } from './captureTypes';
+import type { ScanOutcome, ScannedCapture } from './captureScanner';
+import { getEntry } from './captureJournal';
+import type { CaptureConfig, CaptureJournal, CaptureState } from './captureTypes';
 import { planSources } from './textFirst';
 
 export interface RunSelection {
@@ -69,5 +70,37 @@ export function outlayOf(capture: ScannedCapture, params: OutlayParams, forceTra
         sends: true,
         audioBytes: plan.transcribeAudio ? audio.reduce((n, a) => n + a.size, 0) : 0,
         images: plan.digitiseImages,
+    };
+}
+
+/** What the next run does with one look at the inbox. */
+export interface CaptureRunCounts {
+    /** The captures this run sends: the run is limited to exactly these */
+    ids: string[];
+    /** How many of them send anything */
+    captures: number;
+    /** Ready captures left for a later run */
+    later: number;
+    audioBytes: number;
+    images: number;
+    /** Older notes and media ignored unless the person includes them */
+    older: number;
+}
+
+/**
+ * The one count of the capture inbox: the setup preview and the run confirmation both come from it, so they cannot
+ * disagree. Counted by the run's own selection and text-first rules.
+ */
+export function countCaptureRun(scan: ScanOutcome, journal: CaptureJournal, config: CaptureConfig, digitisationEnabled: boolean): CaptureRunCounts {
+    const { sent, later } = selectForRun(scan.captures, (id) => getEntry(journal, id)?.state, config.maxPerRun);
+    const params: OutlayParams = { minWords: config.minWords, digitiseImagesWithText: config.digitiseImages, digitisationEnabled, maxImages: config.maxImagesPerCapture };
+    const outlays = sent.map((c) => outlayOf(c, params, getEntry(journal, c.id)?.forceTranscribe));
+    return {
+        ids: sent.map((c) => c.id),
+        captures: outlays.filter((o) => o.sends).length,
+        later,
+        audioBytes: outlays.reduce((n, o) => n + o.audioBytes, 0),
+        images: outlays.reduce((n, o) => n + o.images, 0),
+        older: scan.olderIgnored,
     };
 }

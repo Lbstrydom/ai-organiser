@@ -9,6 +9,8 @@ import type { CaptureController } from '../../services/captureInbox/captureContr
 import { buildQueue, formatAge, processedCount, queueCounts, skippedSummary, splitQueue, type QueueRow } from '../../services/captureInbox/captureQueueModel';
 import { plural } from '../../utils/plural';
 import { endSentence } from '../../services/captureInbox/providerErrorText';
+import { CAPTURE_TAGGING_FAILED } from '../../services/captureInbox/captureTypes';
+import { describeError } from '../../core/friendlyErrors';
 
 /** Skipped captures listed one by one; the rest are counted. */
 const MAX_SKIPPED_SHOWN = 8;
@@ -58,6 +60,7 @@ export class CaptureInboxQueueModal extends Modal {
             const help = row.failedStage ? t.failedHelp[row.failedStage] : '';
             return [row.errorText, help].filter((x): x is string => !!x).map(endSentence).join(' ') || null;
         }
+        if (row.taggingFailed) return describeError(this.plugin.t, CAPTURE_TAGGING_FAILED).message;
         if (row.audioNotTranscribed) return t.audioNotTranscribed;
         if (row.waitingForText) return t.waitingEmpty;
         if (row.waitingForAttachment) return t.waitingAttachment;

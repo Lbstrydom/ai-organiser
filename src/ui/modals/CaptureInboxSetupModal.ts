@@ -10,12 +10,14 @@ import { isInsideOrEqual, normalisePath } from '../../core/protectedPaths';
 import type AIOrganiserPlugin from '../../main';
 import { Result, ok, err } from '../../core/result';
 import { sweepPolicy } from '../../services/inboxSweep/sweepCommit';
-import { captureOutputRoots } from '../../services/captureInbox/captureConfig';
+import { captureOutputRoots, readCaptureConfig } from '../../services/captureInbox/captureConfig';
+import { previewCaptureInbox } from '../../services/captureInbox/captureDepsFactory';
+import { plural } from '../../utils/plural';
 import { validateCaptureSetup } from '../../services/captureInbox/capturePolicy';
 import { GuidedSetupModal } from './GuidedSetupModal';
 import { FolderSuggest } from '../settings/components/FolderSuggest';
 import {
-    applySettingsWithRollback, draftFromSettings, previewScope, renderInboxFolders, renderKeepOut, scopeValues, validateKeepOut,
+    applySettingsWithRollback, draftFromSettings, draftPolicy, renderInboxFolders, renderKeepOut, scopeValues, validateKeepOut,
 } from '../setup/inboxScopeSteps';
 
 /** The guidance code for the first setup problem. */
@@ -23,7 +25,7 @@ function problemCode(problems: ReturnType<typeof validateCaptureSetup>): string 
     const first = problems[0];
     if (!first) return null;
     if (first.code === 'no-inbox') return 'capture-no-folders';
-    return first.code.startsWith('inbox-') ? 'capture-inbox-invalid' : 'capture-destination-refused';
+    return first.code.startsWith('inbox-') ? 'capture-inbox-invalid' : 'capture-destination-invalid';
 }
 
 export function openCaptureInboxSetup(plugin: AIOrganiserPlugin, onDone?: () => void): void {
@@ -85,13 +87,27 @@ export function openCaptureInboxSetup(plugin: AIOrganiserPlugin, onDone?: () => 
                     el.createEl('p', { text: c.previewHelp });
                     const box = el.createDiv({ attr: { role: 'status' } });
                     box.setText(c.previewWorking);
-                    const { allowed, kept } = await previewScope(plugin, draft, sweepPolicy(plugin));
-                    const since = s.captureSince > 0 ? s.captureSince : Date.now();
-                    const folders = draft.inbox;
-                    const older = plugin.app.vault.getMarkdownFiles().filter((f) => f.stat.ctime < since && folders.some((folder) => f.path.startsWith(folder.replace(/\/+$/, '') + '/'))).length;
+                    // The settings as Finish would save them.
+                    const config = readCaptureConfig({
+                        ...s,
+                        sweepInboxFolders: draft.inbox,
+                        captureDestinationRoot: draft.destination,
+                        captureMaxAttachmentMB: intIn(draft.maxMB, s.captureMaxAttachmentMB, 1, 25),
+                        captureMaxPerRun: intIn(draft.perRun, s.captureMaxPerRun, 1, 50),
+                        captureDigitiseImages: draft.digitise,
+                        captureSince: s.captureSince > 0 ? s.captureSince : Date.now(),
+                    });
+                    const counted = await previewCaptureInbox(plugin, config, draftPolicy(sweepPolicy(plugin), draft));
+                    if (!counted.ok) { box.setText(c.scanFailed); return; }
+                    const { ready, older, keptOut } = counted.value;
                     // A protected folder inside the inbox is not an error: it is skipped on its own, and the wizard says so.
-                    const inside = s.protectedFolders.map(normalisePath).filter((p) => p !== '' && folders.some((f) => { const i = normalisePath(f); return p !== i && isInsideOrEqual(p, i); }));
-                    box.setText(c.previewResult.replace('{captures}', String(allowed)).replace('{kept}', String(kept)).replace('{older}', String(older)) + (inside.length > 0 ? ' ' + c.protectedInside.replace('{folders}', inside.join(', ')) : ''));
+                    const inside = s.protectedFolders.map(normalisePath).filter((p) => p !== '' && draft.inbox.some((f) => { const i = normalisePath(f); return p !== i && isInsideOrEqual(p, i); }));
+                    box.setText([
+                        plural(c.previewReady, ready, 'captures'),
+                        plural(c.previewKept, keptOut, 'kept'),
+                        older > 0 ? plural(c.previewOlder, older, 'older') : '',
+                        inside.length > 0 ? c.protectedInside.replace('{folders}', inside.join(', ')) : '',
+                    ].filter(Boolean).join(' '));
                 },
             },
         ],
