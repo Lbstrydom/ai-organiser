@@ -147,14 +147,15 @@ const PROBE = 'aio-status-probe-7f3c';
  * a line inside a quoted value only changes that value's text, so the one probe that shows up as a key is the property.
  */
 function rootStatusLine(lines: readonly string[], own: Record<string, unknown>, parse: (yamlText: string) => Record<string, unknown> | null): number | null {
-    // Names the note does not already use: only the names made here are looked for.
-    let prefix = PROBE;
-    while (Object.keys(own).some((name) => name.startsWith(prefix))) prefix += 'x';
+    // Names the note does not already use, each looked up exactly: only the names made here are looked for.
     const probes = new Map<string, number>();
+    let serial = 0;
     const renamed = lines.map((line, i) => {
         if (!STATUS_LINE.test(line.replace(/\r?\n$/, ''))) return line;
-        probes.set(`${prefix}-${i}`, i);
-        return line.replace(CAPTURE_STATUS_KEY, `${prefix}-${i}`);
+        let name = `${PROBE}-${serial++}`;
+        while (Object.hasOwn(own, name)) name = `${PROBE}-${serial++}`;
+        probes.set(name, i);
+        return line.replace(CAPTURE_STATUS_KEY, name);
     });
     const probed = parse(renamed.join(''));
     if (!probed) return null;

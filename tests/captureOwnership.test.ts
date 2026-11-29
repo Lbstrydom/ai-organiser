@@ -175,6 +175,13 @@ describe('the status line', () => {
     expect(setCaptureStatus(`---\n${name}: keep\n"capture-status": accepted-text\n---\n`, 'processed').ok).toBe(false);
   });
 
+  it('stays fast beside a very long property name that starts like a probe', () => {
+    const text = `---\n? aio-status-probe-7f3c${'x'.repeat(100_000)}\n: keep\ncapture-status: accepted-text\n---\n`;
+    const started = performance.now();
+    expect(setCaptureStatus(text, 'processed').ok).toBe(true);
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
   it('refuses when there is no such root property, or only text that looks like it', () => {
     expect(setCaptureStatus('---\ndescription: "x\ncapture-status: a\ny"\n---\n', 'processed').ok).toBe(false);
     expect(setCaptureStatus('---\ncapture-status:glued\n---\n', 'processed').ok).toBe(false);
