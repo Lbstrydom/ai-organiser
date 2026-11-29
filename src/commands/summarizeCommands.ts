@@ -55,7 +55,7 @@ import { DocumentExtractionService } from '../services/documentExtractionService
 import { summarizeText, pluginContext } from '../services/llmFacade';
 import { withBusyIndicator } from '../utils/busyIndicator';
 import { getYouTubeGeminiApiKey, getAudioTranscriptionApiKey, checkMainProviderConfigured } from '../services/apiKeyHelpers';
-import { getPdfProviderConfig } from '../services/pdfTranslationService';
+import { getPdfProviderConfig, pdfUsesMainService } from '../services/pdfTranslationService';
 import { SummaryResultModal, type SummaryResultAction } from '../ui/modals/SummaryResultModal';
 import {
     applyNoteEdit,
@@ -2317,8 +2317,7 @@ async function summarizePdfWithLLM(
         const { CloudLLMService } = await import('../services/cloudService');
 
         // If main provider matches PDF provider, use existing service
-        if (plugin.settings.serviceType === 'cloud' &&
-            plugin.settings.cloudServiceType === pdfConfig.provider) {
+        if (pdfUsesMainService(plugin.settings, pdfConfig)) {
             const cloudService = plugin.llmService as InstanceType<typeof CloudLLMService>;
             const parts = [
                 { type: 'document' as const, data: pdfContent.base64Data, mediaType: 'application/pdf' },
@@ -2341,7 +2340,8 @@ async function summarizePdfWithLLM(
             // `latest-*` sentinels resolve inside CloudLLMService constructor
             // so newly released Sonnet / Flash variants auto-upgrade.
             modelName: pdfConfig.model || (pdfConfig.provider === 'claude' ? 'latest-sonnet' : 'latest-flash'),
-            capabilityModel: pdfConfig.capabilityModel
+            capabilityModel: pdfConfig.capabilityModel,
+            azureClaudeAuthHeader: pdfConfig.azureClaudeAuthHeader
         }, plugin.app);
 
         try {

@@ -12,6 +12,8 @@ import type { AdapterType } from '../../services/adapters';
 import { buildProviderOptions, PROVIDER_DEFAULT_MODEL } from '../../services/adapters/providerRegistry';
 import { getProviderModels } from '../../services/adapters/modelRegistry';
 import { isAzureMode } from '../../services/azure/endpointResolver';
+import { effectiveAzureClaudeDeployment } from '../../services/azure/azureModelSync';
+import { addAzureModelPicker } from './azureModelPicker';
 
 export class SpecialistProvidersSettingsSection extends BaseSettingSection {
     async display(): Promise<void> {
@@ -40,6 +42,7 @@ export class SpecialistProvidersSettingsSection extends BaseSettingSection {
             // "Handled automatically by Azure" status. NOT a fallback: these are
             // genuinely served by the configured Azure resource.
             this.renderAzureAutoStatus();
+            this.renderAzurePdfDeployment();
         } else {
             // === PDF (Claude or Gemini) ===
             await this.renderPdfProvider(hasSecretStorage, mainProvider);
@@ -70,6 +73,23 @@ export class SpecialistProvidersSettingsSection extends BaseSettingSection {
         list.createEl('li', { text: az.autoAudio, cls: 'setting-item-description' });
         list.createEl('li', { text: az.autoPdf, cls: 'setting-item-description' });
         list.createEl('li', { text: az.autoEmbeddings, cls: 'setting-item-description' });
+    }
+
+    /** PDFs are read by Claude on Azure; which deployment is the person's choice. */
+    private renderAzurePdfDeployment(): void {
+        const az = this.plugin.t.settings.llm.azure;
+        const claude = effectiveAzureClaudeDeployment(this.plugin.settings);
+        addAzureModelPicker(new Setting(this.containerEl).setName(az.pdfDeployment).setDesc(az.pdfDeploymentDesc), {
+            kind: 'claude',
+            current: this.plugin.settings.azurePdfDeployment,
+            placeholder: az.pdfDeploymentPlaceholder,
+            customLabel: az.modelCustom,
+            emptyLabel: az.pdfDeploymentSame.replace('{deployment}', claude),
+            commit: (value) => {
+                this.plugin.settings.azurePdfDeployment = value;
+                void this.plugin.saveSettings();
+            },
+        });
     }
 
     // ─── YouTube (Gemini) ───────────────────────────────────────────────

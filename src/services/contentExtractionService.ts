@@ -54,6 +54,8 @@ export interface PdfExtractionConfig {
     endpoint?: string;
     /** See PdfProviderConfig.capabilityModel. */
     capabilityModel?: string;
+    /** azure-claude only: see PdfProviderConfig. */
+    azureClaudeAuthHeader?: 'bearer' | 'api-key';
 }
 
 export class ContentExtractionService {
@@ -455,7 +457,8 @@ export class ContentExtractionService {
                         : 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
                 apiKey: this.pdfExtractionConfig.apiKey,
                 modelName: this.pdfExtractionConfig.model,
-                capabilityModel: this.pdfExtractionConfig.capabilityModel
+                capabilityModel: this.pdfExtractionConfig.capabilityModel,
+                azureClaudeAuthHeader: this.pdfExtractionConfig.azureClaudeAuthHeader
             }, this.app);
 
             try {

@@ -246,6 +246,10 @@ export const en: Translations = {
                 claudeModel: "Claude model (optional)",
                 claudeModelNone: "None",
                 claudeModelDesc: "Only needed when your deployment name is not a model name. Used to work out what the model supports; never sent in a request. Changing the deployment resets it.",
+                pdfDeployment: "PDF deployment",
+                pdfDeploymentDesc: "The Claude deployment that reads PDFs.",
+                pdfDeploymentSame: "Same as the Claude deployment ({deployment})",
+                pdfDeploymentPlaceholder: "Deployment name",
                 targetModel: "{target} (model {model})"
             }
         },

@@ -22,6 +22,7 @@ export interface AzureConfigExport {
     azureDeployments?: { chat?: string; embeddings?: string };
     azureGPTModel?: string;
     azureClaudeModel?: string;
+    azurePdfDeployment?: string;
     /** The Claude deployment in effect for the exporter. */
     azureClaudeDeployment?: string;
     azureWhisperDeployment?: string;
@@ -54,6 +55,7 @@ export function buildAzureConfigExport(settings: AIOrganiserSettings): AzureConf
         azureDeployments: { ...settings.azureDeployments },
         azureGPTModel: settings.azureGPTModel,
         azureClaudeModel: settings.azureClaudeModel,
+        azurePdfDeployment: settings.azurePdfDeployment,
         azureClaudeDeployment: settings.cloudServiceType === 'azure-claude' && settings.cloudModel
             ? settings.cloudModel
             : settings.taskModels?.chat,
@@ -109,6 +111,11 @@ function applyClaudeSettings(settings: AIOrganiserSettings, raw: Record<string, 
         // Blank is a value here: the shared setup reads the model from the deployment name.
         settings.azureClaudeModel = raw.azureClaudeModel.trim();
         applied.push('azureClaudeModel');
+    }
+    if (isString(raw.azurePdfDeployment)) {
+        // Blank is a value here too: PDFs then use the Claude deployment.
+        settings.azurePdfDeployment = raw.azurePdfDeployment.trim();
+        applied.push('azurePdfDeployment');
     }
 }
 

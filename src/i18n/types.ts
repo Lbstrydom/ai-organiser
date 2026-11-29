@@ -240,6 +240,10 @@ export interface Translations {
                 claudeModel: string;
                 claudeModelNone: string;
                 claudeModelDesc: string;
+                pdfDeployment: string;
+                pdfDeploymentDesc: string;
+                pdfDeploymentSame: string;
+                pdfDeploymentPlaceholder: string;
                 targetModel: string;
             };
         };
