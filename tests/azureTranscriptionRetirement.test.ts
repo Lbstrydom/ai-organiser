@@ -264,7 +264,8 @@ describe('Azure settings', () => {
 });
 
 describe('Azure upload shape', () => {
-    beforeEach(() => mockRequestUrl.mockResolvedValue(reply(200, { text: 'hi' })));
+    // Braces: a returned function would run as a cleanup hook, and the mock is one.
+    beforeEach(() => { mockRequestUrl.mockResolvedValue(reply(200, { text: 'hi' })); });
 
     it('sends a Whisper deployment exactly the Whisper shape, once', async () => {
         mockRequestUrl.mockResolvedValue(reply(400, { error: { message: 'response_format is wrong' } }));
@@ -316,8 +317,8 @@ describe('Azure upload shape', () => {
 
     it('returns an error result, never a rejection, when the probe cannot be sent', async () => {
         mockRequestUrl.mockRejectedValue(new Error('offline'));
-        await expect(probeTranscriptionUpload(new ArrayBuffer(0), azureOptions('whisper'), 1000))
-            .resolves.toEqual({ ok: false, error: 'offline' });
+        const result = await probeTranscriptionUpload(new ArrayBuffer(0), azureOptions('whisper'), 1000);
+        expect(result).toEqual({ ok: false, error: 'offline' });
     });
 
     it('does not resend a custom-named deployment for an unrelated 400', async () => {
@@ -330,7 +331,8 @@ describe('Azure upload shape', () => {
 describe('a deleted deployment', () => {
     const app = { vault: { readBinary: async () => AUDIO.buffer.slice(0) } } as unknown as App;
     const file = { name: 'a.mp3', extension: 'mp3', stat: { size: AUDIO.byteLength } } as unknown as TFile;
-    beforeEach(() => mockRequestUrl.mockResolvedValue(reply(404, NOT_FOUND)));
+    // Braces: a returned function would run as a cleanup hook, and the mock is one.
+    beforeEach(() => { mockRequestUrl.mockResolvedValue(reply(404, NOT_FOUND)); });
 
     it.each([
         ['a vault file', () => transcribeAudio(app, file, azureOptions('whisper'))],
