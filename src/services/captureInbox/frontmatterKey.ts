@@ -87,6 +87,13 @@ export function setCaptureKeys(text: string, keys: { id: string; status: string 
     }
     const already = body.split('\n').some((l) => keyLine(CAPTURE_ID_KEY).test(l) || keyLine(CAPTURE_STATUS_KEY).test(l));
     if (already) return err('capture-keys-exist');
+    // The proof is the result itself: some mappings (anchored or tagged flow style) parse as objects yet cannot take more lines.
+    try {
+        const after = yaml.load(body + lines) as Record<string, unknown> | null;
+        if (!after || after[CAPTURE_ID_KEY] !== keys.id || after[CAPTURE_STATUS_KEY] !== keys.status) return err('frontmatter-unclosed');
+    } catch {
+        return err('frontmatter-unclosed');
+    }
     return ok({ text: text.slice(0, region.closerStart) + lines + text.slice(region.closerStart), frontmatterCreated: false });
 }
 

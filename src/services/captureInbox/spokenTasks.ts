@@ -9,10 +9,15 @@ const OPEN_TASK = /^\s*(?:[-*+]|\d+[.)])\s+\[ \]\s+(.*)$/;
 const ANY_TASK = /^\s*(?:[-*+]|\d+[.)])\s+\[[^\]]?\]/;
 const LIST_PREFIX = /^\s*(?:(?:[-*+]|\d+[.)])\s+)?(?:\[[ xX]?\]\s*)?/;
 /** A cue counts only at the start of a sentence. "to do" is weak: it needs its colon. */
-const CUE = /^(?:(?:task|to[- ]?do)\s*:|remind me to\b)\s*(.*)$/i;
-/** The same cues, tested at a sentence break: it reads only the start. */
-const CUE_START = /^(?:(?:task|to[- ]?do)[ \t]{0,5}:|remind me to\b)/i;
-const CUE_START_CHARS = 20;
+const CUE_PATTERN = '(?:(?:task|to[- ]?do)\\s*:|remind me to\\b)';
+const CUE = new RegExp(`^${CUE_PATTERN}\\s*(.*)$`, 'i');
+/** The same cues, tested at a sentence break: sticky, so it reads the cue where it stands and nothing after it. */
+const CUE_AT = new RegExp(CUE_PATTERN, 'iy');
+
+function cueStartsAt(line: string, at: number): boolean {
+    CUE_AT.lastIndex = at;
+    return CUE_AT.test(line);
+}
 
 /** Body lines only: nothing inside a code fence or frontmatter. */
 function bodyLines(text: string): string[] {
@@ -50,7 +55,7 @@ function sentencesOf(line: string): string[] {
     for (const m of line.matchAll(/[.!?]["”]?\s+/g)) {
         const at = m.index + m[0].length;
         // Only the word before the stop is looked at (a long transcript is not rescanned). A cue always starts a sentence of its own.
-        if (ABBREVIATION.test(line.slice(Math.max(0, m.index - LOOK_BACK), m.index + 1)) && !CUE_START.test(line.slice(at, at + CUE_START_CHARS))) continue;
+        if (ABBREVIATION.test(line.slice(Math.max(0, m.index - LOOK_BACK), m.index + 1)) && !cueStartsAt(line, at)) continue;
         out.push(line.slice(from, at).trimEnd());
         from = at;
     }

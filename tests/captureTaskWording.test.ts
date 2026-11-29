@@ -5,6 +5,7 @@
 import { describe, it, expect } from 'vitest';
 import { spokenTasks, taskTexts } from '../src/services/captureInbox/spokenTasks';
 import { applyAccept, renderCaptureBlock, type BlockContent } from '../src/services/captureInbox/enrichmentBlock';
+import { setCaptureKeys } from '../src/services/captureInbox/frontmatterKey';
 import { organisedBody } from '../src/services/captureInbox/captureWriter';
 import type { CaptureEntry } from '../src/services/captureInbox/captureTypes';
 
@@ -34,6 +35,23 @@ describe('wording is kept', () => {
     expect(taskTexts(['Call the plumber', 'Call the plumber', 'preserve A  B.', '  '])).toEqual(['Call the plumber', 'Call the plumber', 'preserve A  B.']);
     const r = applyAccept('a\n', 'u', content(['Pay', 'Pay']));
     expect(r.ok && r.value.text.match(/- \[ \] Pay\n/g)).toHaveLength(2);
+  });
+});
+
+describe('a cue after an abbreviation', () => {
+  it('is found however its colon is spaced', () => {
+    expect(texts('Review etc. Task      : send the invoice.')).toEqual(['Task      : send the invoice.']);
+    expect(texts(`Review etc. To do\t\t${' '.repeat(40)}: pay.`)).toHaveLength(1);
+  });
+});
+
+describe('frontmatter that cannot take the capture keys', () => {
+  it.each(['&meta {title: Test}', '!!map {title: Test}'])('refuses %s and writes nothing', (head) => {
+    expect(setCaptureKeys(`---\n${head}\n---\nBody\n`, { id: 'u', status: 'accepted-text' }).ok).toBe(false);
+  });
+
+  it('still takes a block mapping', () => {
+    expect(setCaptureKeys('---\ntitle: &t Test\nother: *t\n---\nBody\n', { id: 'u', status: 'accepted-text' }).ok).toBe(true);
   });
 });
 
