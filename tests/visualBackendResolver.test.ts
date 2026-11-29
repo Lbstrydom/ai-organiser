@@ -136,11 +136,11 @@ describe('selectVisualBackend — Azure main', () => {
         expect(r).toEqual({ kind: 'unavailable', reason: 'no-deployment' });
     });
 
-    it('azure intent, no key → no-key', async () => {
+    it('azure intent, no key → azure-foundry-key-missing', async () => {
         const r = await selectVisualBackend(makePlugin({
             azureCapabilities: { 'visual-embeddings': { mode: 'azure', deployment: 'embed-v-4-0' } },
         }));
-        expect(r).toEqual({ kind: 'unavailable', reason: 'no-key' });
+        expect(r).toEqual({ kind: 'unavailable', reason: 'azure-foundry-key-missing' });
     });
 
     it('capability byo + key → ready cohere-native', async () => {

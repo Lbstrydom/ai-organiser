@@ -34,7 +34,7 @@ import {
     getSpeechRealtimeTtsEndpoint,
     getSpeechFastTranscriptionEndpoint,
 } from './endpointResolver';
-import { getAzureApiKey } from './azureKey';
+import { getAzureApiKey, getFoundryApiKey } from './azureKey';
 import { resolveAzureSpeechCredential } from './azureSpeechCredential';
 
 export type AzureUnavailableReason =
@@ -230,7 +230,12 @@ export async function resolveAzureCapability(
         if (azureNeedsDeployment(capId, plugin.settings) && !deployment) {
             return { kind: 'unavailable', reason: 'no-deployment' };
         }
-        const key = await getAzureApiKey(plugin, surface).catch(() => null);
+        // The Foundry `/models` routes call the direct Foundry host, which rejects an
+        // API-gateway key: always the Foundry key, even in Claude-via-gateway mode.
+        const keyLookup = capId === 'visual-embeddings'
+            ? getFoundryApiKey(plugin)
+            : getAzureApiKey(plugin, surface);
+        const key = await keyLookup.catch(() => null);
         if (!key) return { kind: 'unavailable', reason: 'no-key' };
         let endpoint: string;
         try {

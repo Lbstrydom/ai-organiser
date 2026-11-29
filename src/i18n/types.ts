@@ -467,7 +467,6 @@ export interface Translations {
             statusMissingKey: string;
             statusNoDeployment: string;
             statusNoEndpoint: string;
-            statusNoKey: string;
             statusOff: string;
             statusAzureUnsupportedNoByo: string;
             statusProbeNeeded: string;

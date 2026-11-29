@@ -14,6 +14,7 @@
 import { Notice, Setting } from 'obsidian';
 import { BaseSettingSection } from './BaseSettingSection';
 import { PLUGIN_SECRET_IDS } from '../../core/secretIds';
+import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { isFeatureEnabled, resolveEnable, resolveDisable } from '../../services/featureService';
 import { selectVisualBackend, fnv1a64Hex, shouldAutoEnableVisualSearch, type VisualBackendSelection } from '../../services/visualEmbedding/visualBackendResolver';
 import { probeAzureCohereV4Image } from '../../services/visualEmbedding/azureCohereV4ImageProbe';
@@ -158,7 +159,8 @@ export class VisualSearchSettingsSection extends BaseSettingSection {
                     case 'missing-key': return t.statusMissingKey;
                     case 'no-deployment': return t.statusNoDeployment;
                     case 'no-endpoint': return t.statusNoEndpoint;
-                    case 'no-key': return t.statusNoKey;
+                    case 'azure-foundry-key-missing':
+                        return formatGuidance(describeError(this.plugin.t, selection.reason));
                     case 'azure-unsupported-no-byo': return t.statusAzureUnsupportedNoByo;
                 }
         }
