@@ -280,7 +280,10 @@ export class CaptureReviewModal extends Modal {
             onCount?.();
         };
         show();
-        void this.ctl.pendingTasks(this.id).then((n) => { this.pending = n; show(); }).catch((e: unknown) => logger.warn('CaptureInbox', 'Could not count open tasks', e));
+        // A count that fails is unknown, never "none".
+        void this.ctl.pendingTasks(this.id)
+            .catch((e: unknown) => { logger.warn('CaptureInbox', 'Could not count open tasks', e); return null; })
+            .then((n) => { this.pending = n; show(); });
     }
 
     private proposal(entry: CaptureEntry): CaptureProposal {

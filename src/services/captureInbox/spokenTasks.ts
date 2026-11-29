@@ -27,9 +27,23 @@ export function checkboxLines(text: string): string[] {
     return bodyLines(text).filter((l) => ANY_TASK.test(l));
 }
 
-/** What makes two tasks the same one: letters and digits, case aside. */
+/** What makes two tasks the same one: the wording, case, spacing and a closing full stop aside. Symbols count ("C#" is not "C++"). */
 export function taskKey(line: string): string {
-    return line.replace(LIST_PREFIX, '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+    return line.replace(LIST_PREFIX, '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').replace(/[\s.!?]+$/, '').trim();
+}
+
+/** A full stop after one of these (or after a single letter) does not end a sentence. */
+const ABBREVIATION = /(?:^|[\s(.])(?:dr|mr|mrs|ms|prof|sr|jr|st|vs|etc|no|approx|e\.g|i\.e|\p{L})\.$/iu;
+
+function sentencesOf(line: string): string[] {
+    const out: string[] = [];
+    for (const piece of line.replace(/([.!?])\s+/g, '$1\n').split('\n')) {
+        const last = out.length - 1;
+        // A cue always starts a sentence of its own, whatever came before it.
+        if (last >= 0 && ABBREVIATION.test(out[last]) && !CUE.test(piece)) out[last] += ` ${piece}`;
+        else out.push(piece);
+    }
+    return out;
 }
 
 /** A task is machine text: it must not open a comment, a tag, a link or an embed. Applying it twice changes nothing. */
@@ -66,7 +80,7 @@ export function spokenTasks(transcript: string): string[] {
             if (open !== undefined) found.push(CUE.exec(open)?.[1] || open);
             continue;
         }
-        for (const sentence of line.replace(/([.!?])\s+/g, '$1\n').split('\n')) {
+        for (const sentence of sentencesOf(line)) {
             const said = CUE.exec(sentence.replace(LIST_PREFIX, ''))?.[1].replace(/[\s.!?]+$/, '');
             if (said) found.push(said.charAt(0).toUpperCase() + said.slice(1));
         }

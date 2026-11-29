@@ -176,7 +176,7 @@ const ARCHIVE = 'AI-Organiser/Capture Archive';
 async function seedOrganised(s: Setup, over: Partial<CaptureEntry> = {}) {
   s.vault.files.set(AUDIO, 'audio');
   s.vault.files.set(COMPANION, '![[Inbox/Memo.m4a]]');
-  s.vault.files.set(NEW_NOTE, 'Source: [[Inbox/Memo (capture).md]]');
+  s.vault.files.set(NEW_NOTE, '---\ncapture-from: "uid-memo"\n---\nSource: [[Inbox/Memo (capture).md]]');
   s.vault.links.set(AUDIO, [COMPANION]);
   s.vault.links.set(COMPANION, [NEW_NOTE]);
   const entry: CaptureEntry = {

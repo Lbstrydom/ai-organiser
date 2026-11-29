@@ -154,6 +154,15 @@ describe('spoken tasks in the review window', () => {
 	});
 });
 
+describe('a task count that fails', () => {
+	it('leaves the box unticked and says the note could not be checked', async () => {
+		const { el, archiveBox } = open(base, Promise.reject(new Error('x')) as never);
+		await settle();
+		expect(archiveBox()!.checked).toBe(false);
+		expect(el.textContent).toContain(t.archiveTasksUnknown);
+	});
+});
+
 describe('archiving while the sweep has not processed the tasks', () => {
 	const accepted: CaptureEntry = { ...spoken, state: 'accepted', tasks: ['Call the plumber'] };
 	const warning = t.archiveTasksWarning.replace('{count}', '1').replace('[it|them]', 'it').replace('task[s]', 'task');

@@ -22,7 +22,7 @@ import { findOccurrences } from '../offload/referenceOccurrences';
 import { getEntry, pruneFinished, rekey, upsertEntry } from './captureJournal';
 import { createWriterPort, exclusive, ORGANISED_FROM_KEY, type JournalAccess } from './captureWriter';
 import { uniquePath } from './titleSanitiser';
-import { readCaptureId } from './frontmatterKey';
+import { readCaptureId, readFrontmatterString } from './frontmatterKey';
 import { openTaskLines } from './spokenTasks';
 import type { CaptureConfig, CaptureEntry, CaptureJournal } from './captureTypes';
 
@@ -149,8 +149,14 @@ async function archiveLocked(deps: ArchiveDeps, id: string): Promise<Result<Arch
 
     const entry = byUid(deps.journal.get(), uid);
     const recorded = entry?.organise?.createdPath;
-    // The user may have renamed or moved the new note since: it is still found by its `capture-from`.
-    const created = recorded && deps.port.exists(recorded) ? recorded : deps.port.findOrganisedNote(uid);
+    // The new note is the one that carries this capture's `capture-from`: the recorded path is only where to look first
+    // (the user may have renamed it, and another note may sit there now). Its links are the ones ignored below.
+    const isOurs = async (path: string): Promise<boolean> => {
+        const text = await deps.port.readNote(path);
+        return text !== null && readFrontmatterString(text, ORGANISED_FROM_KEY) === uid;
+    };
+    const found = recorded && (await isOurs(recorded)) ? recorded : deps.port.findOrganisedNote(uid);
+    const created = found && (await isOurs(found)) ? found : null;
     if (!entry || !recorded || !created) return err('capture-changed');
 
     const inboxes = deps.config().inboxFolders.map(normalisePath).filter(Boolean);

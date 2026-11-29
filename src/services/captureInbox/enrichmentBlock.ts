@@ -112,13 +112,14 @@ export interface AcceptWrite {
 export function applyAccept(current: string, id: string, content: BlockContent): Result<AcceptWrite> {
     const existing = findCaptureBlock(current);
     if (!existing.ok) return err('capture-marker-conflict');
+    // Damaged task markers refuse a first write and a replay alike.
+    const region = findMarkedBlock(current, CAPTURE_TASK_MARKERS);
+    if (!region.ok) return err('capture-marker-conflict');
     if (existing.value !== null) {
         return readCaptureId(current) === id ? ok({ text: current, inserted: null }) : err('capture-changed');
     }
     const eol = current.includes('\r\n') ? '\r\n' : '\n';
     // Task lines are added once: a region already in the note is left as it is.
-    const region = findMarkedBlock(current, CAPTURE_TASK_MARKERS);
-    if (!region.ok) return err('capture-marker-conflict');
     const taskRegion = region.value === null ? taskRegionFor(current, content.tasks ?? []) : null;
     const block = [renderCaptureBlock(content), taskRegion].filter((p): p is string => p !== null).join('\n\n').replaceAll('\n', eol);
     const withBlock = replaceMarkedBlock(current, block, CAPTURE_MARKERS);
