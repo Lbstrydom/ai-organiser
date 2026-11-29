@@ -967,6 +967,7 @@ export const en: Translations = {
             retentionDays: "Keep newsletters for",
             retentionDaysDesc: "Automatically delete newsletters and digest files older than this. Set to 0 to keep forever.",
             briefMemoryHeading: "Written brief and story memory",
+            fetchHeading: "Fetching and storage",
             catchUp: {
                 heading: "Catch-up audio",
                 modeLabel: "Audio delivery",
@@ -4004,6 +4005,7 @@ export const en: Translations = {
             catchUpShortening: "Shortening the script…",
             catchUpSynthesising: "Narrating part {done} of {total}…",
             catchUpSynthesisingStart: "Making the audio… this can take a minute or two.",
+            catchUpRetryingVoice: "The voice service did not answer. Trying again (attempt {attempt} of {of})…",
             catchUpSaving: "Saving the episode…"
         },
         audioNarration: {

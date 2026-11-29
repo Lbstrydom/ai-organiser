@@ -17,7 +17,6 @@ import {
     markAudioRemovedText,
     episodeFolderPath,
     loadEpisodes,
-    findLatestEpisode,
     findEpisodeByOpId,
     isAudioReferenced,
     findLatestNarratedEpisode,
@@ -288,7 +287,7 @@ describe('loading episodes from the vault', () => {
     it('finds the latest episode regardless of the window', async () => {
         addEpisode(input({ id: '20260101-000000-aaaa', from: '2026-01-01', to: '2026-01-02' }));
         addEpisode(input({ id: '20260301-000000-bbbb', from: '2026-03-01', to: '2026-03-05' }));
-        const latest = await findLatestEpisode(vault.app as never, ROOT);
+        const latest = await findLatestNarratedEpisode(vault.app as never, ROOT);
         expect(latest?.id).toBe('20260301-000000-bbbb');
     });
 
@@ -342,7 +341,6 @@ describe('reads never fail open', () => {
         const newer = input({ id: '20261022-000000-bbbb', from: '2026-10-21', to: '2026-10-22', audio: 'catchup-newer-22222222.mp3' });
         vault.set(episodePath(older), buildEpisodeNote(older));
         vault.set(episodePath(newer), 'no frontmatter at all');
-        expect((await findLatestEpisode(vault.app as never, ROOT))?.id).toBe('20261020-000000-aaaa');
         expect((await findLatestNarratedEpisode(vault.app as never, ROOT))?.id).toBe('20261020-000000-aaaa');
     });
 });
@@ -355,7 +353,6 @@ describe('latest episode: generated vs narrated', () => {
         const remake = input({ id: '20261023-100000-bbbb', from: '2026-10-19', to: '2026-10-20', audio: 'catchup-remake-22222222.mp3' });
         vault.set(episodePath(first), buildEpisodeNote(first));
         vault.set(episodePath(remake), buildEpisodeNote(remake));
-        expect((await findLatestEpisode(vault.app as never, ROOT))?.id).toBe('20261023-100000-bbbb');
         expect((await findLatestNarratedEpisode(vault.app as never, ROOT))?.id).toBe('20261023-090000-aaaa');
     });
 
@@ -368,9 +365,8 @@ describe('latest episode: generated vs narrated', () => {
         expect((await findLatestNarratedEpisode(vault.app as never, ROOT))?.id).toBe('20261023-100000-bbbb');
     });
 
-    it('no episodes is null for both', async () => {
+    it('no episodes is null', async () => {
         const vault = makeCatchUpVault();
-        expect(await findLatestEpisode(vault.app as never, ROOT)).toBeNull();
         expect(await findLatestNarratedEpisode(vault.app as never, ROOT)).toBeNull();
     });
 });

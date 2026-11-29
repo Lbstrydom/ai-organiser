@@ -25,7 +25,7 @@ function snapshot(over: Partial<CatchUpSnapshot> = {}): CatchUpSnapshot {
     return {
         today: '2026-10-23', window: [], memoryOn: true, outputRoot: 'R',
         pending: { entries: [], unresolved: [], noStoredDates: [], coveredDates: [], openDates: [] },
-        state: 'caught-up', plan: null, episodes: [], missingAudio: [], unheard: [], latestEpisode: null,
+        state: 'caught-up', plan: null, episodes: [], missingAudio: [], unheard: [], latestNarratedEpisode: null,
         oldestStoredDate: null, expiringDates: [], skipped: [], noBriefDates: [], evidenceDegraded: false, autoPendingDays: 0, tidy: null, ...over,
     };
 }
@@ -110,7 +110,7 @@ describe('deriveModalView', () => {
 
     it('nothing pending: caught up, gap and unresolved-only stay distinct', () => {
         expect(deriveModalView(input({ snapshot: snapshot({ state: 'caught-up' }) }))).toMatchObject({ kind: 'caught-up', through: '2026-10-23' });
-        expect(deriveModalView(input({ snapshot: snapshot({ state: 'gap', latestEpisode: ep('a', '2026-10-10') }) }))).toMatchObject({ kind: 'gap', lastEpisodeTo: '2026-10-10' });
+        expect(deriveModalView(input({ snapshot: snapshot({ state: 'gap', latestNarratedEpisode: ep('a', '2026-10-10') }) }))).toMatchObject({ kind: 'gap', lastEpisodeTo: '2026-10-10' });
         const unresolved = snapshot({
             state: 'unresolved-only',
             pending: { entries: [], unresolved: [{ date: '2026-10-22', reason: 'unitemisable' }], noStoredDates: [], coveredDates: [], openDates: [] },

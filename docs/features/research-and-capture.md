@@ -620,6 +620,16 @@ unclean exit via `cleanShutdown`, a failed write), a readable store under capaci
 `probeEpisodePlaying` DOM probe (any mode) additionally blocks a replace of an episode that is playing right now, and an
 unidentifiable playing source blocks too. The guarantee is "playback observed by Obsidian on this device".
 
+### Latest episode, Start over, voice retries
+
+- The window's "latest episode" (replay, "include again", the gap line) is the one whose **narrated range ends
+  latest** (`findLatestNarratedEpisode`, snapshot `latestNarratedEpisode`), the same authority the gap rule uses.
+  Remaking an older range never takes its place. The unheard box still names unheard episodes newest-made first.
+- **Start over** re-offers only the unfinished episode's `full` days. A range between them could hold heard days,
+  and a late-additions (`delta`) day is still pending by itself; forcing it would retell the whole day.
+- A retried voice call is a run phase (`retryingVoice`) and says which attempt it is. Daily audio passes no
+  callback and its output is unchanged (`tests/catchUpEpisodeAudio.test.ts`).
+
 ### Honest labels
 
 One label, "Open to listen", replaces three buttons that all just opened the note (and closes the window first so the player is
@@ -632,7 +642,8 @@ brief) and **caught up** (you tell the brief you know every earlier story).
 The newsletter commands are a **Newsletters group inside Capture** (precedent: Create → Write). There is
 no sixth top-level stage — the stage vocabulary is shared with settings and CI-enforced. The daily entry
 point is the status-bar item `N days pending` (desktop; mobile uses the command), and the settings grew a
-"Catch-up audio" sub-heading inside the existing Newsletter section.
+"Catch-up audio" sub-heading inside the existing Newsletter section, followed by "Written brief and story
+memory" and "Fetching and storage".
 
 ### Surface polish
 

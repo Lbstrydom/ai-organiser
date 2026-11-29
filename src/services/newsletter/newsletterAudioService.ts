@@ -128,6 +128,8 @@ export interface SynthesisOptions {
     signal?: AbortSignal;
     /** Called after each chunk is synthesised: (chunks done, total chunks). */
     onProgress?: (done: number, total: number) => void;
+    /** Called before a failed chunk is tried again: (the attempt about to be made, attempts allowed). */
+    onRetry?: (attempt: number, maxAttempts: number) => void;
 }
 
 export type SynthesisResult =
@@ -147,7 +149,7 @@ export async function synthesizeScriptToMp3(
     voice: string,
     opts: SynthesisOptions = {},
 ): Promise<SynthesisResult> {
-    const { signal, onProgress } = opts;
+    const { signal, onProgress, onRetry } = opts;
     const chunks = splitScriptForTts(script);
     const writer = new Mp3Writer({
         sampleRate: MP3_SAMPLE_RATE,
@@ -165,10 +167,10 @@ export async function synthesizeScriptToMp3(
                 () => engine.synthesizeChunk(chunks[i], voice, signal),
                 DEFAULT_TTS_RETRY,
                 signal,
-                (attempt, delayMs, err) => logger.warn(
-                    'Newsletter',
-                    `TTS chunk ${i + 1}/${chunks.length} attempt ${attempt} failed (${describeError(err)}); retrying in ${delayMs}ms`,
-                ),
+                (attempt, delayMs, err) => {
+                    logger.warn('Newsletter', `TTS chunk ${i + 1}/${chunks.length} attempt ${attempt} failed (${describeError(err)}); retrying in ${delayMs}ms`);
+                    onRetry?.(attempt + 1, DEFAULT_TTS_RETRY.maxAttempts);
+                },
             );
             const downsampled = downsamplePcm16(samples, GEMINI_SOURCE_RATE, MP3_SAMPLE_RATE);
             // Compensate Gemini's intra-chunk volume fade and inter-chunk level
@@ -211,6 +213,7 @@ export interface EpisodeAudioOptions {
     outputFolder: string;
     signal?: AbortSignal;
     onProgress?: (done: number, total: number) => void;
+    onRetry?: SynthesisOptions['onRetry'];
 }
 
 export interface EpisodeAudioResult {
@@ -244,6 +247,7 @@ export async function generateEpisodeAudio(app: App, script: string, opts: Episo
     const synthesised = await synthesizeScriptToMp3(opts.engine, script, opts.voice, {
         signal: opts.signal,
         onProgress: opts.onProgress,
+        onRetry: opts.onRetry,
     });
     if (!synthesised.ok) return { success: false, error: synthesised.error };
 

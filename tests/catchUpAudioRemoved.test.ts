@@ -11,7 +11,7 @@ import {
     buildEpisodeNote,
     parseEpisodeContent,
     loadEpisodes,
-    findLatestEpisode,
+    findLatestNarratedEpisode,
     findEpisodeByOpId,
     markAudioRemovedText,
     ownNoteIsReferenceFree,
@@ -107,7 +107,7 @@ describe('the audio removed state keeps the note as the coverage record', () => 
         const i = input();
         vault.set(notePath(i), removedNote());
         expect((await findEpisodeByOpId(vault.app as never, ROOT, i.id))?.audioRemoved).toBe(DATE);
-        expect((await findLatestEpisode(vault.app as never, ROOT))?.id).toBe(i.id);
+        expect((await findLatestNarratedEpisode(vault.app as never, ROOT))?.id).toBe(i.id);
     });
 });
 

@@ -33,7 +33,7 @@ import {
     unheardEpisodes,
     windowDates,
 } from './catchUpCoverage';
-import { findLatestEpisode, findLatestNarratedEpisode, loadEpisodes } from './catchUpEpisode';
+import { findLatestNarratedEpisode, loadEpisodes } from './catchUpEpisode';
 import { loadAcks } from './catchUpDraft';
 import { generatedEmbedLines } from './catchUpDailyEmbed';
 import type {
@@ -86,7 +86,8 @@ export interface CatchUpSnapshot {
     /** In-window episodes whose audio file is gone (offered for regeneration). */
     missingAudio: EpisodeMeta[];
     unheard: EpisodeMeta[];
-    latestEpisode: EpisodeMeta | null;
+    /** The episode whose narrated range ends latest (not the one generated last): what the window shows and the gap rule use. */
+    latestNarratedEpisode: EpisodeMeta | null;
     oldestStoredDate: string | null;
     /** Pending days whose digest retention will prune within two days. */
     expiringDates: string[];
@@ -272,10 +273,9 @@ export async function buildCatchUpSnapshot(deps: SelectionDeps, kind: PendingRun
         }
     }
 
-    const [{ episodes, missingAudio }, acks, latestEpisode, latestNarrated] = await Promise.all([
+    const [{ episodes, missingAudio }, acks, latestNarratedEpisode] = await Promise.all([
         loadEpisodes(app, outputRoot, window[0]),
         loadAcks(plugin),
-        findLatestEpisode(app, outputRoot),
         findLatestNarratedEpisode(app, outputRoot),
     ]);
 
@@ -334,7 +334,7 @@ export async function buildCatchUpSnapshot(deps: SelectionDeps, kind: PendingRun
         : itemise(computePending({ window, buckets, coverage, memoryOn: memoryOn && ledger !== null, kind: 'auto' })).entries.length;
 
     // "Since the last audio" is where the last NARRATED range ended, not which file was made last.
-    const state = deriveCaughtUpState({ pending: resolved, latestEpisodeTo: latestNarrated?.to ?? null, oldestStoredDate });
+    const state = deriveCaughtUpState({ pending: resolved, latestEpisodeTo: latestNarratedEpisode?.to ?? null, oldestStoredDate });
     const unheard = unheardEpisodes(episodes, acks, window[0]);
 
     const plan: CatchUpPlan | null = entries.length === 0 ? null : {
@@ -360,7 +360,7 @@ export async function buildCatchUpSnapshot(deps: SelectionDeps, kind: PendingRun
         episodes,
         missingAudio,
         unheard,
-        latestEpisode,
+        latestNarratedEpisode,
         oldestStoredDate,
         expiringDates: expiringPending(entries.map((e) => e.date), today, settings.newsletterRetentionDays ?? 30),
         skipped,

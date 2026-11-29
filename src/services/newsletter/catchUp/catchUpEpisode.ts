@@ -349,15 +349,10 @@ async function firstValidEpisode(
     return null;
 }
 
-/** The most recently GENERATED episode (the operation id starts with its timestamp), for replay and the unheard warning. */
-export function findLatestEpisode(app: App, outputRoot: string): Promise<EpisodeMeta | null> {
-    return firstValidEpisode(app, outputRoot, (a, b) => (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
-}
-
 /**
- * The episode whose narrated range ends LATEST — the authority for "since the last audio" and for
- * provable gaps. Deliberately not the same as the latest generated: remaking an earlier range
- * must not move the boundary backwards.
+ * The episode whose narrated range ends LATEST — the authority for "since the last audio", for
+ * provable gaps and for the window's latest-episode display. Deliberately not the latest generated:
+ * remaking an earlier range must not move the boundary backwards.
  */
 export function findLatestNarratedEpisode(app: App, outputRoot: string): Promise<EpisodeMeta | null> {
     return firstValidEpisode(app, outputRoot, (a, b) => (a.to !== b.to ? (a.to < b.to ? 1 : -1) : a.id < b.id ? 1 : a.id > b.id ? -1 : 0));

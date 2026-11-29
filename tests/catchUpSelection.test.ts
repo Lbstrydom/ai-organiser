@@ -16,6 +16,8 @@ import { buildEpisodeNote, type EpisodeNoteInput } from '../src/services/newslet
 import { buildEpisodeName } from '../src/services/newsletter/catchUp/catchUpCoverage';
 import { makeCatchUpVault } from './helpers/catchUpVault';
 
+import { deriveModalView } from '../src/services/newsletter/catchUp/catchUpModalState';
+
 const ROOT = 'AI-Organiser/Newsletter Inbox';
 const FOLDER = `${ROOT}/Catch-up`;
 const TODAY = '2026-10-23';
@@ -213,7 +215,7 @@ describe('coverage from episode notes', () => {
         addEpisode(vault, episodeInput());
         const s = await snap();
         expect(s.plan!.entries.map((e) => e.date)).toEqual(['2026-10-22', '2026-10-23']);
-        expect(s.latestEpisode?.id).toBe('20261022-081500-a1b2');
+        expect(s.latestNarratedEpisode?.id).toBe('20261022-081500-a1b2');
     });
 
     it('an episode with a deleted audio file covers nothing and is offered for regeneration', async () => {
@@ -279,9 +281,29 @@ describe('coverage from episode notes', () => {
         addEpisode(vault, episodeInput({ from: '2026-10-10', to: '2026-10-12', coverage: { '2026-10-12': { kind: 'whole' } }, id: '20261012-100000-cccc', audio: 'catchup-z.mp3' }));
         const s = await snap({ data: { ...baseLedger(), ...consumed({ '2026-10-20': 2, '2026-10-21': 2, '2026-10-22': 3, '2026-10-23': 1 }) } });
         expect(s.plan).toBeNull();
-        expect(s.latestEpisode?.to).toBe('2026-10-12');
+        expect(s.latestNarratedEpisode?.to).toBe('2026-10-12');
         expect(s.oldestStoredDate).toBe('2026-10-20');
         expect(s.state).toBe('gap');
+    });
+});
+
+// Fleet a290: remaking an OLDER range last must not make it the window's "latest episode".
+describe('the window shows the latest NARRATED episode, not the last one generated', () => {
+    const view = async (data?: Record<string, unknown>) => deriveModalView({ availability: 'ok', snapshot: await snap(data ? { data } : {}), operation: { kind: 'none' } });
+
+    it('a remake of an older range does not become the latest episode', async () => {
+        addEpisode(vault, episodeInput({ from: '2026-10-22', to: '2026-10-23', coverage: { '2026-10-23': { kind: 'whole' } }, id: '20261023-080000-aaaa', audio: 'catchup-a.mp3' }));
+        addEpisode(vault, episodeInput({ id: '20261023-110000-bbbb', audio: 'catchup-b.mp3' }));
+        const v = await view();
+        expect(v.kind === 'unavailable' ? null : v.latestEpisode?.id).toBe('20261023-080000-aaaa');
+    });
+
+    it('the gap line names where the narrated range ended, matching the gap decision', async () => {
+        for (const d of ['2026-10-20', '2026-10-21', '2026-10-22', '2026-10-23']) vault.set(`${ROOT}/${d}/brief-${d}-abcd1234.mp3`, new ArrayBuffer(4));
+        addEpisode(vault, episodeInput({ from: '2026-10-10', to: '2026-10-12', coverage: { '2026-10-12': { kind: 'whole' } }, id: '20261012-100000-cccc', audio: 'catchup-z.mp3' }));
+        addEpisode(vault, episodeInput({ from: '2026-10-01', to: '2026-10-03', coverage: { '2026-10-03': { kind: 'whole' } }, id: '20261022-100000-dddd', audio: 'catchup-old.mp3' }));
+        const v = await view({ ...baseLedger(), ...consumed({ '2026-10-20': 2, '2026-10-21': 2, '2026-10-22': 3, '2026-10-23': 1 }) });
+        expect(v).toMatchObject({ kind: 'gap', lastEpisodeTo: '2026-10-12' });
     });
 });
 

@@ -25,7 +25,7 @@ import {
 } from '../src/services/newsletter/catchUp/catchUpService';
 import { loadOperation, saveOperation, DRAFT_DATA_KEY, ackEpisodes, RECORD_TTL_MS, type OperationRecord } from '../src/services/newsletter/catchUp/catchUpDraft';
 import { buildCatchUpSnapshot } from '../src/services/newsletter/catchUp/catchUpSelection';
-import { buildEpisodeNote, findLatestEpisode, parseEpisodeContent } from '../src/services/newsletter/catchUp/catchUpEpisode';
+import { buildEpisodeNote, findLatestNarratedEpisode, parseEpisodeContent } from '../src/services/newsletter/catchUp/catchUpEpisode';
 import { buildEpisodeName } from '../src/services/newsletter/catchUp/catchUpCoverage';
 import { makeCatchUpVault } from './helpers/catchUpVault';
 
@@ -201,6 +201,14 @@ describe('the happy path', () => {
         expect(phases.at(-1)).toBe('saving');
         expect(setCancellable).toHaveBeenCalledWith(false);
         expect(phases.indexOf('writingScript')).toBeLessThan(phases.indexOf('synthesising'));
+    });
+
+    it('a retried voice call is reported as a phase, then the run completes', async () => {
+        engine.synthesizeChunk.mockRejectedValueOnce(Object.assign(new Error('busy'), { retryable: true }));
+        const phases: RunPhase[] = [];
+        const res = await runCatchUp(ports(), opts({ onPhase: (p: RunPhase) => phases.push(p) }));
+        expect(res.ok).toBe(true);
+        expect(phases).toContainEqual({ key: 'retryingVoice', attempt: 2, of: 3 });
     });
 
     it('write-ahead: the record already names the audio file when synthesis starts', async () => {
@@ -576,7 +584,7 @@ describe('a second run the same day', () => {
         expect(plan.entries).toHaveLength(1);
         expect(plan.entries[0]).toMatchObject({ date: '2026-10-23', kind: 'delta', sinceRevision: 1 });
         expect(plan.entries[0].text).toBe('- **Evening story**: Gist for Evening story');
-        const latest = await findLatestEpisode(vault.app as never, ROOT);
+        const latest = await findLatestNarratedEpisode(vault.app as never, ROOT);
         expect(latest?.coverage['2026-10-23']).toEqual({ kind: 'revision', rev: 2 });
     });
 });
@@ -630,7 +638,7 @@ describe('smart daily', () => {
         const p = ports({ now: next }, smart);
         expect(await autoRunDecision(p)).toEqual({ run: false, reason: 'unheard' });
 
-        const latest = (await findLatestEpisode(vault.app as never, ROOT))!;
+        const latest = (await findLatestNarratedEpisode(vault.app as never, ROOT))!;
         await ackEpisodes(plugin as never, [{ id: latest.id, to: latest.to }], '2026-10-24', 7);
         expect(await autoRunDecision(p)).toEqual({ run: true });
     });
@@ -649,7 +657,7 @@ describe('smart daily', () => {
         const next = () => new Date(2026, 9, 24, 12, 0, 0);
         const p = ports({ now: next }, off);
         expect(await autoRunDecision(p)).toEqual({ run: false, reason: 'unheard' });
-        const latest = (await findLatestEpisode(vault.app as never, ROOT))!;
+        const latest = (await findLatestNarratedEpisode(vault.app as never, ROOT))!;
         await ackEpisodes(plugin as never, [{ id: latest.id, to: latest.to }], '2026-10-24', 7);
         expect(await autoRunDecision(p)).toEqual({ run: true });
     });

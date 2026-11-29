@@ -71,6 +71,7 @@ interface Common {
     waiting: Waiting | null;
     /** Automatic replacement will replace the unheard episode at the next fetch (see `deriveReplaceSoon`). */
     replaceSoon: boolean;
+    /** The latest NARRATED episode (by coverage end date), for replay, "include again" and the gap line. */
     latestEpisode: EpisodeMeta | null;
     /** Days with no digest at all. */
     noStoredDates: string[];
@@ -95,6 +96,8 @@ export type ModalView =
         from: string;
         to: string;
         days: number;
+        /** The days it narrates in full: what "Start over" offers again. A late-additions day stays pending by itself. */
+        fullDates: string[];
         /** Superseded daily audio of the unfinished episode's days, so the person's tidy choice survives a failed run. */
         tidy: TidyPlan | null;
     })
@@ -143,7 +146,7 @@ export function deriveModalView(input: ModalInput): ModalView {
             : null,
         waiting: input.settings ? deriveWaiting(snapshot, input.settings) : null,
         replaceSoon: input.settings ? deriveReplaceSoon(snapshot, input.settings) : false,
-        latestEpisode: snapshot.latestEpisode,
+        latestEpisode: snapshot.latestNarratedEpisode,
         noStoredDates: snapshot.pending.noStoredDates.filter((d) => !noBrief.includes(d)),
         noBriefDates: noBrief,
         expiringDates: snapshot.expiringDates,
@@ -157,6 +160,7 @@ export function deriveModalView(input: ModalInput): ModalView {
     // one would silently replace the first.
     if (operation.kind === 'scripted' || operation.kind === 'audio-writing' || operation.kind === 'audio-ready') {
         const f = operation.record.frozen;
+        const fullDates = f.entries.filter((e) => e.kind === 'full').map((e) => e.date);
         return {
             ...common,
             kind: 'resume',
@@ -165,7 +169,8 @@ export function deriveModalView(input: ModalInput): ModalView {
             from: f.from,
             to: f.to,
             days: f.entries.length,
-            tidy: tidyForDays(snapshot.tidy, f.entries.filter((e) => e.kind === 'full').map((e) => e.date)),
+            fullDates,
+            tidy: tidyForDays(snapshot.tidy, fullDates),
         };
     }
 
@@ -192,7 +197,7 @@ export function deriveModalView(input: ModalInput): ModalView {
         case 'unresolved-only':
             return { ...common, kind: 'unresolved-only', unresolvedDates };
         case 'gap':
-            return { ...common, kind: 'gap', lastEpisodeTo: snapshot.latestEpisode?.to ?? snapshot.today };
+            return { ...common, kind: 'gap', lastEpisodeTo: snapshot.latestNarratedEpisode?.to ?? snapshot.today };
         default:
             return { ...common, kind: 'caught-up', through: snapshot.today };
     }
