@@ -7,6 +7,8 @@ import { insertAtCursor, appendAsNewSections } from '../src/utils/editorUtils';
 function createMockEditor(content = '', cursorLine = 0, cursorCh = 0) {
     return {
         getCursor: vi.fn().mockReturnValue({ line: cursorLine, ch: cursorCh }),
+        posToOffset: vi.fn((pos: { line: number; ch: number }) =>
+            content.split('\n').slice(0, pos.line).reduce((n, l) => n + l.length + 1, 0) + pos.ch),
         getValue: vi.fn().mockReturnValue(content),
         replaceRange: vi.fn(),
         offsetToPos: vi.fn((offset: number) => {
@@ -24,13 +26,13 @@ describe('Editor Utils', () => {
             insertAtCursor(editor, 'Hello World');
 
             expect(editor.replaceRange).toHaveBeenCalledWith(
-                '\n\nHello World\n',
+                'Hello World\n',
                 { line: 0, ch: 0 }
             );
         });
 
         it('should use the current cursor position', () => {
-            const editor = createMockEditor('', 5, 10);
+            const editor = createMockEditor('a\n\n\n\n\nabcdefghij', 5, 10);
             insertAtCursor(editor, 'Test');
 
             expect(editor.getCursor).toHaveBeenCalled();

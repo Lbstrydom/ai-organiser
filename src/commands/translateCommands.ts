@@ -255,13 +255,13 @@ async function translateNote(
                 const structureEnabled = plugin.settings.autoEnsureNoteStructure;
                 let target: EditTarget;
                 if (useInsertAtCursor) {
-                    // Insert at the captured cursor anchor (padding matches the legacy insertAtCursor).
+                    // Insert at the captured cursor anchor as a standalone block.
                     target = {
                         kind: 'composite',
                         filePath: snapshot.filePath,
                         baseline: snapshot.baseline,
                         recompute: new NoteMutation()
-                            .insertAtAnchor(snapshot.cursorAnchor, `\n\n${translated}\n`)
+                            .insertBlockAtAnchor(snapshot.cursorAnchor, translated)
                             .ensureStructure(structureEnabled)
                             .build(),
                     };

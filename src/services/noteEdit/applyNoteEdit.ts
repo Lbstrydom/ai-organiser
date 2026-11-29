@@ -78,6 +78,8 @@ export interface CursorInsertTarget extends BaseTarget {
     kind: 'cursor-insert';
     anchorSnippet: string;
     text: string;
+    /** Pad `text` to stand alone as a block; omit for an inline insert. */
+    block?: boolean;
 }
 /** Append a section before the trailing structural sections (additive). */
 export interface AppendTarget extends BaseTarget {
@@ -166,7 +168,7 @@ function resolveApply(target: EditTarget): ApplyFn {
         case 'range-replace':
             return (current) => replaceAnchoredSelectionText(current, target.selection, target.replacement);
         case 'cursor-insert':
-            return (current) => insertAtAnchorText(current, target.anchorSnippet, target.text);
+            return (current) => insertAtAnchorText(current, target.anchorSnippet, target.text, { block: target.block });
         case 'append':
             return (current) => ok({ content: insertBeforeTrailingSectionsText(current, target.text) });
         case 'composite':

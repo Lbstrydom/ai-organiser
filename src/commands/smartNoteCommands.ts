@@ -16,6 +16,8 @@ import { FindResourcesModal } from '../ui/modals/FindResourcesModal';
 import { searchResources } from '../services/resourceSearchService';
 import { replaceMainContent, ensureNoteStructureIfEnabled, stripTrailingSections } from '../utils/noteStructure';
 import { insertAtCursor } from '../utils/editorUtils';
+import { applyNoteEdit, captureSnapshotFromEditor } from '../services/noteEdit/applyNoteEdit';
+import { NoteMutation } from '../services/noteEdit/noteMutation';
 import { getAvailableFilePath } from '../utils/minutesUtils';
 import { MermaidDiagramModal, MermaidDiagramResult } from '../ui/modals/MermaidDiagramModal';
 import { MermaidChatModal } from '../ui/modals/MermaidChatModal';
@@ -32,7 +34,6 @@ import { withProgress } from '../services/progress';
 
 
 
-import { guardActiveNote } from '../utils/protectedGuard';
 import { assertWritableActive } from '../core/protectedPaths';
 export function registerSmartNoteCommands(plugin: AIOrganiserPlugin): void {
 
@@ -243,6 +244,13 @@ async function generateMermaidDiagram(
 ): Promise<void> {
     const { provider: serviceType } = getServiceType(pluginContext(plugin));
 
+    // Captured before any wait: the diagram lands where the command was run.
+    const snap = captureSnapshotFromEditor(plugin.app, editor);
+    if (!snap) {
+        new Notice(plugin.t.messages.openNote);
+        return;
+    }
+
     // Privacy notice gating (centralized)
     {
         const proceed = await ensurePrivacyConsent(plugin, serviceType);
@@ -277,11 +285,16 @@ async function generateMermaidDiagram(
 
     const cleanedDiagram = cleanMermaidOutput(r.value!);
     const wrappedDiagram = wrapInCodeFence(cleanedDiagram);
-    const cursor = editor.getCursor();
-    if (!guardActiveNote(editor)) return;
-    editor.replaceRange('\n\n' + wrappedDiagram + '\n\n', cursor);
-    ensureNoteStructureIfEnabled(editor, plugin.settings);
-    new Notice(t.messages.diagramGenerated, 3000);
+    const written = await applyNoteEdit(plugin, {
+        kind: 'composite',
+        filePath: snap.filePath,
+        baseline: snap.baseline,
+        recompute: new NoteMutation()
+            .insertBlockAtAnchor(snap.cursorAnchor, wrappedDiagram)
+            .ensureStructure(plugin.settings.autoEnsureNoteStructure)
+            .build(),
+    }, { review: false });
+    if (written.ok) new Notice(t.messages.diagramGenerated, 3000);
 }
 
 /**

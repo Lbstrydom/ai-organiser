@@ -143,7 +143,7 @@ describe('cleanupSourcesText', () => {
 describe('NoteMutation builder', () => {
     it('composes steps in order and carries the last advisory info', () => {
         const recompute = new NoteMutation()
-            .insertAtAnchor('NONEXISTENT', '\n\nAppended')
+            .insertBlockAtAnchor('NONEXISTENT', 'Appended')
             .ensureStructure(false)
             .build();
         const r = recompute('Body');

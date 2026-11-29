@@ -24,7 +24,7 @@ import type {
 import { PERSPECTIVE_PRESETS } from '../../services/prompts/researchPrompts';
 import { ensurePrivacyConsent } from '../../services/privacyNotice';
 import { ensureNoteStructureIfEnabled } from '../../utils/noteStructure';
-import { appendAsNewSections } from '../../utils/editorUtils';
+import { appendAsNewSections, replaceSelectionWithBlock } from '../../utils/editorUtils';
 import { normalizeUrl } from '../../utils/urlUtils';
 import { splitIntoBlocks } from '../../utils/highlightExtractor';
 import { getResearchOutputFullPath } from '../../core/settings';
@@ -885,8 +885,7 @@ export class ResearchModeHandler implements ChatModeHandler {
         const t = ctx.plugin.t.modals.unifiedChat as Record<string, string>;
         const editor = cb.getEditor();
         if (!editor || !this.lastSynthesis) return;
-        if (!guardActiveNote(editor)) return;
-        editor.replaceSelection(this.lastSynthesis);
+        if (!replaceSelectionWithBlock(editor, this.lastSynthesis)) return;
         ensureNoteStructureIfEnabled(editor, ctx.fullPlugin.settings);
         cb.notify(t.insertedResearch || 'Research inserted into note');
         this.sessionCleared = true;

@@ -1,6 +1,8 @@
 import { Editor } from 'obsidian';
 
+import { standaloneBlock } from './blockInsert';
 import { guardActiveNote } from './protectedGuard';
+
 /**
  * Low-level editor insertion helpers.
  *
@@ -12,13 +14,31 @@ import { guardActiveNote } from './protectedGuard';
  */
 
 /**
- * Insert content at the editor cursor with consistent padding.
+ * Insert content at the editor cursor as a standalone block (see `standaloneBlock`).
+ * Returns the offset the block starts at, or null when nothing was written.
  */
-export function insertAtCursor(editor: Editor, content: string): void {
-    const cursor = editor.getCursor();
-    const padded = `\n\n${content}\n`;
-    if (!guardActiveNote(editor)) return;
-    editor.replaceRange(padded, cursor);
+export function insertAtCursor(editor: Editor, content: string): number | null {
+    const offset = editor.posToOffset(editor.getCursor());
+    const fitted = standaloneBlock(editor.getValue(), offset, offset, content);
+    if (!fitted) return null;
+    if (!guardActiveNote(editor)) return null;
+    editor.replaceRange(fitted.text, editor.offsetToPos(fitted.from));
+    return fitted.from + fitted.blockStart;
+}
+
+/**
+ * Replace the selection (or insert at the cursor) with a standalone block, leaving the
+ * cursor after it. Returns false when nothing was written.
+ */
+export function replaceSelectionWithBlock(editor: Editor, content: string): boolean {
+    const from = editor.posToOffset(editor.getCursor('from'));
+    const to = editor.posToOffset(editor.getCursor('to'));
+    const fitted = standaloneBlock(editor.getValue(), from, to, content);
+    if (!fitted) return false;
+    if (!guardActiveNote(editor)) return false;
+    editor.replaceRange(fitted.text, editor.offsetToPos(fitted.from), editor.offsetToPos(fitted.to));
+    editor.setCursor(editor.offsetToPos(fitted.from + fitted.text.length));
+    return true;
 }
 
 /**

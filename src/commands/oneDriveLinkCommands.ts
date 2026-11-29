@@ -78,13 +78,14 @@ export function runOneDriveLinkFlow(plugin: AIOrganiserPlugin, snapshot: EditSna
             const path = getPath();
             const displayName = path ? path.basename(absolutePath) : absolutePath;
 
-            const insertText = async (text: string): Promise<PickOutcome> => {
+            const insertText = async (text: string, asBlock = false): Promise<PickOutcome> => {
                 const result = await applyNoteEdit(plugin, {
                     kind: 'cursor-insert',
                     filePath: snapshot.filePath,
                     baseline: snapshot.baseline,
                     anchorSnippet: snapshot.cursorAnchor,
                     text,
+                    block: asBlock,
                 }, {});
                 // applyNoteEdit fires its own failure Notice per its documented
                 // §5 failure matrix — no duplicate handling needed here.
@@ -105,7 +106,7 @@ export function runOneDriveLinkFlow(plugin: AIOrganiserPlugin, snapshot: EditSna
                     const block = buildOneDriveEmbedBlock(
                         absolutePath, copyResult.value.vaultPath, copyResult.value.mtimeMs, embedKind,
                     );
-                    if (block !== null) return insertText(block);
+                    if (block !== null) return insertText(block, true);
                     // block === null: source path had marker-unsafe characters —
                     // fall through to the file:// link below.
                 } else if (copyResult.error === 'too-large') {

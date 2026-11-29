@@ -21,6 +21,7 @@
  */
 
 import { Result, ok, err } from '../../core/result';
+import { standaloneBlock } from '../../utils/blockInsert';
 import {
     REFERENCES_HEADER,
     PENDING_INTEGRATION_HEADER,
@@ -139,6 +140,11 @@ export function replaceMainContentText(content: string, newMain: string): string
  * append logic exactly (including the `\n---\n` horizontal-rule lookback).
  */
 export function insertBeforeTrailingSectionsText(content: string, addition: string): string {
+    return spliceText(content, trailingSectionsOffset(content), addition, false);
+}
+
+/** The offset `insertBeforeTrailingSectionsText` inserts at. */
+function trailingSectionsOffset(content: string): number {
     const refIndex = content.indexOf('\n## References');
     const pendingIndex = content.indexOf('\n## Pending Integration');
 
@@ -151,7 +157,15 @@ export function insertBeforeTrailingSectionsText(content: string, addition: stri
         insertIndex = hrBeforeRef;
     }
 
-    return content.slice(0, insertIndex) + addition + content.slice(insertIndex);
+    return insertIndex;
+}
+
+/** Splice `text` in at `offset`; `block` pads it to stand alone (see `standaloneBlock`). */
+function spliceText(content: string, offset: number, text: string, block: boolean): string {
+    if (!block) return content.slice(0, offset) + text + content.slice(offset);
+    const fitted = standaloneBlock(content, offset, offset, text);
+    if (!fitted) return content;
+    return content.slice(0, fitted.from) + fitted.text + content.slice(fitted.to);
 }
 
 /**
@@ -161,11 +175,17 @@ export function insertBeforeTrailingSectionsText(content: string, addition: stri
  * be located (surrounding text changed) DEGRADES to inserting before the trailing
  * sections, with an advisory `info` message (G1).
  *
- * `text` is inserted verbatim — the caller supplies any padding.
+ * With `block`, `text` is padded to stand alone wherever it lands. Without it, `text`
+ * is inserted verbatim (an inline link).
  */
-export function insertAtAnchorText(content: string, anchorSnippet: string, text: string): Result<ApplyOutcome> {
+export function insertAtAnchorText(
+    content: string,
+    anchorSnippet: string,
+    text: string,
+    { block = false }: { block?: boolean } = {},
+): Result<ApplyOutcome> {
     if (anchorSnippet === '') {
-        return ok({ content: text + content });
+        return ok({ content: spliceText(content, 0, text, block) });
     }
     const idx = content.indexOf(anchorSnippet);
     const lastIdx = content.lastIndexOf(anchorSnippet);
@@ -175,12 +195,11 @@ export function insertAtAnchorText(content: string, anchorSnippet: string, text:
     // CODE (not UI copy); the UI layer (applyNoteEdit) translates it.
     if (idx === -1 || idx !== lastIdx) {
         return ok({
-            content: insertBeforeTrailingSectionsText(content, text),
+            content: spliceText(content, trailingSectionsOffset(content), text, block),
             info: 'degraded-append',
         });
     }
-    const insertAt = idx + anchorSnippet.length;
-    return ok({ content: content.slice(0, insertAt) + text + content.slice(insertAt) });
+    return ok({ content: spliceText(content, idx + anchorSnippet.length, text, block) });
 }
 
 /** A captured selection range, anchored by its surrounding text for re-location. */
@@ -238,9 +257,9 @@ export class NoteMutation {
         return this;
     }
 
-    /** Insert text after a content anchor (cursor-insert), degrading to append on anchor loss. */
-    insertAtAnchor(anchorSnippet: string, text: string): this {
-        this.steps.push((c) => insertAtAnchorText(c, anchorSnippet, text));
+    /** Insert a standalone block after a content anchor, degrading to append on anchor loss. */
+    insertBlockAtAnchor(anchorSnippet: string, text: string): this {
+        this.steps.push((c) => insertAtAnchorText(c, anchorSnippet, text, { block: true }));
         return this;
     }
 

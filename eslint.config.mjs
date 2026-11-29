@@ -33,6 +33,10 @@ const NOTE_EDIT_SELECTORS = [
         message: 'insertAtCursor bypasses the write seam — use applyNoteEdit (src/services/noteEdit).',
     },
     {
+        selector: "CallExpression[callee.name='replaceSelectionWithBlock']",
+        message: 'replaceSelectionWithBlock bypasses the write seam — use applyNoteEdit (src/services/noteEdit).',
+    },
+    {
         selector: "CallExpression[callee.name='appendAsNewSections']",
         message: 'appendAsNewSections bypasses the write seam — use applyNoteEdit (src/services/noteEdit).',
     },
@@ -160,6 +164,7 @@ export default defineConfig([
         // `src/services/noteEdit/**` is intentionally NOT in this list (it owns the
         // commit mechanism).
         files: [
+            'src/commands/chatCommands.ts',
             'src/commands/summarizeCommands.ts',
             'src/commands/translateCommands.ts',
             'src/services/multiSource/**/*.ts',
