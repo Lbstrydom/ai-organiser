@@ -66,7 +66,9 @@ describe('the second insertion', () => {
     expect(first.value.text).toContain('<!-- /aio:capture -->\n\n<!-- aio:capture-tasks -->\n- [ ] Call the plumber\n<!-- /aio:capture-tasks -->\n');
     expect(applyAccept(first.value.text, 'uid', content)).toEqual(ok({ text: first.value.text, inserted: null }));
     expect(normaliseForFingerprint(stripCaptureInsertions(first.value.text, first.value.inserted!))).toBe(normaliseForFingerprint(src));
-    expect(userText(first.value.text, 'n.md')).toBe('My caption\n![[a.m4a]]');
+    // the section Accept wrote leaves the user's text only when the plugin is known to have written it
+    expect(userText(first.value.text, 'n.md', true)).toBe('My caption\n![[a.m4a]]');
+    expect(userText(first.value.text, 'n.md')).toContain('- [ ] Call the plumber');
   });
 
   it('writes no region when there is no task, or when the note already has it', () => {

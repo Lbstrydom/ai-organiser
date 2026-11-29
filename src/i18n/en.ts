@@ -5270,6 +5270,7 @@ export const en: Translations = {
         taskText: "Task text",
         taskRemove: "Remove",
         taskReachWarning: "These tasks won't reach Google Tasks: {reason}. They stay as tasks in your capture note.",
+        taskSectionExists: "These tasks will not be written: your note already has a task section, which is left as it is. Add them there yourself if you want them.",
         taskReachReasons: {
             "sweep-off": "the inbox sweep is off",
             "too-long": "the note will be longer than the inbox sweep reads",

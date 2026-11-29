@@ -77,7 +77,7 @@ The sentence is proposed **verbatim and untrimmed** (only tags, links, embeds an
 <!-- /aio:capture-tasks -->
 ```
 
-- Write once. Nothing is written for an empty list; a task the note already lists (as any checkbox) is not added, and a note that already has the section gets no second one, so a repeated or recovered write never duplicates. The rows are saved with the write-ahead marker.
+- Write once. Nothing is written for an empty list; a task the note already lists (as any checkbox) is not added, and a note that already has the section gets no second one, so a repeated or recovered write never duplicates. A section the plugin did not write (the journal records whether Accept added it, and the block must be there) is **the user's**: never changed, counted as their text and in the fingerprint, copied into the new note as typed, and the review says the new tasks will not be written. The rows are saved with the write-ahead marker.
 - Until Accept the capture is held out of the sweep (`sweepRunPolicy`). Accept releases it and marks nothing as swept: the sweep's next run reads the note, task lines included, and nothing reaches Google Tasks without its review.
 - After Accept the lines are yours. **Create note** lists what the note holds then as **plain bullets** under the transcript, followed by `Tasks tracked in [[original]]`, and escapes open boxes inside the transcript. The new note never holds a machine-made `- [ ]`, so no task can be offered twice.
 

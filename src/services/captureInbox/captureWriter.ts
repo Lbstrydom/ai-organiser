@@ -30,6 +30,7 @@ import {
     computeFingerprint,
     findCaptureBlock,
     normaliseForFingerprint,
+    ownsTaskRegion,
     readTaskRegion,
     stripCaptureInsertions,
     type BlockContent,
@@ -274,7 +275,7 @@ export async function finishBareAccept(deps: WriterDeps, id: string, companionPa
     await deps.journal.mutate((j) => {
         const e = getEntry(j, id);
         if (!e) return j;
-        let next = upsertEntry(j, { ...e, state: 'accepted', companionPath, inserted: { separatorAdded: false, frontmatterCreated: true }, updatedAt: deps.now() });
+        let next = upsertEntry(j, { ...e, state: 'accepted', companionPath, inserted: { separatorAdded: false, frontmatterCreated: true, tasksCreated: true }, updatedAt: deps.now() });
         next = rekey(next, id, companionPath);
         next = addAlias(next, id, companionPath);
         if (count !== 'none') next = bump(next, count === 'edited' ? 'acceptedEdited' : 'acceptedUnchanged');
@@ -300,7 +301,7 @@ const basenameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 
  */
 export function organisedBody(entry: CaptureEntry, liveNote?: string, tasks?: { lines: readonly string[]; trackedIn: string }): string {
     // The user's text is copied from the note itself as it is NOW (the held copy is only the review preview: it is cut at the held limit and an older build stored it stripped).
-    const mine = liveNote !== undefined ? userText(liveNote, basenameOf(entry.id)) : entry.noteText;
+    const mine = liveNote !== undefined ? userText(liveNote, basenameOf(entry.id), ownsTaskRegion(liveNote, entry.inserted)) : entry.noteText;
     // The user's text is joined as it is; only the machine text is tidied.
     const machine = entry.text?.trim().split('\n').map((l) => l.replace(LIST_BOX, (_box, lead: string, mark: string) => (mark === ' ' ? `${lead}\\[ ]` : `${lead}[${mark}]`))).join('\n');
     const bullets = (tasks?.lines ?? []).map((l) => l.replace(/^(\s*(?:[-*+]|\d+[.)])\s+)\[[^\]]?\]\s*/, '$1'));
@@ -358,8 +359,9 @@ async function organiseLocked(deps: WriterDeps, id: string, edits: OrganiseEdits
     const guard = assertWritable({ protectedFolders: deps.protectedFolders() }, 'create', target);
     if (!guard.ok) return err('capture-destination-refused');
 
-    // The task lines are copied as the capture note holds them now; markers that cannot be read refuse, so none is silently lost.
-    const taskLines = entry.tasks === undefined ? ok<string[]>([]) : readTaskRegion(sourceText);
+    // The tasks of the section Accept wrote, as the capture note holds them now; markers that cannot be read refuse, so none
+    // is silently lost. A section the user left is their text, and is copied as such.
+    const taskLines = ownsTaskRegion(sourceText, entry.inserted) ? readTaskRegion(sourceText) : ok<string[]>([]);
     if (!taskLines.ok) return err(taskLines.error);
 
     const source = entry.hasNote === false ? entry.companionPath ?? entry.id : entry.id;

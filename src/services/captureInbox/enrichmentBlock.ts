@@ -134,18 +134,41 @@ export function applyAccept(current: string, id: string, content: BlockContent):
     if (!writtenTasks.ok || (taskRegion !== null && writtenTasks.value === null)) return err('capture-marker-conflict');
     return ok({
         text: withKeys.value.text,
-        inserted: { separatorAdded: withBlock.value.length > current.length + block.length + 1, frontmatterCreated: withKeys.value.frontmatterCreated },
+        inserted: {
+            separatorAdded: withBlock.value.length > current.length + block.length + 1,
+            frontmatterCreated: withKeys.value.frontmatterCreated,
+            ...(taskRegion !== null ? { tasksCreated: true } : {}),
+        },
     });
 }
 
-/** Remove the plugin's insertions (block, task lines and keys). Whitespace at the tail is normalised by the fingerprint, not here. */
-export function stripCaptureInsertions(text: string, inserted: Pick<InsertedSpans, 'frontmatterCreated'>): string {
+/**
+ * Is the task section in this note the plugin's? Only when Accept recorded that it added one AND the block it was written
+ * with is there: a record left by a write that never landed claims nothing.
+ */
+export function ownsTaskRegion(text: string, inserted: Pick<InsertedSpans, 'tasksCreated'> | undefined): boolean {
+    if (!inserted?.tasksCreated) return false;
+    const block = findCaptureBlock(text);
+    return block.ok && block.value !== null;
+}
+
+/** Remove the plugin's insertions (block, its own task section and keys). Whitespace at the tail is normalised by the fingerprint, not here. */
+export function stripCaptureInsertions(text: string, inserted: Pick<InsertedSpans, 'frontmatterCreated' | 'tasksCreated'>): string {
+    const ownTasks = ownsTaskRegion(text, inserted);
     let out = text;
     const block = findCaptureBlock(out);
     if (block.ok && block.value) out = out.slice(0, block.value.start) + out.slice(block.value.end);
-    const tasks = findMarkedBlock(out, CAPTURE_TASK_MARKERS);
-    if (tasks.ok && tasks.value) out = out.slice(0, tasks.value.start) + out.slice(tasks.value.end);
+    const tasks = ownTasks ? findMarkedBlock(out, CAPTURE_TASK_MARKERS) : null;
+    if (tasks?.ok && tasks.value) out = out.slice(0, tasks.value.start) + out.slice(tasks.value.end);
     return stripCaptureKeys(out, { frontmatterCreated: inserted.frontmatterCreated });
+}
+
+/** True when the note has a task section and one of these tasks is not listed in it or elsewhere: Accept would not write it. */
+export function sectionBlocksTasks(current: string, tasks: readonly string[]): boolean {
+    const region = findMarkedBlock(current, CAPTURE_TASK_MARKERS);
+    if (!region.ok || region.value === null) return false;
+    const have = new Set(checkboxLines(current).map(taskKey));
+    return tasks.some((t) => !have.has(taskKey(t)));
 }
 
 /** Line endings and trailing whitespace carry no meaning for the fingerprint. */
@@ -161,7 +184,7 @@ export function normaliseForFingerprint(text: string): string {
 export async function computeFingerprint(
     text: string,
     attachments: readonly Pick<CaptureAttachmentRef, 'path' | 'size' | 'digest'>[],
-    inserted: Pick<InsertedSpans, 'frontmatterCreated'> = { frontmatterCreated: false },
+    inserted: Pick<InsertedSpans, 'frontmatterCreated' | 'tasksCreated'> = { frontmatterCreated: false },
 ): Promise<string> {
     const base = normaliseForFingerprint(stripCaptureInsertions(text, inserted));
     const att = attachments.map((a) => `${a.path}:${a.size}:${a.digest ?? ''}`).sort();

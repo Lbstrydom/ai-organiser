@@ -50,6 +50,8 @@ export interface InsertedSpans {
     separatorAdded: boolean;
     /** The plugin created the frontmatter pair itself (the note had none) */
     frontmatterCreated: boolean;
+    /** This write added the task section. Absent or false: any task section in the note is the user's. */
+    tasksCreated?: boolean;
 }
 
 export interface CaptureAttachmentRef {

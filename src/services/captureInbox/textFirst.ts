@@ -27,12 +27,14 @@ function stripNoise(text: string): string {
 }
 
 /**
- * The text without what the plugin added: its block and the task lines below it, found by the shared owned-block grammar.
- * Marker text in a sentence or a code fence, and damaged markers, stay: they cannot be shown to be the plugin's.
+ * The text without what the plugin added: its block, and the task section only when the plugin is known to have written
+ * it. Found by the shared owned-block grammar. Marker text in a sentence or a code fence, damaged markers and a task
+ * section the user left stay: they cannot be shown to be the plugin's.
  */
-function withoutPluginBlocks(body: string): string {
+function withoutPluginBlocks(body: string, ownTasks: boolean): string {
     let text = body;
-    for (const [start, end] of [[CAPTURE_BLOCK_START, CAPTURE_BLOCK_END], [CAPTURE_TASKS_START, CAPTURE_TASKS_END]]) {
+    const owned = [[CAPTURE_BLOCK_START, CAPTURE_BLOCK_END], ...(ownTasks ? [[CAPTURE_TASKS_START, CAPTURE_TASKS_END]] : [])];
+    for (const [start, end] of owned) {
         const found = findMarkedBlock(text, { start, end });
         if (found.ok && found.value) text = text.slice(0, found.value.start) + text.slice(found.value.end);
     }
@@ -46,8 +48,8 @@ const squash = (s: string): string => s.replace(/\s+/g, ' ').trim().toLowerCase(
  * merely repeats the file name) and the blank lines around it. Links, URLs, dates, clock times, indentation and line endings stay. This is the text that is shown, held and copied
  * into a note; it is never fed to a prompt or a word count (use {@link usableText} for those).
  */
-export function userText(body: string, fileName: string): string {
-    const text = withoutPluginBlocks(body.replace(FRONTMATTER, ''));
+export function userText(body: string, fileName: string, ownTasks = false): string {
+    const text = withoutPluginBlocks(body.replace(FRONTMATTER, ''), ownTasks);
     // Only a HEADING that repeats the file name goes (a transport adds it); every other line, its indentation and its line endings stay as typed.
     // Compared exactly (case and spacing aside): a heading that differs in a date or a link is the user's own words.
     const nameKey = squash(fileName.replace(/\.[^.]+$/, ''));
@@ -77,7 +79,8 @@ export function usableText(body: string, fileName: string): string {
 }
 
 function ownText(body: string, fileName: string, keep: (line: string) => string): string {
-    const text = withoutPluginBlocks(body.slice(0, MAX_SCAN_CHARS).replace(FRONTMATTER, ''));
+    // Words are counted before Accept, when no task section is the plugin's yet.
+    const text = withoutPluginBlocks(body.slice(0, MAX_SCAN_CHARS).replace(FRONTMATTER, ''), false);
     const nameKey = squash(stripNoise(fileName.replace(/\.[^.]+$/, '')));
     return text
         .split(/\r?\n/)

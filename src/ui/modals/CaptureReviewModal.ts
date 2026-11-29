@@ -131,7 +131,7 @@ export class CaptureReviewModal extends Modal {
                 const reach = tasks && tasks.length > 0 ? await this.reachOf(tasks) : null;
                 const ok = await this.ctl.accept(this.id, { machineText: this.edits.text ?? undefined, proposal: this.proposal(entry), tasks });
                 if (ok) new Notice(t.acceptedNotice, 4000);
-                if (ok && reach) new Notice(t.taskReachWarning.replace('{reason}', t.taskReachReasons[reach]), 12000);
+                if (ok && reach) new Notice(this.reachText(reach), 12000);
             }), !plain);
             if (accepted) acceptBtn.setDisabled(true);
             contentEl.createDiv({ cls: 'ai-organiser-capture-reason', text: plain ? t.acceptOptionalExplain : t.acceptExplain });
@@ -248,6 +248,11 @@ export class CaptureReviewModal extends Modal {
         return this.taskRows(entry).map((r) => r.text).filter((text) => text.trim() !== '');
     }
 
+    private reachText(reach: NonNullable<Awaited<ReturnType<CaptureController['taskReach']>>>): string {
+        const t = this.plugin.t.captureInbox;
+        return reach === 'section-exists' ? t.taskSectionExists : t.taskReachWarning.replace('{reason}', t.taskReachReasons[reach]);
+    }
+
     /** Advice only: a check that fails is "unknown" and never stops Accept. */
     private reachOf(tasks: readonly string[]): ReturnType<CaptureController['taskReach']> {
         return this.ctl.taskReach(this.id, tasks)
@@ -274,7 +279,7 @@ export class CaptureReviewModal extends Modal {
             const judge = (): void => {
                 const run = ++this.reachRun;
                 void this.reachOf(this.keptTasks(entry))
-                    .then((reach) => { if (run === this.reachRun) warning.setText(reach ? t.taskReachWarning.replace('{reason}', t.taskReachReasons[reach]) : ''); });
+                    .then((reach) => { if (run === this.reachRun) warning.setText(reach ? this.reachText(reach) : ''); });
             };
             for (const row of rows) {
                 const line = box.createDiv({ cls: 'ai-organiser-capture-task' });

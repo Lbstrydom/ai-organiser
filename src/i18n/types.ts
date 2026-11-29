@@ -4863,6 +4863,7 @@ export interface Translations {
         taskText: string;
         taskRemove: string;
         taskReachWarning: string;
+        taskSectionExists: string;
         taskReachReasons: Record<'sweep-off' | 'too-long' | 'skip-folder' | 'source-link' | 'unknown', string>;
         dequeueExplain: string;
         dequeue: string;
