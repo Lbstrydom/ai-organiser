@@ -37,14 +37,17 @@ export function taskKey(line: string): string {
 /** A full stop after one of these (or after a single letter) does not end a sentence. */
 const ABBREVIATION = /(?:^|[\s(.])(?:dr|mr|mrs|ms|prof|sr|jr|st|vs|etc|no|approx|e\.g|i\.e|\p{L})\.$/iu;
 
+/** Longer than any abbreviation with the character before it. */
+const LOOK_BACK = 12;
+
 /** The sentences of a line, each exactly as it stands in it. */
 function sentencesOf(line: string): string[] {
-    const breaks = [...line.matchAll(/[.!?]["”]?\s+/g)].map((m) => m.index + m[0].length);
     const out: string[] = [];
     let from = 0;
-    for (const at of breaks) {
-        // A cue always starts a sentence of its own, whatever came before it.
-        if (ABBREVIATION.test(line.slice(from, at).trimEnd()) && !CUE.test(line.slice(at))) continue;
+    for (const m of line.matchAll(/[.!?]["”]?\s+/g)) {
+        const at = m.index + m[0].length;
+        // Only the word before the stop is looked at (a long transcript is not rescanned). A cue always starts a sentence of its own.
+        if (ABBREVIATION.test(line.slice(Math.max(0, m.index - LOOK_BACK), m.index + 1)) && !CUE.test(line.slice(at))) continue;
         out.push(line.slice(from, at).trimEnd());
         from = at;
     }

@@ -16,6 +16,13 @@ describe('wording is kept', () => {
     expect(texts('Task: call  Bob about Dr.  Smith.')).toEqual(['Task: call  Bob about Dr.  Smith.']);
   });
 
+  it('stays fast on a long run of abbreviations', () => {
+    const long = `${'Dr. '.repeat(10_000)}Remind me to call tomorrow.`;
+    const started = performance.now();
+    expect(texts(long)).toEqual(['Remind me to call tomorrow.']);
+    expect(performance.now() - started).toBeLessThan(1500);
+  });
+
   it('writes every reviewed row, also two that read the same; only an empty one is left out', () => {
     expect(taskTexts(['Call the plumber', 'Call the plumber', 'preserve A  B.', '  '])).toEqual(['Call the plumber', 'Call the plumber', 'preserve A  B.']);
     const r = applyAccept('a\n', 'u', content(['Pay', 'Pay']));
