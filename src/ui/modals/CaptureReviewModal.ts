@@ -128,7 +128,7 @@ export class CaptureReviewModal extends Modal {
             const acceptBtn = this.button(acceptRow, t.acceptText, () => this.run(async () => {
                 const tasks = drawTasks ? this.keptTasks(entry) : undefined;
                 // Asked before the write: afterwards the note already holds them.
-                const reach = tasks && tasks.length > 0 ? await this.ctl.taskReach(this.id, tasks) : null;
+                const reach = tasks && tasks.length > 0 ? await this.reachOf(tasks) : null;
                 const ok = await this.ctl.accept(this.id, { machineText: this.edits.text ?? undefined, proposal: this.proposal(entry), tasks });
                 if (ok) new Notice(t.acceptedNotice, 4000);
                 if (ok && reach) new Notice(t.taskReachWarning.replace('{reason}', t.taskReachReasons[reach]), 12000);
@@ -243,8 +243,15 @@ export class CaptureReviewModal extends Modal {
         });
     }
 
+    /** Every row left in the list, as typed; an emptied row has nothing to write. */
     private keptTasks(entry: CaptureEntry): string[] {
-        return this.taskRows(entry).map((r) => r.text.trim()).filter(Boolean);
+        return this.taskRows(entry).map((r) => r.text).filter((text) => text.trim() !== '');
+    }
+
+    /** Advice only: a check that fails is "unknown" and never stops Accept. */
+    private reachOf(tasks: readonly string[]): ReturnType<CaptureController['taskReach']> {
+        return this.ctl.taskReach(this.id, tasks)
+            .catch((e: unknown) => { logger.warn('CaptureInbox', 'Could not check whether the sweep reads the tasks', e); return 'unknown' as const; });
     }
 
     /**
@@ -266,8 +273,7 @@ export class CaptureReviewModal extends Modal {
             const warning = box.createDiv({ cls: 'ai-organiser-capture-warning', attr: { role: 'status' } });
             const judge = (): void => {
                 const run = ++this.reachRun;
-                void this.ctl.taskReach(this.id, this.keptTasks(entry))
-                    .catch((e: unknown) => { logger.warn('CaptureInbox', 'Could not check whether the sweep reads the tasks', e); return 'unknown' as const; })
+                void this.reachOf(this.keptTasks(entry))
                     .then((reach) => { if (run === this.reachRun) warning.setText(reach ? t.taskReachWarning.replace('{reason}', t.taskReachReasons[reach]) : ''); });
             };
             for (const row of rows) {

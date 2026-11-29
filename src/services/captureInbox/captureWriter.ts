@@ -38,7 +38,7 @@ import { checkDestination, machineTextExclusion, pathExclusion } from './capture
 import { sanitiseTitle, uniquePath } from './titleSanitiser';
 import { readCaptureId, readCaptureStatus, setCaptureStatus } from './frontmatterKey';
 import { userText } from './textFirst';
-import { spokenTasks, taskTexts } from './spokenTasks';
+import { LIST_BOX, spokenTasks, taskTexts } from './spokenTasks';
 import { CAPTURE_STATUS_ACCEPTED, CAPTURE_STATUS_PROCESSED, type CaptureConfig, type CaptureEntry, type CaptureJournal, type CaptureProposal, type InsertedSpans } from './captureTypes';
 
 export const ORGANISED_FROM_KEY = 'capture-from';
@@ -302,7 +302,7 @@ export function organisedBody(entry: CaptureEntry, liveNote?: string, tasks?: { 
     // The user's text is copied from the note itself as it is NOW (the held copy is only the review preview: it is cut at the held limit and an older build stored it stripped).
     const mine = liveNote !== undefined ? userText(liveNote, basenameOf(entry.id)) : entry.noteText;
     // The user's text is joined as it is; only the machine text is tidied.
-    const machine = entry.text?.trim().replace(/^(\s*(?:[-*+]|\d+[.)])\s+)\[ \]/gm, '$1\\[ ]');
+    const machine = entry.text?.trim().split('\n').map((l) => l.replace(LIST_BOX, (_box, lead: string, mark: string) => (mark === ' ' ? `${lead}\\[ ]` : `${lead}[${mark}]`))).join('\n');
     const bullets = (tasks?.lines ?? []).map((l) => l.replace(/^(\s*(?:[-*+]|\d+[.)])\s+)\[[^\]]?\]\s*/, '$1'));
     const tracked = tasks && bullets.length > 0 ? [...bullets, `Tasks tracked in [[${tasks.trackedIn}]]`].join('\n') : '';
     return [mine, machine, tracked].filter((p): p is string => !!p).join('\n\n');

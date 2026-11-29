@@ -18,7 +18,7 @@ import {
     type CaptureSource,
     type InsertedSpans,
 } from './captureTypes';
-import { checkboxLines, taskKey } from './spokenTasks';
+import { checkboxLines, LIST_BOX, taskKey } from './spokenTasks';
 
 export const CAPTURE_MARKERS: BlockMarkers = { start: CAPTURE_BLOCK_START, end: CAPTURE_BLOCK_END };
 export const CAPTURE_TASK_MARKERS: BlockMarkers = { start: CAPTURE_TASKS_START, end: CAPTURE_TASKS_END };
@@ -45,7 +45,7 @@ function defuseMachineText(text: string): string {
         .map((line) =>
             line
                 .replace(/^(\s*)(`{3,}|~{3,})/, '$1\\$2')
-                .replace(/^(\s*(?:[-*+]|\d+[.)])\s+)\[([^\]]?)\]/, '$1\\[$2\\]')
+                .replace(LIST_BOX, '$1\\[$2\\]')
                 .replace(/(^|\s)#(?=[\p{L}\p{N}_])/gu, '$1\\#')
                 .replaceAll('[[', '\\[[')
                 .replaceAll('![', '!\\['),

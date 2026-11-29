@@ -37,16 +37,26 @@ export function taskKey(line: string): string {
 /** A full stop after one of these (or after a single letter) does not end a sentence. */
 const ABBREVIATION = /(?:^|[\s(.])(?:dr|mr|mrs|ms|prof|sr|jr|st|vs|etc|no|approx|e\.g|i\.e|\p{L})\.$/iu;
 
+/** The sentences of a line, each exactly as it stands in it. */
 function sentencesOf(line: string): string[] {
+    const breaks = [...line.matchAll(/[.!?]["”]?\s+/g)].map((m) => m.index + m[0].length);
     const out: string[] = [];
-    for (const piece of line.replace(/([.!?]["”]?)\s+/g, '$1\n').split('\n')) {
-        const last = out.length - 1;
+    let from = 0;
+    for (const at of breaks) {
         // A cue always starts a sentence of its own, whatever came before it.
-        if (last >= 0 && ABBREVIATION.test(out[last]) && !CUE.test(piece)) out[last] += ` ${piece}`;
-        else out.push(piece);
+        if (ABBREVIATION.test(line.slice(from, at).trimEnd()) && !CUE.test(line.slice(at))) continue;
+        out.push(line.slice(from, at).trimEnd());
+        from = at;
     }
+    if (from < line.length) out.push(line.slice(from));
     return out;
 }
+
+/**
+ * The box of a list item, wherever the list sits (indented, quoted, nested). Used to escape machine text, so the only
+ * real boxes the plugin makes from it are the ones in the task section.
+ */
+export const LIST_BOX = /^((?:[ \t]*>)*[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)+)\[([^\]\n]?)\]/;
 
 /** A task is machine text: it must not open a comment, a tag, a link or an embed. Applying it twice changes nothing. */
 function defuse(text: string): string {
@@ -58,18 +68,12 @@ function defuse(text: string): string {
         .replaceAll('![', '!\\[');
 }
 
-/** Task wordings ready to be written: one line each, no list marker, no repeats. Nothing is cut or dropped: the person sees the list. */
+/**
+ * Reviewed rows ready to be written: each as one line with its wording as it is (a list marker aside), structure
+ * escaped. Every row with words is kept, repeats included: the person saw the list. Applying it twice changes nothing.
+ */
 export function taskTexts(raw: readonly string[]): string[] {
-    const seen = new Set<string>();
-    const out: string[] = [];
-    for (const entry of raw) {
-        const text = defuse(entry.replace(/\s+/g, ' ').replace(LIST_PREFIX, '').trim());
-        const key = taskKey(text);
-        if (key === '' || seen.has(key)) continue;
-        seen.add(key);
-        out.push(text);
-    }
-    return out;
+    return raw.map((row) => defuse(row.replace(/[\r\n]+/g, ' ').replace(LIST_PREFIX, '').trim())).filter((text) => taskKey(text) !== '');
 }
 
 export interface HeardTask {
@@ -79,11 +83,16 @@ export interface HeardTask {
     source: string;
 }
 
-/** "Task: nothing", "never mind": the sentence says there is no task. */
-const NEGATED = /^(?:no|not|none|nothing)\b|\b(?:never mind|no need to)\b/i;
+/** "Task: nothing", "do not call", "never mind": the sentence says there is no task, or what not to do. */
+const NEGATED = /^(?:no|not|none|nothing|never|don['’]?t|do not|does not|did not)\b|\b(?:never mind|no need to)\b/i;
 /** Somebody else's words, retold. */
 const REPORTED = /\b(?:he|she|they)\s+(?:said|says|told|asked|wrote)\b|,\s*\p{L}+\s+(?:said|says)[.!?"”]*$/iu;
-const QUOTES = /["“”]/g;
+/** How many quotations are open after this text: curly quotes nest, a straight one opens or closes. */
+function quoteDepth(text: string, depth: number): number {
+    let open = depth;
+    for (const mark of text.match(/["“”]/g) ?? []) open = mark === '“' || (mark === '"' && open === 0) ? open + 1 : Math.max(0, open - 1);
+    return open;
+}
 
 /**
  * The tasks in machine text (a transcript or digitised text), never typed text: open checkboxes, and whole sentences that
@@ -91,17 +100,20 @@ const QUOTES = /["“”]/g;
  */
 export function spokenTasks(machineText: string): HeardTask[] {
     const found: HeardTask[] = [];
+    let quotes = 0;
     for (const line of bodyLines(machineText)) {
+        // A blank line ends a paragraph, and with it a quotation nobody closed.
+        if (line.trim() === '') quotes = 0;
         if (ANY_TASK.test(line)) {
             // Only an open box is a task; a ticked one is done whatever it says.
             const open = OPEN_TASK.exec(line)?.[1];
-            if (open !== undefined) found.push({ text: open, source: line.trim() });
+            if (open !== undefined && quotes === 0) found.push({ text: open, source: line.trim() });
+            quotes = quoteDepth(line, quotes);
             continue;
         }
-        let quotes = 0;
         for (const sentence of sentencesOf(line)) {
-            const quoted = quotes % 2 === 1;
-            quotes += sentence.match(QUOTES)?.length ?? 0;
+            const quoted = quotes > 0;
+            quotes = quoteDepth(sentence, quotes);
             const said = sentence.replace(LIST_PREFIX, '').trim();
             const rest = CUE.exec(said)?.[1].replace(/[\s.!?]+$/, '');
             if (quoted || !rest || NEGATED.test(rest) || REPORTED.test(said)) continue;

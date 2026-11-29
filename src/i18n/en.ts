@@ -5265,7 +5265,7 @@ export const en: Translations = {
         acceptOptionalExplain: "Optional for a note you wrote: adds one labelled section and two properties to it. Create note works without this and leaves your note as it is.",
         sweepHeldPlain: "The sweep leaves this capture out until you create the note, add the suggestions to it, or skip it.",
         tasksLabel: "Tasks found",
-        tasksExplain: "Written as open tasks below the new section in your note when you add the suggestions. Edit or remove any. The inbox sweep then offers them for your approval before Google Tasks. Found in the transcript or digitised text: checkboxes, and sentences that start with \"remind me to\", \"task:\" or \"to do:\".",
+        tasksExplain: "Written as open tasks below the new section in your note when you add the suggestions. Edit or remove any; an empty row is not written. The inbox sweep then offers them for your approval before Google Tasks. Found in the transcript or digitised text: checkboxes, and sentences that start with \"remind me to\", \"task:\" or \"to do:\".",
         tasksWritten: "Tasks written to your note:",
         taskText: "Task text",
         taskRemove: "Remove",

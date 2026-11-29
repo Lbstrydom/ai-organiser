@@ -1,0 +1,55 @@
+/**
+ * Audit regressions for found tasks: wording kept as it was, every reviewed row written, quotations and negations left
+ * alone, and no machine-made open box anywhere but the task section.
+ */
+import { describe, it, expect } from 'vitest';
+import { spokenTasks, taskTexts } from '../src/services/captureInbox/spokenTasks';
+import { applyAccept, renderCaptureBlock, type BlockContent } from '../src/services/captureInbox/enrichmentBlock';
+import { organisedBody } from '../src/services/captureInbox/captureWriter';
+import type { CaptureEntry } from '../src/services/captureInbox/captureTypes';
+
+const texts = (s: string) => spokenTasks(s).map((x) => x.text);
+const content = (tasks: string[]): BlockContent => ({ machineText: 'x', proposal: { title: 't', tags: [], folder: null }, source: 'mixed', tasks });
+
+describe('wording is kept', () => {
+  it('keeps spacing inside a sentence, also across an abbreviation', () => {
+    expect(texts('Task: call  Bob about Dr.  Smith.')).toEqual(['Task: call  Bob about Dr.  Smith.']);
+  });
+
+  it('writes every reviewed row, also two that read the same; only an empty one is left out', () => {
+    expect(taskTexts(['Call the plumber', 'Call the plumber', 'preserve A  B.', '  '])).toEqual(['Call the plumber', 'Call the plumber', 'preserve A  B.']);
+    const r = applyAccept('a\n', 'u', content(['Pay', 'Pay']));
+    expect(r.ok && r.value.text.match(/- \[ \] Pay\n/g)).toHaveLength(2);
+  });
+});
+
+describe('quotations and negations', () => {
+  it('follows a quotation over lines, and starts afresh at a blank line', () => {
+    expect(texts('Alex said: “\nTask: delete the backups.\n- [ ] wipe it\n”\nTask: ring Sam.')).toEqual(['Task: ring Sam.']);
+    expect(texts('He wrote "\nRemind me to leave.\n\nTask: pay rent.')).toEqual(['Task: pay rent.']);
+  });
+
+  it.each(['Task: do not call John.', "Task: don't call John.", 'Task: don’t call John.', 'Remind me to never call John.', 'Remind me to not go.', 'To do: nothing.'])('leaves "%s" alone', (said) => {
+    expect(texts(said)).toEqual([]);
+  });
+
+  it('keeps a task that merely contains such a word later', () => {
+    expect(texts('Task: ask why the pump does not start.')).toEqual(['Task: ask why the pump does not start.']);
+  });
+});
+
+describe('no machine-made open box outside the task section', () => {
+  const quoted = '> - [ ] one\n>> 1. [ ] two\n- - [ ] three\n  * [ ] four';
+  const open = /\[ \]/g;
+
+  it('is escaped in the new note, in quotes and nested lists too', () => {
+    const entry = { id: 'Inbox/a.md', text: quoted } as CaptureEntry;
+    const body = organisedBody(entry);
+    expect(body.match(open)).toHaveLength(4);
+    expect(body.split('\n').every((l) => !/(?:[-*+]|\d+[.)])\s+\[ \]/.test(l))).toBe(true);
+  });
+
+  it('is escaped inside the capture block as well', () => {
+    expect(renderCaptureBlock({ ...content([]), machineText: quoted }).split('\n').every((l) => !/(?:[-*+]|\d+[.)])\s+\[ \]/.test(l))).toBe(true);
+  });
+});

@@ -92,7 +92,7 @@ describe('tasks and plugin regions are read as Markdown', () => {
 
   it('never cuts a task short or drops one', () => {
     const long = `Task: ${'word '.repeat(100)}before Friday.`;
-    expect(spokenTasks(long)[0].text.endsWith('before Friday.')).toBe(true);
+    expect(spokenTasks(long)).toEqual([{ text: long, source: long }]);
     expect(spokenTasks(Array.from({ length: 30 }, (_, i) => `- [ ] item ${i}`).join('\n'))).toHaveLength(30);
   });
 
@@ -134,7 +134,7 @@ describe('findings of the pre-push audit', () => {
   });
 
   it('tasks that differ only in symbols stay two tasks', () => {
-    expect(taskTexts(['Buy the C++ book', 'Buy the C# book', 'Set offset to -5', 'Set offset to 5', 'set  offset to 5.'])).toEqual([
+    expect(spokenTasks('- [ ] Buy the C++ book\n- [ ] Buy the C# book\n- [ ] Set offset to -5\n- [ ] Set offset to 5\n- [ ] set offset to 5.').map((x) => x.text)).toEqual([
       'Buy the C++ book', 'Buy the C# book', 'Set offset to -5', 'Set offset to 5',
     ]);
   });

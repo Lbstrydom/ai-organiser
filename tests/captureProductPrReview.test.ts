@@ -124,6 +124,16 @@ describe('found tasks in the review window', () => {
 		expect(mockNotices).toContain(warning);
 	});
 
+	it('a reach check that fails still lets Accept write, and says the note could not be checked', async () => {
+		const { button, ctl } = open(spoken);
+		ctl.taskReach.mockRejectedValue(new Error('x'));
+		mockNotices.length = 0;
+		button(t.acceptText)!.click();
+		await settle();
+		expect(ctl.accept).toHaveBeenCalled();
+		expect(mockNotices).toContain(t.taskReachWarning.replace('{reason}', t.taskReachReasons.unknown));
+	});
+
 	it('shows the written list after Accept, and nothing for a note without machine text', () => {
 		const done = open({ ...spoken, state: 'accepted', tasks: ['Call the plumber'] });
 		expect(rows(done.el)).toEqual([]);
