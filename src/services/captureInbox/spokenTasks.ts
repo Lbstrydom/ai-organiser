@@ -29,7 +29,8 @@ export function checkboxLines(text: string): string[] {
 
 /** What makes two tasks the same one: the wording, case, spacing and a closing full stop aside. Symbols count ("C#" is not "C++"). */
 export function taskKey(line: string): string {
-    return line.replace(LIST_PREFIX, '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').replace(/[\s.!?]+$/, '').trim();
+    // The escapes `defuse` writes are not part of the wording: a typed "#support" and a written "\#support" are one task.
+    return line.replace(LIST_PREFIX, '').replace(/\\(?=[#[])/g, '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').replace(/[\s.!?]+$/, '').trim();
 }
 
 /** A full stop after one of these (or after a single letter) does not end a sentence. */

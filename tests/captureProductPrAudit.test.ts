@@ -206,7 +206,15 @@ describe('findings of the pre-push audit', () => {
   });
 
   it('tasks that differ only in symbols stay two tasks', () => {
-    expect(taskTexts(['Buy the C++ book', 'Buy the C# book', 'Set offset to -5', 'Set offset to 5', 'set  offset to 5.'])).toHaveLength(4);
+    expect(taskTexts(['Buy the C++ book', 'Buy the C# book', 'Set offset to -5', 'Set offset to 5', 'set  offset to 5.'])).toEqual([
+      'Buy the C++ book', 'Buy the C# book', 'Set offset to -5', 'Set offset to 5',
+    ]);
+  });
+
+  it('a task the note already lists with a tag or a link is not added again', () => {
+    const content: BlockContent = { machineText: 'x', proposal: { title: 't', tags: [], folder: null }, source: 'mixed', tasks: taskTexts(['Call #support about [[Roof]] ![[a.png]]']) };
+    const r = applyAccept('- [ ] Call #support about [[Roof]] ![[a.png]]\n', 'u', content);
+    expect(r.ok && r.value.text).not.toContain('capture-tasks');
   });
 
   it('only the note that carries this capture counts as the new note', async () => {
