@@ -18,7 +18,7 @@ import { validateSettings } from './settingsValidator';
 import { openaiUsesReasoningParams } from '../adapters/modelCapabilities';
 import { effectiveAzureClaudeDeployment, effectiveAzureGptModel } from './azureModelSync';
 import { capabilityChoice, usesWhisperDeployment, whisperRetirementNotice } from './resolveAzureCapability';
-import { postTranscription, refusesTranscriptionRequest } from '../audioTranscriptionService';
+import { probeTranscriptionUpload, refusesTranscriptionRequest } from '../audioTranscriptionService';
 import { isModelNotFound } from '../modelNames/modelNotFound';
 import { formatGuidance } from '../../core/friendlyErrors';
 import { getTranslations } from '../../i18n';
@@ -301,22 +301,14 @@ async function testWhisperSurface(
 	if (!key) return { surface, ok: false, status: 0, message: 'no key configured', notice };
 	if (signal?.aborted) return { surface, ok: false, status: 0, message: 'could not reach endpoint', notice };
 
-	let status = 0;
-	let errorBody = '';
-	let refused = false;
-	try {
-		// The same upload real transcription sends, request shape and resend included.
-		const res = await postTranscription(
-			buildSilentWavBytes().buffer as ArrayBuffer, 'ping.wav', 'wav',
-			{ provider: 'azure', apiKey: key, azureEndpoint: endpoint },
-			60000,
-		);
-		status = res.status;
-		if (status !== 200) errorBody = res.text ?? '';
-		refused = refusesTranscriptionRequest(res);
-	} catch {
-		status = 0;
-	}
+	const probe = await probeTranscriptionUpload(
+		buildSilentWavBytes().buffer as ArrayBuffer,
+		{ provider: 'azure', apiKey: key, azureEndpoint: endpoint },
+		60000,
+	);
+	const status = probe.ok ? probe.value.status : 0;
+	const errorBody = probe.ok && status !== 200 ? probe.value.text ?? '' : '';
+	const refused = probe.ok && refusesTranscriptionRequest(probe.value);
 	// 200 = transcribed. A 400 about the tiny silent clip still proves endpoint + deployment
 	// + key; a 400 refusing the request shape or api-version does not. 401/403/404/5xx/0 = failure.
 	const missing = isModelNotFound(status, errorBody);

@@ -237,7 +237,7 @@ function rejectsWhisperShape(response: import('obsidian').RequestUrlResponse): b
  * first and resent in that shape only if Azure refuses it. `timeoutMs` bounds the whole
  * operation, so a resend only gets what the first attempt left.
  */
-export async function postTranscription(
+async function postTranscription(
     audio: ArrayBuffer,
     fileName: string,
     extension: string,
@@ -270,6 +270,22 @@ export async function postTranscription(
     const left = timeoutMs === undefined ? undefined : timeoutMs - (Date.now() - startedAt);
     if (left !== undefined && left <= 0) return response;
     return send(withTranscribeApiVersion(endpoint), gptShape, left);
+}
+
+/**
+ * The connection test's upload: the request real transcription sends, resend included.
+ * A transport failure or timeout is an `err`; any HTTP answer is `ok`.
+ */
+export async function probeTranscriptionUpload(
+    audio: ArrayBuffer,
+    options: TranscriptionOptions,
+    timeoutMs: number,
+): Promise<Result<import('obsidian').RequestUrlResponse>> {
+    try {
+        return ok(await postTranscription(audio, 'ping.wav', 'wav', options, timeoutMs));
+    } catch (error) {
+        return err(error instanceof Error ? error.message : 'request failed');
+    }
 }
 
 /** The failed result for a non-200 transcription response. */

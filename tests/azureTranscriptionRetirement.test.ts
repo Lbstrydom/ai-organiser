@@ -22,7 +22,7 @@ import {
 import { testAzureConnection } from '../src/services/azure/azureConnectionTest';
 import { disposeAzurePacers } from '../src/services/azure/azureRequestPacer';
 import {
-    transcribeAudio, transcribeAudioFromData, type TranscriptionOptions,
+    probeTranscriptionUpload, transcribeAudio, transcribeAudioFromData, type TranscriptionOptions,
 } from '../src/services/audioTranscriptionService';
 import { LLMSettingsSection } from '../src/ui/settings/LLMSettingsSection';
 import { flushRender, makeSettingsPlugin, setupSettingsDom } from './helpers/settingsHarness';
@@ -221,6 +221,11 @@ describe('connection test', () => {
         expect(await row(plugin({ azureWhisperDeployment: 'whisper' }))).toMatchObject({ ok: true, status: 400 });
     });
 
+    it('reports an unreachable endpoint as a failed row', async () => {
+        answerUploads(() => { throw new Error('offline'); });
+        expect(await row(plugin({ azureWhisperDeployment: 'whisper' }))).toMatchObject({ ok: false, status: 0 });
+    });
+
     it('probes a gpt transcribe deployment with its model and api-version', async () => {
         mockRequestUrl.mockResolvedValue(reply(200, {}));
         const result = await row(plugin({ azureWhisperDeployment: 'gpt-4o-transcribe' }));
@@ -307,6 +312,12 @@ describe('Azure upload shape', () => {
         });
         await transcribeAudioFromData(AUDIO, 'a.mp3', azureOptions('stt'));
         expect(sent()).toHaveLength(1);
+    });
+
+    it('returns an error result, never a rejection, when the probe cannot be sent', async () => {
+        mockRequestUrl.mockRejectedValue(new Error('offline'));
+        await expect(probeTranscriptionUpload(new ArrayBuffer(0), azureOptions('whisper'), 1000))
+            .resolves.toEqual({ ok: false, error: 'offline' });
     });
 
     it('does not resend a custom-named deployment for an unrelated 400', async () => {
