@@ -22,12 +22,16 @@ import { findOccurrences } from '../offload/referenceOccurrences';
 import { getEntry, pruneFinished, rekey, upsertEntry } from './captureJournal';
 import { createWriterPort, exclusive, ORGANISED_FROM_KEY, type JournalAccess } from './captureWriter';
 import { uniquePath } from './titleSanitiser';
+import { readCaptureId } from './frontmatterKey';
 import { openTaskLines } from './spokenTasks';
 import type { CaptureConfig, CaptureEntry, CaptureJournal } from './captureTypes';
 
 export interface ArchivePort {
     /** A file or folder is at this path */
     exists(path: string): boolean;
+    /** sha256 of a file's bytes now, or null when it cannot be read */
+    digestOf(path: string): Promise<string | null>;
+    readNote(path: string): Promise<string | null>;
     /** The organised note of this capture, wherever it is now, or null */
     findOrganisedNote(uid: string): string | null;
     /** Create the folder (and its parents) when it is missing */
@@ -60,7 +64,7 @@ export interface ArchiveOutcome {
     kept: string[];
 }
 
-type Move = { from: string; to: string };
+type Move = NonNullable<CaptureEntry['archive']>['moves'][number];
 
 const REFUSED = 'capture-archive-refused';
 
@@ -69,6 +73,18 @@ const basename = (path: string): string => path.slice(path.lastIndexOf('/') + 1)
 /** The entry for a capture whatever its id is now: a rename (ours, or the user's) re-keys it. */
 function byUid(journal: CaptureJournal, uid: string): CaptureEntry | undefined {
     return Object.values(journal.entries).find((e) => (e.uid ?? e.id) === uid);
+}
+
+/**
+ * Is the file at the destination the one this move took there? Its bytes as recorded just before the move, or, for a note,
+ * this capture's own id (a link update may have rewritten it). Anything else is somebody else's file.
+ */
+async function landed(port: ArchivePort, uid: string, move: Move): Promise<boolean> {
+    if (port.exists(move.from) || !port.exists(move.to) || !move.digest) return false;
+    if ((await port.digestOf(move.to)) === move.digest) return true;
+    if (!move.to.toLowerCase().endsWith('.md')) return false;
+    const text = await port.readNote(move.to);
+    return text !== null && readCaptureId(text) === uid;
 }
 
 /** Record that a file now lives somewhere else: the journal id, the companion path, the attachments. Idempotent. */
@@ -124,9 +140,9 @@ async function archiveLocked(deps: ArchiveDeps, id: string): Promise<Result<Arch
     }
     const uid = first.uid ?? first.id;
 
-    // A move that landed before the journal was told (a crash) is recorded now.
+    // A move that landed before the journal was told (a crash) is recorded now, once the file is shown to be the one moved.
     for (const move of first.archive?.moves ?? []) {
-        if (deps.port.exists(move.from) || !deps.port.exists(move.to)) continue;
+        if (!(await landed(deps.port, uid, move))) continue;
         const saved = await deps.journal.mutate((j) => relocate(j, uid, move), { durable: true });
         if (!saved.ok) return err('capture-write-failed');
     }
@@ -189,9 +205,23 @@ async function archiveLocked(deps: ArchiveDeps, id: string): Promise<Result<Arch
         if (!planned.ok) return err('capture-write-failed');
         const ready = await deps.port.ensureFolder(folder);
         if (!ready.ok) return err('capture-archive-failed');
-        for (const move of moves) {
-            // Judged again at the moment of the move: a folder may have been protected, or a file arrived, since the plan.
-            if (deps.port.exists(move.to) || !(await allowed(move))) return err('capture-archive-failed');
+        for (const [index, move] of moves.entries()) {
+            // What is about to move is recorded first, so a crash can tell this file from another that turns up there.
+            const digest = await deps.port.digestOf(move.from);
+            if (digest === null) return err('capture-archive-failed');
+            moves[index] = { ...move, digest };
+            const noted = await deps.journal.mutate((j) => {
+                const e = byUid(j, uid);
+                return e ? upsertEntry(j, { ...e, archive: { moves: [...moves] } }) : j;
+            }, { durable: true });
+            if (!noted.ok) return err('capture-write-failed');
+            // Judged again at the moment of the move: a folder may have been protected, a file arrived, or the media been linked elsewhere since the plan.
+            const referrers = await deps.port.referrersOf(move.from);
+            if (move.from !== note && referrers.some((r) => !own.has(r))) {
+                kept.push(move.from);
+                continue;
+            }
+            if (deps.port.exists(move.to) || !(await allowed(move, referrers))) return err('capture-archive-failed');
             const done = await deps.port.move(move.from, move.to);
             if (!done.ok) {
                 logger.warn('CaptureInbox', `Could not move ${move.from} to the archive: ${done.error}`);
@@ -199,7 +229,7 @@ async function archiveLocked(deps: ArchiveDeps, id: string): Promise<Result<Arch
             }
             moved.push(move.to);
             // Not recorded: stop here. The plan on disk lets the next run finish.
-            const recorded = await deps.journal.mutate((j) => relocate(j, uid, move), { durable: true });
+            const recorded = await deps.journal.mutate((j) => relocate(j, uid, moves[index]), { durable: true });
             if (!recorded.ok) return err('capture-write-failed');
         }
     }
@@ -235,6 +265,8 @@ export function createArchivePort(plugin: AIOrganiserPlugin): ArchivePort {
     const { app } = plugin;
     return {
         exists: (path) => app.vault.getAbstractFileByPath(path) !== null,
+        digestOf: (path) => createWriterPort(plugin).fileDigest(path),
+        readNote: (path) => createWriterPort(plugin).readNote(path),
         findOrganisedNote: (uid) => createWriterPort(plugin).findNoteByFrontmatter(ORGANISED_FROM_KEY, uid),
         async ensureFolder(path) {
             if (!assertWritable(plugin.settings, 'create', path).ok) return err('protected-path');

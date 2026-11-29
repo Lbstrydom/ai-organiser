@@ -117,7 +117,7 @@ export interface CaptureEntry {
     /** A plain note organised without Accept: nothing was written to the original, so it has no `capture-status` */
     unwritten?: boolean;
     /** The move of the originals to the archive, journalled before the first file moves so it can be finished after a crash */
-    archive?: { moves: { from: string; to: string }[] };
+    archive?: { moves: { from: string; to: string; /** sha256 of the file just before it moved */ digest?: string }[] };
     /** The originals left the inbox: when */
     archivedAt?: number;
     createdAt: number;

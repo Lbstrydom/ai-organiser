@@ -69,6 +69,7 @@ class Vault implements WriterPort, ArchivePort {
     for (const [path, text] of this.files) if (text.includes(`${key}: ${JSON.stringify(value)}`)) return path;
     return null;
   }
+  async digestOf(p: string) { return this.files.has(p) ? `d:${this.files.get(p)}` : null; }
   findOrganisedNote(uid: string) { return this.findNoteByFrontmatter('capture-from', uid); }
   async ensureFolder(p: string) { this.folders.add(p); return ok(undefined); }
   async move(from: string, to: string) {
@@ -250,7 +251,7 @@ describe('move originals to the archive', () => {
     const s = setup();
     await seedOrganised(s);
     const to = `${ARCHIVE}/Memo (capture).md`;
-    s.set(upsertEntry(s.journal, { ...getEntry(s.journal, COMPANION)!, archive: { moves: [{ from: COMPANION, to }] } }));
+    s.set(upsertEntry(s.journal, { ...getEntry(s.journal, COMPANION)!, archive: { moves: [{ from: COMPANION, to, digest: (await s.vault.digestOf(COMPANION))! }] } }));
     await s.vault.move(COMPANION, to);
     s.vault.moves = [];
     const r = await archiveOriginals(s.archive, COMPANION);

@@ -37,6 +37,7 @@ function setup() {
     fileSize: async (p) => files.get(p)?.length ?? null, fileDigest: async () => 'd',
     findNoteByFrontmatter: (k, v) => [...files].find(([, t]) => t.includes(`${k}: ${JSON.stringify(v)}`))?.[0] ?? null,
     findOrganisedNote: () => null,
+    digestOf: async (p) => (files.has(p) ? `d:${files.get(p)}` : null),
     ensureFolder: async () => ok(undefined),
     move: async (from, to) => { files.set(to, files.get(from)!); files.delete(from); state.moves.push(from); return ok(undefined); },
     referrersOf: async () => [], blocked: () => false, waitUntilIndexed: async () => true,
@@ -80,7 +81,7 @@ describe('a journal that cannot be saved is never reported as success', () => {
     expect([...s.files.keys()]).toEqual([PLAIN]);
   });
 
-  it.each([2, 3, 4])('archive: save number %i failing stops it, and a later run finishes', async (failing) => {
+  it.each([2, 3, 4, 5, 6])('archive: save number %i failing stops it, and a later run finishes', async (failing) => {
     const s = setup();
     await seed(s, { state: 'organised', organise: { targetPath: 'Areas/Idea.md', createdPath: 'Areas/Idea.md' }, attachments: [{ path: 'Inbox/a.m4a', size: 1, kind: 'audio' }] });
     s.files.set('Areas/Idea.md', 'x');
@@ -114,6 +115,27 @@ describe('the archive judges what it moves', () => {
     s.files.set('Areas/Idea.md', 'x');
     s.files.set('Inbox/brief.pdf', 'p');
     await archiveOriginals(s.archive, PLAIN);
+    expect(s.state.moves).toEqual([PLAIN]);
+  });
+
+  it('never takes somebody else\'s file at the planned destination for the moved one', async () => {
+    const s = setup();
+    await seed(s, { ...organised, archive: { moves: [{ from: PLAIN, to: 'Out/Archive/Idea.md', digest: 'd:An idea of mine\n' }] } });
+    s.files.set('Areas/Idea.md', 'x');
+    s.files.delete(PLAIN);
+    s.files.set('Out/Archive/Idea.md', 'unrelated');
+    expect(await archiveOriginals(s.archive, PLAIN)).toEqual(err('capture-changed'));
+    expect(getEntry(s.journal, PLAIN)!.archivedAt).toBeUndefined();
+  });
+
+  it('keeps media that gains another link between the plan and the move', async () => {
+    const s = setup();
+    await seed(s, { ...organised, attachments: [{ path: 'Inbox/a.m4a', size: 1, kind: 'audio' }] });
+    s.files.set('Areas/Idea.md', 'x');
+    s.files.set('Inbox/a.m4a', 'a');
+    let asked = 0;
+    s.archive.port.referrersOf = async (p) => (p === 'Inbox/a.m4a' && ++asked > 1 ? ['Areas/Other.md'] : []);
+    expect(await archiveOriginals(s.archive, PLAIN)).toMatchObject(ok({ kept: ['Inbox/a.m4a'] }));
     expect(s.state.moves).toEqual([PLAIN]);
   });
 
