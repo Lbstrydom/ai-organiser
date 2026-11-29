@@ -4,6 +4,7 @@ import { LLMFacadeContext, summarizeText } from '../llmFacade';
 import { buildClusterPrompt } from '../prompts/canvasPrompts';
 import { tryExtractJson } from '../../utils/responseParser';
 import { extractTagsFromCache } from '../../utils/tagUtils';
+import { logger } from '../../utils/logger';
 import { clusteredLayout } from './layouts';
 import { buildCanvasNode, generateId, openCanvasFile, writeCanvasFile } from './canvasUtils';
 import { CanvasData, CanvasNode, CanvasResult, ClusterDescriptor, NodeDescriptor } from './types';
@@ -33,6 +34,29 @@ export async function buildClusterBoard(
     llmContext: LLMFacadeContext,
     options: ClusterBoardOptions
 ): Promise<CanvasResult> {
+    try {
+        return await createClusterBoard(app, llmContext, options);
+    } catch (error) {
+        logger.error('Canvas', 'Cluster board build failed', error);
+        return { success: false, errorCode: 'creation-failed' };
+    }
+}
+
+/** A note deleted or locked mid-run keeps its place on the board and is clustered by title. */
+async function readSnippet(app: App, file: TFile): Promise<string> {
+    try {
+        return toModelText(await app.vault.read(file), file.path).slice(0, SNIPPET_CHARS);
+    } catch (error) {
+        logger.warn('Canvas', `Could not read ${file.path} for clustering`, error);
+        return '';
+    }
+}
+
+async function createClusterBoard(
+    app: App,
+    llmContext: LLMFacadeContext,
+    options: ClusterBoardOptions
+): Promise<CanvasResult> {
     if (!options.files.length) {
         return { success: false, error: 'No notes with tag', errorCode: 'no-notes-with-tag' };
     }
@@ -52,7 +76,7 @@ export async function buildClusterBoard(
         const notes = await Promise.all(
             options.files.map(async file => ({
                 title: file.basename,
-                snippet: toModelText(await app.vault.read(file), file.path).slice(0, SNIPPET_CHARS)
+                snippet: await readSnippet(app, file)
             }))
         );
 
@@ -110,7 +134,10 @@ export async function buildClusterBoard(
     );
 
     if (result.success && result.filePath && options.openAfterCreate) {
-        await openCanvasFile(app, result.filePath);
+        // The board is written: failing to open it is not a failed build.
+        await openCanvasFile(app, result.filePath).catch((error: unknown) => {
+            logger.warn('Canvas', 'Could not open the cluster board', error);
+        });
     }
 
     return result;
