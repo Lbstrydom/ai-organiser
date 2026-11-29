@@ -280,6 +280,13 @@ describe('Azure upload shape', () => {
         expect(field(sent()[0].body, 'model')).toBe('gpt-4o-mini-transcribe');
     });
 
+    it('keeps a user api-version pin for a gpt transcribe deployment', () => {
+        const settings = plugin({
+            azureWhisperDeployment: 'gpt-4o-transcribe', azureApiVersionOverride: { whisper: '2030-05-05' },
+        }).settings;
+        expect(getWhisperEndpoint(settings)).toContain('api-version=2030-05-05');
+    });
+
     it.each([
         'response_format \'verbose_json\' is not compatible with model',
         'This model is not supported with this API version.',
