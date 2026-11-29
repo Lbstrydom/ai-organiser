@@ -57,7 +57,7 @@ The inbox folders and the keep-out rules are the inbox sweep's settings (`sweepI
 - **Crash recovery:** startup fails only `processing` entries (attempts + 1, at most 3) and resumes only the Accept write that was in flight. A bare-media Accept that reached the companion note completes its journal half, so the companion is never offered as a new capture.
 - **One action at a time per capture** (accept, create note, skip): a double click writes once.
 - **Creating a note never moves the original.** "Create note" makes a new note and links back. The move is the separate archive step; with the box unticked, Create note writes exactly what it wrote before the archive existed (pinned in `captureProductPr`).
-- **A plain capture needs no Accept** (`isPlainCapture`: a note, no audio, no image, no machine text). Create note goes from `awaiting_review` to `organised` (`unwritten`), refuses if the note changed since it was read, judges the live note with the guard, and writes only the new note. With no `capture-status` to change, its queue exit is **Remove from the queue** (journal only, undoable). Without a `capture-id` in the note, a second device that shares the vault does not know it was handled and offers it again.
+- **A plain capture needs no Accept** (`isPlainCapture`: a note, no audio or image in any format, no machine text). Create note goes from `awaiting_review` to `organised` (`unwritten`), refuses if the note changed since it was read, judges the live note with the guard, and writes only the new note. With no `capture-status` to change, its queue exit is **Remove from the queue** (journal only, undoable). Without a `capture-id` in the note, a second device that shares the vault does not know it was handled and offers it again.
 
 ## Spoken tasks
 

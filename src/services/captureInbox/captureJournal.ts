@@ -46,11 +46,11 @@ export function suggestionOf(entry: CaptureEntry): CaptureProposal | undefined {
 }
 
 /**
- * A note with no audio, no image and no machine text: there is nothing the plugin read for the user to check, so Create note
+ * A note with no audio, no image (in any format) and no machine text: there is nothing the plugin read for the user to check, so Create note
  * needs no Accept and writes nothing into the note.
  */
 export function isPlainCapture(entry: CaptureEntry): boolean {
-    return entry.hasNote !== false && entry.source === 'note-text' && (entry.attachments?.length ?? 0) === 0 && !entry.text?.trim();
+    return entry.hasNote !== false && entry.source === 'note-text' && (entry.attachments?.length ?? 0) === 0 && !entry.unsupported?.length && !entry.text?.trim();
 }
 
 /** Machine text that came (at least in part) from audio: spoken tasks are looked for in it. */
@@ -272,6 +272,7 @@ export function decodeJournal(raw: unknown): JournalDecode {
             !isRecord(value) || typeof value.id !== 'string' || typeof value.state !== 'string' || !ENTRY_STATES.has(value.state) ||
             typeof value.fingerprint !== 'string' || !finite(value.processingVersion) || !finite(value.attempts) || !finite(value.createdAt) || !finite(value.updatedAt) ||
             (value.attachments !== undefined && (!Array.isArray(value.attachments) || value.attachments.some((a) => !isRecord(a) || typeof a.path !== 'string' || !finite(a.size)))) ||
+            (value.unsupported !== undefined && (!Array.isArray(value.unsupported) || value.unsupported.some((a) => !isRecord(a) || typeof a.path !== 'string' || !finite(a.size)))) ||
             (value.tasks !== undefined && (!Array.isArray(value.tasks) || value.tasks.some((t) => typeof t !== 'string'))) ||
             (value.text !== undefined && typeof value.text !== 'string') || (value.noteText !== undefined && typeof value.noteText !== 'string')
         ) {

@@ -165,7 +165,7 @@ async function acceptLocked(deps: WriterDeps, id: string, edits: AcceptEdits, op
 
 async function currentAttachments(deps: WriterDeps, entry: CaptureEntry): Promise<{ path: string; size: number; digest?: string }[] | null> {
     const out: { path: string; size: number; digest?: string }[] = [];
-    for (const a of entry.attachments ?? []) {
+    for (const a of [...(entry.attachments ?? []), ...(entry.unsupported ?? []).map((u) => ({ ...u, digest: undefined }))]) {
         const size = await deps.port.fileSize(a.path);
         if (size === null) return null;
         // Judged by content, not just length: a file swapped for another of the same size is a different capture.

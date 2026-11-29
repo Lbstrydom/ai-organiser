@@ -8,7 +8,7 @@ import { spokenTasks } from '../src/services/captureInbox/spokenTasks';
 import { applyAccept, computeFingerprint, type BlockContent } from '../src/services/captureInbox/enrichmentBlock';
 import { createOrganisedNote, acceptCapture, type JournalAccess, type WriterDeps, type WriterPort } from '../src/services/captureInbox/captureWriter';
 import { archiveOriginals, unsweptTaskCount, type ArchiveDeps, type ArchivePort } from '../src/services/captureInbox/captureArchive';
-import { getEntry, upsertEntry } from '../src/services/captureInbox/captureJournal';
+import { getEntry, isPlainCapture, upsertEntry } from '../src/services/captureInbox/captureJournal';
 import { ok, err } from '../src/core/result';
 import { emptyJournal, type CaptureConfig, type CaptureEntry, type CaptureJournal } from '../src/services/captureInbox/captureTypes';
 import type { SweepPolicy } from '../src/services/inboxSweep/sweepGuard';
@@ -194,6 +194,19 @@ describe('tasks and plugin regions are read as Markdown', () => {
     const long = `Task: call Dana.\n${'x'.repeat(59_970)}`;
     await seed(s, { source: 'transcript', text: long, attachments, fingerprint: await computeFingerprint(text, attachments) }, text);
     expect((await acceptCapture(s.writer, PLAIN)).ok).toBe(true);
+  });
+});
+
+describe('a note with media in a format that is not read', () => {
+  it('is not treated as plain, and Accept compares the same files the scan did', async () => {
+    const s = setup();
+    const text = 'My words here\n![[a.caf]]\n';
+    s.files.set('Inbox/a.caf', 'a');
+    const unsupported = [{ path: 'Inbox/a.caf', size: 1 }];
+    await seed(s, { unsupported, fingerprint: await computeFingerprint(text, unsupported) }, text);
+    expect(isPlainCapture(getEntry(s.journal, PLAIN)!)).toBe(false);
+    expect((await acceptCapture(s.writer, PLAIN)).ok).toBe(true);
+    expect((await createOrganisedNote(s.writer, PLAIN)).ok).toBe(true);
   });
 });
 

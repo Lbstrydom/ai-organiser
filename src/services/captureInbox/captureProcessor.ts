@@ -136,6 +136,12 @@ function toRefs(cap: ScannedCapture): CaptureAttachmentRef[] {
     return cap.attachments.filter((a) => a.kind !== null).map((a) => ({ path: a.path, size: a.size, digest: a.digest, kind: a.kind as 'audio' | 'image' }));
 }
 
+/** Media in a format that is not read: kept so that Accept compares the same files the scan did. Absent when there is none. */
+function unsupportedOf(cap: ScannedCapture): CaptureEntry['unsupported'] {
+    const found = cap.attachments.filter((a) => a.kind === null).map((a) => ({ path: a.path, size: a.size }));
+    return found.length > 0 ? found : undefined;
+}
+
 /**
  * Bring the journal in line with what the scan found: create entries, detect edits, and advance
  * `waiting_for_stable` -> `ready` once the note and every attachment have been stable long enough.
@@ -203,10 +209,11 @@ export async function syncEntries(deps: CaptureDeps, scan: ScanOutcome, opts: { 
             ? 'empty'
             : !stable && (cap.missingAttachments.length > 0 || (outcome.verdict.kind === 'waiting' && outcome.verdict.reason === 'missing')) ? 'attachment' : undefined;
         const attachments = toRefs(cap);
+        const unsupported = unsupportedOf(cap);
 
         if (!entry) {
             hard.push(unlessMoved(undefined, newEntry(cap.id, cap.fingerprint, now, {
-                state: stable ? 'ready' : 'waiting_for_stable', attachments, hasNote: cap.notePath !== null, observed: outcome.observed, waitReason,
+                state: stable ? 'ready' : 'waiting_for_stable', attachments, unsupported, hasNote: cap.notePath !== null, observed: outcome.observed, waitReason,
             })));
             continue;
         }
@@ -217,14 +224,14 @@ export async function syncEntries(deps: CaptureDeps, scan: ScanOutcome, opts: { 
             const reviewing = entry.state === 'awaiting_review';
             const to = reviewing || entry.needsConfirm || !stable ? 'waiting_for_stable' : 'ready';
             hard.push(unlessMoved(entry, {
-                ...entry, state: to, fingerprint: cap.fingerprint, attachments, observed: outcome.observed, needsConfirm: reviewing || entry.needsConfirm, waitReason,
+                ...entry, state: to, fingerprint: cap.fingerprint, attachments, unsupported, observed: outcome.observed, needsConfirm: reviewing || entry.needsConfirm, waitReason,
                 text: undefined, noteText: undefined, proposal: undefined, tasks: undefined, taggingFailed: undefined, attempts: 0, retriable: undefined, failedStage: undefined, stage: undefined, updatedAt: now,
             }));
             continue;
         }
 
         if (entry.state === 'waiting_for_stable' && stable && !entry.needsConfirm) {
-            hard.push(unlessMoved(entry, { ...entry, state: 'ready', observed: outcome.observed, attachments, waitReason: undefined, updatedAt: now }));
+            hard.push(unlessMoved(entry, { ...entry, state: 'ready', observed: outcome.observed, attachments, unsupported, waitReason: undefined, updatedAt: now }));
         } else if (entry.state === 'ready' && !stable) {
             hard.push(unlessMoved(entry, { ...entry, state: 'waiting_for_stable', observed: outcome.observed, waitReason, updatedAt: now }));
         } else if (entry.state === 'waiting_for_stable' && entry.waitReason !== waitReason) {

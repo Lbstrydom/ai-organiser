@@ -105,6 +105,17 @@ async function scanOk(...args: Parameters<typeof scanInbox>): Promise<ScanOutcom
   return r.value;
 }
 
+describe('unsupported media in a note', () => {
+  it('is journalled so Accept sees the same files, and is never sent', async () => {
+    const w = world();
+    w.addNote('Inbox/a.md', 'Call the plumber about the leak\n![[x.caf]]', ['Inbox/x.caf']);
+    w.addMedia('Inbox/x.caf', new Uint8Array([1, 2]));
+    await w.go();
+    expect(getEntry(w.journal(), 'Inbox/a.md')!.unsupported).toEqual([{ path: 'Inbox/x.caf', size: 2 }]);
+    expect(w.calls.transcribe).toEqual([]);
+  });
+});
+
 describe('text first and the privacy order', () => {
   it('a note with a caption and audio transcribes the audio, keeps the caption as typed, and writes nothing', async () => {
     const w = world();

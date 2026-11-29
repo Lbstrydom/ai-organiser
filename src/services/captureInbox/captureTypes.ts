@@ -98,6 +98,8 @@ export interface CaptureEntry {
     inserted?: InsertedSpans;
     /** The attachments this capture was judged with (path, size, kind) */
     attachments?: CaptureAttachmentRef[];
+    /** Media the note refers to in a format that is not read: never sent, but part of the fingerprint */
+    unsupported?: { path: string; size: number }[];
     /** False for a bare media capture: Accept creates the companion note */
     hasNote?: boolean;
     /** Journalled before the companion note is created, so a crash can find it by `capture-id` */
