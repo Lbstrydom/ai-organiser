@@ -139,8 +139,18 @@ function sameOthers(before: Record<string, unknown>, after: Record<string, unkno
     }
 }
 
-/** How many look-alike lines are tried, from the last: each try parses the frontmatter again. */
-const MAX_STATUS_CANDIDATES = 10;
+/** A key name no note will hold, used to see which line is the property. */
+const PROBE = 'aio-status-probe-7f3c';
+
+/**
+ * Which line is the root property? Every look-alike line is renamed to its own probe key and the block is parsed once:
+ * a line inside a quoted value only changes that value's text, so the one probe that shows up as a key is the property.
+ */
+function rootStatusLine(lines: readonly string[], parse: (yamlText: string) => Record<string, unknown> | null): number | null {
+    const probed = parse(lines.map((line, i) => (STATUS_LINE.test(line.replace(/\r?\n$/, '')) ? line.replace(CAPTURE_STATUS_KEY, `${PROBE}-${i}`) : line)).join(''));
+    const found = Object.keys(probed ?? {}).filter((key) => key.startsWith(`${PROBE}-`));
+    return found.length === 1 ? Number(found[0].slice(PROBE.length + 1)) : null;
+}
 
 /**
  * Change the value of the root `capture-status` property in the frontmatter and nothing else (same line, same ending).
@@ -161,26 +171,22 @@ export function setCaptureStatus(text: string, status: string): Result<string> {
     const before = parse(body);
     if (!before || !Object.hasOwn(before, CAPTURE_STATUS_KEY)) return err('capture-status-missing');
     const lines = body.match(/[^\n]*\n|[^\n]+$/g) ?? [];
-    // A line that merely looks like the key (inside a quoted value over several lines) is told apart by what rewriting it
-    // does: only the real property changes the status and leaves every other value as it was.
-    const candidates = lines.flatMap((line, index) => (STATUS_LINE.test(line.replace(/\r?\n$/, '')) ? [index] : []));
-    // From the last: the plugin appends its keys at the end of the block.
-    for (const index of candidates.reverse().slice(0, MAX_STATUS_CANDIDATES)) {
-        const line = lines[index];
-        const bare = line.replace(/\r?\n$/, '');
-        // Only the value is replaced: an inline comment or spacing the user added after it stays.
-        const parts = /^(capture-status:)([ \t]*)("[^"]*"|'[^']*'|[^\s#]+)?(.*)$/.exec(bare);
-        if (!parts) continue;
-        const [, key, gap, value, rest] = parts;
-        // An empty value followed by a comment keeps the comment, separated by a space.
-        const tail = value === undefined && rest !== '' ? ` ${rest}` : rest;
-        const rewritten = `${key}${gap === '' ? ' ' : gap}${scalar(status)}${tail}${line.slice(bare.length)}`;
-        const candidate = lines.map((l, i) => (i === index ? rewritten : l)).join('');
-        const after = parse(candidate);
-        if (after?.[CAPTURE_STATUS_KEY] !== status || !sameOthers(before, after)) continue;
-        return ok(text.slice(0, region.bodyStart) + candidate + text.slice(region.closerStart));
-    }
-    return err('capture-status-missing');
+    const index = rootStatusLine(lines, parse);
+    if (index === null) return err('capture-status-missing');
+    const line = lines[index];
+    const bare = line.replace(/\r?\n$/, '');
+    // Only the value is replaced: an inline comment or spacing the user added after it stays.
+    const parts = /^(capture-status:)([ \t]*)("[^"]*"|'[^']*'|[^\s#]+)?(.*)$/.exec(bare);
+    if (!parts) return err('capture-status-missing');
+    const [, key, gap, value, rest] = parts;
+    // An empty value followed by a comment keeps the comment, separated by a space.
+    const tail = value === undefined && rest !== '' ? ` ${rest}` : rest;
+    const rewritten = `${key}${gap === '' ? ' ' : gap}${scalar(status)}${tail}${line.slice(bare.length)}`;
+    const candidate = lines.map((l, i) => (i === index ? rewritten : l)).join('');
+    // Read back: the status changed and every other property kept its value (a value over several lines would not).
+    const after = parse(candidate);
+    if (after?.[CAPTURE_STATUS_KEY] !== status || !sameOthers(before, after)) return err('capture-status-missing');
+    return ok(text.slice(0, region.bodyStart) + candidate + text.slice(region.closerStart));
 }
 
 /** The exact inverse of {@link setCaptureKeys}. */

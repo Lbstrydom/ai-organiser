@@ -162,6 +162,12 @@ describe('the status line', () => {
     expect(r.ok && r.value.endsWith('y"\ncapture-status: processed\n---\n')).toBe(true);
   });
 
+  it('finds the real property when many look-alike lines come after it', () => {
+    const noise = 'capture-status: accepted-text\n'.repeat(30);
+    const text = `---\ncapture-status: accepted-text\ndescription: "x\n${noise}y"\n---\n`;
+    expect(setCaptureStatus(text, 'processed')).toEqual(ok(text.replace('capture-status: accepted-text\ndescription', 'capture-status: processed\ndescription')));
+  });
+
   it('refuses when there is no such root property, or only text that looks like it', () => {
     expect(setCaptureStatus('---\ndescription: "x\ncapture-status: a\ny"\n---\n', 'processed').ok).toBe(false);
     expect(setCaptureStatus('---\ncapture-status:glued\n---\n', 'processed').ok).toBe(false);
