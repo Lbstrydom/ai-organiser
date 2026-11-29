@@ -3,7 +3,7 @@
  * confirmation count the same notes the same way. Also: the setup wizards' messages read right inside the wizard.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { TFile } from 'obsidian';
+import { Setting, TFile } from 'obsidian';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
 import { en } from '../src/i18n/en';
 import { describeError, formatGuidanceInSetup } from '../src/core/friendlyErrors';
@@ -111,6 +111,35 @@ describe('the capture setup preview and the run confirmation count the same way'
   });
 });
 
+describe('the capture preview follows the limits on its own step', () => {
+  it('counts again when the size limit changes', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('window', globalThis);
+    const typed: Array<(v: string) => void> = [];
+    const spy = vi.spyOn(Setting.prototype, 'addText').mockImplementation(function (this: Setting, cb: (t: never) => void) {
+      const text = { setValue: () => text, onChange: (fn: (v: string) => void) => { typed.push(fn); return text; } };
+      cb(text as never);
+      return this;
+    });
+    try {
+      const { plugin, files } = await vault();
+      const memo = Object.assign(new TFile(), { path: 'Inbox/long memo.m4a', extension: 'm4a', text: '', stat: { ctime: SINCE + 10, mtime: SINCE + 10, size: 2 * 1024 * 1024 } });
+      files.set(memo.path, memo as never);
+      openCaptureInboxSetup(plugin as never);
+      const texts: string[] = [];
+      await captured.steps.find((s) => s.id === 'limits')!.render(element(texts));
+      expect(texts[texts.length - 1]).toContain('4 captures ready');
+      typed[0]('1'); // the first text box on the step is the largest file in MB
+      await vi.advanceTimersByTimeAsync(1000);
+      await vi.waitFor(() => expect(texts[texts.length - 1]).toContain('3 captures ready'));
+    } finally {
+      spy.mockRestore();
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
 describe('the sweep setup preview and the sweep count the same way', () => {
   it('leaves out held captures and swept notes, and says what one run leaves for later', async () => {
     const { plugin } = await vault();
@@ -125,6 +154,13 @@ describe('the sweep setup preview and the sweep count the same way', () => {
     expect(text).toContain('2 notes would be read, and 2 would be kept out.');
     expect(text).toContain('1 more is held in the capture inbox');
     expect(text).toContain('1 more is not read: already swept');
+  });
+
+  it('counts a note that cannot be read as not sent, so every note is counted once', async () => {
+    const { plugin } = await vault();
+    const deps = buildSweepDeps(plugin as never);
+    const res = await estimateSweep({ ...deps, readText: async () => null }, { maxNotes: 20, maxChars: 1000 });
+    expect(res).toMatchObject({ ok: true, value: { notes: 0, keptOut: 6 } });
   });
 
   it('counts the notes one run cannot take', async () => {

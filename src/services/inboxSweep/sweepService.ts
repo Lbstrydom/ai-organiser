@@ -108,7 +108,8 @@ async function estimateUnguarded(deps: SweepDeps, options: Pick<SweepOptions, 'm
     };
     for (const path of deps.candidates()) {
         const text = await deps.readText(path);
-        if (text === null) continue;
+        // A note that cannot be read cannot be judged, so it is not sent.
+        if (text === null) { counts.keptOut++; continue; }
         const { snap, allowed } = await judge(path, text, deps.policy());
         if (!allowed) {
             const base = deps.basePolicy?.();
