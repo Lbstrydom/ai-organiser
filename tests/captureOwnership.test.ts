@@ -4,7 +4,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import * as yaml from 'js-yaml';
-import { applyAccept, computeFingerprint, normaliseForFingerprint, stripCaptureInsertions, type BlockContent } from '../src/services/captureInbox/enrichmentBlock';
+import { applyAccept, computeFingerprint, normaliseForFingerprint, ownsTaskRegion, stripCaptureInsertions, type BlockContent } from '../src/services/captureInbox/enrichmentBlock';
 import { readCaptureId, readCaptureStatus, setCaptureKeys, setCaptureStatus } from '../src/services/captureInbox/frontmatterKey';
 import { acceptCapture, createOrganisedNote, type JournalAccess, type WriterDeps, type WriterPort } from '../src/services/captureInbox/captureWriter';
 import { taskReach } from '../src/services/captureInbox/captureTaskReach';
@@ -105,6 +105,41 @@ describe('through Accept and Create note with a section already there', () => {
     const deps = { sweepOn: () => true, maxChars: () => 20_000, scope: () => ({ skipFolders: [], skipSourceLinked: false }), readNote: async () => HAND };
     expect(await taskReach(deps, entry, ['Task: pay rent.'])).toBe('section-exists');
     expect(await taskReach(deps, entry, ['my own task'])).toBeNull();
+  });
+});
+
+describe('the companion note of a bare recording', () => {
+  const MEDIA = 'Inbox/Rec.m4a';
+  const companionOf = async (machine: string) => {
+    const s = await seeded('unused', {});
+    s.files.set(MEDIA, 'a');
+    const attachments = [{ path: MEDIA, size: 1, kind: 'audio' as const }];
+    await s.deps.journal.mutate((j) => upsertEntry(j, { id: MEDIA, uid: 'bare', state: 'awaiting_review', fingerprint: '', processingVersion: 1, attempts: 0, createdAt: 1, updatedAt: 1, hasNote: false, source: 'transcript', text: machine, attachments, proposal: { title: 'Rec', tags: [], folder: 'Areas/Home' } }));
+    await s.deps.journal.mutate((j) => upsertEntry(j, { ...getEntry(j, MEDIA)!, fingerprint: '' }));
+    const fingerprint = await computeFingerprint('', attachments);
+    await s.deps.journal.mutate((j) => upsertEntry(j, { ...getEntry(j, MEDIA)!, fingerprint }));
+    expect((await acceptCapture(s.deps, MEDIA)).ok).toBe(true);
+    return { ...s, companion: 'Inbox/Rec (capture).md', recorded: () => getEntry(s.deps.journal.get(), MEDIA)!.inserted! };
+  };
+
+  it('claims no task section when it wrote none: one the person adds later stays theirs', async () => {
+    const s = await companionOf('just a thought');
+    expect(s.recorded().tasksCreated).toBeFalsy();
+    const added = `${s.files.get(s.companion)!}\n${SECTION}\n`;
+    s.files.set(s.companion, added);
+    expect(ownsTaskRegion(added, s.recorded())).toBe(false);
+    expect(userText(added, 'Rec (capture).md', s.recorded())).toContain(SECTION);
+    expect(await computeFingerprint(added, [], s.recorded())).not.toBe(await computeFingerprint(added.replace('a line I added', 'x'), [], s.recorded()));
+    expect((await createOrganisedNote(s.deps, MEDIA)).ok).toBe(true);
+    expect(s.files.get('Areas/Home/Rec.md')).not.toContain('Tasks tracked in');
+    expect(s.files.get(s.companion)).toBe(added);
+  });
+
+  it('claims the section it did write', async () => {
+    const s = await companionOf('Task: pay rent.');
+    expect(s.recorded().tasksCreated).toBe(true);
+    expect((await createOrganisedNote(s.deps, MEDIA)).ok).toBe(true);
+    expect(s.files.get('Areas/Home/Rec.md')).toContain('- Task: pay rent.\nTasks tracked in');
   });
 });
 

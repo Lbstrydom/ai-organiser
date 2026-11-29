@@ -252,9 +252,10 @@ async function acceptBareMedia(deps: WriterDeps, entry: CaptureEntry, content: B
     if (!companion) {
         const { dir, base } = companionName(id);
         const target = uniquePath(dir, `${base} (capture)`, 'md', (p) => deps.port.pathExists(p));
-        await deps.journal.mutate((j) => upsertEntry(j, { ...getEntry(j, id)!, companionPath: target }));
         const body = applyAccept(`![[${id}]]\n`, uid, content);
         if (!body.ok) return backToReview(deps, id, body.error);
+        // Recorded before the create, so a crash leaves behind what this write really adds (a task section only if there is one).
+        await deps.journal.mutate((j) => upsertEntry(j, { ...getEntry(j, id)!, companionPath: target, inserted: body.value.inserted ?? undefined }));
         const created = await deps.port.createNote(target, body.value.text);
         if (!created.ok) {
             logger.warn('CaptureInbox', `Companion create refused for ${id}: ${created.error}`);
@@ -275,7 +276,7 @@ export async function finishBareAccept(deps: WriterDeps, id: string, companionPa
     await deps.journal.mutate((j) => {
         const e = getEntry(j, id);
         if (!e) return j;
-        let next = upsertEntry(j, { ...e, state: 'accepted', companionPath, inserted: { separatorAdded: false, frontmatterCreated: true, tasksCreated: true }, updatedAt: deps.now() });
+        let next = upsertEntry(j, { ...e, state: 'accepted', companionPath, inserted: { separatorAdded: false, frontmatterCreated: true, ...(e.inserted?.tasksCreated ? { tasksCreated: true } : {}) }, updatedAt: deps.now() });
         next = rekey(next, id, companionPath);
         next = addAlias(next, id, companionPath);
         if (count !== 'none') next = bump(next, count === 'edited' ? 'acceptedEdited' : 'acceptedUnchanged');
