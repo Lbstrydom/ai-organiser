@@ -75,14 +75,9 @@ describe('planSources', () => {
     expect(plan({ body: 'Call the plumber about the leak' })).toMatchObject({ source: 'note-text', useNoteText: true, transcribeAudio: false });
   });
 
-  it('usable text plus audio: no audio upload, and the review says so', () => {
+  it('usable text plus audio: the audio is transcribed and the text stays', () => {
     const p = plan({ body: 'Twenty words of typed context about the meeting', audioCount: 1 });
-    expect(p).toMatchObject({ source: 'note-text', transcribeAudio: false, audioSkippedBecauseText: true });
-  });
-
-  it('the explicit "transcribe anyway" action transcribes despite text', () => {
-    const p = plan({ body: 'Some typed context here', audioCount: 1, forceTranscribe: true });
-    expect(p).toMatchObject({ source: 'mixed', transcribeAudio: true, audioSkippedBecauseText: false });
+    expect(p).toMatchObject({ source: 'mixed', transcribeAudio: true, useNoteText: true });
   });
 
   it('filename-only note with audio transcribes', () => {
@@ -112,7 +107,7 @@ describe('planSources', () => {
 
   it('counts unspaced CJK text by characters and ignores raw html tags', () => {
     expect(wordCount('今天买牛奶')).toBe(5);
-    expect(plan({ body: '今天买牛奶', audioCount: 1 })).toMatchObject({ source: 'note-text', transcribeAudio: false });
+    expect(plan({ body: '今天买牛奶', audioCount: 1 })).toMatchObject({ source: 'mixed', useNoteText: true });
     expect(wordCount(usableText('<audio src="a.m4a" controls>', 'x.md'))).toBe(0);
   });
 

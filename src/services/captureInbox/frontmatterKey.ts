@@ -43,7 +43,7 @@ function eolOf(text: string): string {
 /** A YAML-safe scalar for the id (a vault path may contain `:` or `#`). */
 function scalar(value: string): string {
     // YAML types plain scalars: `true`, `null`, `1e3` would stop being strings, so those are quoted too.
-    const plain = /^[A-Za-z0-9_][A-Za-z0-9_./ -]*$/.test(value) && !/\s$/.test(value) && !/^(?:true|false|null|yes|no|on|off|y|n|~)$/i.test(value) && !/^[+-]?(?:\d[\d_]*)(?:\.[\d_]*)?(?:e[+-]?\d+)?$/i.test(value) && !/^0[xob]/i.test(value);
+    const plain = /^[A-Za-z0-9_][A-Za-z0-9_./ -]*$/.test(value) && !/\s$/.test(value) && !/^(?:true|false|null|yes|no|on|off|y|n|~)$/i.test(value) && !/^[+-]?(?:\d[\d_]*)(?:\.[\d_]*)?(?:e[+-]?\d+)?$/i.test(value) && !/^0[xob]/i.test(value) && !/^\d{4}-\d{1,2}-\d{1,2}/.test(value);
     return plain ? value : JSON.stringify(value);
 }
 
@@ -61,9 +61,10 @@ export function setCaptureKeys(text: string, keys: { id: string; status: string 
     const lines = `${CAPTURE_ID_KEY}: ${scalar(keys.id)}${eol}${CAPTURE_STATUS_KEY}: ${scalar(keys.status)}${eol}`;
     const region = findFrontmatter(text);
     if (region === 'unclosed') return err('frontmatter-unclosed');
-    if (region === null) {
-        return ok({ text: `---${eol}${lines}---${eol}${text}`, frontmatterCreated: true });
-    }
+    // The proof is the result itself, read back: both keys must come out exactly as given, or nothing is written.
+    const proven = (next: string, frontmatterCreated: boolean): Result<SetKeysResult> =>
+        readCaptureId(next) === keys.id && readCaptureStatus(next) === keys.status ? ok({ text: next, frontmatterCreated }) : err('frontmatter-unclosed');
+    if (region === null) return proven(`---${eol}${lines}---${eol}${text}`, true);
     const body = text.slice(region.bodyStart, region.closerStart);
     // Judged by what the YAML MEANS, not by how its lines look. Two more `key: value` lines can only be appended to a
     // block mapping: flow style ({a: 1}), a list, a plain scalar or a document that does not parse cannot take them.
@@ -87,7 +88,8 @@ export function setCaptureKeys(text: string, keys: { id: string; status: string 
     }
     const already = body.split('\n').some((l) => keyLine(CAPTURE_ID_KEY).test(l) || keyLine(CAPTURE_STATUS_KEY).test(l));
     if (already) return err('capture-keys-exist');
-    return ok({ text: text.slice(0, region.closerStart) + lines + text.slice(region.closerStart), frontmatterCreated: false });
+    // Some mappings (anchored or tagged flow style) parse as objects yet cannot take more lines: the read-back catches them.
+    return proven(text.slice(0, region.closerStart) + lines + text.slice(region.closerStart), false);
 }
 
 /** Read the capture id from the frontmatter, if any. */
@@ -119,40 +121,83 @@ export function readCaptureStatus(text: string): string | null {
     }
 }
 
+/** A line that can be the root `capture-status` key: at the margin, the exact name, then a colon and a space or the end. */
+const STATUS_LINE = new RegExp(`^${CAPTURE_STATUS_KEY}:(?=[ \\t]|$)`);
+
 /**
- * Change the value of the plugin's own `capture-status` line and nothing else (same line, same ending). Refused when the
- * note has no such line: it never adds a key, so it cannot touch a note the plugin did not write to.
+ * Every property but the status, as one comparable string (names, order and values). Written as YAML, which also writes
+ * the recursive and shared aliases that frontmatter may hold.
+ */
+const otherProperties = (properties: Record<string, unknown>): string => yaml.dump(Object.entries(properties).filter(([name]) => name !== CAPTURE_STATUS_KEY));
+
+/** False also when the values cannot be compared: nothing is written on a doubt. */
+function sameOthers(before: Record<string, unknown>, after: Record<string, unknown>): boolean {
+    try {
+        return otherProperties(after) === otherProperties(before);
+    } catch {
+        return false;
+    }
+}
+
+/** The start of the temporary key names used to see which line is the property. */
+const PROBE = 'aio-status-probe-7f3c';
+
+/**
+ * Which line is the root property? Every look-alike line is renamed to its own probe key and the block is parsed once:
+ * a line inside a quoted value only changes that value's text, so the one probe that shows up as a key is the property.
+ */
+function rootStatusLine(lines: readonly string[], own: Record<string, unknown>, parse: (yamlText: string) => Record<string, unknown> | null): number | null {
+    // Names the note does not already use, each looked up exactly: only the names made here are looked for.
+    const probes = new Map<string, number>();
+    let serial = 0;
+    const renamed = lines.map((line, i) => {
+        if (!STATUS_LINE.test(line.replace(/\r?\n$/, ''))) return line;
+        let name = `${PROBE}-${serial++}`;
+        while (Object.hasOwn(own, name)) name = `${PROBE}-${serial++}`;
+        probes.set(name, i);
+        return line.replace(CAPTURE_STATUS_KEY, name);
+    });
+    const probed = parse(renamed.join(''));
+    if (!probed) return null;
+    const found = [...probes].filter(([name]) => Object.hasOwn(probed, name));
+    return found.length === 1 ? found[0][1] : null;
+}
+
+/**
+ * Change the value of the root `capture-status` property in the frontmatter and nothing else (same line, same ending).
+ * Refused when there is no such property: it never adds a key, so it cannot touch a note the plugin did not write to.
  */
 export function setCaptureStatus(text: string, status: string): Result<string> {
     const region = findFrontmatter(text);
     if (region === null || region === 'unclosed') return err('capture-status-missing');
     const body = text.slice(region.bodyStart, region.closerStart);
-    let replaced = false;
-    const lines = (body.match(/[^\n]*\n|[^\n]+$/g) ?? []).map((l) => {
-        const bare = l.replace(/\r?\n$/, '');
-        if (replaced || !keyLine(CAPTURE_STATUS_KEY).test(bare)) return l;
-        replaced = true;
-        // Only the value is replaced: an inline comment or spacing the user added after it stays.
-        const parts = /^(capture-status:)([ \t]*)("[^"]*"|'[^']*'|[^\s#]+)?(.*)$/.exec(bare);
-        if (!parts) return `${CAPTURE_STATUS_KEY}: ${scalar(status)}${l.slice(bare.length)}`;
-        const [, key, gap, value, rest] = parts;
-        // An empty value followed by a comment keeps the comment, separated by a space.
-        const tail = value === undefined && rest !== '' ? ` ${rest}` : rest;
-        return `${key}${gap === '' ? ' ' : gap}${scalar(status)}${tail}${l.slice(bare.length)}`;
-    });
-    if (!replaced) return err('capture-status-missing');
-    const next = text.slice(0, region.bodyStart) + lines.join('') + text.slice(region.closerStart);
-    // The line is rewritten only if that changes the value and nothing else (a multi-line value would not survive a one-line rewrite).
-    try {
-        const before = yaml.load(body) as Record<string, unknown> | null;
-        const after = yaml.load(lines.join('')) as Record<string, unknown> | null;
-        if (!before || !after || after[CAPTURE_STATUS_KEY] !== status) return err('capture-status-missing');
-        // Same keys, in the same order: nothing was folded into or out of the status value.
-        if (Object.keys(before).join('\u0000') !== Object.keys(after).join('\u0000')) return err('capture-status-missing');
-    } catch {
-        return err('capture-status-missing');
-    }
-    return ok(next);
+    const parse = (yamlText: string): Record<string, unknown> | null => {
+        try {
+            const parsed: unknown = yaml.load(yamlText);
+            return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : null;
+        } catch {
+            return null;
+        }
+    };
+    const before = parse(body);
+    if (!before || !Object.hasOwn(before, CAPTURE_STATUS_KEY)) return err('capture-status-missing');
+    const lines = body.match(/[^\n]*\n|[^\n]+$/g) ?? [];
+    const index = rootStatusLine(lines, before, parse);
+    if (index === null) return err('capture-status-missing');
+    const line = lines[index];
+    const bare = line.replace(/\r?\n$/, '');
+    // Only the value is replaced: an inline comment or spacing the user added after it stays.
+    const parts = /^(capture-status:)([ \t]*)("[^"]*"|'[^']*'|[^\s#]+)?(.*)$/.exec(bare);
+    if (!parts) return err('capture-status-missing');
+    const [, key, gap, value, rest] = parts;
+    // An empty value followed by a comment keeps the comment, separated by a space.
+    const tail = value === undefined && rest !== '' ? ` ${rest}` : rest;
+    const rewritten = `${key}${gap === '' ? ' ' : gap}${scalar(status)}${tail}${line.slice(bare.length)}`;
+    const candidate = lines.map((l, i) => (i === index ? rewritten : l)).join('');
+    // Read back: the status changed and every other property kept its value (a value over several lines would not).
+    const after = parse(candidate);
+    if (after?.[CAPTURE_STATUS_KEY] !== status || !sameOthers(before, after)) return err('capture-status-missing');
+    return ok(text.slice(0, region.bodyStart) + candidate + text.slice(region.closerStart));
 }
 
 /** The exact inverse of {@link setCaptureKeys}. */

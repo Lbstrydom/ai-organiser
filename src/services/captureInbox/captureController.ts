@@ -4,6 +4,7 @@
  */
 import type { CaptureJournalStore } from './captureJournalStore';
 import type { AcceptEdits, OrganiseEdits } from './captureWriter';
+import type { TaskReach } from './captureTaskReach';
 
 export interface CaptureController {
     store: CaptureJournalStore;
@@ -15,6 +16,8 @@ export interface CaptureController {
     accept(id: string, edits: AcceptEdits): Promise<boolean>;
     /** Create the organised note. Returns its path, or null when it was not created. */
     organise(id: string, edits: OrganiseEdits): Promise<string | null>;
+    /** Why the inbox sweep will not read the tasks Accept would write, or null when it will. */
+    taskReach(id: string, tasks: readonly string[]): Promise<TaskReach | null>;
     /** Preview, then mark the original processed (one property on the note; nothing moves). True when it was marked. */
     markProcessed(id: string): Promise<boolean>;
     /** Put the status back as Accept wrote it. True when it was restored. */

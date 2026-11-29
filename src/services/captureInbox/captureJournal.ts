@@ -45,6 +45,19 @@ export function suggestionOf(entry: CaptureEntry): CaptureProposal | undefined {
     return entry.taggingFailed && !entry.edited && entry.state === 'awaiting_review' ? undefined : entry.proposal;
 }
 
+/**
+ * A note with no audio, no image (in any format) and no machine text: there is nothing the plugin read for the user to check, so Create note
+ * needs no Accept and writes nothing into the note.
+ */
+export function isPlainCapture(entry: CaptureEntry): boolean {
+    return entry.hasNote !== false && entry.source === 'note-text' && (entry.attachments?.length ?? 0) === 0 && !entry.unsupported?.length && !entry.text?.trim();
+}
+
+/** Text a machine made (a transcript or digitised text): tasks are looked for in it, never in typed text. */
+export function hasMachineText(entry: CaptureEntry): boolean {
+    return !!entry.text?.trim();
+}
+
 export function removeEntry(journal: CaptureJournal, id: string): CaptureJournal {
     const { [id]: _dropped, ...rest } = journal.entries;
     void _dropped;
@@ -259,6 +272,8 @@ export function decodeJournal(raw: unknown): JournalDecode {
             !isRecord(value) || typeof value.id !== 'string' || typeof value.state !== 'string' || !ENTRY_STATES.has(value.state) ||
             typeof value.fingerprint !== 'string' || !finite(value.processingVersion) || !finite(value.attempts) || !finite(value.createdAt) || !finite(value.updatedAt) ||
             (value.attachments !== undefined && (!Array.isArray(value.attachments) || value.attachments.some((a) => !isRecord(a) || typeof a.path !== 'string' || !finite(a.size)))) ||
+            (value.unsupported !== undefined && (!Array.isArray(value.unsupported) || value.unsupported.some((a) => !isRecord(a) || typeof a.path !== 'string' || !finite(a.size)))) ||
+            (value.tasks !== undefined && (!Array.isArray(value.tasks) || value.tasks.some((t) => typeof t !== 'string'))) ||
             (value.text !== undefined && typeof value.text !== 'string') || (value.noteText !== undefined && typeof value.noteText !== 'string')
         ) {
             return { status: 'corrupt', reason: `entry ${key} is malformed` };

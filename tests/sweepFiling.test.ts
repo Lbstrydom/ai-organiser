@@ -4,7 +4,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createTFile, createTFolder, mockNotices } from './mocks/obsidian';
-import { filingFolders, runPendingFiling } from '../src/services/inboxSweep/sweepFiling';
+import { filingFolders, filingFoldersFor, pluginArchiveFolder, runPendingFiling } from '../src/services/inboxSweep/sweepFiling';
 import { filingReadiness, type ApprovalRecord, type ApprovedTask, type Disposition } from '../src/services/inboxSweep/sweepLedger';
 import { buildSnapshot } from '../src/services/inboxSweep/noteSnapshot';
 import { migrateOldSettings } from '../src/core/settings';
@@ -171,5 +171,36 @@ describe('runPendingFiling', () => {
 		await runPendingFiling(plugin as never);
 		expect(trashFile).not.toHaveBeenCalled();
 		expect(plugin.settings.sweepApprovals[0].dispositions[0].filed).toBe('skipped');
+	});
+});
+
+describe('the plugin archive folder as a destination', () => {
+	const base = { pluginFolder: 'AI-Organiser', outputRootFolder: '', sweepInboxFolders: ['0 Inbox'], protectedFolders: [] as string[], paraRoots: [] as unknown[] };
+
+	it('is offered only while no archive root is set, and never when protected or inside an inbox', () => {
+		expect(pluginArchiveFolder(base as never)).toBe('AI-Organiser/Archive');
+		expect(pluginArchiveFolder({ ...base, paraRoots: [{ path: '4 Archive', kind: 'archive' }] } as never)).toBeNull();
+		expect(pluginArchiveFolder({ ...base, protectedFolders: ['AI-Organiser'] } as never)).toBeNull();
+		expect(pluginArchiveFolder({ ...base, sweepInboxFolders: ['AI-Organiser'] } as never)).toBeNull();
+		expect(filingFoldersFor({ settings: base, app: { vault: { getAllLoadedFiles: () => [] } } } as never)).toEqual(['AI-Organiser/Archive']);
+	});
+
+	it('is created and used only once the note\'s tasks are safe', async () => {
+		const files = new Map<string, unknown>([['0 Inbox/a.md', createTFile('0 Inbox/a.md')]]);
+		const renameFile = vi.fn(async () => undefined);
+		const createFolder = vi.fn(async (p: string) => { files.set(p, createTFolder(p)); });
+		const run = async (state: ApprovedTask['state']) => {
+			const plugin = {
+				t: en, saveSettings: vi.fn(async () => undefined),
+				settings: { ...base, sweepApprovals: [record([task(state)], [{ sourcePath: '0 Inbox/a.md', sourceHash: 'h', markSwept: true, filing: { type: 'move', folder: 'AI-Organiser/Archive' } }])], featureFlags: { 'inbox-sweep': true, 'google-tasks-export': true }, tasksListId: 'L' },
+				app: { vault: { getAbstractFileByPath: (p: string) => files.get(p) ?? null, createFolder }, fileManager: { renameFile }, metadataCache: { resolvedLinks: {} } },
+			};
+			await runPendingFiling(plugin as never);
+		};
+		await run('reported');
+		expect(createFolder).not.toHaveBeenCalled();
+		expect(renameFile).not.toHaveBeenCalled();
+		await run('exported');
+		expect(renameFile).toHaveBeenCalledWith(expect.objectContaining({ path: '0 Inbox/a.md' }), 'AI-Organiser/Archive/a.md');
 	});
 });

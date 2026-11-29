@@ -26,6 +26,8 @@ import { buildCaptureFolderContext } from '../services/captureInbox/captureClass
 import { captureBlocker, captureSetupConfirmed, remapSharedScope } from '../services/captureInbox/captureConfig';
 import { getCaptureController, setCaptureController, type CaptureController } from '../services/captureInbox/captureController';
 import { buildRuntimeDeps } from '../services/captureInbox/captureDepsFactory';
+import { taskReach } from '../services/captureInbox/captureTaskReach';
+import { sweepPolicy } from '../services/inboxSweep/sweepCommit';
 import { CaptureJournalStore } from '../services/captureInbox/captureJournalStore';
 import { processAgain, retryCapture } from '../services/captureInbox/captureProcessor';
 import { CaptureRuntime } from '../services/captureInbox/captureRuntime';
@@ -172,11 +174,23 @@ function makeController(plugin: AIOrganiserPlugin, store: CaptureJournalStore, r
             return null;
         },
 
+        async taskReach(id, tasks) {
+            const entry = getEntry(store.get(), id);
+            if (!entry) return null;
+            const s = plugin.settings;
+            return taskReach({
+                sweepOn: () => isFeatureEnabled(s, 'inbox-sweep'),
+                maxChars: () => sweepPolicy(plugin).maxNoteChars,
+                scope: () => ({ skipFolders: s.sweepSkipFolders, skipSourceLinked: s.sweepSkipSourceLinked }),
+                readNote: (path) => deps.writer.port.readNote(path),
+            }, entry, tasks);
+        },
+
         async markProcessed(id) {
             const entry = getEntry(store.get(), id);
             if (!entry) return failed('capture-changed');
-            // Previewed: the user sees the one change before it is made.
-            if (!(await confirmText(plugin, t.markProcessed.replace('…', ''), t.markProcessedPreview.replace('{path}', processedTarget(entry))))) return false;
+            // Previewed: the user sees the one change before it is made. A note nothing was written to changes nothing.
+            if (!entry.unwritten && !(await confirmText(plugin, t.markProcessed.replace('…', ''), t.markProcessedPreview.replace('{path}', processedTarget(entry))))) return false;
             const res = await setCaptureProcessed(deps.writer, id, true);
             return res.ok ? true : failed(res.error);
         },
@@ -224,7 +238,7 @@ function makeController(plugin: AIOrganiserPlugin, store: CaptureJournalStore, r
             await store.mutate((j) => {
                 const e = getEntry(j, id);
                 if (!e || e.state !== 'awaiting_review') return j;
-                return upsertEntry(j, { ...e, state: 'waiting_for_stable', forceTranscribe: true, text: undefined, noteText: undefined, proposal: undefined, updatedAt: Date.now() });
+                return upsertEntry(j, { ...e, state: 'waiting_for_stable', text: undefined, noteText: undefined, proposal: undefined, tasks: undefined, updatedAt: Date.now() });
             });
             await controller.processNow();
         },

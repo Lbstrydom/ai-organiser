@@ -1,10 +1,12 @@
 /**
- * Text-first source selection. A capture that already carries usable text is never uploaded as
- * audio: dictation and typed notes are the common case, and a transcript would cost money and add
- * errors to words the user already has. Pure.
+ * Source selection. Attached audio is always transcribed: a short caption ("voice note from the train")
+ * is not what was said. The user's own words are kept as typed, above the transcript. Images stay
+ * text-first: a note with usable text has its images read only when the setting asks for it. Pure.
  */
-import { CAPTURE_BLOCK_END, CAPTURE_BLOCK_START } from './captureTypes';
-import type { CaptureSource, SkipReason } from './captureTypes';
+import { findMarkedBlock } from '../../utils/ownedBlock';
+import { CAPTURE_BLOCK_END, CAPTURE_BLOCK_START, CAPTURE_TASKS_END, CAPTURE_TASKS_START } from './captureTypes';
+import type { CaptureSource, InsertedSpans, SkipReason } from './captureTypes';
+import { ownsTaskRegion } from './enrichmentBlock';
 
 const FRONTMATTER = /^---[ \t]*\r?\n(?:[\s\S]*?\r?\n)?(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/;
 /** A run of letters or digits is a word; each Han, Hiragana or Katakana character counts as one (no spaces in those scripts). */
@@ -25,6 +27,23 @@ function stripNoise(text: string): string {
         .replace(/\b\d{1,2}:\d{2}(?::\d{2})?\b/g, ' ');
 }
 
+/**
+ * The text without what the plugin added: its block, and the task section only when the plugin is known to have written
+ * it. Found by the shared owned-block grammar. Marker text in a sentence or a code fence, damaged markers and a task
+ * section the user left stay: they cannot be shown to be the plugin's.
+ */
+function withoutPluginBlocks(body: string, inserted?: Pick<InsertedSpans, 'tasksCreated'>): string {
+    // The one ownership rule, judged on the note as it is: a record AND the block it was written with.
+    const ownTasks = ownsTaskRegion(body, inserted);
+    let text = body;
+    const owned = [[CAPTURE_BLOCK_START, CAPTURE_BLOCK_END], ...(ownTasks ? [[CAPTURE_TASKS_START, CAPTURE_TASKS_END]] : [])];
+    for (const [start, end] of owned) {
+        const found = findMarkedBlock(text, { start, end });
+        if (found.ok && found.value) text = text.slice(0, found.value.start) + text.slice(found.value.end);
+    }
+    return text;
+}
+
 const squash = (s: string): string => s.replace(/\s+/g, ' ').trim().toLowerCase();
 
 /**
@@ -32,11 +51,8 @@ const squash = (s: string): string => s.replace(/\s+/g, ' ').trim().toLowerCase(
  * merely repeats the file name) and the blank lines around it. Links, URLs, dates, clock times, indentation and line endings stay. This is the text that is shown, held and copied
  * into a note; it is never fed to a prompt or a word count (use {@link usableText} for those).
  */
-export function userText(body: string, fileName: string): string {
-    let text = body.replace(FRONTMATTER, '');
-    const start = text.indexOf(CAPTURE_BLOCK_START);
-    const end = text.indexOf(CAPTURE_BLOCK_END);
-    if (start !== -1 && end > start) text = text.slice(0, start) + text.slice(end + CAPTURE_BLOCK_END.length);
+export function userText(body: string, fileName: string, inserted?: Pick<InsertedSpans, 'tasksCreated'>): string {
+    const text = withoutPluginBlocks(body.replace(FRONTMATTER, ''), inserted);
     // Only a HEADING that repeats the file name goes (a transport adds it); every other line, its indentation and its line endings stay as typed.
     // Compared exactly (case and spacing aside): a heading that differs in a date or a link is the user's own words.
     const nameKey = squash(fileName.replace(/\.[^.]+$/, ''));
@@ -66,10 +82,8 @@ export function usableText(body: string, fileName: string): string {
 }
 
 function ownText(body: string, fileName: string, keep: (line: string) => string): string {
-    let text = body.slice(0, MAX_SCAN_CHARS).replace(FRONTMATTER, '');
-    const start = text.indexOf(CAPTURE_BLOCK_START);
-    const end = text.indexOf(CAPTURE_BLOCK_END);
-    if (start !== -1 && end > start) text = text.slice(0, start) + text.slice(end + CAPTURE_BLOCK_END.length);
+    // Words are counted before Accept, when no task section is the plugin's yet.
+    const text = withoutPluginBlocks(body.slice(0, MAX_SCAN_CHARS).replace(FRONTMATTER, ''));
     const nameKey = squash(stripNoise(fileName.replace(/\.[^.]+$/, '')));
     return text
         .split(/\r?\n/)
@@ -97,8 +111,6 @@ export interface TextFirstInput {
     /** The existing `digitisation` feature flag */
     digitisationEnabled: boolean;
     maxImages: number;
-    /** The user's explicit "Transcribe the audio anyway" */
-    forceTranscribe?: boolean;
 }
 
 export interface TextFirstPlan {
@@ -107,41 +119,32 @@ export interface TextFirstPlan {
     transcribeAudio: boolean;
     /** How many images to digitise (already capped) */
     digitiseImages: number;
-    /** Audio is attached but not transcribed because the note already has text */
-    audioSkippedBecauseText: boolean;
     skip?: SkipReason;
 }
 
 export function planSources(input: TextFirstInput): TextFirstPlan {
-    const hasUsable = wordCount(usableText(input.body, input.fileName)) >= Math.max(1, input.minWords);
+    const words = wordCount(usableText(input.body, input.fileName));
+    const hasUsable = words >= Math.max(1, input.minWords);
     const imagesAllowed = input.digitisationEnabled ? Math.min(input.imageCount, Math.max(0, input.maxImages)) : 0;
 
-    let transcribeAudio = false;
-    let digitise = 0;
-    let audioSkippedBecauseText = false;
+    const transcribeAudio = input.audioCount > 0;
+    const digitise = hasUsable && !input.digitiseImagesWithText ? 0 : imagesAllowed;
+    // Beside a transcript even a two-word caption is the user's own text and is kept; the word threshold only decides about images.
+    const useNoteText = hasUsable || (transcribeAudio && words > 0);
 
-    if (hasUsable) {
-        transcribeAudio = !!input.forceTranscribe && input.audioCount > 0;
-        audioSkippedBecauseText = input.audioCount > 0 && !transcribeAudio;
-        digitise = input.digitiseImagesWithText ? imagesAllowed : 0;
-    } else {
-        transcribeAudio = input.audioCount > 0;
-        digitise = imagesAllowed;
-    }
-
-    const pieces = [hasUsable, transcribeAudio, digitise > 0].filter(Boolean).length;
+    const pieces = [useNoteText, transcribeAudio, digitise > 0].filter(Boolean).length;
     if (pieces === 0) {
         let skip: SkipReason = 'nothing-to-process';
         if (input.imageCount > 0 && !input.digitisationEnabled && input.audioCount === 0) skip = 'digitisation-off';
         else if (input.unsupportedCount > 0 && input.audioCount === 0 && input.imageCount === 0) skip = 'unsupported';
-        return { source: null, useNoteText: false, transcribeAudio: false, digitiseImages: 0, audioSkippedBecauseText, skip };
+        return { source: null, useNoteText: false, transcribeAudio: false, digitiseImages: 0, skip };
     }
 
     let source: CaptureSource;
     if (pieces > 1) source = 'mixed';
-    else if (hasUsable) source = 'note-text';
+    else if (useNoteText) source = 'note-text';
     else if (transcribeAudio) source = 'transcript';
     else source = 'digitised';
 
-    return { source, useNoteText: hasUsable, transcribeAudio, digitiseImages: digitise, audioSkippedBecauseText };
+    return { source, useNoteText, transcribeAudio, digitiseImages: digitise };
 }

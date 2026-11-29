@@ -50,6 +50,8 @@ export interface InsertedSpans {
     separatorAdded: boolean;
     /** The plugin created the frontmatter pair itself (the note had none) */
     frontmatterCreated: boolean;
+    /** This write added the task section. Absent or false: any task section in the note is the user's. */
+    tasksCreated?: boolean;
 }
 
 export interface CaptureAttachmentRef {
@@ -93,17 +95,19 @@ export interface CaptureEntry {
     /** The text the user wrote in the note, as typed (held for the review preview, at most MAX_HELD_CHARS; the organised note copies the live note) */
     noteText?: string;
     proposal?: CaptureProposal;
+    /** The tasks found in machine text, as accepted: written below the block, listed as plain bullets in the new note */
+    tasks?: string[];
     inserted?: InsertedSpans;
     /** The attachments this capture was judged with (path, size, kind) */
     attachments?: CaptureAttachmentRef[];
+    /** Media the note refers to in a format that is not read: never sent, but part of the fingerprint */
+    unsupported?: { path: string; size: number }[];
     /** False for a bare media capture: Accept creates the companion note */
     hasNote?: boolean;
     /** Journalled before the companion note is created, so a crash can find it by `capture-id` */
     companionPath?: string;
     /** The user edited the machine text or the proposal in the review */
     edited?: boolean;
-    /** "Transcribe the audio anyway": transcribe even though the note already has text */
-    forceTranscribe?: boolean;
     /** Edited while it was awaiting review: it waits for an explicit "Process again" (it spends money) */
     needsConfirm?: boolean;
     /** Why a settling capture is waiting: a file it refers to has not arrived (a countdown would never end) */
@@ -114,6 +118,8 @@ export interface CaptureEntry {
     organise?: { targetPath: string; createdPath?: string };
     /** The user marked this capture processed (the note's `capture-status` says so too): when. Cleared by Undo. */
     processedAt?: number;
+    /** A plain note organised without Accept: nothing was written to the original, so it has no `capture-status` */
+    unwritten?: boolean;
     createdAt: number;
     updatedAt: number;
 }
@@ -179,6 +185,9 @@ export const CAPTURE_STATUS_ACCEPTED = 'accepted-text';
 export const CAPTURE_STATUS_PROCESSED = 'processed';
 export const CAPTURE_BLOCK_START = '<!-- aio:capture -->';
 export const CAPTURE_BLOCK_END = '<!-- /aio:capture -->';
+/** Around the real task lines Accept adds below the block; what is between them is the user's afterwards. */
+export const CAPTURE_TASKS_START = '<!-- aio:capture-tasks -->';
+export const CAPTURE_TASKS_END = '<!-- /aio:capture-tasks -->';
 
 /** The tagging step gave nothing usable. */
 export const CAPTURE_TAGGING_FAILED = 'capture-tagging-failed';
@@ -200,6 +209,7 @@ export const CAPTURE_ERROR_CODES = [
     'capture-journal-corrupt',
     CAPTURE_TAGGING_FAILED,
     'capture-destination-invalid',
+    'capture-excluded-tasks',
 ] as const;
 export type CaptureErrorCode = (typeof CAPTURE_ERROR_CODES)[number];
 

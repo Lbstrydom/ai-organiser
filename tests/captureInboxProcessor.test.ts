@@ -105,18 +105,30 @@ async function scanOk(...args: Parameters<typeof scanInbox>): Promise<ScanOutcom
   return r.value;
 }
 
-describe('text first and the privacy order', () => {
-  it('a note with usable text and audio never calls transcription, and writes nothing', async () => {
+describe('unsupported media in a note', () => {
+  it('is journalled so Accept sees the same files, and is never sent', async () => {
     const w = world();
-    w.addNote('Inbox/a.md', 'Call the plumber about the leak tomorrow\n![[x.mp3]]', ['Inbox/x.mp3']);
+    w.addNote('Inbox/a.md', 'Call the plumber about the leak\n![[x.caf]]', ['Inbox/x.caf']);
+    w.addMedia('Inbox/x.caf', new Uint8Array([1, 2]));
+    await w.go();
+    expect(getEntry(w.journal(), 'Inbox/a.md')!.unsupported).toEqual([{ path: 'Inbox/x.caf', size: 2 }]);
+    expect(w.calls.transcribe).toEqual([]);
+  });
+});
+
+describe('text first and the privacy order', () => {
+  it('a note with a caption and audio transcribes the audio, keeps the caption as typed, and writes nothing', async () => {
+    const w = world();
+    w.addNote('Inbox/a.md', 'Voice note from the train. Needs transcribing.\n![[x.mp3]]', ['Inbox/x.mp3']);
     w.addMedia('Inbox/x.mp3', MP3);
     const s = await w.go();
-    expect(w.calls.transcribe).toEqual([]);
+    expect(w.calls.transcribe).toHaveLength(1);
     expect(s.awaitingReview).toBe(1);
     const e = getEntry(w.journal(), 'Inbox/a.md')!;
     expect(e.state).toBe('awaiting_review');
-    expect(e.source).toBe('note-text');
-    expect(e.noteText).toContain('plumber');
+    expect(e.source).toBe('mixed');
+    expect(e.noteText).toBe('Voice note from the train. Needs transcribing.\n![[x.mp3]]');
+    expect(e.text).toContain('plumber');
     expect(e.proposal).toMatchObject({ title: 'Call plumber', tags: ['home'], folder: 'Areas/Home' });
   });
 

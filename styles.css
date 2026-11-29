@@ -10260,6 +10260,23 @@
     margin-top: var(--size-4-2);
 }
 
+.ai-organiser-capture-task {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--size-4-2);
+    margin-top: var(--size-4-2);
+}
+
+.ai-organiser-capture-review .ai-organiser-capture-task input[type='text'] {
+    flex: 1 1 12em;
+    width: auto;
+}
+
+.ai-organiser-capture-task .ai-organiser-capture-reason {
+    flex: 1 1 100%;
+}
+
 .ai-organiser-capture-checkrow {
     display: flex;
     align-items: center;
