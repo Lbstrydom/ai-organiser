@@ -195,6 +195,32 @@ describe('connection test', () => {
         expect(sent().filter(s => s.url.includes('/audio/transcriptions'))).toEqual([]);
     });
 
+    const uploads = () => sent().filter(s => s.url.includes('/audio/transcriptions'));
+    const answerUploads = (answer: (url: string) => ReturnType<typeof reply>) =>
+        mockRequestUrl.mockImplementation(async (p: { url: string }) =>
+            p.url.includes('/audio/transcriptions') ? answer(p.url) : reply(200, {}));
+
+    it.each([
+        'This model is not supported with this API version.',
+        'response_format is not compatible with model',
+    ])('fails when a custom deployment still refuses the resend: %s', async message => {
+        answerUploads(() => reply(400, { error: { message } }));
+        expect(await row(plugin({ azureWhisperDeployment: 'stt' }))).toMatchObject({ ok: false, status: 400 });
+        expect(uploads()).toHaveLength(2);
+    });
+
+    it('passes a custom deployment that accepts the resend', async () => {
+        answerUploads(url => url.includes('2024-10-21')
+            ? reply(400, { error: { message: 'bad response_format' } })
+            : reply(200, {}));
+        expect(await row(plugin({ azureWhisperDeployment: 'stt' }))).toMatchObject({ ok: true, status: 200 });
+    });
+
+    it('still passes a 400 about the silent clip', async () => {
+        answerUploads(() => reply(400, { error: { message: 'Audio file is too short.' } }));
+        expect(await row(plugin({ azureWhisperDeployment: 'whisper' }))).toMatchObject({ ok: true, status: 400 });
+    });
+
     it('probes a gpt transcribe deployment with its model and api-version', async () => {
         mockRequestUrl.mockResolvedValue(reply(200, {}));
         const result = await row(plugin({ azureWhisperDeployment: 'gpt-4o-transcribe' }));
@@ -264,6 +290,16 @@ describe('Azure upload shape', () => {
         expect(sent().map(s => field(s.body, 'response_format'))).toEqual(['verbose_json', 'json']);
         expect(sent()[1].url).toContain('api-version=2025-04-01-preview');
         expect(field(sent()[1].body, 'model')).toBe('stt');
+    });
+
+    it('starts no resend once the time limit is spent', async () => {
+        const now = vi.spyOn(Date, 'now').mockReturnValue(0);
+        mockRequestUrl.mockImplementation(async () => {
+            now.mockReturnValue(600000);
+            return reply(400, { error: { message: 'bad response_format' } });
+        });
+        await transcribeAudioFromData(AUDIO, 'a.mp3', azureOptions('stt'));
+        expect(sent()).toHaveLength(1);
     });
 
     it('does not resend a custom-named deployment for an unrelated 400', async () => {

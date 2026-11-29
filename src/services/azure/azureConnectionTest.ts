@@ -18,7 +18,7 @@ import { validateSettings } from './settingsValidator';
 import { openaiUsesReasoningParams } from '../adapters/modelCapabilities';
 import { effectiveAzureClaudeDeployment, effectiveAzureGptModel } from './azureModelSync';
 import { capabilityChoice, usesWhisperDeployment, whisperRetirementNotice } from './resolveAzureCapability';
-import { transcriptionModelFamily } from '../adapters/modelCapabilities';
+import { postTranscription, refusesTranscriptionRequest } from '../audioTranscriptionService';
 import { isModelNotFound } from '../modelNames/modelNotFound';
 import { formatGuidance } from '../../core/friendlyErrors';
 import { getTranslations } from '../../i18n';
@@ -274,24 +274,6 @@ function buildSilentWavBytes(): Uint8Array {
 	return new Uint8Array(buf);
 }
 
-/** Assemble a multipart/form-data body (single `file` part) for the Whisper probe. */
-function buildWhisperMultipart(wav: Uint8Array, model?: string): { body: ArrayBuffer; contentType: string } {
-	const boundary = '----AzureWhisperConnTest7f3a';
-	const enc = new TextEncoder();
-	const pre = enc.encode(
-		`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="ping.wav"\r\nContent-Type: audio/wav\r\n\r\n`,
-	);
-	const modelPart = model
-		? `\r\n--${boundary}\r\nContent-Disposition: form-data; name="model"\r\n\r\n${model}`
-		: '';
-	const post = enc.encode(`${modelPart}\r\n--${boundary}--\r\n`);
-	const out = new Uint8Array(pre.length + wav.length + post.length);
-	out.set(pre, 0);
-	out.set(wav, pre.length);
-	out.set(post, pre.length + wav.length);
-	return { body: out.buffer, contentType: `multipart/form-data; boundary=${boundary}` };
-}
-
 async function testWhisperSurface(
 	plugin: AIOrganiserPlugin,
 	signal?: AbortSignal,
@@ -319,33 +301,32 @@ async function testWhisperSurface(
 	if (!key) return { surface, ok: false, status: 0, message: 'no key configured', notice };
 	if (signal?.aborted) return { surface, ok: false, status: 0, message: 'could not reach endpoint', notice };
 
-	const model = transcriptionModelFamily(deployment) === 'gpt-transcribe' ? deployment : undefined;
-	const { body, contentType } = buildWhisperMultipart(buildSilentWavBytes(), model);
 	let status = 0;
 	let errorBody = '';
+	let refused = false;
 	try {
-		const res = await requestUrl({
-			url: endpoint,
-			method: 'POST',
-			headers: { 'api-key': key, 'Content-Type': contentType },
-			body,
-			throw: false,
-		});
+		// The same upload real transcription sends, request shape and resend included.
+		const res = await postTranscription(
+			buildSilentWavBytes().buffer as ArrayBuffer, 'ping.wav', 'wav',
+			{ provider: 'azure', apiKey: key, azureEndpoint: endpoint },
+			60000,
+		);
 		status = res.status;
 		if (status !== 200) errorBody = res.text ?? '';
+		refused = refusesTranscriptionRequest(res);
 	} catch {
 		status = 0;
 	}
-	// 200 = transcribed. 400 = the request reached + authenticated + routed to the deployment
-	// but the tiny silent clip was rejected — which still proves endpoint + deployment + key
-	// are valid (the point of a connectivity test). 401/403/404/5xx/0 = genuine failure.
+	// 200 = transcribed. A 400 about the tiny silent clip still proves endpoint + deployment
+	// + key; a 400 refusing the request shape or api-version does not. 401/403/404/5xx/0 = failure.
 	const missing = isModelNotFound(status, errorBody);
-	const ok = !missing && (status === 200 || status === 400);
+	const ok = !missing && !refused && (status === 200 || status === 400);
 	const message =
 		missing ? formatGuidance(getTranslations().guidance['azure-transcription-deployment-missing'])
-			: status === 200 ? 'connected'
-				: status === 400 ? 'connected — endpoint, deployment + key valid'
-					: redactedMessage(status);
+			: refused ? 'the deployment refused the transcription request (400) — check its model and api-version'
+				: status === 200 ? 'connected'
+					: status === 400 ? 'connected — endpoint, deployment + key valid'
+						: redactedMessage(status);
 	return { surface, ok, status, message, notice, target: /\/deployments\/([^/?]+)\//.exec(endpoint)?.[1] };
 }
 

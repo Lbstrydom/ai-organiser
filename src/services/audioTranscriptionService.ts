@@ -218,6 +218,12 @@ interface TranscriptionShape {
     model?: string;
 }
 
+/** A 400 that refuses the request itself, as opposed to the audio in it. */
+export function refusesTranscriptionRequest(response: import('obsidian').RequestUrlResponse): boolean {
+    return rejectsWhisperShape(response) || (response.status === 400
+        && /not supported|unsupported parameter|required parameter|\bmodel\b.{0,40}\brequired\b/i.test(response.text ?? ''));
+}
+
 /** An Azure 400 saying the deployment does not take the Whisper request shape. */
 function rejectsWhisperShape(response: import('obsidian').RequestUrlResponse): boolean {
     return response.status === 400
@@ -228,9 +234,10 @@ function rejectsWhisperShape(response: import('obsidian').RequestUrlResponse): b
  * POST one file to the provider's transcription route. Non-Azure: one Whisper-shaped
  * request. Azure `gpt-*-transcribe` deployments accept only `json` (so no timestamps)
  * and take a `model` field; a deployment with a custom name is asked the Whisper way
- * first and resent in that shape only if Azure refuses it.
+ * first and resent in that shape only if Azure refuses it. `timeoutMs` bounds the whole
+ * operation, so a resend only gets what the first attempt left.
  */
-async function postTranscription(
+export async function postTranscription(
     audio: ArrayBuffer,
     fileName: string,
     extension: string,
@@ -240,7 +247,8 @@ async function postTranscription(
     const endpoint = getWhisperEndpoint(options);
     // Create form data manually for Obsidian's requestUrl
     const boundary = '----FormBoundary' + Math.random().toString(36).substring(2);
-    const send = (url: string, shape: TranscriptionShape = {}) => pacedWhisperRequest(url, {
+    const startedAt = Date.now();
+    const send = (url: string, shape: TranscriptionShape = {}, limitMs = timeoutMs) => pacedWhisperRequest(url, {
         url,
         method: 'POST',
         headers: {
@@ -249,7 +257,7 @@ async function postTranscription(
         },
         body: buildMultipartFormData(audio, fileName, extension, options, boundary, shape),
         throw: false
-    }, timeoutMs);
+    }, limitMs);
 
     if (options.provider !== 'azure') return send(endpoint);
 
@@ -259,7 +267,9 @@ async function postTranscription(
     if (family === 'gpt-transcribe') return send(endpoint, gptShape);
     const response = await send(endpoint);
     if (family === 'whisper' || !rejectsWhisperShape(response)) return response;
-    return send(withTranscribeApiVersion(endpoint), gptShape);
+    const left = timeoutMs === undefined ? undefined : timeoutMs - (Date.now() - startedAt);
+    if (left !== undefined && left <= 0) return response;
+    return send(withTranscribeApiVersion(endpoint), gptShape, left);
 }
 
 /** The failed result for a non-200 transcription response. */
@@ -413,18 +423,13 @@ export async function transcribeAudioFromData(
         // Make the API request with 10 minute timeout
         const timeoutMs = 600000; // 10 minutes
 
-        const timeoutPromise = new Promise<never>((_, reject) => {
-            window.setTimeout(() => reject(new Error('Transcription request timeout (10 minutes)')), timeoutMs);
-        });
-
-        const requestPromise = postTranscription(
+        const response = await postTranscription(
             exactBuffer,
             fileName,
             options.extension ?? 'mp3', // Compressed files are always MP3 unless the caller says otherwise
             effectiveOptions,
+            timeoutMs,
         );
-
-        const response = await Promise.race([requestPromise, timeoutPromise]);
 
         if (response.status !== 200) return transcriptionApiError(response, effectiveOptions);
 
