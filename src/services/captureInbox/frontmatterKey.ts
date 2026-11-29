@@ -139,17 +139,27 @@ function sameOthers(before: Record<string, unknown>, after: Record<string, unkno
     }
 }
 
-/** A key name no note will hold, used to see which line is the property. */
+/** The start of the temporary key names used to see which line is the property. */
 const PROBE = 'aio-status-probe-7f3c';
 
 /**
  * Which line is the root property? Every look-alike line is renamed to its own probe key and the block is parsed once:
  * a line inside a quoted value only changes that value's text, so the one probe that shows up as a key is the property.
  */
-function rootStatusLine(lines: readonly string[], parse: (yamlText: string) => Record<string, unknown> | null): number | null {
-    const probed = parse(lines.map((line, i) => (STATUS_LINE.test(line.replace(/\r?\n$/, '')) ? line.replace(CAPTURE_STATUS_KEY, `${PROBE}-${i}`) : line)).join(''));
-    const found = Object.keys(probed ?? {}).filter((key) => key.startsWith(`${PROBE}-`));
-    return found.length === 1 ? Number(found[0].slice(PROBE.length + 1)) : null;
+function rootStatusLine(lines: readonly string[], own: Record<string, unknown>, parse: (yamlText: string) => Record<string, unknown> | null): number | null {
+    // Names the note does not already use: only the names made here are looked for.
+    let prefix = PROBE;
+    while (Object.keys(own).some((name) => name.startsWith(prefix))) prefix += 'x';
+    const probes = new Map<string, number>();
+    const renamed = lines.map((line, i) => {
+        if (!STATUS_LINE.test(line.replace(/\r?\n$/, ''))) return line;
+        probes.set(`${prefix}-${i}`, i);
+        return line.replace(CAPTURE_STATUS_KEY, `${prefix}-${i}`);
+    });
+    const probed = parse(renamed.join(''));
+    if (!probed) return null;
+    const found = [...probes].filter(([name]) => Object.hasOwn(probed, name));
+    return found.length === 1 ? found[0][1] : null;
 }
 
 /**
@@ -171,7 +181,7 @@ export function setCaptureStatus(text: string, status: string): Result<string> {
     const before = parse(body);
     if (!before || !Object.hasOwn(before, CAPTURE_STATUS_KEY)) return err('capture-status-missing');
     const lines = body.match(/[^\n]*\n|[^\n]+$/g) ?? [];
-    const index = rootStatusLine(lines, parse);
+    const index = rootStatusLine(lines, before, parse);
     if (index === null) return err('capture-status-missing');
     const line = lines[index];
     const bare = line.replace(/\r?\n$/, '');

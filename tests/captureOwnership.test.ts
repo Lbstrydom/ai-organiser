@@ -168,6 +168,13 @@ describe('the status line', () => {
     expect(setCaptureStatus(text, 'processed')).toEqual(ok(text.replace('capture-status: accepted-text\ndescription', 'capture-status: processed\ndescription')));
   });
 
+  it.each(['aio-status-probe-7f3c-custom', 'aio-status-probe-7f3c-999', 'aio-status-probe-7f3c-1'])('is not confused by a property of the person\'s own called %s', (name) => {
+    const text = `---\n${name}: keep\ncapture-status: accepted-text\n---\n`;
+    expect(setCaptureStatus(text, 'processed')).toEqual(ok(text.replace('accepted-text', 'processed')));
+    // and with the status written in a way that is not rewritten, the answer is a refusal, not a throw
+    expect(setCaptureStatus(`---\n${name}: keep\n"capture-status": accepted-text\n---\n`, 'processed').ok).toBe(false);
+  });
+
   it('refuses when there is no such root property, or only text that looks like it', () => {
     expect(setCaptureStatus('---\ndescription: "x\ncapture-status: a\ny"\n---\n', 'processed').ok).toBe(false);
     expect(setCaptureStatus('---\ncapture-status:glued\n---\n', 'processed').ok).toBe(false);
