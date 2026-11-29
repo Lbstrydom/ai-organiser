@@ -258,6 +258,8 @@ export const GUIDANCE_CODES = [
     'polish-unavailable',
     // Translation
     'translation-truncated',
+    // Visual search
+    'azure-foundry-key-missing',
 ] as const;
 
 export type GuidanceCode = (typeof GUIDANCE_CODES)[number];

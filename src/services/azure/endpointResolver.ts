@@ -192,9 +192,10 @@ export function getWhisperEndpoint(settings: EndpointSettings): WhisperEndpoint 
 
 /**
  * Foundry Models IMAGE-embeddings route (Cohere embed-v-4-0 visual lane, Phase 5).
- * Lives on the Foundry resource (`azureAIEndpoint`, services.ai.azure.com) — the SAME
- * resource + key as the Claude surface, NOT the openai endpoint. Model name goes in the
- * BODY (no deployment in the path), so this is routing-mode-independent.
+ * Lives on the Foundry resource (`azureAIEndpoint`, services.ai.azure.com), NOT the
+ * openai endpoint, and takes the Foundry key (`getFoundryApiKey`), never a gateway key.
+ * Model name goes in the BODY (no deployment in the path), so this is
+ * routing-mode-independent.
  * Request shape is the Azure AI inference schema (`{model, input:[{image}], input_type}`),
  * NOT Cohere's native v2 shape — the embedder branches its serializer per backend.
  */

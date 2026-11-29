@@ -39,7 +39,7 @@ export type VisualUnavailableReason =
     | 'missing-key'               // native path with no COHERE_VISUAL secret
     | 'no-deployment'             // azure path with no deployment name
     | 'no-endpoint'               // azure endpoint malformed/missing
-    | 'no-key'                    // azure path with no Foundry key
+    | 'azure-foundry-key-missing' // azure path with no Foundry key (guidance code)
     | 'azure-unsupported-no-byo'; // probe red AND no BYO key
 
 export type VisualBackendSelection =
@@ -87,7 +87,7 @@ export async function selectVisualBackend(plugin: AIOrganiserPlugin, hash: HashF
                 // Azure intent but unusable config — surface the precise gap rather than
                 // silently falling to BYO (the user asked for Azure; D12 clear notices).
                 if (res.reason === 'no-deployment') return { kind: 'unavailable', reason: 'no-deployment' };
-                if (res.reason === 'no-key') return { kind: 'unavailable', reason: 'no-key' };
+                if (res.reason === 'no-key') return { kind: 'unavailable', reason: 'azure-foundry-key-missing' };
                 if (res.reason === 'no-endpoint') return { kind: 'unavailable', reason: 'no-endpoint' };
                 if (res.reason === 'off') return { kind: 'unavailable', reason: 'off' };
                 // 'no-byo-key'/'no-azure-path' fall through to the native check below.

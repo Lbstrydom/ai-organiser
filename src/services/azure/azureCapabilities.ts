@@ -101,8 +101,9 @@ export const AZURE_CAPABILITIES: Readonly<Record<AzureCapabilityId, AzureCapabil
         // Azure CAN serve Cohere embed-v-4-0 (Foundry `/models` routes), but whether the
         // tenant's deployment accepts IMAGE input is probe-gated (DP-2/C3) — the resolver
         // only says where to route; the probe decides azure-vs-byo at the lane level.
-        // Surface is azure-claude because the Foundry `/models` routes live on the SAME
-        // resource + key as the Claude surface (`azureAIEndpoint`, services.ai.azure.com).
+        // Surface is azure-claude because the Foundry `/models` routes live on the Foundry
+        // resource (`azureAIEndpoint`, services.ai.azure.com). The KEY is always the
+        // Foundry key, even when Claude itself is routed through an API gateway.
         support: 'partial',
         surface: 'azure-claude',
         needsDeployment: true,

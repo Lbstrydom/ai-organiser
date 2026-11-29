@@ -492,7 +492,6 @@ export const en: Translations = {
             statusMissingKey: "No Cohere key set. Add a key below, or configure the Azure deployment under AI provider → Azure capabilities.",
             statusNoDeployment: "Enter the Cohere embed v4 deployment name under AI provider → Azure capabilities.",
             statusNoEndpoint: "The Azure AI endpoint is missing or invalid.",
-            statusNoKey: "No Azure API key is configured.",
             statusOff: "The visual embeddings capability is set to off under Azure capabilities.",
             statusAzureUnsupportedNoByo: "The Azure deployment rejected image input. Add a Cohere key below to use the Cohere API instead.",
             statusProbeNeeded: "Azure image support has not been verified yet for the current configuration.",
@@ -4165,7 +4164,8 @@ export const en: Translations = {
         }
     },
     guidance: {
-        "translation-truncated": { message: "The translation was too long for the model to finish, so it was not added.", nextStep: "Split the source into smaller parts and translate each one, or choose a model that allows longer replies. A PDF with selectable text saved in your vault is translated in parts." },
+        "azure-foundry-key-missing": { message: "Visual search calls your Azure AI Foundry resource directly, and no Foundry key is saved.", nextStep: "Paste that resource's key into the Azure API key field under AI provider in settings. An API gateway key does not work there." },
+        "translation-truncated":{ message: "The translation was too long for the model to finish, so it was not added.", nextStep: "Split the source into smaller parts and translate each one, or choose a model that allows longer replies. A PDF with selectable text saved in your vault is translated in parts." },
         "protected-path": { message: "This folder is protected, so AI Organiser did not change it.", nextStep: "To allow changes, remove the folder from protected folders in settings." },
         "output-overlap": { message: "A plugin output folder is inside a folder you chose.", nextStep: "Choose a different output folder in settings first, or protect a different folder." },
         "target-missing": { message: "The note no longer exists.", nextStep: "Open the note again and re-run the command." },
