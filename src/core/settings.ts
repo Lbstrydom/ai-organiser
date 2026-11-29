@@ -586,8 +586,6 @@ export interface AIOrganiserSettings {
     captureRequireMarker: boolean;
     /** Where organised notes may be created ('' = no destination is proposed) */
     captureDestinationRoot: string;
-    /** Subfolder of the output root that originals are moved to after Create note, when the user chooses that */
-    captureArchiveFolder: string;
     /** ISO time of the first confirmed manual run; automatic runs never start before it */
     captureConfirmedAt: string;
     /** Epoch ms: only captures created after this are picked up automatically. Set once, never moved */
@@ -1206,7 +1204,6 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     captureStabilitySeconds: 8,
     captureRequireMarker: false,
     captureDestinationRoot: '',
-    captureArchiveFolder: 'Capture Archive',
     captureConfirmedAt: '',
     captureSince: 0,
     tasksScriptUrl: '',
@@ -1459,10 +1456,6 @@ export function getTranscriptFullPath(settings: AIOrganiserSettings): string {
     return resolveOutputPath(settings, settings.transcriptFolder, 'Transcripts');
 }
 
-export function getCaptureArchiveFullPath(settings: AIOrganiserSettings): string {
-    return resolveOutputPath(settings, settings.captureArchiveFolder, 'Capture Archive');
-}
-
 export function getSketchOutputFullPath(settings: AIOrganiserSettings): string {
     return resolveOutputPath(settings, settings.sketchOutputFolder, 'Sketches');
 }
@@ -1480,7 +1473,7 @@ export const OUTPUT_ROOT_SETTING_KEYS = [
     'minutesOutputFolder', 'exportOutputFolder', 'flashcardFolder', 'chatExportFolder', 'chatRootFolder',
     'presentationOutputFolder', 'canvasOutputFolder', 'webReaderOutputFolder', 'kindleOutputFolder',
     'newsletterOutputFolder', 'notebooklmExportFolder', 'sketchOutputFolder', 'researchOutputFolder',
-    'audioNarrationOutputFolder', 'aiWorkspacePackFolder', 'captureArchiveFolder',
+    'audioNarrationOutputFolder', 'aiWorkspacePackFolder',
 ] as const;
 
 /**
@@ -1497,13 +1490,10 @@ export function getPluginManagedFolders(settings: AIOrganiserSettings): string[]
     if (outputRoot === pluginFolder) {
         return [pluginFolder, ...packs]; // Same root — just exclude pluginFolder
     }
-    // Archived capture originals are plugin output only while the capture inbox is on.
-    const archive = isFeatureEnabled(settings, 'capture-inbox') ? [getCaptureArchiveFullPath(settings)] : [];
 
     // When split, exclude config root + each managed output subfolder
     return [...new Set([
         pluginFolder,
-        ...archive,
         getTranscriptFullPath(settings),
         getTranscriptOutputFullPath(settings),
         getAudioNarrationFullPath(settings),
@@ -1918,7 +1908,6 @@ export function migrateCaptureSettings(old: Record<string, unknown>): void {
     old.captureStabilitySeconds = intIn(old.captureStabilitySeconds, d.captureStabilitySeconds, 2, 120);
     old.captureRequireMarker = old.captureRequireMarker === true;
     old.captureDestinationRoot = typeof old.captureDestinationRoot === 'string' ? old.captureDestinationRoot.trim() : '';
-    old.captureArchiveFolder = (typeof old.captureArchiveFolder === 'string' && old.captureArchiveFolder.trim()) || d.captureArchiveFolder;
     old.captureConfirmedAt = typeof old.captureConfirmedAt === 'string' ? old.captureConfirmedAt : '';
     old.captureSince = typeof old.captureSince === 'number' && Number.isFinite(old.captureSince) && old.captureSince >= 0 ? Math.floor(old.captureSince) : 0;
 }

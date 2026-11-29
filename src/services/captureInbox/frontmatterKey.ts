@@ -105,20 +105,6 @@ export function readCaptureId(text: string): string | null {
     }
 }
 
-/** A frontmatter property that is a string, or null. */
-export function readFrontmatterString(text: string, key: string): string | null {
-    const region = findFrontmatter(text);
-    if (region === null || region === 'unclosed') return null;
-    try {
-        const parsed: unknown = yaml.load(text.slice(region.bodyStart, region.closerStart));
-        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
-        const value = (parsed as Record<string, unknown>)[key];
-        return typeof value === 'string' ? value : null;
-    } catch {
-        return null;
-    }
-}
-
 /** The plugin's own `capture-status` value, or null when the note has none. */
 export function readCaptureStatus(text: string): string | null {
     const region = findFrontmatter(text);

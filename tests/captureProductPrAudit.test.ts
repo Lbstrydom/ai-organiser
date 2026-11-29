@@ -7,7 +7,6 @@ import { planSources, userText, type TextFirstInput } from '../src/services/capt
 import { spokenTasks, taskTexts } from '../src/services/captureInbox/spokenTasks';
 import { applyAccept, computeFingerprint, type BlockContent } from '../src/services/captureInbox/enrichmentBlock';
 import { createOrganisedNote, acceptCapture, type JournalAccess, type WriterDeps, type WriterPort } from '../src/services/captureInbox/captureWriter';
-import { archiveOriginals, unsweptTaskCount, type ArchiveDeps, type ArchivePort } from '../src/services/captureInbox/captureArchive';
 import { getEntry, isPlainCapture, upsertEntry } from '../src/services/captureInbox/captureJournal';
 import { ok, err } from '../src/core/result';
 import { emptyJournal, type CaptureConfig, type CaptureEntry, type CaptureJournal } from '../src/services/captureInbox/captureTypes';
@@ -22,29 +21,23 @@ const policy: SweepPolicy = { excludedFolders: [], excludedTags: [], excludedPro
 
 function setup() {
   const files = new Map<string, string>();
-  const state = { saveFails: (_call: number) => false, calls: 0, moves: [] as string[] };
+  const state = { saveFails: (_call: number) => false, calls: 0 };
   let journal: CaptureJournal = emptyJournal();
   // Like the real store: the in-memory journal stands, a failed save is an error only for a durable write.
   const access: JournalAccess = {
     get: () => journal,
     mutate: async (fn, opts) => { journal = fn(journal); const failed = state.saveFails(++state.calls); return failed && opts?.durable ? err('capture-journal-unsaved') : ok(journal); },
   };
-  const port: WriterPort & ArchivePort = {
+  const port: WriterPort = {
     readNote: async (p) => files.get(p) ?? null,
     editNote: async (p, _b, recompute) => { const r = recompute(files.get(p) ?? ''); if (!r.ok) return err(r.error); files.set(p, r.value.content); return ok(undefined); },
     createNote: async (p, c) => { files.set(p, c); return ok(p); },
-    pathExists: (p) => files.has(p), exists: (p) => files.has(p), folderExists: () => true,
+    pathExists: (p) => files.has(p), folderExists: () => true,
     fileSize: async (p) => files.get(p)?.length ?? null, fileDigest: async () => 'd',
     findNoteByFrontmatter: (k, v) => [...files].find(([, t]) => t.includes(`${k}: ${JSON.stringify(v)}`))?.[0] ?? null,
-    findOrganisedNote: () => null,
-    digestOf: async (p) => (files.has(p) ? `d:${files.get(p)}` : null),
-    ensureFolder: async () => ok(undefined),
-    move: async (from, to) => { files.set(to, files.get(from)!); files.delete(from); state.moves.push(from); return ok(undefined); },
-    referrersOf: async () => [], blocked: () => false, waitUntilIndexed: async () => true,
   };
   const writer: WriterDeps = { port, journal: access, config: () => config, policy: () => policy, isSwept: async () => false, protectedFolders: () => [], outputRoots: () => [], now: () => 1 };
-  const archive: ArchiveDeps = { port, journal: access, config: () => config, archiveFolder: () => 'Out/Archive', protectedFolders: () => [], now: () => 2 };
-  return { files, state, writer, archive, get journal() { return journal; }, set(j: CaptureJournal) { journal = j; } };
+  return { files, state, writer, get journal() { return journal; }, set(j: CaptureJournal) { journal = j; } };
 }
 
 const PLAIN = 'Inbox/Idea.md';
@@ -82,71 +75,6 @@ describe('a journal that cannot be saved is never reported as success', () => {
     expect([...s.files.keys()]).toEqual([PLAIN]);
   });
 
-  it.each([2, 3, 4, 5, 6])('archive: save number %i failing stops it, and a later run finishes', async (failing) => {
-    const s = setup();
-    await seed(s, { state: 'organised', organise: { targetPath: 'Areas/Idea.md', createdPath: 'Areas/Idea.md' }, attachments: [{ path: 'Inbox/a.m4a', size: 1, kind: 'audio' }] });
-    s.files.set('Areas/Idea.md', NEW);
-    s.files.set('Inbox/a.m4a', 'a');
-    s.state.saveFails = (n) => n === failing;
-    expect((await archiveOriginals(s.archive, PLAIN)).ok).toBe(false);
-    s.state.saveFails = () => false;
-    expect((await archiveOriginals(s.archive, getEntry(s.journal, PLAIN) ? PLAIN : 'Out/Archive/Idea.md')).ok).toBe(true);
-    expect([...s.files.keys()].filter((p) => p.startsWith('Inbox/'))).toEqual([]);
-    expect(s.state.moves).toEqual(['Inbox/a.m4a', PLAIN]);
-  });
-});
-
-describe('the archive judges what it moves', () => {
-  const organised = { state: 'organised' as const, organise: { targetPath: 'Areas/Idea.md', createdPath: 'Areas/Idea.md' } };
-
-  it('moves nothing when the original is gone', async () => {
-    const s = setup();
-    await seed(s, { ...organised, attachments: [{ path: 'Inbox/a.m4a', size: 1, kind: 'audio' }] });
-    s.files.set('Areas/Idea.md', NEW);
-    s.files.set('Inbox/a.m4a', 'a');
-    s.files.delete(PLAIN);
-    expect(await archiveOriginals(s.archive, PLAIN)).toEqual(err('capture-changed'));
-    expect(s.state.moves).toEqual([]);
-    expect(getEntry(s.journal, PLAIN)!.archivedAt).toBeUndefined();
-  });
-
-  it('leaves anything that is not audio or an image', async () => {
-    const s = setup();
-    await seed(s, { ...organised, attachments: [{ path: 'Inbox/brief.pdf', size: 1, kind: 'other' as never }] });
-    s.files.set('Areas/Idea.md', NEW);
-    s.files.set('Inbox/brief.pdf', 'p');
-    await archiveOriginals(s.archive, PLAIN);
-    expect(s.state.moves).toEqual([PLAIN]);
-  });
-
-  it('never takes somebody else\'s file at the planned destination for the moved one', async () => {
-    const s = setup();
-    await seed(s, { ...organised, archive: { moves: [{ from: PLAIN, to: 'Out/Archive/Idea.md', digest: 'd:An idea of mine\n' }] } });
-    s.files.set('Areas/Idea.md', NEW);
-    s.files.delete(PLAIN);
-    s.files.set('Out/Archive/Idea.md', 'unrelated');
-    expect(await archiveOriginals(s.archive, PLAIN)).toEqual(err('capture-changed'));
-    expect(getEntry(s.journal, PLAIN)!.archivedAt).toBeUndefined();
-  });
-
-  it('keeps media that gains another link between the plan and the move', async () => {
-    const s = setup();
-    await seed(s, { ...organised, attachments: [{ path: 'Inbox/a.m4a', size: 1, kind: 'audio' }] });
-    s.files.set('Areas/Idea.md', NEW);
-    s.files.set('Inbox/a.m4a', 'a');
-    let asked = 0;
-    s.archive.port.referrersOf = async (p) => (p === 'Inbox/a.m4a' && ++asked > 1 ? ['Areas/Other.md'] : []);
-    expect(await archiveOriginals(s.archive, PLAIN)).toMatchObject(ok({ kept: ['Inbox/a.m4a'] }));
-    expect(s.state.moves).toEqual([PLAIN]);
-  });
-
-  it('a note that cannot be checked for tasks is unknown, not zero', async () => {
-    const s = setup();
-    await seed(s, organised);
-    const base = { sweepOn: () => true, isSwept: async () => false };
-    expect((await unsweptTaskCount({ ...base, readNote: async () => null }, s.journal, PLAIN)).ok).toBe(false);
-    expect((await unsweptTaskCount({ ...base, readNote: async () => { throw new Error('x'); } }, s.journal, PLAIN)).ok).toBe(false);
-  });
 });
 
 describe('tasks and plugin regions are read as Markdown', () => {
@@ -159,12 +87,12 @@ describe('tasks and plugin regions are read as Markdown', () => {
 
   it('a ticked checkbox is never heard as an open task', () => {
     expect(spokenTasks('- [x] Task: send invoice\n1. [X] remind me to pay\n- [/] to do: half')).toEqual([]);
-    expect(spokenTasks('- [ ] Task: send invoice')).toEqual(['Send invoice']);
+    expect(spokenTasks('- [ ] Task: send invoice').map((x) => x.text)).toEqual(['Task: send invoice']);
   });
 
   it('never cuts a task short or drops one', () => {
     const long = `Task: ${'word '.repeat(100)}before Friday.`;
-    expect(spokenTasks(long)[0].endsWith('before Friday')).toBe(true);
+    expect(spokenTasks(long)[0].text.endsWith('before Friday.')).toBe(true);
     expect(spokenTasks(Array.from({ length: 30 }, (_, i) => `- [ ] item ${i}`).join('\n'))).toHaveLength(30);
   });
 
@@ -200,8 +128,8 @@ describe('tasks and plugin regions are read as Markdown', () => {
 
 describe('findings of the pre-push audit', () => {
   it('an abbreviation does not cut a task short', () => {
-    expect(spokenTasks('Remind me to email Dr. Smith tomorrow. Task: ask J. Doe about e.g. the roof. Task: pay.')).toEqual([
-      'Email Dr. Smith tomorrow', 'Ask J. Doe about e.g. the roof', 'Pay',
+    expect(spokenTasks('Remind me to email Dr. Smith tomorrow. Task: ask J. Doe about e.g. the roof. Task: pay.').map((x) => x.text)).toEqual([
+      'Remind me to email Dr. Smith tomorrow.', 'Task: ask J. Doe about e.g. the roof.', 'Task: pay.',
     ]);
   });
 
@@ -215,14 +143,6 @@ describe('findings of the pre-push audit', () => {
     const content: BlockContent = { machineText: 'x', proposal: { title: 't', tags: [], folder: null }, source: 'mixed', tasks: taskTexts(['Call #support about [[Roof]] ![[a.png]]']) };
     const r = applyAccept('- [ ] Call #support about [[Roof]] ![[a.png]]\n', 'u', content);
     expect(r.ok && r.value.text).not.toContain('capture-tasks');
-  });
-
-  it('only the note that carries this capture counts as the new note', async () => {
-    const s = setup();
-    await seed(s, { state: 'organised', organise: { targetPath: 'Areas/Idea.md', createdPath: 'Areas/Idea.md' } });
-    s.files.set('Areas/Idea.md', 'somebody else\'s note');
-    expect(await archiveOriginals(s.archive, PLAIN)).toEqual(err('capture-changed'));
-    expect(s.state.moves).toEqual([]);
   });
 
   it('a replayed Accept refuses damaged task markers', () => {

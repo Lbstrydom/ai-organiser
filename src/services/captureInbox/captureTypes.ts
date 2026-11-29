@@ -93,7 +93,7 @@ export interface CaptureEntry {
     /** The text the user wrote in the note, as typed (held for the review preview, at most MAX_HELD_CHARS; the organised note copies the live note) */
     noteText?: string;
     proposal?: CaptureProposal;
-    /** The spoken tasks as accepted (set only for a capture with audio): written below the block, and into the new note */
+    /** The tasks found in machine text, as accepted: written below the block, listed as plain bullets in the new note */
     tasks?: string[];
     inserted?: InsertedSpans;
     /** The attachments this capture was judged with (path, size, kind) */
@@ -118,10 +118,6 @@ export interface CaptureEntry {
     processedAt?: number;
     /** A plain note organised without Accept: nothing was written to the original, so it has no `capture-status` */
     unwritten?: boolean;
-    /** The move of the originals to the archive, journalled before the first file moves so it can be finished after a crash */
-    archive?: { moves: { from: string; to: string; /** sha256 of the file just before it moved */ digest?: string }[] };
-    /** The originals left the inbox: when */
-    archivedAt?: number;
     createdAt: number;
     updatedAt: number;
 }
@@ -211,9 +207,6 @@ export const CAPTURE_ERROR_CODES = [
     'capture-journal-corrupt',
     CAPTURE_TAGGING_FAILED,
     'capture-destination-invalid',
-    'capture-archive-refused',
-    'capture-archive-not-ready',
-    'capture-archive-failed',
 ] as const;
 export type CaptureErrorCode = (typeof CAPTURE_ERROR_CODES)[number];
 

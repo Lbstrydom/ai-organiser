@@ -53,9 +53,9 @@ export function isPlainCapture(entry: CaptureEntry): boolean {
     return entry.hasNote !== false && entry.source === 'note-text' && (entry.attachments?.length ?? 0) === 0 && !entry.unsupported?.length && !entry.text?.trim();
 }
 
-/** Machine text that came (at least in part) from audio: spoken tasks are looked for in it. */
-export function hasSpokenText(entry: CaptureEntry): boolean {
-    return !!entry.text?.trim() && !!entry.attachments?.some((a) => a.kind === 'audio');
+/** Text a machine made (a transcript or digitised text): tasks are looked for in it, never in typed text. */
+export function hasMachineText(entry: CaptureEntry): boolean {
+    return !!entry.text?.trim();
 }
 
 export function removeEntry(journal: CaptureJournal, id: string): CaptureJournal {
@@ -188,7 +188,7 @@ export function pruneFinished(journal: CaptureJournal, now: number, keep = KEEP_
     let next = journal;
     let spare = KEEP_UNMARKED;
     for (const e of done.slice(keep)) {
-        if (e.processedAt === undefined && e.archivedAt === undefined && spare > 0) {
+        if (e.processedAt === undefined && spare > 0) {
             spare--;
             continue;
         }

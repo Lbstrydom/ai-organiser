@@ -25,9 +25,7 @@ import { plural } from '../utils/plural';
 import { buildCaptureFolderContext } from '../services/captureInbox/captureClassify';
 import { captureBlocker, captureSetupConfirmed, remapSharedScope } from '../services/captureInbox/captureConfig';
 import { getCaptureController, setCaptureController, type CaptureController } from '../services/captureInbox/captureController';
-import { archiveOriginals, unsweptTaskCount } from '../services/captureInbox/captureArchive';
-import { buildArchiveDeps, buildRuntimeDeps } from '../services/captureInbox/captureDepsFactory';
-import { getCaptureArchiveFullPath } from '../core/settings';
+import { buildRuntimeDeps } from '../services/captureInbox/captureDepsFactory';
 import { CaptureJournalStore } from '../services/captureInbox/captureJournalStore';
 import { processAgain, retryCapture } from '../services/captureInbox/captureProcessor';
 import { CaptureRuntime } from '../services/captureInbox/captureRuntime';
@@ -172,26 +170,6 @@ function makeController(plugin: AIOrganiserPlugin, store: CaptureJournalStore, r
             if (res.ok) return res.value;
             guidance(plugin, res.error);
             return null;
-        },
-
-        async archive(id) {
-            const res = await archiveOriginals(buildArchiveDeps(plugin, store), id);
-            if (!res.ok) { guidance(plugin, res.error); return null; }
-            const { moved, kept } = res.value;
-            if (moved.length > 0) new Notice(plural(t.archivedNotice, moved.length).replace('{count}', String(moved.length)).replace('{folder}', controller.archiveFolder()), 6000);
-            if (kept.length > 0) new Notice(plural(t.archiveKeptNotice, kept.length).replace('{files}', kept.join(', ')), 10000);
-            return res.value.id;
-        },
-
-        archiveFolder() { return getCaptureArchiveFullPath(plugin.settings); },
-
-        async pendingTasks(id) {
-            const res = await unsweptTaskCount({
-                sweepOn: () => isFeatureEnabled(plugin.settings, 'inbox-sweep'),
-                isSwept: (path, text) => deps.writer.isSwept(path, text),
-                readNote: (path) => deps.writer.port.readNote(path),
-            }, store.get(), id);
-            return res.ok ? res.value : null;
         },
 
         async markProcessed(id) {

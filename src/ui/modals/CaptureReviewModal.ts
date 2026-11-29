@@ -3,7 +3,7 @@
  *   1. Add suggestions - one labelled section and two properties in the original (nothing else).
  *   2. Create note     - a NEW note in a folder you pick, with a link back.
  *   3. Run sweep       - the existing inbox sweep, with its own confirmation and review.
- *   4. Inbox           - move the originals to the archive (offered with Create note, ticked), or mark them processed.
+ *   4. Inbox           - mark the capture processed. The original is never moved or deleted.
  * Machine text (a transcript or text read from an image) must be accepted before 2 and 3 are offered:
  * recognition errors are seen first. A note with no audio and no image has nothing to check: Create note is
  * offered at once and writes nothing into it. There is no task extraction here; the sweep owns tasks.
@@ -11,11 +11,10 @@
 import { App, ButtonComponent, Modal, Notice } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import type { CaptureController } from '../../services/captureInbox/captureController';
-import { getEntry, hasSpokenText, isPlainCapture, suggestionOf } from '../../services/captureInbox/captureJournal';
+import { getEntry, isPlainCapture, suggestionOf } from '../../services/captureInbox/captureJournal';
 import { spokenTasks } from '../../services/captureInbox/spokenTasks';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { listen } from '../utils/domUtils';
-import { logger } from '../../utils/logger';
 import { plural } from '../../utils/plural';
 import { endSentence } from '../../services/captureInbox/providerErrorText';
 import { CAPTURE_TAGGING_FAILED, type CaptureEntry, type CaptureProposal } from '../../services/captureInbox/captureTypes';
@@ -27,17 +26,9 @@ export class CaptureReviewModal extends Modal {
     private edits: { text: string | null; tasks: string | null; title: string | null; tags: string | null; folder: string | null | undefined } = { text: null, tasks: null, title: null, tags: null, folder: undefined };
     private unsubscribe: (() => void) | null = null;
     private busy = false;
-    /** "Move originals to the archive", offered with Create note. null = untouched: ticked, unless the sweep still has tasks to read */
-    private archiveChoice: boolean | null = null;
-    /** Open tasks the sweep has not processed, as last counted; null = the note could not be checked */
-    private pending: number | null = 0;
-    /** The capture's own id: the journal id is a path, which moving to the archive changes */
-    private uid: string | null = null;
-    private id: string;
 
-    constructor(app: App, private readonly plugin: AIOrganiserPlugin, private readonly ctl: CaptureController, id: string) {
+    constructor(app: App, private readonly plugin: AIOrganiserPlugin, private readonly ctl: CaptureController, private readonly id: string) {
         super(app);
-        this.id = id;
     }
 
     onOpen(): void {
@@ -48,18 +39,7 @@ export class CaptureReviewModal extends Modal {
     }
 
     private entry(): CaptureEntry | undefined {
-        const journal = this.ctl.store.get();
-        const found = getEntry(journal, this.id) ?? (this.uid ? Object.values(journal.entries).find((e) => e.uid === this.uid) : undefined);
-        if (found) {
-            this.id = found.id;
-            this.uid = found.uid ?? null;
-        }
-        return found;
-    }
-
-    private async moveOriginals(): Promise<void> {
-        const moved = await this.ctl.archive(this.id);
-        if (moved) this.id = moved;
+        return getEntry(this.ctl.store.get(), this.id);
     }
 
     private run(work: () => Promise<unknown>): void {
@@ -123,14 +103,14 @@ export class CaptureReviewModal extends Modal {
             else this.cleanups.push(listen(machine, 'input', () => {
                 this.edits.text = machine?.value ?? null;
                 // The task list follows the transcript until the list itself is edited.
-                if (taskArea && this.edits.tasks === null) taskArea.value = spokenTasks(machine?.value ?? '').join('\n');
+                if (taskArea && this.edits.tasks === null) taskArea.value = spokenTasks(machine?.value ?? '').map((x) => x.text).join('\n');
             }));
         }
         let taskArea: HTMLTextAreaElement | null = null;
-        if (hasSpokenText(entry) && (!accepted || entry.tasks !== undefined)) {
+        if (hasMachineText && (!accepted || entry.tasks !== undefined)) {
             contentEl.createEl('label', { text: t.tasksLabel, attr: { for: 'ai-organiser-capture-tasks' } });
             taskArea = contentEl.createEl('textarea', { cls: 'ai-organiser-capture-text', attr: { id: 'ai-organiser-capture-tasks', rows: '3' } });
-            taskArea.value = accepted ? (entry.tasks ?? []).join('\n') : this.edits.tasks ?? spokenTasks(this.edits.text ?? entry.text ?? '').join('\n');
+            taskArea.value = accepted ? (entry.tasks ?? []).join('\n') : this.edits.tasks ?? spokenTasks(this.edits.text ?? entry.text ?? '').map((x) => x.text).join('\n');
             if (accepted) taskArea.readOnly = true;
             else this.cleanups.push(listen(taskArea, 'input', () => { this.edits.tasks = taskArea?.value ?? null; }));
             contentEl.createDiv({ cls: 'ai-organiser-capture-reason', text: t.tasksExplain });
@@ -189,22 +169,9 @@ export class CaptureReviewModal extends Modal {
         this.cleanups.push(listen(select, 'change', () => { this.edits.folder = select.value === '' ? null : select.value; }));
         const createBtn = this.button(contentEl, t.createNote.replace('{folder}', currentFolder ?? '…'), () => this.run(async () => {
             const path = await this.ctl.organise(this.id, { title: this.edits.title ?? undefined, tags: this.edits.tags === null ? undefined : parseTags(this.edits.tags), folder: folderNow() });
-            if (!path) return;
-            new Notice(t.organisedNotice.replace('{path}', path), 5000);
-            // Untouched, the box means "yes" only while no task would be taken from the sweep: counted again here, so a quick click is safe.
-            if (this.archiveChoice ?? ((await this.ctl.pendingTasks(this.id)) === 0)) await this.moveOriginals();
+            if (path) new Notice(t.organisedNotice.replace('{path}', path), 5000);
         }), plain);
         contentEl.createDiv({ cls: 'ai-organiser-capture-reason', text: t.createExplain });
-        const archiveExplain = t.archiveExplain.replace('{folder}', this.ctl.archiveFolder());
-        if (entry.state !== 'organised') {
-            const row = contentEl.createEl('label', { cls: 'ai-organiser-capture-checkrow', attr: { for: 'ai-organiser-capture-archive' } });
-            const box = row.createEl('input', { type: 'checkbox', attr: { id: 'ai-organiser-capture-archive' } });
-            box.checked = this.archiveChoice ?? this.pending === 0;
-            row.createSpan({ text: t.archiveToggle });
-            this.cleanups.push(listen(box, 'change', () => { this.archiveChoice = box.checked; }));
-            contentEl.createDiv({ cls: 'ai-organiser-capture-reason', text: archiveExplain });
-            this.warnPendingTasks(contentEl, t.archiveTasksWarning, () => { box.checked = this.archiveChoice ?? this.pending === 0; });
-        }
         const noFolderNote = contentEl.createDiv({ cls: 'ai-organiser-capture-reason', text: t.noFolderToCreate });
         // Nothing can be created without a folder: say so instead of failing after the click.
         const syncCreate = (): void => {
@@ -241,49 +208,25 @@ export class CaptureReviewModal extends Modal {
             }
         }
 
-        // 4. Inbox: nothing is deleted. After Create note the originals may move to the archive; before that, or instead,
-        // the user may mark the capture processed (previewed, undoable). A note nothing was written to only leaves the queue.
+        // 4. Inbox: the original is never moved or deleted; the user may mark it processed (previewed, undoable). A note
+        // nothing was written to only leaves the queue.
         if (accepted) {
             contentEl.createEl('h3', { text: t.reviewHeadingInbox });
-            if (entry.archivedAt !== undefined) {
-                contentEl.createEl('p', { text: t.archivedLine });
+            const unwritten = !!entry.unwritten;
+            if (entry.processedAt !== undefined) {
+                contentEl.createEl('p', { text: unwritten ? t.dequeuedLine : t.processedLine });
+                this.button(contentEl, unwritten ? t.dequeueUndo : t.undoProcessed, () => this.run(async () => {
+                    if ((await this.ctl.unmarkProcessed(this.id)) && !unwritten) new Notice(t.unmarkedNotice, 4000);
+                }));
             } else {
-                if (entry.state === 'organised') {
-                    contentEl.createEl('p', { text: archiveExplain });
-                    this.warnPendingTasks(contentEl, t.archiveTasksWarningNow);
-                    this.button(contentEl, t.archiveNow, () => this.run(() => this.moveOriginals()));
-                }
-                const unwritten = !!entry.unwritten;
-                if (entry.processedAt !== undefined) {
-                    contentEl.createEl('p', { text: unwritten ? t.dequeuedLine : t.processedLine });
-                    this.button(contentEl, unwritten ? t.dequeueUndo : t.undoProcessed, () => this.run(async () => {
-                        if ((await this.ctl.unmarkProcessed(this.id)) && !unwritten) new Notice(t.unmarkedNotice, 4000);
-                    }));
-                } else {
-                    contentEl.createEl('p', { text: unwritten ? t.dequeueExplain : t.inboxExplain });
-                    this.button(contentEl, unwritten ? t.dequeue : t.markProcessed, () => this.run(async () => {
-                        if (await this.ctl.markProcessed(this.id)) new Notice(unwritten ? t.dequeuedNotice : t.markedProcessedNotice, 4000);
-                    }));
-                }
+                contentEl.createEl('p', { text: unwritten ? t.dequeueExplain : t.inboxExplain });
+                this.button(contentEl, unwritten ? t.dequeue : t.markProcessed, () => this.run(async () => {
+                    if (await this.ctl.markProcessed(this.id)) new Notice(unwritten ? t.dequeuedNotice : t.markedProcessedNotice, 4000);
+                }));
             }
         }
 
         this.footer(contentEl, !accepted);
-    }
-
-    /** A plain warning, filled in once the note has been read, when archiving would take open tasks out of the sweep. */
-    private warnPendingTasks(parent: HTMLElement, text: string, onCount?: () => void): void {
-        const warning = parent.createDiv({ cls: 'ai-organiser-capture-warning', attr: { role: 'status' } });
-        const show = (): void => {
-            const n = this.pending;
-            warning.setText(n === null ? this.plugin.t.captureInbox.archiveTasksUnknown : n > 0 ? plural(text, n, 'count') : '');
-            onCount?.();
-        };
-        show();
-        // A count that fails is unknown, never "none".
-        void this.ctl.pendingTasks(this.id)
-            .catch((e: unknown) => { logger.warn('CaptureInbox', 'Could not count open tasks', e); return null; })
-            .then((n) => { this.pending = n; show(); });
     }
 
     private proposal(entry: CaptureEntry): CaptureProposal {

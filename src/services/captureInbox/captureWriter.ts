@@ -13,7 +13,7 @@
  *
  * This file touches the original by insertion only, and only after the user accepted (the block, two keys and, for a
  * spoken capture, its task lines below the block); the one later change it makes is the value of the status line the
- * plugin itself inserted, and only when the user chooses it. Moving originals is captureArchive's.
+ * plugin itself inserted, and only when the user chooses it. Nothing here moves a file.
  */
 import { TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
@@ -23,7 +23,7 @@ import { logger } from '../../utils/logger';
 import { applyNoteEdit } from '../noteEdit/applyNoteEdit';
 import { sha256Hex } from '../attachmentDuplicateService';
 import { exclusionReason, type SweepPolicy } from '../inboxSweep/sweepGuard';
-import { addAlias, bump, bumpBucket, finish, getEntry, hasSpokenText, isPlainCapture, pruneFinished, rekey, suggestionOf, upsertEntry } from './captureJournal';
+import { addAlias, bump, bumpBucket, finish, getEntry, hasMachineText, isPlainCapture, pruneFinished, rekey, suggestionOf, upsertEntry } from './captureJournal';
 import { rowTitle } from './captureQueueModel';
 import {
     applyAccept,
@@ -91,7 +91,7 @@ const uidOf = (entry: CaptureEntry): string => entry.uid ?? entry.id;
 /** One action at a time per capture: a double click or an overlapping recovery must not race the write. */
 const inFlight = new Set<string>();
 
-export async function exclusive<T>(id: string, busy: T, work: () => Promise<T>, failed: T = busy): Promise<T> {
+async function exclusive<T>(id: string, busy: T, work: () => Promise<T>, failed: T = busy): Promise<T> {
     if (inFlight.has(id)) return busy;
     inFlight.add(id);
     try {
@@ -142,7 +142,7 @@ async function acceptLocked(deps: WriterDeps, id: string, edits: AcceptEdits, op
     const machineText = (edits.machineText ?? entry.text ?? '').slice(0, 60_000);
     const offered = suggestionOf(entry) ?? { title: '', tags: [], folder: null };
     const proposal = edits.proposal ?? offered;
-    const heard = hasSpokenText(entry) ? spokenTasks(machineText) : undefined;
+    const heard = hasMachineText(entry) ? spokenTasks(machineText).map((t) => t.text) : undefined;
     const tasks = heard === undefined ? undefined : taskTexts(edits.tasks ?? entry.tasks ?? heard);
     const content: BlockContent = { machineText, proposal, source: entry.source ?? 'note-text', tasks };
     const edited = !!entry.edited || machineText !== (entry.text ?? '') || JSON.stringify(proposal) !== JSON.stringify(offered)
@@ -292,17 +292,17 @@ function yamlList(items: readonly string[]): string {
 const basenameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
 
 /**
- * The text of the organised note: what the user wrote, the accepted machine text, then the task lines as the capture
- * note holds them now. Where tasks are listed, the same open boxes inside the machine text are escaped, so each task
- * is in the note once.
+ * The text of the organised note: what the user wrote, the accepted machine text, then the tasks as PLAIN bullets with
+ * a link to the note that tracks them. No machine-made open box is ever in it, so it can never offer a task twice.
  */
-export function organisedBody(entry: CaptureEntry, liveNote?: string, taskLines: readonly string[] = []): string {
+export function organisedBody(entry: CaptureEntry, liveNote?: string, tasks?: { lines: readonly string[]; trackedIn: string }): string {
     // The user's text is copied from the note itself as it is NOW (the held copy is only the review preview: it is cut at the held limit and an older build stored it stripped).
     const mine = liveNote !== undefined ? userText(liveNote, basenameOf(entry.id)) : entry.noteText;
     // The user's text is joined as it is; only the machine text is tidied.
-    if (entry.tasks === undefined) return [mine, entry.text?.trim()].filter((p): p is string => !!p).join('\n\n');
     const machine = entry.text?.trim().replace(/^(\s*(?:[-*+]|\d+[.)])\s+)\[ \]/gm, '$1\\[ ]');
-    return [mine, machine, taskLines.join('\n')].filter((p): p is string => !!p).join('\n\n');
+    const bullets = (tasks?.lines ?? []).map((l) => l.replace(/^(\s*(?:[-*+]|\d+[.)])\s+)\[[^\]]?\]\s*/, '$1'));
+    const tracked = tasks && bullets.length > 0 ? [...bullets, `Tasks tracked in [[${tasks.trackedIn}]]`].join('\n') : '';
+    return [mine, machine, tracked].filter((p): p is string => !!p).join('\n\n');
 }
 
 /**
@@ -366,7 +366,7 @@ async function organiseLocked(deps: WriterDeps, id: string, edits: OrganiseEdits
         ...(tags.length > 0 ? [`tags: ${yamlList(tags)}`] : []),
         '---',
         '',
-        organisedBody(entry, entry.hasNote === false ? undefined : sourceText, taskLines.value),
+        organisedBody(entry, entry.hasNote === false ? undefined : sourceText, { lines: taskLines.value, trackedIn: source }),
         '',
         `Source: [[${source}]]`,
         '',

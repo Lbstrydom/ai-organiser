@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /**
- * The capture review window: Create note for a plain note, its label, and "Move originals to the archive".
+ * The capture review window: Create note for a plain note, its label.
  */
 import { describe, it, expect, vi, beforeAll } from 'vitest';
 
@@ -42,20 +42,19 @@ const base: CaptureEntry = {
 	hasNote: true, source: 'note-text', noteText: 'An idea', attachments: [], proposal: { title: 'Idea', tags: [], folder: 'Areas' },
 };
 
-function open(entry: CaptureEntry, pending = 0) {
+function open(entry: CaptureEntry) {
 	const journal = upsertEntry(emptyJournal(), entry);
 	const ctl = {
 		store: { get: () => journal, subscribe: () => () => undefined },
 		folderOptions: () => ['Areas'], sweepAvailable: () => false, sweepFeatureOn: () => false,
-		organise: vi.fn(async () => 'Areas/Idea.md'), archive: vi.fn(async () => 'Archive/Idea.md'),
-		accept: vi.fn(async () => true), openNote: vi.fn(), archiveFolder: () => 'Archive', pendingTasks: vi.fn(async () => pending),
+		organise: vi.fn(async () => 'Areas/Idea.md'),
+		accept: vi.fn(async () => true), openNote: vi.fn(),
 	};
 	const modal = new CaptureReviewModal({} as never, plugin, ctl as never, entry.id);
 	modal.open();
 	const el = (modal as unknown as { contentEl: HTMLElement }).contentEl;
 	const button = (text: string) => Array.from(el.querySelectorAll('button')).find((b) => b.textContent === text);
-	const archiveBox = () => el.querySelector<HTMLInputElement>('#ai-organiser-capture-archive');
-	return { el, ctl, button, archiveBox };
+	return { el, ctl, button };
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -78,47 +77,10 @@ describe('Create note in the review window', () => {
 		expect(el.textContent).toContain(t.needsAcceptFirst);
 	});
 
-	it('offers the archive move, ticked, and runs it after the note is created', async () => {
-		const { button, archiveBox, ctl } = open(base);
-		expect(archiveBox()!.checked).toBe(true);
-		button(createLabel)!.click();
-		await settle();
-		expect(ctl.organise).toHaveBeenCalledOnce();
-		expect(ctl.archive).toHaveBeenCalledWith('Inbox/Idea.md');
-	});
-
-	it('unticked: only creates the note', async () => {
-		const { button, archiveBox, ctl } = open(base);
-		const box = archiveBox()!;
-		box.checked = false;
-		box.dispatchEvent(new Event('change'));
-		button(createLabel)!.click();
-		await settle();
-		expect(ctl.organise).toHaveBeenCalledOnce();
-		expect(ctl.archive).not.toHaveBeenCalled();
-	});
-
-	it('does not move anything when the note was not created', async () => {
-		const { button, ctl } = open(base);
-		ctl.organise.mockResolvedValueOnce(null as never);
-		button(createLabel)!.click();
-		await settle();
-		expect(ctl.archive).not.toHaveBeenCalled();
-	});
-
-	it('offers the move again on an organised capture whose originals are still in the inbox', async () => {
-		const { button, ctl, archiveBox } = open({ ...base, state: 'organised', unwritten: true, organise: { targetPath: 'Areas/Idea.md', createdPath: 'Areas/Idea.md' } });
-		expect(archiveBox()).toBeNull();
-		button(t.archiveNow)!.click();
-		await settle();
-		expect(ctl.archive).toHaveBeenCalledWith('Inbox/Idea.md');
-	});
-
-	it('says so once they are archived, and offers nothing more', () => {
-		const { button, el } = open({ ...base, state: 'organised', unwritten: true, archivedAt: 5, organise: { targetPath: 'Areas/Idea.md', createdPath: 'Areas/Idea.md' } });
-		expect(el.textContent).toContain(t.archivedLine);
-		expect(button(t.archiveNow)).toBeUndefined();
-		expect(button(t.markProcessed)).toBeUndefined();
+	it('offers no way to move the original', () => {
+		const { el } = open({ ...base, state: 'organised', unwritten: true, organise: { targetPath: 'Areas/Idea.md', createdPath: 'Areas/Idea.md' } });
+		expect(el.querySelector('input[type="checkbox"]')).toBeNull();
+		expect(el.textContent).not.toMatch(/archive/i);
 	});
 });
 
@@ -131,7 +93,7 @@ describe('spoken tasks in the review window', () => {
 
 	it('lists what was found, editable, and Accept writes the edited list', async () => {
 		const { el, button, ctl } = open(spoken);
-		expect(area(el)!.value).toBe('Call the plumber');
+		expect(area(el)!.value).toBe('Task: call the plumber.');
 		area(el)!.value = 'Ring the plumber\nBuy tape';
 		area(el)!.dispatchEvent(new Event('input'));
 		button(t.acceptText)!.click();
@@ -144,62 +106,12 @@ describe('spoken tasks in the review window', () => {
 		const machine = el.querySelector<HTMLTextAreaElement>('#ai-organiser-capture-machine')!;
 		machine.value = 'Remind me to buy tape.';
 		machine.dispatchEvent(new Event('input'));
-		expect(area(el)!.value).toBe('Buy tape');
+		expect(area(el)!.value).toBe('Remind me to buy tape.');
 	});
 
 	it('shows the written list read-only after Accept, and none for a note without audio', () => {
 		const done = open({ ...spoken, state: 'accepted', tasks: ['Call the plumber'] });
 		expect(area(done.el)!.readOnly).toBe(true);
 		expect(area(open(base).el)).toBeNull();
-	});
-});
-
-describe('a task count that fails', () => {
-	it('leaves the box unticked and says the note could not be checked', async () => {
-		const { el, archiveBox } = open(base, Promise.reject(new Error('x')) as never);
-		await settle();
-		expect(archiveBox()!.checked).toBe(false);
-		expect(el.textContent).toContain(t.archiveTasksUnknown);
-	});
-});
-
-describe('archiving while the sweep has not processed the tasks', () => {
-	const accepted: CaptureEntry = { ...spoken, state: 'accepted', tasks: ['Call the plumber'] };
-	const warning = t.archiveTasksWarning.replace('{count}', '1').replace('[it|them]', 'it').replace('task[s]', 'task');
-
-	it('warns, unticks the box and does not move on its own', async () => {
-		const { el, button, archiveBox, ctl } = open(accepted, 1);
-		await settle();
-		expect(el.textContent).toContain(warning);
-		expect(archiveBox()!.checked).toBe(false);
-		button(createLabel)!.click();
-		await settle();
-		expect(ctl.organise).toHaveBeenCalledOnce();
-		expect(ctl.archive).not.toHaveBeenCalled();
-	});
-
-	it('does not move even when Create is pressed before the count arrived', async () => {
-		const { button, ctl } = open(accepted, 1);
-		button(createLabel)!.click();
-		await settle();
-		expect(ctl.archive).not.toHaveBeenCalled();
-	});
-
-	it('moves when the person ticks the box', async () => {
-		const { button, archiveBox, ctl } = open(accepted, 1);
-		await settle();
-		const box = archiveBox()!;
-		box.checked = true;
-		box.dispatchEvent(new Event('change'));
-		button(createLabel)!.click();
-		await settle();
-		expect(ctl.archive).toHaveBeenCalledOnce();
-	});
-
-	it('says it beside the later button too', async () => {
-		const { el, button } = open({ ...accepted, state: 'organised', organise: { targetPath: 'Areas/x.md', createdPath: 'Areas/x.md' } }, 1);
-		await settle();
-		expect(el.textContent).toContain(t.archiveTasksWarningNow.replace('{count}', '1').replace('[it|them]', 'it').replace('task[s]', 'task'));
-		expect(button(t.archiveNow)!.disabled).toBe(false);
 	});
 });

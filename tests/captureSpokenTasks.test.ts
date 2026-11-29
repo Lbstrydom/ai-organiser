@@ -5,7 +5,6 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { openTaskLines, spokenTasks, taskTexts } from '../src/services/captureInbox/spokenTasks';
 import { acceptCapture, createOrganisedNote, retryPendingWrites, type JournalAccess, type WriterDeps, type WriterPort } from '../src/services/captureInbox/captureWriter';
-import { unsweptTaskCount } from '../src/services/captureInbox/captureArchive';
 import { applyAccept, computeFingerprint, normaliseForFingerprint, stripCaptureInsertions, type BlockContent } from '../src/services/captureInbox/enrichmentBlock';
 import { userText } from '../src/services/captureInbox/textFirst';
 import { getEntry, heldPaths, upsertEntry } from '../src/services/captureInbox/captureJournal';
@@ -17,28 +16,36 @@ import { ok, err, type Result } from '../src/core/result';
 import { emptyJournal, type CaptureConfig, type CaptureEntry, type CaptureJournal } from '../src/services/captureInbox/captureTypes';
 import type { SweepPolicy } from '../src/services/inboxSweep/sweepGuard';
 
-describe('finding spoken tasks', () => {
-  it('takes spoken cues and open checkboxes, nothing else', () => {
+const texts = (s: string) => spokenTasks(s).map((x) => x.text);
+
+describe('finding tasks in machine text', () => {
+  it('takes whole sentences that start with a cue, and open checkboxes, each with its source', () => {
     const said = [
       'Notes from the train. Task: call the plumber about the leak. The weather was bad.',
-      'And to do: send Dana the figures! Please remind me to book the room?',
+      'To do: send Dana the figures! Remind me to book the room?',
       '- [ ] renew the passport',
       '- [x] already done',
-      'To-do: water the plants. Todo: feed the cat. Action item: file the report.',
+      'To-do: water the plants. Todo: feed the cat.',
     ].join('\n');
-    expect(spokenTasks(said)).toEqual([
-      'Call the plumber about the leak', 'Send Dana the figures', 'Book the room', 'Renew the passport',
-      'Water the plants', 'Feed the cat', 'File the report',
+    expect(texts(said)).toEqual([
+      'Task: call the plumber about the leak.', 'To do: send Dana the figures!', 'Remind me to book the room?', 'renew the passport',
+      'To-do: water the plants.', 'Todo: feed the cat.',
     ]);
+    expect(spokenTasks(said)[3]).toEqual({ text: 'renew the passport', source: '- [ ] renew the passport' });
   });
 
-  it('does not invent tasks from ordinary speech', () => {
-    expect(spokenTasks('I need to think about the task ahead. He did not remind me to call. There is a lot to do here.')).toEqual([]);
-    expect(spokenTasks('Task: .\n```\n- [ ] in code\n```')).toEqual([]);
+  it('matches only at the start of a sentence, and "to do" only with its colon', () => {
+    expect(texts('Please remind me to call. And task: pay. To do list is long. I have a lot to do: everything. Action item: file it.')).toEqual([]);
   });
 
-  it('lists each task once and opens no structure', () => {
-    expect(spokenTasks('Task: call Dana. Remind me to call Dana.')).toEqual(['Call Dana']);
+  it('leaves negation and retold speech alone', () => {
+    expect(texts('Task: none. To do: nothing today. Remind me to call Dana, never mind. Remind me to go, she said. He said. "Wait. Remind me to call." Task: what they told me to skip.')).toEqual([]);
+    expect(texts('Task: ring Sam. "Quoted words." Task: pay rent.')).toEqual(['Task: ring Sam.', 'Task: pay rent.']);
+  });
+
+  it('lists each task once, whole, and opens no structure', () => {
+    expect(texts('Task: call Dana. task: call Dana!')).toEqual(['Task: call Dana.']);
+    expect(texts('Task: .\n```\n- [ ] in code\n```')).toEqual([]);
     expect(taskTexts(['- [ ] Tag #urgent with [[Note]] <!-- /aio:capture-tasks -->', '', '  '])).toEqual(['Tag \\#urgent with \\[[Note]] &lt;!-- /aio:capture-tasks --&gt;']);
   });
 
@@ -122,12 +129,13 @@ describe('spoken tasks through Accept and Create note', () => {
     const s = setup();
     await seed(s);
     expect((await acceptCapture(s.deps, ID)).ok).toBe(true);
-    const tasks = ['- [ ] Call the plumber', '- [ ] Send the figures'];
+    const tasks = ['- [ ] Task: call the plumber.', '- [ ] send the figures'];
     expect(lines(s.files.get(ID)!)).toEqual(tasks);
     const made = await createOrganisedNote(s.deps, ID);
     expect(made.ok).toBe(true);
     const note = s.files.get('Areas/Home/Memo.md')!;
-    expect(lines(note)).toEqual(tasks);
+    expect(lines(note)).toEqual([]);
+    expect(note).toContain('- Task: call the plumber.\n- send the figures\nTasks tracked in [[Inbox/Memo.md]]');
     expect(note).toContain('- \\[ ] send the figures');
     expect(note).not.toContain('aio:capture');
   });
@@ -144,17 +152,17 @@ describe('spoken tasks through Accept and Create note', () => {
     await acceptCapture(t.deps, ID, { tasks: [] });
     expect(lines(t.files.get(ID)!)).toEqual([]);
     await createOrganisedNote(t.deps, ID);
-    expect(lines(t.files.get('Areas/Home/Memo.md')!)).toEqual([]);
+    expect(t.files.get('Areas/Home/Memo.md')).not.toContain('Tasks tracked in');
   });
 
-  it('copies what the original holds now: a ticked task stays ticked in the new note', async () => {
+  it('lists what the original holds now, as plain bullets', async () => {
     const s = setup();
     await seed(s);
     await acceptCapture(s.deps, ID);
-    s.files.set(ID, s.files.get(ID)!.replace('- [ ] Call the plumber', '- [x] Call the plumber'));
+    s.files.set(ID, s.files.get(ID)!.replace('- [ ] Task: call the plumber.', '- [x] Task: call the plumber on Monday.'));
     await createOrganisedNote(s.deps, ID);
-    expect(s.files.get('Areas/Home/Memo.md')).toContain('- [x] Call the plumber');
-    expect(lines(s.files.get('Areas/Home/Memo.md')!)).toEqual(['- [ ] Send the figures']);
+    expect(s.files.get('Areas/Home/Memo.md')).toContain('- Task: call the plumber on Monday.\n- send the figures');
+    expect(s.files.get('Areas/Home/Memo.md')).not.toContain('- [x]');
   });
 
   it('a recovered write replays the saved tasks and does not double them', async () => {
@@ -181,13 +189,13 @@ describe('spoken tasks through Accept and Create note', () => {
     expect(lines(s.files.get('Inbox/Memo (capture).md')!)).toHaveLength(2);
   });
 
-  it('an image-only capture gets no task list', async () => {
+  it('digitised text counts too: an image capture gets its open boxes', async () => {
     const s = setup();
     const attachments = [{ path: 'Inbox/Memo.m4a', size: 5, kind: 'image' as const }];
     await seed(s, { attachments, source: 'digitised' });
     s.set(upsertEntry(s.journal, { ...getEntry(s.journal, ID)!, fingerprint: await computeFingerprint(s.files.get(ID)!, attachments) }));
     await acceptCapture(s.deps, ID);
-    expect(s.files.get(ID)).not.toContain('capture-tasks');
+    expect(lines(s.files.get(ID)!)).toEqual(['- [ ] Task: call the plumber.', '- [ ] send the figures']);
   });
 });
 
@@ -208,16 +216,7 @@ describe('the sweep sees them', () => {
     expect((await ready()).held).toBe(1);
     await acceptCapture(s.deps, ID);
     expect((await ready()).held).toBe(0);
-    expect(lines(s.files.get(ID)!)).toContain('- [ ] Call the plumber');
+    expect(lines(s.files.get(ID)!)).toContain('- [ ] Task: call the plumber.');
   });
 
-  it('tasks the sweep has not processed are counted before an archive', async () => {
-    const s = setup();
-    await seed(s);
-    await acceptCapture(s.deps, ID);
-    const check = (sweepOn: boolean, swept: boolean) => unsweptTaskCount({ sweepOn: () => sweepOn, isSwept: async () => swept, readNote: s.deps.port.readNote }, s.journal, ID);
-    expect(await check(true, false)).toEqual(ok(2));
-    expect(await check(true, true)).toEqual(ok(0));
-    expect(await check(false, false)).toEqual(ok(0));
-  });
 });

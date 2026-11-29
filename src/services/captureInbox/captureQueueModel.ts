@@ -49,10 +49,9 @@ export function rowTitle(entry: CaptureEntry): string {
 }
 
 /** An organised note whose original still sits in the inbox: listed until the user marks it processed. */
-const stillInInbox = (e: CaptureEntry): boolean => e.state === 'organised' && e.processedAt === undefined && e.archivedAt === undefined;
+const stillInInbox = (e: CaptureEntry): boolean => e.state === 'organised' && e.processedAt === undefined;
 
-/** An archived capture has left the inbox: it is listed nowhere. */
-const isProcessed = (e: CaptureEntry): boolean => (e.state === 'accepted' || e.state === 'organised') && e.processedAt !== undefined && e.archivedAt === undefined;
+const isProcessed = (e: CaptureEntry): boolean => (e.state === 'accepted' || e.state === 'organised') && e.processedAt !== undefined;
 
 /** Captures the user marked processed (their rows come back with `includeProcessed`, so the mark can be undone). */
 export function processedCount(journal: CaptureJournal): number {

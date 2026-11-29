@@ -1,14 +1,15 @@
 /**
- * Tasks said out loud, found without a model: an open checkbox in the transcript, or a sentence that STARTS with an
- * explicit cue ("task:", "to do:", "action item:", "remind me to"). Ordinary speech ("I need to...") is never turned
- * into a task; the inbox sweep reads that. The person edits the list in the review before anything is written. Pure.
+ * Tasks in machine text, found without a model: an open checkbox, or a sentence that STARTS with an explicit cue
+ * ("remind me to", "task:", "to do:"). Ordinary speech ("I need to...") is never turned into a task; the inbox sweep
+ * reads that. The person edits the list in the review before anything is written. Pure.
  */
 import { nonBodyLines } from '../../utils/markdownRegions';
 
 const OPEN_TASK = /^\s*(?:[-*+]|\d+[.)])\s+\[ \]\s+(.*)$/;
 const ANY_TASK = /^\s*(?:[-*+]|\d+[.)])\s+\[[^\]]?\]/;
 const LIST_PREFIX = /^\s*(?:(?:[-*+]|\d+[.)])\s+)?(?:\[[ xX]?\]\s*)?/;
-const CUE = /^(?:(?:and|also|oh|so|then|okay|ok|please|can you|could you)\b,?\s+)*(?:(?:task|to[- ]?do|action item)\s*:|remind me to\b)\s*(.*)$/i;
+/** A cue counts only at the start of a sentence. "to do" is weak: it needs its colon. */
+const CUE = /^(?:(?:task|to[- ]?do)\s*:|remind me to\b)\s*(.*)$/i;
 
 /** Body lines only: nothing inside a code fence or frontmatter. */
 function bodyLines(text: string): string[] {
@@ -38,7 +39,7 @@ const ABBREVIATION = /(?:^|[\s(.])(?:dr|mr|mrs|ms|prof|sr|jr|st|vs|etc|no|approx
 
 function sentencesOf(line: string): string[] {
     const out: string[] = [];
-    for (const piece of line.replace(/([.!?])\s+/g, '$1\n').split('\n')) {
+    for (const piece of line.replace(/([.!?]["”]?)\s+/g, '$1\n').split('\n')) {
         const last = out.length - 1;
         // A cue always starts a sentence of its own, whatever came before it.
         if (last >= 0 && ABBREVIATION.test(out[last]) && !CUE.test(piece)) out[last] += ` ${piece}`;
@@ -71,20 +72,47 @@ export function taskTexts(raw: readonly string[]): string[] {
     return out;
 }
 
-/** The tasks heard in a transcript, in the order they were said. */
-export function spokenTasks(transcript: string): string[] {
-    const found: string[] = [];
-    for (const line of bodyLines(transcript)) {
+export interface HeardTask {
+    /** The proposed task: the whole sentence (or the box's wording), defused, never shortened */
+    text: string;
+    /** The sentence or line of the machine text it came from, as it is */
+    source: string;
+}
+
+/** "Task: nothing", "never mind": the sentence says there is no task. */
+const NEGATED = /^(?:no|not|none|nothing)\b|\b(?:never mind|no need to)\b/i;
+/** Somebody else's words, retold. */
+const REPORTED = /\b(?:he|she|they)\s+(?:said|says|told|asked|wrote)\b|,\s*\p{L}+\s+(?:said|says)[.!?"”]*$/iu;
+const QUOTES = /["“”]/g;
+
+/**
+ * The tasks in machine text (a transcript or digitised text), never typed text: open checkboxes, and whole sentences that
+ * START with a cue. A sentence inside a quotation, retold speech and "nothing to do" are left alone.
+ */
+export function spokenTasks(machineText: string): HeardTask[] {
+    const found: HeardTask[] = [];
+    for (const line of bodyLines(machineText)) {
         if (ANY_TASK.test(line)) {
             // Only an open box is a task; a ticked one is done whatever it says.
             const open = OPEN_TASK.exec(line)?.[1];
-            if (open !== undefined) found.push(CUE.exec(open)?.[1] || open);
+            if (open !== undefined) found.push({ text: open, source: line.trim() });
             continue;
         }
+        let quotes = 0;
         for (const sentence of sentencesOf(line)) {
-            const said = CUE.exec(sentence.replace(LIST_PREFIX, ''))?.[1].replace(/[\s.!?]+$/, '');
-            if (said) found.push(said.charAt(0).toUpperCase() + said.slice(1));
+            const quoted = quotes % 2 === 1;
+            quotes += sentence.match(QUOTES)?.length ?? 0;
+            const said = sentence.replace(LIST_PREFIX, '').trim();
+            const rest = CUE.exec(said)?.[1].replace(/[\s.!?]+$/, '');
+            if (quoted || !rest || NEGATED.test(rest) || REPORTED.test(said)) continue;
+            found.push({ text: said, source: sentence.trim() });
         }
     }
-    return taskTexts(found.map((t) => t.charAt(0).toUpperCase() + t.slice(1)));
+    const seen = new Set<string>();
+    return found.flatMap((task) => {
+        const [text] = taskTexts([task.text]);
+        if (text === undefined || seen.has(taskKey(text))) return [];
+        seen.add(taskKey(text));
+        return [{ text, source: task.source }];
+    });
 }

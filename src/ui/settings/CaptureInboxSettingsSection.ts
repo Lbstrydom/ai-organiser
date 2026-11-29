@@ -9,7 +9,6 @@ import { getCaptureController, getCorruptJournalStore } from '../../commands/cap
 import { ConfirmationModal } from '../modals/ConfirmationModal';
 import { openCaptureInboxSetup } from '../modals/CaptureInboxSetupModal';
 import { captureBlocker } from '../../services/captureInbox/captureConfig';
-import { DEFAULT_SETTINGS } from '../../core/settings';
 import { emptyCounters, type CaptureCounters } from '../../services/captureInbox/captureTypes';
 
 const sum = (record: Record<string, number>): number => Object.values(record).reduce((a, b) => a + b, 0);
@@ -86,10 +85,6 @@ export class CaptureInboxSettingsSection extends BaseSettingSection {
         toggle(c.digitiseImagesName, c.digitiseImagesDesc, () => s.captureDigitiseImages, (v) => { s.captureDigitiseImages = v; });
         num(c.stabilityName, c.stabilityDesc, () => s.captureStabilitySeconds, (n) => { s.captureStabilitySeconds = n; }, 2, 120);
         toggle(c.requireMarkerName, c.requireMarkerDesc, () => s.captureRequireMarker, (v) => { s.captureRequireMarker = v; });
-        new Setting(details).setName(c.archiveFolderName).setDesc(c.archiveFolderDesc).addText((tx) => tx.setValue(s.captureArchiveFolder).onChange((v) => {
-            s.captureArchiveFolder = v.trim() || DEFAULT_SETTINGS.captureArchiveFolder;
-            void this.plugin.saveSettings();
-        }));
 
         // Local counters only. Nothing here is sent anywhere; "Copy summary" puts the counts on the clipboard.
         const counters = ctl?.store.get().counters ?? emptyCounters();
