@@ -44,12 +44,13 @@ import {
 } from '../../services/embedScanService';
 import { listen } from '../utils/domUtils';
 import { plural } from '../../utils/plural';
-import { describeKept, type KeptCard, type KeptContext } from '../../services/attachmentKeptModel';
+import { describeKept, type DescribeKeptOptions, type KeptCard, type KeptContext } from '../../services/attachmentKeptModel';
 import {
+    assessLinkRemoval,
     isLinkRemovalEnabled,
-    planLinkRemoval,
     removeLinks,
     type NotePlan,
+    type RemovalAssessment,
     type UnlinkOutcome,
 } from '../../services/attachmentUnlinkService';
 import type { BatchResult, Result } from '../../core/result';
@@ -144,9 +145,11 @@ export function resetEgressChoice(): void {
     sessionMissingOpen = false;
 }
 
+type RemovalBlock = NonNullable<DescribeKeptOptions['removalBlock']>;
+
 /** The outcome of re-checking the selected files against the live vault. */
 type SafetyCheck =
-    | { status: 'ok'; safe: TFile[]; kept: Array<{ file: TFile; eligibility: Eligibility; linksRemovable?: boolean }> }
+    | { status: 'ok'; safe: TFile[]; kept: Array<{ file: TFile; eligibility: Eligibility; removalBlock?: RemovalBlock }> }
     /** Obsidian is still indexing links: nothing could be proven, nothing was decided */
     | { status: 'not-ready' }
     /** Could not check (already reported to the user) */
@@ -186,7 +189,7 @@ export class EmbedScanResultsModal extends Modal {
     private duplicateAbort: AbortController | null = null;
     private duplicateOf = new Map<string, string[]>();
     /** Files the last re-check kept, with the evidence, until they are fixed, deleted or the window closes. */
-    private keptCards = new Map<string, { card: KeptCard; eligibility: Eligibility; linksRemovable?: boolean }>();
+    private keptCards = new Map<string, { card: KeptCard; eligibility: Eligibility; removalBlock?: RemovalBlock }>();
     private keptEl!: HTMLElement;
     private notReadyEl!: HTMLElement;
     /** Set while the re-check could not run because Obsidian is indexing; the selection is kept for a retry. */
@@ -199,6 +202,8 @@ export class EmbedScanResultsModal extends Modal {
     private chipCleanups: (() => void)[] = [];
     private keptCleanups: (() => void)[] = [];
     private suggestions = new Map<string, SuggestState>();
+    /** Unused files the user linked from this window: the notes (path to title) that now use them. */
+    private linked = new Map<string, Map<string, string>>();
     /** Set when the modal closes, so work that finishes later does not touch a dead modal. */
     private closed = false;
     /** Listener disposers for the tools row only; replaced on every progress render. */
@@ -269,7 +274,14 @@ export class EmbedScanResultsModal extends Modal {
     }
 
     private orphanEligibility(file: TFile): Eligibility {
-        return this.eligibilityOf(file, 0, (this.scanResult.ambiguousPaths ?? []).includes(file.path));
+        // A file linked from here is in use now, whatever the scan saw.
+        return this.eligibilityOf(file, this.linked.get(file.path)?.size ?? 0, (this.scanResult.ambiguousPaths ?? []).includes(file.path));
+    }
+
+    /** Open a note or file in a background tab: closing this window would lose the scan. */
+    private openBehind(path: string): void {
+        void this.app.workspace.openLinkText(path, '', 'tab', { active: false });
+        new Notice(this.t.embedScan.openedInTab.replace('{name}', path.split('/').pop() ?? path), 4000);
     }
 
     onOpen(): void {
@@ -280,10 +292,14 @@ export class EmbedScanResultsModal extends Modal {
         const embedScan = this.t.embedScan;
 
         // ── Title ──
-        contentEl.createEl('h2', {
+        const title = contentEl.createEl('h2', {
             text: embedScan.resultsTitle,
             cls: 'ai-organiser-embed-scan-title'
         });
+        title.id = 'ai-organiser-embed-scan-results-title';
+        this.modalEl.setAttribute('role', 'dialog');
+        this.modalEl.setAttribute('aria-modal', 'true');
+        this.modalEl.setAttribute('aria-labelledby', title.id);
 
         // ── Out-of-date banner ──
         this.bannerEl = contentEl.createDiv({ cls: 'ai-organiser-embed-scan-banner hidden', attr: { role: 'status' } });
@@ -291,6 +307,9 @@ export class EmbedScanResultsModal extends Modal {
         // ── Scan summary ──
         this.summaryEl = contentEl.createDiv({ cls: 'ai-organiser-embed-scan-summary' });
         this.updateSummary();
+        if (this.scanResult.orphansChecked === false) {
+            contentEl.createDiv({ cls: 'ai-organiser-embed-scan-scope-note', text: embedScan.orphansNotChecked });
+        }
 
         // ── Helper tools (duplicate analysis) ──
         this.toolsEl = contentEl.createDiv({ cls: 'ai-organiser-embed-scan-tools' });
@@ -454,13 +473,14 @@ export class EmbedScanResultsModal extends Modal {
         const hasLarge = this.scanResult.targets.some((x) => x.sizeBytes >= this.largeBytes)
             || this.scanResult.possiblyOrphaned.some((f) => f.stat.size >= this.largeBytes);
         if (hasLarge) {
+            const largeLabel = embedScan.largeChip.replace('{size}', String(this.largeBytes / (1024 * 1024)));
             const largeChip = this.chipsEl.createEl('button', {
                 cls: `ai-organiser-embed-scan-chip ${this.largeOnly ? 'active' : ''}`,
-                attr: { role: 'checkbox', 'aria-checked': String(this.largeOnly), 'aria-label': embedScan.largeChip },
+                attr: { role: 'checkbox', 'aria-checked': String(this.largeOnly), 'aria-label': largeLabel },
             });
             const largeIcon = largeChip.createSpan({ cls: 'ai-organiser-embed-scan-chip-icon' });
             setIcon(largeIcon, 'hard-drive');
-            largeChip.createSpan({ text: embedScan.largeChip });
+            largeChip.createSpan({ text: largeLabel });
             this.chipCleanups.push(listen(largeChip, 'click', () => {
                 this.largeOnly = !this.largeOnly;
                 largeChip.toggleClass('active', this.largeOnly);
@@ -680,7 +700,7 @@ export class EmbedScanResultsModal extends Modal {
         // Checkbox (only for resolved files, and only when it is safe to delete)
         const eligibility = this.targetEligibility(target);
         if (target.file && eligibility) {
-            this.createCheckbox(header, target.file.path, eligibility.eligible);
+            this.createCheckbox(header, target.file.path, eligibility.eligible, this.reasonText(eligibility));
         }
 
         // Chevron
@@ -722,7 +742,9 @@ export class EmbedScanResultsModal extends Modal {
             pathEl.textContent = target.file.path;
         }
         if (eligibility && !eligibility.eligible) {
-            header.createDiv({ cls: 'ai-organiser-embed-scan-reason', text: this.reasonText(eligibility) });
+            // Being in use is the normal state of these rows, not a warning.
+            const inUse = eligibility.reasons.every((r) => r === 'still-referenced');
+            header.createDiv({ cls: `ai-organiser-embed-scan-reason${inUse ? ' is-in-use' : ''}`, text: this.reasonText(eligibility) });
         }
 
         // Click / keyboard expand
@@ -782,10 +804,7 @@ export class EmbedScanResultsModal extends Modal {
                 refLines.textContent = lineStr;
 
                 // Click to navigate to the referencing note
-                const navigateToRef = () => {
-                    void this.app.workspace.openLinkText(data.file.path, '', false);
-                    this.close();
-                };
+                const navigateToRef = () => this.openBehind(data.file.path);
                 this.renderCleanups.push(listen(refRow, 'click', navigateToRef));
                 this.renderCleanups.push(listen(refRow, 'keydown', (e) => {
                     if (e.key === 'Enter') {
@@ -807,8 +826,7 @@ export class EmbedScanResultsModal extends Modal {
                 openBtn.prepend(openIcon);
                 this.renderCleanups.push(listen(openBtn, 'click', (e) => {
                     e.stopPropagation();
-                    void this.app.workspace.openLinkText(target.file!.path, '', false);
-                    this.close();
+                    this.openBehind(target.file!.path);
                 }));
 
                 // Copy path button
@@ -839,8 +857,8 @@ export class EmbedScanResultsModal extends Modal {
                     offloadBtn.prepend(offloadIcon);
                     this.renderCleanups.push(listen(offloadBtn, 'click', (e) => {
                         e.stopPropagation();
+                        // The plan opens on top of this window.
                         openOffloadForFile(ctx.plugin, target.file!);
-                        this.close();
                     }));
                 }
             }
@@ -898,40 +916,58 @@ export class EmbedScanResultsModal extends Modal {
         const orphanList = details.createDiv({ cls: 'ai-organiser-embed-scan-orphan-list' });
         for (const file of filteredOrphans) {
             const row = orphanList.createDiv({ cls: 'ai-organiser-embed-scan-orphan-row' });
-            row.setAttribute('role', 'link');
-            row.setAttribute('tabindex', '0');
 
             // Checkbox (disabled with a reason when it is not safe to delete)
             const orphanEligibility = this.orphanEligibility(file);
-            this.createCheckbox(row, file.path, orphanEligibility.eligible);
+            this.createCheckbox(row, file.path, orphanEligibility.eligible, this.reasonText(orphanEligibility));
 
             const icon = row.createSpan({ cls: 'ai-organiser-embed-scan-type-icon' });
             setIcon(icon, getEmbedTypeIcon(this.orphanType(file)));
 
-            row.createSpan({ cls: 'ai-organiser-embed-scan-filename', text: file.name });
+            // The name is the one thing that opens the file: a row-wide link would wrap the other controls.
+            const nameBtn = row.createEl('button', {
+                cls: 'ai-organiser-embed-scan-filename ai-organiser-embed-scan-open-name',
+                text: file.name,
+                attr: { type: 'button', 'aria-label': `${embedScan.openFile}: ${file.name}` },
+            });
+            this.renderCleanups.push(listen(nameBtn, 'click', () => this.openBehind(file.path)));
             const sizeBadge = row.createSpan({ cls: 'ai-organiser-embed-scan-badge size' });
             sizeBadge.textContent = formatFileSize(file.stat.size);
             this.renderFlagBadges(row, file, file.stat.size);
 
             const pathEl = row.createDiv({ cls: 'ai-organiser-embed-scan-path' });
             pathEl.textContent = file.path;
-            if (!orphanEligibility.eligible) {
+            const linkedFrom = this.linked.get(file.path);
+            if (linkedFrom) {
+                for (const title of linkedFrom.values()) {
+                    row.createDiv({ cls: 'ai-organiser-embed-scan-reason is-in-use', text: embedScan.linkedNotice.replace('{note}', title) });
+                }
+            } else if (!orphanEligibility.eligible) {
                 row.createDiv({ cls: 'ai-organiser-embed-scan-reason', text: this.reasonText(orphanEligibility) });
+                if (orphanEligibility.reasons.includes('ambiguous-reference')) this.renderAmbiguousStep(row, file);
             }
             if (this.ctx) this.renderSuggestHome(orphanList, row, file);
-
-            const navigateToOrphan = () => {
-                void this.app.workspace.openLinkText(file.path, '', false);
-                this.close();
-            };
-            this.renderCleanups.push(listen(row, 'click', navigateToOrphan));
-            this.renderCleanups.push(listen(row, 'keydown', (e) => {
-                if (e.key === 'Enter') {
-                    e.preventDefault();
-                    navigateToOrphan();
-                }
-            }));
         }
+    }
+
+    /** What to do about a name several files share: the other files, the notes with the link, and how to fix it. */
+    private renderAmbiguousStep(row: HTMLElement, file: TFile): void {
+        const es = this.t.embedScan;
+        const evidence = this.scanResult.ambiguity?.[file.path];
+        const lines: string[] = [];
+        if (evidence && evidence.others.length > 0) lines.push(es.keptAmbiguous.replace('{other}', evidence.others.join(', ')));
+        if (evidence && evidence.notes.length > 0) lines.push(es.ambiguousLinkIn.replace('{notes}', evidence.notes.join(', ')));
+        lines.push(es.ambiguousNextStep);
+        const step = row.createDiv({ cls: 'ai-organiser-embed-scan-next-step' });
+        for (const line of lines) step.createDiv({ text: line });
+        const first = evidence?.notes[0];
+        if (!first) return;
+        const open = step.createEl('button', {
+            text: first.endsWith('.canvas') ? es.keptOpenCanvas : es.keptOpenNote,
+            cls: 'ai-organiser-embed-scan-action-btn',
+            attr: { type: 'button' },
+        });
+        this.renderCleanups.push(listen(open, 'click', () => this.openBehind(first)));
     }
 
     // ─── Selection toolbar ─────────────────────────────────────────────────
@@ -1029,39 +1065,25 @@ export class EmbedScanResultsModal extends Modal {
             return { status: 'failed' };
         }
         const safe: TFile[] = [];
-        const kept: Array<{ file: TFile; eligibility: Eligibility; linksRemovable?: boolean }> = [];
+        const kept: Array<{ file: TFile; eligibility: Eligibility; removalBlock?: RemovalBlock }> = [];
         for (const file of selected) {
             const eligibility = res.value.get(file.path);
             if (eligibility?.eligible) { safe.push(file); continue; }
             const verdict = eligibility ?? { eligible: false, reasons: ['target-missing' as const], referenceCount: 0 };
-            kept.push({ file, eligibility: verdict, linksRemovable: await this.linksRemovableFor(file, verdict) });
+            kept.push({ file, eligibility: verdict, removalBlock: await this.removalBlockFor(file, verdict) });
         }
         return { status: 'ok', safe, kept };
     }
 
-    /**
-     * Whether every link to a kept file can be removed automatically: each referring note must yield a removal plan.
-     * Undefined when the question does not apply (something else blocks too, or a canvas refers to it); false when a
-     * link sits in the note properties or a code block, or the link index knows one the text does not show.
-     */
-    private async linksRemovableFor(file: TFile, eligibility: Eligibility): Promise<boolean | undefined> {
+    /** What the note text says against removing a kept file's links; undefined when nothing, or not asked. */
+    private async removalBlockFor(file: TFile, eligibility: Eligibility): Promise<RemovalBlock | undefined> {
         const plugin = this.ctx?.plugin;
         if (!plugin || !isFeatureEnabled(plugin.settings, 'embed-scan')) return undefined;
-        if (eligibility.reasons.length !== 1 || eligibility.reasons[0] !== 'still-referenced') return undefined;
-        const referrers = eligibility.blockers?.referrers ?? [];
-        if (referrers.length === 0 || referrers.some((r) => r.extension !== 'md')) return undefined;
-        const resolve = (linktext: string, sourcePath: string): string | null =>
-            this.app.metadataCache.getFirstLinkpathDest(linktext, sourcePath)?.path ?? null;
-        try {
-            for (const notePath of new Set(referrers.map((r) => r.path))) {
-                const note = this.app.vault.getAbstractFileByPath(notePath);
-                if (!(note instanceof TFile)) return false;
-                if (planLinkRemoval(await this.app.vault.read(note), file.path, notePath, resolve).status !== 'ok') return false;
-            }
-            return true;
-        } catch {
-            return false;
-        }
+        const assessed = await this.assessRemoval(file.path, eligibility);
+        if (!assessed.removable) return { block: assessed.block, notePath: assessed.notePath };
+        // Still referenced, yet no note holds a link: only the link index knows it.
+        if (assessed.plans.length === 0) return { block: 'not-found', notePath: eligibility.blockers?.referrers[0]?.path };
+        return undefined;
     }
 
     /**
@@ -1081,13 +1103,9 @@ export class EmbedScanResultsModal extends Modal {
         }
         this.notReadyPaths = null;
         for (const file of checked.safe) this.keptCards.delete(file.path);
-        for (const { file, eligibility, linksRemovable } of checked.kept) {
+        for (const { file, eligibility, removalBlock } of checked.kept) {
             this.selectedPaths.delete(file.path);
-            this.keptCards.set(file.path, {
-                eligibility,
-                linksRemovable,
-                card: describeKept({ path: file.path, name: file.name, sizeBytes: file.stat.size }, eligibility, this.keptContext(), { linksRemovable }),
-            });
+            this.setKeptCard(file.path, file.name, file.stat.size, eligibility, removalBlock);
         }
         if (checked.kept.length > 0) {
             new Notice(plural(this.t.embedScan.keptNotice, checked.kept.length), 8000);
@@ -1148,12 +1166,34 @@ export class EmbedScanResultsModal extends Modal {
             const file = this.app.vault.getAbstractFileByPath(path);
             const name = file instanceof TFile ? file.name : path.split('/').pop() ?? path;
             const size = file instanceof TFile ? file.stat.size : entry.card.sizeBytes;
-            this.keptCards.set(path, {
-                eligibility: entry.eligibility,
-                linksRemovable: entry.linksRemovable,
-                card: describeKept({ path, name, sizeBytes: size }, entry.eligibility, this.keptContext(), { linksRemovable: entry.linksRemovable }),
-            });
+            this.setKeptCard(path, name, size, entry.eligibility, entry.removalBlock);
         }
+    }
+
+    private setKeptCard(path: string, name: string, sizeBytes: number, eligibility: Eligibility, removalBlock?: RemovalBlock): void {
+        this.keptCards.set(path, {
+            eligibility,
+            removalBlock,
+            card: describeKept({ path, name, sizeBytes }, eligibility, this.keptContext(), { removalBlock }),
+        });
+    }
+
+    private assessRemoval(filePath: string, eligibility: Eligibility): Promise<RemovalAssessment> {
+        return assessLinkRemoval({
+            filePath,
+            eligibility,
+            protectedFolders: this.protectedFolders,
+            readNote: async (notePath) => {
+                const note = this.app.vault.getAbstractFileByPath(notePath);
+                if (!(note instanceof TFile)) return null;
+                try {
+                    return await this.app.vault.read(note);
+                } catch {
+                    return null;
+                }
+            },
+            resolve: (linktext, sourcePath) => this.app.metadataCache.getFirstLinkpathDest(linktext, sourcePath)?.path ?? null,
+        });
     }
 
     private renderKept(): void {
@@ -1165,10 +1205,7 @@ export class EmbedScanResultsModal extends Modal {
             [...this.keptCards.values()].map((entry) => entry.card),
             this.t,
             {
-                open: (path) => {
-                    void this.app.workspace.openLinkText(path, '', false);
-                    this.close();
-                },
+                open: (path) => this.openBehind(path),
                 removeAndDelete: (filePath) => { void this.startUnlinkFlow(filePath); },
                 enableRemoval: (filePath) => { void this.enableRemovalAndStart(filePath); },
                 scanAgain: () => {
@@ -1241,36 +1278,29 @@ export class EmbedScanResultsModal extends Modal {
         this.busy = true;
         this.applyFiltersAndRender();
         let handedOff = false;
-        let alreadyGone = false;
+        let recheck = false;
         try {
-            const resolve = (linktext: string, sourcePath: string): string | null =>
-                this.app.metadataCache.getFirstLinkpathDest(linktext, sourcePath)?.path ?? null;
-            const plans: NotePlan[] = [];
-            for (const notePath of new Set((entry.eligibility.blockers?.referrers ?? []).map((r) => r.path))) {
-                const note = this.app.vault.getAbstractFileByPath(notePath);
-                if (!(note instanceof TFile) || !assertWritable(plugin.settings, 'modify', notePath).ok) {
+            for (const referrer of entry.eligibility.blockers?.referrers ?? []) {
+                if (!assertWritable(plugin.settings, 'modify', referrer.path).ok) {
                     new Notice(formatGuidance(describeError(this.t, 'protected-path')), 8000);
                     return;
                 }
-                const planned = planLinkRemoval(await this.app.vault.read(note), filePath, notePath, resolve);
-                if (planned.status === 'not-removable') {
-                    // Say it on the card as well as in the notice, which fades: the button goes and the reason stays.
-                    this.keptCards.set(filePath, {
-                        ...entry,
-                        linksRemovable: false,
-                        card: describeKept({ path: filePath, name: file.name, sizeBytes: file.stat.size }, entry.eligibility, this.keptContext(), { linksRemovable: false }),
-                    });
-                    new Notice(`${formatGuidance(describeError(this.t, 'link-not-removable'))} ${notePath}`, 10000);
-                    return;
-                }
-                if (planned.status === 'ok') plans.push(planned.plan);
             }
-            if (this.closed) return;
-            if (plans.length === 0) {
-                // The links are already gone: just check the file again (after the lock is released).
-                alreadyGone = true;
+            const assessed = await this.assessRemoval(filePath, entry.eligibility);
+            if (!assessed.removable && assessed.block !== 'not-found') {
+                // Say it on the card as well as in the notice, which fades: the button goes and the reason stays.
+                this.setKeptCard(filePath, file.name, file.stat.size, entry.eligibility, { block: assessed.block, notePath: assessed.notePath });
+                const code = assessed.block === 'protected' ? 'protected-path' : assessed.block === 'unreadable' ? 'unlink-failed' : 'link-not-removable';
+                new Notice(`${formatGuidance(describeError(this.t, code))} ${assessed.notePath ?? ''}`.trim(), 10000);
                 return;
             }
+            if (this.closed) return;
+            if (!assessed.removable || assessed.plans.length === 0) {
+                // A link is no longer there: just check the file again (after the lock is released).
+                recheck = true;
+                return;
+            }
+            const plans = assessed.plans;
             // The lock stays on while the preview is open; Apply hands it to the job, closing it releases it.
             new RemoveLinkPreviewModal(
                 this.app, this.t, file.name, plans,
@@ -1284,7 +1314,7 @@ export class EmbedScanResultsModal extends Modal {
             if (!handedOff) {
                 this.busy = false;
                 this.applyFiltersAndRender();
-                if (alreadyGone && !this.closed) void this.revalidateAndConfirm([file]);
+                if (recheck && !this.closed) void this.revalidateAndConfirm([file]);
             }
         }
     }
@@ -1386,7 +1416,7 @@ export class EmbedScanResultsModal extends Modal {
 
     // ─── Checkbox helper ─────────────────────────────────────────────────
 
-    private createCheckbox(container: HTMLElement, path: string, enabled = true): HTMLElement {
+    private createCheckbox(container: HTMLElement, path: string, enabled: boolean, whyNot: string): HTMLElement {
         const checkbox = container.createEl('input', {
             type: 'checkbox',
             cls: 'ai-organiser-embed-scan-checkbox',
@@ -1394,6 +1424,10 @@ export class EmbedScanResultsModal extends Modal {
         checkbox.checked = enabled && this.selectedPaths.has(path);
         checkbox.disabled = !enabled;
         checkbox.setAttribute('aria-label', this.t.embedScan.selectFile);
+        if (!enabled) {
+            checkbox.setAttribute('title', whyNot);
+            checkbox.setAttribute('aria-description', whyNot);
+        }
         this.renderCleanups.push(listen(checkbox, 'click', (e) => {
             e.stopPropagation(); // Don't toggle row expand
         }));
@@ -1419,7 +1453,8 @@ export class EmbedScanResultsModal extends Modal {
     private renderFlagBadges(container: HTMLElement, file: TFile | null, sizeBytes: number): void {
         const es = this.t.embedScan;
         if (sizeBytes >= this.largeBytes) {
-            container.createSpan({ cls: 'ai-organiser-embed-scan-badge large', text: es.largeBadge });
+            const large = container.createSpan({ cls: 'ai-organiser-embed-scan-badge large', text: es.largeBadge });
+            large.setAttribute('title', es.largeBadgeTitle.replace('{size}', String(this.largeBytes / (1024 * 1024))));
         }
         if (file) {
             const members = this.duplicateOf.get(file.path);
@@ -1439,9 +1474,21 @@ export class EmbedScanResultsModal extends Modal {
         this.vaultRefs.push(
             vault.on('modify', (f) => { this.changeLog.recordModify(f.path); touch(); }),
             vault.on('create', (f) => { this.changeLog.recordCreate(f.path); touch(); }),
-            vault.on('delete', (f) => { this.changeLog.recordDelete(f.path); touch(); }),
+            vault.on('delete', (f) => { this.changeLog.recordDelete(f.path); touch(); this.dropFile(f.path); }),
             vault.on('rename', (f, oldPath) => { this.changeLog.recordRename(oldPath, f.path); touch(); }),
         );
+    }
+
+    /** A listed file left the vault (an offload finished, or it was removed elsewhere): take it off the lists. */
+    private dropFile(path: string): void {
+        const listed = this.scanResult.targets.some((t) => t.file?.path === path)
+            || this.scanResult.possiblyOrphaned.some((f) => f.path === path);
+        if (!listed) return;
+        this.removeFromScanResult(path);
+        this.selectedPaths.delete(path);
+        this.keptCards.delete(path);
+        this.renderChipRow();
+        this.applyFiltersAndRender();
     }
 
     private renderBanner(): void {
@@ -1599,12 +1646,15 @@ export class EmbedScanResultsModal extends Modal {
                 cls: 'ai-organiser-embed-scan-badge',
                 text: cand.method === 'semantic' ? es.suggestHomeSemantic : es.suggestHomeBasic,
             });
+            const done = this.linked.get(file.path)?.has(cand.path) === true;
             const link = item.createEl('button', {
-                text: es.linkButton,
+                text: done ? es.linkedButton : es.linkButton,
                 cls: 'ai-organiser-embed-scan-action-btn',
                 attr: { type: 'button', 'aria-label': es.linkAriaLabel.replace('{file}', file.name).replace('{note}', cand.title) },
             });
-            if (cand.protected) {
+            if (done) {
+                link.disabled = true;
+            } else if (cand.protected) {
                 link.disabled = true;
                 link.setAttribute('aria-description', es.protectedNotLinkable);
                 link.setAttribute('title', es.protectedNotLinkable);
@@ -1651,6 +1701,11 @@ export class EmbedScanResultsModal extends Modal {
             return;
         }
         new Notice((res.value.changed ? es.linkedNotice : es.alreadyLinkedNotice).replace('{note}', noteTitle), 5000);
+        const from = this.linked.get(file.path) ?? new Map<string, string>();
+        from.set(notePath, noteTitle);
+        this.linked.set(file.path, from);
+        this.selectedPaths.delete(file.path);
+        this.applyFiltersAndRender();
     }
 
     onClose(): void {

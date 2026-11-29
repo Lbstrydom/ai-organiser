@@ -94,6 +94,10 @@ export interface EmbedScanResult {
     coverageFailures?: CoverageFailure[];
     /** Paths of files that some link could not tell apart from another file of the same name */
     ambiguousPaths?: string[];
+    /** For each ambiguous path: the other files the link could mean, and the notes holding such a link */
+    ambiguity?: Record<string, { others: string[]; notes: string[] }>;
+    /** Whether unused files were looked for (only a whole-vault scan does) */
+    orphansChecked?: boolean;
     /** `Date.now()` when the scan began; later vault changes make the result out of date */
     scanStartedAt?: number;
     /** Every non-markdown reference found, for re-resolution at trash confirmation */
@@ -549,6 +553,9 @@ export function obsidianTargetsFor(app: App, referrerPath: string, skip?: (targe
 
 // ─── Core scanning logic ─────────────────────────────────────────────────────
 
+/** How many other files and linking notes an ambiguous file names (the rest are not listed). */
+const MAX_AMBIGUITY_EVIDENCE = 3;
+
 /**
  * Scan a set of notes and canvases and build the full reference map with line numbers.
  * Markdown files and `.canvas` files may be mixed in `files`. This is the main scan engine.
@@ -564,6 +571,7 @@ export async function scanNotes(
     const occurrences: StoredOccurrence[] = [];
     const coverageFailures: CoverageFailure[] = [];
     const ambiguous = new Set<string>();
+    const ambiguity = new Map<string, { others: Set<string>; notes: Set<string> }>();
     const scannedReferrers: { path: string; mtime: number }[] = [];
     const candidatesFor = buildCandidateIndex(app.vault.getFiles().map((f) => f.path));
     let notesScanned = 0;
@@ -625,7 +633,15 @@ export async function scanNotes(
             // keep every file it could have meant (fails closed when the reader and Obsidian disagree).
             const named = occ.rawLinktext ? [...new Set([...candidates, ...candidatesFor(occ.rawLinktext)])] : candidates;
             const isAmbiguous = occ.kind === 'markdown' && (named.length > 1 || (resolved === null && named.length >= 1));
-            if (isAmbiguous) for (const c of named) ambiguous.add(c);
+            if (isAmbiguous) {
+                for (const c of named) {
+                    ambiguous.add(c);
+                    const seen = ambiguity.get(c) ?? { others: new Set<string>(), notes: new Set<string>() };
+                    for (const other of named) if (other !== c && seen.others.size < MAX_AMBIGUITY_EVIDENCE) seen.others.add(other);
+                    if (seen.notes.size < MAX_AMBIGUITY_EVIDENCE) seen.notes.add(sourceFile.path);
+                    ambiguity.set(c, seen);
+                }
+            }
 
             const mapKey = resolved ? resolved.path : normalized.toLowerCase();
 
@@ -708,6 +724,8 @@ export async function scanNotes(
         canvasesScanned,
         coverageFailures,
         ambiguousPaths: [...ambiguous],
+        ambiguity: Object.fromEntries([...ambiguity].map(([path, e]) => [path, { others: [...e.others], notes: [...e.notes] }])),
+        orphansChecked: options?.includeOrphans === true,
         scanStartedAt,
         occurrences,
         scannedReferrers,

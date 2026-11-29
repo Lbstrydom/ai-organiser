@@ -11,6 +11,15 @@ export function nonBodyLines(lines: readonly string[]): boolean[] {
     return scanRegions(lines).mask;
 }
 
+/** How many leading lines are YAML frontmatter (0 when there is none or it is never closed). */
+export function frontmatterLineCount(lines: readonly string[]): number {
+    if (lines.length === 0 || lines[0].trim() !== '---') return 0;
+    for (let j = 1; j < lines.length; j++) {
+        if (lines[j].trim() === '---' || lines[j].trim() === '...') return j + 1;
+    }
+    return 0;
+}
+
 /** True when the text ends inside a fenced block that was never closed. */
 export function endsInOpenFence(lines: readonly string[]): boolean {
     return scanRegions(lines).openFence;
@@ -25,15 +34,8 @@ const CLOSING_FENCE = /^[ \t>]*(`{3,}|~{3,})[ \t]*$/;
 function scanRegions(lines: readonly string[]): { mask: boolean[]; openFence: boolean } {
     const out = new Array<boolean>(lines.length).fill(false);
     let i = 0;
-    if (lines.length > 0 && lines[0].trim() === '---') {
-        for (let j = 1; j < lines.length; j++) {
-            if (lines[j].trim() === '---' || lines[j].trim() === '...') {
-                for (let k = 0; k <= j; k++) out[k] = true;
-                i = j + 1;
-                break;
-            }
-        }
-    }
+    i = frontmatterLineCount(lines);
+    out.fill(true, 0, i);
     let fence: { ch: string; len: number } | null = null;
     for (; i < lines.length; i++) {
         // A note saved with CRLF endings arrives split on \n with the \r still on the line.

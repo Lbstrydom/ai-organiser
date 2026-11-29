@@ -5,7 +5,7 @@
  */
 import { setIcon } from 'obsidian';
 import type { Translations } from '../../i18n/types';
-import type { KeptAction, KeptCard, KeptEntry } from '../../services/attachmentKeptModel';
+import type { CardRemovalBlock, KeptAction, KeptCard, KeptEntry } from '../../services/attachmentKeptModel';
 import { formatFileSize } from '../../services/embedScanService';
 import { plural } from '../../utils/plural';
 import { listen } from '../utils/domUtils';
@@ -32,7 +32,10 @@ function entryLines(t: Translations, entry: KeptEntry): string[] {
             return lines;
         }
         case 'referenced-unknown': return [plural(es.keptUsedInUnknown, item.count)];
-        case 'ambiguous': return [item.others.length > 0 ? es.keptAmbiguous.replace('{other}', item.others.join(', ')) : es.keptAmbiguousUnknown];
+        case 'ambiguous': return [
+            item.others.length > 0 ? es.keptAmbiguous.replace('{other}', item.others.join(', ')) : es.keptAmbiguousUnknown,
+            es.ambiguousNextStep,
+        ];
         case 'unreadable': return [
             (item.failure.kind === 'canvas-unreadable' ? es.keptUnreadableCanvas : es.keptUnreadableNote).replace('{note}', baseName(item.failure.path)),
             es.keptUnreadableHint,
@@ -49,11 +52,23 @@ function actionLabel(t: Translations, action: KeptAction): string {
     switch (action.kind) {
         case 'open-note': return es.keptOpenNote;
         case 'open-canvas': return es.keptOpenCanvas;
-        case 'open-file': return es.keptOpenFile;
+        case 'open-file': return es.keptOpenFile.replace('{file}', action.path);
         case 'remove-link-and-delete': return es.removeLinkAndDelete;
         case 'enable-link-removal': return es.removeLinkEnable;
         case 'scan-again': return es.scanAgain;
     }
+}
+
+function blockText(t: Translations, block: CardRemovalBlock, notePath: string | undefined): string {
+    const es = t.embedScan;
+    const text: Record<CardRemovalBlock, string> = {
+        properties: es.keptBlockProperties,
+        code: es.keptBlockCode,
+        unsafe: es.keptBlockUnsafe,
+        'not-found': es.keptBlockNotFound,
+        unreadable: es.keptBlockUnreadable,
+    };
+    return text[block].replace('{note}', notePath ? baseName(notePath) : es.keptBlockSomeNote);
 }
 
 /** Render the cards into `container` (already emptied). Returns the listener disposers. */
@@ -110,7 +125,7 @@ export function renderKeptPanel(
         }
 
         for (const note of card.notes) {
-            if (note === 'links-not-removable') el.createDiv({ cls: 'ai-organiser-embed-scan-kept-note', text: es.keptLinksNotRemovable });
+            el.createDiv({ cls: 'ai-organiser-embed-scan-kept-note', text: blockText(t, note.block, note.notePath) });
         }
 
         if (card.fileActions.length > 0) {
