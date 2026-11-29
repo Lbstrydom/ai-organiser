@@ -108,6 +108,17 @@ describe('Kept card offers only what the unlink service will do', () => {
 	});
 });
 
+describe('opening a file', () => {
+	it('says it could not open it, not that it did, when navigation fails', async () => {
+		const h = setup();
+		h.openLinkText.mockRejectedValue(new Error('nope'));
+		(row(h.el).querySelector('button.ai-organiser-embed-scan-filename') as HTMLElement).click();
+		await flush();
+		expect(mockNotices.some((n) => n.includes('Opened'))).toBe(false);
+		expect(mockNotices.length).toBe(1);
+	});
+});
+
 describe('delete confirmation', () => {
 	it('does not warn about broken links when the re-check just found none', async () => {
 		const h = setup();
@@ -145,7 +156,7 @@ describe('ambiguous orphan row', () => {
 });
 
 describe('the window stays open', () => {
-	it('opening an orphan, a referring note or the file itself opens a background tab', () => {
+	it('opening an orphan, a referring note or the file itself opens a background tab', async () => {
 		const h = setup();
 		(row(h.el).querySelector('button.ai-organiser-embed-scan-filename') as HTMLElement).click();
 		expect(h.openLinkText).toHaveBeenLastCalledWith('Att/a.png', '', 'tab', { active: false });
@@ -155,6 +166,7 @@ describe('the window stays open', () => {
 		button(h.el, en.embedScan.openFile)!.click();
 		expect(h.openLinkText).toHaveBeenLastCalledWith('Att/big.m4a', '', 'tab', { active: false });
 		expect(h.modal.closes).toBe(0);
+		await flush();
 		expect(mockNotices.length).toBeGreaterThan(0);
 	});
 

@@ -4198,6 +4198,7 @@ export const en: Translations = {
         "link-failed": { message: "The link could not be added.", nextStep: "Open the note and try again." },
         "link-changed": { message: "The note changed after the preview.", nextStep: "Nothing was changed. Look at the new preview and apply it again." },
         "link-not-removable": { message: "That link cannot be removed automatically, for example because it sits in a code block or in the note properties.", nextStep: "Open the note and remove the link yourself, then scan again." },
+        "open-failed": { message: "The file could not be opened.", nextStep: "Check that it is still in your vault, then try again." },
         "link-removal-off": { message: "Removing links is switched off.", nextStep: "Turn on \"Allow removing links\" in the Find embeds settings." },
         "unlink-failed": { message: "The link could not be removed.", nextStep: "Open the note and remove the link yourself, then scan again." },
         "output-path-invalid": { message: "The agent index location is not a valid vault path.", nextStep: "Use a path inside your vault that ends in .jsonl, for example .ai-organiser/agent-index.jsonl." },

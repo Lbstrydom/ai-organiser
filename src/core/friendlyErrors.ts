@@ -40,6 +40,7 @@ export const GUIDANCE_CODES = [
     'link-not-removable',
     'link-removal-off',
     'unlink-failed',
+    'open-failed',
     'trash-failed',
     // Agent index
     'output-path-invalid',

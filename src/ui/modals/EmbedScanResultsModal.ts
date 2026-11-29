@@ -44,7 +44,8 @@ import {
 } from '../../services/embedScanService';
 import { listen } from '../utils/domUtils';
 import { plural } from '../../utils/plural';
-import { describeKept, type DescribeKeptOptions, type KeptCard, type KeptContext } from '../../services/attachmentKeptModel';
+import { describeKept, type CardRemoval, type KeptCard, type KeptContext } from '../../services/attachmentKeptModel';
+import { logger } from '../../utils/logger';
 import {
     assessLinkRemoval,
     isLinkRemovalEnabled,
@@ -145,11 +146,9 @@ export function resetEgressChoice(): void {
     sessionMissingOpen = false;
 }
 
-type RemovalBlock = NonNullable<DescribeKeptOptions['removalBlock']>;
-
 /** The outcome of re-checking the selected files against the live vault. */
 type SafetyCheck =
-    | { status: 'ok'; safe: TFile[]; kept: Array<{ file: TFile; eligibility: Eligibility; removalBlock?: RemovalBlock }> }
+    | { status: 'ok'; safe: TFile[]; kept: Array<{ file: TFile; eligibility: Eligibility; removal?: CardRemoval }> }
     /** Obsidian is still indexing links: nothing could be proven, nothing was decided */
     | { status: 'not-ready' }
     /** Could not check (already reported to the user) */
@@ -189,7 +188,7 @@ export class EmbedScanResultsModal extends Modal {
     private duplicateAbort: AbortController | null = null;
     private duplicateOf = new Map<string, string[]>();
     /** Files the last re-check kept, with the evidence, until they are fixed, deleted or the window closes. */
-    private keptCards = new Map<string, { card: KeptCard; eligibility: Eligibility; removalBlock?: RemovalBlock }>();
+    private keptCards = new Map<string, { card: KeptCard; eligibility: Eligibility; removal?: CardRemoval }>();
     private keptEl!: HTMLElement;
     private notReadyEl!: HTMLElement;
     /** Set while the re-check could not run because Obsidian is indexing; the selection is kept for a retry. */
@@ -280,8 +279,15 @@ export class EmbedScanResultsModal extends Modal {
 
     /** Open a note or file in a background tab: closing this window would lose the scan. */
     private openBehind(path: string): void {
-        void this.app.workspace.openLinkText(path, '', 'tab', { active: false });
-        new Notice(this.t.embedScan.openedInTab.replace('{name}', path.split('/').pop() ?? path), 4000);
+        void (async () => {
+            try {
+                await this.app.workspace.openLinkText(path, '', 'tab', { active: false });
+                new Notice(this.t.embedScan.openedInTab.replace('{name}', path.split('/').pop() ?? path), 4000);
+            } catch (error) {
+                logger.warn('EmbedScan', `Could not open ${path}`, error);
+                new Notice(formatGuidance(describeError(this.t, 'open-failed')), 8000);
+            }
+        })();
     }
 
     onOpen(): void {
@@ -1065,25 +1071,25 @@ export class EmbedScanResultsModal extends Modal {
             return { status: 'failed' };
         }
         const safe: TFile[] = [];
-        const kept: Array<{ file: TFile; eligibility: Eligibility; removalBlock?: RemovalBlock }> = [];
+        const kept: Array<{ file: TFile; eligibility: Eligibility; removal?: CardRemoval }> = [];
         for (const file of selected) {
             const eligibility = res.value.get(file.path);
             if (eligibility?.eligible) { safe.push(file); continue; }
             const verdict = eligibility ?? { eligible: false, reasons: ['target-missing' as const], referenceCount: 0 };
-            kept.push({ file, eligibility: verdict, removalBlock: await this.removalBlockFor(file, verdict) });
+            kept.push({ file, eligibility: verdict, removal: await this.removalFor(file, verdict) });
         }
         return { status: 'ok', safe, kept };
     }
 
-    /** What the note text says against removing a kept file's links; undefined when nothing, or not asked. */
-    private async removalBlockFor(file: TFile, eligibility: Eligibility): Promise<RemovalBlock | undefined> {
+    /** Whether a kept file's links can be removed, from the note text; undefined when not asked. */
+    private async removalFor(file: TFile, eligibility: Eligibility): Promise<CardRemoval | undefined> {
         const plugin = this.ctx?.plugin;
         if (!plugin || !isFeatureEnabled(plugin.settings, 'embed-scan')) return undefined;
         const assessed = await this.assessRemoval(file.path, eligibility);
-        if (!assessed.removable) return { block: assessed.block, notePath: assessed.notePath };
+        if (!assessed.removable) return { status: 'blocked', block: assessed.block, notePath: assessed.notePath };
         // Still referenced, yet no note holds a link: only the link index knows it.
-        if (assessed.plans.length === 0) return { block: 'not-found', notePath: eligibility.blockers?.referrers[0]?.path };
-        return undefined;
+        if (assessed.plans.length === 0) return { status: 'blocked', block: 'not-found', notePath: eligibility.blockers?.referrers[0]?.path };
+        return { status: 'removable' };
     }
 
     /**
@@ -1103,9 +1109,9 @@ export class EmbedScanResultsModal extends Modal {
         }
         this.notReadyPaths = null;
         for (const file of checked.safe) this.keptCards.delete(file.path);
-        for (const { file, eligibility, removalBlock } of checked.kept) {
+        for (const { file, eligibility, removal } of checked.kept) {
             this.selectedPaths.delete(file.path);
-            this.setKeptCard(file.path, file.name, file.stat.size, eligibility, removalBlock);
+            this.setKeptCard(file.path, file.name, file.stat.size, eligibility, removal);
         }
         if (checked.kept.length > 0) {
             new Notice(plural(this.t.embedScan.keptNotice, checked.kept.length), 8000);
@@ -1166,15 +1172,15 @@ export class EmbedScanResultsModal extends Modal {
             const file = this.app.vault.getAbstractFileByPath(path);
             const name = file instanceof TFile ? file.name : path.split('/').pop() ?? path;
             const size = file instanceof TFile ? file.stat.size : entry.card.sizeBytes;
-            this.setKeptCard(path, name, size, entry.eligibility, entry.removalBlock);
+            this.setKeptCard(path, name, size, entry.eligibility, entry.removal);
         }
     }
 
-    private setKeptCard(path: string, name: string, sizeBytes: number, eligibility: Eligibility, removalBlock?: RemovalBlock): void {
+    private setKeptCard(path: string, name: string, sizeBytes: number, eligibility: Eligibility, removal?: CardRemoval): void {
         this.keptCards.set(path, {
             eligibility,
-            removalBlock,
-            card: describeKept({ path, name, sizeBytes }, eligibility, this.keptContext(), { removalBlock }),
+            removal,
+            card: describeKept({ path, name, sizeBytes }, eligibility, this.keptContext(), { removal }),
         });
     }
 
@@ -1188,7 +1194,8 @@ export class EmbedScanResultsModal extends Modal {
                 if (!(note instanceof TFile)) return null;
                 try {
                     return await this.app.vault.read(note);
-                } catch {
+                } catch (error) {
+                    logger.warn('EmbedScan', `Could not read ${notePath}`, error);
                     return null;
                 }
             },
@@ -1289,7 +1296,7 @@ export class EmbedScanResultsModal extends Modal {
             const assessed = await this.assessRemoval(filePath, entry.eligibility);
             if (!assessed.removable && assessed.block !== 'not-found') {
                 // Say it on the card as well as in the notice, which fades: the button goes and the reason stays.
-                this.setKeptCard(filePath, file.name, file.stat.size, entry.eligibility, { block: assessed.block, notePath: assessed.notePath });
+                this.setKeptCard(filePath, file.name, file.stat.size, entry.eligibility, { status: 'blocked', block: assessed.block, notePath: assessed.notePath });
                 const code = assessed.block === 'protected' ? 'protected-path' : assessed.block === 'unreadable' ? 'unlink-failed' : 'link-not-removable';
                 new Notice(`${formatGuidance(describeError(this.t, code))} ${assessed.notePath ?? ''}`.trim(), 10000);
                 return;

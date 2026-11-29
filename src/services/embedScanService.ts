@@ -634,10 +634,12 @@ export async function scanNotes(
             const named = occ.rawLinktext ? [...new Set([...candidates, ...candidatesFor(occ.rawLinktext)])] : candidates;
             const isAmbiguous = occ.kind === 'markdown' && (named.length > 1 || (resolved === null && named.length >= 1));
             if (isAmbiguous) {
+                // The evidence names a few others only, so it never walks the whole list once per candidate.
+                const sample = named.slice(0, MAX_AMBIGUITY_EVIDENCE + 1);
                 for (const c of named) {
                     ambiguous.add(c);
                     const seen = ambiguity.get(c) ?? { others: new Set<string>(), notes: new Set<string>() };
-                    for (const other of named) if (other !== c && seen.others.size < MAX_AMBIGUITY_EVIDENCE) seen.others.add(other);
+                    for (const other of sample) if (other !== c && seen.others.size < MAX_AMBIGUITY_EVIDENCE) seen.others.add(other);
                     if (seen.notes.size < MAX_AMBIGUITY_EVIDENCE) seen.notes.add(sourceFile.path);
                     ambiguity.set(c, seen);
                 }

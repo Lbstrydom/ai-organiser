@@ -33,6 +33,7 @@ const referenced = (linkRemoval: 'on' | 'off' | 'unavailable' = 'on') =>
 		file,
 		{ eligible: false, reasons: ['still-referenced'], referenceCount: 1, blockers: { referrers: [{ path: 'Minutes/2026-01 standup.md', extension: 'md', lineNumber: 4, linktext: 'meeting.m4a' }], sameNameFiles: [], unreadable: [] } },
 		{ protectedFolders: [], linkRemoval },
+		{ removal: { status: 'removable' } },
 	);
 
 describe('Kept panel', () => {

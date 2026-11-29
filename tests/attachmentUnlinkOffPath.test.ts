@@ -29,7 +29,7 @@ describe('link removal is off by default', () => {
 
 	it('the kept card offers only the enable action, never the removal itself', () => {
 		const e = { ...eligibilityFromScan({ path: 'a.m4a', size: 1, mtime: 1 }, 1, false, [], []), blockers: { referrers: [{ path: 'n.md', extension: 'md' as const, lineNumber: 1, linktext: 'a.m4a' }], sameNameFiles: [], unreadable: [] } };
-		const card = describeKept({ path: 'a.m4a', name: 'a.m4a', sizeBytes: 1 }, e, { protectedFolders: [], linkRemoval: 'off' });
+		const card = describeKept({ path: 'a.m4a', name: 'a.m4a', sizeBytes: 1 }, e, { protectedFolders: [], linkRemoval: 'off' }, { removal: { status: 'removable' } });
 		expect(card.fileActions).toEqual([{ kind: 'enable-link-removal' }]);
 	});
 });

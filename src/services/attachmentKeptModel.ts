@@ -62,12 +62,16 @@ function assertNever(reason: never): never {
     throw new Error(`Unhandled reason: ${String(reason)}`);
 }
 
+export type CardRemoval =
+    | { status: 'removable' }
+    | { status: 'blocked'; block: RemovalBlock; notePath?: string };
+
 export interface DescribeKeptOptions {
     /**
-     * What `assessLinkRemoval` found in the note text. Absent means "nothing found, or not checked": the action
-     * is offered (when the precheck allows it) and the click assesses again.
+     * What `assessLinkRemoval` found in the note text. Removal is offered only on `removable`; absent means "not
+     * checked" and offers nothing. The click assesses again before anything is shown or written.
      */
-    removalBlock?: { block: RemovalBlock; notePath?: string };
+    removal?: CardRemoval;
 }
 
 export function describeKept(
@@ -136,10 +140,9 @@ export function describeKept(
     // Offer only what can succeed. The unlink service decides; a block the entries do not already explain
     // is said on the card instead of offering the button.
     const removable = removalPrecheck(eligibility, ctx.protectedFolders) === null;
-    const textBlock = opts.removalBlock;
-    const offerable = removable && !textBlock;
-    if (removable && textBlock && ctx.linkRemoval !== 'unavailable') {
-        const { block, notePath } = textBlock;
+    const offerable = removable && opts.removal?.status === 'removable';
+    if (removable && opts.removal?.status === 'blocked' && ctx.linkRemoval !== 'unavailable') {
+        const { block, notePath } = opts.removal;
         if (block !== 'other-blocker' && block !== 'canvas' && block !== 'protected') {
             notes.push({ type: 'links-not-removable', block, notePath });
         }
