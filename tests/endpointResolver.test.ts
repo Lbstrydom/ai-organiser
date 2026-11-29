@@ -9,6 +9,7 @@ import {
 	getSpeechRealtimeTtsEndpoint,
 	getSpeechVoicesListEndpoint,
 } from '../src/services/azure/endpointResolver';
+import * as resolver from '../src/services/azure/endpointResolver';
 
 const AI = 'https://my-resource.services.ai.azure.com';
 const OAI = 'https://my-resource.openai.azure.com';
@@ -182,6 +183,16 @@ describe('whisper endpoint', () => {
 	});
 });
 
+describe('speech (TTS) endpoint, deployment-based', () => {
+	it('carries its OWN api-version, untouched by the chat and whisper pins', () => {
+		const url = resolver.getSpeechEndpoint(base({
+			azureRoutingMode: 'deployment-based',
+			azureApiVersionOverride: { chat: '2099-01-01', whisper: '2099-01-01' },
+		}));
+		expect(url).toBe(`${OAI}/openai/deployments/tts/audio/speech?api-version=2025-04-01-preview`);
+	});
+});
+
 // ── Azure AI Speech builders (azure-audio-adapters plan D10 / R2-M2) ────────
 
 const SPEECH_EP = 'https://my-resource.cognitiveservices.azure.com';
@@ -250,5 +261,43 @@ describe('speech realtime TTS + voices-list endpoints', () => {
 		const r = getSpeechRealtimeTtsEndpoint(base({ azureSpeechRegion: 'SwedenCentral' }));
 		expect(r.ok).toBe(true);
 		if (r.ok) expect(r.value).toContain('https://swedencentral.tts.speech');
+	});
+});
+
+// The model-based surfaces reject (or ignore) a dated api-version. Every exported
+// builder is walked, so a new one is checked automatically; a new versionless route
+// must also be added to the positive-control list below.
+describe('versionless v1 surfaces never carry an api-version', () => {
+	const pins = { whisper: '2099-01-01', chat: '2099-01-01', embeddings: '2099-01-01' };
+	const variants = [undefined, 'model-based', 'deployment-based'].flatMap(azureRoutingMode =>
+		[false, true].map(azureClaudeViaOpenAIGateway => base({
+			azureRoutingMode,
+			azureClaudeViaOpenAIGateway,
+			azureApiVersionOverride: pins,
+			azureSpeechEndpoint: 'https://my-speech.cognitiveservices.azure.com',
+			azureSpeechRegion: 'swedencentral',
+		})));
+
+	function emitted(settings: ReturnType<typeof base>): string[] {
+		return Object.entries(resolver)
+			.filter(([name]) => name.startsWith('get') && name.endsWith('Endpoint'))
+			.map(([, build]) => {
+				const out = (build as (s: unknown) => string | { ok: boolean; value?: string })(settings);
+				if (typeof out === 'string') return out;
+				expect(out.ok).toBe(true);
+				return out.value as string;
+			});
+	}
+
+	it('no /openai/v1 or /anthropic/v1 URL has an api-version, in any routing mode', () => {
+		const urls = variants.flatMap(emitted).filter(u => /\/(openai|anthropic)\/v1\//.test(u));
+		for (const url of urls) expect(url).not.toMatch(/[?&]api-version=/i);
+		// Positive control: the walk really reached all four versionless routes.
+		expect([...new Set(urls.map(u => new URL(u).pathname))].sort((a, b) => a.localeCompare(b))).toEqual([
+			'/anthropic/v1/messages',
+			'/openai/v1/audio/speech',
+			'/openai/v1/chat/completions',
+			'/openai/v1/embeddings',
+		]);
 	});
 });

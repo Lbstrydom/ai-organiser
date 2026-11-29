@@ -13,7 +13,11 @@ const OPENAI_CHAT_PATH = '/openai/v1/chat/completions';
 const OPENAI_EMBEDDINGS_PATH = '/openai/v1/embeddings';
 const WHISPER_PATH_PREFIX = '/openai/deployments/';
 
+// The `/openai/v1/*` and `/anthropic/v1/*` routes take no api-version; only the
+// operations below do. Live probes 2026-11-29 (whisper, speech, foundryModels).
 const AZURE_API_VERSIONS = {
+	// 2026-11-29: newer versions unverified. No transcription deployment existed on
+	// either probed resource, so no real transcript could be produced.
 	whisper: '2024-10-21',
 	// Deployment-qualified chat/embeddings paths REQUIRE a DATED api-version.
 	// (The undated `preview` sentinel belongs to the model-based `/openai/v1/*`
@@ -29,9 +33,17 @@ const AZURE_API_VERSIONS = {
 	embeddings: '2025-03-01-preview',
 	// Speech (TTS) is a separate surface — give it its own version rather than
 	// inheriting chat's (H5). Bump independently if Azure changes the Speech API.
-	speech: '2024-10-21',
+	// Moved from 2024-10-21 on 2026-11-29, on ROUTING evidence only, not proven end
+	// to end (no speech deployment existed). Microsoft's 2024-10-21 spec lists no
+	// `audio/speech` route and the probed resource answered it like a made-up
+	// version; this preview lists the route and got as far as the deployment lookup.
+	// Deployment-based routing only.
+	speech: '2025-04-01-preview',
 	// Foundry Models inference routes (`/models/*` on the services.ai.azure.com
 	// resource) — used by the Cohere embed-v-4-0 visual lane (Phase 5).
+	// 2026-11-29: verified current. With a Foundry key a text embedding on
+	// `/models/embeddings` succeeded on this version, while 2025-04-01 and
+	// 2025-05-01-preview answered 404 like a made-up version. Do not bump.
 	foundryModels: '2024-05-01-preview',
 	// Azure AI Speech Fast Transcription (`:transcribe` synchronous REST) —
 	// live-verified 2026-06-08 (2024-11-15 also works).

@@ -7,7 +7,7 @@ exports[`request fidelity golden > azure deployment-based (OpenAI main) 1`] = `
     "claude": "https://my-resource.services.ai.azure.com/anthropic/v1/messages",
     "embeddings": "https://my-resource.openai.azure.com/openai/deployments/embed-dep/embeddings?api-version=2025-03-01-preview",
     "imageEmbeddings": "https://my-resource.services.ai.azure.com/models/images/embeddings?api-version=2024-05-01-preview",
-    "speech": "https://my-resource.openai.azure.com/openai/deployments/tts/audio/speech?api-version=2024-10-21",
+    "speech": "https://my-resource.openai.azure.com/openai/deployments/tts/audio/speech?api-version=2025-04-01-preview",
     "whisper": "https://my-resource.openai.azure.com/openai/deployments/whisper/audio/transcriptions?api-version=2024-10-21",
   },
   "chat": {
@@ -42,7 +42,7 @@ exports[`request fidelity golden > azure gateway 1`] = `
     "claude": "https://my-apim.azure-api.net/foundry/anthropic/v1/messages",
     "embeddings": "https://my-apim.azure-api.net/foundry/openai/deployments/text-embedding-3-large/embeddings?api-version=2025-03-01-preview",
     "imageEmbeddings": "https://my-resource.services.ai.azure.com/models/images/embeddings?api-version=2024-05-01-preview",
-    "speech": "https://my-apim.azure-api.net/foundry/openai/deployments/tts/audio/speech?api-version=2024-10-21",
+    "speech": "https://my-apim.azure-api.net/foundry/openai/deployments/tts/audio/speech?api-version=2025-04-01-preview",
     "whisper": "https://my-apim.azure-api.net/foundry/openai/deployments/whisper/audio/transcriptions?api-version=2024-10-21",
   },
   "chat": {
@@ -112,7 +112,7 @@ exports[`request fidelity golden > azure per-feature override 1`] = `
     "claude": "https://my-resource.services.ai.azure.com/anthropic/v1/messages",
     "embeddings": "https://my-resource.openai.azure.com/openai/deployments/override-embed/embeddings?api-version=2025-03-01-preview",
     "imageEmbeddings": "https://my-resource.services.ai.azure.com/models/images/embeddings?api-version=2024-05-01-preview",
-    "speech": "https://my-resource.openai.azure.com/openai/deployments/override-tts/audio/speech?api-version=2024-10-21",
+    "speech": "https://my-resource.openai.azure.com/openai/deployments/override-tts/audio/speech?api-version=2025-04-01-preview",
     "whisper": "https://my-resource.openai.azure.com/openai/deployments/override-whisper/audio/transcriptions?api-version=2024-10-21",
   },
   "chat": {
