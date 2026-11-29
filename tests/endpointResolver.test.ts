@@ -183,6 +183,16 @@ describe('whisper endpoint', () => {
 	});
 });
 
+describe('speech (TTS) endpoint, deployment-based', () => {
+	it('carries its OWN api-version, untouched by the chat and whisper pins', () => {
+		const url = resolver.getSpeechEndpoint(base({
+			azureRoutingMode: 'deployment-based',
+			azureApiVersionOverride: { chat: '2099-01-01', whisper: '2099-01-01' },
+		}));
+		expect(url).toBe(`${OAI}/openai/deployments/tts/audio/speech?api-version=2025-04-01-preview`);
+	});
+});
+
 // ── Azure AI Speech builders (azure-audio-adapters plan D10 / R2-M2) ────────
 
 const SPEECH_EP = 'https://my-resource.cognitiveservices.azure.com';

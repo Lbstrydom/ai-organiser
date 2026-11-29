@@ -15,7 +15,7 @@ const WHISPER_PATH_PREFIX = '/openai/deployments/';
 
 // The `/openai/v1/*` and `/anthropic/v1/*` routes take no api-version; only the
 // operations below do. Live probe 2026-11-29 (whisper, speech, foundryModels):
-// none of the three could be confirmed on a newer version, so none moved.
+// no call succeeded on any of the three; only speech moved, on routing evidence.
 const AZURE_API_VERSIONS = {
 	// 2026-11-29: unverified. No transcription deployment answered the probe.
 	whisper: '2024-10-21',
@@ -33,12 +33,12 @@ const AZURE_API_VERSIONS = {
 	embeddings: '2025-03-01-preview',
 	// Speech (TTS) is a separate surface — give it its own version rather than
 	// inheriting chat's (H5). Bump independently if Azure changes the Speech API.
-	// 2026-11-29: unverified, and suspect. Microsoft's 2024-10-21 spec lists no
-	// `audio/speech` route (2025-03-01-preview and 2025-04-01-preview do), and the
-	// probed resource answered this pin as it answers a made-up version, while both
-	// previews got as far as the deployment lookup. No speech deployment existed to
-	// prove a call succeeds. Affects deployment-based routing only.
-	speech: '2024-10-21',
+	// Moved from 2024-10-21 on 2026-11-29, on ROUTING evidence only, not proven end
+	// to end (no speech deployment existed). Microsoft's 2024-10-21 spec lists no
+	// `audio/speech` route and the probed resource answered it like a made-up
+	// version; this preview lists the route and got as far as the deployment lookup.
+	// Deployment-based routing only.
+	speech: '2025-04-01-preview',
 	// Foundry Models inference routes (`/models/*` on the services.ai.azure.com
 	// resource) — used by the Cohere embed-v-4-0 visual lane (Phase 5).
 	// 2026-11-29: unverified. The probe credential was refused on this version.
