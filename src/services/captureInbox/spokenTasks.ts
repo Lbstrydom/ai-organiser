@@ -10,6 +10,9 @@ const ANY_TASK = /^\s*(?:[-*+]|\d+[.)])\s+\[[^\]]?\]/;
 const LIST_PREFIX = /^\s*(?:(?:[-*+]|\d+[.)])\s+)?(?:\[[ xX]?\]\s*)?/;
 /** A cue counts only at the start of a sentence. "to do" is weak: it needs its colon. */
 const CUE = /^(?:(?:task|to[- ]?do)\s*:|remind me to\b)\s*(.*)$/i;
+/** The same cues, tested at a sentence break: it reads only the start. */
+const CUE_START = /^(?:(?:task|to[- ]?do)[ \t]{0,5}:|remind me to\b)/i;
+const CUE_START_CHARS = 20;
 
 /** Body lines only: nothing inside a code fence or frontmatter. */
 function bodyLines(text: string): string[] {
@@ -47,7 +50,7 @@ function sentencesOf(line: string): string[] {
     for (const m of line.matchAll(/[.!?]["”]?\s+/g)) {
         const at = m.index + m[0].length;
         // Only the word before the stop is looked at (a long transcript is not rescanned). A cue always starts a sentence of its own.
-        if (ABBREVIATION.test(line.slice(Math.max(0, m.index - LOOK_BACK), m.index + 1)) && !CUE.test(line.slice(at))) continue;
+        if (ABBREVIATION.test(line.slice(Math.max(0, m.index - LOOK_BACK), m.index + 1)) && !CUE_START.test(line.slice(at, at + CUE_START_CHARS))) continue;
         out.push(line.slice(from, at).trimEnd());
         from = at;
     }
@@ -90,6 +93,11 @@ export interface HeardTask {
 const NEGATED = /^(?:no|not|none|nothing|never|don['’]?t|do not|does not|did not)\b|\b(?:never mind|no need to)\b/i;
 /** Somebody else's words, retold. */
 const REPORTED = /\b(?:he|she|they)\s+(?:said|says|told|asked|wrote)\b|,\s*\p{L}+\s+(?:said|says)[.!?"”]*$/iu;
+/** The rules every candidate meets, a checkbox as much as a sentence: not quoted, not retold, not saying what not to do. */
+function isTask(said: string, rest: string): boolean {
+    return !/^["“]/.test(said) && !NEGATED.test(rest) && !REPORTED.test(said);
+}
+
 /** How many quotations are open after this text: curly quotes nest, a straight one opens or closes. */
 function quoteDepth(text: string, depth: number): number {
     let open = depth;
@@ -110,7 +118,7 @@ export function spokenTasks(machineText: string): HeardTask[] {
         if (ANY_TASK.test(line)) {
             // Only an open box is a task; a ticked one is done whatever it says.
             const open = OPEN_TASK.exec(line)?.[1];
-            if (open !== undefined && quotes === 0) found.push({ text: open, source: line.trim() });
+            if (open !== undefined && quotes === 0 && isTask(open, CUE.exec(open)?.[1] ?? open)) found.push({ text: open, source: line.trim() });
             quotes = quoteDepth(line, quotes);
             continue;
         }
@@ -119,7 +127,7 @@ export function spokenTasks(machineText: string): HeardTask[] {
             quotes = quoteDepth(sentence, quotes);
             const said = sentence.replace(LIST_PREFIX, '').trim();
             const rest = CUE.exec(said)?.[1].replace(/[\s.!?]+$/, '');
-            if (quoted || !rest || NEGATED.test(rest) || REPORTED.test(said)) continue;
+            if (quoted || !rest || !isTask(said, rest)) continue;
             found.push({ text: said, source: sentence.trim() });
         }
     }

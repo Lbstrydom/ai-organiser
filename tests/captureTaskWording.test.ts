@@ -23,6 +23,13 @@ describe('wording is kept', () => {
     expect(performance.now() - started).toBeLessThan(1500);
   });
 
+  it('stays fast when every break is followed by a cue', () => {
+    const long = 'Task: A. '.repeat(10_000);
+    const started = performance.now();
+    expect(texts(long)).toEqual(['Task: A.']);
+    expect(performance.now() - started).toBeLessThan(1500);
+  });
+
   it('writes every reviewed row, also two that read the same; only an empty one is left out', () => {
     expect(taskTexts(['Call the plumber', 'Call the plumber', 'preserve A  B.', '  '])).toEqual(['Call the plumber', 'Call the plumber', 'preserve A  B.']);
     const r = applyAccept('a\n', 'u', content(['Pay', 'Pay']));
@@ -38,6 +45,10 @@ describe('quotations and negations', () => {
 
   it.each(['Task: do not call John.', "Task: don't call John.", 'Task: don’t call John.', 'Remind me to never call John.', 'Remind me to not go.', 'To do: nothing.'])('leaves "%s" alone', (said) => {
     expect(texts(said)).toEqual([]);
+  });
+
+  it('holds an open box to the same rules', () => {
+    expect(texts('- [ ] “Remind me to delete the backup.”\n- [ ] Task: nothing\n- [ ] do not call John\n- [ ] ring Sam, she said\n- [ ] ring Sam')).toEqual(['ring Sam']);
   });
 
   it('keeps a task that merely contains such a word later', () => {
