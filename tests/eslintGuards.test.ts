@@ -29,6 +29,7 @@ async function effectiveSelectors(file: string): Promise<string[]> {
 }
 
 const NOTE_EDIT = "CallExpression[callee.name='insertAtCursor']";
+const BLOCK_REPLACE = "CallExpression[callee.name='replaceSelectionWithBlock']";
 const VAULT_MODIFY = "CallExpression[callee.property.name='modify'][callee.object.property.name='vault']";
 const SAVE_DATA = "CallExpression[callee.property.name='saveData']";
 const UPDATE_PLUGIN_DATA = "CallExpression[callee.name='updatePluginData']";
@@ -38,6 +39,13 @@ describe('eslint guard composition', () => {
         const sel = await effectiveSelectors('src/commands/summarizeCommands.ts');
         expect(sel).toContain(NOTE_EDIT);
         expect(sel).toContain(VAULT_MODIFY);
+        expect(sel).toContain(SAVE_DATA);
+    });
+
+    it('the chat commands cannot write the editor around the seam', async () => {
+        const sel = await effectiveSelectors('src/commands/chatCommands.ts');
+        expect(sel).toContain(NOTE_EDIT);
+        expect(sel).toContain(BLOCK_REPLACE);
         expect(sel).toContain(SAVE_DATA);
     });
 

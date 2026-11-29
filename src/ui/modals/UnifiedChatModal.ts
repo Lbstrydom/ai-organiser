@@ -34,7 +34,7 @@ import { filterEnabledActions } from '../utils/featureActions';
 import { isFeatureEnabled } from '../../services/featureService';
 
 
-import { guardActiveNote } from '../../utils/protectedGuard';
+import { replaceSelectionWithBlock } from '../../utils/editorUtils';
 import { mainCapabilityModel } from '../../services/azure/azureModelSync';
 interface ChatMessage {
     role: 'user' | 'assistant' | 'system';
@@ -1245,8 +1245,7 @@ export class UnifiedChatModal extends Modal {
             return;
         }
 
-        if (!guardActiveNote(editor)) return;
-        editor.replaceSelection(lastAnswer.content);
+        if (!replaceSelectionWithBlock(editor, lastAnswer.content)) return;
         ensureNoteStructureIfEnabled(editor, this.plugin.settings);
         this.notify(this.plugin.t.modals.unifiedChat.answerInserted);
     }
@@ -1322,8 +1321,7 @@ export class UnifiedChatModal extends Modal {
             if (isStaleGeneration(gen, this.requestGeneration)) return;
 
             if (response.success && response.content) {
-                if (!guardActiveNote(editor)) return;
-                editor.replaceSelection(response.content);
+                if (!replaceSelectionWithBlock(editor, response.content)) return;
                 ensureNoteStructureIfEnabled(editor, this.plugin.settings);
                 this.notify(this.plugin.t.modals.unifiedChat.summaryInserted);
             } else {

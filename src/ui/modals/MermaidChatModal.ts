@@ -38,6 +38,7 @@ import { ensurePrivacyConsent } from '../../services/privacyNotice';
 import { getServiceType, summarizeText, summarizeTextStream, pluginContext } from '../../services/llmFacade';
 
 import { guardActiveNote } from '../../utils/protectedGuard';
+import { insertAtCursor } from '../../utils/editorUtils';
 import { mainCapabilityModel } from '../../services/azure/azureModelSync';
 interface ConversationTurn {
     role: 'user' | 'assistant';
@@ -725,16 +726,15 @@ export class MermaidChatModal extends Modal {
     }
 
     private insertAtCursor(): void {
-        const cursor = this.editor.getCursor();
-        const fenceContent = '\n\n```mermaid\n' + this.currentDiagram + '\n```\n\n';
-        if (!guardActiveNote(this.editor)) return;
-        this.editor.replaceRange(fenceContent, cursor);
+        const fenceContent = '```mermaid\n' + this.currentDiagram + '\n```';
+        const start = insertAtCursor(this.editor, fenceContent);
+        if (start === null) return;
 
         // Track the inserted block so subsequent applies update in-place (not duplicate)
-        const insertStartLine = cursor.line + 2; // skip the two leading newlines
+        const insertStartLine = this.editor.offsetToPos(start).line;
         this.blockFingerprint = this.currentDiagram.slice(0, 80);
         this.originalStartLine = insertStartLine;
-        this.trackApplyRange(insertStartLine, '```mermaid\n' + this.currentDiagram + '\n```', Date.now());
+        this.trackApplyRange(insertStartLine, fenceContent, Date.now());
     }
 
     // ── Core: copy code ─────────────────────────────────────────────────────

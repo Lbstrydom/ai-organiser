@@ -7,14 +7,14 @@ import { actionName } from '../core/actionRegistry';
 import { Editor, Notice, TFile } from 'obsidian';
 import AIOrganiserPlugin from '../main';
 import { RAGService } from '../services/ragService';
-import { ensureNoteStructureIfEnabled } from '../utils/noteStructure';
+import { applyNoteEdit, captureSnapshotFromEditor } from '../services/noteEdit/applyNoteEdit';
+import { NoteMutation } from '../services/noteEdit/noteMutation';
 import { UnifiedChatModal } from '../ui/modals/UnifiedChatModal';
 import { isStorylineNote } from '../services/chat/storylineNote';
 import { getActivePresentationTarget } from '../ui/chat/presentation/presentationCommandRegistry';
 import { SlidePickerModal, parseSlideEntries } from '../ui/modals/SlidePickerModal';
 import { isFeatureEnabled } from '../services/featureService';
 
-import { guardActiveNote } from '../utils/protectedGuard';
 function notify(message: string, duration?: number): Notice {
     return new Notice(message, duration);
 }
@@ -182,8 +182,15 @@ export function registerInsertRelatedNotesCommand(plugin: AIOrganiserPlugin): vo
             const file = view.file;
             if (!file) return;
 
+            // Captured before the search: the insert lands where the command was run.
+            const snap = captureSnapshotFromEditor(plugin.app, editor);
+            if (!snap) {
+                notify(plugin.t.messages.openNote);
+                return;
+            }
+
             try {
-                const content = editor.getValue();
+                const content = snap.baseline;
                 const ragService = new RAGService(
                     plugin.vectorStore,
                     plugin.settings,
@@ -205,20 +212,25 @@ export function registerInsertRelatedNotesCommand(plugin: AIOrganiserPlugin): vo
 
                 // Format related notes
                 const relatedSection = [
-                    '\n\n---\n',
+                    '---\n',
                     '## Related Notes\n',
                     ...related.map(r =>
                         `- [[${r.document.filePath}|${r.document.metadata.title}]] (related)`
                     ),
-                    '\n'
                 ].join('\n');
 
-                // Insert at cursor or end
-                const cursor = editor.getCursor();
-                if (!guardActiveNote(editor)) return;
-                editor.replaceRange(relatedSection, cursor);
-                ensureNoteStructureIfEnabled(editor, plugin.settings);
-                new Notice(plugin.t.messages.insertedRelatedNotes.replace('{count}', String(related.length)));
+                const written = await applyNoteEdit(plugin, {
+                    kind: 'composite',
+                    filePath: snap.filePath,
+                    baseline: snap.baseline,
+                    recompute: new NoteMutation()
+                        .insertBlockAtAnchor(snap.cursorAnchor, relatedSection)
+                        .ensureStructure(plugin.settings.autoEnsureNoteStructure)
+                        .build(),
+                }, { review: false });
+                if (written.ok) {
+                    new Notice(plugin.t.messages.insertedRelatedNotes.replace('{count}', String(related.length)));
+                }
             } catch (error) {
                 notify(plugin.t.messages.semanticSearchDisabled + ': ' + (error instanceof Error ? error.message : String(error)));
             }

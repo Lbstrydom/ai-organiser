@@ -1747,7 +1747,7 @@ async function insertAudioSummary(
             filePath: snap.filePath,
             baseline: snap.baseline,
             recompute: new NoteMutation()
-                .insertAtAnchor(snap.cursorAnchor, output)
+                .insertBlockAtAnchor(snap.cursorAnchor, output)
                 .addReference(sourceRef)
                 .ensureStructure(plugin.settings.autoEnsureNoteStructure)
                 .build(),
@@ -1925,7 +1925,7 @@ async function insertYouTubeSummary(
     const doInsert = async (): Promise<boolean> => {
         const snap = captureSnapshotFromEditor(plugin.app, editor);
         if (!snap) { new Notice(plugin.t.messages.openNote); return false; }
-        const mutation = new NoteMutation().insertAtAnchor(snap.cursorAnchor, output);
+        const mutation = new NoteMutation().insertBlockAtAnchor(snap.cursorAnchor, output);
         if (videoInfo) {
             const sourceRef: SourceReference = {
                 type: 'youtube',
@@ -2624,7 +2624,7 @@ async function insertWebSummary(
             filePath: snap.filePath,
             baseline: snap.baseline,
             recompute: new NoteMutation()
-                .insertAtAnchor(snap.cursorAnchor, output)
+                .insertBlockAtAnchor(snap.cursorAnchor, output)
                 .addReference(sourceRef)
                 .ensureStructure(plugin.settings.autoEnsureNoteStructure)
                 .build(),
@@ -2662,7 +2662,7 @@ function insertTextSummary(
             filePath: snap.filePath,
             baseline: snap.baseline,
             recompute: new NoteMutation()
-                .insertAtAnchor(snap.cursorAnchor, output)
+                .insertBlockAtAnchor(snap.cursorAnchor, output)
                 .ensureStructure(plugin.settings.autoEnsureNoteStructure)
                 .build(),
         }, { review: false });
@@ -2738,7 +2738,7 @@ function insertPdfSummary(
             filePath: snap.filePath,
             baseline: snap.baseline,
             recompute: new NoteMutation()
-                .insertAtAnchor(snap.cursorAnchor, output)
+                .insertBlockAtAnchor(snap.cursorAnchor, output)
                 .addReference(sourceRef)
                 .ensureStructure(plugin.settings.autoEnsureNoteStructure)
                 .build(),
