@@ -5270,7 +5270,7 @@ export const en: Translations = {
         sweepHeldPlain: "The sweep leaves this capture out until you create the note, add the suggestions to it, or skip it.",
         tasksLabel: "Tasks heard (one per line)",
         tasksExplain: "Added as tasks below the new section in your note, and into the new note, so the inbox sweep can pick them up. Found as checkboxes and as sentences that start with \"task:\", \"to do:\" or \"remind me to\".",
-        archiveTasksWarning: "This note holds {count} task[s] the inbox sweep has not processed. Archiving it takes [it|them] out of the sweep, so the box is not ticked. Run the sweep first, or tick the box to archive anyway.",
+        archiveTasksWarning: "This note holds {count} task[s] the inbox sweep has not processed. Archiving it takes [it|them] out of the sweep, so the box is not ticked. Create the note, run the sweep, then move the originals, or tick the box to archive now.",
         archiveTasksWarningNow: "This note holds {count} task[s] the inbox sweep has not processed. Moving it takes [it|them] out of the sweep, so run the sweep first.",
         archiveTasksUnknown: "The note could not be checked for tasks the inbox sweep has not processed, so it is not archived unless you choose that.",
         archiveToggle: "Move originals to the archive",
