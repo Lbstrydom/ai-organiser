@@ -136,7 +136,9 @@ export interface Translations {
                 openAIEndpointDesc: string;
                 whisperDeployment: string;
                 whisperDeploymentDesc: string;
-                whisperDeploymentPlaceholder: string;
+                transcriptionDeploymentNeeded: string;
+                whisperRetiringNotice: string;
+                whisperRetiredNotice: string;
                 defaultModel: string;
                 defaultModelDesc: string;
                 modelCustom: string;

@@ -5,6 +5,8 @@ const AZURE = {
     azureAIEndpoint: 'https://my-resource.services.ai.azure.com',
     azureOpenAIEndpoint: 'https://my-resource.openai.azure.com',
     azureApiKey: 'AZ-KEY',
+    // An existing install: the name saved back when it was the default.
+    azureWhisperDeployment: 'whisper',
 };
 
 export const SETTINGS_FIXTURES: Record<string, Record<string, unknown>> = {

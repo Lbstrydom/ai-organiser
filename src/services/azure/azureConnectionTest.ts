@@ -17,7 +17,11 @@ import { getAzureApiKey } from '../apiKeyHelpers';
 import { validateSettings } from './settingsValidator';
 import { openaiUsesReasoningParams } from '../adapters/modelCapabilities';
 import { effectiveAzureClaudeDeployment, effectiveAzureGptModel } from './azureModelSync';
-import { capabilityChoice, usesWhisperDeployment } from './resolveAzureCapability';
+import { capabilityChoice, usesWhisperDeployment, whisperRetirementNotice } from './resolveAzureCapability';
+import { probeTranscriptionUpload, refusesTranscriptionRequest } from '../audioTranscriptionService';
+import { isModelNotFound } from '../modelNames/modelNotFound';
+import { formatGuidance } from '../../core/friendlyErrors';
+import { getTranslations } from '../../i18n';
 import { resolveAzureSpeechCredential } from './azureSpeechCredential';
 import { buildSsml } from '../tts/ssmlBuilder';
 import {
@@ -25,6 +29,7 @@ import {
 	getOpenAIChatEndpoint,
 	getOpenAIEmbeddingsEndpoint,
 	getWhisperEndpoint,
+	getTranscriptionDeployment,
 	getSpeechEndpoint,
 	getSpeechRealtimeTtsEndpoint,
 	getSpeechVoicesListEndpoint,
@@ -54,6 +59,8 @@ export interface AzureSurfaceResult {
 	deployment?: string;
 	/** The "Claude model" setting, when it differs from the deployment called. */
 	capabilityModel?: string;
+	/** An advisory shown under the row, whether or not the probe passed. */
+	notice?: string;
 }
 
 /** `target` / `deployment` for a probe whose URL may name its own deployment. */
@@ -267,21 +274,6 @@ function buildSilentWavBytes(): Uint8Array {
 	return new Uint8Array(buf);
 }
 
-/** Assemble a multipart/form-data body (single `file` part) for the Whisper probe. */
-function buildWhisperMultipart(wav: Uint8Array): { body: ArrayBuffer; contentType: string } {
-	const boundary = '----AzureWhisperConnTest7f3a';
-	const enc = new TextEncoder();
-	const pre = enc.encode(
-		`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="ping.wav"\r\nContent-Type: audio/wav\r\n\r\n`,
-	);
-	const post = enc.encode(`\r\n--${boundary}--\r\n`);
-	const out = new Uint8Array(pre.length + wav.length + post.length);
-	out.set(pre, 0);
-	out.set(wav, pre.length);
-	out.set(post, pre.length + wav.length);
-	return { body: out.buffer, contentType: `multipart/form-data; boundary=${boundary}` };
-}
-
 async function testWhisperSurface(
 	plugin: AIOrganiserPlugin,
 	signal?: AbortSignal,
@@ -293,39 +285,41 @@ async function testWhisperSurface(
 	// and probing one would report a failure that affects nothing.
 	if (!await usesWhisperDeployment(plugin)) return null;
 	const surface: AzureTestSurface = 'azure-openai-whisper';
+	const deployment = getTranscriptionDeployment(plugin.settings);
+	if (!deployment) {
+		const message = formatGuidance(getTranslations().guidance['azure-transcription-not-set-up']);
+		return { surface, ok: false, status: 0, message };
+	}
+	const notice = await whisperRetirementNotice(plugin) ?? undefined;
 	let endpoint: string;
 	try {
 		endpoint = getWhisperEndpoint(plugin.settings);
 	} catch {
-		return { surface, ok: false, status: 0, message: 'endpoint not configured' };
+		return { surface, ok: false, status: 0, message: 'endpoint not configured', notice };
 	}
 	const key = await getAzureApiKey(plugin, 'azure-openai');
-	if (!key) return { surface, ok: false, status: 0, message: 'no key configured' };
-	if (signal?.aborted) return { surface, ok: false, status: 0, message: 'could not reach endpoint' };
+	if (!key) return { surface, ok: false, status: 0, message: 'no key configured', notice };
+	if (signal?.aborted) return { surface, ok: false, status: 0, message: 'could not reach endpoint', notice };
 
-	const { body, contentType } = buildWhisperMultipart(buildSilentWavBytes());
-	let status = 0;
-	try {
-		const res = await requestUrl({
-			url: endpoint,
-			method: 'POST',
-			headers: { 'api-key': key, 'Content-Type': contentType },
-			body,
-			throw: false,
-		});
-		status = res.status;
-	} catch {
-		status = 0;
-	}
-	// 200 = transcribed. 400 = the request reached + authenticated + routed to the deployment
-	// but the tiny silent clip was rejected — which still proves endpoint + deployment + key
-	// are valid (the point of a connectivity test). 401/403/404/5xx/0 = genuine failure.
-	const ok = status === 200 || status === 400;
+	const probe = await probeTranscriptionUpload(
+		buildSilentWavBytes().buffer as ArrayBuffer,
+		{ provider: 'azure', apiKey: key, azureEndpoint: endpoint },
+		60000,
+	);
+	const status = probe.ok ? probe.value.status : 0;
+	const errorBody = probe.ok && status !== 200 ? probe.value.text ?? '' : '';
+	const refused = probe.ok && refusesTranscriptionRequest(probe.value);
+	// 200 = transcribed. A 400 about the tiny silent clip still proves endpoint + deployment
+	// + key; a 400 refusing the request shape or api-version does not. 401/403/404/5xx/0 = failure.
+	const missing = isModelNotFound(status, errorBody);
+	const ok = !missing && !refused && (status === 200 || status === 400);
 	const message =
-		status === 200 ? 'connected'
-			: status === 400 ? 'connected — endpoint, deployment + key valid'
-				: redactedMessage(status);
-	return { surface, ok, status, message, target: /\/deployments\/([^/?]+)\//.exec(endpoint)?.[1] };
+		missing ? formatGuidance(getTranslations().guidance['azure-transcription-deployment-missing'])
+			: refused ? 'the deployment refused the transcription request (400) — check its model and api-version'
+				: status === 200 ? 'connected'
+					: status === 400 ? 'connected — endpoint, deployment + key valid'
+						: redactedMessage(status);
+	return { surface, ok, status, message, notice, target: /\/deployments\/([^/?]+)\//.exec(endpoint)?.[1] };
 }
 
 /**

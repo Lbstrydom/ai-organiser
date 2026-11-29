@@ -35,7 +35,7 @@ Two first-class providers for Azure AI Foundry, which exposes two surfaces under
 
 ### Azure mode (auto-routing, no silent fallback)
 `isAzureMode` (main provider is `azure-*`) auto-routes specialist services to the right Azure surface — both surfaces share one resource+key:
-- **Audio → Azure Whisper**, **embeddings → Azure OpenAI**, **PDF → Azure Claude** (documents). **No silent fallback**: in Azure mode a missing/invalid Azure surface surfaces a clear error, never quietly borrows the user's personal key. **YouTube** genuinely needs a separate Gemini key (Azure has no path) — shown explicitly, not a fallback.
+- **Audio → Azure AI Speech, else an Azure OpenAI transcription deployment** (see below), **embeddings → Azure OpenAI**, **PDF → Azure Claude** (documents). **No silent fallback**: in Azure mode a missing/invalid Azure surface surfaces a clear error, never quietly borrows the user's personal key. **YouTube** genuinely needs a separate Gemini key (Azure has no path) — shown explicitly, not a fallback.
 - Settings UI streamlines in Azure-first mode: provider choice lives in the Chat group; the generic provider config (endpoint/key/model/test) is not drawn for an Azure main provider (layout: [platform](platform.md#settings-ui-map)); Specialist Providers show "handled by Azure". A "use a different provider" escape hatch reveals the full provider dropdown to switch (a switch, NOT a fallback).
 
 #### Flexible per-capability Azure routing (azure-capability-flexibility, 2026-06-07)
@@ -53,6 +53,12 @@ Azure specialist routing is **config-driven, not hardcoded** — any user's Foun
 - **Azure default models live only in `src/core/azureDefaults.ts`.** Historical migrations keep their own literals.
 - **Per-model data** (cache minimums, prices, catalog entries, RPM seeds) stays exact-keyed: a model without a row degrades (no caching, no price), it does not fail.
 - **Retired or renamed names are changed by the user, never by a migration** (deployment names are user-chosen, so another tenant may still serve the old one). The command **Replace a model name** (`modelNames/modelNameSettings.ts`) changes every setting holding a name; a new `*Model` / `*Deployment` setting must be listed there (`tests/modelNameSettings.test.ts`). A "model does not exist" response from any provider gains that next step (`modelNames/modelNotFound.ts`: chat, multimodal, streaming and local calls; not embeddings, audio or research web search).
+### Transcription deployment (Whisper retirement)
+Azure OpenAI Whisper retires 2026-12-15 (`modelCapabilities.ts`: the date and the family rules; never test the name at a call site).
+- **No default deployment name.** `azureWhisperDeployment` and `taskModels.transcription` default to empty; without a name or Azure AI Speech the capability resolves `no-deployment` in both routing modes. A saved name is never rewritten.
+- **Warn only:** `whisperRetirementNotice` feeds the Transcription settings group and the connection test, only while the deployment is what transcription would call. A `DeploymentNotFound` upload returns `azure-transcription-deployment-missing`.
+- **Request shape:** a Whisper deployment gets the unchanged request. A `gpt-*-transcribe` deployment gets `response_format=json` (so no timestamps), a `model` field and api-version `2025-04-01-preview`; a custom name is asked the Whisper way and resent in that shape on a format or api-version 400. Not proven against a live deployment.
+
 - **Known gap:** `latest-gpt` / `latest-gpt-mini` rank only ids without a variant or ending `mini` / `nano`, so suffixed releases (`-sol`, `-terra`, `-luna`) are never picked.
 
 ### Key patterns

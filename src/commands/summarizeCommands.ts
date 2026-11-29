@@ -781,10 +781,11 @@ async function openAudioSummarizeModal(
     const transcriptionConfig = await getAudioTranscriptionApiKey(plugin);
 
     if (!transcriptionConfig) {
-        new Notice(
+        new Notice(await transcriptionUnavailableMessage(
+            plugin,
             plugin.t.settings.audioTranscription?.noKeyWarning ||
             'Audio transcription requires OpenAI or Groq API key. Configure in Settings > Audio Transcription.'
-        );
+        ));
         return;
     }
 
@@ -2452,6 +2453,7 @@ async function summarizePdfByTextFallback(
 // (extracted to break the import cycle with src/services/multiSource/**). Imported +
 // re-exported here for backward compatibility with existing import sites.
 import type { PdfSummarizationResult, PdfSummarizationOptions } from './summarizeTypes';
+import { transcriptionUnavailableMessage } from '../services/azure/resolveAzureCapability';
 export type { PdfSummarizationResult, PdfSummarizationOptions };
 
 /**
