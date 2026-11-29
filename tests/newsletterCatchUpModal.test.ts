@@ -129,7 +129,7 @@ function snapshot(over: Record<string, unknown> = {}) {
     return {
         today: '2026-10-23', window: [], memoryOn: true, outputRoot: 'R',
         pending: { entries: [], unresolved: [], noStoredDates: [], coveredDates: [], openDates: [] },
-        state: 'caught-up', plan: null, episodes: [], missingAudio: [], unheard: [], latestEpisode: null, oldestStoredDate: null, expiringDates: [], skipped: [], evidenceDegraded: false, autoPendingDays: 0, tidy: null, ...over,
+        state: 'caught-up', plan: null, episodes: [], missingAudio: [], unheard: [], latestNarratedEpisode: null, oldestStoredDate: null, expiringDates: [], skipped: [], evidenceDegraded: false, autoPendingDays: 0, tidy: null, ...over,
     };
 }
 
@@ -317,7 +317,7 @@ describe('the window', () => {
 
 describe('nothing to generate', () => {
     it('caught up: no Generate, but replay and include again stay reachable', async () => {
-        snapshotRef.value = snapshot({ latestEpisode: episode('e1', '2026-10-20', '2026-10-22') });
+        snapshotRef.value = snapshot({ latestNarratedEpisode: episode('e1', '2026-10-20', '2026-10-22') });
         const { root } = await open();
         expect(root.textContent).toContain('You are caught up through 2026-10-23.');
         expect(buttons(root)).not.toContain('Generate');
@@ -326,7 +326,7 @@ describe('nothing to generate', () => {
 
     it('Include again re-reads with the latest episode\'s dates and the window can then generate', async () => {
         const { buildCatchUpSnapshot } = await import('../src/services/newsletter/catchUp/catchUpSelection');
-        snapshotRef.value = snapshot({ latestEpisode: episode('e1', '2026-10-21', '2026-10-22') });
+        snapshotRef.value = snapshot({ latestNarratedEpisode: episode('e1', '2026-10-21', '2026-10-22') });
         const { root } = await open();
         snapshotRef.value = snapshot({ plan: plan(['2026-10-21', '2026-10-22']), state: 'pending' });
         click(root, 'Include again…');
@@ -337,7 +337,7 @@ describe('nothing to generate', () => {
     });
 
     it('a provable gap says older material is unavailable and never "caught up"', async () => {
-        snapshotRef.value = snapshot({ state: 'gap', latestEpisode: episode('e1', '2026-10-05', '2026-10-10') });
+        snapshotRef.value = snapshot({ state: 'gap', latestNarratedEpisode: episode('e1', '2026-10-05', '2026-10-10') });
         const { root } = await open();
         expect(root.textContent).toContain('Older material is unavailable');
         expect(root.textContent).not.toContain('caught up through');
@@ -430,10 +430,37 @@ describe('an unfinished operation', () => {
         expect(root.textContent).toContain('The unfinished episode was discarded.');
     });
 
+    const frozenDays = (...days: Array<[string, 'full' | 'delta']>) => ({
+        ...record('scripted'),
+        frozen: { entries: days.map(([date, kind]) => ({ date, kind, coverage: { kind: 'whole' } })), from: days[0][0], to: days.at(-1)![0], sources: 4, titles: [] },
+    });
+    const startOverForced = async (rec: unknown): Promise<string[] | undefined> => {
+        const { buildCatchUpSnapshot } = await import('../src/services/newsletter/catchUp/catchUpSelection');
+        opRef.value = { kind: 'scripted', record: rec };
+        const { root } = await open();
+        opRef.value = { kind: 'none' };
+        click(root, 'Start over');
+        await vi.waitFor(() => expect(discardOperation).toHaveBeenCalled());
+        await flush(); await flush();
+        return (buildCatchUpSnapshot as unknown as { mock: { calls: Array<[{ forceDates?: string[] }]> } }).mock.calls.at(-1)![0].forceDates;
+    };
+
+    it('Start over never brings back days the unfinished episode left out (heard days between two of its days)', async () => {
+        expect(await startOverForced(frozenDays(['2026-10-21', 'full'], ['2026-10-24', 'full']))).toEqual(['2026-10-21', '2026-10-24']);
+    });
+
+    it('Start over leaves a late-additions day as a delta: forcing it would retell the whole day', async () => {
+        expect(await startOverForced(frozenDays(['2026-10-21', 'delta'], ['2026-10-22', 'full']))).toEqual(['2026-10-22']);
+    });
+
+    it('Start over on late additions only forces nothing', async () => {
+        expect(await startOverForced(frozenDays(['2026-10-21', 'delta']))).toBeUndefined();
+    });
+
     // Persona test N6: Start over on an episode made through "Include again" ended at "caught up".
     it('Start over remakes the SAME days even when they are no longer pending', async () => {
         const { buildCatchUpSnapshot } = await import('../src/services/newsletter/catchUp/catchUpSelection');
-        opRef.value = { kind: 'scripted', record: record('scripted') };
+        opRef.value = { kind: 'scripted', record: frozenDays(['2026-10-21', 'full'], ['2026-10-22', 'full']) };
         const { root } = await open();
         opRef.value = { kind: 'none' };
         click(root, 'Start over');
@@ -479,7 +506,7 @@ describe('honest labels', () => {
     });
 
     it('the three old open buttons are one label everywhere', async () => {
-        snapshotRef.value = snapshot({ state: 'caught-up', latestEpisode: episode('e1', '2026-10-20', '2026-10-22') });
+        snapshotRef.value = snapshot({ state: 'caught-up', latestNarratedEpisode: episode('e1', '2026-10-20', '2026-10-22') });
         const { root } = await open();
         expect(buttons(root)).toContain('Open to listen');
         expect(buttons(root).some((b) => /Open (latest )?episode/.test(b ?? ''))).toBe(false);
@@ -487,11 +514,11 @@ describe('honest labels', () => {
 
     it('a screen never offers Open to listen twice for the same episode', async () => {
         const ep = episode('e1', '2026-10-20', '2026-10-22');
-        snapshotRef.value = snapshot({ state: 'caught-up', unheard: [ep], latestEpisode: ep });
+        snapshotRef.value = snapshot({ state: 'caught-up', unheard: [ep], latestNarratedEpisode: ep });
         const { root } = await open();
         expect(buttons(root).filter((b) => b === 'Open to listen')).toHaveLength(1);
         // A different latest episode is a different note, so it keeps its own button.
-        snapshotRef.value = snapshot({ state: 'caught-up', unheard: [ep], latestEpisode: episode('e2', '2026-10-23', '2026-10-23') });
+        snapshotRef.value = snapshot({ state: 'caught-up', unheard: [ep], latestNarratedEpisode: episode('e2', '2026-10-23', '2026-10-23') });
         const second = await open();
         expect(buttons(second.root).filter((b) => b === 'Open to listen')).toHaveLength(2);
     });
@@ -865,7 +892,7 @@ describe('failures and lifecycle', () => {
         const { buildCatchUpSnapshot } = await import('../src/services/newsletter/catchUp/catchUpSelection');
         const mocked = buildCatchUpSnapshot as unknown as ReturnType<typeof vi.fn>;
         let releaseOld: (v: unknown) => void = () => undefined;
-        const old = snapshot({ latestEpisode: episode('old', '2026-10-01', '2026-10-02') });
+        const old = snapshot({ latestNarratedEpisode: episode('old', '2026-10-01', '2026-10-02') });
         mocked.mockImplementationOnce(() => new Promise((r) => { releaseOld = r; }));
         const modal = new NewsletterCatchUpModal(plugin());
         modal.open(); // read #1 is now stuck
@@ -928,7 +955,7 @@ describe('left-out days are described honestly', () => {
 
     it('neither note appears once you are caught up (nothing to explain)', async () => {
         snapshotRef.value = snapshot({
-            latestEpisode: episode('e1', '2026-10-20', '2026-10-22'),
+            latestNarratedEpisode: episode('e1', '2026-10-20', '2026-10-22'),
             pending: { entries: [], unresolved: [], noStoredDates: ['2026-10-19', '2026-10-20'], coveredDates: [], openDates: [] },
             noBriefDates: ['2026-10-20'],
         });
@@ -939,7 +966,7 @@ describe('left-out days are described honestly', () => {
     });
 
     it('Include again says what it does', async () => {
-        snapshotRef.value = snapshot({ latestEpisode: episode('e1', '2026-10-20', '2026-10-22') });
+        snapshotRef.value = snapshot({ latestNarratedEpisode: episode('e1', '2026-10-20', '2026-10-22') });
         const { root } = await open();
         expect(root.textContent).toContain('Include again makes another episode for the days of your last one.');
     });
@@ -964,6 +991,16 @@ describe('progress and failure wording for the voice step', () => {
         expect(resolve({ key: 'synthesising', params: { done: 0, total: 1 } })).not.toMatch(/part 0/);
     });
 
+    it('a retry of the voice service is said, with which attempt it is', async () => {
+        snapshotRef.value = snapshot({ plan: plan(['2026-10-21', '2026-10-22']), state: 'pending' });
+        runCatchUp.mockResolvedValue({ ok: true, value: { opId: 'o', notePath: 'Catch-up/x.md', audioPath: 'a.mp3', minutes: 3, from: '2026-10-21', to: '2026-10-22', days: 2, sources: 4, created: true } });
+        const { root } = await open();
+        click(root, 'Generate');
+        await vi.waitFor(() => expect(root.textContent).toContain('Episode ready'));
+        expect(progressOpts.value!.resolvePhase({ key: 'retryingVoice', params: { attempt: 2, of: 3 } }))
+            .toBe('The voice service did not answer. Trying again (attempt 2 of 3)…');
+    });
+
     it('a failed voice step says the service may be busy, and to resume later', async () => {
         snapshotRef.value = snapshot({ plan: plan(['2026-10-21', '2026-10-22']), state: 'pending' });
         runCatchUp.mockResolvedValue({ ok: false, error: 'catchup-tts-failed' });
@@ -983,7 +1020,7 @@ describe('the screen after an episode is made', () => {
     // A1: the result screen offered Replace (pointless: the same audio again, ~$0.23) and two Include-again buttons.
     it('offers no Replace when nothing is pending: it would only remake the same audio', async () => {
         const ep = episode('e1', '2026-10-21', '2026-10-23');
-        snapshotRef.value = snapshot({ window: ['2026-10-21', '2026-10-22', '2026-10-23'], state: 'caught-up', unheard: [ep], latestEpisode: ep });
+        snapshotRef.value = snapshot({ window: ['2026-10-21', '2026-10-22', '2026-10-23'], state: 'caught-up', unheard: [ep], latestNarratedEpisode: ep });
         const { root } = await open();
         expect(replaceButton(root)).toEqual([]);
         expect(root.textContent).toContain('Listen to it, or mark it listened.');
@@ -1000,10 +1037,10 @@ describe('the screen after an episode is made', () => {
 
     it('offers no Replace in the gap and unresolved states either', async () => {
         const ep = episode('e1', '2026-10-05', '2026-10-10');
-        snapshotRef.value = snapshot({ state: 'gap', unheard: [ep], latestEpisode: ep });
+        snapshotRef.value = snapshot({ state: 'gap', unheard: [ep], latestNarratedEpisode: ep });
         expect(replaceButton((await open()).root)).toEqual([]);
         snapshotRef.value = snapshot({
-            state: 'unresolved-only', unheard: [ep], latestEpisode: ep,
+            state: 'unresolved-only', unheard: [ep], latestNarratedEpisode: ep,
             pending: { entries: [], unresolved: [{ date: '2026-10-22', reason: 'unitemisable' }], noStoredDates: [], coveredDates: [], openDates: [] },
         });
         expect(replaceButton((await open()).root)).toEqual([]);
@@ -1012,7 +1049,7 @@ describe('the screen after an episode is made', () => {
     // A3: two buttons that did the same thing.
     it('one "include again" button when the last episode covers the whole window', async () => {
         const ep = episode('e1', '2026-10-21', '2026-10-23');
-        snapshotRef.value = snapshot({ window: ['2026-10-21', '2026-10-22', '2026-10-23'], state: 'caught-up', latestEpisode: ep });
+        snapshotRef.value = snapshot({ window: ['2026-10-21', '2026-10-22', '2026-10-23'], state: 'caught-up', latestNarratedEpisode: ep });
         const { root } = await open();
         expect(buttons(root)).toContain('Include all 3 days again');
         expect(buttons(root)).not.toContain('Include again…');
@@ -1021,7 +1058,7 @@ describe('the screen after an episode is made', () => {
 
     it('both stay when the last episode covers only part of the window', async () => {
         const ep = episode('e1', '2026-10-22', '2026-10-23');
-        snapshotRef.value = snapshot({ window: ['2026-10-21', '2026-10-22', '2026-10-23'], state: 'caught-up', latestEpisode: ep });
+        snapshotRef.value = snapshot({ window: ['2026-10-21', '2026-10-22', '2026-10-23'], state: 'caught-up', latestNarratedEpisode: ep });
         const { root } = await open();
         expect(buttons(root)).toEqual(expect.arrayContaining(['Include all 3 days again', 'Include again…']));
         expect(root.textContent).toContain('Include again makes another episode for the days of your last one.');
@@ -1029,7 +1066,7 @@ describe('the screen after an episode is made', () => {
 
     it('Open to listen comes first in the footer, before the include buttons', async () => {
         const ep = episode('e1', '2026-10-22', '2026-10-23');
-        snapshotRef.value = snapshot({ window: ['2026-10-21', '2026-10-22', '2026-10-23'], state: 'caught-up', latestEpisode: ep });
+        snapshotRef.value = snapshot({ window: ['2026-10-21', '2026-10-22', '2026-10-23'], state: 'caught-up', latestNarratedEpisode: ep });
         const { root } = await open();
         const footer = Array.from(root.querySelectorAll('.ai-organiser-catchup-actions')).at(-1)!;
         expect(Array.from(footer.querySelectorAll('button')).map((b) => b.textContent)).toEqual(['Open to listen', 'Include all 3 days again', 'Include again…', 'Close']);
@@ -1038,7 +1075,7 @@ describe('the screen after an episode is made', () => {
     // A8: "Include again" quietly piled up a second unheard episode.
     it('says how to swap instead when days are re-included while an unheard episode exists', async () => {
         const ep = episode('e1', '2026-10-22', '2026-10-23');
-        snapshotRef.value = snapshot({ window: ['2026-10-21', '2026-10-22', '2026-10-23'], state: 'caught-up', unheard: [ep], latestEpisode: ep });
+        snapshotRef.value = snapshot({ window: ['2026-10-21', '2026-10-22', '2026-10-23'], state: 'caught-up', unheard: [ep], latestNarratedEpisode: ep });
         const { root } = await open();
         snapshotRef.value = snapshot({ plan: plan(['2026-10-21', '2026-10-22', '2026-10-23']), state: 'pending', unheard: [ep] });
         click(root, 'Include all 3 days again');
@@ -1047,7 +1084,7 @@ describe('the screen after an episode is made', () => {
     });
 
     it('does not say it when nothing is unheard', async () => {
-        snapshotRef.value = snapshot({ window: ['2026-10-21', '2026-10-22'], state: 'caught-up', latestEpisode: episode('e1', '2026-10-21', '2026-10-22') });
+        snapshotRef.value = snapshot({ window: ['2026-10-21', '2026-10-22'], state: 'caught-up', latestNarratedEpisode: episode('e1', '2026-10-21', '2026-10-22') });
         const { root } = await open();
         snapshotRef.value = snapshot({ plan: plan(['2026-10-21', '2026-10-22']), state: 'pending' });
         click(root, 'Include all 2 days again');

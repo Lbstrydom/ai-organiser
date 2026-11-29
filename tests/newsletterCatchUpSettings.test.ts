@@ -110,6 +110,18 @@ function render(over: Record<string, unknown> = {}) {
     return ctx;
 }
 
+describe('settings grouping', () => {
+    it.each([true, false])('retention, tagging and fetching sit under their own heading (daily brief %s)', (brief) => {
+        render({ newsletterDailyBrief: brief });
+        const at = names().indexOf('Fetching and storage');
+        expect(at).toBeGreaterThan(-1);
+        expect(recorded.items[at].heading).toBe(true);
+        expect(names().indexOf('Keep newsletters for')).toBe(at + 1);
+        expect(names().indexOf('Auto-fetch')).toBeGreaterThan(at);
+        if (brief) expect(names().indexOf('Brief day cutoff')).toBeLessThan(at);
+    });
+});
+
 describe('audio delivery in the Newsletter section', () => {
     it('on demand: shows the mode, the catch-up controls and the voice, but not the daily-only controls', () => {
         render({ newsletterAudioMode: 'on-demand' });

@@ -74,6 +74,35 @@ describe('synthesizeScriptToMp3', () => {
     });
 });
 
+describe('retries are reported', () => {
+    const flaky = () => {
+        let calls = 0;
+        return engine(async () => {
+            if (++calls === 1) throw Object.assign(new Error('busy'), { retryable: true });
+            return tone();
+        });
+    };
+
+    it('the episode synthesiser says which attempt comes next', async () => {
+        const seen: Array<[number, number]> = [];
+        const r = await generateEpisodeAudio(vault.app as never, 'x.', { engine: flaky(), voice: 'Charon', filePath: PATH, outputFolder: FOLDER, onRetry: (a, of) => seen.push([a, of]) });
+        expect(r.success).toBe(true);
+        expect(seen).toEqual([[2, 3]]);
+    });
+
+    // Daily mode takes no callback: a retried chunk yields the same file as a clean run.
+    it('the daily audio is byte-identical with and without a retry', async () => {
+        const run = async (e: TtsEngine) => {
+            vault = makeCatchUpVault();
+            const r = await generateAudioPodcast(vault.app as never, 'S.', {
+                apiKey: 'k', voice: 'Charon', outputFolder: 'AI-Organiser/Newsletter Inbox/2026-04-23', dateStr: '2026-04-23', engine: e, modelId: 'fixture-model',
+            } as never);
+            return { path: r.filePath, bytes: Array.from(new Uint8Array(vault.files.get(r.filePath!) as ArrayBuffer)) };
+        };
+        expect(await run(flaky())).toEqual(await run(engine()));
+    });
+});
+
 describe('generateEpisodeAudio', () => {
     it('writes the file at the exact path it was given and reports size, duration and hash', async () => {
         const r = await generateEpisodeAudio(vault.app as never, 'A short synthetic script.', { engine: engine(), voice: 'Charon', filePath: PATH, outputFolder: FOLDER });

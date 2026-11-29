@@ -91,6 +91,7 @@ export type RunPhase =
     | { key: 'writingScript' }
     | { key: 'shorteningScript' }
     | { key: 'synthesising'; done: number; total: number }
+    | { key: 'retryingVoice'; attempt: number; of: number }
     | { key: 'saving' };
 
 export type OverrunChoice = 'continue' | 'shorten' | 'cancel';
@@ -499,6 +500,7 @@ async function makeAudio(
             outputFolder: episodeFolderPath(outputRoot),
             signal: opts.signal,
             onProgress: (done, total) => opts.onPhase?.({ key: 'synthesising', done, total }),
+            onRetry: (attempt, of) => opts.onPhase?.({ key: 'retryingVoice', attempt, of }),
         });
         if (!made.success || !made.filePath) {
             if (aborted(opts)) {

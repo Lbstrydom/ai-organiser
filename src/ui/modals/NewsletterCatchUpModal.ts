@@ -33,12 +33,12 @@ import { prepareReplace, replaceAndRunCatchUp, type RefuseReason, type ReplacePr
 import { markEpisodeListened } from '../../services/newsletter/catchUp/catchUpListen';
 import { availabilityOf, deriveModalView, type ModalView, type Waiting } from '../../services/newsletter/catchUp/catchUpModalState';
 import { formatBytes } from '../../services/notebooklm/notebooklmUtils';
-import { datesBetween, formatDateList, formatDates, formatEpisodeDone, formatPendingSummary, isContiguous, sameDays } from '../../services/newsletter/catchUp/catchUpFormat';
+import { formatDateList, formatDates, formatEpisodeDone, formatPendingSummary, isContiguous, sameDays } from '../../services/newsletter/catchUp/catchUpFormat';
 import { CATCHUP_BIG_THRESHOLD_DAYS, type EpisodeMeta, type TidyPlan } from '../../services/newsletter/catchUp/catchUpTypes';
 import { listen } from '../utils/domUtils';
 import { logger } from '../../utils/logger';
 
-type PhaseKey = 'freezing' | 'writingScript' | 'shorteningScript' | 'synthesising' | 'saving';
+type PhaseKey = 'freezing' | 'writingScript' | 'shorteningScript' | 'synthesising' | 'retryingVoice' | 'saving';
 
 export class NewsletterCatchUpModal extends Modal implements ProgressHost {
     private view: ModalView | null = null;
@@ -461,8 +461,9 @@ export class NewsletterCatchUpModal extends Modal implements ProgressHost {
         const footer = this.footer();
         this.button(footer, view.action === 'finish-saving' ? m.finishSaving : m.resume, () => { void this.resume(view.tidy); }, true);
         // Start over remakes the SAME days: they may no longer be pending (an "Include again" episode,
-        // or one made before a reload), so the range of the unfinished episode is re-offered in full.
-        this.button(footer, m.startOver, () => { void this.discard({ restartDates: datesBetween(view.from, view.to) }); });
+        // or one made before a reload), so they are re-offered. Only its own full days: the range between
+        // them can hold heard days, and forcing a late-additions day would retell all of it.
+        this.button(footer, m.startOver, () => { void this.discard({ restartDates: view.fullDates }); });
         this.button(footer, m.discard, () => { this.confirmingDiscard = true; this.render(); });
     }
 
@@ -607,7 +608,7 @@ export class NewsletterCatchUpModal extends Modal implements ProgressHost {
             return;
         }
         this.banner = opts.notice ? { text: this.plugin.t.modals.newsletterCatchUp.discarded, tone: 'info' } : null;
-        this.includeAgainDates = opts.restartDates ?? null;
+        this.includeAgainDates = opts.restartDates?.length ? opts.restartDates : null;
         this.plugin.refreshCatchUpStatus?.();
         await this.refresh();
     }
@@ -705,6 +706,7 @@ export class NewsletterCatchUpModal extends Modal implements ProgressHost {
                 shorteningScript: tp.catchUpShortening,
                 // Nothing is "part 0 of N": until the first part is done the voice is simply starting.
                 synthesising: Number(p.params?.done ?? 0) === 0 ? tp.catchUpSynthesisingStart : tp.catchUpSynthesising,
+                retryingVoice: tp.catchUpRetryingVoice,
                 saving: tp.catchUpSaving,
             }[p.key];
             return Object.entries(p.params ?? {}).reduce((acc, [k, v]) => acc.replace(`{${k}}`, String(v)), text);
@@ -714,9 +716,9 @@ export class NewsletterCatchUpModal extends Modal implements ProgressHost {
             { plugin: this.plugin, initialPhase: { key: 'freezing' }, resolvePhase, host: this, abortController: abort },
             async (reporter) => {
                 const onPhase = (p: RunPhase): void => {
-                    reporter.setPhase(p.key === 'synthesising'
-                        ? { key: 'synthesising', params: { done: p.done, total: p.total } }
-                        : { key: p.key });
+                    if (p.key === 'synthesising') reporter.setPhase({ key: p.key, params: { done: p.done, total: p.total } });
+                    else if (p.key === 'retryingVoice') reporter.setPhase({ key: p.key, params: { attempt: p.attempt, of: p.of } });
+                    else reporter.setPhase({ key: p.key });
                 };
                 const res = await op(createCatchUpPorts(this.plugin), {
                     signal: reporter.signal,

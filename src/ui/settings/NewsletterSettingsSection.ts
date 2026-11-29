@@ -437,7 +437,10 @@ export class NewsletterSettingsSection extends BaseSettingSection {
                     }));
         }
 
-        // Retention
+        // ── Fetching and storage ────────────────────────────────────
+        // Its own heading, or these read as part of the brief or audio settings above.
+        new Setting(this.containerEl).setName(nl?.fetchHeading || 'Fetching and storage').setHeading();
+
         new Setting(this.containerEl)
             .setName(nl?.retentionDays || 'Keep newsletters for')
             .setDesc(nl?.retentionDaysDesc || 'Automatically delete newsletters and digest files older than this. Set to 0 to keep forever.')

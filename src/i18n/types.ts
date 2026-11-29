@@ -942,6 +942,7 @@ export interface Translations {
             retentionDays: string;
             retentionDaysDesc: string;
             briefMemoryHeading: string;
+            fetchHeading: string;
             catchUp: {
                 heading: string;
                 modeLabel: string;
@@ -5200,6 +5201,7 @@ export interface ProgressStrings {
         catchUpShortening: string;
         catchUpSynthesising: string;   // "Narrating part {done} of {total}…"
         catchUpSynthesisingStart: string; // before the first part is done
+        catchUpRetryingVoice: string;
         catchUpSaving: string;
     };
     audioNarration: {
