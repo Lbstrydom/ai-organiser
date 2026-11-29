@@ -29,7 +29,7 @@ export type ReloadErrorCode = 'activation-reload-unsupported' | 'activation-reen
  * `activation-reload-unsupported` (nothing was touched) when the internal API is missing or the
  * disable throws synchronously, so the caller can fall back to "reload Obsidian".
  */
-export function reloadSelf(app: unknown, pluginId: string, reenableFailedNotice: string): Result<'started'> {
+export function reloadSelf(app: unknown, pluginId: string, reenableFailedNotice: string, onFailed?: () => void): Result<'started'> {
     const plugins = pluginManager(app);
     if (!plugins) return err('activation-reload-unsupported');
     let disabling: Promise<unknown>;
@@ -44,6 +44,7 @@ export function reloadSelf(app: unknown, pluginId: string, reenableFailedNotice:
         .catch((e: unknown) => {
             logger.error('Core', 'AI Organiser did not start again after the reload', e);
             new Notice(reenableFailedNotice, 0);
+            onFailed?.();
         });
     return ok('started');
 }

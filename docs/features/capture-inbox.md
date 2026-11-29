@@ -89,7 +89,7 @@ Shared (the sweep's): `sweepInboxFolders`, `sweepExcludedFolders`, `sweepExclude
 
 ## Known limits (deliberate)
 
-- **Not changed here (design or other surfaces):** a spoken task in a transcript stays an escaped checkbox inside the block (it is machine text; the sweep reads the note's own text); several plugin inboxes (newsletters, recordings, Kindle) still need to be pointed at the capture inbox by hand; the "Reload Obsidian" notice after toggling a feature is the shared feature-toggle behaviour.
+- **Not changed here (design or other surfaces):** a spoken task in a transcript stays an escaped checkbox inside the block (it is machine text; the sweep reads the note's own text); several plugin inboxes (newsletters, recordings, Kindle) still need to be pointed at the capture inbox by hand.
 - **While a sweep runs the held set is frozen**, so a capture that arrives during the run is held from the next run on. The sweep's own scope is fixed at its start, and the policy fail-closes if it does change.
 - **If the capture feature fails to start** (its journal cannot load) the sweep keeps waiting rather than read held captures; reload the plugin after fixing the cause.
 - **A line that equals the note's file name is ignored as written text, heading or not**, so a transport that repeats the title as body text does not suppress transcription. A genuine note whose only line is its own title is treated as having no text.

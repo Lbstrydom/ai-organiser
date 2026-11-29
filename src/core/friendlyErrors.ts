@@ -243,6 +243,8 @@ export const GUIDANCE_CODES = [
     'claude-import-copy-failed',
     'claude-import-failed',
     // Feature activation from the picker
+    'features-reload-unsupported',
+    'features-reload-failed',
     'activation-reload-unsupported',
     'activation-reenable-failed',
     // Critic model routing

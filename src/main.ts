@@ -407,9 +407,9 @@ export default class AIOrganiserPlugin extends Plugin {
      *    cascaded dependency changes (auto-enable requires / cascade-disable dependents),
      *    so reverting one flag would leave the cascade half-applied (Gemini-R9-G3).
      * 3. Tear down active background work for any feature turned OFF, immediately
-     *    (error-boundaried per FT-12 — a throwing teardown must not block the reload Notice).
+     *    (error-boundaried per FT-12 — a throwing teardown must not block the reload banner).
      * 4. `await` the settings re-render (Obsidian `display()` is async — no floating promise)
-     *    then show the reload-to-apply Notice. Command/view registration is a load-time
+     *    which shows the one reload-to-apply banner. Command/view registration is a load-time
      *    snapshot (FT-5) — only a reload fully (un)registers them.
      */
     public async applyFeatureFlags(newFlags: Partial<Record<FeatureId, boolean>>): Promise<void> {
@@ -449,9 +449,9 @@ export default class AIOrganiserPlugin extends Plugin {
                 && isFeatureEnabled({ featureFlags: newFlags }, 'visual-search');
             if (visualTurnedOn) void this.initVisualLane();
 
+            // The re-render shows the one "reload" banner: no notice per switch.
             this.featureReloadPending = true;
             await this.settingTab?.render();
-            new Notice(this.t.features.reloadNotice, 8000);
         } finally {
             this.applyingFeatureFlags = false;
         }

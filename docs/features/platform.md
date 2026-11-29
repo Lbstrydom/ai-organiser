@@ -84,8 +84,9 @@ register, its settings (sub)section is hidden, its picker leaves are hidden, its
 views/gutter/context-menu items are suppressed, its chat-mode entry is dropped, and its
 background services don't init. Default is **Lean** (heavy-use trio chat/research/presentation +
 common writing tools on; most add-ons off). Lifecycle is **reload-to-apply** (FT-5): only enabled
-features register commands/views at load; toggling persists + re-renders settings + shows a
-reload Notice. The gating predicate is the SSOT — `isFeatureEnabled(settings, id)`.
+features register commands/views at load; toggling persists + re-renders settings, which shows
+one reload banner (no notice per switch) whose button reloads AI Organiser through
+`reloadSelf`. The gating predicate is the SSOT — `isFeatureEnabled(settings, id)`.
 
 ### Core components
 - `src/core/features.ts` — **pure data SSOT** (deep-frozen): `FeatureId` union, `FEATURE_REGISTRY`
@@ -104,7 +105,7 @@ reload Notice. The gating predicate is the SSOT — `isFeatureEnabled(settings, 
 - `src/main.ts` — `applyFeatureFlags` (FT-5): **single-flight**, routes through `saveSettings`,
   **full-snapshot revert** on failure (cascade-safe), `teardownFeature` on toggle-off (FT-12:
   semantic-search disposes vector store + nulls refs + detaches related-notes view; newsletter
-  stops scheduler), awaited re-render, reload Notice. First-run intro Notice gated by the persisted
+  stops scheduler), awaited re-render (which draws the reload banner). First-run intro Notice gated by the persisted
   `featuresIntroShown` marker (FT-7).
 
 ### Six gating sites + the procedural tab
