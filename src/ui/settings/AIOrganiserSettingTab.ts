@@ -57,6 +57,10 @@ export class AIOrganiserSettingTab extends PluginSettingTab {
     // section (user feedback 2026-06-11), so it starts collapsed like the rest.
     private expandedSections = new Set<string>(['ai-provider']);
 
+    /** The redraw now running, and whether another was asked for while it ran. */
+    private rendering: Promise<void> | null = null;
+    private redrawWanted = false;
+
     /** Sub-section id to scroll into view after the next display() — set
      *  by `revealSubSection()` and consumed once. */
     private pendingScrollToSubSection: string | null = null;
@@ -249,11 +253,26 @@ export class AIOrganiserSettingTab extends PluginSettingTab {
         return details.createDiv({ cls: 'ai-organiser-settings-section-content' });
     }
 
-    display(): void { void this.displayAsync(); }
+    display(): void { void this.render(); }
 
     /** Awaitable re-render — used by `applyFeatureFlags` so the flag write can await the
      *  tab refresh (Obsidian's `display()` is fire-and-forget; this exposes the promise). */
-    render(): Promise<void> { return this.displayAsync(); }
+    render(): Promise<void> {
+        // The render appends across awaits, so two at once would draw every section twice.
+        if (this.rendering) {
+            this.redrawWanted = true;
+            return this.rendering;
+        }
+        this.rendering = this.renderUntilCurrent().finally(() => { this.rendering = null; });
+        return this.rendering;
+    }
+
+    private async renderUntilCurrent(): Promise<void> {
+        do {
+            this.redrawWanted = false;
+            await this.displayAsync();
+        } while (this.redrawWanted);
+    }
 
     private async displayAsync(): Promise<void> {
         const { containerEl } = this;
@@ -518,7 +537,8 @@ export class AIOrganiserSettingTab extends PluginSettingTab {
         if (this.searchQuery) this.applySearch();
         else this.applyStageFilter();
         if (!this.pendingScrollToSubSection && keepScrollTop > 0) containerEl.scrollTop = keepScrollTop;
-        if (this.pendingScrollToSubSection) {
+        // A queued redraw would replace what we scroll to: the last one does the scrolling.
+        if (this.pendingScrollToSubSection && !this.redrawWanted) {
             const id = this.pendingScrollToSubSection;
             this.pendingScrollToSubSection = null;
             const target = containerEl.querySelector(`[data-section-id="${id}"]`);

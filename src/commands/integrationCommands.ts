@@ -533,6 +533,7 @@ export async function resolveAllPendingContent(
             model: pdfProviderConfig.model,
             endpoint: pdfProviderConfig.endpoint,
             capabilityModel: pdfProviderConfig.capabilityModel,
+            azureClaudeAuthHeader: pdfProviderConfig.azureClaudeAuthHeader,
             language: plugin.settings.summaryLanguage !== 'auto'
                 ? plugin.settings.summaryLanguage
                 : undefined

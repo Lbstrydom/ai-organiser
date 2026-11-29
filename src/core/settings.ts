@@ -744,6 +744,8 @@ export interface AIOrganiserSettings {
     azureClaudeViaOpenAIGateway: boolean;
     /** Optional model behind a custom Azure Claude deployment name (`cloudModel`). Empty = read the name. */
     azureClaudeModel: string;
+    /** Azure Claude deployment that reads PDFs. Empty = the main Claude deployment. */
+    azurePdfDeployment: string;
     /** User dismissed the API Management gateway advice banner (Azure settings). */
     azureGatewayAdviceDismissed: boolean;
     /** Deployment-qualified paths (whisper + chat/embeddings) carry a DATED api-version;
@@ -1284,6 +1286,7 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     azureDeployments: {},
     azureClaudeViaOpenAIGateway: false,
     azureClaudeModel: '',
+    azurePdfDeployment: '',
     azureGatewayAdviceDismissed: false,
     azureApiVersionOverride: {},
     azureCapabilities: {},   // seeded from observable state by migrateOldSettings; empty → defaultModeFor at resolve time
@@ -2327,6 +2330,7 @@ function migrateAzureSettings(s: Record<string, unknown>): void {
         s.azureRoutingMode = DEFAULT_SETTINGS.azureRoutingMode;
     }
     if (typeof s.azureClaudeModel !== 'string') s.azureClaudeModel = DEFAULT_SETTINGS.azureClaudeModel;
+    if (typeof s.azurePdfDeployment !== 'string') s.azurePdfDeployment = DEFAULT_SETTINGS.azurePdfDeployment;
     if (typeof s.azureClaudeViaOpenAIGateway !== 'boolean') {
         s.azureClaudeViaOpenAIGateway = DEFAULT_SETTINGS.azureClaudeViaOpenAIGateway;
     }

@@ -2,7 +2,8 @@ import { Setting, ButtonComponent, Notice, requestUrl } from 'obsidian';
 import { ConnectionTestResult } from '../../services';
 import { BaseSettingSection } from './BaseSettingSection';
 import { PROVIDER_ENDPOINT, PROVIDER_DEFAULT_MODEL, buildProviderOptions } from '../../services/adapters/providerRegistry';
-import { getAzureClaudeModels, getAzureModelPresets } from '../../core/modelCatalog';
+import { getAzureClaudeModels } from '../../core/modelCatalog';
+import { addAzureModelPicker } from './azureModelPicker';
 import { adviseGatewaySettings, applyGatewayFixes, type GatewayFix } from '../../services/azure/gatewayAdvisor';
 import { getProviderModels, hasModelList } from '../../services/adapters/modelRegistry';
 import {
@@ -60,7 +61,9 @@ export class LLMSettingsSection extends BaseSettingSection {
     display(): void {
         this.createSectionHeader(this.plugin.t.settings.llm.title, 'bot');
         this.renderSecretStorageMigrationNotice();
-        if (this.plugin.settings.azureFirstMode) {
+        const s = this.plugin.settings;
+        // An Azure provider is configured only through the Azure fields, however it was chosen.
+        if (s.azureFirstMode || (s.serviceType !== 'local' && isAzureMode(s))) {
             this.renderAzureLayout();
         } else {
             this.renderStandardLayout();
@@ -273,13 +276,7 @@ export class LLMSettingsSection extends BaseSettingSection {
             );
     }
 
-    /**
-     * Dropdown of catalog presets + any stored value that isn't one (kept as a
-     * passthrough, e.g. a tenant codename) + "Custom deployment name…", which
-     * reveals a free-text box on the same row. Azure deployment names are
-     * tenant-chosen, so typing a name stays possible — it is just no longer the
-     * only way. `set` mutates settings; this method saves.
-     */
+    /** The shared Azure picker; `set` mutates settings and this saves. */
     private addAzureModelPicker(
         setting: Setting,
         kind: 'chat' | 'embedding' | 'claude',
@@ -287,43 +284,16 @@ export class LLMSettingsSection extends BaseSettingSection {
         set: (value: string) => void,
         placeholder: string,
     ): void {
-        const az = this.plugin.t.settings.llm.azure;
-        const CUSTOM = '__custom__';
-        const presets = getAzureModelPresets(kind);
-        const isPreset = (v: string): boolean => presets.some(p => p.id === v);
-        const current = get();
-        const textRef: { el: HTMLInputElement | null } = { el: null };
-        const commit = (value: string): void => {
-            set(value);
-            void this.plugin.saveSettings();
-        };
-
-        setting.addDropdown(dropdown => {
-            for (const p of presets) dropdown.addOption(p.id, `${p.name} (${p.id})`);
-            if (current && !isPreset(current)) dropdown.addOption(current, current);
-            dropdown.addOption(CUSTOM, az.modelCustom);
-            dropdown
-                .setValue(current || CUSTOM)
-                .onChange((value) => {
-                    if (value === CUSTOM) {
-                        textRef.el?.show();
-                        textRef.el?.focus();
-                        return;
-                    }
-                    textRef.el?.hide();
-                    commit(value);
-                });
+        addAzureModelPicker(setting, {
+            kind,
+            current: get(),
+            placeholder,
+            customLabel: this.plugin.t.settings.llm.azure.modelCustom,
+            commit: (value) => {
+                set(value);
+                void this.plugin.saveSettings();
+            },
         });
-        setting.addText(text => {
-            textRef.el = text.inputEl;
-            text.setPlaceholder(placeholder)
-                .setValue(current && !isPreset(current) ? current : '')
-                .onChange((value) => {
-                    if (value.trim()) commit(value.trim());
-                });
-        });
-        // Free text only when the saved value is a custom one (or nothing is set yet).
-        if (current && isPreset(current)) textRef.el?.hide();
     }
 
     private renderAzureConnection(): void {

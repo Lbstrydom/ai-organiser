@@ -13,6 +13,18 @@ export interface PdfProviderConfig {
     endpoint?: string;
     /** The "Claude model" setting, when `model` is the main Azure Claude deployment. */
     capabilityModel?: string;
+    /** azure-claude only: how a service built from this config authenticates. */
+    azureClaudeAuthHeader?: 'bearer' | 'api-key';
+    /** A deployment chosen for PDFs: the main service, which carries the chat model, must not answer. */
+    ownModel?: boolean;
+}
+
+/** Whether the main service can answer this PDF request as it stands. */
+export function pdfUsesMainService(
+    settings: { serviceType?: string; cloudServiceType?: string },
+    config: PdfProviderConfig,
+): boolean {
+    return settings.serviceType === 'cloud' && settings.cloudServiceType === config.provider && !config.ownModel;
 }
 
 /**
@@ -34,13 +46,16 @@ export async function getPdfProviderConfig(plugin: AIOrganiserPlugin): Promise<P
         const endpoint = resolveEndpoint('azure-claude', plugin);
         if (azureKey && endpoint) {
             // The Claude deployment, not the chat model: with GPT as main that is a GPT name.
-            const model = effectiveAzureClaudeDeployment(plugin.settings);
+            const claude = effectiveAzureClaudeDeployment(plugin.settings);
+            const model = plugin.settings.azurePdfDeployment?.trim() || claude;
             return {
                 provider: 'azure-claude',
                 apiKey: azureKey,
                 model,
                 endpoint,
                 capabilityModel: azureCapabilityModel(plugin.settings, 'azure-claude', model),
+                azureClaudeAuthHeader: plugin.settings.azureClaudeViaOpenAIGateway ? 'api-key' : 'bearer',
+                ...(model !== claude ? { ownModel: true } : {}),
             };
         }
         return null;
@@ -155,8 +170,7 @@ export async function translatePdfWithLLM(
         const { CloudLLMService } = await import('./cloudService');
 
         // If main provider matches PDF provider, use existing service
-        if (plugin.settings.serviceType === 'cloud' &&
-            plugin.settings.cloudServiceType === pdfConfig.provider) {
+        if (pdfUsesMainService(plugin.settings, pdfConfig)) {
             const cloudService = plugin.llmService as InstanceType<typeof CloudLLMService>;
             const parts = [
                 { type: 'document' as const, data: pdfContent.base64Data, mediaType: 'application/pdf' },
@@ -181,7 +195,8 @@ export async function translatePdfWithLLM(
             // so newly released Sonnet / Flash variants auto-upgrade without
             // a code change or settings migration.
             modelName: pdfConfig.model || (pdfConfig.provider === 'claude' ? 'latest-sonnet' : 'latest-flash'),
-            capabilityModel: pdfConfig.capabilityModel
+            capabilityModel: pdfConfig.capabilityModel,
+            azureClaudeAuthHeader: pdfConfig.azureClaudeAuthHeader
         }, plugin.app);
 
         try {
