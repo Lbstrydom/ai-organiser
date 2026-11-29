@@ -28,7 +28,7 @@ function makePlugin(o: MockOpts = {}): any {
             cloudModel: 'claude-deployment',
             azureRoutingMode: 'model-based',
             azureAIEndpoint: 'https://res.services.ai.azure.com',
-            azureOpenAIEndpoint: 'https://example-gateway.azure-api.net/foundry',
+            azureOpenAIEndpoint: 'https://example-apim.azure-api.net/foundry',
             azureClaudeViaOpenAIGateway: o.gateway ?? false,
             azureCapabilities: { 'visual-embeddings': { mode: 'azure', deployment: 'embed-v-4-0' } },
             azureApiVersionOverride: {},

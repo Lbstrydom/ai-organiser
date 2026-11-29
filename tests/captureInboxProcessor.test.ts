@@ -312,14 +312,14 @@ describe('one at a time, cancel, failure and backpressure', () => {
     expect(e).toMatchObject({ state: 'waiting_for_stable', waitReason: 'empty' });
   });
 
-  it('a failing tagging call degrades to a reviewable proposal instead of failing the capture', async () => {
+  it('a failing tagging call leaves the capture reviewable, with no made-up proposal, instead of failing it', async () => {
     const w = world();
     w.set.classify = async () => err('model down');
     w.addNote('Inbox/a.md', 'Remember to water the plants on Friday', []);
     await w.go();
     const e = getEntry(w.journal(), 'Inbox/a.md')!;
     expect(e.state).toBe('awaiting_review');
-    expect(e.proposal!.title).toBe('Remember to water the plants on');
+    expect(e.proposal).toBeUndefined();
   });
 
   it('stops spending money while the review backlog is full', async () => {
@@ -480,7 +480,8 @@ describe('a failure shows a friendly sentence, never the raw provider answer', (
 
   it('the fallback title keeps the clock time the user wrote', async () => {
     const w = world();
-    w.set.classify = async () => ok({});
+    // an answer with tags but no title: the title comes from the text
+    w.set.classify = async () => ok({ tags: ['calls'] });
     w.addNote('Inbox/d.md', 'Call Dana at 14:30 about the kickoff plan please');
     await w.go({ passes: 2 });
     expect(getEntry(w.journal(), 'Inbox/d.md')?.proposal?.title).toBe('Call Dana at 14.30 about the');

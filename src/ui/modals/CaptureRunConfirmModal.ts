@@ -22,6 +22,8 @@ export interface RunEstimate {
     audioMB: number;
     images: number;
     cost: string;
+    /** Older notes and media this look ignored */
+    older: number;
 }
 
 export interface RunConfirmInfo {

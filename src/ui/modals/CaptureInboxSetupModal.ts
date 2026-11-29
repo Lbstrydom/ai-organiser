@@ -10,20 +10,26 @@ import { isInsideOrEqual, normalisePath } from '../../core/protectedPaths';
 import type AIOrganiserPlugin from '../../main';
 import { Result, ok, err } from '../../core/result';
 import { sweepPolicy } from '../../services/inboxSweep/sweepCommit';
-import { captureOutputRoots } from '../../services/captureInbox/captureConfig';
+import { captureOutputRoots, readCaptureConfig } from '../../services/captureInbox/captureConfig';
+import { previewCaptureInbox } from '../../services/captureInbox/captureDepsFactory';
+import { plural } from '../../utils/plural';
 import { validateCaptureSetup } from '../../services/captureInbox/capturePolicy';
 import { GuidedSetupModal } from './GuidedSetupModal';
+import { logger } from '../../utils/logger';
 import { FolderSuggest } from '../settings/components/FolderSuggest';
 import {
-    applySettingsWithRollback, draftFromSettings, previewScope, renderInboxFolders, renderKeepOut, scopeValues, validateKeepOut,
+    applySettingsWithRollback, draftFromSettings, draftPolicy, renderInboxFolders, renderKeepOut, scopeValues, validateKeepOut,
 } from '../setup/inboxScopeSteps';
+
+/** Typing in a limit is coalesced for this long before the preview counts again. */
+const PREVIEW_DEBOUNCE_MS = 400;
 
 /** The guidance code for the first setup problem. */
 function problemCode(problems: ReturnType<typeof validateCaptureSetup>): string | null {
     const first = problems[0];
     if (!first) return null;
     if (first.code === 'no-inbox') return 'capture-no-folders';
-    return first.code.startsWith('inbox-') ? 'capture-inbox-invalid' : 'capture-destination-refused';
+    return first.code.startsWith('inbox-') ? 'capture-inbox-invalid' : 'capture-destination-invalid';
 }
 
 export function openCaptureInboxSetup(plugin: AIOrganiserPlugin, onDone?: () => void): void {
@@ -43,6 +49,45 @@ export function openCaptureInboxSetup(plugin: AIOrganiserPlugin, onDone?: () => 
     const intIn = (text: string, fallback: number, min: number, max: number): number => {
         const n = Math.floor(Number(text));
         return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+    };
+
+    /** The limits step's draft as settings values: the preview counts under exactly what Finish saves. */
+    const limitValues = () => ({
+        captureDestinationRoot: draft.destination,
+        captureMaxAttachmentMB: intIn(draft.maxMB, s.captureMaxAttachmentMB, 1, 25),
+        captureMaxPerRun: intIn(draft.perRun, s.captureMaxPerRun, 1, 50),
+        captureDigitiseImages: draft.digitise,
+        captureOnOpen: draft.onOpen,
+        // Set once, on the first finished setup, and never moved: enabling the feature never sweeps up an old inbox.
+        captureSince: s.captureSince > 0 ? s.captureSince : Date.now(),
+    });
+    /** Only the newest preview may write: an older, slower look must not overwrite it. */
+    let previewRun = 0;
+    let previewTimer: number | null = null;
+    const showPreview = async (box: HTMLElement): Promise<void> => {
+        const run = ++previewRun;
+        box.setText(c.previewWorking);
+        const config = readCaptureConfig({ ...s, ...limitValues(), sweepInboxFolders: draft.inbox });
+        const counted = await previewCaptureInbox(plugin, config, draftPolicy(sweepPolicy(plugin), draft));
+        if (run !== previewRun) return;
+        if (!counted.ok) { box.setText(c.scanFailed); return; }
+        const { ready, older, keptOut } = counted.value;
+        // A protected folder inside the inbox is not an error: it is skipped on its own, and the wizard says so.
+        const inside = s.protectedFolders.map(normalisePath).filter((p) => p !== '' && draft.inbox.some((f) => { const i = normalisePath(f); return p !== i && isInsideOrEqual(p, i); }));
+        box.setText([
+            plural(c.previewReady, ready, 'captures'),
+            plural(c.previewKept, keptOut, 'kept'),
+            older > 0 ? plural(c.previewOlder, older, 'older') : '',
+            inside.length > 0 ? c.protectedInside.replace('{folders}', inside.join(', ')) : '',
+        ].filter(Boolean).join(' '));
+    };
+    /** A limit changed: count again once typing pauses. */
+    const refreshPreview = (box: HTMLElement): void => {
+        if (previewTimer !== null) window.clearTimeout(previewTimer);
+        previewTimer = window.setTimeout(() => {
+            previewTimer = null;
+            void showPreview(box).catch((e: unknown) => { logger.warn('CaptureInbox', 'Preview failed', e); box.setText(c.scanFailed); });
+        }, PREVIEW_DEBOUNCE_MS);
     };
 
     new GuidedSetupModal(plugin.app, t, {
@@ -77,21 +122,17 @@ export function openCaptureInboxSetup(plugin: AIOrganiserPlugin, onDone?: () => 
                 render: async (el) => {
                     el.createEl('p', { text: c.limitsHelp });
                     el.createEl('p', { text: c.privacyStatement, cls: 'ai-organiser-capture-warning' });
-                    new Setting(el).setName(c.maxAttachmentName).setDesc(c.maxAttachmentDesc).addText((tx) => tx.setValue(draft.maxMB).onChange((v) => { draft.maxMB = v; }));
-                    new Setting(el).setName(c.maxPerRunName).addText((tx) => tx.setValue(draft.perRun).onChange((v) => { draft.perRun = v; }));
-                    new Setting(el).setName(c.digitiseImagesName).setDesc(c.digitiseImagesDesc).addToggle((tg) => tg.setValue(draft.digitise).onChange((v) => { draft.digitise = v; }));
+                    // The preview box is drawn below these; a change to a limit that decides the count asks for it again.
+                    let box: HTMLElement | null = null;
+                    const recount = (): void => { if (box) refreshPreview(box); };
+                    new Setting(el).setName(c.maxAttachmentName).setDesc(c.maxAttachmentDesc).addText((tx) => tx.setValue(draft.maxMB).onChange((v) => { draft.maxMB = v; recount(); }));
+                    new Setting(el).setName(c.maxPerRunName).addText((tx) => tx.setValue(draft.perRun).onChange((v) => { draft.perRun = v; recount(); }));
+                    new Setting(el).setName(c.digitiseImagesName).setDesc(c.digitiseImagesDesc).addToggle((tg) => tg.setValue(draft.digitise).onChange((v) => { draft.digitise = v; recount(); }));
                     new Setting(el).setName(c.onOpenName).setDesc(c.onOpenDesc).addToggle((tg) => tg.setValue(draft.onOpen).onChange((v) => { draft.onOpen = v; }));
                     el.createEl('h4', { text: c.stepPreview });
                     el.createEl('p', { text: c.previewHelp });
-                    const box = el.createDiv({ attr: { role: 'status' } });
-                    box.setText(c.previewWorking);
-                    const { allowed, kept } = await previewScope(plugin, draft, sweepPolicy(plugin));
-                    const since = s.captureSince > 0 ? s.captureSince : Date.now();
-                    const folders = draft.inbox;
-                    const older = plugin.app.vault.getMarkdownFiles().filter((f) => f.stat.ctime < since && folders.some((folder) => f.path.startsWith(folder.replace(/\/+$/, '') + '/'))).length;
-                    // A protected folder inside the inbox is not an error: it is skipped on its own, and the wizard says so.
-                    const inside = s.protectedFolders.map(normalisePath).filter((p) => p !== '' && folders.some((f) => { const i = normalisePath(f); return p !== i && isInsideOrEqual(p, i); }));
-                    box.setText(c.previewResult.replace('{captures}', String(allowed)).replace('{kept}', String(kept)).replace('{older}', String(older)) + (inside.length > 0 ? ' ' + c.protectedInside.replace('{folders}', inside.join(', ')) : ''));
+                    box = el.createDiv({ attr: { role: 'status' } });
+                    await showPreview(box);
                 },
             },
         ],
@@ -104,14 +145,7 @@ export function openCaptureInboxSetup(plugin: AIOrganiserPlugin, onDone?: () => 
                 plugin,
                 {
                     ...scopeValues(draft),
-                    captureDestinationRoot: draft.destination,
-                    captureMaxAttachmentMB: intIn(draft.maxMB, s.captureMaxAttachmentMB, 1, 25),
-                    captureMaxPerRun: intIn(draft.perRun, s.captureMaxPerRun, 1, 50),
-                    captureDigitiseImages: draft.digitise,
-                    captureOnOpen: draft.onOpen,
-                    // Set once, on the first finished setup, and never moved: enabling the feature never
-                    // sweeps up an old inbox.
-                    captureSince: s.captureSince > 0 ? s.captureSince : Date.now(),
+                    ...limitValues(),
                 },
                 { id: 'capture-inbox', value: new Date().toISOString() },
             ).then((r) => { if (r.ok) { new Notice(c.setupDone, 10000); onDone?.(); } return r; });

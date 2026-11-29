@@ -86,7 +86,7 @@ export interface CaptureEntry {
     /** A short, one-line reason for a failure (never the capture's content) */
     errorText?: string;
     source?: CaptureSource;
-    /** The tagging call failed (provider unreachable or unusable answer): the proposal is only a title from the text */
+    /** The tagging call failed (provider unreachable, error, or an answer with nothing in it): there is no proposal */
     taggingFailed?: boolean;
     /** Held machine text (transcript / digitised), until the user accepts (at most MAX_HELD_CHARS) */
     text?: string;
@@ -180,6 +180,9 @@ export const CAPTURE_STATUS_PROCESSED = 'processed';
 export const CAPTURE_BLOCK_START = '<!-- aio:capture -->';
 export const CAPTURE_BLOCK_END = '<!-- /aio:capture -->';
 
+/** The tagging step gave nothing usable. */
+export const CAPTURE_TAGGING_FAILED = 'capture-tagging-failed';
+
 /** Stable error codes the capture feature returns; every one needs an entry in GUIDANCE_CODES (Phase 6 test). */
 export const CAPTURE_ERROR_CODES = [
     'capture-changed',
@@ -195,7 +198,8 @@ export const CAPTURE_ERROR_CODES = [
     'capture-no-provider',
     'capture-source-excluded',
     'capture-journal-corrupt',
-    'capture-tagging-failed',
+    CAPTURE_TAGGING_FAILED,
+    'capture-destination-invalid',
 ] as const;
 export type CaptureErrorCode = (typeof CAPTURE_ERROR_CODES)[number];
 

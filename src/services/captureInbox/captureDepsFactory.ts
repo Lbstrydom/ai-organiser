@@ -5,22 +5,51 @@
  */
 import { TFolder } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
-import { ok, err } from '../../core/result';
+import { ok, err, type Result } from '../../core/result';
 import { isInsideOrEqual, normalisePath } from '../../core/protectedPaths';
 import { getAudioTranscriptionApiKey } from '../apiKeyHelpers';
 import { transcribeAudioFromData } from '../audioTranscriptionService';
 import { sha256Hex } from '../attachmentDuplicateService';
 import { isFeatureEnabled } from '../featureService';
 import { sweepPolicy } from '../inboxSweep/sweepCommit';
+import type { SweepPolicy } from '../inboxSweep/sweepGuard';
 import { isSwept } from '../inboxSweep/sweepLedger';
 import { VisionService } from '../visionService';
 import { TagUtils } from '../../utils/tagUtils';
 import { captureBlocker, captureOutputRoots, readCaptureConfig } from './captureConfig';
 import type { CaptureJournalStore } from './captureJournalStore';
+import { getCaptureController } from './captureController';
+import { scanInbox, type ScanDeps } from './captureScanner';
+import { countCaptureRun } from './runSelection';
+import { emptyJournal, type CaptureConfig } from './captureTypes';
 import { pathExclusion } from './capturePolicy';
 import type { RuntimeDeps } from './captureRuntime';
 import { createVaultPort } from './captureVaultPort';
 import { createWriterPort, type WriterDeps } from './captureWriter';
+
+const sweptCheck = (plugin: AIOrganiserPlugin) => async (path: string, text: string): Promise<boolean> =>
+    isSwept(plugin.settings.sweepLedger, path, await sha256Hex(new TextEncoder().encode(text).buffer));
+
+/** The hand-back review exists only with both features on; otherwise a hand-back is read like any capture, as before. */
+const skipsHandbacks = (plugin: AIOrganiserPlugin): boolean =>
+    isFeatureEnabled(plugin.settings, 'ai-workspaces') && isFeatureEnabled(plugin.settings, 'capture-inbox');
+
+/**
+ * The setup preview: what the first run would find under the drafted settings. It is the run's own scan and count, so it
+ * matches the run confirmation. Reads local files only; no provider is contacted and nothing is saved.
+ */
+export async function previewCaptureInbox(plugin: AIOrganiserPlugin, config: CaptureConfig, policy: SweepPolicy): Promise<Result<{ ready: number; older: number; keptOut: number }>> {
+    const vault = createVaultPort(plugin.app);
+    const journal = getCaptureController(plugin)?.store.get() ?? emptyJournal();
+    const scan: ScanDeps = { config, policy, journal, isSwept: sweptCheck(plugin), skipHandbacks: () => skipsHandbacks(plugin) };
+    const next = await scanInbox(vault, scan);
+    if (!next.ok) return err(next.error);
+    // The rules are shown at work on the older notes too. Only the kept-out paths are used, so no attachment is read.
+    const all = await scanInbox({ ...vault, digestOf: () => Promise.resolve(ok('preview')) }, { ...scan, includeExisting: true });
+    if (!all.ok) return err(all.error);
+    const counts = countCaptureRun(next.value, journal, config, isFeatureEnabled(plugin.settings, 'digitisation'));
+    return ok({ ready: counts.captures + counts.later, older: counts.older, keptOut: all.value.skipped.filter((s) => s.reason === 'excluded').length });
+}
 
 export function buildRuntimeDeps(plugin: AIOrganiserPlugin, store: CaptureJournalStore): RuntimeDeps {
     const { app } = plugin;
@@ -28,8 +57,7 @@ export function buildRuntimeDeps(plugin: AIOrganiserPlugin, store: CaptureJourna
     const config = () => readCaptureConfig(plugin.settings);
     const policy = () => sweepPolicy(plugin);
     const now = () => Date.now();
-    const sweptAlready = async (path: string, text: string): Promise<boolean> =>
-        isSwept(plugin.settings.sweepLedger, path, await sha256Hex(new TextEncoder().encode(text).buffer));
+    const sweptAlready = sweptCheck(plugin);
     const outputRoots = () => captureOutputRoots(plugin.settings);
 
     const writer: WriterDeps = {
@@ -50,8 +78,7 @@ export function buildRuntimeDeps(plugin: AIOrganiserPlugin, store: CaptureJourna
         port: vault,
         vault,
         isSwept: sweptAlready,
-        // The hand-back review exists only with both features on; otherwise a hand-back is read like any capture, as before.
-        skipHandbacks: () => isFeatureEnabled(plugin.settings, 'ai-workspaces') && isFeatureEnabled(plugin.settings, 'capture-inbox'),
+        skipHandbacks: () => skipsHandbacks(plugin),
         isEnabled: () => isFeatureEnabled(plugin.settings, 'capture-inbox'),
         now,
         digitisationEnabled: () => isFeatureEnabled(plugin.settings, 'digitisation'),

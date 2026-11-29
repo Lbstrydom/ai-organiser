@@ -22,7 +22,7 @@ import { pluginContext, summarizeText } from '../services/llmFacade';
 import { validateScriptUrl } from '../services/appsScriptClient';
 import { logger } from '../utils/logger';
 import { estimateSweep, runSweep, type NoteProposals, type SweepDeps } from '../services/inboxSweep/sweepService';
-import { commitReview, heldInboxCount, refreshStatuses, repairApprovals, sendApproved, sweepRunPolicy, type CommitInput } from '../services/inboxSweep/sweepCommit';
+import { commitReview, refreshStatuses, repairApprovals, sendApproved, sweepPolicy, sweepRunPolicy, withCaptureHold, type CommitInput } from '../services/inboxSweep/sweepCommit';
 import { freezeHeldMirror, isCaptureActive, isCaptureCorrupt, isHeldMirrorLoaded, unfreezeHeldMirror } from '../services/captureInbox/heldMirror';
 import { renameApprovals, renameLedger } from '../services/inboxSweep/sweepLedger';
 import { renameReportedItems, reportedKeysFor } from '../services/inboxSweep/sweepItemIdentity';
@@ -30,7 +30,7 @@ import { validateReportPath } from '../services/inboxSweep/sweepReport';
 import { resolveSweepContexts } from '../services/inboxSweep/sweepContexts';
 import { reviewRoutingFor } from '../services/inboxSweep/reviewRouting';
 import { getProjectService } from '../services/projects/projectService';
-import { propertiesAreReadable } from '../services/inboxSweep/sweepGuard';
+import { propertiesAreReadable, type SweepPolicy } from '../services/inboxSweep/sweepGuard';
 import { configuredListIds, selectTasksScript, tasksConfigKey } from '../services/inboxSweep/tasksScriptSelect';
 import { ensureTasksSecret } from '../services/inboxSweep/tasksConnection';
 import { renderConnectDevice } from '../ui/settings/TasksConnectDevice';
@@ -42,17 +42,16 @@ import { classifyTasksScript, fetchTaskLists, pingTasksScript, type TaskList } f
 import { GuidedSetupModal } from '../ui/modals/GuidedSetupModal';
 import { ConfirmationModal } from '../ui/modals/ConfirmationModal';
 import { InboxSweepReviewModal, type QuickTask } from '../ui/modals/InboxSweepReviewModal';
-import { draftFromSettings, exclusionCount, lines, propertyLines, previewScope, renderInboxFolders, renderKeepOut, validateKeepOut } from '../ui/setup/inboxScopeSteps';
+import { draftFromSettings, draftPolicy, exclusionCount, lines, propertyLines, renderInboxFolders, renderKeepOut, validateKeepOut, type ScopeDraft } from '../ui/setup/inboxScopeSteps';
 import { refreshProcessViews } from '../ui/views/processRefresh';
 import { plural } from '../utils/plural';
 import { runPendingFiling } from '../services/inboxSweep/sweepFiling';
 
 // ─── Deps over the live vault ───────────────────────────────────────────────
 
-function inboxFiles(plugin: AIOrganiserPlugin): TFile[] {
-    const s = plugin.settings;
-    const folders = s.sweepInboxFolders.map(normalisePath).filter(Boolean);
-    const report = normalisePath(s.sweepReportPath);
+function inboxFiles(plugin: AIOrganiserPlugin, inbox: readonly string[] = plugin.settings.sweepInboxFolders, reportPath: string = plugin.settings.sweepReportPath): TFile[] {
+    const folders = inbox.map(normalisePath).filter(Boolean);
+    const report = normalisePath(reportPath);
     return plugin.app.vault
         .getMarkdownFiles()
         .filter((f) => f.path !== report && folders.some((folder) => isInsideOrEqual(normalisePath(f.path), folder)))
@@ -76,6 +75,7 @@ export function buildSweepDeps(plugin: AIOrganiserPlugin, signal?: AbortSignal):
             return res.success && typeof res.content === 'string' ? ok(res.content) : err('sweep-run-failed');
         },
         policy: () => sweepRunPolicy(plugin),
+        basePolicy: () => sweepPolicy(plugin),
         ledger: () => plugin.settings.sweepLedger,
         contexts: () => resolveSweepContexts(plugin.settings),
         reportedKeys: (path) => reportedKeysFor(path, plugin.settings.sweepReportedItems, plugin.settings.sweepApprovals),
@@ -85,6 +85,18 @@ export function buildSweepDeps(plugin: AIOrganiserPlugin, signal?: AbortSignal):
         // Reading the user chose to leave to the capture inbox; empty folders and the switch off = every note, as before.
         scope: () => ({ skipFolders: plugin.settings.sweepSkipFolders, skipSourceLinked: plugin.settings.sweepSkipSourceLinked }),
     };
+}
+
+/** The setup preview: the run's own count, over the folders, report note and keep-out rules being drafted. */
+function previewSweep(plugin: AIOrganiserPlugin, draft: ScopeDraft & { report: string }): ReturnType<typeof estimateSweep> {
+    const base = (): SweepPolicy => draftPolicy(sweepPolicy(plugin), draft);
+    const deps: SweepDeps = {
+        ...buildSweepDeps(plugin),
+        candidates: () => inboxFiles(plugin, draft.inbox, draft.report).map((f) => f.path),
+        policy: () => withCaptureHold(plugin, base(), draft.inbox),
+        basePolicy: base,
+    };
+    return estimateSweep(deps, { maxNotes: plugin.settings.sweepMaxNotes, maxChars: plugin.settings.sweepMaxChars });
 }
 
 // ─── Preconditions ──────────────────────────────────────────────────────────
@@ -158,7 +170,7 @@ export async function runInboxSweep(plugin: AIOrganiserPlugin): Promise<void> {
         if (!estimated.ok) { guidanceNotice(plugin, estimated.error); return; }
         const estimate = estimated.value;
         // The held set is frozen for this run, so this is the number the run really leaves out for review.
-        const held = heldInboxCount(plugin);
+        const held = estimate.held;
         if (estimate.notes === 0) { new Notice(held > 0 ? plural(t.nothingToSweepHeld, held, 'held').replace('{held}', String(held)) : t.nothingToSweep, 9000); return; }
         const cloud = plugin.settings.serviceType === 'cloud';
         const body = [
@@ -344,10 +356,15 @@ export function openInboxSweepSetup(plugin: AIOrganiserPlugin, onDone?: () => vo
                     el.createEl('p', { text: c.previewHelp });
                     const box = el.createDiv({ attr: { role: 'status' } });
                     box.setText(c.previewWorking);
-                    // Judged under the policy a run uses, so captures held for review are not counted as notes the sweep would read.
-                    const { allowed, kept } = await previewScope(plugin, draft, sweepRunPolicy(plugin));
-                    const held = Math.min(heldInboxCount(plugin, draft.inbox), kept);
-                    box.setText(plural(c.previewResult, allowed, 'allowed').replace('{allowed}', String(allowed)).replace('{kept}', String(kept - held)) + (held > 0 ? ` ${plural(c.previewHeld, held, 'held').replace('{held}', String(held))}` : ''));
+                    const counted = await previewSweep(plugin, draft);
+                    if (!counted.ok) { box.setText(formatGuidance(describeError(t, counted.error))); return; }
+                    const { notes, keptOut, held, later, leftOut } = counted.value;
+                    box.setText([
+                        plural(c.previewResult, notes, 'allowed').replace('{kept}', String(keptOut)),
+                        held > 0 ? plural(c.previewHeld, held, 'held') : '',
+                        later > 0 ? plural(c.previewLater, later, 'later').replace('{cap}', String(s.sweepMaxNotes)) : '',
+                        leftOut > 0 ? plural(c.previewLeftOut, leftOut) : '',
+                    ].filter(Boolean).join(' '));
                 },
             },
         ],

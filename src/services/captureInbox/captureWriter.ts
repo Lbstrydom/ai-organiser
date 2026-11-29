@@ -22,7 +22,8 @@ import { logger } from '../../utils/logger';
 import { applyNoteEdit } from '../noteEdit/applyNoteEdit';
 import { sha256Hex } from '../attachmentDuplicateService';
 import { exclusionReason, type SweepPolicy } from '../inboxSweep/sweepGuard';
-import { addAlias, bump, bumpBucket, finish, getEntry, pruneFinished, rekey, upsertEntry } from './captureJournal';
+import { addAlias, bump, bumpBucket, finish, getEntry, pruneFinished, rekey, suggestionOf, upsertEntry } from './captureJournal';
+import { rowTitle } from './captureQueueModel';
 import {
     applyAccept,
     computeFingerprint,
@@ -134,9 +135,10 @@ async function acceptLocked(deps: WriterDeps, id: string, edits: AcceptEdits, op
     // `accept_pending_write` is only ever resumed by startup recovery, never by a second click.
     if (entry.state !== 'awaiting_review' && !(opts.recovering && entry.state === 'accept_pending_write')) return err('capture-changed');
     const machineText = (edits.machineText ?? entry.text ?? '').slice(0, 60_000);
-    const proposal = edits.proposal ?? entry.proposal ?? { title: '', tags: [], folder: null };
+    const offered = suggestionOf(entry) ?? { title: '', tags: [], folder: null };
+    const proposal = edits.proposal ?? offered;
     const content: BlockContent = { machineText, proposal, source: entry.source ?? 'note-text' };
-    const edited = !!entry.edited || machineText !== (entry.text ?? '') || JSON.stringify(proposal) !== JSON.stringify(entry.proposal ?? null);
+    const edited = !!entry.edited || machineText !== (entry.text ?? '') || JSON.stringify(proposal) !== JSON.stringify(offered);
 
     // Write-ahead: from here a crash can be recovered from `accept_pending_write` alone.
     const marked = await deps.journal.mutate((j) => upsertEntry(j, { ...entry, uid: uidOf(entry), state: 'accept_pending_write', text: machineText, proposal, edited, updatedAt: deps.now() }), { durable: true });
@@ -322,7 +324,8 @@ async function organiseLocked(deps: WriterDeps, id: string, edits: OrganiseEdits
     });
     if (!decision.ok) return err('capture-destination-refused');
 
-    const title = sanitiseTitle(edits.title ?? entry.proposal?.title, 'Capture');
+    // No title (the tagging step failed and none was typed): the file's own name, not a made-up one.
+    const title = sanitiseTitle(edits.title ?? entry.proposal?.title, rowTitle(entry));
     const tags = edits.tags ?? entry.proposal?.tags ?? [];
     const target = uniquePath(decision.folder, title, 'md', (p) => deps.port.pathExists(p));
     const guard = assertWritable({ protectedFolders: deps.protectedFolders() }, 'create', target);

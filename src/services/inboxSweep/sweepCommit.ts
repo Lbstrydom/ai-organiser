@@ -15,7 +15,7 @@ import { TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { Result, ok, err } from '../../core/result';
 import { PLUGIN_SECRET_IDS } from '../../core/secretIds';
-import { assertWritable, isInsideOrEqual, normalisePath } from '../../core/protectedPaths';
+import { assertWritable } from '../../core/protectedPaths';
 import { isFeatureEnabled } from '../featureService';
 import { applyNoteEdit } from '../noteEdit/applyNoteEdit';
 import { validateScriptUrl } from '../appsScriptClient';
@@ -73,21 +73,17 @@ export function sweepPolicy(plugin: AIOrganiserPlugin): SweepPolicy {
  * With the capture feature off, or on but not yet set up (`captureSetupConfirmed`), this is exactly `sweepPolicy`.
  */
 export function sweepRunPolicy(plugin: AIOrganiserPlugin): SweepPolicy {
-    const base = sweepPolicy(plugin);
-    if (!isCaptureActive() || !captureSetupConfirmed(plugin.settings)) return base;
-    if (!isHeldMirrorLoaded()) return { ...base, excludedFolders: [...base.excludedFolders, ...plugin.settings.sweepInboxFolders] };
-    return withHeldPaths(base, heldMirrorPaths());
+    return withCaptureHold(plugin, sweepPolicy(plugin));
 }
 
 /**
- * How many notes in the sweep's inbox folders the capture inbox is holding for review. They are kept out of the sweep until
- * the user accepts them, which is not the same as the user's keep-out rules, so the sweep says so. 0 with the feature off.
+ * The capture hold applied to any base policy: the saved one for a run, or a setup wizard's draft for its preview, so the
+ * preview and the run keep out the same held notes. `inbox` is the folders held out while the journal is still loading.
  */
-export function heldInboxCount(plugin: AIOrganiserPlugin, folders: readonly string[] = plugin.settings.sweepInboxFolders): number {
-    if (!isCaptureActive() || !captureSetupConfirmed(plugin.settings) || !isHeldMirrorLoaded()) return 0;
-    const inbox = folders.map(normalisePath).filter((p) => p !== '');
-    // Only notes: the sweep never reads a bare audio or image file, so a held one is not a note it left out.
-    return heldMirrorPaths().filter((p) => p.toLowerCase().endsWith('.md') && inbox.some((i) => isInsideOrEqual(normalisePath(p), i))).length;
+export function withCaptureHold(plugin: AIOrganiserPlugin, base: SweepPolicy, inbox: readonly string[] = plugin.settings.sweepInboxFolders): SweepPolicy {
+    if (!isCaptureActive() || !captureSetupConfirmed(plugin.settings)) return base;
+    if (!isHeldMirrorLoaded()) return { ...base, excludedFolders: [...base.excludedFolders, ...inbox] };
+    return withHeldPaths(base, heldMirrorPaths());
 }
 
 export function newRunId(): string {

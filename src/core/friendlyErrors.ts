@@ -82,6 +82,7 @@ export const GUIDANCE_CODES = [
     'capture-source-excluded',
     'capture-journal-corrupt',
     'capture-tagging-failed',
+    'capture-destination-invalid',
     'project-not-found',
     'duplicate-project-id',
     'project-id-invalid',
