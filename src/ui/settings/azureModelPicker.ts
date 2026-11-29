@@ -10,7 +10,7 @@ export interface AzureModelPickerOptions {
     customLabel: string;
     /** Adds a first choice stored as an empty value, with this label. */
     emptyLabel?: string;
-    commit(value: string): void;
+    commit: (value: string) => void;
 }
 
 /**
