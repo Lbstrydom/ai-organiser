@@ -94,6 +94,9 @@ function isInside(child, parent) {
 function lstatOrNull(p) {
   try { return fs.lstatSync(p); } catch (err) { if (err.code === 'ENOENT') return null; throw err; }
 }
+// Path-traversal review (Snyk CWE-23, 2026-11-30): readlink returns the LINK'S OWN TEXT for a refusal
+// message; it opens no file and does not follow the final link. Every caller passes a path the code built: a tree-walk
+// entry under a root it computed (refuseLinks), or src / scripts / dest, all derived from git and cwd.
 function linkTarget(p) {
   try { return fs.readlinkSync(p); } catch { return '?'; }
 }
@@ -203,6 +206,14 @@ function walk(root, skip = () => false) {
   const entries = new Map();
   const links = [];
   const special = [];
+  // Path-traversal review (Snyk CWE-23, 2026-11-30): `rel` is only ever '' or names joined from readdir
+  // results (a dirent name cannot hold a separator, and readdir never yields '.' or '..'). Recursion goes
+  // only into entries lstat calls real directories; links are collected, never descended. Nothing from
+  // file contents reaches it; the only argv input is the operator's own `--from`, which picks the SOURCE
+  // root to read, never a name inside the walk. RESIDUAL RACE, not a taint path: another process with write access
+  // to this worktree that swaps a just-checked directory for a link before readdir could make it list an
+  // outside directory's names (no contents). Node has no fd-relative readdir to close that window; the
+  // same process could already edit the worktree directly, so it is outside the threat model.
   const visit = (rel) => {
     for (const d of fs.readdirSync(path.join(root, rel), { withFileTypes: true })) {
       const r = rel ? `${rel}/${d.name}` : d.name;
@@ -441,6 +452,15 @@ function hydrate(opts, env, cwd) {
 
       phase = 'prune';
       for (const rel of [...plan.prune].sort((a, b) => b.split('/').length - a.split('/').length)) {
+        // Path-traversal review (Snyk CWE-23, 2026-11-30): plan.prune holds only names from the walk of
+        // `dest` (planTree), never file contents or argv. assertTreeChild refuses a path that is itself a
+        // link, then realpaths its PARENT and requires it to be dest or strictly inside it, by path
+        // component (isInside: rejects '..', '../x' and absolute). fs.rmSync does not follow the final
+        // link. RESIDUAL RACE, not a taint path: a concurrent process with write access to this worktree
+        // that swaps an ANCESTOR for a link between this check and rm could redirect the delete. Node has
+        // no fd-relative unlink to close it; the hydrate lock and the sync-lock refusal stop the known
+        // writers. Hydrate runs as the developer who owns the worktree, with no elevation, so it reaches
+        // nothing that developer could not already delete. Never run it with more privilege than that.
         current = path.join(dest, rel);
         assertTreeChild(current);
         rm(current);
