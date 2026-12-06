@@ -37,6 +37,7 @@ export class PlaudPickerModal extends Modal {
     private busy = false;
     private cleanups: Array<() => void> = [];
     private live: HTMLElement | null = null;
+    private closed = false;
 
     constructor(app: App, private readonly plugin: AIOrganiserPlugin, private readonly runtime: PlaudRuntime) {
         super(app);
@@ -50,6 +51,8 @@ export class PlaudPickerModal extends Modal {
     }
 
     onClose(): void {
+        // Work still running is not cancelled (a write that has begun finishes), but nothing is drawn after the window is gone.
+        this.closed = true;
         this.dispose();
         this.contentEl.empty();
     }
@@ -63,8 +66,10 @@ export class PlaudPickerModal extends Modal {
         this.view = { status: 'loading' };
         this.render();
         const ready = await this.runtime.prepare();
+        if (this.closed) return;
         if (!ready.ok) { this.view = { status: 'error', code: ready.error }; this.render(); return; }
         const listed = await this.runtime.service.listNew();
+        if (this.closed) return;
         if (!listed.ok) { this.view = { status: 'error', code: listed.error }; this.render(); return; }
         const kept = new Map(this.rows.filter((r) => r.outcome !== null).map((r) => [r.rec.id, r]));
         // Rows already dealt with in this window keep their result until the window closes; the rest come from the list.
@@ -76,6 +81,7 @@ export class PlaudPickerModal extends Modal {
     // ---- drawing ---------------------------------------------------------------------------------------------------------------
 
     private render(): void {
+        if (this.closed) return;
         const t = this.plugin.t.plaudImport;
         const focus = this.focusKey();
         this.dispose();
@@ -122,11 +128,16 @@ export class PlaudPickerModal extends Modal {
             }
         }
 
-        const ticked = this.rows.filter((r) => r.ticked && r.outcome === null);
+        const ticked = this.rows.filter((r) => this.selectable(r));
         const footer = el.createDiv({ cls: 'ai-organiser-plaud-actions' });
         const importBtn = this.button(footer, t.importN.replace('{count}', String(ticked.length)), () => void this.importTicked(), 'import', true);
         importBtn.setDisabled(this.busy || ticked.length === 0);
         this.button(footer, t.close, () => this.close(), 'close');
+    }
+
+    /** Ticked, and either untouched or failed before (a failed row can be tried again). */
+    private selectable(r: Row): boolean {
+        return r.ticked && (r.outcome === null || r.outcome.kind === 'error');
     }
 
     private isHidden(id: string, list: ListResult): boolean {
@@ -227,9 +238,9 @@ export class PlaudPickerModal extends Modal {
 
     private async importTicked(): Promise<void> {
         const t = this.plugin.t.plaudImport;
-        const todo = this.rows.filter((r) => r.ticked && r.outcome === null);
+        const todo = this.rows.filter((r) => this.selectable(r));
         if (this.busy || todo.length === 0) return;
-        for (const r of todo) r.busy = 'importing';
+        for (const r of todo) { r.busy = 'importing'; r.outcome = null; }
         this.setBusy(true);
         const res = await this.runtime.service.importMany(todo.map((r) => r.rec));
         for (const r of todo) r.busy = null;

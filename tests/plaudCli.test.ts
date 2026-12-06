@@ -242,3 +242,13 @@ describe('the boundaries never reject', () => {
         expect(await checkPlaudCli(rejecting, undefined)).toEqual({ ok: false, error: 'plaud-cli-failed' });
     });
 });
+
+describe('the output cap counts bytes', () => {
+    it('refuses output that is small in characters and large in bytes', async () => {
+        const r = rig();
+        const p = runPlaud(r.deps, r.supervisor, ['recent'], OPTS);
+        // 2 million three-byte characters: 2M code units, 6 MB.
+        r.children[0].emitOut('€'.repeat(2_000_000));
+        expect(await p).toEqual({ ok: false, error: 'plaud-output-unreadable' });
+    });
+});

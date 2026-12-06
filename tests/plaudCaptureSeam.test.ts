@@ -305,3 +305,17 @@ describe('eligibility never rejects', () => {
         expect(captureLinkEligibilitySync('Inbox/a.md', 'x', { ...base, ctime: () => { throw new Error('stat'); }, config: { ...config, since: NOW + 1 } })).toEqual({ ok: false, error: 'plaud-note-unreadable' });
     });
 });
+
+describe('a damaged link block', () => {
+    it('makes the note wait instead of reading it without its transcript', async () => {
+        const w = world();
+        w.note('Inbox/b.md', `Some words about the thing\n\n<!-- aio:plaud -->\n<!-- aio:plaud -->\nPlaud recording: [[${SIDECAR}|x]]\n<!-- /aio:plaud -->\n`, [SIDECAR]);
+        w.sidecar(SIDECAR, importedText(REC_A));
+        const r = await w.scan();
+        expect(r.captures[0].missingAttachments).toHaveLength(1);
+        expect(r.captures[0].attachments).toEqual([]);
+        // With the feature off the same note is read as it always was.
+        const off = await w.scan({ transcriptRoots: () => [] });
+        expect(off.captures[0].missingAttachments).toEqual([]);
+    });
+});

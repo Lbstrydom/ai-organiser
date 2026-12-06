@@ -350,6 +350,8 @@ export class PlaudService {
             const named = await this.freeName(rec, folder);
             if (!named.ok) return err(named.error);
             const sidecar = named.value;
+            // The path must be writable as a link target: a bracket, bar, hash or caret would make the block unreadable.
+            if (/[[\]|#^]/.test(sidecar)) return err('plaud-folder-invalid');
             const where = this.env.sidecarEligibility(sidecar);
             if (!where.ok) return err(where.error);
             const alias = displayTitle(rec.title);

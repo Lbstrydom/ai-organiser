@@ -379,3 +379,11 @@ describe('reconciliation judges every candidate on what it says now', () => {
         expect(rig2.store.ledger.entries[REC_A.id]).toBeUndefined();
     });
 });
+
+describe('what a link target may be', () => {
+    it('refuses a transcript folder whose path cannot be written as a link, before creating anything', async () => {
+        rig.settings.sidecarFolder = 'Transcripts [2026]/Plaud';
+        expect(await svc.linkOne(REC_A, NOTE)).toEqual({ ok: false, error: 'plaud-folder-invalid' });
+        expect(rig.vault.creates).toEqual([]);
+    });
+});

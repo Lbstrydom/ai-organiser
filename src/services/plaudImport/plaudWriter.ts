@@ -50,7 +50,14 @@ export function createPlaudVaultPort(plugin: AIOrganiserPlugin): PlaudVaultPort 
         },
         async readText(path) {
             const f = app.vault.getAbstractFileByPath(path);
-            if (f === null) return ok(null);
+            if (f === null) {
+                // Not in the index is not absent: a file that synced to disk may not be indexed yet.
+                try {
+                    return (await app.vault.adapter.exists(path)) ? err('plaud-note-unreadable') : ok(null);
+                } catch {
+                    return err('plaud-note-unreadable');
+                }
+            }
             if (!(f instanceof TFile)) return err('plaud-note-unreadable');
             try {
                 return ok(await app.vault.read(f));

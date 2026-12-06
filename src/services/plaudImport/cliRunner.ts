@@ -219,15 +219,21 @@ export function runPlaud(deps: CliDeps, supervisor: ChildSupervisor, args: reado
         onAbort = () => finish(err('plaud-cancelled'), true);
         opts.signal?.addEventListener('abort', onAbort, { once: true });
 
+        // The caps are bytes (UTF-8), counted apart from the text kept: a multi-byte transcript cannot slip past them.
+        let outBytes = 0;
+        let errBytes = 0;
         const take = (which: 'out' | 'err') => (chunk: string | Uint8Array): void => {
             if (settled) return;
             const text = typeof chunk === 'string' ? chunk : new TextDecoder().decode(chunk);
+            const bytes = typeof chunk === 'string' ? new TextEncoder().encode(chunk).length : chunk.length;
             if (which === 'out') {
                 stdout += text;
-                if (stdout.length > PLAUD_STDOUT_CAP_BYTES) finish(err('plaud-output-unreadable'), true);
+                outBytes += bytes;
+                if (outBytes > PLAUD_STDOUT_CAP_BYTES) finish(err('plaud-output-unreadable'), true);
             } else {
                 stderr += text;
-                if (stderr.length > PLAUD_STDERR_CAP_BYTES) finish(err('plaud-output-unreadable'), true);
+                errBytes += bytes;
+                if (errBytes > PLAUD_STDERR_CAP_BYTES) finish(err('plaud-output-unreadable'), true);
             }
         };
         child.stdout?.setEncoding?.('utf8');
