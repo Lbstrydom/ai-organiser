@@ -25,6 +25,7 @@ import { machineTextExclusion, pathExclusion } from './capturePolicy';
 import { CAPTURE_FILE_MISSING, type ScanOutcome, type ScannedCapture, type CaptureVaultPort } from './captureScanner';
 import { assess, observationsChanged, type StatResult } from './stabilityTracker';
 import { planSources, usableText, userText } from './textFirst';
+import { transcriptMachineText } from './transcriptAttachment';
 import { logger } from '../../utils/logger';
 import { friendlyProviderError } from './providerErrorText';
 import { titleSeed } from './titleSanitiser';
@@ -62,6 +63,10 @@ export interface CaptureDeps {
     isSwept(path: string, text: string): Promise<boolean>;
     /** AI hand-backs are left to their own review (see `ScanDeps.skipHandbacks`). */
     skipHandbacks?(): boolean;
+    /** Import Plaud meetings is on: a linked transcript is read only while it is (omitted: never) */
+    plaudActive?(): boolean;
+    /** The folders a linked Plaud transcript is read from (omitted or empty: none) */
+    transcriptRoots?(): string[];
     isEnabled(): boolean;
     now(): number;
     digitisationEnabled(): boolean;
@@ -133,7 +138,7 @@ function markerPresent(cap: ScannedCapture, deps: CaptureDeps): boolean {
 }
 
 function toRefs(cap: ScannedCapture): CaptureAttachmentRef[] {
-    return cap.attachments.filter((a) => a.kind !== null).map((a) => ({ path: a.path, size: a.size, digest: a.digest, kind: a.kind as 'audio' | 'image' }));
+    return cap.attachments.filter((a) => a.kind !== null).map((a) => ({ path: a.path, size: a.size, digest: a.digest, kind: a.kind as CaptureAttachmentRef['kind'] }));
 }
 
 /** Media in a format that is not read: kept so that Accept compares the same files the scan did. Absent when there is none. */
@@ -361,6 +366,9 @@ async function processOne(deps: CaptureDeps, id: string, cap: ScannedCapture, ct
 
         const audio = cap.attachments.filter((a) => a.kind === 'audio');
         const images = cap.attachments.filter((a) => a.kind === 'image');
+        const transcripts = cap.attachments.filter((a) => a.kind === 'transcript');
+        // A transcript is read only while the feature that linked it is on: otherwise the job is dropped and the next scan starts it afresh without it.
+        if (transcripts.length > 0 && deps.plaudActive?.() !== true) throw new Cancelled();
         const plan = planSources({
             body: cap.text,
             fileName: basename(id),
@@ -371,10 +379,29 @@ async function processOne(deps: CaptureDeps, id: string, cap: ScannedCapture, ct
             digitiseImagesWithText: config.digitiseImages,
             digitisationEnabled: deps.digitisationEnabled(),
             maxImages: config.maxImagesPerCapture,
+            ...(transcripts.length > 0 ? { transcriptCount: transcripts.length } : {}),
         });
         if (plan.skip || !plan.source) throw new Skip(plan.skip ?? 'nothing-to-process');
 
         const machine: string[] = [];
+        let segmented = false;
+        if (plan.readTranscripts) {
+            await markStage(deps, id, 'read');
+            for (const att of transcripts) {
+                checkCancel();
+                const bytes = await readAttachment(deps, att.path);
+                if (bytes.byteLength > config.maxAttachmentBytes) throw new Skip('too-large');
+                await assertSameBytes(att, bytes);
+                const late = await stillAllowed(deps, cap);
+                if (late) throw new Skip(late);
+                // Plaud transcribed it already: no provider is called for these lines.
+                const text = transcriptMachineText(bytes);
+                if (!text.ok) throw new Skip('invalid-media');
+                if (machineTextExclusion(id, text.value, deps.policy())) throw new Skip('excluded');
+                machine.push(text.value);
+                segmented = true;
+            }
+        }
         if (plan.transcribeAudio) {
             await markStage(deps, id, 'transcribe');
             for (const att of audio) {
@@ -425,14 +452,14 @@ async function processOne(deps: CaptureDeps, id: string, cap: ScannedCapture, ct
         await markStage(deps, id, 'classify');
         await deps.journal.mutate((j) => {
             const e = getEntry(j, id);
-            return e ? upsertEntry(j, { ...e, text: machineText, noteText, source: plan.source ?? undefined, updatedAt: deps.now() }) : j;
+            return e ? upsertEntry(j, { ...e, text: machineText, noteText, source: plan.source ?? undefined, ...(segmented ? { segmented: true } : {}), updatedAt: deps.now() }) : j;
         });
         checkCancel();
         // Everything that awaits comes BEFORE the last guard, so nothing can change between the check and the call.
         const taxonomy = await deps.taxonomyPrompt();
         const beforeTagging = await stillAllowed(deps, cap, machineText);
         if (beforeTagging) throw new Skip(beforeTagging);
-        const promptNote = plan.useNoteText ? usableText(cap.text, basename(id)).slice(0, MAX_HELD_CHARS) : '';
+        const promptNote = plan.useNoteText ? usableText(cap.text, basename(id), plan.readTranscripts ? { plaudBlock: true } : {}).slice(0, MAX_HELD_CHARS) : '';
         const suggested = await classify(deps, cap, classifyText(promptNote, machineText), config, taxonomy);
         checkCancel();
 
@@ -509,7 +536,7 @@ export async function retagCapture(deps: CaptureDeps, scan: ScanOutcome, id: str
             return err('capture-source-excluded');
         }
         // `noteText` is held only when the first run used the note's own words.
-        const promptNote = before.noteText ? usableText(cap.text, basename(before.id)).slice(0, MAX_HELD_CHARS) : '';
+        const promptNote = before.noteText ? usableText(cap.text, basename(before.id), before.segmented && deps.plaudActive?.() === true ? { plaudBlock: true } : {}).slice(0, MAX_HELD_CHARS) : '';
         const suggested = await classify(deps, cap, classifyText(promptNote, machineText), config, taxonomy);
         if (ctl.cancelled() || !deps.isEnabled()) return err('capture-changed');
         if (!suggested.ok) return err(suggested.error);

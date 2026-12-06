@@ -1,0 +1,307 @@
+/**
+ * Pick new Plaud recordings. Nothing is written until a button is chosen: Import writes the raw transcript of the ticked rows, Hide
+ * removes a row for good (Show hidden brings it back), Link to note opens a chooser and then the usual review of the one change to the
+ * note. The window holds no sequencing: it asks the service and draws the per-recording outcomes it gets back.
+ */
+import { App, ButtonComponent, Modal, Notice } from 'obsidian';
+import type AIOrganiserPlugin from '../../main';
+import { describeError, formatGuidance } from '../../core/friendlyErrors';
+import type { PlaudRuntime } from '../../services/plaudImport/plaudRuntime';
+import type { HiddenRow, ImportOutcome, ListResult } from '../../services/plaudImport/plaudService';
+import type { PlaudRecording } from '../../services/plaudImport/plaudTypes';
+import type { PendingImport, PendingLink } from '../../services/plaudImport/plaudLedger';
+import { listen } from '../utils/domUtils';
+import { PlaudLinkChooserModal } from './PlaudLinkChooserModal';
+
+const PAGE = 100;
+
+type Outcome = { kind: 'imported' | 'linked'; path: string } | { kind: 'error'; code: string } | { kind: 'note'; text: string };
+
+interface Row {
+    rec: PlaudRecording;
+    ticked: boolean;
+    busy: 'importing' | 'linking' | null;
+    outcome: Outcome | null;
+    /** Feedback only (a declined link): it does not make the recording handled */
+    note?: string;
+}
+
+type View =
+    | { status: 'loading' }
+    | { status: 'error'; code: string }
+    | { status: 'ready'; list: ListResult };
+
+export class PlaudPickerModal extends Modal {
+    private view: View = { status: 'loading' };
+    private rows: Row[] = [];
+    private showHidden = false;
+    private shown = PAGE;
+    private busy = false;
+    private cleanups: Array<() => void> = [];
+    private live: HTMLElement | null = null;
+    private closed = false;
+
+    constructor(app: App, private readonly plugin: AIOrganiserPlugin, private readonly runtime: PlaudRuntime) {
+        super(app);
+    }
+
+    onOpen(): void {
+        this.contentEl.addClass('ai-organiser-plaud-picker');
+        this.setTitle(this.plugin.t.plaudImport.pickerTitle);
+        this.render();
+        void this.load();
+    }
+
+    onClose(): void {
+        // Work still running is not cancelled (a write that has begun finishes), but nothing is drawn after the window is gone.
+        this.closed = true;
+        this.dispose();
+        this.contentEl.empty();
+    }
+
+    private dispose(): void {
+        for (const c of this.cleanups) c();
+        this.cleanups = [];
+    }
+
+    private async load(): Promise<void> {
+        this.view = { status: 'loading' };
+        this.render();
+        const ready = await this.runtime.prepare();
+        if (this.closed) return;
+        if (!ready.ok) { this.view = { status: 'error', code: ready.error }; this.render(); return; }
+        const listed = await this.runtime.service.listNew();
+        if (this.closed) return;
+        if (!listed.ok) { this.view = { status: 'error', code: listed.error }; this.render(); return; }
+        const kept = new Map(this.rows.filter((r) => r.outcome !== null).map((r) => [r.rec.id, r]));
+        // Rows already dealt with in this window keep their result until the window closes; the rest come from the list.
+        this.rows = [...kept.values(), ...listed.value.rows.filter((r) => !kept.has(r.id)).map((rec): Row => ({ rec, ticked: false, busy: null, outcome: null }))];
+        this.view = { status: 'ready', list: listed.value };
+        this.render();
+    }
+
+    // ---- drawing ---------------------------------------------------------------------------------------------------------------
+
+    private render(): void {
+        if (this.closed) return;
+        const t = this.plugin.t.plaudImport;
+        const focus = this.focusKey();
+        this.dispose();
+        const el = this.contentEl;
+        el.empty();
+        this.live = el.createDiv({ cls: 'ai-organiser-plaud-status', attr: { 'aria-live': 'polite', role: 'status' } });
+
+        if (this.view.status === 'loading') {
+            el.createEl('p', { text: t.loading });
+        } else if (this.view.status === 'error') {
+            el.createEl('p', { cls: 'ai-organiser-plaud-error', text: formatGuidance(describeError(this.plugin.t, this.view.code)) });
+            const row = el.createDiv({ cls: 'ai-organiser-plaud-actions' });
+            this.button(row, t.tryAgain, () => void this.load(), 'again');
+        } else {
+            this.drawReady(el, this.view.list);
+        }
+        this.restoreFocus(focus);
+    }
+
+    private drawReady(el: HTMLElement, list: ListResult): void {
+        const t = this.plugin.t.plaudImport;
+        el.createEl('p', { cls: 'setting-item-description', text: t.windowLine.replace('{date}', list.since) });
+        if (list.cut) el.createEl('p', { cls: 'setting-item-description', text: t.windowCut });
+        if (list.duplicates.length > 0) el.createEl('p', { cls: 'ai-organiser-plaud-warning', text: t.importedTwice });
+
+        for (const c of list.check) this.drawCheck(el, c.id, c.pending);
+
+        const visible = this.rows.filter((r) => r.outcome !== null || !this.isHidden(r.rec.id, list));
+        if (visible.length === 0) el.createEl('p', { text: t.empty.replace('{date}', list.since) });
+        const listEl = el.createEl('ul', { cls: 'ai-organiser-plaud-list' });
+        for (const row of visible.slice(0, this.shown)) this.drawRow(listEl.createEl('li'), row);
+        if (visible.length > this.shown) this.button(el, t.showMore, () => { this.shown += PAGE; this.render(); }, 'more');
+
+        if (list.hidden.length > 0) {
+            const toggle = el.createEl('label', { cls: 'ai-organiser-plaud-toggle' });
+            const box = toggle.createEl('input', { type: 'checkbox', attr: { 'data-control': 'show-hidden' } });
+            box.checked = this.showHidden;
+            toggle.createSpan({ text: ` ${t.showHidden}` });
+            this.cleanups.push(listen(box, 'change', () => { this.showHidden = box.checked; this.render(); }));
+            if (this.showHidden) {
+                el.createEl('h4', { text: t.hiddenHeading.replace('{count}', String(list.hidden.length)) });
+                const hiddenEl = el.createEl('ul', { cls: 'ai-organiser-plaud-list' });
+                for (const h of list.hidden) this.drawHidden(hiddenEl.createEl('li'), h);
+            }
+        }
+
+        const ticked = this.rows.filter((r) => this.selectable(r));
+        const footer = el.createDiv({ cls: 'ai-organiser-plaud-actions' });
+        const importBtn = this.button(footer, t.importN.replace('{count}', String(ticked.length)), () => void this.importTicked(), 'import', true);
+        importBtn.setDisabled(this.busy || ticked.length === 0);
+        this.button(footer, t.close, () => this.close(), 'close');
+    }
+
+    /** Ticked, and either untouched or failed before (a failed row can be tried again). */
+    private selectable(r: Row): boolean {
+        return r.ticked && (r.outcome === null || r.outcome.kind === 'error');
+    }
+
+    private isHidden(id: string, list: ListResult): boolean {
+        return list.hidden.some((h) => h.id === id);
+    }
+
+    private drawRow(li: HTMLElement, row: Row): void {
+        const t = this.plugin.t.plaudImport;
+        const id = row.rec.id;
+        const head = li.createDiv({ cls: 'ai-organiser-plaud-row' });
+        const box = head.createEl('input', { type: 'checkbox', attr: { 'data-plaud-id': id, 'data-control': 'select', 'aria-label': t.selectRow.replace('{title}', row.rec.title) } });
+        box.checked = row.ticked;
+        box.disabled = this.busy || row.outcome !== null && row.outcome.kind !== 'error';
+        this.cleanups.push(listen(box, 'change', () => { row.ticked = box.checked; this.render(); }));
+        const text = head.createDiv({ cls: 'ai-organiser-plaud-text' });
+        text.createEl('strong', { text: row.rec.title });
+        text.createDiv({ cls: 'setting-item-description', text: `${row.rec.recorded} · ${row.rec.duration}` });
+        const o = row.outcome;
+        if (row.note && o === null) text.createDiv({ cls: 'setting-item-description', text: row.note });
+        if (row.busy) text.createDiv({ cls: 'setting-item-description', text: row.busy === 'importing' ? t.importing : t.linking });
+        if (o?.kind === 'error') text.createDiv({ cls: 'ai-organiser-plaud-error', text: formatGuidance(describeError(this.plugin.t, o.code)) });
+        if (o?.kind === 'note') text.createDiv({ cls: 'setting-item-description', text: o.text });
+        if (o && (o.kind === 'imported' || o.kind === 'linked')) {
+            const done = text.createDiv({ cls: 'setting-item-description' });
+            done.createSpan({ text: `${o.kind === 'imported' ? t.rowImported : t.rowLinked} · ` });
+            const link = done.createEl('a', { text: t.openNote, attr: { href: '#', 'data-plaud-id': id, 'data-control': 'open' } });
+            this.cleanups.push(listen(link, 'click', (e) => { e.preventDefault(); void this.app.workspace.openLinkText(o.path, '', false); }));
+        }
+        if (o === null || o.kind === 'error' || o.kind === 'note') {
+            const actions = head.createDiv({ cls: 'ai-organiser-plaud-row-actions' });
+            this.button(actions, t.linkTo, () => void this.linkRow(row), 'link', false, id, t.linkTo);
+            this.button(actions, t.hide, () => void this.hideRow(row), 'hide', false, id, `${t.hide} ${row.rec.title}`);
+        }
+    }
+
+    private drawHidden(li: HTMLElement, h: HiddenRow): void {
+        const t = this.plugin.t.plaudImport;
+        const head = li.createDiv({ cls: 'ai-organiser-plaud-row' });
+        const text = head.createDiv({ cls: 'ai-organiser-plaud-text' });
+        text.createEl('strong', { text: h.entry.title });
+        text.createDiv({ cls: 'setting-item-description', text: `${h.entry.recorded} · ${h.entry.duration}` });
+        const actions = head.createDiv({ cls: 'ai-organiser-plaud-row-actions' });
+        this.button(actions, t.unhide, () => void this.unhide(h.id), 'unhide', false, h.id, `${t.unhide} ${h.entry.title}`);
+    }
+
+    private drawCheck(el: HTMLElement, id: string, pending: PendingImport | PendingLink): void {
+        const t = this.plugin.t.plaudImport;
+        const box = el.createDiv({ cls: 'ai-organiser-plaud-check' });
+        box.createEl('strong', { text: `${t.checkThis}: ${pending.title}` });
+        box.createDiv({ text: t.checkLine.replace('{path}', pending.kind === 'import' ? pending.path : pending.sidecar) });
+        const actions = box.createDiv({ cls: 'ai-organiser-plaud-actions' });
+        const settle = (action: 'is-import' | 'forget' | 'keep-file'): void => {
+            void this.runtime.service.resolvePending(id, action).then((r) => {
+                if (!r.ok) new Notice(formatGuidance(describeError(this.plugin.t, r.error)), 8000);
+                return this.load();
+            });
+        };
+        if (pending.kind === 'import') this.button(actions, t.isImport, () => settle('is-import'), 'is-import', false, id);
+        else this.button(actions, t.keepFile, () => settle('keep-file'), 'keep-file', false, id);
+        this.button(actions, t.forgetIt, () => settle('forget'), 'forget', false, id);
+    }
+
+    private button(parent: HTMLElement, label: string, onClick: () => void, control: string, cta = false, id?: string, aria?: string): ButtonComponent {
+        const b = new ButtonComponent(parent).setButtonText(label).onClick(onClick);
+        if (cta) b.setCta();
+        b.buttonEl.dataset.control = control;
+        if (id !== undefined) b.buttonEl.dataset.plaudId = id;
+        if (aria !== undefined) b.buttonEl.setAttribute('aria-label', aria);
+        return b;
+    }
+
+    // ---- focus and announcements -----------------------------------------------------------------------------------------------
+
+    private focusKey(): { id: string; control: string } | null {
+        const a = this.contentEl.ownerDocument.activeElement;
+        if (!(a instanceof HTMLElement) || !this.contentEl.contains(a) || !a.dataset.control) return null;
+        return { id: a.dataset.plaudId ?? '', control: a.dataset.control };
+    }
+
+    /** The same control if it survived; else the first row's checkbox, else the primary button. */
+    private restoreFocus(key: { id: string; control: string } | null): void {
+        if (!key) return;
+        const all = Array.from(this.contentEl.querySelectorAll<HTMLElement>('[data-control]'));
+        const same = all.find((n) => (n.dataset.plaudId ?? '') === key.id && n.dataset.control === key.control);
+        const fallback = all.find((n) => n.dataset.control === 'select') ?? all.find((n) => n.dataset.control === 'import') ?? all[0];
+        (same ?? fallback)?.focus();
+    }
+
+    private announce(text: string): void {
+        this.live?.setText(text);
+    }
+
+    // ---- actions ---------------------------------------------------------------------------------------------------------------
+
+    private setBusy(value: boolean): void {
+        this.busy = value;
+        this.render();
+    }
+
+    private async importTicked(): Promise<void> {
+        const t = this.plugin.t.plaudImport;
+        const todo = this.rows.filter((r) => this.selectable(r));
+        if (this.busy || todo.length === 0) return;
+        for (const r of todo) { r.busy = 'importing'; r.outcome = null; r.note = undefined; }
+        this.setBusy(true);
+        const res = await this.runtime.service.importMany(todo.map((r) => r.rec));
+        for (const r of todo) r.busy = null;
+        if (!res.ok) {
+            this.setBusy(false);
+            new Notice(formatGuidance(describeError(this.plugin.t, res.error)), 8000);
+            return;
+        }
+        const byId = new Map<string, ImportOutcome>(res.value.items.map((i) => [i.id, i]));
+        let done = 0;
+        for (const r of todo) {
+            const o = byId.get(r.rec.id);
+            if (!o) continue;
+            if (o.status === 'imported' && o.path) { r.outcome = { kind: 'imported', path: o.path }; r.ticked = false; done++; }
+            else if (o.status === 'already-handled') { r.outcome = { kind: 'note', text: t.rowImported }; r.ticked = false; }
+            else if (o.status === 'failed') r.outcome = { kind: 'error', code: o.code ?? 'plaud-import-failed' };
+            else r.outcome = { kind: 'note', text: o.code ? formatGuidance(describeError(this.plugin.t, o.code)) : t.notAttempted };
+            if (r.outcome.kind === 'note' && o.status === 'not-attempted') { r.outcome = { kind: 'error', code: o.code ?? 'plaud-cancelled' }; }
+        }
+        this.busy = false;
+        this.render();
+        this.announce(t.announceDone.replace('{done}', String(done)).replace('{total}', String(todo.length)));
+        if (done > 0) new Notice(t.noticeImported.replace('{count}', String(done)), 6000);
+    }
+
+    private async hideRow(row: Row): Promise<void> {
+        if (this.busy) return;
+        const res = await this.runtime.service.declineMany([row.rec]);
+        if (!res.ok) { new Notice(formatGuidance(describeError(this.plugin.t, res.error)), 8000); return; }
+        this.rows = this.rows.filter((r) => r !== row);
+        await this.load();
+    }
+
+    private async unhide(id: string): Promise<void> {
+        const res = await this.runtime.service.restore(id);
+        if (!res.ok) { new Notice(formatGuidance(describeError(this.plugin.t, res.error)), 8000); return; }
+        await this.load();
+    }
+
+    private linkRow(row: Row): Promise<void> {
+        if (this.busy) return Promise.resolve();
+        return new Promise((resolve) => {
+            new PlaudLinkChooserModal(this.app, this.plugin, row.rec, async (path) => {
+                const t = this.plugin.t.plaudImport;
+                row.busy = 'linking';
+                this.setBusy(true);
+                const res = await this.runtime.service.linkOne(row.rec, path);
+                row.busy = null;
+                if (res.ok) {
+                    row.outcome = { kind: 'linked', path: res.value.path };
+                    row.ticked = false;
+                    new Notice(t.noticeLinked.replace('{name}', path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/i, '')), 6000);
+                } else if (res.error === 'rejected') row.note = t.declined;
+                else row.outcome = { kind: 'error', code: res.error };
+                this.busy = false;
+                this.render();
+                resolve();
+            }).open();
+        });
+    }
+}

@@ -105,6 +105,18 @@ function isTask(said: string, rest: string): boolean {
     return !/^["“]/.test(said) && (AFFIRMING.test(rest) || !NEGATED.test(rest)) && !REPORTED.test(said);
 }
 
+/** `[00:13 - 00:16] Louis: ` at the start of a transcript line. A speaker label that is itself a cue ("Task:") is left in place. */
+const SEGMENT_TIME = /^\s*\[\d{1,2}:\d{2}(?::\d{2})? - \d{1,2}:\d{2}(?::\d{2})?\]\s+/;
+const SPEAKER = /^([^:\]\n]{1,40}):\s+/;
+function withoutSegmentPrefix(line: string): string {
+    const time = SEGMENT_TIME.exec(line);
+    if (!time) return line;
+    const rest = line.slice(time[0].length);
+    const speaker = SPEAKER.exec(rest);
+    if (!speaker || /^(?:task|to[- ]?do)$/i.test(speaker[1].trim())) return rest;
+    return rest.slice(speaker[0].length);
+}
+
 /** How many quotations are open after this text: curly quotes nest, a straight one opens or closes. */
 function quoteDepth(text: string, depth: number): number {
     let open = depth;
@@ -116,10 +128,12 @@ function quoteDepth(text: string, depth: number): number {
  * The tasks in machine text (a transcript or digitised text), never typed text: open checkboxes, and whole sentences that
  * START with a cue. A sentence inside a quotation, retold speech and "nothing to do" are left alone.
  */
-export function spokenTasks(machineText: string): HeardTask[] {
+export function spokenTasks(machineText: string, opts: { segmentPrefix?: boolean } = {}): HeardTask[] {
     const found: HeardTask[] = [];
     let quotes = 0;
-    for (const line of bodyLines(machineText)) {
+    for (const raw of bodyLines(machineText)) {
+        // A linked Plaud transcript: each line starts with its time span and speaker, which is not part of the sentence.
+        const line = opts.segmentPrefix === true ? withoutSegmentPrefix(raw) : raw;
         // A blank line ends a paragraph, and with it a quotation nobody closed.
         if (line.trim() === '') quotes = 0;
         if (ANY_TASK.test(line)) {

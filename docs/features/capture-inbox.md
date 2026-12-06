@@ -85,6 +85,10 @@ The sentence is proposed **verbatim and untrimmed** (only tags, links, embeds an
 
 Audio goes to the transcription provider and images to the multimodal provider **before their content can be checked against your keep-out words**, so do not put sensitive voice memos or photos in this folder (attachment names are matched against the words). The tagging step sends the capture text, your tag taxonomy and the names of the folders directly under your destination folder. Notes and attachments in kept-out or protected folders are never sent. The setup and the run confirmation both say so.
 
+## Linked Plaud transcripts
+
+With [Import Plaud meetings](plaud-import.md) on, a note whose `<!-- aio:plaud -->` block links to a transcript file under the transcript output folder has that file as a `transcript` attachment (digest, size and exclusion judged like audio; the capture waits for a file that has not arrived). Its segment lines are the capture's machine text with no provider call, `segmented` is recorded on the entry, and only then are time spans and speakers looked past for task cues. Accept refuses with `capture-plaud-off` while the feature is off. Off, the scan takes no Plaud branch (`transcriptRoots` is `[]`).
+
 ## Settings
 
 Shared (the sweep's): `sweepInboxFolders`, `sweepExcludedFolders`, `sweepExcludedTags`, `sweepExcludedProperties`, `sweepExcludedTerms`, `sweepNothingToExclude`. Capture's own: `captureOnOpen` (false), `captureOnOpenMaxPerRun` (3), `captureMaxPerRun` (10), `captureMaxAttachmentMB` (10), `captureMinWords` (3), `captureDigitiseImages` (false), `captureMaxImagesPerCapture` (3), `captureMaxTextChars` (12 000), `captureStabilitySeconds` (8), `captureRequireMarker` (false), `captureDestinationRoot` (empty: no folder is proposed), `captureConfirmedAt`, `captureSince`. Process-when-opened runs only after one confirmed manual run, at most `captureOnOpenMaxPerRun` captures, at least 15 minutes apart, and never widens its scope to old notes.

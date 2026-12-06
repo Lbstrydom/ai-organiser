@@ -5,6 +5,8 @@
 import { AUDIO_EXTENSIONS, IMAGE_EXTENSIONS } from '../../core/constants';
 
 export type MediaKind = 'audio' | 'image';
+/** What a capture attachment can be: media, or a linked Plaud transcript file (only ever assigned by the Plaud branch of the scan) */
+export type AttachmentKind = MediaKind | 'transcript';
 
 const AUDIO = new Set(AUDIO_EXTENSIONS.map((e) => e.slice(1)));
 /** SVG is markup, not a photo: it is not a capture. */

@@ -1,5 +1,6 @@
 import { createLivePackRuntime, type LivePackRuntime } from './services/aiWorkspaces/livePackRuntime';
 import { createClaudeImportRuntime, type ClaudeImportRuntime } from './services/claudeImport/importRuntime';
+import { createPlaudRuntime, type PlaudRuntime } from './services/plaudImport/plaudRuntime';
 import { addIcon, App, debounce, loadPdfJs, MarkdownView, Notice, Platform, Plugin, TFile, TFolder, type EventRef } from 'obsidian';
 import { FeatureActivationModal } from './ui/modals/FeatureActivationModal';
 import { ReplaceModelNameModal } from './ui/modals/ReplaceModelNameModal';
@@ -196,6 +197,7 @@ export default class AIOrganiserPlugin extends Plugin {
     public livePacks: LivePackRuntime | null = null;
     /** Import from Claude (desktop, while the feature is on); null otherwise. */
     public claudeImport: ClaudeImportRuntime | null = null;
+    public plaudImport: PlaudRuntime | null = null;
     private lastUpkeepKey = '';
     /** Keeps the read-only connector's scope file true to the settings (created on first use) */
     private connectorScope: ScopePublisher | null = null;
@@ -356,6 +358,7 @@ export default class AIOrganiserPlugin extends Plugin {
         await saveSettingsData(this, this.settings);
         this.livePacks?.afterSave();
         this.claudeImport?.afterSave();
+        this.plaudImport?.afterSave();
         await this.initializeLLMService();
         // Turning automatic replacement on starts a fresh observation; turning it off clears the memory.
         void this.catchUpPlayback?.onSettingsChanged();
@@ -487,6 +490,10 @@ export default class AIOrganiserPlugin extends Plugin {
             // A running import makes no further write; the automatic look stops.
             this.claudeImport?.teardown();
             this.claudeImport = null;
+        } else if (id === 'plaud-import') {
+            // A running operation is aborted and the CLI child is told to stop; nothing more is written.
+            this.plaudImport?.teardown();
+            this.plaudImport = null;
         }
         // Other features own no active background work → reload-deferred (FT-5).
     }
@@ -1197,6 +1204,8 @@ export default class AIOrganiserPlugin extends Plugin {
         this.app.workspace.onLayoutReady(() => this.livePacks?.start());
         this.claudeImport = createClaudeImportRuntime(this);
         this.app.workspace.onLayoutReady(() => this.claudeImport?.start());
+        this.plaudImport = createPlaudRuntime(this);
+        this.app.workspace.onLayoutReady(() => this.plaudImport?.start());
         this.settingTab = new AIOrganiserSettingTab(this.app, this);
         this.addSettingTab(this.settingTab);
         registerCommands(this);
@@ -1786,6 +1795,7 @@ export default class AIOrganiserPlugin extends Plugin {
     public onunload(): void {
         this.livePacks?.stop();
         this.claudeImport?.stop();
+        this.plaudImport?.stop();
         // Invalidate any read-signal session that already qualified, so it cannot commit after unload.
         bumpReadGeneration();
         this.catchUpStatusBar?.dispose();

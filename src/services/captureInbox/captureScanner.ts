@@ -12,7 +12,8 @@ import { exclusionReason, policyRevisionOf, type SweepPolicy } from '../inboxSwe
 import { looksLikeHandback } from '../aiWorkspaces/handoffParser';
 import { alreadyHandled } from './captureJournal';
 import { computeFingerprint } from './enrichmentBlock';
-import { classifyByExtension, extensionOf, isKnownUnsupportedMedia, type MediaKind } from './mediaSignature';
+import { classifyByExtension, extensionOf, isKnownUnsupportedMedia, type AttachmentKind } from './mediaSignature';
+import { linkTargetPath, readPlaudBlock } from '../plaudImport/plaudBlock';
 import { pathExclusion } from './capturePolicy';
 import type { CaptureConfig, CaptureJournal, SkipReason } from './captureTypes';
 
@@ -58,7 +59,7 @@ export interface CaptureVaultPort {
 export interface ScannedAttachment {
     path: string;
     ext: string;
-    kind: MediaKind | null;
+    kind: AttachmentKind | null;
     size: number;
     /** sha256 of the bytes (media attachments only) */
     digest?: string;
@@ -102,6 +103,11 @@ export interface ScanDeps {
      * read as a capture, exactly as before.
      */
     skipHandbacks?(): boolean;
+    /**
+     * The folders a linked Plaud transcript may be read from (`[]` or omitted: none, and the scan takes no Plaud branch at all). A note whose
+     * `aio:plaud` block links to a file inside one of them has that file as a `transcript` attachment.
+     */
+    transcriptRoots?(): string[];
 }
 
 /**
@@ -115,6 +121,20 @@ export async function scanInbox(port: CaptureVaultPort, deps: ScanDeps): Promise
         logger.warn('CaptureInbox', 'The inbox scan failed', e);
         return err('capture-scan-failed');
     }
+}
+
+/**
+ * The transcript file an inbox note's `aio:plaud` block links to, when it lies inside a transcript root: present (the link resolved) or
+ * missing (not there yet: the capture waits). A damaged block, or a link outside the roots, is not a transcript: the note is read as it is.
+ */
+function plaudTranscriptOf(text: string, resolved: readonly string[], roots: readonly string[]): { state: 'present' | 'missing' | 'damaged'; path: string } | null {
+    const block = readPlaudBlock(text);
+    // A damaged block is not read as plain text: the note waits (and is set aside with a reason after a day) instead of losing its transcript.
+    if (!block.ok) return { state: 'damaged', path: '' };
+    if (block.value === null) return null;
+    const target = normalisePath(linkTargetPath(block.value.link));
+    if (!roots.some((r) => isInsideOrEqual(target, normalisePath(r)))) return null;
+    return { state: resolved.includes(target) ? 'present' : 'missing', path: target };
 }
 
 async function scan(port: CaptureVaultPort, deps: ScanDeps): Promise<ScanOutcome> {
@@ -191,6 +211,19 @@ async function scan(port: CaptureVaultPort, deps: ScanDeps): Promise<ScanOutcome
                 continue;
             }
             attachments.push({ path, ext: extensionOf(path), kind, size: meta.size });
+        }
+        const roots = deps.transcriptRoots?.() ?? [];
+        if (roots.length > 0) {
+            const linked = plaudTranscriptOf(text, refs.resolved, roots);
+            if (linked?.state === 'damaged') refs.unresolvedMedia.push(`${id} (damaged Plaud link block)`);
+            else if (linked?.state === 'missing') refs.unresolvedMedia.push(linked.path);
+            else if (linked) {
+                const meta = info.get(linked.path);
+                // Judged like any attachment: kept-out folders exclude the note, a file the snapshot does not list yet is still arriving.
+                if (pathExclusion(linked.path, policy)) excluded = true;
+                else if (!meta) refs.unresolvedMedia.push(linked.path);
+                else attachments.push({ path: linked.path, ext: 'md', kind: 'transcript', size: meta.size });
+            }
         }
         if (excluded) {
             skip(id, 'excluded');

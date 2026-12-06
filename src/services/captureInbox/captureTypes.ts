@@ -59,7 +59,7 @@ export interface CaptureAttachmentRef {
     size: number;
     /** sha256 of the file's bytes: a swapped file of the same size is a different capture */
     digest?: string;
-    kind: 'audio' | 'image';
+    kind: 'audio' | 'image' | 'transcript';
 }
 
 /** One observation of a file for the stability window. */
@@ -102,6 +102,8 @@ export interface CaptureEntry {
     attachments?: CaptureAttachmentRef[];
     /** Media the note refers to in a format that is not read: never sent, but part of the fingerprint */
     unsupported?: { path: string; size: number }[];
+    /** The machine text came from a linked Plaud transcript: its lines start with `[mm:ss - mm:ss] Name:`, which the task reader then looks past */
+    segmented?: boolean;
     /** False for a bare media capture: Accept creates the companion note */
     hasNote?: boolean;
     /** Journalled before the companion note is created, so a crash can find it by `capture-id` */
@@ -210,6 +212,7 @@ export const CAPTURE_ERROR_CODES = [
     CAPTURE_TAGGING_FAILED,
     'capture-destination-invalid',
     'capture-excluded-tasks',
+    'capture-plaud-off',
 ] as const;
 export type CaptureErrorCode = (typeof CAPTURE_ERROR_CODES)[number];
 

@@ -1,0 +1,173 @@
+/**
+ * The Plaud importer while Obsidian runs (desktop only): the record store, the one service, and the supervisor of every CLI child.
+ * Only the computer that owns the import (`plaudImportDeviceId`) imports; the first manual run on a computer with no owner claims it.
+ * Turning the feature off or unloading aborts the running operation (the CLI child is told to stop; no write starts after that).
+ */
+import type AIOrganiserPlugin from '../../main';
+import { Result, ok, err } from '../../core/result';
+import { isInsideOrEqual, isProtectedPath, normalisePath } from '../../core/protectedPaths';
+import { getTranscriptFullPath } from '../../core/settings';
+import { logger } from '../../utils/logger';
+import { sha256Hex } from '../attachmentDuplicateService';
+import { isFeatureEnabled } from '../featureService';
+import { captureEligibilityFor } from '../captureInbox/captureDepsFactory';
+import { captureSetupConfirmed } from '../captureInbox/captureConfig';
+import { pathExclusion } from '../captureInbox/capturePolicy';
+import { sweepPolicy } from '../inboxSweep/sweepCommit';
+import { deviceId } from '../operations/operationIndex';
+import { ChildSupervisor, nodeCliDeps } from './cliRunner';
+import { checkPlaudCli, createPlaudCli, type PlaudCliPort } from './plaudCli';
+import { plaudImportActive, plaudTranscriptRoots } from './plaudGate';
+import { PlaudLedgerStore } from './plaudLedgerStore';
+import { PlaudService, type PlaudEnv } from './plaudService';
+import { PLAUD_SIDECAR_SUBFOLDER } from './plaudTypes';
+import { createPlaudVaultPort } from './plaudWriter';
+
+export type Ownership = 'this' | 'other' | 'none';
+
+export class PlaudRuntime {
+    readonly store: PlaudLedgerStore;
+    readonly service: PlaudService;
+    readonly cli: PlaudCliPort;
+    private readonly supervisor = new ChildSupervisor();
+    private loaded: Promise<Result<unknown>> | null = null;
+    private stopped = false;
+    private readonly listeners = new Set<() => void>();
+
+    constructor(private readonly plugin: AIOrganiserPlugin) {
+        this.store = new PlaudLedgerStore(plugin);
+        this.cli = createPlaudCli(() => nodeCliDeps(), this.supervisor, {
+            nodePath: () => plugin.settings.plaudNodePath,
+            cliEntry: () => plugin.settings.plaudCliEntry,
+        });
+        this.service = new PlaudService(this.env());
+    }
+
+    private env(): PlaudEnv {
+        const plugin = this.plugin;
+        const eligibility = captureEligibilityFor(plugin);
+        const s = (): typeof plugin.settings => plugin.settings;
+        return {
+            cli: this.cli,
+            vault: createPlaudVaultPort(plugin),
+            ledger: this.store,
+            importFolder: () => s().plaudImportFolder,
+            lookbackDays: () => s().plaudLookbackDays,
+            sidecarFolder: () => `${normalisePath(getTranscriptFullPath(s()))}/${PLAUD_SIDECAR_SUBFOLDER}`,
+            transcriptRoots: () => plaudTranscriptRoots(s()),
+            inboxFolders: () => s().sweepInboxFolders,
+            configDir: () => plugin.app.vault.configDir,
+            captureReady: () => isFeatureEnabled(s(), 'capture-inbox') && captureSetupConfirmed(s()),
+            ownsImport: () => !this.stopped && plaudImportActive(s()) && this.ownership() === 'this',
+            linkEligibility: (path, text) => eligibility.full(path, text),
+            linkEligibilitySync: (path, text) => eligibility.sync(path, text),
+            sidecarEligibility: (path) => {
+                const p = normalisePath(path);
+                if (s().sweepInboxFolders.map(normalisePath).some((f) => f !== '' && isInsideOrEqual(p, f))) return err('plaud-sidecar-in-inbox');
+                if (isProtectedPath(s(), p)) return err('plaud-folder-protected');
+                if (pathExclusion(p, sweepPolicy(plugin))) return err('plaud-sidecar-kept-out');
+                return ok(undefined);
+            },
+            hashText: (text) => sha256Hex(new TextEncoder().encode(text).buffer),
+            now: () => Date.now(),
+        };
+    }
+
+    ownership(): Ownership {
+        const owner = this.plugin.settings.plaudImportDeviceId;
+        if (owner === '') return 'none';
+        return owner === deviceId(this.plugin) ? 'this' : 'other';
+    }
+
+    subscribe(fn: () => void): () => void {
+        this.listeners.add(fn);
+        return () => this.listeners.delete(fn);
+    }
+
+    private emit(): void {
+        for (const fn of this.listeners) {
+            try { fn(); } catch (e) { logger.warn('PlaudImport', 'A status listener failed', e); }
+        }
+    }
+
+    /** Load the record, once. Never rejects. */
+    ensureLoaded(): Promise<Result<unknown>> {
+        if (!this.loaded) this.loaded = this.store.load();
+        return this.loaded;
+    }
+
+    corrupt(): boolean {
+        return this.store.corruption() !== null;
+    }
+
+    /** Load the record and finish any interrupted write. Called once the workspace is ready. */
+    start(): void {
+        if (this.stopped || !plaudImportActive(this.plugin.settings)) return;
+        void this.ensureLoaded().then(async (r) => {
+            if (!r.ok || this.ownership() !== 'this') return;
+            await this.service.recover();
+        });
+    }
+
+    /** Stop for good (feature off, unload): the running operation is aborted, every CLI child is told to stop, nothing more starts. */
+    stop(): void {
+        this.stopped = true;
+        this.service.abort();
+        this.supervisor.killAll();
+    }
+
+    teardown(): void {
+        this.stop();
+    }
+
+    /** Make this computer the one that imports (the first manual run does it when there is no owner). */
+    async claim(): Promise<Result<void>> {
+        const before = this.plugin.settings.plaudImportDeviceId;
+        this.plugin.settings.plaudImportDeviceId = deviceId(this.plugin);
+        try {
+            await this.plugin.saveSettings();
+        } catch (e) {
+            logger.error('PlaudImport', 'Could not save which computer imports', e);
+            this.plugin.settings.plaudImportDeviceId = before;
+            return err('plaud-import-failed');
+        }
+        this.emit();
+        return ok(undefined);
+    }
+
+    /** The record is loaded and readable, and this computer imports (claiming it when nobody does). */
+    async prepare(): Promise<Result<void>> {
+        if (this.stopped || !plaudImportActive(this.plugin.settings)) return err('plaud-import-failed');
+        const loaded = await this.ensureLoaded();
+        if (!loaded.ok) return err(loaded.error);
+        if (this.ownership() === 'other') return err('plaud-other-device');
+        if (this.ownership() === 'none') {
+            const claimed = await this.claim();
+            if (!claimed.ok) return claimed;
+        }
+        return ok(undefined);
+    }
+
+    async resetRecord(): Promise<Result<void>> {
+        const res = await this.store.resetCorrupt();
+        if (res.ok) this.loaded = Promise.resolve(ok(undefined));
+        this.emit();
+        return res;
+    }
+
+    /** Settings that change what a run does: nothing to re-arm here, but the status shown must follow. */
+    afterSave(): void {
+        this.emit();
+    }
+
+    /** A read-only check: signed in, and how many recordings the last day holds. */
+    check(): Promise<Result<number>> {
+        return checkPlaudCli(this.cli);
+    }
+}
+
+/** The runtime, or null on mobile or while the feature is off. */
+export function createPlaudRuntime(plugin: AIOrganiserPlugin): PlaudRuntime | null {
+    if (!isFeatureEnabled(plugin.settings, 'plaud-import')) return null;
+    return nodeCliDeps() ? new PlaudRuntime(plugin) : null;
+}
