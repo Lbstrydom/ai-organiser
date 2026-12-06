@@ -24,6 +24,8 @@ between its `SKILL.md` and its `references/`.
 | [agent-connectors.md](agent-connectors.md) | Connect an AI app: route guides with plain statements of what is enforced, read-only scoped connector, chat-project vault map |
 | [content-pipeline.md](content-pipeline.md) | Document extraction, chunking, digitisation, translate/integrate, export, the `applyNoteEdit` write seam, reviewed edits |
 | [platform.md](platform.md) | ProgressReporter, feature toggles, workflow-stage taxonomy, the settings UI map, command picker architecture |
+| [obsidian-conventions.md](obsidian-conventions.md) | Obsidian API quirks, file-format conventions (.canvas, .base, .md), UI/UX design principles, CSS conventions, mobile considerations |
+| [build-and-deploy.md](build-and-deploy.md) | Integration-test roster, manual test steps, deployment verification and the stale-build checklist |
 
 ## Conventions
 
