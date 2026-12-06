@@ -1,0 +1,138 @@
+/**
+ * The importer's only vault writes: create the destination folder, create a NEW note (an import, or a linked transcript file), trash a
+ * transcript file this run created and nobody references, and one reviewed insertion into an inbox note through `applyNoteEdit`.
+ * Every write asserts writability first (protected folders). Never overwrites, and never changes a note the person wrote except by
+ * that one reviewed insertion.
+ */
+import { TFile, TFolder } from 'obsidian';
+import type AIOrganiserPlugin from '../../main';
+import { Result, ok, err } from '../../core/result';
+import { assertWritable } from '../../core/protectedPaths';
+import { logger } from '../../utils/logger';
+import { applyNoteEdit } from '../noteEdit/applyNoteEdit';
+
+export interface PlaudNoteRef {
+    path: string;
+    /** The `plaud-id` property as the metadata cache has it (any type: the reader validates) */
+    plaudId: unknown;
+}
+
+/** The slice of the vault the service needs. Tests fake it. */
+export interface PlaudVaultPort {
+    exists(path: string): Promise<boolean>;
+    /** The note's text, or null when it is not there or cannot be read */
+    readText(path: string): Promise<string | null>;
+    isProtected(path: string): boolean;
+    /** Create the folder and any missing parents (each guarded) */
+    ensureFolder(folder: string): Promise<Result<void>>;
+    /** Exclusive create of a NEW file: `exists` when anything is at the path */
+    createNote(path: string, text: string): Promise<Result<void>>;
+    /** Send a file to the trash. Only called for a file this run created */
+    trashFile(path: string): Promise<Result<void>>;
+    /** Every markdown file whose frontmatter has a `plaud-id` property */
+    notesWithPlaudId(): PlaudNoteRef[];
+    /** The one reviewed insertion into a note. `rejected` = the person declined the review */
+    applyLink(notePath: string, baseline: string, recompute: (current: string) => Result<string>): Promise<Result<void>>;
+}
+
+/** The Obsidian-backed port. */
+export function createPlaudVaultPort(plugin: AIOrganiserPlugin): PlaudVaultPort {
+    const { app } = plugin;
+    return {
+        async exists(path) {
+            if (app.vault.getAbstractFileByPath(path) !== null) return true;
+            try {
+                return await app.vault.adapter.exists(path);
+            } catch {
+                // Unknown counts as present: nothing is created over a path that could not be judged.
+                return true;
+            }
+        },
+        async readText(path) {
+            const f = app.vault.getAbstractFileByPath(path);
+            if (!(f instanceof TFile)) return null;
+            try {
+                return await app.vault.read(f);
+            } catch {
+                return null;
+            }
+        },
+        isProtected(path) {
+            return !assertWritable(plugin.settings, 'create', path).ok;
+        },
+        async ensureFolder(folder) {
+            const parts = folder.split('/');
+            for (let i = 1; i <= parts.length; i++) {
+                const path = parts.slice(0, i).join('/');
+                const existing = app.vault.getAbstractFileByPath(path);
+                if (existing instanceof TFolder) continue;
+                if (existing !== null) return err('plaud-folder-invalid');
+                const allowed = assertWritable(plugin.settings, 'create', path);
+                if (!allowed.ok) return err('plaud-folder-protected');
+                try {
+                    await app.vault.createFolder(path);
+                } catch (e) {
+                    // Another writer may have made it in between; only a folder that still is not there is a failure.
+                    if (!(app.vault.getAbstractFileByPath(path) instanceof TFolder)) {
+                        logger.warn('PlaudImport', `Could not create ${path}`, e);
+                        return err('plaud-folder-invalid');
+                    }
+                }
+            }
+            return ok(undefined);
+        },
+        async createNote(path, text) {
+            const allowed = assertWritable(plugin.settings, 'create', path);
+            if (!allowed.ok) return err('plaud-folder-protected');
+            if (app.vault.getAbstractFileByPath(path) !== null) return err('exists');
+            // A file synced to disk but not indexed yet must not be overwritten: ask the disk too.
+            try {
+                if (await app.vault.adapter.exists(path)) return err('exists');
+            } catch {
+                return err('plaud-import-failed');
+            }
+            try {
+                await app.vault.create(path, text);
+                return ok(undefined);
+            } catch (e) {
+                if (app.vault.getAbstractFileByPath(path) !== null) return err('exists');
+                logger.warn('PlaudImport', `Could not create ${path}`, e);
+                return err('plaud-import-failed');
+            }
+        },
+        async trashFile(path) {
+            const allowed = assertWritable(plugin.settings, 'delete', path);
+            if (!allowed.ok) return err('plaud-folder-protected');
+            const f = app.vault.getAbstractFileByPath(path);
+            if (!(f instanceof TFile)) return ok(undefined);
+            try {
+                await app.fileManager.trashFile(f);
+                return ok(undefined);
+            } catch (e) {
+                logger.warn('PlaudImport', `Could not trash ${path}`, e);
+                return err('plaud-import-failed');
+            }
+        },
+        notesWithPlaudId() {
+            const out: PlaudNoteRef[] = [];
+            for (const f of app.vault.getMarkdownFiles()) {
+                const fm = app.metadataCache.getFileCache(f)?.frontmatter;
+                if (fm && Object.hasOwn(fm, 'plaud-id')) out.push({ path: f.path, plaudId: (fm as Record<string, unknown>)['plaud-id'] });
+            }
+            return out;
+        },
+        async applyLink(notePath, baseline, recompute) {
+            const allowed = assertWritable(plugin.settings, 'modify', notePath);
+            if (!allowed.ok) return err('plaud-note-protected');
+            return applyNoteEdit(plugin, {
+                kind: 'composite',
+                filePath: notePath,
+                baseline,
+                recompute: (current) => {
+                    const next = recompute(current);
+                    return next.ok ? ok({ content: next.value }) : err(next.error);
+                },
+            });
+        },
+    };
+}

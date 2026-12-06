@@ -1,0 +1,473 @@
+/**
+ * The Plaud importer: list new recordings, import the raw transcript of the ones the person ticks, link a recording to an inbox note, hide
+ * and unhide recordings, and recover from an interrupted run. One instance per plugin: every operation runs under one mutex, so two
+ * windows, a settings reset and a recovery never interleave record changes. Never rejects; Result and BatchResult at every boundary.
+ *
+ * Nothing here talks to an LLM provider. The CLI, the vault and the record are ports.
+ *
+ * Write order for both writing operations: save the intent (write-ahead, with the hash of the bytes about to be written) -> create the
+ * file -> (link only) the reviewed note edit -> save the final state. A failure before the vault write leaves nothing; a failure after
+ * it leaves the intent, and `recover()` finishes it.
+ */
+import { Result, ok, err, type BatchError, type BatchResult } from '../../core/result';
+import { isInsideOrEqual, normalisePath } from '../../core/protectedPaths';
+import { logger } from '../../utils/logger';
+import { readFrontmatterRecord } from '../../utils/frontmatterKeys';
+import { linkTargetPath, readPlaudBlock } from './plaudBlock';
+import type { PlaudCliPort } from './plaudCli';
+import { cloneLedger, type LedgerEntry, type Pending, type PlaudLedger } from './plaudLedger';
+import type { PlaudLedgerPort } from './plaudLedgerStore';
+import { planLink } from './plaudLinkPlan';
+import { checkImportFolder } from './plaudGate';
+import { displayTitle, fileNameFor, renderNote } from './plaudParse';
+import { reconcileLedger } from './plaudReconcile';
+import { DAY_MS, PLAUD_MAX_DAYS, PLAUD_MIN_DAYS, PLAUD_SEEN_ANCHOR_DAYS, isPlaudId, type PlaudRecording } from './plaudTypes';
+import type { PlaudVaultPort } from './plaudWriter';
+
+/** What the service reads from settings and the rest of the plugin, at call time. */
+export interface PlaudEnv {
+    cli: PlaudCliPort;
+    vault: PlaudVaultPort;
+    ledger: PlaudLedgerPort;
+    importFolder(): string;
+    lookbackDays(): number;
+    /** The folder linked transcripts are written to (inside the transcript output folder) */
+    sidecarFolder(): string;
+    /** The folders the capture inbox reads transcript files from (`[]` when the feature is off) */
+    transcriptRoots(): string[];
+    inboxFolders(): string[];
+    configDir(): string;
+    /** The capture inbox is on and its setup is confirmed */
+    captureReady(): boolean;
+    /** This computer is the one that imports */
+    ownsImport(): boolean;
+    /** Capture's judgement of a note as a link target, including "already swept". `ok` = the capture inbox would read it */
+    linkEligibility(path: string, text: string): Promise<Result<void>>;
+    /** The same judgement without the asynchronous parts, run again inside the reviewed edit */
+    linkEligibilitySync(path: string, text: string): Result<void>;
+    /** The transcript file's path must not be kept out and must not be inside an inbox folder */
+    sidecarEligibility(path: string): Result<void>;
+    hashText(text: string): Promise<string>;
+    now(): number;
+}
+
+export type ImportStatus = 'imported' | 'already-handled' | 'failed' | 'not-attempted';
+export interface ImportOutcome {
+    id: string;
+    status: ImportStatus;
+    path?: string;
+    code?: string;
+    /** A guidance code the person should know about even though the recording was imported */
+    warning?: string;
+}
+export interface LinkOutcome { path: string; sidecar: string; warning?: string }
+export interface HiddenRow { id: string; entry: LedgerEntry }
+export interface ListResult {
+    rows: PlaudRecording[];
+    hidden: HiddenRow[];
+    /** Recordings with an interrupted write that needs the person's decision */
+    check: Array<{ id: string; pending: Pending }>;
+    /** Ids that more than one note carries */
+    duplicates: string[];
+    /** YYYY-MM-DD: how far back the CLI was asked */
+    since: string;
+    /** The window was cut to the CLI's limit */
+    cut: boolean;
+}
+export type PendingAction = 'is-import' | 'forget' | 'keep-file';
+
+const FATAL = new Set(['plaud-cli-missing', 'plaud-signed-out', 'plaud-desktop-only', 'plaud-cli-stuck', 'plaud-cancelled', 'plaud-ledger-corrupt', 'plaud-ledger-unsaved']);
+const dateString = (ms: number): string => {
+    const d = new Date(ms);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+const dayStart = (isoDate: string): number | null => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
+    return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime() : null;
+};
+const metaOf = (rec: PlaudRecording): { title: string; recorded: string; duration: string } => ({ title: rec.title, recorded: rec.recorded, duration: rec.duration });
+const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+export class PlaudService {
+    private running = false;
+    private controller: AbortController | null = null;
+
+    constructor(private readonly env: PlaudEnv) {}
+
+    /** Aborts the running operation (feature off, unload). Writes already past their write-ahead save finish. */
+    abort(): void {
+        this.controller?.abort();
+    }
+
+    isBusy(): boolean {
+        return this.running;
+    }
+
+    /** Runs `fn` alone. A second caller while one runs gets `plaud-busy`; nothing here throws. */
+    private async exclusive<T>(fn: (signal: AbortSignal) => Promise<Result<T>>): Promise<Result<T>> {
+        if (this.running) return err('plaud-busy');
+        this.running = true;
+        const controller = new AbortController();
+        this.controller = controller;
+        try {
+            return await fn(controller.signal);
+        } catch (e) {
+            logger.error('PlaudImport', 'The operation failed unexpectedly', e);
+            return err('plaud-import-failed');
+        } finally {
+            this.running = false;
+            this.controller = null;
+        }
+    }
+
+    private gate(): Result<PlaudLedger> {
+        if (!this.env.ownsImport()) return err('plaud-other-device');
+        return ok(this.env.ledger.get());
+    }
+
+    // ---- listing ----------------------------------------------------------------------------------------------------------------
+
+    listNew(): Promise<Result<ListResult>> {
+        return this.exclusive(async (signal) => {
+            const gate = this.gate();
+            if (!gate.ok) return err(gate.error);
+            const recovered = await this.recoverInner();
+            if (!recovered.ok) return err(recovered.error);
+            const reconciled = await this.reconcileInner();
+            if (!reconciled.ok) return err(reconciled.error);
+            let ledger = this.env.ledger.get();
+            const now = this.env.now();
+
+            // The window reaches back at least the look-back period, and further to the last import and to any recording that was shown and left open.
+            const floor = now - Math.max(PLAUD_MIN_DAYS, this.env.lookbackDays()) * DAY_MS;
+            let start = floor;
+            if (ledger.lastImportAt !== undefined) start = Math.min(start, ledger.lastImportAt);
+            for (const s of Object.values(ledger.seen)) {
+                const at = dayStart(s.recorded);
+                if (at !== null && now - at <= PLAUD_SEEN_ANCHOR_DAYS * DAY_MS) start = Math.min(start, at);
+            }
+            const wanted = Math.floor((now - start) / DAY_MS) + 1;
+            const days = Math.min(PLAUD_MAX_DAYS, Math.max(PLAUD_MIN_DAYS, wanted));
+            const queried = await this.env.cli.recent(days, signal);
+            if (!queried.ok) return err(queried.error);
+
+            const since = dateString(now - days * DAY_MS);
+            const returned = new Set(queried.value.map((r) => r.id));
+            const before = cloneLedger(ledger);
+            // A recording the window covered that the CLI no longer returns (deleted or moved in Plaud) stops being offered.
+            for (const [id, s] of Object.entries(ledger.seen)) if (s.recorded >= since && !returned.has(id)) delete ledger.seen[id];
+            const rows: PlaudRecording[] = [];
+            for (const rec of queried.value) {
+                if (ledger.entries[rec.id] || ledger.pending[rec.id]) continue;
+                rows.push(rec);
+                ledger.seen[rec.id] ??= { ...metaOf(rec), firstSeenAt: now };
+            }
+            rows.sort((a, b) => b.recorded.localeCompare(a.recorded));
+            if (!same(before, ledger)) {
+                const saved = await this.env.ledger.save(ledger);
+                if (!saved.ok) return err(saved.error);
+                ledger = this.env.ledger.get();
+            }
+            const hidden = Object.entries(ledger.entries)
+                .filter(([, e]) => e.state === 'declined')
+                .map(([id, entry]) => ({ id, entry }))
+                .sort((a, b) => b.entry.recorded.localeCompare(a.entry.recorded));
+            const check = Object.entries(ledger.pending).filter(([, p]) => p.ambiguous === true).map(([id, pending]) => ({ id, pending }));
+            return ok({ rows, hidden, check, duplicates: reconciled.value, since, cut: wanted > PLAUD_MAX_DAYS });
+        });
+    }
+
+    private async reconcileInner(): Promise<Result<string[]>> {
+        const result = await reconcileLedger(
+            { ledger: this.env.ledger.get(), notes: this.env.vault.notesWithPlaudId(), transcriptRoots: [...this.env.transcriptRoots(), normalisePath(this.env.sidecarFolder())] },
+            { readText: (p) => this.env.vault.readText(p), today: () => dateString(this.env.now()), nowIso: () => new Date(this.env.now()).toISOString() },
+        );
+        if (result.changed) {
+            const saved = await this.env.ledger.save(result.ledger);
+            if (!saved.ok) return err(saved.error);
+        }
+        return ok(result.duplicates);
+    }
+
+    // ---- import -----------------------------------------------------------------------------------------------------------------
+
+    importMany(recs: readonly PlaudRecording[]): Promise<Result<BatchResult<ImportOutcome>>> {
+        return this.exclusive(async (signal) => {
+            const gate = this.gate();
+            if (!gate.ok) return err(gate.error);
+            const items: ImportOutcome[] = [];
+            let stop: string | null = null;
+            for (const rec of recs) {
+                if (stop !== null || signal.aborted) {
+                    items.push({ id: rec.id, status: 'not-attempted', ...(stop !== null ? { code: stop } : {}) });
+                    continue;
+                }
+                const outcome = await this.importOne(rec, signal);
+                items.push(outcome);
+                if (outcome.status === 'failed' && outcome.code && FATAL.has(outcome.code)) stop = outcome.code;
+            }
+            return ok(batchOf(items));
+        });
+    }
+
+    private async importOne(rec: PlaudRecording, signal: AbortSignal): Promise<ImportOutcome> {
+        const fail = (code: string): ImportOutcome => ({ id: rec.id, status: 'failed', code });
+        if (!isPlaudId(rec.id)) return fail('plaud-id-invalid');
+        const handled = (l: PlaudLedger): boolean => Boolean(l.entries[rec.id] || l.pending[rec.id]);
+        if (handled(this.env.ledger.get())) return { id: rec.id, status: 'already-handled' };
+
+        const transcript = await this.env.cli.transcript(rec.id, signal);
+        if (!transcript.ok) return fail(transcript.error);
+        if (signal.aborted) return { id: rec.id, status: 'not-attempted', code: 'plaud-cancelled' };
+
+        const folder = checkImportFolder(this.env.importFolder(), (p) => this.env.vault.isProtected(p), this.env.configDir());
+        if (!folder.ok) return fail(folder.error);
+        const made = await this.env.vault.ensureFolder(folder.value);
+        if (!made.ok) return fail(made.error);
+        const named = await this.freeName(rec, folder.value);
+        if (!named.ok) return fail(named.error);
+        const path = named.value;
+        const text = renderNote(rec, transcript.value.lines);
+        const hash = await this.env.hashText(text);
+
+        // Revalidate, then write-ahead: the intent is saved or nothing is created.
+        if (handled(this.env.ledger.get())) return { id: rec.id, status: 'already-handled' };
+        if (signal.aborted) return { id: rec.id, status: 'not-attempted', code: 'plaud-cancelled' };
+        const intent = this.env.ledger.get();
+        intent.pending[rec.id] = { kind: 'import', path, hash, at: new Date(this.env.now()).toISOString(), ...metaOf(rec) };
+        const marked = await this.env.ledger.save(intent);
+        if (!marked.ok) return fail(marked.error);
+
+        const created = await this.env.vault.createNote(path, text);
+        if (!created.ok) {
+            await this.dropPending(rec.id);
+            return fail(created.error === 'exists' ? 'plaud-import-failed' : created.error);
+        }
+        const done = this.env.ledger.get();
+        delete done.pending[rec.id];
+        delete done.seen[rec.id];
+        done.entries[rec.id] = { state: 'imported', at: new Date(this.env.now()).toISOString(), ...metaOf(rec), path };
+        done.lastImportAt = this.env.now();
+        const saved = await this.env.ledger.save(done);
+        // The note exists; the intent stays and `recover()` finishes the record.
+        return { id: rec.id, status: 'imported', path, ...(saved.ok ? {} : { warning: saved.error }) };
+    }
+
+    /** `<recorded> <title>.md` in `folder`, made unique against what is really there. */
+    private async freeName(rec: PlaudRecording, folder: string): Promise<Result<string>> {
+        const taken = new Set<string>();
+        for (let i = 0; i < 12; i++) {
+            const name = fileNameFor(rec, (n) => taken.has(n));
+            if (name === null) break;
+            const path = `${normalisePath(folder)}/${name}`;
+            if (!(await this.env.vault.exists(path))) return ok(path);
+            taken.add(name);
+        }
+        return err('plaud-import-failed');
+    }
+
+    private async dropPending(id: string): Promise<void> {
+        const l = this.env.ledger.get();
+        if (!l.pending[id]) return;
+        delete l.pending[id];
+        await this.env.ledger.save(l);
+    }
+
+    // ---- hide and unhide --------------------------------------------------------------------------------------------------------
+
+    declineMany(recs: readonly PlaudRecording[]): Promise<Result<BatchResult<ImportOutcome>>> {
+        return this.exclusive(async () => {
+            const gate = this.gate();
+            if (!gate.ok) return err(gate.error);
+            const ledger = this.env.ledger.get();
+            const items: ImportOutcome[] = [];
+            const at = new Date(this.env.now()).toISOString();
+            for (const rec of recs) {
+                if (!isPlaudId(rec.id)) items.push({ id: rec.id, status: 'failed', code: 'plaud-id-invalid' });
+                else if (ledger.entries[rec.id] || ledger.pending[rec.id]) items.push({ id: rec.id, status: 'already-handled' });
+                else {
+                    ledger.entries[rec.id] = { state: 'declined', at, ...metaOf(rec) };
+                    delete ledger.seen[rec.id];
+                    items.push({ id: rec.id, status: 'imported' });
+                }
+            }
+            const saved = await this.env.ledger.save(ledger);
+            if (!saved.ok) return err(saved.error);
+            return ok(batchOf(items));
+        });
+    }
+
+    restore(id: string): Promise<Result<void>> {
+        return this.exclusive(async () => {
+            const ledger = this.env.ledger.get();
+            const entry = ledger.entries[id];
+            if (!entry || entry.state !== 'declined') return ok(undefined);
+            delete ledger.entries[id];
+            ledger.seen[id] = { title: entry.title, recorded: entry.recorded, duration: entry.duration, firstSeenAt: this.env.now() };
+            return this.env.ledger.save(ledger);
+        });
+    }
+
+    // ---- link -------------------------------------------------------------------------------------------------------------------
+
+    linkOne(rec: PlaudRecording, notePath: string): Promise<Result<LinkOutcome>> {
+        return this.exclusive(async (signal) => {
+            const gate = this.gate();
+            if (!gate.ok) return err(gate.error);
+            if (!isPlaudId(rec.id)) return err('plaud-id-invalid');
+            if (!this.env.captureReady()) return err('plaud-link-needs-capture');
+            const l0 = this.env.ledger.get();
+            if (l0.entries[rec.id] || l0.pending[rec.id]) return err('plaud-busy');
+
+            const path = normalisePath(notePath);
+            if (!/\.md$/i.test(path)) return err('plaud-note-unreadable');
+            if (this.env.vault.isProtected(path)) return err('plaud-note-protected');
+            if (!this.env.inboxFolders().some((f) => isInsideOrEqual(path, normalisePath(f)))) return err('plaud-note-not-in-inbox');
+            const baseline = await this.env.vault.readText(path);
+            if (baseline === null) return err('plaud-note-unreadable');
+            const eligible = await this.env.linkEligibility(path, baseline);
+            if (!eligible.ok) return err(eligible.error);
+
+            const transcript = await this.env.cli.transcript(rec.id, signal);
+            if (!transcript.ok) return err(transcript.error);
+            if (signal.aborted) return err('plaud-cancelled');
+
+            const folder = normalisePath(this.env.sidecarFolder());
+            const made = await this.env.vault.ensureFolder(folder);
+            if (!made.ok) return err(made.error);
+            const named = await this.freeName(rec, folder);
+            if (!named.ok) return err(named.error);
+            const sidecar = named.value;
+            const where = this.env.sidecarEligibility(sidecar);
+            if (!where.ok) return err(where.error);
+            const alias = displayTitle(rec.title);
+            // Judged on the note as it is now, before any file is created.
+            const plan = planLink(baseline, rec, sidecar, alias);
+            if (!plan.ok) return err(plan.error);
+            const sidecarText = renderNote(rec, transcript.value.lines);
+            const sidecarHash = await this.env.hashText(sidecarText);
+
+            if (signal.aborted) return err('plaud-cancelled');
+            const l1 = this.env.ledger.get();
+            if (l1.entries[rec.id] || l1.pending[rec.id]) return err('plaud-busy');
+            l1.pending[rec.id] = { kind: 'link', phase: 'intent', notePath: path, sidecar, sidecarHash, at: new Date(this.env.now()).toISOString(), ...metaOf(rec) };
+            const marked = await this.env.ledger.save(l1);
+            if (!marked.ok) return err(marked.error);
+
+            const created = await this.env.vault.createNote(sidecar, sidecarText);
+            if (!created.ok) {
+                await this.dropPending(rec.id);
+                return err(created.error === 'exists' ? 'plaud-import-failed' : created.error);
+            }
+            const l2 = this.env.ledger.get();
+            const pending = l2.pending[rec.id];
+            if (pending?.kind === 'link') pending.phase = 'sidecar-created';
+            const phased = await this.env.ledger.save(l2);
+            if (!phased.ok) {
+                await this.rollbackSidecar(rec.id, sidecar, sidecarHash);
+                return err(phased.error);
+            }
+
+            const edit = await this.env.vault.applyLink(path, baseline, (current) => {
+                const live = this.env.linkEligibilitySync(path, current);
+                if (!live.ok) return err(live.error);
+                const next = planLink(current, rec, sidecar, alias);
+                return next.ok ? ok(next.value.text) : err(next.error);
+            });
+            if (!edit.ok) {
+                // Pre-commit: the note was not changed. The transcript file we made goes (only while its bytes are still ours).
+                await this.rollbackSidecar(rec.id, sidecar, sidecarHash);
+                if (edit.error === 'rejected') return err('rejected');
+                return err(edit.error === 'baseline-changed' || edit.error === 'range-invalid' ? 'plaud-note-changed' : edit.error.startsWith('plaud-') || edit.error.startsWith('capture-') ? edit.error : 'plaud-import-failed');
+            }
+            // Post-commit: the note references the transcript file. It is never trashed from here on.
+            const l3 = this.env.ledger.get();
+            const p3 = l3.pending[rec.id];
+            if (p3?.kind === 'link') p3.phase = 'note-edited';
+            await this.env.ledger.save(l3);
+            const l4 = this.env.ledger.get();
+            delete l4.pending[rec.id];
+            delete l4.seen[rec.id];
+            l4.entries[rec.id] = { state: 'linked', at: new Date(this.env.now()).toISOString(), ...metaOf(rec), path, sidecar };
+            const finished = await this.env.ledger.save(l4);
+            return ok({ path, sidecar, ...(finished.ok ? {} : { warning: finished.error }) });
+        });
+    }
+
+    /** Trash a transcript file this run created, only while its bytes still hash to what was written; clear the intent. */
+    private async rollbackSidecar(id: string, sidecar: string, sidecarHash: string): Promise<void> {
+        const text = await this.env.vault.readText(sidecar);
+        if (text !== null && (await this.env.hashText(text)) === sidecarHash) await this.env.vault.trashFile(sidecar);
+        await this.dropPending(id);
+    }
+
+    // ---- recovery ---------------------------------------------------------------------------------------------------------------
+
+    /** Finishes or drops interrupted writes. Run when the plugin starts and before every list. */
+    recover(): Promise<Result<void>> {
+        return this.exclusive(async () => this.recoverInner());
+    }
+
+    private async recoverInner(): Promise<Result<void>> {
+        const start = this.env.ledger.get();
+        for (const [id, p] of Object.entries(start.pending)) {
+            if (p.ambiguous) continue;
+            const ledger = this.env.ledger.get();
+            const at = new Date(this.env.now()).toISOString();
+            const meta = { title: p.title, recorded: p.recorded, duration: p.duration };
+            if (p.kind === 'import') {
+                const text = await this.env.vault.readText(p.path);
+                if (text === null) {
+                    if (await this.env.vault.exists(p.path)) ledger.pending[id] = { ...p, ambiguous: true };
+                    else delete ledger.pending[id];
+                } else if ((await this.env.hashText(text)) === p.hash || readFrontmatterRecord(text)?.['plaud-id'] === id) {
+                    delete ledger.pending[id];
+                    delete ledger.seen[id];
+                    ledger.entries[id] = { state: 'imported', at, ...meta, path: p.path };
+                } else ledger.pending[id] = { ...p, ambiguous: true };
+            } else {
+                const noteText = await this.env.vault.readText(p.notePath);
+                const block = noteText === null ? null : readPlaudBlock(noteText);
+                const linked = noteText !== null && block?.ok === true && block.value !== null && linkTargetPath(block.value.link) === p.sidecar && readFrontmatterRecord(noteText)?.['plaud-id'] === id;
+                const sidecarText = await this.env.vault.readText(p.sidecar);
+                if (linked) {
+                    delete ledger.pending[id];
+                    delete ledger.seen[id];
+                    ledger.entries[id] = { state: 'linked', at, ...meta, path: p.notePath, sidecar: p.sidecar };
+                } else if (sidecarText === null) {
+                    if (await this.env.vault.exists(p.sidecar)) ledger.pending[id] = { ...p, ambiguous: true };
+                    else delete ledger.pending[id];
+                } else if ((await this.env.hashText(sidecarText)) === p.sidecarHash) {
+                    // Not linked and the file is ours: roll the half-made link back.
+                    await this.env.vault.trashFile(p.sidecar);
+                    delete ledger.pending[id];
+                } else ledger.pending[id] = { ...p, ambiguous: true };
+            }
+            const saved = await this.env.ledger.save(ledger);
+            if (!saved.ok) return err(saved.error);
+        }
+        return ok(undefined);
+    }
+
+    /** The person's decision on an interrupted write that could not be settled on its own. */
+    resolvePending(id: string, action: PendingAction): Promise<Result<void>> {
+        return this.exclusive(async () => {
+            const ledger = this.env.ledger.get();
+            const p = ledger.pending[id];
+            if (!p) return ok(undefined);
+            if (action === 'is-import' && p.kind === 'import') {
+                ledger.entries[id] = { state: 'imported', at: new Date(this.env.now()).toISOString(), title: p.title, recorded: p.recorded, duration: p.duration, path: p.path };
+                delete ledger.seen[id];
+            }
+            delete ledger.pending[id];
+            return this.env.ledger.save(ledger);
+        });
+    }
+}
+
+function batchOf(items: ImportOutcome[]): BatchResult<ImportOutcome> {
+    const errors: BatchError[] = items.filter((i) => i.status === 'failed').map((i) => ({ source: i.id, error: i.code ?? 'plaud-import-failed' }));
+    const warnings = items.flatMap((i) => (i.warning ? [i.warning] : []));
+    const ok = items.filter((i) => i.status === 'imported').length;
+    return { items, errors, warnings, isPartial: ok > 0 && ok < items.length };
+}

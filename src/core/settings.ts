@@ -482,6 +482,16 @@ export interface AIOrganiserSettings {
     claudeImportAutoMinutes: number;
     /** Import from Claude: the computer that imports (set when the folder is chosen there). Other computers do not import. */
     claudeImportDeviceId: string;
+    /** Import Plaud meetings: the vault folder new recordings are imported into (best an inbox folder). */
+    plaudImportFolder: string;
+    /** Import Plaud meetings: days to look back when nothing has been imported yet (1-365). */
+    plaudLookbackDays: number;
+    /** Import Plaud meetings: the Node program that runs the Plaud CLI (empty = find it automatically). */
+    plaudNodePath: string;
+    /** Import Plaud meetings: the Plaud CLI program file, dist/index.js (empty = find it automatically). */
+    plaudCliEntry: string;
+    /** Import Plaud meetings: the computer that imports (set by the first manual run). Other computers do not import. */
+    plaudImportDeviceId: string;
     /** What each live pack last did, by project id. Status only: never consulted for consent. */
     aiWorkspaceLiveStatus: Record<string, LiveStatus>;
     /** Live pack files that must be replaced by the "no longer shared" text, kept until that is done. */
@@ -1145,6 +1155,11 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     claudeImportStabilitySeconds: 30,
     claudeImportAutoMinutes: 10,
     claudeImportDeviceId: '',
+    plaudImportFolder: '0 Inbox',
+    plaudLookbackDays: 14,
+    plaudNodePath: '',
+    plaudCliEntry: '',
+    plaudImportDeviceId: '',
     aiWorkspaceLiveStatus: {},
     aiWorkspaceLiveRevocations: [],
     aiHandbacks: {},

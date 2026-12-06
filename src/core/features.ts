@@ -58,7 +58,8 @@ export type FeatureId =
     | 'ai-workspaces'
     | 'vault-upkeep'
     | 'agent-connectors'
-    | 'claude-import';
+    | 'claude-import'
+    | 'plaud-import';
 
 export interface FeatureDef {
     id: FeatureId;
@@ -169,6 +170,8 @@ export const FEATURE_REGISTRY: readonly Readonly<FeatureDef>[] = Object.freeze((
     { id: 'ai-workspaces', labelKey: 'features.ai-workspaces.label', descKey: 'features.ai-workspaces.desc', stage: 'create', requires: ['agent-index'], defaultOn: false },
     // Import from Claude: copies new Markdown and text files from a Google Drive for desktop folder into a vault inbox folder (desktop only, reads the folder, never changes it).
     { id: 'claude-import', labelKey: 'features.claude-import.label', descKey: 'features.claude-import.desc', stage: 'capture', requires: [], defaultOn: false },
+    // Import Plaud meetings: pick new recordings from the Plaud CLI and import the raw transcript into the inbox, or link one to an existing inbox note (desktop only).
+    { id: 'plaud-import', labelKey: 'features.plaud-import.label', descKey: 'features.plaud-import.desc', stage: 'capture', requires: [], defaultOn: false },
     { id: 'vault-upkeep', labelKey: 'features.vault-upkeep.label', descKey: 'features.vault-upkeep.desc', stage: 'maintain', requires: [], defaultOn: false },
     { id: 'cloud-offload', labelKey: 'features.cloud-offload.label', descKey: 'features.cloud-offload.desc', stage: 'maintain', requires: ['cloud-inventory'], defaultOn: false },
 ] as FeatureDef[]).map(freezeDef));
@@ -217,6 +220,7 @@ export const SECTION_FEATURE: Readonly<Partial<Record<string, FeatureId>>> = Obj
     'sub-find-embeds': 'embed-scan',
     'sub-agent-connectors': 'agent-connectors',
     'sub-claude-import': 'claude-import',
+    'sub-plaud-import': 'plaud-import',
 });
 
 /**

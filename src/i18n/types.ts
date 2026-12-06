@@ -59,6 +59,7 @@ export interface Translations {
         'capture-inbox': { label: string; desc: string };
         'google-tasks-export': { label: string; desc: string };
         'ai-workspaces': { label: string; desc: string };
+        'plaud-import': { label: string; desc: string };
         'claude-import': { label: string; desc: string };
         'vault-upkeep': { label: string; desc: string };
         'agent-connectors': { label: string; desc: string };

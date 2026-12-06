@@ -49,6 +49,8 @@ export const DATA_ONLY_KEYS = [
     'capture-inbox-journal-backup',
     'claude-import-ledger',
     'claude-import-ledger-backup',
+    'plaud-ledger',
+    'plaud-ledger-backup',
 ] as const;
 
 export type DataOnlyKey = (typeof DATA_ONLY_KEYS)[number];

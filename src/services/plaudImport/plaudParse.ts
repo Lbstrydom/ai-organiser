@@ -1,0 +1,133 @@
+/**
+ * Reads what the Plaud CLI (`@plaud-ai/cli` 0.3.x) prints, and renders the notes the importer writes. Pure and FAIL-CLOSED:
+ * output that is not exactly the known shape is `plaud-output-unreadable`, never a partial import. Nothing the CLI prints is
+ * executed, followed or trusted beyond being text to show.
+ */
+import { Result, ok, err } from '../../core/result';
+import { isPlaudId, PLAUD_TITLE_MAX, type PlaudRecording } from './plaudTypes';
+
+const ROW = /^ {2}(\S+) {2,}(.+?) {2,}(\d{4}-\d{2}-\d{2}) {2,}(\S+)[ \t]*$/;
+const COUNT = /^Recordings in the last \d+ days?: (\d+)[ \t]*$/;
+const NONE = /^No recordings\b.*$/i;
+const SEGMENT = /^\[\d{1,2}:\d{2}(?::\d{2})? - \d{1,2}:\d{2}(?::\d{2})?\] .+$/;
+/** An owned-block marker, a templater tag or an inline script a note must never take from outside */
+const ACTIVE = /<!--\s*\/?\s*aio[:\s-]|<%|`\$=/i;
+// eslint-disable-next-line no-control-regex
+const CONTROL = /[\u0000-\u001f\u007f]/g;
+
+const lines = (stdout: string): string[] => stdout.replace(/\r\n?/g, '\n').split('\n');
+
+/**
+ * `plaud recent` output: a count line, then one row per recording. A line that is none of these (a spinner that leaked to stdout, a
+ * changed layout) makes the whole answer unreadable, as does a count that disagrees with the rows.
+ */
+export function parseRecent(stdout: string): Result<PlaudRecording[]> {
+    const rows: PlaudRecording[] = [];
+    let declared: number | null = null;
+    for (const raw of lines(stdout)) {
+        if (raw.trim() === '') continue;
+        const count = COUNT.exec(raw);
+        if (count) {
+            if (declared !== null) return err('plaud-output-unreadable');
+            declared = Number(count[1]);
+            continue;
+        }
+        if (NONE.test(raw.trim())) {
+            declared ??= 0;
+            continue;
+        }
+        const row = ROW.exec(raw);
+        if (!row || !isPlaudId(row[1])) return err('plaud-output-unreadable');
+        rows.push({ id: row[1], title: row[2].replace(CONTROL, ' ').trim(), recorded: row[3], duration: row[4] });
+    }
+    if (declared === null || declared !== rows.length) return err('plaud-output-unreadable');
+    if (new Set(rows.map((r) => r.id)).size !== rows.length) return err('plaud-output-unreadable');
+    return ok(rows);
+}
+
+export interface ParsedTranscript {
+    title: string;
+    /** The segment lines exactly as printed */
+    lines: string[];
+}
+
+/**
+ * `plaud transcript` output, the whole of it: `Transcript: <title>`, a blank line, then only segment lines (`[00:01 - 00:13] Name: text`).
+ * CRLF to LF is the only normalisation. Any other line, a continuation line or one segment in a changed format, rejects the whole
+ * transcript: a half transcript would look complete.
+ */
+export function parseTranscript(stdout: string): Result<ParsedTranscript> {
+    const all = lines(stdout);
+    let i = 0;
+    while (i < all.length && all[i].trim() === '') i++;
+    const header = /^Transcript: (.+)$/.exec(all[i] ?? '');
+    if (!header) return err('plaud-output-unreadable');
+    i++;
+    if (i >= all.length || all[i].trim() !== '') return err('plaud-output-unreadable');
+    const segments: string[] = [];
+    for (i++; i < all.length; i++) {
+        const line = all[i];
+        if (line.trim() === '') {
+            // Blank lines are only allowed after the last segment.
+            if (all.slice(i).some((l) => l.trim() !== '')) return err('plaud-output-unreadable');
+            break;
+        }
+        if (!SEGMENT.test(line) || ACTIVE.test(line)) return err('plaud-output-unreadable');
+        segments.push(line);
+    }
+    if (segments.length === 0) return err('plaud-transcript-empty');
+    return ok({ title: header[1].trim(), lines: segments });
+}
+
+export interface CliError {
+    /** The CLI's own code, for example `FETCH_FAILED` */
+    cliCode: string;
+    message: string;
+    /** The stable guidance code */
+    code: string;
+}
+
+/** `✗ [CODE] message` as the CLI prints a failure (on either stream), or null when there is none. */
+export function cliErrorOf(text: string): CliError | null {
+    const m = /^[ \t]*✗[ \t]*\[([A-Z_]+)\][ \t]*(.*)$/m.exec(text.replace(/\r\n?/g, '\n'));
+    if (!m) return null;
+    const cliCode = m[1];
+    const message = m[2].trim();
+    const authLike = /AUTH|LOGIN|UNAUTHORI[SZ]ED|NOT_LOGGED|TOKEN|SESSION/i.test(cliCode) || /not (?:logged|signed) in|unauthori[sz]ed|\b401\b|plaud login|sign in/i.test(message);
+    return { cliCode, message, code: authLike ? 'plaud-signed-out' : 'plaud-cli-failed' };
+}
+
+/** A recording title safe to show as a heading: no control characters, no markup that could open structure. */
+export function displayTitle(title: string): string {
+    const cleaned = title.replace(CONTROL, ' ').replace(/[<>]/g, '').replace(/^\d{2}-\d{2}\s+/, '').replace(/\s+/g, ' ').trim();
+    return cleaned === '' ? 'Plaud meeting' : cleaned;
+}
+
+/** The title as a file name part: Windows-safe, at most 100 characters, no trailing space or dot. */
+export function fileTitle(title: string): string {
+    const cleaned = displayTitle(title)
+        .replace(/:/g, ' -')
+        .replace(/[\\/*?"<>|#^[\]]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, PLAUD_TITLE_MAX)
+        .replace(/[ .]+$/, '');
+    return cleaned === '' ? 'Plaud meeting' : cleaned;
+}
+
+/**
+ * `<recorded> <title>.md`, made unique for a name that `taken` reports: ` (2)` to ` (9)`, then the last six characters of the Plaud
+ * id. Null when even that is taken. Used for notes and transcript files alike.
+ */
+export function fileNameFor(rec: PlaudRecording, taken: (name: string) => boolean): string | null {
+    const base = `${rec.recorded} ${fileTitle(rec.title)}`;
+    const tail = rec.id.slice(-6);
+    const candidates = [`${base}.md`, ...Array.from({ length: 8 }, (_, k) => `${base} (${k + 2}).md`), `${base} ${tail}.md`];
+    for (const name of candidates) if (!taken(name)) return name;
+    return null;
+}
+
+/** The note an import writes, and the transcript file a link writes: properties, a heading, the raw segment lines. */
+export function renderNote(rec: PlaudRecording, segments: readonly string[]): string {
+    return `---\nsource: plaud\nplaud-id: ${rec.id}\nrecorded: ${rec.recorded}\n---\n\n# ${displayTitle(rec.title)}\n\n${segments.join('\n')}\n`;
+}
