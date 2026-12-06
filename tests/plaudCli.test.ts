@@ -215,7 +215,6 @@ describe('runPlaud', () => {
         expect(await runPlaud(r.deps, r.supervisor, ['recent'], OPTS)).toEqual({ ok: false, error: 'plaud-cli-stuck' });
         expect(r.children).toHaveLength(2);
         r.supervisor.killAll();
-        expect(r.children.map((c) => c.kills.length)).toEqual([r.children[0].kills.length, r.children[1].kills.length]);
         expect(r.children.every((c) => c.kills.length >= 2)).toBe(true);
     });
 

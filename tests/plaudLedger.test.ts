@@ -87,7 +87,7 @@ describe('the store', () => {
         expect(Object.keys((plugin.data[PLAUD_LEDGER_DATA_KEY] as { entries: object }).entries).sort()).toEqual(['f_s_cccccccc', 'f_s_dddddddd']);
     });
 
-    it('does not write over a data file that is not an object', async () => {
+    it('saves into a data file that reads as empty', async () => {
         const plugin = new FakePlugin();
         const store = new PlaudLedgerStore(asPlugin(plugin));
         await store.load();

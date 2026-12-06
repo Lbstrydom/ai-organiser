@@ -148,7 +148,7 @@ async function acceptLocked(deps: WriterDeps, id: string, edits: AcceptEdits, op
     const machineText = (edits.machineText ?? entry.text ?? '').slice(0, 60_000);
     const offered = suggestionOf(entry) ?? { title: '', tags: [], folder: null };
     const proposal = edits.proposal ?? offered;
-    const heard = hasMachineText(entry) ? spokenTasks(machineText, entry.segmented ? { segmentPrefix: true } : {}).map((t) => t.text) : undefined;
+    const heard = hasMachineText(entry) ? spokenTasks(machineText, entry.segmented && (opts.recovering || deps.plaudActive?.() === true) ? { segmentPrefix: true } : {}).map((t) => t.text) : undefined;
     const tasks = heard === undefined ? undefined : taskTexts(edits.tasks ?? entry.tasks ?? heard);
     const content: BlockContent = { machineText, proposal, source: entry.source ?? 'note-text', tasks };
     const edited = !!entry.edited || machineText !== (entry.text ?? '') || JSON.stringify(proposal) !== JSON.stringify(offered)

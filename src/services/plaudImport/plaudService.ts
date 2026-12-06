@@ -475,8 +475,8 @@ export class PlaudService {
                     delete ledger.pending[id];
                     delete ledger.seen[id];
                     ledger.entries[id] = { state: 'linked', at, ...meta, path: p.notePath, sidecar: p.sidecar };
-                } else if (p.phase === 'note-edited') {
-                    // The note edit was committed: the transcript file is referenced as far as this record knows, so it is never trashed here.
+                } else if (p.phase === 'note-edited' || noteText === null) {
+                    // The note edit was committed, or the note is gone (renamed or moved): the transcript file may be referenced, so it is never trashed here.
                     ambiguous();
                 } else if (sidecarText === null) {
                     if (await this.env.vault.exists(p.sidecar)) ambiguous();

@@ -45,6 +45,7 @@ class InboxNotePicker extends FuzzySuggestModal<TFile> {
 
 export class PlaudLinkChooserModal extends Modal {
     private cleanups: Array<() => void> = [];
+    private closed = false;
 
     constructor(app: App, private readonly plugin: AIOrganiserPlugin, private readonly rec: PlaudRecording, private readonly onChoose: (path: string) => void | Promise<void>) {
         super(app);
@@ -55,6 +56,7 @@ export class PlaudLinkChooserModal extends Modal {
     }
 
     onClose(): void {
+        this.closed = true;
         for (const c of this.cleanups) c();
         this.cleanups = [];
         this.contentEl.empty();
@@ -97,6 +99,7 @@ export class PlaudLinkChooserModal extends Modal {
                 text.createEl('strong', { text: s.path });
                 text.createDiv({ cls: 'setting-item-description', text: s.reasons.map((r) => this.reasonText(r)).join(' · ') });
                 const refusal = await this.refusal(s.path);
+                if (this.closed) return;
                 if (refusal) text.createDiv({ cls: 'ai-organiser-plaud-error', text: t.cannotLink.replace('{reason}', formatGuidance(describeError(this.plugin.t, refusal))) });
                 const btn = new ButtonComponent(row.createDiv({ cls: 'ai-organiser-plaud-row-actions' })).setButtonText(`${this.plugin.t.plaudImport.linkTo}`).onClick(() => this.choose(s.path));
                 btn.buttonEl.setAttribute('aria-label', `${t.linkTo} ${s.path}`);

@@ -85,7 +85,7 @@ Import: save the intent (with the sha256 of the bytes) → create the note → s
 ## Known limits
 
 - The CLI's text format is the contract; a change fails closed, never half-imports. If the tool gains `--json`, only `plaudParse.ts` and `plaudCli.ts` change.
-- The transcript is never cut: a long meeting is a long note, and the sweep reads up to its own cap.
+- The imported note is never cut, but the capture inbox holds at most 50 000 characters of machine text (60 000 at Accept) when it reads a **linked** transcript: tasks spoken after that point in a very long meeting are not found by the cue reader. They remain in the transcript file and in the note, and the sweep reads the note up to its own cap.
 - Accept copies the transcript into the note's capture block, as it does for a recording; the transcript file keeps the raw copy.
 - Desktop only; not offered on a phone. No automatic polling, no Plaud summaries, no audio download, no unlinking.
 - Whether `recent` filters on the recorded or the upload date was not established; the window always reaches back at least the look-back period, so either way a late upload within it is found.

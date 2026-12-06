@@ -55,7 +55,8 @@ export class PlaudImportSettingsSection extends BaseSettingSection {
                 .setValue(String(s.plaudLookbackDays))
                 .onChange(async (value) => {
                     const n = Number(value);
-                    if (!Number.isFinite(n)) return;
+                    // An empty or half-typed field is not saved as 1.
+                    if (value.trim() === '' || !Number.isFinite(n)) return;
                     s.plaudLookbackDays = Math.min(PLAUD_MAX_DAYS, Math.max(PLAUD_MIN_DAYS, Math.round(n)));
                     await this.plugin.saveSettings();
                 }));

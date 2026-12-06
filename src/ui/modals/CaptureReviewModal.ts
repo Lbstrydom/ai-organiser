@@ -236,7 +236,7 @@ export class CaptureReviewModal extends Modal {
 
     /** The tasks found in the machine text as it reads now, with the person's changes. */
     private taskRows(entry: CaptureEntry): { key: string; text: string; source: string }[] {
-        return spokenTasks(this.edits.text ?? entry.text ?? '', entry.segmented ? { segmentPrefix: true } : {}).flatMap((found) => {
+        return spokenTasks(this.edits.text ?? entry.text ?? '', entry.segmented && this.plugin.plaudImport !== null ? { segmentPrefix: true } : {}).flatMap((found) => {
             const key = `${found.source}\u0000${found.text}`;
             const change = this.taskEdits.get(key);
             return change?.removed ? [] : [{ key, text: change?.text ?? found.text, source: found.source }];
