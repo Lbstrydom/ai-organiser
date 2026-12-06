@@ -40,7 +40,7 @@ Caught via persona round 5: Kindle Sync modal rendered two empty-label buttons (
 
 ## File Format Conventions
 
-This plugin generates `.canvas`, `.base`, and `.md` files. All implementations align with official Obsidian conventions. See [docs/format-specs.md](docs/format-specs.md) for the full audited compliance checklist.
+This plugin generates `.canvas`, `.base`, and `.md` files. All implementations align with official Obsidian conventions. See [docs/format-specs.md](../format-specs.md) for the full audited compliance checklist.
 
 ### Authoritative Specs
 
@@ -81,7 +81,7 @@ Apply consistently across all UI: settings, modals, sidebars, command palettes.
 Settings run setup -> core -> advanced -> preferences -> config; the command picker is
 anchored on the workflow stage the user is in, not on the code that implements it. The
 concrete group-by-group map, the collapsible mechanics and the picker's construction
-live in [platform](docs/features/platform.md#settings-ui-map).
+live in [platform](platform.md#settings-ui-map).
 
 **Modal sections**: inputs first -> options -> actions last.
 

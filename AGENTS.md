@@ -100,6 +100,10 @@ so treat them as more than style.
   [Obsidian community-review compliance](#obsidian-community-review-compliance).
 - **Feature-gated surfaces check `isFeatureEnabled(settings, id)`** — commands, views,
   settings sections, picker leaves, chat modes and background services alike.
+- Call `setIcon()` before `setButtonText()` on a `ButtonComponent`; whichever runs last wins, so the other call's content is lost.
+- Prefix CSS classes with `ai-organiser-`, and use `Platform.isMobile` to detect mobile (`localhost` URLs fail there).
+- Canvas colours are the preset strings `'1'`-`'6'`, never hex. Bases filters use `filters:` (plural), `file.inFolder()` and `and:`/`or:`.
+- Every settings section and command needs a contextual Lucide icon, and `display()` methods are awaited so section order is deterministic.
 
 ## Git Remotes
 
@@ -638,12 +642,8 @@ plugin.addCommand({
 The full conventions are in [docs/features/obsidian-conventions.md](docs/features/obsidian-conventions.md):
 Obsidian API quirks, file-format rules (`.canvas`, `.base`, `.md`), UI/UX design principles,
 CSS conventions and mobile considerations. Read it before changing UI, a settings section, a
-modal, or a generated file format. The tripwires that an agent would otherwise hit unprompted:
+modal, or a generated file format. The tripwires that an agent would otherwise hit unprompted sit above the kernel marker, under [Cross-Cutting Invariants](#cross-cutting-invariants).
 
-- Call `setIcon()` before `setButtonText()` on a `ButtonComponent`; whichever runs last wins, so the other call's content is lost.
-- Prefix CSS classes with `ai-organiser-`, and use `Platform.isMobile` to detect mobile (`localhost` URLs fail there).
-- Canvas colours are the preset strings `'1'`-`'6'`, never hex. Bases filters use `filters:` (plural), `file.inFolder()` and `and:`/`or:`.
-- Every settings section and command needs a contextual Lucide icon, and `display()` methods are awaited so section order is deterministic.
 
 ## Build, Test and Deploy Detail
 
