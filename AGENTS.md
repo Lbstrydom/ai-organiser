@@ -327,6 +327,13 @@ Repo-wide rules that bind *every* subsystem are in
 |---|---|---|
 | Claude importer | Desktop-only, default-off copy of new .md/.txt files from a Google Drive for desktop folder (an untrusted mailbox, read only) into a vault inbox folder; byte-identical copies, sha256 dedup with a write-ahead record, fail-closed admission, hand-backs routed to the existing review only for exactly one known, unprotected project; one instructions line while on | Touching the source reader, the admission rules, the write-ahead record, hand-back routing, or the instructions line (**off must stay byte-identical**) |
 
+### [Import Plaud Meetings](docs/features/plaud-import.md)
+
+| Subsystem | What it is | Read it when |
+|---|---|---|
+| Plaud importer | Desktop-only, default-off picker over the user's own Plaud CLI (`recent`, `transcript` only, no shell): imports the raw transcript into the inbox with `source: plaud`, `plaud-id`, `recorded`; a ledger skips what was imported, linked or hidden; write-ahead intents with cautious recovery; no LLM provider | Touching the CLI runner or its supervisor, the transcript grammar, the record or its recovery, or anything that writes an imported note |
+| Link to an inbox note | A transcript file plus an owned `<!-- aio:plaud -->` block inserted through `applyNoteEdit`; the capture inbox reads the file as a `transcript` attachment (audio-attach pattern, no provider call) so tasks reach the sweep exactly once; every capture change is gated on a validated transcript and byte-identical otherwise | Touching `transcriptRoots`, `segmented`, `usableText`/`spokenTasks` options, the Accept refusal while off, or link eligibility |
+
 ### [Projects, Operations and the Google Script Row](docs/features/projects.md)
 
 | Subsystem | What it is | Read it when |

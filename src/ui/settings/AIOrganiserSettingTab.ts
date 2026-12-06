@@ -39,6 +39,7 @@ import { GoogleTasksSettingsSection } from './GoogleTasksSettingsSection';
 import { ProjectsSettingsSection } from './ProjectsSettingsSection';
 import { AiWorkspacesSettingsSection } from './AiWorkspacesSettingsSection';
 import { ClaudeImportSettingsSection } from './ClaudeImportSettingsSection';
+import { PlaudImportSettingsSection } from './PlaudImportSettingsSection';
 import { integrationRowVisible, renderIntegrationStatusRow } from './IntegrationStatusRow';
 import { VaultUpkeepSettingsSection } from './VaultUpkeepSettingsSection';
 import { AgentConnectorsSettingsSection } from './AgentConnectorsSettingsSection';
@@ -467,6 +468,10 @@ export class AIOrganiserSettingTab extends PluginSettingTab {
             await this.renderIfEnabled('sub-claude-import', () => {
                 const sub = this.createSubCollapsibleSection(content, 'sub-claude-import', this.plugin.t.claudeImport.sectionTitle, 'download');
                 new ClaudeImportSettingsSection(this.plugin, sub, this).display();
+            });
+            await this.renderIfEnabled('sub-plaud-import', () => {
+                const sub = this.createSubCollapsibleSection(content, 'sub-plaud-import', this.plugin.t.plaudImport.sectionTitle, 'mic');
+                new PlaudImportSettingsSection(this.plugin, sub, this).display();
             });
             await this.renderIfEnabled('sub-vault-upkeep', () => {
                 const sub = this.createSubCollapsibleSection(content, 'sub-vault-upkeep', this.plugin.t.vaultUpkeep.sectionTitle, 'broom');

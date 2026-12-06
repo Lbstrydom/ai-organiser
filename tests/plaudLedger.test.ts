@@ -110,3 +110,18 @@ describe('the store', () => {
         expect((await new PlaudLedgerStore(asPlugin(plugin)).resetCorrupt())).toEqual({ ok: false, error: 'plaud-ledger-unsaved' });
     });
 });
+
+describe('a reset never replaces a record that became readable', () => {
+    it('keeps the good copy that arrived by sync after the corruption was seen', async () => {
+        const plugin = new FakePlugin();
+        plugin.data = { [PLAUD_LEDGER_DATA_KEY]: { v: 1, entries: 5 } };
+        const store = new PlaudLedgerStore(asPlugin(plugin));
+        expect((await store.load()).ok).toBe(false);
+        plugin.data = { [PLAUD_LEDGER_DATA_KEY]: { v: 1, entries: { f_s_eeeeeeee: entry }, seen: {}, pending: {} } };
+        expect((await store.resetCorrupt()).ok).toBe(true);
+        expect(Object.keys((plugin.data[PLAUD_LEDGER_DATA_KEY] as { entries: object }).entries)).toEqual(['f_s_eeeeeeee']);
+        expect(plugin.data[PLAUD_LEDGER_BACKUP_DATA_KEY]).toBeUndefined();
+        expect(store.isLoaded()).toBe(true);
+        expect(Object.keys(store.get().entries)).toEqual(['f_s_eeeeeeee']);
+    });
+});

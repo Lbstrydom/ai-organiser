@@ -11,8 +11,8 @@ const COUNT = /^Recordings in the last \d+ days?: (\d+)[ \t]*$/;
 const NONE = /^No recordings\b.*$/i;
 /** An owned-block marker, a templater tag or an inline script a note must never take from outside */
 const ACTIVE = /<!--\s*\/?\s*aio[:\s-]|<%|`\$=/i;
-// eslint-disable-next-line no-control-regex
-const CONTROL = /[\u0000-\u001f\u007f]/g;
+/** Control characters (a line break, a tab, an escape) become a space: a title is one line of text */
+const withoutControls = (text: string): string => Array.from(text, (ch) => (ch.charCodeAt(0) < 32 || ch.charCodeAt(0) === 127 ? ' ' : ch)).join('');
 
 const lines = (stdout: string): string[] => stdout.replace(/\r\n?/g, '\n').split('\n');
 
@@ -37,7 +37,7 @@ export function parseRecent(stdout: string): Result<PlaudRecording[]> {
         }
         const row = ROW.exec(raw);
         if (!row || !isPlaudId(row[1])) return err('plaud-output-unreadable');
-        rows.push({ id: row[1], title: row[2].replace(CONTROL, ' ').trim(), recorded: row[3], duration: row[4] });
+        rows.push({ id: row[1], title: withoutControls(row[2]).trim(), recorded: row[3], duration: row[4] });
     }
     if (declared === null || declared !== rows.length) return err('plaud-output-unreadable');
     if (new Set(rows.map((r) => r.id)).size !== rows.length) return err('plaud-output-unreadable');
@@ -100,8 +100,7 @@ export function cliErrorOf(text: string): CliError | null {
 export function displayTitle(title: string): string {
     // External text that becomes a heading or a link label: no inline code (so no inline script), no markup that opens a tag, a comment
     // or a link, and square brackets become round ones. The same policy the transcript lines meet, applied to the title.
-    const cleaned = title
-        .replace(CONTROL, ' ')
+    const cleaned = withoutControls(title)
         .replace(/[<>`]/g, '')
         .replace(/\[/g, '(')
         .replace(/\]/g, ')')

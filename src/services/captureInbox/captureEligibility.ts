@@ -7,6 +7,7 @@ import { Result, ok, err } from '../../core/result';
 import { isInsideOrEqual, normalisePath } from '../../core/protectedPaths';
 import { exclusionReason, type SweepPolicy } from '../inboxSweep/sweepGuard';
 import { looksLikeHandback } from '../aiWorkspaces/handoffParser';
+import { logger } from '../../utils/logger';
 import { pathExclusion } from './capturePolicy';
 import type { CaptureConfig, CaptureJournal } from './captureTypes';
 
@@ -25,6 +26,16 @@ export interface EligibilityDeps {
  * chooser can show the reason.
  */
 export function captureLinkEligibilitySync(path: string, text: string, deps: EligibilityDeps): Result<void> {
+    try {
+        return judge(path, text, deps);
+    } catch (e) {
+        logger.warn('CaptureInbox', 'The link eligibility check failed', e);
+        // A note that could not be judged is not offered.
+        return err('plaud-note-unreadable');
+    }
+}
+
+function judge(path: string, text: string, deps: EligibilityDeps): Result<void> {
     const p = normalisePath(path);
     const { config, policy, journal } = deps;
     if (!config.inboxFolders.map(normalisePath).some((f) => f !== '' && isInsideOrEqual(p, f))) return err('plaud-note-not-in-inbox');
@@ -44,7 +55,12 @@ export function captureLinkEligibilitySync(path: string, text: string, deps: Eli
 export async function captureLinkEligibility(path: string, text: string, deps: EligibilityDeps & { isSwept(path: string, text: string): Promise<boolean> }): Promise<Result<void>> {
     const base = captureLinkEligibilitySync(path, text, deps);
     if (!base.ok) return base;
-    const entry = deps.journal.entries[normalisePath(path)];
-    if (!entry && (await deps.isSwept(normalisePath(path), text))) return err('plaud-note-swept');
-    return ok(undefined);
+    try {
+        const entry = deps.journal.entries[normalisePath(path)];
+        if (!entry && (await deps.isSwept(normalisePath(path), text))) return err('plaud-note-swept');
+        return ok(undefined);
+    } catch (e) {
+        logger.warn('CaptureInbox', 'The link eligibility check failed', e);
+        return err('plaud-note-unreadable');
+    }
 }

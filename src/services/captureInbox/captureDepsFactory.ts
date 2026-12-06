@@ -18,6 +18,7 @@ import { VisionService } from '../visionService';
 import { plaudImportActive, plaudTranscriptRoots } from '../plaudImport/plaudGate';
 import { TagUtils } from '../../utils/tagUtils';
 import { captureBlocker, captureOutputRoots, readCaptureConfig } from './captureConfig';
+import { captureLinkEligibility, captureLinkEligibilitySync, type EligibilityDeps } from './captureEligibility';
 import type { CaptureJournalStore } from './captureJournalStore';
 import { getCaptureController } from './captureController';
 import { scanInbox, type ScanDeps } from './captureScanner';
@@ -124,5 +125,24 @@ export function buildRuntimeDeps(plugin: AIOrganiserPlugin, store: CaptureJourna
         isVisible: () => activeDocument.visibilityState === 'visible',
         blocker: () => captureBlocker(plugin.settings, !!plugin.llmService),
         autoRunAllowed: () => plugin.settings.captureConfirmedAt !== '',
+    };
+}
+
+/** The two judgements of a note as a Plaud link target, built from the same pieces the capture scan uses. */
+export function captureEligibilityFor(plugin: AIOrganiserPlugin): {
+    full(path: string, text: string): Promise<Result<void>>;
+    sync(path: string, text: string): Result<void>;
+} {
+    const deps = (): EligibilityDeps => ({
+        config: readCaptureConfig(plugin.settings),
+        policy: sweepPolicy(plugin),
+        journal: getCaptureController(plugin)?.store.get() ?? emptyJournal(),
+        skipHandbacks: () => skipsHandbacks(plugin),
+        ctime: (path) => plugin.app.vault.getFileByPath(path)?.stat.ctime ?? 0,
+    });
+    const swept = sweptCheck(plugin);
+    return {
+        full: (path, text) => captureLinkEligibility(path, text, { ...deps(), isSwept: swept }),
+        sync: (path, text) => captureLinkEligibilitySync(path, text, deps()),
     };
 }

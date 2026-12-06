@@ -242,18 +242,18 @@ describe('Command Picker — five-section layout', () => {
     });
 
     describe('counts', () => {
-        it('total picker rows = 97 (94 unique + 3 Pinned cross-listings)', () => {
+        it('total picker rows = 99 (96 unique + 3 Pinned cross-listings)', () => {
             const cats = buildCommandCategories(mockTranslations, mockExecuteCommand);
             const leafCount = cats.reduce((sum, cat) => sum + countLeafCommands(cat.commands), 0);
-            expect(leafCount).toBe(97);
+            expect(leafCount).toBe(99);
         });
-        it('unique command IDs = 94', () => {
+        it('unique command IDs = 96', () => {
             const cats = buildCommandCategories(mockTranslations, mockExecuteCommand);
             const leaves = cats.flatMap(c => collectLeafCommands(c.commands));
             const uniqueIds = new Set(leaves.map(l => l.id));
-            expect(uniqueIds.size).toBe(94);
+            expect(uniqueIds.size).toBe(96);
         });
-        it('alphabetised ai-organiser:* callbacks (94 unique)', () => {
+        it('alphabetised ai-organiser:* callbacks (96 unique)', () => {
             const cats = buildCommandCategories(mockTranslations, mockExecuteCommand);
             const leaves = cats.flatMap(c => collectLeafCommands(c.commands));
             mockExecuteCommand.mockClear();
@@ -297,6 +297,7 @@ describe('Command Picker — five-section layout', () => {
                 'ai-organiser:find-embeds',
                 'ai-organiser:find-related',
                 'ai-organiser:import-from-claude',
+                'ai-organiser:import-plaud-meetings',
                 'ai-organiser:insert-onedrive-link',
                 'ai-organiser:insert-related-notes',
                 'ai-organiser:integrate-pending-content',
@@ -319,6 +320,7 @@ describe('Command Picker — five-section layout', () => {
                 'ai-organiser:open-agent-connectors',
                 'ai-organiser:open-ai-workspaces-settings',
                 'ai-organiser:open-claude-import-settings',
+                'ai-organiser:open-plaud-import-settings',
                 'ai-organiser:open-process',
                 'ai-organiser:open-project',
                 'ai-organiser:open-upkeep-review',
@@ -360,7 +362,7 @@ describe('Command Picker — five-section layout', () => {
                 'ai-organiser:web-reader',
                 'ai-organiser:write-agent-instructions',
             ]);
-            expect(unique.size).toBe(94);
+            expect(unique.size).toBe(96);
         });
     });
 });

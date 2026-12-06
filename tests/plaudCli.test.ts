@@ -4,7 +4,7 @@
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { ChildSupervisor, resolveEntry, resolveNode, runPlaud, type CliDeps, type ChildLike, type SpawnFn, type SpawnOptions } from '../src/services/plaudImport/cliRunner';
-import { clampDays, createPlaudCli } from '../src/services/plaudImport/plaudCli';
+import { checkPlaudCli, clampDays, createPlaudCli } from '../src/services/plaudImport/plaudCli';
 
 vi.stubGlobal('window', globalThis);
 
@@ -229,5 +229,16 @@ describe('runPlaud', () => {
         r2.children[0].handlers.error.forEach((cb) => cb(Object.assign(new Error('spawn'), { code: 'ENOENT' })));
         expect(await p).toEqual({ ok: false, error: 'plaud-cli-missing' });
         expect(r2.supervisor.unexited()).toBe(0);
+    });
+});
+
+describe('the boundaries never reject', () => {
+    it('turn an unexpected failure into a stable code', async () => {
+        const r = rig({ env: { PATH: '/x' } });
+        const throwing = createPlaudCli(() => { throw new Error('boom'); }, r.supervisor, { nodePath: () => '', cliEntry: () => '' });
+        expect(await throwing.recent(1)).toEqual({ ok: false, error: 'plaud-cli-failed' });
+        expect(await throwing.transcript('f_s_aaaaaaaa')).toEqual({ ok: false, error: 'plaud-cli-failed' });
+        const rejecting = { recent: () => Promise.reject(new Error('no')), transcript: () => Promise.reject(new Error('no')) };
+        expect(await checkPlaudCli(rejecting, undefined)).toEqual({ ok: false, error: 'plaud-cli-failed' });
     });
 });

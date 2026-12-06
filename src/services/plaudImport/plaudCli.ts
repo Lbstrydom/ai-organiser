@@ -3,6 +3,7 @@
  * here (no login, logout or anything that changes an account). Every id is checked before it can reach a command line.
  */
 import { Result, ok, err } from '../../core/result';
+import { logger } from '../../utils/logger';
 import { ChildSupervisor, resolveEntry, resolveNode, runPlaud, type CliDeps } from './cliRunner';
 import { parseRecent, parseTranscript, type ParsedTranscript } from './plaudParse';
 import { isPlaudId, PLAUD_MAX_DAYS, PLAUD_MIN_DAYS, type PlaudRecording } from './plaudTypes';
@@ -27,7 +28,15 @@ export const clampDays = (days: number): number => {
 
 /** The production port: `node <cli entry> recent -d N` and `node <cli entry> transcript <id> --block transaction`. */
 export function createPlaudCli(getDeps: () => CliDeps | null, supervisor: ChildSupervisor, where: CliLocation): PlaudCliPort {
-    async function run(args: string[], signal?: AbortSignal) {
+    async function run(args: string[], signal?: AbortSignal): Promise<Result<{ stdout: string; stderr: string }>> {
+        try {
+            return await runChecked(args, signal);
+        } catch (e) {
+            logger.warn('PlaudImport', 'The Plaud command failed unexpectedly', e);
+            return err('plaud-cli-failed');
+        }
+    }
+    async function runChecked(args: string[], signal?: AbortSignal) {
         const deps = getDeps();
         if (!deps) return err<{ stdout: string; stderr: string }>('plaud-desktop-only');
         const node = resolveNode(deps, where.nodePath());
@@ -53,6 +62,11 @@ export function createPlaudCli(getDeps: () => CliDeps | null, supervisor: ChildS
 
 /** A cheap read-only check used by the settings: signed in, and how many recordings the last day holds. */
 export async function checkPlaudCli(port: PlaudCliPort, signal?: AbortSignal): Promise<Result<number>> {
-    const r = await port.recent(1, signal);
-    return r.ok ? ok(r.value.length) : err(r.error);
+    try {
+        const r = await port.recent(1, signal);
+        return r.ok ? ok(r.value.length) : err(r.error);
+    } catch (e) {
+        logger.warn('PlaudImport', 'The Plaud check failed unexpectedly', e);
+        return err('plaud-cli-failed');
+    }
 }

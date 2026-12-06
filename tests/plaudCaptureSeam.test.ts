@@ -297,3 +297,11 @@ describe('eligibility of a note as a link target', () => {
         expect(await captureLinkEligibility('Inbox/a.md', 'x', { ...deps(), isSwept: async () => true })).toEqual({ ok: false, error: 'plaud-note-swept' });
     });
 });
+
+describe('eligibility never rejects', () => {
+    it('a failing sweep record or a throwing dependency is "not offered", not an exception', async () => {
+        const base = { config, policy, journal: emptyJournal(), ctime: () => NOW };
+        expect(await captureLinkEligibility('Inbox/a.md', 'x', { ...base, isSwept: async () => { throw new Error('ledger'); } })).toEqual({ ok: false, error: 'plaud-note-unreadable' });
+        expect(captureLinkEligibilitySync('Inbox/a.md', 'x', { ...base, ctime: () => { throw new Error('stat'); }, config: { ...config, since: NOW + 1 } })).toEqual({ ok: false, error: 'plaud-note-unreadable' });
+    });
+});

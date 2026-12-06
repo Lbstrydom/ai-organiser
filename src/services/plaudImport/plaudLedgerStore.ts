@@ -115,14 +115,28 @@ export class PlaudLedgerStore implements PlaudLedgerPort {
     async resetCorrupt(): Promise<Result<void>> {
         if (this.corrupt === null) return err('plaud-ledger-unsaved');
         try {
+            let healed: PlaudLedger | null = null;
             const done = await updatePluginData<boolean>(this.plugin, (data) => {
                 if (typeof data !== 'object' || data === null || Array.isArray(data)) return { changed: false, value: false };
+                // The record as it is NOW: if it became readable meanwhile (sync brought a good copy) it is kept, never replaced by an empty one.
+                const current = decodeLedger(data[PLAUD_LEDGER_DATA_KEY]);
+                if (current.status === 'ok') {
+                    healed = current.ledger;
+                    return { changed: false, value: true };
+                }
                 const earlier = Array.isArray(data[PLAUD_LEDGER_BACKUP_DATA_KEY]) ? (data[PLAUD_LEDGER_BACKUP_DATA_KEY] as unknown[]) : [];
                 data[PLAUD_LEDGER_BACKUP_DATA_KEY] = [...earlier, { at: new Date().toISOString(), ledger: data[PLAUD_LEDGER_DATA_KEY] ?? null }].slice(-3);
                 data[PLAUD_LEDGER_DATA_KEY] = emptyLedger();
                 return { changed: true, value: true };
             });
             if (done !== true) return err('plaud-ledger-unsaved');
+            if (healed !== null) {
+                this.corrupt = null;
+                this.ledger = healed;
+                this.basis = JSON.stringify(healed);
+                this.loaded = true;
+                return ok(undefined);
+            }
         } catch (e) {
             logger.error('PlaudImport', 'Could not reset the import record', e);
             return err('plaud-ledger-unsaved');
