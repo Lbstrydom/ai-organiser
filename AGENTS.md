@@ -1,24 +1,169 @@
 # AGENTS.md
 
-This file provides guidance to AI coding agents when working with code in this repository.
+This file gives AI coding agents the context they need to work in this repository.
 
-> **Canonical shared context.** Every AI coding agent reads this file — Claude Code,
+> **Canonical shared context.** Every AI coding agent reads this file: Claude Code,
 > Copilot, Cursor, Windsurf, Codex. [CLAUDE.md](./CLAUDE.md) is a thin addendum that
-> `@`-imports it and holds Claude-Code-only notes; edit shared rules here, never there.
+> `@`-imports it and holds Claude-Code-only notes. Edit shared rules here, not there.
 >
-> **This file holds load-bearing invariants, not dossiers.** It is loaded every
-> session by every agent, so its size is a per-session cost and depth buried in it
-> degrades recall of the rules that matter. Subsystem-grade operational detail
-> (pipelines, component inventories, test rosters, phase histories) belongs in
-> [`docs/features/`](docs/features/) behind a *what-it-is / when-you-need-it /
-> pointer* stub here — the same progressive-disclosure split a skill uses between
-> its `SKILL.md` and its `references/`.
+> **Layout, and why.** Codex reads only the first 32 KiB of this file, and a longer file
+> is cut silently. So the rules whose loss would be a safety failure come first: the
+> cross-cutting invariants, the release and version rules, and the Obsidian review-bot
+> rules. They end at the `agents-md:kernel-end` marker below, and everything above it
+> stays under 30 KiB. Architecture, build and subsystem detail follow the marker.
+> Add new tripwires above the marker (keep it short), and add depth below the marker or
+> in [`docs/features/`](docs/features/).
 >
-> **Enforced.** `node scripts/.claude-skills/check-context-drift.mjs --strict` fails
-> on `ctx/oversized-agents-md` past **92 000 characters**. When you add a subsystem,
-> add a row to [Feature Subsystems](#feature-subsystems) and put the depth in
-> `docs/features/<domain>.md` — condense a dossier rather than raising the cap.
-> Raising it needs a justification recorded in `.claude-context-allowlist.json`.
+> **This file holds invariants, not dossiers.** Every agent loads it every session, so its
+> size is a per-session cost. Operational detail for a subsystem (pipelines, component
+> inventories, test rosters, phase histories) belongs in `docs/features/`, with a
+> *what-it-is / when-you-need-it / pointer* stub in [Feature Subsystems](#feature-subsystems).
+>
+> **Enforced.** `node scripts/.claude-skills/check-context-drift.mjs --strict` fails on
+> `ctx/oversized-agents-md` past **92 000 characters**. Condense a dossier into
+> `docs/features/<domain>.md` instead of raising the cap. Raising it needs a justification
+> recorded in `.claude-context-allowlist.json`.
+
+## Cross-Cutting Invariants
+
+Rules that bind **every** subsystem. Each was learned from a real defect, and the subsystem
+doc named alongside carries the incident. Breaking one is how a silent failure gets shipped,
+so treat them as more than style.
+
+**Models and providers**
+- **Don't hardcode a model version.** Use `latest-*` sentinels or the provider's own
+  `*-latest` alias, resolved against the live catalog, so a model release needs no code change. Azure is the stated exception and
+  says so explicitly: deployments lag, so its adapters pin concrete defaults
+  (`src/core/azureDefaults.ts`, the only place).
+- **Don't test a model's name at a call site.** Family and version rules live in
+  `modelCapabilities.ts`, written as "this generation and later", so a new model inherits them.
+- **`useMainKeyFallback: false` for every specialist provider** with no main-LLM
+  equivalent (Deepgram, Cohere visual, the narration enhancers). Without it the resolver
+  silently hands out the user's main LLM key and the call 401s somewhere confusing.
+  -> [azure-and-llm](docs/features/azure-and-llm.md)
+- **In Azure mode there is no silent fallback to a personal key.** A missing Azure
+  surface raises a clear error; it never quietly borrows another credential.
+- **A misconfigured Azure provider installs `NullLLMService`** — a separate fail-closed
+  class with no network path, not a flag on the real service.
+
+**Opt-in discipline**
+- **A new capability ships default-off and byte-identical when off.** "Whisper stays
+  forever": the existing path stays reachable and unchanged. Prove it with a test that
+  pins the off-path output, not by inspection.
+- **Fail closed on anything unknown** — an unrecognised feature id, capability or
+  provider is disabled, never assumed available.
+
+**Contracts and failure**
+- **Return `Result<T>` from `src/core/result.ts` at service boundaries**, not a
+  hand-rolled `{ success, error? }` bag. Batch operations use `BatchResult<T>`.
+- **A service-boundary export does not reject past its contract.** Wrap throws into
+  `Result.err`, so callers handle one failure shape.
+- **Schemas degrade, they do not hard-fail.** A fixable structural or length problem
+  truncates, pads or coerces; only a genuine structural break errors. An LLM repair
+  retry reproduces the same mistake, so a rejecting schema turns one bad field into a
+  dead generation. -> [presentation](docs/features/presentation.md)
+- **Use the logger, not `console.log`.** Call `logger.debug/warn/error('Tag', msg)` from
+  `src/utils/logger.ts`; debug and warn are suppressed unless `debugMode` is on, so user consoles stay quiet.
+
+**Writes and egress**
+- **Every command note-write goes through `applyNoteEdit`** — ESLint-enforced in the
+  command layer, where a direct `editor.setValue` / `replaceRange` / `vault.modify` is a
+  lint error. -> [content-pipeline](docs/features/content-pipeline.md)
+- **Outbound HTTP uses Obsidian's `requestUrl`** (via `abortableRequestUrl` where
+  cancellation matters). Native `fetch` is only for SSE streaming, which `requestUrl`
+  cannot do.
+- **Every Azure egress is paced** through the per-deployment pacer, and the lease is held
+  only for the in-flight request — never across a backoff.
+- **Every write that can touch a user note honours protected folders** (`src/core/protectedPaths.ts`):
+  call `assertWritable` / `assertWritableActive` / `guardActiveNote` before the write, or confine
+  the write to a plugin output root. `tests/protectedWriteSites.test.ts` fails on any unclassified
+  write-API call site, so a new site must be added to its manifest with a class and a reason.
+  -> [vault-tools](docs/features/vault-tools.md)
+- **A user-facing failure says what to do next.** Return a stable code and add it to
+  `GUIDANCE_CODES` (`src/core/friendlyErrors.ts`); the compiler then requires its two-sentence
+  English guidance. Show the guidance, not a raw code or exception text, because users cannot act on those. -> [vault-tools](docs/features/vault-tools.md)
+
+**Rendering and caching**
+- **New slide CSS must have its CSSOM *longhands* allowlisted** in
+  `presentationSanitizePolicy.ts`. A shorthand in the allowlist is dead: the sanitizer
+  enumerates longhands, which is how `gap` passed unit tests and was stripped in the real
+  browser. Verify in a real render, not happy-dom.
+  -> [presentation](docs/features/presentation.md)
+- **A cached stable prefix must be byte-stable across calls.** No timestamps, ids or
+  counters before the cache marker; volatile content strictly after it.
+- **A fingerprint's inputs are its contract.** Salting one (prompt version, preprocessor
+  version) invalidates every cache keyed on it — branch by mode rather than bumping a
+  shared version.
+
+**Obsidian platform**
+- **Don't inject a remote `<script>`, ever** — the review bot treats it as blocking. See
+  [Obsidian community-review compliance](#obsidian-community-review-compliance).
+- **Feature-gated surfaces check `isFeatureEnabled(settings, id)`** — commands, views,
+  settings sections, picker leaves, chat modes and background services alike.
+- Call `setIcon()` before `setButtonText()` on a `ButtonComponent`; whichever runs last wins, so the other call's content is lost.
+- Prefix CSS classes with `ai-organiser-`, and use `Platform.isMobile` to detect mobile (`localhost` URLs fail there).
+- Canvas colours are the preset strings `'1'`-`'6'`, never hex. Bases filters use `filters:` (plural), `file.inFolder()` and `and:`/`or:`.
+- Every settings section and command needs a contextual Lucide icon, and `display()` methods are awaited so section order is deterministic.
+
+## Git Remotes
+
+This repo pushes to one remote:
+- `origin` → Lbstrydom/ai-organiser (public)
+
+Work on a branch and land it through a pull request to `main`, because CI and the version guard run on PRs. Don't push to `main` directly.
+
+## Version Management
+
+Version is stored in three places (must stay in sync):
+- `package.json` → `version`
+- `manifest.json` → `version`
+- `versions.json` → add new entry
+
+`npm version <x.y.z> --no-git-tag-version` bumps all three (it runs `version-bump.mjs` for `manifest.json` / `versions.json`); release PRs only. `npm run version` alone syncs only `manifest.json` / `versions.json` to `package.json`.
+
+### Releasing (community store)
+
+The plugin is distributed through the Obsidian community store, which reads `manifest.json` and installs the GitHub release for that version. There is no mobile/OneDrive copy step — phones and tablets update through the store like everyone else. To release:
+
+1. `npm version <x.y.z> --no-git-tag-version` (runs `version-bump.mjs`; updates `package.json`, `manifest.json`, `versions.json`), commit via PR to `main`.
+2. Tag the merge commit **without a `v` prefix** and push it: `git tag x.y.z && git push origin x.y.z`.
+3. `.github/workflows/release.yml` (`npm ci` → `build:quick` → provenance attestation) publishes `main.js`, `manifest.json`, `styles.css` on the release. The store picks it up from there; merging to `main` alone ships nothing to users.
+
+**Merging is not releasing — releases are batched, and only the owner decides.** Obsidian offers users an update only when a GitHub release carries a higher `manifest.json` version, and `release.yml` runs only on a pushed version tag. Community users must not be updated every few minutes, so:
+- Branches, PRs, CI and merges to `main` are ordinary work and reach no user.
+- **Ask the owner before bumping `manifest.json`, `versions.json` or the `package.json` version, or creating or pushing a tag.** Neither a PR nor an agent session does this on its own, and a PR that touches them outside a release PR is sent back.
+- **CI enforces it.** `.github/workflows/version-guard.yml` runs `scripts/check-version-bump.mjs` on every pull request and fails one that changes the release version in `manifest.json`, `versions.json`, `package.json` or `package-lock.json`, unless the PR carries the **`release` label**. The label is the marker (not a branch name): on a public repo only maintainers can apply a label, so an outside PR cannot exempt itself. The owner adds the label to the release PR; the check re-runs when it is added.
+- A release is one release PR (version bump plus changelog) and one tag, made only on the owner's explicit go. Propose one when a meaningful batch has landed, no more than about weekly, with a three-line changelog.
+
+## ESLint (Obsidian Review Bot Compliance)
+
+**Config**: `eslint.config.mjs` using `eslint-plugin-obsidianmd` with `recommendedWithLocalesEn` — matches the exact config the Obsidian review bot runs on PR submissions.
+
+**Full bot rules reference**: [docs/obsidian-review-bot.md](docs/obsidian-review-bot.md)
+
+Run `npm run lint` before submitting PRs. Key rules:
+- `sentence-case` + `sentence-case-locale-module` — every UI string and i18n value is sentence case
+- `no-static-styles-assignment` — use CSS classes, not `element.style.*`
+- `no-tfile-tfolder-cast` — use `instanceof TFile` checks, not `as TFile`
+- `prefer-file-manager-trash-file` — use `fileManager.trashFile()`, not `vault.delete()`
+- `no-explicit-any` — use `unknown` + type guards (bot rejects eslint-disable for this rule)
+- `no-misused-promises` / `no-floating-promises` — all promises awaited, caught, or voided
+- `import/no-nodejs-modules` — use `desktopRequire()` helper (bot rejects eslint-disable)
+
+The precommit script runs lint + full test suite: `npm run precommit`.
+
+## Obsidian community-review compliance
+
+The plugin is GPL-3.0 and passes the community review bot's automated scan with **zero blocking errors** (1.0.19). These invariants have to hold after every change:
+
+- **`minAppVersion` is `1.11.4`** (manifest.json + versions.json) — the newest Obsidian API the code uses is `SecretStorage` (v1.11.4). The `obsidianmd/no-unsupported-api` ESLint rule is enabled (`eslint.config.mjs`) and reads `minAppVersion`; using an API newer than it is a lint error. If you adopt a newer API, bump `minAppVersion` to the version the rule reports.
+- **No remote `<script>` injection.** Obsidian's bot flags `document.createElement("script")` (with or without `src`) as "dynamic script injection" — a blocking error. D3 is bundled (not CDN); the old `heic2any` CDN loader was removed. Don't bring either back, because the bot blocks the release.
+- **The dead `setImmediate` `<script>` polyfill is neutralised at build time.** `jszip` (via `docx`/`pptxgenjs`) bundles an IE-era `setImmediate` polyfill that does `createElement("script")` (empty, no `src`, dead in Electron). The `neutralizeSetImmediateScriptPolyfill` esbuild plugin (`esbuild.config.mjs`) swaps it to `createElement("span")` **per-occurrence**, only at sites within 60 chars of the polyfill's `onreadystatechange` signature — so a genuine script-with-`src` loader (now or in a future dep) is left intact. Verify with `grep -c 'createElement("script")' main.js`; the count is `0`. If a dependency legitimately creates a script element, the proximity guard protects it, so leave the swap narrow.
+- **Release attestation**: `.github/workflows/release.yml` builds via `npm ci` (needs `.npmrc` `legacy-peer-deps=true`) + `actions/attest-build-provenance`. Tag pushes (no `v` prefix) trigger it.
+- **Disclosed, accepted warnings** (non-blocking): >5 MB bundle (single-file + local ONNX + export suite), `fs`/`child_process` (FFmpeg, desktop-gated), `eval`/`new Function` (bundled-dep polyfills), opt-in newsletter `setInterval`, transitive vuln deps (xlsx/jspdf/dompurify/@xmldom/protobufjs/ws).
+- **Build-artifact-level invariants** (bundle content, version-file sync) are mechanically enforced by `scripts/verify-build.mjs`, run automatically inside `esbuild.config.mjs`'s production path (before the local auto-deploy step, so a failing check blocks deploy) on every `build`/`build:quick`; also available standalone via `npm run verify:build`. See [docs/build-invariants.md](docs/build-invariants.md) for what each check verifies, why, and the commit where it was learned.
+
+<!-- agents-md:kernel-end -->
 
 ## Build Commands
 
@@ -29,11 +174,11 @@ npm run dev
 # Production build (source type-check + tests + bundle)
 npm run build
 
-# Quick production build (source type-check + bundle, skips test types; NOT a push gate)
+# Quick production build (source type-check + bundle, skips test types, so it is not a push gate)
 npm run build:quick
 
 # Type-check source AND tests (tsconfig.json). `build`, `test:all` and `precommit` run it;
-# run `npm run build` (or `npm run typecheck`) before pushing, never `build:quick` alone.
+# run `npm run build` (or `npm run typecheck`) before pushing, not `build:quick` alone.
 npm run typecheck
 
 # Release PRs only, on the owner's go (see Version Management -> Releasing):
@@ -45,6 +190,7 @@ npm run typecheck
 - `tsconfig.build.json` - Source-only config (for production builds)
 
 The build process uses esbuild to bundle `src/main.ts` into `main.js`. Production builds disable sourcemaps; dev builds enable inline sourcemaps.
+
 
 ## Architecture Overview
 
@@ -365,83 +511,6 @@ Repo-wide rules that bind *every* subsystem are in
 | Command picker architecture | Cross-listing, requirement gating, the view-model | Adding or moving a picker leaf |
 | Process view | Read-only projection of what waits for the person (captures, AI hand-backs, held tasks), one adapter per owner, rows open the owner's own window; exists only while a feeding feature is on | Adding a group, an adapter, or a row action |
 
-## Cross-Cutting Invariants
-
-Rules that bind **every** subsystem. Each was learned from a real defect; the subsystem
-doc named alongside carries the incident. Violating one is not a style issue — it is how
-a silent failure gets shipped.
-
-**Models and providers**
-- **Never hardcode a model version.** Use `latest-*` sentinels or the provider's own
-  `*-latest` alias, resolved against the live catalog. Azure is the stated exception and
-  says so explicitly: deployments lag, so its adapters pin concrete defaults
-  (`src/core/azureDefaults.ts`, the only place).
-- **Never test a model's name at a call site.** Family and version rules live in
-  `modelCapabilities.ts`, written as "this generation and later".
-- **`useMainKeyFallback: false` for every specialist provider** with no main-LLM
-  equivalent (Deepgram, Cohere visual, the narration enhancers). Without it the resolver
-  silently hands out the user's main LLM key and the call 401s somewhere confusing.
-  -> [azure-and-llm](docs/features/azure-and-llm.md)
-- **In Azure mode there is no silent fallback to a personal key.** A missing Azure
-  surface raises a clear error; it never quietly borrows another credential.
-- **A misconfigured Azure provider installs `NullLLMService`** — a separate fail-closed
-  class with no network path, not a flag on the real service.
-
-**Opt-in discipline**
-- **A new capability ships default-off and byte-identical when off.** "Whisper stays
-  forever": the existing path stays reachable and unchanged. Prove it with a test that
-  pins the off-path output, not by inspection.
-- **Fail closed on anything unknown** — an unrecognised feature id, capability or
-  provider is disabled, never assumed available.
-
-**Contracts and failure**
-- **Return `Result<T>` from `src/core/result.ts` at service boundaries**, not a
-  hand-rolled `{ success, error? }` bag. Batch operations use `BatchResult<T>`.
-- **A service-boundary export must never reject past its contract** — wrap throws into
-  `Result.err`.
-- **Schemas degrade, they do not hard-fail.** A fixable structural or length problem
-  truncates, pads or coerces; only a genuine structural break errors. An LLM repair
-  retry reproduces the same mistake, so a rejecting schema turns one bad field into a
-  dead generation. -> [presentation](docs/features/presentation.md)
-- **Never `console.log`.** Use `logger.debug/warn/error('Tag', msg)` from
-  `src/utils/logger.ts`; debug and warn are suppressed unless `debugMode` is on.
-
-**Writes and egress**
-- **Every command note-write goes through `applyNoteEdit`** — ESLint-enforced in the
-  command layer, where a direct `editor.setValue` / `replaceRange` / `vault.modify` is a
-  lint error. -> [content-pipeline](docs/features/content-pipeline.md)
-- **Outbound HTTP uses Obsidian's `requestUrl`** (via `abortableRequestUrl` where
-  cancellation matters). Native `fetch` is only for SSE streaming, which `requestUrl`
-  cannot do.
-- **Every Azure egress is paced** through the per-deployment pacer, and the lease is held
-  only for the in-flight request — never across a backoff.
-- **Every write that can touch a user note honours protected folders** (`src/core/protectedPaths.ts`):
-  call `assertWritable` / `assertWritableActive` / `guardActiveNote` before the write, or confine
-  the write to a plugin output root. `tests/protectedWriteSites.test.ts` fails on any unclassified
-  write-API call site, so a new site must be added to its manifest with a class and a reason.
-  -> [vault-tools](docs/features/vault-tools.md)
-- **A user-facing failure says what to do next.** Return a stable code and add it to
-  `GUIDANCE_CODES` (`src/core/friendlyErrors.ts`); the compiler then requires its two-sentence
-  English guidance. Never show a raw code or exception text. -> [vault-tools](docs/features/vault-tools.md)
-
-**Rendering and caching**
-- **New slide CSS must have its CSSOM *longhands* allowlisted** in
-  `presentationSanitizePolicy.ts`. A shorthand in the allowlist is dead: the sanitizer
-  enumerates longhands, which is how `gap` passed unit tests and was stripped in the real
-  browser. Verify in a real render, not happy-dom.
-  -> [presentation](docs/features/presentation.md)
-- **A cached stable prefix must be byte-stable across calls.** No timestamps, ids or
-  counters before the cache marker; volatile content strictly after it.
-- **A fingerprint's inputs are its contract.** Salting one (prompt version, preprocessor
-  version) invalidates every cache keyed on it — branch by mode rather than bumping a
-  shared version.
-
-**Obsidian platform**
-- **No remote `<script>` injection, ever** — the review bot treats it as blocking. See
-  [Obsidian community-review compliance](#obsidian-community-review-compliance).
-- **Feature-gated surfaces check `isFeatureEnabled(settings, id)`** — commands, views,
-  settings sections, picker leaves, chat modes and background services alike.
-
 ## Important Implementation Patterns
 
 ### Modal Naming Convention
@@ -465,7 +534,7 @@ Keep this structure for every new prompt so prompts stay consistent across provi
 
 ### Tag Sanitization Pipeline
 
-Always sanitize LLM outputs:
+Sanitize every LLM output, since models return malformed tags:
 1. Extract tags from response (handle JSON, markdown, plain text)
 2. Apply `formatTags()` to strip malformed prefixes
 3. Normalize to kebab-case
@@ -488,7 +557,7 @@ Read frontmatter through `metadataCache`. Commands write through `applyNoteEdit`
 ### RAG Integration Patterns
 
 **Semantic Search Enablement**:
-- Always check `plugin.settings.enableSemanticSearch` before RAG operations
+- Check `plugin.settings.enableSemanticSearch` before RAG operations, so a disabled feature does no work
 - Verify `plugin.vectorStore` exists before calling RAG methods
 - Provide graceful fallback if RAG unavailable
 
@@ -497,77 +566,18 @@ Read frontmatter through `metadataCache`. Commands write through `applyNoteEdit`
 2. `plugin.settings.providerSettings[provider]?.apiKey` (provider-specific key)
 3. `plugin.settings.cloudApiKey` (main LLM API key)
 
+
 ## Testing Approach
 
-**Automated Tests**:
 ```bash
 npm test              # Run Vitest unit tests
 npm run test:watch    # Watch mode
 npm run test:coverage # With coverage report
 npm run test:auto     # Run automated integration tests (no Obsidian required)
+npm run precommit     # lint + full test suite
 ```
 
-**Automated Integration Tests** (`scripts/automated-tests.js`, run by `npm run test:auto`):
-- TypeScript compilation verification
-- i18n completeness (every `Translations` key implemented in `en.ts` — English is the only locale since zh-cn was retired 2026-06)
-- Template syntax validation (Bases `filters:` syntax)
-- Filter injection logic (folder filtering for dashboards)
-- Sanitization pipeline verification
-- Settings defaults validation
-- Command registration checks
-- Import/export consistency
-
-**Manual Testing**:
-1. Build plugin: `npm run build`
-2. Copy `main.js`, `manifest.json`, `styles.css` to Obsidian plugin folder:
-   - **Deploy path**: `C:\obsidian\<vault-name>\.obsidian\plugins/ai-organiser/`
-3. Reload Obsidian (Ctrl/Cmd+R or restart)
-4. Test with various LLM providers and features
-
-See `docs/usertest.md` for manual testing checklist.
-
-## Deployment Verification
-
-**Local dev auto-deploy**: `esbuild.config.mjs` copies `main.js`/`manifest.json`/`styles.css` to the vault plugin folder(s) listed in the gitignored `deploy.local.json` (or `AIORG_DEPLOY_TARGETS`, `;`-separated) after every build (`npm run dev`/`build:quick`/`build`). Each target is parent-guarded (skipped silently on machines/CI without that path). The manual steps below remain a fallback / for other machines. **Auto-deploy is skipped in a linked git worktree (fail closed if git cannot be read; set `AIORG_DEPLOY_FROM_WORKTREE=1` for a deliberate test deploy; `scripts/deployGuard.mjs`). **Users are not served from this step** — they get releases from the community store (see Version Management → Releasing).
-
-**Always verify deployment after building.** Stale builds in the Obsidian vault cause confusion when changes appear not to work.
-
-### Deploy Path
-```
-C:\obsidian\<vault-name>\.obsidian\plugins/ai-organiser/
-```
-
-### Required Files to Deploy
-After `npm run build`, copy these files to the deploy path:
-- `main.js` (required)
-- `manifest.json` (required)
-- `styles.css` (required)
-
-### Verification Steps
-After every build, verify the deployed files are current:
-
-```bash
-# Check repo build timestamp
-ls -la main.js
-
-# Check deployed file timestamp
-ls -la "<vault>/.obsidian/plugins/ai-organiser/main.js"
-
-# Deploy if timestamps don't match
-cp main.js manifest.json styles.css "<vault>/.obsidian/plugins/ai-organiser/"
-```
-
-### Common Issue: Stale Builds
-If changes don't appear after Obsidian restart:
-1. Compare timestamps between repo and vault
-2. Check file sizes match
-3. Re-deploy all three files
-4. Restart Obsidian completely (not just reload)
-
-### Quick Deploy Command
-```bash
-npm run build && cp main.js manifest.json styles.css "<vault>/.obsidian/plugins/ai-organiser/"
-```
+What `test:auto` covers and the manual steps are in [docs/features/build-and-deploy.md](docs/features/build-and-deploy.md).
 
 ## Code Organization Principles
 
@@ -615,207 +625,33 @@ plugin.addCommand({
 - **Feature gating**: `src/core/features.ts` + `src/services/featureService.ts` — `isFeatureEnabled()` is the SSOT
 - **Subsystem depth**: [`docs/features/`](docs/features/) — read the relevant file before changing a subsystem
 
-## Git Remotes
-
-This repo pushes to one remote:
-- `origin` → Lbstrydom/ai-organiser (public)
-
-Work on a branch and land it through a pull request to `main` (CI and the version guard run on PRs); do not push to `main` directly.
-
-## Version Management
-
-Version is stored in three places (must stay in sync):
-- `package.json` → `version`
-- `manifest.json` → `version`
-- `versions.json` → add new entry
-
-`npm version <x.y.z> --no-git-tag-version` bumps all three (it runs `version-bump.mjs` for `manifest.json` / `versions.json`); release PRs only. `npm run version` alone syncs only `manifest.json` / `versions.json` to `package.json`.
-
-### Releasing (community store)
-
-The plugin is distributed through the Obsidian community store, which reads `manifest.json` and installs the GitHub release for that version. There is no mobile/OneDrive copy step — phones and tablets update through the store like everyone else. To release:
-
-1. `npm version <x.y.z> --no-git-tag-version` (runs `version-bump.mjs`; updates `package.json`, `manifest.json`, `versions.json`), commit via PR to `main`.
-2. Tag the merge commit **without a `v` prefix** and push it: `git tag x.y.z && git push origin x.y.z`.
-3. `.github/workflows/release.yml` (`npm ci` → `build:quick` → provenance attestation) publishes `main.js`, `manifest.json`, `styles.css` on the release. The store picks it up from there; merging to `main` alone ships nothing to users.
-
-**Merging is not releasing — releases are batched, and only the owner decides.** Obsidian offers users an update only when a GitHub release carries a higher `manifest.json` version, and `release.yml` runs only on a pushed version tag. Community users must not be updated every few minutes, so:
-- Branches, PRs, CI and merges to `main` are ordinary work and reach no user.
-- **No PR or agent session may bump `manifest.json`, `versions.json` or the `package.json` version, or create or push a tag.** A PR that touches those outside a release PR is sent back.
-- **CI enforces it.** `.github/workflows/version-guard.yml` runs `scripts/check-version-bump.mjs` on every pull request and fails one that changes the release version in `manifest.json`, `versions.json`, `package.json` or `package-lock.json`, unless the PR carries the **`release` label**. The label is the marker (not a branch name): on a public repo only maintainers can apply a label, so an outside PR cannot exempt itself. The owner adds the label to the release PR; the check re-runs when it is added.
-- A release is one release PR (version bump plus changelog) and one tag, made only on the owner's explicit go. Propose one when a meaningful batch has landed, no more than about weekly, with a three-line changelog.
-
-## ESLint (Obsidian Review Bot Compliance)
-
-**Config**: `eslint.config.mjs` using `eslint-plugin-obsidianmd` with `recommendedWithLocalesEn` — matches the exact config the Obsidian review bot runs on PR submissions.
-
-**Full bot rules reference**: [docs/obsidian-review-bot.md](docs/obsidian-review-bot.md)
-
-Run `npm run lint` before submitting PRs. Key rules:
-- `sentence-case` + `sentence-case-locale-module` — ALL UI strings and i18n values must be sentence case
-- `no-static-styles-assignment` — use CSS classes, not `element.style.*`
-- `no-tfile-tfolder-cast` — use `instanceof TFile` checks, not `as TFile`
-- `prefer-file-manager-trash-file` — use `fileManager.trashFile()`, not `vault.delete()`
-- `no-explicit-any` — use `unknown` + type guards (bot rejects eslint-disable for this rule)
-- `no-misused-promises` / `no-floating-promises` — all promises awaited, caught, or voided
-- `import/no-nodejs-modules` — use `desktopRequire()` helper (bot rejects eslint-disable)
-
-The precommit script runs lint + full test suite: `npm run precommit`.
-
-## Obsidian community-review compliance
-
-The plugin is GPL-3.0 and passes the community review bot's automated scan with **zero blocking errors** (1.0.19). Invariants future changes MUST preserve:
-
-- **`minAppVersion` is `1.11.4`** (manifest.json + versions.json) — the newest Obsidian API the code uses is `SecretStorage` (v1.11.4). The `obsidianmd/no-unsupported-api` ESLint rule is enabled (`eslint.config.mjs`) and reads `minAppVersion`; using an API newer than it is a lint error. If you adopt a newer API, bump `minAppVersion` to the version the rule reports.
-- **No remote `<script>` injection.** Obsidian's bot flags `document.createElement("script")` (with or without `src`) as "dynamic script injection" — a blocking error. D3 is bundled (not CDN); the old `heic2any` CDN loader was removed. Don't reintroduce either.
-- **The dead `setImmediate` `<script>` polyfill is neutralised at build time.** `jszip` (via `docx`/`pptxgenjs`) bundles an IE-era `setImmediate` polyfill that does `createElement("script")` (empty, no `src`, dead in Electron). The `neutralizeSetImmediateScriptPolyfill` esbuild plugin (`esbuild.config.mjs`) swaps it to `createElement("span")` **per-occurrence**, only at sites within 60 chars of the polyfill's `onreadystatechange` signature — so a genuine script-with-`src` loader (now or in a future dep) is left intact. Verify with `grep -c 'createElement("script")' main.js` → must be `0`. If you add a dep that legitimately creates a script element, the proximity guard protects it; don't broaden the swap.
-- **Release attestation**: `.github/workflows/release.yml` builds via `npm ci` (needs `.npmrc` `legacy-peer-deps=true`) + `actions/attest-build-provenance`. Tag pushes (no `v` prefix) trigger it.
-- **Disclosed, accepted warnings** (non-blocking): >5 MB bundle (single-file + local ONNX + export suite), `fs`/`child_process` (FFmpeg, desktop-gated), `eval`/`new Function` (bundled-dep polyfills), opt-in newsletter `setInterval`, transitive vuln deps (xlsx/jspdf/dompurify/@xmldom/protobufjs/ws).
-- **Build-artifact-level invariants** (bundle content, version-file sync) are mechanically enforced by `scripts/verify-build.mjs`, run automatically inside `esbuild.config.mjs`'s production path (before the local auto-deploy step, so a failing check blocks deploy) on every `build`/`build:quick`; also available standalone via `npm run verify:build`. See [docs/build-invariants.md](docs/build-invariants.md) for what each check verifies, why, and the commit where it was learned.
-
-## Obsidian API Quirks
-
-Subtle Obsidian-API behaviours that the review bot and TypeScript do NOT catch. Follow these conventions to avoid regressions.
-
-### `ButtonComponent.setIcon()` clobbers button text
-
-Both `setIcon(name)` and `setButtonText(text)` overwrite the button's inner DOM — the one called LAST wins. Chaining `.setButtonText('Import file').setIcon('file-up')` produces an icon-only button with no visible label.
-
-**Convention: call `setIcon()` BEFORE `setButtonText()`.** Text wins and is visible; the icon is lost, but text is the critical discoverability signal — an icon-only button is useless for first-time users who can't hover to see a tooltip.
-
-```typescript
-// ❌ Wrong — renders icon-only, empty label
-new ButtonComponent(el)
-    .setButtonText(t.importFile)
-    .setIcon('file-up')
-    .setCta();
-
-// ✅ Right — text visible, icon sacrificed
-new ButtonComponent(el)
-    .setIcon('file-up')
-    .setButtonText(t.importFile)
-    .setCta();
-```
-
-If you genuinely need an icon + text in one button, skip the chain and build the DOM:
-```typescript
-const btn = new ButtonComponent(el).setButtonText(text);
-const iconEl = btn.buttonEl.createSpan();
-setIcon(iconEl, 'file-up');
-btn.buttonEl.prepend(iconEl);
-```
-
-Caught via persona round 5: Kindle Sync modal rendered two empty-label buttons ("" + "" instead of "Import file" + "Sync from amazon"). Six buttons across four files were affected (KindleSyncModal, KindleLoginModal, SemanticSearchSettingsSection, BasesSettingsSection).
-
-## File Format Conventions
-
-This plugin generates `.canvas`, `.base`, and `.md` files. All implementations align with official Obsidian conventions. See [docs/format-specs.md](docs/format-specs.md) for the full audited compliance checklist.
-
-### Authoritative Specs
-
-- **JSON Canvas 1.0**: https://jsoncanvas.org/spec/1.0/
-- **Obsidian Agent Skills** (kepano): https://github.com/kepano/obsidian-skills
-- **Agent Skills Spec**: https://agentskills.io/specification
-
-### For AI Agents
-
-Install the official Obsidian Agent Skills for format reference when working with Obsidian vault files:
-```
-/plugin marketplace add kepano/obsidian-skills
-```
-
-### Key Convention Rules
-
-- **Canvas IDs**: 16-char lowercase hex via `crypto.getRandomValues` with base36 fallback (see `canvasUtils.ts`)
-- **Canvas colors**: Preset strings `'1'`-`'6'`, never hex colors
-- **Canvas spacing**: `NODE_GAP` 60px (spec range 50-100), `GROUP_PADDING` 40px (spec range 20-50)
-- **Bases filters**: Always use `filters:` (plural), `file.inFolder()`, `and:`/`or:` operators
-- **Markdown**: Standard Obsidian Flavored Markdown (OFM) syntax only
-
----
-
-## UI/UX Design Principles
-
-Apply consistently across all UI: settings, modals, sidebars, command palettes.
-
-### Gestalt Principles
-
-- **Proximity**: Group related items (settings under parent features, commands by workflow)
-- **Similarity**: Consistent styling (icons, headers, spacing) for similar elements
-- **Common Region**: Visual containers (header levels, borders) to group related items
-- **Continuity**: Logical flow — setup -> core -> advanced -> preferences
-
-### Organize by user mental model, not implementation
-
-Settings run setup -> core -> advanced -> preferences -> config; the command picker is
-anchored on the workflow stage the user is in, not on the code that implements it. The
-concrete group-by-group map, the collapsible mechanics and the picker's construction
-live in [platform](docs/features/platform.md#settings-ui-map).
-
-**Modal sections**: inputs first -> options -> actions last.
-
-### Visual Hierarchy
-
-- `<details>/<summary>` for collapsible top-level containers
-- `h1` + icon for main sections (`createSectionHeader(title, icon, 1)`), hidden inside collapsibles via CSS
-- `h2` + icon for subsections; plain `h4` for group labels
-- **Icons**: every section and command needs a contextual Lucide icon; `sparkles` for AI actions
-- **Buttons**: primary = `mod-cta`, destructive = `mod-warning`
-
-### Async Rendering
-
-Await async `display()` methods so section order is deterministic:
-
-```typescript
-await this.summarizationSection.display();  // Correct
-```
-
-### Modal UX
-
-- **Dependency-first**: Documents -> Dictionary -> Audio (extract terms before transcription)
-- **Inline controls**: place actions next to the items they affect (Gestalt proximity)
-- **Progressive disclosure**: collapse advanced options
 
 ## Known Constraints
 
 - Obsidian API externals must match platform version (defined in `esbuild.config.mjs`)
 - TypeScript compilation is strict mode with ES2020 target
-- D3.js is **bundled** as submodules (`d3-selection`/`d3-force`/`d3-drag`/`d3-zoom`) for the tag-network view — **never** CDN-loaded. Obsidian's review bot blocks remote `<script>` injection; do NOT reintroduce a CDN `<script>` loader (or a `heic2any`-style runtime script fetch). See "Obsidian community-review compliance".
+- D3.js is **bundled** as submodules (`d3-selection`/`d3-force`/`d3-drag`/`d3-zoom`) for the tag-network view — not CDN-loaded. Obsidian's review bot blocks remote `<script>` injection, so don't reintroduce a CDN `<script>` loader (or a `heic2any`-style runtime script fetch). See "Obsidian community-review compliance".
 - Interface language change requires Obsidian restart (output languages do not)
 - Tag formatting preserves `/` for nested tags but converts other special chars to hyphens
 - Claude/Anthropic has no embeddings API (use Voyage AI instead)
 - URL detection may include trailing punctuation (e.g., `https://example.com.` includes the period) - documented limitation in tests
 
-## CSS Conventions
 
-- Use `ai-organiser-*` prefix for all CSS classes
-- Modal styles in `styles.css`
-- Settings section styles follow Obsidian conventions
+## Obsidian Conventions
 
-## Mobile Considerations
+The full conventions are in [docs/features/obsidian-conventions.md](docs/features/obsidian-conventions.md):
+Obsidian API quirks, file-format rules (`.canvas`, `.base`, `.md`), UI/UX design principles,
+CSS conventions and mobile considerations. Read it before changing UI, a settings section, a
+modal, or a generated file format. The tripwires that an agent would otherwise hit unprompted sit above the kernel marker, under [Cross-Cutting Invariants](#cross-cutting-invariants).
 
-Use `Platform.isMobile` from Obsidian API to detect mobile environment:
 
-```typescript
-import { Platform } from 'obsidian';
+## Build, Test and Deploy Detail
 
-if (Platform.isMobile) {
-    // Mobile-specific behavior
-}
-```
-
-Key mobile constraints:
-- `localhost` URLs fail (points to phone, not desktop)
-- Limited RAM (~2-6GB shared)
-- Vault-only file access (no external files)
-- Touch interaction (sidebars are awkward)
-- Battery drain from background operations
-
-Mobile settings section in plugin settings provides:
-- Tri-state provider mode (auto/cloud-only/custom)
-- Fallback provider selection
-- Index size limits and read-only mode
-- Custom endpoint for home servers
+Integration-test coverage, the manual test steps, the deploy path and the stale-build
+checklist are in [docs/features/build-and-deploy.md](docs/features/build-and-deploy.md).
+The two rules to know up front: run `npm run build` (not `build:quick`) before pushing, and
+local auto-deploy is skipped in a linked git worktree. Users are served only by community-store
+releases, never by a local deploy.
 
 ## Documentation
 
