@@ -92,7 +92,9 @@ describe('names and notes', () => {
     it('drops the date prefix and unsafe characters', () => {
         expect(displayTitle(rec.title)).toBe('Work Coordination: 2027 Presentation and Project Setbacks');
         expect(fileTitle(rec.title)).toBe('Work Coordination - 2027 Presentation and Project Setbacks');
-        expect(fileTitle('a/b\\c*d?e"f<g>h|i#j^k[l]m')).toBe('abcdefghijklm');
+        expect(fileTitle('a/b\\c*d?e"f<g>h|i#j^k[l]m')).toBe('abcdefghijk(l)m');
+        expect(displayTitle('`$= dv.page("x")` and [[link]] <b>')).toBe('$= dv.page("x") and ((link)) b');
+        expect(renderNote({ id: 'f_s_aaaaaaaa', title: '`$= dv.x` hi', recorded: '2026-12-02', duration: '1m' }, ['[00:01 - 00:02] A: x'])).not.toContain('`');
         expect(fileTitle('???')).toBe('Plaud meeting');
         expect(displayTitle('<!-- aio:capture --> hi')).not.toContain('<');
     });

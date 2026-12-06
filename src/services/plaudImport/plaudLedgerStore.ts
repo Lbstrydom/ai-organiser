@@ -27,6 +27,8 @@ export class PlaudLedgerStore implements PlaudLedgerPort {
     private ledger: PlaudLedger = emptyLedger();
     private loaded = false;
     private corrupt: string | null = null;
+    /** What this store last read or wrote, to notice a record that changed underneath it (sync, an edit) */
+    private basis = JSON.stringify(emptyLedger());
 
     constructor(private readonly plugin: Plugin) {}
 
@@ -55,6 +57,7 @@ export class PlaudLedgerStore implements PlaudLedgerPort {
         if (decoded.status === 'corrupt') return this.fail(decoded.reason);
         this.corrupt = null;
         this.ledger = decoded.ledger;
+        this.basis = JSON.stringify(decoded.ledger);
         this.loaded = true;
         return ok(this.get());
     }
@@ -69,18 +72,42 @@ export class PlaudLedgerStore implements PlaudLedgerPort {
     async save(next: PlaudLedger): Promise<Result<void>> {
         if (!this.loaded) return err(this.corrupt !== null ? 'plaud-ledger-corrupt' : 'plaud-ledger-unsaved');
         try {
+            let conflict: PlaudLedger | 'corrupt' | null = null;
             const written = await updatePluginData<boolean>(this.plugin, (data) => {
                 // The data file as it is NOW (inside the serialized write): one that is not an object is not overwritten.
                 if (typeof data !== 'object' || data === null || Array.isArray(data)) return { changed: false, value: false };
+                // The record as it is NOW: an unreadable one is never overwritten, and one that changed since this store read it
+                // (another computer's import arrived by sync) is not replaced by a decision made on the older copy.
+                const current = decodeLedger(data[PLAUD_LEDGER_DATA_KEY]);
+                if (current.status === 'corrupt') {
+                    conflict = 'corrupt';
+                    return { changed: false, value: false };
+                }
+                if (JSON.stringify(current.ledger) !== this.basis) {
+                    conflict = current.ledger;
+                    return { changed: false, value: false };
+                }
                 data[PLAUD_LEDGER_DATA_KEY] = next;
                 return { changed: true, value: true };
             });
+            if (conflict === 'corrupt') {
+                this.corrupt = 'the stored record changed and cannot be read';
+                this.loaded = false;
+                return err('plaud-ledger-corrupt');
+            }
+            if (conflict !== null) {
+                // Take the newer record in, so the next attempt starts from it.
+                this.ledger = conflict;
+                this.basis = JSON.stringify(conflict);
+                return err('plaud-ledger-conflict');
+            }
             if (written !== true) return err('plaud-ledger-unsaved');
         } catch (e) {
             logger.error('PlaudImport', 'Could not save the import record', e);
             return err('plaud-ledger-unsaved');
         }
         this.ledger = cloneLedger(next);
+        this.basis = JSON.stringify(this.ledger);
         return ok(undefined);
     }
 
@@ -102,6 +129,7 @@ export class PlaudLedgerStore implements PlaudLedgerPort {
         }
         this.corrupt = null;
         this.ledger = emptyLedger();
+        this.basis = JSON.stringify(this.ledger);
         this.loaded = true;
         return ok(undefined);
     }

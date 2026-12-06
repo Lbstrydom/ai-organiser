@@ -279,3 +279,103 @@ describe('crash injection at every durable step', () => {
         expect(rig.store.ledger.entries[REC_A.id].state).toBe('linked');
     });
 });
+
+describe('recovery is cautious about what it cannot see', () => {
+    const pendingLink = (phase: 'intent' | 'sidecar-created' | 'note-edited') => ({
+        kind: 'link' as const, phase, notePath: NOTE, sidecar: SIDECAR, sidecarHash: sha256(importedText(REC_A)), at: 'x', title: REC_A.title, recorded: REC_A.recorded, duration: REC_A.duration,
+    });
+
+    it('never trashes the transcript file when the note cannot be read', async () => {
+        rig.store.ledger.pending[REC_A.id] = pendingLink('note-edited');
+        rig.vault.files.set(SIDECAR, importedText(REC_A));
+        rig.vault.unreadable.add(NOTE);
+        await svc.recover();
+        expect(rig.vault.trashed).toEqual([]);
+        expect(rig.store.ledger.pending[REC_A.id]).toBeDefined();
+        expect(rig.store.ledger.pending[REC_A.id].ambiguous).toBeUndefined();
+        // Once the note can be read again the link is found and recorded.
+        rig.vault.unreadable.clear();
+        const planned = planLink(NOTE_TEXT, REC_A, SIDECAR, 'x');
+        if (!planned.ok) throw new Error('plan');
+        rig.vault.files.set(NOTE, planned.value.text);
+        await svc.recover();
+        expect(rig.store.ledger.entries[REC_A.id].state).toBe('linked');
+    });
+
+    it('never trashes it after the note edit was committed, even when the note no longer shows the link', async () => {
+        rig.store.ledger.pending[REC_A.id] = pendingLink('note-edited');
+        rig.vault.files.set(SIDECAR, importedText(REC_A));
+        await svc.recover();
+        expect(rig.vault.trashed).toEqual([]);
+        expect(rig.store.ledger.pending[REC_A.id].ambiguous).toBe(true);
+    });
+
+    it('keeps the intent, marked for the person, when the file cannot be trashed', async () => {
+        rig.store.ledger.pending[REC_A.id] = pendingLink('sidecar-created');
+        rig.vault.files.set(SIDECAR, importedText(REC_A));
+        rig.vault.cannotTrash.add(SIDECAR);
+        await svc.recover();
+        expect(rig.vault.files.has(SIDECAR)).toBe(true);
+        expect(rig.store.ledger.pending[REC_A.id].ambiguous).toBe(true);
+    });
+
+    it('a refused rollback after a declined review keeps the intent', async () => {
+        rig.vault.review = 'reject';
+        rig.vault.cannotTrash.add(SIDECAR);
+        expect(await svc.linkOne(REC_A, NOTE)).toEqual({ ok: false, error: 'rejected' });
+        expect(rig.vault.files.has(SIDECAR)).toBe(true);
+        expect(rig.store.ledger.pending[REC_A.id].ambiguous).toBe(true);
+    });
+
+    it('does nothing on a computer that does not own the import', async () => {
+        rig.store.ledger.pending[REC_A.id] = pendingLink('sidecar-created');
+        rig.vault.files.set(SIDECAR, importedText(REC_A));
+        rig.store.ledger.entries[REC_B.id] = { state: 'declined', at: 'x', title: REC_B.title, recorded: REC_B.recorded, duration: REC_B.duration };
+        rig.settings.owns = false;
+        const before = JSON.stringify(rig.store.ledger);
+        const saves = rig.store.saves;
+        expect(await svc.recover()).toEqual({ ok: false, error: 'plaud-other-device' });
+        expect(await svc.restore(REC_B.id)).toEqual({ ok: false, error: 'plaud-other-device' });
+        expect(await svc.resolvePending(REC_A.id, 'forget')).toEqual({ ok: false, error: 'plaud-other-device' });
+        expect(JSON.stringify(rig.store.ledger)).toBe(before);
+        expect(rig.store.saves).toBe(saves);
+        expect(rig.vault.trashed).toEqual([]);
+    });
+});
+
+describe('reconciliation judges every candidate on what it says now', () => {
+    const linkedNote = (): string => {
+        const planned = planLink(NOTE_TEXT, REC_A, SIDECAR, 'x');
+        if (!planned.ok) throw new Error('plan');
+        return planned.value.text;
+    };
+
+    it('finds the valid note when the first sibling has a damaged block', async () => {
+        rig.vault.files.set('0 Inbox/A.md', `---\nplaud-id: ${REC_A.id}\n---\n\n<!-- aio:plaud -->\n<!-- aio:plaud -->\n`);
+        rig.vault.files.set('0 Inbox/B.md', linkedNote());
+        rig.vault.files.set(SIDECAR, importedText(REC_A));
+        const l = await svc.listNew();
+        expect(l.ok && l.value.duplicates).toEqual([REC_A.id]);
+        expect(rig.store.ledger.entries[REC_A.id]).toMatchObject({ state: 'linked', path: '0 Inbox/B.md' });
+    });
+
+    it('does not count a note whose id changed after it was found, and does not stop on an unreadable sibling', async () => {
+        rig.vault.files.set('0 Inbox/A.md', `---\nplaud-id: ${REC_A.id}\n---\n\nbody\n`);
+        rig.vault.files.set('0 Inbox/B.md', `---\nplaud-id: ${REC_A.id}\n---\n\nbody\n`);
+        const original = rig.vault.notesWithPlaudId.bind(rig.vault);
+        rig.vault.notesWithPlaudId = () => original();
+        rig.vault.files.set('0 Inbox/A.md', '---\nplaud-id: f_s_zzzzzzzz\n---\n\nbody\n');
+        rig.vault.unreadable.add('0 Inbox/A.md');
+        await svc.listNew();
+        expect(rig.store.ledger.entries[REC_A.id]).toMatchObject({ state: 'imported', path: '0 Inbox/B.md' });
+        // Only the note that really carries the id counts.
+        rig.vault.unreadable.clear();
+        const rig2 = makeRig();
+        rig2.cli.recordings = [REC_A];
+        rig2.vault.files.set('0 Inbox/C.md', '---\nplaud-id: f_s_other_note\n---\n\nbody\n');
+        const stale = rig2.vault.notesWithPlaudId.bind(rig2.vault);
+        rig2.vault.notesWithPlaudId = () => [...stale(), { path: '0 Inbox/C.md', plaudId: REC_A.id }];
+        await new PlaudService(rig2.env).listNew();
+        expect(rig2.store.ledger.entries[REC_A.id]).toBeUndefined();
+    });
+});

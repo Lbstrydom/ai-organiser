@@ -98,7 +98,16 @@ export function cliErrorOf(text: string): CliError | null {
 
 /** A recording title safe to show as a heading: no control characters, no markup that could open structure. */
 export function displayTitle(title: string): string {
-    const cleaned = title.replace(CONTROL, ' ').replace(/[<>]/g, '').replace(/^\d{2}-\d{2}\s+/, '').replace(/\s+/g, ' ').trim();
+    // External text that becomes a heading or a link label: no inline code (so no inline script), no markup that opens a tag, a comment
+    // or a link, and square brackets become round ones. The same policy the transcript lines meet, applied to the title.
+    const cleaned = title
+        .replace(CONTROL, ' ')
+        .replace(/[<>`]/g, '')
+        .replace(/\[/g, '(')
+        .replace(/\]/g, ')')
+        .replace(/^\d{2}-\d{2}\s+/, '')
+        .replace(/\s+/g, ' ')
+        .trim();
     return cleaned === '' ? 'Plaud meeting' : cleaned;
 }
 

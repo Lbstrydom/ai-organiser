@@ -20,8 +20,8 @@ export interface PlaudNoteRef {
 /** The slice of the vault the service needs. Tests fake it. */
 export interface PlaudVaultPort {
     exists(path: string): Promise<boolean>;
-    /** The note's text, or null when it is not there or cannot be read */
-    readText(path: string): Promise<string | null>;
+    /** The note's text; `ok(null)` only when it is confirmed not there; an error when it exists but cannot be read */
+    readText(path: string): Promise<Result<string | null>>;
     isProtected(path: string): boolean;
     /** Create the folder and any missing parents (each guarded) */
     ensureFolder(folder: string): Promise<Result<void>>;
@@ -50,11 +50,12 @@ export function createPlaudVaultPort(plugin: AIOrganiserPlugin): PlaudVaultPort 
         },
         async readText(path) {
             const f = app.vault.getAbstractFileByPath(path);
-            if (!(f instanceof TFile)) return null;
+            if (f === null) return ok(null);
+            if (!(f instanceof TFile)) return err('plaud-note-unreadable');
             try {
-                return await app.vault.read(f);
+                return ok(await app.vault.read(f));
             } catch {
-                return null;
+                return err('plaud-note-unreadable');
             }
         },
         isProtected(path) {

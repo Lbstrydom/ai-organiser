@@ -255,6 +255,7 @@ export const GUIDANCE_CODES = [
     'plaud-transcript-empty',
     'plaud-ledger-corrupt',
     'plaud-ledger-unsaved',
+    'plaud-ledger-conflict',
     'plaud-folder-invalid',
     'plaud-folder-protected',
     'plaud-note-protected',

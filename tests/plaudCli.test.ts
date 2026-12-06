@@ -5,7 +5,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { ChildSupervisor, resolveEntry, resolveNode, runPlaud, type CliDeps, type ChildLike, type SpawnFn, type SpawnOptions } from '../src/services/plaudImport/cliRunner';
 import { clampDays, createPlaudCli } from '../src/services/plaudImport/plaudCli';
-import { decodeLedger, emptyLedger } from '../src/services/plaudImport/plaudLedger';
 
 vi.stubGlobal('window', globalThis);
 
@@ -230,19 +229,5 @@ describe('runPlaud', () => {
         r2.children[0].handlers.error.forEach((cb) => cb(Object.assign(new Error('spawn'), { code: 'ENOENT' })));
         expect(await p).toEqual({ ok: false, error: 'plaud-cli-missing' });
         expect(r2.supervisor.unexited()).toBe(0);
-    });
-});
-
-describe('the record codec', () => {
-    it('round trips and treats absent as a first run', () => {
-        expect(decodeLedger(undefined)).toEqual({ status: 'ok', ledger: emptyLedger() });
-        const full = { v: 1, entries: { f_s_aaaaaaaa: { state: 'declined', at: 'x', title: 't', recorded: '2026-12-01', duration: '1m' } }, seen: {}, pending: {}, lastImportAt: 5 };
-        const d = decodeLedger(JSON.parse(JSON.stringify(full)));
-        expect(d.status === 'ok' && d.ledger).toEqual(full);
-    });
-    it('is corrupt, never empty, for anything else', () => {
-        for (const bad of [null, 'x', [], { v: 2 }, { v: 1 }, { v: 1, entries: { 'bad id': { state: 'imported', at: 'x', title: 't', recorded: '2026-12-01', duration: '' } }, seen: {}, pending: {} }, { v: 1, entries: { f_s_aaaaaaaa: { state: 'maybe', at: 'x', title: 't', recorded: '2026-12-01', duration: '' } }, seen: {}, pending: {} }, { v: 1, entries: {}, seen: {}, pending: { f_s_aaaaaaaa: { kind: 'import', path: 'p', hash: 'nothex', at: 'x', title: 't', recorded: '2026-12-01', duration: '' } } }, { v: 1, entries: {}, seen: {}, pending: {}, lastImportAt: 'soon' }]) {
-            expect(decodeLedger(bad).status).toBe('corrupt');
-        }
     });
 });

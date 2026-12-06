@@ -36,8 +36,13 @@ export class FakeVault implements PlaudVaultPort {
     async exists(path: string): Promise<boolean> {
         return this.files.has(path);
     }
-    async readText(path: string): Promise<string | null> {
-        return this.files.get(path) ?? null;
+    /** Paths that exist but cannot be read right now */
+    unreadable = new Set<string>();
+    /** Paths that cannot be trashed (a protected folder, a failing disk) */
+    cannotTrash = new Set<string>();
+    async readText(path: string): Promise<Result<string | null>> {
+        if (this.unreadable.has(path)) return err('plaud-note-unreadable');
+        return ok(this.files.get(path) ?? null);
     }
     isProtected(path: string): boolean {
         return this.protectedPrefixes.some((p) => path === p || path.startsWith(`${p}/`));
@@ -56,6 +61,7 @@ export class FakeVault implements PlaudVaultPort {
         return ok(undefined);
     }
     async trashFile(path: string): Promise<Result<void>> {
+        if (this.cannotTrash.has(path)) return err('plaud-folder-protected');
         this.files.delete(path);
         this.trashed.push(path);
         return ok(undefined);

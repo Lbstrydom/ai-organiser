@@ -266,10 +266,19 @@ export class PlaudService {
         return err('plaud-import-failed');
     }
 
-    private async dropPending(id: string): Promise<void> {
+    private async dropPending(id: string): Promise<Result<void>> {
         const l = this.env.ledger.get();
-        if (!l.pending[id]) return;
+        if (!l.pending[id]) return ok(undefined);
         delete l.pending[id];
+        return this.env.ledger.save(l);
+    }
+
+    /** Keep the intent and mark it for the person: the cleanup could not be confirmed. */
+    private async markAmbiguous(id: string): Promise<void> {
+        const l = this.env.ledger.get();
+        const p = l.pending[id];
+        if (!p || p.ambiguous) return;
+        l.pending[id] = { ...p, ambiguous: true };
         await this.env.ledger.save(l);
     }
 
@@ -299,6 +308,8 @@ export class PlaudService {
 
     restore(id: string): Promise<Result<void>> {
         return this.exclusive(async () => {
+            const gate = this.gate();
+            if (!gate.ok) return err(gate.error);
             const ledger = this.env.ledger.get();
             const entry = ledger.entries[id];
             if (!entry || entry.state !== 'declined') return ok(undefined);
@@ -323,8 +334,9 @@ export class PlaudService {
             if (!/\.md$/i.test(path)) return err('plaud-note-unreadable');
             if (this.env.vault.isProtected(path)) return err('plaud-note-protected');
             if (!this.env.inboxFolders().some((f) => isInsideOrEqual(path, normalisePath(f)))) return err('plaud-note-not-in-inbox');
-            const baseline = await this.env.vault.readText(path);
-            if (baseline === null) return err('plaud-note-unreadable');
+            const read = await this.env.vault.readText(path);
+            if (!read.ok || read.value === null) return err('plaud-note-unreadable');
+            const baseline = read.value;
             const eligible = await this.env.linkEligibility(path, baseline);
             if (!eligible.ok) return err(eligible.error);
 
@@ -395,17 +407,36 @@ export class PlaudService {
     }
 
     /** Trash a transcript file this run created, only while its bytes still hash to what was written; clear the intent. */
-    private async rollbackSidecar(id: string, sidecar: string, sidecarHash: string): Promise<void> {
-        const text = await this.env.vault.readText(sidecar);
-        if (text !== null && (await this.env.hashText(text)) === sidecarHash) await this.env.vault.trashFile(sidecar);
-        await this.dropPending(id);
+    private async rollbackSidecar(id: string, sidecar: string, sidecarHash: string): Promise<Result<void>> {
+        const read = await this.env.vault.readText(sidecar);
+        if (!read.ok) {
+            await this.markAmbiguous(id);
+            return err(read.error);
+        }
+        if (read.value !== null) {
+            // Bytes that are not the ones this run wrote belong to the person: kept, and the intent is left for them to settle.
+            if ((await this.env.hashText(read.value)) !== sidecarHash) {
+                await this.markAmbiguous(id);
+                return ok(undefined);
+            }
+            const trashed = await this.env.vault.trashFile(sidecar);
+            if (!trashed.ok) {
+                await this.markAmbiguous(id);
+                return trashed;
+            }
+        }
+        return this.dropPending(id);
     }
 
     // ---- recovery ---------------------------------------------------------------------------------------------------------------
 
     /** Finishes or drops interrupted writes. Run when the plugin starts and before every list. */
     recover(): Promise<Result<void>> {
-        return this.exclusive(async () => this.recoverInner());
+        return this.exclusive(async () => {
+            const gate = this.gate();
+            if (!gate.ok) return err(gate.error);
+            return this.recoverInner();
+        });
     }
 
     private async recoverInner(): Promise<Result<void>> {
@@ -415,33 +446,45 @@ export class PlaudService {
             const ledger = this.env.ledger.get();
             const at = new Date(this.env.now()).toISOString();
             const meta = { title: p.title, recorded: p.recorded, duration: p.duration };
+            const ambiguous = (): void => { ledger.pending[id] = { ...p, ambiguous: true }; };
             if (p.kind === 'import') {
-                const text = await this.env.vault.readText(p.path);
+                const read = await this.env.vault.readText(p.path);
+                // What cannot be read cannot be judged: the intent stays as it is and the next look tries again.
+                if (!read.ok) continue;
+                const text = read.value;
                 if (text === null) {
-                    if (await this.env.vault.exists(p.path)) ledger.pending[id] = { ...p, ambiguous: true };
+                    if (await this.env.vault.exists(p.path)) ambiguous();
                     else delete ledger.pending[id];
                 } else if ((await this.env.hashText(text)) === p.hash || readFrontmatterRecord(text)?.['plaud-id'] === id) {
                     delete ledger.pending[id];
                     delete ledger.seen[id];
                     ledger.entries[id] = { state: 'imported', at, ...meta, path: p.path };
-                } else ledger.pending[id] = { ...p, ambiguous: true };
+                } else ambiguous();
             } else {
-                const noteText = await this.env.vault.readText(p.notePath);
+                const noteRead = await this.env.vault.readText(p.notePath);
+                const sidecarRead = await this.env.vault.readText(p.sidecar);
+                // Neither the note nor the transcript file may be guessed at: an unreadable one leaves the intent untouched.
+                if (!noteRead.ok || !sidecarRead.ok) continue;
+                const noteText = noteRead.value;
                 const block = noteText === null ? null : readPlaudBlock(noteText);
                 const linked = noteText !== null && block?.ok === true && block.value !== null && linkTargetPath(block.value.link) === p.sidecar && readFrontmatterRecord(noteText)?.['plaud-id'] === id;
-                const sidecarText = await this.env.vault.readText(p.sidecar);
+                const sidecarText = sidecarRead.value;
                 if (linked) {
                     delete ledger.pending[id];
                     delete ledger.seen[id];
                     ledger.entries[id] = { state: 'linked', at, ...meta, path: p.notePath, sidecar: p.sidecar };
+                } else if (p.phase === 'note-edited') {
+                    // The note edit was committed: the transcript file is referenced as far as this record knows, so it is never trashed here.
+                    ambiguous();
                 } else if (sidecarText === null) {
-                    if (await this.env.vault.exists(p.sidecar)) ledger.pending[id] = { ...p, ambiguous: true };
+                    if (await this.env.vault.exists(p.sidecar)) ambiguous();
                     else delete ledger.pending[id];
                 } else if ((await this.env.hashText(sidecarText)) === p.sidecarHash) {
-                    // Not linked and the file is ours: roll the half-made link back.
-                    await this.env.vault.trashFile(p.sidecar);
-                    delete ledger.pending[id];
-                } else ledger.pending[id] = { ...p, ambiguous: true };
+                    // Not linked and the file is ours: roll the half-made link back, and forget the intent only once the file is really gone.
+                    const trashed = await this.env.vault.trashFile(p.sidecar);
+                    if (trashed.ok) delete ledger.pending[id];
+                    else ambiguous();
+                } else ambiguous();
             }
             const saved = await this.env.ledger.save(ledger);
             if (!saved.ok) return err(saved.error);
@@ -452,6 +495,8 @@ export class PlaudService {
     /** The person's decision on an interrupted write that could not be settled on its own. */
     resolvePending(id: string, action: PendingAction): Promise<Result<void>> {
         return this.exclusive(async () => {
+            const gate = this.gate();
+            if (!gate.ok) return err(gate.error);
             const ledger = this.env.ledger.get();
             const p = ledger.pending[id];
             if (!p) return ok(undefined);
