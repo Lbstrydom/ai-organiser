@@ -265,6 +265,8 @@ export const GUIDANCE_CODES = [
     'plaud-note-changed',
     'plaud-note-kept-out',
     'plaud-note-swept',
+    'plaud-note-handback',
+    'plaud-note-too-old',
     'plaud-link-needs-capture',
     'plaud-sidecar-in-inbox',
     'plaud-sidecar-kept-out',

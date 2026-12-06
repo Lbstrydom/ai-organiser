@@ -4,12 +4,11 @@
  * executed, followed or trusted beyond being text to show.
  */
 import { Result, ok, err } from '../../core/result';
-import { isPlaudId, PLAUD_TITLE_MAX, type PlaudRecording } from './plaudTypes';
+import { isPlaudId, PLAUD_SEGMENT_LINE, PLAUD_TITLE_MAX, type PlaudRecording } from './plaudTypes';
 
 const ROW = /^ {2}(\S+) {2,}(.+?) {2,}(\d{4}-\d{2}-\d{2}) {2,}(\S+)[ \t]*$/;
 const COUNT = /^Recordings in the last \d+ days?: (\d+)[ \t]*$/;
 const NONE = /^No recordings\b.*$/i;
-const SEGMENT = /^\[\d{1,2}:\d{2}(?::\d{2})? - \d{1,2}:\d{2}(?::\d{2})?\] .+$/;
 /** An owned-block marker, a templater tag or an inline script a note must never take from outside */
 const ACTIVE = /<!--\s*\/?\s*aio[:\s-]|<%|`\$=/i;
 // eslint-disable-next-line no-control-regex
@@ -72,7 +71,7 @@ export function parseTranscript(stdout: string): Result<ParsedTranscript> {
             if (all.slice(i).some((l) => l.trim() !== '')) return err('plaud-output-unreadable');
             break;
         }
-        if (!SEGMENT.test(line) || ACTIVE.test(line)) return err('plaud-output-unreadable');
+        if (!PLAUD_SEGMENT_LINE.test(line) || ACTIVE.test(line)) return err('plaud-output-unreadable');
         segments.push(line);
     }
     if (segments.length === 0) return err('plaud-transcript-empty');

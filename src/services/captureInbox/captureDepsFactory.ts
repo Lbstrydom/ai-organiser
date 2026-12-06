@@ -15,6 +15,7 @@ import { sweepPolicy } from '../inboxSweep/sweepCommit';
 import type { SweepPolicy } from '../inboxSweep/sweepGuard';
 import { isSwept } from '../inboxSweep/sweepLedger';
 import { VisionService } from '../visionService';
+import { plaudImportActive, plaudTranscriptRoots } from '../plaudImport/plaudGate';
 import { TagUtils } from '../../utils/tagUtils';
 import { captureBlocker, captureOutputRoots, readCaptureConfig } from './captureConfig';
 import type { CaptureJournalStore } from './captureJournalStore';
@@ -41,7 +42,7 @@ const skipsHandbacks = (plugin: AIOrganiserPlugin): boolean =>
 export async function previewCaptureInbox(plugin: AIOrganiserPlugin, config: CaptureConfig, policy: SweepPolicy): Promise<Result<{ ready: number; older: number; keptOut: number }>> {
     const vault = createVaultPort(plugin.app);
     const journal = getCaptureController(plugin)?.store.get() ?? emptyJournal();
-    const scan: ScanDeps = { config, policy, journal, isSwept: sweptCheck(plugin), skipHandbacks: () => skipsHandbacks(plugin) };
+    const scan: ScanDeps = { config, policy, journal, isSwept: sweptCheck(plugin), skipHandbacks: () => skipsHandbacks(plugin), transcriptRoots: () => plaudTranscriptRoots(plugin.settings) };
     const next = await scanInbox(vault, scan);
     if (!next.ok) return err(next.error);
     // The rules are shown at work on the older notes too. Only the kept-out paths are used, so no attachment is read.
@@ -68,6 +69,7 @@ export function buildRuntimeDeps(plugin: AIOrganiserPlugin, store: CaptureJourna
         isSwept: sweptAlready,
         protectedFolders: () => plugin.settings.protectedFolders,
         outputRoots,
+        plaudActive: () => plaudImportActive(plugin.settings),
         now,
     };
 
@@ -79,6 +81,8 @@ export function buildRuntimeDeps(plugin: AIOrganiserPlugin, store: CaptureJourna
         vault,
         isSwept: sweptAlready,
         skipHandbacks: () => skipsHandbacks(plugin),
+        transcriptRoots: () => plaudTranscriptRoots(plugin.settings),
+        plaudActive: () => plaudImportActive(plugin.settings),
         isEnabled: () => isFeatureEnabled(plugin.settings, 'capture-inbox'),
         now,
         digitisationEnabled: () => isFeatureEnabled(plugin.settings, 'digitisation'),

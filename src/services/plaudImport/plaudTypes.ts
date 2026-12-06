@@ -40,3 +40,6 @@ export const PLAUD_SEEN_ANCHOR_DAYS = 90;
 export const DAY_MS = 86_400_000;
 
 export const PLAUD_TITLE_MAX = 100;
+
+/** One line of a Plaud transcript as the CLI prints it: `[00:01 - 00:13] Name: text` */
+export const PLAUD_SEGMENT_LINE = /^\[\d{1,2}:\d{2}(?::\d{2})? - \d{1,2}:\d{2}(?::\d{2})?\] .+$/;

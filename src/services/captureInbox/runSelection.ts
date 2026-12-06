@@ -53,6 +53,7 @@ export function outlayOf(capture: ScannedCapture, params: OutlayParams): Outlay 
     const name = capture.id.slice(capture.id.lastIndexOf('/') + 1);
     const audio = capture.attachments.filter((a) => a.kind === 'audio');
     const images = capture.attachments.filter((a) => a.kind === 'image');
+    const transcripts = capture.attachments.filter((a) => a.kind === 'transcript').length;
     const plan = planSources({
         body: capture.text,
         fileName: name,
@@ -63,6 +64,7 @@ export function outlayOf(capture: ScannedCapture, params: OutlayParams): Outlay 
         digitiseImagesWithText: params.digitiseImagesWithText,
         digitisationEnabled: params.digitisationEnabled,
         maxImages: params.maxImages,
+        ...(transcripts > 0 ? { transcriptCount: transcripts } : {}),
     });
     if (plan.skip || !plan.source) return { sends: false, audioBytes: 0, images: 0 };
     return {

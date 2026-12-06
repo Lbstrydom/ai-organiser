@@ -182,6 +182,7 @@ export class CaptureRuntime {
             journal: deps.journal.get(),
             isSwept: (path, text) => deps.isSwept(path, text),
             skipHandbacks: deps.skipHandbacks ? () => deps.skipHandbacks?.() === true : undefined,
+            ...(deps.transcriptRoots ? { transcriptRoots: () => deps.transcriptRoots?.() ?? [] } : {}),
             includeExisting,
         });
     }

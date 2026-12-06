@@ -7,6 +7,7 @@ import { findMarkedBlock } from '../../utils/ownedBlock';
 import { CAPTURE_BLOCK_END, CAPTURE_BLOCK_START, CAPTURE_TASKS_END, CAPTURE_TASKS_START } from './captureTypes';
 import type { CaptureSource, InsertedSpans, SkipReason } from './captureTypes';
 import { ownsTaskRegion } from './enrichmentBlock';
+import { PLAUD_MARKERS } from '../plaudImport/plaudBlock';
 
 const FRONTMATTER = /^---[ \t]*\r?\n(?:[\s\S]*?\r?\n)?(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/;
 /** A run of letters or digits is a word; each Han, Hiragana or Katakana character counts as one (no spaces in those scripts). */
@@ -77,8 +78,15 @@ export function userText(body: string, fileName: string, inserted?: Pick<Inserte
  * The words the user actually wrote, for COUNTING and for prompts only: frontmatter, the plugin block, embeds, links,
  * bare URLs, dates and clock times, and a heading that merely repeats the file name are not text. Never written back to a note.
  */
-export function usableText(body: string, fileName: string): string {
-    return ownText(body, fileName, stripNoise);
+export function usableText(body: string, fileName: string, opts: { plaudBlock?: boolean } = {}): string {
+    // Only a note whose Plaud transcript is validated has its link block taken out: it is the plugin's link, not words the person wrote.
+    const text = opts.plaudBlock === true ? withoutPlaudBlock(body) : body;
+    return ownText(text, fileName, stripNoise);
+}
+
+function withoutPlaudBlock(body: string): string {
+    const found = findMarkedBlock(body, PLAUD_MARKERS);
+    return found.ok && found.value ? body.slice(0, found.value.start) + body.slice(found.value.end) : body;
 }
 
 function ownText(body: string, fileName: string, keep: (line: string) => string): string {
@@ -111,6 +119,8 @@ export interface TextFirstInput {
     /** The existing `digitisation` feature flag */
     digitisationEnabled: boolean;
     maxImages: number;
+    /** Linked Plaud transcripts (only passed when there are some, so a plan without them is what it always was) */
+    transcriptCount?: number;
 }
 
 export interface TextFirstPlan {
@@ -119,20 +129,23 @@ export interface TextFirstPlan {
     transcribeAudio: boolean;
     /** How many images to digitise (already capped) */
     digitiseImages: number;
+    /** Present (true) only when a linked Plaud transcript is read */
+    readTranscripts?: true;
     skip?: SkipReason;
 }
 
 export function planSources(input: TextFirstInput): TextFirstPlan {
-    const words = wordCount(usableText(input.body, input.fileName));
+    const transcripts = input.transcriptCount ?? 0;
+    const words = wordCount(usableText(input.body, input.fileName, transcripts > 0 ? { plaudBlock: true } : {}));
     const hasUsable = words >= Math.max(1, input.minWords);
     const imagesAllowed = input.digitisationEnabled ? Math.min(input.imageCount, Math.max(0, input.maxImages)) : 0;
 
     const transcribeAudio = input.audioCount > 0;
     const digitise = hasUsable && !input.digitiseImagesWithText ? 0 : imagesAllowed;
     // Beside a transcript even a two-word caption is the user's own text and is kept; the word threshold only decides about images.
-    const useNoteText = hasUsable || (transcribeAudio && words > 0);
+    const useNoteText = hasUsable || ((transcribeAudio || transcripts > 0) && words > 0);
 
-    const pieces = [useNoteText, transcribeAudio, digitise > 0].filter(Boolean).length;
+    const pieces = [useNoteText, transcribeAudio, transcripts > 0, digitise > 0].filter(Boolean).length;
     if (pieces === 0) {
         let skip: SkipReason = 'nothing-to-process';
         if (input.imageCount > 0 && !input.digitisationEnabled && input.audioCount === 0) skip = 'digitisation-off';
@@ -143,8 +156,8 @@ export function planSources(input: TextFirstInput): TextFirstPlan {
     let source: CaptureSource;
     if (pieces > 1) source = 'mixed';
     else if (useNoteText) source = 'note-text';
-    else if (transcribeAudio) source = 'transcript';
+    else if (transcribeAudio || transcripts > 0) source = 'transcript';
     else source = 'digitised';
 
-    return { source, useNoteText, transcribeAudio, digitiseImages: digitise };
+    return { source, useNoteText, transcribeAudio, digitiseImages: digitise, ...(transcripts > 0 ? { readTranscripts: true as const } : {}) };
 }

@@ -39,6 +39,7 @@ import { checkDestination, machineTextExclusion, pathExclusion } from './capture
 import { sanitiseTitle, uniquePath } from './titleSanitiser';
 import { readCaptureId, readCaptureStatus, setCaptureStatus } from './frontmatterKey';
 import { userText } from './textFirst';
+import { usesPlaudTranscript } from './transcriptAttachment';
 import { LIST_BOX, spokenTasks, taskTexts } from './spokenTasks';
 import { CAPTURE_STATUS_ACCEPTED, CAPTURE_STATUS_PROCESSED, type CaptureConfig, type CaptureEntry, type CaptureJournal, type CaptureProposal, type InsertedSpans } from './captureTypes';
 
@@ -76,6 +77,8 @@ export interface WriterDeps {
     isSwept(path: string, text: string): Promise<boolean>;
     protectedFolders(): readonly string[];
     outputRoots(): readonly string[];
+    /** Import Plaud meetings is on (omitted: off) */
+    plaudActive?(): boolean;
     now(): number;
 }
 
@@ -140,10 +143,12 @@ async function acceptLocked(deps: WriterDeps, id: string, edits: AcceptEdits, op
     if (!entry) return err('capture-changed');
     // `accept_pending_write` is only ever resumed by startup recovery, never by a second click.
     if (entry.state !== 'awaiting_review' && !(opts.recovering && entry.state === 'accept_pending_write')) return err('capture-changed');
+    // A capture read from a linked Plaud transcript is accepted only while Import Plaud meetings is on: turned off, it is read again without the transcript.
+    if (!opts.recovering && usesPlaudTranscript(entry) && deps.plaudActive?.() !== true) return err('capture-plaud-off');
     const machineText = (edits.machineText ?? entry.text ?? '').slice(0, 60_000);
     const offered = suggestionOf(entry) ?? { title: '', tags: [], folder: null };
     const proposal = edits.proposal ?? offered;
-    const heard = hasMachineText(entry) ? spokenTasks(machineText).map((t) => t.text) : undefined;
+    const heard = hasMachineText(entry) ? spokenTasks(machineText, entry.segmented ? { segmentPrefix: true } : {}).map((t) => t.text) : undefined;
     const tasks = heard === undefined ? undefined : taskTexts(edits.tasks ?? entry.tasks ?? heard);
     const content: BlockContent = { machineText, proposal, source: entry.source ?? 'note-text', tasks };
     const edited = !!entry.edited || machineText !== (entry.text ?? '') || JSON.stringify(proposal) !== JSON.stringify(offered)

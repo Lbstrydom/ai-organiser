@@ -4417,6 +4417,8 @@ export const en: Translations = {
         "plaud-note-changed": { message: "That note changed while you were choosing.", nextStep: "Nothing was linked. Try again." },
         "plaud-note-kept-out": { message: "Your keep-out rules exclude that note.", nextStep: "Nothing was changed. Choose a note that is not kept out." },
         "plaud-note-swept": { message: "The inbox sweep has already read that note.", nextStep: "Choose a note the sweep has not read yet." },
+        "plaud-note-handback": { message: "That note is an AI hand-back.", nextStep: "Review it with Review AI hand-back instead, or choose another note." },
+        "plaud-note-too-old": { message: "That note is older than your capture setup, so the capture inbox skips it.", nextStep: "Choose a newer note, or process existing notes from the capture inbox first." },
         "plaud-link-needs-capture": { message: "Linking a recording needs the capture inbox.", nextStep: "Turn on the capture inbox and finish its setup, then try again. Without it the tasks from the meeting would not reach your sweep." },
         "plaud-sidecar-in-inbox": { message: "The transcript folder is inside an inbox folder.", nextStep: "Move the transcript output folder out of your inbox folders, then try again." },
         "plaud-sidecar-kept-out": { message: "Your keep-out rules exclude the transcript folder.", nextStep: "Nothing was changed. Change the transcript output folder or the keep-out rules." },
