@@ -22,6 +22,8 @@ interface Row {
     ticked: boolean;
     busy: 'importing' | 'linking' | null;
     outcome: Outcome | null;
+    /** Feedback only (a declined link): it does not make the recording handled */
+    note?: string;
 }
 
 type View =
@@ -156,6 +158,7 @@ export class PlaudPickerModal extends Modal {
         text.createEl('strong', { text: row.rec.title });
         text.createDiv({ cls: 'setting-item-description', text: `${row.rec.recorded} · ${row.rec.duration}` });
         const o = row.outcome;
+        if (row.note && o === null) text.createDiv({ cls: 'setting-item-description', text: row.note });
         if (row.busy) text.createDiv({ cls: 'setting-item-description', text: row.busy === 'importing' ? t.importing : t.linking });
         if (o?.kind === 'error') text.createDiv({ cls: 'ai-organiser-plaud-error', text: formatGuidance(describeError(this.plugin.t, o.code)) });
         if (o?.kind === 'note') text.createDiv({ cls: 'setting-item-description', text: o.text });
@@ -240,7 +243,7 @@ export class PlaudPickerModal extends Modal {
         const t = this.plugin.t.plaudImport;
         const todo = this.rows.filter((r) => this.selectable(r));
         if (this.busy || todo.length === 0) return;
-        for (const r of todo) { r.busy = 'importing'; r.outcome = null; }
+        for (const r of todo) { r.busy = 'importing'; r.outcome = null; r.note = undefined; }
         this.setBusy(true);
         const res = await this.runtime.service.importMany(todo.map((r) => r.rec));
         for (const r of todo) r.busy = null;
@@ -293,7 +296,7 @@ export class PlaudPickerModal extends Modal {
                     row.outcome = { kind: 'linked', path: res.value.path };
                     row.ticked = false;
                     new Notice(t.noticeLinked.replace('{name}', path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/i, '')), 6000);
-                } else if (res.error === 'rejected') row.outcome = { kind: 'note', text: t.declined };
+                } else if (res.error === 'rejected') row.note = t.declined;
                 else row.outcome = { kind: 'error', code: res.error };
                 this.busy = false;
                 this.render();

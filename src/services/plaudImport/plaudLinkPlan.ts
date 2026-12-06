@@ -20,6 +20,8 @@ export interface LinkPlan {
 export function planLink(noteText: string, rec: PlaudRecording, sidecarPath: string, alias: string): Result<LinkPlan> {
     if (CAPTURE_TRACE.test(noteText)) return err('plaud-note-already-clarified');
     if (ANY_PLAUD_MARKER.test(noteText) || PLAUD_KEY.test(noteText) || readFrontmatterRecord(noteText)?.['plaud-id'] !== undefined) return err('plaud-note-already-linked');
+    // A bracket, bar, hash or caret in the path cannot be written as a link target and read back.
+    if (/[[\]|#^\r\n]/.test(sidecarPath)) return err('plaud-folder-invalid');
     const withBlock = appendPlaudBlock(noteText, renderPlaudBlock(rec, sidecarPath, alias));
     if (!withBlock.ok) return err('plaud-note-unreadable');
     const withKey = insertFrontmatterKeys(withBlock.value, [['plaud-id', rec.id]]);

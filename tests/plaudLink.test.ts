@@ -387,3 +387,11 @@ describe('what a link target may be', () => {
         expect(rig.vault.creates).toEqual([]);
     });
 });
+
+describe('the plan itself refuses an unrepresentable link target', () => {
+    it('for a bracket, bar, hash or caret in the path', () => {
+        for (const bad of ['T [A]/x.md', 'T|x/y.md', 'T#x/y.md', 'T^x/y.md']) {
+            expect(planLink(NOTE_TEXT, REC_A, bad, 'x')).toEqual({ ok: false, error: 'plaud-folder-invalid' });
+        }
+    });
+});
