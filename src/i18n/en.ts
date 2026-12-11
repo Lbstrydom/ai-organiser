@@ -459,7 +459,7 @@ export const en: Translations = {
             voicePlaceholder: "en-US-AvaNeural",
             browseVoices: "Choose voice…",
             testSpeech: "Test connection",
-            testSpeechOk: "Azure speech is reachable in {region} ({count} voices). Transcription and speaker labelling use this same key and region.",
+            testSpeechOk: "Azure speech accepted your key in {region} ({count} voices available). Transcription uses this same key and region; this check does not run a transcription.",
             testSpeechFailed: "Azure speech did not respond. Check the key and region above, then try again.",
             voicePickerPlaceholder: "Search voices by name, language, or style (e.g. Ava, en-US, fi-FI)…",
             voicePicked: "Voice set to {voice} — run Test voice to hear it",
