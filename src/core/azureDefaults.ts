@@ -9,4 +9,4 @@
 export const AZURE_DEFAULT_CLAUDE_MODEL = 'claude-sonnet-5-5';
 /** Heavier Claude work (audit, research). */
 export const AZURE_DEFAULT_CLAUDE_HEAVY_MODEL = 'claude-opus-5-5';
-export const AZURE_DEFAULT_GPT_MODEL = 'gpt-5.5';
+export const AZURE_DEFAULT_GPT_MODEL = 'gpt-6.2-sol';

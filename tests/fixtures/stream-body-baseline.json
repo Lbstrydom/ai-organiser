@@ -541,7 +541,7 @@
         "Content-Type": "application/json"
       },
       "body": {
-        "model": "gpt-5.5",
+        "model": "gpt-6.2-sol",
         "messages": [
           {
             "role": "system",
@@ -556,7 +556,7 @@
       }
     },
     "nonStream": {
-      "model": "gpt-5.5",
+      "model": "gpt-6.2-sol",
       "messages": [
         {
           "role": "system",

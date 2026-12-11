@@ -465,6 +465,38 @@ describe('migrateOldSettings', () => {
             expect(deleted.azurePerDeploymentRpm['claude-sonnet-5-5']).toBeUndefined();
         });
 
+        it('seeds the gpt-6.2-sol RPM row ONCE, additively (azureDeploymentRpmSeedV3)', () => {
+            const base = {
+                cloudServiceType: 'azure-openai',
+                azureDeploymentRpmSeededV1: true,
+                azureSpeechRpmSeedV1: true,
+                azureDeploymentRpmSeedV2: true,
+            };
+            const r = migrateOldSettings({ ...base, azurePerDeploymentRpm: { whisper: 3 } })! as any;
+            expect(r.azurePerDeploymentRpm['gpt-6.2-sol']).toBe(250);
+            expect(r.azureDeploymentRpmSeedV3).toBe(true);
+            // a tuned value is never overwritten
+            const tuned = migrateOldSettings({ ...base, azurePerDeploymentRpm: { 'gpt-6.2-sol': 40 } })! as any;
+            expect(tuned.azurePerDeploymentRpm['gpt-6.2-sol']).toBe(40);
+            // a whitespace-padded user key counts as present and keeps its value after normalisation
+            const padded = migrateOldSettings({ ...base, azurePerDeploymentRpm: { ' gpt-6.2-sol ': 75 } })! as any;
+            expect(padded.azurePerDeploymentRpm['gpt-6.2-sol']).toBe(75);
+            // once marked, a deliberately deleted row stays deleted
+            const deleted = migrateOldSettings({ ...base, azureDeploymentRpmSeedV3: true, azurePerDeploymentRpm: { whisper: 3 } })! as any;
+            expect(deleted.azurePerDeploymentRpm['gpt-6.2-sol']).toBeUndefined();
+        });
+
+        it('does not migrate a saved azureGPTModel; an unset one takes the default', () => {
+            for (const saved of ['gpt-5.5', 'gpt-6.1-terra', 'my-deployment']) {
+                const r = migrateOldSettings({ cloudServiceType: 'azure-openai', azureGPTModel: saved })! as any;
+                expect(r.azureGPTModel).toBe(saved);
+            }
+            const unset = migrateOldSettings({ cloudServiceType: 'azure-openai' })! as any;
+            // never stored by migration: it is the live default (DEFAULT_SETTINGS), so it follows any future change
+            expect(unset.azureGPTModel).toBe(DEFAULT_SETTINGS.azureGPTModel);
+            expect(DEFAULT_SETTINGS.azureGPTModel).toBe('gpt-6.2-sol');
+        });
+
         it('azure-openai user on Tavily + Gemini embeddings: BYO preserved, not force-azure (G2)', () => {
             const c = caps({ cloudServiceType: 'azure-openai', embeddingProvider: 'gemini', researchProvider: 'tavily' });
             expect(c.embeddings).toEqual({ mode: 'byo' });

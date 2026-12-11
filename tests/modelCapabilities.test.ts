@@ -356,7 +356,7 @@ describe('claudeThinkingAlwaysOn / claudeAlwaysThinkingParams', () => {
 
 describe('openaiUsesReasoningParams', () => {
     it.each([
-        'gpt-5', 'gpt-5.3-chat', 'gpt-5.4-nano', 'gpt-6-luna', 'gpt-6.1-sol', 'gpt-6.2-astra',
+        'gpt-5', 'gpt-5.3-chat', 'gpt-5.4-nano', 'gpt-6-luna', 'gpt-6.1-sol', 'gpt-6.2-sol', 'gpt-6.2-astra',
         'gpt-6_eu', 'gpt-7', 'gpt-10.2-sol', 'o1-mini', 'o3', 'o4-mini',
     ])('is true for %s', (id) => {
         expect(openaiUsesReasoningParams(id)).toBe(true);
