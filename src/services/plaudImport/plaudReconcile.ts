@@ -79,12 +79,17 @@ export async function reconcileLedger(input: ReconcileInput, io: ReconcileIo): P
             let entry: LedgerEntry | null = null;
             if (!block.ok) continue;
             if (block.value === null) {
-                entry = { state: 'imported', at: io.nowIso(), ...meta, path };
+                // An audio-import note counts only while the audio it embeds is there; the audio path is restored on the entry.
+                const embed = /!\[\[([^\]|#]+\.(?:ogg|mp3|m4a|wav))(?:\|[^\]]*)?\]\]/i.exec(text)?.[1];
+                if (embed !== undefined && !(io.exists !== undefined && (await io.exists(embed)))) continue;
+                entry = { state: 'imported', at: io.nowIso(), ...meta, path, ...(embed !== undefined ? { audio: embed } : {}) };
             } else {
                 const link = block.value.link;
                 // An audio link: the audio file's presence is the evidence (a binary file has no properties to check).
-                if (isAudioTarget(link) && io.exists !== undefined && (await io.exists(link))) {
-                    entry = { state: 'linked', at: io.nowIso(), ...meta, path, sidecar: link };
+                if (isAudioTarget(link)) {
+                    // Audio and transcript evidence are different contracts: a missing audio (or no way to check) leaves it unresolved.
+                    if (io.exists !== undefined && (await io.exists(link))) entry = { state: 'linked', at: io.nowIso(), ...meta, path, sidecar: link };
+                    else continue;
                 } else {
                     const sidecar = linkTargetPath(link);
                     const sidecarRead = await io.readText(sidecar);

@@ -284,6 +284,7 @@ export const GUIDANCE_CODES = [
     'plaud-audio-over-capture-ceiling',
     'plaud-audio-folder-in-inbox',
     'plaud-audio-folder-kept-out',
+    'plaud-audio-folder-unsafe',
     'capture-plaud-off',
     // Feature activation from the picker
     'features-reload-unsupported',

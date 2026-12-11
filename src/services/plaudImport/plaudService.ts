@@ -272,6 +272,8 @@ export class PlaudService {
     /** The audio folder is judged like the transcript folder: not protected, not kept out, and outside every inbox folder (so the file is never a bare capture). */
     private audioDestination(): Result<string> {
         const folder = normalisePath(this.env.audioFolder());
+        // An embed cannot name a file whose path holds a link delimiter: refuse before writing anything.
+        if (/[#[\]|^]/.test(folder)) return err('plaud-audio-folder-unsafe');
         const where = this.env.sidecarEligibility(`${folder}/audio.ogg`);
         if (where.ok) return ok(folder);
         // The transcript folder's guidance would point at the wrong setting.
@@ -343,8 +345,8 @@ export class PlaudService {
         }
         const created = await this.env.vault.createNote(path, text);
         if (!created.ok) {
-            await this.rollbackAudio(rec.id, audioPath, audioHash);
-            return fail(created.error === 'exists' ? 'plaud-import-failed' : created.error);
+            const rb = await this.rollbackAudio(rec.id, audioPath, audioHash);
+            return fail(!rb.ok && rb.error === 'plaud-ledger-unsaved' ? rb.error : created.error === 'exists' ? 'plaud-import-failed' : created.error);
         }
         const done = this.env.ledger.get();
         delete done.pending[rec.id];
@@ -415,8 +417,8 @@ export class PlaudService {
         if (pending?.kind === 'link') pending.phase = 'sidecar-created';
         const phased = await this.env.ledger.save(l2);
         if (!phased.ok) {
-            await this.rollbackAudio(rec.id, audioPath, audioHash);
-            return err(phased.error);
+            const rb = await this.rollbackAudio(rec.id, audioPath, audioHash);
+            return err(!rb.ok && rb.error === 'plaud-ledger-unsaved' ? rb.error : phased.error);
         }
 
         const edit = await this.env.vault.applyLink(path, baseline, (current) => {
@@ -426,7 +428,8 @@ export class PlaudService {
             return next.ok ? ok(next.value.text) : err(next.error);
         });
         if (!edit.ok) {
-            await this.rollbackAudio(rec.id, audioPath, audioHash);
+            const rb = await this.rollbackAudio(rec.id, audioPath, audioHash);
+            if (!rb.ok && rb.error === 'plaud-ledger-unsaved') return err(rb.error);
             if (edit.error === 'rejected') return err('rejected');
             return err(edit.error === 'baseline-changed' || edit.error === 'range-invalid' ? 'plaud-note-changed' : edit.error.startsWith('plaud-') || edit.error.startsWith('capture-') ? edit.error : 'plaud-import-failed');
         }
@@ -694,7 +697,10 @@ export class PlaudService {
                 const block = noteText === null ? null : readPlaudBlock(noteText);
                 const target = block?.ok === true && block.value !== null ? (p.binary === true ? blockTargetPath(block.value.link) : linkTargetPath(block.value.link)) : null;
                 const linked = noteText !== null && target === p.sidecar && readFrontmatterRecord(noteText)?.['plaud-id'] === id;
-                if (linked) {
+                if (linked && p.binary === true && !(sidecarPresent && sidecarOurs)) {
+                    // The note says linked but the audio it embeds is gone or changed: never record it as done.
+                    ambiguous();
+                } else if (linked) {
                     delete ledger.pending[id];
                     delete ledger.seen[id];
                     ledger.entries[id] = { state: 'linked', at, ...meta, path: p.notePath, sidecar: p.sidecar };

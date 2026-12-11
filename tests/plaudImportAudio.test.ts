@@ -233,9 +233,16 @@ describe('recovery of an interrupted audio import', () => {
             expect(r.ok).toBe(true);
             const l = rig.store.ledger;
             const e = l.entries[REC_A.id];
-            // either it is the import, or nothing of it remains pending without both files being accounted for
-            if (e) expect(rig.vault.files.has(e.path ?? '') && rig.vault.binaries.has(e.audio ?? '')).toBe(true);
-            else expect(l.pending[REC_A.id]?.ambiguous ?? true).toBeTruthy();
+            // exactly one of: a committed import with both files, a retained intent flagged for the person, or nothing left behind
+            if (e) {
+                expect(rig.vault.files.has(e.path ?? '') && rig.vault.binaries.has(e.audio ?? '')).toBe(true);
+                expect(l.pending[REC_A.id]).toBeUndefined();
+            } else if (l.pending[REC_A.id]) {
+                expect(l.pending[REC_A.id].ambiguous).toBe(true);
+            } else {
+                expect(rig.vault.binaries.size).toBe(0);
+                expect([...rig.vault.files.keys()].filter((k) => k.endsWith('.md'))).toEqual([]);
+            }
         }
     });
 });
@@ -293,6 +300,21 @@ describe('link as audio', () => {
         expect(rig.vault.binaries.size).toBe(0);
     });
 
+    it('a note that links, with the audio missing or changed, stays unresolved', async () => {
+        for (const prep of [() => rig.vault.binaries.delete(AUDIO_A), () => rig.vault.binaries.set(AUDIO_A, new Uint8Array([7]))]) {
+            rig = makeRig(); rig.settings.importAs = 'audio'; svc = new PlaudService(rig.env); rig.vault.files.set(NOTE, NOTE_TEXT);
+            await svc.linkOne(REC_A, NOTE);
+            const entry = rig.store.ledger.entries[REC_A.id];
+            delete rig.store.ledger.entries[REC_A.id];
+            rig.store.ledger.pending[REC_A.id] = { kind: 'link', phase: 'note-edited', binary: true, notePath: NOTE, sidecar: AUDIO_A, sidecarHash: sha(OGG()), at: entry.at, title: entry.title, recorded: entry.recorded, duration: entry.duration };
+            prep();
+            await svc.recover();
+            expect(rig.store.ledger.entries[REC_A.id]).toBeUndefined();
+            expect(rig.store.ledger.pending[REC_A.id].ambiguous).toBe(true);
+            expect(rig.vault.trashed).toEqual([]);
+        }
+    });
+
     it('recovers a committed link as linked, never trashing the audio', async () => {
         const first = await svc.linkOne(REC_A, NOTE);
         expect(first.ok).toBe(true);
@@ -331,6 +353,16 @@ describe('the capture inbox reads the audio as audio', () => {
         expect(out.value.captures).toHaveLength(1);
         expect(out.value.captures[0].attachments.map((a) => [a.path, a.kind])).toEqual([[AUDIO_A, 'audio']]);
         expect(out.value.captures[0].missingAttachments).toEqual([]);
+    });
+});
+
+describe('refuses a recordings folder that cannot be linked to', () => {
+    it('writes nothing for a folder with a link delimiter', async () => {
+        rig.env.audioFolder = () => 'Recordings/Client#1/Plaud';
+        const r = await svc.importMany([REC_A]);
+        expect(r.ok && r.value.items[0]).toMatchObject({ status: 'failed', code: 'plaud-audio-folder-unsafe' });
+        expect(rig.cli.audioUrlCalls).toEqual([]);
+        expect(rig.vault.binaryCreates).toEqual([]);
     });
 });
 
