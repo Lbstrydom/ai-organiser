@@ -20,6 +20,7 @@ import {
 import { capabilityChoice, isByoConfigured } from '../../services/azure/resolveAzureCapability';
 import { resolveAzureSpeechCredential, isAzureSpeechFastTranscriptionConfigured } from '../../services/azure/azureSpeechCredential';
 import { PLUGIN_SECRET_IDS } from '../../core/secretIds';
+import { AZURE_SPEECH_MAX_SPEAKERS_MAX, AZURE_SPEECH_MAX_SPEAKERS_MIN } from '../../core/constants';
 import { listVoices, clearVoiceCatalogCache } from '../../services/tts/voiceCatalogService';
 
 export class AzureCapabilitiesSettingsSection extends BaseSettingSection {
@@ -175,7 +176,7 @@ export class AzureCapabilitiesSettingsSection extends BaseSettingSection {
             .setName(t.maxSpeakers)
             .setDesc(t.maxSpeakersDesc)
             .addSlider((slider) => slider
-                .setLimits(1, 10, 1)
+                .setLimits(AZURE_SPEECH_MAX_SPEAKERS_MIN, AZURE_SPEECH_MAX_SPEAKERS_MAX, 1)
                 .setValue(s.azureSpeechMaxSpeakers || 4)
                 .setDynamicTooltip()
                 .onChange((value) => {

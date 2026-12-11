@@ -135,12 +135,18 @@ describe('AzureSpeechDiarizationAdapter — happy path (verified §A fixture)', 
         expect(def.locales).toBeUndefined();
     });
 
-    it('clamps maxSpeakers from settings (1–10)', async () => {
+    it.each([
+        [99, 35],
+        [35, 35],
+        [20, 20],
+        [1, 2],
+        [0, 2],
+    ])('clamps maxSpeakers %s to the Azure range 2–35 (sends %s)', async (stored, sent) => {
         mockRequestUrl.mockResolvedValueOnce(okResponse(FIXTURE));
-        const a = new AzureSpeechDiarizationAdapter(makePlugin({ azureSpeechMaxSpeakers: 99 }));
+        const a = new AzureSpeechDiarizationAdapter(makePlugin({ azureSpeechMaxSpeakers: stored }));
         await a.transcribeWithDiarization(makeApp(), bytes());
         const text = bodyText(mockRequestUrl.mock.calls[0][0]);
-        expect(text).toContain('"maxSpeakers":10');
+        expect(text).toContain(`"maxSpeakers":${sent}`);
     });
 });
 

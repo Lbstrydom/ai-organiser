@@ -40,11 +40,14 @@ import {
     type DiarizationProvider,
     type DiarizationResult,
 } from './types';
+import { AZURE_SPEECH_MAX_SPEAKERS_MAX, AZURE_SPEECH_MAX_SPEAKERS_MIN } from '../../core/constants';
 
-/** Clamp helper mirroring the settings migration bound (1–10). */
+/** Clamp helper mirroring the settings migration bound (Azure accepts 2–35). */
 function clampMaxSpeakers(v: unknown): number {
     const n = Math.floor(Number(v));
-    return Number.isFinite(n) ? Math.min(10, Math.max(1, n)) : 4;
+    return Number.isFinite(n)
+        ? Math.min(AZURE_SPEECH_MAX_SPEAKERS_MAX, Math.max(AZURE_SPEECH_MAX_SPEAKERS_MIN, n))
+        : 4;
 }
 
 export class AzureSpeechDiarizationAdapter implements DiarizationProvider {

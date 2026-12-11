@@ -2,7 +2,7 @@ import { AZURE_DEFAULT_CLAUDE_HEAVY_MODEL, AZURE_DEFAULT_CLAUDE_MODEL, AZURE_DEF
 import { LanguageCode } from '../services/types';
 import { AdapterType } from '../services/adapters';
 import { SupportedLanguage, DEFAULT_LANGUAGE } from '../i18n';
-import { DEFAULT_MAX_DOCUMENT_CHARS, DEFAULT_MULTI_SOURCE_MAX_DOCUMENT_CHARS, OversizedBehavior, MinutesStyle, DEFAULT_MINUTES_STYLE, MEDIA_SIZE_WARN_BYTES, DEFAULT_RECORDING_FOLDER } from './constants';
+import { DEFAULT_MAX_DOCUMENT_CHARS, DEFAULT_MULTI_SOURCE_MAX_DOCUMENT_CHARS, OversizedBehavior, MinutesStyle, DEFAULT_MINUTES_STYLE, MEDIA_SIZE_WARN_BYTES, DEFAULT_RECORDING_FOLDER, AZURE_SPEECH_MAX_SPEAKERS_MIN, AZURE_SPEECH_MAX_SPEAKERS_MAX } from './constants';
 import type { KindleSyncState } from '../services/kindle/kindleTypes';
 import type { AiStatusProperty } from './aiStatus';
 import { FEATURE_REGISTRY, type FeatureId } from './features';
@@ -2461,7 +2461,7 @@ function migrateAzureSettings(s: Record<string, unknown>): void {
     if (typeof s.azureSpeechRegion !== 'string') s.azureSpeechRegion = '';
     if (typeof s.azureSpeechEndpoint !== 'string') s.azureSpeechEndpoint = '';
     if (typeof s.azureSpeechVoice !== 'string') s.azureSpeechVoice = '';
-    s.azureSpeechMaxSpeakers = clampInt(s.azureSpeechMaxSpeakers, 4, 1, 10);
+    s.azureSpeechMaxSpeakers = clampInt(s.azureSpeechMaxSpeakers, 4, AZURE_SPEECH_MAX_SPEAKERS_MIN, AZURE_SPEECH_MAX_SPEAKERS_MAX);
     if (typeof s.azureSpeechRequired !== 'boolean') s.azureSpeechRequired = false;
     // Widened audio-provider enums: coerce unknown persisted values to safe defaults
     // (a stale/disallowed provider must fail CLOSED to the default, plan D8).
