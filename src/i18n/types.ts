@@ -437,6 +437,7 @@ export interface Translations {
             apiKey: string; apiKeyDesc: string; apiKeyNoSecretStorage: string;
             voice: string; voiceDesc: string; voicePlaceholder: string;
             browseVoices: string; voicePickerPlaceholder: string; voicePicked: string;
+            testSpeech: string; testSpeechOk: string; testSpeechFailed: string;
             maxSpeakers: string; maxSpeakersDesc: string;
             strictMode: string; strictModeDesc: string;
             legacyGlobalStandardNotice: string;
@@ -4629,6 +4630,7 @@ export interface Translations {
         importAsDesc: string;
         importAsTranscript: string;
         importAsAudio: string;
+        importAsAuto: string;
         audioModeLine: string;
         lookbackName: string;
         lookbackDesc: string;

@@ -45,9 +45,10 @@ export const PLAUD_TITLE_MAX = 100;
 export const PLAUD_SEGMENT_LINE = /^\[\d{1,2}:\d{2}(?::\d{2})? - \d{1,2}:\d{2}(?::\d{2})?\] .+$/;
 
 /** What the importer brings in: Plaud's own transcript text (the default), or the audio for the capture inbox to transcribe. */
-export type PlaudImportAs = 'transcript' | 'audio';
+/** `auto` = Plaud's transcript when the recording has one, the audio (for the capture inbox) only when it has none. */
+export type PlaudImportAs = 'transcript' | 'audio' | 'auto';
 export const PLAUD_IMPORT_AS_DEFAULT: PlaudImportAs = 'transcript';
-export const normaliseImportAs = (value: unknown): PlaudImportAs => (value === 'audio' ? 'audio' : PLAUD_IMPORT_AS_DEFAULT);
+export const normaliseImportAs = (value: unknown): PlaudImportAs => (value === 'audio' || value === 'auto' ? value : PLAUD_IMPORT_AS_DEFAULT);
 
 /** The audio file's subfolder under the recordings output folder. */
 export const PLAUD_AUDIO_SUBFOLDER = 'Plaud';

@@ -493,8 +493,8 @@ export interface AIOrganiserSettings {
     plaudCliEntry: string;
     /** Import Plaud meetings: the computer that imports (set by the first manual run). Other computers do not import. */
     plaudImportDeviceId: string;
-    /** Import Plaud meetings: what a recording is imported as. `transcript` (default) = Plaud's own transcript text; `audio` = the audio file, transcribed by the capture inbox with your own provider. */
-    plaudImportAs: 'transcript' | 'audio';
+    /** Import Plaud meetings: what a recording is imported as. `transcript` (default) = Plaud's own transcript text; `audio` = the audio file, transcribed by the capture inbox with your own provider; `auto` = Plaud's transcript when it has one, the audio only when it has none. */
+    plaudImportAs: 'transcript' | 'audio' | 'auto';
     /** What each live pack last did, by project id. Status only: never consulted for consent. */
     aiWorkspaceLiveStatus: Record<string, LiveStatus>;
     /** Live pack files that must be replaced by the "no longer shared" text, kept until that is done. */
@@ -1592,7 +1592,7 @@ export function migrateOldSettings(oldSettings: Record<string, unknown> | null):
     }
 
     // Plaud import mode: anything but an explicit `audio` is the transcript default (fail closed to the old behaviour).
-    if (oldSettings.plaudImportAs !== undefined && oldSettings.plaudImportAs !== 'transcript' && oldSettings.plaudImportAs !== 'audio') {
+    if (oldSettings.plaudImportAs !== undefined && oldSettings.plaudImportAs !== 'transcript' && oldSettings.plaudImportAs !== 'audio' && oldSettings.plaudImportAs !== 'auto') {
         oldSettings.plaudImportAs = 'transcript';
     }
 

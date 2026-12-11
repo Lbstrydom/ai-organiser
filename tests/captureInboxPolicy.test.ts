@@ -28,6 +28,16 @@ describe('setup validation', () => {
     expect(codes(['Sweep/x'], '')).toContain('inbox-output-root');
   });
 
+  it('an output root INSIDE the inbox is fine when it is kept out, and blocks when it is not', () => {
+    const roots = ['0 Inbox/Transcripts', '0 Inbox/Narrations'];
+    const run = (kept: string[]) => validateCaptureSetup(['0 Inbox'], '', [], roots, kept).map((p) => p.code);
+    expect(run(['0 Inbox/Transcripts', '0 Inbox/Narrations'])).toEqual([]);
+    expect(run(['0 Inbox/Transcripts'])).toContain('inbox-output-root');
+    expect(run([])).toContain('inbox-output-root');
+    // an inbox that sits inside a root is refused whatever is kept out
+    expect(validateCaptureSetup(['0 Inbox/Transcripts/x'], '', [], roots, ['0 Inbox/Transcripts']).map((p) => p.code)).toContain('inbox-output-root');
+  });
+
   it('a protected folder INSIDE the inbox does not block the inbox: only that subfolder is skipped', () => {
     expect(codes(['Inbox'], 'Areas', ['Inbox/Shielded'])).toEqual([]);
     expect(codes(['Inbox'], 'Areas', ['Inbox/Shielded']).includes('inbox-protected')).toBe(false);

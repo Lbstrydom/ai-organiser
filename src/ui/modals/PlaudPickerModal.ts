@@ -106,7 +106,7 @@ export class PlaudPickerModal extends Modal {
     private drawReady(el: HTMLElement, list: ListResult): void {
         const t = this.plugin.t.plaudImport;
         el.createEl('p', { cls: 'setting-item-description', text: t.windowLine.replace('{date}', list.since) });
-        if (this.plugin.settings.plaudImportAs === 'audio') el.createEl('p', { cls: 'setting-item-description', text: t.audioModeLine });
+        if (this.plugin.settings.plaudImportAs === 'audio' || this.plugin.settings.plaudImportAs === 'auto') el.createEl('p', { cls: 'setting-item-description', text: t.audioModeLine });
         if (list.cut) el.createEl('p', { cls: 'setting-item-description', text: t.windowCut });
         if (list.duplicates.length > 0) el.createEl('p', { cls: 'ai-organiser-plaud-warning', text: t.importedTwice });
 
@@ -267,8 +267,12 @@ export class PlaudPickerModal extends Modal {
         }
         this.busy = false;
         this.render();
-        this.announce(t.announceDone.replace('{done}', String(done)).replace('{total}', String(todo.length)));
+        // A failure says what to do next where the person is looking, not only in a row that may be scrolled out of view.
+        const failed = todo.map((r) => r.outcome).find((o): o is { kind: 'error'; code: string } => o?.kind === 'error');
+        const failureText = failed ? formatGuidance(describeError(this.plugin.t, failed.code)) : '';
+        this.announce(done === 0 && failureText ? failureText : t.announceDone.replace('{done}', String(done)).replace('{total}', String(todo.length)));
         if (done > 0) new Notice(t.noticeImported.replace('{count}', String(done)), 6000);
+        else if (failureText) new Notice(failureText, 8000);
     }
 
     private async hideRow(row: Row): Promise<void> {

@@ -376,3 +376,40 @@ describe('the ledger record', () => {
         expect(decodeLedger(half).status).toBe('corrupt');
     });
 });
+
+describe('import as auto: Plaud transcript, audio only when it has none', () => {
+    beforeEach(() => { rig.settings.importAs = 'auto'; rig.audio.next = OGG(100); });
+
+    it('takes the transcript and fetches no audio when Plaud has one', async () => {
+        const res = await importBoth();
+        expect(res.items[0]).toMatchObject({ id: REC_A.id, status: 'imported' });
+        expect(rig.cli.transcriptCalls).toEqual([REC_A.id]);
+        expect(rig.cli.audioUrlCalls).toEqual([]);
+        expect(rig.vault.binaryCreates).toEqual([]);
+    });
+
+    it('fetches the audio only for a recording whose transcript is empty', async () => {
+        rig.cli.failTranscript.set(REC_A.id, 'plaud-transcript-empty');
+        const r = await svc.importMany([REC_A, REC_B]);
+        expect(r.ok && r.value.items.map((i) => [i.id, i.status])).toEqual([[REC_A.id, 'imported'], [REC_B.id, 'imported']]);
+        expect(rig.cli.audioUrlCalls).toEqual([REC_A.id]);
+        expect(rig.vault.binaryCreates).toEqual([AUDIO_A]);
+        expect(rig.store.ledger.entries[REC_A.id]).toMatchObject({ audio: AUDIO_A });
+        expect(rig.store.ledger.entries[REC_B.id]?.audio).toBeUndefined();
+    });
+
+    it('any other transcript failure stays a failure and sends no audio anywhere', async () => {
+        rig.cli.failTranscript.set(REC_A.id, 'plaud-cli-failed');
+        const r = await svc.importMany([REC_A]);
+        expect(r.ok && r.value.items[0]).toMatchObject({ status: 'failed', code: 'plaud-cli-failed' });
+        expect(rig.cli.audioUrlCalls).toEqual([]);
+        expect(rig.vault.binaryCreates).toEqual([]);
+    });
+
+    it('an empty transcript with the capture inbox not ready explains what to set up', async () => {
+        rig.settings.captureReady = false;
+        rig.cli.failTranscript.set(REC_A.id, 'plaud-transcript-empty');
+        const r = await svc.importMany([REC_A]);
+        expect(r.ok && r.value.items[0]).toMatchObject({ status: 'failed', code: 'plaud-audio-needs-capture' });
+    });
+});

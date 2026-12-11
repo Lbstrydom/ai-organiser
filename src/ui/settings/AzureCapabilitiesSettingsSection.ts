@@ -276,6 +276,20 @@ export class AzureCapabilitiesSettingsSection extends BaseSettingSection {
             .setButtonText(t.browseVoices)
             .setCta()
             .onClick(() => { void this.openVoicePicker(statusEl); }));
+        setting.addButton((btn) => btn
+            .setButtonText(t.testSpeech)
+            .onClick(() => { void this.testSpeech(statusEl); }));
+    }
+
+    /** Prove the key and region work: the voice catalogue needs the same credential transcription and diarisation use. */
+    private async testSpeech(statusEl: HTMLElement): Promise<void> {
+        const t = this.plugin.t.settings.azureSpeech;
+        statusEl.setText(t.voicesLoading);
+        const cred = await resolveAzureSpeechCredential(this.plugin);
+        if (!cred.ok) { statusEl.setText(`${t.testSpeechFailed} (${t.reasonNoKey})`); return; }
+        const r = await listVoices(this.plugin.settings, cred.value.key, {});
+        if (!r.ok) { statusEl.setText(r.error === 'no-region' ? t.reasonNoRegion : t.testSpeechFailed); return; }
+        statusEl.setText(t.testSpeechOk.replace('{region}', this.plugin.settings.azureSpeechRegion).replace('{count}', String(r.value.length)));
     }
 
     /** Fetch the regional catalog (cached) and open the fuzzy voice picker. */
