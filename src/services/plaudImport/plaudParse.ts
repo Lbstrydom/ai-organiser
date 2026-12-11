@@ -87,11 +87,13 @@ export interface CliError {
 }
 
 /** `✗ [CODE] message` as the CLI prints a failure (on either stream), or null when there is none. */
-export function cliErrorOf(text: string): CliError | null {
+export function cliErrorOf(text: string, opts?: { notFoundCode?: string }): CliError | null {
     const m = /^[ \t]*✗[ \t]*\[([A-Z_]+)\][ \t]*(.*)$/m.exec(text.replace(/\r\n?/g, '\n'));
     if (!m) return null;
     const cliCode = m[1];
     const message = m[2].trim();
+    // Opt-in per call, and only on the CLI's own structured code: no free-text matching.
+    if (opts?.notFoundCode && (cliCode === 'NOT_FOUND' || cliCode === 'NO_AUDIO')) return { cliCode, message, code: opts.notFoundCode };
     const authLike = /AUTH|LOGIN|UNAUTHORI[SZ]ED|NOT_LOGGED|TOKEN|SESSION/i.test(cliCode) || /not (?:logged|signed) in|unauthori[sz]ed|\b401\b|plaud login|sign in/i.test(message);
     return { cliCode, message, code: authLike ? 'plaud-signed-out' : 'plaud-cli-failed' };
 }
@@ -126,10 +128,10 @@ export function fileTitle(title: string): string {
  * `<recorded> <title>.md`, made unique for a name that `taken` reports: ` (2)` to ` (9)`, then the last six characters of the Plaud
  * id. Null when even that is taken. Used for notes and transcript files alike.
  */
-export function fileNameFor(rec: PlaudRecording, taken: (name: string) => boolean): string | null {
+export function fileNameFor(rec: PlaudRecording, taken: (name: string) => boolean, ext = 'md'): string | null {
     const base = `${rec.recorded} ${fileTitle(rec.title)}`;
     const tail = rec.id.slice(-6);
-    const candidates = [`${base}.md`, ...Array.from({ length: 8 }, (_, k) => `${base} (${k + 2}).md`), `${base} ${tail}.md`];
+    const candidates = [`${base}.${ext}`, ...Array.from({ length: 8 }, (_, k) => `${base} (${k + 2}).${ext}`), `${base} ${tail}.${ext}`];
     for (const name of candidates) if (!taken(name)) return name;
     return null;
 }
@@ -137,4 +139,24 @@ export function fileNameFor(rec: PlaudRecording, taken: (name: string) => boolea
 /** The note an import writes, and the transcript file a link writes: properties, a heading, the raw segment lines. */
 export function renderNote(rec: PlaudRecording, segments: readonly string[]): string {
     return `---\nsource: plaud\nplaud-id: ${rec.id}\nrecorded: ${rec.recorded}\n---\n\n# ${displayTitle(rec.title)}\n\n${segments.join('\n')}\n`;
+}
+
+/** The note an audio import writes: the same properties as a transcript import, a heading, and one embed of the audio file. */
+export function renderAudioNote(rec: PlaudRecording, audioPath: string): string {
+    return `---\nsource: plaud\nplaud-id: ${rec.id}\nrecorded: ${rec.recorded}\n---\n\n# ${displayTitle(rec.title)}\n\n![[${audioPath}]]\n`;
+}
+
+/**
+ * `plaud audio <id>` output, the whole of it: the line `Audio Download URL:`, exactly one `https://` line (no spaces), and optionally a
+ * `Note:` line (the expiry). Any other non-blank line rejects the answer. The URL is a short-lived signed secret: it is returned to the
+ * caller and nowhere else, and no error carries it.
+ */
+export function parseAudioUrl(stdout: string): Result<string> {
+    const all = lines(stdout).map((l) => l.trim()).filter((l) => l !== '');
+    if (all[0] !== 'Audio Download URL:') return err('plaud-output-unreadable');
+    const rest = all.slice(1);
+    const url = rest[0];
+    if (url === undefined || !/^https:\/\/\S+$/.test(url)) return err('plaud-output-unreadable');
+    for (const extra of rest.slice(1)) if (!/^Note:/.test(extra)) return err('plaud-output-unreadable');
+    return ok(url);
 }

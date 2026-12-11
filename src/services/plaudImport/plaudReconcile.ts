@@ -8,13 +8,15 @@
 import type { Result } from '../../core/result';
 import { isInsideOrEqual, normalisePath } from '../../core/protectedPaths';
 import { readFrontmatterRecord } from '../../utils/frontmatterKeys';
-import { linkTargetPath, readPlaudBlock } from './plaudBlock';
+import { isAudioTarget, linkTargetPath, readPlaudBlock } from './plaudBlock';
 import { cloneLedger, type LedgerEntry, type PlaudLedger } from './plaudLedger';
 import { isPlaudId } from './plaudTypes';
 import type { PlaudNoteRef } from './plaudWriter';
 
 export interface ReconcileIo {
     readText(path: string): Promise<Result<string | null>>;
+    /** Whether a file is there (audio links only) */
+    exists?(path: string): Promise<boolean>;
     /** YYYY-MM-DD, used only when a note has no usable `recorded` */
     today(): string;
     nowIso(): string;
@@ -79,13 +81,19 @@ export async function reconcileLedger(input: ReconcileInput, io: ReconcileIo): P
             if (block.value === null) {
                 entry = { state: 'imported', at: io.nowIso(), ...meta, path };
             } else {
-                const sidecar = linkTargetPath(block.value.link);
-                const sidecarRead = await io.readText(sidecar);
-                if (!sidecarRead.ok) {
-                    unreadable.push(sidecar);
-                    continue;
+                const link = block.value.link;
+                // An audio link: the audio file's presence is the evidence (a binary file has no properties to check).
+                if (isAudioTarget(link) && io.exists !== undefined && (await io.exists(link))) {
+                    entry = { state: 'linked', at: io.nowIso(), ...meta, path, sidecar: link };
+                } else {
+                    const sidecar = linkTargetPath(link);
+                    const sidecarRead = await io.readText(sidecar);
+                    if (!sidecarRead.ok) {
+                        unreadable.push(sidecar);
+                        continue;
+                    }
+                    if (sidecarRead.value !== null && readFrontmatterRecord(sidecarRead.value)?.['plaud-id'] === id) entry = { state: 'linked', at: io.nowIso(), ...meta, path, sidecar };
                 }
-                if (sidecarRead.value !== null && readFrontmatterRecord(sidecarRead.value)?.['plaud-id'] === id) entry = { state: 'linked', at: io.nowIso(), ...meta, path, sidecar };
             }
             if (!entry) continue;
             ledger.entries[id] = entry;

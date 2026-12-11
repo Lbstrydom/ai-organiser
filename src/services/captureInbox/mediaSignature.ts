@@ -36,6 +36,11 @@ const ascii = (b: Uint8Array, at: number, text: string): boolean => {
     return true;
 };
 
+/** The magic-byte check for a file of this extension (also used by the Plaud audio download before anything is written). */
+export function matchesSignature(ext: string, b: Uint8Array): boolean {
+    return matches(ext.toLowerCase(), b);
+}
+
 function matches(ext: string, b: Uint8Array): boolean {
     switch (ext) {
         case 'mp3':

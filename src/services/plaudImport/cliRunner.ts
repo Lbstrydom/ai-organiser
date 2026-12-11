@@ -184,6 +184,8 @@ export interface RunOptions {
     entry: string;
     signal?: AbortSignal;
     timeoutMs?: number;
+    /** The code a `NOT_FOUND` / `NO_AUDIO` CLI failure maps to (only the audio command asks for it) */
+    notFoundCode?: string;
 }
 
 export interface CliOutput { stdout: string; stderr: string }
@@ -246,7 +248,7 @@ export function runPlaud(deps: CliDeps, supervisor: ChildSupervisor, args: reado
         });
         child.on('close', (code) => {
             const status = exitCode ?? code;
-            const failure = cliErrorOf(stdout) ?? cliErrorOf(stderr);
+            const failure = cliErrorOf(stdout, { notFoundCode: opts.notFoundCode }) ?? cliErrorOf(stderr, { notFoundCode: opts.notFoundCode });
             if (failure) return finish(err(failure.code), false);
             if (status !== 0) return finish(err('plaud-cli-failed'), false);
             finish(ok({ stdout, stderr }), false);

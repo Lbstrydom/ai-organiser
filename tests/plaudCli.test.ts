@@ -237,7 +237,7 @@ describe('the boundaries never reject', () => {
         const throwing = createPlaudCli(() => { throw new Error('boom'); }, r.supervisor, { nodePath: () => '', cliEntry: () => '' });
         expect(await throwing.recent(1)).toEqual({ ok: false, error: 'plaud-cli-failed' });
         expect(await throwing.transcript('f_s_aaaaaaaa')).toEqual({ ok: false, error: 'plaud-cli-failed' });
-        const rejecting = { recent: () => Promise.reject(new Error('no')), transcript: () => Promise.reject(new Error('no')) };
+        const rejecting = { recent: () => Promise.reject(new Error('no')), transcript: () => Promise.reject(new Error('no')), audioUrl: () => Promise.reject(new Error('no')) };
         expect(await checkPlaudCli(rejecting, undefined)).toEqual({ ok: false, error: 'plaud-cli-failed' });
     });
 });

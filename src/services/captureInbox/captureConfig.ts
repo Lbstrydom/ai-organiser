@@ -16,6 +16,9 @@ type SettingsSlice = Pick<
     | 'captureStabilitySeconds' | 'captureRequireMarker'
 >;
 
+/** The most the capture setup lets a person set as the attachment limit (megabytes). */
+export const CAPTURE_MAX_ATTACHMENT_MB_CEILING = 25;
+
 export function readCaptureConfig(s: SettingsSlice): CaptureConfig {
     return {
         inboxFolders: s.sweepInboxFolders,
