@@ -5,7 +5,7 @@ import { BaseSettingSection } from './BaseSettingSection';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { isInsideOrEqual, isProtectedPath, normalisePath } from '../../core/protectedPaths';
 import { checkImportFolder } from '../../services/plaudImport/plaudGate';
-import { PLAUD_MAX_DAYS, PLAUD_MIN_DAYS } from '../../services/plaudImport/plaudTypes';
+import { PLAUD_MAX_DAYS, PLAUD_MIN_DAYS, normaliseImportAs } from '../../services/plaudImport/plaudTypes';
 import { importPlaudMeetings } from '../../commands/plaudImportCommands';
 
 /** Import Plaud meetings: the vault folder, how far back to look the first time, where the command-line tool is, and a read-only check. */
@@ -47,6 +47,18 @@ export class PlaudImportSettingsSection extends BaseSettingSection {
                 }));
         folderNote = el.createDiv({ cls: 'setting-item-description' });
         showFolder();
+
+        new Setting(el)
+            .setName(t.importAsName)
+            .setDesc(t.importAsDesc)
+            .addDropdown((dd) => dd
+                .addOption('transcript', t.importAsTranscript)
+                .addOption('audio', t.importAsAudio)
+                .setValue(normaliseImportAs(s.plaudImportAs))
+                .onChange(async (value) => {
+                    s.plaudImportAs = value === 'audio' ? 'audio' : 'transcript';
+                    await this.plugin.saveSettings();
+                }));
 
         new Setting(el)
             .setName(t.lookbackName)

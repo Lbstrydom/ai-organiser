@@ -2,7 +2,7 @@
 
 Pick new Plaud recordings and import the **raw transcript** into your inbox, or **link** a recording to an inbox note you already have, so the capture inbox clarifies it and the meeting's tasks reach the inbox sweep exactly once. Desktop only, default off (`plaud-import`, stage Capture, requires nothing), byte-identical when off. Nothing is sent to any LLM provider by this feature: the transcript is Plaud's own.
 
-It uses the Plaud command-line tool (`@plaud-ai/cli`, checked against 0.3.15) that the person has installed and signed in to (`plaud login`). The plugin never runs `login`, `logout` or anything else that changes an account: only `recent` and `transcript`.
+It uses the Plaud command-line tool (`@plaud-ai/cli`, checked against 0.3.15) that the person has installed and signed in to (`plaud login`). The plugin never runs `login`, `logout` or anything else that changes an account: only `recent`, `transcript` and (audio mode) `audio`.
 
 ## What the user does
 
@@ -29,6 +29,19 @@ recorded: <YYYY-MM-DD>
 
 No Plaud summary, no polished block. The CLI text is accepted only whole: a header, then only `[mm:ss - mm:ss] text` lines. Any other line rejects the transcript (`plaud-output-unreadable`) so a half transcript never looks complete. A line holding an owned-block marker, a Templater tag or inline script syntax is refused too, and the title (a heading) loses backticks, angle brackets and square brackets.
 
+## Import as audio
+
+Settings → Integrations → Import Plaud meetings → **Import as**: `Transcript from Plaud` (the default; everything above, byte-identical) or `Audio, transcribed by the capture inbox`. In audio mode **Plaud's transcription is not used at all**: the recording's audio is brought into the vault and the capture inbox transcribes it with your own provider, so work recordings stay on your tenant and Plaud's monthly transcription minutes are not spent. It needs the capture inbox on with its setup confirmed (`plaud-audio-needs-capture`, which stops the batch).
+
+- **The link.** `plaud audio <id>` (argv only, the id checked first) prints a 24-hour pre-signed storage link. It is a secret: `parseAudioUrl` takes the one `https://` line from the fixed output shape, `checkAudioUrl` allows only the observed storage host (`<region>-prod-plaud-content-storage.s3-accelerate.amazonaws.com`, no credentials or port, an audio extension, signed and not expiring within a minute), and the link lives in locals only: never in the ledger, a note, the operation record, a log line or an error (`tests/plaudImportAudio.test.ts` scans every persisted and logged string).
+- **The download** (`plaudAudioDownload.ts`) uses Obsidian's `requestUrl`, which buffers a whole response and cannot count bytes. The bound therefore rests on HTTP Range, which the storage host honours: a 16-byte ranged preflight learns the total before any body is requested (`plaud-audio-too-large` over 200 MB), then the body is requested for exactly that range, its length must equal the total, and one validator (non-empty, within the cap, the format's magic bytes) judges every response. A server that ignores Range on the preflight is accepted only when its whole body is already within the cap. One physical transfer at a time, plugin-wide: a cancel or timeout only stops the caller waiting, so a download asked for meanwhile gets `plaud-busy` until the first request really settles. The timeout is derived from the size (60 s plus 64 KB/s).
+- **An import writes** the audio to `<recordings output folder>/Plaud/<recorded> <title>.<ext>` (ogg, mp3, m4a or wav; the folder must be outside every inbox folder and not kept out, so the file is never a bare capture) and the note to the import folder with the same `source`/`plaud-id`/`recorded` properties, a heading and one `![[audio]]` embed. The capture inbox sees an inbox note that embeds audio and transcribes the audio like any attachment: no capture code changed and no second transcription path. Write order: intent (note hash, audio path, audio sha256) → audio → note → record.
+- **A link** writes the audio and inserts the owned `aio:plaud` block through `applyNoteEdit`, with the embed in place of the transcript link (still exactly one link in the block). `plaud-id` and the block are the only insertions. The ledger intent is marked `binary` so rollback and recovery hash bytes.
+- **Recovery judges both artifacts.** A note that matches is the import only while its audio is present and still hashes to the intent; a missing, changed or unreadable audio is "Check this one", and `It is the import` is refused (`plaud-audio-missing`) without the audio. An audio file is trashed only while its bytes are the ones written.
+- **Size guidance.** The importer accepts up to 200 MB. The capture inbox's attachment limit defaults to 10 MB and its setup stops at 25 MB (about 100 minutes of Plaud audio), and the import result says which case applies: over the current limit (`plaud-audio-over-capture-limit`: raise it in capture inbox setup) or over the 25 MB ceiling (`plaud-audio-over-capture-ceiling`: use **Transcribe audio** on the file; what it accepts depends on the transcription provider). Raising the capture ceiling is a separate decision.
+- **Failures** are friendly codes: `plaud-audio-missing`, `plaud-audio-url-invalid` (also an expired link: try again for a fresh one), `plaud-audio-download-failed`, `plaud-audio-too-large`, `plaud-audio-folder-in-inbox`, `plaud-audio-folder-kept-out`. A bad link or failed download is an item failure; the rest of the batch continues.
+- **Not in this mode:** speaker voice memory, Plaud summaries, deleting the audio after transcription. No change to any transcription provider.
+
 ## What a link writes
 
 - The transcript file `AI Organiser/Transcripts/Plaud/<recorded> <title>.md` (under the transcript output folder, outside every inbox folder, so neither the capture scan nor the sweep reads it on its own).
@@ -54,6 +67,7 @@ Turning the feature off with transcript-backed captures in flight: review and Ac
 |---|---|---|
 | Gate | `src/services/plaudImport/plaudGate.ts` | `plaudImportActive`, `plaudTranscriptRoots` (`[]` off), `checkImportFolder`. |
 | Parse | `plaudParse.ts` | Pure: `parseRecent`, `parseTranscript` (the whole grammar), `cliErrorOf`, title and file names, `renderNote`. |
+| Audio mode | `plaudAudioUrl.ts`, `plaudAudioDownload.ts`, and the audio branches of `plaudService.ts`, `plaudBlock.ts`, `plaudLinkPlan.ts`, `plaudLedger.ts`, `plaudWriter.ts` (`createAudio`, `readAudio`) | See above. |
 | Runner | `cliRunner.ts` | `node <entry> <args>`, `shell: false`, no batch file. Output bounded (4 MB / 64 KB), settles once, on `close`. `ChildSupervisor` keeps every child until it has really exited (kill, then SIGKILL after 2 s; at most 2 unexited children, else `plaud-cli-stuck`). |
 | Port | `plaudCli.ts` | The only two calls. Every id is checked against `^[A-Za-z0-9_]{6,80}$` first. |
 | Record | `plaudLedger.ts`, `plaudLedgerStore.ts` | Data-only key `plaud-ledger`: `entries` (imported, linked, declined), `seen`, write-ahead `pending`, `lastImportAt`. Strict decoder, fail-closed store: an unreadable record stops everything; a record that changed underneath is `plaud-ledger-conflict`; a reset keeps the last three unreadable copies. |
@@ -77,7 +91,7 @@ Import: save the intent (with the sha256 of the bytes) → create the note → s
 ## Invariants
 
 - **Off is byte-identical** (`tests/plaudOffPath.test.ts`, `tests/plaudCaptureSeam.test.ts`): no runtime, command, settings section, data key, transcript root, and `scanInbox`, `planSources`, `usableText`, `spokenTasks`, Accept behave as before.
-- **No LLM provider** is reachable from the importer.
+- **No LLM provider** is reachable from the importer. In audio mode the importer only brings the file in; the capture inbox does the transcription.
 - **One importing computer** (`plaudImportDeviceId`, the first manual run claims it). `data.json` syncs eventually and is not a lock: a computer that was offline across an ownership change can import a duplicate, which the picker flags ("Imported twice"). It is never deleted automatically.
 - **No write into a protected folder** (`tests/protectedWriteSites.test.ts` classifies `plaudWriter.ts`).
 - **Every refusal names what to do next** (`plaud-*` guidance codes).
@@ -87,9 +101,9 @@ Import: save the intent (with the sha256 of the bytes) → create the note → s
 - The CLI's text format is the contract; a change fails closed, never half-imports. If the tool gains `--json`, only `plaudParse.ts` and `plaudCli.ts` change.
 - The imported note is never cut, but the capture inbox holds at most 50 000 characters of machine text (60 000 at Accept) when it reads a **linked** transcript: tasks spoken after that point in a very long meeting are not found by the cue reader. They remain in the transcript file and in the note, and the sweep reads the note up to its own cap.
 - Accept copies the transcript into the note's capture block, as it does for a recording; the transcript file keeps the raw copy.
-- Desktop only; not offered on a phone. No automatic polling, no Plaud summaries, no audio download, no unlinking.
+- Desktop only; not offered on a phone. No automatic polling, no Plaud summaries, no unlinking. Audio is downloaded only in audio mode.
 - Whether `recent` filters on the recorded or the upload date was not established; the window always reaches back at least the look-back period, so either way a late upload within it is found.
 
 ## Tests
 
-`plaudParse`, `plaudCli` (runner, supervisor, locating the programs), `plaudLedger` (codec and store), `plaudImportService` (window, import, hide, recovery, concurrency), `plaudLink` (suggestions, the insertion, the gates, crash injection at every save, cautious recovery, reconciliation), `plaudCaptureSeam` (scan, process, task cues, Accept refusal, eligibility, off path), `plaudOffPath`, `protectedWriteSites`.
+`plaudAudioParse` (audio output grammar, link check, Range helpers), `plaudAudioDownload` (the port, single flight), `plaudImportAudio` (import, link, recovery matrix, secrecy, scan), `plaudImportAudioDefault` (default byte-identical), `plaudParse`, `plaudCli` (runner, supervisor, locating the programs), `plaudLedger` (codec and store), `plaudImportService` (window, import, hide, recovery, concurrency), `plaudLink` (suggestions, the insertion, the gates, crash injection at every save, cautious recovery, reconciliation), `plaudCaptureSeam` (scan, process, task cues, Accept refusal, eligibility, off path), `plaudOffPath`, `protectedWriteSites`.

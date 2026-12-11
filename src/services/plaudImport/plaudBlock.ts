@@ -4,7 +4,7 @@
  */
 import { Result, ok, err } from '../../core/result';
 import { findMarkedBlock, replaceMarkedBlock, type BlockMarkers } from '../../utils/ownedBlock';
-import { PLAUD_BLOCK_END, PLAUD_BLOCK_START, type PlaudRecording } from './plaudTypes';
+import { PLAUD_AUDIO_EXTENSIONS, PLAUD_BLOCK_END, PLAUD_BLOCK_START, type PlaudRecording } from './plaudTypes';
 
 export const PLAUD_MARKERS: BlockMarkers = { start: PLAUD_BLOCK_START, end: PLAUD_BLOCK_END, nestedPrefixes: ['<!-- aio:'] };
 
@@ -34,12 +34,21 @@ export function readPlaudBlock(text: string): Result<PlaudBlockInfo | null> {
 /** The vault path of the transcript file a link target names (a link is written without the `.md`). */
 export const linkTargetPath = (link: string): string => (/\.md$/i.test(link) ? link : `${link}.md`);
 
+/** The vault path a block's link names: an audio file as written, a transcript file with `.md` added. */
+export const blockTargetPath = (link: string): string => (isAudioTarget(link) ? link : linkTargetPath(link));
+export const isAudioTarget = (link: string): boolean => PLAUD_AUDIO_EXTENSIONS.some((e) => link.toLowerCase().endsWith(`.${e}`));
+
 const oneLine = (s: string): string => s.replace(/[\r\n|[\]]/g, ' ').replace(/\s+/g, ' ').trim();
 
 /** The block text for a recording whose transcript file is at `sidecarPath` (a vault path ending in `.md`). */
 export function renderPlaudBlock(rec: PlaudRecording, sidecarPath: string, alias: string): string {
     const target = sidecarPath.replace(/\.md$/i, '');
     return `${PLAUD_BLOCK_START}\nPlaud recording: [[${target}|${oneLine(alias)}]] (${rec.recorded}, ${oneLine(rec.duration)})\n${PLAUD_BLOCK_END}`;
+}
+
+/** The block for an audio link: the same line, then one embed of the audio file (still exactly one link in the block). */
+export function renderPlaudAudioBlock(rec: PlaudRecording, audioPath: string, alias: string): string {
+    return `${PLAUD_BLOCK_START}\nPlaud recording: ${oneLine(alias)} (${rec.recorded}, ${oneLine(rec.duration)})\n![[${audioPath}]]\n${PLAUD_BLOCK_END}`;
 }
 
 /** Append the block to the note, or err('plaud-note-unreadable') when the grammar cannot place it safely (a conflict, an open code fence). */

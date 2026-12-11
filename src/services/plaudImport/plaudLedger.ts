@@ -17,8 +17,10 @@ export interface LedgerEntry {
     duration: string;
     /** The imported note, or the linked inbox note */
     path?: string;
-    /** The linked transcript file */
+    /** The linked transcript file (or, for an audio link, the audio file) */
     sidecar?: string;
+    /** The imported audio file (an audio import) */
+    audio?: string;
 }
 
 export interface SeenEntry {
@@ -38,6 +40,9 @@ export interface PendingImport {
     title: string;
     recorded: string;
     duration: string;
+    /** An audio import: the audio file written first, and the sha256 of its bytes */
+    audio?: string;
+    audioHash?: string;
     /** The path holds other bytes: the person decides */
     ambiguous?: boolean;
 }
@@ -50,6 +55,8 @@ export interface PendingLink {
     notePath: string;
     sidecar: string;
     sidecarHash: string;
+    /** The file is audio: its hash is of bytes, not of text */
+    binary?: true;
     at: string;
     title: string;
     recorded: string;
@@ -94,7 +101,8 @@ function entry(v: unknown): LedgerEntry | null {
     if (!m || !isStr(v.at)) return null;
     if (v.path !== undefined && !isStr(v.path)) return null;
     if (v.sidecar !== undefined && !isStr(v.sidecar)) return null;
-    return { state: v.state, at: v.at, ...m, ...(v.path !== undefined ? { path: v.path } : {}), ...(v.sidecar !== undefined ? { sidecar: v.sidecar } : {}) };
+    if (v.audio !== undefined && !isStr(v.audio)) return null;
+    return { state: v.state, at: v.at, ...m, ...(v.path !== undefined ? { path: v.path } : {}), ...(v.sidecar !== undefined ? { sidecar: v.sidecar } : {}), ...(v.audio !== undefined ? { audio: v.audio } : {}) };
 }
 
 function seen(v: unknown): SeenEntry | null {
@@ -111,12 +119,17 @@ function pending(v: unknown): Pending | null {
     const amb = v.ambiguous === true ? { ambiguous: true as const } : {};
     if (v.kind === 'import') {
         if (!isStr(v.path) || !(typeof v.hash === 'string' && SHA.test(v.hash))) return null;
-        return { kind: 'import', path: v.path, hash: v.hash, at: v.at, ...m, ...amb };
+        // Both or neither: an intent that names an audio file must also say what its bytes are.
+        if ((v.audio === undefined) !== (v.audioHash === undefined)) return null;
+        if (v.audio !== undefined && !(isStr(v.audio) && typeof v.audioHash === 'string' && SHA.test(v.audioHash))) return null;
+        const audio = v.audio !== undefined ? { audio: v.audio, audioHash: v.audioHash as string } : {};
+        return { kind: 'import', path: v.path, hash: v.hash, ...audio, at: v.at, ...m, ...amb };
     }
     if (v.kind === 'link') {
         if (!isStr(v.notePath) || !isStr(v.sidecar) || !(typeof v.sidecarHash === 'string' && SHA.test(v.sidecarHash))) return null;
         if (typeof v.phase !== 'string' || !(PHASES as readonly string[]).includes(v.phase)) return null;
-        return { kind: 'link', phase: v.phase as LinkPhase, notePath: v.notePath, sidecar: v.sidecar, sidecarHash: v.sidecarHash, at: v.at, ...m, ...amb };
+        if (v.binary !== undefined && v.binary !== true) return null;
+        return { kind: 'link', phase: v.phase as LinkPhase, notePath: v.notePath, sidecar: v.sidecar, sidecarHash: v.sidecarHash, ...(v.binary === true ? { binary: true as const } : {}), at: v.at, ...m, ...amb };
     }
     return null;
 }

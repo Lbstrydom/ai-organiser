@@ -4620,6 +4620,11 @@ export interface Translations {
         folderName: string;
         folderDesc: string;
         folderNotInbox: string;
+        importAsName: string;
+        importAsDesc: string;
+        importAsTranscript: string;
+        importAsAudio: string;
+        audioModeLine: string;
         lookbackName: string;
         lookbackDesc: string;
         nodeName: string;

@@ -10,7 +10,7 @@ import { isInsideOrEqual, normalisePath } from '../../core/protectedPaths';
 import type AIOrganiserPlugin from '../../main';
 import { Result, ok, err } from '../../core/result';
 import { sweepPolicy } from '../../services/inboxSweep/sweepCommit';
-import { captureOutputRoots, readCaptureConfig } from '../../services/captureInbox/captureConfig';
+import { CAPTURE_MAX_ATTACHMENT_MB_CEILING, captureOutputRoots, readCaptureConfig } from '../../services/captureInbox/captureConfig';
 import { previewCaptureInbox } from '../../services/captureInbox/captureDepsFactory';
 import { plural } from '../../utils/plural';
 import { validateCaptureSetup } from '../../services/captureInbox/capturePolicy';
@@ -54,7 +54,7 @@ export function openCaptureInboxSetup(plugin: AIOrganiserPlugin, onDone?: () => 
     /** The limits step's draft as settings values: the preview counts under exactly what Finish saves. */
     const limitValues = () => ({
         captureDestinationRoot: draft.destination,
-        captureMaxAttachmentMB: intIn(draft.maxMB, s.captureMaxAttachmentMB, 1, 25),
+        captureMaxAttachmentMB: intIn(draft.maxMB, s.captureMaxAttachmentMB, 1, CAPTURE_MAX_ATTACHMENT_MB_CEILING),
         captureMaxPerRun: intIn(draft.perRun, s.captureMaxPerRun, 1, 50),
         captureDigitiseImages: draft.digitise,
         captureOnOpen: draft.onOpen,

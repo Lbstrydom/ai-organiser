@@ -27,6 +27,10 @@ export interface PlaudVaultPort {
     ensureFolder(folder: string): Promise<Result<void>>;
     /** Exclusive create of a NEW file: `exists` when anything is at the path */
     createNote(path: string, text: string): Promise<Result<void>>;
+    /** Exclusive create of a NEW binary file (an audio recording): `exists` when anything is at the path */
+    createAudio(path: string, bytes: Uint8Array): Promise<Result<void>>;
+    /** A file's bytes; `ok(null)` only when it is confirmed not there; an error when it exists but cannot be read */
+    readAudio(path: string): Promise<Result<Uint8Array | null>>;
     /** Send a file to the trash. Only called for a file this run created */
     trashFile(path: string): Promise<Result<void>>;
     /** Every markdown file whose frontmatter has a `plaud-id` property */
@@ -106,6 +110,41 @@ export function createPlaudVaultPort(plugin: AIOrganiserPlugin): PlaudVaultPort 
                 if (app.vault.getAbstractFileByPath(path) !== null) return err('exists');
                 logger.warn('PlaudImport', `Could not create ${path}`, e);
                 return err('plaud-import-failed');
+            }
+        },
+        async createAudio(path, bytes) {
+            const allowed = assertWritable(plugin.settings, 'create', path);
+            if (!allowed.ok) return err('plaud-folder-protected');
+            if (app.vault.getAbstractFileByPath(path) !== null) return err('exists');
+            try {
+                if (await app.vault.adapter.exists(path)) return err('exists');
+            } catch {
+                return err('plaud-import-failed');
+            }
+            try {
+                const exact = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+                await app.vault.createBinary(path, exact);
+                return ok(undefined);
+            } catch (e) {
+                if (app.vault.getAbstractFileByPath(path) !== null) return err('exists');
+                logger.warn('PlaudImport', `Could not create ${path}`, e);
+                return err('plaud-import-failed');
+            }
+        },
+        async readAudio(path) {
+            const f = app.vault.getAbstractFileByPath(path);
+            if (f === null) {
+                try {
+                    return (await app.vault.adapter.exists(path)) ? err('plaud-note-unreadable') : ok(null);
+                } catch {
+                    return err('plaud-note-unreadable');
+                }
+            }
+            if (!(f instanceof TFile)) return err('plaud-note-unreadable');
+            try {
+                return ok(new Uint8Array(await app.vault.readBinary(f)));
+            } catch {
+                return err('plaud-note-unreadable');
             }
         },
         async trashFile(path) {

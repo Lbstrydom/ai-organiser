@@ -492,6 +492,8 @@ export interface AIOrganiserSettings {
     plaudCliEntry: string;
     /** Import Plaud meetings: the computer that imports (set by the first manual run). Other computers do not import. */
     plaudImportDeviceId: string;
+    /** Import Plaud meetings: what a recording is imported as. `transcript` (default) = Plaud's own transcript text; `audio` = the audio file, transcribed by the capture inbox with your own provider. */
+    plaudImportAs: 'transcript' | 'audio';
     /** What each live pack last did, by project id. Status only: never consulted for consent. */
     aiWorkspaceLiveStatus: Record<string, LiveStatus>;
     /** Live pack files that must be replaced by the "no longer shared" text, kept until that is done. */
@@ -1164,6 +1166,7 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     plaudNodePath: '',
     plaudCliEntry: '',
     plaudImportDeviceId: '',
+    plaudImportAs: 'transcript',
     aiWorkspaceLiveStatus: {},
     aiWorkspaceLiveRevocations: [],
     aiHandbacks: {},
@@ -1584,6 +1587,11 @@ export function migrateOldSettings(oldSettings: Record<string, unknown> | null):
     // language now. Coerce any stored 'zh-cn' so the setting stays valid.
     if (oldSettings.interfaceLanguage === 'zh-cn') {
         oldSettings.interfaceLanguage = 'en';
+    }
+
+    // Plaud import mode: anything but an explicit `audio` is the transcript default (fail closed to the old behaviour).
+    if (oldSettings.plaudImportAs !== undefined && oldSettings.plaudImportAs !== 'transcript' && oldSettings.plaudImportAs !== 'audio') {
+        oldSettings.plaudImportAs = 'transcript';
     }
 
     // The AI mark's property: anything but an explicit opt-in is the shared `status` (fail closed to the old behaviour).

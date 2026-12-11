@@ -13,15 +13,18 @@ import { Result, ok, err, type BatchError, type BatchResult } from '../../core/r
 import { isInsideOrEqual, normalisePath } from '../../core/protectedPaths';
 import { logger } from '../../utils/logger';
 import { readFrontmatterRecord } from '../../utils/frontmatterKeys';
-import { linkTargetPath, readPlaudBlock } from './plaudBlock';
+import { blockTargetPath, linkTargetPath, readPlaudBlock } from './plaudBlock';
+import { checkAudioUrl } from './plaudAudioUrl';
+import type { PlaudAudioPort } from './plaudAudioDownload';
+import { CAPTURE_MAX_ATTACHMENT_MB_CEILING } from '../captureInbox/captureConfig';
 import type { PlaudCliPort } from './plaudCli';
 import { cloneLedger, type LedgerEntry, type Pending, type PlaudLedger } from './plaudLedger';
 import type { PlaudLedgerPort } from './plaudLedgerStore';
 import { planLink } from './plaudLinkPlan';
 import { checkImportFolder } from './plaudGate';
-import { displayTitle, fileNameFor, renderNote } from './plaudParse';
+import { displayTitle, fileNameFor, renderAudioNote, renderNote } from './plaudParse';
 import { reconcileLedger } from './plaudReconcile';
-import { DAY_MS, PLAUD_MAX_DAYS, PLAUD_MIN_DAYS, PLAUD_SEEN_ANCHOR_DAYS, isPlaudId, type PlaudRecording } from './plaudTypes';
+import { DAY_MS, PLAUD_AUDIO_MAX_BYTES, PLAUD_MAX_DAYS, PLAUD_MIN_DAYS, PLAUD_SEEN_ANCHOR_DAYS, isPlaudId, type PlaudImportAs, type PlaudRecording } from './plaudTypes';
 import type { PlaudVaultPort } from './plaudWriter';
 
 /** What the service reads from settings and the rest of the plugin, at call time. */
@@ -49,6 +52,15 @@ export interface PlaudEnv {
     sidecarEligibility(path: string): Result<void>;
     hashText(text: string): Promise<string>;
     now(): number;
+    /** What a recording is imported as (read at call time). `transcript` is today's behaviour, untouched. */
+    importAs(): PlaudImportAs;
+    /** Audio mode: downloads one recording's audio from the signed link */
+    audio: PlaudAudioPort;
+    /** Audio mode: the vault folder the audio files are written to (outside every inbox folder) */
+    audioFolder(): string;
+    /** The capture inbox's attachment limit in bytes: a longer recording imports but is skipped there until the limit is raised */
+    captureLimitBytes(): number;
+    hashBytes(bytes: Uint8Array): Promise<string>;
 }
 
 export type ImportStatus = 'imported' | 'already-handled' | 'failed' | 'not-attempted';
@@ -59,8 +71,10 @@ export interface ImportOutcome {
     code?: string;
     /** A guidance code the person should know about even though the recording was imported */
     warning?: string;
+    /** Audio mode: a size guidance code (the audio is stored; the capture inbox may not transcribe it) */
+    notice?: string;
 }
-export interface LinkOutcome { path: string; sidecar: string; warning?: string }
+export interface LinkOutcome { path: string; sidecar: string; warning?: string; notice?: string }
 export interface HiddenRow { id: string; entry: LedgerEntry }
 export interface ListResult {
     rows: PlaudRecording[];
@@ -76,7 +90,7 @@ export interface ListResult {
 }
 export type PendingAction = 'is-import' | 'forget' | 'keep-file';
 
-const FATAL = new Set(['plaud-cli-missing', 'plaud-signed-out', 'plaud-desktop-only', 'plaud-cli-stuck', 'plaud-cancelled', 'plaud-ledger-corrupt', 'plaud-ledger-unsaved']);
+const FATAL = new Set(['plaud-audio-needs-capture', 'plaud-cli-missing', 'plaud-signed-out', 'plaud-desktop-only', 'plaud-cli-stuck', 'plaud-cancelled', 'plaud-ledger-corrupt', 'plaud-ledger-unsaved']);
 const dateString = (ms: number): string => {
     const d = new Date(ms);
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -180,7 +194,7 @@ export class PlaudService {
     private async reconcileInner(): Promise<Result<string[]>> {
         const result = await reconcileLedger(
             { ledger: this.env.ledger.get(), notes: this.env.vault.notesWithPlaudId(), transcriptRoots: [...this.env.transcriptRoots(), normalisePath(this.env.sidecarFolder())] },
-            { readText: (p) => this.env.vault.readText(p), today: () => dateString(this.env.now()), nowIso: () => new Date(this.env.now()).toISOString() },
+            { readText: (p) => this.env.vault.readText(p), exists: (p) => this.env.vault.exists(p), today: () => dateString(this.env.now()), nowIso: () => new Date(this.env.now()).toISOString() },
         );
         if (result.changed) {
             const saved = await this.env.ledger.save(result.ledger);
@@ -202,7 +216,7 @@ export class PlaudService {
                     items.push({ id: rec.id, status: 'not-attempted', ...(stop !== null ? { code: stop } : {}) });
                     continue;
                 }
-                const outcome = await this.importOne(rec, signal);
+                const outcome = this.env.importAs() === 'audio' ? await this.importOneAudio(rec, signal) : await this.importOne(rec, signal);
                 items.push(outcome);
                 if (outcome.status === 'failed' && outcome.code && FATAL.has(outcome.code)) stop = outcome.code;
             }
@@ -253,11 +267,190 @@ export class PlaudService {
         return { id: rec.id, status: 'imported', path, ...(saved.ok ? {} : { warning: saved.error }) };
     }
 
+    // ---- audio mode -------------------------------------------------------------------------------------------------------------
+
+    /** The audio folder is judged like the transcript folder: not protected, not kept out, and outside every inbox folder (so the file is never a bare capture). */
+    private audioDestination(): Result<string> {
+        const folder = normalisePath(this.env.audioFolder());
+        // An embed cannot name a file whose path holds a link delimiter: refuse before writing anything.
+        if (/[#[\]|^]/.test(folder)) return err('plaud-audio-folder-unsafe');
+        const where = this.env.sidecarEligibility(`${folder}/audio.ogg`);
+        if (where.ok) return ok(folder);
+        // The transcript folder's guidance would point at the wrong setting.
+        return err(where.error === 'plaud-sidecar-in-inbox' ? 'plaud-audio-folder-in-inbox' : where.error === 'plaud-sidecar-kept-out' ? 'plaud-audio-folder-kept-out' : where.error);
+    }
+
+    /** Fetch, check and download one recording's audio. The signed link lives only in this function's locals. */
+    private async fetchAudio(rec: PlaudRecording, signal: AbortSignal): Promise<Result<{ bytes: Uint8Array; ext: string }>> {
+        const link = await this.env.cli.audioUrl(rec.id, signal);
+        if (!link.ok) return err(link.error);
+        const checked = checkAudioUrl(link.value, this.env.now());
+        if (!checked.ok) return err(checked.error);
+        const got = await this.env.audio.download(link.value, checked.value.ext, PLAUD_AUDIO_MAX_BYTES, signal);
+        if (!got.ok) return err(got.error);
+        return ok({ bytes: got.value, ext: checked.value.ext });
+    }
+
+    /** Which guidance the person needs for a recording the capture inbox will not transcribe as it is set up. */
+    private sizeNotice(bytes: number): string | undefined {
+        if (bytes > CAPTURE_MAX_ATTACHMENT_MB_CEILING * 1024 * 1024) return 'plaud-audio-over-capture-ceiling';
+        if (bytes > this.env.captureLimitBytes()) return 'plaud-audio-over-capture-limit';
+        return undefined;
+    }
+
+    private async importOneAudio(rec: PlaudRecording, signal: AbortSignal): Promise<ImportOutcome> {
+        const fail = (code: string): ImportOutcome => (code === 'plaud-cancelled' ? { id: rec.id, status: 'not-attempted', code } : { id: rec.id, status: 'failed', code });
+        if (!isPlaudId(rec.id)) return fail('plaud-id-invalid');
+        const handled = (l: PlaudLedger): boolean => Boolean(l.entries[rec.id] || l.pending[rec.id]);
+        if (handled(this.env.ledger.get())) return { id: rec.id, status: 'already-handled' };
+        // Without the capture inbox nothing would transcribe the audio.
+        if (!this.env.captureReady()) return fail('plaud-audio-needs-capture');
+        const dest = this.audioDestination();
+        if (!dest.ok) return fail(dest.error);
+        const folder = checkImportFolder(this.env.importFolder(), (p) => this.env.vault.isProtected(p), this.env.configDir());
+        if (!folder.ok) return fail(folder.error);
+
+        const audio = await this.fetchAudio(rec, signal);
+        if (!audio.ok) return fail(audio.error);
+        if (signal.aborted) return fail('plaud-cancelled');
+        const { bytes, ext } = audio.value;
+
+        const madeNote = await this.env.vault.ensureFolder(folder.value);
+        if (!madeNote.ok) return fail(madeNote.error);
+        const madeAudio = await this.env.vault.ensureFolder(dest.value);
+        if (!madeAudio.ok) return fail(madeAudio.error);
+        const namedAudio = await this.freeName(rec, dest.value, ext);
+        if (!namedAudio.ok) return fail(namedAudio.error);
+        const audioPath = namedAudio.value;
+        // The path is written as an embed: a bracket, bar, hash or caret could only come from the folder the person set.
+        if (/[[\]|#^]/.test(audioPath)) return fail('plaud-folder-invalid');
+        const named = await this.freeName(rec, folder.value);
+        if (!named.ok) return fail(named.error);
+        const path = named.value;
+        const text = renderAudioNote(rec, audioPath);
+        const hash = await this.env.hashText(text);
+        const audioHash = await this.env.hashBytes(bytes);
+
+        if (handled(this.env.ledger.get())) return { id: rec.id, status: 'already-handled' };
+        if (signal.aborted) return fail('plaud-cancelled');
+        const intent = this.env.ledger.get();
+        intent.pending[rec.id] = { kind: 'import', path, hash, audio: audioPath, audioHash, at: new Date(this.env.now()).toISOString(), ...metaOf(rec) };
+        const marked = await this.env.ledger.save(intent);
+        if (!marked.ok) return fail(marked.error);
+
+        const wroteAudio = await this.env.vault.createAudio(audioPath, bytes);
+        if (!wroteAudio.ok) {
+            await this.dropPending(rec.id);
+            return fail(wroteAudio.error === 'exists' ? 'plaud-import-failed' : wroteAudio.error);
+        }
+        const created = await this.env.vault.createNote(path, text);
+        if (!created.ok) {
+            const rb = await this.rollbackAudio(rec.id, audioPath, audioHash);
+            return fail(!rb.ok && rb.error === 'plaud-ledger-unsaved' ? rb.error : created.error === 'exists' ? 'plaud-import-failed' : created.error);
+        }
+        const done = this.env.ledger.get();
+        delete done.pending[rec.id];
+        delete done.seen[rec.id];
+        done.entries[rec.id] = { state: 'imported', at: new Date(this.env.now()).toISOString(), ...metaOf(rec), path, audio: audioPath };
+        done.lastImportAt = this.env.now();
+        const saved = await this.env.ledger.save(done);
+        const notice = this.sizeNotice(bytes.byteLength);
+        return { id: rec.id, status: 'imported', path, ...(saved.ok ? {} : { warning: saved.error }), ...(notice ? { notice } : {}) };
+    }
+
+    /** Trash an audio file this run created, only while its bytes still hash to what was written; clear the intent. */
+    private async rollbackAudio(id: string, audioPath: string, audioHash: string): Promise<Result<void>> {
+        const read = await this.env.vault.readAudio(audioPath);
+        if (!read.ok) {
+            await this.markAmbiguous(id);
+            return err(read.error);
+        }
+        if (read.value !== null) {
+            if ((await this.env.hashBytes(read.value)) !== audioHash) {
+                await this.markAmbiguous(id);
+                return ok(undefined);
+            }
+            const trashed = await this.env.vault.trashFile(audioPath);
+            if (!trashed.ok) {
+                await this.markAmbiguous(id);
+                return trashed;
+            }
+        }
+        return this.dropPending(id);
+    }
+
+    private async linkAudio(rec: PlaudRecording, path: string, baseline: string, signal: AbortSignal): Promise<Result<LinkOutcome>> {
+        const dest = this.audioDestination();
+        if (!dest.ok) return err(dest.error);
+        const audio = await this.fetchAudio(rec, signal);
+        if (!audio.ok) return err(audio.error);
+        if (signal.aborted) return err('plaud-cancelled');
+        const { bytes, ext } = audio.value;
+
+        const made = await this.env.vault.ensureFolder(dest.value);
+        if (!made.ok) return err(made.error);
+        const named = await this.freeName(rec, dest.value, ext);
+        if (!named.ok) return err(named.error);
+        const audioPath = named.value;
+        if (/[[\]|#^]/.test(audioPath)) return err('plaud-folder-invalid');
+        const where = this.env.sidecarEligibility(audioPath);
+        if (!where.ok) return err(where.error);
+        const alias = displayTitle(rec.title);
+        const plan = planLink(baseline, rec, audioPath, alias, 'audio');
+        if (!plan.ok) return err(plan.error);
+        const audioHash = await this.env.hashBytes(bytes);
+
+        if (signal.aborted) return err('plaud-cancelled');
+        const l1 = this.env.ledger.get();
+        if (l1.entries[rec.id] || l1.pending[rec.id]) return err('plaud-busy');
+        l1.pending[rec.id] = { kind: 'link', phase: 'intent', notePath: path, sidecar: audioPath, sidecarHash: audioHash, binary: true, at: new Date(this.env.now()).toISOString(), ...metaOf(rec) };
+        const marked = await this.env.ledger.save(l1);
+        if (!marked.ok) return err(marked.error);
+
+        const created = await this.env.vault.createAudio(audioPath, bytes);
+        if (!created.ok) {
+            await this.dropPending(rec.id);
+            return err(created.error === 'exists' ? 'plaud-import-failed' : created.error);
+        }
+        const l2 = this.env.ledger.get();
+        const pending = l2.pending[rec.id];
+        if (pending?.kind === 'link') pending.phase = 'sidecar-created';
+        const phased = await this.env.ledger.save(l2);
+        if (!phased.ok) {
+            const rb = await this.rollbackAudio(rec.id, audioPath, audioHash);
+            return err(!rb.ok && rb.error === 'plaud-ledger-unsaved' ? rb.error : phased.error);
+        }
+
+        const edit = await this.env.vault.applyLink(path, baseline, (current) => {
+            const live = this.env.linkEligibilitySync(path, current);
+            if (!live.ok) return err(live.error);
+            const next = planLink(current, rec, audioPath, alias, 'audio');
+            return next.ok ? ok(next.value.text) : err(next.error);
+        });
+        if (!edit.ok) {
+            const rb = await this.rollbackAudio(rec.id, audioPath, audioHash);
+            if (!rb.ok && rb.error === 'plaud-ledger-unsaved') return err(rb.error);
+            if (edit.error === 'rejected') return err('rejected');
+            return err(edit.error === 'baseline-changed' || edit.error === 'range-invalid' ? 'plaud-note-changed' : edit.error.startsWith('plaud-') || edit.error.startsWith('capture-') ? edit.error : 'plaud-import-failed');
+        }
+        const l3 = this.env.ledger.get();
+        const p3 = l3.pending[rec.id];
+        if (p3?.kind === 'link') p3.phase = 'note-edited';
+        await this.env.ledger.save(l3);
+        const l4 = this.env.ledger.get();
+        delete l4.pending[rec.id];
+        delete l4.seen[rec.id];
+        l4.entries[rec.id] = { state: 'linked', at: new Date(this.env.now()).toISOString(), ...metaOf(rec), path, sidecar: audioPath };
+        const finished = await this.env.ledger.save(l4);
+        const notice = this.sizeNotice(bytes.byteLength);
+        return ok({ path, sidecar: audioPath, ...(finished.ok ? {} : { warning: finished.error }), ...(notice ? { notice } : {}) });
+    }
+
     /** `<recorded> <title>.md` in `folder`, made unique against what is really there. */
-    private async freeName(rec: PlaudRecording, folder: string): Promise<Result<string>> {
+    private async freeName(rec: PlaudRecording, folder: string, ext = 'md'): Promise<Result<string>> {
         const taken = new Set<string>();
         for (let i = 0; i < 12; i++) {
-            const name = fileNameFor(rec, (n) => taken.has(n));
+            const name = fileNameFor(rec, (n) => taken.has(n), ext);
             if (name === null) break;
             const path = `${normalisePath(folder)}/${name}`;
             if (!(await this.env.vault.exists(path))) return ok(path);
@@ -339,6 +532,7 @@ export class PlaudService {
             const baseline = read.value;
             const eligible = await this.env.linkEligibility(path, baseline);
             if (!eligible.ok) return err(eligible.error);
+            if (this.env.importAs() === 'audio') return this.linkAudio(rec, path, baseline, signal);
 
             const transcript = await this.env.cli.transcript(rec.id, signal);
             if (!transcript.ok) return err(transcript.error);
@@ -449,7 +643,26 @@ export class PlaudService {
             const at = new Date(this.env.now()).toISOString();
             const meta = { title: p.title, recorded: p.recorded, duration: p.duration };
             const ambiguous = (): void => { ledger.pending[id] = { ...p, ambiguous: true }; };
-            if (p.kind === 'import') {
+            if (p.kind === 'import' && p.audio !== undefined && p.audioHash !== undefined) {
+                // Two artifacts, judged together: a note that matches is the import only while its audio is there and still ours.
+                const noteRead = await this.env.vault.readText(p.path);
+                const audioRead = await this.env.vault.readAudio(p.audio);
+                if (!noteRead.ok || !audioRead.ok) continue;
+                const noteText = noteRead.value;
+                const audioBytes = audioRead.value;
+                const audioOurs = audioBytes !== null && (await this.env.hashBytes(audioBytes)) === p.audioHash;
+                if (noteText === null) {
+                    if (audioBytes === null) delete ledger.pending[id];
+                    else if (audioOurs && (await this.env.vault.trashFile(p.audio)).ok) delete ledger.pending[id];
+                    else ambiguous();
+                } else if ((await this.env.hashText(noteText)) === p.hash || readFrontmatterRecord(noteText)?.['plaud-id'] === id) {
+                    if (audioOurs) {
+                        delete ledger.pending[id];
+                        delete ledger.seen[id];
+                        ledger.entries[id] = { state: 'imported', at, ...meta, path: p.path, audio: p.audio };
+                    } else ambiguous();
+                } else ambiguous();
+            } else if (p.kind === 'import') {
                 const read = await this.env.vault.readText(p.path);
                 // What cannot be read cannot be judged: the intent stays as it is and the next look tries again.
                 if (!read.ok) continue;
@@ -464,24 +677,40 @@ export class PlaudService {
                 } else ambiguous();
             } else {
                 const noteRead = await this.env.vault.readText(p.notePath);
-                const sidecarRead = await this.env.vault.readText(p.sidecar);
-                // Neither the note nor the transcript file may be guessed at: an unreadable one leaves the intent untouched.
-                if (!noteRead.ok || !sidecarRead.ok) continue;
+                // The linked file is text (a transcript) or bytes (audio): either way only its presence and whether it is still ours matter here.
+                let sidecarPresent: boolean;
+                let sidecarOurs: boolean;
+                if (p.binary === true) {
+                    const bin = await this.env.vault.readAudio(p.sidecar);
+                    if (!bin.ok) continue;
+                    sidecarPresent = bin.value !== null;
+                    sidecarOurs = bin.value !== null && (await this.env.hashBytes(bin.value)) === p.sidecarHash;
+                } else {
+                    const txt = await this.env.vault.readText(p.sidecar);
+                    if (!txt.ok) continue;
+                    sidecarPresent = txt.value !== null;
+                    sidecarOurs = txt.value !== null && (await this.env.hashText(txt.value)) === p.sidecarHash;
+                }
+                // Neither the note nor the linked file may be guessed at: an unreadable one leaves the intent untouched.
+                if (!noteRead.ok) continue;
                 const noteText = noteRead.value;
                 const block = noteText === null ? null : readPlaudBlock(noteText);
-                const linked = noteText !== null && block?.ok === true && block.value !== null && linkTargetPath(block.value.link) === p.sidecar && readFrontmatterRecord(noteText)?.['plaud-id'] === id;
-                const sidecarText = sidecarRead.value;
-                if (linked) {
+                const target = block?.ok === true && block.value !== null ? (p.binary === true ? blockTargetPath(block.value.link) : linkTargetPath(block.value.link)) : null;
+                const linked = noteText !== null && target === p.sidecar && readFrontmatterRecord(noteText)?.['plaud-id'] === id;
+                if (linked && p.binary === true && !(sidecarPresent && sidecarOurs)) {
+                    // The note says linked but the audio it embeds is gone or changed: never record it as done.
+                    ambiguous();
+                } else if (linked) {
                     delete ledger.pending[id];
                     delete ledger.seen[id];
                     ledger.entries[id] = { state: 'linked', at, ...meta, path: p.notePath, sidecar: p.sidecar };
                 } else if (p.phase === 'note-edited' || noteText === null) {
-                    // The note edit was committed, or the note is gone (renamed or moved): the transcript file may be referenced, so it is never trashed here.
+                    // The note edit was committed, or the note is gone (renamed or moved): the linked file may be referenced, so it is never trashed here.
                     ambiguous();
-                } else if (sidecarText === null) {
+                } else if (!sidecarPresent) {
                     if (await this.env.vault.exists(p.sidecar)) ambiguous();
                     else delete ledger.pending[id];
-                } else if ((await this.env.hashText(sidecarText)) === p.sidecarHash) {
+                } else if (sidecarOurs) {
                     // Not linked and the file is ours: roll the half-made link back, and forget the intent only once the file is really gone.
                     const trashed = await this.env.vault.trashFile(p.sidecar);
                     if (trashed.ok) delete ledger.pending[id];
@@ -503,7 +732,12 @@ export class PlaudService {
             const p = ledger.pending[id];
             if (!p) return ok(undefined);
             if (action === 'is-import' && p.kind === 'import') {
-                ledger.entries[id] = { state: 'imported', at: new Date(this.env.now()).toISOString(), title: p.title, recorded: p.recorded, duration: p.duration, path: p.path };
+                if (p.audio !== undefined) {
+                    // An audio import is only the import while its audio is there and still ours.
+                    const audio = await this.env.vault.readAudio(p.audio);
+                    if (!audio.ok || audio.value === null || (await this.env.hashBytes(audio.value)) !== p.audioHash) return err('plaud-audio-missing');
+                }
+                ledger.entries[id] = { state: 'imported', at: new Date(this.env.now()).toISOString(), title: p.title, recorded: p.recorded, duration: p.duration, path: p.path, ...(p.audio !== undefined ? { audio: p.audio } : {}) };
                 delete ledger.seen[id];
             }
             delete ledger.pending[id];
@@ -514,7 +748,7 @@ export class PlaudService {
 
 function batchOf(items: ImportOutcome[]): BatchResult<ImportOutcome> {
     const errors: BatchError[] = items.filter((i) => i.status === 'failed').map((i) => ({ source: i.id, error: i.code ?? 'plaud-import-failed' }));
-    const warnings = items.flatMap((i) => (i.warning ? [i.warning] : []));
+    const warnings = items.flatMap((i) => [...(i.warning ? [i.warning] : []), ...(i.notice ? [i.notice] : [])]);
     const ok = items.filter((i) => i.status === 'imported').length;
     return { items, errors, warnings, isPartial: ok > 0 && ok < items.length };
 }

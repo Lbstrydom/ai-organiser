@@ -47,6 +47,6 @@ describe('default off', () => {
     });
 
     it('ships the settings it needs with safe defaults', () => {
-        expect(DEFAULT_SETTINGS).toMatchObject({ plaudImportFolder: '0 Inbox', plaudLookbackDays: 14, plaudNodePath: '', plaudCliEntry: '', plaudImportDeviceId: '' });
+        expect(DEFAULT_SETTINGS).toMatchObject({ plaudImportFolder: '0 Inbox', plaudLookbackDays: 14, plaudNodePath: '', plaudCliEntry: '', plaudImportDeviceId: '', plaudImportAs: 'transcript' });
     });
 });

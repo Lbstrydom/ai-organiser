@@ -15,7 +15,7 @@ import { PlaudLinkChooserModal } from './PlaudLinkChooserModal';
 
 const PAGE = 100;
 
-type Outcome = { kind: 'imported' | 'linked'; path: string } | { kind: 'error'; code: string } | { kind: 'note'; text: string };
+type Outcome = { kind: 'imported' | 'linked'; path: string; notice?: string } | { kind: 'error'; code: string } | { kind: 'note'; text: string };
 
 interface Row {
     rec: PlaudRecording;
@@ -106,6 +106,7 @@ export class PlaudPickerModal extends Modal {
     private drawReady(el: HTMLElement, list: ListResult): void {
         const t = this.plugin.t.plaudImport;
         el.createEl('p', { cls: 'setting-item-description', text: t.windowLine.replace('{date}', list.since) });
+        if (this.plugin.settings.plaudImportAs === 'audio') el.createEl('p', { cls: 'setting-item-description', text: t.audioModeLine });
         if (list.cut) el.createEl('p', { cls: 'setting-item-description', text: t.windowCut });
         if (list.duplicates.length > 0) el.createEl('p', { cls: 'ai-organiser-plaud-warning', text: t.importedTwice });
 
@@ -167,6 +168,7 @@ export class PlaudPickerModal extends Modal {
             done.createSpan({ text: `${o.kind === 'imported' ? t.rowImported : t.rowLinked} · ` });
             const link = done.createEl('a', { text: t.openNote, attr: { href: '#', 'data-plaud-id': id, 'data-control': 'open' } });
             this.cleanups.push(listen(link, 'click', (e) => { e.preventDefault(); void this.app.workspace.openLinkText(o.path, '', false); }));
+            if (o.notice) text.createDiv({ cls: 'ai-organiser-plaud-warning', text: formatGuidance(describeError(this.plugin.t, o.notice)) });
         }
         if (o === null || o.kind === 'error' || o.kind === 'note') {
             const actions = head.createDiv({ cls: 'ai-organiser-plaud-row-actions' });
@@ -257,7 +259,7 @@ export class PlaudPickerModal extends Modal {
         for (const r of todo) {
             const o = byId.get(r.rec.id);
             if (!o) continue;
-            if (o.status === 'imported' && o.path) { r.outcome = { kind: 'imported', path: o.path }; r.ticked = false; done++; }
+            if (o.status === 'imported' && o.path) { r.outcome = { kind: 'imported', path: o.path, ...(o.notice ? { notice: o.notice } : {}) }; r.ticked = false; done++; }
             else if (o.status === 'already-handled') { r.outcome = { kind: 'note', text: t.rowImported }; r.ticked = false; }
             else if (o.status === 'failed') r.outcome = { kind: 'error', code: o.code ?? 'plaud-import-failed' };
             else r.outcome = { kind: 'note', text: o.code ? formatGuidance(describeError(this.plugin.t, o.code)) : t.notAttempted };
@@ -293,7 +295,7 @@ export class PlaudPickerModal extends Modal {
                 const res = await this.runtime.service.linkOne(row.rec, path);
                 row.busy = null;
                 if (res.ok) {
-                    row.outcome = { kind: 'linked', path: res.value.path };
+                    row.outcome = { kind: 'linked', path: res.value.path, ...(res.value.notice ? { notice: res.value.notice } : {}) };
                     row.ticked = false;
                     new Notice(t.noticeLinked.replace('{name}', path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/i, '')), 6000);
                 } else if (res.error === 'rejected') row.note = t.declined;

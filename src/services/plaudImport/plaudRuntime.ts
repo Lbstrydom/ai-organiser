@@ -6,7 +6,8 @@
 import type AIOrganiserPlugin from '../../main';
 import { Result, ok, err } from '../../core/result';
 import { isInsideOrEqual, isProtectedPath, normalisePath } from '../../core/protectedPaths';
-import { getTranscriptFullPath } from '../../core/settings';
+import { getOutputSubfolderPath, getTranscriptFullPath } from '../../core/settings';
+import { DEFAULT_RECORDING_FOLDER } from '../../core/constants';
 import { logger } from '../../utils/logger';
 import { sha256Hex } from '../attachmentDuplicateService';
 import { isFeatureEnabled } from '../featureService';
@@ -20,7 +21,8 @@ import { checkPlaudCli, createPlaudCli, type PlaudCliPort } from './plaudCli';
 import { plaudImportActive, plaudTranscriptRoots } from './plaudGate';
 import { PlaudLedgerStore } from './plaudLedgerStore';
 import { PlaudService, type PlaudEnv } from './plaudService';
-import { PLAUD_SIDECAR_SUBFOLDER } from './plaudTypes';
+import { createPlaudAudioPort } from './plaudAudioDownload';
+import { PLAUD_AUDIO_SUBFOLDER, PLAUD_SIDECAR_SUBFOLDER, normaliseImportAs } from './plaudTypes';
 import { createPlaudVaultPort } from './plaudWriter';
 
 export type Ownership = 'this' | 'other' | 'none';
@@ -30,6 +32,8 @@ export class PlaudRuntime {
     readonly service: PlaudService;
     readonly cli: PlaudCliPort;
     private readonly supervisor = new ChildSupervisor();
+    /** One audio downloader per plugin: its single-flight slot is plugin-wide. */
+    private readonly audio = createPlaudAudioPort();
     private loaded: Promise<Result<unknown>> | null = null;
     private stopped = false;
     private readonly listeners = new Set<() => void>();
@@ -70,6 +74,11 @@ export class PlaudRuntime {
             },
             hashText: (text) => sha256Hex(new TextEncoder().encode(text).buffer),
             now: () => Date.now(),
+            importAs: () => normaliseImportAs(s().plaudImportAs),
+            audio: this.audio,
+            audioFolder: () => `${normalisePath(getOutputSubfolderPath(s(), DEFAULT_RECORDING_FOLDER))}/${PLAUD_AUDIO_SUBFOLDER}`,
+            captureLimitBytes: () => s().captureMaxAttachmentMB * 1024 * 1024,
+            hashBytes: (bytes) => sha256Hex(bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength ? (bytes.buffer as ArrayBuffer) : (bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer)),
         };
     }
 

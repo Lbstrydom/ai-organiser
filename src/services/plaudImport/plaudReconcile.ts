@@ -8,13 +8,15 @@
 import type { Result } from '../../core/result';
 import { isInsideOrEqual, normalisePath } from '../../core/protectedPaths';
 import { readFrontmatterRecord } from '../../utils/frontmatterKeys';
-import { linkTargetPath, readPlaudBlock } from './plaudBlock';
+import { isAudioTarget, linkTargetPath, readPlaudBlock } from './plaudBlock';
 import { cloneLedger, type LedgerEntry, type PlaudLedger } from './plaudLedger';
 import { isPlaudId } from './plaudTypes';
 import type { PlaudNoteRef } from './plaudWriter';
 
 export interface ReconcileIo {
     readText(path: string): Promise<Result<string | null>>;
+    /** Whether a file is there (audio links only) */
+    exists?(path: string): Promise<boolean>;
     /** YYYY-MM-DD, used only when a note has no usable `recorded` */
     today(): string;
     nowIso(): string;
@@ -77,15 +79,27 @@ export async function reconcileLedger(input: ReconcileInput, io: ReconcileIo): P
             let entry: LedgerEntry | null = null;
             if (!block.ok) continue;
             if (block.value === null) {
-                entry = { state: 'imported', at: io.nowIso(), ...meta, path };
+                // An audio-import note counts only while the audio it embeds is there; the audio path is restored on the entry.
+                // Only the generated shape: the embed alone on its line, and no transcript lines (a transcript note that gained an embed is still a transcript import).
+                const embed = /\[\d{1,2}:\d{2}/.test(text) ? undefined : /^!\[\[([^\]|#]+\.(?:ogg|mp3|m4a|wav))\]\][ \t]*$/im.exec(text)?.[1];
+                if (embed !== undefined && !(io.exists !== undefined && (await io.exists(embed)))) continue;
+                entry = { state: 'imported', at: io.nowIso(), ...meta, path, ...(embed !== undefined ? { audio: embed } : {}) };
             } else {
-                const sidecar = linkTargetPath(block.value.link);
-                const sidecarRead = await io.readText(sidecar);
-                if (!sidecarRead.ok) {
-                    unreadable.push(sidecar);
-                    continue;
+                const link = block.value.link;
+                // An audio link: the audio file's presence is the evidence (a binary file has no properties to check).
+                if (isAudioTarget(link)) {
+                    // Audio and transcript evidence are different contracts: a missing audio (or no way to check) leaves it unresolved.
+                    if (io.exists !== undefined && (await io.exists(link))) entry = { state: 'linked', at: io.nowIso(), ...meta, path, sidecar: link };
+                    else continue;
+                } else {
+                    const sidecar = linkTargetPath(link);
+                    const sidecarRead = await io.readText(sidecar);
+                    if (!sidecarRead.ok) {
+                        unreadable.push(sidecar);
+                        continue;
+                    }
+                    if (sidecarRead.value !== null && readFrontmatterRecord(sidecarRead.value)?.['plaud-id'] === id) entry = { state: 'linked', at: io.nowIso(), ...meta, path, sidecar };
                 }
-                if (sidecarRead.value !== null && readFrontmatterRecord(sidecarRead.value)?.['plaud-id'] === id) entry = { state: 'linked', at: io.nowIso(), ...meta, path, sidecar };
             }
             if (!entry) continue;
             ledger.entries[id] = entry;

@@ -8,7 +8,8 @@ import type { PlaudCliPort } from '../../src/services/plaudImport/plaudCli';
 import type { PlaudEnv } from '../../src/services/plaudImport/plaudService';
 import type { ParsedTranscript } from '../../src/services/plaudImport/plaudParse';
 import { renderNote } from '../../src/services/plaudImport/plaudParse';
-import type { PlaudRecording } from '../../src/services/plaudImport/plaudTypes';
+import type { PlaudAudioPort } from '../../src/services/plaudImport/plaudAudioDownload';
+import type { PlaudImportAs, PlaudRecording } from '../../src/services/plaudImport/plaudTypes';
 import type { PlaudNoteRef, PlaudVaultPort } from '../../src/services/plaudImport/plaudWriter';
 import { readFrontmatterRecord } from '../../src/utils/frontmatterKeys';
 
@@ -33,8 +34,24 @@ export class FakeVault implements PlaudVaultPort {
     liveEdit: ((text: string) => string) | null = null;
     folders = new Set<string>();
 
+    /** Binary files (audio), kept apart from the text files */
+    binaries = new Map<string, Uint8Array>();
+    binaryCreates: string[] = [];
+    failBinary: string | null = null;
     async exists(path: string): Promise<boolean> {
-        return this.files.has(path);
+        return this.files.has(path) || this.binaries.has(path);
+    }
+    async createAudio(path: string, bytes: Uint8Array): Promise<Result<void>> {
+        if (this.isProtected(path)) return err('plaud-folder-protected');
+        if (this.failBinary && path.includes(this.failBinary)) return err('plaud-import-failed');
+        if (this.files.has(path) || this.binaries.has(path)) return err('exists');
+        this.binaries.set(path, bytes);
+        this.binaryCreates.push(path);
+        return ok(undefined);
+    }
+    async readAudio(path: string): Promise<Result<Uint8Array | null>> {
+        if (this.unreadable.has(path)) return err('plaud-note-unreadable');
+        return ok(this.binaries.get(path) ?? null);
     }
     /** Paths that exist but cannot be read right now */
     unreadable = new Set<string>();
@@ -63,6 +80,7 @@ export class FakeVault implements PlaudVaultPort {
     async trashFile(path: string): Promise<Result<void>> {
         if (this.cannotTrash.has(path)) return err('plaud-folder-protected');
         this.files.delete(path);
+        this.binaries.delete(path);
         this.trashed.push(path);
         return ok(undefined);
     }
@@ -109,6 +127,25 @@ export class FakeLedger {
     }
 }
 
+/** A well-formed link (a fake signature) that expires long after the fake clock */
+export const FAKE_AUDIO_URL = 'https://euc1-prod-plaud-content-storage.s3-accelerate.amazonaws.com/permanent/ws_x/mem_y/audiofiles/f_s_a/o_s_b.ogg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Date=20261206T090000Z&X-Amz-Expires=86400&X-Amz-Signature=SECRETSIGNATURE';
+export const OGG = (n = 64): Uint8Array => { const b = new Uint8Array(n); b.set([0x4f, 0x67, 0x67, 0x53]); b[n - 1] = 7; return b; };
+
+/** Scripted audio downloads: what each recording's audio is, and what fails */
+export class FakeAudio implements PlaudAudioPort {
+    bytes = new Map<string, Uint8Array>();
+    fail: string | null = null;
+    calls: string[] = [];
+    seenUrls: string[] = [];
+    next: Uint8Array = OGG();
+    async download(url: string, ext: string, _max: number): Promise<Result<Uint8Array>> {
+        this.seenUrls.push(url);
+        this.calls.push(ext);
+        if (this.fail) return err(this.fail);
+        return ok(this.next);
+    }
+}
+
 export class FakeCli implements PlaudCliPort {
     recordings: PlaudRecording[] = [];
     transcripts = new Map<string, string[]>();
@@ -122,6 +159,16 @@ export class FakeCli implements PlaudCliPort {
         this.recentCalls.push(days);
         if (this.recentError) return err(this.recentError);
         return ok(this.recordings.filter((r) => Date.parse(r.recorded) >= this.now() - days * DAY));
+    }
+    /** The link `plaud audio` would print (a fake: the audio port below ignores it) */
+    audioUrls = new Map<string, string>();
+    failAudioUrl = new Map<string, string>();
+    audioUrlCalls: string[] = [];
+    async audioUrl(id: string): Promise<Result<string>> {
+        this.audioUrlCalls.push(id);
+        const failed = this.failAudioUrl.get(id);
+        if (failed) return err(failed);
+        return ok(this.audioUrls.get(id) ?? FAKE_AUDIO_URL);
     }
     async transcript(id: string): Promise<Result<ParsedTranscript>> {
         this.transcriptCalls.push(id);
@@ -138,7 +185,8 @@ export interface Rig {
     cli: FakeCli;
     env: PlaudEnv;
     clock: { now: number };
-    settings: { importFolder: string; lookback: number; owns: boolean; captureReady: boolean; eligibility: Result<void>; sidecarFolder: string; inbox: string[] };
+    audio: FakeAudio;
+    settings: { importAs: PlaudImportAs; audioFolder: string; captureLimit: number; importFolder: string; lookback: number; owns: boolean; captureReady: boolean; eligibility: Result<void>; sidecarFolder: string; inbox: string[] };
 }
 
 export function makeRig(): Rig {
@@ -147,7 +195,8 @@ export function makeRig(): Rig {
     const cli = new FakeCli();
     const clock = { now: Date.parse('2026-12-06T10:00:00') };
     cli.now = () => clock.now;
-    const settings = { importFolder: '0 Inbox', lookback: 14, owns: true, captureReady: true, eligibility: ok(undefined) as Result<void>, sidecarFolder: 'AI Organiser/Transcripts/Plaud', inbox: ['0 Inbox'] };
+    const audio = new FakeAudio();
+    const settings = { importAs: 'transcript' as PlaudImportAs, audioFolder: 'AI Organiser/Recordings/Plaud', captureLimit: 10 * 1024 * 1024, importFolder: '0 Inbox', lookback: 14, owns: true, captureReady: true, eligibility: ok(undefined) as Result<void>, sidecarFolder: 'AI Organiser/Transcripts/Plaud', inbox: ['0 Inbox'] };
     const env: PlaudEnv = {
         cli,
         vault,
@@ -165,8 +214,13 @@ export function makeRig(): Rig {
         sidecarEligibility: () => ok(undefined),
         hashText: async (t) => sha256(t),
         now: () => clock.now,
+        importAs: () => settings.importAs,
+        audio,
+        audioFolder: () => settings.audioFolder,
+        captureLimitBytes: () => settings.captureLimit,
+        hashBytes: async (b) => nodeCrypto.createHash('sha256').update(b).digest('hex'),
     };
-    return { vault, store, cli, env, clock, settings };
+    return { vault, store, cli, audio, env, clock, settings };
 }
 
 /** The note an import writes for a recording. */
