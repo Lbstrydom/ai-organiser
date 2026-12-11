@@ -1204,6 +1204,8 @@ export interface Translations {
         };
         audioTranscription: {
             title: string;
+            suggestNames: string;
+            suggestNamesDesc: string;
             description: string;
             usingOpenAIKey: string;
             usingGroqKey: string;
@@ -3571,6 +3573,9 @@ export interface Translations {
         speakerNameUnconfirmed: string;
         speakerNameTypeFallback: string;
         speakerSameAsLabel: string;
+        speakerSuggestionMight: string;
+        speakerSuggestionEvidence: string;
+        speakerSuggestionUse: string;
         speakerPlayPreview: string;
         speakerPreviewUnavailable: string;
         speakerOccurrenceCountLabel: string;

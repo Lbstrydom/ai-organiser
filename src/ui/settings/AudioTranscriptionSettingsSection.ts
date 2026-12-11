@@ -69,6 +69,17 @@ export class AudioTranscriptionSettingsSection extends BaseSettingSection {
                     });
             });
 
+        new Setting(this.containerEl)
+            .setName(t?.suggestNames || 'Suggest speaker names from the conversation')
+            .setDesc(t?.suggestNamesDesc || '')
+            .addToggle(toggle => {
+                toggle.setValue(this.plugin.settings.suggestSpeakerNamesFromConversation === true);
+                toggle.onChange((value) => {
+                    this.plugin.settings.suggestSpeakerNamesFromConversation = value;
+                    void this.plugin.saveSettings();
+                });
+            });
+
         const recordingInfoEl = this.containerEl.createDiv({ cls: 'ai-organiser-settings-info' });
         const recordingsPath = getOutputSubfolderPath(this.plugin.settings, DEFAULT_RECORDING_FOLDER);
         recordingInfoEl.textContent = tr?.settingsInfo || `Recordings saved to ${recordingsPath}/`;

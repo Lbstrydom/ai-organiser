@@ -25,6 +25,7 @@ import type {
 } from './speakerReviewState';
 import type { AudioPreviewHandle } from '../coordinators/AudioPreviewSource';
 import type { Translations } from '../../i18n/types';
+import type { SpeakerHint } from '../../services/speakerNames/speakerNameSuggester';
 
 export interface SpeakerReviewOptions {
     state: SpeakerReviewState;
@@ -52,6 +53,12 @@ export interface SpeakerReviewOptions {
      * `pending`.
      */
     onEditAfterConfirm?: () => void;
+    /**
+     * Optional name suggestions keyed by speaker label (from the conversation).
+     * Shown as a "Might be X?" chip with the evidence line; never pre-fills the
+     * name. Absent / empty ⇒ the panel renders exactly as before.
+     */
+    speakerHints?: Record<string, SpeakerHint>;
 }
 
 export interface SpeakerReviewHandle {
@@ -247,6 +254,10 @@ function renderRow(
     input.value = workingMapping[speaker.label] ?? '';
     cleanups.push(listen(input, 'input', () => onChange(input.value)));
 
+    // Name suggestion chip (pending review only; never pre-fills the input).
+    const hint = options.state.kind === 'pending' ? options.speakerHints?.[speaker.label] : undefined;
+    if (hint) renderHintChip(row, hint, options, input, cleanups, onChange);
+
     // Datalist of participant suggestions
     if (options.participants.length > 0) {
         const listId = `${inputId}-list`;
@@ -295,6 +306,46 @@ function renderRow(
             );
         }
     }
+}
+
+function formatClock(ms: number): string {
+    const total = Math.max(0, Math.floor(ms / 1000));
+    return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+}
+
+function renderHintChip(
+    row: HTMLElement,
+    hint: SpeakerHint,
+    options: SpeakerReviewOptions,
+    input: HTMLInputElement,
+    cleanups: Array<() => void>,
+    onChange: (value: string) => void
+): void {
+    const tMin = options.t.minutes;
+    const chip = row.createDiv({
+        cls: 'ai-organiser-speaker-review-hint',
+        attr: { 'data-testid': 'speaker-hint' },
+    });
+    chip.createSpan({
+        cls: 'ai-organiser-speaker-review-hint-text',
+        text: (tMin.speakerSuggestionMight || 'Might be {name}?').replace('{name}', hint.name),
+    });
+    const evidenceTpl = tMin.speakerSuggestionEvidence || '"{quote}" at {time}';
+    chip.createSpan({
+        cls: 'ai-organiser-speaker-review-hint-evidence ai-organiser-text-muted',
+        text: evidenceTpl.replace('{quote}', hint.quote).replace('{time}', formatClock(hint.atMs)),
+    });
+    const useBtn = chip.createEl('button', {
+        cls: 'ai-organiser-speaker-review-hint-use',
+        text: tMin.speakerSuggestionUse || 'Use',
+        attr: { 'data-testid': 'speaker-hint-use' },
+    });
+    cleanups.push(
+        listen(useBtn, 'click', () => {
+            input.value = hint.name;
+            onChange(hint.name);
+        })
+    );
 }
 
 function renderPreviewControl(
