@@ -280,6 +280,7 @@ export const GUIDANCE_CODES = [
     'plaud-audio-download-failed',
     'plaud-audio-too-large',
     'plaud-audio-needs-capture',
+    'plaud-needs-reload',
     'plaud-audio-over-capture-limit',
     'plaud-audio-over-capture-ceiling',
     'plaud-audio-folder-in-inbox',

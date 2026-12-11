@@ -42,12 +42,18 @@ export function validateCaptureSetup(
     if (inboxes.length === 0) problems.push({ code: 'no-inbox', path: '' });
     const protectedList = resolveProtectedFolders(protectedFolders);
     const roots = outputRoots.map(normalisePath).filter((p) => p !== '');
+    const keptOut = keptOutFolders.map(normalisePath).filter((k) => k !== '');
     const overlaps = (a: string, b: string): boolean => isInsideOrEqual(a, b) || isInsideOrEqual(b, a);
     for (const inbox of inboxes) {
         // Only an inbox that IS or sits INSIDE a protected folder is a problem. A protected folder inside the inbox is skipped
         // item by item (every path is judged), so it must not stop the whole inbox.
         if (protectedList.some((p) => isInsideOrEqual(inbox, p))) problems.push({ code: 'inbox-protected', path: inbox });
-        if (roots.some((r) => overlaps(inbox, r))) problems.push({ code: 'inbox-output-root', path: inbox });
+        // An inbox that IS or sits INSIDE an output root is always refused. An output root INSIDE the inbox is fine when the
+        // user keeps it out (the common layout: inbox "0 Inbox" with its Transcripts and Narrations subfolders kept out), because
+        // kept-out folders are never read. One that is not kept out would be read back as input, so it still blocks.
+        const insideRoot = roots.some((r) => isInsideOrEqual(inbox, r));
+        const unkeptRootInside = roots.some((r) => isInsideOrEqual(r, inbox) && !keptOut.some((k) => isInsideOrEqual(r, k)));
+        if (insideRoot || unkeptRootInside) problems.push({ code: 'inbox-output-root', path: inbox });
     }
     const dest = normalisePath(destinationRoot);
     if (dest !== '') {

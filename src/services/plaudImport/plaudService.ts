@@ -216,7 +216,11 @@ export class PlaudService {
                     items.push({ id: rec.id, status: 'not-attempted', ...(stop !== null ? { code: stop } : {}) });
                     continue;
                 }
-                const outcome = this.env.importAs() === 'audio' ? await this.importOneAudio(rec, signal) : await this.importOne(rec, signal);
+                const mode = this.env.importAs();
+                let outcome = mode === 'audio' ? await this.importOneAudio(rec, signal) : await this.importOne(rec, signal);
+                // Auto: the audio is fetched only when Plaud itself says the recording has no transcript (no plan, or not yet transcribed).
+                // Any other failure stays a failure: an ambiguous error must not send a recording's audio anywhere.
+                if (mode === 'auto' && outcome.status === 'failed' && outcome.code === 'plaud-transcript-empty') outcome = await this.importOneAudio(rec, signal);
                 items.push(outcome);
                 if (outcome.status === 'failed' && outcome.code && FATAL.has(outcome.code)) stop = outcome.code;
             }

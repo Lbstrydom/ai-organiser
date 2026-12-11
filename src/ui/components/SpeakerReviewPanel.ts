@@ -344,6 +344,7 @@ function renderHintChip(
         listen(useBtn, 'click', () => {
             input.value = hint.name;
             onChange(hint.name);
+            chip.addClass('ai-organiser-hidden');
         })
     );
 }

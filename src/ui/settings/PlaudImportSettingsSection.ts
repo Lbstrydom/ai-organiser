@@ -54,9 +54,10 @@ export class PlaudImportSettingsSection extends BaseSettingSection {
             .addDropdown((dd) => dd
                 .addOption('transcript', t.importAsTranscript)
                 .addOption('audio', t.importAsAudio)
+                .addOption('auto', t.importAsAuto)
                 .setValue(normaliseImportAs(s.plaudImportAs))
                 .onChange(async (value) => {
-                    s.plaudImportAs = value === 'audio' ? 'audio' : 'transcript';
+                    s.plaudImportAs = normaliseImportAs(value);
                     await this.plugin.saveSettings();
                 }));
 

@@ -2,7 +2,7 @@
  * Import Plaud meetings: registered only while `plaud-import` is on. The importer runs on a desktop computer; on a phone the command
  * explains where it runs.
  */
-import { Notice } from 'obsidian';
+import { Notice, Platform } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
 import { actionName } from '../core/actionRegistry';
 import { describeError, formatGuidance } from '../core/friendlyErrors';
@@ -13,7 +13,7 @@ import { PlaudPickerModal } from '../ui/modals/PlaudPickerModal';
 export function importPlaudMeetings(plugin: AIOrganiserPlugin): Promise<void> {
     const runtime = plugin.plaudImport;
     if (!runtime) {
-        new Notice(formatGuidance(describeError(plugin.t, 'plaud-desktop-only')), 9000);
+        new Notice(formatGuidance(describeError(plugin.t, Platform.isMobile ? 'plaud-desktop-only' : 'plaud-needs-reload')), 9000);
         return Promise.resolve();
     }
     new PlaudPickerModal(plugin.app, plugin, runtime).open();
