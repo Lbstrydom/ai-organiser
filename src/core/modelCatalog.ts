@@ -119,6 +119,12 @@ export const MODEL_CATALOG: CatalogEntry[] = [
 		capabilities: { vision: true, tools: true, reasoning: true, maxContextK: 128 },
 	},
 	{
+		id: 'gpt-6.2-sol' as ModelId,
+		name: 'GPT-6.2 Sol',
+		provider: 'azure-openai',
+		capabilities: { vision: true, tools: true, reasoning: true, maxContextK: 1024 },
+	},
+	{
 		id: 'gpt-6.1-sol' as ModelId,
 		name: 'GPT-6.1 Sol',
 		provider: 'azure-openai',

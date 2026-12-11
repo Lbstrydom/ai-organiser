@@ -1,5 +1,14 @@
 # Project Status Log
 
+## 2026-12-11 — Azure GPT default → gpt-6.2-sol
+
+`AZURE_DEFAULT_GPT_MODEL` is now `gpt-6.2-sol` (was `gpt-5.5`). Louis chose to standardise on it rather than deploy gpt-5.5 in his Foundry. This reverses the 2026-11 Azure presets call ("GPT default deliberately NOT moved to gpt-6.1-sol"): the test pin and the fresh-tenant 404 risk no longer outweigh a default that matches the deployed model.
+
+- Catalog and dropdown gain `gpt-6.2-sol`; `gpt-5.5` stays listed for tenants that have it.
+- RPM seed `gpt-6.2-sol: 250` (250K TPM at 1 RPM per 1K TPM), plus a one-time additive seed `azureDeploymentRpmSeedV3` for already-seeded maps (never overwrites a tuned row).
+- No stored value is migrated: a saved `azureGPTModel` (including `gpt-5.5`) is the user's deployment name. Only users who never set one follow the new default.
+- GPT-6 already takes the reasoning request shape (`openaiUsesReasoningParams`); pinned by a test for `gpt-6.2-sol`.
+
 
 ## 2026-11-09 — Catch-up: everything merged since 2026-10-24 (#44–#105)
 

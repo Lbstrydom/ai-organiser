@@ -791,6 +791,8 @@ export interface AIOrganiserSettings {
     azureSpeechRpmSeedV1: boolean;
     /** One-time additive seed of the 5.5-generation deployment rows into an already-seeded RPM map. */
     azureDeploymentRpmSeedV2: boolean;
+    /** One-time additive seed of the gpt-6.2-sol RPM row. */
+    azureDeploymentRpmSeedV3: boolean;
     /** Azure Speech key — transient; migrated to SecretStorage (AZURE_SPEECH) on save. */
     azureSpeechApiKey?: string;
     /** Per-task model selection (concrete catalog ids; drives modelCatalog lookups). */
@@ -855,6 +857,8 @@ export const DEFAULT_AZURE_DEPLOYMENT_RPM: Record<string, number> = {
     'claude-sonnet-4-6': 200,
     'claude-opus-4-7': 100,
     'claude-haiku-4-5': 10,
+    // 250K TPM at the portal's 1 RPM per 1K TPM ratio (DataZone Standard, Sweden Central).
+    'gpt-6.2-sol': 250,
     'gpt-6.1-sol': 250,
     'gpt-5.5': 100,
     'gpt-5.4-nano': 100,
@@ -1315,6 +1319,7 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     azureTtsSeedV2: false,
     azureSpeechRpmSeedV1: false,
     azureDeploymentRpmSeedV2: false,
+    azureDeploymentRpmSeedV3: false,
     taskModels: {
         tagging: AZURE_DEFAULT_CLAUDE_MODEL,
         summarization: AZURE_DEFAULT_CLAUDE_MODEL,
@@ -2315,6 +2320,19 @@ function migrateAzureSettings(s: Record<string, unknown>): void {
         s.azureDeploymentRpmSeedV2 = true;
     }
     if (typeof s.azureDeploymentRpmSeedV2 !== 'boolean') s.azureDeploymentRpmSeedV2 = false;
+    // One-time ADDITIVE seed of the gpt-6.2-sol row (same rules as V2: populated map only,
+    // only-if-absent, never clobbers a tuned row).
+    if (isAzureUserForV3 && s.azureDeploymentRpmSeedV3 !== true) {
+        const rpm = s.azurePerDeploymentRpm;
+        if (rpm && typeof rpm === 'object' && Object.keys(rpm).length > 0) {
+            const map = rpm as Record<string, number>;
+            // Presence is judged on trimmed keys: the map is normalised (names trimmed) later, so a
+            // padded user key must count as present or the seed would overwrite it after the trim.
+            if (!Object.keys(map).some(k => k.trim() === 'gpt-6.2-sol')) map['gpt-6.2-sol'] = DEFAULT_AZURE_DEPLOYMENT_RPM['gpt-6.2-sol'];
+        }
+        s.azureDeploymentRpmSeedV3 = true;
+    }
+    if (typeof s.azureDeploymentRpmSeedV3 !== 'boolean') s.azureDeploymentRpmSeedV3 = false;
     s.azureMaxConcurrentRequests = clampInt(s.azureMaxConcurrentRequests, 4, 1, 10);
     s.azureMaxRpm = clampInt(s.azureMaxRpm, 60, 1, 600);
     // Per-deployment RPM map: keep only string→finite-positive-int entries (drop blanks/garbage).
