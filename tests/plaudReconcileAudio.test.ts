@@ -29,6 +29,11 @@ describe('reconciling audio notes', () => {
     it('a transcript-style note is unchanged', async () => {
         expect((await run({ 'Inbox/t.md': `${head}[00:01 - 00:02] A: hi\n` }, [])).ledger.entries[ID]).toMatchObject({ state: 'imported', path: 'Inbox/t.md' });
     });
+    it('a transcript note that gained an unrelated embed is still a transcript import', async () => {
+        const r = await run({ 'Inbox/t.md': `${head}[00:01 - 00:02] A: hi\n\n![[Other/missing.ogg]]\n` }, []);
+        expect(r.ledger.entries[ID]).toMatchObject({ state: 'imported', path: 'Inbox/t.md' });
+        expect(r.ledger.entries[ID]).not.toHaveProperty('audio');
+    });
     it('a link block to a missing audio never falls through to a same-id ".ogg.md" sibling', async () => {
         const block = `<!-- aio:plaud -->\nPlaud recording: ![[${AUDIO}]] (2026-12-04, 1m)\n<!-- /aio:plaud -->\n`;
         const files = { 'Inbox/n.md': `${head}${block}`, [`${AUDIO}.md`]: head };

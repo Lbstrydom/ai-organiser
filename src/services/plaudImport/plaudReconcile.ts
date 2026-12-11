@@ -80,7 +80,8 @@ export async function reconcileLedger(input: ReconcileInput, io: ReconcileIo): P
             if (!block.ok) continue;
             if (block.value === null) {
                 // An audio-import note counts only while the audio it embeds is there; the audio path is restored on the entry.
-                const embed = /!\[\[([^\]|#]+\.(?:ogg|mp3|m4a|wav))(?:\|[^\]]*)?\]\]/i.exec(text)?.[1];
+                // Only the generated shape: the embed alone on its line, and no transcript lines (a transcript note that gained an embed is still a transcript import).
+                const embed = /\[\d{1,2}:\d{2}/.test(text) ? undefined : /^!\[\[([^\]|#]+\.(?:ogg|mp3|m4a|wav))\]\][ \t]*$/im.exec(text)?.[1];
                 if (embed !== undefined && !(io.exists !== undefined && (await io.exists(embed)))) continue;
                 entry = { state: 'imported', at: io.nowIso(), ...meta, path, ...(embed !== undefined ? { audio: embed } : {}) };
             } else {
