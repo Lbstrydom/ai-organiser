@@ -538,9 +538,11 @@ describe('migrateOldSettings', () => {
             expect(r.azureSpeechRequired).toBe(true);
         });
 
-        it('clamps maxSpeakers to 1–10 and coerces garbage to the default', () => {
-            expect((migrateOldSettings({ azureSpeechMaxSpeakers: 99 })! as any).azureSpeechMaxSpeakers).toBe(10);
-            expect((migrateOldSettings({ azureSpeechMaxSpeakers: 0 })! as any).azureSpeechMaxSpeakers).toBe(1);
+        it('clamps maxSpeakers to the Azure range 2–35 and coerces garbage to the default', () => {
+            expect((migrateOldSettings({ azureSpeechMaxSpeakers: 99 })! as any).azureSpeechMaxSpeakers).toBe(35);
+            expect((migrateOldSettings({ azureSpeechMaxSpeakers: 20 })! as any).azureSpeechMaxSpeakers).toBe(20);
+            expect((migrateOldSettings({ azureSpeechMaxSpeakers: 1 })! as any).azureSpeechMaxSpeakers).toBe(2);
+            expect((migrateOldSettings({ azureSpeechMaxSpeakers: 0 })! as any).azureSpeechMaxSpeakers).toBe(2);
             expect((migrateOldSettings({ azureSpeechMaxSpeakers: 'lots' })! as any).azureSpeechMaxSpeakers).toBe(4);
         });
 

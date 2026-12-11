@@ -461,7 +461,7 @@ export const en: Translations = {
             voicePickerPlaceholder: "Search voices by name, language, or style (e.g. Ava, en-US, fi-FI)…",
             voicePicked: "Voice set to {voice} — run Test voice to hear it",
             maxSpeakers: "Max speakers",
-            maxSpeakersDesc: "Upper bound for speaker separation in transcription (1–10).",
+            maxSpeakersDesc: "Upper bound for speaker separation in transcription (2–35). Set it close to the real number of people for the best separation.",
             strictMode: "Require in-region speech",
             strictModeDesc: "Compliance-strict: audio runs only on Azure AI Speech (in-region). Whisper and other globally-processed audio services are refused instead of silently used.",
             legacyGlobalStandardNotice: "Azure AI Speech is not configured — audio uses the Azure OpenAI path, which is Global-Standard (data may be processed outside your region).",

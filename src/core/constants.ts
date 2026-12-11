@@ -170,3 +170,12 @@ export const AMAZON_REGIONS: Record<string, { label: string; domain: string }> =
 };
 
 
+
+/**
+ * Azure Speech Fast Transcription diarization `maxSpeakers` hint bounds.
+ * The service accepts values greater than 1 and less than 36 (2–35); 1 is
+ * rejected. Single source for the settings migration, the settings slider
+ * and the diarization adapter.
+ */
+export const AZURE_SPEECH_MAX_SPEAKERS_MIN = 2;
+export const AZURE_SPEECH_MAX_SPEAKERS_MAX = 35;
