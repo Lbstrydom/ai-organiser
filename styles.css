@@ -10765,3 +10765,18 @@
     .ai-organiser-plaud-row { flex-wrap: wrap; }
     .ai-organiser-plaud-row-actions { width: 100%; }
 }
+
+/* Speaker review: name suggestion chip (voice memory phase 1) */
+.ai-organiser-speaker-review-hint {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--size-4-2);
+    margin-top: var(--size-4-1);
+}
+.ai-organiser-speaker-review-hint-text {
+    font-weight: var(--font-semibold);
+}
+.ai-organiser-speaker-review-hint-evidence {
+    font-size: var(--font-ui-smaller);
+}

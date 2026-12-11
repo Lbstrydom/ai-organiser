@@ -323,6 +323,7 @@ export interface AIOrganiserSettings {
 
     // === RECORDING SETTINGS ===
     autoTranscribeRecordings: boolean;    // Auto-transcribe recordings under 25MB
+    suggestSpeakerNamesFromConversation: boolean; // Suggest speaker names from the transcript text after acoustic diarization (default off)
     embedAudioInNote: boolean;            // Embed audio file link in note alongside transcript
     recordingQuality: 'speech' | 'high'; // 64kbps (speech) or 128kbps (high quality)
     postRecordingStorage: 'ask' | 'keep-original' | 'keep-compressed' | 'delete'; // What to do with raw audio after transcription
@@ -1043,6 +1044,7 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
 
     // Recording Defaults
     autoTranscribeRecordings: true,                    // Auto-transcribe under 25MB
+    suggestSpeakerNamesFromConversation: false,        // Voice memory phase 1: opt-in, text only
     embedAudioInNote: true,                            // Embed audio link in note
     recordingQuality: 'speech' as const,               // Speech optimized (64kbps)
     postRecordingStorage: 'ask' as const,              // Ask user after transcription
@@ -2463,6 +2465,7 @@ function migrateAzureSettings(s: Record<string, unknown>): void {
     if (typeof s.azureSpeechVoice !== 'string') s.azureSpeechVoice = '';
     s.azureSpeechMaxSpeakers = clampInt(s.azureSpeechMaxSpeakers, 4, 1, 10);
     if (typeof s.azureSpeechRequired !== 'boolean') s.azureSpeechRequired = false;
+    if (typeof s.suggestSpeakerNamesFromConversation !== 'boolean') s.suggestSpeakerNamesFromConversation = false;
     // Widened audio-provider enums: coerce unknown persisted values to safe defaults
     // (a stale/disallowed provider must fail CLOSED to the default, plan D8).
     if (!['none', 'assemblyai', 'deepgram', 'azure-speech'].includes(s.audioDiarisationProvider as string)) {

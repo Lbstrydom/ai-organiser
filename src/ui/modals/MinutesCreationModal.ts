@@ -19,6 +19,7 @@ import { renderAudioAttach, type AudioAttachHandle, type DetectedAudioPrompt } f
 import type { AudioAttachItem, AudioAttachViewState, DetectedSpeaker, SpeakerMapping, SpeakerReviewState } from '../components/speakerReviewState';
 import { canGenerateMinutes } from '../components/speakerReviewState';
 import { renderSpeakerReview, type SpeakerReviewHandle } from '../components/SpeakerReviewPanel';
+import { collectSpeakerHints, type SpeakerHint } from '../../services/speakerNames/speakerNameSuggester';
 import {
     labelSpeakersTimed,
     transcriptionResultToTimedTranscript,
@@ -197,6 +198,8 @@ export class MinutesCreationModal extends Modal {
     private modalIsOpen = false;
     /** DiarizationResult populated when the last transcribe used the diarized path. */
     private lastDiarizationResult: DiarizationResult | null = null;
+    /** Conversation name suggestions for the review panel (empty unless the setting is on). */
+    private speakerHints: Record<string, SpeakerHint> = {};
     /**
      * Modal-scoped diarization opt-in. Lives on the modal (not the coordinator)
      * because `rerenderModal()` re-instantiates the coordinator and would otherwise
@@ -1789,6 +1792,7 @@ export class MinutesCreationModal extends Modal {
             onConfirm: (mapping) => this.handleSpeakerConfirm(mapping),
             onSkip: () => this.handleSpeakerSkip('user-skip'),
             onEditAfterConfirm: () => this.handleSpeakerEdit(),
+            speakerHints: this.speakerHints,
         });
     }
 
@@ -1808,6 +1812,7 @@ export class MinutesCreationModal extends Modal {
         // whether to offer audio preview (timestampSource flag) and so
         // downstream MinutesService consumers can read the same structure.
         try {
+            this.speakerHints = {};
             const participants = this.parseParticipantsForReview();
             const labelled = await labelSpeakersTimed(this.plugin, timed, participants);
             this.state.labelledTranscript = labelled;
@@ -2232,6 +2237,9 @@ export class MinutesCreationModal extends Modal {
                 this.transcriptTextArea.value = result.value.transcriptText;
             }
             this.state.labelledTranscript = result.value.labelled;
+            this.speakerHints = await collectSpeakerHints(
+                this.plugin, result.value.provider, result.value.labelled, this.parseParticipantsForReview()
+            );
 
             // Build DetectedSpeaker[] from the labelled transcript (same path as Whisper flow)
             const detected = this.buildDetectedSpeakersFromLabelled(result.value.labelled);

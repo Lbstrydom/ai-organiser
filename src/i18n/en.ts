@@ -1228,6 +1228,8 @@ export const en: Translations = {
         },
         audioTranscription: {
             title: "Audio transcription",
+            suggestNames: "Suggest speaker names from the conversation",
+            suggestNamesDesc: "After speaker identification (Deepgram or Azure Speech), suggest who each speaker is from what people say, such as introductions or being addressed by name. You confirm every name. The transcript text goes to your main language model provider. No audio is used.",
             description: "Audio files are transcribed using Whisper API (OpenAI or Groq). Requires an API key from either provider.",
             usingOpenAIKey: "Using your OpenAI API key",
             usingGroqKey: "Using your Groq API key",
@@ -3566,6 +3568,9 @@ export const en: Translations = {
         speakerNameUnconfirmed: "Unnamed",
         speakerNameTypeFallback: "Type a name…",
         speakerSameAsLabel: "Same as…",
+        speakerSuggestionMight: "Might be {name}?",
+        speakerSuggestionEvidence: "“{quote}” at {time}",
+        speakerSuggestionUse: "Use",
         speakerPlayPreview: "Play sample",
         speakerPreviewUnavailable: "Audio preview unavailable for this transcript",
         speakerOccurrenceCountLabel: "{count} segments",

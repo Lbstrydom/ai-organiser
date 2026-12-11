@@ -49,6 +49,7 @@ import { getAudioTranscriptionApiKey } from '../../services/apiKeyHelpers';
 import { DiarizationPrivacyModal } from './DiarizationPrivacyModal';
 import { DEEPGRAM_LARGE_FILE_WARN_BYTES } from '../../services/diarization/types';
 import type { DiarizationResult } from '../../services/diarization/types';
+import { collectSpeakerHints, type SpeakerHint } from '../../services/speakerNames/speakerNameSuggester';
 import { transcriptionUnavailableMessage } from '../../services/azure/resolveAzureCapability';
 
 export class TranscribeOnlyModal extends Modal {
@@ -77,6 +78,8 @@ export class TranscribeOnlyModal extends Modal {
     private transcribing = false;
     /** DiarizationResult from the diarized path — used to write provider/cost frontmatter. */
     private diarizationResult: DiarizationResult | null = null;
+    /** Conversation name suggestions for the review panel (empty unless the setting is on). */
+    private speakerHints: Record<string, SpeakerHint> = {};
     /** Modal-scoped opt-in mirror — survives coordinator recreation (parity with Minutes modal fix). */
     private diarizationOptedIn = false;
 
@@ -238,6 +241,7 @@ export class TranscribeOnlyModal extends Modal {
         this.audioDisplayName = imported.value.originalName;
         // Reset any previous transcription state.
         this.labelled = null;
+        this.speakerHints = {};
         this.speakerReview = { kind: 'not-required' };
         this.speakerHandle?.destroy();
         this.speakerHandle = null;
@@ -294,6 +298,7 @@ export class TranscribeOnlyModal extends Modal {
             const timed = transcriptionResultToTimedTranscript(result, result.language || 'und');
             this.labelled = await labelSpeakersTimed(this.plugin, timed, []);
             this.diarizationResult = null;
+            this.speakerHints = {};
             this.transitionSpeakerReview();
             this.refreshSaveButtonGate();
             this.setStatus(this.plugin.t.minutes.transcriptionComplete || 'Transcription complete');
@@ -333,6 +338,9 @@ export class TranscribeOnlyModal extends Modal {
 
         this.diarizationResult = result.value;
         this.labelled = result.value.labelled;
+        this.speakerHints = await collectSpeakerHints(
+            this.plugin, result.value.provider, result.value.labelled, []
+        );
         this.transitionSpeakerReview();
         this.refreshSaveButtonGate();
         this.setStatus(this.plugin.t.minutes.transcriptionComplete || 'Transcription complete');
@@ -390,6 +398,7 @@ export class TranscribeOnlyModal extends Modal {
             t: this.plugin.t,
             onConfirm: (mapping: SpeakerMapping) => this.handleSpeakerConfirm(mapping),
             onSkip: () => this.handleSpeakerSkip(),
+            speakerHints: this.speakerHints,
         });
     }
 
