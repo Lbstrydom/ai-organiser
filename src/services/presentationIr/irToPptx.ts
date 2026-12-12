@@ -791,7 +791,3 @@ function lighten(hex: string): string {
     return [r, g, b].map(c => c.toString(16).padStart(2, '0')).join('');
 }
 
-
-/** UTF-8-safe base64 (G1) — encodes to UTF-8 bytes BEFORE base64 so non-ASCII
- *  SVG content isn't corrupted. Prefers Node `Buffer` (Obsidian/Electron),
- *  falls back to a TextEncoder + btoa path in a pure browser. */
