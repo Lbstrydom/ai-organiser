@@ -37,6 +37,11 @@ function esc(value: string): string {
     return value.replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/</g, '&lt;');
 }
 
+/** An exact identifier (folder or file name) inside the prompt: spacing is kept byte for byte; only line breaks (which would add structure) and a tag-like '<' change. */
+function exact(value: string): string {
+    return value.replace(/[\r\n\t]+/g, ' ').replace(/</g, '&lt;');
+}
+
 /** The project's name as a file-name part: no path or reserved characters. */
 function plain(value: string): string {
     return esc(value).replace(/[\\/:*?"|>#^[\]]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -65,8 +70,8 @@ export function buildWeeklyReviewTask(input: WeeklyReviewInput, batchIndex = 0):
     const total = batches.length;
     const contexts = (input.contexts ?? VALID_GTD_CONTEXTS).map(esc).join(' ');
     const kb = Number.isFinite(input.maxKb) && input.maxKb > 0 ? Math.floor(input.maxKb) : 512;
-    const folder = esc(input.importFolder);
-    const projects = batch.map((p) => `- Project: "${esc(p.name)}". Project ID: ${esc(p.aioId)}. Live pack file in Google Drive: "${esc(p.livePackName)}".`).join('\n');
+    const folder = exact(input.importFolder.trim());
+    const projects = batch.map((p) => `- Project: "${esc(p.name)}". Project ID: ${esc(p.aioId)}. Live pack file in Google Drive: "${exact(p.livePackName)}".`).join('\n');
     return [
         '<task>',
         `Do a weekly review of the projects listed below. This is task ${batchIndex + 1} of ${total}. Read only; you create new files and change nothing that already exists.`,

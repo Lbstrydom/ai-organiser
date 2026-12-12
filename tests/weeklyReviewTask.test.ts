@@ -53,3 +53,11 @@ describe('weekly review task', () => {
 		expect(projectNameFromLivePack('odd.md')).toBe('odd.md');
 	});
 });
+
+describe('exact names', () => {
+	it('keeps the spacing of the folder and the pack file name byte for byte', () => {
+		const task = buildWeeklyReviewTask({ importFolder: 'My Drive/AI  Organiser/From Claude', maxKb: 512, projects: [{ name: 'A', aioId: 'id', livePackName: 'A  B - live pack.md' }] }) ?? '';
+		expect(task).toContain('"My Drive/AI  Organiser/From Claude"');
+		expect(task).toContain('"A  B - live pack.md"');
+	});
+});
