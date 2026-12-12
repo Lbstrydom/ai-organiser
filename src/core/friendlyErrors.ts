@@ -255,6 +255,7 @@ export const GUIDANCE_CODES = [
     'plaud-setup-install-permission',
     'plaud-setup-install-failed',
     'plaud-setup-login-failed',
+    'plaud-consent-unsaved',
     'plaud-cli-failed',
     'plaud-cli-timeout',
     'plaud-cli-stuck',

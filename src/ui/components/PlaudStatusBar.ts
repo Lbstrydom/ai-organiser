@@ -55,7 +55,8 @@ export class PlaudStatusBar {
         let oldest = Number.POSITIVE_INFINITY;
         for (const file of this.plugin.app.vault.getMarkdownFiles()) {
             const fm = cache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
-            if (fm?.['aio-actions'] !== 'pending') continue;
+            // Only a real meeting note counts, the same test the review window applies.
+            if (fm?.['aio-actions'] !== 'pending' || typeof fm['aio-meeting-id'] !== 'string') continue;
             count++;
             const recorded = typeof fm.recorded === 'string' ? Date.parse(fm.recorded) : file.stat.ctime;
             oldest = Math.min(oldest, Number.isFinite(recorded) ? recorded : file.stat.ctime);

@@ -4427,6 +4427,7 @@ export const en: Translations = {
         "plaud-setup-cli-old": { message: "The Plaud tool is older than the version this plugin was checked against.", nextStep: "Choose Install Plaud tool to update it. Imports may still work, but a newer output format could be misread." },
         "plaud-setup-install-permission": { message: "The Plaud tool could not be installed because this computer refused permission.", nextStep: "Run npm install -g @plaud-ai/cli in a terminal with the rights it asks for, or fix npm's global folder permissions, then choose Check again." },
         "plaud-setup-install-failed": { message: "The Plaud tool could not be installed.", nextStep: "Read the output shown, fix what it names (often the network), then try again. You can also run npm install -g @plaud-ai/cli in a terminal." },
+        "plaud-consent-unsaved": { message: "The permission could not be saved, so the settings were put back.", nextStep: "Choose Confirm to try again. If it keeps happening, reload Obsidian." },
         "plaud-setup-login-failed": { message: "Signing in to Plaud did not finish.", nextStep: "Choose Sign in to Plaud and complete the sign-in in the browser window that opens, then choose Check again." },
         "plaud-cli-failed": { message: "The Plaud command-line tool reported an error.", nextStep: "Try again. If it keeps failing, run plaud me in a terminal to see what it says." },
         "plaud-cli-timeout": { message: "The Plaud command-line tool took too long to answer.", nextStep: "Check your connection and try again." },

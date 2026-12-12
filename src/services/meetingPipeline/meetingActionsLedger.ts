@@ -5,6 +5,8 @@
  */
 export const MEETING_ACTIONS_KEY = 'meeting-actions';
 export const MAX_REVISIONS = 20;
+/** What a stored entry may hold: the cap, plus the revisions that still await an outbox outcome. The decoder and the writer share this ceiling. */
+export const MAX_STORED_REVISIONS = 200;
 
 export type Decision = 'send' | 'dismiss' | 'not-mine';
 export type RevState = 'queued' | 'sent' | 'failed' | 'dismissed' | 'not-mine';
@@ -70,7 +72,7 @@ export function decodeLedger(raw: unknown): DecodedLedger {
     if (!Array.isArray(raw.quarantine) || !raw.quarantine.every((q) => typeof q === 'string')) return { status: 'corrupt', reason: 'the quarantine list is unreadable' };
     const entries: Record<string, LedgerEntry> = {};
     for (const [key, e] of Object.entries(raw.entries)) {
-        if (!isObj(e) || !Array.isArray(e.revisions) || e.revisions.length === 0 || e.revisions.length > MAX_REVISIONS) return { status: 'corrupt', reason: `entry ${key.slice(0, 20)} is unreadable` };
+        if (!isObj(e) || !Array.isArray(e.revisions) || e.revisions.length === 0 || e.revisions.length > MAX_STORED_REVISIONS) return { status: 'corrupt', reason: `entry ${key.slice(0, 20)} is unreadable` };
         const revisions: Revision[] = [];
         for (let i = 0; i < e.revisions.length; i++) {
             const r = decodeRevision(e.revisions[i], i + 1);
@@ -120,6 +122,8 @@ function appendRevisionInPlace(next: MeetingActionsLedger, key: string, rev: Omi
         const last = entry.revisions.length - 1;
         let drop = entry.revisions.findIndex((r, i) => i < last && r.state !== 'queued' && r.state !== 'failed');
         if (drop < 0) drop = entry.revisions.findIndex((r, i) => i < last && r.state === 'failed');
+        // Past the stored ceiling even an unresolved revision goes (the oldest), so what is written can always be read back.
+        if (drop < 0 && entry.revisions.length > MAX_STORED_REVISIONS) drop = 0;
         if (drop < 0) break;
         entry.revisions.splice(drop, 1);
     }

@@ -306,3 +306,16 @@ describe('audit cluster E guards', () => {
         expect(decodeLedger({ ...raw, entries: { k: { revisions: [{ rev: 1, ...base, state: 'queued', exportId: 'e' }] } } }).status).toBe('ok');
     });
 });
+
+describe('stored revision ceiling', () => {
+    it('what the writer keeps, the decoder reads back, even with many queued revisions', () => {
+        const base = { fingerprint: 'f', text: 't', decision: 'send' as const, kind: 'next_action' as const, at: '2026-01-01T00:00:00.000Z' };
+        let l = emptyLedger();
+        for (let i = 0; i < 25; i++) l = appendRevision(l, 'k', { ...base, state: 'queued', exportId: `e${i}`, fingerprint: `f${i}` }, i + 1);
+        expect(l.entries.k.revisions.length).toBeGreaterThan(20);
+        expect(decodeLedger(JSON.parse(JSON.stringify(l))).status).toBe('ok');
+        for (let i = 25; i < 260; i++) l = appendRevision(l, 'k', { ...base, state: 'queued', exportId: `e${i}`, fingerprint: `f${i}` }, i + 1);
+        expect(l.entries.k.revisions.length).toBeLessThanOrEqual(200);
+        expect(decodeLedger(JSON.parse(JSON.stringify(l))).status).toBe('ok');
+    });
+});

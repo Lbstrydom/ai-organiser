@@ -79,7 +79,7 @@ export class PlaudAutoProcessConsentModal extends Modal {
             this.saving = false;
             // Closed while saving and the save failed: the refusal is reported now.
             if (this.closed) this.done(false);
-            new Notice(this.plugin.t.guidance['plaud-ledger-unsaved'].message, 5000);
+            new Notice(this.plugin.t.guidance['plaud-consent-unsaved'].message, 5000);
             return;
         }
         this.settled = true;
