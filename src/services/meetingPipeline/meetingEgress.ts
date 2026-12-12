@@ -7,6 +7,7 @@
  */
 import type AIOrganiserPlugin from '../../main';
 import { getAudioTranscriptionApiKey } from '../apiKeyHelpers';
+import { AZURE_SPEECH_MAI_MODEL } from '../../core/azureDefaults';
 import { resolveDiarizationFor } from '../diarization/diarizationSelection';
 import { sameRecipient, type EgressKind, type MeetingConsent, type Recipient } from './meetingConsent';
 
@@ -45,7 +46,7 @@ export async function resolveMeetingEgress(plugin: AIOrganiserPlugin): Promise<R
     // Azure Speech goes to the person's own resource: its endpoint (or, failing that, its region) is the recipient, so changing either re-asks.
     const speechHost = hostOf(s.azureSpeechEndpoint) || (s.azureSpeechRegion ? `region:${s.azureSpeechRegion.trim().toLowerCase()}` : '');
     const diarization: Recipient | null = selection.kind === 'available'
-        ? { provider: selection.providerName, host: selection.providerName === 'azure-speech' ? speechHost : FIXED_HOSTS[selection.providerName] ?? '', deployment: '' }
+        ? { provider: selection.providerName, host: selection.providerName === 'azure-speech' ? speechHost : FIXED_HOSTS[selection.providerName] ?? '', deployment: selection.providerName === 'azure-speech' && s.azureSpeechModel === 'mai-transcribe' ? AZURE_SPEECH_MAI_MODEL : '' }
         : null;
     return { transcription, diarization, llm: describeLlm(plugin.settings) };
 }

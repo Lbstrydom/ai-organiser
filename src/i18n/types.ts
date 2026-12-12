@@ -439,6 +439,8 @@ export interface Translations {
             browseVoices: string; voicePickerPlaceholder: string; voicePicked: string;
             testSpeech: string; testSpeechOk: string; testSpeechFailed: string;
             maxSpeakers: string; maxSpeakersDesc: string;
+            speechModel: string; speechModelDesc: string; speechModelDefault: string; speechModelMai: string;
+            glossary: string; glossaryDesc: string;
             strictMode: string; strictModeDesc: string;
             legacyGlobalStandardNotice: string;
             strictUnavailableNotice: string;

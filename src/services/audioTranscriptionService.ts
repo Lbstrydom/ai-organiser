@@ -740,8 +740,16 @@ export async function pacedWhisperRequest(
 // the `<resource>.cognitiveservices.azure.com` custom domain.
 
 /** Verified response shape (§A) — only the fields we read. */
+export interface FastTranscriptionWord {
+    text: string;
+    offsetMilliseconds: number;
+    durationMilliseconds: number;
+}
+
 export interface FastTranscriptionPhrase {
     speaker?: number;
+    /** Word timing, present when the model returns it (MAI with word timestamps, and the default model). */
+    words?: FastTranscriptionWord[];
     offsetMilliseconds: number;
     durationMilliseconds: number;
     text: string;
@@ -765,8 +773,12 @@ export interface FastTranscribeArgs {
     mimeType?: string;
     /** Full BCP-47 locales (e.g. ['en-US']); omit for auto language identification. */
     locales?: string[];
-    /** Enable inline diarization with a max-speakers hint. */
+    /** Enable inline diarization with a max-speakers hint. With `enhanced` (MAI) no hint is sent: MAI documents only `enabled`. */
     diarization?: { enabled: boolean; maxSpeakers: number };
+    /** MAI-Transcribe request (opt-in). Absent = the default model, and the definition is byte-identical to before. */
+    enhanced?: { model: string; transcribeStyle: 'clean' | 'verbatim'; timestamps: 'segment' | 'word' | 'none' };
+    /** Keyword biasing; sent only together with `enhanced`. */
+    phrases?: string[];
     signal?: AbortSignal;
     timeoutMs?: number;
 }
@@ -795,6 +807,29 @@ const SPEECH_MAX_RETRIES = 3;
 const SPEECH_DEFAULT_TIMEOUT_MS = 300_000; // synchronous endpoint; large files take minutes
 
 /**
+ * The `definition` JSON of one request. Without `enhanced` it is exactly what it has always been (a test pins the bytes); with `enhanced`
+ * it selects MAI-Transcribe, with the phrase list and no max-speakers hint. Pure.
+ */
+export function buildFastDefinition(args: Pick<FastTranscribeArgs, 'locales' | 'diarization' | 'enhanced' | 'phrases'>): Record<string, unknown> {
+    const definition: Record<string, unknown> = {};
+    if (args.locales && args.locales.length > 0) definition.locales = args.locales;
+    if (args.enhanced) {
+        definition.enhancedMode = {
+            enabled: true,
+            model: args.enhanced.model,
+            modelOptions: { transcribeStyle: args.enhanced.transcribeStyle, timestamps: args.enhanced.timestamps },
+        };
+        if (args.diarization?.enabled) definition.diarization = { enabled: true };
+        if (args.phrases && args.phrases.length > 0) definition.phraseList = { phrases: args.phrases };
+        return definition;
+    }
+    if (args.diarization?.enabled) {
+        definition.diarization = { enabled: true, maxSpeakers: args.diarization.maxSpeakers };
+    }
+    return definition;
+}
+
+/**
  * POST one Fast Transcription request. Paced through the resource-level
  * azure-speech lease (R2-H2); 429/5xx retried with Azure-aware backoff; owns
  * its timeout via an internal AbortController (no leaked timer, no zombie
@@ -807,11 +842,7 @@ export async function fastTranscribeRequest(
     const { endpoint, key, audioBytes } = args;
     if (audioBytes.byteLength === 0) return err('empty-audio');
 
-    const definition: Record<string, unknown> = {};
-    if (args.locales && args.locales.length > 0) definition.locales = args.locales;
-    if (args.diarization?.enabled) {
-        definition.diarization = { enabled: true, maxSpeakers: args.diarization.maxSpeakers };
-    }
+    const definition = buildFastDefinition(args);
 
     const boundary = '----FormBoundary' + Math.random().toString(36).substring(2);
     const mimeType = args.mimeType

@@ -74,6 +74,8 @@ export interface DiarizationResult {
     provider: DiarizationProviderName;
     /** Typed cost (azure-audio M6) — Deepgram `actual`, Azure Speech `unknown`. */
     cost: DiarizationCost;
+    /** Azure Speech only: the model that answered ('default' also after a fallback from MAI). */
+    model?: 'default' | 'mai-transcribe';
 }
 
 /** Cost rate — single source of truth for cost preview math */
