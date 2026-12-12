@@ -2,7 +2,7 @@
 
 Pick new Plaud recordings and import the **raw transcript** into your inbox, or **link** a recording to an inbox note you already have, so the capture inbox clarifies it and the meeting's tasks reach the inbox sweep exactly once. Desktop only, default off (`plaud-import`, stage Capture, requires nothing), byte-identical when off. Nothing is sent to any LLM provider by this feature: the transcript is Plaud's own.
 
-It uses the Plaud command-line tool (`@plaud-ai/cli`, checked against 0.3.15) that the person has installed and signed in to (`plaud login`). The plugin never runs `login`, `logout` or anything else that changes an account: only `recent`, `transcript` and (audio mode) `audio`.
+It uses the Plaud command-line tool (`@plaud-ai/cli`, checked against 0.3.15) that the person has installed and signed in to. The import itself runs only `recent`, `transcript` and (audio mode) `audio`. The guided setup window (see below) may also run `npm install -g @plaud-ai/cli`, `plaud me` and `plaud login`, and only `install` and `login` change anything: each runs only from its own button, never on open and never from a scheduled run. The plugin never runs `logout` or anything else that changes an account.
 
 ## What the user does
 
@@ -111,3 +111,11 @@ Import: save the intent (with the sha256 of the bytes) → create the note → s
 ## Scheduled check and automatic processing
 
 The importer can list new recordings on a schedule (never importing) and, with explicit consent, hand each imported recording to the meeting pipeline. See [meeting-pipeline](meeting-pipeline.md). With both off, nothing in this file changes.
+
+
+## Guided setup (owner scope, 2026-12-12)
+
+`PlaudSetupModal` (Settings > Integrations > Import Plaud meetings > Set up Plaud import, or the "Plaud sign-in expired — Sign in" status item) walks Node.js (>= 20), the Plaud tool (version, warns below `PLAUD_CLI_CHECKED_VERSION`), sign-in (`plaud me`) and a test (the latest recording), each a status row with **Check again**. `plaudSetupBoard.ts` is the pure model: nothing is offered out of order and install and sign-in are buttons only.
+
+- **Closed command set** in `plaudSetup.ts`, separate from the connector `PlaudCliPort`; `tests/plaudSetup.test.ts` scans the source tree so only the window, its board and the runtime constructor import it. Install is `node <npm-cli.js> install -g @plaud-ai/cli` (no `npm.cmd`, no shell). Plaud has no public API, so the CLI stays the only route; a future official API replaces `createPlaudCli` behind the same connector.
+- **The scheduled check** (default on, hourly) runs only while the feature is on and `plaudSetupVerifiedAt` is set (the setup test, a manual check or a list that worked). A sign-in that expired shows one sticky status-bar item, never a notice per tick.

@@ -10825,3 +10825,8 @@
 .ai-organiser-meeting-footer { display: flex; flex-wrap: wrap; gap: var(--size-4-2); justify-content: flex-end; margin-top: var(--size-4-4); }
 .is-mobile .ai-organiser-meeting-review { width: 100%; }
 .is-mobile .ai-organiser-meeting-row { flex-direction: column; align-items: stretch; }
+
+/* Plaud setup window */
+.ai-organiser-plaud-setup-step { margin-bottom: var(--size-4-3); }
+.ai-organiser-plaud-setup-step h4 { margin: 0 0 var(--size-4-1); }
+.ai-organiser-plaud-setup-output { max-height: 12em; overflow: auto; white-space: pre-wrap; font-size: var(--font-smaller); }

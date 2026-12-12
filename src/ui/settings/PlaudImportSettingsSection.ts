@@ -8,6 +8,7 @@ import { checkImportFolder } from '../../services/plaudImport/plaudGate';
 import { PLAUD_MAX_DAYS, PLAUD_MIN_DAYS, normaliseImportAs } from '../../services/plaudImport/plaudTypes';
 import { importPlaudMeetings } from '../../commands/plaudImportCommands';
 import { PlaudAutoProcessConsentModal } from '../modals/PlaudAutoProcessConsentModal';
+import { PlaudSetupModal } from '../modals/PlaudSetupModal';
 import { AUTO_FETCH_INTERVAL_MINS, normaliseAutoFetchMins } from '../../core/intervalOptions';
 
 /** Import Plaud meetings: the vault folder, how far back to look the first time, where the command-line tool is, and a read-only check. */
@@ -64,6 +65,10 @@ export class PlaudImportSettingsSection extends BaseSettingSection {
                 }));
 
         const mp = this.plugin.t.meetingPipeline;
+        new Setting(el)
+            .setName(mp.setupOpen)
+            .setDesc(mp.setupOpenDesc)
+            .addButton((btn) => btn.setIcon('wand-sparkles').setButtonText(mp.setupOpenButton).setCta().onClick(() => { new PlaudSetupModal(this.plugin.app, this.plugin).open(); }));
         new Setting(el)
             .setName(mp.autoCheckName)
             .setDesc(mp.autoCheckDesc)

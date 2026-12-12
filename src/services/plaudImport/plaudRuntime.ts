@@ -18,7 +18,8 @@ import { sweepPolicy } from '../inboxSweep/sweepCommit';
 import { deviceId } from '../operations/operationIndex';
 import { ChildSupervisor, nodeCliDeps } from './cliRunner';
 import { checkPlaudCli, createPlaudCli, type PlaudCliPort } from './plaudCli';
-import { plaudImportActive, plaudTranscriptRoots } from './plaudGate';
+import { createPlaudSetup, type PlaudSetupPort } from './plaudSetup';
+import { plaudImportActive, plaudScheduleWanted, plaudTranscriptRoots } from './plaudGate';
 import { PlaudLedgerStore } from './plaudLedgerStore';
 import { PlaudService, type PlaudEnv } from './plaudService';
 import { PlaudCheckScheduler, type PlaudCheckStatus } from './plaudCheckScheduler';
@@ -34,7 +35,10 @@ export type Ownership = 'this' | 'other' | 'none';
 export class PlaudRuntime {
     readonly store: PlaudLedgerStore;
     readonly service: PlaudService;
+    /** The one connector the import, the picker, the scheduled check and the pipeline use. A future official Plaud API replaces it here. */
     readonly cli: PlaudCliPort;
+    /** Install, sign-in and the other setup steps. Only the setup window uses it: no scheduled path can reach it. */
+    readonly setup: PlaudSetupPort;
     private readonly supervisor = new ChildSupervisor();
     /** One audio downloader per plugin: its single-flight slot is plugin-wide. */
     private readonly audio = createPlaudAudioPort();
@@ -55,6 +59,7 @@ export class PlaudRuntime {
             nodePath: () => plugin.settings.plaudNodePath,
             cliEntry: () => plugin.settings.plaudCliEntry,
         });
+        this.setup = createPlaudSetup(() => nodeCliDeps(), this.supervisor, { nodePath: () => plugin.settings.plaudNodePath, cliEntry: () => plugin.settings.plaudCliEntry }, this.cli);
         this.actions = new MeetingActionsService(plugin);
         this.processing = new ProcessingRuntime(plugin, {
             plaudLedger: () => this.store.get(),
@@ -65,7 +70,7 @@ export class PlaudRuntime {
         this.service = new PlaudService(this.env());
         this.scheduler = new PlaudCheckScheduler({
             clock: { now: () => Date.now(), setInterval: (fn, ms) => window.setInterval(fn, ms), clearInterval: (id) => window.clearInterval(id) },
-            enabled: () => !this.stopped && plaudImportActive(plugin.settings) && plugin.settings.plaudAutoCheck,
+            enabled: () => !this.stopped && plaudScheduleWanted(plugin.settings),
             intervalMins: () => normaliseAutoFetchMins(plugin.settings.plaudAutoCheckIntervalMins),
             // Silent and polite: only while the page is visible, no interactive model work is running, nothing else holds the service and this computer imports.
             canRun: () => (typeof activeDocument === 'undefined' || activeDocument.visibilityState === 'visible') && !plugin.foregroundGate.isActive() && !this.service.isBusy() && this.ownership() === 'this' && !this.corrupt(),
@@ -90,12 +95,23 @@ export class PlaudRuntime {
     async checkNow(): Promise<Result<number>> {
         const ready = await this.prepare();
         if (!ready.ok) return err(ready.error);
-        return this.scheduler.checkNow();
+        const r = await this.scheduler.checkNow();
+        if (r.ok) this.markVerified();
+        return r;
     }
 
     /** The picker listed (or imported): the badge shows the count it knows. */
     recordNew(count: number): void {
         this.scheduler.record(count);
+        this.markVerified();
+    }
+
+    /** The connection worked once: the scheduled check may start. Saved once; later calls do nothing. */
+    markVerified(): void {
+        const s = this.plugin.settings;
+        if (s.plaudSetupVerifiedAt !== null || this.stopped) return;
+        s.plaudSetupVerifiedAt = new Date().toISOString();
+        void this.plugin.saveSettings().then(() => this.syncScheduler());
     }
 
     /** Automatic processing is on and its consent is on record: imports of audio are given a kind, a claim and a place in the queue. */
@@ -188,10 +204,10 @@ export class PlaudRuntime {
     syncScheduler(): void {
         if (this.stopped) return;
         const s = this.plugin.settings;
-        const key = JSON.stringify([plaudImportActive(s), s.plaudAutoCheck, normaliseAutoFetchMins(s.plaudAutoCheckIntervalMins), this.ownership()]);
+        const key = JSON.stringify([plaudScheduleWanted(s), normaliseAutoFetchMins(s.plaudAutoCheckIntervalMins), this.ownership()]);
         if (key === this.schedulerKey) return;
         this.schedulerKey = key;
-        if (plaudImportActive(s) && s.plaudAutoCheck && this.ownership() === 'this') this.scheduler.start();
+        if (plaudScheduleWanted(s) && this.ownership() === 'this') this.scheduler.start();
         else this.scheduler.stop();
     }
 

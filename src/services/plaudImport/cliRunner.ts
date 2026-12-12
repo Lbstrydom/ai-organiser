@@ -181,11 +181,14 @@ export class ChildSupervisor {
 
 export interface RunOptions {
     node: string;
+    /** The first argument after the program: a script file, or `--version` for the version check */
     entry: string;
     signal?: AbortSignal;
     timeoutMs?: number;
     /** The code a `NOT_FOUND` / `NO_AUDIO` CLI failure maps to (only the audio command asks for it) */
     notFoundCode?: string;
+    /** Called once with everything the command printed, at the moment it ends (the setup window shows an install's output). */
+    onOutput?: (stdout: string, stderr: string) => void;
 }
 
 export interface CliOutput { stdout: string; stderr: string }
@@ -248,6 +251,7 @@ export function runPlaud(deps: CliDeps, supervisor: ChildSupervisor, args: reado
         });
         child.on('close', (code) => {
             const status = exitCode ?? code;
+            opts.onOutput?.(stdout, stderr);
             const failure = cliErrorOf(stdout, { notFoundCode: opts.notFoundCode }) ?? cliErrorOf(stderr, { notFoundCode: opts.notFoundCode });
             if (failure) return finish(err(failure.code), false);
             if (status !== 0) return finish(err('plaud-cli-failed'), false);

@@ -262,3 +262,15 @@ describe('audit round 6 guards', () => {
         expect(isMeetingNote(note)).toBeNull();
     });
 });
+
+describe('recovery cost', () => {
+    it('replaying a long log copies the ledger once, not once per record', () => {
+        // 20 000 records: with a copy per record this is hundreds of millions of node copies (minutes); in place it is well under a second.
+        let text = '';
+        for (let i = 1; i <= 20_000; i++) text += `${JSON.stringify({ seq: i, key: `k${i}`, revision: { fingerprint: `f${i}`, text: 't', decision: 'dismiss', state: 'dismissed', kind: 'next_action', at: '2026-12-01T00:00:00.000Z' } })}\n`;
+        const r = replayLog(emptyLedger(), text);
+        expect(r.replayed).toBe(20_000);
+        expect(Object.keys(r.ledger.entries)).toHaveLength(20_000);
+        expect(r.ledger.lastSeq).toBe(20_000);
+    }, 5000);
+});

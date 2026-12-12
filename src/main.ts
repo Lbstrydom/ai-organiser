@@ -1470,7 +1470,7 @@ export default class AIOrganiserPlugin extends Plugin {
         const runtime = this.plaudImport;
         // Desktop only, and only while the feature is on: no status item, listener or ribbon icon for someone who never turned it on.
         if (!runtime || Platform.isMobile || !isFeatureEnabled(this.settings, 'plaud-import')) return;
-        const bar = new PlaudStatusBar(this, () => { void import('./commands/plaudImportCommands').then((m) => m.importPlaudMeetings(this)); }, () => { void import('./commands/plaudImportCommands').then((m) => { m.reviewMeetingActions(this); }); });
+        const bar = new PlaudStatusBar(this, () => { void import('./commands/plaudImportCommands').then((m) => m.importPlaudMeetings(this)); }, () => { void import('./commands/plaudImportCommands').then((m) => { m.reviewMeetingActions(this); }); }, () => { void import('./ui/modals/PlaudSetupModal').then((m) => { new m.PlaudSetupModal(this.app, this).open(); }); });
         this.register(() => bar.dispose());
         this.app.workspace.onLayoutReady(() => bar.mount());
         // The wake-up exists only for the scheduled check; with it off nothing listens.

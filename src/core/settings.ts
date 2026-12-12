@@ -497,8 +497,10 @@ export interface AIOrganiserSettings {
     plaudImportDeviceId: string;
     /** Import Plaud meetings: what a recording is imported as. `transcript` (default) = Plaud's own transcript text; `audio` = the audio file, transcribed by the capture inbox with your own provider; `auto` = Plaud's transcript when it has one, the audio only when it has none. */
     plaudImportAs: 'transcript' | 'audio' | 'auto';
-    /** Plaud meeting pipeline: look for new recordings on a timer (listing only, never importing). Default off. */
+    /** Plaud meeting pipeline: look for new recordings on a timer (listing only, never importing). On by default, but it runs only while Import Plaud meetings is on AND set up (`plaudSetupVerifiedAt`). */
     plaudAutoCheck: boolean;
+    /** ISO time the Plaud connection last proved itself (the setup test, a manual check or a list that worked); null = never. The scheduled check waits for it. */
+    plaudSetupVerifiedAt: string | null;
     /** Plaud meeting pipeline: minutes between scheduled checks (30, 60, 120, 360, 720 or 1440). */
     plaudAutoCheckIntervalMins: number;
     /** Plaud meeting pipeline: transcribe and write a meeting or voice note for every imported recording. Default off; turning it on is the consent. */
@@ -1189,7 +1191,8 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     plaudCliEntry: '',
     plaudImportDeviceId: '',
     plaudImportAs: 'transcript',
-    plaudAutoCheck: false,
+    plaudAutoCheck: true,
+    plaudSetupVerifiedAt: null,
     plaudAutoCheckIntervalMins: 60,
     plaudAutoProcess: false,
     plaudAutoProcessConsent: null,
@@ -1636,7 +1639,8 @@ export function migrateOldSettings(oldSettings: Record<string, unknown> | null):
     // Plaud meeting pipeline: every new key falls back to its default when malformed (an idempotent guard, order-safe).
     {
         const o = oldSettings;
-        if (typeof o.plaudAutoCheck !== 'boolean') o.plaudAutoCheck = false;
+        if (typeof o.plaudAutoCheck !== 'boolean') o.plaudAutoCheck = true;
+        if (typeof o.plaudSetupVerifiedAt !== 'string' || Number.isNaN(Date.parse(o.plaudSetupVerifiedAt))) o.plaudSetupVerifiedAt = null;
         o.plaudAutoCheckIntervalMins = normaliseAutoFetchMins(o.plaudAutoCheckIntervalMins);
         if (typeof o.plaudAutoProcess !== 'boolean') o.plaudAutoProcess = false;
         if (!isMeetingConsent(o.plaudAutoProcessConsent)) o.plaudAutoProcessConsent = null;

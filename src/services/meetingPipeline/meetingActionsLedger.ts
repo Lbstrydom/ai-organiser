@@ -101,6 +101,12 @@ export function rowStatus(l: MeetingActionsLedger, key: string, fingerprint: str
 /** The ledger with one more revision for the key (history kept, capped at 20 by dropping the oldest settled ones). */
 export function appendRevision(l: MeetingActionsLedger, key: string, rev: Omit<Revision, 'rev'>, seq: number): MeetingActionsLedger {
     const next = cloneLedger(l);
+    appendRevisionInPlace(next, key, rev, seq);
+    return next;
+}
+
+/** The same change applied to a ledger the caller owns (a replay of many records must not copy the whole ledger for each). */
+function appendRevisionInPlace(next: MeetingActionsLedger, key: string, rev: Omit<Revision, 'rev'>, seq: number): void {
     const entry = next.entries[key] ?? { revisions: [] };
     const number = (entry.revisions.at(-1)?.rev ?? 0) + 1;
     entry.revisions.push({ ...rev, rev: number });
@@ -114,7 +120,6 @@ export function appendRevision(l: MeetingActionsLedger, key: string, rev: Omit<R
     entry.revisions.forEach((r, i) => { r.rev = i + 1; });
     next.entries[key] = entry;
     next.lastSeq = Math.max(next.lastSeq, seq);
-    return next;
 }
 
 /** Apply an outbox outcome to the revision that owns the export id (and only it). Unknown ids change nothing. */
@@ -162,7 +167,7 @@ export const serialiseLogRecord = (r: LogRecord): string => `${JSON.stringify(r)
  * line anywhere else quarantines every action key it could still name, so nothing is offered again on a guess.
  */
 export function replayLog(base: MeetingActionsLedger, text: string): { ledger: MeetingActionsLedger; quarantined: string[]; replayed: number } {
-    let ledger = cloneLedger(base);
+    const ledger = cloneLedger(base);
     const quarantined: string[] = [];
     const lines = text.split('\n');
     let replayed = 0;
@@ -185,7 +190,7 @@ export function replayLog(base: MeetingActionsLedger, text: string): { ledger: M
         if (rec.seq <= ledger.lastSeq) return;
         const check = decodeRevision({ ...rec.revision, rev: (ledger.entries[rec.key]?.revisions.at(-1)?.rev ?? 0) + 1 }, (ledger.entries[rec.key]?.revisions.at(-1)?.rev ?? 0) + 1);
         if (!check) { if (!ledger.quarantine.includes(rec.key)) { ledger.quarantine.push(rec.key); quarantined.push(rec.key); } return; }
-        ledger = appendRevision(ledger, rec.key, rec.revision, rec.seq);
+        appendRevisionInPlace(ledger, rec.key, rec.revision, rec.seq);
         replayed++;
     });
     return { ledger, quarantined, replayed };

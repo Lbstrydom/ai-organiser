@@ -13,7 +13,7 @@ export class PlaudStatusBar {
     private readonly refreshReview = debounce(() => this.updateReview(), 1500, true);
     private unsubscribe: (() => void) | null = null;
 
-    constructor(private readonly plugin: AIOrganiserPlugin, private readonly open: () => void, private readonly openReview: () => void = () => undefined) {}
+    constructor(private readonly plugin: AIOrganiserPlugin, private readonly open: () => void, private readonly openReview: () => void = () => undefined, private readonly openSetup: () => void = () => undefined) {}
 
     mount(): void {
         const runtime = this.plugin.plaudImport;
@@ -24,8 +24,10 @@ export class PlaudStatusBar {
         el.setAttribute('tabindex', '0');
         el.setAttribute('aria-label', this.plugin.t.meetingPipeline.statusNewTooltip);
         el.hide();
-        el.addEventListener('click', this.open);
-        el.addEventListener('keydown', (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this.open(); } });
+        // A signed-out status opens the setup; otherwise the recordings list.
+        const activate = (): void => { if (this.signedOut()) this.openSetup(); else this.open(); };
+        el.addEventListener('click', activate);
+        el.addEventListener('keydown', (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activate(); } });
         this.el = el;
         this.unsubscribe = runtime.subscribe(() => { this.update(); this.refreshReview(); });
         this.update();
@@ -70,10 +72,23 @@ export class PlaudStatusBar {
         const el = this.el;
         const runtime = this.plugin.plaudImport;
         if (!el || !runtime) return;
+        // Quiet and sticky: the sign-in expired. One status item, no notice, until a check works again.
+        if (this.signedOut()) {
+            const t = this.plugin.t.meetingPipeline;
+            el.setText(t.statusSignedOut);
+            el.setAttribute('aria-label', t.statusSignedOutTip);
+            el.show();
+            return;
+        }
+        el.setAttribute('aria-label', this.plugin.t.meetingPipeline.statusNewTooltip);
         const count = runtime.checkStatus().newCount ?? 0;
         if (count <= 0 || !this.plugin.settings.plaudAutoCheck) { el.hide(); return; }
         el.setText(plural(this.plugin.t.meetingPipeline.statusNewRecordings, count));
         el.show();
+    }
+
+    private signedOut(): boolean {
+        return plaudImportActive(this.plugin.settings) && this.plugin.settings.plaudAutoCheck && this.plugin.plaudImport?.checkStatus().code === 'plaud-signed-out';
     }
 
     dispose(): void {

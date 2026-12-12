@@ -15,6 +15,14 @@ export function plaudImportActive(settings: FlagSettings): boolean {
 }
 
 /**
+ * The scheduled check may run: the feature is on, the setting is on (its default) AND the connection has proved itself once. A fresh
+ * install that never set Plaud up therefore never ticks, and a feature that is off ticks never.
+ */
+export function plaudScheduleWanted(settings: FlagSettings & Pick<AIOrganiserSettings, 'plaudAutoCheck' | 'plaudSetupVerifiedAt'>): boolean {
+    return plaudImportActive(settings) && settings.plaudAutoCheck && settings.plaudSetupVerifiedAt !== null;
+}
+
+/**
  * The folders where linked transcripts live. The capture inbox reads a transcript file only from here, and only while the feature is on:
  * `[]` is the capture seam's off switch (the scan then takes no new branch at all).
  */
