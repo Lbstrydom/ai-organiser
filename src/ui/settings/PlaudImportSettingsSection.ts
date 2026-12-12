@@ -7,6 +7,9 @@ import { isInsideOrEqual, isProtectedPath, normalisePath } from '../../core/prot
 import { checkImportFolder } from '../../services/plaudImport/plaudGate';
 import { PLAUD_MAX_DAYS, PLAUD_MIN_DAYS, normaliseImportAs } from '../../services/plaudImport/plaudTypes';
 import { importPlaudMeetings } from '../../commands/plaudImportCommands';
+import { PlaudAutoProcessConsentModal } from '../modals/PlaudAutoProcessConsentModal';
+import { PlaudSetupModal } from '../modals/PlaudSetupModal';
+import { AUTO_FETCH_INTERVAL_MINS, normaliseAutoFetchMins } from '../../core/intervalOptions';
 
 /** Import Plaud meetings: the vault folder, how far back to look the first time, where the command-line tool is, and a read-only check. */
 export class PlaudImportSettingsSection extends BaseSettingSection {
@@ -58,6 +61,62 @@ export class PlaudImportSettingsSection extends BaseSettingSection {
                 .setValue(normaliseImportAs(s.plaudImportAs))
                 .onChange(async (value) => {
                     s.plaudImportAs = normaliseImportAs(value);
+                    await this.plugin.saveSettings();
+                }));
+
+        const mp = this.plugin.t.meetingPipeline;
+        new Setting(el)
+            .setName(mp.setupOpen)
+            .setDesc(mp.setupOpenDesc)
+            .addButton((btn) => btn.setIcon('wand-sparkles').setButtonText(mp.setupOpenButton).setCta().onClick(() => { new PlaudSetupModal(this.plugin.app, this.plugin).open(); }));
+        new Setting(el)
+            .setName(mp.autoCheckName)
+            .setDesc(mp.autoCheckDesc)
+            .addToggle((tg) => tg.setValue(s.plaudAutoCheck).onChange(async (value) => {
+                s.plaudAutoCheck = value;
+                await this.plugin.saveSettings();
+            }));
+        let processToggle: { setValue(v: boolean): unknown } | null = null;
+        // Programmatic setValue calls must not re-enter the change handler (it would save, or open the consent window, a second time).
+        let programmatic = false;
+        const show = (v: boolean): void => { programmatic = true; try { processToggle?.setValue(v); } finally { programmatic = false; } };
+        new Setting(el)
+            .setName(mp.autoProcessName)
+            .setDesc(mp.autoProcessDesc)
+            .addToggle((tg) => {
+                processToggle = tg;
+                tg.setValue(s.plaudAutoProcess).onChange(async (value) => {
+                    if (programmatic) return;
+                    if (!value) {
+                        // Turning it off pauses the pipeline: entries keep their stage and their notes stay owned.
+                        s.plaudAutoProcess = false;
+                        await this.plugin.saveSettings();
+                        return;
+                    }
+                    // Turning it on is the consent: nothing changes until the person confirms the recipients.
+                    show(false);
+                    // The consent window owns the saved state; the callback only refreshes what the toggle shows.
+                    new PlaudAutoProcessConsentModal(this.plugin.app, this.plugin, false, (confirmed) => { show(confirmed); }).open();
+                });
+            });
+        const intervalLabels: Record<number, string> = { 30: mp.interval30, 60: mp.interval60, 120: mp.interval120, 360: mp.interval360, 720: mp.interval720, 1440: mp.interval1440 };
+        new Setting(el)
+            .setName(mp.autoCheckIntervalName)
+            .addDropdown((dd) => {
+                for (const mins of AUTO_FETCH_INTERVAL_MINS) dd.addOption(String(mins), intervalLabels[mins]);
+                dd.setValue(String(normaliseAutoFetchMins(s.plaudAutoCheckIntervalMins))).onChange(async (value) => {
+                    s.plaudAutoCheckIntervalMins = normaliseAutoFetchMins(Number(value));
+                    await this.plugin.saveSettings();
+                });
+            });
+
+        new Setting(el)
+            .setName(mp.myNamesName)
+            .setDesc(mp.myNamesDesc)
+            .addText((text) => text
+                .setValue(s.meetingMyNames.join(', '))
+                .onChange(async (value) => {
+                    s.meetingMyNames = value.split(',').map((n) => n.trim()).filter((n) => n !== '');
                     await this.plugin.saveSettings();
                 }));
 

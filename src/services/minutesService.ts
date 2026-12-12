@@ -197,8 +197,26 @@ const CONTEXT_EXTRACTION_OPTIONS: SummarizeOptions = {
     timeoutMs: 90_000,
 };
 
+/** What the generation core needs from its caller: where progress messages go. The foreground path shows them; a background one logs. */
+export interface MinutesContentHooks {
+    notify: (message: string, durationMs?: number) => void;
+    /** The caller already pre-processed (and saved) the transcript: this is the clean text, so it is not pre-processed again. */
+    preprocessedTranscript?: string;
+}
+
+/** The generated minutes, before anything is written. */
+export interface MinutesContent {
+    json: MinutesJSON;
+    /** The rendered minutes markdown */
+    markdown: string;
+    /** The transcript text the minutes were generated from (pre-processed, and speaker-labelled when that ran) */
+    transcriptText: string;
+}
+
 export class MinutesService {
     private plugin: AIOrganiserPlugin;
+    /** Where progress messages go while a generation runs (set per call; one service instance runs one generation at a time) */
+    private notify: (message: string, durationMs?: number) => void = (m, ms) => { new Notice(m, ms); };
 
     constructor(plugin: AIOrganiserPlugin) {
         this.plugin = plugin;
@@ -255,12 +273,49 @@ export class MinutesService {
             }
         }
 
+        const content = await this.generateMinutesContent(input, { notify: (m, ms) => { new Notice(m, ms); }, preprocessedTranscript: transcriptText });
+        const parsed = { json: content.json };
+        const markdown = content.markdown;
+
+        const frontmatter = buildMinutesFrontmatter({
+            json: parsed.json,
+            fallbackTitle: input.metadata.title,
+            fallbackDate: input.metadata.date,
+            transcriptPath: transcriptPath || undefined
+        });
+
+        const jsonComment = buildMinutesJsonComment(parsed.json);
+        const fullContent = `---\n${frontmatter}---\n\n${markdown}\n\n${jsonComment}`;
+
+        logger.debug('Minutes', `Minutes saving to: ${meetingFolder}`);
+
+        // Save minutes (transcript already saved at top of function)
+        const minutesFileName = `${datePart} ${safeTitle} — Minutes.md`;
+        const targetPath = await getAvailableFilePath(this.plugin.app.vault, meetingFolder, minutesFileName);
+        await this.plugin.app.vault.create(targetPath, fullContent);
+
+        return {
+            filePath: targetPath,
+            markdown,
+            json: parsed.json
+        };
+    }
+
+    /**
+     * Generate minutes content without writing anything: pre-process, optional speaker labelling, single or chunked generation,
+     * validation, attribution, optional audit and rendering. `generateMinutes` is this plus the files; a background caller passes a
+     * `notify` that logs, so no notice appears for work the person did not start.
+     */
+    async generateMinutesContent(input: MinutesGenerationInput, hooks: MinutesContentHooks): Promise<MinutesContent> {
+        this.notify = hooks.notify;
+        let transcriptText = hooks.preprocessedTranscript ?? this.preprocessTranscriptText(input, hooks.notify);
+        let parsed: ParsedMinutes;
         // Phase 4 TRA: LLM speaker-labelling pre-pass (before chunking/generation)
         // Overwrites both transcriptText and input.transcript so all downstream paths
         // (single-call, chunked) use the labelled version.
         if (this.plugin.settings.enableSpeakerLabelling && transcriptText.trim().length > 0) {
             try {
-                new Notice(this.plugin.t.settings.minutes?.speakerLabelling || 'Labelling speakers...', 2000);
+                this.notify(this.plugin.t.settings.minutes?.speakerLabelling || 'Labelling speakers...', 2000);
                 const participants = this.parseParticipants(input.participantsRaw).map(p => p.name);
                 const labellingResult = await labelSpeakers(
                     this.plugin,
@@ -281,7 +336,6 @@ export class MinutesService {
         const outputLanguage = this.getOutputLanguage(input.languageOverride);
         const minutesStyle: MinutesStyle = input.minutesStyle || this.plugin.settings.minutesStyle || 'standard';
         const useGTD = input.useGTD ?? false;
-        let parsed: ParsedMinutes;
 
         // If a raw style reference is provided, distill it into a concise style guide
         // via a cheap LLM call. This saves thousands of tokens in the main prompt and
@@ -355,7 +409,7 @@ export class MinutesService {
 
         const warnings = validation.issues.filter(i => i.severity === 'warning');
         if (warnings.length > 0) {
-            new Notice(this.plugin.t.messages.minutesValidationWarnings.replace('{count}', String(warnings.length)), 5000);
+            this.notify(this.plugin.t.messages.minutesValidationWarnings.replace('{count}', String(warnings.length)), 5000);
         }
 
         // F2c/F5 — Deterministic speaker-based attribution post-pass.
@@ -422,28 +476,18 @@ export class MinutesService {
 
         logger.debug('Minutes', `Minutes markdown built: ${markdown.length} chars, source: rendered`);
 
-        const frontmatter = buildMinutesFrontmatter({
-            json: parsed.json,
-            fallbackTitle: input.metadata.title,
-            fallbackDate: input.metadata.date,
-            transcriptPath: transcriptPath || undefined
-        });
+        return { json: parsed.json, markdown, transcriptText };
+    }
 
-        const jsonComment = buildMinutesJsonComment(parsed.json);
-        const fullContent = `---\n${frontmatter}---\n\n${markdown}\n\n${jsonComment}`;
-
-        logger.debug('Minutes', `Minutes saving to: ${meetingFolder}`);
-
-        // Save minutes (transcript already saved at top of function)
-        const minutesFileName = `${datePart} ${safeTitle} — Minutes.md`;
-        const targetPath = await getAvailableFilePath(this.plugin.app.vault, meetingFolder, minutesFileName);
-        await this.plugin.app.vault.create(targetPath, fullContent);
-
-        return {
-            filePath: targetPath,
-            markdown,
-            json: parsed.json
-        };
+    /** Normalise and validate the transcript text (notices through `notify`). */
+    private preprocessTranscriptText(input: MinutesGenerationInput, notify: (message: string, durationMs?: number) => void): string {
+        const text = typeof input.transcript === 'string' ? input.transcript : input.transcript.map(s => s.text).join('\n');
+        const preprocessed = preprocessTranscript(text);
+        for (const warning of preprocessed.warnings) {
+            notify(warning, 5000);
+            logger.debug('Minutes', `Preprocessor warning: ${warning}`);
+        }
+        return preprocessed.cleanTranscript;
     }
 
     private getOutputLanguage(override?: string): string {
@@ -464,7 +508,7 @@ export class MinutesService {
         logger.debug('Minutes', `Extracting style guide from reference (${referenceDocument.length} chars)`);
 
         try {
-            new Notice(this.plugin.t.minutes?.extractingStyle || 'Extracting style from reference...', 2000);
+            this.notify(this.plugin.t.minutes?.extractingStyle || 'Extracting style from reference...', 2000);
             const prompt = buildStyleExtractionPrompt(referenceDocument);
             const response = await withBusyIndicator(this.plugin, () =>
                 summarizeText(pluginContext(this.plugin), prompt, STYLE_EXTRACTION_OPTIONS)
@@ -500,7 +544,7 @@ export class MinutesService {
         logger.debug('Minutes', `Extracting context summary from documents (${contextDocuments.length} chars)`);
 
         try {
-            new Notice(this.plugin.t.minutes?.extractingContext || 'Extracting key facts from documents...', 2000);
+            this.notify(this.plugin.t.minutes?.extractingContext || 'Extracting key facts from documents...', 2000);
             const prompt = buildContextExtractionPrompt(contextDocuments);
             const response = await withBusyIndicator(this.plugin, () =>
                 summarizeText(pluginContext(this.plugin), prompt, CONTEXT_EXTRACTION_OPTIONS)
@@ -580,7 +624,7 @@ export class MinutesService {
                 if (ownAbort.signal.aborted) {
                     throw new Error(this.plugin.t.minutes?.cancelled || 'Minutes generation cancelled.');
                 }
-                new Notice(
+                this.notify(
                     (this.plugin.t.minutes?.generatingChunk || 'Processing chunk {current}/{total}...')
                         .replace('{current}', String(i + 1))
                         .replace('{total}', String(chunks.length)),
@@ -677,7 +721,7 @@ export class MinutesService {
             logger.warn('Minutes', `Consolidation payload reduced: ${beforeSize} → ${payloadStr.length} chars (limit: ${MAX_CONSOLIDATION_CHARS})`);
         }
 
-        new Notice(this.plugin.t.minutes?.consolidating || 'Consolidating minutes...', 2000);
+        this.notify(this.plugin.t.minutes?.consolidating || 'Consolidating minutes...', 2000);
 
         // Split into cacheable stable header + volatile consolidation payload.
         // Same caching benefit as single-call: truncation retries reuse the
@@ -898,7 +942,7 @@ export class MinutesService {
                 continue;
             }
 
-            new Notice(
+            this.notify(
                 (this.plugin.t.minutes?.intermediateConsolidation || 'Consolidating group {current}/{total} (pass {pass})...')
                     .replace('{current}', String(i + 1))
                     .replace('{total}', String(batches.length))

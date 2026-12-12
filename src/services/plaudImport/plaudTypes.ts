@@ -60,3 +60,41 @@ export const PLAUD_AUDIO_EXTENSIONS: readonly string[] = ['ogg', 'mp3', 'm4a', '
 export const PLAUD_AUDIO_TIMEOUT_FLOOR_MS = 60_000;
 export const PLAUD_AUDIO_MIN_BYTES_PER_SECOND = 64 * 1024;
 export const PLAUD_AUDIO_PREFLIGHT_BYTES = 16;
+
+// ---- recording kinds (meeting or voice note) -----------------------------------------------------------------------------------
+
+/** What a recording is turned into when automatic processing is on. */
+export type RecordingKind = 'meeting' | 'voice';
+/** Where the kind came from: the plugin guessed it, or the person chose it (a chosen kind is never changed). */
+export type KindSource = 'guessed' | 'chosen';
+/** A recording shorter than this is guessed to be a voice note. */
+export const PLAUD_VOICE_GUESS_MAX_SECONDS = 5 * 60;
+/** After transcription: one speaker in a recording this short stays a voice note even if it was guessed a meeting. */
+export const PLAUD_SINGLE_SPEAKER_VOICE_MAX_SECONDS = 15 * 60;
+
+/** `13m02s`, `1h02m10s`, `45s` -> seconds; null when the text is not a duration the CLI prints. */
+export function parseDurationSec(text: string): number | null {
+    const m = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/.exec(text.trim());
+    if (!m || (m[1] === undefined && m[2] === undefined && m[3] === undefined)) return null;
+    return Number(m[1] ?? 0) * 3600 + Number(m[2] ?? 0) * 60 + Number(m[3] ?? 0);
+}
+
+/** The first guess, from the duration alone (the CLI prints no speaker count before an import). Unknown length: a meeting. */
+export function guessRecordingKind(duration: string): RecordingKind {
+    const sec = parseDurationSec(duration);
+    return sec !== null && sec < PLAUD_VOICE_GUESS_MAX_SECONDS ? 'voice' : 'meeting';
+}
+
+/** The second guess, after transcription, for a guessed kind only. */
+export function refineRecordingKind(kind: RecordingKind, source: KindSource, speakers: number, durationSec: number | null): RecordingKind {
+    if (source === 'chosen') return kind;
+    if (kind === 'voice' && speakers >= 2) return 'meeting';
+    if (kind === 'meeting' && speakers === 1 && durationSec !== null && durationSec < PLAUD_SINGLE_SPEAKER_VOICE_MAX_SECONDS) return 'voice';
+    return kind;
+}
+
+/** What an import is told about a recording when automatic processing is on. */
+export interface ImportKind {
+    kind: RecordingKind;
+    source: KindSource;
+}

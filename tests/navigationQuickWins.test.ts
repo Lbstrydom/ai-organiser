@@ -78,7 +78,7 @@ describe('desktop-only leaves', () => {
     it('are the canvas boards, the OneDrive commands, Resume offload, the live pack refresh and Import from Claude and Import Plaud meetings', () => {
         const flagged = current.filter((r) => r.platform === 'desktop').map((r) => r.id).sort();
         expect(flagged).toEqual([...DESKTOP_ONLY_LEAVES].sort());
-        expect(flagged).toHaveLength(9);
+        expect(flagged).toHaveLength(11);
     });
 });
 

@@ -4,6 +4,7 @@
  * the sweep only and is never a privacy rule (the keep-out policy in `sweepGuard` stays the one
  * privacy list both features obey). Empty scope = the sweep reads every note, as it always did.
  */
+import { hasMeetingClaim } from '../meetingPipeline/meetingClaim';
 import * as yaml from 'js-yaml';
 import { isInsideOrEqual, normalisePath } from '../../core/protectedPaths';
 
@@ -14,7 +15,7 @@ export interface SweepScope {
     skipSourceLinked: boolean;
 }
 
-export type SweepSkipReason = 'skip-folder' | 'source-link';
+export type SweepSkipReason = 'skip-folder' | 'source-link' | 'meeting-note';
 
 const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
 const WEB_LINK = /^https?:\/\/\S/i;
@@ -39,6 +40,8 @@ export function hasSourceLink(text: string): boolean {
 
 /** Why the sweep leaves this note alone, or null when it reads it. */
 export function sweepSkipReason(path: string, text: string, scope: SweepScope | undefined): SweepSkipReason | null {
+    // A meeting note is read only by Review meeting actions: otherwise the sweep's model would propose the same actions again.
+    if (hasMeetingClaim(text)) return 'meeting-note';
     if (!scope) return null;
     const norm = normalisePath(path);
     if (scope.skipFolders.some((f) => normalisePath(f) !== '' && isInsideOrEqual(norm, normalisePath(f)))) return 'skip-folder';

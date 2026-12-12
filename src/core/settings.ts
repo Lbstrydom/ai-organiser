@@ -1,3 +1,5 @@
+import { normaliseAutoFetchMins } from './intervalOptions';
+import { isMeetingConsent, type MeetingConsent } from '../services/meetingPipeline/meetingConsent';
 import { AZURE_DEFAULT_CLAUDE_HEAVY_MODEL, AZURE_DEFAULT_CLAUDE_MODEL, AZURE_DEFAULT_GPT_MODEL } from './azureDefaults';
 import { LanguageCode } from '../services/types';
 import { AdapterType } from '../services/adapters';
@@ -495,6 +497,26 @@ export interface AIOrganiserSettings {
     plaudImportDeviceId: string;
     /** Import Plaud meetings: what a recording is imported as. `transcript` (default) = Plaud's own transcript text; `audio` = the audio file, transcribed by the capture inbox with your own provider; `auto` = Plaud's transcript when it has one, the audio only when it has none. */
     plaudImportAs: 'transcript' | 'audio' | 'auto';
+    /** Plaud meeting pipeline: look for new recordings on a timer (listing only, never importing). On by default, but it runs only while Import Plaud meetings is on AND set up (`plaudSetupVerifiedAt`). */
+    plaudAutoCheck: boolean;
+    /** ISO time the Plaud connection last proved itself (the setup test, a manual check or a list that worked); null = never. The scheduled check waits for it. */
+    plaudSetupVerifiedAt: string | null;
+    /** Plaud meeting pipeline: minutes between scheduled checks (30, 60, 120, 360, 720 or 1440). */
+    plaudAutoCheckIntervalMins: number;
+    /** Plaud meeting pipeline: transcribe and write a meeting or voice note for every imported recording. Default off; turning it on is the consent. */
+    plaudAutoProcess: boolean;
+    /** Plaud meeting pipeline: who the audio and text were approved to go to (provider, host, deployment; never a key). null = not consented. */
+    plaudAutoProcessConsent: MeetingConsent | null;
+    /** Meeting actions: the names the person appears as in an Actions list. The first is the one written. */
+    meetingMyNames: string[];
+    /** Meeting actions: the Google Tasks list for sent actions ('' = the main list). */
+    meetingActionsListId: string;
+    /** Meeting actions: the Google Tasks list for waiting-for items ('' = the same list). */
+    meetingWaitingListId: string;
+    /** Meeting actions: put an Obsidian link to the note in each Google task's notes (it shares the vault name and note path with the Google account). */
+    meetingActionsNoteLink: boolean;
+    /** Meeting actions: the computer that records decisions (set when the person chooses "Review on this device"). */
+    meetingActionsDeviceId: string;
     /** What each live pack last did, by project id. Status only: never consulted for consent. */
     aiWorkspaceLiveStatus: Record<string, LiveStatus>;
     /** Live pack files that must be replaced by the "no longer shared" text, kept until that is done. */
@@ -1169,6 +1191,16 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     plaudCliEntry: '',
     plaudImportDeviceId: '',
     plaudImportAs: 'transcript',
+    plaudAutoCheck: true,
+    plaudSetupVerifiedAt: null,
+    plaudAutoCheckIntervalMins: 60,
+    plaudAutoProcess: false,
+    plaudAutoProcessConsent: null,
+    meetingMyNames: [],
+    meetingActionsListId: '',
+    meetingWaitingListId: '',
+    meetingActionsNoteLink: true,
+    meetingActionsDeviceId: '',
     aiWorkspaceLiveStatus: {},
     aiWorkspaceLiveRevocations: [],
     aiHandbacks: {},
@@ -1571,6 +1603,14 @@ function carryRoutedFields(x: Record<string, unknown>): Partial<ApprovalRecord['
     if (x.remoteStatus === 'needsAction' || x.remoteStatus === 'completed' || x.remoteStatus === 'deleted') out.remoteStatus = x.remoteStatus;
     if (typeof x.checkedAt === 'number' && Number.isFinite(x.checkedAt) && x.checkedAt >= 0) out.checkedAt = x.checkedAt;
     if (x.reportTicked === true) out.reportTicked = true;
+    // Meeting-action tasks only: the identity and the Google id survive a reload; any other record is untouched.
+    if (x.source === 'meeting-action' && typeof x.meetingId === 'string' && x.meetingId !== '' && typeof x.blockId === 'string' && x.blockId !== '') {
+        out.source = 'meeting-action';
+        out.meetingId = x.meetingId;
+        out.blockId = x.blockId;
+        if (typeof x.remoteTaskId === 'string' && x.remoteTaskId !== '') out.remoteTaskId = x.remoteTaskId;
+        if (typeof x.attemptedAt === 'number' && Number.isFinite(x.attemptedAt) && x.attemptedAt >= 0) out.attemptedAt = x.attemptedAt;
+    }
     return out;
 }
 
@@ -1594,6 +1634,21 @@ export function migrateOldSettings(oldSettings: Record<string, unknown> | null):
     // Plaud import mode: anything but an explicit `audio` is the transcript default (fail closed to the old behaviour).
     if (oldSettings.plaudImportAs !== undefined && oldSettings.plaudImportAs !== 'transcript' && oldSettings.plaudImportAs !== 'audio' && oldSettings.plaudImportAs !== 'auto') {
         oldSettings.plaudImportAs = 'transcript';
+    }
+
+    // Plaud meeting pipeline: every new key falls back to its default when malformed (an idempotent guard, order-safe).
+    {
+        const o = oldSettings;
+        if (typeof o.plaudAutoCheck !== 'boolean') o.plaudAutoCheck = true;
+        if (typeof o.plaudSetupVerifiedAt !== 'string' || Number.isNaN(Date.parse(o.plaudSetupVerifiedAt))) o.plaudSetupVerifiedAt = null;
+        o.plaudAutoCheckIntervalMins = normaliseAutoFetchMins(o.plaudAutoCheckIntervalMins);
+        if (typeof o.plaudAutoProcess !== 'boolean') o.plaudAutoProcess = false;
+        if (!isMeetingConsent(o.plaudAutoProcessConsent)) o.plaudAutoProcessConsent = null;
+        if (!Array.isArray(o.meetingMyNames) || !o.meetingMyNames.every((n) => typeof n === 'string')) o.meetingMyNames = [];
+        if (typeof o.meetingActionsListId !== 'string') o.meetingActionsListId = '';
+        if (typeof o.meetingWaitingListId !== 'string') o.meetingWaitingListId = '';
+        if (typeof o.meetingActionsNoteLink !== 'boolean') o.meetingActionsNoteLink = true;
+        if (typeof o.meetingActionsDeviceId !== 'string') o.meetingActionsDeviceId = '';
     }
 
     // The AI mark's property: anything but an explicit opt-in is the shared `status` (fail closed to the old behaviour).

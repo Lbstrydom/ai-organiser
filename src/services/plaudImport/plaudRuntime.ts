@@ -18,25 +18,42 @@ import { sweepPolicy } from '../inboxSweep/sweepCommit';
 import { deviceId } from '../operations/operationIndex';
 import { ChildSupervisor, nodeCliDeps } from './cliRunner';
 import { checkPlaudCli, createPlaudCli, type PlaudCliPort } from './plaudCli';
-import { plaudImportActive, plaudTranscriptRoots } from './plaudGate';
+import { createPlaudSetup, type PlaudSetupPort } from './plaudSetup';
+import { plaudImportActive, plaudScheduleWanted, plaudTranscriptRoots } from './plaudGate';
 import { PlaudLedgerStore } from './plaudLedgerStore';
 import { PlaudService, type PlaudEnv } from './plaudService';
+import { PlaudCheckScheduler, type PlaudCheckStatus } from './plaudCheckScheduler';
+import { normaliseAutoFetchMins } from '../../core/intervalOptions';
 import { createPlaudAudioPort } from './plaudAudioDownload';
 import { PLAUD_AUDIO_SUBFOLDER, PLAUD_SIDECAR_SUBFOLDER, normaliseImportAs } from './plaudTypes';
 import { createPlaudVaultPort } from './plaudWriter';
+import { ProcessingRuntime } from '../meetingPipeline/processingRuntime';
+import { MeetingActionsService } from '../meetingPipeline/meetingActionsService';
 
 export type Ownership = 'this' | 'other' | 'none';
 
 export class PlaudRuntime {
     readonly store: PlaudLedgerStore;
     readonly service: PlaudService;
+    /** The one connector the import, the picker, the scheduled check and the pipeline use. A future official Plaud API replaces it here. */
     readonly cli: PlaudCliPort;
+    /** Install, sign-in and the other setup steps. Only the setup window uses it: no scheduled path can reach it. */
+    readonly setup: PlaudSetupPort;
     private readonly supervisor = new ChildSupervisor();
     /** One audio downloader per plugin: its single-flight slot is plugin-wide. */
     private readonly audio = createPlaudAudioPort();
     private loaded: Promise<Result<unknown>> | null = null;
     private stopped = false;
     private readonly listeners = new Set<() => void>();
+    /** The scheduled "check for new recordings". Created for every runtime; it does nothing unless the setting is on. */
+    readonly scheduler: PlaudCheckScheduler;
+    private schedulerKey = '';
+    /** A verified marker is being saved (one at a time). */
+    private verifying = false;
+    /** The meeting pipeline: idle unless automatic processing is on and consented. */
+    readonly processing: ProcessingRuntime;
+    /** Review meeting actions: the decisions ledger and the send through the sweep outbox. Idle until the window opens. */
+    readonly actions: MeetingActionsService;
 
     constructor(private readonly plugin: AIOrganiserPlugin) {
         this.store = new PlaudLedgerStore(plugin);
@@ -44,7 +61,79 @@ export class PlaudRuntime {
             nodePath: () => plugin.settings.plaudNodePath,
             cliEntry: () => plugin.settings.plaudCliEntry,
         });
+        this.setup = createPlaudSetup(() => nodeCliDeps(), this.supervisor, { nodePath: () => plugin.settings.plaudNodePath, cliEntry: () => plugin.settings.plaudCliEntry }, this.cli);
+        this.actions = new MeetingActionsService(plugin);
+        this.processing = new ProcessingRuntime(plugin, {
+            plaudLedger: () => this.store.get(),
+            sidecarFolder: () => `${normalisePath(getTranscriptFullPath(plugin.settings))}/${PLAUD_SIDECAR_SUBFOLDER}`,
+            ownsImport: () => !this.stopped && plaudImportActive(plugin.settings) && this.ownership() === 'this',
+            emit: () => this.emit(),
+        });
         this.service = new PlaudService(this.env());
+        this.scheduler = new PlaudCheckScheduler({
+            clock: { now: () => Date.now(), setInterval: (fn, ms) => window.setInterval(fn, ms), clearInterval: (id) => window.clearInterval(id) },
+            enabled: () => !this.stopped && plaudScheduleWanted(plugin.settings),
+            intervalMins: () => normaliseAutoFetchMins(plugin.settings.plaudAutoCheckIntervalMins),
+            // Silent and polite: only while the page is visible, no interactive model work is running, nothing else holds the service and this computer imports.
+            canRun: () => (typeof activeDocument === 'undefined' || activeDocument.visibilityState === 'visible') && !plugin.foregroundGate.isActive() && !this.service.isBusy() && this.ownership() === 'this' && !this.corrupt(),
+            online: () => typeof navigator === 'undefined' || navigator.onLine !== false,
+            check: async () => {
+                const loaded = await this.ensureLoaded();
+                if (!loaded.ok) return err(loaded.error);
+                if (this.ownership() !== 'this') return err('plaud-other-device');
+                return this.service.checkNew();
+            },
+            onTimer: (id) => plugin.registerInterval(id),
+            onStatus: () => this.emit(),
+        });
+    }
+
+    /** The last check's outcome (sticky: shown in the picker, the settings and the badge). */
+    checkStatus(): PlaudCheckStatus {
+        return this.scheduler.status;
+    }
+
+    /** A manual "Check now": claims the importing computer when nobody has, then lists. Never imports. */
+    async checkNow(): Promise<Result<number>> {
+        const ready = await this.prepare();
+        if (!ready.ok) return err(ready.error);
+        const r = await this.scheduler.checkNow();
+        if (r.ok) this.markVerified();
+        return r;
+    }
+
+    /** The picker listed (or imported): the badge shows the count it knows. */
+    recordNew(count: number): void {
+        this.scheduler.record(count);
+        this.markVerified();
+    }
+
+    /** The connection worked once: the scheduled check may start. Saved once; later calls do nothing. */
+    markVerified(): void {
+        const s = this.plugin.settings;
+        if (s.plaudSetupVerifiedAt !== null || this.stopped || this.verifying) return;
+        this.verifying = true;
+        s.plaudSetupVerifiedAt = new Date().toISOString();
+        void this.plugin.saveSettings().then(
+            () => { this.verifying = false; this.syncScheduler(); },
+            (e: unknown) => {
+                // Not saved: forget it, so the next success tries again, and say why in the log.
+                logger.warn('PlaudImport', 'The verified marker could not be saved', e);
+                s.plaudSetupVerifiedAt = null;
+                this.verifying = false;
+            },
+        );
+    }
+
+    /** Automatic processing is on and its consent is on record: imports of audio are given a kind, a claim and a place in the queue. */
+    processingOn(): boolean {
+        const s = this.plugin.settings;
+        return plaudImportActive(s) && s.plaudAutoProcess && s.plaudAutoProcessConsent !== null && s.plaudImportAs !== 'transcript';
+    }
+
+    /** A page that became visible again: a check missed during sleep runs now if it is due. */
+    wake(): void {
+        void this.scheduler.wake();
     }
 
     private env(): PlaudEnv {
@@ -72,6 +161,8 @@ export class PlaudRuntime {
                 if (pathExclusion(p, sweepPolicy(plugin))) return err('plaud-sidecar-kept-out');
                 return ok(undefined);
             },
+            processingReady: () => this.processing.enabled(),
+            hooks: () => (this.processingOn() ? this.processing.hooks() : null),
             hashText: (text) => sha256Hex(new TextEncoder().encode(text).buffer),
             now: () => Date.now(),
             importAs: () => normaliseImportAs(s().plaudImportAs),
@@ -115,12 +206,27 @@ export class PlaudRuntime {
         void this.ensureLoaded().then(async (r) => {
             if (!r.ok || this.ownership() !== 'this') return;
             await this.service.recover();
+            await this.processing.start();
+            this.syncScheduler();
         });
+    }
+
+    /** Start, restart or stop the timer when its settings changed. Idempotent: the same settings do nothing. */
+    syncScheduler(): void {
+        if (this.stopped) return;
+        const s = this.plugin.settings;
+        const key = JSON.stringify([plaudScheduleWanted(s), normaliseAutoFetchMins(s.plaudAutoCheckIntervalMins), this.ownership()]);
+        if (key === this.schedulerKey) return;
+        this.schedulerKey = key;
+        if (plaudScheduleWanted(s) && this.ownership() === 'this') this.scheduler.start();
+        else this.scheduler.stop();
     }
 
     /** Stop for good (feature off, unload): the running operation is aborted, every CLI child is told to stop, nothing more starts. */
     stop(): void {
         this.stopped = true;
+        this.scheduler.stop();
+        this.processing.stop();
         this.service.abort();
         this.supervisor.killAll();
     }
@@ -140,6 +246,7 @@ export class PlaudRuntime {
             this.plugin.settings.plaudImportDeviceId = before;
             return err('plaud-import-failed');
         }
+        this.syncScheduler();
         this.emit();
         return ok(undefined);
     }
@@ -166,6 +273,7 @@ export class PlaudRuntime {
 
     /** Settings that change what a run does: nothing to re-arm here, but the status shown must follow. */
     afterSave(): void {
+        this.syncScheduler();
         this.emit();
     }
 

@@ -242,18 +242,18 @@ describe('Command Picker — five-section layout', () => {
     });
 
     describe('counts', () => {
-        it('total picker rows = 99 (96 unique + 3 Pinned cross-listings)', () => {
+        it('total picker rows = 103 (100 unique + 3 Pinned cross-listings)', () => {
             const cats = buildCommandCategories(mockTranslations, mockExecuteCommand);
             const leafCount = cats.reduce((sum, cat) => sum + countLeafCommands(cat.commands), 0);
-            expect(leafCount).toBe(99);
+            expect(leafCount).toBe(103);
         });
-        it('unique command IDs = 96', () => {
+        it('unique command IDs = 100', () => {
             const cats = buildCommandCategories(mockTranslations, mockExecuteCommand);
             const leaves = cats.flatMap(c => collectLeafCommands(c.commands));
             const uniqueIds = new Set(leaves.map(l => l.id));
-            expect(uniqueIds.size).toBe(96);
+            expect(uniqueIds.size).toBe(100);
         });
-        it('alphabetised ai-organiser:* callbacks (96 unique)', () => {
+        it('alphabetised ai-organiser:* callbacks (100 unique)', () => {
             const cats = buildCommandCategories(mockTranslations, mockExecuteCommand);
             const leaves = cats.flatMap(c => collectLeafCommands(c.commands));
             mockExecuteCommand.mockClear();
@@ -275,12 +275,14 @@ describe('Command Picker — five-section layout', () => {
                 'ai-organiser:chat-with-ai',
                 'ai-organiser:check-agent-index',
                 'ai-organiser:check-cloud-inventories',
+                'ai-organiser:check-plaud-recordings',
                 'ai-organiser:clear-tags',
                 'ai-organiser:collect-all-tags',
                 'ai-organiser:copy-agent-instructions',
                 'ai-organiser:copy-ai-instructions',
                 'ai-organiser:copy-claude-permissions',
                 'ai-organiser:copy-combined-google-script',
+                'ai-organiser:copy-meeting-actions',
                 'ai-organiser:create-ai-context-pack',
                 'ai-organiser:create-bases-dashboard',
                 'ai-organiser:create-meeting-minutes',
@@ -336,12 +338,14 @@ describe('Command Picker — five-section layout', () => {
                 'ai-organiser:refresh-cloud-inventories',
                 'ai-organiser:refresh-onedrive-embed',
                 'ai-organiser:refresh-task-status',
+                'ai-organiser:regenerate-meeting-summary',
                 'ai-organiser:replace-model-name',
                 'ai-organiser:research-web',
                 'ai-organiser:resolve-pending-embeds',
                 'ai-organiser:resume-offload',
                 'ai-organiser:review-ai-handback',
                 'ai-organiser:review-captures',
+                'ai-organiser:review-meeting-actions',
                 'ai-organiser:run-vault-upkeep',
                 'ai-organiser:semantic-search',
                 'ai-organiser:send-tasks-to-google',
@@ -362,7 +366,7 @@ describe('Command Picker — five-section layout', () => {
                 'ai-organiser:web-reader',
                 'ai-organiser:write-agent-instructions',
             ]);
-            expect(unique.size).toBe(96);
+            expect(unique.size).toBe(100);
         });
     });
 });

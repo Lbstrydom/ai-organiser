@@ -1,6 +1,8 @@
 /**
- * The two things the plugin asks the Plaud CLI: list recent recordings and fetch one raw transcript. Nothing else is reachable from
- * here (no login, logout or anything that changes an account). Every id is checked before it can reach a command line.
+ * The Plaud CONNECTOR: the one interface (`PlaudCliPort`) through which the import, the picker, the scheduled check and the meeting
+ * pipeline reach Plaud (list, transcript, audio link). Today the CLI implements it; a future official Plaud API replaces `createPlaudCli`
+ * without touching a caller. Nothing that changes an account is reachable from here (no install, login or logout: the setup window has
+ * those, in `plaudSetup.ts`). Every id is checked before it can reach a command line.
  */
 import { Result, ok, err } from '../../core/result';
 import { logger } from '../../utils/logger';

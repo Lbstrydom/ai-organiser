@@ -135,7 +135,7 @@ export function mergeExportStates(current: ApprovalRecord | undefined, incoming:
             const waiting = t.state === 'reported' || t.state === 'routed' || (t.state === 'failed' && t.error !== 'conflict');
             if (!next || !outcome || !waiting) return t;
             // Frozen target and payload, and the last read status, come from the export (they are decided there).
-            return { ...t, state: next.state, error: next.error, ...(next.target ? { target: next.target } : {}), ...(next.wire ? { wire: next.wire } : {}) };
+            return { ...t, state: next.state, error: next.error, ...(next.target ? { target: next.target } : {}), ...(next.wire ? { wire: next.wire } : {}), ...(next.source === 'meeting-action' ? { ...(next.remoteTaskId ? { remoteTaskId: next.remoteTaskId } : {}), ...(next.attemptedAt !== undefined ? { attemptedAt: next.attemptedAt } : {}) } : {}) };
         }),
     };
 }
@@ -324,7 +324,7 @@ async function repairUnsafe(plugin: AIOrganiserPlugin): Promise<{ repaired: numb
 // ─── Step 4: Google Tasks ───────────────────────────────────────────────────
 
 /** Re-run the guard on a task's CURRENT source note. */
-export async function checkSource(plugin: AIOrganiserPlugin, sourcePath: string, sourceHash: string): Promise<SourceCheck> {
+export async function checkSource(plugin: AIOrganiserPlugin, sourcePath: string, sourceHash: string, snapshotSend = false): Promise<SourceCheck> {
     const file = plugin.app.vault.getAbstractFileByPath(sourcePath);
     if (!(file instanceof TFile)) return 'missing';
     let text: string;
@@ -337,6 +337,9 @@ export async function checkSource(plugin: AIOrganiserPlugin, sourcePath: string,
     const revision = await policyRevisionOf(policy);
     const snap = await buildSnapshot(file.path, text, revision);
     if (!guardSnapshot(snap, policy, revision).allowed) return 'excluded';
+    // A meeting task sends the snapshot taken at approval: ticking another line of the note must not block it, so only the note's
+    // existence and the guard are checked. Every other task keeps the whole-note hash comparison.
+    if (snapshotSend) return 'ok';
     return snap.contentHash === sourceHash ? 'ok' : 'changed';
 }
 
@@ -497,7 +500,7 @@ export async function sendApproved(plugin: AIOrganiserPlugin, signal?: AbortSign
             listId: s.tasksListId,
             routing,
             noteLink,
-            checkSource: (task) => checkSource(plugin, task.sourcePath, task.sourceHash),
+            checkSource: (task) => checkSource(plugin, task.sourcePath, task.sourceHash, task.source === 'meeting-action'),
             persist: (r) => runExclusive(() => saveRecord(plugin, mergeExportStates(plugin.settings.sweepApprovals.find((x) => x.runId === r.runId), r))),
         });
         total.exported += out.summary.exported;

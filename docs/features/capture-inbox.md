@@ -144,3 +144,7 @@ A second Gmail label through the newsletter script (captures need their own cons
 ## Tests
 
 `captureInboxStateMachine`, `captureInboxJournal`, `captureInboxJournalStore`, `captureInboxStability`, `captureInboxMedia`, `captureInboxTextFirst`, `captureInboxBlock` (the insertions-only invariant), `captureInboxClassify`, `captureInboxPolicy`, `captureInboxTitle`, `captureInboxScanner`, `captureInboxWriter`, `captureInboxProcessor` (spies prove excluded text never reaches a provider), `captureInboxRuntime` (recovery), `captureInboxSharedSettings`, `captureInboxSweepInterop`, `captureInboxOffPath`, `captureCorrectnessTagging`, `captureCorrectnessCounts`, `guidedSetupStaleMessage`, `captureInboxSkipsHandbacks` (hand-backs skipped, the off path pinned, the id-change regression), `captureInboxUi`, `captureProductPr`, `captureProductPrReview`, `captureSpokenTasks`, `inboxSweepWizardSteps` (the sweep wizard, pinned before its steps were shared), `audioTranscriptionExtension`.
+
+## Meeting-pipeline notes
+
+The scanner and the processor skip a note whose frontmatter carries `aio-meeting-id` (reason `meeting-pipeline`, key-based): the pipeline transcribes it itself, so it is never read here a second time. A vault with no such note is byte-identical. See [meeting-pipeline](meeting-pipeline.md).

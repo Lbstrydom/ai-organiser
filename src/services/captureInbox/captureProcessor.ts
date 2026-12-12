@@ -8,6 +8,7 @@
  *
  * Nothing here writes to a note: results wait in the journal until the user accepts (captureWriter).
  */
+import { hasMeetingClaim } from '../meetingPipeline/meetingClaim';
 import type { LanguageCode } from '../types';
 import type { PromptParts } from '../prompts/promptParts';
 import { Result, ok, err } from '../../core/result';
@@ -337,6 +338,7 @@ async function stillAllowed(deps: CaptureDeps, cap: ScannedCapture, extra?: stri
         if (!read.ok || read.value !== cap.text) throw new Cancelled();
         if (exclusionReason(cap.id, read.value, policy)) return 'excluded';
         if (deps.skipHandbacks?.() === true && looksLikeHandback(read.value)) return 'handback';
+        if (hasMeetingClaim(read.value)) return 'meeting-pipeline';
     }
     if (extra !== undefined && machineTextExclusion(cap.id, extra, policy)) return 'excluded';
     return null;

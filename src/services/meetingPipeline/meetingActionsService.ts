@@ -1,0 +1,268 @@
+/**
+ * Review meeting actions, orchestration: scan the notes, bring the ledger up to date with the outbox, record decisions (only on the
+ * reviewing device), and send approved actions through the EXISTING sweep outbox (`commitReview` then `sendApproved`). No model call.
+ * Nothing reaches Google Tasks unless the person ticks it and chooses Send.
+ */
+import { TFile } from 'obsidian';
+import type AIOrganiserPlugin from '../../main';
+import { Result, ok, err } from '../../core/result';
+import { logger } from '../../utils/logger';
+import { isFeatureEnabled } from '../featureService';
+import { deviceId } from '../operations/operationIndex';
+import { sha256Hex } from '../attachmentDuplicateService';
+import { applyNoteEdit } from '../noteEdit/applyNoteEdit';
+import { exclusionReason } from '../inboxSweep/sweepGuard';
+import { commitReview, newTaskId, sweepPolicy } from '../inboxSweep/sweepCommit';
+import type { ApprovedTask } from '../inboxSweep/sweepLedger';
+import { actionFingerprint, parseMeetingActions } from './meetingActions';
+import { hasMeetingClaim, isMeetingNote } from './meetingClaim';
+import { appendRevision, applyResultByExportId, currentRevision, reconcileQueued, type ActionKind, type Decision, type LogRecord, type MeetingActionsLedger, type Revision } from './meetingActionsLedger';
+import { MeetingActionsLedgerStore } from './meetingActionsLedgerStore';
+import { buildReviewModel, meetingTaskWire, type ReviewMeeting, type ReviewModel, type ReviewRow, type ScannedMeeting } from './reviewModel';
+
+export interface Selection { meeting: ReviewMeeting; row: ReviewRow; kind?: ActionKind; claimed?: boolean }
+export type Reviewer = 'this' | 'other' | 'none';
+
+const dayOf = (iso: string): string => iso.slice(0, 10);
+
+const sig = (lines: ReadonlyArray<{ heading: string; text: string; due?: string }>): string => lines.map((l) => `${l.heading}|${l.text}|${l.due ?? ''}`).join('\n');
+
+export class MeetingActionsService {
+    readonly store: MeetingActionsLedgerStore;
+    private seq = 0;
+    /** Decisions are made one at a time: two overlapping sends or settles must see each other's result */
+    private lock: Promise<unknown> = Promise.resolve();
+    private serial<T>(run: () => Promise<T>): Promise<T> {
+        const next = this.lock.then(run, run);
+        this.lock = next.catch(() => undefined);
+        return next;
+    }
+
+    constructor(private readonly plugin: AIOrganiserPlugin) {
+        const adapter = plugin.app.vault.adapter;
+        this.store = new MeetingActionsLedgerStore(plugin, {
+            exists: (p) => adapter.exists(p), read: (p) => adapter.read(p), append: (p, t) => adapter.append(p, t), write: (p, t) => adapter.write(p, t), mkdir: (p) => adapter.mkdir(p),
+        }, () => `${plugin.manifest.dir ?? ''}/meeting-actions`, () => deviceId(plugin));
+    }
+
+    reviewer(): Reviewer {
+        const id = this.plugin.settings.meetingActionsDeviceId;
+        if (id === '') return 'none';
+        return id === deviceId(this.plugin) ? 'this' : 'other';
+    }
+
+    async claimReviewer(): Promise<void> {
+        this.plugin.settings.meetingActionsDeviceId = deviceId(this.plugin);
+        await this.plugin.saveSettings();
+    }
+
+    /** Google Tasks export is on and a list is chosen: only then can anything be sent. */
+    canSend(): boolean {
+        const s = this.plugin.settings;
+        return isFeatureEnabled(s, 'google-tasks-export') && (s.meetingActionsListId !== '' || s.tasksListId !== '');
+    }
+
+    private myNames(): string[] {
+        const names = this.plugin.settings.meetingMyNames.filter((n) => n.trim() !== '');
+        return names;
+    }
+
+    /** Every claimed note the guard allows, parsed from its bytes. */
+    async scan(): Promise<ScannedMeeting[]> {
+        const { vault, metadataCache } = this.plugin.app;
+        const policy = sweepPolicy(this.plugin);
+        const found: Array<{ file: TFile; text: string; id: string | null; voice: boolean; recorded: string; status: string }> = [];
+        for (const file of vault.getMarkdownFiles()) {
+            const fm = metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
+            if (!fm || !('aio-meeting-id' in fm)) continue;
+            let text: string;
+            try { text = await vault.cachedRead(file); } catch { continue; }
+            if (!hasMeetingClaim(text) || exclusionReason(file.path, text, policy) !== null) continue;
+            const identity = isMeetingNote(text);
+            const rec = typeof fm.recorded === 'string' ? dayOf(fm.recorded) : '';
+            found.push({ file, text, id: identity?.meetingId ?? null, voice: identity?.kind === 'voice', recorded: rec || dayOf(new Date(file.stat.ctime).toISOString()), status: typeof fm['aio-actions'] === 'string' ? fm['aio-actions'] : '' });
+        }
+        const count = new Map<string, number>();
+        for (const f of found) if (f.id) count.set(f.id, (count.get(f.id) ?? 0) + 1);
+        return found.map((f) => ({
+            notePath: f.file.path, title: f.file.basename, recorded: f.recorded,
+            meetingId: f.id && count.get(f.id) === 1 ? f.id : null, voice: f.voice, parsed: parseMeetingActions(f.text, this.myNames(), f.voice), actionsStatus: f.status,
+        }));
+    }
+
+    private meetingTasks(): ApprovedTask[] {
+        return this.plugin.settings.sweepApprovals.flatMap((r) => r.tasks.filter((t) => t.source === 'meeting-action'));
+    }
+
+    /** Fold outbox outcomes into the ledger (by export id), and repair a queued revision that never reached the outbox. */
+    private async syncWithOutbox(): Promise<Result<void>> {
+        const tasks = this.meetingTasks();
+        const byId = new Map(tasks.map((t) => [t.id, t]));
+        let ledger = this.store.get();
+        const before = JSON.stringify(ledger);
+        for (const entry of Object.values(ledger.entries)) {
+          for (const rev of entry.revisions) {
+            if (rev.state !== 'queued' || !rev.exportId) continue;
+            const t = byId.get(rev.exportId);
+            // Google confirmed the create: sent, with its task id when the script returned one (older scripts do not).
+            if (t?.state === 'exported') ledger = applyResultByExportId(ledger, rev.exportId, { state: 'sent', ...(t.remoteTaskId ? { remoteTaskId: t.remoteTaskId } : {}) });
+            else if (t?.state === 'failed') ledger = applyResultByExportId(ledger, rev.exportId, { state: 'failed', code: t.error === 'conflict' ? 'tasks-conflict' : 'export-failed' });
+          }
+        }
+        ledger = reconcileQueued(ledger, new Set(tasks.map((t) => t.id))).ledger;
+        if (JSON.stringify(ledger) !== before && this.reviewer() === 'this') return this.store.save(ledger, null);
+        return ok(undefined);
+    }
+
+    open(): Promise<Result<ReviewModel>> {
+        return this.serial(() => this.openNow());
+    }
+
+    private async openNow(): Promise<Result<ReviewModel>> {
+        if (!this.store.isLoaded()) {
+            const loaded = await this.store.load();
+            if (!loaded.ok) return err(loaded.error);
+        }
+        const synced = await this.syncWithOutbox();
+        if (!synced.ok) return err(synced.error);
+        this.seq = Math.max(this.seq, this.store.get().lastSeq);
+        const scanned = await this.scan();
+        const model = await buildReviewModel(scanned, this.store.get(), this.meetingTasks());
+        await this.markReviewed(scanned, model);
+        return ok(model);
+    }
+
+    /** `aio-actions: pending` becomes `reviewed` once nothing in the note waits for a decision (a plugin-owned key, value change only). */
+    private async markReviewed(scanned: readonly ScannedMeeting[], model: ReviewModel): Promise<void> {
+        if (this.reviewer() !== 'this') return;
+        const open = new Map(model.meetings.map((m) => [m.notePath, m]));
+        for (const m of scanned) {
+            if (m.actionsStatus !== 'pending' || m.meetingId === null || m.parsed.lines.length === 0) continue;
+            const shown = open.get(m.notePath);
+            if (shown && (shown.pending > 0 || shown.rows.some((r) => r.state === 'queued' || r.state === 'unknown'))) continue;
+            const file = this.plugin.app.vault.getAbstractFileByPath(m.notePath);
+            if (!(file instanceof TFile)) continue;
+            try {
+                const text = await this.plugin.app.vault.read(file);
+                await applyNoteEdit(this.plugin, {
+                    kind: 'composite', filePath: m.notePath, baseline: text,
+                    // Only the note as it was reviewed: an action added since the scan keeps it pending.
+                    recompute: (current) => (/^aio-actions:\s*pending\s*$/m.test(current) && sig(parseMeetingActions(current, this.myNames(), m.voice).lines) === sig(m.parsed.lines)
+                        ? ok({ content: current.replace(/^aio-actions:\s*pending\s*$/m, 'aio-actions: reviewed') }) : err('plaud-process-note-changed')),
+                }, { review: false });
+            } catch (e) {
+                logger.debug('MeetingPipeline', `Could not mark ${m.notePath} reviewed: ${String(e)}`);
+            }
+        }
+    }
+
+    private async record(sel: Selection, decision: Decision, state: Revision['state'], patch: Partial<Revision> = {}): Promise<{ ledger: MeetingActionsLedger; log: LogRecord } | null> {
+        const { row, meeting } = sel;
+        if (!meeting.meetingId || row.key === '') return null;
+        const kind: ActionKind = sel.kind ?? currentRevision(this.store.get(), row.key)?.kind ?? 'next_action';
+        const claimed = sel.claimed === true || currentRevision(this.store.get(), row.key)?.claimed === true;
+        const fingerprint = await actionFingerprint(row.line, kind, claimed);
+        const revision: Omit<Revision, 'rev'> = { fingerprint, text: row.line.text, decision, state, kind, at: new Date().toISOString(), ...(claimed ? { claimed: true as const } : {}), ...patch };
+        return { ledger: this.store.get(), log: { seq: ++this.seq, key: row.key, revision } };
+    }
+
+    /** Dismiss, or mark as not mine: a final decision for the line as it is now. */
+    settle(selected: readonly Selection[], decision: 'dismiss' | 'not-mine'): Promise<Result<void>> {
+        return this.serial(() => this.settleNow(selected, decision));
+    }
+
+    private async settleNow(selected: readonly Selection[], decision: 'dismiss' | 'not-mine'): Promise<Result<void>> {
+        if (this.reviewer() !== 'this') return err('meeting-actions-other-device');
+        let ledger = this.store.get();
+        const logs: LogRecord[] = [];
+        for (const sel of selected) {
+            const made = await this.record(sel, decision, decision === 'dismiss' ? 'dismissed' : 'not-mine');
+            if (!made) continue;
+            ledger = appendRevision(ledger, made.log.key, made.log.revision, made.log.seq);
+            logs.push(made.log);
+        }
+        return logs.length === 0 ? ok(undefined) : this.store.save(ledger, logs);
+    }
+
+    /** Send the selected actions: ledger first (queued, with export ids), then the outbox commit, then the send. */
+    send(selected: readonly Selection[], today = new Date().toISOString().slice(0, 10)): Promise<Result<{ sent: number }>> {
+        return this.serial(() => this.sendNow(selected, today));
+    }
+
+    private async sendNow(selected: readonly Selection[], today: string): Promise<Result<{ sent: number }>> {
+        if (this.reviewer() !== 'this') return err('meeting-actions-other-device');
+        if (!this.canSend()) return err('meeting-actions-needs-tasks');
+        const s = this.plugin.settings;
+        const mainList = s.meetingActionsListId || s.tasksListId;
+        const waitList = s.meetingWaitingListId || mainList;
+        let ledger = this.store.get();
+        const logs: LogRecord[] = [];
+        const tasks: Array<Omit<ApprovedTask, 'state'>> = [];
+        for (const sel of selected) {
+            const { row, meeting } = sel;
+            if (!meeting.meetingId || !row.line.blockId || row.key === '') continue;
+            const kind: ActionKind = sel.kind ?? 'next_action';
+            // A stale window or a double submit must not queue a second export: the line as it is now already has a live or sent revision.
+            const latest = currentRevision(ledger, row.key);
+            // One export in flight per action; an already-sent line is not sent again unless it changed since.
+            if (latest && (latest.state === 'queued' || (latest.state === 'sent' && latest.fingerprint === await actionFingerprint(row.line, kind, sel.claimed === true || latest.claimed === true)))) continue;
+            const exportId = newTaskId();
+            const made = await this.record({ ...sel, kind }, 'send', 'queued', { exportId });
+            if (!made) continue;
+            ledger = appendRevision(ledger, made.log.key, made.log.revision, made.log.seq);
+            logs.push(made.log);
+            const link = s.meetingActionsNoteLink ? `obsidian://open?vault=${encodeURIComponent(this.plugin.app.vault.getName())}&file=${encodeURIComponent(meeting.notePath)}` : null;
+            const wire = meetingTaskWire({ text: row.line.text, owner: row.line.heading, kind, title: meeting.title, recorded: meeting.recorded, at: row.line.at, due: row.line.due, noteLink: link, today });
+            const listId = kind === 'waiting_for' ? waitList : mainList;
+            tasks.push({
+                id: exportId, text: wire.title, context: '', sourcePath: meeting.notePath, sourceHash: await sha256Hex(new TextEncoder().encode(`${meeting.notePath}\n${row.line.text}`).buffer),
+                keys: [`meeting-action:${exportId}`], routingMode: 'routed', kind, destination: { type: 'list', listId }, target: { listId }, wire,
+                ...(wire.due ? { due: wire.due } : {}), needsDateAtApproval: false, source: 'meeting-action', meetingId: meeting.meetingId, blockId: row.line.blockId,
+            });
+        }
+        if (tasks.length === 0) return ok({ sent: 0 });
+        // The queued revisions are durable BEFORE the commit: a crash between the two is repaired on the next open, never re-sent.
+        const saved = await this.store.save(ledger, logs);
+        if (!saved.ok) return err(saved.error);
+        const notes = [...new Set(tasks.map((t) => t.sourcePath))];
+        const dispositions = await Promise.all(notes.map(async (path) => ({ sourcePath: path, sourceHash: await sha256Hex(new TextEncoder().encode(path).buffer), markSwept: false })));
+        const out = await commitReview(this.plugin, { tasks, dispositions });
+        if (out.error && out.stoppedAt === 'persist') {
+            logger.warn('MeetingPipeline', `The send could not be committed: ${out.error}`);
+            return err(out.error);
+        }
+        return ok({ sent: tasks.length });
+    }
+
+    /** Stamp a fresh `^aio-` id on a line that has none (insertion only, through the reviewed write seam). */
+    async giveId(notePath: string, lineText: string): Promise<Result<void>> {
+        if (this.reviewer() !== 'this') return err('meeting-actions-other-device');
+        const file = this.plugin.app.vault.getAbstractFileByPath(notePath);
+        if (!(file instanceof TFile)) return err('plaud-process-note-changed');
+        const text = await this.plugin.app.vault.read(file);
+        const id = Array.from({ length: 6 }, () => Math.floor(Math.random() * 36).toString(36)).join('');
+        const edited = await applyNoteEdit(this.plugin, {
+            kind: 'composite', filePath: notePath, baseline: text,
+            recompute: (current) => {
+                const parsed = parseMeetingActions(current, this.myNames(), false);
+                const hit = parsed.lines.find((l) => l.text === lineText && !l.blockId);
+                if (!hit) return err('plaud-process-note-changed');
+                const lines = current.split('\n');
+                const at = hit.line - 1;
+                lines[at] = `${lines[at].replace(/\s+$/, '')} ^aio-${id}`;
+                return ok({ content: lines.join('\n') });
+            },
+        });
+        return edited.ok ? ok(undefined) : err(edited.error);
+    }
+
+    /** Bring the ledger up to date after the outbox sent (called by the window once `sendApproved` finished). */
+    afterSend(): Promise<void> {
+        return this.serial(() => this.afterSendNow());
+    }
+
+    private async afterSendNow(): Promise<void> {
+        const synced = await this.syncWithOutbox();
+        if (!synced.ok) logger.warn('MeetingPipeline', `The actions record could not be updated after the send (${synced.error})`);
+    }
+}

@@ -1,0 +1,84 @@
+/**
+ * The transcript file the pipeline publishes: one `[mm:ss] **Speaker N:** text` line per segment (plain `[mm:ss] text` without speakers; the bold label keeps a line like `Note: x` from being read as a speaker),
+ * under frontmatter that ties it to a meeting and to the operation that wrote it. It is the structured artifact: `parseTranscriptFile`
+ * reads it back losslessly, so a retry never needs the provider again. Pure.
+ *
+ * The file carries `aio-transcript-of`, never `aio-meeting-id`: a transcript is not a meeting note.
+ */
+export interface TranscriptLine {
+    /** seconds from the start */
+    at: number;
+    speaker?: string;
+    text: string;
+}
+
+export interface ParsedTranscript {
+    meetingId: string;
+    opId: string;
+    lines: TranscriptLine[];
+}
+
+export const formatClock = (sec: number): string => {
+    const s = Math.max(0, Math.floor(sec));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const r = s % 60;
+    const mm = String(m).padStart(2, '0');
+    const ss = String(r).padStart(2, '0');
+    return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+};
+
+/** `mm:ss` or `h:mm:ss` to seconds; null when it is neither. */
+export function parseClock(text: string): number | null {
+    const m = /^(?:(\d+):)?(\d{1,2}):(\d{2})$/.exec(text.trim());
+    if (!m) return null;
+    return Number(m[1] ?? 0) * 3600 + Number(m[2]) * 60 + Number(m[3]);
+}
+
+const oneLine = (t: string): string => t.replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
+
+export function renderTranscriptFile(meetingId: string, opId: string, lines: readonly TranscriptLine[]): string {
+    const body = lines
+        .map((l) => ({ ...l, text: oneLine(l.text) }))
+        .filter((l) => l.text !== '')
+        .map((l) => { const label = speakerLabel(l.speaker); return `[${formatClock(l.at)}] ${label}${label === '' ? escapeLead(l.text) : l.text}`; })
+        .join('\n');
+    return `---\naio-transcript-of: ${meetingId}\naio-transcript-op: ${opId}\n---\n\n${body}\n`;
+}
+
+/** Null when the file is not a transcript this module wrote (wrong frontmatter, or a body line it cannot read). */
+export function parseTranscriptFile(text: string): ParsedTranscript | null {
+    const fm = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/.exec(text);
+    if (!fm) return null;
+    const meetingId = /^aio-transcript-of:\s*(\S+)\s*$/m.exec(fm[1])?.[1];
+    const opId = /^aio-transcript-op:\s*(\S+)\s*$/m.exec(fm[1])?.[1];
+    if (!meetingId || !opId) return null;
+    const lines: TranscriptLine[] = [];
+    for (const raw of text.slice(fm[0].length).split(/\r?\n/)) {
+        if (raw.trim() === '') continue;
+        const m = /^\[((?:\d+:)?\d{1,2}:\d{2})\] (.*)$/.exec(raw);
+        if (!m) return null;
+        const at = parseClock(m[1]);
+        if (at === null) return null;
+        const sp = /^\*\*([^*:]{1,60}):\*\* (.*)$/.exec(m[2]);
+        lines.push(sp ? { at, speaker: sp[1], text: sp[2] } : { at, text: unescapeLead(m[2]) });
+    }
+    return { meetingId, opId, lines };
+}
+
+/** The transcript as the plain, speaker-labelled text a model reads. */
+export function linesToPrompt(lines: readonly TranscriptLine[]): string {
+    return lines.map((l) => `[${formatClock(l.at)}] ${l.speaker ? `${l.speaker}: ` : ''}${l.text}`).join('\n');
+}
+
+/** The bold label, kept within what the reader accepts (1-60 characters, no colon or asterisk); empty when nothing is left. */
+function speakerLabel(speaker: string | undefined): string {
+    const clean = oneLine(speaker ?? '').replace(/[:*]/g, '').trim().slice(0, 60).trim();
+    return clean === '' ? '' : `**${clean}:** `;
+}
+
+/** An unlabelled line that starts like a label would be read back as one: a leading backslash marks it, and the reader removes one. */
+const escapeLead = (text: string): string => (/^\\*\*\*/.test(text) ? `\\${text}` : text);
+const unescapeLead = (text: string): string => (/^\\+\*\*/.test(text) ? text.slice(1) : text);
+
+export const distinctSpeakers = (lines: readonly TranscriptLine[]): string[] => [...new Set(lines.map((l) => l.speaker).filter((s): s is string => !!s))];

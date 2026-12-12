@@ -10780,3 +10780,53 @@
 .ai-organiser-speaker-review-hint-evidence {
     font-size: var(--font-ui-smaller);
 }
+
+/* ---- Plaud: check bar, type chooser, handled group (meeting pipeline) ---- */
+.ai-organiser-plaud-checkbar { display: flex; align-items: center; justify-content: space-between; gap: var(--size-4-2); margin-bottom: var(--size-4-2); }
+.ai-organiser-plaud-checkstatus { flex: 1 1 auto; }
+.ai-organiser-plaud-type { display: flex; align-items: center; gap: var(--size-4-1); }
+.ai-organiser-plaud-handled { margin-top: var(--size-4-2); color: var(--text-muted); }
+.ai-organiser-plaud-row-handled { opacity: 0.7; }
+.ai-organiser-plaud-status-item { cursor: pointer; }
+
+/* ── Meeting and voice notes written by the Plaud pipeline ─────────────────────────── */
+.ai-organiser-meeting .callout[data-callout="aio-purpose"],
+.ai-organiser-meeting .callout[data-callout="aio-issue"],
+.ai-organiser-meeting .callout[data-callout="aio-facts"],
+.ai-organiser-meeting .callout[data-callout="aio-options"],
+.ai-organiser-meeting .callout[data-callout="aio-next"] {
+    --callout-icon: lucide-info;
+    --callout-color: var(--color-accent-rgb);
+    margin-block: var(--size-4-2);
+}
+.ai-organiser-meeting .callout[data-callout="aio-issue"] { --callout-icon: lucide-alert-circle; --callout-color: var(--color-orange-rgb); }
+.ai-organiser-meeting .callout[data-callout="aio-facts"] { --callout-icon: lucide-list; --callout-color: var(--color-blue-rgb); }
+.ai-organiser-meeting .callout[data-callout="aio-options"] { --callout-icon: lucide-git-branch; --callout-color: var(--color-purple-rgb); }
+.ai-organiser-meeting .callout[data-callout="aio-next"] { --callout-icon: lucide-arrow-right-circle; --callout-color: var(--color-green-rgb); }
+
+/* ── Processing consent ────────────────────────────────────────────────────────────── */
+.ai-organiser-plaud-consent ul { margin-block: var(--size-4-2); }
+
+/* ── Review meeting actions ────────────────────────────────────────────────────────── */
+.ai-organiser-meeting-review { width: min(720px, 94vw); }
+.ai-organiser-meeting-group { margin-block: var(--size-4-3); border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); padding: var(--size-4-2) var(--size-4-3); }
+.ai-organiser-meeting-group > summary { cursor: pointer; font-weight: var(--font-semibold); }
+.ai-organiser-meeting-date,
+.ai-organiser-meeting-count,
+.ai-organiser-meeting-state { color: var(--text-muted); font-weight: var(--font-normal); }
+.ai-organiser-meeting-rows { list-style: none; margin: var(--size-4-2) 0 0; padding: 0; }
+.ai-organiser-meeting-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--size-4-2); padding-block: var(--size-2-2); }
+.ai-organiser-meeting-text { flex: 1 1 14em; min-width: 0; overflow-wrap: anywhere; }
+.ai-organiser-meeting-muted { color: var(--text-muted); }
+.ai-organiser-meeting-row-actions { display: inline-flex; gap: var(--size-2-3); }
+.ai-organiser-meeting-error { color: var(--text-error); flex-basis: 100%; }
+.ai-organiser-meeting-warning { color: var(--text-warning); }
+.ai-organiser-meeting-all { display: block; margin-block: var(--size-2-3); color: var(--text-muted); }
+.ai-organiser-meeting-footer { display: flex; flex-wrap: wrap; gap: var(--size-4-2); justify-content: flex-end; margin-top: var(--size-4-4); }
+.is-mobile .ai-organiser-meeting-review { width: 100%; }
+.is-mobile .ai-organiser-meeting-row { flex-direction: column; align-items: stretch; }
+
+/* Plaud setup window */
+.ai-organiser-plaud-setup-step { margin-bottom: var(--size-4-3); }
+.ai-organiser-plaud-setup-step h4 { margin: 0 0 var(--size-4-1); }
+.ai-organiser-plaud-setup-output { max-height: 12em; overflow: auto; white-space: pre-wrap; font-size: var(--font-smaller); }

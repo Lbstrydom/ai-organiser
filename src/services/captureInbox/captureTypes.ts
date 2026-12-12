@@ -32,7 +32,8 @@ export type SkipReason =
     | 'nothing-to-process'
     | 'digitisation-off'
     | 'attachment-missing'
-    | 'handback';
+    | 'handback'
+    | 'meeting-pipeline';
 
 /** Where the readable text of a capture came from. */
 export type CaptureSource = 'note-text' | 'transcript' | 'digitised' | 'mixed';

@@ -142,8 +142,10 @@ export function renderNote(rec: PlaudRecording, segments: readonly string[]): st
 }
 
 /** The note an audio import writes: the same properties as a transcript import, a heading, and one embed of the audio file. */
-export function renderAudioNote(rec: PlaudRecording, audioPath: string): string {
-    return `---\nsource: plaud\nplaud-id: ${rec.id}\nrecorded: ${rec.recorded}\n---\n\n# ${displayTitle(rec.title)}\n\n![[${audioPath}]]\n`;
+export function renderAudioNote(rec: PlaudRecording, audioPath: string, claim?: { meetingId: string; kind: 'meeting' | 'voice' }): string {
+    // With automatic processing the note is born claimed: the two keys make the capture inbox and the sweep leave it alone from its first byte.
+    const claimLines = claim ? `\naio-meeting-id: ${claim.meetingId}\naio-note-type: ${claim.kind}` : '';
+    return `---\nsource: plaud\nplaud-id: ${rec.id}\nrecorded: ${rec.recorded}${claimLines}\n---\n\n# ${displayTitle(rec.title)}\n\n![[${audioPath}]]\n`;
 }
 
 /**

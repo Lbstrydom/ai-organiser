@@ -1,0 +1,145 @@
+/**
+ * The processing journal: one entry per recording the pipeline owns, each stage durable (data key `plaud-processing`). Pure: the types,
+ * an empty journal, a strict decoder (anything unreadable is `corrupt`, never repaired into an empty one) and the stage rules.
+ *
+ * Ownership of a note is the `aio-meeting-id` key IN the note; the journal only says how far the work got.
+ */
+import type { KindSource, RecordingKind } from '../plaudImport/plaudTypes';
+
+export const PROCESSING_DATA_KEY = 'plaud-processing';
+
+export const STAGES = ['importing', 'queued', 'transcribing', 'transcribed', 'generating', 'generated', 'writing', 'written', 'failed', 'kept-out', 'released'] as const;
+export type Stage = (typeof STAGES)[number];
+
+/** Stages in which a worker is (or was) in the middle of a provider call or a write: a restart cannot trust them. */
+export const RUNNING_STAGES: readonly Stage[] = ['transcribing', 'generating', 'writing'];
+/** Stages with no further automatic work. */
+export const TERMINAL_STAGES: readonly Stage[] = ['written', 'kept-out', 'released'];
+/** The stage a retry resumes from, by the stage that failed. */
+export const MAX_AUTO_ATTEMPTS = 3;
+
+export interface JournalEntry {
+    plaudId: string;
+    meetingId: string;
+    kind: RecordingKind;
+    kindSource: KindSource;
+    notePath: string;
+    audioPath: string;
+    audioSha256: string;
+    stage: Stage;
+    attempts: number;
+    /** ISO time of the last change */
+    at: string;
+    failedStage?: Stage;
+    /** The guidance code of the failure */
+    code?: string;
+    /** A transcript being published: the path and the operation id that the file will carry */
+    transcriptIntent?: { path: string; opId: string };
+    transcriptPath?: string;
+    transcriptSha256?: string;
+    /** sha256 of the generated content held in the sidecar file */
+    contentSha256?: string;
+    /** The write in flight; the note carries it in its marker once written */
+    writeId?: string;
+}
+
+export interface ProcessingJournal {
+    v: 1;
+    entries: Record<string, JournalEntry>;
+}
+
+export const emptyJournal = (): ProcessingJournal => ({ v: 1, entries: {} });
+export const cloneJournal = (j: ProcessingJournal): ProcessingJournal => JSON.parse(JSON.stringify(j)) as ProcessingJournal;
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const str = (v: unknown): v is string => typeof v === 'string' && v !== '';
+const optStr = (v: unknown): boolean => v === undefined || typeof v === 'string';
+
+function decodeEntry(raw: unknown): JournalEntry | null {
+    if (!isObj(raw)) return null;
+    if (!str(raw.plaudId) || !str(raw.meetingId) || !str(raw.notePath) || !str(raw.audioPath) || !str(raw.audioSha256) || !str(raw.at)) return null;
+    if (raw.kind !== 'meeting' && raw.kind !== 'voice') return null;
+    if (raw.kindSource !== 'guessed' && raw.kindSource !== 'chosen') return null;
+    if (!(STAGES as readonly unknown[]).includes(raw.stage)) return null;
+    if (typeof raw.attempts !== 'number' || !Number.isInteger(raw.attempts) || raw.attempts < 0 || raw.attempts > 1000) return null;
+    if (raw.failedStage !== undefined && !(STAGES as readonly unknown[]).includes(raw.failedStage)) return null;
+    for (const k of ['code', 'transcriptPath', 'transcriptSha256', 'contentSha256', 'writeId']) if (!optStr(raw[k])) return null;
+    let transcriptIntent: JournalEntry['transcriptIntent'];
+    if (raw.transcriptIntent !== undefined) {
+        const t = raw.transcriptIntent;
+        if (!isObj(t) || !str(t.path) || !str(t.opId)) return null;
+        transcriptIntent = { path: t.path, opId: t.opId };
+    }
+    return {
+        plaudId: raw.plaudId, meetingId: raw.meetingId, kind: raw.kind, kindSource: raw.kindSource, notePath: raw.notePath,
+        audioPath: raw.audioPath, audioSha256: raw.audioSha256, stage: raw.stage as Stage, attempts: raw.attempts, at: raw.at,
+        ...(raw.failedStage !== undefined ? { failedStage: raw.failedStage as Stage } : {}),
+        ...(typeof raw.code === 'string' ? { code: raw.code } : {}),
+        ...(transcriptIntent ? { transcriptIntent } : {}),
+        ...(typeof raw.transcriptPath === 'string' ? { transcriptPath: raw.transcriptPath } : {}),
+        ...(typeof raw.transcriptSha256 === 'string' ? { transcriptSha256: raw.transcriptSha256 } : {}),
+        ...(typeof raw.contentSha256 === 'string' ? { contentSha256: raw.contentSha256 } : {}),
+        ...(typeof raw.writeId === 'string' ? { writeId: raw.writeId } : {}),
+    };
+}
+
+export type DecodedJournal = { status: 'ok'; journal: ProcessingJournal } | { status: 'corrupt'; reason: string };
+
+/** Absent is an empty journal; anything present that is not exactly the shape is corrupt. */
+export function decodeJournal(raw: unknown): DecodedJournal {
+    if (raw === undefined || raw === null) return { status: 'ok', journal: emptyJournal() };
+    if (!isObj(raw) || raw.v !== 1 || !isObj(raw.entries)) return { status: 'corrupt', reason: 'the processing record has an unknown shape' };
+    const entries: Record<string, JournalEntry> = {};
+    for (const [id, e] of Object.entries(raw.entries)) {
+        const decoded = decodeEntry(e);
+        if (!decoded || decoded.plaudId !== id) return { status: 'corrupt', reason: `entry ${id.slice(0, 12)} is not readable` };
+        entries[id] = decoded;
+    }
+    return { status: 'ok', journal: { v: 1, entries } };
+}
+
+/** The entry with one change, stamped. */
+export function advance(entry: JournalEntry, stage: Stage, now: Date, patch: Partial<JournalEntry> = {}): JournalEntry {
+    const next: JournalEntry = { ...entry, ...patch, stage, at: now.toISOString() };
+    if (stage !== 'failed') { delete next.failedStage; delete next.code; }
+    return next;
+}
+
+/** A running stage that a restart found: it becomes `failed` with one more attempt, so a crash loop is bounded. */
+export function reconcileOnStart(journal: ProcessingJournal, now: Date): { journal: ProcessingJournal; changed: string[] } {
+    const next = cloneJournal(journal);
+    const changed: string[] = [];
+    for (const [id, e] of Object.entries(next.entries)) {
+        if (!RUNNING_STAGES.includes(e.stage)) continue;
+        next.entries[id] = { ...e, stage: 'failed', failedStage: e.stage, code: e.code ?? 'plaud-process-interrupted', attempts: e.attempts + 1, at: now.toISOString() };
+        changed.push(id);
+    }
+    return { journal: next, changed };
+}
+
+/**
+ * Settle `importing` claims against the Plaud record: an imported recording's claim becomes `queued`; one whose write-ahead intent is
+ * still pending stays (the picker settles it); one with neither is dropped (the import never happened).
+ */
+export function reconcileImports(journal: ProcessingJournal, plaud: { entries: Record<string, unknown>; pending: Record<string, unknown> }, now: Date): { journal: ProcessingJournal; queued: string[]; dropped: string[] } {
+    const next = cloneJournal(journal);
+    const queued: string[] = [];
+    const dropped: string[] = [];
+    for (const [id, e] of Object.entries(next.entries)) {
+        if (e.stage !== 'importing') continue;
+        if (plaud.entries[id]) { next.entries[id] = advance(e, 'queued', now); queued.push(id); }
+        else if (plaud.pending[id]) continue;
+        else { delete next.entries[id]; dropped.push(id); }
+    }
+    return { journal: next, queued, dropped };
+}
+
+/** A failed entry that still has automatic attempts left (the queue retries these on its own). */
+export const hasAutoAttempts = (e: JournalEntry): boolean => e.stage === 'failed' && e.attempts < MAX_AUTO_ATTEMPTS;
+
+/** The stage a retry resumes from: transcription is reused when its transcript file is on record, generation when its sidecar is. */
+export function resumeStage(e: JournalEntry): Stage {
+    if (e.contentSha256) return 'generated';
+    if (e.transcriptPath && e.transcriptSha256) return 'transcribed';
+    return 'queued';
+}

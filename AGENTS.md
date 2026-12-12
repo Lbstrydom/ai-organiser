@@ -477,8 +477,14 @@ Repo-wide rules that bind *every* subsystem are in
 
 | Subsystem | What it is | Read it when |
 |---|---|---|
-| Plaud importer | Desktop-only, default-off picker over the user's own Plaud CLI (`recent`, `transcript`, and `audio` in the opt-in audio mode; no shell): imports the raw transcript into the inbox with `source: plaud`, `plaud-id`, `recorded`, or ("Import as audio", default off, the transcript path byte-identical) the recording's audio, whose short-lived signed link is a secret never stored or logged, for the capture inbox to transcribe with the user's own provider; a ledger skips what was imported, linked or hidden; write-ahead intents with cautious recovery; no LLM provider | Touching the CLI runner or its supervisor, the transcript grammar, the record or its recovery, or anything that writes an imported note |
+| Plaud importer | Desktop-only, default-off picker over the user's own Plaud CLI (`recent`, `transcript`, and `audio` in the opt-in audio mode; no shell): imports the raw transcript into the inbox with `source: plaud`, `plaud-id`, `recorded`, or ("Import as audio", default off, the transcript path byte-identical) the recording's audio, whose short-lived signed link is a secret never stored or logged, for the capture inbox to transcribe with the user's own provider; a ledger skips what was imported, linked or hidden; write-ahead intents with cautious recovery; no LLM provider. A guided setup window is the only code that may run `npm install -g @plaud-ai/cli` or `plaud login` (explicit click only, a closed command set in `plaudSetup.ts` that no scheduled path imports); the connector `PlaudCliPort` stays list, transcript and audio | Touching the CLI runner or its supervisor, the setup window, the transcript grammar, the record or its recovery, or anything that writes an imported note |
 | Link to an inbox note | A transcript file plus an owned `<!-- aio:plaud -->` block inserted through `applyNoteEdit`; the capture inbox reads the file as a `transcript` attachment (audio-attach pattern, no provider call) so tasks reach the sweep exactly once; every capture change is gated on a validated transcript and byte-identical otherwise | Touching `transcriptRoots`, `segmented`, `usableText`/`spokenTasks` options, the Accept refusal while off, or link eligibility |
+
+### [Meeting and Voice-note Pipeline](docs/features/meeting-pipeline.md)
+
+| Subsystem | What it is | Read it when |
+|---|---|---|
+| Plaud meeting pipeline | Opt-in, consent-bound processing of imported recordings into meeting and voice notes (`aio-meeting-id` claim, journal, glance cards, Actions with block ids), a scheduled list-only check, **Review meeting actions** through the sweep outbox (revisioned ledger, snapshot send, Google task id), and rich Copy for the team; default off, off byte-identical | Touching consent or egress, the journal, the note writer, the claim seams in the capture inbox and sweep (**both key-based**), the actions ledger, or the meeting-only outbox fields |
 
 ### [Projects, Operations and the Google Script Row](docs/features/projects.md)
 

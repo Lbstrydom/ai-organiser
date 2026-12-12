@@ -1,0 +1,30 @@
+/**
+ * The voice-note prompt: a summary, ideas and actions from one person's recording. Bounded like the glance prompt; the parser enforces
+ * the bounds. Every action belongs to the speaker, so there is no owner field.
+ */
+export const VOICE_BOUNDS = { summary: 800, ideas: 20, ideaChars: 200, actions: 30, actionChars: 200 } as const;
+
+export function buildVoiceNotePrompt(transcript: string, language: string): string {
+    const b = VOICE_BOUNDS;
+    return `<task>
+Read this voice note (one person thinking aloud) and return a summary, the ideas worth keeping and the actions they set themselves, as JSON.
+</task>
+
+<requirements>
+- Write in ${language}.
+- Use only what was said. Never invent an action, a date or a number.
+- "summary": at most ${b.summary} characters.
+- "ideas": at most ${b.ideas} items, each at most ${b.ideaChars} characters.
+- "actions": at most ${b.actions} items, each at most ${b.actionChars} characters, each something the speaker said they will do. "due" is YYYY-MM-DD only when a date was stated, else omit it. "at" is the [mm:ss] time when it was said.
+- Leave a list empty rather than padding it.
+</requirements>
+
+<output_format>
+Return only JSON:
+{"summary": "", "ideas": [], "actions": [{"text": "", "due": "YYYY-MM-DD", "at": "mm:ss"}]}
+</output_format>
+
+<transcript>
+${transcript}
+</transcript>`;
+}

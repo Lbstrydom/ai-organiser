@@ -7,11 +7,12 @@ import { App, ButtonComponent, Modal, Notice } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import type { PlaudRuntime } from '../../services/plaudImport/plaudRuntime';
-import type { HiddenRow, ImportOutcome, ListResult } from '../../services/plaudImport/plaudService';
-import type { PlaudRecording } from '../../services/plaudImport/plaudTypes';
+import type { HandledRow, HiddenRow, ImportOutcome, ListResult } from '../../services/plaudImport/plaudService';
+import { guessRecordingKind, type ImportKind, type PlaudRecording, type RecordingKind } from '../../services/plaudImport/plaudTypes';
 import type { PendingImport, PendingLink } from '../../services/plaudImport/plaudLedger';
 import { listen } from '../utils/domUtils';
 import { PlaudLinkChooserModal } from './PlaudLinkChooserModal';
+import { PlaudAutoProcessConsentModal } from './PlaudAutoProcessConsentModal';
 
 const PAGE = 100;
 
@@ -24,6 +25,8 @@ interface Row {
     outcome: Outcome | null;
     /** Feedback only (a declined link): it does not make the recording handled */
     note?: string;
+    /** Meeting or voice note: guessed from the length until the person changes it (only used while automatic processing is on) */
+    kind: ImportKind;
 }
 
 type View =
@@ -40,6 +43,8 @@ export class PlaudPickerModal extends Modal {
     private cleanups: Array<() => void> = [];
     private live: HTMLElement | null = null;
     private closed = false;
+    private statusEl: HTMLElement | null = null;
+    private unsubscribe: (() => void) | null = null;
 
     constructor(app: App, private readonly plugin: AIOrganiserPlugin, private readonly runtime: PlaudRuntime) {
         super(app);
@@ -49,10 +54,14 @@ export class PlaudPickerModal extends Modal {
         this.contentEl.addClass('ai-organiser-plaud-picker');
         this.setTitle(this.plugin.t.plaudImport.pickerTitle);
         this.render();
+        // The sticky status of the last check follows the runtime without redrawing the list.
+        this.unsubscribe = this.runtime.subscribe(() => { this.drawStatus(); this.redrawProcessing(); });
         void this.load();
     }
 
     onClose(): void {
+        this.unsubscribe?.();
+        this.unsubscribe = null;
         // Work still running is not cancelled (a write that has begun finishes), but nothing is drawn after the window is gone.
         this.closed = true;
         this.dispose();
@@ -75,7 +84,9 @@ export class PlaudPickerModal extends Modal {
         if (!listed.ok) { this.view = { status: 'error', code: listed.error }; this.render(); return; }
         const kept = new Map(this.rows.filter((r) => r.outcome !== null).map((r) => [r.rec.id, r]));
         // Rows already dealt with in this window keep their result until the window closes; the rest come from the list.
-        this.rows = [...kept.values(), ...listed.value.rows.filter((r) => !kept.has(r.id)).map((rec): Row => ({ rec, ticked: false, busy: null, outcome: null }))];
+        const previous = new Map(this.rows.map((r) => [r.rec.id, r.kind]));
+        this.rows = [...kept.values(), ...listed.value.rows.filter((r) => !kept.has(r.id)).map((rec): Row => ({ rec, ticked: false, busy: null, outcome: null, kind: previous.get(rec.id) ?? { kind: guessRecordingKind(rec.duration), source: 'guessed' } }))];
+        this.runtime.recordNew(listed.value.rows.length);
         this.view = { status: 'ready', list: listed.value };
         this.render();
     }
@@ -105,6 +116,12 @@ export class PlaudPickerModal extends Modal {
 
     private drawReady(el: HTMLElement, list: ListResult): void {
         const t = this.plugin.t.plaudImport;
+        const head = el.createDiv({ cls: 'ai-organiser-plaud-checkbar' });
+        this.statusEl = head.createDiv({ cls: 'setting-item-description ai-organiser-plaud-checkstatus' });
+        this.drawStatus();
+        const mp = this.plugin.t.meetingPipeline;
+        const check = this.button(head, this.busy ? mp.checkNowBusy : mp.checkNow, () => void this.load(), 'check-now');
+        check.setDisabled(this.busy);
         el.createEl('p', { cls: 'setting-item-description', text: t.windowLine.replace('{date}', list.since) });
         if (this.plugin.settings.plaudImportAs === 'audio' || this.plugin.settings.plaudImportAs === 'auto') el.createEl('p', { cls: 'setting-item-description', text: t.audioModeLine });
         if (list.cut) el.createEl('p', { cls: 'setting-item-description', text: t.windowCut });
@@ -130,6 +147,9 @@ export class PlaudPickerModal extends Modal {
                 for (const h of list.hidden) this.drawHidden(hiddenEl.createEl('li'), h);
             }
         }
+
+        this.drawProcessing(el);
+        this.drawHandled(el, list.handled);
 
         const ticked = this.rows.filter((r) => this.selectable(r));
         const footer = el.createDiv({ cls: 'ai-organiser-plaud-actions' });
@@ -158,6 +178,7 @@ export class PlaudPickerModal extends Modal {
         const text = head.createDiv({ cls: 'ai-organiser-plaud-text' });
         text.createEl('strong', { text: row.rec.title });
         text.createDiv({ cls: 'setting-item-description', text: `${row.rec.recorded} · ${row.rec.duration}` });
+        if (this.runtime.processingOn() && row.outcome === null) this.drawType(head, row);
         const o = row.outcome;
         if (row.note && o === null) text.createDiv({ cls: 'setting-item-description', text: row.note });
         if (row.busy) text.createDiv({ cls: 'setting-item-description', text: row.busy === 'importing' ? t.importing : t.linking });
@@ -175,6 +196,108 @@ export class PlaudPickerModal extends Modal {
             this.button(actions, t.linkTo, () => void this.linkRow(row), 'link', false, id, t.linkTo);
             this.button(actions, t.hide, () => void this.hideRow(row), 'hide', false, id, `${t.hide} ${row.rec.title}`);
         }
+    }
+
+    /** The Meeting / Voice note chooser of one row. A choice is final: the plugin never changes a kind the person set. */
+    private drawType(head: HTMLElement, row: Row): void {
+        const mp = this.plugin.t.meetingPipeline;
+        const wrap = head.createDiv({ cls: 'ai-organiser-plaud-type' });
+        wrap.createSpan({ cls: 'setting-item-description', text: mp.typeLabel });
+        const select = wrap.createEl('select', { attr: { 'data-plaud-id': row.rec.id, 'data-control': 'kind', 'aria-label': mp.typeAria.replace('{title}', row.rec.title) } });
+        select.createEl('option', { value: 'meeting', text: mp.typeMeeting });
+        select.createEl('option', { value: 'voice', text: mp.typeVoice });
+        select.value = row.kind.kind;
+        select.disabled = this.busy;
+        this.cleanups.push(listen(select, 'change', () => { row.kind = { kind: select.value as RecordingKind, source: 'chosen' }; }));
+    }
+
+    /** Recordings the pipeline owns and has not finished: where each is, what failed, and the two things the person can do about it. */
+    private processingEl: HTMLElement | null = null;
+
+    private drawProcessing(el: HTMLElement): void {
+        this.processingEl = el.createDiv();
+        this.fillProcessing(this.processingEl);
+    }
+
+    /** Background stage changes update the processing rows in place, without redrawing the list the person is choosing from. */
+    private redrawProcessing(): void {
+        if (this.closed || !this.processingEl) return;
+        this.processingEl.empty();
+        this.fillProcessing(this.processingEl);
+    }
+
+    private fillProcessing(el: HTMLElement): void {
+        const proc = this.runtime.processing;
+        const entries = proc.entries().filter((e) => e.stage !== 'written' && e.stage !== 'released').sort((a, b) => b.at.localeCompare(a.at));
+        if (entries.length === 0) return;
+        const mp = this.plugin.t.meetingPipeline;
+        const stageLabel: Record<string, string> = {
+            importing: mp.processingStageImporting, queued: mp.processingStageQueued, transcribing: mp.processingStageTranscribing, transcribed: mp.processingStageTranscribed,
+            generating: mp.processingStageGenerating, generated: mp.processingStageGenerated, writing: mp.processingStageWriting, 'kept-out': mp.processingStageKeptOut,
+        };
+        el.createEl('h4', { text: mp.processingHeading.replace('{count}', String(entries.length)) });
+        if (!proc.enabled()) el.createEl('p', { cls: 'ai-organiser-plaud-warning', text: mp.processingAutoOff });
+        if (proc.pausedCode) {
+            el.createEl('p', { cls: 'ai-organiser-plaud-warning', text: formatGuidance(describeError(this.plugin.t, proc.pausedCode)) });
+            this.button(el, mp.consentStaleConfirm, () => { new PlaudAutoProcessConsentModal(this.app, this.plugin, true, () => this.render()).open(); }, 'confirm-again');
+        }
+        const ul = el.createEl('ul', { cls: 'ai-organiser-plaud-list' });
+        for (const e of entries) {
+            const li = ul.createEl('li', { cls: 'ai-organiser-plaud-row' });
+            const text = li.createDiv({ cls: 'ai-organiser-plaud-text' });
+            text.createEl('span', { text: e.notePath.slice(e.notePath.lastIndexOf('/') + 1).replace(/\.md$/i, '') });
+            const line = text.createDiv({ cls: 'setting-item-description' });
+            line.setText(e.stage === 'failed'
+                ? mp.processingStageFailed.replace('{stage}', stageLabel[e.failedStage ?? 'queued'] ?? '')
+                : stageLabel[e.stage] ?? e.stage);
+            if (e.stage === 'failed' && e.code) text.createDiv({ cls: 'ai-organiser-plaud-error', text: formatGuidance(describeError(this.plugin.t, e.code)) });
+            const actions = li.createDiv({ cls: 'ai-organiser-plaud-row-actions' });
+            if (e.stage === 'failed') {
+                const retry = this.button(actions, mp.processingRetry, () => { void proc.retry(e.plaudId).then(() => this.render()); }, 'retry', false, e.plaudId);
+                if (!proc.enabled()) { retry.setDisabled(true); retry.buttonEl.setAttribute('title', mp.processingRetryNeedsOn); }
+            }
+            if (e.stage === 'failed' || e.stage === 'kept-out') {
+                this.button(actions, mp.processingHandOff, () => { void proc.handToCaptureInbox(e.plaudId).then((r) => { if (!r.ok) new Notice(formatGuidance(describeError(this.plugin.t, r.error)), 8000); this.render(); }); }, 'hand-off', false, e.plaudId);
+            }
+            const link = actions.createEl('a', { text: mp.processingOpenNote, attr: { href: '#' } });
+            this.cleanups.push(listen(link, 'click', (ev) => { ev.preventDefault(); void this.app.workspace.openLinkText(e.notePath, '', false); }));
+        }
+    }
+
+    /** What already happened to a recording the CLI still lists: shown greyed, with no checkbox, so the list explains itself. */
+    private drawHandled(el: HTMLElement, handled: HandledRow[]): void {
+        if (handled.length === 0) return;
+        const mp = this.plugin.t.meetingPipeline;
+        const details = el.createEl('details', { cls: 'ai-organiser-plaud-handled' });
+        details.createEl('summary', { text: mp.handledHeading.replace('{count}', String(handled.length)) });
+        const ul = details.createEl('ul', { cls: 'ai-organiser-plaud-list' });
+        for (const h of handled) {
+            const li = ul.createEl('li', { cls: 'ai-organiser-plaud-row ai-organiser-plaud-row-handled' });
+            const text = li.createDiv({ cls: 'ai-organiser-plaud-text' });
+            text.createEl('span', { text: h.entry.title });
+            const line = text.createDiv({ cls: 'setting-item-description' });
+            line.createSpan({ text: `${h.entry.recorded} · ${h.entry.duration} · ${h.entry.state === 'linked' ? mp.handledLinked : mp.handledImported}` });
+            const path = h.entry.path;
+            if (path) {
+                line.createSpan({ text: ' · ' });
+                const link = line.createEl('a', { text: this.plugin.t.plaudImport.openNote, attr: { href: '#' } });
+                this.cleanups.push(listen(link, 'click', (e) => { e.preventDefault(); void this.app.workspace.openLinkText(path, '', false); }));
+            }
+        }
+    }
+
+    /** The one sticky line about the last check: when, how many, or why it failed. Never a notice. */
+    private drawStatus(): void {
+        const el = this.statusEl;
+        if (!el || this.closed) return;
+        const mp = this.plugin.t.meetingPipeline;
+        const st = this.runtime.checkStatus();
+        const time = st.at === null ? '' : new Date(st.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        if (st.state === 'checking') el.setText(mp.checkChecking);
+        else if (st.state === 'offline') el.setText(mp.checkOffline);
+        else if (st.code !== null) el.setText(mp.checkFailed.replace('{time}', time).replace('{reason}', formatGuidance(describeError(this.plugin.t, st.code))));
+        else if (st.at === null) el.setText(mp.checkNever);
+        else el.setText(mp.checkOk.replace('{time}', time).replace('{count}', String(st.newCount ?? 0)));
     }
 
     private drawHidden(li: HTMLElement, h: HiddenRow): void {
@@ -247,7 +370,8 @@ export class PlaudPickerModal extends Modal {
         if (this.busy || todo.length === 0) return;
         for (const r of todo) { r.busy = 'importing'; r.outcome = null; r.note = undefined; }
         this.setBusy(true);
-        const res = await this.runtime.service.importMany(todo.map((r) => r.rec));
+        const kinds = this.runtime.processingOn() ? Object.fromEntries(todo.map((r) => [r.rec.id, r.kind])) : undefined;
+        const res = await this.runtime.service.importMany(todo.map((r) => r.rec), kinds ? { kinds } : {});
         for (const r of todo) r.busy = null;
         if (!res.ok) {
             this.setBusy(false);
@@ -266,6 +390,7 @@ export class PlaudPickerModal extends Modal {
             if (r.outcome.kind === 'note' && o.status === 'not-attempted') { r.outcome = { kind: 'error', code: o.code ?? 'plaud-cancelled' }; }
         }
         this.busy = false;
+        this.runtime.recordNew(this.rows.filter((r) => r.outcome === null || r.outcome.kind === 'error').length);
         this.render();
         // A failure says what to do next where the person is looking, not only in a row that may be scrolled out of view.
         const failed = todo.map((r) => r.outcome).find((o): o is { kind: 'error'; code: string } => o?.kind === 'error');

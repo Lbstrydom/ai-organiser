@@ -16,6 +16,7 @@ import { classifyByExtension, extensionOf, isKnownUnsupportedMedia, type Attachm
 import { linkTargetPath, readPlaudBlock } from '../plaudImport/plaudBlock';
 import { pathExclusion } from './capturePolicy';
 import type { CaptureConfig, CaptureJournal, SkipReason } from './captureTypes';
+import { hasMeetingClaim } from '../meetingPipeline/meetingClaim';
 
 /** The file is not in the vault (any more). Distinct from a read that failed: a gone file is a settled fact, a failed read may pass. */
 export const CAPTURE_FILE_MISSING = 'capture-file-missing';
@@ -194,6 +195,12 @@ async function scan(port: CaptureVaultPort, deps: ScanDeps): Promise<ScanOutcome
         // would then add its decisions and questions a second time. Its media stays claimed above.
         if (deps.skipHandbacks?.() === true && looksLikeHandback(text)) {
             skip(id, 'handback');
+            continue;
+        }
+        // A note the meeting pipeline owns (its key is in the frontmatter) is never read here: the pipeline transcribes it, and its
+        // tasks reach the sweep only through Review meeting actions. Key-based, so it holds while the feature is off.
+        if (hasMeetingClaim(text)) {
+            skip(id, 'meeting-pipeline');
             continue;
         }
         const attachments: ScannedAttachment[] = [];

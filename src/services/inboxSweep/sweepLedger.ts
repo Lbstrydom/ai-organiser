@@ -63,6 +63,14 @@ export interface ApprovedTask {
     checkedAt?: number;
     /** The report line was ticked once because Google said the task is done; it is never ticked again (the person may untick it) */
     reportTicked?: true;
+    /** Set ONLY on a task approved from Review meeting actions; every other record is byte-identical */
+    source?: 'meeting-action';
+    meetingId?: string;
+    blockId?: string;
+    /** Google's id for the created task, kept only for meeting tasks */
+    remoteTaskId?: string;
+    /** Epoch ms when a request carrying this task was first sent: set and not exported means the outcome is unknown */
+    attemptedAt?: number;
 }
 
 
@@ -163,17 +171,23 @@ export function exportable(record: ApprovalRecord): ApprovedTask[] {
 export interface ExportResult {
     exportId: string;
     status: 'created' | 'exists' | 'error' | 'retry' | 'conflict' | 'target-conflict';
+    /** Google's task id, when the script returned one */
+    taskId?: string;
 }
 
 /** Fold the script's per-item answers into the record. `retry` leaves the item as it was. */
 export function applyExportResults(record: ApprovalRecord, results: readonly ExportResult[]): ApprovalRecord {
     const by = new Map(results.map((r) => [r.exportId, r.status]));
+    const byTask = new Map(results.filter((r) => typeof r.taskId === 'string' && r.taskId !== '').map((r) => [r.exportId, r.taskId as string]));
     return {
         ...record,
         tasks: record.tasks.map((t) => {
             const status = by.get(t.id);
             if (!status || status === 'retry') return t;
-            if (status === 'created' || status === 'exists') return { ...t, state: 'exported' as const, error: undefined };
+            if (status === 'created' || status === 'exists') {
+                const taskId = t.source === 'meeting-action' ? byTask.get(t.id) : undefined;
+                return { ...t, state: 'exported' as const, error: undefined, ...(taskId ? { remoteTaskId: taskId } : {}) };
+            }
             // A routed task stays routed through every retryable outcome (only a confirmed result moves it); `conflict` is terminal.
             if (t.routingMode === 'routed' && status === 'error') return { ...t, error: 'export-failed' };
             const terminal = status === 'conflict' || status === 'target-conflict';

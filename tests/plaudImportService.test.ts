@@ -270,3 +270,21 @@ describe('nothing reaches a provider', () => {
         expect(SEGMENTS.length).toBeGreaterThan(0);
     });
 });
+
+describe('checkNew and handled', () => {
+    it('counts new recordings and imports, hides and links nothing', async () => {
+        const before = JSON.stringify(rig.store.ledger.entries);
+        const r = await svc.checkNew();
+        expect(r).toEqual({ ok: true, value: 3 });
+        expect(JSON.stringify(rig.store.ledger.entries)).toBe(before);
+        expect(rig.vault.files.size).toBe(0);
+    });
+
+    it('lists an imported recording as handled, greyed, and no longer as new', async () => {
+        await svc.importMany([REC_B]);
+        const l = await list();
+        expect(l.rows.map((r) => r.id)).not.toContain(REC_B.id);
+        expect(l.handled.map((h) => h.id)).toContain(REC_B.id);
+        expect(await svc.checkNew()).toEqual({ ok: true, value: 2 });
+    });
+});

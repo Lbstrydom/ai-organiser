@@ -1,0 +1,208 @@
+/**
+ * The meeting and voice note formats, rendered and linted. Pure.
+ *
+ * A meeting note is: frontmatter, the audio embed, `aio:meeting-glance` (callouts), `## Actions` (grouped by person, one real checkbox
+ * line per action with a block id), `aio:meeting-minutes` (`## Detailed minutes`). A voice note is a summary, ideas and the same Actions
+ * with no owner groups. The two owned blocks may be regenerated; everything between `## Actions` and the next owned marker is the
+ * person's once written.
+ */
+export const GLANCE_OPEN = '<!-- aio:meeting-glance';
+export const GLANCE_CLOSE = '<!-- /aio:meeting-glance -->';
+export const VOICE_OPEN = '<!-- aio:voice-summary';
+export const VOICE_CLOSE = '<!-- /aio:voice-summary -->';
+export const MINUTES_OPEN = '<!-- aio:meeting-minutes -->';
+export const MINUTES_CLOSE = '<!-- /aio:meeting-minutes -->';
+export const ACTIONS_HEADING = '## Actions';
+export const ACTIONS_GUIDANCE = 'Ticks mark done. Send from Review meeting actions.';
+
+export interface MeetingAction {
+    text: string;
+    /** The owner as the minutes named them; '' / TBC = unassigned */
+    owner: string;
+    /** YYYY-MM-DD, only when a date was stated */
+    due?: string;
+    /** mm:ss (or h:mm:ss) in the recording */
+    at?: string;
+}
+
+export interface KeyFact { text: string; at: string }
+export interface Glance {
+    purpose?: string;
+    coreIssue?: string;
+    keyFacts: KeyFact[];
+    options: string[];
+    nextSteps: string[];
+}
+
+export interface MeetingContent { kind: 'meeting'; glance: Glance; actions: MeetingAction[]; minutes: string }
+export interface VoiceContent { kind: 'voice'; summary: string; ideas: string[]; actions: MeetingAction[] }
+export type NoteContent = MeetingContent | VoiceContent;
+
+export interface RenderOptions {
+    writeId: string;
+    myNames: readonly string[];
+    /** Random source for block ids, 6 base36 characters; injectable for tests */
+    newId?: () => string;
+}
+
+const randomId = (): string => Array.from({ length: 6 }, () => Math.floor(Math.random() * 36).toString(36)).join('');
+
+/** One line of text with nothing that could open structure: no newline, no leading list or checkbox marker, no block id. */
+export function plainLine(text: string): string {
+    return text
+        .replace(/[\r\n]+/g, ' ')
+        .replace(/<!--|-->/g, '')
+        .replace(/\s\^aio-[a-z0-9]+\b/g, '')
+        .replace(/^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]?\]\s*)?/, '')
+        .replace(/^#+\s+/, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+export function validDue(due: string | undefined): string | undefined {
+    if (!due || !/^\d{4}-\d{2}-\d{2}$/.test(due)) return undefined;
+    const d = new Date(`${due}T00:00:00Z`);
+    return Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== due ? undefined : due;
+}
+
+const UNASSIGNED = /^(?:|tbc|tbd|n\/a|none|unassigned|unknown)$/i;
+
+/** The heading an owner is filed under: the person's own names collapse to the first one, TBC and empty to Unassigned. */
+export function ownerHeading(owner: string, myNames: readonly string[]): string {
+    const clean = plainLine(owner).replace(/^#+/, '').trim();
+    if (UNASSIGNED.test(clean)) return 'Unassigned';
+    const lower = clean.toLowerCase();
+    for (const mine of myNames) {
+        const m = mine.trim().toLowerCase();
+        if (m !== '' && (lower === m || lower.split(/\s+/)[0] === m.split(/\s+/)[0])) return myNames[0].trim();
+    }
+    return clean;
+}
+
+function actionLine(a: MeetingAction, id: string): string {
+    const due = validDue(a.due);
+    const at = a.at && /^(?:\d+:)?\d{1,2}:\d{2}$/.test(a.at) ? a.at : undefined;
+    return `- [ ] ${plainLine(a.text)}${due ? ` [due:: ${due}]` : ''}${at ? ` [at:: ${at}]` : ''} ^aio-${id}`;
+}
+
+function idsFor(count: number, taken: Set<string>, newId: () => string): string[] {
+    const out: string[] = [];
+    while (out.length < count) {
+        const id = newId();
+        if (!/^[a-z0-9]{6}$/.test(id) || taken.has(id)) continue;
+        taken.add(id);
+        out.push(id);
+    }
+    return out;
+}
+
+export function renderActions(actions: readonly MeetingAction[], opts: RenderOptions & { grouped: boolean }, taken: Set<string> = new Set()): string {
+    const newId = opts.newId ?? randomId;
+    const ids = idsFor(actions.length, taken, newId);
+    const clean = actions.filter((a) => plainLine(a.text) !== '');
+    if (clean.length === 0) return `${ACTIONS_HEADING}\n\n${ACTIONS_GUIDANCE}\n`;
+    const out: string[] = [ACTIONS_HEADING, '', ACTIONS_GUIDANCE, ''];
+    if (!opts.grouped) {
+        clean.forEach((a, i) => out.push(actionLine(a, ids[i])));
+        return `${out.join('\n')}\n`;
+    }
+    const order: string[] = [];
+    const byOwner = new Map<string, string[]>();
+    const mine = opts.myNames[0]?.trim() ?? '';
+    clean.forEach((a, i) => {
+        const h = ownerHeading(a.owner, opts.myNames);
+        if (!byOwner.has(h)) { byOwner.set(h, []); order.push(h); }
+        byOwner.get(h)!.push(actionLine(a, ids[i]));
+    });
+    const rank = (h: string): number => (h === mine && mine !== '' ? 0 : h === 'Unassigned' ? 2 : 1);
+    const sorted = [...order].sort((a, b) => rank(a) - rank(b));
+    for (const h of sorted) out.push(`### ${h}`, ...byOwner.get(h)!, '');
+    return `${out.join('\n').replace(/\n+$/, '')}\n`;
+}
+
+const callout = (type: string, title: string, lines: readonly string[]): string => `> [!${type}] ${title}\n${lines.map((l) => `> ${l}`).join('\n')}\n`;
+
+export function renderGlance(g: Glance, writeId: string): string {
+    const parts: string[] = [];
+    if (g.purpose) parts.push(callout('aio-purpose', 'Purpose', [plainLine(g.purpose)]));
+    if (g.coreIssue) parts.push(callout('aio-issue', 'Core issue', [plainLine(g.coreIssue)]));
+    if (g.keyFacts.length > 0) parts.push(callout('aio-facts', 'Key facts', g.keyFacts.map((f) => `- ${plainLine(f.text)} ([${f.at}])`)));
+    if (g.options.length > 0) parts.push(callout('aio-options', 'Options', g.options.map((o) => `- ${plainLine(o)}`)));
+    if (g.nextSteps.length > 0) parts.push(callout('aio-next', 'Next steps', g.nextSteps.map((s) => `- ${plainLine(s)}`)));
+    return `${GLANCE_OPEN} write=${writeId} -->\n## At a glance\n\n${parts.join('\n')}${GLANCE_CLOSE}\n`;
+}
+
+/** Headings of the minutes markdown demoted to level 3 or below, and every checkbox made a plain bullet. */
+export function defuseMinutes(markdown: string): string {
+    const out: string[] = [];
+    let skip = false;
+    for (const raw of markdown.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '').split(/\r?\n/)) {
+        const h = /^(#{1,6})\s+(.*)$/.exec(raw);
+        if (h) {
+            // The minutes' own action list is dropped: the Actions section above is the one the person works from.
+            skip = /^(?:action items?|actions?|next actions?)\b/i.test(h[2].trim());
+            if (skip) continue;
+            out.push(`${'#'.repeat(Math.max(3, h[1].length))} ${h[2]}`);
+            continue;
+        }
+        if (skip) continue;
+        out.push(raw.replace(/^(\s*(?:[-*+]|\d+[.)])\s+)\[[ xX]?\]\s*/, '$1').replace(/<!--|-->/g, ''));
+    }
+    return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+export function renderMeetingBody(c: MeetingContent, opts: RenderOptions): string {
+    const actions = renderActions(c.actions, { ...opts, grouped: true });
+    const minutes = `${MINUTES_OPEN}\n## Detailed minutes\n\n${defuseMinutes(c.minutes)}\n${MINUTES_CLOSE}\n`;
+    return `${renderGlance(c.glance, opts.writeId)}\n${actions}\n${minutes}`;
+}
+
+export function renderVoiceBody(c: VoiceContent, opts: RenderOptions): string {
+    const ideas = c.ideas.length > 0 ? `## Ideas and points\n\n${c.ideas.map((i) => `- ${plainLine(i)}`).join('\n')}\n` : '';
+    const head = `${VOICE_OPEN} write=${opts.writeId} -->\n## Summary\n\n${plainLine(c.summary)}\n\n${ideas}${VOICE_CLOSE}\n`;
+    return `${head}\n${renderActions(c.actions, { ...opts, grouped: false })}`;
+}
+
+export const renderNoteBody = (c: NoteContent, opts: RenderOptions): string => (c.kind === 'meeting' ? renderMeetingBody(c, opts) : renderVoiceBody(c, opts));
+
+export interface LintProblem { code: 'checkbox-in-minutes' | 'action-id' | 'action-in-callout' | 'actions-position' | 'marker'; line: number }
+
+/** A render the writer must refuse: it would put an action somewhere the review does not read, or two actions under one id. */
+export function lintMeetingNote(md: string): LintProblem[] {
+    const lines = md.split(/\r?\n/);
+    const problems: LintProblem[] = [];
+    const ids = new Set<string>();
+    let inMinutes = false;
+    let inActions = false;
+    let actionsSeen = 0;
+    let minutesStart = -1;
+    lines.forEach((l, i) => {
+        if (l.startsWith(MINUTES_OPEN)) { inMinutes = true; minutesStart = i; }
+        if (l.startsWith(MINUTES_CLOSE)) inMinutes = false;
+        if (l.trim() === ACTIONS_HEADING) { actionsSeen++; inActions = true; if (minutesStart >= 0 && i > minutesStart) problems.push({ code: 'actions-position', line: i + 1 }); }
+        else if (/^##\s/.test(l) || l.startsWith('<!--')) inActions = inActions && /^###/.test(l);
+        const box = /^\s*(?:[-*+]|\d+[.)])\s+\[[ xX]?\]/.test(l);
+        if (box && inMinutes) problems.push({ code: 'checkbox-in-minutes', line: i + 1 });
+        if (/^>\s*(?:[-*+]|\d+[.)])\s+\[[ xX]?\]/.test(l)) problems.push({ code: 'action-in-callout', line: i + 1 });
+        if (box && inActions) {
+            const id = /\^aio-([a-z0-9]{6})\s*$/.exec(l)?.[1];
+            if (!id || ids.has(id)) problems.push({ code: 'action-id', line: i + 1 });
+            else ids.add(id);
+        }
+    });
+    if (actionsSeen > 1) problems.push({ code: 'actions-position', line: 0 });
+    return problems;
+}
+
+/** Add the meeting keys to a note's frontmatter (keeping everything already there); creates the block when there is none. */
+export function withMeetingFrontmatter(text: string, adds: Record<string, string>, cssClass: string): string {
+    const m = /^---\r?\n([\s\S]*?)\r?\n---(\r?\n|$)/.exec(text);
+    const lines = m ? m[1].split(/\r?\n/) : [];
+    for (const [k, v] of Object.entries(adds)) {
+        const at = lines.findIndex((l) => l.startsWith(`${k}:`));
+        if (at >= 0) lines[at] = `${k}: ${v}`; else lines.push(`${k}: ${v}`);
+    }
+    if (!lines.some((l) => /^cssclasses:/.test(l))) lines.push('cssclasses:', `  - ${cssClass}`);
+    const block = `---\n${lines.join('\n')}\n---\n`;
+    return m ? block + text.slice(m[0].length) : `${block}\n${text}`;
+}

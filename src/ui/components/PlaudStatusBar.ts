@@ -1,0 +1,102 @@
+/**
+ * "N new Plaud recordings" in the status bar. Desktop only, hidden at zero and while the feature is off. A click opens the recordings
+ * list. It follows the runtime's sticky check status; it never starts work itself.
+ */
+import { Platform, debounce } from 'obsidian';
+import type AIOrganiserPlugin from '../../main';
+import { plural } from '../../utils/plural';
+import { plaudImportActive } from '../../services/plaudImport/plaudGate';
+
+export class PlaudStatusBar {
+    private el: HTMLElement | null = null;
+    private review: HTMLElement | null = null;
+    private readonly refreshReview = debounce(() => this.updateReview(), 1500, true);
+    private unsubscribe: (() => void) | null = null;
+
+    constructor(private readonly plugin: AIOrganiserPlugin, private readonly open: () => void, private readonly openReview: () => void = () => undefined, private readonly openSetup: () => void = () => undefined) {}
+
+    mount(): void {
+        const runtime = this.plugin.plaudImport;
+        if (!runtime || Platform.isMobile || this.el || typeof this.plugin.addStatusBarItem !== 'function') return;
+        const el = this.plugin.addStatusBarItem();
+        el.addClass('ai-organiser-plaud-status-item');
+        el.setAttribute('role', 'button');
+        el.setAttribute('tabindex', '0');
+        el.setAttribute('aria-label', this.plugin.t.meetingPipeline.statusNewTooltip);
+        el.hide();
+        // A signed-out status opens the setup; otherwise the recordings list.
+        const activate = (): void => { if (this.signedOut()) this.openSetup(); else this.open(); };
+        el.addEventListener('click', activate);
+        el.addEventListener('keydown', (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activate(); } });
+        this.el = el;
+        this.unsubscribe = runtime.subscribe(() => { this.update(); this.refreshReview(); });
+        this.update();
+        // The unreviewed-actions badge reads only the metadata cache (no note is opened); it follows cache changes, debounced.
+        const rv = this.plugin.addStatusBarItem();
+        rv.addClass('ai-organiser-plaud-status-item');
+        rv.setAttribute('role', 'button');
+        rv.setAttribute('tabindex', '0');
+        rv.hide();
+        rv.addEventListener('click', this.openReview);
+        rv.addEventListener('keydown', (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this.openReview(); } });
+        this.review = rv;
+        this.plugin.registerEvent(this.plugin.app.metadataCache.on('resolved', () => this.refreshReview()));
+        this.updateReview();
+    }
+
+    /** Meetings whose note still says `aio-actions: pending`: the count, and after 48 hours the age of the oldest. */
+    private updateReview(): void {
+        const el = this.review;
+        if (!el) return;
+        const s = this.plugin.settings;
+        if (!plaudImportActive(s)) { el.hide(); return; }
+        const cache = this.plugin.app.metadataCache;
+        let count = 0;
+        let oldest = Number.POSITIVE_INFINITY;
+        for (const file of this.plugin.app.vault.getMarkdownFiles()) {
+            const fm = cache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
+            // Only a real meeting note counts, the same test the review window applies.
+            if (fm?.['aio-actions'] !== 'pending' || typeof fm['aio-meeting-id'] !== 'string') continue;
+            count++;
+            const recorded = typeof fm.recorded === 'string' ? Date.parse(fm.recorded) : file.stat.ctime;
+            oldest = Math.min(oldest, Number.isFinite(recorded) ? recorded : file.stat.ctime);
+        }
+        if (count === 0) { el.hide(); return; }
+        const t = this.plugin.t.meetingPipeline;
+        const days = Math.floor((Date.now() - oldest) / 86_400_000);
+        el.setText(plural(days >= 2 ? t.badgeOldest.replace('{days}', String(days)) : t.badgeMeetings, count));
+        el.setAttribute('aria-label', t.reviewTitle);
+        el.show();
+    }
+
+    private update(): void {
+        const el = this.el;
+        const runtime = this.plugin.plaudImport;
+        if (!el || !runtime) return;
+        // Quiet and sticky: the sign-in expired. One status item, no notice, until a check works again.
+        if (this.signedOut()) {
+            const t = this.plugin.t.meetingPipeline;
+            el.setText(t.statusSignedOut);
+            el.setAttribute('aria-label', t.statusSignedOutTip);
+            el.show();
+            return;
+        }
+        el.setAttribute('aria-label', this.plugin.t.meetingPipeline.statusNewTooltip);
+        const count = runtime.checkStatus().newCount ?? 0;
+        if (count <= 0 || !this.plugin.settings.plaudAutoCheck) { el.hide(); return; }
+        el.setText(plural(this.plugin.t.meetingPipeline.statusNewRecordings, count));
+        el.show();
+    }
+
+    private signedOut(): boolean {
+        return plaudImportActive(this.plugin.settings) && this.plugin.settings.plaudAutoCheck && this.plugin.plaudImport?.checkStatus().code === 'plaud-signed-out';
+    }
+
+    dispose(): void {
+        this.unsubscribe?.();
+        this.el?.remove();
+        this.el = null;
+        this.review?.remove();
+        this.review = null;
+    }
+}
