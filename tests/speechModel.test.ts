@@ -278,7 +278,7 @@ describe('foldMinorSpeakers (MAI over-splitting, Deal Review shape)', () => {
 
     it('folds an unambiguous fragment into the speaker beside it and leaves an isolated one uncertain', () => {
         const mk = (speaker: number, o: number): P => ({ text: 'w', speaker, offsetMilliseconds: o, durationMilliseconds: 1000 });
-        const body = { phrases: [...Array.from({ length: 40 }, (_, i) => mk(0, i * 1000)), mk(9, 40_000), mk(0, 41_000), mk(7, 200_000)] };
+        const body = { phrases: [...Array.from({ length: 40 }, (_, i) => mk(0, i * 1000)), mk(9, 40_000), mk(0, 41_000), mk(7, 200_000), ...Array.from({ length: 7 }, (_, i) => mk(20 + i, 900_000 + i * 20_000))] };
         const out = foldMinorSpeakers(body as never).phrases as { speaker?: number }[];
         expect(out[40].speaker).toBe(0); // between two speaker-0 phrases, adjacent
         expect(out[42].speaker).toBeUndefined(); // far from everyone
@@ -286,7 +286,7 @@ describe('foldMinorSpeakers (MAI over-splitting, Deal Review shape)', () => {
 
     it('a fragment between two different major speakers stays uncertain', () => {
         const mk = (speaker: number, o: number): P => ({ text: 'w', speaker, offsetMilliseconds: o, durationMilliseconds: 1000 });
-        const body = { phrases: [...Array.from({ length: 30 }, (_, i) => mk(0, i * 1000)), ...Array.from({ length: 30 }, (_, i) => mk(1, 30_000 + i * 1000)), mk(5, 29_500)] };
+        const body = { phrases: [...Array.from({ length: 30 }, (_, i) => mk(0, i * 1000)), ...Array.from({ length: 30 }, (_, i) => mk(1, 30_000 + i * 1000)), mk(5, 29_500), ...Array.from({ length: 7 }, (_, i) => mk(20 + i, 900_000 + i * 20_000))] };
         const sorted = { phrases: [...body.phrases].sort((a, b) => a.offsetMilliseconds - b.offsetMilliseconds) };
         const out = foldMinorSpeakers(sorted as never).phrases as { speaker?: number; offsetMilliseconds: number }[];
         expect(out.find((p) => p.offsetMilliseconds === 29_500)!.speaker).toBeUndefined();
@@ -298,5 +298,26 @@ describe('foldMinorSpeakers (MAI over-splitting, Deal Review shape)', () => {
         expect(foldMinorSpeakers(even as never)).toBe(even);
         const one = { phrases: [mk(0, 0), mk(0, 1000)] };
         expect(foldMinorSpeakers(one as never)).toBe(one);
+    });
+
+    it('a response with few clusters is left exactly as the provider gave it (a brief real participant is not folded)', () => {
+        const mk = (speaker: number, o: number, d = 1000): P => ({ text: 'w', speaker, offsetMilliseconds: o, durationMilliseconds: d });
+        const few = { phrases: [...Array.from({ length: 40 }, (_, i) => mk(0, i * 1000)), mk(1, 40_000, 500), mk(0, 41_000)] };
+        expect(foldMinorSpeakers(few as never)).toBe(few);
+    });
+
+    it('two different major speakers both within the gap, on the same side, leave the fragment uncertain', () => {
+        const mk = (speaker: number, o: number, d: number): P => ({ text: 'w', speaker, offsetMilliseconds: o, durationMilliseconds: d });
+        const body = { phrases: [mk(0, 0, 40_000), mk(1, 1000, 40_000), mk(5, 41_000, 100), ...Array.from({ length: 7 }, (_, i) => mk(20 + i, 900_000 + i * 20_000, 100))] };
+        const out = foldMinorSpeakers(body as never).phrases as { speaker?: number; offsetMilliseconds: number }[];
+        expect(out.find((p) => p.offsetMilliseconds === 41_000)!.speaker).toBeUndefined();
+    });
+
+    it('dense identical timing stays bounded and uncertain', () => {
+        const mk = (speaker: number, o: number, d: number): P => ({ text: 'w', speaker, offsetMilliseconds: o, durationMilliseconds: d });
+        const body = { phrases: [mk(0, 0, 3_600_000), ...Array.from({ length: 10_000 }, () => mk(5, 1000, 1)), ...Array.from({ length: 7 }, (_, i) => mk(20 + i, 3_700_000 + i, 1))] };
+        const t0 = Date.now();
+        foldMinorSpeakers(body as never);
+        expect(Date.now() - t0).toBeLessThan(2000);
     });
 });

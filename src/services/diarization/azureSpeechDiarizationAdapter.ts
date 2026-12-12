@@ -132,12 +132,17 @@ export function withOneBasedSpeakers(body: FastTranscriptionResponse): FastTrans
 export const MINOR_SPEAKER_SHARE = 0.05;
 /** A fragment is folded only into a speaker whose phrase ends or starts within this gap of it. */
 export const FOLD_MAX_GAP_MS = 3000;
+/** Folding applies only to a response that looks over-split. A normal meeting with a brief real participant has far fewer clusters, and is left exactly as the provider gave it. */
+export const FOLD_MIN_CLUSTERS = 8;
+/** Candidate phrases examined per fragment: a bound against dense or defective timing, past which the phrase stays uncertain. */
+const FOLD_MAX_CANDIDATES = 64;
 
 /**
- * MAI diarizes without `maxSpeakers`, so it over-splits (measured 2026-12-12: 27 clusters, the top one 45%). Fold each phrase of a
- * minor cluster into the major speaker next to it in time, only when the timing is unambiguous: exactly one distinct major speaker
- * within `FOLD_MAX_GAP_MS` before or after. Otherwise the phrase keeps no speaker (uncertain), never a guessed one. Labels are only
- * ever ones the provider already gave to a major cluster. When no cluster is major, the body is returned untouched.
+ * MAI diarizes without `maxSpeakers`, so it over-splits (measured 2026-12-12: 27 clusters, the top one 45%). When a response has at least
+ * `FOLD_MIN_CLUSTERS` clusters, fold each phrase of a minor cluster into the major speaker next to it in time, only when the timing is
+ * unambiguous: exactly one distinct major speaker has a phrase within `FOLD_MAX_GAP_MS` of it (either side, every candidate considered).
+ * Otherwise the phrase keeps no speaker (uncertain), never a guessed one. Labels are only ever ones the provider already gave to a major
+ * cluster. When no cluster is major, or the response is not over-split, the body is returned untouched.
  */
 export function foldMinorSpeakers(body: FastTranscriptionResponse): FastTranscriptionResponse {
     const phrases = body.phrases;
@@ -149,27 +154,31 @@ export function foldMinorSpeakers(body: FastTranscriptionResponse): FastTranscri
         time.set(p.speaker, (time.get(p.speaker) ?? 0) + Math.max(0, p.durationMilliseconds));
         total += Math.max(0, p.durationMilliseconds);
     }
-    if (total <= 0 || time.size < 2) return body;
+    if (total <= 0 || time.size < FOLD_MIN_CLUSTERS) return body;
     const major = new Set([...time].filter(([, t]) => t / total >= MINOR_SPEAKER_SHARE).map(([id]) => id));
     if (major.size === 0 || major.size === time.size) return body;
-    const isMajor = (p: (typeof phrases)[number] | undefined): boolean => !!p && typeof p.speaker === 'number' && major.has(p.speaker);
-    const endOf = (p: (typeof phrases)[number]) => p.offsetMilliseconds + p.durationMilliseconds;
-    const out = phrases.map((p, i) => {
+    type Ph = (typeof phrases)[number];
+    // Major phrases by start time; a minor phrase binary-searches its window instead of scanning the whole response.
+    const majors = phrases.filter((p): p is Ph => !!p && typeof p.speaker === 'number' && major.has(p.speaker)
+        && Number.isFinite(p.offsetMilliseconds) && Number.isFinite(p.durationMilliseconds))
+        .sort((x, y) => x.offsetMilliseconds - y.offsetMilliseconds);
+    const maxDur = majors.reduce((m, q) => Math.max(m, q.durationMilliseconds), 0);
+    const firstStartingAfter = (t: number): number => { let lo = 0, hi = majors.length; while (lo < hi) { const mid = (lo + hi) >> 1; if (majors[mid].offsetMilliseconds <= t) lo = mid + 1; else hi = mid; } return lo; };
+    const out = phrases.map((p) => {
         if (!p || typeof p.speaker !== 'number' || major.has(p.speaker)) return p;
+        const start = p.offsetMilliseconds, end = p.offsetMilliseconds + p.durationMilliseconds;
         const near = new Set<number>();
-        for (let j = i - 1; j >= 0; j--) {
-            const q = phrases[j];
-            if (q && isMajor(q)) { if (p.offsetMilliseconds - endOf(q) <= FOLD_MAX_GAP_MS) near.add(q.speaker as number); break; }
-            if (q && p.offsetMilliseconds - endOf(q) > FOLD_MAX_GAP_MS) break;
-        }
-        for (let j = i + 1; j < phrases.length; j++) {
-            const q = phrases[j];
-            if (q && isMajor(q)) { if (q.offsetMilliseconds - endOf(p) <= FOLD_MAX_GAP_MS) near.add(q.speaker as number); break; }
-            if (q && q.offsetMilliseconds - endOf(p) > FOLD_MAX_GAP_MS) break;
+        let examined = 0, overflow = false;
+        // Every major phrase starting no later than `end + gap` and (start + duration) no earlier than `start - gap`.
+        for (let j = firstStartingAfter(end + FOLD_MAX_GAP_MS) - 1; j >= 0 && near.size < 2; j--) {
+            const q = majors[j];
+            if (q.offsetMilliseconds + maxDur < start - FOLD_MAX_GAP_MS) break;
+            if (++examined > FOLD_MAX_CANDIDATES) { overflow = true; break; }
+            if (q.offsetMilliseconds + q.durationMilliseconds >= start - FOLD_MAX_GAP_MS) near.add(q.speaker as number);
         }
         const { speaker: _drop, ...rest } = p;
         void _drop;
-        return near.size === 1 ? { ...rest, speaker: [...near][0] } : rest;
+        return !overflow && near.size === 1 ? { ...rest, speaker: [...near][0] } : rest;
     });
     return { ...body, phrases: out };
 }

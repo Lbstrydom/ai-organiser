@@ -18,18 +18,19 @@ export interface RouteLimit {
  * - Measured 2026-12-12 on the plugin's own Speech resource, real Plaud audio, mono 16 kHz 32 kbps MP3, diarization on: 30, 60, 90, 125, 180
  *   and 240 minutes (up to 57.6 MB) were ALL accepted, full duration returned, by BOTH the default model and MAI-Transcribe-2.5. No limit was hit.
  *   The documented 2 h and the guessed 60 min for MAI are therefore not enforced at this bitrate.
- * A limit that was not reached is set cautiously, at 3 h (below the 4 h probed), so a recording is split sooner than Azure needs rather than
- * rejected; the size cap is kept. If Azure starts enforcing the documented figure, the provider's length error maps to `plaud-process-audio-too-long`.
+ * The diarized route is set at 3 h (below the 4 h probed). The plain route was NOT probed (diarization was on for every probe), so it keeps
+ * the documented 2 h. The size cap is kept. If Azure starts enforcing the documented figure, the provider's length error maps to `plaud-process-audio-too-long`.
  */
 const MEASURED_SAFE_SEC = 3 * 3600;
+const DOCUMENTED_SEC = 2 * 3600;
 export const SPEECH_ROUTE_LIMITS: Record<SpeechModelId, { diarized: RouteLimit; plain: RouteLimit }> = {
     'default': {
         diarized: { maxSec: MEASURED_SAFE_SEC, maxBytes: 200 * 1024 * 1024 },
-        plain: { maxSec: MEASURED_SAFE_SEC, maxBytes: 200 * 1024 * 1024 },
+        plain: { maxSec: DOCUMENTED_SEC, maxBytes: 200 * 1024 * 1024 },
     },
     'mai-transcribe': {
         diarized: { maxSec: MEASURED_SAFE_SEC, maxBytes: 200 * 1024 * 1024 },
-        plain: { maxSec: MEASURED_SAFE_SEC, maxBytes: 200 * 1024 * 1024 },
+        plain: { maxSec: DOCUMENTED_SEC, maxBytes: 200 * 1024 * 1024 },
     },
 };
 
