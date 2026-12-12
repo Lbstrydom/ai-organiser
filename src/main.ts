@@ -27,7 +27,6 @@ import {
     SummarizableLLMService,
     LocalLLMService,
     CloudLLMService,
-    LLMResponse,
     SecretStorageService,
     BasesService
 } from './services';
@@ -86,9 +85,11 @@ import { createVisualEmbedderProvider, createVisualEmbedBackend, type VisualEmbe
 import { VisualRetrievalService } from './services/visualEmbedding/visualRetrievalService';
 import { selectVisualBackend, shouldAutoEnableVisualSearch } from './services/visualEmbedding/visualBackendResolver';
 import type { VisualPageTask } from './services/visualEmbedding/types';
+import { VisualLaneGuard, type LaneFlight } from './services/visualEmbedding/visualLaneGuard';
 import { setAzurePacerPolicy, setDeploymentRpm, disposeAzurePacers } from './services/azure/azureRequestPacer';
 import { disposeStreamLifecycles } from './services/llm/streamLifecycle';
-import { resolveAzureTriageRoute } from './services/azure/azureTriageRouting';
+import { resolveAzureTriageRoute, triageRouteKey, isSameTriageIdentity, type TriageServiceIdentity } from './services/azure/azureTriageRouting';
+import { applySuggestionPlan, type SuggestionApplyPort, type SuggestionSource } from './services/suggestionApply';
 import { SourcePackService } from './services/notebooklm/sourcePackService';
 import { DEFAULT_PDF_CONFIG } from './services/notebooklm/types';
 import type { SourcePackConfig } from './services/notebooklm/types';
@@ -131,7 +132,7 @@ export default class AIOrganiserPlugin extends Plugin {
     private azureTriageService: CloudLLMService | null = null;
     /** Snapshot of the route the cached triage service was built for, so a
      *  settings change that alters the route rebuilds it. */
-    private azureTriageRouteKey: string | null = null;
+    private azureTriageIdentity: TriageServiceIdentity | null = null;
     /** Resolved, validated active-provider profile (D1 SSOT). Null pre-init. */
     public providerProfile: ProviderProfile | null = null;
     /** Listeners fired after `providerProfile` is recomputed (badge re-render, R2-M4). */
@@ -159,6 +160,11 @@ export default class AIOrganiserPlugin extends Plugin {
     private visualPool: PdfHandlePool | null = null;
     private visualCooldown: EmbeddingCooldown | null = null;
     private visualEmbedderProvider: VisualEmbedderProvider | null = null;
+    private readonly visualLaneGuard = new VisualLaneGuard({
+        start: (flight) => this.startVisualLane(flight),
+        shouldRun: () => isFeatureEnabled(this.settings, 'visual-search'),
+        isPublished: () => this.visualService !== null,
+    });
     private visualNoteEventRefs: EventRef[] = [];
     private readonly visualNoteModifyTimers = new Map<string, number>();
     /** Logical user-facing LLM call count (D5), bumped via CloudLLMService.onCall. */
@@ -623,90 +629,111 @@ export default class AIOrganiserPlugin extends Plugin {
      * AND the DP-2 selector reports a ready backend (probe green / BYO key present).
      * Called from onload and again when the feature is enabled at runtime (C23).
      */
-    private async initVisualLane(): Promise<void> {
-        if (this.visualService) return; // already up
-        if (!isFeatureEnabled(this.settings, 'semantic-search')) return;
-        if (!this.attachmentCoordinator) return; // semantic lane failed to init
-        try {
-            // Auto-adopt (2026-06-10): a configured READY backend switches the feature on
-            // at startup — providing the dedicated key/deployment IS the consent act.
-            // An EXPLICIT disable (flag === false) is respected; only an untouched flag
-            // (undefined) auto-adopts. Persisted via saveData (no service-reinit cascade
-            // mid-onload).
-            if (!isFeatureEnabled(this.settings, 'visual-search')) {
-                if (!shouldAutoEnableVisualSearch(this.settings.featureFlags)) return;
-                const adopt = await selectVisualBackend(this);
-                if (adopt.kind !== 'ready') return;
-                this.settings.featureFlags['visual-search'] = true;
-                await saveSettingsData(this, this.settings);
-                logger.debug('Search', 'Visual search auto-enabled: a configured backend was detected');
-            }
-            const sel = await selectVisualBackend(this);
-            if (sel.kind !== 'ready') {
-                logger.debug('Search', `Visual lane not started: ${sel.kind === 'probe-needed' ? 'probe pending' : sel.reason}`);
-                return;
-            }
-            const identity = { modelId: sel.cfg.modelId, backend: sel.cfg.backend, dim: sel.cfg.dim };
+    private initVisualLane(): Promise<void> {
+        if (this.visualService) return Promise.resolve(); // already up
+        if (!isFeatureEnabled(this.settings, 'semantic-search')) return Promise.resolve();
+        if (!this.attachmentCoordinator) return Promise.resolve(); // semantic lane failed to init
+        return this.visualLaneGuard.init();
+    }
 
-            // Separate cooldown bucket for the visual deployment (C2/M5 — a Cohere 429
-            // must never pause TEXT indexing, and vice versa).
-            this.visualCooldown = new EmbeddingCooldown();
-            this.visualPool = new PdfHandlePool({
-                loadPdfJs: () => loadPdfJs(),
-                readBinary: (f) => this.app.vault.readBinary(f),
-                createCanvas: (w, h) => {
-                    const canvas = document.createElement('canvas');
-                    canvas.width = w;
-                    canvas.height = h;
-                    const context = canvas.getContext('2d');
-                    return context ? { canvas, context } : null;
-                },
-            });
-            this.visualEmbedderProvider = createVisualEmbedderProvider(this);
-            const backend = createVisualEmbedBackend({
-                app: this.app,
-                pool: this.visualPool,
-                provider: this.visualEmbedderProvider,
-                visualCooldown: this.visualCooldown,
-            });
-            this.visualQueue = new GenericEmbeddingQueue<VisualPageTask>({
-                getBackend: () => backend,
-                foregroundGate: this.foregroundGate,
-                cooldown: this.visualCooldown,
-            });
-            this.visualRepository = new VisualIndexRepository(this.app, identity);
-            const loaded = await this.visualRepository.load();
-            if (!loaded.ok) logger.warn('Search', `Visual index load failed: ${loaded.error}`);
-            this.visualIndexNeedsRebuild = this.visualRepository.needsRebuild;
-
-            this.visualService = new VisualIndexService({
-                app: this.app,
-                repository: this.visualRepository,
-                queue: this.visualQueue,
-                pool: this.visualPool,
-                isEnabled: () => isFeatureEnabled(this.settings, 'visual-search'),
-                getIdentity: () => identity,
-                getMaxPagesPerAttachment: () => this.settings.maxVisualPagesPerAttachment,
-            });
-            this.attachmentCoordinator.register(this.visualService);
-            this.registerVisualNoteEventHandlers();
-
-            // Phase 7: the query side — RAG construction sites read `plugin.visualRetrieval`.
-            const provider = this.visualEmbedderProvider;
-            this.visualRetrieval = new VisualRetrievalService({
-                getRepository: () => this.visualRepository,
-                getEmbedder: () => provider.getEmbedder(),
-                isEnabled: () => isFeatureEnabled(this.settings, 'visual-search'),
-            });
-
-            // C23 backfill: make pre-existing linked PDFs retrievable without an edit
-            // event. Cheap on re-runs (the C9 cache skips unchanged PDFs); paced by the
-            // cap-1 queue, which yields to foreground work.
-            if (!this.visualIndexNeedsRebuild) void this.visualService.backfillVault();
-            logger.debug('Search', `Visual search lane initialized (${identity.backend}/${identity.modelId}/${identity.dim})`);
-        } catch (error) {
-            logger.error('Search', 'Failed to initialize visual search lane', error);
+    /**
+     * One flight of the visual lane (see `VisualLaneGuard`). Everything it creates is local until
+     * the final synchronous publish, and every await is followed by an epoch check, so a toggle-off
+     * that lands mid-start disposes what was built and publishes nothing.
+     */
+    private async startVisualLane(flight: LaneFlight): Promise<void> {
+        const coordinator = this.attachmentCoordinator;
+        if (!coordinator) return;
+        // Auto-adopt (2026-06-10): a configured READY backend switches the feature on
+        // at startup — providing the dedicated key/deployment IS the consent act.
+        // An EXPLICIT disable (flag === false) is respected; only an untouched flag
+        // (undefined) auto-adopts. Persisted via saveData (no service-reinit cascade
+        // mid-onload).
+        if (!isFeatureEnabled(this.settings, 'visual-search')) {
+            if (!shouldAutoEnableVisualSearch(this.settings.featureFlags)) return;
+            const adopt = await selectVisualBackend(this);
+            if (!flight.isCurrent() || adopt.kind !== 'ready') return;
+            this.settings.featureFlags['visual-search'] = true;
+            await saveSettingsData(this, this.settings);
+            logger.debug('Search', 'Visual search auto-enabled: a configured backend was detected');
         }
+        const live = (): boolean => flight.isCurrent() && isFeatureEnabled(this.settings, 'visual-search');
+        const sel = await selectVisualBackend(this);
+        if (!live()) return;
+        if (sel.kind !== 'ready') {
+            logger.debug('Search', `Visual lane not started: ${sel.kind === 'probe-needed' ? 'probe pending' : sel.reason}`);
+            return;
+        }
+        const identity = { modelId: sel.cfg.modelId, backend: sel.cfg.backend, dim: sel.cfg.dim };
+
+        // Separate cooldown bucket for the visual deployment (C2/M5 — a Cohere 429
+        // must never pause TEXT indexing, and vice versa).
+        const cooldown = new EmbeddingCooldown();
+        const pool = new PdfHandlePool({
+            loadPdfJs: () => loadPdfJs(),
+            readBinary: (f) => this.app.vault.readBinary(f),
+            createCanvas: (w, h) => {
+                const canvas = document.createElement('canvas');
+                canvas.width = w;
+                canvas.height = h;
+                const context = canvas.getContext('2d');
+                return context ? { canvas, context } : null;
+            },
+        });
+        flight.own(() => pool.disposeAll());
+        const provider = createVisualEmbedderProvider(this);
+        flight.own(() => provider.dispose());
+        const backend = createVisualEmbedBackend({
+            app: this.app,
+            pool,
+            provider,
+            visualCooldown: cooldown,
+        });
+        const queue = new GenericEmbeddingQueue<VisualPageTask>({
+            getBackend: () => backend,
+            foregroundGate: this.foregroundGate,
+            cooldown,
+        });
+        flight.own(() => queue.dispose());
+        const repository = new VisualIndexRepository(this.app, identity);
+        flight.own(() => repository.dispose());
+        const loaded = await repository.load();
+        if (!live()) return;
+        if (!loaded.ok) logger.warn('Search', `Visual index load failed: ${loaded.error}`);
+
+        // Publish: synchronous from here, so no teardown can interleave.
+        this.visualCooldown = cooldown;
+        this.visualPool = pool;
+        this.visualEmbedderProvider = provider;
+        this.visualQueue = queue;
+        this.visualRepository = repository;
+        this.visualIndexNeedsRebuild = repository.needsRebuild;
+        flight.markPublished();
+
+        this.visualService = new VisualIndexService({
+            app: this.app,
+            repository,
+            queue,
+            pool,
+            isEnabled: () => isFeatureEnabled(this.settings, 'visual-search'),
+            getIdentity: () => identity,
+            getMaxPagesPerAttachment: () => this.settings.maxVisualPagesPerAttachment,
+        });
+        coordinator.register(this.visualService);
+        this.registerVisualNoteEventHandlers();
+
+        // Phase 7: the query side — RAG construction sites read `plugin.visualRetrieval`.
+        this.visualRetrieval = new VisualRetrievalService({
+            getRepository: () => this.visualRepository,
+            getEmbedder: () => provider.getEmbedder(),
+            isEnabled: () => isFeatureEnabled(this.settings, 'visual-search'),
+        });
+
+        // C23 backfill: make pre-existing linked PDFs retrievable without an edit
+        // event. Cheap on re-runs (the C9 cache skips unchanged PDFs); paced by the
+        // cap-1 queue, which yields to foreground work.
+        if (!this.visualIndexNeedsRebuild) void this.visualService.backfillVault();
+        logger.debug('Search', `Visual search lane initialized (${identity.backend}/${identity.modelId}/${identity.dim})`);
     }
 
     /**
@@ -716,6 +743,7 @@ export default class AIOrganiserPlugin extends Plugin {
      * post-teardown vault events can't dispatch into a dead service.
      */
     private teardownVisualLane(purge: boolean): void {
+        this.visualLaneGuard.teardown();
         if (this.visualService && this.attachmentCoordinator) {
             this.attachmentCoordinator.unregister(this.visualService);
         }
@@ -1010,8 +1038,8 @@ export default class AIOrganiserPlugin extends Plugin {
             return this.llmService;
         }
 
-        const routeKey = `${route.type}|${route.endpoint}|${route.modelName}|${apiKey.length}`;
-        if (this.azureTriageService && this.azureTriageRouteKey === routeKey) {
+        const identity: TriageServiceIdentity = { route: triageRouteKey(route), apiKey };
+        if (this.azureTriageService && isSameTriageIdentity(this.azureTriageIdentity, identity)) {
             return this.azureTriageService;
         }
 
@@ -1029,7 +1057,7 @@ export default class AIOrganiserPlugin extends Plugin {
         svc.setSummarizeTimeout(this.settings.summarizeTimeoutSeconds);
         svc.setOnCall(() => { this.llmCallCounter++; });
         this.azureTriageService = svc;
-        this.azureTriageRouteKey = routeKey;
+        this.azureTriageIdentity = identity;
         return svc;
     }
 
@@ -1037,7 +1065,7 @@ export default class AIOrganiserPlugin extends Plugin {
     private async disposeAzureTriageService(): Promise<void> {
         const svc = this.azureTriageService;
         this.azureTriageService = null;
-        this.azureTriageRouteKey = null;
+        this.azureTriageIdentity = null;
         await svc?.dispose();
     }
 
@@ -2395,12 +2423,12 @@ export default class AIOrganiserPlugin extends Plugin {
     /**
      * Analyzes note content and applies tags using taxonomy-based approach
      * @param file - File to analyze and tag
-     * @param contentOrAnalysis - Note content string or pre-analyzed LLMResponse
+     * @param rawContent - Note content to analyze
      * @param options - Optional settings including folder scope
      */
     public async analyzeAndTagNote(
         file: TFile,
-        contentOrAnalysis: string | LLMResponse,
+        rawContent: string,
         options?: {
             folderScope?: string;
             onProgress?: (phase: string) => void;
@@ -2414,109 +2442,102 @@ export default class AIOrganiserPlugin extends Plugin {
             let suggestedTitle: string | undefined;
             let suggestedFolder: string | undefined;
 
-            if (typeof contentOrAnalysis === 'string') {
-                const content = contentOrAnalysis.trim();
-                if (!content) {
-                    return { success: false, message: 'Cannot analyze empty note' };
-                }
+            const content = rawContent.trim();
+            if (!content) {
+                return { success: false, message: 'Cannot analyze empty note' };
+            }
 
-                onProgress?.('Reading vault taxonomy…');
-                // Get taxonomy from config service
-                const taxonomyPrompt = await this.configService.getTaxonomyForPrompt();
-                const excludedTags = await this.configService.getExcludedTags();
+            onProgress?.('Reading vault taxonomy…');
+            // Get taxonomy from config service
+            const taxonomyPrompt = await this.configService.getTaxonomyForPrompt();
+            const excludedTags = await this.configService.getExcludedTags();
 
-                // Build folder context if scope provided
-                let folderContext: FolderContext | undefined;
-                if (options?.folderScope) {
-                    folderContext = buildFolderContext(this.app, options.folderScope);
-                    logger.debug('Core', 'Folder scope: ' + options.folderScope);
-                    logger.debug('Core', 'Folder context:', folderContext);
-                }
+            // Build folder context if scope provided
+            let folderContext: FolderContext | undefined;
+            if (options?.folderScope) {
+                folderContext = buildFolderContext(this.app, options.folderScope);
+                logger.debug('Core', 'Folder scope: ' + options.folderScope);
+                logger.debug('Core', 'Folder context:', folderContext);
+            }
 
-                // Build the prompt with optional folder context
-                const parts = buildTaxonomyTagPromptParts(
-                    content,
-                    taxonomyPrompt,
-                    this.settings.maxTags,
-                    this.settings.language,
-                    folderContext
+            // Build the prompt with optional folder context
+            const parts = buildTaxonomyTagPromptParts(
+                content,
+                taxonomyPrompt,
+                this.settings.maxTags,
+                this.settings.language,
+                folderContext
+            );
+
+            onProgress?.('Analysing note with AI…');
+            // Get tags from LLM — routed through the Azure fast/triage
+            // deployment when configured (Phase 3), else the main service.
+            const taggingService = await this.getTaggingService();
+            const response = await withBusyIndicator(this, () => options?.cacheTagPrefix
+                ? taggingService.generateTags(parts.prompt, { stablePrefix: parts.stablePrefix, label: 'tagging' })
+                : taggingService.generateTags(joinPromptParts(parts.stablePrefix, parts.prompt), { label: 'tagging' }));
+
+            if (!response.success || !response.tags) {
+                return { success: false, message: response.error || 'Failed to generate tags' };
+            }
+
+            // Format tags
+            tags = TagUtils.formatTags(response.tags);
+
+            // Taxonomy guardrail: validate theme & discipline
+            let taxonomy;
+            if (this.settings.enableTaxonomyGuardrail) {
+                onProgress?.('Validating against taxonomy…');
+                taxonomy = await this.configService.getTaxonomy();
+                const guardrailResult = await this.taxonomyGuardrailService.validateTags(
+                    tags, taxonomy, this.llmService
                 );
 
-                onProgress?.('Analysing note with AI…');
-                // Get tags from LLM — routed through the Azure fast/triage
-                // deployment when configured (Phase 3), else the main service.
-                const taggingService = await this.getTaggingService();
-                const response = await withBusyIndicator(this, () => options?.cacheTagPrefix
-                    ? taggingService.generateTags(parts.prompt, { stablePrefix: parts.stablePrefix, label: 'tagging' })
-                    : taggingService.generateTags(joinPromptParts(parts.stablePrefix, parts.prompt), { label: 'tagging' }));
-
-                if (!response.success || !response.tags) {
-                    return { success: false, message: response.error || 'Failed to generate tags' };
+                if (!guardrailResult.success) {
+                    logger.debug('Core', 'Guardrail failed:', guardrailResult.error);
+                    return { success: false, message: guardrailResult.error || this.t.messages.taxonomyGuardrailSkipped };
                 }
 
-                // Format tags
-                tags = TagUtils.formatTags(response.tags);
+                tags = guardrailResult.tags;
 
-                // Taxonomy guardrail: validate theme & discipline
-                let taxonomy;
-                if (this.settings.enableTaxonomyGuardrail) {
-                    onProgress?.('Validating against taxonomy…');
-                    taxonomy = await this.configService.getTaxonomy();
-                    const guardrailResult = await this.taxonomyGuardrailService.validateTags(
-                        tags, taxonomy, this.llmService
-                    );
-
-                    if (!guardrailResult.success) {
-                        logger.debug('Core', 'Guardrail failed:', guardrailResult.error);
-                        return { success: false, message: guardrailResult.error || this.t.messages.taxonomyGuardrailSkipped };
-                    }
-
-                    tags = guardrailResult.tags;
-
-                    // Collect novel disciplines for batch suggest-back
-                    if (guardrailResult.discipline.classification === 'novel' && this.novelDisciplineCollector) {
-                        this.novelDisciplineCollector.add(guardrailResult.discipline.resolved);
-                    }
-
-                    logger.debug('Core', 'Guardrail result:', {
-                        theme: guardrailResult.theme,
-                        discipline: guardrailResult.discipline,
-                        usedLLMRepair: guardrailResult.usedLLMRepair
-                    });
+                // Collect novel disciplines for batch suggest-back
+                if (guardrailResult.discipline.classification === 'novel' && this.novelDisciplineCollector) {
+                    this.novelDisciplineCollector.add(guardrailResult.discipline.resolved);
                 }
 
-                // Enforce tag constraints (maxTags, dedup) — always runs, even without taxonomy guardrail
-                // Topic validation only runs when taxonomy is available
-                const enforcement = this.taxonomyGuardrailService.enforceTagConstraints(tags, {
-                    maxTags: this.settings.maxTags,
-                    taxonomy
+                logger.debug('Core', 'Guardrail result:', {
+                    theme: guardrailResult.theme,
+                    discipline: guardrailResult.discipline,
+                    usedLLMRepair: guardrailResult.usedLLMRepair
                 });
-                tags = enforcement.data;
-
-                if (enforcement.issues.length > 0) {
-                    logger.debug('Core', 'Tag enforcement:', enforcement.issues);
-                }
-
-                // Filter out excluded tags (only topics at positions 2+, never theme/discipline)
-                const excludedSet = new Set(excludedTags.map(t => t.toLowerCase()));
-                tags = tags.filter((tag, index) => {
-                    if (index < 2) return true;
-                    return !excludedSet.has(tag.toLowerCase());
-                });
-
-                // Capture title and folder suggestions
-                suggestedTitle = response.suggestedTitle;
-                suggestedFolder = response.suggestedFolder;
-
-                logger.debug('Core', 'Generated tags:', tags);
-                logger.debug('Core', 'Suggested title:', suggestedTitle);
-                logger.debug('Core', 'Suggested folder:', suggestedFolder);
-            } else {
-                // Use provided analysis (backward compatibility)
-                const analysis = contentOrAnalysis;
-                tags = [...(analysis.suggestedTags || []), ...(analysis.matchedExistingTags || [])];
-                tags = TagUtils.formatTags(tags);
             }
+
+            // Enforce tag constraints (maxTags, dedup) — always runs, even without taxonomy guardrail
+            // Topic validation only runs when taxonomy is available
+            const enforcement = this.taxonomyGuardrailService.enforceTagConstraints(tags, {
+                maxTags: this.settings.maxTags,
+                taxonomy
+            });
+            tags = enforcement.data;
+
+            if (enforcement.issues.length > 0) {
+                logger.debug('Core', 'Tag enforcement:', enforcement.issues);
+            }
+
+            // Filter out excluded tags (only topics at positions 2+, never theme/discipline)
+            const excludedSet = new Set(excludedTags.map(t => t.toLowerCase()));
+            tags = tags.filter((tag, index) => {
+                if (index < 2) return true;
+                return !excludedSet.has(tag.toLowerCase());
+            });
+
+            // Capture title and folder suggestions
+            suggestedTitle = response.suggestedTitle;
+            suggestedFolder = response.suggestedFolder;
+
+            logger.debug('Core', 'Generated tags:', tags);
+            logger.debug('Core', 'Suggested title:', suggestedTitle);
+            logger.debug('Core', 'Suggested folder:', suggestedFolder);
 
             if (tags.length === 0) {
                 return { success: false, message: 'No valid tags were generated' };
@@ -2601,68 +2622,52 @@ export default class AIOrganiserPlugin extends Plugin {
      */
     private async applySuggestions(file: TFile, suggestions: SuggestionResult): Promise<void> {
         try {
-            let currentFile = file;
-
-            // Apply folder change first (if selected)
-            if (suggestions.applyFolder && suggestions.folder) {
-                const newFolder = suggestions.folder;
-
-                // Protected folders: check the whole footprint (source, destination and the notes whose
-                // links the move rewrites) BEFORE creating anything.
-                const newPath = `${newFolder}/${file.name}`;
-                if (!assertWritable(this.settings, 'rename', [file.path, newPath, { path: newFolder, folder: false }]).ok
-                    || referrersProtectedActive(this.app, file.path)) {
+            const source: SuggestionSource = { path: file.path, name: file.name, parentPath: file.parent?.path || '' };
+            const result = await applySuggestionPlan(this.suggestionApplyPort(file), source, suggestions);
+            if (!result.ok) {
+                if (result.error === 'suggestion-collision') {
+                    new Notice(this.t.messages.fileAlreadyExists || 'A file with that name already exists', 4000);
+                } else if (result.error === 'suggestion-protected') {
                     new Notice(this.t.messages.protectedNoteNotModified, 6000);
-                    return;
+                } else {
+                    new Notice(this.t.messages.failedToApplySuggestions || 'Failed to apply suggestions', 4000);
                 }
-
-                // Create folder if it doesn't exist
-                const folderExists = this.app.vault.getAbstractFileByPath(newFolder);
-                if (!folderExists) {
-                    await this.app.vault.createFolder(newFolder);
-                }
-
-                // Move file to new folder
-                await this.app.fileManager.renameFile(file, newPath);
-
-                // Update reference to the moved file
-                const movedFile = this.app.vault.getAbstractFileByPath(newPath);
-                if (movedFile instanceof TFile) {
-                    currentFile = movedFile;
-                }
-
-                logger.debug('Core', `Moved file to: ${newPath}`);
+                return;
             }
-
-            // Apply title change (if selected)
-            if (suggestions.applyTitle && suggestions.title) {
-                const newTitle = suggestions.title;
-                const sanitizedTitle = newTitle.replace(/[\\/:*?"<>|]/g, '-');
-                const folder = currentFile.parent?.path || '';
-                const newPath = folder ? `${folder}/${sanitizedTitle}.md` : `${sanitizedTitle}.md`;
-
-                // Check if a file with this name already exists
-                const existingFile = this.app.vault.getAbstractFileByPath(newPath);
-                if (existingFile && existingFile !== currentFile) {
-                    new Notice(this.t.messages.fileAlreadyExists || `A file named "${sanitizedTitle}.md" already exists`, 4000);
-                    return;
-                }
-
-                if (!assertWritable(this.settings, 'rename', [currentFile.path, newPath]).ok
-                    || referrersProtectedActive(this.app, currentFile.path)) {
-                    new Notice(this.t.messages.protectedNoteNotModified, 6000);
-                    return;
-                }
-                await this.app.fileManager.renameFile(currentFile, newPath);
-
-                logger.debug('Core', `Renamed file to: ${newPath}`);
-            }
-
             new Notice(this.t.messages.suggestionsApplied || 'Suggestions applied successfully', 3000);
         } catch (error) {
             const errorMessage = error instanceof Error ? error.message : 'Unknown error';
             new Notice(`${this.t.messages.failedToApplySuggestions || 'Failed to apply suggestions'}: ${errorMessage}`, 4000);
         }
+    }
+
+    /** The vault side of `applySuggestionPlan`: each write re-checks protection at its own seam. */
+    private suggestionApplyPort(file: TFile): SuggestionApplyPort {
+        return {
+            occupied: (path, source) => {
+                const existing = this.app.vault.getAbstractFileByPath(path);
+                return !!existing && existing.path !== source.path;
+            },
+            folderExists: (path) => !!this.app.vault.getAbstractFileByPath(path),
+            writable: (paths) => assertWritable(this.settings, 'rename', paths).ok,
+            referrersProtected: (path) => referrersProtectedActive(this.app, path),
+            createFolder: async (path) => {
+                if (!assertWritable(this.settings, 'rename', [{ path, folder: false }]).ok) return 'protected';
+                await this.app.vault.createFolder(path);
+                return 'created';
+            },
+            renameFile: async (source, newPath) => {
+                const current = this.app.vault.getAbstractFileByPath(source.path);
+                if (current !== file
+                    || !assertWritable(this.settings, 'rename', [source.path, newPath]).ok
+                    || referrersProtectedActive(this.app, source.path)) {
+                    return 'protected';
+                }
+                await this.app.fileManager.renameFile(file, newPath);
+                logger.debug('Core', `Moved or renamed file to: ${newPath}`);
+                return 'renamed';
+            },
+        };
     }
 }
 

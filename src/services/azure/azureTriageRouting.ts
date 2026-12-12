@@ -89,3 +89,22 @@ export function resolveAzureTriageRoute(settings: AzureTriageSettings): AzureTri
     }
     return null;
 }
+
+/** The identity a cached triage service was built for. The key stays in process memory only. */
+export interface TriageServiceIdentity {
+    route: string;
+    apiKey: string;
+}
+
+/** The secret-free part of the route: type, endpoint and model. */
+export function triageRouteKey(route: Pick<AzureTriageRoute, 'type' | 'endpoint' | 'modelName'>): string {
+    return `${route.type}|${route.endpoint}|${route.modelName}`;
+}
+
+/**
+ * Whether a cached triage service can be reused. The resolved key is compared itself, not its
+ * length: a rotated key of the same length must rebuild the service.
+ */
+export function isSameTriageIdentity(cached: TriageServiceIdentity | null, next: TriageServiceIdentity): boolean {
+    return cached !== null && cached.route === next.route && cached.apiKey === next.apiKey;
+}
