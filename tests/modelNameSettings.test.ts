@@ -103,7 +103,7 @@ describe('replaceModelNameAndSave', () => {
 
 describe('coverage of model settings', () => {
     /** Named like a model setting, but holds no name. */
-    const NOT_A_NAME = ['azurePerDeploymentRpm'];
+    const NOT_A_NAME = ['azurePerDeploymentRpm', 'azureSpeechModel' /* an enumerated choice (default or MAI), not a model name to rename */];
 
     it('every text or object setting named after a model or deployment is covered', () => {
         const covered = new Set<string>([...MODEL_NAME_KEYS, ...MODEL_NAME_GROUPS, ...NOT_A_NAME]);

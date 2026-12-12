@@ -108,8 +108,8 @@ export function decodeSplit(raw: unknown): SplitRecord | null {
         v: 1, opId: raw.opId, audioSha256: raw.audioSha256, durationSec: raw.durationSec, partCount: raw.partCount, partSec: raw.partSec, overlapSec: raw.overlapSec,
         snapshot: {
             recipient: { provider: s.recipient.provider, host: s.recipient.host, deployment: s.recipient.deployment },
-            model: s.model as 'default' | 'mai-transcribe', locale: s.locale as string | null, maxSpeakers: s.maxSpeakers as number | null,
-            timestamps: s.timestamps, phrasesSha256: s.phrasesSha256 as string | null,
+            model: s.model as 'default' | 'mai-transcribe', locale: s.locale, maxSpeakers: s.maxSpeakers,
+            timestamps: s.timestamps, phrasesSha256: s.phrasesSha256,
         },
         done,
     };
