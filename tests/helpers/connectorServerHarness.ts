@@ -17,6 +17,9 @@ export interface ScopeShape {
 	shareFolders?: string[];
 	requireOptIn?: boolean;
 	packs?: { folder: string; revision: string };
+	confirmedPacks?: { folder: string; revision: string };
+	writeBack?: { folder: string; confirm: boolean; maxBytes: number };
+	revision?: string;
 	/** Written over the document as given (for malformed cases) */
 	raw?: Record<string, unknown>;
 }
@@ -47,13 +50,15 @@ export function makeVault(): TestVault {
 		write,
 		writeScope(scope: ScopeShape = {}) {
 			write(CONNECTOR_SCOPE_PATH, JSON.stringify({
-				generator: 'ai-organiser/connector-scope', version: 1, revision: 'r', generatedAt: 'now',
+				generator: 'ai-organiser/connector-scope', version: 1, revision: scope.revision ?? 'r', generatedAt: 'now',
 				disabled: scope.disabled ?? false,
 				includeFolders: scope.include ?? [], excludeFolders: scope.exclude ?? [], protectedFolders: scope.protectedFolders ?? [],
 				indexPath: scope.indexPath ?? '.ai-organiser/agent-index.jsonl',
 				...(scope.shareFolders !== undefined ? { shareFolders: scope.shareFolders } : {}),
 				...(scope.requireOptIn ? { requireOptIn: true } : {}),
 				...(scope.packs ? { packs: scope.packs } : {}),
+				...(scope.confirmedPacks ? { confirmedPacks: scope.confirmedPacks } : {}),
+				...(scope.writeBack ? { writeBack: scope.writeBack } : {}),
 				...(scope.raw ?? {}),
 			}));
 		},
@@ -146,6 +151,11 @@ export class ServerClient {
 		const raw = await this.request('tools/call', params);
 		const result = raw.result as { content?: Array<{ text: string }>; isError?: boolean } | undefined;
 		return { text: (result?.content ?? []).map((c) => c.text), isError: raw.error !== undefined || (result?.isError ?? false), raw };
+	}
+
+	/** A modern-era call with extra params (client capabilities, input responses, request state). */
+	async callWith(name: string, args: Record<string, unknown>, extra: Record<string, unknown> = {}, meta: Record<string, unknown> = {}): Promise<Rpc> {
+		return this.request('tools/call', { name, arguments: args, ...extra, _meta: { 'io.modelcontextprotocol/protocolVersion': '2026-07-28', ...meta } });
 	}
 
 	closeInput(): void { this.child.stdin.end(); }

@@ -18,15 +18,17 @@ export const CONNECTOR_SERVER_FILE = 'ai-organiser-vault-server.cjs';
 export const CONNECTOR_BUNDLE_COMMENT = 'ai-organiser/connector-bundle v1';
 
 export const CONNECTOR_TOOL_NAMES = ['search_notes', 'read_note', 'list_folder', 'get_workspace_pack'] as const;
+/** Listed in a Codex config only while saving back is on; the Claude Desktop bundle manifest never names them (the server lists them itself). */
+export const CONNECTOR_SAVE_TOOL_NAMES = ['hand_back', 'save_note'] as const;
 
 /** The extension manifest (spec 0.3, read from the MCPB repository on 2026-10-22). */
 export function buildBundleManifest(pluginVersion: string): Record<string, unknown> {
     return {
         manifest_version: '0.3',
         name: CONNECTOR_ENTRY_NAME,
-        display_name: 'AI Organiser vault (read only)',
+        display_name: 'AI Organiser vault',
         version: pluginVersion,
-        description: 'Lets an AI app search and read the notes you included in your Obsidian vault. It cannot change anything.',
+        description: 'Lets an AI app search and read the notes you included in your Obsidian vault. It never changes a note. Saving new notes for your review is off unless you turn it on in the AI Organiser plugin.',
         author: { name: 'AI Organiser' },
         server: {
             type: 'node',
@@ -107,7 +109,7 @@ export function tomlBasicString(value: string): string {
  * tools as a second line of defence. No shell command line is offered: a pasted command would need an
  * escaping contract per shell.
  */
-export function buildCodexConfig(serverPath: string, vaultPath: string): Result<string> {
+export function buildCodexConfig(serverPath: string, vaultPath: string, withSaveTools = false): Result<string> {
     const server = validateVaultPath(serverPath);
     const vault = validateVaultPath(vaultPath);
     if (!server.ok) return err(server.error);
@@ -117,7 +119,7 @@ export function buildCodexConfig(serverPath: string, vaultPath: string): Result<
         'command = "node"',
         `args = [${tomlBasicString(server.value)}, ${tomlBasicString(vault.value)}]`,
         'startup_timeout_sec = 10',
-        `enabled_tools = [${CONNECTOR_TOOL_NAMES.map(tomlBasicString).join(', ')}]`,
+        `enabled_tools = [${(withSaveTools ? [...CONNECTOR_TOOL_NAMES, ...CONNECTOR_SAVE_TOOL_NAMES] : CONNECTOR_TOOL_NAMES).map(tomlBasicString).join(', ')}]`,
     ].join('\n'));
 }
 

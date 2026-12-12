@@ -16,7 +16,9 @@ const MODERN = '2026-07-28';
 const TOOLS = 'search_notes,read_note,list_folder';
 /** The pack tool is listed only while the published scope serves packs; the test accepts the list with or without it, nothing else. */
 const TOOLS_WITH_PACK = `${TOOLS},get_workspace_pack`;
-const toolsOk = (listed: string): boolean => listed === TOOLS || listed === TOOLS_WITH_PACK;
+/** The two save tools are listed only while saving back is on; the list is one of the four exact combinations, nothing else. */
+const SAVE_TOOLS = 'hand_back,save_note';
+const toolsOk = (listed: string): boolean => [TOOLS, TOOLS_WITH_PACK, `${TOOLS},${SAVE_TOOLS}`, `${TOOLS_WITH_PACK},${SAVE_TOOLS}`].includes(listed);
 
 export interface SelfTestResult {
     /** Entries the connector shows at the top level of the vault */
@@ -61,9 +63,10 @@ function converse<T>(spawn: Spawner, serverPath: string, vaultPath: string, time
             notify: (method) => { child?.stdin?.write(`${JSON.stringify({ jsonrpc: '2.0', method })}\n`); },
         };
         try {
-            child = spawn('node', [serverPath, vaultPath], { stdio: 'pipe', windowsHide: true });
+            child = spawn('node', [serverPath, vaultPath], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
             child.stdout?.on('data', (chunk) => {
                 buffer += chunk.toString();
+                if (buffer.length > 1048576) { buffer = ''; child?.kill?.(); return; }
                 let nl = buffer.indexOf('\n');
                 while (nl !== -1) {
                     const line = buffer.slice(0, nl);
