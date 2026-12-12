@@ -21,9 +21,12 @@ function titleOf(s: MeetingListSettings, id: string): string {
     return s.tasksLists.find((l) => l.id === id)?.title ?? '';
 }
 
+/** A picked list that is no longer among the approved ones (deleted or un-approved) is not used: the choice falls back to automatic. */
+const stillApproved = (s: MeetingListSettings, id: string): boolean => id !== '' && (s.tasksLists.length === 0 || s.tasksLists.some((l) => l.id === id) || id === s.tasksListId);
+
 /** The list for next actions. */
 export function meetingActionsDestination(s: MeetingListSettings): MeetingDestination {
-    if (s.meetingActionsListId !== '') return { id: s.meetingActionsListId, title: titleOf(s, s.meetingActionsListId) };
+    if (stillApproved(s, s.meetingActionsListId)) return { id: s.meetingActionsListId, title: titleOf(s, s.meetingActionsListId) };
     const inbox = s.tasksLists.find((l) => INBOX_TITLE.test(l.title.trim()));
     if (inbox) return { id: inbox.id, title: inbox.title };
     return { id: s.tasksListId, title: titleOf(s, s.tasksListId) };
@@ -31,6 +34,6 @@ export function meetingActionsDestination(s: MeetingListSettings): MeetingDestin
 
 /** The list for Waiting For items: the one picked for them, else the same as next actions. */
 export function meetingWaitingDestination(s: MeetingListSettings): MeetingDestination {
-    if (s.meetingWaitingListId !== '') return { id: s.meetingWaitingListId, title: titleOf(s, s.meetingWaitingListId) };
+    if (stillApproved(s, s.meetingWaitingListId)) return { id: s.meetingWaitingListId, title: titleOf(s, s.meetingWaitingListId) };
     return meetingActionsDestination(s);
 }

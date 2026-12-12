@@ -173,3 +173,10 @@ describe('a save queued behind a failed one', () => {
         expect(Object.keys(reload.get().entries)).toEqual([]);
     });
 });
+
+describe('a picked list that is no longer approved', () => {
+    it('falls back to automatic', () => {
+        const s = { ...DEFAULT_SETTINGS, meetingActionsListId: 'gone', tasksListId: 'main', tasksLists: [{ id: 'main', title: 'Main' }, { id: 'in', title: 'Inbox' }] } as AIOrganiserSettings;
+        expect(meetingActionsDestination(s).id).toBe('in');
+    });
+});
