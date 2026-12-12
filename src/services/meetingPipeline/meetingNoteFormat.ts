@@ -65,7 +65,8 @@ export function validDue(due: string | undefined): string | undefined {
     return Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== due ? undefined : due;
 }
 
-const UNASSIGNED = /^(?:|tbc|tbd|n\/a|none|unassigned|unknown)$/i;
+/** A diarization label is not a person: "Speaker 2" is as good as no owner, and the reviewer can claim the line. */
+const UNASSIGNED = /^(?:|tbc|tbd|n\/a|none|unassigned|unknown|(?:speaker|participant|guest|voice)\s*\d+)$/i;
 
 /** The heading an owner is filed under: the person's own names collapse to the first one, TBC and empty to Unassigned. */
 export function ownerHeading(owner: string, myNames: readonly string[]): string {
@@ -126,7 +127,7 @@ export function renderGlance(g: Glance, writeId: string): string {
     const parts: string[] = [];
     if (g.purpose) parts.push(callout('aio-purpose', 'Purpose', [plainLine(g.purpose)]));
     if (g.coreIssue) parts.push(callout('aio-issue', 'Core issue', [plainLine(g.coreIssue)]));
-    if (g.keyFacts.length > 0) parts.push(callout('aio-facts', 'Key facts', g.keyFacts.map((f) => `- ${plainLine(f.text)} ([${f.at}])`)));
+    if (g.keyFacts.length > 0) parts.push(callout('aio-facts', 'Key facts', g.keyFacts.map((f) => `- ${plainLine(f.text)} (${f.at})`)));
     if (g.options.length > 0) parts.push(callout('aio-options', 'Options', g.options.map((o) => `- ${plainLine(o)}`)));
     if (g.nextSteps.length > 0) parts.push(callout('aio-next', 'Next steps', g.nextSteps.map((s) => `- ${plainLine(s)}`)));
     return `${GLANCE_OPEN} write=${writeId} -->\n## At a glance\n\n${parts.join('\n')}${GLANCE_CLOSE}\n`;

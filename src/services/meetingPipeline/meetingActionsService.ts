@@ -3,6 +3,7 @@
  * reviewing device), and send approved actions through the EXISTING sweep outbox (`commitReview` then `sendApproved`). No model call.
  * Nothing reaches Google Tasks unless the person ticks it and chooses Send.
  */
+import { meetingActionsDestination, meetingWaitingDestination } from './meetingDestination';
 import { TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { Result, ok, err } from '../../core/result';
@@ -12,7 +13,8 @@ import { deviceId } from '../operations/operationIndex';
 import { sha256Hex } from '../attachmentDuplicateService';
 import { applyNoteEdit } from '../noteEdit/applyNoteEdit';
 import { exclusionReason } from '../inboxSweep/sweepGuard';
-import { commitReview, newTaskId, sweepPolicy } from '../inboxSweep/sweepCommit';
+import { meetingGuardPolicy } from './meetingPolicy';
+import { commitReview, newTaskId } from '../inboxSweep/sweepCommit';
 import type { ApprovedTask } from '../inboxSweep/sweepLedger';
 import { actionFingerprint, parseMeetingActions } from './meetingActions';
 import { hasMeetingClaim, isMeetingNote } from './meetingClaim';
@@ -59,7 +61,7 @@ export class MeetingActionsService {
     /** Google Tasks export is on and a list is chosen: only then can anything be sent. */
     canSend(): boolean {
         const s = this.plugin.settings;
-        return isFeatureEnabled(s, 'google-tasks-export') && (s.meetingActionsListId !== '' || s.tasksListId !== '');
+        return isFeatureEnabled(s, 'google-tasks-export') && meetingActionsDestination(s).id !== '';
     }
 
     private myNames(): string[] {
@@ -70,7 +72,7 @@ export class MeetingActionsService {
     /** Every claimed note the guard allows, parsed from its bytes. */
     async scan(): Promise<ScannedMeeting[]> {
         const { vault, metadataCache } = this.plugin.app;
-        const policy = sweepPolicy(this.plugin);
+        const policy = meetingGuardPolicy(this.plugin);
         const found: Array<{ file: TFile; text: string; id: string | null; voice: boolean; recorded: string; status: string }> = [];
         for (const file of vault.getMarkdownFiles()) {
             const fm = metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
@@ -193,8 +195,8 @@ export class MeetingActionsService {
         if (this.reviewer() !== 'this') return err('meeting-actions-other-device');
         if (!this.canSend()) return err('meeting-actions-needs-tasks');
         const s = this.plugin.settings;
-        const mainList = s.meetingActionsListId || s.tasksListId;
-        const waitList = s.meetingWaitingListId || mainList;
+        const mainList = meetingActionsDestination(s).id;
+        const waitList = meetingWaitingDestination(s).id;
         let ledger = this.store.get();
         const logs: LogRecord[] = [];
         const tasks: Array<Omit<ApprovedTask, 'state'>> = [];
@@ -252,7 +254,9 @@ export class MeetingActionsService {
                 lines[at] = `${lines[at].replace(/\s+$/, '')} ^aio-${id}`;
                 return ok({ content: lines.join('\n') });
             },
-        });
+            // The person just pressed "Give it an id" on this very line, and what is added is an invisible id at its end: a wall of diff
+            // for that would be noise. The protected-folder and changed-since-read guards still apply.
+        }, { review: false });
         return edited.ok ? ok(undefined) : err(edited.error);
     }
 

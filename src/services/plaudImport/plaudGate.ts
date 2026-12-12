@@ -2,10 +2,11 @@
  * The Plaud importer's gate and the checks the settings and the service share. Pure: no Obsidian runtime, no Node.
  */
 import { Result, ok, err } from '../../core/result';
-import { normalisePath } from '../../core/protectedPaths';
-import { getTranscriptFullPath, type AIOrganiserSettings } from '../../core/settings';
+import { isInsideOrEqual, normalisePath } from '../../core/protectedPaths';
+import { getOutputSubfolderPath, getTranscriptFullPath, resolvePluginPath, type AIOrganiserSettings } from '../../core/settings';
+import { DEFAULT_RECORDING_FOLDER } from '../../core/constants';
 import { isFeatureEnabled } from '../featureService';
-import { PLAUD_SIDECAR_SUBFOLDER } from './plaudTypes';
+import { PLAUD_AUDIO_SUBFOLDER, PLAUD_SIDECAR_SUBFOLDER } from './plaudTypes';
 
 type FlagSettings = Pick<AIOrganiserSettings, 'featureFlags'>;
 
@@ -28,7 +29,30 @@ export function plaudScheduleWanted(settings: FlagSettings & Pick<AIOrganiserSet
  */
 export function plaudTranscriptRoots(settings: AIOrganiserSettings): string[] {
     if (!plaudImportActive(settings)) return [];
-    return [`${normalisePath(getTranscriptFullPath(settings))}/${PLAUD_SIDECAR_SUBFOLDER}`];
+    return [plaudSidecarFolder(settings)];
+}
+
+type FolderSettings = Pick<AIOrganiserSettings, 'sweepInboxFolders'>;
+
+/**
+ * Where a generated file may live: the usual output folder, unless that sits inside an inbox folder (a vault whose output root IS the inbox).
+ * A file there would be read as a bare capture, so it goes under the plugin's own folder instead and the person is never asked to move anything.
+ */
+function outsideInbox(settings: AIOrganiserSettings & FolderSettings, usual: string, fallbackName: string): string {
+    const inboxes = settings.sweepInboxFolders.map(normalisePath).filter((f) => f !== '');
+    const folder = normalisePath(usual);
+    if (!inboxes.some((f) => isInsideOrEqual(folder, f))) return folder;
+    return normalisePath(resolvePluginPath(settings, fallbackName, fallbackName));
+}
+
+/** The folder of the linked transcript files (the transcript output folder, or the plugin folder when that is inside an inbox). */
+export function plaudSidecarFolder(settings: AIOrganiserSettings): string {
+    return `${outsideInbox(settings, `${getTranscriptFullPath(settings)}/${PLAUD_SIDECAR_SUBFOLDER}`, 'Plaud transcripts')}`;
+}
+
+/** The folder of the downloaded audio files (the recordings output folder, or the plugin folder when that is inside an inbox). */
+export function plaudAudioFolder(settings: AIOrganiserSettings): string {
+    return outsideInbox(settings, `${getOutputSubfolderPath(settings, DEFAULT_RECORDING_FOLDER)}/${PLAUD_AUDIO_SUBFOLDER}`, 'Plaud recordings');
 }
 
 /** The vault folder for imported notes: a plain relative folder, not the config folder, not protected. Returns it normalised. */

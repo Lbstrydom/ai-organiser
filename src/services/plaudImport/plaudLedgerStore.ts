@@ -107,7 +107,9 @@ export class PlaudLedgerStore implements PlaudLedgerPort {
             return err('plaud-ledger-unsaved');
         }
         this.ledger = cloneLedger(next);
-        this.basis = JSON.stringify(this.ledger);
+        // Compared in decoded form, like the stored record it is checked against (field order must not read as a conflict).
+        const again = decodeLedger(JSON.parse(JSON.stringify(this.ledger)) as unknown);
+        this.basis = JSON.stringify(again.status === 'ok' ? again.ledger : this.ledger);
         return ok(undefined);
     }
 

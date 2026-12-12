@@ -4640,6 +4640,7 @@ export interface Translations {
         importAsAudio: string;
         importAsAuto: string;
         audioModeLine: string;
+        audioModeAutoLine: string;
         lookbackName: string;
         lookbackDesc: string;
         nodeName: string;
@@ -4807,6 +4808,17 @@ export interface Translations {
         copyNotMeeting: string;
         myNamesName: string;
         myNamesDesc: string;
+        actionsListName: string;
+        actionsListDesc: string;
+        waitingListName: string;
+        waitingListDesc: string;
+        listAutomatic: string;
+        claimedLabel: string;
+        waitingLabel: string;
+        listMain: string;
+        noteLinkName: string;
+        noteLinkDesc: string;
+        reviewSendingTo: string;
         setupOpen: string;
         setupOpenDesc: string;
         setupOpenButton: string;

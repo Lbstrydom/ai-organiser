@@ -10,6 +10,7 @@ import { assertWritable, normalisePath } from '../../core/protectedPaths';
 import { getLanguageNameForPrompt } from '../languages';
 import { logger } from '../../utils/logger';
 import { sha256Hex } from '../attachmentDuplicateService';
+import { convertToWav } from '../../utils/audioToWav';
 import { transcribeAudioFromData, transcribeAudioWithFullWorkflow, type TranscriptionOptions } from '../audioTranscriptionService';
 import { getAudioTranscriptionApiKey } from '../apiKeyHelpers';
 import { createDiarizationProviderFor, resolveDiarizationFor } from '../diarization/diarizationSelection';
@@ -17,6 +18,7 @@ import { MinutesService } from '../minutesService';
 import { summarizeText, pluginContext } from '../llmFacade';
 import { exclusionReason } from '../inboxSweep/sweepGuard';
 import { sweepPolicy } from '../inboxSweep/sweepCommit';
+import { meetingGuardPolicy } from './meetingPolicy';
 import { pathExclusion } from '../captureInbox/capturePolicy';
 import { spokenTasks } from '../captureInbox/spokenTasks';
 import { collectSpeakerHints } from '../speakerNames/speakerNameSuggester';
@@ -33,7 +35,7 @@ import { renderNoteBody, validDue, type MeetingAction, type NoteContent } from '
 import { PROCESSING_CONCURRENCY, MeetingProcessingQueue, type QueuePorts } from './processingQueue';
 import { advance, reconcileImports, reconcileOnStart, type JournalEntry } from './processingJournal';
 import { ProcessingJournalStore } from './processingJournalStore';
-import { LARGE_AUDIO_BYTES, transcribeRecording, type Route, type TranscribePorts } from './transcribeRecording';
+import { LARGE_AUDIO_BYTES, PLAIN_DIRECT_MAX_BYTES, transcribeRecording, type Route, type TranscribePorts } from './transcribeRecording';
 import { formatClock, parseTranscriptFile, type TranscriptLine } from './transcriptFile';
 
 void PROCESSING_CONCURRENCY;
@@ -51,6 +53,9 @@ const bytesOf = (b: Uint8Array): ArrayBuffer => b.buffer.slice(b.byteOffset, b.b
 const hashBytes = (b: Uint8Array): Promise<string> => sha256Hex(bytesOf(b));
 const hashText = (t: string): Promise<string> => hashBytes(new TextEncoder().encode(t));
 const baseName = (path: string): string => path.slice(path.lastIndexOf('/') + 1).replace(/\.[^.]+$/, '');
+
+/** The speaker service refused the audio itself (a 422 or an unreadable format), not the request: worth a try without speaker labels. */
+const AUDIO_NOT_DECODED = /http-422|InvalidAudioFormat|could not be decoded/i;
 
 export class ProcessingRuntime {
     readonly store: ProcessingJournalStore;
@@ -206,7 +211,7 @@ export class ProcessingRuntime {
         const file = await this.vault.readText(entry.transcriptPath);
         const parsed = file.ok && file.value !== null ? parseTranscriptFile(file.value) : null;
         if (!parsed) return err('plaud-process-transcribe-failed');
-        if (exclusionReason(notePath, parsed.lines.map((l) => l.text).join('\n'), sweepPolicy(this.plugin)) !== null) return err('plaud-process-kept-out');
+        if (exclusionReason(notePath, parsed.lines.map((l) => l.text).join('\n'), meetingGuardPolicy(this.plugin)) !== null) return err('plaud-process-kept-out');
         const made = await this.generate(entry, parsed.lines, new AbortController().signal, new MinutesService(this.plugin));
         if (!made.ok) return err(made.error);
         const opts = { writeId: crypto.randomUUID(), myNames: this.plugin.settings.meetingMyNames };
@@ -286,28 +291,57 @@ export class ProcessingRuntime {
                 if (sel.kind !== 'available') return err('plaud-process-transcribe-failed');
                 const provider = createDiarizationProviderFor(plugin, sel.providerName);
                 const res = await provider.transcribeWithDiarization(plugin.app, bytesOf(bytes), { signal, filename: name });
-                if (!res.ok) return err('plaud-process-transcribe-failed');
-                return ok(res.value.labelled.segments.map((s) => ({ at: s.startMs / 1000, ...(s.speaker ? { speaker: s.speaker } : {}), text: s.text })));
+                if (res.ok) return ok(res.value.labelled.segments.map((s) => ({ at: s.startMs / 1000, ...(s.speaker ? { speaker: s.speaker } : {}), text: s.text })));
+                // The stored guidance is generic; the real reason goes to the log so a failure can be diagnosed.
+                logger.warn('MeetingPipeline', `Speaker transcription failed: ${String(res.error)}`);
+                // A recording the speaker service cannot decode (Plaud's Opus audio, for one) is still transcribed, without speaker labels:
+                // a meeting without names is far better than no meeting. The plain provider is a separate consent recipient, so it is checked first.
+                if (!AUDIO_NOT_DECODED.test(String(res.error)) || signal.aborted) return err('plaud-process-transcribe-failed');
+                // First choice: re-encode it as WAV (the shell decodes Opus itself) and keep the speaker labels.
+                const wav = await convertToWav(bytes);
+                if (signal.aborted) return err('plaud-process-transcribe-failed');
+                if (wav.ok) {
+                    const wavName = `${name.replace(/\.[^.]+$/, '')}.wav`;
+                    const again = await provider.transcribeWithDiarization(plugin.app, bytesOf(wav.value), { signal, filename: wavName, mimeType: 'audio/wav' });
+                    if (again.ok) return ok(again.value.labelled.segments.map((s) => ({ at: s.startMs / 1000, ...(s.speaker ? { speaker: s.speaker } : {}), text: s.text })));
+                    logger.warn('MeetingPipeline', `Speaker transcription of the WAV copy failed: ${String(again.error)}`);
+                    if (signal.aborted) return err('plaud-process-transcribe-failed');
+                }
+                const plainRoute: Route | null = bytes.byteLength <= PLAIN_DIRECT_MAX_BYTES ? 'plain' : (Platform.isMobile ? null : 'plain-chunked');
+                if (plainRoute === null) return err('plaud-process-transcribe-failed');
+                const allowed = await this.checkEgress('transcription');
+                if (!allowed.ok) return err(allowed.error);
+                if (signal.aborted) return err('plaud-process-transcribe-failed');
+                return await this.transcribePlain(plainRoute, bytes, entry, name);
             }
-            const cfg = await getAudioTranscriptionApiKey(plugin);
-            if (!cfg) return err('plaud-process-transcribe-failed');
-            const opts: TranscriptionOptions = { provider: cfg.provider, apiKey: cfg.key, ...(cfg.azureEndpoint ? { azureEndpoint: cfg.azureEndpoint } : {}), extension: name.split('.').pop()?.toLowerCase() };
-            let result;
-            if (route === 'plain-chunked') {
-                const file = plugin.app.vault.getAbstractFileByPath(entry.audioPath);
-                if (!(file instanceof TFile)) return err('plaud-process-audio-changed');
-                result = await transcribeAudioWithFullWorkflow(plugin.app, file, opts);
-            } else {
-                result = await transcribeAudioFromData(bytes, name, opts);
-            }
-            if (!result.success) return err(result.errorCode ?? 'plaud-process-transcribe-failed');
-            const segs = result.segments ?? [];
-            if (segs.length > 0) return ok(segs.map((s) => ({ at: s.start, text: s.text.trim() })).filter((l) => l.text !== ''));
-            return result.transcript ? ok([{ at: 0, text: result.transcript.trim() }]) : err('plaud-process-transcribe-failed');
+            return await this.transcribePlain(route, bytes, entry, name);
         } catch (e) {
             logger.warn('MeetingPipeline', 'Transcription failed', e);
             return err('plaud-process-transcribe-failed');
         }
+    }
+
+    /** The plain lane: one provider call over the bytes, or the vault file with FFmpeg chunking for a large file. */
+    private async transcribePlain(route: Route, bytes: Uint8Array, entry: JournalEntry, name: string): Promise<Result<TranscriptLine[]>> {
+        const plugin = this.plugin;
+        const cfg = await getAudioTranscriptionApiKey(plugin);
+        if (!cfg) return err('plaud-process-transcribe-failed');
+        const opts: TranscriptionOptions = { provider: cfg.provider, apiKey: cfg.key, ...(cfg.azureEndpoint ? { azureEndpoint: cfg.azureEndpoint } : {}), extension: name.split('.').pop()?.toLowerCase() };
+        let result;
+        if (route === 'plain-chunked') {
+            const file = plugin.app.vault.getAbstractFileByPath(entry.audioPath);
+            if (!(file instanceof TFile)) return err('plaud-process-audio-changed');
+            result = await transcribeAudioWithFullWorkflow(plugin.app, file, opts);
+        } else {
+            result = await transcribeAudioFromData(bytes, name, opts);
+        }
+        if (!result.success) {
+            logger.warn('MeetingPipeline', `Plain transcription failed: ${String(result.errorCode ?? result.error ?? '')}`);
+            return err(result.errorCode ?? 'plaud-process-transcribe-failed');
+        }
+        const segs = result.segments ?? [];
+        if (segs.length > 0) return ok(segs.map((s) => ({ at: s.start, text: s.text.trim() })).filter((l) => l.text !== ''));
+        return result.transcript ? ok([{ at: 0, text: result.transcript.trim() }]) : err('plaud-process-transcribe-failed');
     }
 
     private sidecarPath(entry: JournalEntry): string {
@@ -326,7 +360,7 @@ export class ProcessingRuntime {
                 return Promise.resolve(f instanceof TFile && f.stat.size > LARGE_AUDIO_BYTES);
             },
             transcribe: (entry, signal) => transcribeRecording(entry, tp(), signal),
-            transcriptAllowed: (entry, text) => exclusionReason(entry.notePath, text, sweepPolicy(plugin)) === null,
+            transcriptAllowed: (entry, text) => exclusionReason(entry.notePath, text, meetingGuardPolicy(plugin)) === null,
             nameSpeakers: (lines) => this.nameSpeakers(lines),
             egressAllowed: () => this.checkEgress('llm'),
             readTranscript: async (entry) => {
@@ -420,7 +454,9 @@ export class ProcessingRuntime {
             },
             minutes: async (ls: readonly TranscriptLine[]): Promise<Result<{ actions: MeetingAction[]; markdown: string }>> => {
                 try {
-                    const date = new Date().toISOString().slice(0, 10);
+                    // The day it was RECORDED: relative words in the talk ("by Friday") and the minutes header are about that day, not today.
+                    const stamped = this.deps.plaudLedger().entries[entry.plaudId]?.recorded ?? /^(\d{4}-\d{2}-\d{2})\s/.exec(baseName(entry.notePath))?.[1];
+                    const date = stamped && /^\d{4}-\d{2}-\d{2}$/.test(stamped) ? stamped : new Date().toISOString().slice(0, 10);
                     const text = ls.map((l) => `[${formatClock(l.at)}] ${l.speaker ? `${l.speaker}: ` : ''}${l.text}`).join('\n');
                     const content = await minutes.generateMinutesContent({
                         metadata: {
