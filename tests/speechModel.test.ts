@@ -214,7 +214,7 @@ describe('audit round 2', () => {
     it('a failure from before a settings change does not mark the new generation unavailable', () => {
         const av = new MaiAvailability();
         const g1 = av.observe({ azureSpeechModel: 'mai-transcribe', azureSpeechEndpoint: EP });
-        const g2 = av.observe({ azureSpeechModel: 'mai-transcribe', azureSpeechEndpoint: 'https://b.cognitiveservices.azure.com' });
+        const g2 = av.observe({ azureSpeechModel: 'mai-transcribe', azureSpeechEndpoint: 'https://example-resource.cognitiveservices.azure.com' });
         expect(av.markUnavailable(g1)).toBe(false);
         expect(av.isUnavailable()).toBe(false);
         expect(av.markUnavailable(g2)).toBe(true);
