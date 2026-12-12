@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ok, err } from '../src/core/result';
 import type { LLMFacadeContext } from '../src/services/llmFacade';
-import { consultantStoryboardSchema } from '../src/services/presentationIr/consultantStoryboard';
 import type { ConsultantStoryboard, EvidenceSpan } from '../src/services/presentationIr/consultantStoryboard';
 import { storyboardToMarkdown } from '../src/services/presentationIr/dotDashSerializer';
 
@@ -12,12 +11,7 @@ vi.mock('../src/services/presentationIr/storyboardService', async (importActual)
 });
 import { generateStoryboard, generateRevisedStoryboard } from '../src/services/presentationIr/storyboardService';
 import { runStoryboardStage, buildDeckFromStoryline, buildDeckFromStoryboard, reviseStoryboard, looksLikeBuildCommand } from '../src/services/chat/consultantStoryboardPipeline';
-
-function sb(obj: unknown): ConsultantStoryboard {
-    const r = consultantStoryboardSchema.safeParse(obj);
-    if (!r.success) throw new Error('fixture invalid: ' + JSON.stringify(r.error.issues));
-    return r.data as ConsultantStoryboard;
-}
+import { sb } from './helpers/storyboardFixtures';
 
 const catalog: EvidenceSpan[] = [{ id: 'e1', source_ref: 'q3.md', text: 'EMEA was 60% and APAC 30% of growth in Q3.' }];
 const storyboard = sb({

@@ -31,6 +31,7 @@ import type { VectorDocument } from '../vector/types';
 import { cosineSimilarity } from '../vector/vectorMath';
 import { logger } from '../../utils/logger';
 import type { VisualBackend, VisualHit, RetrievalScope } from './types';
+import { pathBasename } from '../../utils/typeGuards';
 
 export const VISUAL_INDEX_PATH = '.ai-organiser/vector-index-visual';
 /** Bump when the render/figure-detection pipeline changes shape (invalidates the cache). */
@@ -69,11 +70,6 @@ type HostRegistry = Record<string, Record<string, PdfRegistryEntry>>;
 
 interface RegistrySidecar {
     hosts: HostRegistry;
-}
-
-function basename(path: string): string {
-    const i = path.lastIndexOf('/');
-    return i >= 0 ? path.slice(i + 1) : path;
 }
 
 export function visualDocId(hostPath: string, pdfPath: string, page: number): string {
@@ -204,13 +200,13 @@ export class VisualIndexRepository {
                 content: p.pageText,
                 embedding: p.vector,
                 metadata: {
-                    title: basename(hostPath),
+                    title: pathBasename(hostPath),
                     createdTime: now,
                     modifiedTime: now,
                     contentHash: cache.contentHash,
                     wordCount: p.pageText ? p.pageText.split(/\s+/).length : 0,
                     tokens: Math.ceil((p.pageText?.length ?? 0) / 4),
-                    sourceAttachment: { name: basename(pdfPath), path: pdfPath, contentHash: cache.contentHash },
+                    sourceAttachment: { name: pathBasename(pdfPath), path: pdfPath, contentHash: cache.contentHash },
                 },
             }));
             await this.store.upsert(docs);

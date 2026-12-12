@@ -5,6 +5,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { SlideFilmstrip, type SlideFilmstripOptions } from '../src/ui/components/SlideFilmstrip';
+import { flush } from './helpers/testUtils';
 
 // Obsidian DOM helper polyfill over happy-dom.
 function polyfill(el: HTMLElement): HTMLElement {
@@ -32,8 +33,6 @@ function polyfill(el: HTMLElement): HTMLElement {
     };
     return el;
 }
-
-const flush = () => new Promise((r) => setTimeout(r, 0));
 
 function makeOpts(count: number, over: Partial<SlideFilmstripOptions> = {}): { opts: SlideFilmstripOptions; onSelect: ReturnType<typeof vi.fn>; getThumbnail: ReturnType<typeof vi.fn> } {
     let active = 0;

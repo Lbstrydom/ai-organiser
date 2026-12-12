@@ -1,15 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { consultantStoryboardSchema } from '../src/services/presentationIr/consultantStoryboard';
 import type { ConsultantStoryboard } from '../src/services/presentationIr/consultantStoryboard';
 import { storyboardToMarkdown, SLIDE_ANCHOR } from '../src/services/presentationIr/dotDashSerializer';
 import { findAndDecodeAnchor } from '../src/services/presentationIr/dotDashAnchor';
 import type { StructuralFinding } from '../src/services/presentationIr/structuralAuditTypes';
-
-function sb(obj: unknown): ConsultantStoryboard {
-    const r = consultantStoryboardSchema.safeParse(obj);
-    if (!r.success) throw new Error('fixture invalid: ' + JSON.stringify(r.error.issues));
-    return r.data as ConsultantStoryboard;
-}
+import { sb } from './helpers/storyboardFixtures';
 
 const storyboard = sb({
     schemaVersion: 1,

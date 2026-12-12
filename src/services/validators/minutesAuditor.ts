@@ -15,8 +15,8 @@ import { MINUTES_AUDIT_TIMEOUT_MS } from './constants';
 import { buildMinutesAuditPrompt } from '../prompts/auditPrompts';
 import { validateMinutesJSON } from './minutesValidator';
 import { tryExtractJson } from '../../utils/responseParser';
-import { CloudLLMService } from '../cloudService';
 
+import { resolveAuditService } from './resolveAuditService';
 interface MinutesAuditVerdict {
     verdict: 'approve' | 'optimize' | 'flag';
     issues?: Array<{ severity: string; field: string; message: string }>;
@@ -95,28 +95,6 @@ export async function auditMinutesWithLLM(
     } catch {
         return makeSkipResult(json);
     }
-}
-
-/**
- * Resolve the LLM service for audit calls.
- * If providerConfig is provided and app is available, creates a one-shot
- * CloudLLMService (same pattern as flashcard provider in flashcardCommands.ts).
- * Otherwise falls back to the main llmService.
- */
-function resolveAuditService(
-    mainService: SummarizableLLMService,
-    providerConfig?: AuditProviderConfig | null,
-    app?: App
-): SummarizableLLMService {
-    if (providerConfig && app) {
-        return new CloudLLMService({
-            type: providerConfig.provider,
-            endpoint: providerConfig.endpoint,
-            apiKey: providerConfig.apiKey,
-            modelName: providerConfig.model
-        }, app);
-    }
-    return mainService;
 }
 
 function makeSkipResult(json: MinutesJSON): ValidationResult<MinutesJSON> {

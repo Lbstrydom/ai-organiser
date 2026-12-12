@@ -37,7 +37,7 @@ import { detectSourcesFromContent, hasAnySources } from '../utils/sourceDetectio
 import { fetchArticle, chunkContent } from '../services/webContentService';
 import { getTranslationChunkChars } from '../services/tokenLimits';
 import { ensurePrivacyConsent } from '../services/privacyNotice';
-import { PdfService } from '../services/pdfService';
+import { PdfService, isPdfPageLimitError } from '../services/pdfService';
 import { DocumentExtractionService } from '../services/documentExtractionService';
 import { getYouTubeGeminiApiKey, getAudioTranscriptionApiKey } from '../services/apiKeyHelpers';
 import { translatePdfWithLLM } from '../services/pdfTranslationService';
@@ -83,13 +83,6 @@ const MAX_TRUNCATION_SPLITS = 3;
 
 function truncatedMessage(plugin: AIOrganiserPlugin): string {
     return formatGuidance(describeError(plugin.t, 'translation-truncated'));
-}
-
-function isPdfPageLimitError(error?: string): boolean {
-    if (!error) return false;
-    const normalized = error.toLowerCase();
-    return normalized.includes('maximum of 100 pdf pages') ||
-        normalized.includes('messages.0.content.0.pdf.source.base64.data');
 }
 
 /**

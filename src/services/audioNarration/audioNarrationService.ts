@@ -46,6 +46,7 @@ import {
 import { isAzureMode } from '../azure/endpointResolver';
 import { resolveAzureCapability } from '../azure/resolveAzureCapability';
 import { assertAllowed } from '../azure/audioProviderPolicy';
+import { errorMessage } from '../../utils/typeGuards';
 
 const SOURCE_RATE = 24000;
 const TARGET_RATE = 16000;
@@ -127,7 +128,7 @@ export async function prepareNarration(
     try {
         raw = toModelText(await plugin.app.vault.read(file), file.path);
     } catch (e) {
-        return errFrom<PreparedNarration>(makeError('TRANSFORM_FAILED', `Could not read note: ${describeError(e)}`, e));
+        return errFrom<PreparedNarration>(makeError('TRANSFORM_FAILED', `Could not read note: ${errorMessage(e)}`, e));
     }
 
     // Transform
@@ -140,7 +141,7 @@ export async function prepareNarration(
         stats = result.stats;
         warnings = result.warnings;
     } catch (e) {
-        return errFrom<PreparedNarration>(makeError('TRANSFORM_FAILED', `Could not parse note: ${describeError(e)}`, e));
+        return errFrom<PreparedNarration>(makeError('TRANSFORM_FAILED', `Could not parse note: ${errorMessage(e)}`, e));
     }
 
     if (warnings.length > 0) {
@@ -217,7 +218,7 @@ export async function prepareNarration(
     try {
         cost = estimateNarrationCost(spokenText, providerId, voice);
     } catch (e) {
-        return errFrom<PreparedNarration>(makeError('ESTIMATE_FAILED', `Cost estimation failed: ${describeError(e)}`, e));
+        return errFrom<PreparedNarration>(makeError('ESTIMATE_FAILED', `Cost estimation failed: ${errorMessage(e)}`, e));
     }
 
     // LLM enhancement intent + cost estimate (plan §1.5).
@@ -264,7 +265,7 @@ export async function prepareNarration(
         if (e instanceof CryptoUnavailableError) {
             return errFrom<PreparedNarration>(makeError('UNSUPPORTED_PLATFORM', e.message, e));
         }
-        return errFrom<PreparedNarration>(makeError('TRANSFORM_FAILED', `Hash failed: ${describeError(e)}`, e));
+        return errFrom<PreparedNarration>(makeError('TRANSFORM_FAILED', `Hash failed: ${errorMessage(e)}`, e));
     }
 
     const outputPath = buildOutputPath(plugin, file, fingerprint);
@@ -347,7 +348,7 @@ export async function executeNarration(
                 try {
                     rawForLlm = toModelText(await plugin.app.vault.read(prepared.file), prepared.file.path);
                 } catch (e) {
-                    warnings.push({ code: 'llm-enhancement-failed', detail: describeError(e) });
+                    warnings.push({ code: 'llm-enhancement-failed', detail: errorMessage(e) });
                     rawForLlm = '';
                 }
                 if (rawForLlm) {
@@ -405,7 +406,7 @@ export async function executeNarration(
                 signal,
                 (attempt, delayMs, err) => logger.warn(
                     'AudioNarration',
-                    `chunk ${i + 1}/${total} attempt ${attempt} failed (${describeError(err)}); retrying in ${delayMs}ms`,
+                    `chunk ${i + 1}/${total} attempt ${attempt} failed (${errorMessage(err)}); retrying in ${delayMs}ms`,
                 ),
             );
 
@@ -419,7 +420,7 @@ export async function executeNarration(
         if (isAbort(e)) {
             return err<NarrateOutcome>(encodeError(makeError('ABORTED', 'cancelled')));
         }
-        return errFrom<NarrateOutcome>(makeError('TTS_FAILED', `TTS failed: ${describeError(e)}`, e));
+        return errFrom<NarrateOutcome>(makeError('TTS_FAILED', `TTS failed: ${errorMessage(e)}`, e));
     }
 
     // ── Past abort boundary — encoding/writing are NOT cancellable ──────────
@@ -430,7 +431,7 @@ export async function executeNarration(
     try {
         mp3Bytes = writer.finish();
     } catch (e) {
-        return errFrom<NarrateOutcome>(makeError('ENCODE_FAILED', `MP3 encode failed: ${describeError(e)}`, e));
+        return errFrom<NarrateOutcome>(makeError('ENCODE_FAILED', `MP3 encode failed: ${errorMessage(e)}`, e));
     }
 
     reporter?.setPhase({ key: 'writing' });
@@ -440,7 +441,7 @@ export async function executeNarration(
         const folder = parentFolder(prepared.outputPath);
         await ensureFolderExists(plugin.app.vault, folder);
     } catch (e) {
-        return errFrom<NarrateOutcome>(makeError('WRITE_FAILED', `Could not create output folder: ${describeError(e)}`, e));
+        return errFrom<NarrateOutcome>(makeError('WRITE_FAILED', `Could not create output folder: ${errorMessage(e)}`, e));
     }
 
     // Vault write — revalidate idempotency at write boundary (audit R2-M5).
@@ -459,7 +460,7 @@ export async function executeNarration(
                 mp3Bytes.buffer.slice(mp3Bytes.byteOffset, mp3Bytes.byteOffset + mp3Bytes.byteLength) as ArrayBuffer,
             );
         } catch (e) {
-            return errFrom<NarrateOutcome>(makeError('WRITE_FAILED', `Could not save MP3: ${describeError(e)}`, e));
+            return errFrom<NarrateOutcome>(makeError('WRITE_FAILED', `Could not save MP3: ${errorMessage(e)}`, e));
         }
     }
 
@@ -487,11 +488,6 @@ export async function executeNarration(
 function parentFolder(path: string): string {
     const idx = path.lastIndexOf('/');
     return idx > 0 ? path.slice(0, idx) : '';
-}
-
-function describeError(e: unknown): string {
-    if (e instanceof Error) return e.message;
-    return String(e);
 }
 
 function isAbort(e: unknown): boolean {

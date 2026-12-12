@@ -29,7 +29,7 @@ import { IR_RENDER_SPEC } from './irRenderSpec';
 import { fontFloor } from './fontFloor';
 import { resolvePresentationIcon } from './iconRegistry';
 import {
-    createSvgAssetCache, gradientSvgMarkup, renderIconSvgMarkup, addSvgImageSafe,
+    base64, createSvgAssetCache, gradientSvgMarkup, renderIconSvgMarkup, addSvgImageSafe,
     type SvgAssetCache,
 } from './svgAsset';
 import { slideFailureNotice, DEFAULT_PLACEHOLDER_LABEL } from './renderIsolation';
@@ -795,10 +795,3 @@ function lighten(hex: string): string {
 /** UTF-8-safe base64 (G1) — encodes to UTF-8 bytes BEFORE base64 so non-ASCII
  *  SVG content isn't corrupted. Prefers Node `Buffer` (Obsidian/Electron),
  *  falls back to a TextEncoder + btoa path in a pure browser. */
-function base64(s: string): string {
-    if (typeof Buffer !== 'undefined') return Buffer.from(s, 'utf-8').toString('base64');
-    const bytes = new TextEncoder().encode(s);
-    let bin = '';
-    for (const b of bytes) bin += String.fromCharCode(b);
-    return btoa(bin);
-}

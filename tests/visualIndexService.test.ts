@@ -13,6 +13,7 @@ import type { PdfHandlePool } from '../src/services/pdf/pdfHandlePool';
 import { ok } from '../src/core/result';
 import { createTFile } from './mocks/obsidian';
 import { fakeAdapter, fakeStore } from './helpers/visualFakes';
+import { flush } from './helpers/testUtils';
 
 const IDENTITY = { modelId: 'embed-v-4-0', backend: 'azure-cohere-v4' as const, dim: 4 };
 
@@ -95,8 +96,6 @@ function addNoteWithPdf(w: World, notePath: string, pdfPath: string): void {
     w.files.set(pdfPath, createTFile(pdfPath));
     w.links[notePath] = { ...(w.links[notePath] ?? {}), [pdfPath]: 1 };
 }
-
-const flush = () => new Promise((r) => setTimeout(r, 0));
 
 describe('indexing pipeline (C9/C25)', () => {
     it('indexes a linked PDF: pointer tasks enqueued, pages persisted with text + provenance', async () => {

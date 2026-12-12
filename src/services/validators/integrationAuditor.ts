@@ -13,8 +13,8 @@ import type { App } from 'obsidian';
 import { INTEGRATION_AUDIT_TIMEOUT_MS } from './constants';
 import { buildIntegrationAuditPrompt } from '../prompts/auditPrompts';
 import { tryExtractJson } from '../../utils/responseParser';
-import { CloudLLMService } from '../cloudService';
 
+import { resolveAuditService } from './resolveAuditService';
 interface IntegrationAuditVerdict {
     verdict: 'approve' | 'flag';
     issues?: Array<{ severity: string; field: string; message: string }>;
@@ -81,24 +81,3 @@ export async function auditIntegrationWithLLM(
     }
 }
 
-/**
- * Resolve the LLM service for audit calls.
- * If providerConfig is provided and app is available, creates a one-shot
- * CloudLLMService (same pattern as flashcard provider in flashcardCommands.ts).
- * Otherwise falls back to the main llmService.
- */
-function resolveAuditService(
-    mainService: SummarizableLLMService,
-    providerConfig?: AuditProviderConfig | null,
-    app?: App
-): SummarizableLLMService {
-    if (providerConfig && app) {
-        return new CloudLLMService({
-            type: providerConfig.provider,
-            endpoint: providerConfig.endpoint,
-            apiKey: providerConfig.apiKey,
-            modelName: providerConfig.model
-        }, app);
-    }
-    return mainService;
-}

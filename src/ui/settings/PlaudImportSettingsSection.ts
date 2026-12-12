@@ -26,7 +26,7 @@ export class PlaudImportSettingsSection extends BaseSettingSection {
         this.createSectionHeader(t.sectionTitle, 'mic', 2);
         el.createEl('p', { cls: 'setting-item-description', text: t.settingsIntro });
         if (Platform.isMobile || !this.plugin.plaudImport) {
-            el.createEl('p', { cls: 'setting-item-description', text: this.plugin.t.guidance['plaud-desktop-only'].message });
+            el.createEl('p', { cls: 'setting-item-description', text: this.plugin.t.guidance[Platform.isMobile ? 'plaud-desktop-only' : 'plaud-needs-reload'].message });
         }
 
         let folderNote: HTMLElement | null = null;
@@ -185,7 +185,7 @@ export class PlaudImportSettingsSection extends BaseSettingSection {
             .addButton((b) => b.setButtonText(t.checkCli).onClick(async () => {
                 const runtime = this.plugin.plaudImport;
                 result.empty();
-                if (!runtime) { result.setText(formatGuidance(describeError(this.plugin.t, 'plaud-desktop-only'))); return; }
+                if (!runtime) { result.setText(formatGuidance(describeError(this.plugin.t, Platform.isMobile ? 'plaud-desktop-only' : 'plaud-needs-reload'))); return; }
                 result.setText(t.cliChecking);
                 const res = await runtime.check();
                 result.setText(res.ok ? t.cliOk.replace('{count}', String(res.value)) : formatGuidance(describeError(this.plugin.t, res.error)));

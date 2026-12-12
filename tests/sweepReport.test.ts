@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { appendSection, findSection, isLinkSafePath, reconcileReport, renderSection, renderTaskLine, sanitizeInline, startMarker, endMarker, type ReportTask } from '../src/services/inboxSweep/sweepReport';
+import { id } from './helpers/testUtils';
 
 const RUN = 'run-abc123xyz';
-const id = (n: number): string => `aio-${n.toString(16).padStart(8, '0')}-0000-4000-8000-000000000000`;
 const task = (n: number, over: Partial<ReportTask> = {}): ReportTask => ({ id: id(n), text: `Task ${n}`, context: '@home', sourcePath: `Inbox/note ${n}.md`, ...over });
 
 describe('sanitizeInline', () => {

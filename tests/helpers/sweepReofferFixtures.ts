@@ -11,7 +11,9 @@ import { ok } from '../../src/core/result';
 import { en } from '../../src/i18n/en';
 import { TFile } from '../mocks/obsidian';
 
-export const id = (n: number): string => `aio-${n.toString(16).padStart(8, '0')}-0000-4000-8000-000000000000`;
+import { id } from './testUtils';
+
+export { id };
 
 export function record(tasks: Array<{ n: number; text: string; path?: string; keys?: string[]; state?: 'reported' | 'failed' | 'approved' }>): ApprovalRecord {
 	const base = newApproval({

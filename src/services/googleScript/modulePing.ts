@@ -10,6 +10,7 @@
  */
 import { Result, ok, err } from '../../core/result';
 import { callScript } from '../appsScriptClient';
+import { isRecord } from '../../utils/typeGuards';
 
 export type ScriptModule = 'tasks' | 'inventory';
 
@@ -31,7 +32,6 @@ export const LEGACY_CAPABILITIES: Readonly<Record<ScriptModule, readonly string[
     inventory: Object.freeze(['list']),
 });
 
-const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const strings = (v: unknown): string[] | null => (Array.isArray(v) && v.every((x) => typeof x === 'string') ? [...new Set(v)].slice(0, 32) : null);
 
 /**

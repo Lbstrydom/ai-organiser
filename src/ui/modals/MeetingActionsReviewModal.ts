@@ -7,6 +7,7 @@ import { App, Modal, Notice } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { plural } from '../../utils/plural';
+import { logger } from '../../utils/logger';
 import { runSendApproved } from '../../commands/inboxSweepCommands';
 import type { MeetingActionsService, Selection } from '../../services/meetingPipeline/meetingActionsService';
 import type { ReviewMeeting, ReviewModel, ReviewRow, RowState } from '../../services/meetingPipeline/reviewModel';
@@ -33,10 +34,16 @@ export class MeetingActionsReviewModal extends Modal {
     onClose(): void { this.contentEl.empty(); }
 
     private async refresh(): Promise<void> {
-        let res = await this.service.open();
-        // Nobody has claimed review yet, so no other device can conflict: the first window to open on this one claims it, with no extra step.
-        if (res.ok && this.service.reviewer() === 'none') { await this.service.claimReviewer(); res = await this.service.open(); }
-        if (res.ok) { this.model = res.value; this.error = null; } else this.error = res.error;
+        try {
+            let res = await this.service.open();
+            // Nobody has claimed review yet, so no other device can conflict: the first window to open on this one claims it, with no extra step.
+            if (res.ok && this.service.reviewer() === 'none') { await this.service.claimReviewer(); res = await this.service.open(); }
+            if (res.ok) { this.model = res.value; this.error = null; } else this.error = res.error;
+        } catch (e) {
+            // refresh() runs voided from onOpen: a throw must still end in a rendered, explained window.
+            logger.warn('MeetingPipeline', 'Could not open the review', e);
+            this.error = 'unknown';
+        }
         this.render();
     }
 

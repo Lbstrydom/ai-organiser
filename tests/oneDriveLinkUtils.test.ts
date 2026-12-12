@@ -14,14 +14,7 @@ import {
     buildFileUrl, formatMarkdownLink, detectOneDriveFolders,
     classifyOneDriveEmbed, buildOneDriveEmbedMarkerText, buildOneDriveEmbedBlock, parseOneDriveEmbedMarkers,
 } from '../src/ui/utils/oneDriveLinkUtils';
-
-function setRequireImpl(impl: ((mod: string) => unknown) | null): void {
-    if (impl === null) {
-        delete (globalThis as { require?: unknown }).require;
-    } else {
-        (globalThis as { require?: (mod: string) => unknown }).require = impl;
-    }
-}
+import { setRequireImpl } from './helpers/testUtils';
 
 interface MockDirent {
     name: string;

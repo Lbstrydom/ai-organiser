@@ -8,34 +8,7 @@ import { IVectorStore, VectorDocument, SearchResult, IndexMetadata, FileChangeTr
 import { cosineSimilarity } from './vectorMath';
 import { logger } from '../../utils/logger';
 
-/**
- * Simple FileChangeTracker implementation
- */
-class SimpleFileChangeTracker implements FileChangeTracker {
-    private hashes: Map<string, string> = new Map();
-
-    hasChanged(filePath: string, contentHash: string): boolean {
-        const storedHash = this.hashes.get(filePath);
-        return storedHash !== contentHash;
-    }
-
-    updateHash(filePath: string, contentHash: string): void {
-        this.hashes.set(filePath, contentHash);
-    }
-
-    removeHash(filePath: string): void {
-        this.hashes.delete(filePath);
-    }
-
-    getTrackedFiles(): Map<string, string> {
-        return new Map(this.hashes);
-    }
-
-    clear(): void {
-        this.hashes.clear();
-    }
-}
-
+import { SimpleFileChangeTracker } from './fileChangeTracker';
 /**
  * Simple in-memory vector store
  * Stores documents and embeddings in memory with cosine similarity search

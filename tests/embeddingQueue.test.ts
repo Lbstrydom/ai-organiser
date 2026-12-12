@@ -9,8 +9,8 @@ import { EmbeddingQueue, type ChunkTask } from '../src/services/vector/embedding
 import { ForegroundGate } from '../src/services/foregroundGate';
 import { EmbeddingCooldown } from '../src/services/embeddings/embeddingCooldown';
 import type { BatchEmbeddingResult } from '../src/services/embeddings/types';
+import { flush } from './helpers/testUtils';
 
-const flush = () => new Promise((r) => setTimeout(r, 0));
 const task = (path: string, chunkIndex: number, text: string): ChunkTask => ({ path, chunkIndex, text });
 
 function mockService(maxBatchSize: number, impl?: (texts: string[]) => Promise<BatchEmbeddingResult>) {
