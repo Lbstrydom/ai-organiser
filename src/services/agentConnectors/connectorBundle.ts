@@ -26,9 +26,9 @@ export function buildBundleManifest(pluginVersion: string): Record<string, unkno
     return {
         manifest_version: '0.3',
         name: CONNECTOR_ENTRY_NAME,
-        display_name: 'AI Organiser vault (read only)',
+        display_name: 'AI Organiser vault',
         version: pluginVersion,
-        description: 'Lets an AI app search and read the notes you included in your Obsidian vault. It cannot change anything.',
+        description: 'Lets an AI app search and read the notes you included in your Obsidian vault. It never changes a note. Saving new notes for your review is off unless you turn it on in the AI Organiser plugin.',
         author: { name: 'AI Organiser' },
         server: {
             type: 'node',

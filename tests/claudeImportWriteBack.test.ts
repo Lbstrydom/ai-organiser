@@ -259,3 +259,49 @@ describe('pack policy keys', () => {
 		expect(names).toContain('get_workspace_pack');
 	});
 });
+
+describe('the writer under a race', () => {
+	it('never replaces a file that appears under the chosen name just before publication', async () => {
+		const folder = await server.validateMailbox(mailbox, vault.root);
+		const picks = ['aaaaaaaaaaaa', 'bbbbbbbbbbbb'];
+		const made = await server.createInMailbox(folder, 'Race', Buffer.from('mine'), {
+			random: (n: unknown) => picks[n as number],
+			beforeRename: (finalPath: unknown) => { if ((finalPath as string).endsWith('aaaaaaaaaaaa.md')) fs.writeFileSync(finalPath as string, 'theirs'); },
+		});
+		expect(made).toEqual({ ok: true, name: 'Race - bbbbbbbbbbbb.md' });
+		expect(fs.readFileSync(path.join(folder, 'Race - aaaaaaaaaaaa.md'), 'utf8')).toBe('theirs');
+		expect(files().filter((f) => f.startsWith('.'))).toEqual([]);
+		for (const f of files()) fs.rmSync(path.join(mailbox, f));
+	});
+
+	it('writes nothing into the vault when the save folder is swapped for a link into it before the file is made', async () => {
+		const decoy = path.join(tmpBase, 'decoy');
+		fs.mkdirSync(decoy);
+		const folder = await server.validateMailbox(decoy, vault.root);
+		const inside = path.join(vault.root, 'Inbox');
+		fs.mkdirSync(inside, { recursive: true });
+		const result = await server.createInMailbox(folder, 'Swap', Buffer.from('x'), {
+			beforeOpen: () => { fs.rmdirSync(decoy); fs.symlinkSync(inside, decoy, 'junction'); },
+		});
+		expect(result.ok).toBe(false);
+		expect(fs.readdirSync(inside)).toEqual([]);
+		fs.rmSync(decoy, { recursive: true, force: true });
+		fs.rmSync(inside, { recursive: true, force: true });
+	});
+
+	it('refuses and cleans up when the folder is swapped after the file is staged', async () => {
+		const decoy = path.join(tmpBase, 'decoy2');
+		const elsewhere = path.join(tmpBase, 'elsewhere');
+		fs.mkdirSync(decoy);
+		fs.mkdirSync(elsewhere);
+		const folder = await server.validateMailbox(decoy, vault.root);
+		const result = await server.createInMailbox(folder, 'Late', Buffer.from('x'), {
+			afterStage: () => { fs.renameSync(decoy, `${decoy}-moved`); fs.symlinkSync(elsewhere, decoy, 'junction'); },
+		});
+		expect(result.ok).toBe(false);
+		expect(fs.readdirSync(elsewhere)).toEqual([]);
+		fs.rmSync(decoy, { recursive: true, force: true });
+		fs.rmSync(`${decoy}-moved`, { recursive: true, force: true });
+		fs.rmSync(elsewhere, { recursive: true, force: true });
+	});
+});

@@ -571,7 +571,10 @@ const PACK_TOOL = {
 // ---- mailbox writer: the ONLY place this server writes -------------------------------------------------------------
 // BEGIN mailbox-writer
 // A new file is made complete or not at all: the bytes go to a hidden staging file (the importer never reads names that start with a dot),
-// are flushed and closed, and only then published with one same-folder move to a final name that carries 48 fresh random bits.
+// are flushed and closed, and only then published under a final name that carries 48 fresh random bits. Publication never replaces: it is an
+// exclusive hard link of the finished staging file (EEXIST = name taken, try another), or, where links are unsupported, an exclusive create.
+// Threat model: the save folder is the person's own cloud-synced folder; a process that can already rewrite folders there is outside this
+// connector's defence. Within that, every step re-checks the folder and the file identity, and anything unexpected fails closed.
 const STAGING_PATTERN = /^[.]aio-staging-[0-9a-f]{24}[.]md$/;
 let cleanupSkip = 0;
 
@@ -586,9 +589,19 @@ async function validateMailbox(folder, vaultRoot) {
   return real;
 }
 
-async function removeOwnStaging(file) {
+// Remove a file this server made, only if it is still the very file it made (same inode and device), so a swapped-in file is never touched.
+async function removeOwn(file, identity) {
+  try {
+    const st = await fsp.lstat(file, { bigint: true });
+    if (!st.isFile() || (identity && (st.ino !== identity.ino || st.dev !== identity.dev))) return false;
+    await fsp.unlink(file);
+    return true;
+  } catch (e) { return false; }
+}
+
+async function removeOwnStaging(file, identity) {
   if (!STAGING_PATTERN.test(path.basename(file))) return false;
-  try { await fsp.unlink(file); return true; } catch (e) { return false; }
+  return removeOwn(file, identity);
 }
 
 // hooks are for tests only: afterStage(stagingPath), beforeRename(finalPath), random(attempt) -> 12 hex digits
@@ -596,9 +609,13 @@ async function createInMailbox(folder, stem, bytes, hooks) {
   const stagingName = '.aio-staging-' + crypto.randomBytes(12).toString('hex') + '.md';
   const staging = path.join(folder, stagingName);
   let handle;
-  try { handle = await fsp.open(staging, 'wx'); } catch (e) { return { ok: false, reason: 'open' }; }
+  try {
+    if (hooks && hooks.beforeOpen) await hooks.beforeOpen(staging);
+    handle = await fsp.open(staging, 'wx');
+  } catch (e) { return { ok: false, reason: 'open' }; }
   let staged = false;
   let reason = 'write';
+  let identity = null;
   try {
     // Before a single byte: the file we made must be at the place we validated, and be the one we hold.
     const mine = await handle.stat({ bigint: true });
@@ -607,6 +624,7 @@ async function createInMailbox(folder, stem, bytes, hooks) {
     if (path.dirname(real) !== folder || path.basename(real) !== stagingName || mine.ino !== there.ino || mine.dev !== there.dev || mine.nlink !== 1n) {
       reason = 'changed';
     } else {
+      identity = { ino: mine.ino, dev: mine.dev };
       let offset = 0;
       while (offset < bytes.length) {
         const wrote = await handle.write(bytes, offset, bytes.length - offset, offset);
@@ -620,24 +638,65 @@ async function createInMailbox(folder, stem, bytes, hooks) {
   } finally {
     try { await handle.close(); } catch (e) { staged = false; }
   }
-  if (!staged) { await removeOwnStaging(staging); return { ok: false, reason: reason }; }
+  if (!staged) { await removeOwnStaging(staging, identity); return { ok: false, reason: reason }; }
   try {
     if (hooks && hooks.afterStage) await hooks.afterStage(staging);
-    if ((await realNative(folder)) !== folder) { await removeOwnStaging(staging); return { ok: false, reason: 'changed' }; }
+    if ((await realNative(folder)) !== folder) { await removeOwnStaging(staging, identity); return { ok: false, reason: 'changed' }; }
     for (let attempt = 0; attempt < 3; attempt++) {
       const rand = hooks && hooks.random ? hooks.random(attempt) : crypto.randomBytes(6).toString('hex');
       const finalName = stem + ' - ' + rand + '.md';
       const finalPath = path.join(folder, finalName);
-      let taken = true;
-      try { await fsp.lstat(finalPath); } catch (e) { taken = !(e && e.code === 'ENOENT'); }
-      if (taken) continue;
       if (hooks && hooks.beforeRename) await hooks.beforeRename(finalPath);
-      await fsp.rename(staging, finalPath);
-      return { ok: true, name: finalName };
+      let linked = false;
+      try {
+        await fsp.link(staging, finalPath);
+        linked = true;
+      } catch (e) {
+        if (e && e.code === 'EEXIST') continue;
+        if (!(e && (e.code === 'EPERM' || e.code === 'ENOTSUP' || e.code === 'EXDEV' || e.code === 'EACCES' || e.code === 'EMLINK'))) throw e;
+      }
+      if (linked) {
+        // The name now holds the finished file, and only because it did not exist. Check it is that file, in this folder, before the staging name goes.
+        const placed = await fsp.lstat(finalPath, { bigint: true });
+        const where = await realNative(finalPath);
+        if (!placed.isFile() || placed.ino !== identity.ino || placed.dev !== identity.dev || path.dirname(where) !== folder) {
+          await removeOwn(finalPath, identity);
+          await removeOwnStaging(staging, identity);
+          return { ok: false, reason: 'changed' };
+        }
+        await removeOwnStaging(staging, identity);
+        return { ok: true, name: finalName };
+      }
+      // Links are not supported here: an exclusive create of the final name still never replaces a file, and the importer waits for a file to stay unchanged.
+      const out = await exclusiveCopy(staging, finalPath, bytes);
+      if (out === 'exists') continue;
+      await removeOwnStaging(staging, identity);
+      return out === 'ok' ? { ok: true, name: finalName } : { ok: false, reason: 'publish' };
     }
   } catch (e) { /* fall through to the cleanup below */ }
-  await removeOwnStaging(staging);
+  await removeOwnStaging(staging, identity);
   return { ok: false, reason: 'publish' };
+}
+
+// Create the final file exclusively and write the bytes; on any failure remove only the file this call created.
+async function exclusiveCopy(staging, finalPath, bytes) {
+  let h;
+  try { h = await fsp.open(finalPath, 'wx'); } catch (e) { return e && e.code === 'EEXIST' ? 'exists' : 'failed'; }
+  let made = null;
+  let good = false;
+  try {
+    const st = await h.stat({ bigint: true });
+    made = { ino: st.ino, dev: st.dev };
+    let offset = 0;
+    while (offset < bytes.length) {
+      const wrote = await h.write(bytes, offset, bytes.length - offset, offset);
+      offset += wrote.bytesWritten;
+    }
+    await h.sync();
+    good = true;
+  } catch (e) { good = false; } finally { try { await h.close(); } catch (e) { good = false; } }
+  if (!good) { await removeOwn(finalPath, made); return 'failed'; }
+  return 'ok';
 }
 
 // Bounded, resumable clean-up of this server's own stale staging files. Runs after a save, never before it, and gives up early.

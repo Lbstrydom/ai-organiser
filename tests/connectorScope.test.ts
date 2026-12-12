@@ -223,11 +223,27 @@ describe('saving back and confirmed packs in the scope', () => {
 	const folder = process.platform === 'win32' ? 'C:\\Drive\\From Claude' : '/Drive/From Claude';
 	const base = { claudeImportSourceFolder: folder, agentConnectorWriteBack: true };
 
-	it('is byte-identical to before while the switches are off, whatever the import settings are', async () => {
-		const plain = await buildScopeDocument(settings({}, on), 'T');
-		const withImport = await buildScopeDocument(settings({ claudeImportSourceFolder: folder }, on), 'T');
-		expect(plain.ok && withImport.ok && plain.value.revision === withImport.value.revision).toBe(true);
-		expect(JSON.stringify(plain.ok && plain.value)).not.toContain('writeBack');
+	it('is byte-identical to the scope made before saving back existed while the switches are off', async () => {
+		// Baselines captured from the previous implementation (6a60a7a1) with a fixed timestamp.
+		const T = '2026-01-01T00:00:00.000Z';
+		const legacyPlain = '{"generator":"ai-organiser/connector-scope","version":1,"disabled":false,"includeFolders":[],"excludeFolders":[],"protectedFolders":[],"indexPath":".ai-organiser/agent-index.jsonl","revision":"2d810eeb0d132476","generatedAt":"' + T + '"}';
+		const legacySharing = '{"generator":"ai-organiser/connector-scope","version":1,"disabled":false,"includeFolders":[],"excludeFolders":[],"protectedFolders":[],"indexPath":".ai-organiser/agent-index.jsonl","shareFolders":["Notes"],"requireOptIn":true,"packs":{"folder":"AI-Organiser/Workspace packs","revision":"c4640d005838996bc9355cf8cbedfd7d45005416e4f9e69b86eac9c061241cb4"},"revision":"a95057abfa64ff55","generatedAt":"' + T + '"}';
+		const flags = { 'agent-index': true, 'agent-connectors': true };
+		for (const inactive of [{}, { claudeImportSourceFolder: folder }, { claudeImportSourceFolder: folder, agentConnectorWriteBackConfirm: false, claudeImportMaxKB: 64 }]) {
+			const plain = await buildScopeDocument(settings(inactive, flags), T);
+			expect(JSON.stringify(plain.ok && plain.value)).toBe(legacyPlain);
+			const shared = await buildScopeDocument(settings({ ...inactive, aiShareFolders: ['Notes'], aiShareRequireOptIn: true }, { ...flags, 'ai-workspaces': true, 'claude-import': true }), T);
+			expect(JSON.stringify(shared.ok && shared.value)).toBe(legacySharing);
+		}
+	});
+
+	it('turns a tiny size setting into a whole byte limit its own parser accepts', async () => {
+		for (const maxKb of [0.5, 1, 3.7, 4096, 99999]) {
+			const doc = await buildScopeDocument(settings({ ...base, claudeImportMaxKB: maxKb }, on), 'T');
+			if (!doc.ok) throw new Error('scope not built');
+			expect(Number.isInteger(doc.value.writeBack?.maxBytes)).toBe(true);
+			expect(parseScopeDocument(JSON.stringify(doc.value))).toEqual(doc.value);
+		}
 	});
 
 	it('publishes the save folder only while the switch, the feature and Import from Claude are all on', async () => {

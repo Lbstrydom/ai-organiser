@@ -89,7 +89,7 @@ export function writeBackPolicy(settings: ScopeSettings): ScopeDocument['writeBa
     // eslint-disable-next-line no-control-regex -- rejecting control characters is the point
     if (/[\u0000-\u001f\u007f]/.test(folder)) return undefined;
     const maxKb = Number.isFinite(settings.claudeImportMaxKB) && settings.claudeImportMaxKB > 0 ? settings.claudeImportMaxKB : 512;
-    return { folder, confirm: settings.agentConnectorWriteBackConfirm !== false, maxBytes: Math.min(Math.floor(maxKb) * 1024, SAVE_BYTES_CEILING) };
+    return { folder, confirm: settings.agentConnectorWriteBackConfirm !== false, maxBytes: Math.min(Math.max(Math.floor(maxKb * 1024), 1024), SAVE_BYTES_CEILING) };
 }
 
 /** The document for the current settings. When the connector is not effectively on it is the tombstone. */

@@ -144,7 +144,7 @@ const FS_MANIFEST: Record<string, { count: number; cls: FsClass; reason: string 
 	'src/services/audioSplitService.ts': { count: 8, cls: 'outside-vault', reason: 'long-recording split: probe, re-encode and part files in a private OS temp folder, removed after use' },
 	'src/commands/flashcardCommands.ts': { count: 2, cls: 'outside-vault', reason: 'flashcard CSV to the path the person chose in the save dialog, or the Downloads folder' },
 	'src/commands/minutesCommands.ts': { count: 1, cls: 'outside-vault', reason: 'Word export to the path the person chose in the save dialog' },
-	'src/services/agentConnectors/connectorServerSource.ts': { count: 9, cls: 'not-executed', reason: 'the connector server source carried as text and written out by the export; the plugin never runs these calls (the server it becomes writes only new files in the save folder, in its one marked region)' },
+	'src/services/agentConnectors/connectorServerSource.ts': { count: 11, cls: 'not-executed', reason: 'the connector server source carried as text and written out by the export; the plugin never runs these calls (the server it becomes writes only new files in the save folder, in its one marked region)' },
 };
 
 const FS_SOURCE = /desktopRequire\s*(?:<[^>]*>)?\s*\(\s*['"](?:node:)?fs['"]|\bgetFs\(\)|\b(?:NodeDeps|LiveDeps)\b|import\(\s*['"](?:node:)?fs['"]\s*\)|from\s+['"](?:node:)?fs(?:\/promises)?['"]|require\(\s*['"](?:node:)?fs['"]\s*\)/;
