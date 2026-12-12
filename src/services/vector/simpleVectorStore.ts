@@ -7,8 +7,8 @@
 import { IVectorStore, VectorDocument, SearchResult, IndexMetadata, FileChangeTracker, INDEX_SCHEMA_VERSION } from './types';
 import { cosineSimilarity } from './vectorMath';
 import { logger } from '../../utils/logger';
-
 import { SimpleFileChangeTracker } from './fileChangeTracker';
+
 /**
  * Simple in-memory vector store
  * Stores documents and embeddings in memory with cosine similarity search
@@ -31,6 +31,9 @@ export class SimpleVectorStore implements IVectorStore {
             this.documents.set(doc.id, doc);
             if (doc.embedding) {
                 this.embeddings.set(doc.id, doc.embedding);
+            } else {
+                // A replacement with no embedding is not searchable: never score the previous revision's vector against new content.
+                this.embeddings.delete(doc.id);
             }
         }
         this.metadata.totalDocuments = this.documents.size;
@@ -122,11 +125,15 @@ export class SimpleVectorStore implements IVectorStore {
 
     async renameFile(oldPath: string, newPath: string): Promise<void> {
         const documents = await this.getDocumentsByFile(oldPath);
+        const moved: VectorDocument[] = [];
         for (const doc of documents) {
-            doc.filePath = newPath;
-            doc.id = `${newPath}-${doc.chunkIndex}`;
+            // Rekey: the old id must leave both maps, and its vector moves with it (as voyVectorStore.renameFile does).
+            const vector = this.embeddings.get(doc.id);
+            this.documents.delete(doc.id);
+            this.embeddings.delete(doc.id);
+            moved.push({ ...doc, filePath: newPath, id: `${newPath}-${doc.chunkIndex}`, ...(vector ? { embedding: vector } : {}) });
         }
-        await this.upsert(documents);
+        await this.upsert(moved);
         const existingHash = this.fileChangeTracker.getTrackedFiles().get(oldPath);
         if (existingHash) {
             this.fileChangeTracker.updateHash(newPath, existingHash);
