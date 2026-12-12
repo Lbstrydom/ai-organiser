@@ -42,7 +42,7 @@ describe('legacy protocol (initialize handshake)', () => {
 		expect(init.result).toEqual({
 			protocolVersion: '2025-06-18',
 			capabilities: { tools: {} },
-			serverInfo: { name: 'ai-organiser-vault', version: '1.0.0' },
+			serverInfo: { name: 'ai-organiser-vault', version: '2.0.0' },
 			instructions: expect.stringContaining('Read-only'),
 		});
 		expect(await c.quiet()).toBe(true); // the initialized notification gets no reply
@@ -75,7 +75,7 @@ describe('modern protocol (per-request metadata)', () => {
 			resultType: 'complete',
 			supportedVersions: ['2026-07-28'],
 			capabilities: { tools: {} },
-			_meta: { 'io.modelcontextprotocol/serverInfo': { name: 'ai-organiser-vault', version: '1.0.0' } },
+			_meta: { 'io.modelcontextprotocol/serverInfo': { name: 'ai-organiser-vault', version: '2.0.0' } },
 			instructions: expect.any(String),
 		});
 		const list = await c.request('tools/list', meta);

@@ -217,3 +217,58 @@ describe('ScopePublisher: a backup is restored only when it grants what is wante
 		expect(parseScopeDocument(m.files.get(CONNECTOR_SCOPE_PATH)!)!.excludeFolders).toEqual(['Private']);
 	});
 });
+
+describe('saving back and confirmed packs in the scope', () => {
+	const on = { 'agent-index': true, 'agent-connectors': true, 'claude-import': true, 'ai-workspaces': true };
+	const folder = process.platform === 'win32' ? 'C:\\Drive\\From Claude' : '/Drive/From Claude';
+	const base = { claudeImportSourceFolder: folder, agentConnectorWriteBack: true };
+
+	it('is byte-identical to before while the switches are off, whatever the import settings are', async () => {
+		const plain = await buildScopeDocument(settings({}, on), 'T');
+		const withImport = await buildScopeDocument(settings({ claudeImportSourceFolder: folder }, on), 'T');
+		expect(plain.ok && withImport.ok && plain.value.revision === withImport.value.revision).toBe(true);
+		expect(JSON.stringify(plain.ok && plain.value)).not.toContain('writeBack');
+	});
+
+	it('publishes the save folder only while the switch, the feature and Import from Claude are all on', async () => {
+		const doc = await buildScopeDocument(settings(base, on), 'T');
+		expect(doc.ok && doc.value.writeBack).toEqual({ folder, confirm: true, maxBytes: 512 * 1024 });
+		for (const [over, flags] of [
+			[{ ...base, agentConnectorWriteBack: false }, on],
+			[base, { ...on, 'claude-import': false }],
+			[base, { ...on, 'agent-connectors': false }],
+			[{ ...base, claudeImportSourceFolder: '' }, on],
+			[{ ...base, claudeImportSourceFolder: 'relative/folder' }, on],
+		] as Array<[Record<string, unknown>, Record<string, boolean>]>) {
+			const d = await buildScopeDocument(settings(over, flags), 'T');
+			expect(d.ok && d.value.writeBack).toBeUndefined();
+		}
+	});
+
+	it('changes the revision when saving back is turned on, and carries the confirm choice and the size cap', async () => {
+		const off = await buildScopeDocument(settings({ claudeImportSourceFolder: folder }, on), 'T');
+		const onDoc = await buildScopeDocument(settings({ ...base, agentConnectorWriteBackConfirm: false, claudeImportMaxKB: 4096 }, on), 'T');
+		expect(off.ok && onDoc.ok && off.value.revision !== onDoc.value.revision).toBe(true);
+		expect(onDoc.ok && onDoc.value.writeBack).toEqual({ folder, confirm: false, maxBytes: 1024 * 1024 });
+	});
+
+	it('moves the pack policy under confirmedPacks when asked, never both keys, and round-trips through parse', async () => {
+		const plain = await buildScopeDocument(settings({}, on), 'T');
+		const asked = await buildScopeDocument(settings({ agentConnectorConfirmPacks: true }, on), 'T');
+		if (!plain.ok || !asked.ok) throw new Error('scope not built');
+		expect(plain.value.packs).toBeDefined();
+		expect(plain.value.confirmedPacks).toBeUndefined();
+		expect(asked.value.packs).toBeUndefined();
+		expect(asked.value.confirmedPacks).toEqual(plain.value.packs);
+		expect(parseScopeDocument(JSON.stringify(asked.value))).toEqual(asked.value);
+		expect(parseScopeDocument(JSON.stringify({ ...plain.value, confirmedPacks: plain.value.packs }))).toBeNull();
+	});
+
+	it('refuses to parse a malformed save folder', async () => {
+		const doc = await buildScopeDocument(settings(base, on), 'T');
+		if (!doc.ok) throw new Error('scope not built');
+		for (const writeBack of [{ ...doc.value.writeBack, folder: 'relative' }, { ...doc.value.writeBack, maxBytes: 0 }, { ...doc.value.writeBack, confirm: 'yes' }]) {
+			expect(parseScopeDocument(JSON.stringify({ ...doc.value, writeBack }))).toBeNull();
+		}
+	});
+});

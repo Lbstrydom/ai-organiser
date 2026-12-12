@@ -18,6 +18,7 @@ import { CONNECTOR_SCOPE_GENERATOR, CONNECTOR_SCOPE_PATH } from './connectorServ
 import { logger } from '../../utils/logger';
 import { normaliseShareFolders, sharePolicyRevision } from '../aiWorkspaces/aiShareScope';
 import { packFolderPath } from '../aiWorkspaces/packStore';
+import { claudeImportActive } from '../claudeImport/importGate';
 
 export { CONNECTOR_SCOPE_PATH, CONNECTOR_SCOPE_GENERATOR };
 
@@ -40,11 +41,23 @@ export interface ScopeDocument {
     requireOptIn?: true;
     /** Present while packs may be served: where they live and the share-policy revision they must have been made under */
     packs?: { folder: string; revision: string };
+    /**
+     * The same pack policy, published under a NEW key while the person asked to be questioned before a pack is served. An older connector
+     * ignores keys it does not know, so under this key it sees no pack policy and serves no pack. Never present together with `packs`.
+     * Rule for every future gate that restricts something already offered: move it under a new key, never add a field an old server would ignore.
+     */
+    confirmedPacks?: { folder: string; revision: string };
+    /**
+     * Saving back (default off): the connector may create NEW files in `folder` (outside the vault; the Import from Claude source folder) and
+     * nothing else. Present only while it is effective, so a scope made without it is byte-identical to what it always was.
+     */
+    writeBack?: { folder: string; confirm: boolean; maxBytes: number };
 }
 
 type ScopeSettings = Pick<AIOrganiserSettings,
     'featureFlags' | 'protectedFolders' | 'agentIndexOutputPath' | 'aiShareFolders' | 'aiShareRequireOptIn' | 'aiWorkspacePackFolder' | 'agentIndexIncludeFolders' | 'agentIndexExcludeFolders'
-    | 'agentIndexIncludeAliases' | 'agentIndexIncludeHeadings' | 'agentIndexFrontmatterKeys' | 'agentIndexExportUnresolvedLinks'>;
+    | 'agentIndexIncludeAliases' | 'agentIndexIncludeHeadings' | 'agentIndexFrontmatterKeys' | 'agentIndexExportUnresolvedLinks'
+    | 'agentConnectorWriteBack' | 'agentConnectorWriteBackConfirm' | 'agentConnectorConfirmPacks' | 'claudeImportSourceFolder' | 'claudeImportMaxKB'>;
 
 const sorted = (list: readonly string[]): string[] => [...new Set(list)].sort();
 
@@ -52,9 +65,31 @@ const sorted = (list: readonly string[]): string[] => [...new Set(list)].sort();
 async function revisionOf(body: Omit<ScopeDocument, 'revision' | 'generatedAt'>): Promise<string> {
     // The AI sharing fields join the hash only when present, so a scope without them keeps the revision it always had.
     const base: unknown[] = [body.disabled, body.includeFolders, body.excludeFolders, body.protectedFolders, body.indexPath];
-    if (body.shareFolders !== undefined || body.requireOptIn !== undefined || body.packs !== undefined) base.push([body.shareFolders ?? null, body.requireOptIn ?? false, body.packs ?? null]);
+    if (body.shareFolders !== undefined || body.requireOptIn !== undefined || body.packs !== undefined || body.confirmedPacks !== undefined) {
+        const sharing: unknown[] = [body.shareFolders ?? null, body.requireOptIn ?? false, body.packs ?? null];
+        if (body.confirmedPacks !== undefined) sharing.push(body.confirmedPacks);
+        base.push(sharing);
+    }
+    // Saving back joins the hash only while it is on.
+    if (body.writeBack !== undefined) base.push({ writeBack: body.writeBack });
     const canonical = JSON.stringify(base);
     return (await sha256Hex(new TextEncoder().encode(canonical).buffer)).slice(0, 16);
+}
+
+/** A drive letter, a POSIX root or a network share: the only absolute folders the connector accepts for saving. */
+const ABSOLUTE_FOLDER = /^(\/|[A-Za-z]:[\\/]|\\\\)/;
+const SAVE_BYTES_CEILING = 1024 * 1024;
+
+/** Saving back is effective only while its switch, the feature and Import from Claude (with its source folder) are all on. */
+export function writeBackPolicy(settings: ScopeSettings): ScopeDocument['writeBack'] | undefined {
+    if (settings.agentConnectorWriteBack !== true) return undefined;
+    if (!isFeatureEnabled(settings as never, 'agent-connectors') || !claudeImportActive(settings as never)) return undefined;
+    const folder = settings.claudeImportSourceFolder.trim();
+    if (folder === '' || folder.length > 1024 || !ABSOLUTE_FOLDER.test(folder)) return undefined;
+    // eslint-disable-next-line no-control-regex -- rejecting control characters is the point
+    if (/[\u0000-\u001f\u007f]/.test(folder)) return undefined;
+    const maxKb = Number.isFinite(settings.claudeImportMaxKB) && settings.claudeImportMaxKB > 0 ? settings.claudeImportMaxKB : 512;
+    return { folder, confirm: settings.agentConnectorWriteBackConfirm !== false, maxBytes: Math.min(Math.floor(maxKb) * 1024, SAVE_BYTES_CEILING) };
 }
 
 /** The document for the current settings. When the connector is not effectively on it is the tombstone. */
@@ -82,8 +117,15 @@ export async function buildScopeDocument(settings: ScopeSettings, now: string): 
             body.shareFolders = sorted(normaliseShareFolders(settings.aiShareFolders));
             if (optIn) body.requireOptIn = true;
             const folder = packFolderPath(settings.aiWorkspacePackFolder, settings.protectedFolders);
-            if (folder.ok) body.packs = { folder: folder.value, revision: await sharePolicyRevision(settings as never, folder.value) };
+            if (folder.ok) {
+                const policy = { folder: folder.value, revision: await sharePolicyRevision(settings as never, folder.value) };
+                // Asking first moves the policy under a key an older connector does not read (see ScopeDocument.confirmedPacks).
+                if (settings.agentConnectorConfirmPacks === true) body.confirmedPacks = policy;
+                else body.packs = policy;
+            }
         }
+        const writeBack = writeBackPolicy(settings);
+        if (writeBack) body.writeBack = writeBack;
     }
     return ok({ ...body, revision: await revisionOf(body), generatedAt: now });
 }
@@ -100,12 +142,19 @@ export function parseScopeDocument(text: string): ScopeDocument | null {
         if (d.requireOptIn !== undefined && d.requireOptIn !== true) return null;
         // Opting in without an allow-list is not a document we wrote.
         if (d.requireOptIn === true && d.shareFolders === undefined) return null;
-        if (d.packs !== undefined) {
-            const p = d.packs as Record<string, unknown> | null;
+        if (d.packs !== undefined && d.confirmedPacks !== undefined) return null;
+        for (const key of ['packs', 'confirmedPacks'] as const) {
+            if (d[key] === undefined) continue;
+            const p = d[key] as Record<string, unknown> | null;
             if (!p || typeof p !== 'object' || typeof p.folder !== 'string' || typeof p.revision !== 'string' || d.shareFolders === undefined) return null;
             // The same rule the server applies: a visible, non-empty folder.
             const folder = normalisePath(p.folder.trim());
             if (folder === '' || folder.split('/').some((seg) => seg.startsWith('.'))) return null;
+        }
+        if (d.writeBack !== undefined) {
+            const w = d.writeBack as Record<string, unknown> | null;
+            if (!w || typeof w !== 'object' || typeof w.folder !== 'string' || !ABSOLUTE_FOLDER.test(w.folder) || typeof w.confirm !== 'boolean') return null;
+            if (typeof w.maxBytes !== 'number' || !Number.isInteger(w.maxBytes) || w.maxBytes < 1 || w.maxBytes > SAVE_BYTES_CEILING) return null;
         }
         return d as unknown as ScopeDocument;
     } catch {
@@ -139,7 +188,9 @@ function sameScope(a: ScopeDocument, b: ScopeDocument): boolean {
     && sortedList(a.protectedFolders) === sortedList(b.protectedFolders)
     && (a.requireOptIn === true) === (b.requireOptIn === true)
     && JSON.stringify(a.shareFolders === undefined ? null : [...a.shareFolders].sort()) === JSON.stringify(b.shareFolders === undefined ? null : [...b.shareFolders].sort())
-    && JSON.stringify(a.packs ?? null) === JSON.stringify(b.packs ?? null);
+    && JSON.stringify(a.packs ?? null) === JSON.stringify(b.packs ?? null)
+    && JSON.stringify(a.confirmedPacks ?? null) === JSON.stringify(b.confirmedPacks ?? null)
+    && JSON.stringify(a.writeBack ?? null) === JSON.stringify(b.writeBack ?? null);
 }
 
 async function readOurs(adapter: PublishAdapter, path: string): Promise<Result<ScopeDocument | null>> {

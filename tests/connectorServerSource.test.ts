@@ -26,15 +26,28 @@ describe('what the server source contains', () => {
 		expect(source).not.toMatch(/\bimport\s+[\w{*]/);
 	});
 
-	it('has no way to write, change, run a program or reach the network', () => {
+	it('has no way to change, delete, run a program or reach the network, and writes only inside one marked region', () => {
+		// The one place the server writes: new files in the save folder. Everything else in the source is checked without it.
+		const begin = source.indexOf('// BEGIN mailbox-writer');
+		const end = source.indexOf('// END mailbox-writer');
+		expect(begin).toBeGreaterThan(0);
+		expect(source.indexOf('// BEGIN mailbox-writer', begin + 1)).toBe(-1);
+		expect(end).toBeGreaterThan(begin);
+		const region = source.slice(begin, end);
+		const outside = source.slice(0, begin) + source.slice(end);
+		// Inside the region: no chmod, copy, truncate, link, directory or network call, and a file is only created exclusively or removed by its staging name.
+		for (const token of ['writeFile(', 'appendFile', 'createWriteStream', 'rmdir', 'rmSync', 'fsp.rm(', 'fs.rm(', 'mkdir', 'copyFile', 'truncate', 'chmod', 'chown', 'utimes', 'symlink', 'fsp.link(', 'child_process', 'fetch(', 'spawn']) expect(region.includes(token), token).toBe(false);
+		expect([...region.matchAll(/fsp\.open\(([^)]*)\)/g)].map((m) => m[1].endsWith("'wx'"))).toEqual([true]);
+		expect([...region.matchAll(/fsp\.unlink\(([^)]*)\)/g)]).toHaveLength(1);
+		expect([...region.matchAll(/fsp\.rename\(([^)]*)\)/g)]).toHaveLength(1);
 		const forbidden = [
 			'writeFile', 'appendFile', 'createWriteStream', 'unlink', 'rmdir', 'rmSync', 'fsp.rm(', 'fs.rm(', 'rename', 'mkdir', 'copyFile', 'truncate', 'chmod', 'chown', 'utimes', 'symlink', 'link(',
 			'child_process', 'worker_threads', 'node:net', 'node:http', 'node:https', 'node:dgram', 'node:dns', 'node:tls', 'node:vm',
 			'fetch(', 'XMLHttpRequest', 'WebSocket', 'eval(', 'new Function', 'process.binding', 'process.dlopen', 'process.kill', 'spawn', 'exec(', 'setTimeout', 'setInterval',
 		];
-		for (const token of forbidden) expect(source.includes(token), token).toBe(false);
+		for (const token of forbidden) expect(outside.includes(token), token).toBe(false);
 		// The only mode a file is opened with is read.
-		const opens = [...source.matchAll(/fsp\.open\(([^)]*)\)/g)].map((m) => m[1]);
+		const opens = [...outside.matchAll(/fsp\.open\(([^)]*)\)/g)].map((m) => m[1]);
 		expect(opens.length).toBeGreaterThan(0);
 		for (const args of opens) expect(args.endsWith("'r'")).toBe(true);
 	});

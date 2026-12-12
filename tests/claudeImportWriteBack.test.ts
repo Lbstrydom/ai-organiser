@@ -1,0 +1,261 @@
+/**
+ * Saving back through the connector: the server run for real against a synthetic vault and a save folder outside it,
+ * plus the pure approval functions it exports. Nothing here touches a real vault, account or Drive folder.
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { CONNECTOR_SERVER_SOURCE } from '../src/services/agentConnectors/connectorServerSource';
+import { makeVault, ServerClient, type TestVault } from './helpers/connectorServerHarness';
+
+interface ServerExports {
+	signState(key: Buffer, payload: Record<string, unknown>): string;
+	verifyState(key: Buffer, token: unknown, now: number): { ok: boolean; reason?: string; payload?: Record<string, unknown> };
+	ApprovalBook: new (asked: number, total: number) => { reserve(n: string, exp: number, now: number): boolean; consume(n: string, now: number): boolean };
+	createInMailbox(folder: string, stem: string, bytes: Buffer, hooks?: Record<string, (...a: unknown[]) => unknown> | null): Promise<{ ok: boolean; name?: string; reason?: string }>;
+	validateMailbox(folder: string, vaultRoot: string): Promise<string>;
+	safeTitle(raw: unknown): string | null;
+	hasHandoffHeading(text: string): boolean;
+}
+
+let vault: TestVault;
+let mailbox: string;
+let server: ServerExports;
+let tmpBase: string;
+const clients: ServerClient[] = [];
+const open = (): ServerClient => { const c = new ServerClient(vault.serverFile, vault.root); clients.push(c); return c; };
+const CAPS = { 'io.modelcontextprotocol/clientCapabilities': { elicitation: { form: {} } } };
+const HAND = '# Session\n\n## Handoff\n- Decision: ship it\n';
+const files = (): string[] => fs.readdirSync(mailbox).sort();
+
+beforeAll(() => {
+	vault = makeVault();
+	vault.write('Notes/Garden.md', 'Garden');
+	vault.writeIndex([{ path: 'Notes/Garden.md' }]);
+	tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), 'aio-mailbox-'));
+	mailbox = path.join(tmpBase, 'From Claude');
+	fs.mkdirSync(mailbox);
+	const file = path.join(tmpBase, 'server.cjs');
+	fs.writeFileSync(file, CONNECTOR_SERVER_SOURCE);
+	server = createRequire(path.join(process.cwd(), 'package.json'))(file) as ServerExports;
+});
+
+afterAll(() => { for (const c of clients) c.kill(); vault.cleanup(); fs.rmSync(tmpBase, { recursive: true, force: true }); });
+
+const scopeWith = (writeBack: { confirm: boolean; maxBytes?: number; folder?: string } | undefined, revision = 'r'): void => {
+	vault.writeScope({ revision, ...(writeBack ? { writeBack: { folder: writeBack.folder ?? mailbox, confirm: writeBack.confirm, maxBytes: writeBack.maxBytes ?? 4096 } } : {}) });
+};
+
+describe('off: byte-identical to a read-only connector', () => {
+	it('lists no save tool and refuses a call to one', async () => {
+		scopeWith(undefined);
+		const c = open();
+		await c.initialize();
+		const list = await c.request('tools/list');
+		expect((list.result as { tools: Array<{ name: string }> }).tools.map((t) => t.name)).toEqual(['search_notes', 'read_note', 'list_folder']);
+		const call = await c.call('save_note', { title: 'x', text: 'y' });
+		expect(call.isError).toBe(true);
+		expect(files()).toEqual([]);
+	});
+});
+
+describe('on, without a question', () => {
+	it('lists both save tools and creates one new file with a random suffix, no staging file left', async () => {
+		scopeWith({ confirm: false });
+		const c = open();
+		await c.initialize();
+		const list = await c.request('tools/list');
+		expect((list.result as { tools: Array<{ name: string }> }).tools.map((t) => t.name)).toEqual(['search_notes', 'read_note', 'list_folder', 'hand_back', 'save_note']);
+		const saved = await c.call('save_note', { title: 'Plan: Q1/Q2?', text: 'Some text\n' });
+		expect(saved.isError).toBe(false);
+		const made = files();
+		expect(made).toHaveLength(1);
+		expect(made[0]).toMatch(/^Plan Q1 Q2 - \d{4}-\d{2}-\d{2} - [0-9a-f]{12}\.md$/);
+		expect(fs.readFileSync(path.join(mailbox, made[0]), 'utf8')).toBe('Some text\n');
+		fs.rmSync(path.join(mailbox, made[0]));
+	});
+
+	it('names a hand-back, and refuses one without a real Handoff heading', async () => {
+		scopeWith({ confirm: false });
+		const c = open();
+		await c.initialize();
+		const bad = await c.call('hand_back', { title: 'Notes', text: '```\n## Handoff\n```\n' });
+		expect(bad.isError).toBe(true);
+		expect(files()).toEqual([]);
+		const good = await c.call('hand_back', { title: 'Notes', text: HAND });
+		expect(good.isError).toBe(false);
+		expect(files()[0]).toMatch(/^Notes - \d{4}-\d{2}-\d{2} - hand-back - [0-9a-f]{12}\.md$/);
+		for (const f of files()) fs.rmSync(path.join(mailbox, f));
+	});
+
+	it('refuses an empty note, a bad title, an oversize note and wrong types, writing nothing', async () => {
+		scopeWith({ confirm: false, maxBytes: 64 });
+		const c = open();
+		await c.initialize();
+		for (const args of [{ title: 'x', text: '   ' }, { title: '..', text: 'a' }, { title: 'x', text: 'a'.repeat(65) }, { title: 3, text: 'a' }, { title: 'x', text: 'a\u0000b' }]) {
+			expect((await c.call('save_note', args as Record<string, unknown>)).isError).toBe(true);
+		}
+		expect(files()).toEqual([]);
+	});
+
+	it('refuses a save folder inside the vault or one that does not exist', async () => {
+		const inside = path.join(vault.root, 'Inbox');
+		fs.mkdirSync(inside, { recursive: true });
+		for (const folder of [inside, path.dirname(vault.root), path.join(tmpBase, 'missing')]) {
+			scopeWith({ confirm: false, folder });
+			const c = open();
+			await c.initialize();
+			expect((await c.call('save_note', { title: 'x', text: 'y' })).isError).toBe(true);
+		}
+		expect(fs.readdirSync(inside)).toEqual([]);
+		expect(files()).toEqual([]);
+	});
+
+	it('treats a relative save folder in the scope as an invalid scope, so every tool fails closed', async () => {
+		scopeWith({ confirm: false, folder: 'relative/folder' });
+		const c = open();
+		await c.initialize();
+		expect((await c.call('read_note', { path: 'Notes/Garden.md' })).isError).toBe(true);
+	});
+});
+
+describe('on, with a question (modern protocol only)', () => {
+	const args = { title: 'Weekly', text: 'Body\n' };
+
+	it('refuses on the older protocol and when the client cannot ask, writing nothing', async () => {
+		scopeWith({ confirm: true });
+		const legacy = open();
+		await legacy.initialize();
+		const a = await legacy.call('save_note', args);
+		expect(a.isError).toBe(true);
+		expect(a.text.join(' ')).toMatch(/turn off the confirmation/);
+		const modern = open();
+		const b = await modern.callWith('save_note', args);
+		expect((b.result as { isError?: boolean }).isError).toBe(true);
+		expect(files()).toEqual([]);
+	});
+
+	it('asks, then saves once on accept; a replayed approval and a different request are refused', async () => {
+		scopeWith({ confirm: true });
+		const c = open();
+		const first = await c.callWith('save_note', args, {}, CAPS);
+		const ask = first.result as { resultType: string; requestState: string; inputRequests: Record<string, unknown> };
+		expect(ask.resultType).toBe('input_required');
+		expect(Object.keys(ask.inputRequests)).toEqual(['confirm']);
+		expect(files()).toEqual([]);
+		const accept = { confirm: { action: 'accept', content: { confirm: true } } };
+		const other = await c.callWith('save_note', { title: 'Weekly', text: 'Different\n' }, { inputResponses: accept, requestState: ask.requestState }, CAPS);
+		expect((other.result as { isError?: boolean }).isError).toBe(true);
+		expect(files()).toEqual([]);
+		// The wrong-request attempt used no approval of its own, but a mismatch is checked before the nonce is spent.
+		const done = await c.callWith('save_note', args, { inputResponses: accept, requestState: ask.requestState }, CAPS);
+		expect((done.result as { isError?: boolean }).isError).toBe(false);
+		expect(files()).toHaveLength(1);
+		const replay = await c.callWith('save_note', args, { inputResponses: accept, requestState: ask.requestState }, CAPS);
+		expect((replay.result as { isError?: boolean }).isError).toBe(true);
+		expect(files()).toHaveLength(1);
+		for (const f of files()) fs.rmSync(path.join(mailbox, f));
+	});
+
+	it('saves nothing on decline, and a settings change in between voids the approval', async () => {
+		scopeWith({ confirm: true });
+		const c = open();
+		const ask = (await c.callWith('save_note', args, {}, CAPS)).result as { requestState: string };
+		const declined = await c.callWith('save_note', args, { inputResponses: { confirm: { action: 'decline' } }, requestState: ask.requestState }, CAPS);
+		expect((declined.result as { isError?: boolean }).isError).toBe(true);
+		const ask2 = (await c.callWith('save_note', args, {}, CAPS)).result as { requestState: string };
+		scopeWith({ confirm: true }, 'r2');
+		const changed = await c.callWith('save_note', args, { inputResponses: { confirm: { action: 'accept', content: { confirm: true } } }, requestState: ask2.requestState }, CAPS);
+		expect((changed.result as { isError?: boolean }).isError).toBe(true);
+		expect(files()).toEqual([]);
+	});
+
+	it('refuses a forged or garbled request state', async () => {
+		scopeWith({ confirm: true });
+		const c = open();
+		for (const requestState of ['', 'x.y', 'a'.repeat(5000), 'e30.e30']) {
+			const r = await c.callWith('save_note', args, { inputResponses: { confirm: { action: 'accept', content: { confirm: true } } }, requestState }, CAPS);
+			expect((r.result as { isError?: boolean }).isError).toBe(true);
+		}
+		expect(files()).toEqual([]);
+	});
+});
+
+describe('approval functions', () => {
+	const key = Buffer.alloc(32, 7);
+	const payload = { v: 1, nonce: 'n', exp: 1000, tool: 't' };
+
+	it('signs, verifies, and rejects tampering, another key and expiry', () => {
+		const token = server.signState(key, payload);
+		expect(server.verifyState(key, token, 500)).toMatchObject({ ok: true, payload });
+		expect(server.verifyState(key, token, 1001)).toEqual({ ok: false, reason: 'expired' });
+		expect(server.verifyState(Buffer.alloc(32, 8), token, 500).ok).toBe(false);
+		const [body, mac] = token.split('.');
+		const forged = Buffer.from(JSON.stringify({ ...payload, exp: 9999 })).toString('base64url');
+		expect(server.verifyState(key, `${forged}.${mac}`, 500).ok).toBe(false);
+		expect(server.verifyState(key, `${body}.${mac.slice(1)}`, 500).ok).toBe(false);
+		expect(server.verifyState(key, 42, 500).ok).toBe(false);
+	});
+
+	it('uses a nonce once, never evicts a live question and refuses when full', () => {
+		const book = new server.ApprovalBook(2, 3);
+		expect(book.reserve('a', 100, 0)).toBe(true);
+		expect(book.reserve('b', 100, 0)).toBe(true);
+		expect(book.reserve('c', 100, 0)).toBe(false);
+		expect(book.consume('a', 1)).toBe(true);
+		expect(book.consume('a', 1)).toBe(false);
+		expect(book.reserve('c', 100, 1)).toBe(true);
+		expect(book.consume('missing', 1)).toBe(false);
+		expect(book.consume('b', 101)).toBe(false);
+	});
+});
+
+describe('the writer', () => {
+	it('retries a name that is taken and never replaces an existing file', async () => {
+		const folder = await server.validateMailbox(mailbox, vault.root);
+		fs.writeFileSync(path.join(folder, 'Same - aaaaaaaaaaaa.md'), 'mine');
+		const picks = ['aaaaaaaaaaaa', 'bbbbbbbbbbbb'];
+		const made = await server.createInMailbox(folder, 'Same', Buffer.from('new'), { random: (n: unknown) => picks[n as number] });
+		expect(made).toEqual({ ok: true, name: 'Same - bbbbbbbbbbbb.md' });
+		expect(fs.readFileSync(path.join(folder, 'Same - aaaaaaaaaaaa.md'), 'utf8')).toBe('mine');
+		for (const f of files()) fs.rmSync(path.join(mailbox, f));
+	});
+
+	it('hides its staging file until the move, and removes it when the folder changed', async () => {
+		const folder = await server.validateMailbox(mailbox, vault.root);
+		let during: string[] = [];
+		const made = await server.createInMailbox(folder, 'Seen', Buffer.from('x'), { beforeRename: () => { during = files(); } });
+		expect(made.ok).toBe(true);
+		expect(during).toHaveLength(1);
+		expect(during[0]).toMatch(/^[.]aio-staging-[0-9a-f]{24}[.]md$/);
+		for (const f of files()) fs.rmSync(path.join(mailbox, f));
+		expect(await server.createInMailbox(folder, 'Gone', Buffer.from('x'), { random: () => 'cccccccccccc', beforeRename: () => { throw new Error('boom'); } })).toEqual({ ok: false, reason: 'publish' });
+		expect(files()).toEqual([]);
+	});
+
+	it('cleans a title down to a safe file name part, and reads a heading outside code only', () => {
+		expect(server.safeTitle('  a/b:c  ')).toBe('a b c');
+		expect(server.safeTitle('CON')).toBeNull();
+		expect(server.safeTitle('...')).toBeNull();
+		expect(server.hasHandoffHeading('## Handoff\n')).toBe(true);
+		expect(server.hasHandoffHeading('~~~\n## Handoff\n~~~\n')).toBe(false);
+		expect(server.hasHandoffHeading('### Handoff\n')).toBe(false);
+	});
+});
+
+describe('pack policy keys', () => {
+	it('rejects a document that carries both packs and confirmedPacks, and lists the pack tool for confirmedPacks', async () => {
+		const policy = { folder: 'Packs', revision: 'p' };
+		vault.writeScope({ shareFolders: ['Notes'], requireOptIn: true, packs: policy, confirmedPacks: policy });
+		const a = open();
+		await a.initialize();
+		expect((await a.call('read_note', { path: 'Notes/Garden.md' })).isError).toBe(true);
+		vault.writeScope({ shareFolders: ['Notes'], requireOptIn: true, confirmedPacks: policy });
+		const b = open();
+		await b.initialize();
+		const names = ((await b.request('tools/list')).result as { tools: Array<{ name: string }> }).tools.map((t) => t.name);
+		expect(names).toContain('get_workspace_pack');
+	});
+});
