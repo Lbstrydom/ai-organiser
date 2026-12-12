@@ -1,4 +1,5 @@
 import { App, Modal, setIcon } from 'obsidian';
+import { makeActivatable } from '../utils/activatable';
 import type { AIOrganiserSettings } from '../../core/settings';
 import type { ConversationSummary } from '../../utils/chatExportUtils';
 import type { ConversationPersistenceService } from '../../services/chat/conversationPersistenceService';
@@ -179,10 +180,7 @@ export class ChatResumePickerModal extends Modal {
         // Rename button — pencil icon, stops row click from firing
         const renameBtn = row.createSpan({ cls: 'ai-organiser-resume-row-rename', attr: { 'aria-label': this.t.resumeRename } });
         setIcon(renameBtn, 'pencil');
-        renameBtn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            this.handleInlineRename(conv, row, titleSpan);
-        });
+        makeActivatable(renameBtn, () => this.handleInlineRename(conv, row, titleSpan));
 
         row.addEventListener('click', () => {
             this.resolve({ action: 'resume', filePath: conv.filePath, projectId: conv.projectId });

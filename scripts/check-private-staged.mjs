@@ -57,9 +57,19 @@ const AZURE_HOST_RE = new RegExp(
 	`(?<![a-z0-9-])([a-z0-9][a-z0-9-]*)\\.(?:${AZURE_RESOURCE_DOMAINS.join('|').replaceAll('.', '\\.')})(?![a-z0-9-])`,
 	'gi',
 );
-/** A resource name written without its domain: owner, environment, then resource kind. */
-const AZURE_BARE_NAME_RE =
-	/(?<![a-z0-9-])(?:[a-z0-9]+-)+(?:dev|test|tst|qa|uat|stg|staging|prd|prod)-(?:apim|aif|aoai|openai|foundry|kv|rg)(?![a-z0-9])/i;
+const BARE_ENV = '(?:dev|test|tst|qa|uat|stg|staging|prd|prod)';
+/** A resource kind, with an optional instance number ("aoai01"). */
+const BARE_KIND = '(?:apim|aif|aoai|openai|foundry|kv|rg)\\d{0,3}';
+/** One or more owner words: "acme", "acme-corp". */
+const BARE_OWNER = '(?:[a-z0-9]+-)+';
+/**
+ * A resource name written without its domain, in any of the three common orders: owner-environment-kind,
+ * owner-kind-environment and kind-owner-environment. A kind may carry an instance number.
+ */
+const AZURE_BARE_NAME_RE = new RegExp(
+	`(?<![a-z0-9-])(?:${BARE_OWNER}${BARE_ENV}-${BARE_KIND}|${BARE_OWNER}${BARE_KIND}-${BARE_ENV}|${BARE_KIND}-${BARE_OWNER}${BARE_ENV})(?![a-z0-9])`,
+	'i',
+);
 
 /**
  * Find names of real Azure resources. This repo is public, so only placeholders may appear.

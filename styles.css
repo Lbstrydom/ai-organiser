@@ -2260,7 +2260,8 @@
 }
 .ai-organiser-resume-conv-row:hover { background: var(--background-modifier-hover); }
 .ai-organiser-resume-row-rename {
-    display: none;
+    display: inline-flex;
+    opacity: 0;
     align-items: center;
     margin-left: auto;
     padding: 2px 4px;
@@ -2269,7 +2270,9 @@
     color: var(--text-muted);
     flex-shrink: 0;
 }
-.ai-organiser-resume-conv-row:hover .ai-organiser-resume-row-rename { display: inline-flex; }
+.ai-organiser-resume-conv-row:hover .ai-organiser-resume-row-rename,
+.ai-organiser-resume-conv-row:focus-within .ai-organiser-resume-row-rename,
+.ai-organiser-resume-row-rename:focus-visible { opacity: 1; }
 .ai-organiser-resume-row-rename:hover { color: var(--text-normal); background: var(--background-modifier-hover); }
 .ai-organiser-resume-row-rename svg { width: 12px; height: 12px; }
 
@@ -4326,7 +4329,8 @@
 }
 
 /* Neutralize global h1 margin/border inside collapsibles */
-.ai-organiser-settings-section-content h1 {
+.ai-organiser-settings-section-content h1,
+.ai-organiser-settings .ai-organiser-settings-section-content h1 {
     margin-top: 0 !important;
     padding-top: 0 !important;
     border-top: none !important;
@@ -4474,6 +4478,7 @@
 /* Setting row layout - label left, controls right */
 .ai-organiser-modal-content .ai-organiser-suggestion-item .setting-item {
     display: flex !important;
+    flex-wrap: wrap !important;
     flex-direction: row !important;
     align-items: center !important;
     border: none !important;
@@ -4483,8 +4488,8 @@
 
 /* Label area with name and current value */
 .ai-organiser-modal-content .ai-organiser-suggestion-item .setting-item-info {
-    flex: 0 0 140px;
-    min-width: 140px;
+    flex: 0 1 140px;
+    min-width: 0;
 }
 
 .ai-organiser-modal-content .ai-organiser-suggestion-item .setting-item-name {
@@ -4514,8 +4519,8 @@
 }
 
 .ai-organiser-modal-content .ai-organiser-suggestion-item .setting-item-control > input[type="text"] {
-    flex: 1 !important;
-    min-width: 200px !important;
+    flex: 1 1 0 !important;
+    min-width: min(200px, 100%) !important;
     max-width: 320px !important;
     margin: 0 !important;
 }
@@ -7597,7 +7602,6 @@
     bottom: 0;
     left: 0;
     width: 8px;
-    transform: translateX(-50%);
     cursor: col-resize;
     z-index: 2;
     background: transparent;
@@ -8577,7 +8581,7 @@
  * TranscribeOnlyModal (plan F3)
  * ============================================================================ */
 .ai-organiser-transcribe-only-modal {
-    min-width: 480px;
+    min-width: min(480px, 100%);
 }
 
 .ai-organiser-transcribe-only-header {
@@ -8892,14 +8896,20 @@
 /* ── Reduced Motion ── */
 @media (prefers-reduced-motion: reduce) {
     .ai-organiser-busy-indicator.ai-organiser-busy-active,
+    .ai-organiser-minutes-generating-spinner,
     .ai-organiser-progress-dots,
     .ai-organiser-audio-recorder-recording .ai-organiser-audio-recorder-timer,
     .ai-organiser-pres-build-status-text {
         animation: none;
     }
-    .ai-organiser-chat-budget-extend {
+    .ai-organiser-chat-budget-extend,
+    .ai-organiser-pres-narrow > .ai-organiser-pres-rail {
         transition: none;
     }
+    .ai-organiser-busy-indicator::before,
+    .ai-organiser-spinner::after,
+    .ai-organiser-connection-test-status.testing::after,
+    .ai-organiser-minutes-generating-spinner::before,
     .ai-organiser-spinner,
     .ai-organiser-testing-spinner,
     .ai-organiser-related-notes-refresh-btn.loading,
@@ -9152,7 +9162,7 @@
 }
 
 .ai-organiser-audio-player-modal {
-    min-width: 480px;
+    min-width: min(480px, 100%);
 }
 .ai-organiser-audio-player-filename {
     color: var(--text-muted);
