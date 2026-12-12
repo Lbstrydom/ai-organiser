@@ -792,6 +792,11 @@ describe('per-deployment RPM seeds judge presence on trimmed names', () => {
         expect(r.azurePerDeploymentRpm['speech-tts']).toBe(7);
         expect(r.azurePerDeploymentRpm['gpt-6.2-sol']).toBe(9);
     });
+    it('keeps a deployment named like an object property', () => {
+        const r = migrateOldSettings({ ...azure, azurePerDeploymentRpm: { constructor: 5, toString: 6 } })! as any;
+        expect(r.azurePerDeploymentRpm.constructor).toBe(5);
+        expect(r.azurePerDeploymentRpm.toString).toBe(6);
+    });
     it('keeps the first spelling when two spellings name one deployment', () => {
         const r = migrateOldSettings({ ...azure, azurePerDeploymentRpm: { 'claude-opus-5-5': 3, ' claude-opus-5-5': 99 } })! as any;
         expect(r.azurePerDeploymentRpm['claude-opus-5-5']).toBe(3);

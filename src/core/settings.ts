@@ -1534,7 +1534,7 @@ export function canonicalRpmMap(raw: unknown): Record<string, number> {
         for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
             const name = String(k).trim();
             const n = Math.floor(Number(v));
-            if (name && Number.isFinite(n) && n >= 1 && !(name in clean)) clean[name] = n;
+            if (name && Number.isFinite(n) && n >= 1 && !Object.prototype.hasOwnProperty.call(clean, name)) clean[name] = n;
         }
     }
     return clean;
