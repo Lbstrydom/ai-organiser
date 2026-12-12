@@ -15,7 +15,7 @@ import { truncateAtBoundary, getMaxContentCharsForModel } from '../tokenLimits';
 import { buildTriagePrompt, insertContentIntoTriagePrompt } from '../prompts/triagePrompts';
 import { buildDailyBriefPrompt, insertBriefContent, type BriefSource } from '../prompts/newsletterPrompts';
 import { updatePluginData } from '../../core/pluginDataStore';
-import { isReadSignalEnabled, isStoryMemoryEnabled } from './newsletterMemoryPolicy';
+import { isReadSignalEnabled, isStoryMemoryEnabled, memoryOrRegion } from './newsletterMemoryPolicy';
 import { isRegionRelevant } from './homeRegionAliases';
 import {
     loadLedger,
@@ -53,13 +53,6 @@ import { getLanguageNameForPrompt } from '../languages';
 
 const TRIAGE_MAX_CHARS = 6000;
 const MAX_SEEN_IDS = 500;
-/** Normalise the home-region setting: blank or whitespace means "not configured",
- *  which the prompt builders treat as byte-identical to the pre-feature prompt. */
-function memoryOrRegion(region: string | undefined): string | undefined {
-    const trimmed = (region ?? '').trim();
-    return trimmed.length > 0 ? trimmed : undefined;
-}
-
 export const SEEN_DATA_KEY = 'newsletter-seen-ids';
 export const LAST_FETCH_DATA_KEY = 'newsletter-last-auto-fetch';
 

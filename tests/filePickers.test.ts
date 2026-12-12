@@ -17,17 +17,10 @@ vi.mock('obsidian', async () => {
 
 import { App, FuzzySuggestModal, TFile } from 'obsidian';
 import { tryNativeFilePicker, openVaultFilePicker, isNativeFilePickerAvailable } from '../src/ui/utils/filePickers';
+import { setRequireImpl } from './helpers/testUtils';
 
 interface MockRemoteDialog {
     showOpenDialog: ReturnType<typeof vi.fn>;
-}
-
-function setRequireImpl(impl: ((mod: string) => unknown) | null): void {
-    if (impl === null) {
-        delete (globalThis as { require?: unknown }).require;
-    } else {
-        (globalThis as { require?: (mod: string) => unknown }).require = impl;
-    }
 }
 
 function makeRemote(dialog: MockRemoteDialog): (mod: string) => unknown {

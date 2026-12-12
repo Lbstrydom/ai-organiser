@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { createHash } from 'node:crypto';
 import { CONNECTOR_SERVER_SOURCE } from '../src/services/agentConnectors/connectorServerSource';
 import { makeVault, ServerClient, type TestVault } from './helpers/connectorServerHarness';
 
@@ -18,6 +19,7 @@ interface ServerExports {
 	validateMailbox(folder: string, vaultRoot: string): Promise<string>;
 	safeTitle(raw: unknown): string | null;
 	hasHandoffHeading(text: string): boolean;
+	cleanupStaging(folder: string, deadline: number): Promise<void>;
 }
 
 let vault: TestVault;
@@ -303,5 +305,136 @@ describe('the writer under a race', () => {
 		fs.rmSync(decoy, { recursive: true, force: true });
 		fs.rmSync(`${decoy}-moved`, { recursive: true, force: true });
 		fs.rmSync(elsewhere, { recursive: true, force: true });
+	});
+});
+
+describe('stale staging after an interrupted publish', () => {
+	it('removes an old staging name that is still linked to a published file, and keeps the published file', async () => {
+		const staging = path.join(mailbox, '.aio-staging-aaaaaaaaaaaaaaaaaaaaaaaa.md');
+		const published = path.join(mailbox, 'Kept - bbbbbbbbbbbb.md');
+		fs.writeFileSync(staging, 'data');
+		fs.linkSync(staging, published);
+		const old = new Date(Date.now() - 48 * 3600 * 1000);
+		fs.utimesSync(staging, old, old);
+		await server.cleanupStaging(mailbox, Date.now() + 5000);
+		expect(fs.existsSync(staging)).toBe(false);
+		expect(fs.readFileSync(published, 'utf8')).toBe('data');
+		fs.rmSync(published);
+	});
+});
+
+describe('asking before a pack, and an older connector', () => {
+	const ID = '11111111-1111-4111-8111-111111111111';
+	const policy = { folder: 'Packs', revision: 'p' };
+	it('lists the pack tool under confirmedPacks, asks nothing about a pack that does not exist, and refuses a legacy client', async () => {
+		vault.writeScope({ shareFolders: ['Notes'], requireOptIn: true, confirmedPacks: policy });
+		const modern = open();
+		await modern.initialize();
+		const none = (await modern.callWith('get_workspace_pack', { id: ID }, {}, CAPS)).result as { resultType?: string; isError?: boolean };
+		expect(none.resultType).toBe('complete');
+		expect(none.isError).toBe(true);
+		const legacy = open();
+		await legacy.initialize();
+		expect((await legacy.call('get_workspace_pack', { id: ID })).isError).toBe(true);
+	});
+	it('the pinned v1 server (before this change) serves no pack when the policy is under confirmedPacks', async () => {
+		vault.writeScope({ shareFolders: ['Notes'], requireOptIn: true, confirmedPacks: policy });
+		const old = new ServerClient(path.join(process.cwd(), 'tests', 'fixtures', 'connector-server-v1.cjs'), vault.root);
+		clients.push(old);
+		await old.initialize();
+		const names = ((await old.request('tools/list')).result as { tools: Array<{ name: string }> }).tools.map((x) => x.name);
+		expect(names).not.toContain('get_workspace_pack');
+		expect((await old.call('get_workspace_pack', { id: ID })).isError).toBe(true);
+	});
+});
+
+describe('a real pack under confirmedPacks', () => {
+	const ID = '22222222-2222-4222-8222-222222222222';
+	const PACK = 'pack-20260101-000000-abcdef012345';
+	const SECRET = 'PACK-BODY-ONLY-AFTER-A-YES';
+	const accept = { confirm: { action: 'accept', content: { confirm: true } } };
+	const asked = (r: { [k: string]: unknown }) => (r.result as { resultType?: string; requestState?: string });
+	const makePack = (): void => {
+		const body = `# Context pack\n${SECRET}\n`;
+		vault.write(`Packs/${ID}/${PACK}.md`, body);
+		vault.write(`Packs/${ID}/latest.json`, JSON.stringify({ packId: PACK, digest: createHash('sha256').update(body, 'utf8').digest('hex'), path: `Packs/${ID}/${PACK}.md`, sharePolicyRevision: 'p', sources: [{ path: 'Notes/Garden.md' }] }));
+		vault.writeScope({ shareFolders: ['Notes'], confirmedPacks: { folder: 'Packs', revision: 'p' } });
+	};
+
+	it('serves nothing before a yes, serves after a yes, and serves nothing after a no or without an answer', async () => {
+		makePack();
+		const c = open();
+		await c.initialize();
+		// Before any answer: a question, and the pack text appears nowhere in the reply.
+		const first = await c.callWith('get_workspace_pack', { id: ID }, {}, CAPS);
+		expect(asked(first).resultType).toBe('input_required');
+		expect(JSON.stringify(first)).not.toContain(SECRET);
+		// Asking again with no answer (a timeout, or a client that never replied) is still only a question.
+		const again = await c.callWith('get_workspace_pack', { id: ID }, {}, CAPS);
+		expect(asked(again).resultType).toBe('input_required');
+		expect(JSON.stringify(again)).not.toContain(SECRET);
+		// A no serves nothing.
+		const no = await c.callWith('get_workspace_pack', { id: ID }, { inputResponses: { confirm: { action: 'decline' } }, requestState: asked(first).requestState }, CAPS);
+		expect(JSON.stringify(no)).not.toContain(SECRET);
+		// An answer carrying a state the server did not issue serves nothing.
+		const forged = await c.callWith('get_workspace_pack', { id: ID }, { inputResponses: accept, requestState: 'not-a-state' }, CAPS);
+		expect(JSON.stringify(forged)).not.toContain(SECRET);
+		// A yes to a fresh question serves the pack; the same yes cannot be used twice.
+		const fresh = asked(await c.callWith('get_workspace_pack', { id: ID }, {}, CAPS));
+		const yes = await c.callWith('get_workspace_pack', { id: ID }, { inputResponses: accept, requestState: fresh.requestState }, CAPS);
+		expect(JSON.stringify(yes)).toContain(SECRET);
+		const replay = await c.callWith('get_workspace_pack', { id: ID }, { inputResponses: accept, requestState: fresh.requestState }, CAPS);
+		expect(JSON.stringify(replay)).not.toContain(SECRET);
+	});
+
+	it('serves nothing when the pack changes between the question and the yes', async () => {
+		makePack();
+		const c = open();
+		await c.initialize();
+		const q = asked(await c.callWith('get_workspace_pack', { id: ID }, {}, CAPS));
+		const changed = '# Context pack\nCHANGED-AFTER-THE-QUESTION\n';
+		vault.write(`Packs/${ID}/${PACK}.md`, changed);
+		vault.write(`Packs/${ID}/latest.json`, JSON.stringify({ packId: PACK, digest: createHash('sha256').update(changed, 'utf8').digest('hex'), path: `Packs/${ID}/${PACK}.md`, sharePolicyRevision: 'p', sources: [{ path: 'Notes/Garden.md' }] }));
+		const yes = await c.callWith('get_workspace_pack', { id: ID }, { inputResponses: accept, requestState: q.requestState }, CAPS);
+		expect(JSON.stringify(yes)).not.toContain('CHANGED-AFTER-THE-QUESTION');
+	});
+
+	it('a legacy client, which cannot be asked, is never served the pack', async () => {
+		makePack();
+		const c = open();
+		await c.initialize();
+		const r = await c.call('get_workspace_pack', { id: ID });
+		expect(r.isError).toBe(true);
+		expect(JSON.stringify(r)).not.toContain(SECRET);
+	});
+});
+
+describe('title length at the tool', () => {
+	it('refuses an over-long title instead of sanitising all of it', async () => {
+		scopeWith({ confirm: false });
+		const c = open();
+		await c.initialize();
+		const r = await c.call('save_note', { title: 'x'.repeat(5000), text: 'y' });
+		expect(r.isError).toBe(true);
+		expect(files()).toEqual([]);
+	});
+});
+
+describe('file names and fences', () => {
+	it('refuses a Windows device name even with an extension, and keeps a longer fence open until a matching close', () => {
+		expect(server.safeTitle('CON.notes')).toBeNull();
+		expect(server.safeTitle('nul')).toBeNull();
+		expect(server.safeTitle('Console')).toBe('Console');
+		const T = String.fromCharCode(96);
+		expect(server.hasHandoffHeading(`${T.repeat(4)}\n${T.repeat(3)}\n## Handoff\n${T.repeat(4)}\n`)).toBe(false);
+		expect(server.hasHandoffHeading(`${T.repeat(3)}\ncode\n${T.repeat(3)}\n## Handoff\n`)).toBe(true);
+	});
+});
+
+describe('file name length', () => {
+	it('keeps a title of wide characters within a safe file name once the date and random part are added', () => {
+		const title = server.safeTitle('漢'.repeat(100)) as string;
+		expect(Buffer.byteLength(title, 'utf8')).toBeLessThanOrEqual(120);
+		expect(Buffer.byteLength(`${title} - 2026-12-12 - hand-back - abcdef012345.md`, 'utf8')).toBeLessThan(255);
 	});
 });

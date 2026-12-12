@@ -33,6 +33,7 @@ import { GeminiTtsEngine, type TtsEngine } from '../tts/ttsEngine';
 import { NARRATION_PROVIDERS } from '../tts/ttsProviderRegistry';
 import { retryWithBackoff, DEFAULT_TTS_RETRY } from '../tts/ttsRetry';
 import { logger } from '../../utils/logger';
+import { errorMessage } from '../../utils/typeGuards';
 
 const GEMINI_SOURCE_RATE = 24000;
 const MP3_SAMPLE_RATE = 16000;
@@ -116,7 +117,7 @@ export async function generateAudioPodcast(
         );
         await pruneStaleAudioFiles(app, outputFolder, dateStr, shortFp);
     } catch (err) {
-        return { success: false, error: describeError(err) };
+        return { success: false, error: errorMessage(err) };
     }
 
     return { success: true, filePath };
@@ -168,7 +169,7 @@ export async function synthesizeScriptToMp3(
                 DEFAULT_TTS_RETRY,
                 signal,
                 (attempt, delayMs, err) => {
-                    logger.warn('Newsletter', `TTS chunk ${i + 1}/${chunks.length} attempt ${attempt} failed (${describeError(err)}); retrying in ${delayMs}ms`);
+                    logger.warn('Newsletter', `TTS chunk ${i + 1}/${chunks.length} attempt ${attempt} failed (${errorMessage(err)}); retrying in ${delayMs}ms`);
                     onRetry?.(attempt + 1, DEFAULT_TTS_RETRY.maxAttempts);
                 },
             );
@@ -181,7 +182,7 @@ export async function synthesizeScriptToMp3(
             onProgress?.(i + 1, chunks.length);
         }
     } catch (err) {
-        return { ok: false, error: describeError(err) };
+        return { ok: false, error: errorMessage(err) };
     }
 
     // Finalize encode — guarded so writer.finish() throws surface as
@@ -189,7 +190,7 @@ export async function synthesizeScriptToMp3(
     try {
         return { ok: true, bytes: writer.finish(), durationSec: totalSamples / MP3_SAMPLE_RATE };
     } catch (err) {
-        return { ok: false, error: `MP3 encode failed: ${describeError(err)}` };
+        return { ok: false, error: `MP3 encode failed: ${errorMessage(err)}` };
     }
 }
 
@@ -263,7 +264,7 @@ export async function generateEpisodeAudio(app: App, script: string, opts: Episo
         await app.vault.createBinary(path, buffer);
         return { success: true, filePath: path, bytes: buffer.byteLength, durationSec: synthesised.durationSec, sha256 };
     } catch (err) {
-        return { success: false, error: describeError(err) };
+        return { success: false, error: errorMessage(err) };
     }
 }
 
@@ -295,10 +296,6 @@ export function splitScriptForTts(script: string): string[] {
 }
 
 // ── Utilities ────────────────────────────────────────────────────────────────
-
-function describeError(err: unknown): string {
-    return err instanceof Error ? err.message : String(err);
-}
 
 /**
  * Remove WAV files for the same date that have a different fingerprint suffix.

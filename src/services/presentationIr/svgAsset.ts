@@ -34,7 +34,7 @@ export function assertHexColor(c: string): string {
 }
 
 /** UTF-8-safe base64 (matches the existing irToPptx pattern). */
-function base64(s: string): string {
+export function base64(s: string): string {
     if (typeof Buffer !== 'undefined') return Buffer.from(s, 'utf-8').toString('base64');
     const bytes = new TextEncoder().encode(s);
     let bin = '';

@@ -15,6 +15,7 @@ import {
     emptyJournal,
 } from './captureTypes';
 import { isHeld, isTerminal } from './captureStateMachine';
+import { isRecord } from '../../utils/typeGuards';
 
 /** Tombstones are compact (no text), but they still must not grow without bound. */
 export const MAX_TOMBSTONES = 2000;
@@ -253,8 +254,6 @@ export type JournalDecode =
     | { status: 'corrupt'; reason: string };
 
 const ENTRY_STATES = new Set<string>(['new', 'waiting_for_stable', 'ready', 'processing', 'awaiting_review', 'accept_pending_write', 'accepted', 'organised', 'failed', 'skipped', 'skipped_by_user']);
-const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
-
 /**
  * Read the persisted journal. FAILS CLOSED: nothing stored is a fresh start, but anything stored that cannot be fully
  * understood is `corrupt`, never silently turned into an empty journal. An empty journal forgets which captures were

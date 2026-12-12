@@ -13,6 +13,7 @@
  * approve is held, never replaced by another list.
  */
 import type { SweepItemKind } from '../prompts/sweepPrompts';
+import { isRecord } from '../../utils/typeGuards';
 
 export type Destination =
     | { type: 'list'; listId: string }
@@ -38,8 +39,6 @@ export const MAX_TASKS_LISTS = 8;
 export const MAX_ROUTING_RULES = 24;
 
 const KINDS: readonly SweepItemKind[] = ['next_action', 'waiting_for', 'project', 'someday_maybe'];
-
-const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /** Coerce stored data: empty and duplicate ids and anything beyond the cap are dropped, `needsDate` becomes a boolean. */
 export function normaliseTasksLists(raw: unknown): TasksListConfig[] {

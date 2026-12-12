@@ -15,10 +15,9 @@ import { EmbeddingCooldown } from '../src/services/embeddings/embeddingCooldown'
 import { ok } from '../src/core/result';
 import { createTFile } from './mocks/obsidian';
 import { fakeAdapter, fakeStore } from './helpers/visualFakes';
+import { flush } from './helpers/testUtils';
 
 const IDENTITY = { modelId: 'embed-v-4-0', backend: 'azure-cohere-v4' as const, dim: 4 };
-const flush = () => new Promise((r) => setTimeout(r, 0));
-
 describe('C23 — enable backfill', () => {
     it('a pre-existing linked PDF becomes retrievable with no edit event', async () => {
         const adapter = fakeAdapter();

@@ -883,9 +883,9 @@ export const DEFAULT_AZURE_DEPLOYMENT_RPM: Record<string, number> = {
     // opts into fast triage later. Older sonnet-4-6/opus-4-7 pins are kept
     // alongside the current sonnet-5/opus-5 ones — a tenant's deployment may
     // still be named after either generation (deployment names are user-chosen).
-    // ~4,968 RPM: the portal shows 4,968,000 TPM for this deployment, and the 1 RPM per
-    // 1K TPM ratio matches claude-opus-5-5 (250K TPM / 250 RPM).
-    'claude-sonnet-5-5': 4968,
+    // 250 RPM: the same conservative figure as claude-opus-5-5. A deployment's real request quota is
+    // resource configuration, never derived from a TPM allocation; a tenant with more edits this row.
+    'claude-sonnet-5-5': 250,
     'claude-opus-5-5': 250,
     'claude-sonnet-5': 200,
     'claude-opus-5': 100,
@@ -1534,6 +1534,19 @@ export function getSketchOutputFullPath(settings: AIOrganiserSettings): string {
 
 export function getResearchOutputFullPath(settings: AIOrganiserSettings): string {
     return resolveOutputPath(settings, settings.researchOutputFolder, 'Research');
+}
+
+/** The per-deployment RPM map in its canonical form: trimmed names, finite positive whole numbers; the first spelling of a name wins. */
+export function canonicalRpmMap(raw: unknown): Record<string, number> {
+    const clean: Record<string, number> = {};
+    if (raw && typeof raw === 'object') {
+        for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+            const name = String(k).trim();
+            const n = Math.floor(Number(v));
+            if (name && Number.isFinite(n) && n >= 1 && !Object.prototype.hasOwnProperty.call(clean, name)) clean[name] = n;
+        }
+    }
+    return clean;
 }
 
 /**
@@ -2365,6 +2378,10 @@ function migrateAzureSettings(s: Record<string, unknown>): void {
     // re-fires once to self-heal them. Default-FALSE guard (see DEFAULT_SETTINGS) so it
     // can never persist true-without-seed via the merge. Azure-gated; never re-seeds
     // after a user deliberately clears the map; never clobbers a non-empty map.
+    // Canonicalise the map FIRST (trimmed names, finite positive whole numbers; for two spellings of one name the
+    // first entry wins), so every only-if-absent seed below judges presence on the same names the final map uses.
+    // A padded user key such as " claude-sonnet-5-5 " is then a present row, never overwritten by a seeded default.
+    if (s.azurePerDeploymentRpm && typeof s.azurePerDeploymentRpm === 'object') s.azurePerDeploymentRpm = canonicalRpmMap(s.azurePerDeploymentRpm);
     if (isAzureUserForV3 && s.azureDeploymentRpmSeededV1 !== true) {
         const rpm = s.azurePerDeploymentRpm;
         const isEmpty = !rpm || typeof rpm !== 'object' || Object.keys(rpm).length === 0;
@@ -2419,18 +2436,7 @@ function migrateAzureSettings(s: Record<string, unknown>): void {
     s.azureMaxConcurrentRequests = clampInt(s.azureMaxConcurrentRequests, 4, 1, 10);
     s.azureMaxRpm = clampInt(s.azureMaxRpm, 60, 1, 600);
     // Per-deployment RPM map: keep only string→finite-positive-int entries (drop blanks/garbage).
-    {
-        const raw = s.azurePerDeploymentRpm;
-        const clean: Record<string, number> = {};
-        if (raw && typeof raw === 'object') {
-            for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
-                const name = String(k).trim();
-                const n = Math.floor(Number(v));
-                if (name && Number.isFinite(n) && n >= 1) clean[name] = n;
-            }
-        }
-        s.azurePerDeploymentRpm = clean;
-    }
+    s.azurePerDeploymentRpm = canonicalRpmMap(s.azurePerDeploymentRpm);
     // Azure fast-model deployment names: optional trimmed strings per surface.
     {
         const raw = (s.azureFastModel ?? {}) as Record<string, unknown>;

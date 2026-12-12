@@ -19,8 +19,8 @@ import { findSection, renderSection } from '../src/services/inboxSweep/sweepRepo
 import { sha256Hex } from '../src/services/attachmentDuplicateService';
 import { en } from '../src/i18n/en';
 import { TFile } from './mocks/obsidian';
+import { id } from './helpers/testUtils';
 
-const id = (n: number): string => `aio-${n.toString(16).padStart(8, '0')}-0000-4000-8000-000000000000`;
 const hash = (t: string): Promise<string> => sha256Hex(new TextEncoder().encode(t).buffer);
 
 function makePlugin(over: Record<string, unknown> = {}, notes: Record<string, string> = {}) {

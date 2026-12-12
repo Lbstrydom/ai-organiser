@@ -4,6 +4,7 @@
  * write is idempotent at its own boundary, so a crash resumes by checking receipts, never by repeating an applied item. Pure.
  */
 import { isAioId } from '../projects/projectIndex';
+import { isRecord } from '../../utils/typeGuards';
 
 export type ItemState = 'pending' | 'applying' | 'applied' | 'declined' | 'failed';
 const STATES: readonly ItemState[] = ['pending', 'applying', 'applied', 'declined', 'failed'];
@@ -27,7 +28,6 @@ export interface HandbackRecord {
 
 export const MAX_HANDBACK_RECORDS = 100;
 
-const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const SECTIONS = ['decisions', 'actions', 'deliverables', 'questions'] as const;
 
 export function normaliseHandbacks(raw: unknown): Record<string, HandbackRecord> {

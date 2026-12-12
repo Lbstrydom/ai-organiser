@@ -32,6 +32,7 @@ import {
     hasOnlyAllowedUrlTokens,
     extractCssUrls,
 } from '../../utils/presentationSanitizePolicy';
+import { isElement } from '../../utils/typeGuards';
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
@@ -87,10 +88,6 @@ interface AttrHookEvent { attrName: string; attrValue: string; keepAttr: boolean
 type Purifier = ReturnType<typeof DOMPurify>;
 let purifier: Purifier | null = null;
 let purifierWin: unknown = null;
-
-function isElement(node: Node): node is Element {
-    return node.nodeType === 1;
-}
 
 // Cached CSSOM scratch element per window (L2 — avoid one alloc per style attr).
 let scratchStyleEl: HTMLElement | null = null;

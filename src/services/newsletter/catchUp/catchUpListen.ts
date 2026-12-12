@@ -25,6 +25,7 @@ import { ackEpisodes } from './catchUpDraft';
 import { episodeFolderPath, findEpisodeByOpId, isInsideOutputRoot, loadEpisodes } from './catchUpEpisode';
 import type { EpisodeMeta } from './catchUpTypes';
 import { getNewsletterOutputFullPath } from '../../../core/settings';
+import { safeDecodeURIComponent } from '../../../utils/typeGuards';
 
 const CATCHUP_AUDIO_RE = /^catchup-.+\.mp3$/i;
 
@@ -34,13 +35,9 @@ export interface CatchUpAudioResolution {
     audioBasename: string;
 }
 
-function safeDecode(value: string): string {
-    try { return decodeURIComponent(value); } catch { return value; }
-}
-
 function canonicalise(path: string): string {
     // Strip query/fragment BEFORE decoding (a legitimately encoded %3F must not become a real ?).
-    return safeDecode(path.replace(/[?#].*$/, '')).replaceAll('\\', '/').replaceAll(/\/{2,}/g, '/').replace(/^\//, '').trim();
+    return safeDecodeURIComponent(path.replace(/[?#].*$/, '')).replaceAll('\\', '/').replaceAll(/\/{2,}/g, '/').replace(/^\//, '').trim();
 }
 
 /**

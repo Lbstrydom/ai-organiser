@@ -6,6 +6,7 @@
 import { isAioId } from '../projects/projectIndex';
 import { normalisePath } from '../../core/protectedPaths';
 import { isSafeFileName } from '../offload/localMount';
+import { isRecord } from '../../utils/typeGuards';
 
 export type ChatApp = 'claude' | 'chatgpt';
 
@@ -130,8 +131,6 @@ export function normaliseRevocations(raw: unknown): PendingRevocation[] {
 export const MAX_CHATS = 6;
 export const MAX_CONTEXT_SOURCES = 30;
 export const MAX_PACKS_KEPT = 5;
-
-const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /** A chat URL is accepted only for the two apps, over https, on their own host. */
 export function validateChatUrl(app: ChatApp, raw: string): string | null {

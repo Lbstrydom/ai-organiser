@@ -4,9 +4,9 @@ import { ok as okResult, err as errResult } from '../src/core/result';
 import { markReported, newApproval, type ApprovalRecord } from '../src/services/inboxSweep/sweepLedger';
 import { approvedListHashOf } from '../src/services/inboxSweep/tasksScriptTemplate';
 import type { ScriptTransport } from '../src/services/appsScriptClient';
+import { id } from './helpers/testUtils';
 
 const URL_OK = 'https://script.google.com/macros/s/AKfycbxTEST/exec';
-const id = (n: number): string => `aio-${n.toString(16).padStart(8, '0')}-0000-4000-8000-000000000000`;
 const reply = (body: unknown): ScriptTransport => async () => ({ status: 200, text: JSON.stringify(body) });
 
 function record(count: number): ApprovalRecord {

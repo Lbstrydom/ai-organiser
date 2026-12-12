@@ -64,7 +64,9 @@ const LIMITS = {
   stagingStaleMs: 3600000,
   cleanupExamined: 200,
   cleanupRemoved: 5,
-  cleanupMinMs: 1000
+  cleanupMinMs: 1000,
+  cleanupScan: 50000,
+  titleBytes: 120
 };
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -657,8 +659,20 @@ async function createInMailbox(folder, stem, bytes, hooks) {
       }
       if (linked) {
         // The name now holds the finished file, and only because it did not exist. Check it is that file, in this folder, before the staging name goes.
-        const placed = await fsp.lstat(finalPath, { bigint: true });
-        const where = await realNative(finalPath);
+        let placed;
+        let where;
+        try {
+          placed = await fsp.lstat(finalPath, { bigint: true });
+          where = await realNative(finalPath);
+        } catch (e) {
+          // The file is published. If it cannot be checked, take it back; if it cannot be taken back, it IS saved, so say so.
+          if (await removeOwn(finalPath, identity)) { await removeOwnStaging(staging, identity); return { ok: false, reason: 'publish' }; }
+          // It could not be taken back: saved only if the very file we made is still there; gone or replaced means nothing of ours is saved.
+          let still = false;
+          try { const now = await fsp.lstat(finalPath, { bigint: true }); still = now.isFile() && now.ino === identity.ino && now.dev === identity.dev; } catch (e2) { still = false; }
+          await removeOwnStaging(staging, identity);
+          return still ? { ok: true, name: finalName } : { ok: false, reason: 'changed' };
+        }
         if (!placed.isFile() || placed.ino !== identity.ino || placed.dev !== identity.dev || path.dirname(where) !== folder) {
           await removeOwn(finalPath, identity);
           await removeOwnStaging(staging, identity);
@@ -687,20 +701,21 @@ async function cleanupStaging(folder, deadline) {
   try {
     for await (const entry of dir) {
       seen++;
-      if (seen <= cleanupSkip) continue;
-      if (seen > LIMITS.listExamined || examined >= LIMITS.cleanupExamined || removed >= LIMITS.cleanupRemoved || deadline - Date.now() < LIMITS.cleanupMinMs) { finished = false; break; }
+      if (seen <= cleanupSkip) { if (seen % 1000 === 0 && deadline - Date.now() < LIMITS.cleanupMinMs) { finished = false; break; } continue; }
+      if (seen > LIMITS.cleanupScan || examined >= LIMITS.cleanupExamined || removed >= LIMITS.cleanupRemoved || deadline - Date.now() < LIMITS.cleanupMinMs) { finished = false; break; }
       examined++;
       if (!entry.isFile() || !STAGING_PATTERN.test(entry.name)) continue;
       const file = path.join(folder, entry.name);
       let st;
       try { st = await fsp.lstat(file); } catch (e) { continue; }
-      if (!st.isFile() || st.nlink !== 1 || Date.now() - st.mtimeMs < LIMITS.stagingStaleMs) continue;
+      // nlink 2 is an interrupted publish: the name is linked to a published file, and dropping the staging name keeps the data.
+      if (!st.isFile() || st.nlink > 2 || Date.now() - st.mtimeMs < LIMITS.stagingStaleMs) continue;
       if (await removeOwnStaging(file)) removed++;
     }
   } finally {
     try { await dir.close(); } catch (e) { /* already closed */ }
   }
-  cleanupSkip = finished || seen > LIMITS.listExamined ? 0 : Math.max(0, cleanupSkip + examined - removed);
+  cleanupSkip = finished || seen > LIMITS.cleanupScan ? 0 : Math.max(0, cleanupSkip + examined - removed);
 }
 // END mailbox-writer
 
@@ -708,21 +723,25 @@ function safeTitle(raw) {
   if (typeof raw !== 'string') return null;
   let title = raw.replace(/[^\p{L}\p{N} _.,()&'-]+/gu, ' ').replace(/\s+/g, ' ').trim();
   title = title.replace(/^[. ]+/, '').replace(/[. ]+$/, '');
-  title = Array.from(title).slice(0, 100).join('').trim();
-  if (title === '' || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(title)) return null;
+  let chars = Array.from(title).slice(0, 100);
+  while (chars.length > 0 && Buffer.byteLength(chars.join(''), 'utf8') > LIMITS.titleBytes) chars.pop();
+  title = chars.join('').trim();
+  if (title === '' || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])([.].*)?$/i.test(title)) return null;
   return title;
 }
 
 // A hand-back needs a level-2 Handoff heading outside a code block. This is only quick feedback; Obsidian is the real reader.
 function hasHandoffHeading(text) {
   const TICK = String.fromCharCode(96);
+  const FENCE = new RegExp('^ {0,3}(' + TICK + '{3,}|~{3,})(.*)$');
   let fence = null;
   for (const line of text.split(/\r?\n/)) {
-    const marker = line.match(new RegExp('^ {0,3}(' + TICK + '{3,}|~{3,})'));
+    const marker = line.match(FENCE);
     if (fence === null) {
-      if (marker) { fence = marker[1].charAt(0); continue; }
+      if (marker) { fence = { ch: marker[1].charAt(0), len: marker[1].length }; continue; }
       if (/^ {0,3}##\s+Handoff\s*$/i.test(line)) return true;
-    } else if (marker && marker[1].charAt(0) === fence) {
+    } else if (marker && marker[1].charAt(0) === fence.ch && marker[1].length >= fence.len && marker[2].trim() === '') {
+      // A closing fence is the same character, at least as long as the opening, with nothing after it.
       fence = null;
     }
   }
@@ -739,6 +758,7 @@ async function toolSave(kind, args, ctx) {
   const wb = ctx.scope.writeBack;
   if (!wb) return errorResult(REFUSED);
   if (typeof args.title !== 'string' || typeof args.text !== 'string') return errorResult('Invalid arguments: title and text must be text.');
+  if (args.title.length > LIMITS.titleChars) return errorResult('Invalid arguments: the title is too long.');
   const title = safeTitle(args.title);
   if (title === null) return errorResult('Invalid arguments: give a short title with letters, numbers and spaces.');
   if (args.text.indexOf('\u0000') !== -1 || args.text.trim() === '') return errorResult('Invalid arguments: the note text is empty.');

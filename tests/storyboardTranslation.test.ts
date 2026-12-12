@@ -1,15 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { consultantStoryboardSchema } from '../src/services/presentationIr/consultantStoryboard';
 import type { ConsultantStoryboard, VisualData } from '../src/services/presentationIr/consultantStoryboard';
 import { translateStoryboardToIr, visualDataToBlock } from '../src/services/presentationIr/storyboardService';
+import { sb } from './helpers/storyboardFixtures';
 
 /** Parse via the real schema so a malformed test fixture fails loudly. */
-function sb(obj: unknown): ConsultantStoryboard {
-    const r = consultantStoryboardSchema.safeParse(obj);
-    if (!r.success) throw new Error('fixture invalid: ' + JSON.stringify(r.error.issues));
-    return r.data as ConsultantStoryboard;
-}
-
 const barSlide = {
     id: 's1', role: 'insight', action_title: 'EMEA drove 60% of Q3 growth',
     core_message: 'EMEA led every region this quarter', evidence_span_ids: ['e1'],
