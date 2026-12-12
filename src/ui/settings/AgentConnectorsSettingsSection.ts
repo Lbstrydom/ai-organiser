@@ -43,7 +43,7 @@ export class AgentConnectorsSettingsSection extends BaseSettingSection {
         new Setting(this.containerEl)
             .setName(c.writeBackName)
             .setDesc(writeBackPolicy(s) === undefined && s.agentConnectorWriteBack ? `${c.writeBackDesc} ${c.writeBackNeedsImport}` : c.writeBackDesc)
-            .addToggle((tg) => tg.setValue(s.agentConnectorWriteBack).onChange(async (v) => { s.agentConnectorWriteBack = v; await this.plugin.saveSettings(); }));
+            .addToggle((tg) => tg.setValue(s.agentConnectorWriteBack).onChange(async (v) => { s.agentConnectorWriteBack = v; await this.plugin.saveSettings(); this.plugin.settingTab?.display(); }));
 
         new Setting(this.containerEl)
             .setName(c.writeBackConfirmName)

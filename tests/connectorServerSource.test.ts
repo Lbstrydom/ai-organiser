@@ -38,7 +38,7 @@ describe('what the server source contains', () => {
 		// Inside the region: no chmod, copy, truncate, link, directory or network call, and a file is only created exclusively or removed by its staging name.
 		for (const token of ['writeFile(', 'appendFile', 'createWriteStream', 'rmdir', 'rmSync', 'fsp.rm(', 'fs.rm(', 'mkdir', 'copyFile', 'truncate', 'chmod', 'chown', 'utimes', 'symlink', 'fsp.rename(', 'child_process', 'fetch(', 'spawn']) expect(region.includes(token), token).toBe(false);
 		// A name is only ever taken exclusively: a 'wx' create or a hard link that fails when the name exists. Never a rename, which replaces.
-		expect([...region.matchAll(/fsp\.open\(([^)]*)\)/g)].map((m) => m[1].endsWith("'wx'"))).toEqual([true, true]);
+		expect([...region.matchAll(/fsp\.open\(([^)]*)\)/g)].map((m) => m[1].endsWith("'wx'"))).toEqual([true]);
 		expect([...region.matchAll(/fsp\.link\(([^)]*)\)/g)]).toHaveLength(1);
 		expect([...region.matchAll(/fsp\.unlink\(([^)]*)\)/g)]).toHaveLength(1);
 		const forbidden = [

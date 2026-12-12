@@ -572,7 +572,7 @@ const PACK_TOOL = {
 // BEGIN mailbox-writer
 // A new file is made complete or not at all: the bytes go to a hidden staging file (the importer never reads names that start with a dot),
 // are flushed and closed, and only then published under a final name that carries 48 fresh random bits. Publication never replaces: it is an
-// exclusive hard link of the finished staging file (EEXIST = name taken, try another), or, where links are unsupported, an exclusive create.
+// exclusive hard link of the finished staging file (EEXIST = name taken, try another). Where links are unsupported nothing is saved.
 // Threat model: the save folder is the person's own cloud-synced folder; a process that can already rewrite folders there is outside this
 // connector's defence. Within that, every step re-checks the folder and the file identity, and anything unexpected fails closed.
 const STAGING_PATTERN = /^[.]aio-staging-[0-9a-f]{24}[.]md$/;
@@ -667,36 +667,13 @@ async function createInMailbox(folder, stem, bytes, hooks) {
         await removeOwnStaging(staging, identity);
         return { ok: true, name: finalName };
       }
-      // Links are not supported here: an exclusive create of the final name still never replaces a file, and the importer waits for a file to stay unchanged.
-      const out = await exclusiveCopy(staging, finalPath, bytes);
-      if (out === 'exists') continue;
+      // Links are not supported on this folder. Publishing in place would let the importer see a half-written file, so nothing is saved.
       await removeOwnStaging(staging, identity);
-      return out === 'ok' ? { ok: true, name: finalName } : { ok: false, reason: 'publish' };
+      return { ok: false, reason: 'unsupported' };
     }
   } catch (e) { /* fall through to the cleanup below */ }
   await removeOwnStaging(staging, identity);
   return { ok: false, reason: 'publish' };
-}
-
-// Create the final file exclusively and write the bytes; on any failure remove only the file this call created.
-async function exclusiveCopy(staging, finalPath, bytes) {
-  let h;
-  try { h = await fsp.open(finalPath, 'wx'); } catch (e) { return e && e.code === 'EEXIST' ? 'exists' : 'failed'; }
-  let made = null;
-  let good = false;
-  try {
-    const st = await h.stat({ bigint: true });
-    made = { ino: st.ino, dev: st.dev };
-    let offset = 0;
-    while (offset < bytes.length) {
-      const wrote = await h.write(bytes, offset, bytes.length - offset, offset);
-      offset += wrote.bytesWritten;
-    }
-    await h.sync();
-    good = true;
-  } catch (e) { good = false; } finally { try { await h.close(); } catch (e) { good = false; } }
-  if (!good) { await removeOwn(finalPath, made); return 'failed'; }
-  return 'ok';
 }
 
 // Bounded, resumable clean-up of this server's own stale staging files. Runs after a save, never before it, and gives up early.
@@ -775,7 +752,7 @@ async function toolSave(kind, args, ctx) {
     if (step.reply) return step.reply;
   }
   const made = await createInMailbox(folder, title + ' - ' + localDate() + (kind === 'hand_back' ? ' - hand-back' : ''), bytes, null);
-  if (!made.ok) return errorResult(made.reason === 'changed' ? 'The save folder changed while saving. Nothing was saved.' : 'The note could not be saved. Nothing was added.');
+  if (!made.ok) return errorResult(made.reason === 'changed' ? 'The save folder changed while saving. Nothing was saved.' : made.reason === 'unsupported' ? 'The save folder does not support safe saving (it cannot make links). Nothing was saved. Use the Google Drive route instead.' : 'The note could not be saved. Nothing was added.');
   try { await cleanupStaging(folder, ctx.deadline); } catch (e) { /* the note is saved; clean-up is best effort */ }
   return textResult('Saved "' + title + '" for review. Obsidian brings it into the inbox; nothing in the notes changes until the person reviews it there.');
 }
