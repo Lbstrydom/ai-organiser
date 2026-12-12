@@ -35,7 +35,11 @@ import { renderNoteBody, validDue, type MeetingAction, type NoteContent } from '
 import { PROCESSING_CONCURRENCY, MeetingProcessingQueue, type QueuePorts } from './processingQueue';
 import { advance, reconcileImports, reconcileOnStart, type JournalEntry } from './processingJournal';
 import { ProcessingJournalStore } from './processingJournalStore';
-import { LARGE_AUDIO_BYTES, PLAIN_DIRECT_MAX_BYTES, transcribeRecording, type Route, type TranscribePorts } from './transcribeRecording';
+import { LARGE_AUDIO_BYTES, PLAIN_DIRECT_MAX_BYTES, transcribeRecording, type LongRecordingPorts, type Route, type TranscribePorts } from './transcribeRecording';
+import { sameRecipient } from './meetingConsent';
+import { checkSplitCapability, cutPart, disposeSplit, prepareSplit, probeAudioDurationSec } from '../audioSplitService';
+import type { PartResult } from './longRecording';
+import type { StitchSegment } from './speakerStitch';
 import { formatClock, parseTranscriptFile, type TranscriptLine } from './transcriptFile';
 
 void PROCESSING_CONCURRENCY;
@@ -55,6 +59,7 @@ const hashText = (t: string): Promise<string> => hashBytes(new TextEncoder().enc
 const baseName = (path: string): string => path.slice(path.lastIndexOf('/') + 1).replace(/\.[^.]+$/, '');
 
 /** The speaker service refused the audio itself (a 422 or an unreadable format), not the request: worth a try without speaker labels. */
+const AUDIO_TOO_LONG = /AudioLengthLimitExceeded|http-413/i;
 const AUDIO_NOT_DECODED = /http-422|InvalidAudioFormat|could not be decoded/i;
 
 export class ProcessingRuntime {
@@ -118,6 +123,7 @@ export class ProcessingRuntime {
     resume(): void { this.queue.resume(); }
     stop(): void { this.queue.stop(); }
     retry(plaudId: string): Promise<Result<void>> { return this.queue.retry(plaudId); }
+    restartTranscription(plaudId: string): Promise<Result<void>> { return this.queue.restartTranscription(plaudId); }
     whenIdle(): Promise<void> { return this.queue.whenIdle(); }
 
     /** The handshake the importer calls (null while processing is off, so an import is then byte-identical to before). */
@@ -249,7 +255,8 @@ export class ProcessingRuntime {
             sha256: hashBytes,
             hasDiarizer: async () => (await resolveDiarizationFor(plugin)).kind === 'available',
             canChunk: () => !Platform.isMobile,
-            egressAllowed: (route) => this.checkEgress(route === 'diarized' ? 'diarization' : 'transcription'),
+            egressAllowed: (route) => this.checkEgress(route === 'diarized' || route === 'diarized-split' ? 'diarization' : 'transcription'),
+            ...(Platform.isMobile ? {} : { long: this.longPorts() }),
             transcribe: (route, bytes, entry, signal) => this.transcribeProvider(route, bytes, entry, signal),
             uuid: () => crypto.randomUUID(),
             transcriptPath: async (entry) => {
@@ -281,6 +288,104 @@ export class ProcessingRuntime {
         };
     }
 
+    private partPath(entry: JournalEntry, i: number): string {
+        return `${this.plugin.manifest.dir ?? ''}/plaud-processing/${entry.meetingId}.part-${i}.json`;
+    }
+
+    /** The long-recording path (desktop only): FFmpeg split, per-part provider calls, per-part durable results. */
+    private longPorts(): LongRecordingPorts {
+        const plugin = this.plugin;
+        const snapshotAllowed: LongRecordingPorts['snapshotAllowed'] = async (snapshot) => {
+            const resolved = await resolveMeetingEgress(plugin);
+            return sameRecipient(snapshot.recipient, resolved.diarization) ? ok(undefined) : err('plaud-process-consent-stale');
+        };
+        return {
+            model: () => (plugin.settings.azureSpeechModel === 'mai-transcribe' ? 'mai-transcribe' : 'default'),
+            probeDuration: (bytes, ext) => probeAudioDurationSec(bytes, ext),
+            canSplit: () => checkSplitCapability(),
+            makeSnapshot: async () => {
+                const resolved = await resolveMeetingEgress(plugin);
+                const s = plugin.settings;
+                return {
+                    recipient: resolved.diarization ?? { provider: '', host: '', deployment: '' },
+                    model: s.azureSpeechModel === 'mai-transcribe' ? 'mai-transcribe' : 'default',
+                    locale: null, maxSpeakers: typeof s.azureSpeechMaxSpeakers === 'number' ? s.azureSpeechMaxSpeakers : null, timestamps: 'segment', phrasesSha256: null,
+                };
+            },
+            snapshotAllowed,
+            beforePart: async (entry) => {
+                const consent = await this.checkEgress('diarization');
+                if (!consent.ok) return consent;
+                return entry.split ? snapshotAllowed(entry.split.snapshot) : err('plaud-process-split-failed');
+            },
+            prepare: async (entry) => {
+                const audio = await this.vault.readAudio(entry.audioPath);
+                if (!audio.ok || !audio.value) return err('plaud-process-audio-changed');
+                if (!entry.split) return err('plaud-process-split-failed');
+                return prepareSplit(audio.value, entry.audioPath.split('.').pop() ?? 'bin', entry.split.durationSec, undefined);
+            },
+            dispose: (src) => disposeSplit(src),
+            cut: (src, i, startSec, lenSec, signal) => cutPart(src, i, startSec, lenSec, signal),
+            transcribePart: async (bytes, i, signal) => {
+                try {
+                    const sel = await resolveDiarizationFor(plugin);
+                    if (sel.kind !== 'available') return err('plaud-process-transcribe-failed');
+                    const provider = createDiarizationProviderFor(plugin, sel.providerName);
+                    const res = await provider.transcribeWithDiarization(plugin.app, bytesOf(bytes), { signal, filename: `part-${i}.mp3`, mimeType: 'audio/mpeg', timeoutMs: 20 * 60 * 1000 });
+                    if (!res.ok) {
+                        logger.warn('MeetingPipeline', `Part ${i} failed: ${String(res.error)}`);
+                        return err('plaud-process-transcribe-failed');
+                    }
+                    const segments: StitchSegment[] = res.value.labelled.segments.map((s) => ({
+                        startMs: s.startMs, endMs: s.endMs, text: s.text, ...(s.speaker ? { speaker: s.speaker } : {}), ...(s.words ? { words: s.words } : {}),
+                    }));
+                    return ok({ segments, model: res.value.model ?? 'default' });
+                } catch (e) {
+                    logger.warn('MeetingPipeline', 'A part failed', e);
+                    return err('plaud-process-transcribe-failed');
+                }
+            },
+            savePart: async (entry, i, part) => {
+                try {
+                    const dir = `${plugin.manifest.dir ?? ''}/plaud-processing`;
+                    if (!(await plugin.app.vault.adapter.exists(dir))) await plugin.app.vault.adapter.mkdir(dir);
+                    const text = JSON.stringify(part);
+                    await plugin.app.vault.adapter.write(this.partPath(entry, i), text);
+                    return ok(await hashText(text));
+                } catch (e) {
+                    logger.warn('MeetingPipeline', 'Could not keep a part', e);
+                    return err('plaud-process-split-storage');
+                }
+            },
+            loadPart: async (entry, i, sha256) => {
+                const path = this.partPath(entry, i);
+                let text: string;
+                try {
+                    if (!(await plugin.app.vault.adapter.exists(path))) return ok(null);
+                    text = await plugin.app.vault.adapter.read(path);
+                } catch (e) {
+                    logger.warn('MeetingPipeline', 'Could not read a kept part', e);
+                    return err('plaud-process-split-storage');
+                }
+                if ((await hashText(text)) !== sha256) return ok(null);
+                try {
+                    const parsed = JSON.parse(text) as Partial<PartResult>;
+                    return Array.isArray(parsed.segments) && (parsed.model === 'default' || parsed.model === 'mai-transcribe') ? ok(parsed as PartResult) : ok(null);
+                } catch {
+                    return ok(null);
+                }
+            },
+            saveEntry: (entry) => this.transcribePorts().saveEntry(entry),
+            discardParts: async (entry) => {
+                try {
+                    const dir = `${plugin.manifest.dir ?? ''}/plaud-processing`;
+                    const listed = await plugin.app.vault.adapter.list(dir);
+                    for (const f of listed.files) if (f.slice(f.lastIndexOf('/') + 1).startsWith(`${entry.meetingId}.part-`)) await plugin.app.vault.adapter.remove(f);
+                } catch { /* kept parts are small and harmless; the next sweep of the folder removes them */ }
+            },
+        };
+    }
+
     private async transcribeProvider(route: Route, bytes: Uint8Array, entry: JournalEntry, signal: AbortSignal): Promise<Result<TranscriptLine[]>> {
         const plugin = this.plugin;
         const name = entry.audioPath.slice(entry.audioPath.lastIndexOf('/') + 1);
@@ -296,6 +401,8 @@ export class ProcessingRuntime {
                 logger.warn('MeetingPipeline', `Speaker transcription failed: ${String(res.error)}`);
                 // A recording the speaker service cannot decode (Plaud's Opus audio, for one) is still transcribed, without speaker labels:
                 // a meeting without names is far better than no meeting. The plain provider is a separate consent recipient, so it is checked first.
+                // The service said the recording is longer than one request takes (the duration probe was unavailable or wrong).
+                if (AUDIO_TOO_LONG.test(String(res.error))) return err('plaud-process-audio-too-long');
                 if (!AUDIO_NOT_DECODED.test(String(res.error)) || signal.aborted) return err('plaud-process-transcribe-failed');
                 // First choice: re-encode it as WAV (the shell decodes Opus itself) and keep the speaker labels.
                 const wav = await convertToWav(bytes);

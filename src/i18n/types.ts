@@ -4726,6 +4726,8 @@ export interface Translations {
         processingHeading: string;
         processingPaused: string;
         processingRetry: string;
+        processingRestart: string;
+        processingRestartHint: string;
         processingRetryNeedsOn: string;
         processingHandOff: string;
         processingOpenNote: string;

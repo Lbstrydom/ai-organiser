@@ -5171,6 +5171,8 @@ export const en: Translations = {
         processingHeading: "Processing ({count})",
         processingPaused: "Automatic processing is off, so these recordings are paused.",
         processingRetry: "Retry",
+        processingRestart: "Start transcription over",
+        processingRestartHint: "Plan the recording again under today's settings. Every part is transcribed again, which is billed again.",
         processingRetryNeedsOn: "Turn automatic processing back on to retry.",
         processingHandOff: "Hand to capture inbox",
         processingOpenNote: "Open note",

@@ -58,6 +58,8 @@ export type TimestampSource = 'whisper-verbose-json' | 'none';
  * to attribute) may legitimately have no label.
  */
 export interface LabelledTimedSegment extends TimedSegment {
+    /** Word timing when the provider returned it (Azure Speech); used to stitch overlapping parts of a long recording */
+    words?: { text: string; startMs: number; endMs: number }[];
     /** Resolved speaker label (e.g. "Speaker A", "Sarah") — undefined when unknown */
     speaker?: string;
 }
