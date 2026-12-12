@@ -49,6 +49,12 @@ describe('planSuggestionApply', () => {
         expect(planSuggestionApply(source, input)).toEqual(expected);
     });
 
+    it("treats Obsidian's '/' root as '': no '//' path, and an unchanged title is a noop", () => {
+        const root = { path: 'Note.md', name: 'Note.md', parentPath: '/' };
+        expect(planSuggestionApply(root, { applyTitle: true, title: 'X' })).toEqual({ kind: 'move', finalFolder: '', finalPath: 'X.md' });
+        expect(planSuggestionApply(root, { applyTitle: true, title: 'Note' })).toEqual({ kind: 'noop' });
+    });
+
     it('moves a root note: no leading slash', () => {
         const root = { path: 'Note.md', name: 'Note.md', parentPath: '' };
         expect(planSuggestionApply(root, { applyTitle: true, title: 'X' })).toEqual({ kind: 'move', finalFolder: '', finalPath: 'X.md' });

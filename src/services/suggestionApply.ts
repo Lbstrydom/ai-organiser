@@ -42,12 +42,16 @@ export interface SuggestionApplyPort {
 const join = (folder: string, name: string): string => (folder ? `${folder}/${name}` : name);
 const sanitizeTitle = (title: string): string => title.replace(/[\\/:*?"<>|]/g, '-');
 
-export function planSuggestionApply(source: SuggestionSource, s: SuggestionInput): SuggestionPlan {
+/** Obsidian reports the vault root as '/'; paths here use '' for it. */
+const rootless = (folder: string): string => (folder === '/' ? '' : folder);
+
+export function planSuggestionApply(rawSource: SuggestionSource, s: SuggestionInput): SuggestionPlan {
+    const source: SuggestionSource = { ...rawSource, parentPath: rootless(rawSource.parentPath) };
     const folder = s.applyFolder && s.folder ? s.folder : undefined;
     const title = s.applyTitle && s.title ? s.title : undefined;
     if (folder === undefined && title === undefined) return { kind: 'noop' };
 
-    const finalFolder = folder ?? source.parentPath;
+    const finalFolder = folder === undefined ? source.parentPath : rootless(folder);
     const finalName = title === undefined ? source.name : `${sanitizeTitle(title)}.md`;
     const finalPath = join(finalFolder, finalName);
     if (finalPath === source.path) return { kind: 'noop' };
