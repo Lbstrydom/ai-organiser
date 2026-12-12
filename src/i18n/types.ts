@@ -4347,6 +4347,13 @@ export interface Translations {
         connectedFolderAdvice: string;
         readOnlyInsteadOfFolder: string;
         readOnlyReachesPhone: string;
+        writeBackName: string;
+        writeBackDesc: string;
+        writeBackConfirmName: string;
+        writeBackConfirmDesc: string;
+        writeBackNeedsImport: string;
+        confirmPacksName: string;
+        confirmPacksDesc: string;
         docCoworkSurfaces: string;
         docScheduledTasks: string;
     };

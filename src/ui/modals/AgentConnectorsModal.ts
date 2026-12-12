@@ -18,6 +18,7 @@ import { checkNodeInstalled, nodeMeetsMinimum, openTerminalInVault, type Spawner
 import { OperationController } from '../../services/agentConnectors/operationController';
 import { connectorFolderPath, vaultBasePath } from '../../services/agentConnectors/connectorRuntime';
 import { absoluteGeneratedPath, buildCodexConfig, CONNECTOR_SERVER_FILE } from '../../services/agentConnectors/connectorBundle';
+import { writeBackPolicy } from '../../services/agentConnectors/connectorScope';
 import { findExistingConnectorFiles, saveConnectorFiles, type ConnectorFilePaths } from '../../services/agentConnectors/connectorFiles';
 import { runConnectorSelfTest, SELF_TEST_LIMIT_MS, type SelfTestResult } from '../../services/agentConnectors/connectorSelfTest';
 import { desktopRequire } from '../../utils/desktopRequire';
@@ -264,7 +265,7 @@ export class AgentConnectorsModal extends Modal {
         el.createEl('h4', { text: '4' });
         el.createEl('p', { text: t.roStepCodex });
         const serverAbs = absoluteGeneratedPath(vaultPath, folder, CONNECTOR_SERVER_FILE, separator);
-        const toml = buildCodexConfig(serverAbs, vaultPath);
+        const toml = buildCodexConfig(serverAbs, vaultPath, writeBackPolicy(this.plugin.settings) !== undefined);
         if (toml.ok) {
             this.codeBlock(el, toml.value);
             this.copy(toml.value, t.copyToml, el);

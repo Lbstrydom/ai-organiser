@@ -173,3 +173,15 @@ describe('the Codex config snippet', () => {
 		expect(absoluteGeneratedPath('/Users/a/Vault/', 'AI connectors', 'f.cjs', '/')).toBe('/Users/a/Vault/AI connectors/f.cjs');
 	});
 });
+
+describe('saving back and the generated configs', () => {
+	it('names the save tools in a Codex config only when asked, and never in the Claude Desktop manifest', async () => {
+		const { buildCodexConfig, CONNECTOR_SAVE_TOOL_NAMES } = await import('../src/services/agentConnectors/connectorBundle');
+		const off = buildCodexConfig('/a/server.cjs', '/v');
+		const on = buildCodexConfig('/a/server.cjs', '/v', true);
+		expect(off.ok && off.value).not.toContain('hand_back');
+		expect(on.ok && CONNECTOR_SAVE_TOOL_NAMES.every((n) => on.value.includes(`"${n}"`))).toBe(true);
+		const manifest = JSON.stringify(buildBundleManifest('1.0.0'));
+		for (const n of CONNECTOR_SAVE_TOOL_NAMES) expect(manifest).not.toContain(n);
+	});
+});

@@ -533,6 +533,12 @@ export interface AIOrganiserSettings {
     agentConnectorFolder: string;
     /** The last attempt to publish the connector's scope failed, so existing access may be out of date */
     agentConnectorScopeStale: boolean;
+    /** Let the connector create NEW notes for review in the Import from Claude source folder (default off; needs Import from Claude). */
+    agentConnectorWriteBack: boolean;
+    /** While saving back is on, ask in the AI app before each save (default on). */
+    agentConnectorWriteBackConfirm: boolean;
+    /** Ask in the AI app before the connector serves a context pack (default off). */
+    agentConnectorConfirmPacks: boolean;
 
     // === CLOUD FOLDER INVENTORY (F4) ===
     /** The user's own Apps Script web app link (https://script.google.com/macros/s/<id>/exec). */
@@ -1212,6 +1218,9 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     agentInstructionsPath: 'AGENTS.md',
     agentConnectorFolder: '',
     agentConnectorScopeStale: false,
+    agentConnectorWriteBack: false,
+    agentConnectorWriteBackConfirm: true,
+    agentConnectorConfirmPacks: false,
 
     // Cloud folder inventory
     cloudInventoryScriptUrl: '',
@@ -1873,6 +1882,9 @@ export function migrateAgentIndexAndInventorySettings(old: Record<string, unknow
     old.agentIndexExportUnresolvedLinks = bool(old.agentIndexExportUnresolvedLinks, false);
     old.agentInstructionsWrite = old.agentInstructionsWrite === true;
     old.agentConnectorScopeStale = old.agentConnectorScopeStale === true;
+    old.agentConnectorWriteBack = old.agentConnectorWriteBack === true;
+    old.agentConnectorWriteBackConfirm = old.agentConnectorWriteBackConfirm !== false;
+    old.agentConnectorConfirmPacks = old.agentConnectorConfirmPacks === true;
     old.agentConnectorFolder = typeof old.agentConnectorFolder === 'string' ? old.agentConnectorFolder.trim() : d.agentConnectorFolder;
     old.agentInstructionsPath = typeof old.agentInstructionsPath === 'string' && old.agentInstructionsPath.trim() !== '' ? old.agentInstructionsPath.trim() : d.agentInstructionsPath;
     old.aiShareFolders = normaliseShareFolders(old.aiShareFolders);
