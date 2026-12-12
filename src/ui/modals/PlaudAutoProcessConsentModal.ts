@@ -4,6 +4,7 @@
  */
 import { App, Modal, Notice, Setting } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
+import { logger } from '../../utils/logger';
 import { resolveMeetingEgress, type ResolvedEgress } from '../../services/meetingPipeline/meetingEgress';
 import type { MeetingConsent, Recipient } from '../../services/meetingPipeline/meetingConsent';
 
@@ -16,6 +17,8 @@ export class PlaudAutoProcessConsentModal extends Modal {
 
     private settled = false;
     private names = '';
+    private saving = false;
+    private closed = false;
 
     onOpen(): void {
         const t = this.plugin.t.meetingPipeline;
@@ -26,7 +29,15 @@ export class PlaudAutoProcessConsentModal extends Modal {
 
     private async draw(t: typeof this.plugin.t.meetingPipeline): Promise<void> {
         const el = this.contentEl;
-        const egress: ResolvedEgress = await resolveMeetingEgress(this.plugin);
+        let egress: ResolvedEgress;
+        try {
+            egress = await resolveMeetingEgress(this.plugin);
+        } catch (e) {
+            logger.warn('MeetingPipeline', 'The recipients could not be resolved', e);
+            el.empty();
+            el.createEl('p', { cls: 'ai-organiser-plaud-error', text: t.consentNoTranscription });
+            return;
+        }
         el.empty();
         el.createEl('p', { text: this.stale ? t.consentStale : t.consentIntro });
         const list = el.createEl('ul');
@@ -47,14 +58,30 @@ export class PlaudAutoProcessConsentModal extends Modal {
     }
 
     private async confirm(egress: ResolvedEgress): Promise<void> {
-        if (!egress.transcription) return;
+        if (!egress.transcription || this.saving || this.settled) return;
+        this.saving = true;
         const s = this.plugin.settings;
+        const before = { names: s.meetingMyNames, consent: s.plaudAutoProcessConsent, on: s.plaudAutoProcess, as: s.plaudImportAs };
         const consent: MeetingConsent = { at: new Date().toISOString(), recipients: { transcription: egress.transcription, diarization: egress.diarization, llm: egress.llm } };
         s.meetingMyNames = this.names.split(',').map((n) => n.trim()).filter((n) => n !== '');
         s.plaudAutoProcessConsent = consent;
         s.plaudAutoProcess = true;
         if (s.plaudImportAs === 'transcript') s.plaudImportAs = 'audio';
-        await this.plugin.saveSettings();
+        try {
+            await this.plugin.saveSettings();
+        } catch (e) {
+            // Not saved: put every setting back, say so, and let the person try again.
+            logger.warn('MeetingPipeline', 'The consent could not be saved', e);
+            s.meetingMyNames = before.names;
+            s.plaudAutoProcessConsent = before.consent;
+            s.plaudAutoProcess = before.on;
+            s.plaudImportAs = before.as;
+            this.saving = false;
+            // Closed while saving and the save failed: the refusal is reported now.
+            if (this.closed) this.done(false);
+            new Notice(this.plugin.t.guidance['plaud-ledger-unsaved'].message, 5000);
+            return;
+        }
         this.settled = true;
         this.done(true);
         this.close();
@@ -63,7 +90,9 @@ export class PlaudAutoProcessConsentModal extends Modal {
     }
 
     onClose(): void {
+        this.closed = true;
         this.contentEl.empty();
-        if (!this.settled) this.done(false);
+        // A save in flight finishes the consent itself (done(true) or a restore); only an unconfirmed close reports a refusal.
+        if (!this.settled && !this.saving) this.done(false);
     }
 }

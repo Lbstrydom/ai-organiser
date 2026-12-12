@@ -50,6 +50,8 @@ function decodeRevision(raw: unknown, expected: number): Revision | null {
     if (!DECISIONS.includes(raw.decision as string) || !STATES.includes(raw.state as string)) return null;
     if (raw.kind !== 'next_action' && raw.kind !== 'waiting_for') return null;
     for (const k of ['exportId', 'remoteTaskId', 'code']) if (raw[k] !== undefined && typeof raw[k] !== 'string') return null;
+    // A queued revision awaits an outbox outcome by its export id; without one it could never be reconciled.
+    if (raw.state === 'queued' && (typeof raw.exportId !== 'string' || raw.exportId === '')) return null;
     return {
         rev: raw.rev, fingerprint: raw.fingerprint, text: raw.text, decision: raw.decision as Decision, state: raw.state as RevState, kind: raw.kind, at: raw.at,
         ...(typeof raw.exportId === 'string' ? { exportId: raw.exportId } : {}),
@@ -113,9 +115,13 @@ function appendRevisionInPlace(next: MeetingActionsLedger, key: string, rev: Omi
     // Revision numbers stay 1..n for the decoder: when the cap is reached, the oldest are dropped and the rest renumbered.
     // Drop the oldest SETTLED revision first: one still queued or failed awaits an outbox outcome and must stay addressable.
     while (entry.revisions.length > MAX_REVISIONS) {
-        // Only a queued revision still awaits an outcome; the newest one is never the one dropped.
-        const settled = entry.revisions.findIndex((r, i) => i < entry.revisions.length - 1 && r.state !== 'queued');
-        entry.revisions.splice(settled >= 0 ? settled : 0, 1);
+        // Only a queued revision awaits an outcome, and a failed one can still be confirmed late, so those are kept longest: drop the oldest
+        // terminal one, else the oldest failed one, else keep everything (a queued history is bounded by one export in flight per action).
+        const last = entry.revisions.length - 1;
+        let drop = entry.revisions.findIndex((r, i) => i < last && r.state !== 'queued' && r.state !== 'failed');
+        if (drop < 0) drop = entry.revisions.findIndex((r, i) => i < last && r.state === 'failed');
+        if (drop < 0) break;
+        entry.revisions.splice(drop, 1);
     }
     entry.revisions.forEach((r, i) => { r.rev = i + 1; });
     next.entries[key] = entry;
@@ -146,12 +152,16 @@ export function reconcileQueued(l: MeetingActionsLedger, knownExportIds: Readonl
     const next = cloneLedger(l);
     const repaired: string[] = [];
     for (const [key, entry] of Object.entries(next.entries)) {
-        const rev = entry.revisions.at(-1);
-        if (rev && rev.state === 'queued' && rev.exportId && !knownExportIds.has(rev.exportId)) {
-            rev.state = 'failed';
-            rev.code = 'meeting-actions-not-committed';
-            repaired.push(key);
+        // Every queued revision, not only the newest: an older one stays addressable by its export id and can be left uncommitted too.
+        let touched = false;
+        for (const rev of entry.revisions) {
+            if (rev.state === 'queued' && rev.exportId && !knownExportIds.has(rev.exportId)) {
+                rev.state = 'failed';
+                rev.code = 'meeting-actions-not-committed';
+                touched = true;
+            }
         }
+        if (touched) repaired.push(key);
     }
     return { ledger: next, repaired };
 }

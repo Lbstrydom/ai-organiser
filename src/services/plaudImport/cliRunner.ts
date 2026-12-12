@@ -251,7 +251,8 @@ export function runPlaud(deps: CliDeps, supervisor: ChildSupervisor, args: reado
         });
         child.on('close', (code) => {
             const status = exitCode ?? code;
-            opts.onOutput?.(stdout, stderr);
+            // An observer of the output must never decide how the command ends.
+            try { opts.onOutput?.(stdout, stderr); } catch (e) { logger.warn('PlaudImport', 'An output observer failed', e); }
             const failure = cliErrorOf(stdout, { notFoundCode: opts.notFoundCode }) ?? cliErrorOf(stderr, { notFoundCode: opts.notFoundCode });
             if (failure) return finish(err(failure.code), false);
             if (status !== 0) return finish(err('plaud-cli-failed'), false);

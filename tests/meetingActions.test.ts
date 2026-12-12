@@ -274,3 +274,35 @@ describe('recovery cost', () => {
         expect(r.ledger.lastSeq).toBe(20_000);
     }, 5000);
 });
+
+describe('audit cluster E guards', () => {
+    const base = { fingerprint: 'f', text: 't', decision: 'send' as const, kind: 'next_action' as const, at: '2026-01-01T00:00:00.000Z' };
+    it('retention keeps every queued revision, even past the cap', () => {
+        let l = emptyLedger();
+        for (let i = 0; i < 21; i++) l = appendRevision(l, 'k', { ...base, state: 'queued', exportId: `e${i}`, fingerprint: `f${i}` }, i + 1);
+        expect(l.entries.k.revisions).toHaveLength(21);
+        expect(l.entries.k.revisions[0].exportId).toBe('e0');
+    });
+    it('retention drops a settled revision before a failed one, and a failed one before a queued one', () => {
+        let l = appendRevision(emptyLedger(), 'k', { ...base, state: 'failed', exportId: 'ef' }, 1);
+        for (let i = 0; i < 19; i++) l = appendRevision(l, 'k', { ...base, state: 'sent', exportId: `s${i}`, fingerprint: `s${i}` }, i + 2);
+        l = appendRevision(l, 'k', { ...base, state: 'queued', exportId: 'eq', fingerprint: 'q' }, 30);
+        const ids = l.entries.k.revisions.map((r) => r.exportId);
+        expect(ids).toHaveLength(20);
+        expect(ids).toContain('ef');
+        expect(ids).not.toContain('s0');
+        expect(ids.at(-1)).toBe('eq');
+    });
+    it('recovery repairs an OLDER queued revision that was never committed', () => {
+        let l = appendRevision(emptyLedger(), 'k', { ...base, state: 'queued', exportId: 'old', fingerprint: 'a' }, 1);
+        l = appendRevision(l, 'k', { ...base, state: 'dismissed', decision: 'dismiss', fingerprint: 'b' }, 2);
+        const r = reconcileQueued(l, new Set());
+        expect(r.repaired).toEqual(['k']);
+        expect(r.ledger.entries.k.revisions[0]).toMatchObject({ state: 'failed', code: 'meeting-actions-not-committed' });
+    });
+    it('a queued revision without an export id is not a valid record', () => {
+        const raw = { v: 1, lastSeq: 1, quarantine: [], entries: { k: { revisions: [{ rev: 1, ...base, state: 'queued' }] } } };
+        expect(decodeLedger(raw).status).toBe('corrupt');
+        expect(decodeLedger({ ...raw, entries: { k: { revisions: [{ rev: 1, ...base, state: 'queued', exportId: 'e' }] } } }).status).toBe('ok');
+    });
+});

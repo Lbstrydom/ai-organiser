@@ -211,3 +211,18 @@ describe('the scheduled check defaults on, but waits for the feature and a worki
         expect(m({ plaudAutoCheck: false }).plaudAutoCheck).toBe(false);
     });
 });
+
+describe('the setup port contains unexpected failures', () => {
+    it('a rejecting connector makes latest() a Result error, not a rejection', async () => {
+        const r = rig(() => ({}));
+        const bad: PlaudCliPort = { recent: () => Promise.reject(new Error('boom')), transcript: () => Promise.reject(new Error('x')), audioUrl: () => Promise.reject(new Error('x')) };
+        const setup = createPlaudSetup(() => r.deps, new ChildSupervisor(50, 4), { nodePath: () => NODE, cliEntry: () => CLI }, bad);
+        expect(await setup.latest()).toEqual({ ok: false, error: 'plaud-cli-failed' });
+    });
+    it('a throwing output observer does not change how the command ends', async () => {
+        const r = rig(() => ({ out: 'v20.1.0' }));
+        const { runPlaud } = await import('../src/services/plaudImport/cliRunner');
+        const res = await runPlaud(r.deps, new ChildSupervisor(50, 4), [], { node: NODE, entry: '--version', onOutput: () => { throw new Error('observer'); } });
+        expect(res.ok).toBe(true);
+    });
+});

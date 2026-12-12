@@ -83,7 +83,7 @@ export function resolveNpmEntry(deps: CliDeps, node: string): Result<string> {
 
 const permissionDenied = (text: string): boolean => /EACCES|EPERM|permission denied|operation not permitted/i.test(text);
 
-export function createPlaudSetup(getDeps: () => CliDeps | null, supervisor: ChildSupervisor, where: CliLocation, port: PlaudCliPort): PlaudSetupPort {
+function createPlaudSetupCore(getDeps: () => CliDeps | null, supervisor: ChildSupervisor, where: CliLocation, port: PlaudCliPort): PlaudSetupPort {
     return {
         async node() {
             const deps = getDeps();
@@ -165,5 +165,28 @@ export function createPlaudSetup(getDeps: () => CliDeps | null, supervisor: Chil
             const first = r.value[0];
             return ok(first ? first.title : '');
         },
+    };
+}
+
+const FAILED_ROW: SetupRow = { state: 'failed', value: '', code: 'plaud-cli-failed' };
+
+/** The setup port with every operation contained: an unexpected throw becomes a failed row or a `Result` error, never a rejection. */
+export function createPlaudSetup(getDeps: () => CliDeps | null, supervisor: ChildSupervisor, where: CliLocation, port: PlaudCliPort): PlaudSetupPort {
+    const core = createPlaudSetupCore(getDeps, supervisor, where, port);
+    const contain = async <T>(what: string, fn: () => Promise<T> | T, fallback: T): Promise<T> => {
+        try {
+            return await fn();
+        } catch (e) {
+            logger.warn('PlaudImport', `The setup step "${what}" failed unexpectedly`, e);
+            return fallback;
+        }
+    };
+    return {
+        node: () => contain('node', () => core.node(), FAILED_ROW),
+        cli: () => { try { return core.cli(); } catch (e) { logger.warn('PlaudImport', 'The setup step "cli" failed unexpectedly', e); return FAILED_ROW; } },
+        install: (signal) => contain('install', () => core.install(signal), { result: err('plaud-setup-install-failed'), output: '' }),
+        signedIn: (signal) => contain('signin', () => core.signedIn(signal), FAILED_ROW),
+        login: (signal) => contain('login', () => core.login(signal), err('plaud-setup-login-failed')),
+        latest: (signal) => contain('latest', () => core.latest(signal), err('plaud-cli-failed')),
     };
 }

@@ -48,6 +48,8 @@ export class PlaudRuntime {
     /** The scheduled "check for new recordings". Created for every runtime; it does nothing unless the setting is on. */
     readonly scheduler: PlaudCheckScheduler;
     private schedulerKey = '';
+    /** A verified marker is being saved (one at a time). */
+    private verifying = false;
     /** The meeting pipeline: idle unless automatic processing is on and consented. */
     readonly processing: ProcessingRuntime;
     /** Review meeting actions: the decisions ledger and the send through the sweep outbox. Idle until the window opens. */
@@ -109,9 +111,18 @@ export class PlaudRuntime {
     /** The connection worked once: the scheduled check may start. Saved once; later calls do nothing. */
     markVerified(): void {
         const s = this.plugin.settings;
-        if (s.plaudSetupVerifiedAt !== null || this.stopped) return;
+        if (s.plaudSetupVerifiedAt !== null || this.stopped || this.verifying) return;
+        this.verifying = true;
         s.plaudSetupVerifiedAt = new Date().toISOString();
-        void this.plugin.saveSettings().then(() => this.syncScheduler());
+        void this.plugin.saveSettings().then(
+            () => { this.verifying = false; this.syncScheduler(); },
+            (e: unknown) => {
+                // Not saved: forget it, so the next success tries again, and say why in the log.
+                logger.warn('PlaudImport', 'The verified marker could not be saved', e);
+                s.plaudSetupVerifiedAt = null;
+                this.verifying = false;
+            },
+        );
     }
 
     /** Automatic processing is on and its consent is on record: imports of audio are given a kind, a claim and a place in the queue. */
