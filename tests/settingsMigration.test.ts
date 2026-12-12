@@ -450,7 +450,7 @@ describe('migrateOldSettings', () => {
                 azureSpeechRpmSeedV1: true,
                 azurePerDeploymentRpm: { whisper: 3, 'claude-opus-5-5': 40 },
             })! as any;
-            expect(r.azurePerDeploymentRpm['claude-sonnet-5-5']).toBe(4968);
+            expect(r.azurePerDeploymentRpm['claude-sonnet-5-5']).toBe(250);
             expect(r.azurePerDeploymentRpm['gpt-6.1-sol']).toBe(250);
             expect(r.azurePerDeploymentRpm['claude-opus-5-5']).toBe(40); // tuned row kept
             expect(r.azureDeploymentRpmSeedV2).toBe(true);
@@ -782,4 +782,18 @@ describe('migrateOldSettings', () => {
         });
     });
 
+});
+
+describe('per-deployment RPM seeds judge presence on trimmed names', () => {
+    const azure = { cloudServiceType: 'azure-claude', azureModelDefaultsV3: true, azureDeploymentRpmSeededV1: true, azureSpeechRpmSeedV1: false, azureDeploymentRpmSeedV2: false, azureDeploymentRpmSeedV3: false };
+    it('keeps a padded user row instead of overwriting it with the seeded default', () => {
+        const r = migrateOldSettings({ ...azure, azurePerDeploymentRpm: { ' claude-sonnet-5-5 ': 1, ' speech-tts ': 7, ' gpt-6.2-sol ': 9 } })! as any;
+        expect(r.azurePerDeploymentRpm['claude-sonnet-5-5']).toBe(1);
+        expect(r.azurePerDeploymentRpm['speech-tts']).toBe(7);
+        expect(r.azurePerDeploymentRpm['gpt-6.2-sol']).toBe(9);
+    });
+    it('keeps the first spelling when two spellings name one deployment', () => {
+        const r = migrateOldSettings({ ...azure, azurePerDeploymentRpm: { 'claude-opus-5-5': 3, ' claude-opus-5-5': 99 } })! as any;
+        expect(r.azurePerDeploymentRpm['claude-opus-5-5']).toBe(3);
+    });
 });
