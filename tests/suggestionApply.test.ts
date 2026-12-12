@@ -69,6 +69,15 @@ describe('applySuggestionPlan', () => {
         expect(writes(calls)).toEqual(['createFolder:Archive', 'renameFile:Archive/T.md']);
     });
 
+    it("a title-only rename of a root note (parent '/') never looks up or creates a folder", async () => {
+        const root = { path: 'Note.md', name: 'Note.md', parentPath: '/' };
+        const { port, calls } = fakePort();
+        const r = await applySuggestionPlan(port, root, { applyTitle: true, title: 'X' });
+        expect(r).toEqual({ ok: true, value: 'moved' });
+        expect(calls.filter((c) => c.startsWith('folderExists'))).toEqual([]);
+        expect(writes(calls)).toEqual(['renameFile:X.md']);
+    });
+
     it('an existing folder is not recreated', async () => {
         const { port, calls } = fakePort({ folders: new Set(['Archive']) });
         await applySuggestionPlan(port, source, { applyFolder: true, folder: 'Archive' });

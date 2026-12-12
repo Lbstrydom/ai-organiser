@@ -76,7 +76,7 @@ export async function applySuggestionPlan(
     let needsFolder: boolean;
     try {
         if (port.occupied(plan.finalPath, source)) return err('suggestion-collision');
-        needsFolder = plan.finalFolder !== source.parentPath && !port.folderExists(plan.finalFolder);
+        needsFolder = plan.finalFolder !== rootless(source.parentPath) && !port.folderExists(plan.finalFolder);
         const footprint: Array<string | { path: string; folder: boolean }> = [source.path, plan.finalPath];
         if (needsFolder) footprint.push({ path: plan.finalFolder, folder: false });
         if (!port.writable(footprint) || port.referrersProtected(source.path)) return err('suggestion-protected');
