@@ -701,16 +701,8 @@ export default class AIOrganiserPlugin extends Plugin {
         if (!live()) return;
         if (!loaded.ok) logger.warn('Search', `Visual index load failed: ${loaded.error}`);
 
-        // Publish: synchronous from here, so no teardown can interleave.
-        this.visualCooldown = cooldown;
-        this.visualPool = pool;
-        this.visualEmbedderProvider = provider;
-        this.visualQueue = queue;
-        this.visualRepository = repository;
-        this.visualIndexNeedsRebuild = repository.needsRebuild;
-        flight.markPublished();
-
-        this.visualService = new VisualIndexService({
+        // Build the rest locally, then publish: synchronous from here, so no teardown can interleave.
+        const service = new VisualIndexService({
             app: this.app,
             repository,
             queue,
@@ -719,20 +711,34 @@ export default class AIOrganiserPlugin extends Plugin {
             getIdentity: () => identity,
             getMaxPagesPerAttachment: () => this.settings.maxVisualPagesPerAttachment,
         });
-        coordinator.register(this.visualService);
-        this.registerVisualNoteEventHandlers();
-
         // Phase 7: the query side — RAG construction sites read `plugin.visualRetrieval`.
-        this.visualRetrieval = new VisualRetrievalService({
+        const retrieval = new VisualRetrievalService({
             getRepository: () => this.visualRepository,
             getEmbedder: () => provider.getEmbedder(),
             isEnabled: () => isFeatureEnabled(this.settings, 'visual-search'),
         });
+        this.visualCooldown = cooldown;
+        this.visualPool = pool;
+        this.visualEmbedderProvider = provider;
+        this.visualQueue = queue;
+        this.visualRepository = repository;
+        this.visualIndexNeedsRebuild = repository.needsRebuild;
+        this.visualService = service;
+        this.visualRetrieval = retrieval;
+        try {
+            coordinator.register(service);
+            this.registerVisualNoteEventHandlers();
+        } catch (e) {
+            // Undo what was published; the guard disposes the resources this flight owns.
+            this.unpublishVisualLane();
+            throw e;
+        }
+        flight.markPublished();
 
         // C23 backfill: make pre-existing linked PDFs retrievable without an edit
         // event. Cheap on re-runs (the C9 cache skips unchanged PDFs); paced by the
         // cap-1 queue, which yields to foreground work.
-        if (!this.visualIndexNeedsRebuild) void this.visualService.backfillVault();
+        if (!this.visualIndexNeedsRebuild) void service.backfillVault();
         logger.debug('Search', `Visual search lane initialized (${identity.backend}/${identity.modelId}/${identity.dim})`);
     }
 
@@ -743,7 +749,20 @@ export default class AIOrganiserPlugin extends Plugin {
      * post-teardown vault events can't dispatch into a dead service.
      */
     private teardownVisualLane(purge: boolean): void {
-        this.visualLaneGuard.teardown();
+        // Unload is terminal; a feature disable only invalidates the running flight.
+        if (purge) this.visualLaneGuard.teardown(); else this.visualLaneGuard.stop();
+        const owned = this.unpublishVisualLane();
+        owned.queue?.dispose();
+        owned.pool?.disposeAll();
+        owned.provider?.dispose();
+        if (owned.repo) void (purge ? owned.repo.deleteAll() : owned.repo.dispose());
+    }
+
+    /**
+     * Detach the published lane from the plugin and hand back what it owned. The consumer is
+     * unregistered BEFORE anything is disposed (CA3), so no vault event reaches a dead service.
+     */
+    private unpublishVisualLane() {
         if (this.visualService && this.attachmentCoordinator) {
             this.attachmentCoordinator.unregister(this.visualService);
         }
@@ -752,19 +771,21 @@ export default class AIOrganiserPlugin extends Plugin {
         this.visualNoteEventRefs = [];
         for (const timer of this.visualNoteModifyTimers.values()) window.clearTimeout(timer);
         this.visualNoteModifyTimers.clear();
-        this.visualQueue?.dispose();
+        const owned = {
+            queue: this.visualQueue,
+            pool: this.visualPool,
+            provider: this.visualEmbedderProvider,
+            repo: this.visualRepository,
+        };
         this.visualQueue = null;
-        this.visualPool?.disposeAll();
         this.visualPool = null;
-        this.visualEmbedderProvider?.dispose();
         this.visualEmbedderProvider = null;
         this.visualCooldown = null;
-        const repo = this.visualRepository;
         this.visualRepository = null;
         this.visualService = null;
         this.visualRetrieval = null;
         this.visualIndexNeedsRebuild = false;
-        if (repo) void (purge ? repo.deleteAll() : repo.dispose());
+        return owned;
     }
 
     /**

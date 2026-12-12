@@ -1,11 +1,10 @@
 import { describe, it, expect, vi } from 'vitest';
 import { VisualLaneGuard, type LaneFlight } from '../src/services/visualEmbedding/visualLaneGuard';
 
-function deferred<T = void>() {
-    let resolve!: (v: T) => void;
-    let reject!: (e: unknown) => void;
-    const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej; });
-    return { promise, resolve, reject };
+function deferred() {
+    let resolve!: () => void;
+    const promise = new Promise<void>((res) => { resolve = res; });
+    return { promise, resolve };
 }
 
 /** A lane whose start awaits a gate, owns one resource, then publishes if still current. */
@@ -127,6 +126,33 @@ describe('VisualLaneGuard', () => {
         gate.resolve();
         await run;
         expect(order).toEqual(['c', 'a']);
+    });
+
+    it('an init waiting behind an obsolete flight does not start once the feature is off again', async () => {
+        const h = harness();
+        const first = h.guard.init();
+        h.guard.teardown();
+        const waiting = h.guard.init();
+        h.guard.teardown();
+        h.state.enabled = false;
+        h.release(0);
+        await Promise.all([first, waiting]);
+        await tick();
+        expect(h.state.starts).toBe(1);
+        expect(h.state.published).toBe(0);
+    });
+
+    it('stop() is terminal: no flight starts or reconciles afterwards', async () => {
+        const h = harness();
+        const first = h.guard.init();
+        h.guard.stop(); // unload while the feature setting is still on
+        h.release(0);
+        await first;
+        await tick();
+        await h.guard.init();
+        expect(h.state.starts).toBe(1);
+        expect(h.state.published).toBe(0);
+        expect(h.state.disposed).toEqual(['flight1']);
     });
 
     it('an already published lane starts no flight', async () => {

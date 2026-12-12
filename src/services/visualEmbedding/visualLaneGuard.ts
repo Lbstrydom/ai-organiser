@@ -31,6 +31,7 @@ interface Slot { epoch: number; promise: Promise<void> }
 export class VisualLaneGuard {
     private epoch = 0;
     private slot: Slot | null = null;
+    private stopped = false;
 
     constructor(private readonly opts: VisualLaneGuardOptions) {}
 
@@ -39,13 +40,22 @@ export class VisualLaneGuard {
         this.epoch++;
     }
 
+    /** Terminal: no flight starts or reconciles after this (plugin unload). */
+    stop(): void {
+        this.stopped = true;
+        this.epoch++;
+    }
+
     async init(): Promise<void> {
         for (;;) {
+            if (this.stopped) return;
             const slot = this.slot;
             if (slot && slot.epoch === this.epoch) return slot.promise;
             if (slot) {
                 await slot.promise; // obsolete: wait until its cleanup finished
                 if (this.slot === slot) this.slot = null;
+                // Eligibility may have changed while waiting: a later teardown must win.
+                if (this.stopped || !this.opts.shouldRun()) return;
                 continue;
             }
             if (this.opts.isPublished()) return;
@@ -78,7 +88,7 @@ export class VisualLaneGuard {
             if (!published) await disposeAll();
         })().finally(() => {
             if (this.slot?.promise === promise) this.slot = null;
-            if (this.epoch !== epoch && !this.slot && this.opts.shouldRun() && !this.opts.isPublished()) {
+            if (!this.stopped && this.epoch !== epoch && !this.slot && this.opts.shouldRun() && !this.opts.isPublished()) {
                 void this.init();
             }
         });
