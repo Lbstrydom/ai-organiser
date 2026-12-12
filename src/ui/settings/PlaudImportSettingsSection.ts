@@ -72,12 +72,16 @@ export class PlaudImportSettingsSection extends BaseSettingSection {
                 await this.plugin.saveSettings();
             }));
         let processToggle: { setValue(v: boolean): unknown } | null = null;
+        // Programmatic setValue calls must not re-enter the change handler (it would save, or open the consent window, a second time).
+        let programmatic = false;
+        const show = (v: boolean): void => { programmatic = true; try { processToggle?.setValue(v); } finally { programmatic = false; } };
         new Setting(el)
             .setName(mp.autoProcessName)
             .setDesc(mp.autoProcessDesc)
             .addToggle((tg) => {
                 processToggle = tg;
                 tg.setValue(s.plaudAutoProcess).onChange(async (value) => {
+                    if (programmatic) return;
                     if (!value) {
                         // Turning it off pauses the pipeline: entries keep their stage and their notes stay owned.
                         s.plaudAutoProcess = false;
@@ -85,8 +89,9 @@ export class PlaudImportSettingsSection extends BaseSettingSection {
                         return;
                     }
                     // Turning it on is the consent: nothing changes until the person confirms the recipients.
-                    tg.setValue(false);
-                    new PlaudAutoProcessConsentModal(this.plugin.app, this.plugin, false, (confirmed) => { processToggle?.setValue(confirmed); }).open();
+                    show(false);
+                    // The consent window owns the saved state; the callback only refreshes what the toggle shows.
+                    new PlaudAutoProcessConsentModal(this.plugin.app, this.plugin, false, (confirmed) => { show(confirmed); }).open();
                 });
             });
         const intervalLabels: Record<number, string> = { 30: mp.interval30, 60: mp.interval60, 120: mp.interval120, 360: mp.interval360, 720: mp.interval720, 1440: mp.interval1440 };
