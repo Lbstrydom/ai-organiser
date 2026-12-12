@@ -79,7 +79,7 @@ export class AzureSpeechDiarizationAdapter implements DiarizationProvider {
         const settings = this.plugin.settings;
         const availability = getMaiAvailability(this.plugin);
         const generation = availability.observe(settings);
-        const wanted = resolveSpeechModelRequest(settings);
+        const wanted = resolveSpeechModelRequest(settings, options.timestamps ? { timestamps: options.timestamps } : undefined);
         const base = {
             endpoint: endpoint.value,
             key: cred.value.key,

@@ -42,6 +42,8 @@ export interface DiarizationOptions {
      * `recording.webm` but actually `audio/ogg;codecs=opus`).
      */
     mimeType?: string;
+    /** Azure Speech with MAI: ask for word timing (long-recording parts need it to be stitched exactly). Default: segment. */
+    timestamps?: 'segment' | 'word';
 }
 
 /**

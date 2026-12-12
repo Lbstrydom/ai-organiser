@@ -220,3 +220,16 @@ describe('audit round 2', () => {
         expect(av.markUnavailable(g2)).toBe(true);
     });
 });
+
+describe('word timing for split parts', () => {
+    it('a split part asks MAI for word timestamps; an ordinary request stays on segment', async () => {
+        mockRequestUrl.mockReset();
+        mockRequestUrl.mockResolvedValue(ok(FIXTURE));
+        const a = new AzureSpeechDiarizationAdapter(makePlugin({ azureSpeechModel: 'mai-transcribe' }));
+        await a.transcribeWithDiarization(app, audio(), { timestamps: 'word' });
+        await a.transcribeWithDiarization(app, audio());
+        const opt = (i: number) => ((definitionOf(mockRequestUrl.mock.calls[i][0]).enhancedMode as { modelOptions: { timestamps: string } }).modelOptions.timestamps);
+        expect(opt(0)).toBe('word');
+        expect(opt(1)).toBe('segment');
+    });
+});

@@ -33,6 +33,8 @@ export interface QueuePorts {
     readTranscript(entry: JournalEntry): Promise<Result<TranscriptLine[]>>;
     write(entry: JournalEntry, content: NoteContent): Promise<Result<JournalEntry>>;
     now(): Date;
+    /** Remove the kept long-recording parts of an entry (best effort). */
+    discardParts?(entry: JournalEntry): Promise<void>;
     onChange(): void;
     log(message: string): void;
 }
@@ -91,6 +93,8 @@ export class MeetingProcessingQueue {
     async restartTranscription(plaudId: string): Promise<Result<void>> {
         const e = this.p.journal.get().entries[plaudId];
         if (!e || e.stage !== 'failed' || e.contentSha256 || (e.transcriptPath && e.transcriptSha256)) return err('plaud-process-note-changed');
+        // The kept parts hold transcript text: they go with the plan.
+        await this.p.discardParts?.(e);
         const next = advance(e, 'queued', this.p.now(), { attempts: 0 });
         delete next.split;
         delete next.transcriptIntent;

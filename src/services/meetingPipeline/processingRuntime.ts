@@ -322,7 +322,7 @@ export class ProcessingRuntime {
                 return {
                     recipient: resolved.diarization ?? { provider: '', host: '', deployment: '' },
                     model: s.azureSpeechModel === 'mai-transcribe' ? 'mai-transcribe' : 'default',
-                    locale: null, maxSpeakers: typeof s.azureSpeechMaxSpeakers === 'number' ? s.azureSpeechMaxSpeakers : null, timestamps: 'segment', phrasesSha256: await phrasesSha(plugin),
+                    locale: null, maxSpeakers: typeof s.azureSpeechMaxSpeakers === 'number' ? s.azureSpeechMaxSpeakers : null, timestamps: 'word', phrasesSha256: await phrasesSha(plugin),
                 };
             },
             snapshotAllowed,
@@ -344,7 +344,7 @@ export class ProcessingRuntime {
                     const sel = await resolveDiarizationFor(plugin);
                     if (sel.kind !== 'available') return err('plaud-process-transcribe-failed');
                     const provider = createDiarizationProviderFor(plugin, sel.providerName);
-                    const res = await provider.transcribeWithDiarization(plugin.app, bytesOf(bytes), { signal, filename: `part-${i}.mp3`, mimeType: 'audio/mpeg', timeoutMs: 20 * 60 * 1000 });
+                    const res = await provider.transcribeWithDiarization(plugin.app, bytesOf(bytes), { signal, filename: `part-${i}.mp3`, mimeType: 'audio/mpeg', timestamps: 'word', timeoutMs: 20 * 60 * 1000 });
                     if (!res.ok) {
                         logger.warn('MeetingPipeline', `Part ${i} failed: ${String(res.error)}`);
                         return err('plaud-process-transcribe-failed');
@@ -482,6 +482,7 @@ export class ProcessingRuntime {
             transcribe: (entry, signal) => transcribeRecording(entry, tp(), signal),
             transcriptAllowed: (entry, text) => exclusionReason(entry.notePath, text, meetingGuardPolicy(plugin)) === null,
             nameSpeakers: (lines) => this.nameSpeakers(lines),
+            discardParts: Platform.isMobile ? undefined : (entry) => this.longPorts().discardParts(entry),
             egressAllowed: () => this.checkEgress('llm'),
             readTranscript: async (entry) => {
                 const path = entry.transcriptPath;

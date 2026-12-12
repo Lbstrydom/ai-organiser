@@ -150,3 +150,13 @@ describe('restart transcription', () => {
         expect((await h.queue.restartTranscription('a')).ok).toBe(false);
     });
 });
+
+describe('restart discards kept parts', () => {
+    it('removes the part sidecars before clearing the plan', async () => {
+        const discarded: string[] = [];
+        const split = { v: 1 as const, opId: 'o', audioSha256: 'h', durationSec: 9000, partCount: 3, partSec: 3300, overlapSec: 60, snapshot: { recipient: { provider: 'azure-speech', host: 'h', deployment: '' }, model: 'default' as const, locale: null, maxSpeakers: 4, timestamps: 'word' as const, phrasesSha256: null }, done: {} };
+        const h = harness([entry('a', { stage: 'failed', failedStage: 'transcribing', split })], { discardParts: (e) => { discarded.push(e.plaudId); return Promise.resolve(); } });
+        await h.queue.restartTranscription('a');
+        expect(discarded).toEqual(['a']);
+    });
+});
