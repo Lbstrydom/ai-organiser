@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { createHash } from 'node:crypto';
 import { CONNECTOR_SERVER_SOURCE } from '../src/services/agentConnectors/connectorServerSource';
 import { makeVault, ServerClient, type TestVault } from './helpers/connectorServerHarness';
 
@@ -142,9 +143,7 @@ describe('on, with a question (modern protocol only)', () => {
 		const c = open();
 		const first = await c.callWith('save_note', args, {}, CAPS);
 		const ask = first.result as { resultType: string; requestState: string; inputRequests: Record<string, unknown> };
-		const none = (await modern.callWith('get_workspace_pack', { id: ID }, {}, CAPS)).result as { resultType?: string; isError?: boolean };
-		expect(none.resultType).toBe('complete');
-		expect(none.isError).toBe(true);
+		expect(ask.resultType).toBe('input_required');
 		expect(Object.keys(ask.inputRequests)).toEqual(['confirm']);
 		expect(files()).toEqual([]);
 		const accept = { confirm: { action: 'accept', content: { confirm: true } } };
@@ -330,7 +329,9 @@ describe('asking before a pack, and an older connector', () => {
 		vault.writeScope({ shareFolders: ['Notes'], requireOptIn: true, confirmedPacks: policy });
 		const modern = open();
 		await modern.initialize();
-				expect(ask.resultType).toBe('input_required');
+		const none = (await modern.callWith('get_workspace_pack', { id: ID }, {}, CAPS)).result as { resultType?: string; isError?: boolean };
+		expect(none.resultType).toBe('complete');
+		expect(none.isError).toBe(true);
 		const legacy = open();
 		await legacy.initialize();
 		expect((await legacy.call('get_workspace_pack', { id: ID })).isError).toBe(true);
@@ -343,5 +344,66 @@ describe('asking before a pack, and an older connector', () => {
 		const names = ((await old.request('tools/list')).result as { tools: Array<{ name: string }> }).tools.map((x) => x.name);
 		expect(names).not.toContain('get_workspace_pack');
 		expect((await old.call('get_workspace_pack', { id: ID })).isError).toBe(true);
+	});
+});
+
+describe('a real pack under confirmedPacks', () => {
+	const ID = '22222222-2222-4222-8222-222222222222';
+	const PACK = 'pack-20260101-000000-abcdef012345';
+	const SECRET = 'PACK-BODY-ONLY-AFTER-A-YES';
+	const accept = { confirm: { action: 'accept', content: { confirm: true } } };
+	const asked = (r: { result?: unknown }) => (r.result as { resultType?: string; requestState?: string });
+	const makePack = (): void => {
+		const body = `# Context pack\n${SECRET}\n`;
+		vault.write(`Packs/${ID}/${PACK}.md`, body);
+		vault.write(`Packs/${ID}/latest.json`, JSON.stringify({ packId: PACK, digest: createHash('sha256').update(body, 'utf8').digest('hex'), path: `Packs/${ID}/${PACK}.md`, sharePolicyRevision: 'p', sources: [{ path: 'Notes/Garden.md' }] }));
+		vault.writeScope({ shareFolders: ['Notes'], confirmedPacks: { folder: 'Packs', revision: 'p' } });
+	};
+
+	it('serves nothing before a yes, serves after a yes, and serves nothing after a no or without an answer', async () => {
+		makePack();
+		const c = open();
+		await c.initialize();
+		// Before any answer: a question, and the pack text appears nowhere in the reply.
+		const first = await c.callWith('get_workspace_pack', { id: ID }, {}, CAPS);
+		expect(asked(first).resultType).toBe('input_required');
+		expect(JSON.stringify(first)).not.toContain(SECRET);
+		// Asking again with no answer (a timeout, or a client that never replied) is still only a question.
+		const again = await c.callWith('get_workspace_pack', { id: ID }, {}, CAPS);
+		expect(asked(again).resultType).toBe('input_required');
+		expect(JSON.stringify(again)).not.toContain(SECRET);
+		// A no serves nothing.
+		const no = await c.callWith('get_workspace_pack', { id: ID }, { inputResponses: { confirm: { action: 'decline' } }, requestState: asked(first).requestState }, CAPS);
+		expect(JSON.stringify(no)).not.toContain(SECRET);
+		// An answer carrying a state the server did not issue serves nothing.
+		const forged = await c.callWith('get_workspace_pack', { id: ID }, { inputResponses: accept, requestState: 'not-a-state' }, CAPS);
+		expect(JSON.stringify(forged)).not.toContain(SECRET);
+		// A yes to a fresh question serves the pack; the same yes cannot be used twice.
+		const fresh = asked(await c.callWith('get_workspace_pack', { id: ID }, {}, CAPS));
+		const yes = await c.callWith('get_workspace_pack', { id: ID }, { inputResponses: accept, requestState: fresh.requestState }, CAPS);
+		expect(JSON.stringify(yes)).toContain(SECRET);
+		const replay = await c.callWith('get_workspace_pack', { id: ID }, { inputResponses: accept, requestState: fresh.requestState }, CAPS);
+		expect(JSON.stringify(replay)).not.toContain(SECRET);
+	});
+
+	it('serves nothing when the pack changes between the question and the yes', async () => {
+		makePack();
+		const c = open();
+		await c.initialize();
+		const q = asked(await c.callWith('get_workspace_pack', { id: ID }, {}, CAPS));
+		const changed = '# Context pack\nCHANGED-AFTER-THE-QUESTION\n';
+		vault.write(`Packs/${ID}/${PACK}.md`, changed);
+		vault.write(`Packs/${ID}/latest.json`, JSON.stringify({ packId: PACK, digest: createHash('sha256').update(changed, 'utf8').digest('hex'), path: `Packs/${ID}/${PACK}.md`, sharePolicyRevision: 'p', sources: [{ path: 'Notes/Garden.md' }] }));
+		const yes = await c.callWith('get_workspace_pack', { id: ID }, { inputResponses: accept, requestState: q.requestState }, CAPS);
+		expect(JSON.stringify(yes)).not.toContain('CHANGED-AFTER-THE-QUESTION');
+	});
+
+	it('a legacy client, which cannot be asked, is never served the pack', async () => {
+		makePack();
+		const c = open();
+		await c.initialize();
+		const r = await c.call('get_workspace_pack', { id: ID });
+		expect(r.isError).toBe(true);
+		expect(JSON.stringify(r)).not.toContain(SECRET);
 	});
 });
