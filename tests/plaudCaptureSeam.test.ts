@@ -255,9 +255,21 @@ describe('with the feature off nothing differs', () => {
         const omitted = await w.scan({ transcriptRoots: undefined });
         const empty = await w.scan({ transcriptRoots: () => [] });
         expect(omitted).toEqual(empty);
-        expect(omitted.captures[0].attachments).toEqual([]);
-        expect(omitted.captures[0].missingAttachments).toEqual([]);
-        expect(omitted.captures[0].text).toBe(NOTE);
+        // A literal expectation recorded from the scan as it was before transcripts existed: a regression that changed both forms
+        // the same way would still fail this.
+        expect(omitted).toEqual({
+            captures: [{
+                id: 'Inbox/meeting.md',
+                notePath: 'Inbox/meeting.md',
+                text: NOTE,
+                attachments: [],
+                missingAttachments: [],
+                fingerprint: '78481590dd59349149849c935d1d1bc06879a6d7f78af04c06bfc5b0ea70ae7b',
+                ctime: 9_940_000,
+            }],
+            skipped: [],
+            olderIgnored: 0,
+        });
     });
 
     it('planning, word counts and task reading ignore every new option unless it is passed', () => {

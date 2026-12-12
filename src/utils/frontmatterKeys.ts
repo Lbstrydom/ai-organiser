@@ -37,6 +37,12 @@ export function yamlScalar(value: string): string {
     return plain ? value : JSON.stringify(value);
 }
 
+/** The raw text between the frontmatter fences; the whole note when it has none or the fence never closes (nothing is excluded then). */
+export function frontmatterText(text: string): string {
+    const region = findFrontmatter(text);
+    return region === null || region === 'unclosed' ? text : text.slice(region.bodyStart, region.closerStart);
+}
+
 /** The frontmatter as a plain record, or null when the note has none, it is unreadable, or it is not a mapping. */
 export function readFrontmatterRecord(text: string): Record<string, unknown> | null {
     const region = findFrontmatter(text);

@@ -6,6 +6,7 @@ import { Platform, debounce } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { plural } from '../../utils/plural';
 import { plaudImportActive } from '../../services/plaudImport/plaudGate';
+import { meetingIdentityOf } from '../../services/meetingPipeline/meetingClaim';
 
 export class PlaudStatusBar {
     private el: HTMLElement | null = null;
@@ -55,8 +56,8 @@ export class PlaudStatusBar {
         let oldest = Number.POSITIVE_INFINITY;
         for (const file of this.plugin.app.vault.getMarkdownFiles()) {
             const fm = cache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
-            // Only a real meeting note counts, the same test the review window applies.
-            if (fm?.['aio-actions'] !== 'pending' || typeof fm['aio-meeting-id'] !== 'string') continue;
+            // Only a real meeting note counts, the same strict test the review window applies (a well-formed id and a known note type).
+            if (fm?.['aio-actions'] !== 'pending' || meetingIdentityOf(fm) === null) continue;
             count++;
             const recorded = typeof fm.recorded === 'string' ? Date.parse(fm.recorded) : file.stat.ctime;
             oldest = Math.min(oldest, Number.isFinite(recorded) ? recorded : file.stat.ctime);
