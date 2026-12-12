@@ -66,10 +66,11 @@ export function projectNameFromLivePack(fileName: string): string {
 export function buildWeeklyReviewTask(input: WeeklyReviewInput, batchIndex = 0): string | undefined {
     const batches = weeklyReviewBatches(input.projects);
     const batch = batches[batchIndex];
-    if (!batch || input.importFolder.trim() === '') return undefined;
+    // No task is made from a setting that cannot be quoted truthfully: the importer's own size limit is what the prompt states.
+    if (!batch || input.importFolder.trim() === '' || !Number.isFinite(input.maxKb) || input.maxKb < 1) return undefined;
     const total = batches.length;
     const contexts = (input.contexts ?? VALID_GTD_CONTEXTS).map(esc).join(' ');
-    const kb = Number.isFinite(input.maxKb) && input.maxKb > 0 ? Math.floor(input.maxKb) : 512;
+    const kb = Math.floor(input.maxKb);
     const folder = exact(input.importFolder.trim());
     const projects = batch.map((p) => `- Project: "${esc(p.name)}". Project ID: ${esc(p.aioId)}. Live pack file in Google Drive: "${exact(p.livePackName)}".`).join('\n');
     return [

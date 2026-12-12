@@ -61,3 +61,11 @@ describe('exact names', () => {
 		expect(task).toContain('"A  B - live pack.md"');
 	});
 });
+
+describe('an unusable size limit', () => {
+	it('makes no task rather than quoting a limit the importer does not have', () => {
+		for (const maxKb of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+			expect(buildWeeklyReviewTask({ importFolder: 'My Drive/From Claude', maxKb, projects: [{ name: 'A', aioId: 'id', livePackName: 'A - live pack.md' }] }, 0)).toBeUndefined();
+		}
+	});
+});
