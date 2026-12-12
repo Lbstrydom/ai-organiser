@@ -92,8 +92,9 @@ export class AiWorkspacesSettingsSection extends BaseSettingSection {
         const t = this.plugin.t.aiWorkspaces.weekly;
         const s = this.plugin.settings;
         const runtime = this.plugin.livePacks;
+        if (!runtime || !isFeatureEnabled(s, 'ai-workspaces')) return;
         const importFolder = importFolderForInstructions(s);
-        if (!runtime || !importFolder || !isFeatureEnabled(s, 'ai-workspaces')) return;
+        if (!importFolder) return;
         const projects: WeeklyReviewProject[] = runtime.service.ownedProjects().flatMap((id) => {
             const fileName = s.aiWorkspaces[id]?.live?.fileName;
             return fileName ? [{ name: projectNameFromLivePack(fileName), aioId: id, livePackName: fileName }] : [];
