@@ -1,5 +1,17 @@
 # Project Status Log
 
+## 2026-12-12 — Architecture drift and debt backlog triage
+
+Measured the drift and debt state, closed entries with evidence, and fixed the clustered rest through three PRs.
+
+- Direct fixes and 53 evidence-closed debt entries (#170); open debt went from 143 to 90.
+- **Cluster A (#171):** visual lane epoch guard and single flight, exact-key triage route identity, suggestion checks before any rename, unused pre-analyzed tag branch removed.
+- **Cluster B (#172):** speaker-label contract, properties-only link keys, verified-existence evidence for Plaud reconcile, picker focus, strict review badge, sharper test oracles.
+- **Cluster C (#173):** reduced motion for every spinner and the bottom sheet, viewport-safe modal floors, keyboard-reachable rename, settings h1 specificity, resizer inside the rail, wider private-name detector.
+- Each cluster was audited to two clean rounds and passed the independent final gate with no blocking findings; every new guard was shown to fail when its fix is reverted.
+- Close-out: 21 further debt entries resolved with the PR and test as evidence. Open debt is now 84 (cloud ledger read through `loadAuthoritativeDebt`).
+- Still open: entries that wait for #168, and the deferred items in the plan's section 12.
+
 ## 2026-12-11 — Azure GPT default → gpt-6.2-sol
 
 `AZURE_DEFAULT_GPT_MODEL` is now `gpt-6.2-sol` (was `gpt-5.5`). Louis chose to standardise on it rather than deploy gpt-5.5 in his Foundry. This reverses the 2026-11 Azure presets call ("GPT default deliberately NOT moved to gpt-6.1-sol"): the test pin and the fresh-tenant 404 risk no longer outweigh a default that matches the deployed model.
