@@ -41,7 +41,7 @@ export function renderTranscriptFile(meetingId: string, opId: string, lines: rea
     const body = lines
         .map((l) => ({ ...l, text: oneLine(l.text) }))
         .filter((l) => l.text !== '')
-        .map((l) => `[${formatClock(l.at)}] ${l.speaker ? `**${oneLine(l.speaker).replace(/[:*]/g, '')}:** ` : ''}${l.text}`)
+        .map((l) => { const label = speakerLabel(l.speaker); return `[${formatClock(l.at)}] ${label}${label === '' ? escapeLead(l.text) : l.text}`; })
         .join('\n');
     return `---\naio-transcript-of: ${meetingId}\naio-transcript-op: ${opId}\n---\n\n${body}\n`;
 }
@@ -61,7 +61,7 @@ export function parseTranscriptFile(text: string): ParsedTranscript | null {
         const at = parseClock(m[1]);
         if (at === null) return null;
         const sp = /^\*\*([^*:]{1,60}):\*\* (.*)$/.exec(m[2]);
-        lines.push(sp ? { at, speaker: sp[1], text: sp[2] } : { at, text: m[2] });
+        lines.push(sp ? { at, speaker: sp[1], text: sp[2] } : { at, text: unescapeLead(m[2]) });
     }
     return { meetingId, opId, lines };
 }
@@ -70,5 +70,15 @@ export function parseTranscriptFile(text: string): ParsedTranscript | null {
 export function linesToPrompt(lines: readonly TranscriptLine[]): string {
     return lines.map((l) => `[${formatClock(l.at)}] ${l.speaker ? `${l.speaker}: ` : ''}${l.text}`).join('\n');
 }
+
+/** The bold label, kept within what the reader accepts (1-60 characters, no colon or asterisk); empty when nothing is left. */
+function speakerLabel(speaker: string | undefined): string {
+    const clean = oneLine(speaker ?? '').replace(/[:*]/g, '').trim().slice(0, 60).trim();
+    return clean === '' ? '' : `**${clean}:** `;
+}
+
+/** An unlabelled line that starts like a label would be read back as one: a leading backslash marks it, and the reader removes one. */
+const escapeLead = (text: string): string => (/^\\*\*\*/.test(text) ? `\\${text}` : text);
+const unescapeLead = (text: string): string => (/^\\+\*\*/.test(text) ? text.slice(1) : text);
 
 export const distinctSpeakers = (lines: readonly TranscriptLine[]): string[] => [...new Set(lines.map((l) => l.speaker).filter((s): s is string => !!s))];

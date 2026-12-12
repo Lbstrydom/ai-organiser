@@ -55,7 +55,7 @@ export class PlaudPickerModal extends Modal {
         this.setTitle(this.plugin.t.plaudImport.pickerTitle);
         this.render();
         // The sticky status of the last check follows the runtime without redrawing the list.
-        this.unsubscribe = this.runtime.subscribe(() => this.drawStatus());
+        this.unsubscribe = this.runtime.subscribe(() => { this.drawStatus(); this.redrawProcessing(); });
         void this.load();
     }
 
@@ -212,7 +212,21 @@ export class PlaudPickerModal extends Modal {
     }
 
     /** Recordings the pipeline owns and has not finished: where each is, what failed, and the two things the person can do about it. */
+    private processingEl: HTMLElement | null = null;
+
     private drawProcessing(el: HTMLElement): void {
+        this.processingEl = el.createDiv();
+        this.fillProcessing(this.processingEl);
+    }
+
+    /** Background stage changes update the processing rows in place, without redrawing the list the person is choosing from. */
+    private redrawProcessing(): void {
+        if (this.closed || !this.processingEl) return;
+        this.processingEl.empty();
+        this.fillProcessing(this.processingEl);
+    }
+
+    private fillProcessing(el: HTMLElement): void {
         const proc = this.runtime.processing;
         const entries = proc.entries().filter((e) => e.stage !== 'written' && e.stage !== 'released').sort((a, b) => b.at.localeCompare(a.at));
         if (entries.length === 0) return;

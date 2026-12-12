@@ -41,8 +41,11 @@ export async function resolveMeetingEgress(plugin: AIOrganiserPlugin): Promise<R
         ? { provider: stt.provider, host: hostOf(stt.azureEndpoint) || FIXED_HOSTS[stt.provider] || '', deployment: '' }
         : null;
     const selection = await resolveDiarizationFor(plugin);
+    const s = plugin.settings;
+    // Azure Speech goes to the person's own resource: its endpoint (or, failing that, its region) is the recipient, so changing either re-asks.
+    const speechHost = hostOf(s.azureSpeechEndpoint) || (s.azureSpeechRegion ? `region:${s.azureSpeechRegion.trim().toLowerCase()}` : '');
     const diarization: Recipient | null = selection.kind === 'available'
-        ? { provider: selection.providerName, host: FIXED_HOSTS[selection.providerName] ?? '', deployment: '' }
+        ? { provider: selection.providerName, host: selection.providerName === 'azure-speech' ? speechHost : FIXED_HOSTS[selection.providerName] ?? '', deployment: '' }
         : null;
     return { transcription, diarization, llm: describeLlm(plugin.settings) };
 }

@@ -25,9 +25,18 @@ export type Reviewer = 'this' | 'other' | 'none';
 
 const dayOf = (iso: string): string => iso.slice(0, 10);
 
+const sig = (lines: ReadonlyArray<{ heading: string; text: string; due?: string }>): string => lines.map((l) => `${l.heading}|${l.text}|${l.due ?? ''}`).join('\n');
+
 export class MeetingActionsService {
     readonly store: MeetingActionsLedgerStore;
     private seq = 0;
+    /** Decisions are made one at a time: two overlapping sends or settles must see each other's result */
+    private lock: Promise<unknown> = Promise.resolve();
+    private serial<T>(run: () => Promise<T>): Promise<T> {
+        const next = this.lock.then(run, run);
+        this.lock = next.catch(() => undefined);
+        return next;
+    }
 
     constructor(private readonly plugin: AIOrganiserPlugin) {
         const adapter = plugin.app.vault.adapter;
@@ -55,7 +64,7 @@ export class MeetingActionsService {
 
     private myNames(): string[] {
         const names = this.plugin.settings.meetingMyNames.filter((n) => n.trim() !== '');
-        return names.length > 0 ? names : ['Louis'];
+        return names;
     }
 
     /** Every claimed note the guard allows, parsed from its bytes. */
@@ -86,28 +95,36 @@ export class MeetingActionsService {
     }
 
     /** Fold outbox outcomes into the ledger (by export id), and repair a queued revision that never reached the outbox. */
-    private async syncWithOutbox(): Promise<void> {
+    private async syncWithOutbox(): Promise<Result<void>> {
         const tasks = this.meetingTasks();
         const byId = new Map(tasks.map((t) => [t.id, t]));
         let ledger = this.store.get();
         const before = JSON.stringify(ledger);
         for (const entry of Object.values(ledger.entries)) {
-            const rev = entry.revisions.at(-1);
-            if (!rev || rev.state !== 'queued' || !rev.exportId) continue;
+          for (const rev of entry.revisions) {
+            if (rev.state !== 'queued' || !rev.exportId) continue;
             const t = byId.get(rev.exportId);
-            if (t?.state === 'exported' && t.remoteTaskId) ledger = applyResultByExportId(ledger, rev.exportId, { state: 'sent', remoteTaskId: t.remoteTaskId });
+            // Google confirmed the create: sent, with its task id when the script returned one (older scripts do not).
+            if (t?.state === 'exported') ledger = applyResultByExportId(ledger, rev.exportId, { state: 'sent', ...(t.remoteTaskId ? { remoteTaskId: t.remoteTaskId } : {}) });
             else if (t?.state === 'failed') ledger = applyResultByExportId(ledger, rev.exportId, { state: 'failed', code: t.error === 'conflict' ? 'tasks-conflict' : 'export-failed' });
+          }
         }
         ledger = reconcileQueued(ledger, new Set(tasks.map((t) => t.id))).ledger;
-        if (JSON.stringify(ledger) !== before && this.reviewer() === 'this') await this.store.save(ledger, null);
+        if (JSON.stringify(ledger) !== before && this.reviewer() === 'this') return this.store.save(ledger, null);
+        return ok(undefined);
     }
 
-    async open(): Promise<Result<ReviewModel>> {
+    open(): Promise<Result<ReviewModel>> {
+        return this.serial(() => this.openNow());
+    }
+
+    private async openNow(): Promise<Result<ReviewModel>> {
         if (!this.store.isLoaded()) {
             const loaded = await this.store.load();
             if (!loaded.ok) return err(loaded.error);
         }
-        await this.syncWithOutbox();
+        const synced = await this.syncWithOutbox();
+        if (!synced.ok) return err(synced.error);
         this.seq = Math.max(this.seq, this.store.get().lastSeq);
         const scanned = await this.scan();
         const model = await buildReviewModel(scanned, this.store.get(), this.meetingTasks());
@@ -129,7 +146,9 @@ export class MeetingActionsService {
                 const text = await this.plugin.app.vault.read(file);
                 await applyNoteEdit(this.plugin, {
                     kind: 'composite', filePath: m.notePath, baseline: text,
-                    recompute: (current) => (/^aio-actions:\s*pending\s*$/m.test(current) ? ok({ content: current.replace(/^aio-actions:\s*pending\s*$/m, 'aio-actions: reviewed') }) : err('plaud-process-note-changed')),
+                    // Only the note as it was reviewed: an action added since the scan keeps it pending.
+                    recompute: (current) => (/^aio-actions:\s*pending\s*$/m.test(current) && sig(parseMeetingActions(current, this.myNames(), m.voice).lines) === sig(m.parsed.lines)
+                        ? ok({ content: current.replace(/^aio-actions:\s*pending\s*$/m, 'aio-actions: reviewed') }) : err('plaud-process-note-changed')),
                 }, { review: false });
             } catch (e) {
                 logger.debug('MeetingPipeline', `Could not mark ${m.notePath} reviewed: ${String(e)}`);
@@ -148,7 +167,11 @@ export class MeetingActionsService {
     }
 
     /** Dismiss, or mark as not mine: a final decision for the line as it is now. */
-    async settle(selected: readonly Selection[], decision: 'dismiss' | 'not-mine'): Promise<Result<void>> {
+    settle(selected: readonly Selection[], decision: 'dismiss' | 'not-mine'): Promise<Result<void>> {
+        return this.serial(() => this.settleNow(selected, decision));
+    }
+
+    private async settleNow(selected: readonly Selection[], decision: 'dismiss' | 'not-mine'): Promise<Result<void>> {
         if (this.reviewer() !== 'this') return err('meeting-actions-other-device');
         let ledger = this.store.get();
         const logs: LogRecord[] = [];
@@ -162,7 +185,11 @@ export class MeetingActionsService {
     }
 
     /** Send the selected actions: ledger first (queued, with export ids), then the outbox commit, then the send. */
-    async send(selected: readonly Selection[], today = new Date().toISOString().slice(0, 10)): Promise<Result<{ sent: number }>> {
+    send(selected: readonly Selection[], today = new Date().toISOString().slice(0, 10)): Promise<Result<{ sent: number }>> {
+        return this.serial(() => this.sendNow(selected, today));
+    }
+
+    private async sendNow(selected: readonly Selection[], today: string): Promise<Result<{ sent: number }>> {
         if (this.reviewer() !== 'this') return err('meeting-actions-other-device');
         if (!this.canSend()) return err('meeting-actions-needs-tasks');
         const s = this.plugin.settings;
@@ -175,6 +202,10 @@ export class MeetingActionsService {
             const { row, meeting } = sel;
             if (!meeting.meetingId || !row.line.blockId || row.key === '') continue;
             const kind: ActionKind = sel.kind ?? 'next_action';
+            // A stale window or a double submit must not queue a second export: the line as it is now already has a live or sent revision.
+            const latest = currentRevision(ledger, row.key);
+            // One export in flight per action; an already-sent line is not sent again unless it changed since.
+            if (latest && (latest.state === 'queued' || (latest.state === 'sent' && latest.fingerprint === await actionFingerprint(row.line, kind, sel.claimed === true || latest.claimed === true)))) continue;
             const exportId = newTaskId();
             const made = await this.record({ ...sel, kind }, 'send', 'queued', { exportId });
             if (!made) continue;
@@ -226,7 +257,12 @@ export class MeetingActionsService {
     }
 
     /** Bring the ledger up to date after the outbox sent (called by the window once `sendApproved` finished). */
-    async afterSend(): Promise<void> {
-        await this.syncWithOutbox();
+    afterSend(): Promise<void> {
+        return this.serial(() => this.afterSendNow());
+    }
+
+    private async afterSendNow(): Promise<void> {
+        const synced = await this.syncWithOutbox();
+        if (!synced.ok) logger.warn('MeetingPipeline', `The actions record could not be updated after the send (${synced.error})`);
     }
 }

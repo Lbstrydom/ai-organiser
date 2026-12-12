@@ -1193,7 +1193,7 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     plaudAutoCheckIntervalMins: 60,
     plaudAutoProcess: false,
     plaudAutoProcessConsent: null,
-    meetingMyNames: ['Louis'],
+    meetingMyNames: [],
     meetingActionsListId: '',
     meetingWaitingListId: '',
     meetingActionsNoteLink: true,
@@ -1640,7 +1640,7 @@ export function migrateOldSettings(oldSettings: Record<string, unknown> | null):
         o.plaudAutoCheckIntervalMins = normaliseAutoFetchMins(o.plaudAutoCheckIntervalMins);
         if (typeof o.plaudAutoProcess !== 'boolean') o.plaudAutoProcess = false;
         if (!isMeetingConsent(o.plaudAutoProcessConsent)) o.plaudAutoProcessConsent = null;
-        if (!Array.isArray(o.meetingMyNames) || !o.meetingMyNames.every((n) => typeof n === 'string')) o.meetingMyNames = ['Louis'];
+        if (!Array.isArray(o.meetingMyNames) || !o.meetingMyNames.every((n) => typeof n === 'string')) o.meetingMyNames = [];
         if (typeof o.meetingActionsListId !== 'string') o.meetingActionsListId = '';
         if (typeof o.meetingWaitingListId !== 'string') o.meetingWaitingListId = '';
         if (typeof o.meetingActionsNoteLink !== 'boolean') o.meetingActionsNoteLink = true;

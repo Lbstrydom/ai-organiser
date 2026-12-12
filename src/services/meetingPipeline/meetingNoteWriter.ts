@@ -31,10 +31,12 @@ export function isUntouchedImport(body: string): boolean {
 }
 
 export function planWrite(current: string, entry: Pick<JournalEntry, 'meetingId' | 'kind'>, content: NoteContent, opts: RenderOptions): WritePlan {
-    if (current.includes(`write=${opts.writeId}`) && (current.includes(GLANCE_OPEN) || current.includes(VOICE_OPEN))) return { kind: 'already' };
     const { fm, body } = frontmatterOf(current);
-    const id = /^aio-meeting-id:\s*(\S+)\s*$/m.exec(fm)?.[1];
+    const id = /^["']?aio-meeting-id["']?[ \t]*:[ \t]*["']?([^\s"']+)["']?[ \t]*$/m.exec(fm)?.[1];
+    // Identity first: a marker in a note that now belongs to another meeting proves nothing about this write.
     if (id !== entry.meetingId) return { kind: 'refuse', code: 'plaud-process-note-changed' };
+    // The marker must be this write's, inside the opening comment of an owned block (not anywhere in the person's text).
+    if (current.includes(`${GLANCE_OPEN} write=${opts.writeId} -->`) || current.includes(`${VOICE_OPEN} write=${opts.writeId} -->`)) return { kind: 'already' };
     if (current.includes(GLANCE_OPEN) || current.includes(VOICE_OPEN)) return { kind: 'refuse', code: 'plaud-process-note-changed' };
     if (body.split(/\r?\n/).some((l) => l.trim() === ACTIONS_HEADING)) return { kind: 'refuse', code: 'plaud-process-note-has-actions' };
 
@@ -101,10 +103,24 @@ const BLOCKS: ReadonlyArray<readonly [string, string]> = [[GLANCE_OPEN, GLANCE_C
 
 /** The span of one owned block (open marker line through close marker), or null when the note lacks it. */
 function blockSpan(text: string, open: string, close: string): { start: number; end: number } | null {
-    const start = text.indexOf(open);
-    if (start < 0) return null;
-    const closeAt = text.indexOf(close, start);
-    return closeAt < 0 ? null : { start, end: closeAt + close.length };
+    // Marker LINES outside fenced code: an example of a block in the person's text is not the owned block.
+    let offset = 0;
+    let fence: { ch: string; len: number } | null = null;
+    let start = -1;
+    for (const line of text.split('\n')) {
+        const f = /^\s{0,3}(`{3,}|~{3,})/.exec(line);
+        if (fence !== null) {
+            if (f && f[1][0] === fence.ch && f[1].length >= fence.len && line.trim() === f[1]) fence = null;
+        } else if (f) {
+            fence = { ch: f[1][0], len: f[1].length };
+        } else if (start < 0 && line.startsWith(open)) {
+            start = offset;
+        } else if (start >= 0 && line.trim() === close) {
+            return { start, end: offset + line.trimEnd().length };
+        }
+        offset += line.length + 1;
+    }
+    return null;
 }
 
 /**

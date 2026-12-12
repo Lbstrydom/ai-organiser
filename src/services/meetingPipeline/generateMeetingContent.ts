@@ -123,24 +123,37 @@ export function mergeActions(first: readonly MeetingAction[], second: readonly M
 
 // ---- one bounded call, with the halving retry --------------------------------------------------------------------------------
 
-/** Cut the transcript to its first `fraction` of lines (a second truncation halves again at the caller). */
-const take = (lines: readonly TranscriptLine[], fraction: number): TranscriptLine[] => lines.slice(0, Math.max(1, Math.floor(lines.length * fraction)));
+/**
+ * Fit a transcript into the input budget without losing its ends: a long line is cut to a quarter of the budget, then the opening and
+ * the closing lines are kept (60 / 40) and the middle is dropped. Timestamps stay on every line that is kept, so grounding still holds.
+ */
+export function fitToBudget(lines: readonly TranscriptLine[], budgetChars: number): TranscriptLine[] {
+    const cap = Math.max(200, Math.floor(budgetChars / 4));
+    const clipped = lines.map((l) => (l.text.length > cap ? { ...l, text: `${l.text.slice(0, cap)}...` } : l));
+    if (linesToPrompt(clipped).length <= budgetChars) return clipped;
+    const head: TranscriptLine[] = [];
+    const tail: TranscriptLine[] = [];
+    const size = (l: TranscriptLine): number => linesToPrompt([l]).length + 1;
+    let i = 0;
+    let j = clipped.length - 1;
+    let headUsed = 0;
+    while (i <= j && headUsed + size(clipped[i]) <= budgetChars * 0.6) { headUsed += size(clipped[i]); head.push(clipped[i]); i++; }
+    let tailUsed = 0;
+    while (j >= i && tailUsed + size(clipped[j]) <= budgetChars * 0.4) { tailUsed += size(clipped[j]); tail.unshift(clipped[j]); j--; }
+    return [...head, ...tail];
+}
 
 async function boundedCall<T>(
     lines: readonly TranscriptLine[], p: GenerateMeetingPorts, signal: AbortSignal,
     build: (transcript: string) => string, outChars: number, parse: (text: string) => T | null,
 ): Promise<Result<T>> {
-    let use = lines;
-    for (let attempt = 0; attempt < 2; attempt++) {
-        let text = linesToPrompt(use);
-        if (text.length > p.inputBudgetChars) { use = take(use, p.inputBudgetChars / text.length); text = linesToPrompt(use); }
-        const reply = await p.callLlm(build(text), tokensFor(outChars), signal);
-        if (!reply.ok) return err(reply.error);
-        if (reply.value.truncated) { use = take(use, 0.5); p.log('truncated, retrying with half the transcript'); continue; }
-        const parsed = parse(reply.value.text);
-        return parsed ? ok(parsed) : err('plaud-process-generate-failed');
-    }
-    return err('plaud-process-generate-truncated');
+    const text = linesToPrompt(fitToBudget(lines, p.inputBudgetChars));
+    const reply = await p.callLlm(build(text), tokensFor(outChars), signal);
+    if (!reply.ok) return err(reply.error);
+    // A cut-off answer is never kept as if it were whole: retrying on half the transcript would silently drop the other half.
+    if (reply.value.truncated) return err('plaud-process-generate-truncated');
+    const parsed = parse(reply.value.text);
+    return parsed ? ok(parsed) : err('plaud-process-generate-failed');
 }
 
 // ---- the two generators ---------------------------------------------------------------------------------------------------------

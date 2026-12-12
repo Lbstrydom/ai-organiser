@@ -5230,6 +5230,8 @@ export const en: Translations = {
         copyNone: "This note has no actions to copy.",
         copyFailed: "The clipboard could not be written. Select the Actions section and copy it by hand.",
         copyNotMeeting: "Open a meeting or voice note made by the Plaud pipeline to copy its actions.",
+        myNamesName: "My names",
+        myNamesDesc: "The names you go by in meetings, separated by commas. Actions under these names are yours; actions under anyone else's are tracked as waiting for. Empty means no action is treated as yours.",
     },
     handback: {
         title: "Review AI hand-back",

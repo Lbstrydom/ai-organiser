@@ -40,6 +40,8 @@ export interface QueuePorts {
 export class MeetingProcessingQueue {
     private running = new Map<string, AbortController>();
     private largeBusy = false;
+    /** Large recordings denied the single large slot: not relaunched until the holder releases it */
+    private waitingLarge = new Set<string>();
     private paused: string | null = null;
     private stopped = false;
     private saving: Promise<unknown> = Promise.resolve();
@@ -49,6 +51,7 @@ export class MeetingProcessingQueue {
 
     get pausedCode(): string | null { return this.paused; }
     get active(): number { return this.running.size; }
+    isRunning(plaudId: string): boolean { return this.running.has(plaudId); }
 
     /** Start work on whatever is runnable. Safe to call often. */
     pump(): void {
@@ -82,6 +85,7 @@ export class MeetingProcessingQueue {
     private runnable(): JournalEntry[] {
         return Object.values(this.p.journal.get().entries)
             .filter((e) => e.stage === 'queued' || e.stage === 'transcribed' || e.stage === 'generated' || hasAutoAttempts(e))
+            .filter((e) => !this.waitingLarge.has(e.plaudId))
             .sort((a, b) => a.at.localeCompare(b.at));
     }
 
@@ -89,6 +93,8 @@ export class MeetingProcessingQueue {
     private commit(entry: JournalEntry): Promise<Result<void>> {
         const run = async (): Promise<Result<void>> => {
             const j = this.p.journal.get();
+            // A release is final: a late save from work that was in flight must not undo it.
+            if (j.entries[entry.plaudId]?.stage === 'released' && entry.stage !== 'released') return err('plaud-process-note-changed');
             j.entries[entry.plaudId] = entry;
             const saved = await this.p.journal.save(j);
             this.p.onChange();
@@ -99,6 +105,16 @@ export class MeetingProcessingQueue {
         return next;
     }
 
+    /** Persist a stage change; on failure nothing that depends on it may run. A store fault holds the whole queue, a sync conflict just re-reads. */
+    private async step(entry: JournalEntry): Promise<boolean> {
+        const r = await this.commit(entry);
+        if (r.ok) return true;
+        this.p.log(`the processing record could not be saved (${r.error})`);
+        // Only a fault of the record itself holds the queue; a superseded (released) entry is just this worker's to drop.
+        if (r.error.startsWith('plaud-process-journal') && r.error !== 'plaud-process-journal-conflict') this.paused = r.error;
+        return false;
+    }
+
     private async launch(start: JournalEntry): Promise<void> {
         const ctl = new AbortController();
         this.running.set(start.plaudId, ctl);
@@ -106,7 +122,8 @@ export class MeetingProcessingQueue {
             await this.process(start, ctl.signal);
         } catch (e) {
             this.p.log(`unexpected failure: ${e instanceof Error ? e.message : 'unknown'}`);
-            await this.fail(start, start.stage === 'failed' ? (start.failedStage ?? 'queued') : start.stage, 'plaud-process-generate-failed');
+            const at = this.p.journal.get().entries[start.plaudId] ?? start;
+            await this.fail(at, at.stage === 'failed' ? (at.failedStage ?? 'queued') : at.stage, 'plaud-process-generate-failed');
         } finally {
             this.running.delete(start.plaudId);
             if (this.running.size === 0) { const waiting = this.idle.splice(0); for (const r of waiting) r(); }
@@ -114,15 +131,18 @@ export class MeetingProcessingQueue {
         }
     }
 
-    private async fail(entry: JournalEntry, stage: Stage, code: string): Promise<void> {
+    private async fail(was: JournalEntry, stage: Stage, code: string): Promise<void> {
+        // Against the newest DURABLE entry: transcription and the note write save checkpoints of their own (an intent, a write id) that a
+        // failure record built from the entry this worker started with would erase.
+        const entry = this.p.journal.get().entries[was.plaudId] ?? was;
         if (PAUSING_CODES.includes(code)) {
             // Not this entry's fault: put it back where it can resume, and hold the queue until the person acts.
             this.paused = code;
-            await this.commit(advance(entry, resumeStage(entry), this.p.now()));
+            await this.step(advance(entry, resumeStage(entry), this.p.now()));
             return;
         }
-        if (code === 'plaud-process-kept-out') { await this.commit(advance(entry, 'kept-out', this.p.now(), { code })); return; }
-        await this.commit(advance(entry, 'failed', this.p.now(), { failedStage: stage, code, attempts: entry.attempts + 1 }));
+        if (code === 'plaud-process-kept-out') { await this.step(advance(entry, 'kept-out', this.p.now(), { code })); return; }
+        await this.step(advance(entry, 'failed', this.p.now(), { failedStage: stage, code, attempts: entry.attempts + 1 }));
     }
 
     /** True when the work should stop and discard what it has (turned off, shutting down, cancelled). */
@@ -138,7 +158,7 @@ export class MeetingProcessingQueue {
         // ---- transcribe ----
         if (entry.stage === 'queued') {
             const large = await this.p.isLarge(entry);
-            if (large) { if (this.largeBusy) return; this.largeBusy = true; }
+            if (large) { if (this.largeBusy) { this.waitingLarge.add(entry.plaudId); return; } this.largeBusy = true; }
             try {
                 const done = await this.p.transcribe(entry, signal);
                 if (this.halted(signal)) return;
@@ -146,26 +166,26 @@ export class MeetingProcessingQueue {
                 entry = done.value.entry;
                 lines = done.value.lines;
             } finally {
-                if (large) this.largeBusy = false;
+                if (large) { this.largeBusy = false; this.waitingLarge.clear(); }
             }
         }
-        if (entry.stage === 'transcribed' || entry.stage === 'generated') {
+        if (entry.stage === 'transcribed') {
             if (!lines) {
                 const read = await this.p.readTranscript(entry);
                 if (!read.ok) { await this.fail(entry, 'transcribed', read.error); return; }
                 lines = read.value;
             }
         }
-        if (!lines) return;
+        if (entry.stage === 'transcribed' && !lines) return;
 
         // ---- guard (right after transcription, before any other provider call) ----
-        if (entry.stage === 'transcribed') {
+        if (entry.stage === 'transcribed' && lines) {
             if (!this.p.transcriptAllowed(entry, lines.map((l) => l.text).join('\n'))) { await this.fail(entry, 'transcribed', 'plaud-process-kept-out'); return; }
 
             // kind check, deterministic, guessed kinds only
             const duration = lines.length > 0 ? lines[lines.length - 1].at : null;
             const kind = refineRecordingKind(entry.kind, entry.kindSource, distinctSpeakers(lines).length, duration);
-            if (kind !== entry.kind) { entry = { ...entry, kind }; await this.commit(entry); }
+            if (kind !== entry.kind) { entry = { ...entry, kind }; if (!(await this.step(entry))) return; }
 
             const named = await this.p.nameSpeakers(lines, signal);
             if (this.halted(signal)) return;
@@ -173,14 +193,14 @@ export class MeetingProcessingQueue {
             const allowed = await this.p.egressAllowed('llm');
             if (!allowed.ok) { await this.fail(entry, 'generating', allowed.error); return; }
             entry = advance(entry, 'generating', this.p.now());
-            await this.commit(entry);
+            if (!(await this.step(entry))) return;
             const made = await this.p.generate(entry, named, signal);
             if (this.halted(signal)) return;
             if (!made.ok) { await this.fail(entry, 'generating', made.error); return; }
             const stored = await this.p.saveContent(entry, made.value);
             if (!stored.ok) { await this.fail(entry, 'generating', stored.error); return; }
             entry = advance(entry, 'generated', this.p.now(), { contentSha256: stored.value });
-            await this.commit(entry);
+            if (!(await this.step(entry))) return;
             content = made.value;
         }
 
@@ -188,9 +208,11 @@ export class MeetingProcessingQueue {
         if (entry.stage === 'generated') {
             if (!content) {
                 const loaded = await this.p.loadContent(entry);
-                if (!loaded.ok || loaded.value === null) {
+                // A read that failed keeps the checkpoint (the content may well be there); only a confirmed absence regenerates.
+                if (!loaded.ok) { await this.fail(entry, 'generated', loaded.error); return; }
+                if (loaded.value === null) {
                     // The sidecar is gone: generate again.
-                    await this.commit(advance(entry, 'transcribed', this.p.now(), { contentSha256: undefined }));
+                    await this.step(advance(entry, 'transcribed', this.p.now(), { contentSha256: undefined }));
                     return;
                 }
                 content = loaded.value;
@@ -198,7 +220,7 @@ export class MeetingProcessingQueue {
             if (this.halted(signal)) return;
             const written = await this.p.write(entry, content);
             if (!written.ok) { await this.fail(entry, 'writing', written.error); return; }
-            await this.commit(written.value);
+            await this.step(written.value);
         }
     }
 }

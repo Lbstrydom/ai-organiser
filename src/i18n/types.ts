@@ -4805,6 +4805,8 @@ export interface Translations {
         copyNone: string;
         copyFailed: string;
         copyNotMeeting: string;
+        myNamesName: string;
+        myNamesDesc: string;
     };
     handback: {
         title: string;

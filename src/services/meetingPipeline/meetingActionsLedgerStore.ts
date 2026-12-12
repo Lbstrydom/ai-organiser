@@ -48,6 +48,10 @@ export class MeetingActionsLedgerStore {
             // The record is damaged: rebuild from the backup copy and the log. What cannot be established is quarantined, not forgotten.
             const backup = decodeLedger(data?.[BACKUP_KEY]);
             base = backup.status === 'ok' ? backup.ledger : emptyLedger();
+            // No backup and no log: nothing proves what was decided, so an empty ledger would offer every sent action again. Refuse instead.
+            let hasLog = false;
+            try { hasLog = await this.adapter.exists(this.logPath()); } catch { hasLog = false; }
+            if (backup.status !== 'ok' && !hasLog) return this.fail(`${main.reason}, and there is no backup or log to rebuild it from`);
             logger.warn('MeetingPipeline', `The actions record was rebuilt from its backup and log: ${main.reason}`);
         }
         let rebuilt = base;
@@ -55,14 +59,19 @@ export class MeetingActionsLedgerStore {
             const path = this.logPath();
             if (await this.adapter.exists(path)) rebuilt = replayLog(base, await this.adapter.read(path)).ledger;
         } catch (e) {
-            if (main.status !== 'ok') return this.fail(`the decisions log could not be read (${e instanceof Error ? e.message : 'unknown error'})`);
+            // Even with a valid main record: a decision may sit only in the log, so an unreadable log is a failed recovery, never a clean load.
+            return this.fail(`the decisions log could not be read (${e instanceof Error ? e.message : 'unknown error'})`);
         }
         this.corrupt = null;
         this.ledger = rebuilt;
         this.basis = JSON.stringify(main.status === 'ok' ? main.ledger : emptyLedger());
         this.loaded = true;
         // A repaired ledger is written back at once so the damaged copy is replaced.
-        if (main.status !== 'ok' || JSON.stringify(rebuilt) !== JSON.stringify(base)) await this.save(rebuilt, null);
+        if (main.status !== 'ok' || JSON.stringify(rebuilt) !== JSON.stringify(base)) {
+            const repaired = await this.save(rebuilt, null);
+            // A repair that did not land is not a recovery: stay closed rather than run on state only held in memory.
+            if (!repaired.ok) return this.fail(`the rebuilt record could not be saved (${repaired.error})`);
+        }
         return ok(this.get());
     }
 

@@ -58,7 +58,7 @@ export async function copyMeetingActions(plugin: AIOrganiserPlugin, file?: TFile
     const identity = isMeetingNote(text);
     if (!identity) { new Notice(t.copyNotMeeting, 6000); return; }
     const names = plugin.settings.meetingMyNames.filter((n) => n.trim() !== '');
-    const copy = buildTeamCopy(text, names.length > 0 ? names : ['Louis'], identity.kind === 'voice');
+    const copy = buildTeamCopy(text, names, identity.kind === 'voice');
     if (copy.count === 0) { new Notice(t.copyNone, 5000); return; }
     const written = await writeRichClipboard(copy);
     if (written === 'failed') new Notice(t.copyFailed, 8000);

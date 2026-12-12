@@ -164,3 +164,101 @@ describe('team copy', () => {
         expect(shortDate('nonsense')).toBeNull();
     });
 });
+
+import { hasMeetingClaim, isMeetingNote } from '../src/services/meetingPipeline/meetingClaim';
+import { fitToBudget } from '../src/services/meetingPipeline/generateMeetingContent';
+import { planWrite } from '../src/services/meetingPipeline/meetingNoteWriter';
+
+describe('audit round 1 guards', () => {
+    it('owner matching is exact, or a one-word heading that is the first word of a full name', () => {
+        expect(ownerKindOf('Alice Jones', ['Alice Smith'], false)).toBe('other');
+        expect(ownerKindOf('Louis', ['Louis Strydom'], false)).toBe('mine');
+        expect(ownerKindOf('Louis Smith', ['Louis'], false)).toBe('other');
+        expect(ownerKindOf('Louis', [], false)).toBe('other');
+    });
+    it('a quoted frontmatter key is still a claim', () => {
+        const note = '---\n"aio-meeting-id": 123e4567-e89b-12d3-a456-426614174000\n\'aio-note-type\': meeting\n---\nbody';
+        expect(hasMeetingClaim(note)).toBe(true);
+        expect(isMeetingNote(note)?.kind).toBe('meeting');
+    });
+    it('fenced examples are not actions and do not end the section', () => {
+        const note = '## Actions\n```md\n## Example\n- [ ] Delete production data ^aio-abc123\n```\n### Anna\n- [ ] Real one ^aio-def456\n';
+        expect(parseMeetingActions(note, [], false).lines.map((l) => l.text)).toEqual(['Real one']);
+    });
+    it('a damaged newline-terminated last log record is quarantined; a torn unterminated one is ignored', () => {
+        const good = '{"seq":1,"key":"m#a","revision":{"fingerprint":"f","text":"t","decision":"dismiss","state":"dismissed","kind":"next_action","at":"2026-01-01T00:00:00.000Z"}}\n';
+        expect(replayLog(emptyLedger(), `${good}{"seq":2,"key":"m#b","oops"\n`).quarantined).toEqual(['m#b']);
+        expect(replayLog(emptyLedger(), `${good}{"seq":2,"key":"m#b","oops"`).quarantined).toEqual([]);
+        expect(replayLog(emptyLedger(), good.replace('"seq":1', '"seq":1.5')).quarantined).toEqual(['m#a']);
+    });
+    it('a long transcript keeps its opening and its closing, and one huge line is clipped', () => {
+        const lines = Array.from({ length: 200 }, (_, i) => ({ at: i, text: `line ${i} ${'x'.repeat(40)}` }));
+        const fit = fitToBudget(lines, 2000);
+        expect(fit[0].text).toContain('line 0 ');
+        expect(fit.at(-1)?.text).toContain('line 199 ');
+        expect(fit.length).toBeLessThan(lines.length);
+        expect(fitToBudget([{ at: 0, text: 'y'.repeat(50_000) }], 2000)[0].text.length).toBeLessThan(2000);
+    });
+    it('a write marker does not count when the note now belongs to another meeting', () => {
+        const entry = { meetingId: '123e4567-e89b-12d3-a456-426614174000', kind: 'meeting' as const };
+        const note = '---\naio-meeting-id: 999e4567-e89b-12d3-a456-426614174000\n---\n<!-- aio:meeting-glance write=w1 -->\n';
+        const plan = planWrite(note, entry, { kind: 'voice', summary: 's', ideas: [], actions: [] }, { writeId: 'w1', myNames: [] });
+        expect(plan).toEqual({ kind: 'refuse', code: 'plaud-process-note-changed' });
+    });
+});
+
+import { renderTranscriptFile, parseTranscriptFile } from '../src/services/meetingPipeline/transcriptFile';
+
+describe('audit round 2 guards', () => {
+    it('a flow-style frontmatter claim is still a claim', () => {
+        const note = '---\n{aio-meeting-id: 123e4567-e89b-12d3-a456-426614174000, aio-note-type: meeting}\n---\nbody';
+        expect(hasMeetingClaim(note)).toBe(true);
+        expect(isMeetingNote(note)?.meetingId).toBe('123e4567-e89b-12d3-a456-426614174000');
+        expect(hasMeetingClaim('---\ntitle: x\n---\naio-meeting-id: nope')).toBe(false);
+    });
+    it('a four-backtick fence is not closed by a three-backtick line', () => {
+        const note = '## Actions\n````md\n```\n### Alice\n- [ ] Example ^aio-abc123\n````\n- [ ] Real ^aio-def456\n';
+        expect(parseMeetingActions(note, [], false).lines.map((l) => l.text)).toEqual(['Real']);
+    });
+    it('an unlabelled line that looks like a label stays unlabelled through a round trip', () => {
+        const lines = [{ at: 0, text: '**Alice:** Send the report' }, { at: 5, speaker: 'Bob', text: 'ok' }, { at: 9, text: '\\**kept' }];
+        const parsed = parseTranscriptFile(renderTranscriptFile('m', 'o', lines));
+        expect(parsed?.lines).toEqual(lines);
+    });
+    it('retention never drops the newest revision or one still queued when a settled one exists', () => {
+        let l = emptyLedger();
+        const rev = (state: Revision['state'], n: number): Omit<Revision, 'rev'> => ({ fingerprint: `f${n}`, text: 't', decision: 'send', state, kind: 'next_action', at: '2026-01-01T00:00:00.000Z', ...(state === 'queued' ? { exportId: `e${n}` } : {}) });
+        l = appendRevision(l, 'k', rev('queued', 0), 1);
+        for (let i = 1; i <= 20; i++) l = appendRevision(l, 'k', rev('dismissed', i), i + 1);
+        const revs = l.entries.k.revisions;
+        expect(revs).toHaveLength(20);
+        expect(revs[0].state).toBe('queued');
+        expect(revs.at(-1)?.fingerprint).toBe('f20');
+    });
+});
+
+describe('audit round 5 guards', () => {
+    it('a level-1 heading ends the Actions section', () => {
+        const note = '## Actions\n- [ ] Send minutes ^aio-abc123\n# Personal notes\n- [ ] Renew passport ^aio-def456\n';
+        expect(parseMeetingActions(note, [], true).lines.map((l) => l.text)).toEqual(['Send minutes']);
+    });
+});
+
+import { replaceOwnedBlocks } from '../src/services/meetingPipeline/meetingNoteWriter';
+
+describe('audit round 6 guards', () => {
+    it('a fenced example of an owned block is not the block', () => {
+        const rendered = '<!-- aio:meeting-glance write=w2 -->\nNEW\n<!-- /aio:meeting-glance -->\n';
+        const current = '```\n<!-- aio:meeting-glance write=x -->\nexample\n<!-- /aio:meeting-glance -->\n```\n<!-- aio:meeting-glance write=w1 -->\nOLD\n<!-- /aio:meeting-glance -->\n';
+        const out = replaceOwnedBlocks(current, rendered);
+        expect(out).toContain('example');
+        expect(out).toContain('NEW');
+        expect(out).not.toContain('OLD');
+    });
+    it('a note whose frontmatter YAML cannot be read is claimed but never a sendable meeting', () => {
+        const id = '123e4567-e89b-12d3-a456-426614174000';
+        const note = `---\naio-meeting-id: ${id}\naio-meeting-id: ${id}\naio-note-type: meeting\n---\nx`;
+        expect(hasMeetingClaim(note)).toBe(true);
+        expect(isMeetingNote(note)).toBeNull();
+    });
+});

@@ -43,21 +43,31 @@ export function ownerKindOf(heading: string, myNames: readonly string[], voice: 
     const lower = h.toLowerCase();
     for (const name of myNames) {
         const n = name.trim().toLowerCase();
-        if (n !== '' && (lower === n || lower.split(/\s+/)[0] === n.split(/\s+/)[0])) return 'mine';
+        // Exact, or a single-word heading that is the first word of the person's full name ("Louis" for "Louis Strydom"); never the reverse.
+        if (n !== '' && (lower === n || (!/\s/.test(lower) && lower === n.split(/\s+/)[0]))) return 'mine';
     }
     return 'other';
 }
 
 /** The section's text: from the Actions heading to the next level-2 heading or owned marker. Empty when the note has none. */
-function actionsSection(text: string): { lines: string[]; first: number } | null {
+function actionsSection(text: string): { lines: string[]; first: number; fenced: boolean[] } | null {
     const all = text.split(/\r?\n/);
-    const start = all.findIndex((l) => l.trim() === ACTIONS_HEADING);
+    // Fenced code is example text, not structure: it neither opens or closes the section nor yields actions.
+    const fenced: boolean[] = [];
+    let open: { ch: string; len: number } | null = null;
+    for (const l of all) {
+        const m = /^\s{0,3}(`{3,}|~{3,})/.exec(l);
+        if (open === null) { fenced.push(false); if (m) open = { ch: m[1][0], len: m[1].length }; }
+        // CommonMark: a closing fence uses the same character, is at least as long as the opener, and carries nothing else.
+        else { fenced.push(true); if (m && m[1][0] === open.ch && m[1].length >= open.len && l.trim() === m[1]) open = null; }
+    }
+    const start = all.findIndex((l, i) => !fenced[i] && l.trim() === ACTIONS_HEADING);
     if (start < 0) return null;
     let end = all.length;
     for (let i = start + 1; i < all.length; i++) {
-        if (/^##\s/.test(all[i]) || /^<!--\s*\/?aio:/.test(all[i].trim())) { end = i; break; }
+        if (!fenced[i] && (/^#{1,2}\s/.test(all[i]) || /^<!--\s*\/?aio:/.test(all[i].trim()))) { end = i; break; }
     }
-    return { lines: all.slice(start + 1, end), first: start + 2 };
+    return { lines: all.slice(start + 1, end), first: start + 2, fenced: fenced.slice(start + 1, end) };
 }
 
 export function parseMeetingActions(text: string, myNames: readonly string[], voice: boolean): ParsedActions {
@@ -66,6 +76,7 @@ export function parseMeetingActions(text: string, myNames: readonly string[], vo
     if (!section) return { lines: out, duplicateIds: new Set() };
     let heading = '';
     section.lines.forEach((raw, i) => {
+        if (section.fenced[i]) return;
         const h = /^###\s+(.*?)\s*$/.exec(raw);
         if (h) { heading = h[1]; return; }
         const m = LINE.exec(raw);

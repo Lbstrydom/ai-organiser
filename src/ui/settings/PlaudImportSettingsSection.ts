@@ -101,6 +101,16 @@ export class PlaudImportSettingsSection extends BaseSettingSection {
             });
 
         new Setting(el)
+            .setName(mp.myNamesName)
+            .setDesc(mp.myNamesDesc)
+            .addText((text) => text
+                .setValue(s.meetingMyNames.join(', '))
+                .onChange(async (value) => {
+                    s.meetingMyNames = value.split(',').map((n) => n.trim()).filter((n) => n !== '');
+                    await this.plugin.saveSettings();
+                }));
+
+        new Setting(el)
             .setName(t.lookbackName)
             .setDesc(t.lookbackDesc)
             .addText((text) => text

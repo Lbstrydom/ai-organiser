@@ -1468,13 +1468,17 @@ export default class AIOrganiserPlugin extends Plugin {
     /** The scheduled Plaud check: its badge, a wake-up when the page becomes visible, and a ribbon icon while it is on. Silent: it only lists. */
     private setUpPlaudCheck(): void {
         const runtime = this.plaudImport;
-        if (!runtime) return;
+        // Desktop only, and only while the feature is on: no status item, listener or ribbon icon for someone who never turned it on.
+        if (!runtime || Platform.isMobile || !isFeatureEnabled(this.settings, 'plaud-import')) return;
         const bar = new PlaudStatusBar(this, () => { void import('./commands/plaudImportCommands').then((m) => m.importPlaudMeetings(this)); }, () => { void import('./commands/plaudImportCommands').then((m) => { m.reviewMeetingActions(this); }); });
         this.register(() => bar.dispose());
         this.app.workspace.onLayoutReady(() => bar.mount());
-        this.registerDomEvent(activeDocument, 'visibilitychange', () => {
-            if (activeDocument.visibilityState === 'visible') runtime.wake();
-        });
+        // The wake-up exists only for the scheduled check; with it off nothing listens.
+        if (this.settings.plaudAutoCheck) {
+            this.registerDomEvent(activeDocument, 'visibilitychange', () => {
+                if (activeDocument.visibilityState === 'visible') runtime.wake();
+            });
+        }
         if (this.settings.plaudAutoCheck && !Platform.isMobile && isFeatureEnabled(this.settings, 'plaud-import')) {
             this.addRibbonIcon('mic', this.t.meetingPipeline.ribbonCheck, () => { void import('./commands/plaudImportCommands').then((m) => m.checkPlaudRecordings(this)); });
         }

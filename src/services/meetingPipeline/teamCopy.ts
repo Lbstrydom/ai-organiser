@@ -22,10 +22,12 @@ export const escapeHtml = (s: string): string => s.replace(/&/g, '&amp;').replac
 function groups(lines: readonly ActionLine[], voice: boolean): Array<{ heading: string; lines: ActionLine[] }> {
     if (voice) return lines.length > 0 ? [{ heading: '', lines: [...lines] }] : [];
     const out: Array<{ heading: string; lines: ActionLine[] }> = [];
+    const byHeading = new Map<string, { heading: string; lines: ActionLine[] }>();
     for (const l of lines) {
         const heading = l.heading.trim() === '' ? 'Unassigned' : l.heading.trim();
-        const found = out.find((g) => g.heading === heading);
-        if (found) found.lines.push(l); else out.push({ heading, lines: [l] });
+        const found = byHeading.get(heading);
+        if (found) found.lines.push(l);
+        else { const group = { heading, lines: [l] }; byHeading.set(heading, group); out.push(group); }
     }
     return out;
 }

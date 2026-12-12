@@ -79,7 +79,16 @@ export class PlaudCheckScheduler {
 
     private async runOnce(): Promise<Result<number>> {
         this.set({ state: 'checking' });
-        const result = await this.host.check();
+        let result: Result<number>;
+        try {
+            result = await this.host.check();
+        } catch {
+            // A check that throws still ends: the status never stays on "checking", and the job backs off.
+            this.lastEnd = this.host.clock.now();
+            this.failures = Math.min(20, this.failures + 1);
+            this.set({ at: this.lastEnd, code: 'plaud-check-failed', state: 'idle' });
+            return err('plaud-check-failed');
+        }
         this.lastEnd = this.host.clock.now();
         if (result.ok) {
             this.failures = 0;

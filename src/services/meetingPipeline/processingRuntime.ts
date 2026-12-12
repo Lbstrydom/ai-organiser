@@ -3,7 +3,7 @@
  * guard, consent check) and exposes the import handshake the Plaud importer calls. It does nothing while automatic processing is off
  * or its consent is missing; existing entries then simply wait where they are.
  */
-import { TFile } from 'obsidian';
+import { Platform, TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { Result, err, ok } from '../../core/result';
 import { assertWritable, normalisePath } from '../../core/protectedPaths';
@@ -82,10 +82,29 @@ export class ProcessingRuntime {
         const now = new Date();
         const settled = reconcileImports(this.store.get(), this.deps.plaudLedger(), now);
         const restarted = reconcileOnStart(settled.journal, now);
-        if (settled.queued.length + settled.dropped.length + restarted.changed.length > 0) await this.store.save(restarted.journal);
+        if (settled.queued.length + settled.dropped.length + restarted.changed.length > 0) {
+            const saved = await this.store.save(restarted.journal);
+            // Nothing may start from a state that was not made durable.
+            if (!saved.ok) { logger.warn('MeetingPipeline', `The processing record could not be saved at start (${saved.error})`); this.deps.emit(); return; }
+        }
+        await this.finishInterruptedReleases();
         this.started = true;
         this.deps.emit();
         this.pump();
+    }
+
+    /** A hand-off the app was closed in the middle of: the entry is released but its note still carries the claim. Finish removing it. */
+    private async finishInterruptedReleases(): Promise<void> {
+        for (const e of this.entries()) {
+            if (e.stage !== 'released') continue;
+            const text = await this.vault.readText(e.notePath);
+            if (!text.ok || text.value === null || isMeetingNote(text.value)?.meetingId !== e.meetingId) continue; // only this entry's own claim
+            const done = await applyNoteEdit(this.plugin, {
+                kind: 'composite', filePath: e.notePath, baseline: text.value,
+                recompute: (current) => ok({ content: stripClaim(current) }),
+            }, { review: false });
+            if (!done.ok) logger.warn('MeetingPipeline', `Could not finish releasing ${e.notePath} (${done.error})`);
+        }
     }
 
     pump(): void {
@@ -106,15 +125,17 @@ export class ProcessingRuntime {
                 const e = j.entries[plaudId];
                 if (!e || e.stage !== 'importing') return;
                 j.entries[plaudId] = advance(e, 'queued', new Date());
-                await this.store.save(j);
+                const saved = await this.store.save(j);
                 this.deps.emit();
-                this.pump();
+                // Not queued durably: stays `importing`, and the next start settles it against the import record.
+                if (saved.ok) this.pump(); else logger.warn('MeetingPipeline', `Could not queue ${plaudId} (${saved.error})`);
             },
             onImportAbandoned: async (plaudId) => {
                 const j = this.store.get();
                 if (!j.entries[plaudId]) return;
                 delete j.entries[plaudId];
-                await this.store.save(j);
+                const saved = await this.store.save(j);
+                if (!saved.ok) logger.warn('MeetingPipeline', `Could not drop the abandoned claim ${plaudId} (${saved.error})`);
                 this.deps.emit();
             },
         };
@@ -141,18 +162,30 @@ export class ProcessingRuntime {
         const entry = this.store.get().entries[plaudId];
         if (!entry || entry.stage === 'released') return err('plaud-process-note-changed');
         if (entry.stage === 'written') return err('plaud-process-note-changed');
+        // Work in flight would write over the release.
+        if (this.queue.isRunning(plaudId)) return err('plaud-process-note-changed');
         const text = await this.vault.readText(entry.notePath);
         if (!text.ok || text.value === null) return err('plaud-process-note-changed');
+        // The journal is released FIRST: from that save on, the queue never schedules this entry and a late save from its worker is refused.
+        // Were the note edit to fail, the entry is put back, so the note is never left claimable by capture while the journal still owns it.
+        const pre = this.store.get();
+        pre.entries[plaudId] = advance(entry, 'released', new Date());
+        const first = await this.store.save(pre);
+        if (!first.ok) return err(first.error);
+        this.deps.emit();
         const edited = await applyNoteEdit(this.plugin, {
             kind: 'composite', filePath: entry.notePath, baseline: text.value,
-            recompute: (current) => ok({ content: current.replace(/^(aio-meeting-id|aio-note-type|aio-actions):.*\r?\n/gm, '') }),
+            recompute: (current) => ok({ content: stripClaim(current) }),
         });
-        if (!edited.ok) return err(edited.error);
-        const j = this.store.get();
-        j.entries[plaudId] = advance(entry, 'released', new Date());
-        const saved = await this.store.save(j);
-        this.deps.emit();
-        return saved;
+        if (!edited.ok) {
+            const back = this.store.get();
+            back.entries[plaudId] = entry;
+            const restored = await this.store.save(back);
+            if (!restored.ok) logger.warn('MeetingPipeline', `The hand-off could not be undone (${restored.error})`);
+            this.deps.emit();
+            return err(edited.error);
+        }
+        return ok(undefined);
     }
 
     /**
@@ -166,14 +199,17 @@ export class ProcessingRuntime {
         if (!identity) return err('plaud-process-note-changed');
         const entry = this.entries().find((e) => e.meetingId === identity.meetingId);
         if (!entry || !entry.transcriptPath) return err('plaud-process-transcribe-failed');
+        // The same gate the queue applies before it sends anything: a note moved into a protected or excluded place is not read out.
+        if (!this.notePathAllowed(notePath) || !this.notePathAllowed(entry.transcriptPath)) return err('plaud-process-kept-out');
         const allowed = await this.checkEgress('llm');
         if (!allowed.ok) return err(allowed.error);
         const file = await this.vault.readText(entry.transcriptPath);
         const parsed = file.ok && file.value !== null ? parseTranscriptFile(file.value) : null;
         if (!parsed) return err('plaud-process-transcribe-failed');
+        if (exclusionReason(notePath, parsed.lines.map((l) => l.text).join('\n'), sweepPolicy(this.plugin)) !== null) return err('plaud-process-kept-out');
         const made = await this.generate(entry, parsed.lines, new AbortController().signal, new MinutesService(this.plugin));
         if (!made.ok) return err(made.error);
-        const opts = { writeId: crypto.randomUUID(), myNames: this.plugin.settings.meetingMyNames.length > 0 ? this.plugin.settings.meetingMyNames : ['Louis'] };
+        const opts = { writeId: crypto.randomUUID(), myNames: this.plugin.settings.meetingMyNames };
         const rendered = renderNoteBody(made.value, opts);
         const existing = new Set(text.value.split(/\r?\n/).filter((l) => /^\s*- \[[ xX]\]/.test(l)).map((l) => normText(l.replace(/^\s*- \[[ xX]\]\s*/, '').replace(/\s*\[(?:due|at):: [^\]]*\]/g, '').replace(/\s*\^aio-\w+\s*$/, ''))));
         const newActions = made.value.actions.filter((a) => !existing.has(normText(a.text))).length;
@@ -207,7 +243,7 @@ export class ProcessingRuntime {
             },
             sha256: hashBytes,
             hasDiarizer: async () => (await resolveDiarizationFor(plugin)).kind === 'available',
-            canChunk: () => !!(plugin.app as unknown as { isMobile?: boolean }) && !(plugin.app as unknown as { isMobile?: boolean }).isMobile,
+            canChunk: () => !Platform.isMobile,
             egressAllowed: (route) => this.checkEgress(route === 'diarized' ? 'diarization' : 'transcription'),
             transcribe: (route, bytes, entry, signal) => this.transcribeProvider(route, bytes, entry, signal),
             uuid: () => crypto.randomUUID(),
@@ -229,6 +265,8 @@ export class ProcessingRuntime {
             readTranscript: (path) => this.vault.readText(path),
             saveEntry: async (entry) => {
                 const j = this.store.get();
+                // A release (hand-off to the capture inbox) is final: a late save from work that was running must not undo it.
+                if (j.entries[entry.plaudId]?.stage === 'released' && entry.stage !== 'released') return err('plaud-process-note-changed');
                 j.entries[entry.plaudId] = entry;
                 const r = await this.store.save(j);
                 this.deps.emit();
@@ -241,6 +279,7 @@ export class ProcessingRuntime {
     private async transcribeProvider(route: Route, bytes: Uint8Array, entry: JournalEntry, signal: AbortSignal): Promise<Result<TranscriptLine[]>> {
         const plugin = this.plugin;
         const name = entry.audioPath.slice(entry.audioPath.lastIndexOf('/') + 1);
+        if (signal.aborted) return err('plaud-process-transcribe-failed');
         try {
             if (route === 'diarized') {
                 const sel = await resolveDiarizationFor(plugin);
@@ -279,7 +318,6 @@ export class ProcessingRuntime {
     private queuePorts(): QueuePorts {
         const plugin = this.plugin;
         const tp = (): TranscribePorts => this.transcribePorts();
-        const minutes = new MinutesService(plugin);
         return {
             journal: this.store,
             enabled: () => this.enabled(),
@@ -300,7 +338,8 @@ export class ProcessingRuntime {
                 const parsed = parseTranscriptFile(read.value);
                 return parsed ? ok(parsed.lines) : err('plaud-process-note-changed');
             },
-            generate: (entry, lines, signal) => this.generate(entry, lines, signal, minutes),
+            // A fresh service per run: its notification hook is per-instance state, so overlapping jobs never share it.
+            generate: (entry, lines, signal) => this.generate(entry, lines, signal, new MinutesService(plugin)),
             saveContent: async (entry, content) => {
                 try {
                     const dir = `${plugin.manifest.dir ?? ''}/plaud-processing`;
@@ -314,12 +353,21 @@ export class ProcessingRuntime {
                 }
             },
             loadContent: async (entry) => {
+                const path = this.sidecarPath(entry);
+                let text: string;
                 try {
-                    const path = this.sidecarPath(entry);
                     if (!(await plugin.app.vault.adapter.exists(path))) return ok(null);
-                    const text = await plugin.app.vault.adapter.read(path);
-                    if (entry.contentSha256 && (await hashText(text)) !== entry.contentSha256) return ok(null);
-                    return ok(JSON.parse(text) as NoteContent);
+                    text = await plugin.app.vault.adapter.read(path);
+                } catch (e) {
+                    // The store could not be read: not the same as "no content", so the generated checkpoint stays and the read is retried.
+                    logger.warn('MeetingPipeline', 'Could not read the generated content', e);
+                    return err('plaud-process-generate-failed');
+                }
+                if (entry.contentSha256 && (await hashText(text)) !== entry.contentSha256) return ok(null);
+                try {
+                    const parsed = JSON.parse(text) as unknown;
+                    // A sidecar of another shape is regenerated, never rendered.
+                    return ok(isNoteContent(parsed) ? parsed : null);
                 } catch {
                     return ok(null);
                 }
@@ -334,7 +382,7 @@ export class ProcessingRuntime {
                 saveEntry: (e) => tp().saveEntry(e),
                 uuid: () => crypto.randomUUID(),
                 now: () => new Date(),
-            }, { myNames: plugin.settings.meetingMyNames.length > 0 ? plugin.settings.meetingMyNames : ['Louis'] }),
+            }, { myNames: plugin.settings.meetingMyNames }),
             now: () => new Date(),
             onChange: () => this.deps.emit(),
             log: (m) => logger.debug('MeetingPipeline', m),
@@ -400,6 +448,29 @@ export class ProcessingRuntime {
         };
         return entry.kind === 'meeting' ? generateMeetingContent(lines, ports, signal) : generateVoiceContent(lines, ports, signal);
     }
+}
+
+/** Remove the pipeline's keys from the OPENING frontmatter block only: the person's own text, fenced examples included, is never touched. */
+function stripClaim(current: string): string {
+    const m = /^---\r?\n([\s\S]*?\r?\n)---(?:\r?\n|$)/.exec(current);
+    if (!m) return current;
+    const fm = m[1].replace(/^["']?(aio-meeting-id|aio-note-type|aio-actions)["']?[ \t]*:.*\r?\n/gm, '');
+    return current.slice(0, m.index) + m[0].replace(m[1], fm) + current.slice(m.index + m[0].length);
+}
+
+function isNoteContent(v: unknown): v is NoteContent {
+    if (typeof v !== 'object' || v === null) return false;
+    const o = v as Record<string, unknown>;
+    const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
+    const strings = (x: unknown): boolean => Array.isArray(x) && x.every((e) => typeof e === 'string');
+    const actionsOk = Array.isArray(o.actions) && o.actions.every((a) => isObj(a) && typeof a.text === 'string' && typeof a.owner === 'string' && (a.due === undefined || typeof a.due === 'string') && (a.at === undefined || typeof a.at === 'string'));
+    const optText = (x: unknown): boolean => x === undefined || typeof x === 'string';
+    if (o.kind === 'meeting') {
+        const g = o.glance;
+        return typeof o.minutes === 'string' && actionsOk && isObj(g) && optText(g.purpose) && optText(g.coreIssue) && Array.isArray(g.keyFacts) && g.keyFacts.every((k) => isObj(k) && typeof k.text === 'string' && typeof k.at === 'string') && strings(g.options) && strings(g.nextSteps);
+    }
+    if (o.kind === 'voice') return typeof o.summary === 'string' && actionsOk && strings(o.ideas);
+    return false;
 }
 
 export { MEETING_CSS_CLASS };

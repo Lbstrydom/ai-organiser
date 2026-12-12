@@ -352,7 +352,8 @@ export class PlaudService {
         const handled = (l: PlaudLedger): boolean => Boolean(l.entries[rec.id] || l.pending[rec.id]);
         if (handled(this.env.ledger.get())) return { id: rec.id, status: 'already-handled' };
         // Without the capture inbox (or the meeting pipeline) nothing would transcribe the audio.
-        if (!this.env.captureReady() && !this.env.processingReady?.()) return fail('plaud-audio-needs-capture');
+        // The pipeline stands in only when it can really take this recording: a kind and a live handshake, resolved before anything downloads.
+        if (!this.env.captureReady() && !(this.env.processingReady?.() && kind && this.env.hooks?.())) return fail('plaud-audio-needs-capture');
         const dest = this.audioDestination();
         if (!dest.ok) return fail(dest.error);
         const folder = checkImportFolder(this.env.importFolder(), (p) => this.env.vault.isProtected(p), this.env.configDir());

@@ -53,14 +53,16 @@ export interface Transcribed {
 }
 
 /** A transcript file on record that still hashes to the record is reused: a retry never re-transcribes it. */
-async function reuseRecorded(entry: JournalEntry, p: TranscribePorts): Promise<Transcribed | null> {
-    if (!entry.transcriptPath || !entry.transcriptSha256) return null;
+async function reuseRecorded(entry: JournalEntry, p: TranscribePorts): Promise<Result<Transcribed | null>> {
+    if (!entry.transcriptPath || !entry.transcriptSha256) return ok(null);
     const read = await p.readTranscript(entry.transcriptPath);
-    if (!read.ok || read.value === null) return null;
+    // A read that failed is not "no transcript": paying for a second transcription over a transient fault would be wrong.
+    if (!read.ok) return err(read.error);
+    if (read.value === null) return ok(null);
     const bytes = new TextEncoder().encode(read.value);
-    if ((await p.sha256(bytes)) !== entry.transcriptSha256) return null;
+    if ((await p.sha256(bytes)) !== entry.transcriptSha256) return ok(null);
     const parsed = parseTranscriptFile(read.value);
-    return parsed && parsed.meetingId === entry.meetingId ? { entry, lines: parsed.lines } : null;
+    return ok(parsed && parsed.meetingId === entry.meetingId ? { entry, lines: parsed.lines } : null);
 }
 
 /**
@@ -85,7 +87,8 @@ export async function adoptPublishedTranscript(entry: JournalEntry, p: Transcrib
 
 export async function transcribeRecording(entry: JournalEntry, p: TranscribePorts, signal: AbortSignal): Promise<Result<Transcribed>> {
     const reused = await reuseRecorded(entry, p);
-    if (reused) return ok(reused);
+    if (!reused.ok) return err(reused.error);
+    if (reused.value) return ok(reused.value);
     const adopted = await adoptPublishedTranscript(entry, p);
     if (!adopted.ok) return err(adopted.error);
     if (adopted.value) return ok(adopted.value);

@@ -105,7 +105,12 @@ export function appendRevision(l: MeetingActionsLedger, key: string, rev: Omit<R
     const number = (entry.revisions.at(-1)?.rev ?? 0) + 1;
     entry.revisions.push({ ...rev, rev: number });
     // Revision numbers stay 1..n for the decoder: when the cap is reached, the oldest are dropped and the rest renumbered.
-    while (entry.revisions.length > MAX_REVISIONS) entry.revisions.shift();
+    // Drop the oldest SETTLED revision first: one still queued or failed awaits an outbox outcome and must stay addressable.
+    while (entry.revisions.length > MAX_REVISIONS) {
+        // Only a queued revision still awaits an outcome; the newest one is never the one dropped.
+        const settled = entry.revisions.findIndex((r, i) => i < entry.revisions.length - 1 && r.state !== 'queued');
+        entry.revisions.splice(settled >= 0 ? settled : 0, 1);
+    }
     entry.revisions.forEach((r, i) => { r.rev = i + 1; });
     next.entries[key] = entry;
     next.lastSeq = Math.max(next.lastSeq, seq);
@@ -161,6 +166,8 @@ export function replayLog(base: MeetingActionsLedger, text: string): { ledger: M
     const quarantined: string[] = [];
     const lines = text.split('\n');
     let replayed = 0;
+    // Only an unterminated final fragment can be a torn append; a newline-terminated record is complete, so a damaged one is a loss.
+    const endsClean = text.endsWith('\n');
     lines.forEach((line, i) => {
         if (line.trim() === '') return;
         let rec: LogRecord | null = null;
@@ -169,11 +176,12 @@ export function replayLog(base: MeetingActionsLedger, text: string): { ledger: M
             if (isObj(parsed) && typeof parsed.seq === 'number' && typeof parsed.key === 'string' && isObj(parsed.revision)) rec = parsed as unknown as LogRecord;
         } catch { rec = null; }
         if (!rec) {
-            if (i === lines.length - 1 || (i === lines.length - 2 && lines[lines.length - 1].trim() === '')) return;
+            if (i === lines.length - 1 && !endsClean) return;
             const key = /"key":"([^"]+)"/.exec(line)?.[1];
             if (key && !ledger.quarantine.includes(key)) { ledger.quarantine.push(key); quarantined.push(key); }
             return;
         }
+        if (!Number.isSafeInteger(rec.seq) || rec.seq < 0) { if (!ledger.quarantine.includes(rec.key)) { ledger.quarantine.push(rec.key); quarantined.push(rec.key); } return; }
         if (rec.seq <= ledger.lastSeq) return;
         const check = decodeRevision({ ...rec.revision, rev: (ledger.entries[rec.key]?.revisions.at(-1)?.rev ?? 0) + 1 }, (ledger.entries[rec.key]?.revisions.at(-1)?.rev ?? 0) + 1);
         if (!check) { if (!ledger.quarantine.includes(rec.key)) { ledger.quarantine.push(rec.key); quarantined.push(rec.key); } return; }
