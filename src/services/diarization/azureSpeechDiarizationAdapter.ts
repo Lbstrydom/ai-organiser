@@ -130,7 +130,7 @@ export function withOneBasedSpeakers(body: FastTranscriptionResponse): FastTrans
 
 /** The phrase's well-formed word timing, when it has any. */
 function wordsOf(p: { words?: { text: string; offsetMilliseconds: number; durationMilliseconds: number }[] }): { words?: { text: string; startMs: number; endMs: number }[] } {
-    const words = (p.words ?? [])
+    const words = (Array.isArray(p.words) ? p.words : [])
         .filter((w) => w && typeof w.text === 'string' && Number.isFinite(w.offsetMilliseconds) && Number.isFinite(w.durationMilliseconds) && w.durationMilliseconds >= 0)
         .map((w) => ({ text: w.text, startMs: Math.round(w.offsetMilliseconds), endMs: Math.round(w.offsetMilliseconds + w.durationMilliseconds) }));
     return words.length > 0 ? { words } : {};

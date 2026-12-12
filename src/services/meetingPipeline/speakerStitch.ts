@@ -198,7 +198,7 @@ export function stitchParts(partsIn: readonly StitchPart[], overlapSec: number, 
 
         const anchor = tooMany ? null : findAnchor(A, B, winStart, winEnd, probe);
         if (anchor) bounds.push({ t: anchor.b, tA: anchor.a, anchored: true });
-        else { bounds.push({ t: winEnd, tA: winEnd, anchored: false, paired: new Set(pairs.map((x) => x.b)) }); report.unresolvedBoundaries++; }
+        else { bounds.push({ t: winEnd, tA: winEnd, anchored: false, paired: new Set(pairs.filter((x) => [...x.b.tokens].every((t) => x.a.tokens.has(t))).map((x) => x.b)) }); report.unresolvedBoundaries++; }
     }
 
     const rawLines: { at: number; part: number; gid?: number; text: string }[] = [];

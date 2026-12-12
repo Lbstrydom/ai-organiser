@@ -185,3 +185,12 @@ describe('speakerStitch audit round 2', () => {
         expect(r.lines.map((l) => l.text).join(' ').split('yes').length - 1).toBeLessThanOrEqual(4);
     });
 });
+
+describe('speakerStitch audit round 3', () => {
+    it('without an anchor, a later segment that says more than its earlier match is kept', () => {
+        const p1: StitchPart = { index: 0, startSec: 0, segments: [{ startMs: 60_000, endMs: 64_000, speaker: 'Speaker 1', text: 'we approved the budget' }] };
+        const p2: StitchPart = { index: 1, startSec: 60, segments: [{ startMs: 0, endMs: 6000, speaker: 'Speaker 1', text: 'we approved the budget yesterday afternoon' }] };
+        const r = stitchParts([p1, p2], 60);
+        expect(r.lines.map((l) => l.text).join(' ')).toContain('yesterday afternoon');
+    });
+});

@@ -98,10 +98,11 @@ export async function transcribeInParts(entryIn: JournalEntry, ports: LongPorts,
                 const at = next++;
                 if (at >= missing.length) return;
                 const i = missing[at];
-                const ok1 = await ports.beforePart(entry);
-                if (!ok1.ok) { failure ??= ok1.error; stop.abort(); return; }
                 const bytes = await ports.cut(src, i, plan.startsSec[i], plan.partSec, stop.signal);
                 if (!bytes.ok) { failure ??= bytes.error; stop.abort(); return; }
+                // Consent is checked after the cut, immediately before the bytes are sent: a revocation during the cut still stops it.
+                const ok1 = await ports.beforePart(entry);
+                if (!ok1.ok) { failure ??= ok1.error; stop.abort(); return; }
                 const heard = await ports.transcribePart(bytes.value, i, stop.signal);
                 if (!heard.ok) { failure ??= heard.error; stop.abort(); return; }
                 if (stop.signal.aborted) return;
