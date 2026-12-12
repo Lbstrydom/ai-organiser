@@ -46,6 +46,26 @@ describe('Azure resource names (public repo)', () => {
 		expect(findAzureResourceNames(`resource "${label}"`)).toEqual([{ line: 1, rule: 'azure-resource-name' }]);
 	});
 
+	it('flags the other common orders and an instance number on the kind', () => {
+		const j = (...parts: string[]) => parts.join('-');
+		const names = [
+			j('acme', 'apim', 'dev'),           // owner-kind-env
+			j('apim', 'acme', 'prod'),          // kind-owner-env
+			j('acme', 'dev', 'aoai01'),         // owner-env-kind with a number
+			j('acme', 'corp', 'apim', 'qa'),    // a two-word owner
+			j('acme', 'kv', 'stg'),
+		];
+		for (const name of names) {
+			expect(findAzureResourceNames(`resource "${name}"`), name).toEqual([{ line: 1, rule: 'azure-resource-name' }]);
+		}
+	});
+
+	it('does not flag a bare kind, environment or flag that is not a name (negative controls)', () => {
+		const text = ['kind-dev', 'apim-gateway', 'dev-apim', 'api-test', 'test-openai', 'my-kv-store', 'rg-test-case', 'the rg-flag']
+			.join('\n');
+		expect(findAzureResourceNames(text)).toEqual([]);
+	});
+
 	it('passes placeholders and generic forms (negative control)', () => {
 		const text = [
 			'https://example-apim.azure-api.net/foundry',
