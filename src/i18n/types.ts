@@ -4347,6 +4347,12 @@ export interface Translations {
         connectedFolderAdvice: string;
         readOnlyInsteadOfFolder: string;
         readOnlyReachesPhone: string;
+        pluginTitle: string;
+        pluginBody: string;
+        pluginLimits: string;
+        createPlugin: string;
+        creatingPlugin: string;
+        pluginDone: string;
         writeBackName: string;
         writeBackDesc: string;
         writeBackConfirmName: string;
@@ -4514,6 +4520,14 @@ export interface Translations {
         workspaceSavedNotice: string;
         noProjects: string;
         packLimitNote: string;
+        weekly: {
+            heading: string;
+            desc: string;
+            steps: string;
+            batch: string;
+            copy: string;
+            copied: string;
+        };
         live: {
             sectionTitle: string;
             sectionDesc: string;

@@ -151,6 +151,7 @@ export const GUIDANCE_CODES = [
     'connector-test-failed',
     'connector-feature-off',
     'connector-file-not-ours',
+    'connector-plugin-package-failed',
     'connector-needs-desktop',
     'connector-node-missing',
     'connector-vault-path-unavailable',

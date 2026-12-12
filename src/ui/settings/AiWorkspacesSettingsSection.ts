@@ -8,6 +8,9 @@ import { normaliseShareFolders } from '../../services/aiWorkspaces/aiShareScope'
 import { SharingSaver } from '../../services/aiWorkspaces/sharingSaver';
 import { packFolderPath } from '../../services/aiWorkspaces/packStore';
 import { logger } from '../../utils/logger';
+import { isFeatureEnabled } from '../../services/featureService';
+import { importFolderForInstructions } from '../../services/claudeImport/importGate';
+import { buildWeeklyReviewTask, projectNameFromLivePack, weeklyReviewBatches, type WeeklyReviewProject } from '../../services/aiWorkspaces/weeklyReviewTask';
 
 /**
  * One saver per plugin, not per redraw: the settings page is rebuilt often, and two savers could overlap their saves. Sharing settings
@@ -81,6 +84,37 @@ export class AiWorkspacesSettingsSection extends BaseSettingSection {
             });
 
         this.displayLive();
+        this.displayWeeklyReview();
+    }
+
+    /** The weekly review task text, one block per batch of projects. Only while there is something to review and a folder to review into. */
+    private displayWeeklyReview(): void {
+        const t = this.plugin.t.aiWorkspaces.weekly;
+        const s = this.plugin.settings;
+        const runtime = this.plugin.livePacks;
+        const importFolder = importFolderForInstructions(s);
+        if (!runtime || !importFolder || !isFeatureEnabled(s, 'ai-workspaces')) return;
+        const projects: WeeklyReviewProject[] = runtime.service.ownedProjects().flatMap((id) => {
+            const fileName = s.aiWorkspaces[id]?.live?.fileName;
+            return fileName ? [{ name: projectNameFromLivePack(fileName), aioId: id, livePackName: fileName }] : [];
+        });
+        const batches = weeklyReviewBatches(projects);
+        if (batches.length === 0) return;
+        this.containerEl.createEl('h4', { text: t.heading });
+        this.containerEl.createEl('p', { text: t.desc, cls: 'setting-item-description' });
+        this.containerEl.createEl('p', { text: t.steps, cls: 'setting-item-description' });
+        batches.forEach((batch, i) => {
+            const task = buildWeeklyReviewTask({ projects, importFolder, maxKb: s.claudeImportMaxKB }, i);
+            if (task === undefined) return;
+            new Setting(this.containerEl)
+                .setName(t.batch.replace('{n}', String(i + 1)).replace('{total}', String(batches.length)).replace('{names}', batch.map((p) => p.name).join(', ')))
+                .addButton((b) => b.setButtonText(t.copy).onClick(() => {
+                    void navigator.clipboard.writeText(task).then(
+                        () => new Notice(t.copied, 2500),
+                        () => new Notice(this.plugin.t.agentIndex.copyFailed, 8000),
+                    );
+                }));
+        });
     }
 
     /** The live pack: everything here writes outside the vault, and says so. Desktop only. */

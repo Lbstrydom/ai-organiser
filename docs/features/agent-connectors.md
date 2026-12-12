@@ -81,3 +81,7 @@ Two opt-in settings, both default off and byte-identical when off (the scope fil
 - **Live check still owed:** that Claude Desktop sends form elicitation to a local extension connector is not documented by the vendor, so the question is verified only against the protocol, not the app. Until checked, expect the "cannot ask" refusal there and the remedy text.
 
 Tests: `claudeImportWriteBack` (the real server run against a save folder outside a synthetic vault, the approval functions, the writer's retry and staging), plus the scope, bundle and self-test additions.
+
+## Claude plugin package (Cluster C)
+
+`buildClaudePluginPackage` (`claudePluginPackage.ts`, pure) makes `ai-organiser-claude-plugin.zip`: `.claude-plugin/plugin.json`, both skills (imported from `docs/skills/**/SKILL.md`, one source, byte-compared in `tests/claudePluginPackage.test.ts`), `.mcp.json` and the connector under `server/` (never a top-level `bin/`, which claude.ai and Cowork refuse). It has its own action `savePluginPackage` and button, so the two-file save keeps its bytes and contract; replaced only over a file carrying the package marker. The vault path is inside the generated file (the screen says not to share it), the connector in it needs Node.js, and the guide offers the extension **or** the plugin, never both (duplicate tools). The plugin never edits Claude's configuration.
