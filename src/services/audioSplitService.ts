@@ -57,6 +57,7 @@ function runFfmpeg(args: string[], signal: AbortSignal | undefined, timeoutMs: n
         if (signal?.aborted) { resolve(err('plaud-cancelled')); return; }
         let cancelled = false;
         let timedOut = false;
+        let failed = false;
         let proc: ReturnType<ChildProcessModule['spawn']>;
         try {
             proc = cp.spawn(bin, args, { windowsHide: true, stdio: ['ignore', 'ignore', 'ignore'] });
@@ -72,11 +73,17 @@ function runFfmpeg(args: string[], signal: AbortSignal | undefined, timeoutMs: n
             signal?.removeEventListener('abort', onAbort);
             resolve(r);
         };
-        proc.on('error', () => finish(err('plaud-process-split-failed')));
+        // An `error` is either a failed spawn (no process: settle now) or a failed kill (the process may still run: kill again and
+        // wait for `close`, so cleanup never races a live writer).
+        proc.on('error', () => {
+            if (proc.pid === undefined) { finish(err('plaud-process-split-failed')); return; }
+            failed = true;
+            try { proc.kill('SIGKILL'); } catch { /* close will still settle it */ }
+        });
         // `close` fires only after the process has exited and its streams are closed: the settle that cleanup waits for.
         proc.on('close', (code) => {
             if (cancelled) finish(err('plaud-cancelled'));
-            else if (timedOut || code !== 0) finish(err('plaud-process-split-failed'));
+            else if (timedOut || failed || code !== 0) finish(err('plaud-process-split-failed'));
             else finish(ok(undefined));
         });
     });

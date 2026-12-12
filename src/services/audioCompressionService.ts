@@ -118,7 +118,9 @@ export function findFFprobePath(): string {
     const ffmpegPath = findFFmpegPath();
     const probeCmd = Platform.isWin ? 'ffprobe.exe' : 'ffprobe';
     if (!ffmpegPath || ffmpegPath === 'ffmpeg' || ffmpegPath === 'ffmpeg.exe') return probeCmd;
-    return path.join(path.dirname(ffmpegPath), path.basename(ffmpegPath).replace(/^ffmpeg/i, 'ffprobe'));
+    const sibling = path.join(path.dirname(ffmpegPath), path.basename(ffmpegPath).replace(/^ffmpeg/i, 'ffprobe'));
+    // Only the sibling that exists: otherwise FFprobe installed separately on PATH is still found.
+    return fs.existsSync(sibling) ? sibling : probeCmd;
 }
 
 /**

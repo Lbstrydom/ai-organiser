@@ -37,6 +37,7 @@ import { advance, reconcileImports, reconcileOnStart, type JournalEntry } from '
 import { ProcessingJournalStore } from './processingJournalStore';
 import { LARGE_AUDIO_BYTES, PLAIN_DIRECT_MAX_BYTES, transcribeRecording, type LongRecordingPorts, type Route, type TranscribePorts } from './transcribeRecording';
 import { sameRecipient } from './meetingConsent';
+import { resolveSpeechModelRequest } from '../azure/speechModel';
 import { checkSplitCapability, cutPart, disposeSplit, prepareSplit, probeAudioDurationSec } from '../audioSplitService';
 import type { PartResult } from './longRecording';
 import type { StitchSegment } from './speakerStitch';
@@ -61,6 +62,12 @@ const baseName = (path: string): string => path.slice(path.lastIndexOf('/') + 1)
 /** The speaker service refused the audio itself (a 422 or an unreadable format), not the request: worth a try without speaker labels. */
 const AUDIO_TOO_LONG = /AudioLengthLimitExceeded|http-413/i;
 const AUDIO_NOT_DECODED = /http-422|InvalidAudioFormat|could not be decoded/i;
+
+/** A hash of the phrase list a MAI request would carry (null when none), so a changed glossary or name list is seen on resume. */
+async function phrasesSha(plugin: AIOrganiserPlugin): Promise<string | null> {
+    const phrases = resolveSpeechModelRequest(plugin.settings).phrases;
+    return phrases && phrases.length > 0 ? hashText(JSON.stringify(phrases)) : null;
+}
 
 export class ProcessingRuntime {
     readonly store: ProcessingJournalStore;
@@ -297,7 +304,13 @@ export class ProcessingRuntime {
         const plugin = this.plugin;
         const snapshotAllowed: LongRecordingPorts['snapshotAllowed'] = async (snapshot) => {
             const resolved = await resolveMeetingEgress(plugin);
-            return sameRecipient(snapshot.recipient, resolved.diarization) ? ok(undefined) : err('plaud-process-consent-stale');
+            if (!sameRecipient(snapshot.recipient, resolved.diarization)) return err('plaud-process-consent-stale');
+            // What the parts are asked for is pinned too: a setting changed since the plan would mix two recognitions in one transcript.
+            const s = plugin.settings;
+            const model = s.azureSpeechModel === 'mai-transcribe' ? 'mai-transcribe' : 'default';
+            if (model !== snapshot.model) return err('plaud-process-consent-stale');
+            if ((typeof s.azureSpeechMaxSpeakers === 'number' ? s.azureSpeechMaxSpeakers : null) !== snapshot.maxSpeakers) return err('plaud-process-consent-stale');
+            return (await phrasesSha(plugin)) === snapshot.phrasesSha256 ? ok(undefined) : err('plaud-process-consent-stale');
         };
         return {
             model: () => (plugin.settings.azureSpeechModel === 'mai-transcribe' ? 'mai-transcribe' : 'default'),
@@ -309,7 +322,7 @@ export class ProcessingRuntime {
                 return {
                     recipient: resolved.diarization ?? { provider: '', host: '', deployment: '' },
                     model: s.azureSpeechModel === 'mai-transcribe' ? 'mai-transcribe' : 'default',
-                    locale: null, maxSpeakers: typeof s.azureSpeechMaxSpeakers === 'number' ? s.azureSpeechMaxSpeakers : null, timestamps: 'segment', phrasesSha256: null,
+                    locale: null, maxSpeakers: typeof s.azureSpeechMaxSpeakers === 'number' ? s.azureSpeechMaxSpeakers : null, timestamps: 'segment', phrasesSha256: await phrasesSha(plugin),
                 };
             },
             snapshotAllowed,
@@ -318,11 +331,11 @@ export class ProcessingRuntime {
                 if (!consent.ok) return consent;
                 return entry.split ? snapshotAllowed(entry.split.snapshot) : err('plaud-process-split-failed');
             },
-            prepare: async (entry) => {
+            prepare: async (entry, signal) => {
                 const audio = await this.vault.readAudio(entry.audioPath);
                 if (!audio.ok || !audio.value) return err('plaud-process-audio-changed');
                 if (!entry.split) return err('plaud-process-split-failed');
-                return prepareSplit(audio.value, entry.audioPath.split('.').pop() ?? 'bin', entry.split.durationSec, undefined);
+                return prepareSplit(audio.value, entry.audioPath.split('.').pop() ?? 'bin', entry.split.durationSec, signal);
             },
             dispose: (src) => disposeSplit(src),
             cut: (src, i, startSec, lenSec, signal) => cutPart(src, i, startSec, lenSec, signal),
@@ -381,7 +394,7 @@ export class ProcessingRuntime {
                     const dir = `${plugin.manifest.dir ?? ''}/plaud-processing`;
                     const listed = await plugin.app.vault.adapter.list(dir);
                     for (const f of listed.files) if (f.slice(f.lastIndexOf('/') + 1).startsWith(`${entry.meetingId}.part-`)) await plugin.app.vault.adapter.remove(f);
-                } catch { /* kept parts are small and harmless; the next sweep of the folder removes them */ }
+                } catch (e) { logger.warn('MeetingPipeline', 'Could not remove the kept parts; they stay in the plugin data folder', e); }
             },
         };
     }

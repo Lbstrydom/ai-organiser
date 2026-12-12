@@ -119,6 +119,8 @@ export async function transcribeRecording(entry: JournalEntry, p: TranscribePort
     if ((await p.sha256(audio.value)) !== entry.audioSha256) return err('plaud-process-audio-changed');
     let route = admitAudio(audio.value.byteLength, await p.hasDiarizer(), p.canChunk());
     if (route === null) return err('plaud-process-audio-too-large');
+    // A stored split is only ever finished on the lane it was planned for: a lane change since is a change of recipient.
+    if (p.long && entry.split && entry.split.audioSha256 === entry.audioSha256 && route !== 'diarized') return err('plaud-process-consent-stale');
     let split: SplitRecord | undefined = entry.split && entry.split.audioSha256 === entry.audioSha256 ? entry.split : undefined;
     if (p.long && route === 'diarized') {
         if (split) {

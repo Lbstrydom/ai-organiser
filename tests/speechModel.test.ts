@@ -199,3 +199,13 @@ describe('settings', () => {
         expect(s.azureSpeechGlossary).toEqual(['a', 'b']);
     });
 });
+
+describe('audit fixes', () => {
+    it('a 400 that only names enhancedMode as a malformed field is not a model fallback', () => {
+        expect(isMaiUnavailable('http-400: invalid value for enhancedMode.modelOptions.timestamps')).toBe(false);
+        expect(isMaiUnavailable('http-400: enhancedMode is not supported in this region')).toBe(true);
+    });
+    it('a null phrase in a MAI response does not throw', () => {
+        expect(() => withOneBasedSpeakers({ phrases: [null, { speaker: 0, offsetMilliseconds: 0, durationMilliseconds: 1, text: 'a' }] } as never)).not.toThrow();
+    });
+});

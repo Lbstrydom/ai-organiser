@@ -21,7 +21,7 @@ export interface PartResult {
 
 export interface LongPorts {
     /** Pass 1: the re-encoded source the parts are cut from. Called only when a part is missing. */
-    prepare(entry: JournalEntry): Promise<Result<SplitSource>>;
+    prepare(entry: JournalEntry, signal: AbortSignal): Promise<Result<SplitSource>>;
     dispose(src: SplitSource): void;
     cut(src: SplitSource, index: number, startSec: number, lenSec: number, signal: AbortSignal): Promise<Result<Uint8Array>>;
     /** The consent and the snapshot, checked before each part is sent. */
@@ -79,9 +79,10 @@ export async function transcribeInParts(entryIn: JournalEntry, ports: LongPorts,
         if (!loaded.ok) return err(loaded.error);
         if (loaded.value) results.set(i, loaded.value); else missing.push(i);
     }
+    if (signal.aborted) return err('plaud-cancelled');
 
     if (missing.length > 0) {
-        const prepared = await ports.prepare(entry);
+        const prepared = await ports.prepare(entry, signal);
         if (!prepared.ok) return err(prepared.error);
         const src = prepared.value;
         const stop = new AbortController();
@@ -90,6 +91,9 @@ export async function transcribeInParts(entryIn: JournalEntry, ports: LongPorts,
         let failure: string | null = null;
         let next = 0;
         const worker = async (): Promise<void> => {
+            try { await run(); } catch (e) { failure ??= 'plaud-process-split-failed'; stop.abort(); void e; }
+        };
+        const run = async (): Promise<void> => {
             while (!stop.signal.aborted) {
                 const at = next++;
                 if (at >= missing.length) return;

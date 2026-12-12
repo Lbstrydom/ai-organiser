@@ -97,6 +97,8 @@ export function decodeSplit(raw: unknown): SplitRecord | null {
     if (s.locale !== null && typeof s.locale !== 'string') return null;
     if (s.maxSpeakers !== null && !finiteNum(s.maxSpeakers, 0, 100)) return null;
     if (s.phrasesSha256 !== null && !str(s.phrasesSha256)) return null;
+    // The numbers must describe a plan that covers the recording, or a resume would stitch a hole.
+    if (raw.partSec <= raw.overlapSec || (raw.partCount - 1) * (raw.partSec - raw.overlapSec) + raw.partSec < raw.durationSec) return null;
     if (!isObj(raw.done)) return null;
     const done: SplitRecord['done'] = {};
     for (const [k, v] of Object.entries(raw.done)) {

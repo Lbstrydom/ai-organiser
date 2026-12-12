@@ -55,7 +55,8 @@ export function minBytesForLimit(limit: RouteLimit): number {
 
 /** True when the duration is over what one request takes: the raw limit, or the margin where splitting is available. */
 export function exceedsLimit(durationSec: number, limit: RouteLimit, splitAvailable: boolean): boolean {
-    return durationSec > (splitAvailable ? limit.maxSec * ROUTE_LIMIT_MARGIN : limit.maxSec);
+    // The service accepts audio SHORTER than its limit, so the limit itself is already too long.
+    return splitAvailable ? durationSec > limit.maxSec * ROUTE_LIMIT_MARGIN : durationSec >= limit.maxSec;
 }
 
 export interface SplitPlan {

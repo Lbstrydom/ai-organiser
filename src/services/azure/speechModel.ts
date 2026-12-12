@@ -78,7 +78,10 @@ export function maiLocale(locale: string | null | undefined): string | null {
 export function isMaiUnavailable(error: string): boolean {
     const m = /^http-(400|404|409|422):\s*([\s\S]*)$/.exec(error);
     if (!m) return false;
-    return /enhanced.?mode|MAI-?Transcribe|unsupported.{0,20}model|model.{0,40}(not|isn.?t).{0,20}(supported|available|found)|not available in (this )?region|region.{0,30}not (supported|available)/i.test(m[2]);
+    const body = m[2];
+    // A 400 that merely names enhancedMode (a malformed field) is the request's fault: it needs an unsupported/unavailable diagnosis.
+    if (/enhanced.?mode|MAI-?Transcribe/i.test(body)) return /unsupported|not (supported|available|enabled|found)|unavailable|isn.?t (supported|available)/i.test(body);
+    return /unsupported.{0,20}model|model.{0,40}(not|isn.?t).{0,20}(supported|available|found)|not available in (this )?region|region.{0,30}not (supported|available)/i.test(m[2]);
 }
 
 /**

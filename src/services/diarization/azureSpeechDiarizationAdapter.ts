@@ -124,8 +124,8 @@ export class AzureSpeechDiarizationAdapter implements DiarizationProvider {
 /** MAI may number speakers from 0; the rest of the plugin expects `Speaker 1`.. . Shifts the ids only when a 0 is present. */
 export function withOneBasedSpeakers(body: FastTranscriptionResponse): FastTranscriptionResponse {
     const phrases = body.phrases;
-    if (!phrases || !phrases.some((p) => p.speaker === 0)) return body;
-    return { ...body, phrases: phrases.map((p) => (typeof p.speaker === 'number' ? { ...p, speaker: p.speaker + 1 } : p)) };
+    if (!Array.isArray(phrases) || !phrases.some((p) => !!p && p.speaker === 0)) return body;
+    return { ...body, phrases: phrases.map((p) => (p && typeof p.speaker === 'number' ? { ...p, speaker: p.speaker + 1 } : p)) };
 }
 
 /** The phrase's well-formed word timing, when it has any. */

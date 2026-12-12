@@ -252,3 +252,28 @@ describe('transcript meta', () => {
         expect(parseTranscriptFile(text)?.lines).toEqual(lines);
     });
 });
+
+describe('audit fixes', () => {
+    it('a limit-length recording is too long when no splitter exists (the service takes shorter audio only)', () => {
+        expect(exceedsLimit(7200, diarizedLimit('default'), false)).toBe(true);
+    });
+    it('a plan that does not cover the recording is corrupt', () => {
+        const rec = newSplitRecord('op', 'x', 9000, planSplit(9000, diarizedLimit('default')), SNAP);
+        expect(decodeJournal({ v: 1, entries: { p1: { ...baseEntry(), split: { ...rec, partSec: 1 } } } }).status).toBe('corrupt');
+    });
+    it('cancellation before stitching cached parts is honoured', async () => {
+        const h = harness();
+        const done: SplitRecord['done'] = {};
+        for (let i = 0; i < h.plan.partCount; i++) done[String(i)] = { sha256: `s${i}`, model: 'default' };
+        const e = { ...h.entry, split: { ...h.entry.split!, done } };
+        const ports = { ...h.ports, loadPart: async () => ok({ segments: [{ startMs: 0, endMs: 1, text: 'a' }], model: 'default' as const }) };
+        const ac = new AbortController(); ac.abort();
+        expect(await transcribeInParts(e, ports, ac.signal)).toEqual(err('plaud-cancelled'));
+    });
+    it('a port that rejects fails the run as a Result and still disposes once', async () => {
+        const h = harness({ savePart: async () => { throw new Error('disk'); } });
+        const r = await transcribeInParts(h.entry, h.ports, new AbortController().signal);
+        expect(r.ok).toBe(false);
+        expect(h.stats().disposed).toBe(1);
+    });
+});
