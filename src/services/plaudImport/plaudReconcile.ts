@@ -15,8 +15,11 @@ import type { PlaudNoteRef } from './plaudWriter';
 
 export interface ReconcileIo {
     readText(path: string): Promise<Result<string | null>>;
-    /** Whether a file is there (audio links only) */
-    exists?(path: string): Promise<boolean>;
+    /**
+     * Whether a file is there (audio links only), as evidence: `ok(true)` verified present, `ok(false)` verified absent, `err` the lookup
+     * failed. An unknown is never evidence, so a failed lookup advances nothing and the next run asks again.
+     */
+    checkExists?(path: string): Promise<Result<boolean>>;
     /** YYYY-MM-DD, used only when a note has no usable `recorded` */
     today(): string;
     nowIso(): string;
@@ -59,6 +62,16 @@ export async function reconcileLedger(input: ReconcileInput, io: ReconcileIo): P
         if (ledger.entries[id] || ledger.pending[id]) continue;
         // The scan only finds candidates. Each one is read again and judged on what it says now; the first with valid evidence wins
         // (sorted by path, so the choice is the same on every computer), and a candidate that cannot be judged never stops the others.
+        // Only a verified `ok(true)` is evidence; a failed lookup also marks the scan as not authoritative, like an unreadable note.
+        const audioPresent = async (audio: string): Promise<boolean> => {
+            if (io.checkExists === undefined) return false;
+            const found = await io.checkExists(audio);
+            if (!found.ok) {
+                unreadable.push(audio);
+                return false;
+            }
+            return found.value;
+        };
         for (const path of [...paths].sort()) {
             const read = await io.readText(path);
             if (!read.ok) {
@@ -82,14 +95,14 @@ export async function reconcileLedger(input: ReconcileInput, io: ReconcileIo): P
                 // An audio-import note counts only while the audio it embeds is there; the audio path is restored on the entry.
                 // Only the generated shape: the embed alone on its line, and no transcript lines (a transcript note that gained an embed is still a transcript import).
                 const embed = /\[\d{1,2}:\d{2}/.test(text) ? undefined : /^!\[\[([^\]|#]+\.(?:ogg|mp3|m4a|wav))\]\][ \t]*$/im.exec(text)?.[1];
-                if (embed !== undefined && !(io.exists !== undefined && (await io.exists(embed)))) continue;
+                if (embed !== undefined && !(await audioPresent(embed))) continue;
                 entry = { state: 'imported', at: io.nowIso(), ...meta, path, ...(embed !== undefined ? { audio: embed } : {}) };
             } else {
                 const link = block.value.link;
                 // An audio link: the audio file's presence is the evidence (a binary file has no properties to check).
                 if (isAudioTarget(link)) {
                     // Audio and transcript evidence are different contracts: a missing audio (or no way to check) leaves it unresolved.
-                    if (io.exists !== undefined && (await io.exists(link))) entry = { state: 'linked', at: io.nowIso(), ...meta, path, sidecar: link };
+                    if (await audioPresent(link)) entry = { state: 'linked', at: io.nowIso(), ...meta, path, sidecar: link };
                     else continue;
                 } else {
                     const sidecar = linkTargetPath(link);

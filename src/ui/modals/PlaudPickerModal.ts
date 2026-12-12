@@ -4,6 +4,7 @@
  * note. The window holds no sequencing: it asks the service and draws the per-recording outcomes it gets back.
  */
 import { App, ButtonComponent, Modal, Notice } from 'obsidian';
+import { focusFallbackId } from './plaudFocus';
 import type AIOrganiserPlugin from '../../main';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import type { PlaudRuntime } from '../../services/plaudImport/plaudRuntime';
@@ -343,18 +344,25 @@ export class PlaudPickerModal extends Modal {
 
     // ---- focus and announcements -----------------------------------------------------------------------------------------------
 
-    private focusKey(): { id: string; control: string } | null {
+    private focusKey(): { id: string; control: string; order: string[] } | null {
         const a = this.contentEl.ownerDocument.activeElement;
         if (!(a instanceof HTMLElement) || !this.contentEl.contains(a) || !a.dataset.control) return null;
-        return { id: a.dataset.plaudId ?? '', control: a.dataset.control };
+        return { id: a.dataset.plaudId ?? '', control: a.dataset.control, order: this.rowOrder() };
     }
 
-    /** The same control if it survived; else the first row's checkbox, else the primary button. */
-    private restoreFocus(key: { id: string; control: string } | null): void {
+    /** The ids of the rows with a checkbox, in display order. */
+    private rowOrder(): string[] {
+        return Array.from(this.contentEl.querySelectorAll<HTMLElement>('[data-control="select"]')).map((n) => n.dataset.plaudId ?? '');
+    }
+
+    /** The same control if it survived; else the checkbox of the next row (or the previous one), else the primary button. */
+    private restoreFocus(key: { id: string; control: string; order: string[] } | null): void {
         if (!key) return;
         const all = Array.from(this.contentEl.querySelectorAll<HTMLElement>('[data-control]'));
         const same = all.find((n) => (n.dataset.plaudId ?? '') === key.id && n.dataset.control === key.control);
-        const fallback = all.find((n) => n.dataset.control === 'select') ?? all.find((n) => n.dataset.control === 'import') ?? all[0];
+        const nextId = same ? null : focusFallbackId(key.order, this.rowOrder(), key.id);
+        const nextRow = nextId === null ? undefined : all.find((n) => n.dataset.control === 'select' && (n.dataset.plaudId ?? '') === nextId);
+        const fallback = nextRow ?? all.find((n) => n.dataset.control === 'import') ?? all.find((n) => n.dataset.control === 'select') ?? all[0];
         (same ?? fallback)?.focus();
     }
 

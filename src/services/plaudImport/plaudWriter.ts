@@ -19,7 +19,10 @@ export interface PlaudNoteRef {
 
 /** The slice of the vault the service needs. Tests fake it. */
 export interface PlaudVaultPort {
+    /** Optimistic: a lookup that fails counts as present, so nothing is created over a path that could not be judged. NOT evidence. */
     exists(path: string): Promise<boolean>;
+    /** Evidence: `ok(true)` verified present, `ok(false)` verified absent, `err('plaud-check-failed')` the lookup threw. */
+    checkExists(path: string): Promise<Result<boolean>>;
     /** The note's text; `ok(null)` only when it is confirmed not there; an error when it exists but cannot be read */
     readText(path: string): Promise<Result<string | null>>;
     isProtected(path: string): boolean;
@@ -50,6 +53,14 @@ export function createPlaudVaultPort(plugin: AIOrganiserPlugin): PlaudVaultPort 
             } catch {
                 // Unknown counts as present: nothing is created over a path that could not be judged.
                 return true;
+            }
+        },
+        async checkExists(path) {
+            if (app.vault.getAbstractFileByPath(path) !== null) return ok(true);
+            try {
+                return ok(await app.vault.adapter.exists(path));
+            } catch {
+                return err('plaud-check-failed');
             }
         },
         async readText(path) {
