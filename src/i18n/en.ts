@@ -466,7 +466,7 @@ export const en: Translations = {
             maxSpeakers: "Max speakers",
             maxSpeakersDesc: "Upper bound for speaker separation in transcription (2–35). Set it close to the real number of people for the best separation. Used by the default model only; MAI-Transcribe finds the speakers by itself.",
             speechModel: "Speech model",
-            speechModelDesc: "Azure default keeps today's behaviour. MAI-Transcribe (preview) separates speakers better and takes a glossary. It is processed in Sweden Central or the EU data zone, not in Sweden only, and a preview has no service guarantee. Switching asks for your consent again.",
+            speechModelDesc: "Azure default keeps today's behaviour. The default model is recommended for meetings, where speakers are told apart. MAI-Transcribe (preview) suits single-speaker notes and accuracy, and takes a glossary. It is processed in Sweden Central or the EU data zone, not in Sweden only, and a preview has no service guarantee. Switching asks for your consent again.",
             speechModelDefault: "Azure default",
             speechModelMai: "MAI-Transcribe (preview)",
             glossary: "Recognition glossary",

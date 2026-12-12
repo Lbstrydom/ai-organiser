@@ -12,20 +12,25 @@ export interface RouteLimit {
 }
 
 /**
- * Sources (Microsoft Learn, read 2026-12-12):
- * - REST reference "Transcriptions - Transcribe", api-version 2025-10-15: audio "shorter than 2 hours ... smaller than 250 MB".
- *   The app caps uploads at 200 MB, below Azure's 250 MB.
- * - MAI-Transcribe page: diarization "supports shorter recordings than transcription without diarization", with no figure published.
- *   60 minutes is a conservative placeholder until the live measurement replaces it (see the plan, Phase 1).
+ * Sources:
+ * - Documented (Microsoft Learn, REST reference api-version 2025-10-15): audio "shorter than 2 hours ... smaller than 250 MB"; the MAI-Transcribe
+ *   page says diarization "supports shorter recordings", with no figure. The app caps uploads at 200 MB, below Azure's 250 MB.
+ * - Measured 2026-12-12 on the plugin's own Speech resource, real Plaud audio, mono 16 kHz 32 kbps MP3, diarization on: 30, 60, 90, 125, 180
+ *   and 240 minutes (up to 57.6 MB) were ALL accepted, full duration returned, by BOTH the default model and MAI-Transcribe-2.5. No limit was hit.
+ *   The documented 2 h and the guessed 60 min for MAI are therefore not enforced at this bitrate.
+ * The diarized route is set at 3 h (below the 4 h probed). The plain route was NOT probed (diarization was on for every probe), so it keeps
+ * the documented 2 h. The size cap is kept. If Azure starts enforcing the documented figure, the provider's length error maps to `plaud-process-audio-too-long`.
  */
+const MEASURED_SAFE_SEC = 3 * 3600;
+const DOCUMENTED_SEC = 2 * 3600;
 export const SPEECH_ROUTE_LIMITS: Record<SpeechModelId, { diarized: RouteLimit; plain: RouteLimit }> = {
     'default': {
-        diarized: { maxSec: 2 * 3600, maxBytes: 200 * 1024 * 1024 },
-        plain: { maxSec: 2 * 3600, maxBytes: 200 * 1024 * 1024 },
+        diarized: { maxSec: MEASURED_SAFE_SEC, maxBytes: 200 * 1024 * 1024 },
+        plain: { maxSec: DOCUMENTED_SEC, maxBytes: 200 * 1024 * 1024 },
     },
     'mai-transcribe': {
-        diarized: { maxSec: 60 * 60, maxBytes: 200 * 1024 * 1024 },
-        plain: { maxSec: 2 * 3600, maxBytes: 200 * 1024 * 1024 },
+        diarized: { maxSec: MEASURED_SAFE_SEC, maxBytes: 200 * 1024 * 1024 },
+        plain: { maxSec: DOCUMENTED_SEC, maxBytes: 200 * 1024 * 1024 },
     },
 };
 

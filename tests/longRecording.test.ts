@@ -19,7 +19,7 @@ describe('planSplit', () => {
         expect(planSplit(1800, lim).partCount).toBe(1);
     });
     it('even parts, each overlapping the next, covering the whole recording', () => {
-        for (const dur of [3100, 7200, 7300, 21600]) {
+        for (const dur of [3100, 12000, 14400, 21600]) {
             const p = planSplit(dur, lim);
             expect(p.partSec).toBeLessThanOrEqual(lim.maxSec * 0.95);
             expect(p.startsSec[0]).toBe(0);
@@ -30,19 +30,19 @@ describe('planSplit', () => {
         }
     });
     it('the MAI diarized limit is shorter and drives smaller parts', () => {
-        expect(diarizedLimit('mai-transcribe').maxSec).toBeLessThan(lim.maxSec);
-        expect(planSplit(7200, diarizedLimit('mai-transcribe')).partSec).toBeLessThanOrEqual(3000);
+        expect(diarizedLimit('mai-transcribe').maxSec).toBeLessThanOrEqual(lim.maxSec); // measured: both models took 240 min
+        expect(planSplit(14400, diarizedLimit('mai-transcribe')).partSec).toBeLessThanOrEqual(3000);
     });
     it('the margin applies only where splitting exists', () => {
-        expect(exceedsLimit(7000, lim, true)).toBe(true);
-        expect(exceedsLimit(7000, lim, false)).toBe(false);
-        expect(exceedsLimit(7300, lim, false)).toBe(true);
-        expect(minBytesForLimit(lim)).toBe(7_200_000);
+        expect(exceedsLimit(10500, lim, true)).toBe(true);
+        expect(exceedsLimit(10500, lim, false)).toBe(false);
+        expect(exceedsLimit(10900, lim, false)).toBe(true);
+        expect(minBytesForLimit(lim)).toBe(10_800_000);
     });
 });
 
 describe('journal split record', () => {
-    const rec = newSplitRecord('op', 'x', 7200, planSplit(7200, diarizedLimit('default')), SNAP);
+    const rec = newSplitRecord('op', 'x', 14400, planSplit(14400, diarizedLimit('default')), SNAP);
     it('round-trips', () => {
         const j = decodeJournal({ v: 1, entries: { p1: baseEntry({ split: { ...rec, done: { '0': { sha256: 'h', model: 'default' } } } }) } });
         expect(j.status).toBe('ok');
@@ -58,14 +58,14 @@ describe('journal split record', () => {
 });
 
 function harness(over: Partial<LongPorts> = {}, entryIn?: JournalEntry) {
-    const plan = planSplit(7200, diarizedLimit('default'));
-    const entry = entryIn ?? baseEntry({ split: newSplitRecord('op', 'x', 7200, plan, SNAP) });
+    const plan = planSplit(14400, diarizedLimit('default'));
+    const entry = entryIn ?? baseEntry({ split: newSplitRecord('op', 'x', 14400, plan, SNAP) });
     const saved: JournalEntry[] = [];
     const store = new Map<string, PartResult>();
     const log: string[] = [];
     let disposed = 0;
     let inflight = 0; let maxInflight = 0;
-    const src: SplitSource = { dir: 'd', compressedPath: 'c', durationSec: 7200 };
+    const src: SplitSource = { dir: 'd', compressedPath: 'c', durationSec: 14400 };
     const part = (i: number): PartResult => ({ segments: [{ startMs: 0, endMs: 5000, speaker: 'Speaker 1', text: `part ${i} hello world again today` }], model: 'default' });
     const ports: LongPorts = {
         prepare: async () => { log.push('prepare'); return ok(src); },
@@ -158,18 +158,18 @@ describe('transcribeInParts', () => {
 });
 
 describe('transcribeRecording admission', () => {
-    const bytes = new Uint8Array(8_000_000);
+    const bytes = new Uint8Array(12_000_000);
     function ports(longOver: Partial<LongRecordingPorts> = {}, withLong = true): { p: TranscribePorts; calls: string[]; saved: JournalEntry[] } {
         const calls: string[] = [];
         const saved: JournalEntry[] = [];
         const long: LongRecordingPorts = {
             model: () => 'default',
-            probeDuration: async () => ok(9000),
+            probeDuration: async () => ok(14000),
             canSplit: async () => ok(undefined),
             makeSnapshot: async () => SNAP,
             snapshotAllowed: async () => ok(undefined),
             discardParts: async () => { calls.push('discard'); },
-            prepare: async () => ok({ dir: 'd', compressedPath: 'c', durationSec: 9000 }),
+            prepare: async () => ok({ dir: 'd', compressedPath: 'c', durationSec: 14000 }),
             dispose: () => undefined,
             cut: async (_s, i) => ok(new Uint8Array([i])),
             beforePart: async () => ok(undefined),
@@ -233,8 +233,8 @@ describe('transcribeRecording admission', () => {
         expect(h.calls).toContain('whole');
     });
     it('a resume with a stored split uses it and checks its consent, never the whole route', async () => {
-        const plan = planSplit(9000, diarizedLimit('default'));
-        const e = baseEntry({ stage: 'failed', split: newSplitRecord('op0', 'x', 9000, plan, SNAP) });
+        const plan = planSplit(14000, diarizedLimit('default'));
+        const e = baseEntry({ stage: 'failed', split: newSplitRecord('op0', 'x', 14000, plan, SNAP) });
         const h = ports({ snapshotAllowed: async () => err('plaud-process-consent-stale') });
         expect(await run(h.p, e)).toEqual(err('plaud-process-consent-stale'));
         expect(h.calls).not.toContain('whole');
@@ -255,10 +255,10 @@ describe('transcript meta', () => {
 
 describe('audit fixes', () => {
     it('a limit-length recording is too long when no splitter exists (the service takes shorter audio only)', () => {
-        expect(exceedsLimit(7200, diarizedLimit('default'), false)).toBe(true);
+        expect(exceedsLimit(10800, diarizedLimit('default'), false)).toBe(true);
     });
     it('a plan that does not cover the recording is corrupt', () => {
-        const rec = newSplitRecord('op', 'x', 9000, planSplit(9000, diarizedLimit('default')), SNAP);
+        const rec = newSplitRecord('op', 'x', 14000, planSplit(14000, diarizedLimit('default')), SNAP);
         expect(decodeJournal({ v: 1, entries: { p1: { ...baseEntry(), split: { ...rec, partSec: 1 } } } }).status).toBe('corrupt');
     });
     it('cancellation before stitching cached parts is honoured', async () => {
