@@ -5269,6 +5269,8 @@ export const en: Translations = {
         statusSignedOut: "Plaud sign-in expired — Sign in",
         statusSignedOutTip: "The scheduled check found Plaud signed out. Open setup to sign in again.",
         setupCliOldWarn: "Older than {checked}, the version this plugin was checked against.",
+        consentNames: "Your names",
+        consentNamesDesc: "The names you go by in meetings, separated by commas. Actions given to these names are treated as yours.",
     },
     handback: {
         title: "Review AI hand-back",

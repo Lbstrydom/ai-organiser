@@ -4836,6 +4836,8 @@ export interface Translations {
         statusSignedOut: string;
         statusSignedOutTip: string;
         setupCliOldWarn: string;
+        consentNames: string;
+        consentNamesDesc: string;
     };
     handback: {
         title: string;
