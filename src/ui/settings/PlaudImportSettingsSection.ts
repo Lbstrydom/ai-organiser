@@ -120,6 +120,39 @@ export class PlaudImportSettingsSection extends BaseSettingSection {
                     await this.plugin.saveSettings();
                 }));
 
+        const listOptions = (dd: { addOption(value: string, label: string): unknown }): void => {
+            dd.addOption('', mp.listAutomatic);
+            if (s.tasksListId !== '' && !s.tasksLists.some((l) => l.id === s.tasksListId)) dd.addOption(s.tasksListId, mp.listMain);
+            for (const l of s.tasksLists) dd.addOption(l.id, l.title);
+        };
+        new Setting(el)
+            .setName(mp.actionsListName)
+            .setDesc(mp.actionsListDesc)
+            .addDropdown((dd) => {
+                listOptions(dd);
+                dd.setValue(s.meetingActionsListId).onChange(async (value) => {
+                    s.meetingActionsListId = value;
+                    await this.plugin.saveSettings();
+                });
+            });
+        new Setting(el)
+            .setName(mp.waitingListName)
+            .setDesc(mp.waitingListDesc)
+            .addDropdown((dd) => {
+                listOptions(dd);
+                dd.setValue(s.meetingWaitingListId).onChange(async (value) => {
+                    s.meetingWaitingListId = value;
+                    await this.plugin.saveSettings();
+                });
+            });
+        new Setting(el)
+            .setName(mp.noteLinkName)
+            .setDesc(mp.noteLinkDesc)
+            .addToggle((tg) => tg.setValue(s.meetingActionsNoteLink).onChange(async (value) => {
+                s.meetingActionsNoteLink = value;
+                await this.plugin.saveSettings();
+            }));
+
         new Setting(el)
             .setName(t.lookbackName)
             .setDesc(t.lookbackDesc)

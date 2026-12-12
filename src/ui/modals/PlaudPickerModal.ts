@@ -123,7 +123,7 @@ export class PlaudPickerModal extends Modal {
         const check = this.button(head, this.busy ? mp.checkNowBusy : mp.checkNow, () => void this.load(), 'check-now');
         check.setDisabled(this.busy);
         el.createEl('p', { cls: 'setting-item-description', text: t.windowLine.replace('{date}', list.since) });
-        if (this.plugin.settings.plaudImportAs === 'audio' || this.plugin.settings.plaudImportAs === 'auto') el.createEl('p', { cls: 'setting-item-description', text: t.audioModeLine });
+        if (this.plugin.settings.plaudImportAs === 'audio' || this.plugin.settings.plaudImportAs === 'auto') el.createEl('p', { cls: 'setting-item-description', text: this.plugin.settings.plaudAutoProcess ? t.audioModeAutoLine : t.audioModeLine });
         if (list.cut) el.createEl('p', { cls: 'setting-item-description', text: t.windowCut });
         if (list.duplicates.length > 0) el.createEl('p', { cls: 'ai-organiser-plaud-warning', text: t.importedTwice });
 
@@ -252,7 +252,7 @@ export class PlaudPickerModal extends Modal {
                 : stageLabel[e.stage] ?? e.stage);
             if (e.stage === 'failed' && e.code) text.createDiv({ cls: 'ai-organiser-plaud-error', text: formatGuidance(describeError(this.plugin.t, e.code)) });
             const actions = li.createDiv({ cls: 'ai-organiser-plaud-row-actions' });
-            if (e.stage === 'failed') {
+            if (e.stage === 'failed' || e.stage === 'kept-out') {
                 const retry = this.button(actions, mp.processingRetry, () => { void proc.retry(e.plaudId).then(() => this.render()); }, 'retry', false, e.plaudId);
                 if (!proc.enabled()) { retry.setDisabled(true); retry.buttonEl.setAttribute('title', mp.processingRetryNeedsOn); }
             }

@@ -75,7 +75,8 @@ export class MeetingProcessingQueue {
     /** Retry one failed entry from the stage that failed. */
     async retry(plaudId: string): Promise<Result<void>> {
         const e = this.p.journal.get().entries[plaudId];
-        if (!e || e.stage !== 'failed') return err('plaud-process-note-changed');
+        // A kept-out recording may be tried again too: the person may have changed the keep-out rules since.
+        if (!e || (e.stage !== 'failed' && e.stage !== 'kept-out')) return err('plaud-process-note-changed');
         const r = await this.commit(advance(e, resumeStage(e), this.p.now(), { attempts: 0 }));
         if (!r.ok) return err(r.error);
         this.pump();

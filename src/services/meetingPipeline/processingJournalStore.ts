@@ -19,6 +19,10 @@ export class ProcessingJournalStore implements ProcessingJournalPort {
     private loaded = false;
     private corrupt: string | null = null;
     private basis = JSON.stringify(emptyJournal());
+    /** Saves run one at a time, in the order they were asked for. Two writers in this process (the import hook and the queue worker) must never overlap. */
+    private chain: Promise<unknown> = Promise.resolve();
+    /** Bumped when the stored record turns out newer than ours: a save asked for BEFORE that was built on the old state and must not overwrite it. */
+    private epoch = 0;
 
     constructor(private readonly plugin: Plugin) {}
 
@@ -53,6 +57,18 @@ export class ProcessingJournalStore implements ProcessingJournalPort {
 
     async save(next: ProcessingJournal): Promise<Result<void>> {
         if (!this.loaded) return err('plaud-process-journal-corrupt');
+        const snapshot = cloneJournal(next);
+        const asked = this.epoch;
+        // What the next `get()` returns is already the state this save will write, so a second writer builds on it instead of on the old one.
+        this.journal = snapshot;
+        const run = this.chain.then(() => this.write(snapshot, asked));
+        this.chain = run.catch(() => undefined);
+        return run;
+    }
+
+    private async write(next: ProcessingJournal, asked: number): Promise<Result<void>> {
+        if (!this.loaded) return err('plaud-process-journal-corrupt');
+        if (asked !== this.epoch) return err('plaud-process-journal-conflict');
         try {
             let conflict: ProcessingJournal | 'corrupt' | null = null;
             const written = await updatePluginData<boolean>(this.plugin, (data) => {
@@ -64,14 +80,15 @@ export class ProcessingJournalStore implements ProcessingJournalPort {
                 return { changed: true, value: true };
             });
             if (conflict === 'corrupt') { this.corrupt = 'the stored record changed and cannot be read'; this.loaded = false; return err('plaud-process-journal-corrupt'); }
-            if (conflict !== null) { this.journal = conflict; this.basis = JSON.stringify(conflict); return err('plaud-process-journal-conflict'); }
+            if (conflict !== null) { this.epoch++; this.journal = conflict; this.basis = JSON.stringify(conflict); return err('plaud-process-journal-conflict'); }
             if (written !== true) return err('plaud-process-journal-corrupt');
         } catch (e) {
             logger.error('MeetingPipeline', 'Could not save the processing record', e);
             return err('plaud-process-journal-corrupt');
         }
-        this.journal = cloneJournal(next);
-        this.basis = JSON.stringify(this.journal);
+        // Compared in decoded form, like the stored record it is checked against (field order must not read as a conflict).
+        const again = decodeJournal(JSON.parse(JSON.stringify(next)) as unknown);
+        this.basis = JSON.stringify(again.status === 'ok' ? again.journal : next);
         return ok(undefined);
     }
 }

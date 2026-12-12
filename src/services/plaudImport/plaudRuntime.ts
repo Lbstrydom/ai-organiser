@@ -6,8 +6,6 @@
 import type AIOrganiserPlugin from '../../main';
 import { Result, ok, err } from '../../core/result';
 import { isInsideOrEqual, isProtectedPath, normalisePath } from '../../core/protectedPaths';
-import { getOutputSubfolderPath, getTranscriptFullPath } from '../../core/settings';
-import { DEFAULT_RECORDING_FOLDER } from '../../core/constants';
 import { logger } from '../../utils/logger';
 import { sha256Hex } from '../attachmentDuplicateService';
 import { isFeatureEnabled } from '../featureService';
@@ -19,13 +17,13 @@ import { deviceId } from '../operations/operationIndex';
 import { ChildSupervisor, nodeCliDeps } from './cliRunner';
 import { checkPlaudCli, createPlaudCli, type PlaudCliPort } from './plaudCli';
 import { createPlaudSetup, type PlaudSetupPort } from './plaudSetup';
-import { plaudImportActive, plaudScheduleWanted, plaudTranscriptRoots } from './plaudGate';
+import { plaudAudioFolder, plaudImportActive, plaudScheduleWanted, plaudSidecarFolder, plaudTranscriptRoots } from './plaudGate';
 import { PlaudLedgerStore } from './plaudLedgerStore';
 import { PlaudService, type PlaudEnv } from './plaudService';
 import { PlaudCheckScheduler, type PlaudCheckStatus } from './plaudCheckScheduler';
 import { normaliseAutoFetchMins } from '../../core/intervalOptions';
 import { createPlaudAudioPort } from './plaudAudioDownload';
-import { PLAUD_AUDIO_SUBFOLDER, PLAUD_SIDECAR_SUBFOLDER, normaliseImportAs } from './plaudTypes';
+import { normaliseImportAs } from './plaudTypes';
 import { createPlaudVaultPort } from './plaudWriter';
 import { ProcessingRuntime } from '../meetingPipeline/processingRuntime';
 import { MeetingActionsService } from '../meetingPipeline/meetingActionsService';
@@ -65,7 +63,7 @@ export class PlaudRuntime {
         this.actions = new MeetingActionsService(plugin);
         this.processing = new ProcessingRuntime(plugin, {
             plaudLedger: () => this.store.get(),
-            sidecarFolder: () => `${normalisePath(getTranscriptFullPath(plugin.settings))}/${PLAUD_SIDECAR_SUBFOLDER}`,
+            sidecarFolder: () => plaudSidecarFolder(plugin.settings),
             ownsImport: () => !this.stopped && plaudImportActive(plugin.settings) && this.ownership() === 'this',
             emit: () => this.emit(),
         });
@@ -146,7 +144,7 @@ export class PlaudRuntime {
             ledger: this.store,
             importFolder: () => s().plaudImportFolder,
             lookbackDays: () => s().plaudLookbackDays,
-            sidecarFolder: () => `${normalisePath(getTranscriptFullPath(s()))}/${PLAUD_SIDECAR_SUBFOLDER}`,
+            sidecarFolder: () => plaudSidecarFolder(s()),
             transcriptRoots: () => plaudTranscriptRoots(s()),
             inboxFolders: () => s().sweepInboxFolders,
             configDir: () => plugin.app.vault.configDir,
@@ -167,7 +165,7 @@ export class PlaudRuntime {
             now: () => Date.now(),
             importAs: () => normaliseImportAs(s().plaudImportAs),
             audio: this.audio,
-            audioFolder: () => `${normalisePath(getOutputSubfolderPath(s(), DEFAULT_RECORDING_FOLDER))}/${PLAUD_AUDIO_SUBFOLDER}`,
+            audioFolder: () => plaudAudioFolder(s()),
             captureLimitBytes: () => s().captureMaxAttachmentMB * 1024 * 1024,
             hashBytes: (bytes) => sha256Hex(bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength ? (bytes.buffer as ArrayBuffer) : (bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer)),
         };

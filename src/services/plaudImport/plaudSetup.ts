@@ -160,13 +160,17 @@ function createPlaudSetupCore(getDeps: () => CliDeps | null, supervisor: ChildSu
         },
 
         async latest(signal) {
-            const r = await port.recent(1, signal);
+            // `recent` counts DAYS, so a quiet day or weekend must not read as "no recordings": look back a month and take the newest.
+            const r = await port.recent(LATEST_LOOKBACK_DAYS, signal);
             if (!r.ok) return err(r.error);
-            const first = r.value[0];
-            return ok(first ? first.title : '');
+            const newest = [...r.value].sort((a, b) => b.recorded.localeCompare(a.recorded))[0];
+            return ok(newest ? newest.title : '');
         },
     };
 }
+
+/** How far the setup test looks for the latest recording. */
+const LATEST_LOOKBACK_DAYS = 30;
 
 const FAILED_ROW: SetupRow = { state: 'failed', value: '', code: 'plaud-cli-failed' };
 

@@ -19,6 +19,16 @@ export interface LogAdapter {
     mkdir(path: string): Promise<void>;
 }
 
+/**
+ * The comparison form of a ledger: exactly what `decodeLedger` returns for it once stored. The conflict check compares the stored record
+ * (decoded) with the last one this device wrote; comparing the in-memory object instead reports a conflict after our OWN previous save
+ * whenever the revisions were built with their fields in another order.
+ */
+export function canonicalBasis(ledger: MeetingActionsLedger): string {
+    const decoded = decodeLedger(JSON.parse(JSON.stringify(ledger)) as unknown);
+    return JSON.stringify(decoded.status === 'ok' ? decoded.ledger : ledger);
+}
+
 export class MeetingActionsLedgerStore {
     private ledger: MeetingActionsLedger = emptyLedger();
     private loaded = false;
@@ -109,7 +119,7 @@ export class MeetingActionsLedgerStore {
             return err('meeting-actions-ledger-corrupt');
         }
         this.ledger = cloneLedger(next);
-        this.basis = JSON.stringify(this.ledger);
+        this.basis = canonicalBasis(this.ledger);
         return ok(undefined);
     }
 }

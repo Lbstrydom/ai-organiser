@@ -10804,6 +10804,13 @@
 .ai-organiser-meeting .callout[data-callout="aio-options"] { --callout-icon: lucide-git-branch; --callout-color: var(--color-purple-rgb); }
 .ai-organiser-meeting .callout[data-callout="aio-next"] { --callout-icon: lucide-arrow-right-circle; --callout-color: var(--color-green-rgb); }
 
+/* Action-line fields in Reading view: a muted label instead of raw [at:: 01:57] text. */
+.ai-organiser-meeting-field { color: var(--text-muted); font-size: var(--font-smaller); border: 1px solid var(--background-modifier-border); border-radius: var(--radius-s); padding: 0 var(--size-2-2); margin-inline-start: var(--size-2-2); white-space: nowrap; }
+/* Narrow windows: the callout's inner indent is wasted width. */
+@media (max-width: 480px) {
+    .ai-organiser-meeting .callout[data-callout^="aio-"] .callout-content { padding-inline-start: 0; margin-inline-start: 0; }
+}
+
 /* ── Processing consent ────────────────────────────────────────────────────────────── */
 .ai-organiser-plaud-consent ul { margin-block: var(--size-4-2); }
 

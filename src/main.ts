@@ -1,6 +1,7 @@
 import { PlaudStatusBar } from './ui/components/PlaudStatusBar';
 import { createLivePackRuntime, type LivePackRuntime } from './services/aiWorkspaces/livePackRuntime';
 import { createClaudeImportRuntime, type ClaudeImportRuntime } from './services/claudeImport/importRuntime';
+import { meetingFieldsPostProcessor } from './ui/meetingFieldsPostProcessor';
 import { createPlaudRuntime, type PlaudRuntime } from './services/plaudImport/plaudRuntime';
 import { addIcon, App, debounce, loadPdfJs, MarkdownView, Notice, Platform, Plugin, TFile, TFolder, type EventRef } from 'obsidian';
 import { FeatureActivationModal } from './ui/modals/FeatureActivationModal';
@@ -1206,6 +1207,7 @@ export default class AIOrganiserPlugin extends Plugin {
         this.claudeImport = createClaudeImportRuntime(this);
         this.app.workspace.onLayoutReady(() => this.claudeImport?.start());
         this.plaudImport = createPlaudRuntime(this);
+        this.registerMarkdownPostProcessor(meetingFieldsPostProcessor);
         this.app.workspace.onLayoutReady(() => this.plaudImport?.start());
         this.setUpPlaudCheck();
         this.settingTab = new AIOrganiserSettingTab(this.app, this);

@@ -2,6 +2,7 @@
  * Review meeting actions: one window across every meeting and voice note with actions to decide. Nothing is ticked for you, nothing
  * is sent without Send selected, and the ledger decides what is still on offer.
  */
+import { meetingActionsDestination } from '../../services/meetingPipeline/meetingDestination';
 import { App, Modal, Notice } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
@@ -32,7 +33,9 @@ export class MeetingActionsReviewModal extends Modal {
     onClose(): void { this.contentEl.empty(); }
 
     private async refresh(): Promise<void> {
-        const res = await this.service.open();
+        let res = await this.service.open();
+        // Nobody has claimed review yet, so no other device can conflict: the first window to open on this one claims it, with no extra step.
+        if (res.ok && this.service.reviewer() === 'none') { await this.service.claimReviewer(); res = await this.service.open(); }
         if (res.ok) { this.model = res.value; this.error = null; } else this.error = res.error;
         this.render();
     }
@@ -68,6 +71,10 @@ export class MeetingActionsReviewModal extends Modal {
             el.createEl('button', { text: t.reviewHere }).addEventListener('click', () => { void this.service.claimReviewer().then(() => this.refresh()); });
         }
         if (!this.service.canSend()) el.createEl('p', { cls: 'ai-organiser-meeting-warning', text: t.sendNeedsTasks });
+        else {
+            const dest = meetingActionsDestination(this.plugin.settings);
+            el.createEl('p', { cls: 'setting-item-description', text: t.reviewSendingTo.replace('{list}', dest.title || this.plugin.t.meetingPipeline.listMain) });
+        }
         if (this.model.meetings.length === 0) { el.createEl('p', { text: t.reviewEmpty }); return; }
         for (const m of this.model.meetings) this.renderMeeting(el, m, reviewer === 'this');
         this.renderFooter(el, reviewer === 'this');
@@ -81,8 +88,8 @@ export class MeetingActionsReviewModal extends Modal {
         summary.createSpan({ text: m.title });
         if (m.recorded) summary.createSpan({ cls: 'ai-organiser-meeting-date', text: ` · ${m.recorded}` });
         summary.createSpan({ cls: 'ai-organiser-meeting-count', text: ` · ${t.reviewMeetingCount.replace('{count}', String(m.pending))}` });
-        const mine = m.rows.filter((r) => r.state === 'open' && r.ownerKind === 'mine');
-        if (canAct && mine.length > 1) {
+        const mine = m.rows.filter((r) => r.state === 'open' && (r.ownerKind === 'mine' || this.claimed.has(r.key)));
+        if (canAct && mine.length > 0) {
             const all = details.createEl('label', { cls: 'ai-organiser-meeting-all' });
             const box = all.createEl('input', { type: 'checkbox' });
             box.checked = mine.every((r) => this.ticked.has(r.key));
@@ -97,7 +104,9 @@ export class MeetingActionsReviewModal extends Modal {
         const t = this.plugin.t.meetingPipeline;
         const li = list.createEl('li', { cls: `ai-organiser-meeting-row ai-organiser-meeting-row-${row.state}` });
         const claimable = canAct && row.state === 'open' && row.ownerKind === 'unassigned';
-        if (canAct && row.selectable) {
+        // An unassigned line becomes tickable only once it is claimed; claiming and waiting-for never tick it for the person.
+        const tickable = row.selectable && !(claimable && !this.claimed.has(row.key));
+        if (canAct && tickable) {
             const box = li.createEl('input', { type: 'checkbox' });
             box.checked = this.ticked.has(row.key);
             box.addEventListener('change', () => { if (box.checked) this.ticked.add(row.key); else this.ticked.delete(row.key); this.renderFooterOnly(); });
@@ -111,8 +120,12 @@ export class MeetingActionsReviewModal extends Modal {
         if (!canAct) return;
         const actions = li.createSpan({ cls: 'ai-organiser-meeting-row-actions' });
         const act = (label2: string, fn: () => void): void => { actions.createEl('button', { cls: 'clickable-icon', text: label2 }).addEventListener('click', fn); };
-        if (claimable) act(this.claimed.has(row.key) ? '✓ ' + t.claimAction : t.claimAction, () => { this.claimed.add(row.key); row.selectable = true; row.state = 'open'; this.ticked.add(row.key); this.render(); });
-        if (row.state === 'other-person' && row.key !== '') act(t.trackWaiting, () => { this.waiting.add(row.key); this.ticked.add(row.key); row.selectable = true; row.state = 'open'; this.render(); });
+        if (claimable) {
+            if (this.claimed.has(row.key)) actions.createSpan({ cls: 'ai-organiser-meeting-state', text: t.claimedLabel });
+            else act(t.claimAction, () => { this.claimed.add(row.key); this.render(); });
+        }
+        if (row.state === 'other-person' && row.key !== '') act(t.trackWaiting, () => { this.waiting.add(row.key); row.selectable = true; row.state = 'open'; this.render(); });
+        if (row.state === 'open' && this.waiting.has(row.key)) actions.createSpan({ cls: 'ai-organiser-meeting-state', text: t.waitingLabel });
         if (row.state === 'needs-id') act(t.giveId, () => { void this.service.giveId(m.notePath, row.line.text).then((r) => { if (!r.ok) new Notice(formatGuidance(describeError(this.plugin.t, r.error)), 8000); else new Notice(t.idStamped, 3000); return this.refresh(); }); });
         if (row.state === 'changed') {
             act(t.sendAsNew, () => { void this.run([{ meeting: m, row, kind: 'next_action' }], 'send'); });
