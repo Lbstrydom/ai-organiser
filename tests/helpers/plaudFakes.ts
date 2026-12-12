@@ -41,6 +41,12 @@ export class FakeVault implements PlaudVaultPort {
     async exists(path: string): Promise<boolean> {
         return this.files.has(path) || this.binaries.has(path);
     }
+    /** Paths whose existence lookup fails, as a vault adapter that throws would */
+    checkFails = new Set<string>();
+    async checkExists(path: string): Promise<Result<boolean>> {
+        if (this.checkFails.has(path)) return err('plaud-check-failed');
+        return ok(this.files.has(path) || this.binaries.has(path));
+    }
     async createAudio(path: string, bytes: Uint8Array): Promise<Result<void>> {
         if (this.isProtected(path)) return err('plaud-folder-protected');
         if (this.failBinary && path.includes(this.failBinary)) return err('plaud-import-failed');

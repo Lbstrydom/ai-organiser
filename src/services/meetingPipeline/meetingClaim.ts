@@ -44,7 +44,11 @@ export function isMeetingNote(text: string): MeetingIdentity | null {
     if (fm === null || !fm.includes(ID_KEY)) return null;
     // Strict: a block YAML cannot read (a duplicate key, say) is ambiguous, so it never yields a sendable identity.
     const props = properties(fm);
-    if (!props) return null;
+    return props ? meetingIdentityOf(props) : null;
+}
+
+/** The same strict test over properties that are already parsed (the metadata cache's frontmatter), so no note is read. */
+export function meetingIdentityOf(props: Record<string, unknown>): MeetingIdentity | null {
     const rawId = props[ID_KEY];
     const rawType = props[TYPE_KEY];
     const id = typeof rawId === 'string' ? rawId.trim() : '';

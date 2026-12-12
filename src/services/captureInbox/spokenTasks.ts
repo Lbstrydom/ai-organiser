@@ -105,15 +105,28 @@ function isTask(said: string, rest: string): boolean {
     return !/^["“]/.test(said) && (AFFIRMING.test(rest) || !NEGATED.test(rest)) && !REPORTED.test(said);
 }
 
-/** `[00:13 - 00:16] Louis: ` at the start of a transcript line. A speaker label that is itself a cue ("Task:") is left in place. */
+/**
+ * `[00:13 - 00:16] Louis: ` at the start of a transcript line. Plaud puts the speaker in exactly this slot, so a label is stripped only
+ * when it looks like a name: one to three words of letters, digits, `.`, an apostrophe, `-` or space, not made only of digits, no URL scheme
+ * and not one of the cues the sentence rules read ("Action item:", "Note:"). Anything else is kept, so an ambiguous prefix is never lost.
+ */
 const SEGMENT_TIME = /^\s*\[\d{1,2}:\d{2}(?::\d{2})? - \d{1,2}:\d{2}(?::\d{2})?\]\s+/;
 const SPEAKER = /^([^:\]\n]{1,40}):\s+/;
+const LABEL_SHAPE = /^[\p{L}\p{N}.'’ -]+$/u;
+const PROTECTED_CUES = new Set(['task', 'todo', 'to-do', 'to do', 'action', 'action item', 'reminder', 'follow up', 'follow-up', 'next step', 'note', 'decision']);
+const URL_SCHEMES = new Set(['http', 'https', 'ftp', 'file', 'mailto']);
+export function isSpeakerLabel(label: string): boolean {
+    const norm = label.trim().toLowerCase().replace(/\s+/g, ' ');
+    if (!norm || PROTECTED_CUES.has(norm) || URL_SCHEMES.has(norm) || !LABEL_SHAPE.test(norm)) return false;
+    const words = norm.split(' ');
+    return words.length <= 3 && !words.every((w) => /^\d+$/.test(w));
+}
 function withoutSegmentPrefix(line: string): string {
     const time = SEGMENT_TIME.exec(line);
     if (!time) return line;
     const rest = line.slice(time[0].length);
     const speaker = SPEAKER.exec(rest);
-    if (!speaker || /^(?:task|to[- ]?do)$/i.test(speaker[1].trim())) return rest;
+    if (!speaker || !isSpeakerLabel(speaker[1])) return rest;
     return rest.slice(speaker[0].length);
 }
 

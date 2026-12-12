@@ -238,7 +238,7 @@ export class PlaudService {
     private async reconcileInner(): Promise<Result<string[]>> {
         const result = await reconcileLedger(
             { ledger: this.env.ledger.get(), notes: this.env.vault.notesWithPlaudId(), transcriptRoots: [...this.env.transcriptRoots(), normalisePath(this.env.sidecarFolder())] },
-            { readText: (p) => this.env.vault.readText(p), exists: (p) => this.env.vault.exists(p), today: () => dateString(this.env.now()), nowIso: () => new Date(this.env.now()).toISOString() },
+            { readText: (p) => this.env.vault.readText(p), checkExists: (p) => this.env.vault.checkExists(p), today: () => dateString(this.env.now()), nowIso: () => new Date(this.env.now()).toISOString() },
         );
         if (result.changed) {
             const saved = await this.env.ledger.save(result.ledger);

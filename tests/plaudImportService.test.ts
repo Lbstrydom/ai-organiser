@@ -2,6 +2,8 @@
  * The import path of the Plaud service against fakes: discovery window, skip-done, hide and unhide, import with write-ahead, name
  * collisions, recovery of an interrupted import, concurrency, and that nothing here can reach an LLM provider.
  */
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { PlaudService } from '../src/services/plaudImport/plaudService';
 import { importedText, makeRig, REC_A, REC_B, REC_C, DAY, SEGMENTS, sha256, type Rig } from './helpers/plaudFakes';
@@ -268,6 +270,29 @@ describe('nothing reaches a provider', () => {
     it('is built from a CLI, a vault and a record only', () => {
         expect(Object.keys(rig.env).filter((k) => /llm|provider|model|ai/i.test(k))).toEqual([]);
         expect(SEGMENTS.length).toBeGreaterThan(0);
+    });
+
+    it('the importer module graph imports no provider, LLM or adapter module', () => {
+        const seen = new Set<string>();
+        const bad: string[] = [];
+        const visit = (file: string): void => {
+            if (seen.has(file)) return;
+            seen.add(file);
+            const text = readFileSync(file, 'utf8');
+            for (const m of text.matchAll(/^\s*(?:import|export)\s(?:[^'"\n]*?from\s+)?['"]([^'"]+)['"]/gm)) {
+                const spec = m[1];
+                if (!spec.startsWith('.')) continue;
+                const target = resolve(dirname(file), spec);
+                const path = [`${target}.ts`, join(target, 'index.ts')].find((c) => existsSync(c));
+                if (!path) continue;
+                if (/[\\/](?:adapters|prompts|llm|embeddings)[\\/]|[\\/]services[\\/](?:llmFacade|cloudService|localService|ragService)\.ts$/i.test(path)) bad.push(`${file} -> ${path}`);
+                // Follow only the importer's own files: what it pulls from the wider code base is judged by the pattern above.
+                if (/[\\/]services[\\/]plaudImport[\\/]/.test(path)) visit(path);
+            }
+        };
+        visit(resolve(__dirname, '../src/services/plaudImport/plaudService.ts'));
+        expect(seen.size).toBeGreaterThan(3); // vacuous-pass guard: the walk really followed imports
+        expect(bad).toEqual([]);
     });
 });
 

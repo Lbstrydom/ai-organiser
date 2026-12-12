@@ -84,6 +84,16 @@ describe('planLink', () => {
         expect(plan('x\n\n<!-- aio:capture -->\ny\n<!-- /aio:capture -->\n')).toEqual({ ok: false, error: 'plaud-note-already-clarified' });
     });
 
+    it('reads the capture and plaud keys from the properties only: a body line that merely says them is not a trace', () => {
+        const r = plan('---\ntags: [a]\n---\n\ncapture-id: abc\nplaud-id: zzz\n');
+        expect(r.ok).toBe(true);
+        expect(r.ok && readFrontmatterRecord(r.value.text)?.['plaud-id']).toBe(REC_A.id);
+        expect(plan('capture-id: abc\nplaud-id: zzz\n\nWords\n').ok).toBe(true); // no properties at all
+        expect(plan('---\n{capture-id: abc}\n---\n\nx\n')).toEqual({ ok: false, error: 'plaud-note-already-clarified' }); // flow style
+        // Unclosed properties are no properties: nothing is excluded, so a key line still counts.
+        expect(plan('---\ncapture-id: abc\n\nno closer\n')).toEqual({ ok: false, error: 'plaud-note-already-clarified' });
+    });
+
     it('refuses what it cannot place safely: unreadable properties, an unclosed code fence, unclosed properties', () => {
         expect(plan('---\n: : :\n  - [\n---\n\nx\n')).toEqual({ ok: false, error: 'plaud-note-unreadable' });
         expect(plan('Words\n\n```js\nnever closed\n')).toEqual({ ok: false, error: 'plaud-note-unreadable' });
@@ -162,8 +172,10 @@ describe('linkOne', () => {
 
     it('capture eligibility is run again inside the edit', async () => {
         let calls = 0;
-        rig.env.linkEligibilitySync = () => (++calls > 0 ? err('plaud-note-kept-out') : ok(undefined));
+        // The synchronous judgement is only ever called from inside the reviewed edit (the asynchronous one runs before it).
+        rig.env.linkEligibilitySync = () => { calls++; return err('plaud-note-kept-out'); };
         expect(await new PlaudService(rig.env).linkOne(REC_A, NOTE)).toEqual({ ok: false, error: 'plaud-note-kept-out' });
+        expect(calls).toBe(1);
         expect(rig.vault.trashed).toEqual([SIDECAR]);
         expect(rig.vault.files.get(NOTE)).toBe(NOTE_TEXT);
     });
@@ -362,8 +374,9 @@ describe('reconciliation judges every candidate on what it says now', () => {
     it('does not count a note whose id changed after it was found, and does not stop on an unreadable sibling', async () => {
         rig.vault.files.set('0 Inbox/A.md', `---\nplaud-id: ${REC_A.id}\n---\n\nbody\n`);
         rig.vault.files.set('0 Inbox/B.md', `---\nplaud-id: ${REC_A.id}\n---\n\nbody\n`);
-        const original = rig.vault.notesWithPlaudId.bind(rig.vault);
-        rig.vault.notesWithPlaudId = () => original();
+        // A scan taken before the id changed: both notes still look like owners of the id.
+        const snapshot = rig.vault.notesWithPlaudId();
+        rig.vault.notesWithPlaudId = () => snapshot;
         rig.vault.files.set('0 Inbox/A.md', '---\nplaud-id: f_s_zzzzzzzz\n---\n\nbody\n');
         rig.vault.unreadable.add('0 Inbox/A.md');
         await svc.listNew();

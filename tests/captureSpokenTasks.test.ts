@@ -3,7 +3,7 @@
  * Accept (once), carried into the organised note, visible to the inbox sweep, and counted before an archive.
  */
 import { describe, it, expect, afterEach } from 'vitest';
-import { openTaskLines, spokenTasks, taskTexts } from '../src/services/captureInbox/spokenTasks';
+import { isSpeakerLabel, openTaskLines, spokenTasks, taskTexts } from '../src/services/captureInbox/spokenTasks';
 import { acceptCapture, createOrganisedNote, retryPendingWrites, type JournalAccess, type WriterDeps, type WriterPort } from '../src/services/captureInbox/captureWriter';
 import { applyAccept, computeFingerprint, normaliseForFingerprint, stripCaptureInsertions, type BlockContent } from '../src/services/captureInbox/enrichmentBlock';
 import { userText } from '../src/services/captureInbox/textFirst';
@@ -270,4 +270,25 @@ describe('will the sweep read them', () => {
     expect(await reach({ readNote: async () => null })).toBe('unknown');
     expect(await reach({ sweepOn: () => false }, [])).toBeNull();
   });
+});
+
+describe('segment speaker label contract', () => {
+    const stripped = (label: string) => spokenTasks(`[00:01 - 00:09] ${label}: Remind me to call Ann.`, { segmentPrefix: true }).map((t) => t.text)[0];
+    it.each([['Sam'], ['Anna Maria'], ['Mary Jane Watson'], ["O'Brien"], ['Jean-Luc'], ['Speaker 2']])('strips the name %s', (label) => {
+        expect(stripped(label)).toBe('Remind me to call Ann.');
+    });
+    it.each([
+        ['Task'], ['To-do'], ['to do'], ['Action'], ['Action item'], ['  Reminder '], ['Follow up'], ['Follow-up'], ['Next step'], ['Note'], ['Decision'],
+        ['One two three four'], ['https'], ['10'], ['a/b'], ['Re: x (y)'],
+    ])('does not treat %s as a speaker', (label) => {
+        expect(isSpeakerLabel(label)).toBe(false);
+    });
+    it('accepts a plausible name and refuses an empty label', () => {
+        expect(isSpeakerLabel('Sam')).toBe(true);
+        expect(isSpeakerLabel('  ')).toBe(false);
+    });
+    it('keeps the Task cue in the task text, and leaves a line without a segment prefix alone', () => {
+        expect(spokenTasks('[00:01 - 00:09] To-do: send the minutes', { segmentPrefix: true }).map((t) => t.text)).toEqual(['To-do: send the minutes']);
+        expect(spokenTasks('Sam: Remind me to call Ann.', { segmentPrefix: true }).map((t) => t.text)).toEqual([]);
+    });
 });
