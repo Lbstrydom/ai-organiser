@@ -19,6 +19,21 @@ const reduced = blockAt(css, css.indexOf('{', mediaStart));
 const outside = css.slice(0, mediaStart) + css.slice(mediaStart + reduced.length + 60);
 const norm = (s: string) => s.replace(/\s+/g, ' ').trim();
 
+/** Selector -> declarations, for the rules inside the reduced-motion block. */
+function reducedRules(): Map<string, string> {
+    const map = new Map<string, string>();
+    const re = /([^{}]+)\{([^{}]*)\}/g;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(reduced))) for (const sel of m[1].split(',')) map.set(norm(sel), m[2]);
+    return map;
+}
+/** Effective: the animation is switched off, or replaced by a rotation of 3 s or longer (a spinner stays a spinner, slowly). */
+function stopsAnimation(decl: string): boolean {
+    if (/animation\s*:\s*none/.test(decl)) return true;
+    const slow = /animation\s*:[^;]*?(\d+(?:\.\d+)?)s/.exec(decl);
+    return slow !== null && Number(slow[1]) >= 3;
+}
+
 /** Rules outside the reduced-motion block that animate without end. */
 function animatedSelectors(): string[] {
     const out: string[] = [];
@@ -46,8 +61,20 @@ describe('reduced motion coverage', () => {
         expect(missing).toEqual([]);
     });
 
-    it('stops the bottom-sheet slide', () => {
-        expect(covered.has('.ai-organiser-pres-narrow > .ai-organiser-pres-rail')).toBe(true);
+    it('each listed selector really stops or slows its animation (not just named)', () => {
+        const rules = reducedRules();
+        const ineffective = selectors.filter((s) => !stopsAnimation(rules.get(s) ?? ''));
+        expect(ineffective).toEqual([]);
+    });
+
+    it('stops the bottom-sheet slide with transition: none', () => {
+        const decl = reducedRules().get('.ai-organiser-pres-narrow > .ai-organiser-pres-rail') ?? '';
+        expect(decl).toMatch(/transition\s*:\s*none/);
+    });
+
+    it('the effectiveness check can fail (negative control)', () => {
+        expect(stopsAnimation('animation: ai-organiser-spin 1s linear infinite;')).toBe(false);
+        expect(stopsAnimation('animation: none;')).toBe(true);
     });
 });
 
