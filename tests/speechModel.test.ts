@@ -209,3 +209,14 @@ describe('audit fixes', () => {
         expect(() => withOneBasedSpeakers({ phrases: [null, { speaker: 0, offsetMilliseconds: 0, durationMilliseconds: 1, text: 'a' }] } as never)).not.toThrow();
     });
 });
+
+describe('audit round 2', () => {
+    it('a failure from before a settings change does not mark the new generation unavailable', () => {
+        const av = new MaiAvailability();
+        const g1 = av.observe({ azureSpeechModel: 'mai-transcribe', azureSpeechEndpoint: EP });
+        const g2 = av.observe({ azureSpeechModel: 'mai-transcribe', azureSpeechEndpoint: 'https://b.cognitiveservices.azure.com' });
+        expect(av.markUnavailable(g1)).toBe(false);
+        expect(av.isUnavailable()).toBe(false);
+        expect(av.markUnavailable(g2)).toBe(true);
+    });
+});

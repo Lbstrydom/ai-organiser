@@ -92,23 +92,27 @@ export function isMaiUnavailable(error: string): boolean {
 export class MaiAvailability {
     private signature = '';
     private unavailable = false;
+    private generation = 0;
 
     /** Called with the current settings on every request: a changed signature resets the state. */
-    observe(settings: Pick<SpeechModelSettings, 'azureSpeechModel' | 'azureSpeechEndpoint'>): void {
+    observe(settings: Pick<SpeechModelSettings, 'azureSpeechModel' | 'azureSpeechEndpoint'>): number {
         const sig = `${settings.azureSpeechModel}|${(settings.azureSpeechEndpoint ?? '').trim().toLowerCase()}`;
-        if (sig !== this.signature) { this.signature = sig; this.unavailable = false; }
+        if (sig !== this.signature) { this.signature = sig; this.unavailable = false; this.generation++; }
+        return this.generation;
     }
 
     isUnavailable(): boolean { return this.unavailable; }
 
     /** True only for the first caller of this generation: that caller shows the notice. */
-    markUnavailable(): boolean {
+    markUnavailable(generation?: number): boolean {
+        // A failure of a request issued under an earlier generation (the endpoint or model changed since) says nothing about this one.
+        if (generation !== undefined && generation !== this.generation) return false;
         if (this.unavailable) return false;
         this.unavailable = true;
         return true;
     }
 
-    reset(): void { this.unavailable = false; this.signature = ''; }
+    reset(): void { this.unavailable = false; this.signature = ''; this.generation++; }
 }
 
 const availabilityByOwner = new WeakMap<object, MaiAvailability>();

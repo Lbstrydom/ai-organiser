@@ -257,7 +257,7 @@ export class PlaudPickerModal extends Modal {
                 if (!proc.enabled()) { retry.setDisabled(true); retry.buttonEl.setAttribute('title', mp.processingRetryNeedsOn); }
             }
             if (e.stage === 'failed' && e.split) {
-                const again = this.button(actions, mp.processingRestart, () => { void proc.restartTranscription(e.plaudId).then(() => this.render()); }, 'restart', false, e.plaudId);
+                const again = this.button(actions, mp.processingRestart, () => { void proc.restartTranscription(e.plaudId).then((r) => { if (!r.ok) new Notice(formatGuidance(describeError(this.plugin.t, r.error)), 8000); this.render(); }); }, 'restart', false, e.plaudId);
                 again.buttonEl.setAttribute('title', mp.processingRestartHint);
                 if (!proc.enabled()) again.setDisabled(true);
             }

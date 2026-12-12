@@ -78,7 +78,7 @@ export class AzureSpeechDiarizationAdapter implements DiarizationProvider {
         const locale = normalizeSpeechLocale(options.languageHint);
         const settings = this.plugin.settings;
         const availability = getMaiAvailability(this.plugin);
-        availability.observe(settings);
+        const generation = availability.observe(settings);
         const wanted = resolveSpeechModelRequest(settings);
         const base = {
             endpoint: endpoint.value,
@@ -108,7 +108,7 @@ export class AzureSpeechDiarizationAdapter implements DiarizationProvider {
             if (r.ok) model = 'mai-transcribe';
             else if (isMaiUnavailable(r.error) && !options.signal?.aborted) {
                 // One retry on the default model, once per generation: never a loop.
-                if (availability.markUnavailable()) new Notice(formatGuidance(describeError(this.plugin.t, 'azure-speech-mai-unavailable')));
+                if (availability.markUnavailable(generation)) new Notice(formatGuidance(describeError(this.plugin.t, 'azure-speech-mai-unavailable')));
                 r = await defaultCall();
             }
         } else {

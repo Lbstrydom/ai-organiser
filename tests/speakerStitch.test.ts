@@ -166,3 +166,22 @@ describe('speakerStitch', () => {
         expect(renderStitchCounts(base)).toBe('matched=4 uncertain=0 absent=1 unresolved=0 fallback=0');
     });
 });
+
+describe('speakerStitch audit round 2', () => {
+    it('without an anchor, speech only the later part heard is kept', () => {
+        const p1: StitchPart = { index: 0, startSec: 0, segments: [{ startMs: 0, endMs: 5000, speaker: 'Speaker 1', text: 'early talk only here' }] };
+        // the later part starts at 60 s and heard something in the overlap that the earlier part missed
+        const p2: StitchPart = { index: 1, startSec: 60, segments: [{ startMs: 1000, endMs: 4000, speaker: 'Speaker 1', text: 'only the second part caught this' }] };
+        const r = stitchParts([p1, p2], 60);
+        expect(r.lines.map((l) => l.text).join(' ')).toContain('only the second part caught this');
+    });
+    it('the anchor uses both sides of the same run, even with repeated words', () => {
+        const w = (t: string, ms: number) => ({ text: t, startMs: ms, endMs: ms + 300 });
+        const run = (base: number, extra: number) => [w('x', base), ...['yes', 'yes', 'yes', 'yes', 'a'].map((t, i) => w(t, base + extra + 400 * (i + 1)))];
+        const p1: StitchPart = { index: 0, startSec: 0, segments: [{ startMs: 60_000, endMs: 63_000, speaker: 'Speaker 1', text: 'x yes yes yes yes a', words: run(60_000, 0) }] };
+        const p2: StitchPart = { index: 1, startSec: 60, segments: [{ startMs: 0, endMs: 3000, speaker: 'Speaker 1', text: 'x yes yes yes yes a', words: run(0, 0) }] };
+        const r = stitchParts([p1, p2], 60);
+        expect(r.report.unresolvedBoundaries).toBe(0);
+        expect(r.lines.map((l) => l.text).join(' ').split('yes').length - 1).toBeLessThanOrEqual(4);
+    });
+});

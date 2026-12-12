@@ -125,7 +125,7 @@ function findAnchor(A: GSeg[], B: GSeg[], winStart: number, winEnd: number, prob
     if (wa.length > STITCH_MAX_WINDOW_WORDS || wb.length > STITCH_MAX_WINDOW_WORDS) return null;
     const ta = wa.map((w) => norm(w.text).join(''));
     const tb = wb.map((w) => norm(w.text).join(''));
-    let best = 0; let bestEndJ = -1;
+    let best = 0; let bestEndJ = -1; let bestEndI = -1;
     let prev = new Array<number>(wb.length + 1).fill(0);
     for (let i = 1; i <= wa.length; i++) {
         const cur = new Array<number>(wb.length + 1).fill(0);
@@ -133,21 +133,18 @@ function findAnchor(A: GSeg[], B: GSeg[], winStart: number, winEnd: number, prob
             if (probe) probe.comparisons++;
             if (ta[i - 1] !== '' && ta[i - 1] === tb[j - 1] && Math.abs(wa[i - 1].startMs - wb[j - 1].startMs) <= STITCH_ANCHOR_TOLERANCE_MS) {
                 cur[j] = prev[j - 1] + 1;
-                if (cur[j] > best) { best = cur[j]; bestEndJ = j - 1; }
+                if (cur[j] > best) { best = cur[j]; bestEndJ = j - 1; bestEndI = i - 1; }
             }
         }
         prev = cur;
     }
     if (best < STITCH_MIN_ANCHOR_WORDS) return null;
-    const mid = bestEndJ - Math.floor(best / 2);
-    const k = bestEndJ - Math.floor(best / 2);
-    // The same word's start in each part: the two parts may time it differently by up to the tolerance.
-    let ai = -1;
-    for (let i = 0; i < wa.length; i++) if (ta[i] === tb[k] && Math.abs(wa[i].startMs - wb[k].startMs) <= STITCH_ANCHOR_TOLERANCE_MS) { ai = i; break; }
-    return { a: ai >= 0 ? wa[ai].startMs : wb[mid].startMs, b: wb[mid].startMs };
+    // Both sides of the SAME run: the middle word of the run in each part.
+    const half = Math.floor(best / 2);
+    return { a: wa[bestEndI - half].startMs, b: wb[bestEndJ - half].startMs };
 }
 
-interface Boundary { t: number; tA: number; anchored: boolean }
+interface Boundary { t: number; tA: number; anchored: boolean; paired?: Set<GSeg> }
 
 export function stitchParts(partsIn: readonly StitchPart[], overlapSec: number, probe?: StitchProbe): StitchResult {
     const parts = [...partsIn].sort((a, b) => a.index - b.index);
@@ -201,7 +198,7 @@ export function stitchParts(partsIn: readonly StitchPart[], overlapSec: number, 
 
         const anchor = tooMany ? null : findAnchor(A, B, winStart, winEnd, probe);
         if (anchor) bounds.push({ t: anchor.b, tA: anchor.a, anchored: true });
-        else { bounds.push({ t: winEnd, tA: winEnd, anchored: false }); report.unresolvedBoundaries++; }
+        else { bounds.push({ t: winEnd, tA: winEnd, anchored: false, paired: new Set(pairs.map((x) => x.b)) }); report.unresolvedBoundaries++; }
     }
 
     const rawLines: { at: number; part: number; gid?: number; text: string }[] = [];
@@ -210,7 +207,8 @@ export function stitchParts(partsIn: readonly StitchPart[], overlapSec: number, 
         const right = i + 1 < parts.length ? bounds[i] : null;
         for (const s of segs[i]) {
             // The part before the join already has everything that ends by the cut (or by the window end, when there is no anchor).
-            if (left && s.end <= left.t) continue;
+            // Without an anchor only what the earlier part provably already has (a paired segment) is dropped: speech is never lost.
+            if (left && (left.anchored ? s.end <= left.t : left.paired?.has(s) === true)) continue;
             // The earlier part is cut at ITS time for the anchor word, the later part at its own: the two may time one word differently.
             if (right && right.anchored && s.start >= right.tA) continue;
             let text = s.text; let at = s.start;
