@@ -30,3 +30,10 @@ export function isReadSignalEnabled(settings: AIOrganiserSettings): boolean {
 export function isReadThroughEnabled(settings: AIOrganiserSettings): boolean {
     return isStoryMemoryEnabled(settings) && getReadMode(settings) === 'read-through';
 }
+
+/** Normalise the home-region setting: blank or whitespace means "not configured",
+ *  which the prompt builders treat as byte-identical to the pre-feature prompt. */
+export function memoryOrRegion(region: string | undefined): string | undefined {
+    const trimmed = (region ?? '').trim();
+    return trimmed.length > 0 ? trimmed : undefined;
+}

@@ -15,6 +15,7 @@ vi.mock('../src/services/featureService', () => ({ isFeatureEnabled: () => true 
 import { RelatedNotesModal } from '../src/ui/modals/RelatedNotesModal';
 import { App, createTFile } from './mocks/obsidian';
 import { en } from '../src/i18n/en';
+import { flush } from './helpers/testUtils';
 
 interface Deferred<T> { promise: Promise<T>; resolve: (v: T) => void; reject: (e: Error) => void }
 function deferred<T>(): Deferred<T> {
@@ -25,8 +26,6 @@ function deferred<T>(): Deferred<T> {
 }
 
 const hit = (path: string) => ({ document: { filePath: path } });
-const flush = () => new Promise((r) => setTimeout(r, 0));
-
 function makeModal() {
     const app = new App() as any;
     const active = createTFile('Notes/Active.md');

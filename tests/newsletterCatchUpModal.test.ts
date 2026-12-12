@@ -103,6 +103,7 @@ import { availabilityOf } from '../src/services/newsletter/catchUp/catchUpModalS
 import { formatPendingSummary, datesBetween } from '../src/services/newsletter/catchUp/catchUpFormat';
 import { getTranslations } from '../src/i18n';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
+import { flush } from './helpers/testUtils';
 
 const t = getTranslations('en');
 
@@ -147,8 +148,6 @@ const click = (root: HTMLElement, text: string) => {
     if (!b) throw new Error(`no button "${text}" in [${buttons(root).join(', ')}]`);
     b.click();
 };
-const flush = () => new Promise((r) => setTimeout(r, 0));
-
 beforeEach(() => {
     runCatchUp.mockReset();
     resumeCatchUp.mockReset();

@@ -299,3 +299,11 @@ export function serviceCanSummarizePdf(serviceType: string): boolean {
     const pdfCapableServices = ['claude', 'gemini'];
     return pdfCapableServices.includes(serviceType.toLowerCase());
 }
+
+/** True when a provider rejected a PDF for its page limit or for the inline PDF payload itself (callers fall back to text extraction). */
+export function isPdfPageLimitError(error?: string): boolean {
+    if (!error) return false;
+    const normalized = error.toLowerCase();
+    return normalized.includes('maximum of 100 pdf pages') ||
+        normalized.includes('messages.0.content.0.pdf.source.base64.data');
+}

@@ -4,6 +4,7 @@
  */
 import { isAioId } from '../projects/projectIndex';
 import { normalisePath } from '../../core/protectedPaths';
+import { isRecord } from '../../utils/typeGuards';
 
 export type LiveState = 'live' | 'needs-review' | 'off' | 'error' | 'other-device' | 'revoking';
 const STATES: readonly LiveState[] = ['live', 'needs-review', 'off', 'error', 'other-device', 'revoking'];
@@ -24,8 +25,6 @@ export interface LiveStatus {
 const HEX64 = /^[0-9a-f]{64}$/;
 const CODE = /^[a-z][a-z0-9-]{1,63}$/;
 const MAX_HELD = 40;
-
-const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 export function normaliseOneStatus(raw: unknown): LiveStatus | null {
     if (!isRecord(raw) || !STATES.includes(raw.state as LiveState)) return null;

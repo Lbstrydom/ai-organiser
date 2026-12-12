@@ -6,6 +6,7 @@ import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import { buildTasksScript } from '../src/services/inboxSweep/tasksScriptTemplate';
 import { MAX_STATUS_ITEMS, STATUS_BUDGET_MS, TASKS_V2_CAPABILITIES, approvedListsHashOf, buildTasksScriptV2, tasksModuleConfig, tasksScriptChoice } from '../src/services/googleScript/googleScriptBuilder';
+import { id } from './helpers/testUtils';
 
 describe('standalone v1 text is unchanged (pinned by a stored copy)', () => {
   it('matches the stored operational and setup scripts byte for byte', () => {
@@ -81,8 +82,6 @@ describe('buildTasksScriptV2 text', () => {
 type FakeTask = { id: string; title: string; notes?: string; status?: string; completed?: string; deleted?: boolean; due?: string };
 interface World { lists: Record<string, FakeTask[]>; props: Record<string, string>; calls: string[]; seq: number; failGet?: (listId: string, taskId: string) => Error | null }
 const newWorld = (): World => ({ lists: { LA: [], LB: [] }, props: {}, calls: [], seq: 0 });
-const id = (n: number): string => `aio-${n.toString(16).padStart(8, '0')}-0000-4000-8000-000000000000`;
-
 function run(world: World, request: unknown, config: { main: string | null; ids: string[] } = { main: 'LA', ids: ['LA', 'LB'] }) {
   const script = buildTasksScriptV2({ secret: 'S', approvedListId: config.main, approvedListIds: config.ids });
   const sandbox = {

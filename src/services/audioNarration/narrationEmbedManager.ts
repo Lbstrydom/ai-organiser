@@ -15,6 +15,7 @@ import { logger } from '../../utils/logger';
 import { errFrom, ok, makeError } from './narrationTypes';
 import type { Result } from '../../core/result';
 import { assertWritableActive } from '../../core/protectedPaths';
+import { errorMessage } from '../../utils/typeGuards';
 
 export const EMBED_START = '<!-- AIO-NARRATION:START -->';
 export const EMBED_END = '<!-- AIO-NARRATION:END -->';
@@ -67,7 +68,7 @@ export async function syncEmbed(
     try {
         content = await app.vault.read(file);
     } catch (e) {
-        const err = makeError('EMBED_FAILED', `Failed to read note for embed sync: ${describeError(e)}`, e);
+        const err = makeError('EMBED_FAILED', `Failed to read note for embed sync: ${errorMessage(e)}`, e);
         logger.warn('AudioNarration', err.message);
         return errFrom<void>(err);
     }
@@ -153,7 +154,7 @@ export async function syncEmbed(
             await app.vault.modify(file, updated);
         }
     } catch (e) {
-        const err = makeError('EMBED_FAILED', `Failed to write embed: ${describeError(e)}`, e);
+        const err = makeError('EMBED_FAILED', `Failed to write embed: ${errorMessage(e)}`, e);
         logger.warn('AudioNarration', err.message);
         return errFrom<void>(err);
     }
@@ -167,9 +168,4 @@ export async function syncEmbed(
         return errFrom<void>(err);
     }
     return ok(undefined);
-}
-
-function describeError(e: unknown): string {
-    if (e instanceof Error) return e.message;
-    return String(e);
 }

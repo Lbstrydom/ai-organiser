@@ -45,14 +45,18 @@ function outsideInbox(settings: AIOrganiserSettings & FolderSettings, usual: str
     return normalisePath(resolvePluginPath(settings, fallbackName, fallbackName));
 }
 
+/** Plugin-folder fallbacks used when the normal output folder sits inside an inbox folder. */
+const PLAUD_SIDECAR_FALLBACK_FOLDER = 'Plaud transcripts';
+const PLAUD_AUDIO_FALLBACK_FOLDER = 'Plaud recordings';
+
 /** The folder of the linked transcript files (the transcript output folder, or the plugin folder when that is inside an inbox). */
 export function plaudSidecarFolder(settings: AIOrganiserSettings): string {
-    return `${outsideInbox(settings, `${getTranscriptFullPath(settings)}/${PLAUD_SIDECAR_SUBFOLDER}`, 'Plaud transcripts')}`;
+    return `${outsideInbox(settings, `${getTranscriptFullPath(settings)}/${PLAUD_SIDECAR_SUBFOLDER}`, PLAUD_SIDECAR_FALLBACK_FOLDER)}`;
 }
 
 /** The folder of the downloaded audio files (the recordings output folder, or the plugin folder when that is inside an inbox). */
 export function plaudAudioFolder(settings: AIOrganiserSettings): string {
-    return outsideInbox(settings, `${getOutputSubfolderPath(settings, DEFAULT_RECORDING_FOLDER)}/${PLAUD_AUDIO_SUBFOLDER}`, 'Plaud recordings');
+    return outsideInbox(settings, `${getOutputSubfolderPath(settings, DEFAULT_RECORDING_FOLDER)}/${PLAUD_AUDIO_SUBFOLDER}`, PLAUD_AUDIO_FALLBACK_FOLDER);
 }
 
 /** The vault folder for imported notes: a plain relative folder, not the config folder, not protected. Returns it normalised. */

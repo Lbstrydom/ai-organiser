@@ -17,6 +17,7 @@ import { IVectorStore, VectorDocument, SearchResult, IndexMetadata, FileChangeTr
 import { cosineSimilarity } from './vectorMath';
 import { logger } from '../../utils/logger';
 
+import { SimpleFileChangeTracker } from './fileChangeTracker';
 const VoyClass = (voyBg as unknown as { Voy: typeof import('voy-search').Voy }).Voy;
 
 let voyWasmInit: Promise<void> | null = null;
@@ -41,34 +42,6 @@ async function ensureVoyWasmReady(): Promise<void> {
     })();
 
     return voyWasmInit;
-}
-
-/**
- * Simple FileChangeTracker implementation
- */
-class SimpleFileChangeTracker implements FileChangeTracker {
-    private hashes: Map<string, string> = new Map();
-
-    hasChanged(filePath: string, contentHash: string): boolean {
-        const storedHash = this.hashes.get(filePath);
-        return storedHash !== contentHash;
-    }
-
-    updateHash(filePath: string, contentHash: string): void {
-        this.hashes.set(filePath, contentHash);
-    }
-
-    removeHash(filePath: string): void {
-        this.hashes.delete(filePath);
-    }
-
-    getTrackedFiles(): Map<string, string> {
-        return new Map(this.hashes);
-    }
-
-    clear(): void {
-        this.hashes.clear();
-    }
 }
 
 /**

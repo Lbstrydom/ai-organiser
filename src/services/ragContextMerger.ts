@@ -13,6 +13,7 @@
  */
 import type { SearchResult } from './vector/types';
 import type { PdfPageRef, VisualHit } from './visualEmbedding/types';
+import { pathBasename } from '../utils/typeGuards';
 
 export type RagContextItem =
     | {
@@ -79,7 +80,7 @@ export function visualHitToItem(h: VisualHit): RagContextItem {
         kind: 'attachment-page',
         filePath: h.hostNotePath,
         sourceAttachment: {
-            name: basename(h.pdfPath),
+            name: pathBasename(h.pdfPath),
             path: h.pdfPath,
             contentHash: '',
         },
@@ -89,11 +90,6 @@ export function visualHitToItem(h: VisualHit): RagContextItem {
         score: h.score,
         renderRef: h.renderRef,
     };
-}
-
-function basename(path: string): string {
-    const i = path.lastIndexOf('/');
-    return i >= 0 ? path.slice(i + 1) : path;
 }
 
 /**

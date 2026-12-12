@@ -18,16 +18,13 @@ import { isFeatureEnabled } from '../../featureService';
 import { getAudioMode } from '../newsletterAudioMode';
 import { resolveCatchUpAudio } from './catchUpListen';
 import { normaliseWhenBehind } from './catchUpTypes';
+import { safeDecodeURIComponent } from '../../../utils/typeGuards';
 
 export type PlaybackProbe = 'playing' | 'idle' | 'unknown';
 
-function safeDecode(value: string): string {
-    try { return decodeURIComponent(value); } catch { return value; }
-}
-
 /** The lower-cased file name an `<audio>` source points at (query and fragment stripped), or ''. */
 function basenameOf(src: string): string {
-    const path = safeDecode(src.replace(/[?#].*$/, '')).replaceAll('\\', '/');
+    const path = safeDecodeURIComponent(src.replace(/[?#].*$/, '')).replaceAll('\\', '/');
     return (path.split('/').pop() ?? '').toLowerCase();
 }
 

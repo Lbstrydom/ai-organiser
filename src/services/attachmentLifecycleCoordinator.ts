@@ -21,6 +21,7 @@
 
 import type { Result } from '../core/result';
 import { logger } from '../utils/logger';
+import { pathBasename } from '../utils/typeGuards';
 
 export type AttachmentChangeKind = 'modify' | 'delete' | 'rename';
 
@@ -50,11 +51,6 @@ export interface MetadataLinkSource {
     unresolvedLinks: Record<string, Record<string, number>>;
 }
 
-function basename(path: string): string {
-    const i = path.lastIndexOf('/');
-    return i >= 0 ? path.slice(i + 1) : path;
-}
-
 /** True when an unresolved link text plausibly refers to `target` (exact path, or basename
  *  match — Obsidian stores short-form links by basename). */
 function unresolvedMatches(linkText: string, target: string): boolean {
@@ -63,7 +59,7 @@ function unresolvedMatches(linkText: string, target: string): boolean {
     const lt = linkText.toLowerCase();
     const tgt = target.toLowerCase();
     if (lt === tgt) return true;
-    return basename(lt) === basename(tgt);
+    return pathBasename(lt) === pathBasename(tgt);
 }
 
 /**

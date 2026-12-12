@@ -14,9 +14,9 @@ import { exportStatusOf, exportResources, probeSweep } from '../src/services/inb
 import { migrateOldSettings } from '../src/core/settings';
 import type { ExportContext, TasksListConfig } from '../src/services/inboxSweep/tasksRouting';
 import type { ScriptTransport } from '../src/services/appsScriptClient';
+import { id } from './helpers/testUtils';
 
 const URL_OK = 'https://script.google.com/macros/s/AKfycbxTEST/exec';
-const id = (n: number): string => `aio-${n.toString(16).padStart(8, '0')}-0000-4000-8000-000000000000`;
 const L = (listId: string, title = listId, needsDate = false): TasksListConfig => ({ id: listId, title, needsDate });
 
 type Base = Omit<ApprovedTask, 'state'>;
