@@ -64,7 +64,9 @@ const LIMITS = {
   stagingStaleMs: 3600000,
   cleanupExamined: 200,
   cleanupRemoved: 5,
-  cleanupMinMs: 1000
+  cleanupMinMs: 1000,
+  cleanupScan: 50000,
+  titleBytes: 120
 };
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -657,8 +659,17 @@ async function createInMailbox(folder, stem, bytes, hooks) {
       }
       if (linked) {
         // The name now holds the finished file, and only because it did not exist. Check it is that file, in this folder, before the staging name goes.
-        const placed = await fsp.lstat(finalPath, { bigint: true });
-        const where = await realNative(finalPath);
+        let placed;
+        let where;
+        try {
+          placed = await fsp.lstat(finalPath, { bigint: true });
+          where = await realNative(finalPath);
+        } catch (e) {
+          // The file is published. If it cannot be checked, take it back; if it cannot be taken back, it IS saved, so say so.
+          if (await removeOwn(finalPath, identity)) { await removeOwnStaging(staging, identity); return { ok: false, reason: 'publish' }; }
+          await removeOwnStaging(staging, identity);
+          return { ok: true, name: finalName };
+        }
         if (!placed.isFile() || placed.ino !== identity.ino || placed.dev !== identity.dev || path.dirname(where) !== folder) {
           await removeOwn(finalPath, identity);
           await removeOwnStaging(staging, identity);
@@ -687,8 +698,8 @@ async function cleanupStaging(folder, deadline) {
   try {
     for await (const entry of dir) {
       seen++;
-      if (seen <= cleanupSkip) continue;
-      if (seen > LIMITS.listExamined || examined >= LIMITS.cleanupExamined || removed >= LIMITS.cleanupRemoved || deadline - Date.now() < LIMITS.cleanupMinMs) { finished = false; break; }
+      if (seen <= cleanupSkip) { if (seen % 1000 === 0 && deadline - Date.now() < LIMITS.cleanupMinMs) { finished = false; break; } continue; }
+      if (seen > LIMITS.cleanupScan || examined >= LIMITS.cleanupExamined || removed >= LIMITS.cleanupRemoved || deadline - Date.now() < LIMITS.cleanupMinMs) { finished = false; break; }
       examined++;
       if (!entry.isFile() || !STAGING_PATTERN.test(entry.name)) continue;
       const file = path.join(folder, entry.name);
@@ -701,7 +712,7 @@ async function cleanupStaging(folder, deadline) {
   } finally {
     try { await dir.close(); } catch (e) { /* already closed */ }
   }
-  cleanupSkip = finished || seen > LIMITS.listExamined ? 0 : Math.max(0, cleanupSkip + examined - removed);
+  cleanupSkip = finished || seen > LIMITS.cleanupScan ? 0 : Math.max(0, cleanupSkip + examined - removed);
 }
 // END mailbox-writer
 
@@ -709,7 +720,9 @@ function safeTitle(raw) {
   if (typeof raw !== 'string') return null;
   let title = raw.replace(/[^\p{L}\p{N} _.,()&'-]+/gu, ' ').replace(/\s+/g, ' ').trim();
   title = title.replace(/^[. ]+/, '').replace(/[. ]+$/, '');
-  title = Array.from(title).slice(0, 100).join('').trim();
+  let chars = Array.from(title).slice(0, 100);
+  while (chars.length > 0 && Buffer.byteLength(chars.join(''), 'utf8') > LIMITS.titleBytes) chars.pop();
+  title = chars.join('').trim();
   if (title === '' || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(title)) return null;
   return title;
 }

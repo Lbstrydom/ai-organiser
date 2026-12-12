@@ -408,3 +408,11 @@ describe('a real pack under confirmedPacks', () => {
 		expect(JSON.stringify(r)).not.toContain(SECRET);
 	});
 });
+
+describe('file name length', () => {
+	it('keeps a title of wide characters within a safe file name once the date and random part are added', () => {
+		const title = server.safeTitle('漢'.repeat(100)) as string;
+		expect(Buffer.byteLength(title, 'utf8')).toBeLessThanOrEqual(120);
+		expect(Buffer.byteLength(`${title} - 2026-12-12 - hand-back - abcdef012345.md`, 'utf8')).toBeLessThan(255);
+	});
+});
