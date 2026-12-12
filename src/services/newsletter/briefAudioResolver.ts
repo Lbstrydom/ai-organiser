@@ -13,6 +13,8 @@
  * normalisation or the digest filename propagates here automatically.
  */
 
+import { safeDecodeURIComponent } from '../../utils/typeGuards';
+
 export interface BriefAudioResolution {
     bucketDate: string;
     audioBasename: string;
@@ -30,27 +32,12 @@ export interface ResolveBriefAudioInput {
 const DATE_RE = /(\d{4})-(\d{2})-(\d{2})/;
 const BRIEF_AUDIO_RE = /^brief-.+\.(?:wav|mp3)$/i;
 
-/**
- * Percent-decode without ever throwing.
- *
- * `decodeURIComponent` throws on a malformed sequence such as `%zz`, and this
- * runs on a host-supplied string inside a markdown post-processor — a throw
- * there is an invisible failure that breaks rendering for the whole note.
- */
-function safeDecode(value: string): string {
-    try {
-        return decodeURIComponent(value);
-    } catch {
-        return value;
-    }
-}
-
 /** Normalise a vault-ish path for comparison. */
 function canonicalise(path: string): string {
     // Strip the query and fragment BEFORE decoding. Decoding first would turn a
     // legitimately encoded `%3F` inside a folder name into a real `?`, and this
     // regex would then truncate the path at it.
-    return safeDecode(path.replace(/[?#].*$/, ''))
+    return safeDecodeURIComponent(path.replace(/[?#].*$/, ''))
         .replaceAll('\\', '/')
         .replaceAll(/\/{2,}/g, '/')
         .replace(/^\//, '')

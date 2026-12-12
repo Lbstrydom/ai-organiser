@@ -23,6 +23,7 @@ import {
     type BadgeIndex,
 } from '../../core/protectedFolderBadge';
 import { logger } from '../../utils/logger';
+import { isElement } from '../../utils/typeGuards';
 
 export interface ProtectedFolderBadgeDeps {
     /** Container elements of every open file explorer (stable across view swaps). */
@@ -232,10 +233,6 @@ export class ProtectedFolderBadge {
     private teardownAll(): void {
         for (const container of [...this.tracked.keys()]) this.retire(container);
     }
-}
-
-function isElement(node: Node): node is Element {
-    return node.nodeType === 1;
 }
 
 function shieldsOf(title: HTMLElement): HTMLElement[] {

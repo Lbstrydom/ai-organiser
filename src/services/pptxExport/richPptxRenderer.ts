@@ -16,22 +16,11 @@
 
 import type { ExportTheme } from '../export/markdownPptxGenerator';
 import type { RichSlideJSON, SlideElement } from './richSlideTypes';
+import { clampFixedFont, fontFloor } from '../presentationIr/fontFloor';
 
 // ── Min-font floor (plan §5 H4) ──────────────────────────────────────────────
 // `theme.minFont` is present only for brand exports; absent → pass-through, so
-// non-brand output stays byte-identical.
-type MinFontRole = 'body' | 'caption' | 'table' | 'footer';
-
-/** Clamp a FIXED-SIZE structural font UP to its role floor. */
-function clampFixedFont(theme: ExportTheme, role: MinFontRole, intended: number): number {
-    const floor = theme.minFont?.[role];
-    return floor === undefined ? intended : Math.max(floor, intended);
-}
-
-/** Lower bound for a SHRINK-TO-FIT font (−Infinity when no floor set). */
-function fontFloor(theme: ExportTheme, role: MinFontRole): number {
-    return theme.minFont?.[role] ?? -Infinity;
-}
+// non-brand output stays byte-identical. The helpers live in presentationIr/fontFloor.
 
 // ── Layout constants ─────────────────────────────────────────────────────
 

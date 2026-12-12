@@ -4,12 +4,12 @@
 import { describe, it, expect } from 'vitest';
 import { SlideIrSchema, validateDeckIr, IR_SCHEMA_VERSION } from '../src/services/presentationIr/slideIr';
 import type { Block, SlideDeckIr } from '../src/services/presentationIr/slideIr';
-import { consultantStoryboardSchema } from '../src/services/presentationIr/consultantStoryboard';
 import type { ConsultantStoryboard } from '../src/services/presentationIr/consultantStoryboard';
 import { translateStoryboardToIr } from '../src/services/presentationIr/storyboardService';
 import { renderDeckToHtml } from '../src/services/presentationIr/irToHtml';
 import { sanitizePresentation } from '../src/services/chat/presentationSanitizer';
 import { resolveTheme } from '../src/services/export/exportTheme';
+import { sb } from './helpers/storyboardFixtures';
 
 const theme = resolveTheme('navy-gold', '', '', 'Inter', 14);
 function deckWith(block: Block): SlideDeckIr {
@@ -19,12 +19,6 @@ function renderHtml(block: Block): string {
     const r = renderDeckToHtml(deckWith(block), theme);
     if (!r.ok) throw new Error('render failed: ' + r.error);
     return r.value.html;
-}
-
-function sb(obj: unknown): ConsultantStoryboard {
-    const r = consultantStoryboardSchema.safeParse(obj);
-    if (!r.success) throw new Error('fixture invalid: ' + JSON.stringify(r.error.issues));
-    return r.data as ConsultantStoryboard;
 }
 
 // Cluster C — Phase 5 foundation: table `style` + slide provenance (the dual-renderer

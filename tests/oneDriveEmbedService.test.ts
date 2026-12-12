@@ -22,14 +22,7 @@ import {
     ONEDRIVE_EMBED_MAX_BYTES, ONEDRIVE_EMBED_FOLDER,
 } from '../src/services/oneDriveEmbedService';
 import type { OneDriveEmbedMarker } from '../src/ui/utils/oneDriveLinkUtils';
-
-function setRequireImpl(impl: ((mod: string) => unknown) | null): void {
-    if (impl === null) {
-        delete (globalThis as { require?: unknown }).require;
-    } else {
-        (globalThis as { require?: (mod: string) => unknown }).require = impl;
-    }
-}
+import { setRequireImpl } from './helpers/testUtils';
 
 function makeTFile(path: string): TFile {
     const f = Object.create(TFile.prototype) as TFile;

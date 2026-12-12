@@ -12,7 +12,7 @@ import { getPath } from '../utils/desktopRequire';
 import { fetchArticle, openInBrowser, WebContent } from '../services/webContentService';
 import { assessContent } from '../services/contentSizePolicy';
 import { orchestrateChunked } from '../services/chunkingOrchestrator';
-import { PdfService, PdfContent, PdfServiceResult } from '../services/pdfService';
+import { PdfService, PdfContent, PdfServiceResult, isPdfPageLimitError } from '../services/pdfService';
 import { buildSummaryPrompt, buildSummaryPromptParts, buildChunkCombinePrompt, insertContentIntoPrompt, insertSectionsIntoPrompt, SummaryPromptOptions } from '../services/prompts/summaryPrompts';
 import { buildStructuredSummaryPrompt, insertContentIntoStructuredPrompt } from '../services/prompts/structuredPrompts';
 import { parseStructuredResponse } from '../utils/responseParser';
@@ -2359,13 +2359,6 @@ async function summarizePdfWithLLM(
         const errorMessage = error instanceof Error ? error.message : 'Unknown error';
         return { success: false, error: errorMessage };
     }
-}
-
-function isPdfPageLimitError(error?: string): boolean {
-    if (!error) return false;
-    const normalized = error.toLowerCase();
-    return normalized.includes('maximum of 100 pdf pages') ||
-        normalized.includes('messages.0.content.0.pdf.source.base64.data');
 }
 
 async function summarizePdfByTextFallback(

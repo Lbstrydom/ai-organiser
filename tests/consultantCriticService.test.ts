@@ -1,17 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { LLMFacadeContext } from '../src/services/llmFacade';
-import { consultantStoryboardSchema } from '../src/services/presentationIr/consultantStoryboard';
 import type { ConsultantStoryboard, EvidenceSpan } from '../src/services/presentationIr/consultantStoryboard';
 
 vi.mock('../src/services/llmFacade', () => ({ summarizeText: vi.fn() }));
 import { summarizeText } from '../src/services/llmFacade';
 import { buildStoryboardJudge } from '../src/services/chat/consultantCriticService';
-
-function sb(obj: unknown): ConsultantStoryboard {
-    const r = consultantStoryboardSchema.safeParse(obj);
-    if (!r.success) throw new Error('fixture invalid: ' + JSON.stringify(r.error.issues));
-    return r.data as ConsultantStoryboard;
-}
+import { sb } from './helpers/storyboardFixtures';
 
 const ctx = {} as unknown as LLMFacadeContext;
 const catalog: EvidenceSpan[] = [{ id: 'e1', source_ref: 'q3.md', text: 'EMEA was 60% of growth in Q3.' }];

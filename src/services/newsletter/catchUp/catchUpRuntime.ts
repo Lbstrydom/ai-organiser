@@ -15,7 +15,7 @@ import { getLanguageNameForPrompt } from '../../languages';
 import { GeminiTtsEngine } from '../../tts/ttsEngine';
 import { NARRATION_PROVIDERS } from '../../tts/ttsProviderRegistry';
 import { isAzureMode } from '../../azure/endpointResolver';
-import { isStoryMemoryEnabled } from '../newsletterMemoryPolicy';
+import { isStoryMemoryEnabled, memoryOrRegion } from '../newsletterMemoryPolicy';
 import { loadLedger } from '../newsletterStoryLedger';
 import { loadConsumption } from '../newsletterConsumption';
 import { selectRecall } from '../newsletterRecall';
@@ -32,11 +32,6 @@ import type { TidyDeps } from './catchUpTidy';
 import { refreshDigestCatchUpLinks, type DigestLinkDeps } from './catchUpDigestLink';
 import type { CatchUpPlan } from './catchUpTypes';
 import { estimateSpokenChars } from './catchUpCoverage';
-
-function memoryOrRegion(region: string | undefined): string | undefined {
-    const trimmed = (region ?? '').trim();
-    return trimmed.length > 0 ? trimmed : undefined;
-}
 
 /** Light de-markdown for the ear: the prompt forbids markdown, this catches the stragglers. */
 export function cleanSpokenScript(text: string): string {

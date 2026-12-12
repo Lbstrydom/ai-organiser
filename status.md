@@ -219,7 +219,7 @@ Type-check clean. `npx vitest run`: 379 files / 6755 tests passed (3 new), 2/3 s
 Two independent, generic (non-tenant-specific) features requested in the same field session.
 
 ### Azure config export/import
-A team sharing one Azure resource had been syncing config field-by-field over chat (endpoint values, routing mode, deployment names) — slow and error-prone (this is exactly how the earlier `example-resource.openai.azure.com` endpoint mix-up happened). Added a generic settings snapshot mechanism, not a Wärtsilä-specific one — any team on a shared Azure resource has the same problem.
+A team sharing one Azure resource had been syncing config field-by-field over chat (endpoint values, routing mode, deployment names) — slow and error-prone (this is exactly how the earlier `example-resource.openai.azure.com` endpoint mix-up happened). Added a generic settings snapshot mechanism, not one for a single team — any team on a shared Azure resource has the same problem.
 
 - **[src/services/azure/azureConfigTransfer.ts](src/services/azure/azureConfigTransfer.ts)** (new) — `buildAzureConfigExport()`/`applyAzureConfigImport()`. Pure functions; export excludes `azureApiKey` and everything in SecretStorage by construction (the export shape simply has no field for it) — each person still enters their own key. Import type-checks every field from untrusted pasted JSON and skips anything malformed rather than throwing or coercing, mirroring the existing defensive style in `endpointResolver.ts`'s `capabilityDeployment`.
 - **[src/ui/modals/AzureConfigImportModal.ts](src/ui/modals/AzureConfigImportModal.ts)** (new) — paste-in target, standard modal lifecycle.
@@ -927,7 +927,7 @@ Everything else (god-object, i18n monolith, advisory grounding, lock-recovery, b
 - **Single resolution owner** (`resolveAzureCapability.ts`): fail-closed off-Azure, never-throws, `isByoConfigured` via low-level primitives (no recursion), reason on the caller's stack (no shared-state race). Wired at each capability's resolution entry (transcription/web-search/youtube; embeddings keeps existing routing).
 - **Azure web search now works for azure-openai-main** (Foundry Claude surface + a Claude deployment), not just azure-claude-main; gated on the capability mode.
 - **Azure OpenAI Speech TTS engine** (`azureSpeechTtsEngine.ts`, PCM via `getSpeechEndpoint` SSOT): audio narration + newsletter podcast run on Azure when a speech deployment is configured; else BYO Gemini; else a clear "configure / bring your own" notice (no silent fail). `azure-openai` is an `internalOnly` narration provider (not shown in the non-azure dropdown).
-- **Migration preserves existing users** (sync, no secret reads): Wärtsilä azure-claude keeps transcription+embeddings+websearch on Azure; an azure-openai user on Tavily/Gemini keeps BYO — neither is force-converted.
+- **Migration preserves existing users** (sync, no secret reads): an existing azure-claude user keeps transcription+embeddings+websearch on Azure; an azure-openai user on Tavily/Gemini keeps BYO — neither is force-converted.
 
 ### Process
 - Ran `/cycle --autonomous`: plan → **audit-plan** (GPT 2 rounds + Gemini 3 rounds → APPROVE; caught 4 would-ship bugs: recursion, migration data-loss, race, never-throws) → clustered implement+audit (A: GPT 2 rounds; B; C) → **consolidated Gemini gate** (round1 5 → round2 1, coherence Strong → capped-stop).

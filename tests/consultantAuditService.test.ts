@@ -1,15 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { consultantStoryboardSchema } from '../src/services/presentationIr/consultantStoryboard';
 import type { ConsultantStoryboard } from '../src/services/presentationIr/consultantStoryboard';
 import { selfCheckStoryboard } from '../src/services/presentationIr/evidenceGrounding';
 import type { EvidenceSpan } from '../src/services/presentationIr/consultantStoryboard';
 import { auditStoryboard, auditStoryboardWithJudge } from '../src/services/chat/consultantAuditService';
-
-function sb(obj: unknown): ConsultantStoryboard {
-    const r = consultantStoryboardSchema.safeParse(obj);
-    if (!r.success) throw new Error('fixture invalid: ' + JSON.stringify(r.error.issues));
-    return r.data as ConsultantStoryboard;
-}
+import { sb } from './helpers/storyboardFixtures';
 
 const catalog: EvidenceSpan[] = [{ id: 'e1', source_ref: 'q3.md', text: 'EMEA was 60% and APAC 30% of growth in Q3.' }];
 

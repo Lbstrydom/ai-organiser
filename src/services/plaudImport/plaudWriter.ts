@@ -122,7 +122,9 @@ export function createPlaudVaultPort(plugin: AIOrganiserPlugin): PlaudVaultPort 
                 return err('plaud-import-failed');
             }
             try {
-                const exact = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+                // Copy only when the view is a window onto a larger buffer: a recording can be large.
+                const whole = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength;
+                const exact = (whole ? bytes.buffer : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)) as ArrayBuffer;
                 await app.vault.createBinary(path, exact);
                 return ok(undefined);
             } catch (e) {

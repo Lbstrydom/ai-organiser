@@ -10,8 +10,7 @@ import { GenericEmbeddingQueue, EmbeddingQueue, type ChunkTask, type EmbeddingBa
 import { ForegroundGate } from '../src/services/foregroundGate';
 import { EmbeddingCooldown } from '../src/services/embeddings/embeddingCooldown';
 import type { VisualPageTask } from '../src/services/visualEmbedding/types';
-
-const flush = () => new Promise((r) => setTimeout(r, 0));
+import { flush } from './helpers/testUtils';
 
 function visualTask(host: string, pdf: string, page: number): VisualPageTask {
     return { hostNotePath: host, pdfPath: pdf, pageNumber: page, contentHash: 'h1', pageText: `text p${page}` };

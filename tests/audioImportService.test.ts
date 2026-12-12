@@ -22,16 +22,9 @@ vi.mock('obsidian', async () => {
 import { App, TFile } from 'obsidian';
 import { importAudioToVault } from '../src/services/audio/audioImportService';
 import type { AudioSource } from '../src/ui/components/speakerReviewState';
+import { setRequireImpl } from './helpers/testUtils';
 
 const makeReadFileSpy = vi.fn();
-function setRequireImpl(impl: ((mod: string) => unknown) | null): void {
-    if (impl === null) {
-        delete (globalThis as { require?: unknown }).require;
-    } else {
-        (globalThis as { require?: (mod: string) => unknown }).require = impl;
-    }
-}
-
 function makeFsAvailable(): void {
     setRequireImpl((mod: string) => {
         if (mod === 'fs') return { promises: { readFile: makeReadFileSpy } };
