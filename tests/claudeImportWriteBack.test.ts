@@ -19,6 +19,7 @@ interface ServerExports {
 	validateMailbox(folder: string, vaultRoot: string): Promise<string>;
 	safeTitle(raw: unknown): string | null;
 	hasHandoffHeading(text: string): boolean;
+	cleanupStaging(folder: string, deadline: number): Promise<void>;
 }
 
 let vault: TestVault;
@@ -352,7 +353,7 @@ describe('a real pack under confirmedPacks', () => {
 	const PACK = 'pack-20260101-000000-abcdef012345';
 	const SECRET = 'PACK-BODY-ONLY-AFTER-A-YES';
 	const accept = { confirm: { action: 'accept', content: { confirm: true } } };
-	const asked = (r: { result?: unknown }) => (r.result as { resultType?: string; requestState?: string });
+	const asked = (r: { [k: string]: unknown }) => (r.result as { resultType?: string; requestState?: string });
 	const makePack = (): void => {
 		const body = `# Context pack\n${SECRET}\n`;
 		vault.write(`Packs/${ID}/${PACK}.md`, body);
