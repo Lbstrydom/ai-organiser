@@ -1,0 +1,174 @@
+/**
+ * Review meeting actions: one window across every meeting and voice note with actions to decide. Nothing is ticked for you, nothing
+ * is sent without Send selected, and the ledger decides what is still on offer.
+ */
+import { App, Modal, Notice } from 'obsidian';
+import type AIOrganiserPlugin from '../../main';
+import { describeError, formatGuidance } from '../../core/friendlyErrors';
+import { plural } from '../../utils/plural';
+import { runSendApproved } from '../../commands/inboxSweepCommands';
+import type { MeetingActionsService, Selection } from '../../services/meetingPipeline/meetingActionsService';
+import type { ReviewMeeting, ReviewModel, ReviewRow, RowState } from '../../services/meetingPipeline/reviewModel';
+import type { ActionKind } from '../../services/meetingPipeline/meetingActionsLedger';
+
+export class MeetingActionsReviewModal extends Modal {
+    private model: ReviewModel | null = null;
+    private readonly ticked = new Set<string>();
+    private readonly claimed = new Set<string>();
+    private readonly waiting = new Set<string>();
+    private error: string | null = null;
+    private busy = false;
+
+    constructor(app: App, private readonly plugin: AIOrganiserPlugin, private readonly service: MeetingActionsService) {
+        super(app);
+    }
+
+    onOpen(): void {
+        this.modalEl.addClass('ai-organiser-meeting-review');
+        this.setTitle(this.plugin.t.meetingPipeline.reviewTitle);
+        void this.refresh();
+    }
+
+    onClose(): void { this.contentEl.empty(); }
+
+    private async refresh(): Promise<void> {
+        const res = await this.service.open();
+        if (res.ok) { this.model = res.value; this.error = null; } else this.error = res.error;
+        this.render();
+    }
+
+    private stateLabel(state: RowState): string {
+        const t = this.plugin.t.meetingPipeline;
+        const map: Partial<Record<RowState, string>> = { queued: t.stateQueued, sent: t.stateSent, failed: t.stateFailed, unknown: t.stateUnknown, changed: t.stateChanged, quarantined: t.stateQuarantined, done: t.stateDone, 'other-person': t.stateOther, 'needs-id': t.needsIdLine };
+        return map[state] ?? '';
+    }
+
+    private selections(): Selection[] {
+        const out: Selection[] = [];
+        for (const meeting of this.model?.meetings ?? []) {
+            for (const row of meeting.rows) {
+                if (!this.ticked.has(row.key)) continue;
+                const kind: ActionKind = this.waiting.has(row.key) ? 'waiting_for' : 'next_action';
+                out.push({ meeting, row, kind, claimed: this.claimed.has(row.key) });
+            }
+        }
+        return out;
+    }
+
+    private render(): void {
+        const t = this.plugin.t.meetingPipeline;
+        const el = this.contentEl;
+        el.empty();
+        if (this.error) { el.createEl('p', { cls: 'ai-organiser-meeting-error', text: formatGuidance(describeError(this.plugin.t, this.error)) }); return; }
+        if (!this.model) { el.createEl('p', { text: '…' }); return; }
+        const reviewer = this.service.reviewer();
+        el.createEl('p', { cls: 'setting-item-description', text: t.reviewIntro });
+        if (reviewer !== 'this') {
+            el.createEl('p', { cls: 'ai-organiser-meeting-warning', text: reviewer === 'none' ? t.reviewNoneYet : t.reviewOtherDevice });
+            el.createEl('button', { text: t.reviewHere }).addEventListener('click', () => { void this.service.claimReviewer().then(() => this.refresh()); });
+        }
+        if (!this.service.canSend()) el.createEl('p', { cls: 'ai-organiser-meeting-warning', text: t.sendNeedsTasks });
+        if (this.model.meetings.length === 0) { el.createEl('p', { text: t.reviewEmpty }); return; }
+        for (const m of this.model.meetings) this.renderMeeting(el, m, reviewer === 'this');
+        this.renderFooter(el, reviewer === 'this');
+    }
+
+    private renderMeeting(el: HTMLElement, m: ReviewMeeting, canAct: boolean): void {
+        const t = this.plugin.t.meetingPipeline;
+        const details = el.createEl('details', { cls: 'ai-organiser-meeting-group' });
+        details.open = true;
+        const summary = details.createEl('summary');
+        summary.createSpan({ text: m.title });
+        if (m.recorded) summary.createSpan({ cls: 'ai-organiser-meeting-date', text: ` · ${m.recorded}` });
+        summary.createSpan({ cls: 'ai-organiser-meeting-count', text: ` · ${t.reviewMeetingCount.replace('{count}', String(m.pending))}` });
+        const mine = m.rows.filter((r) => r.state === 'open' && r.ownerKind === 'mine');
+        if (canAct && mine.length > 1) {
+            const all = details.createEl('label', { cls: 'ai-organiser-meeting-all' });
+            const box = all.createEl('input', { type: 'checkbox' });
+            box.checked = mine.every((r) => this.ticked.has(r.key));
+            box.addEventListener('change', () => { for (const r of mine) { if (box.checked) this.ticked.add(r.key); else this.ticked.delete(r.key); } this.render(); });
+            all.createSpan({ text: ` ${t.selectAllMine}` });
+        }
+        const list = details.createEl('ul', { cls: 'ai-organiser-meeting-rows' });
+        for (const row of m.rows) this.renderRow(list, m, row, canAct);
+    }
+
+    private renderRow(list: HTMLElement, m: ReviewMeeting, row: ReviewRow, canAct: boolean): void {
+        const t = this.plugin.t.meetingPipeline;
+        const li = list.createEl('li', { cls: `ai-organiser-meeting-row ai-organiser-meeting-row-${row.state}` });
+        const claimable = canAct && row.state === 'open' && row.ownerKind === 'unassigned';
+        if (canAct && row.selectable) {
+            const box = li.createEl('input', { type: 'checkbox' });
+            box.checked = this.ticked.has(row.key);
+            box.addEventListener('change', () => { if (box.checked) this.ticked.add(row.key); else this.ticked.delete(row.key); this.renderFooterOnly(); });
+        }
+        const text = li.createSpan({ cls: 'ai-organiser-meeting-text', text: row.line.text });
+        if (row.line.due) li.createSpan({ cls: 'ai-organiser-meeting-due', text: ` (${row.line.due})` });
+        const label = this.stateLabel(row.state);
+        if (label !== '') li.createSpan({ cls: 'ai-organiser-meeting-state', text: ` · ${label}` });
+        if (row.code) li.createDiv({ cls: 'ai-organiser-meeting-error', text: formatGuidance(describeError(this.plugin.t, row.code)) });
+        if (row.state === 'other-person') text.addClass('ai-organiser-meeting-muted');
+        if (!canAct) return;
+        const actions = li.createSpan({ cls: 'ai-organiser-meeting-row-actions' });
+        const act = (label2: string, fn: () => void): void => { actions.createEl('button', { cls: 'clickable-icon', text: label2 }).addEventListener('click', fn); };
+        if (claimable) act(this.claimed.has(row.key) ? '✓ ' + t.claimAction : t.claimAction, () => { this.claimed.add(row.key); row.selectable = true; row.state = 'open'; this.ticked.add(row.key); this.render(); });
+        if (row.state === 'other-person' && row.key !== '') act(t.trackWaiting, () => { this.waiting.add(row.key); this.ticked.add(row.key); row.selectable = true; row.state = 'open'; this.render(); });
+        if (row.state === 'needs-id') act(t.giveId, () => { void this.service.giveId(m.notePath, row.line.text).then((r) => { if (!r.ok) new Notice(formatGuidance(describeError(this.plugin.t, r.error)), 8000); else new Notice(t.idStamped, 3000); return this.refresh(); }); });
+        if (row.state === 'changed') {
+            act(t.sendAsNew, () => { void this.run([{ meeting: m, row, kind: 'next_action' }], 'send'); });
+            act(t.dismissChange, () => { void this.run([{ meeting: m, row }], 'dismiss'); });
+        }
+        if (row.state === 'quarantined') {
+            act(t.notSentButton, () => { void this.run([{ meeting: m, row }], 'dismiss'); });
+        }
+        if (row.state === 'failed') act(t.sendAsNew, () => { void this.run([{ meeting: m, row, kind: 'next_action' }], 'send'); });
+    }
+
+    private footer: HTMLElement | null = null;
+
+    private renderFooter(el: HTMLElement, canAct: boolean): void {
+        this.footer = el.createDiv({ cls: 'ai-organiser-meeting-footer' });
+        this.renderFooterOnly(canAct);
+    }
+
+    private renderFooterOnly(canAct = this.service.reviewer() === 'this'): void {
+        if (!this.footer) return;
+        const t = this.plugin.t.meetingPipeline;
+        this.footer.empty();
+        const sel = this.selections();
+        const send = this.footer.createEl('button', { cls: 'mod-cta', text: `${t.sendSelected} (${sel.length})` });
+        send.disabled = !canAct || sel.length === 0 || !this.service.canSend() || this.busy;
+        send.addEventListener('click', () => { void this.run(sel, 'send'); });
+        const dismiss = this.footer.createEl('button', { text: t.dismissSelected });
+        dismiss.disabled = !canAct || sel.length === 0 || this.busy;
+        dismiss.addEventListener('click', () => { void this.run(sel, 'dismiss'); });
+        const notMine = this.footer.createEl('button', { text: t.notMineSelected });
+        notMine.disabled = !canAct || sel.length === 0 || this.busy || sel.some((s) => s.row.ownerKind === 'other');
+        notMine.addEventListener('click', () => { void this.run(sel, 'not-mine'); });
+    }
+
+    private async run(sel: Selection[], what: 'send' | 'dismiss' | 'not-mine'): Promise<void> {
+        const t = this.plugin.t.meetingPipeline;
+        if (this.busy || sel.length === 0) return;
+        this.busy = true;
+        try {
+            if (what === 'send') {
+                const res = await this.service.send(sel);
+                if (!res.ok) { new Notice(formatGuidance(describeError(this.plugin.t, res.error)), 9000); return; }
+                new Notice(plural(t.sentNotice, res.value.sent), 5000);
+                await runSendApproved(this.plugin);
+                await this.service.afterSend();
+            } else {
+                const res = await this.service.settle(sel, what);
+                if (!res.ok) { new Notice(formatGuidance(describeError(this.plugin.t, res.error)), 9000); return; }
+                new Notice(plural(t.settledNotice, sel.length), 4000);
+            }
+            this.ticked.clear();
+            this.claimed.clear();
+            this.waiting.clear();
+        } finally {
+            this.busy = false;
+        }
+        await this.refresh();
+    }
+}

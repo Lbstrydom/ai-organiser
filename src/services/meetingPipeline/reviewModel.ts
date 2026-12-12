@@ -1,0 +1,106 @@
+/**
+ * What the Review meeting actions window shows (pure): rows per meeting from the notes' bytes, the decisions ledger and the outbox.
+ * Nothing here reads a vault or sends anything, so every state is testable.
+ */
+import type { ApprovedTask } from '../inboxSweep/sweepLedger';
+import { actionFingerprint, lineKey, type ActionLine, type OwnerKind, type ParsedActions } from './meetingActions';
+import { currentRevision, rowStatus, type ActionKind, type MeetingActionsLedger } from './meetingActionsLedger';
+
+export interface ScannedMeeting {
+    notePath: string;
+    title: string;
+    /** YYYY-MM-DD the recording was made, or '' */
+    recorded: string;
+    /** Null when the id is missing, malformed or shared: the meeting is then shown as "needs id" with no sendable rows */
+    meetingId: string | null;
+    voice: boolean;
+    parsed: ParsedActions;
+    /** The note's `aio-actions` value: pending or reviewed */
+    actionsStatus?: string;
+}
+
+export type RowState =
+    | 'open' | 'done' | 'needs-id' | 'queued' | 'sent' | 'failed' | 'unknown' | 'changed' | 'quarantined' | 'other-person';
+
+export interface ReviewRow {
+    key: string;
+    line: ActionLine;
+    fingerprint: string;
+    state: RowState;
+    /** Effective owner: an unassigned line the person claimed counts as mine */
+    ownerKind: OwnerKind;
+    selectable: boolean;
+    code?: string;
+}
+
+export interface ReviewMeeting {
+    notePath: string;
+    title: string;
+    recorded: string;
+    meetingId: string | null;
+    rows: ReviewRow[];
+    /** Rows the person still has to decide */
+    pending: number;
+    needsId: boolean;
+}
+
+export interface ReviewModel { meetings: ReviewMeeting[]; pending: number }
+
+const claimedIn = (l: MeetingActionsLedger, key: string): boolean => currentRevision(l, key)?.claimed === true;
+
+/** The send state of a queued/failed revision from the outbox task that carries its export id. */
+function outboxState(task: ApprovedTask | undefined): { state: 'queued' | 'sent' | 'failed' | 'unknown'; code?: string } {
+    if (!task) return { state: 'queued' };
+    if (task.state === 'exported') return task.remoteTaskId ? { state: 'sent' } : { state: 'unknown' };
+    if (task.state === 'failed') return { state: 'failed', code: task.error ?? 'export-failed' };
+    if (task.attemptedAt !== undefined) return { state: 'unknown' };
+    return { state: 'queued' };
+}
+
+export async function buildReviewModel(meetings: readonly ScannedMeeting[], ledger: MeetingActionsLedger, tasks: readonly ApprovedTask[]): Promise<ReviewModel> {
+    const byExport = new Map(tasks.map((t) => [t.id, t]));
+    const out: ReviewMeeting[] = [];
+    for (const m of meetings) {
+        const rows: ReviewRow[] = [];
+        for (const line of m.parsed.lines) {
+            if (m.meetingId === null || !line.blockId || m.parsed.duplicateIds.has(line.blockId)) {
+                rows.push({ key: '', line, fingerprint: '', state: 'needs-id', ownerKind: line.ownerKind, selectable: false });
+                continue;
+            }
+            const key = lineKey(m.meetingId, line.blockId);
+            const claimed = claimedIn(ledger, key);
+            const ownerKind: OwnerKind = line.ownerKind === 'unassigned' && claimed ? 'mine' : line.ownerKind;
+            const kind: ActionKind = currentRevision(ledger, key)?.kind ?? 'next_action';
+            const fingerprint = await actionFingerprint(line, kind, claimed);
+            const status = rowStatus(ledger, key, fingerprint);
+            const base = { key, line, fingerprint, ownerKind };
+            if (status === 'final') continue;
+            if (status === 'quarantined') { rows.push({ ...base, state: 'quarantined', selectable: false }); continue; }
+            if (status === 'changed') { rows.push({ ...base, state: 'changed', selectable: false }); continue; }
+            if (status === 'queued' || status === 'failed') {
+                const rev = currentRevision(ledger, key);
+                const task = rev?.exportId ? byExport.get(rev.exportId) : undefined;
+                const o = status === 'failed' ? { state: 'failed' as const, code: rev?.code } : outboxState(task);
+                rows.push({ ...base, state: o.state, selectable: o.state === 'failed', ...(o.code ? { code: o.code } : {}) });
+                continue;
+            }
+            // open: a ticked line with no decision is done (completion is a review state, not a send)
+            if (line.ticked) { rows.push({ ...base, state: 'done', selectable: false }); continue; }
+            if (ownerKind === 'other') { rows.push({ ...base, state: 'other-person', selectable: false }); continue; }
+            rows.push({ ...base, state: 'open', selectable: true });
+        }
+        const pending = rows.filter((r) => r.state === 'open' || r.state === 'failed' || r.state === 'changed' || r.state === 'needs-id' || r.state === 'quarantined' || r.state === 'unknown').length;
+        if (rows.length === 0) continue;
+        out.push({ notePath: m.notePath, title: m.title, recorded: m.recorded, meetingId: m.meetingId, rows, pending, needsId: m.meetingId === null || rows.some((r) => r.state === 'needs-id') });
+    }
+    out.sort((a, b) => b.recorded.localeCompare(a.recorded) || a.title.localeCompare(b.title));
+    return { meetings: out, pending: out.reduce((n, m) => n + m.pending, 0) };
+}
+
+/** The exact payload sent to Google for one meeting action, frozen at approval. */
+export function meetingTaskWire(input: { text: string; owner: string; kind: ActionKind; title: string; recorded: string; at?: string; due?: string; noteLink: string | null; today: string }): { title: string; notes: string; due?: string } {
+    const clean = (s: string, n: number): string => s.replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
+    const title = input.kind === 'waiting_for' ? `Waiting for ${clean(input.owner, 60)}: ${clean(input.text, 220)} (since ${input.today})` : clean(input.text, 300);
+    const notes = [`From meeting: ${clean(input.title, 120)}${input.recorded ? ` (${input.recorded})` : ''}`, input.at ? `At ${input.at} in the recording` : '', input.noteLink ?? ''].filter(Boolean).join('\n');
+    return { title, notes, ...(input.due && /^\d{4}-\d{2}-\d{2}$/.test(input.due) ? { due: input.due } : {}) };
+}

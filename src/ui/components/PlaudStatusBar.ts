@@ -2,15 +2,18 @@
  * "N new Plaud recordings" in the status bar. Desktop only, hidden at zero and while the feature is off. A click opens the recordings
  * list. It follows the runtime's sticky check status; it never starts work itself.
  */
-import { Platform } from 'obsidian';
+import { Platform, debounce } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { plural } from '../../utils/plural';
+import { plaudImportActive } from '../../services/plaudImport/plaudGate';
 
 export class PlaudStatusBar {
     private el: HTMLElement | null = null;
+    private review: HTMLElement | null = null;
+    private readonly refreshReview = debounce(() => this.updateReview(), 1500, true);
     private unsubscribe: (() => void) | null = null;
 
-    constructor(private readonly plugin: AIOrganiserPlugin, private readonly open: () => void) {}
+    constructor(private readonly plugin: AIOrganiserPlugin, private readonly open: () => void, private readonly openReview: () => void = () => undefined) {}
 
     mount(): void {
         const runtime = this.plugin.plaudImport;
@@ -24,8 +27,43 @@ export class PlaudStatusBar {
         el.addEventListener('click', this.open);
         el.addEventListener('keydown', (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this.open(); } });
         this.el = el;
-        this.unsubscribe = runtime.subscribe(() => this.update());
+        this.unsubscribe = runtime.subscribe(() => { this.update(); this.refreshReview(); });
         this.update();
+        // The unreviewed-actions badge reads only the metadata cache (no note is opened); it follows cache changes, debounced.
+        const rv = this.plugin.addStatusBarItem();
+        rv.addClass('ai-organiser-plaud-status-item');
+        rv.setAttribute('role', 'button');
+        rv.setAttribute('tabindex', '0');
+        rv.hide();
+        rv.addEventListener('click', this.openReview);
+        rv.addEventListener('keydown', (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this.openReview(); } });
+        this.review = rv;
+        this.plugin.registerEvent(this.plugin.app.metadataCache.on('resolved', () => this.refreshReview()));
+        this.updateReview();
+    }
+
+    /** Meetings whose note still says `aio-actions: pending`: the count, and after 48 hours the age of the oldest. */
+    private updateReview(): void {
+        const el = this.review;
+        if (!el) return;
+        const s = this.plugin.settings;
+        if (!plaudImportActive(s)) { el.hide(); return; }
+        const cache = this.plugin.app.metadataCache;
+        let count = 0;
+        let oldest = Number.POSITIVE_INFINITY;
+        for (const file of this.plugin.app.vault.getMarkdownFiles()) {
+            const fm = cache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
+            if (fm?.['aio-actions'] !== 'pending') continue;
+            count++;
+            const recorded = typeof fm.recorded === 'string' ? Date.parse(fm.recorded) : file.stat.ctime;
+            oldest = Math.min(oldest, Number.isFinite(recorded) ? recorded : file.stat.ctime);
+        }
+        if (count === 0) { el.hide(); return; }
+        const t = this.plugin.t.meetingPipeline;
+        const days = Math.floor((Date.now() - oldest) / 86_400_000);
+        el.setText(plural(days >= 2 ? t.badgeOldest.replace('{days}', String(days)) : t.badgeMeetings, count));
+        el.setAttribute('aria-label', t.reviewTitle);
+        el.show();
     }
 
     private update(): void {
@@ -42,5 +80,7 @@ export class PlaudStatusBar {
         this.unsubscribe?.();
         this.el?.remove();
         this.el = null;
+        this.review?.remove();
+        this.review = null;
     }
 }

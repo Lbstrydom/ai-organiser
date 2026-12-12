@@ -2,6 +2,7 @@
  * Import Plaud meetings: registered only while `plaud-import` is on. The importer runs on a desktop computer; on a phone the command
  * explains where it runs.
  */
+import { MeetingActionsReviewModal } from '../ui/modals/MeetingActionsReviewModal';
 import { Notice, Platform } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
 import { actionName } from '../core/actionRegistry';
@@ -43,7 +44,20 @@ export async function regenerateMeetingSummary(plugin: AIOrganiserPlugin): Promi
     new Notice(plural(plugin.t.meetingPipeline.regenerateDone, res.value.newActions), 8000);
 }
 
+/** Open the window that reviews the actions of every meeting and voice note. */
+export function reviewMeetingActions(plugin: AIOrganiserPlugin): void {
+    const runtime = plugin.plaudImport;
+    if (!runtime) return;
+    new MeetingActionsReviewModal(plugin.app, plugin, runtime.actions).open();
+}
+
 export function registerPlaudImportCommands(plugin: AIOrganiserPlugin): void {
+    plugin.addCommand({
+        id: 'review-meeting-actions',
+        name: actionName(plugin.t, 'review-meeting-actions'),
+        icon: 'list-checks',
+        callback: () => reviewMeetingActions(plugin),
+    });
     plugin.addCommand({
         id: 'regenerate-meeting-summary',
         name: actionName(plugin.t, 'regenerate-meeting-summary'),

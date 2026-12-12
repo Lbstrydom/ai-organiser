@@ -1600,6 +1600,14 @@ function carryRoutedFields(x: Record<string, unknown>): Partial<ApprovalRecord['
     if (x.remoteStatus === 'needsAction' || x.remoteStatus === 'completed' || x.remoteStatus === 'deleted') out.remoteStatus = x.remoteStatus;
     if (typeof x.checkedAt === 'number' && Number.isFinite(x.checkedAt) && x.checkedAt >= 0) out.checkedAt = x.checkedAt;
     if (x.reportTicked === true) out.reportTicked = true;
+    // Meeting-action tasks only: the identity and the Google id survive a reload; any other record is untouched.
+    if (x.source === 'meeting-action' && typeof x.meetingId === 'string' && x.meetingId !== '' && typeof x.blockId === 'string' && x.blockId !== '') {
+        out.source = 'meeting-action';
+        out.meetingId = x.meetingId;
+        out.blockId = x.blockId;
+        if (typeof x.remoteTaskId === 'string' && x.remoteTaskId !== '') out.remoteTaskId = x.remoteTaskId;
+        if (typeof x.attemptedAt === 'number' && Number.isFinite(x.attemptedAt) && x.attemptedAt >= 0) out.attemptedAt = x.attemptedAt;
+    }
     return out;
 }
 

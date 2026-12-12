@@ -1469,7 +1469,7 @@ export default class AIOrganiserPlugin extends Plugin {
     private setUpPlaudCheck(): void {
         const runtime = this.plaudImport;
         if (!runtime) return;
-        const bar = new PlaudStatusBar(this, () => { void import('./commands/plaudImportCommands').then((m) => m.importPlaudMeetings(this)); });
+        const bar = new PlaudStatusBar(this, () => { void import('./commands/plaudImportCommands').then((m) => m.importPlaudMeetings(this)); }, () => { void import('./commands/plaudImportCommands').then((m) => { m.reviewMeetingActions(this); }); });
         this.register(() => bar.dispose());
         this.app.workspace.onLayoutReady(() => bar.mount());
         this.registerDomEvent(activeDocument, 'visibilitychange', () => {

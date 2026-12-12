@@ -27,6 +27,7 @@ import { createPlaudAudioPort } from './plaudAudioDownload';
 import { PLAUD_AUDIO_SUBFOLDER, PLAUD_SIDECAR_SUBFOLDER, normaliseImportAs } from './plaudTypes';
 import { createPlaudVaultPort } from './plaudWriter';
 import { ProcessingRuntime } from '../meetingPipeline/processingRuntime';
+import { MeetingActionsService } from '../meetingPipeline/meetingActionsService';
 
 export type Ownership = 'this' | 'other' | 'none';
 
@@ -45,6 +46,8 @@ export class PlaudRuntime {
     private schedulerKey = '';
     /** The meeting pipeline: idle unless automatic processing is on and consented. */
     readonly processing: ProcessingRuntime;
+    /** Review meeting actions: the decisions ledger and the send through the sweep outbox. Idle until the window opens. */
+    readonly actions: MeetingActionsService;
 
     constructor(private readonly plugin: AIOrganiserPlugin) {
         this.store = new PlaudLedgerStore(plugin);
@@ -52,6 +55,7 @@ export class PlaudRuntime {
             nodePath: () => plugin.settings.plaudNodePath,
             cliEntry: () => plugin.settings.plaudCliEntry,
         });
+        this.actions = new MeetingActionsService(plugin);
         this.processing = new ProcessingRuntime(plugin, {
             plaudLedger: () => this.store.get(),
             sidecarFolder: () => `${normalisePath(getTranscriptFullPath(plugin.settings))}/${PLAUD_SIDECAR_SUBFOLDER}`,

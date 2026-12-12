@@ -169,11 +169,11 @@ function decodeResults(value: unknown, batchIds: ReadonlySet<string>): ExportRes
     const seen = new Set<string>();
     for (const r of results) {
         if (!r || typeof r !== 'object') return null;
-        const x = r as { exportId?: unknown; status?: unknown };
+        const x = r as { exportId?: unknown; status?: unknown; taskId?: unknown };
         if (typeof x.exportId !== 'string' || !batchIds.has(x.exportId) || seen.has(x.exportId)) return null;
         seen.add(x.exportId);
         if (x.status !== 'created' && x.status !== 'exists' && x.status !== 'error' && x.status !== 'retry' && x.status !== 'conflict' && x.status !== 'target-conflict') return null;
-        out.push({ exportId: x.exportId, status: x.status });
+        out.push({ exportId: x.exportId, status: x.status, ...(typeof x.taskId === 'string' && x.taskId !== '' ? { taskId: x.taskId } : {}) });
     }
     // An answer that skips a submitted task cannot be trusted to describe the batch.
     return seen.size === batchIds.size ? out : null;
@@ -243,6 +243,16 @@ export async function exportApproved(start: ApprovalRecord, deps: ExportDeps): P
                     else { blockedIds.add(task.id); summary.blocked.push({ id: task.id, reason: check }); }
                 }
                 if (batch.length === 0) continue;
+                // A meeting task records that a request carrying it was about to leave: if the answer is lost, the row says "outcome unknown"
+                // and the next send retries (the script's marker makes the retry return the same task, not a second one).
+                const unmarked = batch.filter((t) => t.source === 'meeting-action' && t.attemptedAt === undefined);
+                if (unmarked.length > 0) {
+                    const stamp = Date.now();
+                    const ids = new Set(unmarked.map((t) => t.id));
+                    record = { ...record, tasks: record.tasks.map((t) => (ids.has(t.id) ? { ...t, attemptedAt: stamp } : t)) };
+                    const marked = await persistRecord(deps, record);
+                    if (!marked.ok) { summary.error = marked.error; return { record, summary: withHeld(finalise(record, summary)) }; }
+                }
                 const list = deps.routing ? listById(deps.routing, listId) : null;
                 const res = await callScript<unknown>({ url: deps.url, secret: deps.secret, transport: deps.transport, signal: deps.signal, body: { op: 'upsert', listId, tasks: batch.map((t) => toWire(t, list, deps.noteLink?.(t.sourcePath) ?? null)) } });
                 if (!res.ok) { summary.error = res.error; return { record, summary: withHeld(finalise(record, summary)) }; }
