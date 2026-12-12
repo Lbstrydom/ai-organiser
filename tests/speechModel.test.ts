@@ -320,4 +320,10 @@ describe('foldMinorSpeakers (MAI over-splitting, Deal Review shape)', () => {
         foldMinorSpeakers(body as never);
         expect(Date.now() - t0).toBeLessThan(2000);
     });
+
+    it('eight real speakers with a single quiet one are not folded', () => {
+        const mk = (speaker: number, o: number, d: number): P => ({ text: 'w', speaker, offsetMilliseconds: o, durationMilliseconds: d });
+        const body = { phrases: [...Array.from({ length: 7 }, (_, i) => mk(i, i * 10_000, 9000)), mk(7, 70_000, 800)] };
+        expect(foldMinorSpeakers(body as never)).toBe(body);
+    });
 });

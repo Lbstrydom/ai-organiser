@@ -134,6 +134,8 @@ export const MINOR_SPEAKER_SHARE = 0.05;
 export const FOLD_MAX_GAP_MS = 3000;
 /** Folding applies only to a response that looks over-split. A normal meeting with a brief real participant has far fewer clusters, and is left exactly as the provider gave it. */
 export const FOLD_MIN_CLUSTERS = 8;
+/** ...and at least this many of them minor: one or two small clusters are a real quiet participant, four or more are fragmentation. */
+export const FOLD_MIN_MINOR = 4;
 /** Candidate phrases examined per fragment: a bound against dense or defective timing, past which the phrase stays uncertain. */
 const FOLD_MAX_CANDIDATES = 64;
 
@@ -156,7 +158,7 @@ export function foldMinorSpeakers(body: FastTranscriptionResponse): FastTranscri
     }
     if (total <= 0 || time.size < FOLD_MIN_CLUSTERS) return body;
     const major = new Set([...time].filter(([, t]) => t / total >= MINOR_SPEAKER_SHARE).map(([id]) => id));
-    if (major.size === 0 || major.size === time.size) return body;
+    if (major.size === 0 || time.size - major.size < FOLD_MIN_MINOR) return body;
     type Ph = (typeof phrases)[number];
     // Major phrases by start time; a minor phrase binary-searches its window instead of scanning the whole response.
     const majors = phrases.filter((p): p is Ph => !!p && typeof p.speaker === 'number' && major.has(p.speaker)
