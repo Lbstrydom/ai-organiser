@@ -115,7 +115,7 @@ export class AzureSpeechDiarizationAdapter implements DiarizationProvider {
             r = await defaultCall();
         }
         if (!r.ok) return err(r.error);
-        const parsed = parseFastTranscription(model === 'mai-transcribe' ? withOneBasedSpeakers(r.value) : r.value);
+        const parsed = parseFastTranscription(model === 'mai-transcribe' ? foldMinorSpeakers(withOneBasedSpeakers(r.value)) : r.value);
         if (!parsed.ok) return parsed;
         return ok({ ...parsed.value, model });
     }
@@ -126,6 +126,52 @@ export function withOneBasedSpeakers(body: FastTranscriptionResponse): FastTrans
     const phrases = body.phrases;
     if (!Array.isArray(phrases) || !phrases.some((p) => !!p && p.speaker === 0)) return body;
     return { ...body, phrases: phrases.map((p) => (p && typeof p.speaker === 'number' ? { ...p, speaker: p.speaker + 1 } : p)) };
+}
+
+/** A speaker holding less than this share of the spoken time is a fragment candidate (measured: MAI split a 99-minute, 4-person meeting into 27 clusters). */
+export const MINOR_SPEAKER_SHARE = 0.05;
+/** A fragment is folded only into a speaker whose phrase ends or starts within this gap of it. */
+export const FOLD_MAX_GAP_MS = 3000;
+
+/**
+ * MAI diarizes without `maxSpeakers`, so it over-splits (measured 2026-12-12: 27 clusters, the top one 45%). Fold each phrase of a
+ * minor cluster into the major speaker next to it in time, only when the timing is unambiguous: exactly one distinct major speaker
+ * within `FOLD_MAX_GAP_MS` before or after. Otherwise the phrase keeps no speaker (uncertain), never a guessed one. Labels are only
+ * ever ones the provider already gave to a major cluster. When no cluster is major, the body is returned untouched.
+ */
+export function foldMinorSpeakers(body: FastTranscriptionResponse): FastTranscriptionResponse {
+    const phrases = body.phrases;
+    if (!Array.isArray(phrases) || phrases.length === 0) return body;
+    const time = new Map<number, number>();
+    let total = 0;
+    for (const p of phrases) {
+        if (!p || typeof p.speaker !== 'number' || !Number.isFinite(p.durationMilliseconds)) continue;
+        time.set(p.speaker, (time.get(p.speaker) ?? 0) + Math.max(0, p.durationMilliseconds));
+        total += Math.max(0, p.durationMilliseconds);
+    }
+    if (total <= 0 || time.size < 2) return body;
+    const major = new Set([...time].filter(([, t]) => t / total >= MINOR_SPEAKER_SHARE).map(([id]) => id));
+    if (major.size === 0 || major.size === time.size) return body;
+    const isMajor = (p: (typeof phrases)[number] | undefined): boolean => !!p && typeof p.speaker === 'number' && major.has(p.speaker);
+    const endOf = (p: (typeof phrases)[number]) => p.offsetMilliseconds + p.durationMilliseconds;
+    const out = phrases.map((p, i) => {
+        if (!p || typeof p.speaker !== 'number' || major.has(p.speaker)) return p;
+        const near = new Set<number>();
+        for (let j = i - 1; j >= 0; j--) {
+            const q = phrases[j];
+            if (q && isMajor(q)) { if (p.offsetMilliseconds - endOf(q) <= FOLD_MAX_GAP_MS) near.add(q.speaker as number); break; }
+            if (q && p.offsetMilliseconds - endOf(q) > FOLD_MAX_GAP_MS) break;
+        }
+        for (let j = i + 1; j < phrases.length; j++) {
+            const q = phrases[j];
+            if (q && isMajor(q)) { if (q.offsetMilliseconds - endOf(p) <= FOLD_MAX_GAP_MS) near.add(q.speaker as number); break; }
+            if (q && q.offsetMilliseconds - endOf(p) > FOLD_MAX_GAP_MS) break;
+        }
+        const { speaker: _drop, ...rest } = p;
+        void _drop;
+        return near.size === 1 ? { ...rest, speaker: [...near][0] } : rest;
+    });
+    return { ...body, phrases: out };
 }
 
 /** The phrase's well-formed word timing, when it has any. */

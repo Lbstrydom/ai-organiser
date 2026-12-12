@@ -18,7 +18,7 @@ vi.mock('obsidian', async () => {
     };
 });
 
-import { AzureSpeechDiarizationAdapter, withOneBasedSpeakers } from '../src/services/diarization/azureSpeechDiarizationAdapter';
+import { AzureSpeechDiarizationAdapter, withOneBasedSpeakers, foldMinorSpeakers } from '../src/services/diarization/azureSpeechDiarizationAdapter';
 import { buildFastDefinition } from '../src/services/audioTranscriptionService';
 import {
     buildPhraseList, isMaiUnavailable, MaiAvailability, MAI_PHRASE_WORD_CAP, maiLocale, resolveSpeechModelRequest,
@@ -231,5 +231,72 @@ describe('word timing for split parts', () => {
         const opt = (i: number) => ((definitionOf(mockRequestUrl.mock.calls[i][0]).enhancedMode as { modelOptions: { timestamps: string } }).modelOptions.timestamps);
         expect(opt(0)).toBe('word');
         expect(opt(1)).toBe('segment');
+    });
+});
+
+
+describe('foldMinorSpeakers (MAI over-splitting, Deal Review shape)', () => {
+    type P = { text: string; speaker: number; offsetMilliseconds: number; durationMilliseconds: number };
+    /** 27 clusters: one major at ~45%, four more at 6-8%, 22 single-phrase fragments. */
+    function dealReviewShape(): { phrases: P[]; fragmentIds: number[] } {
+        const phrases: P[] = [];
+        let t = 0;
+        const add = (speaker: number, gapBefore = 0) => { t += gapBefore; phrases.push({ text: 'w', speaker, offsetMilliseconds: t, durationMilliseconds: 8000 }); t += 8000; };
+        const majors = [[0, 45], [1, 8], [2, 7], [3, 6], [4, 6]];
+        const order: number[] = [];
+        for (let i = 0; i < 45; i++) { order.push(0); if (i % 5 === 4) { order.push(1 + (i / 5 % 4 | 0)); } }
+        for (const [id, n] of majors) if (id !== 0) while (order.filter((x) => x === id).length < n) order.push(id);
+        let frag = 5;
+        const fragmentIds: number[] = [];
+        order.forEach((sp, i) => {
+            add(sp);
+            if (frag < 27 && i % 3 === 1) { fragmentIds.push(phrases.length); add(frag++, i % 6 === 1 ? 6000 : 0); } // some adjacent, some 6 s apart
+        });
+        return { phrases, fragmentIds };
+    }
+    const shares = (ph: { speaker?: number; durationMilliseconds: number }[]) => {
+        const m = new Map<number, number>(); let tot = 0;
+        for (const p of ph) { if (p.speaker === undefined) continue; m.set(p.speaker, (m.get(p.speaker) ?? 0) + p.durationMilliseconds); tot += p.durationMilliseconds; }
+        return { m, tot };
+    };
+
+    it('the fixture really has the measured shape: 27 clusters, the top at roughly 45%', () => {
+        const { phrases } = dealReviewShape();
+        const { m, tot } = shares(phrases);
+        expect(m.size).toBe(27);
+        expect(Math.max(...m.values()) / tot).toBeGreaterThan(0.4);
+    });
+
+    it('leaves at most the five major speakers; the rest are folded or uncertain, never a new label', () => {
+        const { phrases } = dealReviewShape();
+        const out = foldMinorSpeakers({ phrases } as never).phrases as { speaker?: number; durationMilliseconds: number }[];
+        const labels = new Set(out.map((p) => p.speaker).filter((x) => x !== undefined));
+        expect([...labels].every((l) => [0, 1, 2, 3, 4].includes(l as number))).toBe(true);
+        expect(labels.size).toBeLessThanOrEqual(5);
+        expect(out.length).toBe(phrases.length);
+    });
+
+    it('folds an unambiguous fragment into the speaker beside it and leaves an isolated one uncertain', () => {
+        const mk = (speaker: number, o: number): P => ({ text: 'w', speaker, offsetMilliseconds: o, durationMilliseconds: 1000 });
+        const body = { phrases: [...Array.from({ length: 40 }, (_, i) => mk(0, i * 1000)), mk(9, 40_000), mk(0, 41_000), mk(7, 200_000)] };
+        const out = foldMinorSpeakers(body as never).phrases as { speaker?: number }[];
+        expect(out[40].speaker).toBe(0); // between two speaker-0 phrases, adjacent
+        expect(out[42].speaker).toBeUndefined(); // far from everyone
+    });
+
+    it('a fragment between two different major speakers stays uncertain', () => {
+        const mk = (speaker: number, o: number): P => ({ text: 'w', speaker, offsetMilliseconds: o, durationMilliseconds: 1000 });
+        const body = { phrases: [...Array.from({ length: 30 }, (_, i) => mk(0, i * 1000)), ...Array.from({ length: 30 }, (_, i) => mk(1, 30_000 + i * 1000)), mk(5, 29_500)] };
+        const sorted = { phrases: [...body.phrases].sort((a, b) => a.offsetMilliseconds - b.offsetMilliseconds) };
+        const out = foldMinorSpeakers(sorted as never).phrases as { speaker?: number; offsetMilliseconds: number }[];
+        expect(out.find((p) => p.offsetMilliseconds === 29_500)!.speaker).toBeUndefined();
+    });
+
+    it('is a no-op when every cluster is major, with one cluster, or with none major', () => {
+        const mk = (speaker: number, o: number): P => ({ text: 'w', speaker, offsetMilliseconds: o, durationMilliseconds: 1000 });
+        const even = { phrases: [mk(0, 0), mk(1, 1000), mk(2, 2000)] };
+        expect(foldMinorSpeakers(even as never)).toBe(even);
+        const one = { phrases: [mk(0, 0), mk(0, 1000)] };
+        expect(foldMinorSpeakers(one as never)).toBe(one);
     });
 });
