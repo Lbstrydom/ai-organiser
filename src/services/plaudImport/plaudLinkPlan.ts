@@ -21,8 +21,10 @@ export interface LinkPlan {
 
 export function planLink(noteText: string, rec: PlaudRecording, sidecarPath: string, alias: string, kind: 'transcript' | 'audio' = 'transcript'): Result<LinkPlan> {
     const properties = frontmatterText(noteText);
-    if (CAPTURE_KEY.test(properties) || CAPTURE_BLOCK.test(noteText)) return err('plaud-note-already-clarified');
-    if (ANY_PLAUD_MARKER.test(noteText) || PLAUD_KEY.test(properties) || readFrontmatterRecord(noteText)?.['plaud-id'] !== undefined) return err('plaud-note-already-linked');
+    // A key written in flow style (`{capture-id: x}`) is not at the start of a line: read the parsed properties as well.
+    const parsed = readFrontmatterRecord(noteText);
+    if (CAPTURE_KEY.test(properties) || CAPTURE_BLOCK.test(noteText) || (parsed !== null && Object.keys(parsed).some((k) => /^capture[-_]id$/i.test(k)))) return err('plaud-note-already-clarified');
+    if (ANY_PLAUD_MARKER.test(noteText) || PLAUD_KEY.test(properties) || parsed?.['plaud-id'] !== undefined) return err('plaud-note-already-linked');
     // A bracket, bar, hash or caret in the path cannot be written as a link target and read back.
     if (/[[\]|#^\r\n]/.test(sidecarPath)) return err('plaud-folder-invalid');
     const withBlock = appendPlaudBlock(noteText, kind === 'audio' ? renderPlaudAudioBlock(rec, sidecarPath, alias) : renderPlaudBlock(rec, sidecarPath, alias));

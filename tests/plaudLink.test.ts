@@ -88,6 +88,8 @@ describe('planLink', () => {
         const r = plan('---\ntags: [a]\n---\n\ncapture-id: abc\nplaud-id: zzz\n');
         expect(r.ok).toBe(true);
         expect(r.ok && readFrontmatterRecord(r.value.text)?.['plaud-id']).toBe(REC_A.id);
+        expect(plan('capture-id: abc\nplaud-id: zzz\n\nWords\n').ok).toBe(true); // no properties at all
+        expect(plan('---\n{capture-id: abc}\n---\n\nx\n')).toEqual({ ok: false, error: 'plaud-note-already-clarified' }); // flow style
         // Unclosed properties are no properties: nothing is excluded, so a key line still counts.
         expect(plan('---\ncapture-id: abc\n\nno closer\n')).toEqual({ ok: false, error: 'plaud-note-already-clarified' });
     });
