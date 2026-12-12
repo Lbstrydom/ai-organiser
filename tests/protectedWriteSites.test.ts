@@ -52,7 +52,7 @@ const MANIFEST: Record<string, Entry> = {
 	'src/ui/modals/QuickPeekModal.ts': { count: 2, cls: 'guarded', reason: 'editor writes call guardActiveNote' },
 	'src/ui/modals/UnifiedChatModal.ts': { count: 1, cls: 'output-root', reason: 'the chat export under the chat output root; editor inserts go through editorUtils' },
 	'src/ui/chat/ResearchModeHandler.ts': { count: 3, cls: 'guarded', exempt: 2, reason: 'append calls guardActiveNote; vault.create/modify target the research output note' },
-	'src/main.ts': { count: 3, cls: 'guarded', reason: 'suggested title and folder renames call assertWritable; createFolder is for the suggested folder' },
+	'src/main.ts': { count: 2, cls: 'guarded', reason: 'the suggestion apply port: createFolder and renameFile each re-check assertWritable at their own seam (suggestionApply.ts decides and preflights)' },
 	'src/commands/notebookLMCommands.ts': { count: 2, cls: 'guarded', reason: 'selection-tag writes call assertWritable' },
 	'src/services/notebooklm/selectionService.ts': { count: 3, cls: 'guarded', reason: 'selection-tag writes call assertWritableActive' },
 	'src/services/audioNarration/narrationEmbedManager.ts': { count: 3, cls: 'guarded', reason: 'embed block sync calls assertWritableActive' },
