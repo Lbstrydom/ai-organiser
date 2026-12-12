@@ -10,6 +10,8 @@ Feature id `claude-import` (stage Capture, requires nothing, **default off**, de
 section, no runtime, no data key, and the AI workspace instructions, packs and live packs are byte-identical
 (`tests/claudeImportInstructions.test.ts` pins them against the commit before the importer, `756c05d`).
 
+**Vendor facts (re-checked 2026-12-12)**: Claude's Google Drive connector can create files and folders and share, move and trash the ones it created, but cannot edit an existing Doc, Sheet or Slides file, which is why the instructions say to save a **new** Markdown file and never to edit one. A Claude scheduled task that runs in the cloud has the Drive connector and runs with the computer off; it cannot use local folders. Sessions on the web and phone reach the importer's Drive folder only through Drive itself, never through this computer.
+
 ## Turn it on and try it
 
 1. Settings → Features → **Import from Claude** on, then reload Obsidian.

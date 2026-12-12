@@ -10,7 +10,7 @@ Skills an AI app can load so that what it hands back lands in the shape the plug
 
 Each skill folder is upload-ready: the zip must hold the folder itself, with `SKILL.md` inside it.
 
-- **claude.ai or Claude Desktop:** make the zip, then upload it under *Settings > Capabilities > Skills* (code execution must be on).
+- **claude.ai or Claude Desktop:** make the zip, then upload it under *Customize > Skills* (code execution must be on; checked 2026-12-12).
 
   ```powershell
   Compress-Archive -Path docs/skills/vault-handback -DestinationPath vault-handback.zip

@@ -12,6 +12,7 @@ import {
     claudeDesktopConfigPath,
     type ConnectorPlatform,
     type ConnectorRoute,
+    ROUTE_CLAIMS,
 } from '../../services/agentConnectors/connectorGuides';
 import { checkNodeInstalled, nodeMeetsMinimum, openTerminalInVault, type Spawner } from '../../services/agentConnectors/localTools';
 import { OperationController } from '../../services/agentConnectors/operationController';
@@ -94,7 +95,12 @@ export class AgentConnectorsModal extends Modal {
             b.addEventListener('click', () => { this.tab = id; this.render(); });
         }
 
+        if (this.tab === 'claude') this.renderConnectedFolderWarning(el);
         this.renderClaims(el, this.tab);
+        if (this.tab === 'readonly') {
+            el.createEl('p', { text: this.plugin.t.agentConnectors.readOnlyInsteadOfFolder, cls: 'setting-item-description' });
+            el.createEl('p', { text: this.plugin.t.agentConnectors.readOnlyReachesPhone, cls: 'setting-item-description' });
+        }
         if (this.tab === 'readonly') this.renderReadOnly(el);
         else if (this.tab === 'claude') this.renderClaude(el);
         else if (this.tab === 'codex') this.renderCodex(el);
@@ -121,6 +127,16 @@ export class AgentConnectorsModal extends Modal {
             dl.createEl('dt', { text: label });
             dl.createEl('dd', { text: body });
         }
+    }
+
+    /** What connecting the whole vault as a folder means, first on the Claude tab: the claims come from the one table. */
+    private renderConnectedFolderWarning(el: HTMLElement): void {
+        const t = this.plugin.t.agentConnectors;
+        const claim = ROUTE_CLAIMS['claude-connected-folder'];
+        const box = el.createDiv({ cls: 'ai-organiser-connectors-claims mod-warning', attr: { 'data-route': 'claude-connected-folder', role: 'note' } });
+        box.createEl('h4', { text: t.connectedFolderTitle });
+        if (!claim.enforcesScope) box.createEl('p', { text: t.connectedFolderBody });
+        box.createEl('p', { text: t.connectedFolderAdvice });
     }
 
     private copy(text: string, label: string, parent: HTMLElement): void {
@@ -320,7 +336,7 @@ export class AgentConnectorsModal extends Modal {
         this.copy(t.testPrompt, t.copyPrompt, el);
         el.createEl('p', { text: t.claudeCannotSee, cls: 'setting-item-description' });
 
-        this.docs(el, [[t.docClaudeServers, CONNECTOR_DOCS.claudeDesktopLocalServers], [t.docNode, CONNECTOR_DOCS.nodejs]]);
+        this.docs(el, [[t.docClaudeServers, CONNECTOR_DOCS.claudeDesktopLocalServers], [t.docCoworkSurfaces, CONNECTOR_DOCS.claudeCoworkSurfaces], [t.docScheduledTasks, CONNECTOR_DOCS.claudeScheduledTasks], [t.docNode, CONNECTOR_DOCS.nodejs]]);
     }
 
     private renderNodeCheck(el: HTMLElement): void {

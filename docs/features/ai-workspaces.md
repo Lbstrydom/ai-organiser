@@ -42,6 +42,8 @@ Command **Review AI hand-back** on the open note. Gate: `ai-workspaces` AND `cap
 | Service | `handbackService.ts` | `prepareHandback` (freeze + suggest) and `applyHandback`. Next actions become rows in the **sweep review** (same lists, dates, contexts; the project already linked); a stated `(due: …)` only pre-fills the date. Sweep item identity prevents duplicates on re-processing. |
 | Review | `HandbackReviewModal.ts` | Project suggestion with the reason, one toggle per item (nothing ticked for you), deliverables listed but not filed. |
 
+Memory: Claude keeps a memory per project (notes the person can view, edit and delete in *Settings > Your Claude > Claude's memory*; scheduled tasks inside a project read and update it). It is Claude's own and not the live pack. The instructions say where things go (only with Import from Claude on, one added sentence): standing facts about the project belong in the project memory; decisions and next actions belong in the hand-back, which is reviewed here. The live pack stays the current text of the notes, so where the memory disagrees with a note, the note wins; the `vault-handback` skill says the same. (A per-project `MEMORY.md` for Claude projects was not found in any vendor documentation as of 2026-12-12.)
+
 Transport from claude.ai (web or phone): [Import from Claude](claude-import.md) copies new files a Claude project saves in a Google Drive folder into the inbox; a hand-back among them offers this review for exactly one known project.
 
 Not written: stamping the project id into the hand-back note's frontmatter (the journal and the mapping carry it).

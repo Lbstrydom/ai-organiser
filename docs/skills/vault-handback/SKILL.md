@@ -124,19 +124,27 @@ Idea for the onboarding guide: start with one finished example project, then exp
   - any HTML comment starting with `aio:` (such as `aio:handoff`, `aio:capture`, `aio:sweep`): the plugin writes those markers and computes their ids itself.
 - Do not write into a project note, a sweep report or any existing note. The plugin's own review is the only way into those.
 
+## Where things go
+
+- **Standing facts about the project** (who the client is, how the user likes things done, constants) belong in this Claude project's memory, not in a note and not in the hand-back.
+- **Decisions, next actions, deliverables and open questions** belong in the hand-back, because the plugin reviews them in Obsidian before they change anything.
+- Never copy the user's note text into memory. The project's notes are the source; when memory and the notes disagree, the notes (the live pack, when there is one) win.
+
 ## Deliver it
 
-Check your output against the rules above before you deliver it.
+Check your output against the rules above before you deliver it. Use the **first** route that is available, in this order:
 
-**If you have a tool that writes files into the user's vault:**
+1. **The vault connector's save tools.** If the AI Organiser vault connector offers `hand_back` or `save_note`, call it with the title and the full text of one note. It asks the user to confirm and saves the note for review in Obsidian. Do not use another route as well.
+2. **The Google Drive folder named in the project instructions.** If the project instructions name a Drive folder for hand-backs and you have the Google Drive connector, create each note there as a **new** Markdown file, named as the instructions say. The plugin copies it in and the user reviews it. Never edit or replace a file that is already there.
+3. **A folder the user connected as the drop folder.** Only if the user tells you that `0 Inbox/From Claude/` is a folder they connected, and you have a tool that writes files there: write each note as a **new** file there. Say plainly that this route skips the plugin's import checks, so the user knows. If that folder does not exist, stop and tell the user. Do not create it yourself.
+   - Name it `YYYY-MM-DD <short title>.md` with today's date. Use only letters, digits, spaces, hyphens and full stops in the title. Leave out `\ / : * ? " < > | # ^ [ ]`.
+   - **Never overwrite and never append.** If a file with that name already exists, do not write it. Tell the user, and offer a different name.
+   - Write nowhere else in the vault.
+4. **Otherwise** (no tool that can save, for example in a chat on the web or a phone) print paste-ready text, as below.
 
-1. Write each note as a **new** file in the folder `0 Inbox/From Claude/`. If that folder does not exist, stop and tell the user. Do not create it yourself.
-2. Name it `YYYY-MM-DD <short title>.md` with today's date. Use only letters, digits, spaces, hyphens and full stops in the title. Leave out `\ / : * ? " < > | # ^ [ ]`.
-3. **Never overwrite and never append.** If a file with that name already exists, do not write it. Tell the user, and offer a different name.
-4. Write nowhere else in the vault.
-5. Afterwards, say which files you wrote. For a hand-back, tell the user to open it and run **Review AI hand-back**.
+Afterwards, say which route you used and which notes you saved. For a hand-back, tell the user to open it in Obsidian and run **Review AI hand-back**.
 
-**Otherwise (no file tool, for example in a chat on the web or a phone):**
+**Printing paste-ready text (route 4):**
 
 1. Print the note name on its own line: `Note name: YYYY-MM-DD <short title>`.
 2. Below it, print the note exactly as it should be saved, starting with its `---` line. **Do not wrap it in a code fence**, so the user can copy it straight into a new note.

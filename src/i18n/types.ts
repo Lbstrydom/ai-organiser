@@ -4342,6 +4342,13 @@ export interface Translations {
         testPassed: string;
         roStop: string;
         preferReadOnly: string;
+        connectedFolderTitle: string;
+        connectedFolderBody: string;
+        connectedFolderAdvice: string;
+        readOnlyInsteadOfFolder: string;
+        readOnlyReachesPhone: string;
+        docCoworkSurfaces: string;
+        docScheduledTasks: string;
     };
     vaultUpkeep: {
         sectionTitle: string;

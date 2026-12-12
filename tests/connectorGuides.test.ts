@@ -77,3 +77,17 @@ describe('what each route claims', () => {
 		expect(Object.values(ROUTE_CLAIMS).every((c) => c.sendsNamesToProvider)).toBe(true);
 	});
 });
+
+describe('connecting the whole vault as a Claude folder', () => {
+	it('is the one route that says the work can proceed without asking, and it enforces nothing', () => {
+		expect(ROUTE_CLAIMS['claude-connected-folder']).toEqual({ enforcesScope: false, canChangeFiles: true, sendsNamesToProvider: true, actsWithoutAsking: true });
+		const asking = Object.entries(ROUTE_CLAIMS).filter(([, c]) => c.actsWithoutAsking).map(([r]) => r);
+		expect(asking).toEqual(['claude-connected-folder']);
+	});
+
+	it('a route that enforces the scope never claims it can change files', () => {
+		for (const claim of Object.values(ROUTE_CLAIMS)) {
+			if (claim.enforcesScope) expect(claim.canChangeFiles).toBe(false);
+		}
+	});
+});
