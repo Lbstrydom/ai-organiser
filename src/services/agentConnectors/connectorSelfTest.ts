@@ -66,6 +66,7 @@ function converse<T>(spawn: Spawner, serverPath: string, vaultPath: string, time
             child = spawn('node', [serverPath, vaultPath], { stdio: 'pipe', windowsHide: true });
             child.stdout?.on('data', (chunk) => {
                 buffer += chunk.toString();
+                if (buffer.length > 1048576) { buffer = ''; child?.kill?.(); return; }
                 let nl = buffer.indexOf('\n');
                 while (nl !== -1) {
                     const line = buffer.slice(0, nl);

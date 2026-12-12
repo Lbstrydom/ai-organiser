@@ -409,6 +409,17 @@ describe('a real pack under confirmedPacks', () => {
 	});
 });
 
+describe('file names and fences', () => {
+	it('refuses a Windows device name even with an extension, and keeps a longer fence open until a matching close', () => {
+		expect(server.safeTitle('CON.notes')).toBeNull();
+		expect(server.safeTitle('nul')).toBeNull();
+		expect(server.safeTitle('Console')).toBe('Console');
+		const T = String.fromCharCode(96);
+		expect(server.hasHandoffHeading(`${T.repeat(4)}\n${T.repeat(3)}\n## Handoff\n${T.repeat(4)}\n`)).toBe(false);
+		expect(server.hasHandoffHeading(`${T.repeat(3)}\ncode\n${T.repeat(3)}\n## Handoff\n`)).toBe(true);
+	});
+});
+
 describe('file name length', () => {
 	it('keeps a title of wide characters within a safe file name once the date and random part are added', () => {
 		const title = server.safeTitle('漢'.repeat(100)) as string;

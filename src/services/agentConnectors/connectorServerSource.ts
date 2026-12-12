@@ -723,20 +723,22 @@ function safeTitle(raw) {
   let chars = Array.from(title).slice(0, 100);
   while (chars.length > 0 && Buffer.byteLength(chars.join(''), 'utf8') > LIMITS.titleBytes) chars.pop();
   title = chars.join('').trim();
-  if (title === '' || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(title)) return null;
+  if (title === '' || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])([.].*)?$/i.test(title)) return null;
   return title;
 }
 
 // A hand-back needs a level-2 Handoff heading outside a code block. This is only quick feedback; Obsidian is the real reader.
 function hasHandoffHeading(text) {
   const TICK = String.fromCharCode(96);
+  const FENCE = new RegExp('^ {0,3}(' + TICK + '{3,}|~{3,})(.*)$');
   let fence = null;
   for (const line of text.split(/\r?\n/)) {
-    const marker = line.match(new RegExp('^ {0,3}(' + TICK + '{3,}|~{3,})'));
+    const marker = line.match(FENCE);
     if (fence === null) {
-      if (marker) { fence = marker[1].charAt(0); continue; }
+      if (marker) { fence = { ch: marker[1].charAt(0), len: marker[1].length }; continue; }
       if (/^ {0,3}##\s+Handoff\s*$/i.test(line)) return true;
-    } else if (marker && marker[1].charAt(0) === fence) {
+    } else if (marker && marker[1].charAt(0) === fence.ch && marker[1].length >= fence.len && marker[2].trim() === '') {
+      // A closing fence is the same character, at least as long as the opening, with nothing after it.
       fence = null;
     }
   }
