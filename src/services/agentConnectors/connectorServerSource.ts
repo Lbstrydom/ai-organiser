@@ -667,8 +667,11 @@ async function createInMailbox(folder, stem, bytes, hooks) {
         } catch (e) {
           // The file is published. If it cannot be checked, take it back; if it cannot be taken back, it IS saved, so say so.
           if (await removeOwn(finalPath, identity)) { await removeOwnStaging(staging, identity); return { ok: false, reason: 'publish' }; }
+          // It could not be taken back: saved only if the very file we made is still there; gone or replaced means nothing of ours is saved.
+          let still = false;
+          try { const now = await fsp.lstat(finalPath, { bigint: true }); still = now.isFile() && now.ino === identity.ino && now.dev === identity.dev; } catch (e2) { still = false; }
           await removeOwnStaging(staging, identity);
-          return { ok: true, name: finalName };
+          return still ? { ok: true, name: finalName } : { ok: false, reason: 'changed' };
         }
         if (!placed.isFile() || placed.ino !== identity.ino || placed.dev !== identity.dev || path.dirname(where) !== folder) {
           await removeOwn(finalPath, identity);
@@ -755,6 +758,7 @@ async function toolSave(kind, args, ctx) {
   const wb = ctx.scope.writeBack;
   if (!wb) return errorResult(REFUSED);
   if (typeof args.title !== 'string' || typeof args.text !== 'string') return errorResult('Invalid arguments: title and text must be text.');
+  if (args.title.length > LIMITS.titleChars) return errorResult('Invalid arguments: the title is too long.');
   const title = safeTitle(args.title);
   if (title === null) return errorResult('Invalid arguments: give a short title with letters, numbers and spaces.');
   if (args.text.indexOf('\u0000') !== -1 || args.text.trim() === '') return errorResult('Invalid arguments: the note text is empty.');

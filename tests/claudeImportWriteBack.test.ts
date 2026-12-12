@@ -409,6 +409,17 @@ describe('a real pack under confirmedPacks', () => {
 	});
 });
 
+describe('title length at the tool', () => {
+	it('refuses an over-long title instead of sanitising all of it', async () => {
+		scopeWith({ confirm: false });
+		const c = open();
+		await c.initialize();
+		const r = await c.call('save_note', { title: 'x'.repeat(5000), text: 'y' });
+		expect(r.isError).toBe(true);
+		expect(files()).toEqual([]);
+	});
+});
+
 describe('file names and fences', () => {
 	it('refuses a Windows device name even with an extension, and keeps a longer fence open until a matching close', () => {
 		expect(server.safeTitle('CON.notes')).toBeNull();
