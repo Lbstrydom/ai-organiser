@@ -299,16 +299,19 @@ export class ProcessingRuntime {
                 if (!AUDIO_NOT_DECODED.test(String(res.error)) || signal.aborted) return err('plaud-process-transcribe-failed');
                 // First choice: re-encode it as WAV (the shell decodes Opus itself) and keep the speaker labels.
                 const wav = await convertToWav(bytes);
+                if (signal.aborted) return err('plaud-process-transcribe-failed');
                 if (wav.ok) {
                     const wavName = `${name.replace(/\.[^.]+$/, '')}.wav`;
                     const again = await provider.transcribeWithDiarization(plugin.app, bytesOf(wav.value), { signal, filename: wavName, mimeType: 'audio/wav' });
                     if (again.ok) return ok(again.value.labelled.segments.map((s) => ({ at: s.startMs / 1000, ...(s.speaker ? { speaker: s.speaker } : {}), text: s.text })));
                     logger.warn('MeetingPipeline', `Speaker transcription of the WAV copy failed: ${String(again.error)}`);
+                    if (signal.aborted) return err('plaud-process-transcribe-failed');
                 }
                 const plainRoute: Route | null = bytes.byteLength <= PLAIN_DIRECT_MAX_BYTES ? 'plain' : (Platform.isMobile ? null : 'plain-chunked');
                 if (plainRoute === null) return err('plaud-process-transcribe-failed');
                 const allowed = await this.checkEgress('transcription');
                 if (!allowed.ok) return err(allowed.error);
+                if (signal.aborted) return err('plaud-process-transcribe-failed');
                 return await this.transcribePlain(plainRoute, bytes, entry, name);
             }
             return await this.transcribePlain(route, bytes, entry, name);

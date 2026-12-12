@@ -130,3 +130,21 @@ describe('the actions record does not report a conflict after its own save', () 
         expect(r.ok).toBe(true);
     });
 });
+
+describe('a failed save of the processing record', () => {
+    it('does not leave its change visible to the next writer', async () => {
+        let fail = false;
+        let data: Record<string, unknown> = {};
+        const plugin = {
+            loadData: async () => JSON.parse(JSON.stringify(data)),
+            saveData: async (d: Record<string, unknown>) => { if (fail) throw new Error('disk full'); data = JSON.parse(JSON.stringify(d)); },
+        } as unknown as Plugin;
+        const store = new ProcessingJournalStore(plugin);
+        expect((await store.load()).ok).toBe(true);
+        fail = true;
+        const a = store.get();
+        a.entries.p1 = { plaudId: 'p1', meetingId: '123e4567-e89b-42d3-a456-426614174000', kind: 'meeting', kindSource: 'guessed', notePath: 'a.md', audioPath: 'a.ogg', audioSha256: 'x', stage: 'queued', attempts: 0, at: '2026-01-01T00:00:00.000Z' } as JournalEntry;
+        expect((await store.save(a)).ok).toBe(false);
+        expect(Object.keys(store.get().entries)).toEqual([]);
+    });
+});

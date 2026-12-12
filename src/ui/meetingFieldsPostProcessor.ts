@@ -15,7 +15,8 @@ export function meetingFieldsPostProcessor(el: HTMLElement, ctx: MarkdownPostPro
     const walker = el.ownerDocument.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     const hits: Text[] = [];
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-        if (/\[(?:at|due):: /.test(n.nodeValue ?? '')) hits.push(n as Text);
+        // Code and already-made labels are shown as written.
+        if (/\[(?:at|due):: /.test(n.nodeValue ?? '') && !n.parentElement?.closest('code, pre, .ai-organiser-meeting-field')) hits.push(n as Text);
     }
     for (const node of hits) {
         const text = node.nodeValue ?? '';
