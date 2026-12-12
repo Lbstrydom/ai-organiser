@@ -20,7 +20,7 @@ export interface SpawnedChild {
 export interface SpawnOptions {
     cwd?: string;
     detached?: boolean;
-    stdio?: 'ignore' | 'pipe';
+    stdio?: 'ignore' | 'pipe' | Array<'ignore' | 'pipe'>;
     windowsHide?: boolean;
 }
 
