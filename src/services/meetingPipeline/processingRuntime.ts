@@ -308,9 +308,9 @@ export class ProcessingRuntime {
             // What the parts are asked for is pinned too: a setting changed since the plan would mix two recognitions in one transcript.
             const s = plugin.settings;
             const model = s.azureSpeechModel === 'mai-transcribe' ? 'mai-transcribe' : 'default';
-            if (model !== snapshot.model) return err('plaud-process-consent-stale');
-            if ((typeof s.azureSpeechMaxSpeakers === 'number' ? s.azureSpeechMaxSpeakers : null) !== snapshot.maxSpeakers) return err('plaud-process-consent-stale');
-            return (await phrasesSha(plugin)) === snapshot.phrasesSha256 ? ok(undefined) : err('plaud-process-consent-stale');
+            if (model !== snapshot.model) return err('plaud-process-split-settings-changed');
+            if ((typeof s.azureSpeechMaxSpeakers === 'number' ? s.azureSpeechMaxSpeakers : null) !== snapshot.maxSpeakers) return err('plaud-process-split-settings-changed');
+            return (await phrasesSha(plugin)) === snapshot.phrasesSha256 ? ok(undefined) : err('plaud-process-split-settings-changed');
         };
         return {
             model: () => (plugin.settings.azureSpeechModel === 'mai-transcribe' ? 'mai-transcribe' : 'default'),

@@ -298,6 +298,7 @@ export const GUIDANCE_CODES = [
     'plaud-process-split-failed',
     'plaud-process-split-storage',
     'plaud-process-split-no-space',
+    'plaud-process-split-settings-changed',
     'azure-speech-mai-unavailable',
     'plaud-process-kept-out',
     'plaud-process-audio-changed',
