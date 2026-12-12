@@ -34,7 +34,9 @@ export async function taskReach(deps: TaskReachDeps, entry: CaptureEntry, tasks:
         const written = applyAccept(current, entry.uid ?? entry.id, { machineText: entry.text ?? '', proposal: entry.proposal ?? { title: '', tags: [], folder: null }, source: entry.source ?? 'transcript', tasks: lines });
         if (!written.ok) return 'unknown';
         if (written.value.text.length > deps.maxChars()) return 'too-long';
-        return sweepSkipReason(bare ? `${entry.id}.md` : entry.id, written.value.text, deps.scope());
+        const reason = sweepSkipReason(bare ? `${entry.id}.md` : entry.id, written.value.text, deps.scope());
+        // A capture note never carries the meeting key; if it somehow does, the sweep will not read it and the person cannot act on a reason here.
+        return reason === 'meeting-note' ? 'unknown' : reason;
     } catch {
         return 'unknown';
     }

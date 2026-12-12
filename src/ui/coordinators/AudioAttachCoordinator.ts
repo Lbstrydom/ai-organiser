@@ -46,16 +46,11 @@ import {
     DEEPGRAM_COST_PER_MIN_USD,
     DEEPGRAM_MAX_FILE_BYTES,
     type DiarizationProvider,
-    type DiarizationProviderName,
     type DiarizationResult,
 } from '../../services/diarization/types';
-import { createDeepgramProvider } from '../../services/diarization/deepgramAdapter';
-import { createAzureSpeechDiarizationProvider } from '../../services/diarization/azureSpeechDiarizationAdapter';
-import { isAzureMode } from '../../services/azure/endpointResolver';
 import { assertAllowed } from '../../services/azure/audioProviderPolicy';
-import { isAzureSpeechFastTranscriptionConfigured } from '../../services/azure/azureSpeechCredential';
-import { getDeepgramApiKey } from '../../services/apiKeyHelpers';
 import type AIOrganiserPlugin from '../../main';
+import { resolveDiarizationFor, createDiarizationProviderFor, type DiarizationSelection } from '../../services/diarization/diarizationSelection';
 
 /**
  * Outcome of a picker request. `'cancelled'` is distinct from `'failed'`:
@@ -88,10 +83,7 @@ export interface CoordinatorOptions {
     plugin?: AIOrganiserPlugin;
 }
 
-/** Outcome of diarization provider selection (drives modal gating + routing). */
-export type DiarizationSelection =
-    | { kind: 'available'; providerName: DiarizationProviderName }
-    | { kind: 'unavailable'; reason: string };
+export type { DiarizationSelection } from '../../services/diarization/diarizationSelection';
 
 /**
  * Owns picker dispatch + preview lifecycle. One instance per host modal.
@@ -135,36 +127,7 @@ export class AudioAttachCoordinator {
         }
         const plugin = this.options.plugin;
         if (!plugin) return { kind: 'unavailable', reason: 'no-plugin' };
-        const setting = plugin.settings.audioDiarisationProvider;
-        if (setting !== 'deepgram' && setting !== 'azure-speech') {
-            return { kind: 'unavailable', reason: 'provider-off' };
-        }
-
-        if (isAzureMode(plugin.settings)) {
-            // Azure mode: in-region azure-speech first (the compliance point).
-            const speechAllowed = assertAllowed(plugin, { op: 'diarization', providerId: 'azure-speech' });
-            if (speechAllowed.ok && await isAzureSpeechFastTranscriptionConfigured(plugin)) {
-                return { kind: 'available', providerName: 'azure-speech' };
-            }
-            // Speech not ready → deepgram ONLY when the policy allows it
-            // (strict mode refuses — fail-closed, never a silent BYO fallback).
-            const dgAllowed = assertAllowed(plugin, { op: 'diarization', providerId: 'deepgram' });
-            if (!dgAllowed.ok) return { kind: 'unavailable', reason: 'speech-not-configured' };
-            if (setting === 'deepgram' && await safeDeepgramKey(plugin)) {
-                return { kind: 'available', providerName: 'deepgram' };
-            }
-            return { kind: 'unavailable', reason: 'speech-not-configured' };
-        }
-
-        // Private/BYO mode.
-        const allowed = assertAllowed(plugin, { op: 'diarization', providerId: setting });
-        if (!allowed.ok) return { kind: 'unavailable', reason: allowed.error };
-        if (setting === 'deepgram') {
-            return await safeDeepgramKey(plugin)
-                ? { kind: 'available', providerName: 'deepgram' }
-                : { kind: 'unavailable', reason: 'no-api-key' };
-        }
-        return { kind: 'unavailable', reason: 'not-azure-mode' };
+        return resolveDiarizationFor(plugin);
     }
 
     // ============================================================================
@@ -462,25 +425,12 @@ export class AudioAttachCoordinator {
 
         const bytes = await this.app.vault.readBinary(imported.value.file);
 
-        const provider = this.injectedProvider ?? (selection.providerName === 'azure-speech'
-            // plugin is non-null here: a selection without an injected provider
-            // can only come from the plugin-backed resolution path above.
-            ? createAzureSpeechDiarizationProvider(this.options.plugin as AIOrganiserPlugin)
-            : createDeepgramProvider(this.options.plugin as AIOrganiserPlugin));
+        const provider = this.injectedProvider ?? createDiarizationProviderFor(this.options.plugin as AIOrganiserPlugin, selection.providerName);
 
         return provider.transcribeWithDiarization(this.app, bytes, {
             signal,
             filename: imported.value.file.name,
         });
-    }
-}
-
-/** Never-throws Deepgram key probe (availability only — value not retained). */
-async function safeDeepgramKey(plugin: AIOrganiserPlugin): Promise<boolean> {
-    try {
-        return !!(await getDeepgramApiKey(plugin));
-    } catch {
-        return false;
     }
 }
 

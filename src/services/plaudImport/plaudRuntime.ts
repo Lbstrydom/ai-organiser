@@ -26,6 +26,7 @@ import { normaliseAutoFetchMins } from '../../core/intervalOptions';
 import { createPlaudAudioPort } from './plaudAudioDownload';
 import { PLAUD_AUDIO_SUBFOLDER, PLAUD_SIDECAR_SUBFOLDER, normaliseImportAs } from './plaudTypes';
 import { createPlaudVaultPort } from './plaudWriter';
+import { ProcessingRuntime } from '../meetingPipeline/processingRuntime';
 
 export type Ownership = 'this' | 'other' | 'none';
 
@@ -42,12 +43,20 @@ export class PlaudRuntime {
     /** The scheduled "check for new recordings". Created for every runtime; it does nothing unless the setting is on. */
     readonly scheduler: PlaudCheckScheduler;
     private schedulerKey = '';
+    /** The meeting pipeline: idle unless automatic processing is on and consented. */
+    readonly processing: ProcessingRuntime;
 
     constructor(private readonly plugin: AIOrganiserPlugin) {
         this.store = new PlaudLedgerStore(plugin);
         this.cli = createPlaudCli(() => nodeCliDeps(), this.supervisor, {
             nodePath: () => plugin.settings.plaudNodePath,
             cliEntry: () => plugin.settings.plaudCliEntry,
+        });
+        this.processing = new ProcessingRuntime(plugin, {
+            plaudLedger: () => this.store.get(),
+            sidecarFolder: () => `${normalisePath(getTranscriptFullPath(plugin.settings))}/${PLAUD_SIDECAR_SUBFOLDER}`,
+            ownsImport: () => !this.stopped && plaudImportActive(plugin.settings) && this.ownership() === 'this',
+            emit: () => this.emit(),
         });
         this.service = new PlaudService(this.env());
         this.scheduler = new PlaudCheckScheduler({
@@ -121,6 +130,8 @@ export class PlaudRuntime {
                 if (pathExclusion(p, sweepPolicy(plugin))) return err('plaud-sidecar-kept-out');
                 return ok(undefined);
             },
+            processingReady: () => this.processing.enabled(),
+            hooks: () => (this.processingOn() ? this.processing.hooks() : null),
             hashText: (text) => sha256Hex(new TextEncoder().encode(text).buffer),
             now: () => Date.now(),
             importAs: () => normaliseImportAs(s().plaudImportAs),
@@ -164,6 +175,7 @@ export class PlaudRuntime {
         void this.ensureLoaded().then(async (r) => {
             if (!r.ok || this.ownership() !== 'this') return;
             await this.service.recover();
+            await this.processing.start();
             this.syncScheduler();
         });
     }
@@ -183,6 +195,7 @@ export class PlaudRuntime {
     stop(): void {
         this.stopped = true;
         this.scheduler.stop();
+        this.processing.stop();
         this.service.abort();
         this.supervisor.killAll();
     }

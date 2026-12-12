@@ -33,7 +33,27 @@ export async function checkPlaudRecordings(plugin: AIOrganiserPlugin): Promise<v
     new Notice(plural(plugin.t.meetingPipeline.statusNewRecordings, res.value), 6000);
 }
 
+/** Rewrite the summary and minutes blocks of the open meeting note from its transcript (reviewed; the person's Actions are kept). */
+export async function regenerateMeetingSummary(plugin: AIOrganiserPlugin): Promise<void> {
+    const file = plugin.app.workspace.getActiveFile();
+    const runtime = plugin.plaudImport;
+    if (!file || !runtime) { new Notice(plugin.t.meetingPipeline.regenerateNotMeeting, 6000); return; }
+    const res = await runtime.processing.regenerate(file.path);
+    if (!res.ok) { new Notice(formatGuidance(describeError(plugin.t, res.error)), 9000); return; }
+    new Notice(plural(plugin.t.meetingPipeline.regenerateDone, res.value.newActions), 8000);
+}
+
 export function registerPlaudImportCommands(plugin: AIOrganiserPlugin): void {
+    plugin.addCommand({
+        id: 'regenerate-meeting-summary',
+        name: actionName(plugin.t, 'regenerate-meeting-summary'),
+        icon: 'refresh-ccw',
+        checkCallback: (checking) => {
+            if (!plugin.app.workspace.getActiveFile()) return false;
+            if (!checking) void regenerateMeetingSummary(plugin);
+            return true;
+        },
+    });
     plugin.addCommand({
         id: 'check-plaud-recordings',
         name: actionName(plugin.t, 'check-plaud-recordings'),

@@ -1,0 +1,55 @@
+/**
+ * The effective recipients of a recording's audio and text: who a request would REALLY go to, resolved the way the request itself is
+ * resolved (so a key fallback to another provider shows as that provider). One function serves the consent window and the queue's
+ * check immediately before every dispatch; a difference from what the person approved pauses the queue.
+ *
+ * Descriptors are canonical and non-secret: provider, host, deployment. Never a key.
+ */
+import type AIOrganiserPlugin from '../../main';
+import { getAudioTranscriptionApiKey } from '../apiKeyHelpers';
+import { resolveDiarizationFor } from '../diarization/diarizationSelection';
+import { sameRecipient, type EgressKind, type MeetingConsent, type Recipient } from './meetingConsent';
+
+const FIXED_HOSTS: Record<string, string> = {
+    openai: 'api.openai.com',
+    groq: 'api.groq.com',
+    'openai-gpt-audio': 'api.openai.com',
+    deepgram: 'api.deepgram.com',
+};
+
+/** The host part of a URL, lower-case, or '' when it is not one (never throws). */
+export function hostOf(url: string | undefined): string {
+    if (!url) return '';
+    try { return new URL(url).host.toLowerCase(); } catch { return ''; }
+}
+
+export interface ResolvedEgress {
+    transcription: Recipient | null;
+    diarization: Recipient | null;
+    llm: Recipient;
+}
+
+/** The LLM recipient from settings alone (pure). */
+export function describeLlm(s: Pick<AIOrganiserPlugin['settings'], 'serviceType' | 'localEndpoint' | 'localModel' | 'localServiceType' | 'cloudEndpoint' | 'cloudModel' | 'cloudServiceType'>): Recipient {
+    if (s.serviceType === 'local') return { provider: `local:${s.localServiceType ?? 'openai_compatible'}`, host: hostOf(s.localEndpoint), deployment: s.localModel };
+    return { provider: s.cloudServiceType, host: hostOf(s.cloudEndpoint) || '', deployment: s.cloudModel };
+}
+
+export async function resolveMeetingEgress(plugin: AIOrganiserPlugin): Promise<ResolvedEgress> {
+    const stt = await getAudioTranscriptionApiKey(plugin);
+    const transcription: Recipient | null = stt
+        ? { provider: stt.provider, host: hostOf(stt.azureEndpoint) || FIXED_HOSTS[stt.provider] || '', deployment: '' }
+        : null;
+    const selection = await resolveDiarizationFor(plugin);
+    const diarization: Recipient | null = selection.kind === 'available'
+        ? { provider: selection.providerName, host: FIXED_HOSTS[selection.providerName] ?? '', deployment: '' }
+        : null;
+    return { transcription, diarization, llm: describeLlm(plugin.settings) };
+}
+
+/** The first recipient that differs from what was approved, or null when the request may go ahead. */
+export function egressMismatch(approved: MeetingConsent | null, kind: EgressKind, resolved: Recipient | null): EgressKind | null {
+    if (!approved) return kind;
+    const want = approved.recipients[kind];
+    return sameRecipient(want, resolved) ? null : kind;
+}

@@ -4745,6 +4745,28 @@ export interface Translations {
         interval720: string;
         interval1440: string;
         ribbonCheck: string;
+        autoProcessName: string;
+        autoProcessDesc: string;
+        consentTitle: string;
+        consentIntro: string;
+        consentTranscription: string;
+        consentDiarization: string;
+        consentLlm: string;
+        consentNoTranscription: string;
+        consentCheckNote: string;
+        consentAudioMode: string;
+        consentConfirm: string;
+        consentCancel: string;
+        consentStaleTitle: string;
+        consentStale: string;
+        consentStaleConfirm: string;
+        processingAutoOff: string;
+        processingKindMeeting: string;
+        processingKindVoice: string;
+        processingHandedOff: string;
+        regenerateDone: string;
+        regenerateNoTranscript: string;
+        regenerateNotMeeting: string;
     };
     handback: {
         title: string;
@@ -4986,7 +5008,7 @@ export interface Translations {
         failedHelp: Record<'stability' | 'read' | 'transcribe' | 'digitise' | 'classify' | 'write' | 'organise', string>;
         skippedTitle: string;
         skippedExcluded: string;
-        skipHelp: Record<'excluded' | 'too-large' | 'unsupported' | 'invalid-media' | 'already-swept' | 'already-captured' | 'older-than-setup' | 'nothing-to-process' | 'digitisation-off' | 'attachment-missing' | 'handback', string>;
+        skipHelp: Record<'excluded' | 'too-large' | 'unsupported' | 'invalid-media' | 'already-swept' | 'already-captured' | 'older-than-setup' | 'nothing-to-process' | 'digitisation-off' | 'attachment-missing' | 'handback' | 'meeting-pipeline', string>;
         skipRetry: string;
         skipRetryNotice: string;
         skipMore: string;

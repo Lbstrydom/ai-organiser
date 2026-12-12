@@ -1,0 +1,193 @@
+/**
+ * Stage 5 of the pipeline: from the transcript to the content the note is rendered from. Provider calls are ports, so the parsing,
+ * bounding, grounding and truncation handling are tested without a model.
+ *
+ * Schemas degrade, they do not hard-fail: unknown fields drop, over-long text truncates, malformed items are dropped and counted. A
+ * response that stopped on the length limit is NOT repaired: it is retried once with the input halved, then fails.
+ */
+import { Result, err, ok } from '../../core/result';
+import { tryExtractJson } from '../../utils/responseParser';
+import { GLANCE_BOUNDS, buildMeetingGlancePrompt } from '../prompts/meetingGlancePrompts';
+import { VOICE_BOUNDS, buildVoiceNotePrompt } from '../prompts/voiceNotePrompts';
+import type { Glance, KeyFact, MeetingAction, MeetingContent, VoiceContent } from './meetingNoteFormat';
+import { validDue } from './meetingNoteFormat';
+import { formatClock, linesToPrompt, parseClock, type TranscriptLine } from './transcriptFile';
+
+export interface LlmReply { text: string; truncated: boolean }
+
+export interface GenerateMeetingPorts {
+    /** One model call; `err` is a transport or provider failure */
+    callLlm(prompt: string, maxTokens: number, signal: AbortSignal): Promise<Result<LlmReply>>;
+    /** The minutes core over the whole transcript: JSON actions and the rendered minutes markdown */
+    minutes(lines: readonly TranscriptLine[], signal: AbortSignal): Promise<Result<{ actions: MeetingAction[]; markdown: string }>>;
+    /** The deterministic spoken-task cues over the transcript text, merged into a voice note's actions */
+    spokenTasks(text: string): string[];
+    language: string;
+    /** Characters of transcript one call may take (from the model's budget) */
+    inputBudgetChars: number;
+    log(message: string): void;
+}
+
+const cap = (s: unknown, n: number): string => (typeof s === 'string' ? s.replace(/\s+/g, ' ').trim().slice(0, n).trim() : '');
+const asList = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+const tokensFor = (chars: number): number => Math.ceil((chars / 3.5) * 1.25) + 64;
+
+/** Normalised wording for de-duplication. */
+export const normText = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+// ---- grounding -----------------------------------------------------------------------------------------------------------------
+
+const NUMBER = /\d[\d.,]*\s?(?:%|€|\$|£|k|m|bn)?/gi;
+
+/** The numbers of a text, digits only. */
+const numbersOf = (t: string): string[] => (t.match(NUMBER) ?? []).map((n) => n.replace(/[^\d]/g, '')).filter((n) => n !== '');
+
+/**
+ * A key fact is kept only if its time exists in the transcript and every number it quotes occurs in the transcript within 60 seconds of
+ * that time. The prompt forbids inventing numbers; this enforces it.
+ */
+export function groundKeyFact(f: KeyFact, lines: readonly TranscriptLine[]): boolean {
+    const at = parseClock(f.at);
+    if (at === null || lines.length === 0) return false;
+    if (!lines.some((l) => Math.abs(l.at - at) <= 60)) return false;
+    const near = lines.filter((l) => Math.abs(l.at - at) <= 60).map((l) => l.text).join(' ');
+    const heard = new Set(numbersOf(near));
+    return numbersOf(f.text).every((n) => heard.has(n));
+}
+
+// ---- parsing -------------------------------------------------------------------------------------------------------------------
+
+export function parseGlance(text: string, lines: readonly TranscriptLine[]): { glance: Glance; dropped: number } | null {
+    const raw = tryExtractJson(text);
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
+    const o = raw as Record<string, unknown>;
+    const b = GLANCE_BOUNDS;
+    let dropped = 0;
+    const facts: KeyFact[] = [];
+    for (const f of asList(o.key_facts).slice(0, b.keyFacts * 2)) {
+        const r = (typeof f === 'object' && f !== null ? f : {}) as Record<string, unknown>;
+        const t = cap(r.text, b.keyFactChars);
+        const at = typeof r.at === 'string' ? r.at.trim().replace(/^\[|\]$/g, '') : '';
+        const clock = parseClock(at);
+        const fact: KeyFact = { text: t, at: clock === null ? '' : formatClock(clock) };
+        if (t === '' || fact.at === '' || !groundKeyFact(fact, lines)) { dropped++; continue; }
+        if (facts.length < b.keyFacts) facts.push(fact);
+    }
+    const strings = (v: unknown, n: number, chars: number): string[] => asList(v).map((x) => cap(x, chars)).filter((x) => x !== '').slice(0, n);
+    return {
+        glance: {
+            ...(cap(o.purpose, b.purpose) ? { purpose: cap(o.purpose, b.purpose) } : {}),
+            ...(cap(o.core_issue, b.coreIssue) ? { coreIssue: cap(o.core_issue, b.coreIssue) } : {}),
+            keyFacts: facts,
+            options: strings(o.options, b.options, b.optionChars),
+            nextSteps: strings(o.next_steps, b.nextSteps, b.nextStepChars),
+        },
+        dropped,
+    };
+}
+
+export function parseVoice(text: string): { summary: string; ideas: string[]; actions: MeetingAction[] } | null {
+    const raw = tryExtractJson(text);
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
+    const o = raw as Record<string, unknown>;
+    const b = VOICE_BOUNDS;
+    const actions: MeetingAction[] = [];
+    for (const a of asList(o.actions)) {
+        const r = (typeof a === 'object' && a !== null ? a : {}) as Record<string, unknown>;
+        const t = cap(r.text, b.actionChars);
+        if (t === '') continue;
+        const clock = typeof r.at === 'string' ? parseClock(r.at.replace(/^\[|\]$/g, '')) : null;
+        const due = typeof r.due === 'string' ? validDue(r.due.trim()) : undefined;
+        actions.push({ text: t, owner: '', ...(due ? { due } : {}), ...(clock !== null ? { at: formatClock(clock) } : {}) });
+        if (actions.length >= b.actions) break;
+    }
+    return {
+        summary: cap(o.summary, b.summary),
+        ideas: asList(o.ideas).map((x) => cap(x, b.ideaChars)).filter((x) => x !== '').slice(0, b.ideas),
+        actions,
+    };
+}
+
+/** De-duplicate by wording, keeping the first (so a model action keeps its time and date over a bare spoken-task cue). */
+export function mergeActions(first: readonly MeetingAction[], second: readonly MeetingAction[]): MeetingAction[] {
+    const seen = new Set<string>();
+    const out: MeetingAction[] = [];
+    for (const a of [...first, ...second]) {
+        const k = normText(a.text);
+        if (k === '' || seen.has(k)) continue;
+        seen.add(k);
+        out.push(a);
+    }
+    return out;
+}
+
+// ---- one bounded call, with the halving retry --------------------------------------------------------------------------------
+
+/** Cut the transcript to its first `fraction` of lines (a second truncation halves again at the caller). */
+const take = (lines: readonly TranscriptLine[], fraction: number): TranscriptLine[] => lines.slice(0, Math.max(1, Math.floor(lines.length * fraction)));
+
+async function boundedCall<T>(
+    lines: readonly TranscriptLine[], p: GenerateMeetingPorts, signal: AbortSignal,
+    build: (transcript: string) => string, outChars: number, parse: (text: string) => T | null,
+): Promise<Result<T>> {
+    let use = lines;
+    for (let attempt = 0; attempt < 2; attempt++) {
+        let text = linesToPrompt(use);
+        if (text.length > p.inputBudgetChars) { use = take(use, p.inputBudgetChars / text.length); text = linesToPrompt(use); }
+        const reply = await p.callLlm(build(text), tokensFor(outChars), signal);
+        if (!reply.ok) return err(reply.error);
+        if (reply.value.truncated) { use = take(use, 0.5); p.log('truncated, retrying with half the transcript'); continue; }
+        const parsed = parse(reply.value.text);
+        return parsed ? ok(parsed) : err('plaud-process-generate-failed');
+    }
+    return err('plaud-process-generate-truncated');
+}
+
+// ---- the two generators ---------------------------------------------------------------------------------------------------------
+
+export async function generateMeetingContent(lines: readonly TranscriptLine[], p: GenerateMeetingPorts, signal: AbortSignal): Promise<Result<MeetingContent>> {
+    const minutes = await p.minutes(lines, signal);
+    if (!minutes.ok) return err(minutes.error);
+    const b = GLANCE_BOUNDS;
+    const outChars = b.purpose + b.coreIssue + b.keyFacts * b.keyFactChars + b.options * b.optionChars + b.nextSteps * b.nextStepChars;
+    const glance = await boundedCall(lines, p, signal, (t) => buildMeetingGlancePrompt(t, p.language), outChars, (text) => parseGlance(text, lines));
+    if (!glance.ok) return err(glance.error);
+    if (glance.value.dropped > 0) p.log(`${glance.value.dropped} key fact(s) dropped: not grounded in the transcript`);
+    return ok({ kind: 'meeting', glance: glance.value.glance, actions: minutes.value.actions, minutes: minutes.value.markdown });
+}
+
+/** Lines split into parts that each fit one call (a part is never empty). */
+export function partition(lines: readonly TranscriptLine[], budgetChars: number): TranscriptLine[][] {
+    const parts: TranscriptLine[][] = [];
+    let cur: TranscriptLine[] = [];
+    let size = 0;
+    for (const l of lines) {
+        const n = l.text.length + 24;
+        if (cur.length > 0 && size + n > budgetChars) { parts.push(cur); cur = []; size = 0; }
+        cur.push(l);
+        size += n;
+    }
+    if (cur.length > 0) parts.push(cur);
+    return parts;
+}
+
+export async function generateVoiceContent(lines: readonly TranscriptLine[], p: GenerateMeetingPorts, signal: AbortSignal): Promise<Result<VoiceContent>> {
+    const b = VOICE_BOUNDS;
+    const outChars = b.summary + b.ideas * b.ideaChars + b.actions * b.actionChars;
+    // A note larger than one call is partitioned; each part is extracted under the same bounds and the results merged deterministically.
+    const results: NonNullable<ReturnType<typeof parseVoice>>[] = [];
+    for (const part of partition(lines, p.inputBudgetChars)) {
+        const one = await boundedCall(part, p, signal, (t) => buildVoiceNotePrompt(t, p.language), outChars, parseVoice);
+        if (!one.ok) return err(one.error);
+        results.push(one.value);
+    }
+    if (results.length === 0) return err('plaud-process-generate-failed');
+    const summary = results.map((r) => r.summary).filter((x) => x !== '').join(' ').slice(0, b.summary).trim();
+    const ideas: string[] = [];
+    const seenIdeas = new Set<string>();
+    for (const i of results.flatMap((r) => r.ideas)) { const k = normText(i); if (k !== '' && !seenIdeas.has(k)) { seenIdeas.add(k); ideas.push(i); } }
+    const modelActions = results.reduce<MeetingAction[]>((acc, r) => mergeActions(acc, r.actions), []);
+    // What the deterministic cues find is added, so nothing the old path would have found is lost.
+    const cues: MeetingAction[] = p.spokenTasks(lines.map((l) => l.text).join('\n')).map((text) => ({ text: cap(text, b.actionChars), owner: '' }));
+    return ok({ kind: 'voice', summary, ideas: ideas.slice(0, b.ideas), actions: mergeActions(modelActions, cues).slice(0, b.actions) });
+}

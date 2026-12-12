@@ -7,6 +7,7 @@ import { isInsideOrEqual, isProtectedPath, normalisePath } from '../../core/prot
 import { checkImportFolder } from '../../services/plaudImport/plaudGate';
 import { PLAUD_MAX_DAYS, PLAUD_MIN_DAYS, normaliseImportAs } from '../../services/plaudImport/plaudTypes';
 import { importPlaudMeetings } from '../../commands/plaudImportCommands';
+import { PlaudAutoProcessConsentModal } from '../modals/PlaudAutoProcessConsentModal';
 import { AUTO_FETCH_INTERVAL_MINS, normaliseAutoFetchMins } from '../../core/intervalOptions';
 
 /** Import Plaud meetings: the vault folder, how far back to look the first time, where the command-line tool is, and a read-only check. */
@@ -70,6 +71,24 @@ export class PlaudImportSettingsSection extends BaseSettingSection {
                 s.plaudAutoCheck = value;
                 await this.plugin.saveSettings();
             }));
+        let processToggle: { setValue(v: boolean): unknown } | null = null;
+        new Setting(el)
+            .setName(mp.autoProcessName)
+            .setDesc(mp.autoProcessDesc)
+            .addToggle((tg) => {
+                processToggle = tg;
+                tg.setValue(s.plaudAutoProcess).onChange(async (value) => {
+                    if (!value) {
+                        // Turning it off pauses the pipeline: entries keep their stage and their notes stay owned.
+                        s.plaudAutoProcess = false;
+                        await this.plugin.saveSettings();
+                        return;
+                    }
+                    // Turning it on is the consent: nothing changes until the person confirms the recipients.
+                    tg.setValue(false);
+                    new PlaudAutoProcessConsentModal(this.plugin.app, this.plugin, false, (confirmed) => { processToggle?.setValue(confirmed); }).open();
+                });
+            });
         const intervalLabels: Record<number, string> = { 30: mp.interval30, 60: mp.interval60, 120: mp.interval120, 360: mp.interval360, 720: mp.interval720, 1440: mp.interval1440 };
         new Setting(el)
             .setName(mp.autoCheckIntervalName)

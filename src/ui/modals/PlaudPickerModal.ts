@@ -12,6 +12,7 @@ import { guessRecordingKind, type ImportKind, type PlaudRecording, type Recordin
 import type { PendingImport, PendingLink } from '../../services/plaudImport/plaudLedger';
 import { listen } from '../utils/domUtils';
 import { PlaudLinkChooserModal } from './PlaudLinkChooserModal';
+import { PlaudAutoProcessConsentModal } from './PlaudAutoProcessConsentModal';
 
 const PAGE = 100;
 
@@ -147,6 +148,7 @@ export class PlaudPickerModal extends Modal {
             }
         }
 
+        this.drawProcessing(el);
         this.drawHandled(el, list.handled);
 
         const ticked = this.rows.filter((r) => this.selectable(r));
@@ -207,6 +209,45 @@ export class PlaudPickerModal extends Modal {
         select.value = row.kind.kind;
         select.disabled = this.busy;
         this.cleanups.push(listen(select, 'change', () => { row.kind = { kind: select.value as RecordingKind, source: 'chosen' }; }));
+    }
+
+    /** Recordings the pipeline owns and has not finished: where each is, what failed, and the two things the person can do about it. */
+    private drawProcessing(el: HTMLElement): void {
+        const proc = this.runtime.processing;
+        const entries = proc.entries().filter((e) => e.stage !== 'written' && e.stage !== 'released').sort((a, b) => b.at.localeCompare(a.at));
+        if (entries.length === 0) return;
+        const mp = this.plugin.t.meetingPipeline;
+        const stageLabel: Record<string, string> = {
+            importing: mp.processingStageImporting, queued: mp.processingStageQueued, transcribing: mp.processingStageTranscribing, transcribed: mp.processingStageTranscribed,
+            generating: mp.processingStageGenerating, generated: mp.processingStageGenerated, writing: mp.processingStageWriting, 'kept-out': mp.processingStageKeptOut,
+        };
+        el.createEl('h4', { text: mp.processingHeading.replace('{count}', String(entries.length)) });
+        if (!proc.enabled()) el.createEl('p', { cls: 'ai-organiser-plaud-warning', text: mp.processingAutoOff });
+        if (proc.pausedCode) {
+            el.createEl('p', { cls: 'ai-organiser-plaud-warning', text: formatGuidance(describeError(this.plugin.t, proc.pausedCode)) });
+            this.button(el, mp.consentStaleConfirm, () => { new PlaudAutoProcessConsentModal(this.app, this.plugin, true, () => this.render()).open(); }, 'confirm-again');
+        }
+        const ul = el.createEl('ul', { cls: 'ai-organiser-plaud-list' });
+        for (const e of entries) {
+            const li = ul.createEl('li', { cls: 'ai-organiser-plaud-row' });
+            const text = li.createDiv({ cls: 'ai-organiser-plaud-text' });
+            text.createEl('span', { text: e.notePath.slice(e.notePath.lastIndexOf('/') + 1).replace(/\.md$/i, '') });
+            const line = text.createDiv({ cls: 'setting-item-description' });
+            line.setText(e.stage === 'failed'
+                ? mp.processingStageFailed.replace('{stage}', stageLabel[e.failedStage ?? 'queued'] ?? '')
+                : stageLabel[e.stage] ?? e.stage);
+            if (e.stage === 'failed' && e.code) text.createDiv({ cls: 'ai-organiser-plaud-error', text: formatGuidance(describeError(this.plugin.t, e.code)) });
+            const actions = li.createDiv({ cls: 'ai-organiser-plaud-row-actions' });
+            if (e.stage === 'failed') {
+                const retry = this.button(actions, mp.processingRetry, () => { void proc.retry(e.plaudId).then(() => this.render()); }, 'retry', false, e.plaudId);
+                if (!proc.enabled()) { retry.setDisabled(true); retry.buttonEl.setAttribute('title', mp.processingRetryNeedsOn); }
+            }
+            if (e.stage === 'failed' || e.stage === 'kept-out') {
+                this.button(actions, mp.processingHandOff, () => { void proc.handToCaptureInbox(e.plaudId).then((r) => { if (!r.ok) new Notice(formatGuidance(describeError(this.plugin.t, r.error)), 8000); this.render(); }); }, 'hand-off', false, e.plaudId);
+            }
+            const link = actions.createEl('a', { text: mp.processingOpenNote, attr: { href: '#' } });
+            this.cleanups.push(listen(link, 'click', (ev) => { ev.preventDefault(); void this.app.workspace.openLinkText(e.notePath, '', false); }));
+        }
     }
 
     /** What already happened to a recording the CLI still lists: shown greyed, with no checkbox, so the list explains itself. */
