@@ -12,6 +12,10 @@ import { Result, ok, err } from '../../core/result';
 export const CONNECTOR_DOCS = {
     claudeDesktopLocalServers: 'https://modelcontextprotocol.io/docs/develop/connect-local-servers',
     claudeDesktopExtensions: 'https://support.claude.com/en/articles/10949351-getting-started-with-local-mcp-servers-on-claude-desktop',
+    claudeCoworkSurfaces: 'https://claude.com/docs/cowork/surfaces',
+    claudeScheduledTasks: 'https://claude.com/docs/cowork/scheduled-tasks',
+    claudeMemory: 'https://support.claude.com/en/articles/11817273',
+    claudeSkills: 'https://claude.com/docs/skills/how-to',
     claudeCodeMemory: 'https://code.claude.com/docs/en/memory',
     codexMcp: 'https://developers.openai.com/codex/mcp',
     codexAgentsMd: 'https://developers.openai.com/codex/guides/agents-md',
@@ -98,17 +102,27 @@ export function checkInstructionSize(text: string): InstructionSizeCheck {
 
 // ─── The enforcement table ──────────────────────────────────────────────────
 
-export type ConnectorRoute = 'claude-desktop-filesystem' | 'codex-agents-md' | 'read-only-connector' | 'command-line-agent' | 'chat-project';
+export type ConnectorRoute = 'claude-desktop-filesystem' | 'claude-connected-folder' | 'codex-agents-md' | 'read-only-connector' | 'command-line-agent' | 'chat-project';
 
 /**
  * Which statements each route's screen makes. The wording lives in the translations; this table
  * fixes what is claimed, so a test can assert that no route claims enforcement it does not give and
  * that the read-only connector is the only route that claims any.
  */
-export const ROUTE_CLAIMS: Record<ConnectorRoute, { enforcesScope: boolean; canChangeFiles: boolean; sendsNamesToProvider: boolean }> = {
-    'claude-desktop-filesystem': { enforcesScope: false, canChangeFiles: true, sendsNamesToProvider: true },
-    'codex-agents-md': { enforcesScope: false, canChangeFiles: true, sendsNamesToProvider: true },
-    'read-only-connector': { enforcesScope: true, canChangeFiles: false, sendsNamesToProvider: true },
-    'command-line-agent': { enforcesScope: false, canChangeFiles: true, sendsNamesToProvider: true },
-    'chat-project': { enforcesScope: true, canChangeFiles: false, sendsNamesToProvider: true },
+export interface RouteClaim {
+    enforcesScope: boolean;
+    canChangeFiles: boolean;
+    sendsNamesToProvider: boolean;
+    /** Whether work started by the AI app can read or change files with no question to the person (a cloud scheduled task in a connected folder) */
+    actsWithoutAsking: boolean;
+}
+
+export const ROUTE_CLAIMS: Record<ConnectorRoute, RouteClaim> = {
+    'claude-desktop-filesystem': { enforcesScope: false, canChangeFiles: true, sendsNamesToProvider: true, actsWithoutAsking: false },
+    // Connecting the whole vault as a folder of Claude: unscoped read and write, protected folders included.
+    'claude-connected-folder': { enforcesScope: false, canChangeFiles: true, sendsNamesToProvider: true, actsWithoutAsking: true },
+    'codex-agents-md': { enforcesScope: false, canChangeFiles: true, sendsNamesToProvider: true, actsWithoutAsking: false },
+    'read-only-connector': { enforcesScope: true, canChangeFiles: false, sendsNamesToProvider: true, actsWithoutAsking: false },
+    'command-line-agent': { enforcesScope: false, canChangeFiles: true, sendsNamesToProvider: true, actsWithoutAsking: false },
+    'chat-project': { enforcesScope: true, canChangeFiles: false, sendsNamesToProvider: true, actsWithoutAsking: false },
 };

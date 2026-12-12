@@ -147,4 +147,14 @@ describe('vault-handback skill: every example passes the sweep guard and never e
   it('the skill names each forbidden key, so the rule is stated where the model reads it', () => {
     for (const key of ['aio-id', 'aio-role', 'capture-id', 'capture-status', '`aio:`', '0 Inbox/From Claude/']) expect(skill).toContain(key);
   });
+
+  it('delivers by the connector first and the in-vault drop folder only when the user connected it', () => {
+    const deliver = skill.slice(skill.indexOf('## Deliver it'));
+    const order = ['1. **The vault connector', '2. **The Google Drive folder', '3. **A folder the user connected', '4. **Otherwise**'].map((h) => deliver.indexOf(h));
+    expect(order.every((i) => i >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(deliver).toContain('skips the plugin');
+    expect(skill).toContain('## Where things go');
+    expect(skill).toContain("project's memory");
+  });
 });

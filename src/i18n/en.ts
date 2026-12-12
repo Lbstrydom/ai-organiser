@@ -4762,6 +4762,13 @@ export const en: Translations = {
         testPassed: "The connector starts and answers. It shows {count} item[s] at the top level.",
         roStop: "To stop access, turn off Connect an AI app in the plugin features, then remove the connector in your AI app. Turning off or uninstalling the whole plugin does not remove it.",
         preferReadOnly: "A read-only connector that respects your excluded folders is in the first tab.",
+        connectedFolderTitle: "Connecting your whole vault as a folder",
+        connectedFolderBody: "If you connect your vault folder to Claude as a folder (in Cowork, or with the filesystem server below), Claude can read and change every file in it, including your excluded and protected folders. The plugin cannot limit it. A scheduled task that runs in the cloud can read, change and run commands in its folders without asking you each time; only deleting files still needs your approval. Claude on the web or your phone reaches a connected folder through the open Claude Desktop app on this computer.",
+        connectedFolderAdvice: "To let Claude read your notes, use the read-only connector in the first tab: it serves only the notes you included. To let Claude send something back, use Import from Claude, so every note is reviewed in Obsidian before it changes anything.",
+        readOnlyInsteadOfFolder: "Use this instead of connecting your whole vault folder: Claude can read only the notes you included, and it cannot write.",
+        readOnlyReachesPhone: "Claude on the web and your phone can use this connector through the open Claude Desktop app on this computer. It stops working when that app is closed.",
+        docCoworkSurfaces: "Claude Cowork: what needs Claude Desktop open",
+        docScheduledTasks: "Claude Cowork: scheduled tasks",
     },
     vaultUpkeep: {
         sectionTitle: "Vault upkeep",

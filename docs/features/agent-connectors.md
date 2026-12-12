@@ -2,12 +2,13 @@
 
 Help for connecting an AI app to the vault, an honest statement of what each route does and does not enforce, and a vault map to upload to a chat project. Default off (`agent-connectors`, stage Find, requires `agent-index`) and byte-identical when off: no command, no section, no file. Setting: `agentConnectorFolder` (where generated files go; empty until the person chooses, never assumed).
 
-**Principle**: the plugin never edits another application's configuration. The guide shows text to copy and where the file is. Every vendor fact in the guide was read from the vendor's own documentation on 2026-10-22; the screens link the current documentation instead of copying more than that.
+**Principle**: the plugin never edits another application's configuration. The guide shows text to copy and where the file is. Every vendor fact in the guide was read from the vendor's own documentation and re-checked on 2026-12-12; the screens link the current documentation instead of copying more than that.
 
 ## Routes and what each enforces
 
 | Route | Enforced | Only advised | Not controlled |
 |---|---|---|---|
+| Whole vault connected to Claude as a folder (Cowork, or the filesystem server below) | nothing | nothing: once a scheduled task runs in the cloud it can read, change and run commands in its folders without approval (deleting files still asks) | every file in the vault, including excluded and protected folders; web and phone sessions reach the folder through the open Claude Desktop app |
 | Claude Desktop with the official filesystem server | nothing | Claude Desktop asks before each action | the server can read, change and delete any file in the vault, including excluded and protected folders |
 | Read-only connector (Cluster H) | only notes inside the index scope can be read; excluded, protected and hidden folders cannot be listed, searched or read; it never writes, runs programs or uses the network | the AGENTS.md text | other file or terminal access the same app has; a local program racing the filesystem during one request; turning off or uninstalling the plugin does not remove the connector from the AI app |
 | Codex (AGENTS.md) | nothing | the AGENTS.md text | whatever Codex's sandbox allows in the opened folder |
@@ -16,13 +17,26 @@ Help for connecting an AI app to the vault, an honest statement of what each rou
 
 `ROUTE_CLAIMS` (`connectorGuides.ts`) fixes what each route claims, so no route can claim enforcement it does not give.
 
-## Verified vendor facts used (2026-10-22)
+## Verified vendor facts used (re-checked 2026-12-12)
 
-- **Claude Desktop**: config at `~/Library/Application Support/Claude/claude_desktop_config.json` (macOS) and `%APPDATA%\Claude\claude_desktop_config.json` (Windows); no Linux path is documented, so none is shown. Entries go under `mcpServers`; paths absolute; full quit and restart. The official filesystem server needs Node.js and can create, move and rename files.
-- **Claude Desktop extensions**: a `.mcpb` ZIP with `manifest.json` (spec 0.3); Claude Desktop includes Node.js, so node extensions need no separate install; `user_config` supports a `directory` picker.
-- **Codex**: the desktop app, CLI and IDE extension share `~/.codex/config.toml`; stdio servers are `[mcp_servers.<name>]` tables. The CLI reads `AGENTS.md` (32 KiB default budget); the docs do not say whether the app or the extension do.
-- **Gemini CLI**: reads `GEMINI.md`; set `context.fileName` in `settings.json` to read `AGENTS.md` too. A notice on the documentation says the tool is being replaced for some users, so the screen says it may differ.
-- **Claude Code**: reads `AGENTS.md` itself only when there is no `CLAUDE.md`; otherwise import it with `@AGENTS.md`.
+Sources: claude.com/docs (cowork surfaces, scheduled tasks, connectors, skills), support.claude.com articles 15520349, 15811196, 11817273, 10166901, 11725091, modelcontextprotocol.io, the MCPB repository and developers.openai.com. Support pages show only "updated this week", so no page dates are recorded. The full sheet with one URL per fact is kept with the plan notes.
+
+- **Whole vault as a folder**: a Claude session on the web or a phone reaches a linked computer's connected folders, local MCP servers and desktop extensions **through the open Claude Desktop app**. Nothing in the plugin limits what a connected folder exposes. Two older vendor pages still say desktop extensions are not available on web or mobile (support 11725091) and that a plugin's local server loads only for Cowork on the computer; the guide says "through the open desktop app" and links the surfaces page.
+- **Scheduled tasks**: connectors, skills and plugins are available; a task moved to the cloud runs with the computer off and cannot use local folders or local MCP servers; in the cloud a run can read, change and run commands in its folders without approval, but deleting still needs a person. Created from chat or *Scheduled > New task > Set up manually*; the schedule is a preset (hourly, daily, weekly, weekdays, manual) or plain language, not cron. Inside a Claude project a task reads and updates that project's memory.
+- **Memory**: each Claude project keeps its own memory as notes the person can view, edit and delete (*Settings > Your Claude > Claude's memory*). The brief's "Projects (beta) `MEMORY.md`" was **not found** in any vendor source (`MEMORY.md` is a Claude Code concept); no document here claims it.
+- **Google Drive connector**: searches, reads, creates files and folders, and can share, move and trash the files it created. It cannot edit an existing Doc, Sheet or Slides file; the Docs, Sheets and Slides connectors do that. There is no Google Tasks connector (tasks go through this plugin's own Google script).
+- **Claude Desktop**: config at `~/Library/Application Support/Claude/claude_desktop_config.json` (macOS) and `%APPDATA%\Claude\claude_desktop_config.json` (Windows). Extensions are `.mcpb` (manifest spec 0.3, last updated 2025-12-02, `user_config` type `directory`); Node.js ships with Claude Desktop on macOS and Windows. The extension directory no longer accepts `.mcpb` submissions; a local server is distributed in a plugin instead. Skills are managed under *Customize* (the code-execution toggle is still required) and upload as a ZIP with the skill folder at its top level.
+- **MCP**: the current revision is 2026-07-28. Elicitation there is a multi-round-trip result (`resultType: "input_required"`, `inputRequests`, the client retries with `inputResponses`), not a server-initiated request; the old pattern is no longer supported. Claude documents elicitation for remote servers on 2026-07-28 only; **no vendor page states that it works for a local stdio server or desktop extension** (not found). MCP Apps (`_meta.ui.resourceUri`, `ui://`) is Stable and renders in Desktop, web and iOS; a local stdio server renders only basic apps. Skills over MCP is the Beta extension `io.modelcontextprotocol/skills`; no Claude document says any surface consumes it. MCP tasks are the `io.modelcontextprotocol/tasks` extension (remote connectors only in Claude's cloud). Local tool calls may run up to 3 minutes (Cowork changelog 2026-11-24).
+- **Plugins**: `.claude-plugin/plugin.json`, `skills/<name>/SKILL.md`, `commands/`, `agents/`, `hooks/hooks.json`, `.mcp.json`; installed from *Customize > Plugins* (add a marketplace from GitHub, or upload a `.zip` / `.plugin`); a top-level `bin/` makes claude.ai and Cowork refuse the plugin. Dispatch was retired on 2026-12-11.
+- **Codex**: the desktop app, CLI and IDE extension share `~/.codex/config.toml`; stdio servers are `[mcp_servers.<name>]` tables with `enabled_tools`. The CLI reads `AGENTS.md` up to 32 KiB (`project_doc_max_bytes`); the docs do not say whether the app or the extension do. The Codex MCP page moved (it redirects to learn.chatgpt.com).
+- **Gemini CLI**: reads `GEMINI.md`; set `context.fileName` in `settings.json` to read `AGENTS.md` too. A notice on its documentation says the tool is being replaced for some users, so the screen says it may differ. Not re-checked on 2026-12-12.
+- **Claude Code**: reads `AGENTS.md` itself only when there is no `CLAUDE.md`; otherwise import it with `@AGENTS.md`. Not re-checked on 2026-12-12.
+
+## Evaluated, not built (2026-12-12)
+
+- **An MCP Apps hand-back page** (approve hand-back items from the phone): a local stdio server renders only basic apps, and an approval would either apply items outside the Obsidian review or only pre-tick them. Re-check when local servers can serve app tools.
+- **Skills over MCP** (the connector serving its own skills): Beta, and no Claude surface is documented as consuming it. The skills ship as files (and in the plugin package). Re-check at GA.
+- **Legacy-era elicitation** (server-initiated `elicitation/create`): Claude advises not relying on forms on 2025-11-25 or earlier.
 
 ## Pieces (Cluster G)
 

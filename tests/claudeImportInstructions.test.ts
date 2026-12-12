@@ -49,6 +49,7 @@ describe('import from Claude on: one added line, inside the handoff section', ()
         expect(added[0]).toContain(`"${FOLDER}"`);
         expect(added[0]).toContain('"Pkm - YYYY-MM-DD - <short title>.md"');
         expect(added[0]).toContain('Never edit or replace a file that is already there.');
+        expect(added[0]).toContain('project memory');
         expect(on[on.indexOf(added[0]) + 1]).toBe('</handoff>');
         expect(on.filter((l) => l !== added[0])).toEqual(off);
     });
