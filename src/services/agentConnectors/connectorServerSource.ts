@@ -694,7 +694,8 @@ async function cleanupStaging(folder, deadline) {
       const file = path.join(folder, entry.name);
       let st;
       try { st = await fsp.lstat(file); } catch (e) { continue; }
-      if (!st.isFile() || st.nlink !== 1 || Date.now() - st.mtimeMs < LIMITS.stagingStaleMs) continue;
+      // nlink 2 is an interrupted publish: the name is linked to a published file, and dropping the staging name keeps the data.
+      if (!st.isFile() || st.nlink > 2 || Date.now() - st.mtimeMs < LIMITS.stagingStaleMs) continue;
       if (await removeOwnStaging(file)) removed++;
     }
   } finally {

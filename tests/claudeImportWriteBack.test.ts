@@ -142,7 +142,9 @@ describe('on, with a question (modern protocol only)', () => {
 		const c = open();
 		const first = await c.callWith('save_note', args, {}, CAPS);
 		const ask = first.result as { resultType: string; requestState: string; inputRequests: Record<string, unknown> };
-		expect(ask.resultType).toBe('input_required');
+		const none = (await modern.callWith('get_workspace_pack', { id: ID }, {}, CAPS)).result as { resultType?: string; isError?: boolean };
+		expect(none.resultType).toBe('complete');
+		expect(none.isError).toBe(true);
 		expect(Object.keys(ask.inputRequests)).toEqual(['confirm']);
 		expect(files()).toEqual([]);
 		const accept = { confirm: { action: 'accept', content: { confirm: true } } };
@@ -303,5 +305,43 @@ describe('the writer under a race', () => {
 		fs.rmSync(decoy, { recursive: true, force: true });
 		fs.rmSync(`${decoy}-moved`, { recursive: true, force: true });
 		fs.rmSync(elsewhere, { recursive: true, force: true });
+	});
+});
+
+describe('stale staging after an interrupted publish', () => {
+	it('removes an old staging name that is still linked to a published file, and keeps the published file', async () => {
+		const staging = path.join(mailbox, '.aio-staging-aaaaaaaaaaaaaaaaaaaaaaaa.md');
+		const published = path.join(mailbox, 'Kept - bbbbbbbbbbbb.md');
+		fs.writeFileSync(staging, 'data');
+		fs.linkSync(staging, published);
+		const old = new Date(Date.now() - 48 * 3600 * 1000);
+		fs.utimesSync(staging, old, old);
+		await server.cleanupStaging(mailbox, Date.now() + 5000);
+		expect(fs.existsSync(staging)).toBe(false);
+		expect(fs.readFileSync(published, 'utf8')).toBe('data');
+		fs.rmSync(published);
+	});
+});
+
+describe('asking before a pack, and an older connector', () => {
+	const ID = '11111111-1111-4111-8111-111111111111';
+	const policy = { folder: 'Packs', revision: 'p' };
+	it('lists the pack tool under confirmedPacks, asks nothing about a pack that does not exist, and refuses a legacy client', async () => {
+		vault.writeScope({ shareFolders: ['Notes'], requireOptIn: true, confirmedPacks: policy });
+		const modern = open();
+		await modern.initialize();
+				expect(ask.resultType).toBe('input_required');
+		const legacy = open();
+		await legacy.initialize();
+		expect((await legacy.call('get_workspace_pack', { id: ID })).isError).toBe(true);
+	});
+	it('the pinned v1 server (before this change) serves no pack when the policy is under confirmedPacks', async () => {
+		vault.writeScope({ shareFolders: ['Notes'], requireOptIn: true, confirmedPacks: policy });
+		const old = new ServerClient(path.join(process.cwd(), 'tests', 'fixtures', 'connector-server-v1.cjs'), vault.root);
+		clients.push(old);
+		await old.initialize();
+		const names = ((await old.request('tools/list')).result as { tools: Array<{ name: string }> }).tools.map((x) => x.name);
+		expect(names).not.toContain('get_workspace_pack');
+		expect((await old.call('get_workspace_pack', { id: ID })).isError).toBe(true);
 	});
 });
