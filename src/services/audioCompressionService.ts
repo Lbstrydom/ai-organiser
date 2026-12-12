@@ -77,7 +77,7 @@ export type ProgressCallback = (progress: CompressionProgress) => void;
  * Find FFmpeg binary path
  * Checks common installation locations
  */
-function findFFmpegPath(): string | null {
+export function findFFmpegPath(): string | null {
     // Check if ffmpeg is in PATH
     const ffmpegCmd = Platform.isWin ? 'ffmpeg.exe' : 'ffmpeg';
 
@@ -108,6 +108,19 @@ function findFFmpegPath(): string | null {
 
     // Return just the command name - will rely on PATH
     return ffmpegCmd;
+}
+
+/**
+ * Find the FFprobe binary: the one next to FFmpeg, else the one on PATH. The name is swapped in the FILE NAME only: replacing the first
+ * "ffmpeg" in the whole path turns `C:\ffmpeg\bin\ffmpeg.exe` into `C:\ffprobe\bin\ffmpeg.exe`, which is not a program.
+ */
+export function findFFprobePath(): string {
+    const ffmpegPath = findFFmpegPath();
+    const probeCmd = Platform.isWin ? 'ffprobe.exe' : 'ffprobe';
+    if (!ffmpegPath || ffmpegPath === 'ffmpeg' || ffmpegPath === 'ffmpeg.exe') return probeCmd;
+    const sibling = path.join(path.dirname(ffmpegPath), path.basename(ffmpegPath).replace(/^ffmpeg/i, 'ffprobe'));
+    // Only the sibling that exists: otherwise FFprobe installed separately on PATH is still found.
+    return fs.existsSync(sibling) ? sibling : probeCmd;
 }
 
 /**
@@ -154,9 +167,9 @@ function calculateBitrate(durationSeconds: number, targetSizeBytes: number): num
 /**
  * Get audio duration using FFprobe
  */
-async function getAudioDuration(inputPath: string): Promise<number> {
+export async function getAudioDuration(inputPath: string): Promise<number> {
     return new Promise((resolve, reject) => {
-        const ffprobePath = findFFmpegPath()?.replace('ffmpeg', 'ffprobe') || 'ffprobe';
+        const ffprobePath = findFFprobePath();
 
         const proc = spawn(ffprobePath, [
             '-v', 'error',
@@ -935,7 +948,7 @@ export function cleanupOrphanedChunks(): { cleaned: number; errors: number } {
 
         for (const entry of entries) {
             // Look for our temp directories
-            if (entry.isDirectory() && entry.name.startsWith('obsidian-audio-chunk-')) {
+            if (entry.isDirectory() && (entry.name.startsWith('obsidian-audio-chunk-') || entry.name.startsWith('obsidian-audio-split-'))) {
                 const dirPath = path.join(tempDir, entry.name);
 
                 try {

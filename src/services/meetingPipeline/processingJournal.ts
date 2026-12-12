@@ -18,6 +18,32 @@ export const TERMINAL_STAGES: readonly Stage[] = ['written', 'kept-out', 'releas
 /** The stage a retry resumes from, by the stage that failed. */
 export const MAX_AUTO_ATTEMPTS = 3;
 
+/** The request a split was planned with. It is the only source for the part requests: current settings never leak into a running split. */
+export interface SplitSnapshot {
+    /** The consent recipient the parts go to (provider, host, model pin or ''). Checked against the stored consent before every run. */
+    recipient: { provider: string; host: string; deployment: string };
+    model: 'default' | 'mai-transcribe';
+    locale: string | null;
+    maxSpeakers: number | null;
+    timestamps: 'segment' | 'word';
+    /** sha256 of the phrase list held in the split-artifact store, or null when there are none. */
+    phrasesSha256: string | null;
+}
+
+/** A long recording being transcribed in parts. Present only while the job runs; removed when the transcript is committed. */
+export interface SplitRecord {
+    v: 1;
+    opId: string;
+    audioSha256: string;
+    durationSec: number;
+    partCount: number;
+    partSec: number;
+    overlapSec: number;
+    snapshot: SplitSnapshot;
+    /** Finished parts by index: the hash of the stored result and the model that answered. */
+    done: Record<string, { sha256: string; model: 'default' | 'mai-transcribe' }>;
+}
+
 export interface JournalEntry {
     plaudId: string;
     meetingId: string;
@@ -41,6 +67,8 @@ export interface JournalEntry {
     contentSha256?: string;
     /** The write in flight; the note carries it in its marker once written */
     writeId?: string;
+    /** A long recording transcribed in parts (see `SplitRecord`) */
+    split?: SplitRecord;
 }
 
 export interface ProcessingJournal {
@@ -54,6 +82,40 @@ export const cloneJournal = (j: ProcessingJournal): ProcessingJournal => JSON.pa
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const str = (v: unknown): v is string => typeof v === 'string' && v !== '';
 const optStr = (v: unknown): boolean => v === undefined || typeof v === 'string';
+
+const MODELS: readonly unknown[] = ['default', 'mai-transcribe'];
+const finiteNum = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
+
+/** Strict: anything that is not exactly a split record is unreadable (the whole journal is then `corrupt`, never repaired). */
+export function decodeSplit(raw: unknown): SplitRecord | null {
+    if (!isObj(raw) || raw.v !== 1 || !str(raw.opId) || !str(raw.audioSha256)) return null;
+    if (!finiteNum(raw.durationSec, 0, 1e7) || !finiteNum(raw.partCount, 1, 1000) || !Number.isInteger(raw.partCount)) return null;
+    if (!finiteNum(raw.partSec, 1, 1e7) || !finiteNum(raw.overlapSec, 0, 1e5)) return null;
+    const s = raw.snapshot;
+    if (!isObj(s) || !isObj(s.recipient) || typeof s.recipient.provider !== 'string' || typeof s.recipient.host !== 'string' || typeof s.recipient.deployment !== 'string') return null;
+    if (!MODELS.includes(s.model) || (s.timestamps !== 'segment' && s.timestamps !== 'word')) return null;
+    if (s.locale !== null && typeof s.locale !== 'string') return null;
+    if (s.maxSpeakers !== null && !finiteNum(s.maxSpeakers, 0, 100)) return null;
+    if (s.phrasesSha256 !== null && !str(s.phrasesSha256)) return null;
+    // The numbers must describe a plan that covers the recording, or a resume would stitch a hole.
+    if (raw.partSec <= raw.overlapSec || (raw.partCount - 1) * (raw.partSec - raw.overlapSec) + raw.partSec < raw.durationSec) return null;
+    if (!isObj(raw.done)) return null;
+    const done: SplitRecord['done'] = {};
+    for (const [k, v] of Object.entries(raw.done)) {
+        const i = Number(k);
+        if (!Number.isInteger(i) || i < 0 || i >= raw.partCount || !isObj(v) || !str(v.sha256) || !MODELS.includes(v.model)) return null;
+        done[k] = { sha256: v.sha256, model: v.model as 'default' | 'mai-transcribe' };
+    }
+    return {
+        v: 1, opId: raw.opId, audioSha256: raw.audioSha256, durationSec: raw.durationSec, partCount: raw.partCount, partSec: raw.partSec, overlapSec: raw.overlapSec,
+        snapshot: {
+            recipient: { provider: s.recipient.provider, host: s.recipient.host, deployment: s.recipient.deployment },
+            model: s.model as 'default' | 'mai-transcribe', locale: s.locale, maxSpeakers: s.maxSpeakers,
+            timestamps: s.timestamps, phrasesSha256: s.phrasesSha256,
+        },
+        done,
+    };
+}
 
 function decodeEntry(raw: unknown): JournalEntry | null {
     if (!isObj(raw)) return null;
@@ -70,6 +132,12 @@ function decodeEntry(raw: unknown): JournalEntry | null {
         if (!isObj(t) || !str(t.path) || !str(t.opId)) return null;
         transcriptIntent = { path: t.path, opId: t.opId };
     }
+    let split: SplitRecord | undefined;
+    if (raw.split !== undefined) {
+        const d = decodeSplit(raw.split);
+        if (!d) return null;
+        split = d;
+    }
     return {
         plaudId: raw.plaudId, meetingId: raw.meetingId, kind: raw.kind, kindSource: raw.kindSource, notePath: raw.notePath,
         audioPath: raw.audioPath, audioSha256: raw.audioSha256, stage: raw.stage as Stage, attempts: raw.attempts, at: raw.at,
@@ -80,6 +148,7 @@ function decodeEntry(raw: unknown): JournalEntry | null {
         ...(typeof raw.transcriptSha256 === 'string' ? { transcriptSha256: raw.transcriptSha256 } : {}),
         ...(typeof raw.contentSha256 === 'string' ? { contentSha256: raw.contentSha256 } : {}),
         ...(typeof raw.writeId === 'string' ? { writeId: raw.writeId } : {}),
+        ...(split ? { split } : {}),
     };
 }
 

@@ -10,3 +10,5 @@ export const AZURE_DEFAULT_CLAUDE_MODEL = 'claude-sonnet-5-5';
 /** Heavier Claude work (audit, research). */
 export const AZURE_DEFAULT_CLAUDE_HEAVY_MODEL = 'claude-opus-5-5';
 export const AZURE_DEFAULT_GPT_MODEL = 'gpt-6.2-sol';
+/** The MAI speech-to-text model for Azure Speech fast transcription (public preview). Azure pins live only in this file. */
+export const AZURE_SPEECH_MAI_MODEL = 'MAI-Transcribe-2.5';

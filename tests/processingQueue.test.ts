@@ -134,3 +134,29 @@ describe('processing queue', () => {
         expect(h.journal.current.entries.a.stage).toBe('released');
     });
 });
+
+describe('restart transcription', () => {
+    const split = { v: 1 as const, opId: 'o', audioSha256: 'h', durationSec: 9000, partCount: 3, partSec: 3300, overlapSec: 60, snapshot: { recipient: { provider: 'azure-speech', host: 'h', deployment: '' }, model: 'default' as const, locale: null, maxSpeakers: 4, timestamps: 'segment' as const, phrasesSha256: null }, done: { '0': { sha256: 's', model: 'default' as const } } };
+    it('drops the plan and the intent, resets attempts, and runs the entry again from the start', async () => {
+        const h = harness([entry('a', { stage: 'failed', failedStage: 'transcribing', code: 'plaud-process-consent-stale', attempts: 3, split, transcriptIntent: { path: 'T.md', opId: 'o' } })]);
+        expect((await h.queue.restartTranscription('a')).ok).toBe(true);
+        await h.queue.whenIdle();
+        expect(h.calls[0]).toBe('transcribe:a');
+        expect(h.journal.current.entries.a.split).toBeUndefined();
+        expect(h.journal.current.entries.a.attempts).toBe(0);
+    });
+    it('refuses an entry whose transcript is already on record', async () => {
+        const h = harness([entry('a', { stage: 'failed', transcriptPath: 't.md', transcriptSha256: 'x', split })]);
+        expect((await h.queue.restartTranscription('a')).ok).toBe(false);
+    });
+});
+
+describe('restart discards kept parts', () => {
+    it('removes the part sidecars before clearing the plan', async () => {
+        const discarded: string[] = [];
+        const split = { v: 1 as const, opId: 'o', audioSha256: 'h', durationSec: 9000, partCount: 3, partSec: 3300, overlapSec: 60, snapshot: { recipient: { provider: 'azure-speech', host: 'h', deployment: '' }, model: 'default' as const, locale: null, maxSpeakers: 4, timestamps: 'word' as const, phrasesSha256: null }, done: {} };
+        const h = harness([entry('a', { stage: 'failed', failedStage: 'transcribing', split })], { discardParts: (e) => { discarded.push(e.plaudId); return Promise.resolve(); } });
+        await h.queue.restartTranscription('a');
+        expect(discarded).toEqual(['a']);
+    });
+});

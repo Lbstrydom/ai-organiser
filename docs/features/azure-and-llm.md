@@ -118,7 +118,11 @@ First-class **text-to-speech** and **speaker-diarizing speech-to-text** for BOTH
 - **Engines never cross surfaces**: the azure-openai `/audio/speech` engine refuses `azure-speech` resolutions and vice versa (factory guards) — a resolution's SURFACE picks the engine.
 - **Latest-sentinel rule**: gpt-audio model resolved from the live OpenAI catalog (`gpt-audio-<ver>` newest), pinned fallback only offline.
 
+- **MAI-Transcribe (opt-in, default off)**: `azureSpeechModel: 'default'|'mai-transcribe'` (+ `azureSpeechGlossary`). The model pin lives only in `azureDefaults.ts` (`AZURE_SPEECH_MAI_MODEL`); `buildFastDefinition` with no `enhanced` argument is the old definition byte for byte (pinned in `tests/speechModel.test.ts`). MAI sends `enhancedMode`, a short locale only when certain, `phraseList` (names + glossary, de-duplicated, 10,000-word cap) and no `maxSpeakers`. A model- or region-shaped 4xx (`isMaiUnavailable`) retries once on the default model, one notice, and `MaiAvailability` skips MAI until the model or endpoint setting changes; a 401, 429 or timeout is never a model fallback. MAI may number speakers from 0 (`withOneBasedSpeakers`). The consent recipient's `deployment` is the MAI model only when selected, so choosing it asks for consent again; the text says "Sweden Central or the EU data zone". Applies to the diarized route only; plain STT stays on the default model. Not updated: `azureConfigTransfer` / `azureEffectiveFields` (a pasted config must not enable MAI silently).
+- **Per-request limits** are one table (`azure/speechLimits.ts`): default 2 h / 200 MB; MAI diarized 60 min until measured (the docs publish no figure). Long recordings split: see [meeting-pipeline](meeting-pipeline.md).
+
 ### Tests
+`tests/speechModel.test.ts`, `tests/longRecording.test.ts`, `tests/speakerStitch.test.ts` +
 `tests/{audioProviderPolicy(19),azureSpeechCredential(11),azureSpeechDiarizationAdapter(21),ssmlBuilder(15),cognitiveSpeechTtsEngine(11),gptAudioTtsEngine(17),azureCapabilitiesSettingsSection(5)}.test.ts` + extended `endpointResolver`/`resolveAzureCapability`/`settingsMigration`/`tests/diarization/deepgramAdapter` (seam-migrated) + fixture `tests/fixtures/azureSpeech/fast-transcription-2speaker.json` (live-verified §A shape).
 
 ## Azure 429 Rate-Limit Throttling (RPM pacing + Azure-aware retry)

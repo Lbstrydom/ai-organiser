@@ -41,6 +41,7 @@ export class AzureCapabilitiesSettingsSection extends BaseSettingSection {
         this.renderSpeechKey();
         this.renderVoicePicker();
         this.renderMaxSpeakers();
+        this.renderSpeechModel();
         this.renderStrictMode();
         this.renderDiarization();
     }
@@ -184,6 +185,33 @@ export class AzureCapabilitiesSettingsSection extends BaseSettingSection {
                     void this.plugin.saveSettings();
                 }));
 
+    }
+
+    renderSpeechModel(): void {
+        const t = this.plugin.t.settings.azureSpeech;
+        const s = this.plugin.settings;
+        new Setting(this.containerEl)
+            .setName(t.speechModel)
+            .setDesc(t.speechModelDesc)
+            .addDropdown((dd) => dd
+                .addOption('default', t.speechModelDefault)
+                .addOption('mai-transcribe', t.speechModelMai)
+                .setValue(s.azureSpeechModel)
+                .onChange((value) => {
+                    s.azureSpeechModel = value === 'mai-transcribe' ? 'mai-transcribe' : 'default';
+                    void this.plugin.saveSettings();
+                    this.settingTab.display();
+                }));
+        if (s.azureSpeechModel !== 'mai-transcribe') return;
+        new Setting(this.containerEl)
+            .setName(t.glossary)
+            .setDesc(t.glossaryDesc)
+            .addTextArea((ta) => ta
+                .setValue(s.azureSpeechGlossary.join('\n'))
+                .onChange((value) => {
+                    s.azureSpeechGlossary = value.split(/\r?\n/).map((l) => l.trim()).filter((l) => l !== '');
+                    void this.plugin.saveSettings();
+                }));
     }
 
     renderStrictMode(): void {

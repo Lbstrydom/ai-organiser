@@ -804,6 +804,10 @@ export interface AIOrganiserSettings {
     azureSpeechVoice: string;
     /** Max speakers hint for Fast Transcription diarization (clamp 1–10). */
     azureSpeechMaxSpeakers: number;
+    /** Speech model for Azure fast transcription: 'default' (Azure Transcribe, byte-identical to before) or 'mai-transcribe' (opt-in preview). */
+    azureSpeechModel: 'default' | 'mai-transcribe';
+    /** Extra terms that bias MAI recognition (names, products, jargon), one per entry. Sent only with MAI. */
+    azureSpeechGlossary: string[];
     /** Compliance-strict mode (plan D3): audio capabilities resolve to azure-speech ONLY —
      *  Global-Standard surfaces (Whisper, /audio/speech, gpt-audio) are refused fail-closed,
      *  never a silent fallback. Default false = backward-compatible legacy behaviour. */
@@ -1352,6 +1356,8 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     azureSpeechEndpoint: '',
     azureSpeechVoice: '',
     azureSpeechMaxSpeakers: 4,
+    azureSpeechModel: 'default',
+    azureSpeechGlossary: [],
     azureSpeechRequired: false,
     azureTtsSeedV2: false,
     azureSpeechRpmSeedV1: false,
@@ -2519,6 +2525,8 @@ function migrateAzureSettings(s: Record<string, unknown>): void {
     if (typeof s.azureSpeechEndpoint !== 'string') s.azureSpeechEndpoint = '';
     if (typeof s.azureSpeechVoice !== 'string') s.azureSpeechVoice = '';
     s.azureSpeechMaxSpeakers = clampInt(s.azureSpeechMaxSpeakers, 4, AZURE_SPEECH_MAX_SPEAKERS_MIN, AZURE_SPEECH_MAX_SPEAKERS_MAX);
+    if (s.azureSpeechModel !== 'mai-transcribe') s.azureSpeechModel = 'default';
+    s.azureSpeechGlossary = Array.isArray(s.azureSpeechGlossary) ? s.azureSpeechGlossary.filter((g): g is string => typeof g === 'string').map((g) => g.trim()).filter((g) => g !== '') : [];
     if (typeof s.azureSpeechRequired !== 'boolean') s.azureSpeechRequired = false;
     if (typeof s.suggestSpeakerNamesFromConversation !== 'boolean') s.suggestSpeakerNamesFromConversation = false;
     // Widened audio-provider enums: coerce unknown persisted values to safe defaults

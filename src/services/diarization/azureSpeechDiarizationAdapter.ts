@@ -20,7 +20,7 @@
  * Azure diarization (with chunk-local speaker disclosure) is deferred.
  */
 
-import type { App } from 'obsidian';
+import { Notice, type App } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { err, ok, type Result } from '../../core/result';
 import {
@@ -29,6 +29,8 @@ import {
     type FastTranscriptionResponse,
 } from '../audioTranscriptionService';
 import { resolveAzureSpeechCredential } from '../azure/azureSpeechCredential';
+import { getMaiAvailability, isMaiUnavailable, maiLocale, resolveSpeechModelRequest } from '../azure/speechModel';
+import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { getSpeechFastTranscriptionEndpoint } from '../azure/endpointResolver';
 import type {
     LabelledTimedSegment,
@@ -74,23 +76,64 @@ export class AzureSpeechDiarizationAdapter implements DiarizationProvider {
         if (!cred.ok) return err(cred.error);
 
         const locale = normalizeSpeechLocale(options.languageHint);
-        const r = await fastTranscribeRequest({
+        const settings = this.plugin.settings;
+        const availability = getMaiAvailability(this.plugin);
+        const generation = availability.observe(settings);
+        const wanted = resolveSpeechModelRequest(settings, options.timestamps ? { timestamps: options.timestamps } : undefined);
+        const base = {
             endpoint: endpoint.value,
             key: cred.value.key,
             audioBytes,
             filename: options.filename,
             mimeType: options.mimeType,
-            locales: locale ? [locale] : undefined,
-            diarization: {
-                enabled: true,
-                maxSpeakers: clampMaxSpeakers(this.plugin.settings.azureSpeechMaxSpeakers),
-            },
             signal: options.signal,
             timeoutMs: options.timeoutMs,
+        };
+        const defaultCall = (): ReturnType<typeof fastTranscribeRequest> => fastTranscribeRequest({
+            ...base,
+            locales: locale ? [locale] : undefined,
+            diarization: { enabled: true, maxSpeakers: clampMaxSpeakers(settings.azureSpeechMaxSpeakers) },
         });
+        let model: 'default' | 'mai-transcribe' = 'default';
+        let r: Result<FastTranscriptionResponse>;
+        if (wanted.enhanced && !availability.isUnavailable()) {
+            const maiLoc = maiLocale(locale);
+            r = await fastTranscribeRequest({
+                ...base,
+                ...(maiLoc ? { locales: [maiLoc] } : {}),
+                diarization: { enabled: true, maxSpeakers: 0 },
+                enhanced: wanted.enhanced,
+                ...(wanted.phrases ? { phrases: wanted.phrases } : {}),
+            });
+            if (r.ok) model = 'mai-transcribe';
+            else if (isMaiUnavailable(r.error) && !options.signal?.aborted) {
+                // One retry on the default model, once per generation: never a loop.
+                if (availability.markUnavailable(generation)) new Notice(formatGuidance(describeError(this.plugin.t, 'azure-speech-mai-unavailable')));
+                r = await defaultCall();
+            }
+        } else {
+            r = await defaultCall();
+        }
         if (!r.ok) return err(r.error);
-        return parseFastTranscription(r.value);
+        const parsed = parseFastTranscription(model === 'mai-transcribe' ? withOneBasedSpeakers(r.value) : r.value);
+        if (!parsed.ok) return parsed;
+        return ok({ ...parsed.value, model });
     }
+}
+
+/** MAI may number speakers from 0; the rest of the plugin expects `Speaker 1`.. . Shifts the ids only when a 0 is present. */
+export function withOneBasedSpeakers(body: FastTranscriptionResponse): FastTranscriptionResponse {
+    const phrases = body.phrases;
+    if (!Array.isArray(phrases) || !phrases.some((p) => !!p && p.speaker === 0)) return body;
+    return { ...body, phrases: phrases.map((p) => (p && typeof p.speaker === 'number' ? { ...p, speaker: p.speaker + 1 } : p)) };
+}
+
+/** The phrase's well-formed word timing, when it has any. */
+function wordsOf(p: { words?: { text: string; offsetMilliseconds: number; durationMilliseconds: number }[] }): { words?: { text: string; startMs: number; endMs: number }[] } {
+    const words = (Array.isArray(p.words) ? p.words : [])
+        .filter((w) => w && typeof w.text === 'string' && Number.isFinite(w.offsetMilliseconds) && Number.isFinite(w.durationMilliseconds) && w.durationMilliseconds >= 0)
+        .map((w) => ({ text: w.text, startMs: Math.round(w.offsetMilliseconds), endMs: Math.round(w.offsetMilliseconds + w.durationMilliseconds) }));
+    return words.length > 0 ? { words } : {};
 }
 
 /**
@@ -121,6 +164,7 @@ export function parseFastTranscription(body: FastTranscriptionResponse): Result<
         speaker: typeof p.speaker === 'number' && Number.isFinite(p.speaker)
             ? `Speaker ${p.speaker}`
             : undefined,
+        ...wordsOf(p),
     }));
 
     const seen = new Set<string>();

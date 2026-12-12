@@ -37,13 +37,23 @@ export function parseClock(text: string): number | null {
 
 const oneLine = (t: string): string => t.replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
 
-export function renderTranscriptFile(meetingId: string, opId: string, lines: readonly TranscriptLine[]): string {
+/** Set only for a recording transcribed in parts: the frontmatter then says so, and how far the speaker joins can be trusted. */
+export interface TranscriptMeta {
+    parts: number;
+    /** The one-sentence stitch summary (a single line) */
+    stitch: string;
+    /** `key=value` counts for tools */
+    counts: string;
+}
+
+export function renderTranscriptFile(meetingId: string, opId: string, lines: readonly TranscriptLine[], meta?: TranscriptMeta): string {
     const body = lines
         .map((l) => ({ ...l, text: oneLine(l.text) }))
         .filter((l) => l.text !== '')
         .map((l) => { const label = speakerLabel(l.speaker); return `[${formatClock(l.at)}] ${label}${label === '' ? escapeLead(l.text) : l.text}`; })
         .join('\n');
-    return `---\naio-transcript-of: ${meetingId}\naio-transcript-op: ${opId}\n---\n\n${body}\n`;
+    const extra = meta ? `aio-transcript-parts: ${meta.parts}\naio-transcript-stitch: "${oneLine(meta.stitch).replace(/["\\]/g, '')}"\naio-transcript-stitch-counts: "${oneLine(meta.counts).replace(/["\\]/g, '')}"\n` : '';
+    return `---\naio-transcript-of: ${meetingId}\naio-transcript-op: ${opId}\n${extra}---\n\n${body}\n`;
 }
 
 /** Null when the file is not a transcript this module wrote (wrong frontmatter, or a body line it cannot read). */

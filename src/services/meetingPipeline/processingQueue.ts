@@ -33,6 +33,8 @@ export interface QueuePorts {
     readTranscript(entry: JournalEntry): Promise<Result<TranscriptLine[]>>;
     write(entry: JournalEntry, content: NoteContent): Promise<Result<JournalEntry>>;
     now(): Date;
+    /** Remove the kept long-recording parts of an entry (best effort). */
+    discardParts?(entry: JournalEntry): Promise<void>;
     onChange(): void;
     log(message: string): void;
 }
@@ -78,6 +80,25 @@ export class MeetingProcessingQueue {
         // A kept-out recording may be tried again too: the person may have changed the keep-out rules since.
         if (!e || (e.stage !== 'failed' && e.stage !== 'kept-out')) return err('plaud-process-note-changed');
         const r = await this.commit(advance(e, resumeStage(e), this.p.now(), { attempts: 0 }));
+        if (!r.ok) return err(r.error);
+        this.pump();
+        return ok(undefined);
+    }
+
+    /**
+     * Start the transcription of a failed entry over: the long-recording plan, the parts already kept and the unfinished intent are
+     * dropped, so the next run plans afresh under today's settings and consent. The way out of a split that can no longer be resumed
+     * (the speech model or the endpoint changed since it was planned). It pays for every part again, so it is a deliberate action.
+     */
+    async restartTranscription(plaudId: string): Promise<Result<void>> {
+        const e = this.p.journal.get().entries[plaudId];
+        if (!e || e.stage !== 'failed' || e.contentSha256 || (e.transcriptPath && e.transcriptSha256)) return err('plaud-process-note-changed');
+        // The kept parts hold transcript text: they go with the plan.
+        await this.p.discardParts?.(e);
+        const next = advance(e, 'queued', this.p.now(), { attempts: 0 });
+        delete next.split;
+        delete next.transcriptIntent;
+        const r = await this.commit(next);
         if (!r.ok) return err(r.error);
         this.pump();
         return ok(undefined);
