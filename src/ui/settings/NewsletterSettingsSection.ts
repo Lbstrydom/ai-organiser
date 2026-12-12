@@ -1,3 +1,4 @@
+import { AUTO_FETCH_INTERVAL_MINS } from '../../core/intervalOptions';
 import { Notice, Setting, requestUrl } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import type { AIOrganiserSettingTab } from './AIOrganiserSettingTab';
@@ -483,12 +484,15 @@ export class NewsletterSettingsSection extends BaseSettingSection {
                 .setName(nl?.autoFetchInterval || 'Check interval')
                 .setDesc(nl?.autoFetchIntervalDesc || 'How often to check for new newsletters')
                 .addDropdown(drop => {
-                    drop.addOption('30',   nl?.autoFetchInterval30min || 'Every 30 minutes');
-                    drop.addOption('60',   nl?.autoFetchInterval1h    || 'Every hour');
-                    drop.addOption('120',  nl?.autoFetchInterval2h    || 'Every 2 hours');
-                    drop.addOption('360',  nl?.autoFetchInterval6h    || 'Every 6 hours');
-                    drop.addOption('720',  nl?.autoFetchInterval12h   || 'Every 12 hours');
-                    drop.addOption('1440', nl?.autoFetchInterval24h   || 'Once a day');
+                    const labels: Record<number, string> = {
+                        30: nl?.autoFetchInterval30min || 'Every 30 minutes',
+                        60: nl?.autoFetchInterval1h || 'Every hour',
+                        120: nl?.autoFetchInterval2h || 'Every 2 hours',
+                        360: nl?.autoFetchInterval6h || 'Every 6 hours',
+                        720: nl?.autoFetchInterval12h || 'Every 12 hours',
+                        1440: nl?.autoFetchInterval24h || 'Once a day',
+                    };
+                    for (const mins of AUTO_FETCH_INTERVAL_MINS) drop.addOption(String(mins), labels[mins]);
                     drop.setValue(String(this.plugin.settings.newsletterAutoFetchIntervalMins));
                     drop.onChange(value => {
                         this.plugin.settings.newsletterAutoFetchIntervalMins = Number(value);

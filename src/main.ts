@@ -1,3 +1,4 @@
+import { PlaudStatusBar } from './ui/components/PlaudStatusBar';
 import { createLivePackRuntime, type LivePackRuntime } from './services/aiWorkspaces/livePackRuntime';
 import { createClaudeImportRuntime, type ClaudeImportRuntime } from './services/claudeImport/importRuntime';
 import { createPlaudRuntime, type PlaudRuntime } from './services/plaudImport/plaudRuntime';
@@ -1206,6 +1207,7 @@ export default class AIOrganiserPlugin extends Plugin {
         this.app.workspace.onLayoutReady(() => this.claudeImport?.start());
         this.plaudImport = createPlaudRuntime(this);
         this.app.workspace.onLayoutReady(() => this.plaudImport?.start());
+        this.setUpPlaudCheck();
         this.settingTab = new AIOrganiserSettingTab(this.app, this);
         this.addSettingTab(this.settingTab);
         registerCommands(this);
@@ -1463,6 +1465,21 @@ export default class AIOrganiserPlugin extends Plugin {
     // ── Newsletter auto-fetch scheduler ──────────────────────────────────────
 
     /** Start (or restart) the newsletter auto-fetch scheduler. Call after settings change. */
+    /** The scheduled Plaud check: its badge, a wake-up when the page becomes visible, and a ribbon icon while it is on. Silent: it only lists. */
+    private setUpPlaudCheck(): void {
+        const runtime = this.plaudImport;
+        if (!runtime) return;
+        const bar = new PlaudStatusBar(this, () => { void import('./commands/plaudImportCommands').then((m) => m.importPlaudMeetings(this)); });
+        this.register(() => bar.dispose());
+        this.app.workspace.onLayoutReady(() => bar.mount());
+        this.registerDomEvent(activeDocument, 'visibilitychange', () => {
+            if (activeDocument.visibilityState === 'visible') runtime.wake();
+        });
+        if (this.settings.plaudAutoCheck && !Platform.isMobile && isFeatureEnabled(this.settings, 'plaud-import')) {
+            this.addRibbonIcon('mic', this.t.meetingPipeline.ribbonCheck, () => { void import('./commands/plaudImportCommands').then((m) => m.checkPlaudRecordings(this)); });
+        }
+    }
+
     public startNewsletterScheduler(): void {
         this.stopNewsletterScheduler();
         // Gate on the newsletter feature (FT-12; it absorbed the legacy newsletterEnabled master).

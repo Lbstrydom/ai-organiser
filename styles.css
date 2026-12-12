@@ -10780,3 +10780,11 @@
 .ai-organiser-speaker-review-hint-evidence {
     font-size: var(--font-ui-smaller);
 }
+
+/* ---- Plaud: check bar, type chooser, handled group (meeting pipeline) ---- */
+.ai-organiser-plaud-checkbar { display: flex; align-items: center; justify-content: space-between; gap: var(--size-4-2); margin-bottom: var(--size-4-2); }
+.ai-organiser-plaud-checkstatus { flex: 1 1 auto; }
+.ai-organiser-plaud-type { display: flex; align-items: center; gap: var(--size-4-1); }
+.ai-organiser-plaud-handled { margin-top: var(--size-4-2); color: var(--text-muted); }
+.ai-organiser-plaud-row-handled { opacity: 0.7; }
+.ai-organiser-plaud-status-item { cursor: pointer; }

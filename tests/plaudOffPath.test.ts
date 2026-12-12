@@ -33,9 +33,9 @@ describe('default off', () => {
         expect(createPlaudRuntime({ settings: DEFAULT_SETTINGS } as unknown as AIOrganiserPlugin)).toBeNull();
     });
 
-    it('its two actions belong to the feature, one daily and one setup, and the daily one is desktop only', () => {
+    it('its actions belong to the feature, two daily and one setup, and the import is desktop only', () => {
         const mine = ACTIONS.filter((a) => a.feature === 'plaud-import');
-        expect(mine.map((a) => a.id).sort()).toEqual(['import-plaud-meetings', 'open-plaud-import-settings']);
+        expect(mine.map((a) => a.id).sort()).toEqual(['check-plaud-recordings', 'import-plaud-meetings', 'open-plaud-import-settings']);
         expect(mine.find((a) => a.id === 'import-plaud-meetings')).toMatchObject({ kind: 'daily', platform: 'desktop', stage: 'capture' });
         expect(mine.find((a) => a.id === 'open-plaud-import-settings')?.kind).toBe('setup');
     });

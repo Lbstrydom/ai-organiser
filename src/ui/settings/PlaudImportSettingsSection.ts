@@ -7,6 +7,7 @@ import { isInsideOrEqual, isProtectedPath, normalisePath } from '../../core/prot
 import { checkImportFolder } from '../../services/plaudImport/plaudGate';
 import { PLAUD_MAX_DAYS, PLAUD_MIN_DAYS, normaliseImportAs } from '../../services/plaudImport/plaudTypes';
 import { importPlaudMeetings } from '../../commands/plaudImportCommands';
+import { AUTO_FETCH_INTERVAL_MINS, normaliseAutoFetchMins } from '../../core/intervalOptions';
 
 /** Import Plaud meetings: the vault folder, how far back to look the first time, where the command-line tool is, and a read-only check. */
 export class PlaudImportSettingsSection extends BaseSettingSection {
@@ -60,6 +61,25 @@ export class PlaudImportSettingsSection extends BaseSettingSection {
                     s.plaudImportAs = normaliseImportAs(value);
                     await this.plugin.saveSettings();
                 }));
+
+        const mp = this.plugin.t.meetingPipeline;
+        new Setting(el)
+            .setName(mp.autoCheckName)
+            .setDesc(mp.autoCheckDesc)
+            .addToggle((tg) => tg.setValue(s.plaudAutoCheck).onChange(async (value) => {
+                s.plaudAutoCheck = value;
+                await this.plugin.saveSettings();
+            }));
+        const intervalLabels: Record<number, string> = { 30: mp.interval30, 60: mp.interval60, 120: mp.interval120, 360: mp.interval360, 720: mp.interval720, 1440: mp.interval1440 };
+        new Setting(el)
+            .setName(mp.autoCheckIntervalName)
+            .addDropdown((dd) => {
+                for (const mins of AUTO_FETCH_INTERVAL_MINS) dd.addOption(String(mins), intervalLabels[mins]);
+                dd.setValue(String(normaliseAutoFetchMins(s.plaudAutoCheckIntervalMins))).onChange(async (value) => {
+                    s.plaudAutoCheckIntervalMins = normaliseAutoFetchMins(Number(value));
+                    await this.plugin.saveSettings();
+                });
+            });
 
         new Setting(el)
             .setName(t.lookbackName)

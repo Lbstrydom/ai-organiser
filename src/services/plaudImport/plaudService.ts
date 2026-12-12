@@ -24,7 +24,7 @@ import { planLink } from './plaudLinkPlan';
 import { checkImportFolder } from './plaudGate';
 import { displayTitle, fileNameFor, renderAudioNote, renderNote } from './plaudParse';
 import { reconcileLedger } from './plaudReconcile';
-import { DAY_MS, PLAUD_AUDIO_MAX_BYTES, PLAUD_MAX_DAYS, PLAUD_MIN_DAYS, PLAUD_SEEN_ANCHOR_DAYS, isPlaudId, type PlaudImportAs, type PlaudRecording } from './plaudTypes';
+import { DAY_MS, PLAUD_AUDIO_MAX_BYTES, PLAUD_MAX_DAYS, PLAUD_MIN_DAYS, PLAUD_SEEN_ANCHOR_DAYS, isPlaudId, type ImportKind, type PlaudImportAs, type PlaudRecording } from './plaudTypes';
 import type { PlaudVaultPort } from './plaudWriter';
 
 /** What the service reads from settings and the rest of the plugin, at call time. */
@@ -61,6 +61,32 @@ export interface PlaudEnv {
     /** The capture inbox's attachment limit in bytes: a longer recording imports but is skipped there until the limit is raised */
     captureLimitBytes(): number;
     hashBytes(bytes: Uint8Array): Promise<string>;
+    /** Automatic processing is on and its consent is current: it, not the capture inbox, transcribes an imported audio note. Absent = off. */
+    processingReady?(): boolean;
+    /** The meeting pipeline's import handshake (absent while automatic processing is off: the import is then byte-identical to before). */
+    hooks?(): ImportHooks | null;
+}
+
+/** What an audio import tells the meeting pipeline, so a note is born claimed and a crash is reconcilable. */
+export interface ImportClaim {
+    plaudId: string;
+    kind: ImportKind['kind'];
+    kindSource: ImportKind['source'];
+    notePath: string;
+    audioPath: string;
+    audioSha256: string;
+}
+export interface ImportHooks {
+    /** Before any write: durably record an `importing` claim and return the meeting id the note will carry. */
+    onImporting(claim: ImportClaim): Promise<Result<{ meetingId: string }>>;
+    /** The import committed. */
+    onImported(plaudId: string): Promise<void>;
+    /** The import was rolled back or abandoned: forget the claim. */
+    onImportAbandoned(plaudId: string): Promise<void>;
+}
+export interface ImportOptions {
+    /** The kind chosen or guessed per recording id (only used while the hooks are present) */
+    kinds?: Readonly<Record<string, ImportKind>>;
 }
 
 export type ImportStatus = 'imported' | 'already-handled' | 'failed' | 'not-attempted';
@@ -76,9 +102,12 @@ export interface ImportOutcome {
 }
 export interface LinkOutcome { path: string; sidecar: string; warning?: string; notice?: string }
 export interface HiddenRow { id: string; entry: LedgerEntry }
+export interface HandledRow { id: string; entry: LedgerEntry }
 export interface ListResult {
     rows: PlaudRecording[];
     hidden: HiddenRow[];
+    /** Recordings already imported or linked within the window (shown greyed) */
+    handled: HandledRow[];
     /** Recordings with an interrupted write that needs the person's decision */
     check: Array<{ id: string; pending: Pending }>;
     /** Ids that more than one note carries */
@@ -142,53 +171,68 @@ export class PlaudService {
     // ---- listing ----------------------------------------------------------------------------------------------------------------
 
     listNew(): Promise<Result<ListResult>> {
+        return this.exclusive(async (signal) => this.discover(signal));
+    }
+
+    /** A scheduled look: the same discovery as `listNew`, answering only how many recordings are new. It imports and hides nothing. */
+    checkNew(): Promise<Result<number>> {
         return this.exclusive(async (signal) => {
-            const gate = this.gate();
-            if (!gate.ok) return err(gate.error);
-            const recovered = await this.recoverInner();
-            if (!recovered.ok) return err(recovered.error);
-            const reconciled = await this.reconcileInner();
-            if (!reconciled.ok) return err(reconciled.error);
-            let ledger = this.env.ledger.get();
-            const now = this.env.now();
-
-            // The window reaches back at least the look-back period, and further to the last import and to any recording that was shown and left open.
-            const floor = now - Math.max(PLAUD_MIN_DAYS, this.env.lookbackDays()) * DAY_MS;
-            let start = floor;
-            if (ledger.lastImportAt !== undefined) start = Math.min(start, ledger.lastImportAt);
-            for (const s of Object.values(ledger.seen)) {
-                const at = dayStart(s.recorded);
-                if (at !== null && now - at <= PLAUD_SEEN_ANCHOR_DAYS * DAY_MS) start = Math.min(start, at);
-            }
-            const wanted = Math.floor((now - start) / DAY_MS) + 1;
-            const days = Math.min(PLAUD_MAX_DAYS, Math.max(PLAUD_MIN_DAYS, wanted));
-            const queried = await this.env.cli.recent(days, signal);
-            if (!queried.ok) return err(queried.error);
-
-            const since = dateString(now - days * DAY_MS);
-            const returned = new Set(queried.value.map((r) => r.id));
-            const before = cloneLedger(ledger);
-            // A recording the window covered that the CLI no longer returns (deleted or moved in Plaud) stops being offered.
-            for (const [id, s] of Object.entries(ledger.seen)) if (s.recorded >= since && !returned.has(id)) delete ledger.seen[id];
-            const rows: PlaudRecording[] = [];
-            for (const rec of queried.value) {
-                if (ledger.entries[rec.id] || ledger.pending[rec.id]) continue;
-                rows.push(rec);
-                ledger.seen[rec.id] ??= { ...metaOf(rec), firstSeenAt: now };
-            }
-            rows.sort((a, b) => b.recorded.localeCompare(a.recorded));
-            if (!same(before, ledger)) {
-                const saved = await this.env.ledger.save(ledger);
-                if (!saved.ok) return err(saved.error);
-                ledger = this.env.ledger.get();
-            }
-            const hidden = Object.entries(ledger.entries)
-                .filter(([, e]) => e.state === 'declined')
-                .map(([id, entry]) => ({ id, entry }))
-                .sort((a, b) => b.entry.recorded.localeCompare(a.entry.recorded));
-            const check = Object.entries(ledger.pending).filter(([, p]) => p.ambiguous === true).map(([id, pending]) => ({ id, pending }));
-            return ok({ rows, hidden, check, duplicates: reconciled.value, since, cut: wanted > PLAUD_MAX_DAYS });
+            const found = await this.discover(signal);
+            return found.ok ? ok(found.value.rows.length) : err(found.error);
         });
+    }
+
+    private async discover(signal: AbortSignal): Promise<Result<ListResult>> {
+        const gate = this.gate();
+        if (!gate.ok) return err(gate.error);
+        const recovered = await this.recoverInner();
+        if (!recovered.ok) return err(recovered.error);
+        const reconciled = await this.reconcileInner();
+        if (!reconciled.ok) return err(reconciled.error);
+        let ledger = this.env.ledger.get();
+        const now = this.env.now();
+
+        // The window reaches back at least the look-back period, and further to the last import and to any recording that was shown and left open.
+        const floor = now - Math.max(PLAUD_MIN_DAYS, this.env.lookbackDays()) * DAY_MS;
+        let start = floor;
+        if (ledger.lastImportAt !== undefined) start = Math.min(start, ledger.lastImportAt);
+        for (const s of Object.values(ledger.seen)) {
+            const at = dayStart(s.recorded);
+            if (at !== null && now - at <= PLAUD_SEEN_ANCHOR_DAYS * DAY_MS) start = Math.min(start, at);
+        }
+        const wanted = Math.floor((now - start) / DAY_MS) + 1;
+        const days = Math.min(PLAUD_MAX_DAYS, Math.max(PLAUD_MIN_DAYS, wanted));
+        const queried = await this.env.cli.recent(days, signal);
+        if (!queried.ok) return err(queried.error);
+
+        const since = dateString(now - days * DAY_MS);
+        const returned = new Set(queried.value.map((r) => r.id));
+        const before = cloneLedger(ledger);
+        // A recording the window covered that the CLI no longer returns (deleted or moved in Plaud) stops being offered.
+        for (const [id, s] of Object.entries(ledger.seen)) if (s.recorded >= since && !returned.has(id)) delete ledger.seen[id];
+        const rows: PlaudRecording[] = [];
+        for (const rec of queried.value) {
+            if (ledger.entries[rec.id] || ledger.pending[rec.id]) continue;
+            rows.push(rec);
+            ledger.seen[rec.id] ??= { ...metaOf(rec), firstSeenAt: now };
+        }
+        rows.sort((a, b) => b.recorded.localeCompare(a.recorded));
+        if (!same(before, ledger)) {
+            const saved = await this.env.ledger.save(ledger);
+            if (!saved.ok) return err(saved.error);
+            ledger = this.env.ledger.get();
+        }
+        const hidden = Object.entries(ledger.entries)
+            .filter(([, e]) => e.state === 'declined')
+            .map(([id, entry]) => ({ id, entry }))
+            .sort((a, b) => b.entry.recorded.localeCompare(a.entry.recorded));
+        // What the CLI returned that is already imported or linked, read-only: shown greyed so the list explains what happened to a recording.
+        const handled = Object.entries(ledger.entries)
+            .filter(([id, e]) => e.state !== 'declined' && returned.has(id))
+            .map(([id, entry]) => ({ id, entry }))
+            .sort((a, b) => b.entry.recorded.localeCompare(a.entry.recorded));
+        const check = Object.entries(ledger.pending).filter(([, p]) => p.ambiguous === true).map(([id, pending]) => ({ id, pending }));
+        return ok({ rows, hidden, handled, check, duplicates: reconciled.value, since, cut: wanted > PLAUD_MAX_DAYS });
     }
 
     private async reconcileInner(): Promise<Result<string[]>> {
@@ -205,7 +249,7 @@ export class PlaudService {
 
     // ---- import -----------------------------------------------------------------------------------------------------------------
 
-    importMany(recs: readonly PlaudRecording[]): Promise<Result<BatchResult<ImportOutcome>>> {
+    importMany(recs: readonly PlaudRecording[], opts: ImportOptions = {}): Promise<Result<BatchResult<ImportOutcome>>> {
         return this.exclusive(async (signal) => {
             const gate = this.gate();
             if (!gate.ok) return err(gate.error);
@@ -217,10 +261,10 @@ export class PlaudService {
                     continue;
                 }
                 const mode = this.env.importAs();
-                let outcome = mode === 'audio' ? await this.importOneAudio(rec, signal) : await this.importOne(rec, signal);
+                let outcome = mode === 'audio' ? await this.importOneAudio(rec, signal, opts.kinds?.[rec.id]) : await this.importOne(rec, signal);
                 // Auto: the audio is fetched only when Plaud itself says the recording has no transcript (no plan, or not yet transcribed).
                 // Any other failure stays a failure: an ambiguous error must not send a recording's audio anywhere.
-                if (mode === 'auto' && outcome.status === 'failed' && outcome.code === 'plaud-transcript-empty') outcome = await this.importOneAudio(rec, signal);
+                if (mode === 'auto' && outcome.status === 'failed' && outcome.code === 'plaud-transcript-empty') outcome = await this.importOneAudio(rec, signal, opts.kinds?.[rec.id]);
                 items.push(outcome);
                 if (outcome.status === 'failed' && outcome.code && FATAL.has(outcome.code)) stop = outcome.code;
             }
@@ -302,13 +346,13 @@ export class PlaudService {
         return undefined;
     }
 
-    private async importOneAudio(rec: PlaudRecording, signal: AbortSignal): Promise<ImportOutcome> {
+    private async importOneAudio(rec: PlaudRecording, signal: AbortSignal, kind?: ImportKind): Promise<ImportOutcome> {
         const fail = (code: string): ImportOutcome => (code === 'plaud-cancelled' ? { id: rec.id, status: 'not-attempted', code } : { id: rec.id, status: 'failed', code });
         if (!isPlaudId(rec.id)) return fail('plaud-id-invalid');
         const handled = (l: PlaudLedger): boolean => Boolean(l.entries[rec.id] || l.pending[rec.id]);
         if (handled(this.env.ledger.get())) return { id: rec.id, status: 'already-handled' };
-        // Without the capture inbox nothing would transcribe the audio.
-        if (!this.env.captureReady()) return fail('plaud-audio-needs-capture');
+        // Without the capture inbox (or the meeting pipeline) nothing would transcribe the audio.
+        if (!this.env.captureReady() && !this.env.processingReady?.()) return fail('plaud-audio-needs-capture');
         const dest = this.audioDestination();
         if (!dest.ok) return fail(dest.error);
         const folder = checkImportFolder(this.env.importFolder(), (p) => this.env.vault.isProtected(p), this.env.configDir());
@@ -331,25 +375,37 @@ export class PlaudService {
         const named = await this.freeName(rec, folder.value);
         if (!named.ok) return fail(named.error);
         const path = named.value;
-        const text = renderAudioNote(rec, audioPath);
-        const hash = await this.env.hashText(text);
         const audioHash = await this.env.hashBytes(bytes);
 
-        if (handled(this.env.ledger.get())) return { id: rec.id, status: 'already-handled' };
-        if (signal.aborted) return fail('plaud-cancelled');
+        // The meeting pipeline's handshake: a durable `importing` claim before any write, and the meeting id the note is born with.
+        const hooks = kind ? this.env.hooks?.() ?? null : null;
+        let claim: { meetingId: string; kind: ImportKind['kind'] } | undefined;
+        if (hooks && kind) {
+            const claimed = await hooks.onImporting({ plaudId: rec.id, kind: kind.kind, kindSource: kind.source, notePath: path, audioPath, audioSha256: audioHash });
+            if (!claimed.ok) return fail(claimed.error);
+            claim = { meetingId: claimed.value.meetingId, kind: kind.kind };
+        }
+        const abandon = async (): Promise<void> => { if (hooks && claim) await hooks.onImportAbandoned(rec.id); };
+        const text = renderAudioNote(rec, audioPath, claim);
+        const hash = await this.env.hashText(text);
+
+        if (handled(this.env.ledger.get())) { await abandon(); return { id: rec.id, status: 'already-handled' }; }
+        if (signal.aborted) { await abandon(); return fail('plaud-cancelled'); }
         const intent = this.env.ledger.get();
         intent.pending[rec.id] = { kind: 'import', path, hash, audio: audioPath, audioHash, at: new Date(this.env.now()).toISOString(), ...metaOf(rec) };
         const marked = await this.env.ledger.save(intent);
-        if (!marked.ok) return fail(marked.error);
+        if (!marked.ok) { await abandon(); return fail(marked.error); }
 
         const wroteAudio = await this.env.vault.createAudio(audioPath, bytes);
         if (!wroteAudio.ok) {
             await this.dropPending(rec.id);
+            await abandon();
             return fail(wroteAudio.error === 'exists' ? 'plaud-import-failed' : wroteAudio.error);
         }
         const created = await this.env.vault.createNote(path, text);
         if (!created.ok) {
             const rb = await this.rollbackAudio(rec.id, audioPath, audioHash);
+            if (rb.ok) await abandon();
             return fail(!rb.ok && rb.error === 'plaud-ledger-unsaved' ? rb.error : created.error === 'exists' ? 'plaud-import-failed' : created.error);
         }
         const done = this.env.ledger.get();
@@ -358,6 +414,7 @@ export class PlaudService {
         done.entries[rec.id] = { state: 'imported', at: new Date(this.env.now()).toISOString(), ...metaOf(rec), path, audio: audioPath };
         done.lastImportAt = this.env.now();
         const saved = await this.env.ledger.save(done);
+        if (hooks && claim) await hooks.onImported(rec.id);
         const notice = this.sizeNotice(bytes.byteLength);
         return { id: rec.id, status: 'imported', path, ...(saved.ok ? {} : { warning: saved.error }), ...(notice ? { notice } : {}) };
     }
