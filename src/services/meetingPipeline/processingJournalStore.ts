@@ -82,12 +82,12 @@ export class ProcessingJournalStore implements ProcessingJournalPort {
                 data[PROCESSING_DATA_KEY] = next;
                 return { changed: true, value: true };
             });
-            if (conflict === 'corrupt') { this.journal = cloneJournal(this.committed); this.corrupt = 'the stored record changed and cannot be read'; this.loaded = false; return err('plaud-process-journal-corrupt'); }
+            if (conflict === 'corrupt') { this.journal = cloneJournal(this.committed); this.epoch++; this.corrupt = 'the stored record changed and cannot be read'; this.loaded = false; return err('plaud-process-journal-corrupt'); }
             if (conflict !== null) { this.epoch++; this.journal = conflict; this.committed = cloneJournal(conflict); this.basis = JSON.stringify(conflict); return err('plaud-process-journal-conflict'); }
-            if (written !== true) { this.journal = cloneJournal(this.committed); return err('plaud-process-journal-corrupt'); }
+            if (written !== true) { this.journal = cloneJournal(this.committed); this.epoch++; return err('plaud-process-journal-corrupt'); }
         } catch (e) {
             logger.error('MeetingPipeline', 'Could not save the processing record', e);
-            this.journal = cloneJournal(this.committed);
+            this.journal = cloneJournal(this.committed); this.epoch++;
             return err('plaud-process-journal-corrupt');
         }
         // Compared in decoded form, like the stored record it is checked against (field order must not read as a conflict).

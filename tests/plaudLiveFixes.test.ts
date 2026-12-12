@@ -148,3 +148,28 @@ describe('a failed save of the processing record', () => {
         expect(Object.keys(store.get().entries)).toEqual([]);
     });
 });
+
+describe('a save queued behind a failed one', () => {
+    it('is refused, not written with the failed change inside it', async () => {
+        let fail = true;
+        let data: Record<string, unknown> = {};
+        const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 1));
+        const plugin = {
+            loadData: async () => { await tick(); return JSON.parse(JSON.stringify(data)); },
+            saveData: async (d: Record<string, unknown>) => { await tick(); if (fail) throw new Error('disk full'); data = JSON.parse(JSON.stringify(d)); },
+        } as unknown as Plugin;
+        const store = new ProcessingJournalStore(plugin);
+        expect((await store.load()).ok).toBe(true);
+        const mk = (id: string) => ({ plaudId: id, meetingId: '123e4567-e89b-42d3-a456-426614174000', kind: 'meeting', kindSource: 'guessed', notePath: 'a.md', audioPath: 'a.ogg', audioSha256: 'x', stage: 'queued', attempts: 0, at: '2026-01-01T00:00:00.000Z' }) as JournalEntry;
+        const a = store.get(); a.entries.p1 = mk('p1');
+        const first = store.save(a);
+        const b = store.get(); b.entries.p2 = mk('p2');
+        const second = store.save(b);
+        expect((await first).ok).toBe(false);
+        fail = false;
+        expect((await second).ok).toBe(false);
+        const reload = new ProcessingJournalStore(plugin);
+        await reload.load();
+        expect(Object.keys(reload.get().entries)).toEqual([]);
+    });
+});
