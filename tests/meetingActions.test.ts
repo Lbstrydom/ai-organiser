@@ -144,3 +144,23 @@ describe('outbox extension is invisible to other tasks', () => {
         expect(out.tasks[1].remoteTaskId).toBe('g2');
     });
 });
+
+import { buildTeamCopy, shortDate } from '../src/services/meetingPipeline/teamCopy';
+
+describe('team copy', () => {
+    it('groups by person, escapes markup, drops ids and fields, strikes done lines', () => {
+        const copy = buildTeamCopy(`${NOTE.replace('Send the deck', 'Send <b>the</b> deck')}`, ['Louis'], false);
+        expect(copy.plain).toContain('Louis\n- Book the room (due 1 Feb)');
+        expect(copy.plain).toContain('- Done thing [done]');
+        expect(copy.plain).not.toMatch(/\^aio|\[at::/);
+        expect(copy.html).toContain('<p><strong>Anna</strong></p><ul><li>Send &lt;b&gt;the&lt;/b&gt; deck</li></ul>');
+        expect(copy.html).toContain('<s>Done thing</s>');
+        expect(copy.html).not.toContain('<b>');
+    });
+    it('a voice note is one list with no heading, and a bad date is omitted', () => {
+        const copy = buildTeamCopy('## Actions\n- [ ] Call Bob [due:: 2026-13-45] ^aio-111111\n', [], true);
+        expect(copy.html).toBe('<ul><li>Call Bob</li></ul>');
+        expect(shortDate('2026-12-15')).toBe('15 Dec');
+        expect(shortDate('nonsense')).toBeNull();
+    });
+});

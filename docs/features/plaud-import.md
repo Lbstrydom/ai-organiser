@@ -107,3 +107,7 @@ Import: save the intent (with the sha256 of the bytes) → create the note → s
 ## Tests
 
 `plaudAudioParse` (audio output grammar, link check, Range helpers), `plaudAudioDownload` (the port, single flight), `plaudImportAudio` (import, link, recovery matrix, secrecy, scan), `plaudImportAudioDefault` (default byte-identical), `plaudParse`, `plaudCli` (runner, supervisor, locating the programs), `plaudLedger` (codec and store), `plaudImportService` (window, import, hide, recovery, concurrency), `plaudLink` (suggestions, the insertion, the gates, crash injection at every save, cautious recovery, reconciliation), `plaudCaptureSeam` (scan, process, task cues, Accept refusal, eligibility, off path), `plaudOffPath`, `protectedWriteSites`.
+
+## Scheduled check and automatic processing
+
+The importer can list new recordings on a schedule (never importing) and, with explicit consent, hand each imported recording to the meeting pipeline. See [meeting-pipeline](meeting-pipeline.md). With both off, nothing in this file changes.

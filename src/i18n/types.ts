@@ -4800,6 +4800,11 @@ export interface Translations {
         badgeMeetings: string;
         badgeOldest: string;
         ledgerBlocked: string;
+        copyDone: string;
+        copyPlainOnly: string;
+        copyNone: string;
+        copyFailed: string;
+        copyNotMeeting: string;
     };
     handback: {
         title: string;

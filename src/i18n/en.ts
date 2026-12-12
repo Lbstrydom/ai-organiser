@@ -5225,6 +5225,11 @@ export const en: Translations = {
         badgeMeetings: "{count} meeting[s] with unreviewed actions",
         badgeOldest: "{count} meeting[s] with unreviewed actions (oldest {days} days)",
         ledgerBlocked: "The actions record cannot be read, so nothing can be sent or dismissed until it is repaired.",
+        copyDone: "Copied {count} action[s] for the team.",
+        copyPlainOnly: "Copied {count} action[s] as plain text. Rich paste is not available here.",
+        copyNone: "This note has no actions to copy.",
+        copyFailed: "The clipboard could not be written. Select the Actions section and copy it by hand.",
+        copyNotMeeting: "Open a meeting or voice note made by the Plaud pipeline to copy its actions.",
     },
     handback: {
         title: "Review AI hand-back",
