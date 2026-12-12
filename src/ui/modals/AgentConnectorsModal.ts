@@ -19,7 +19,7 @@ import { OperationController } from '../../services/agentConnectors/operationCon
 import { connectorFolderPath, vaultBasePath } from '../../services/agentConnectors/connectorRuntime';
 import { absoluteGeneratedPath, buildCodexConfig, CONNECTOR_SERVER_FILE } from '../../services/agentConnectors/connectorBundle';
 import { writeBackPolicy } from '../../services/agentConnectors/connectorScope';
-import { findExistingConnectorFiles, saveConnectorFiles, type ConnectorFilePaths } from '../../services/agentConnectors/connectorFiles';
+import { findExistingConnectorFiles, saveConnectorFiles, savePluginPackage, type ConnectorFilePaths } from '../../services/agentConnectors/connectorFiles';
 import { runConnectorSelfTest, SELF_TEST_LIMIT_MS, type SelfTestResult } from '../../services/agentConnectors/connectorSelfTest';
 import { desktopRequire } from '../../utils/desktopRequire';
 import { logger } from '../../utils/logger';
@@ -228,7 +228,28 @@ export class AgentConnectorsModal extends Modal {
         } else if (created.status !== 'done') {
             el.createEl('p', { text: t.roStop, cls: 'setting-item-description' });
         }
+        this.renderPluginPackage(el, folder.ok, base);
         this.docs(el, [[t.docClaudeExtensions, CONNECTOR_DOCS.claudeDesktopExtensions], [t.docCodexMcp, CONNECTOR_DOCS.codexMcp], [t.docNode, CONNECTOR_DOCS.nodejs]]);
+    }
+
+    /** The Claude plugin package: its own button, its own result, apart from the extension and server files above. */
+    private renderPluginPackage(el: HTMLElement, folderOk: boolean, base: Result<string>): void {
+        const t = this.plugin.t.agentConnectors;
+        el.createEl('h4', { text: t.pluginTitle });
+        el.createEl('p', { text: t.pluginBody });
+        el.createEl('p', { text: t.pluginLimits, cls: 'setting-item-description' });
+        const state = this.ops.state<string>('plugin');
+        const row = el.createDiv();
+        const button = row.createEl('button', { text: state.status === 'running' ? t.creatingPlugin : t.createPlugin });
+        button.disabled = !folderOk || !base.ok || this.ops.isBusy('plugin', 'writes');
+        button.addEventListener('click', () => {
+            if (!base.ok) return;
+            const vaultPath = base.value;
+            void this.ops.run('plugin', () => savePluginPackage(this.plugin, this.plugin.manifest.version, vaultPath), { group: 'writes', limitMs: 30_000, timeoutError: 'connector-plugin-package-failed' })
+                .catch((e: unknown) => logger.error('Connector', 'Saving the plugin package failed', e));
+        });
+        if (state.status === 'failed') this.failure(row, state.error);
+        if (state.status === 'done') row.createEl('p', { text: t.pluginDone.replace('{path}', state.value), cls: 'setting-item-description' });
     }
 
     /** Look once per folder for connector files made earlier, then draw again. */

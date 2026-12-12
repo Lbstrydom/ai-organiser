@@ -22,6 +22,7 @@ import {
     isOwnServerFile,
 } from './connectorBundle';
 import { connectorFolderPath } from './connectorRuntime';
+import { buildClaudePluginPackage, CLAUDE_PLUGIN_FILE, isOwnPluginPackage } from './claudePluginPackage';
 
 export interface ConnectorFilePaths {
     bundle: string;
@@ -159,6 +160,42 @@ export function saveConnectorFiles(plugin: AIOrganiserPlugin, pluginVersion: str
         } catch (e) {
             logger.error('Connector', 'Saving connector files failed', e);
             return err('write-failed');
+        }
+    });
+}
+
+/**
+ * Create or refresh the Claude plugin package in the connector folder. Its own action: the two-file save above is untouched, so there is
+ * no half-saved pair. The same checks apply: a visible folder outside protected ones, replaced only over a file that carries our marker,
+ * staged under a unique name and put back if the swap fails. Never throws.
+ */
+export function savePluginPackage(plugin: AIOrganiserPlugin, pluginVersion: string, vaultPath: string): Promise<Result<string>> {
+    return serialised(async () => {
+        try {
+            const s = plugin.settings;
+            if (!isFeatureEnabled(s, 'agent-connectors')) return err('connector-feature-off');
+            const folder = connectorFolderPath(s.agentConnectorFolder, s.protectedFolders);
+            if (!folder.ok) return err(folder.error);
+            const target = `${folder.value}/${CLAUDE_PLUGIN_FILE}`;
+            if (!assertWritable(s.protectedFolders, 'create', target).ok) return err('protected-path');
+            const built = buildClaudePluginPackage({ pluginVersion, vaultPath });
+            if (!built.ok) return err('connector-plugin-package-failed');
+            const adapter = plugin.app.vault.adapter;
+            const buffer = built.value.buffer.slice(built.value.byteOffset, built.value.byteOffset + built.value.byteLength) as ArrayBuffer;
+            const item: Target = { path: target, write: (t) => adapter.writeBinary(t, buffer), isOurs: async (p) => isOwnPluginPackage(new Uint8Array(await adapter.readBinary(p))) };
+            const check = await checkTarget(plugin, item);
+            if (!check.ok) return err(check.error);
+            try {
+                await ensureFolder(plugin, folder.value);
+            } catch (e) {
+                return err(e instanceof Error && e.message === 'protected' ? 'protected-path' : 'connector-plugin-package-failed');
+            }
+            const res = await publishTarget(plugin, item);
+            if (!res.ok) return err(res.error === 'write-failed' ? 'connector-plugin-package-failed' : res.error);
+            return ok(target);
+        } catch (e) {
+            logger.error('Connector', 'Saving the Claude plugin package failed', e);
+            return err('connector-plugin-package-failed');
         }
     });
 }

@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { findExistingConnectorFiles, saveConnectorFiles } from '../src/services/agentConnectors/connectorFiles';
+import { findExistingConnectorFiles, saveConnectorFiles, savePluginPackage } from '../src/services/agentConnectors/connectorFiles';
 import { CONNECTOR_BUNDLE_FILE, CONNECTOR_SERVER_FILE, isOwnBundle } from '../src/services/agentConnectors/connectorBundle';
 import { CONNECTOR_SERVER_SOURCE } from '../src/services/agentConnectors/connectorServerSource';
 import { buildZip } from '../src/utils/zipStore';
+import { CLAUDE_PLUGIN_FILE, isOwnPluginPackage } from '../src/services/agentConnectors/claudePluginPackage';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
 
 function makePlugin(over: Record<string, unknown> = {}, existing: Record<string, string | Uint8Array> = {}) {
@@ -118,5 +119,45 @@ describe('findExistingConnectorFiles', () => {
 		expect((await findExistingConnectorFiles(makePlugin({ agentConnectorFolder: '' }, { [SERVER]: CONNECTOR_SERVER_SOURCE, [BUNDLE]: bundle }).plugin))).toEqual({ ok: true, value: null });
 		expect((await findExistingConnectorFiles(makePlugin({ featureFlags: { 'agent-index': true, 'agent-connectors': false } }, { [SERVER]: CONNECTOR_SERVER_SOURCE, [BUNDLE]: bundle }).plugin))).toEqual({ ok: true, value: null });
 		expect((await findExistingConnectorFiles(done.plugin))).toEqual({ ok: true, value: { bundle: BUNDLE, server: SERVER } });
+	});
+});
+
+describe('savePluginPackage', () => {
+	const PKG = `AI connectors/${CLAUDE_PLUGIN_FILE}`;
+	const ours = buildZip([{ name: 'x', data: new Uint8Array() }], 'ai-organiser/claude-plugin v0');
+
+	it('creates the package, replaces its own earlier one, and leaves the connector files alone', async () => {
+		const h = makePlugin({}, { [PKG]: ours, [SERVER]: 'untouched' });
+		expect(await savePluginPackage(h.plugin, '1.2.3', '/vault')).toEqual({ ok: true, value: PKG });
+		expect(isOwnPluginPackage(h.files.get(PKG) as Uint8Array)).toBe(true);
+		expect(h.files.get(PKG)).not.toBe(ours);
+		expect(h.files.get(SERVER)).toBe('untouched');
+		expect([...h.files.keys()].filter((k) => k.endsWith('.tmp') || k.endsWith('.aio-prev'))).toEqual([]);
+		const empty = makePlugin();
+		expect((await savePluginPackage(empty.plugin, '1.2.3', '/vault')).ok).toBe(true);
+		expect([...empty.files.keys()]).toEqual([PKG]);
+	});
+
+	it('refuses a foreign file at that path, a protected folder, a missing folder, the feature off and a bad vault path, writing nothing', async () => {
+		const foreign = makePlugin({}, { [PKG]: new Uint8Array([1, 2, 3]) });
+		expect(await savePluginPackage(foreign.plugin, '1.2.3', '/vault')).toEqual({ ok: false, error: 'connector-file-not-ours' });
+		expect([...(foreign.files.get(PKG) as Uint8Array)]).toEqual([1, 2, 3]);
+		for (const [over, error] of [[{ protectedFolders: ['AI connectors'] }, 'protected-path'], [{ agentConnectorFolder: '' }, 'connector-folder-missing'], [{ featureFlags: {} }, 'connector-feature-off']] as const) {
+			const h = makePlugin(over as never);
+			expect(await savePluginPackage(h.plugin, '1.2.3', '/vault')).toEqual({ ok: false, error });
+			expect(h.files.size).toBe(0);
+		}
+		const bad = makePlugin();
+		expect(await savePluginPackage(bad.plugin, '1.2.3', 'relative')).toEqual({ ok: false, error: 'connector-plugin-package-failed' });
+		expect(bad.files.size).toBe(0);
+	});
+
+	it('puts the previous package back and removes the temporary file when the write fails', async () => {
+		const h = makePlugin({}, { [PKG]: ours });
+		const adapter = (h.plugin as unknown as { app: { vault: { adapter: { writeBinary(p: string, d: ArrayBuffer): Promise<void> } } } }).app.vault.adapter;
+		adapter.writeBinary = async () => { throw new Error('disk full'); };
+		expect(await savePluginPackage(h.plugin, '1.2.3', '/vault')).toEqual({ ok: false, error: 'connector-plugin-package-failed' });
+		expect(h.files.get(PKG)).toBe(ours);
+		expect([...h.files.keys()]).toEqual([PKG]);
 	});
 });

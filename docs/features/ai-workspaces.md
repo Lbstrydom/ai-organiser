@@ -90,4 +90,8 @@ Invariants:
 
 ## Not in this slice
 
-Hand-back from the connector (a mailbox tool) is deferred by the roadmap. A signed manifest in the cryptographic sense is not built: the digest and the policy revision bind a pack to what the plugin wrote and published, in the same way the scope document is trusted (a vault write is already full access).
+Hand-back from the connector is the opt-in `hand_back` / `save_note` mailbox tool in [agent-connectors](agent-connectors.md#saving-back-and-asking-first-default-off-cluster-b), which only ever creates new files in the Import from Claude source folder. A signed manifest in the cryptographic sense is not built: the digest and the policy revision bind a pack to what the plugin wrote and published, in the same way the scope document is trusted (a vault write is already full access).
+
+## Weekly review in Claude (Cluster C)
+
+`buildWeeklyReviewTask` (`weeklyReviewTask.ts`, pure and deterministic) makes the text of a Claude cloud scheduled task: it reads each project's live pack from Google Drive by exact name, reads Calendar and Gmail only if those connectors are on, and creates **new** files in the Drive folder Import from Claude reads — one hand-back per project (`Project ID:` so routing is exact) and one overview (`Weekly review <date> (<i> of <N>).md`). A task covers at most **5 projects** (a live pack is capped at 400 KB); with more the settings block shows *Task 1 of N* with its own Copy. It is separate copyable text: **no new egress, no change to the instructions, packs or live packs**, and nothing renders unless AI workspaces is on, Import from Claude is active and at least one project has a live pack. The `weekly-review` skill carries the same procedure for chats and is pinned by `tests/weeklyReviewSkill.test.ts`. Cloud tasks run without approval but cannot use local MCP or folders (vendor facts, agent-connectors.md), which is why the review works from the live pack and the Drive folder.
