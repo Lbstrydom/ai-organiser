@@ -253,7 +253,14 @@ function protectContribution(plugin: AIOrganiserPlugin, file: TAbstractFile): Me
     if (!(file instanceof TFolder) || file.isRoot()) return [];
     const t = plugin.t.protectedFolders;
     const already = plugin.settings.protectedFolders.some((f) => normalisePath(f).toLowerCase() === normalisePath(file.path).toLowerCase());
-    return [{
+    const change: MenuContribution[] = already && holdsActive(plugin) ? [{
+        id: 'change-protection',
+        title: t.changeAction,
+        icon: 'calendar-clock',
+        priority: 'cursor',
+        run: () => { new ProtectFolderModal(plugin.app, plugin, file.path).open(); },
+    }] : [];
+    return [...change, {
         id: 'protect-folder',
         title: already ? (holdsActive(plugin) ? t.releaseAction : t.unprotectAction) : t.protectAction,
         icon: 'shield',

@@ -49,6 +49,8 @@ export interface FolderListEditorOptions {
     /** Current list (the editor never mutates it; it reports the next list through `onChange`). */
     getFolders: () => readonly string[];
     onChange: (next: string[]) => void | Promise<void>;
+    /** Adds to a folder's own row (before Remove); `desc` is the text the row already shows. */
+    decorateRow?: (row: Setting, folder: string, desc: string) => void;
     /** Text shown when the list is empty. Defaults to `t.setup.noFoldersYet`. */
     emptyText?: string;
 }
@@ -118,10 +120,12 @@ export class FolderListEditor {
         for (const folder of folders) {
             const exists = folderExists(app, folder);
             const row = new Setting(listEl).setName(folder);
-            row.setDesc(exists
+            const desc = exists
                 ? plural(t.setup.folderCount, countNotesInFolder(app, folder))
-                : t.setup.folderMissingWarning);
+                : t.setup.folderMissingWarning;
+            row.setDesc(desc);
             if (!exists) row.settingEl.addClass('ai-organiser-folder-missing');
+            this.opts.decorateRow?.(row, folder, desc);
             row.addExtraButton((btn) => btn
                 .setIcon('trash-2')
                 .setTooltip(t.setup.removeFolder)

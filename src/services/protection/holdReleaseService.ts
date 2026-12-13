@@ -7,7 +7,7 @@ import { Notice } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { applyProtectedFolders } from '../../commands/protectedFolderCommands';
 import {
-    holdKey, isDueForReview, newHold, normaliseFolderHolds, releaseReason, type FolderHold, type ReleaseReason,
+    holdKey, isDueForReview, newHold, normaliseFolderHolds, readableDate, releaseReason, type FolderHold, type ReleaseReason,
 } from '../../core/folderHolds';
 import { isProtectionPaused, resolveProtectedFolders } from '../../core/protectedPaths';
 import { Result, err, ok } from '../../core/result';
@@ -32,14 +32,49 @@ export function foldersDueForReview(plugin: AIOrganiserPlugin, now: Date = new D
     return heldFolders(plugin).filter((h): h is { folder: string; hold: FolderHold } => h.hold !== null && isDueForReview(h.hold, now));
 }
 
-/** Protect a folder with an optional end. Protecting an already protected folder replaces its end. */
-export function protectWithHold(plugin: AIOrganiserPlugin, folder: string, end: { until?: string; projectId?: string }, now: Date = new Date()): Promise<Result<void>> {
+/** The linked project's note name, or a plain stand-in when it cannot be resolved. */
+export function holdProjectName(plugin: AIOrganiserPlugin, projectId: string): string {
+    const found = getProjectService(plugin)?.resolveProject(projectId);
+    return found?.ok ? found.value.notePath.replace(/^.*\//, '').replace(/\.md$/i, '') : plugin.t.protectedFolders.unknownProject;
+}
+
+/** When the folder is released, in words. With two conditions the first one reached releases it. */
+export function holdEndText(plugin: AIOrganiserPlugin, hold: { until?: string; projectId?: string } | null, whenNone: string): string {
+    const t = plugin.t.protectedFolders;
+    const date = hold?.until ? t.endsOnDate.replace('{date}', () => readableDate(hold.until!)) : '';
+    const project = hold?.projectId ? t.endsWithProject.replace('{project}', () => holdProjectName(plugin, hold.projectId!)) : '';
+    if (date && project) return t.endsEither.replace('{first}', () => date).replace('{second}', () => project);
+    return date || project || whenNone;
+}
+
+/**
+ * Protect a folder with an optional end. Protecting an already protected folder replaces its end, keeps
+ * the day it started and counts as a review. A change passes `seen`, the revision it was shown ('' for a
+ * folder with no hold): if the hold or the folder has changed since, nothing is written.
+ */
+export async function protectWithHold(
+    plugin: AIOrganiserPlugin, folder: string, end: { until?: string; projectId?: string }, now: Date = new Date(), seen?: string,
+): Promise<Result<void>> {
     const key = holdKey(folder);
-    return applyProtectedFolders(
+    let stale = false;
+    const res = await applyProtectedFolders(
         plugin,
-        (current) => (current.some((f) => holdKey(f) === key) ? current : [...current, folder]),
-        (settings) => { settings.folderHolds = { ...settings.folderHolds, [key]: newHold(now, end) }; },
+        (current) => {
+            const listed = current.some((f) => holdKey(f) === key);
+            stale = seen !== undefined && (!listed || (plugin.settings.folderHolds[key]?.revision ?? '') !== seen);
+            return listed || stale ? current : [...current, folder];
+        },
+        (settings) => {
+            if (stale) return;
+            const before = settings.folderHolds[key];
+            const next = newHold(now, end);
+            settings.folderHolds = {
+                ...settings.folderHolds,
+                [key]: before ? { ...next, createdAt: before.createdAt, reviewedAt: now.toISOString() } : next,
+            };
+        },
     );
+    return res.ok && stale ? err(plugin.t.protectedFolders.holdChanged) : res;
 }
 
 /**
@@ -71,11 +106,18 @@ export async function keepHold(plugin: AIOrganiserPlugin, folder: string, revisi
 export const releaseReviewed = (plugin: AIOrganiserPlugin, folder: string, revision: string): Promise<Result<boolean>> =>
     releaseIfUnchanged(plugin, folder, revision);
 
-/** The protected folders and hold revisions as one comparable string. */
-function protectionSnapshot(source: { protectedFolders?: unknown; folderHolds?: unknown } | null): string {
+interface StoredProtection {
+    protectedFolders?: unknown;
+    folderHolds?: unknown;
+    protectedListUnreadable?: unknown;
+    protectedListRejected?: unknown;
+}
+
+/** The protected folders, hold revisions and recovery state as one comparable string. */
+function protectionSnapshot(source: StoredProtection | null): string {
     const folders = resolveProtectedFolders(source as Parameters<typeof resolveProtectedFolders>[0]).map(holdKey).sort();
     const holds = Object.entries(normaliseFolderHolds(source?.folderHolds)).map(([key, hold]) => [key, hold.revision]).sort();
-    return JSON.stringify([folders, holds]);
+    return JSON.stringify([folders, holds, source?.protectedListUnreadable === true, Boolean(source?.protectedListRejected)]);
 }
 
 /**
@@ -84,7 +126,7 @@ function protectionSnapshot(source: { protectedFolders?: unknown; folderHolds?: 
  */
 async function storedProtectionAgrees(plugin: AIOrganiserPlugin): Promise<boolean> {
     try {
-        const stored = await plugin.loadData() as { protectedFolders?: unknown; folderHolds?: unknown } | null;
+        const stored = await plugin.loadData() as StoredProtection | null;
         return protectionSnapshot(stored) === protectionSnapshot(plugin.settings);
     } catch (e) {
         logger.warn('Protected', 'Could not re-read the stored holds; keeping them', e);

@@ -41,6 +41,19 @@ export function localDate(now: Date): string {
     return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
 }
 
+/** A stored `YYYY-MM-DD` as "27 Dec 2026" in the device's locale; anything else is shown as stored. */
+export function readableDate(value: string, locale?: string): string {
+    if (!isCalendarDate(value)) return value;
+    const [year, month, day] = value.split('-').map(Number);
+    return new Date(year, month - 1, day).toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+/** Whole days since the hold was last looked at (or started). */
+export function daysUnreviewed(hold: FolderHold, now: Date): number {
+    const since = Date.parse(hold.reviewedAt ?? hold.createdAt);
+    return Number.isFinite(since) ? Math.max(0, Math.floor((now.getTime() - since) / 86_400_000)) : 0;
+}
+
 export function newHold(now: Date, end: { until?: string; projectId?: string } = {}): FolderHold {
     return {
         revision: crypto.randomUUID(),

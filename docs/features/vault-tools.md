@@ -347,7 +347,7 @@ No dedicated settings — uses existing plugin folder configuration.
 
 **An unreadable list is not an empty list.** Readable entries are kept and a damaged value is preserved in `protectedListRejected`. When nothing can be read, `protectedListUnreadable` pauses the sweep, capture inbox, upkeep, attachment trash, retention, offload trash, index, connector, AI packs and bulk tag commands; only `reconcileProtection` (the two recovery actions) clears it. A new automatic or bulk clean-up, or anything that uses the list to keep notes out of an export, must check `isProtectionPaused`.
 
-**Releasable holds** (feature `folder-holds`, default off). `folderHolds` sits beside the list, which stays the only thing enforced: an end date or a finished project releases a folder, a hold with neither is raised as "still needed?" in the upkeep review and is never released automatically. Every doubt keeps the hold, and each change re-checks the hold's revision inside the protection queue (`holdReleaseService.ts`).
+**Releasable holds** (feature `folder-holds`, default off). `folderHolds` sits beside the list, which stays the only thing enforced: an end date or a finished project releases a folder, a hold with neither is raised as "still needed?" in the upkeep review and is never released automatically. Every doubt keeps the hold, and each change re-checks the hold's revision inside the protection queue (`holdReleaseService.ts`). Changing a hold (folder menu or its settings row) keeps the day it started and counts as a review; releasing from the review asks first.
 
 ## Setup kit
 
