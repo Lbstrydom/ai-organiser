@@ -5466,6 +5466,24 @@
           "is_identity": "NO",
           "identity_generation": null,
           "ordinal_position": 15
+        },
+        {
+          "column_name": "audited_sha",
+          "data_type": "text",
+          "is_nullable": "YES",
+          "column_default": null,
+          "is_identity": "NO",
+          "identity_generation": null,
+          "ordinal_position": 16
+        },
+        {
+          "column_name": "audited_tree",
+          "data_type": "text",
+          "is_nullable": "YES",
+          "column_default": null,
+          "is_identity": "NO",
+          "identity_generation": null,
+          "ordinal_position": 17
         }
       ]
     },
@@ -12287,7 +12305,7 @@
     },
     {
       "view_name": "model_ab_finding_scores",
-      "definition": " WITH canon AS (\n         SELECT f.run_id,\n            r.commit_sha,\n            COALESCE(r.assignment_id, r.commit_sha, (r.id)::text) AS assignment_id,\n            COALESCE(r.stage_type, 'audit-code'::text) AS stage_type,\n            r.phase,\n            COALESCE(r.prompt_variant, 'default'::text) AS prompt_variant,\n            f.finding_fingerprint,\n            f.stage,\n            f.source_model,\n            f.severity,\n            COALESCE(f.adjudication_outcome, 'pending'::text) AS outcome,\n            COALESCE(f.remediation_state, 'pending'::text) AS remediation_state,\n            COALESCE(f.is_quick_fix, false) AS is_quick_fix,\n            COALESCE(fe.canonical_finding_id, f.finding_fingerprint) AS canonical_id,\n            model_ab_attribute_arms(f.stage, f.arm) AS arms\n           FROM ((audit_findings f\n             JOIN audit_runs r ON ((r.id = f.run_id)))\n             LEFT JOIN finding_equivalence fe ON ((fe.duplicate_finding_id = f.finding_fingerprint)))\n        )\n SELECT run_id,\n    commit_sha,\n    assignment_id,\n    stage_type,\n    phase,\n    prompt_variant,\n    unnest(arms) AS arm,\n    stage,\n    source_model,\n    finding_fingerprint,\n    canonical_id,\n    severity,\n    outcome,\n    remediation_state,\n    is_quick_fix\n   FROM canon\n  WHERE (arms <> ARRAY['__INVALID__'::text]);"
+      "definition": " WITH canon AS (\n         SELECT f.run_id,\n            r.commit_sha,\n            COALESCE(r.assignment_id, r.commit_sha, (r.id)::text) AS assignment_id,\n            COALESCE(r.stage_type, 'audit-code'::text) AS stage_type,\n            r.phase,\n            COALESCE(r.prompt_variant, 'default'::text) AS prompt_variant,\n            f.finding_fingerprint,\n            f.stage,\n            f.source_model,\n            f.severity,\n            COALESCE(f.adjudication_outcome, 'pending'::text) AS outcome,\n            COALESCE(f.remediation_state, 'pending'::text) AS remediation_state,\n            COALESCE(f.is_quick_fix, false) AS is_quick_fix,\n            COALESCE(fe.canonical_finding_id, f.finding_fingerprint) AS canonical_id,\n            model_ab_attribute_arms(f.stage, f.arm) AS arms,\n            r.audited_sha,\n            r.audited_tree\n           FROM ((audit_findings f\n             JOIN audit_runs r ON ((r.id = f.run_id)))\n             LEFT JOIN finding_equivalence fe ON ((fe.duplicate_finding_id = f.finding_fingerprint)))\n        )\n SELECT run_id,\n    commit_sha,\n    assignment_id,\n    stage_type,\n    phase,\n    prompt_variant,\n    unnest(arms) AS arm,\n    stage,\n    source_model,\n    finding_fingerprint,\n    canonical_id,\n    severity,\n    outcome,\n    remediation_state,\n    is_quick_fix,\n    audited_sha,\n    audited_tree\n   FROM canon\n  WHERE (arms <> ARRAY['__INVALID__'::text]);"
     },
     {
       "view_name": "no_brainer_recommendations",
