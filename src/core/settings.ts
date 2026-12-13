@@ -604,6 +604,8 @@ export interface AIOrganiserSettings {
     sweepMaxChars: number;
     sweepLedger: SweepLedger;
     sweepApprovals: ApprovalRecord[];
+    /** Approval records that no longer validate, kept verbatim (newest last, never trimmed) so a bad field never silently deletes recovery state. Read-only; nothing consumes it yet. */
+    sweepApprovalsQuarantine: unknown[];
     /** Identity keys of the items already added to the sweep report, per source note (see sweepLedger `itemKeys`) */
     sweepReportedItems: ReportedItems;
 
@@ -1261,6 +1263,7 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     sweepMaxChars: 12000,
     sweepLedger: {},
     sweepApprovals: [],
+    sweepApprovalsQuarantine: [],
     sweepReportedItems: {},
     captureOnOpen: false,
     captureOnOpenMaxPerRun: 3,
@@ -1536,13 +1539,44 @@ export function getResearchOutputFullPath(settings: AIOrganiserSettings): string
     return resolveOutputPath(settings, settings.researchOutputFolder, 'Research');
 }
 
+/** A non-null, non-array object: the only shape a record-shaped setting may have (`typeof [] === 'object'` is not enough). */
+export function isPlainRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** A number from a number or a string; any other value is NaN. Never calls `Number()` on an object, whose `toString` can throw. */
+export function toNumberSafe(value: unknown): number {
+    return typeof value === 'number' || typeof value === 'string' ? Number(value) : Number.NaN;
+}
+
+/**
+ * Stands in for an include list whose every entry was unusable. It names a hidden folder, which no
+ * note is ever in, so the scope matches nothing. An empty list would mean "the whole vault".
+ */
+export const UNMATCHABLE_SCOPE_FOLDER = '.ai-organiser-invalid-scope';
+
+/**
+ * A folder list that RESTRICTS something: usable entries are kept; if the stored value asked for a
+ * restriction but nothing in it is usable (`[null]`, `{}`, a number), the result is one unmatchable
+ * entry, never `[]`. Only a genuinely empty value (absent, `[]`, a blank string) is the unrestricted list.
+ */
+export function restrictiveFolderList(value: unknown): string[] {
+    if (value === undefined || value === null) return [];
+    const usable = typeof value === 'string'
+        ? (value.trim() === '' ? [] : [value.trim()])
+        : Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string' && v.trim() !== '').map((v) => v.trim()) : [];
+    if (usable.length > 0) return usable;
+    const asked = typeof value === 'string' ? value.trim() !== '' : Array.isArray(value) ? value.length > 0 : true;
+    return asked ? [UNMATCHABLE_SCOPE_FOLDER] : [];
+}
+
 /** The per-deployment RPM map in its canonical form: trimmed names, finite positive whole numbers; the first spelling of a name wins. */
 export function canonicalRpmMap(raw: unknown): Record<string, number> {
     const clean: Record<string, number> = {};
-    if (raw && typeof raw === 'object') {
-        for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (isPlainRecord(raw)) {
+        for (const [k, v] of Object.entries(raw)) {
             const name = String(k).trim();
-            const n = Math.floor(Number(v));
+            const n = Math.floor(toNumberSafe(v));
             if (name && Number.isFinite(n) && n >= 1 && !Object.prototype.hasOwnProperty.call(clean, name)) clean[name] = n;
         }
     }
@@ -1722,10 +1756,10 @@ export function migrateOldSettings(oldSettings: Record<string, unknown> | null):
     // Per-role model selection (plan Cluster B): ensure the object + both keys exist
     // (default null = "Main"). Coerce a malformed stored value to the safe default.
     const roles = oldSettings.presentationModelRoles;
-    if (!roles || typeof roles !== 'object') {
+    if (!isPlainRecord(roles)) {
         oldSettings.presentationModelRoles = { storyboardGenerator: null, independentCritic: null };
     } else {
-        const r = roles as Record<string, unknown>;
+        const r = roles;
         if (typeof r.storyboardGenerator !== 'string') r.storyboardGenerator = null;
         if (typeof r.independentCritic !== 'string') r.independentCritic = null;
     }
@@ -1743,7 +1777,7 @@ export function migrateOldSettings(oldSettings: Record<string, unknown> | null):
 
     // Backfill the Slides side-rail layout slice for settings saved before it existed.
     const pl = oldSettings.presLayout;
-    if (typeof pl !== 'object' || pl === null) {
+    if (!isPlainRecord(pl)) {
         oldSettings.presLayout = { railCollapsed: false, railWidthPx: 360, filmstripCollapsed: false };
     }
 
@@ -1799,7 +1833,7 @@ export function migrateOldSettings(oldSettings: Record<string, unknown> | null):
     // finite int in [1000, 1_000_000], else the default. A 0/negative/garbage value would
     // otherwise disable or unbound the per-note work cap.
     if (oldSettings.indexAttachmentText !== undefined || oldSettings.maxAttachmentCharsPerNote !== undefined) {
-        const n = Math.floor(Number(oldSettings.maxAttachmentCharsPerNote));
+        const n = Math.floor(toNumberSafe(oldSettings.maxAttachmentCharsPerNote));
         oldSettings.maxAttachmentCharsPerNote = Number.isFinite(n)
             ? Math.min(1_000_000, Math.max(1000, n))
             : DEFAULT_SETTINGS.maxAttachmentCharsPerNote;
@@ -1835,7 +1869,7 @@ export function migrateNewsletterAudioSettings(old: Record<string, unknown>): vo
         if (typeof value !== 'number' && typeof value !== 'string') return fallback;
         // Number('') and Number('  ') are 0: a blank is "no value", not a request for the minimum.
         if (typeof value === 'string' && value.trim() === '') return fallback;
-        const n = Number(value);
+        const n = toNumberSafe(value);
         return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.floor(n))) : fallback;
     };
     old.newsletterCatchUpLookbackDays = intIn(old.newsletterCatchUpLookbackDays, DEFAULT_SETTINGS.newsletterCatchUpLookbackDays, 1, 14);
@@ -1865,7 +1899,7 @@ export function migrateAgentIndexAndInventorySettings(old: Record<string, unknow
     const bool = (value: unknown, fallback: boolean): boolean => (typeof value === 'boolean' ? value : fallback);
     const intIn = (value: unknown, fallback: number, min: number, max: number): number => {
         if (typeof value !== 'number' && typeof value !== 'string') return fallback;
-        const n = Number(value);
+        const n = toNumberSafe(value);
         return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.floor(n))) : fallback;
     };
     const d = DEFAULT_SETTINGS;
@@ -1873,7 +1907,8 @@ export function migrateAgentIndexAndInventorySettings(old: Record<string, unknow
     old.agentIndexOutputPath = typeof old.agentIndexOutputPath === 'string' && old.agentIndexOutputPath.trim() !== ''
         ? old.agentIndexOutputPath.trim()
         : d.agentIndexOutputPath;
-    old.agentIndexIncludeFolders = strings(old.agentIndexIncludeFolders);
+    // An include list narrows the index: an unusable value must keep it narrow, never widen it to the whole vault.
+    old.agentIndexIncludeFolders = restrictiveFolderList(old.agentIndexIncludeFolders);
     old.agentIndexExcludeFolders = strings(old.agentIndexExcludeFolders);
     old.agentIndexAutoRebuild = old.agentIndexAutoRebuild === 'on-change' ? 'on-change' : 'off';
     old.agentIndexIncludeAliases = bool(old.agentIndexIncludeAliases, false);
@@ -1970,7 +2005,7 @@ export function migrateUpkeepSettings(old: Record<string, unknown>): void {
     old.upkeepInterval = typeof old.upkeepInterval === 'string' && intervals.includes(old.upkeepInterval) ? old.upkeepInterval : d.upkeepInterval;
     const num = (v: unknown, fallback: number, min: number, max: number): number => {
         if (typeof v !== 'number' && typeof v !== 'string') return fallback;
-        const n = Number(v);
+        const n = toNumberSafe(v);
         return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.floor(n))) : fallback;
     };
     old.upkeepCustomMinutes = num(old.upkeepCustomMinutes, d.upkeepCustomMinutes, 15, 10080);
@@ -2009,7 +2044,7 @@ export function migrateUpkeepSettings(old: Record<string, unknown>): void {
 export function migrateCaptureSettings(old: Record<string, unknown>): void {
     const intIn = (value: unknown, fallback: number, min: number, max: number): number => {
         if (typeof value !== 'number' && typeof value !== 'string') return fallback;
-        const n = Number(value);
+        const n = toNumberSafe(value);
         return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.floor(n))) : fallback;
     };
     const d = DEFAULT_SETTINGS;
@@ -2039,7 +2074,7 @@ export function migrateSweepSettings(old: Record<string, unknown>): void {
     };
     const intIn = (value: unknown, fallback: number, min: number, max: number): number => {
         if (typeof value !== 'number' && typeof value !== 'string') return fallback;
-        const n = Number(value);
+        const n = toNumberSafe(value);
         return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.floor(n))) : fallback;
     };
     const d = DEFAULT_SETTINGS;
@@ -2071,10 +2106,12 @@ export function migrateSweepSettings(old: Record<string, unknown>): void {
 
     const states = ['approved', 'reported', 'exported', 'failed', 'routed', 'kept'];
     const approvals: ApprovalRecord[] = [];
+    // A record that no longer validates is set aside whole, not deleted: it is recovery state, and one bad field must not erase a reviewed run.
+    const quarantine: unknown[] = Array.isArray(old.sweepApprovalsQuarantine) ? [...old.sweepApprovalsQuarantine] : [];
     if (Array.isArray(old.sweepApprovals)) {
         for (const raw of old.sweepApprovals) {
             const r = raw as Record<string, unknown> | null;
-            if (!r || typeof r.runId !== 'string' || typeof r.createdAt !== 'string' || typeof r.reportPath !== 'string' || !Array.isArray(r.tasks) || !Array.isArray(r.dispositions)) continue;
+            if (!r || typeof r.runId !== 'string' || typeof r.createdAt !== 'string' || typeof r.reportPath !== 'string' || !Array.isArray(r.tasks) || !Array.isArray(r.dispositions)) { if (raw !== null && raw !== undefined) quarantine.push(raw); continue; }
             const rawTasks = r.tasks as unknown[];
             const rawDispositions = r.dispositions as unknown[];
             const tasks = rawTasks.flatMap((t): ApprovalRecord['tasks'] => {
@@ -2088,11 +2125,12 @@ export function migrateSweepSettings(old: Record<string, unknown>): void {
             });
             // A record is one unit: if any task or disposition is unusable, none of it can be trusted, and
             // half a record (tasks without their dispositions, or the reverse) would corrupt recovery.
-            if (tasks.length !== rawTasks.length || dispositions.length !== rawDispositions.length) continue;
+            if (tasks.length !== rawTasks.length || dispositions.length !== rawDispositions.length) { quarantine.push(raw); continue; }
             approvals.push({ runId: r.runId, createdAt: r.createdAt, reportPath: r.reportPath, listId: typeof r.listId === 'string' ? r.listId : undefined, tasks, dispositions, reportDone: r.reportDone === true, ledgerDone: r.ledgerDone === true });
         }
     }
     old.sweepApprovals = approvals;
+    old.sweepApprovalsQuarantine = quarantine;
 
     const reported: ReportedItems = {};
     if (old.sweepReportedItems && typeof old.sweepReportedItems === 'object' && !Array.isArray(old.sweepReportedItems)) {
@@ -2137,7 +2175,7 @@ export function migrateProtectedAndAttachmentSettings(old: Record<string, unknow
     const clampMB = (value: unknown, fallback: number): number => {
         // Only a number or a numeric string is converted; any other JSON value takes the fallback.
         if (typeof value !== 'number' && typeof value !== 'string') return fallback;
-        const n = Number(value);
+        const n = toNumberSafe(value);
         return Number.isFinite(n) && n > 0 ? Math.min(100_000, Math.max(1, Math.floor(n))) : fallback;
     };
     old.attachmentLargeFileMB = clampMB(old.attachmentLargeFileMB, DEFAULT_SETTINGS.attachmentLargeFileMB);
@@ -2178,8 +2216,8 @@ function migrateLocalOnnxConsent(s: Record<string, unknown>): void {
  * are left intact (back-compat read only — no longer the gating switch).
  */
 function migrateFeatureFlags(s: Record<string, unknown>): void {
-    const existing = (typeof s.featureFlags === 'object' && s.featureFlags !== null)
-        ? (s.featureFlags as Record<string, unknown>)
+    const existing = isPlainRecord(s.featureFlags)
+        ? (s.featureFlags)
         : {};
     const flags: Partial<Record<FeatureId, boolean>> = {};
     for (const [k, v] of Object.entries(existing)) {
@@ -2265,17 +2303,17 @@ const VALID_VISUAL_DIMS = [256, 512, 1024, 1536];
  */
 function migrateVisualSearchSettings(s: Record<string, unknown>): void {
     if (s.visualEmbeddingDim !== undefined) {
-        const dim = Number(s.visualEmbeddingDim);
+        const dim = toNumberSafe(s.visualEmbeddingDim);
         s.visualEmbeddingDim = VALID_VISUAL_DIMS.includes(dim) ? dim : DEFAULT_SETTINGS.visualEmbeddingDim;
     }
     if (s.maxVisualPagesPerAttachment !== undefined) {
-        const n = Math.floor(Number(s.maxVisualPagesPerAttachment));
+        const n = Math.floor(toNumberSafe(s.maxVisualPagesPerAttachment));
         s.maxVisualPagesPerAttachment = Number.isFinite(n)
             ? Math.min(200, Math.max(1, n))
             : DEFAULT_SETTINGS.maxVisualPagesPerAttachment;
     }
     if (s.cohereVisualRpm !== undefined) {
-        const n = Math.floor(Number(s.cohereVisualRpm));
+        const n = Math.floor(toNumberSafe(s.cohereVisualRpm));
         s.cohereVisualRpm = Number.isFinite(n)
             ? Math.min(1000, Math.max(1, n))
             : DEFAULT_SETTINGS.cohereVisualRpm;
@@ -2334,15 +2372,15 @@ function migrateAzureSettings(s: Record<string, unknown>): void {
     if (typeof s.azureKeyStored !== 'boolean') s.azureKeyStored = DEFAULT_SETTINGS.azureKeyStored;
     // Azure rate-limit pacing: coerce to finite ints in range, else default.
     const clampInt = (v: unknown, def: number, lo: number, hi: number): number => {
-        const n = Math.floor(Number(v));
+        const n = Math.floor(toNumberSafe(v));
         return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : def;
     };
     // One-time bump: the old conservative defaults (2 concurrent / 10 RPM) were
     // set for a low Azure quota. Post-quota-upgrade defaults are 4/60. Bump ONLY
     // when the user is still on the exact old defaults (never clobber a custom value).
     if (s.azureThrottleDefaultsV2 !== true) {
-        if (Number(s.azureMaxConcurrentRequests) === 2) s.azureMaxConcurrentRequests = 4;
-        if (Number(s.azureMaxRpm) === 10) s.azureMaxRpm = 60;
+        if (toNumberSafe(s.azureMaxConcurrentRequests) === 2) s.azureMaxConcurrentRequests = 4;
+        if (toNumberSafe(s.azureMaxRpm) === 10) s.azureMaxRpm = 60;
         s.azureThrottleDefaultsV2 = true;
     }
     // One-time bump of the superseded Azure default model IDs to their current
@@ -2366,8 +2404,8 @@ function migrateAzureSettings(s: Record<string, unknown>): void {
         };
         s.azureGPTModel = bumpModel(s.azureGPTModel);
         s.cloudModel = bumpModel(s.cloudModel);
-        if (s.taskModels && typeof s.taskModels === 'object') {
-            const tm = s.taskModels as Record<string, unknown>;
+        if (isPlainRecord(s.taskModels)) {
+            const tm = s.taskModels;
             for (const k of Object.keys(tm)) tm[k] = bumpModel(tm[k]);
         }
         s.azureModelDefaultsV3 = true;
@@ -2381,7 +2419,7 @@ function migrateAzureSettings(s: Record<string, unknown>): void {
     // Canonicalise the map FIRST (trimmed names, finite positive whole numbers; for two spellings of one name the
     // first entry wins), so every only-if-absent seed below judges presence on the same names the final map uses.
     // A padded user key such as " claude-sonnet-5-5 " is then a present row, never overwritten by a seeded default.
-    if (s.azurePerDeploymentRpm && typeof s.azurePerDeploymentRpm === 'object') s.azurePerDeploymentRpm = canonicalRpmMap(s.azurePerDeploymentRpm);
+    if (isPlainRecord(s.azurePerDeploymentRpm)) s.azurePerDeploymentRpm = canonicalRpmMap(s.azurePerDeploymentRpm);
     if (isAzureUserForV3 && s.azureDeploymentRpmSeededV1 !== true) {
         const rpm = s.azurePerDeploymentRpm;
         const isEmpty = !rpm || typeof rpm !== 'object' || Object.keys(rpm).length === 0;
@@ -2458,13 +2496,13 @@ function migrateAzureSettings(s: Record<string, unknown>): void {
         s.azureClaudeViaOpenAIGateway = DEFAULT_SETTINGS.azureClaudeViaOpenAIGateway;
     }
     if (typeof s.azureGatewayAdviceDismissed !== 'boolean') s.azureGatewayAdviceDismissed = false;
-    if (typeof s.azureDeployments !== 'object' || s.azureDeployments === null) {
+    if (!isPlainRecord(s.azureDeployments)) {
         s.azureDeployments = { ...DEFAULT_SETTINGS.azureDeployments };
     }
-    if (typeof s.azureApiVersionOverride !== 'object' || s.azureApiVersionOverride === null) {
+    if (!isPlainRecord(s.azureApiVersionOverride)) {
         s.azureApiVersionOverride = { ...DEFAULT_SETTINGS.azureApiVersionOverride };
     }
-    if (typeof s.taskModels !== 'object' || s.taskModels === null) {
+    if (!isPlainRecord(s.taskModels)) {
         s.taskModels = { ...DEFAULT_SETTINGS.taskModels };
     }
 
@@ -2472,10 +2510,10 @@ function migrateAzureSettings(s: Record<string, unknown>): void {
     // provider, else isAzureMode stays false and mobile/specialists never route
     // to Azure (and the generic provider UI duplicates the Azure section). Auto-
     // heal a diverged state (e.g. user toggled Azure-first but provider = claude).
-    if (s.azureFirstMode === true && typeof s.cloudServiceType === 'string'
-        && !s.cloudServiceType.startsWith('azure')) {
+    // An absent or non-string provider is not an Azure one: the default that fills it in later is not Azure.
+    if (s.azureFirstMode === true && !(typeof s.cloudServiceType === 'string' && s.cloudServiceType.startsWith('azure'))) {
         // Remember the personal provider so a later toggle-off restores it (corporate↔personal).
-        if (!s.preAzureFirstProvider) s.preAzureFirstProvider = s.cloudServiceType;
+        if (!s.preAzureFirstProvider && typeof s.cloudServiceType === 'string') s.preAzureFirstProvider = s.cloudServiceType;
         s.cloudServiceType = 'azure-claude';
         s.cloudEndpoint = '';
         const tm = s.taskModels as { chat?: string } | undefined;
@@ -2497,7 +2535,7 @@ function migrateAzureSettings(s: Record<string, unknown>): void {
     //   embeddings    — azure only when provider==='openai'; other providers used a BYO key → preserve byo.
     //   websearch     — tavily/brightdata worked regardless of main → preserve byo; else azure (claude surface).
     //   tts / youtube — no azure path historically → byo (delegate to existing narration/youtube config).
-    if (typeof s.azureCapabilities !== 'object' || s.azureCapabilities === null) {
+    if (!isPlainRecord(s.azureCapabilities)) {
         s.azureCapabilities = {};
     }
     const isAzureUser =
