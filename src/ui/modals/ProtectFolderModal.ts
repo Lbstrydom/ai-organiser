@@ -1,5 +1,5 @@
 /** "Protect this folder" with an optional end: a date, a project, both or neither. */
-import { App, Modal, Notice, Setting } from 'obsidian';
+import { App, ButtonComponent, Modal, Notice, Setting } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { isCalendarDate, localDate } from '../../core/folderHolds';
 import { protectWithHold } from '../../services/protection/holdReleaseService';
@@ -32,19 +32,23 @@ export class ProtectFolderModal extends Modal {
         if (projects) {
             const row = new Setting(el).setName(t.holdProjectName).setDesc(t.holdProjectDesc);
             row.addButton((button) => {
+                button.buttonEl.setAttribute('aria-label', t.holdProjectName);
                 button.setButtonText(t.holdProjectChoose).onClick(() => {
                     new ProjectPickerModal(this.app, {
                         plugin: this.plugin,
                         projects: projects.projects(),
                         onChoose: (project) => {
                             this.projectId = project.aioId;
-                            button.setButtonText(project.notePath.replace(/^.*\//, '').replace(/\.md$/i, ''));
+                            const name = project.notePath.replace(/^.*\//, '').replace(/\.md$/i, '');
+                            button.setButtonText(name);
+                            button.buttonEl.setAttribute('aria-description', name);
                         },
                     }).open();
                 });
             });
         }
 
+        let protectButton: ButtonComponent | null = null;
         const submit = async (): Promise<void> => {
             if (this.saving) return;
             if (this.until && (!isCalendarDate(this.until) || this.until < localDate(new Date()))) {
@@ -52,8 +56,10 @@ export class ProtectFolderModal extends Modal {
                 return;
             }
             this.saving = true;
+            protectButton?.setDisabled(true);
             const res = await protectWithHold(this.plugin, this.folder, { until: this.until || undefined, projectId: this.projectId || undefined });
             this.saving = false;
+            protectButton?.setDisabled(false);
             if (!res.ok) {
                 new Notice(res.error, 8000);
                 return;
@@ -61,7 +67,10 @@ export class ProtectFolderModal extends Modal {
             new Notice(t.holdSaved.replace('{folder}', this.folder), 5000);
             this.close();
         };
-        new Setting(el).addButton((b) => b.setButtonText(t.protectAction).setCta().onClick(() => { void submit(); }));
+        new Setting(el).addButton((b) => {
+            protectButton = b;
+            b.setButtonText(t.protectAction).setCta().onClick(() => { void submit(); });
+        });
         this.scope.register([], 'Enter', () => { void submit(); return false; });
     }
 

@@ -2,7 +2,7 @@ import { Notice, Setting } from 'obsidian';
 import { getProjectService } from '../../services/projects/projectService';
 import { holdsActive, heldFolders } from '../../services/protection/holdReleaseService';
 import { ConfirmationModal } from '../modals/ConfirmationModal';
-import { isProtectionPaused, PROTECTION_UNREADABLE_ERROR } from '../../core/protectedPaths';
+import { hasRejectedEntries, isProtectionPaused, PROTECTION_UNREADABLE_ERROR } from '../../core/protectedPaths';
 import type AIOrganiserPlugin from '../../main';
 import type { AIOrganiserSettingTab } from './AIOrganiserSettingTab';
 import { BaseSettingSection } from './BaseSettingSection';
@@ -43,6 +43,7 @@ export class ProtectedFoldersSettingsSection extends BaseSettingSection {
         this.containerEl.createEl('p', { text: t.protectedFolders.description, cls: 'setting-item-description' });
 
         if (isProtectionPaused(this.plugin.settings)) this.renderUnreadable();
+        else if (hasRejectedEntries(this.plugin.settings)) this.renderPartlyUnreadable();
 
         const editor = new FolderListEditor({
             app: this.plugin.app,
@@ -63,6 +64,25 @@ export class ProtectedFoldersSettingsSection extends BaseSettingSection {
         if (holdsActive(this.plugin)) this.renderHoldEnds();
 
         this.renderShieldToggle();
+    }
+
+    /** Some entries could not be read: the rest are enforced until the user confirms or re-chooses. */
+    private renderPartlyUnreadable(): void {
+        const t = this.plugin.t.protectedFolders;
+        const warning = this.containerEl.createDiv({ cls: 'ai-organiser-protection-warning' });
+        warning.setAttribute('role', 'alert');
+        warning.createEl('p', { text: t.partlyUnreadable });
+        new Setting(warning)
+            .addButton((b) => b.setButtonText(t.chooseAgain).setCta().onClick(() => {
+                openProtectedFoldersSetup(this.plugin, () => this.settingTab.display());
+            }))
+            .addButton((b) => b.setButtonText(t.keepThisList).onClick(() => {
+                void (async () => {
+                    const res = await reconcileProtection(this.plugin, (current) => current);
+                    if (!res.ok) new Notice(res.error, 8000);
+                    this.settingTab.display();
+                })();
+            }));
     }
 
     /** The stored list could not be read: say so and offer the two ways out. */

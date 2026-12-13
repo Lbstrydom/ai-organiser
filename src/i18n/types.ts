@@ -4083,6 +4083,7 @@ export interface Translations {
     guidance: { unknown: GuidanceEntry } & Record<GuidanceCode, GuidanceEntry>;
     protectedFolders: {
         chooseAgain: string;
+        keepThisList: string;
         resumeUnprotected: string;
         resumeConfirm: string;
         partlyUnreadable: string;

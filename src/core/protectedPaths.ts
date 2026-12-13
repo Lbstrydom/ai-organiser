@@ -39,6 +39,11 @@ export function isProtectionPaused(settings: { protectedListUnreadable?: boolean
     return settings?.protectedListUnreadable === true;
 }
 
+/** True while part of a stored list was unreadable and the user has not yet confirmed what is left. */
+export function hasRejectedEntries(settings: { protectedListRejected?: unknown } | null | undefined): boolean {
+    return settings?.protectedListRejected !== null && settings?.protectedListRejected !== undefined;
+}
+
 /**
  * Normalise a vault path for comparison: forward slashes, no leading or trailing slash, no `.`
  * segments, and `..` resolved (`A/../B` is `B`; a `..` at the root cannot climb out of the vault).

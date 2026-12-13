@@ -4526,6 +4526,7 @@ export const en: Translations = {
     },
     protectedFolders: {
         chooseAgain: "Choose protected folders",
+        keepThisList: "Keep this list",
         resumeUnprotected: "Resume with nothing protected",
         resumeConfirm: "No folder will be protected, and clean-up will run again on every folder. You can protect folders again at any time.",
         partlyUnreadable: "Part of your protected folders list could not be read. Check the list in settings, under protected folders.",

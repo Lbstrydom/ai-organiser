@@ -22,7 +22,7 @@ import {
     resolveProtectedFolders,
     rewriteOnRename,
     setActiveProtection,
-    type OutputRootConflict, isProtectionPaused, PROTECTION_UNREADABLE_ERROR } from '../core/protectedPaths';
+    type OutputRootConflict, hasRejectedEntries, isProtectionPaused, PROTECTION_UNREADABLE_ERROR } from '../core/protectedPaths';
 import { getPluginManagedFolders, OUTPUT_ROOT_SETTING_KEYS } from '../core/settings';
 import { GuidedSetupModal } from '../ui/modals/GuidedSetupModal';
 import { describeError, formatGuidance } from '../core/friendlyErrors';
@@ -233,7 +233,8 @@ export function openProtectedFoldersSetup(plugin: AIOrganiserPlugin, onDone?: ()
         ],
         onFinish: async () => {
             // The list and the completed-setup time are saved together, once.
-            const write = isProtectionPaused(plugin.settings) && draft.length > 0 ? reconcileProtection : applyProtectedFolders;
+            const unsettled = isProtectionPaused(plugin.settings) || hasRejectedEntries(plugin.settings);
+            const write = unsettled && draft.length > 0 ? reconcileProtection : applyProtectedFolders;
             const res = await write(plugin, draft, (settings) => {
                 settings.featureSetupCompletedAt['protected-folders'] = new Date().toISOString();
             });
@@ -334,7 +335,7 @@ export function registerProtectedFolders(plugin: AIOrganiserPlugin): void {
     plugin.app.workspace.onLayoutReady(() => {
         if (isProtectionPaused(plugin.settings)) {
             new Notice(formatGuidance(describeError(plugin.t, PROTECTION_UNREADABLE_ERROR)), 15000);
-        } else if (plugin.settings.protectedListRejected !== null && plugin.settings.protectedListRejected !== undefined) {
+        } else if (hasRejectedEntries(plugin.settings)) {
             new Notice(plugin.t.protectedFolders.partlyUnreadable, 12000);
         }
     });
