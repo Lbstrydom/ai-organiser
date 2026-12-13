@@ -9,6 +9,7 @@ import { Result, ok, err } from '../../core/result';
 import { logger } from '../../utils/logger';
 import { buildContextPack, PACK_BUDGET_BYTES, packSha256, type PackInput, type PackNote, type PackSource, type SkipReason } from './contextPack';
 import { LIVE_FILE_SUFFIX } from './workspaceRecord';
+import { toForwardSlashes } from '../../utils/typeGuards';
 
 /** The frontmatter key that marks a file as this plugin's live pack for one project. */
 export const LIVE_MARKER_KEY = 'aio-live-pack';
@@ -29,7 +30,6 @@ export type LiveBuild =
     | { kind: 'revoke'; path: string }
     | { kind: 'needs-review'; reason: 'project-not-approved' };
 
-const norm = (p: string): string => p.replace(/\\/g, '/');
 
 /** The marker line, exactly as written. */
 const markerLine = (aioId: string): string => `${LIVE_MARKER_KEY}: ${aioId.toLowerCase()}`;
@@ -52,7 +52,7 @@ export async function buildLivePack(input: LiveBuildInput): Promise<Result<LiveB
 }
 
 async function buildLivePackUnsafe(input: LiveBuildInput): Promise<Result<LiveBuild>> {
-    const approved = new Set(input.approved.map(norm));
+    const approved = new Set(input.approved.map(toForwardSlashes));
     const candidates: PackNote[] = [input.project, ...(input.area ? [input.area] : []), ...input.sources];
     const seen = new Set<string>();
     const held: string[] = [];
@@ -61,17 +61,17 @@ async function buildLivePackUnsafe(input: LiveBuildInput): Promise<Result<LiveBu
         seen.add(note.path);
         const shareable = input.reasonNotShareable(note.path) === null;
         // A note the person approved that may no longer be shared withdraws the whole pack: what Claude reads must stop now.
-        if (!shareable && approved.has(norm(note.path))) return ok({ kind: 'revoke', path: note.path });
-        if (shareable && !approved.has(norm(note.path))) held.push(note.path);
+        if (!shareable && approved.has(toForwardSlashes(note.path))) return ok({ kind: 'revoke', path: note.path });
+        if (shareable && !approved.has(toForwardSlashes(note.path))) held.push(note.path);
     }
     // The project note is the pack's reason to exist; a new path for it (a rename) is a new note to review.
-    if (!approved.has(norm(input.project.path))) return ok({ kind: 'needs-review', reason: 'project-not-approved' });
+    if (!approved.has(toForwardSlashes(input.project.path))) return ok({ kind: 'needs-review', reason: 'project-not-approved' });
 
-    const area = input.area && approved.has(norm(input.area.path)) ? input.area : undefined;
+    const area = input.area && approved.has(toForwardSlashes(input.area.path)) ? input.area : undefined;
     const built = await buildContextPack({
         ...input,
         area,
-        sources: input.sources.filter((s) => approved.has(norm(s.path))),
+        sources: input.sources.filter((s) => approved.has(toForwardSlashes(s.path))),
         livePackName: input.livePackName,
     });
     if (!built.ok) return err(built.error);

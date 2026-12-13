@@ -37,3 +37,20 @@ export function safeDecodeURIComponent(value: string): string {
         return value;
     }
 }
+
+export function isNonEmptyString(v: unknown): v is string {
+    return typeof v === 'string' && v !== '';
+}
+
+/** Order by UTF-16 code units: the same result on every device, unlike `localeCompare`. */
+export function compareCodeUnits(a: string, b: string): number {
+    return a < b ? -1 : a > b ? 1 : 0;
+}
+
+export function utf8Bytes(s: string): Uint8Array {
+    return new TextEncoder().encode(s);
+}
+
+export function toForwardSlashes(path: string): string {
+    return path.replace(/\\/g, '/');
+}

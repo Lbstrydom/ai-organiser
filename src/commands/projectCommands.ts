@@ -8,10 +8,7 @@ import type AIOrganiserPlugin from '../main';
 import { describeError, formatGuidance } from '../core/friendlyErrors';
 import { getProjectService } from '../services/projects/projectService';
 import { ProjectPickerModal } from '../ui/components/ProjectPicker';
-
-const guidance = (plugin: AIOrganiserPlugin, code: string): void => {
-    new Notice(formatGuidance(describeError(plugin.t, code)), 9000);
-};
+import { showGuidance } from '../ui/utils/guidanceNotice';
 
 export function registerProjectCommands(plugin: AIOrganiserPlugin): void {
     const t = plugin.t;
@@ -22,7 +19,7 @@ export function registerProjectCommands(plugin: AIOrganiserPlugin): void {
         callback: () => {
             const service = getProjectService(plugin);
             const file = plugin.app.workspace.getActiveFile();
-            if (!service) { guidance(plugin, 'unknown'); return; }
+            if (!service) { showGuidance(plugin, 'unknown'); return; }
             if (!file || file.extension !== 'md') { new Notice(t.projects.noActiveNote, 5000); return; }
             void service.adoptProject(file.path).then((res) => {
                 if (res.ok) {
@@ -33,7 +30,7 @@ export function registerProjectCommands(plugin: AIOrganiserPlugin): void {
                     new Notice(text, 6000);
                 }
                 // A reviewer who declines the edit is not an error to shout about.
-                else if (res.error !== 'rejected') guidance(plugin, res.error);
+                else if (res.error !== 'rejected') showGuidance(plugin, res.error);
             });
         },
     });
@@ -43,7 +40,7 @@ export function registerProjectCommands(plugin: AIOrganiserPlugin): void {
         icon: 'folder-open',
         callback: () => {
             const service = getProjectService(plugin);
-            if (!service) { guidance(plugin, 'unknown'); return; }
+            if (!service) { showGuidance(plugin, 'unknown'); return; }
             const index = service.index();
             new ProjectPickerModal(plugin.app, {
                 plugin,

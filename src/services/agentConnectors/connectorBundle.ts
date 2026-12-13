@@ -11,6 +11,7 @@ import { Result, ok, err } from '../../core/result';
 import { buildZip, readZipComment, type ZipEntry } from '../../utils/zipStore';
 import { CONNECTOR_SERVER_SOURCE } from './connectorServerSource';
 import { CONNECTOR_ENTRY_NAME, validateVaultPath } from './connectorGuides';
+import { utf8Bytes } from '../../utils/typeGuards';
 
 export const CONNECTOR_BUNDLE_FILE = 'ai-organiser-vault-connector.mcpb';
 export const CONNECTOR_SERVER_FILE = 'ai-organiser-vault-server.cjs';
@@ -56,7 +57,6 @@ export function buildBundleManifest(pluginVersion: string): Record<string, unkno
     };
 }
 
-const utf8 = (s: string): Uint8Array => new TextEncoder().encode(s);
 
 // The extension format requires an archive entry with this name. It is assembled, not spelled out: the
 // build checks (docs/build-invariants.md) keep that literal out of main.js because the review bot's
@@ -66,9 +66,9 @@ const MANIFEST_ENTRY = ['manifest', 'json'].join('.');
 /** The `.mcpb` bytes. Deterministic for a given plugin version. */
 export function buildConnectorBundle(pluginVersion: string): Uint8Array {
     const entries: ZipEntry[] = [
-        { name: MANIFEST_ENTRY, data: utf8(`${JSON.stringify(buildBundleManifest(pluginVersion), null, 2)}\n`) },
-        { name: 'server/package.json', data: utf8('{"type":"commonjs"}\n') },
-        { name: 'server/index.js', data: utf8(CONNECTOR_SERVER_SOURCE) },
+        { name: MANIFEST_ENTRY, data: utf8Bytes(`${JSON.stringify(buildBundleManifest(pluginVersion), null, 2)}\n`) },
+        { name: 'server/package.json', data: utf8Bytes('{"type":"commonjs"}\n') },
+        { name: 'server/index.js', data: utf8Bytes(CONNECTOR_SERVER_SOURCE) },
     ];
     return buildZip(entries, CONNECTOR_BUNDLE_COMMENT);
 }

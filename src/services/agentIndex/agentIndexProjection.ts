@@ -1,3 +1,4 @@
+import { compareCodeUnits } from '../../utils/typeGuards';
 /**
  * Agent index projection: pure, deterministic, and scope-safe.
  *
@@ -61,8 +62,7 @@ export interface ProjectionHeader {
     stale: boolean;
 }
 
-const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-const sortedUnique = (items: readonly string[]): string[] => [...new Set(items)].sort(compare);
+const sortedUnique = (items: readonly string[]): string[] => [...new Set(items)].sort(compareCodeUnits);
 
 /** Keep a frontmatter value only if it is a plain scalar or a list of scalars. */
 function cleanValue(value: unknown): unknown {
@@ -76,7 +76,7 @@ function cleanValue(value: unknown): unknown {
 
 /** The note records the index will contain, in output order. */
 export function includedRecords(records: readonly RawRecord[], scope: ProjectionScope): RawRecord[] {
-    return records.filter((r) => scope.isIncluded(r.path)).sort((a, b) => compare(a.path, b.path));
+    return records.filter((r) => scope.isIncluded(r.path)).sort((a, b) => compareCodeUnits(a.path, b.path));
 }
 
 function projectLinks(record: RawRecord, scope: ProjectionScope): unknown[] {
@@ -100,7 +100,7 @@ function projectLinks(record: RawRecord, scope: ProjectionScope): unknown[] {
         seen.add(key);
         out.push({ key, value });
     }
-    return out.sort((a, b) => compare(a.key, b.key)).map((o) => o.value);
+    return out.sort((a, b) => compareCodeUnits(a.key, b.key)).map((o) => o.value);
 }
 
 function projectRecord(record: RawRecord, scope: ProjectionScope): Record<string, unknown> {
@@ -119,7 +119,7 @@ function projectRecord(record: RawRecord, scope: ProjectionScope): Record<string
     if (scope.includeHeadings) out.headings = record.headings.slice();
     if (scope.frontmatterKeys.length > 0) {
         const fm: Record<string, unknown> = {};
-        for (const key of [...scope.frontmatterKeys].sort(compare)) {
+        for (const key of [...scope.frontmatterKeys].sort(compareCodeUnits)) {
             if (!(key in record.frontmatter)) continue;
             const value = cleanValue(record.frontmatter[key]);
             if (value !== undefined) fm[key] = value;

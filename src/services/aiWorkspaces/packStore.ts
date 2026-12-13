@@ -12,6 +12,7 @@ import type { PreparedPack } from './contextPack';
 import { isAioId } from '../projects/projectIndex';
 import { PACK_FILE_NAME } from './aiShareScope';
 import { MAX_PACKS_KEPT, type PackEntry } from './workspaceRecord';
+import { ensureFolderTree } from '../../utils/ensureFolderTree';
 
 const PACK_FILE = PACK_FILE_NAME;
 
@@ -31,14 +32,6 @@ const pad = (n: number): string => String(n).padStart(2, '0');
 /** `pack-YYYYMMDD-HHmmss-<hash12>.md` (local time, like the rest of the plugin's file names). */
 export function packFileName(now: Date, digest: string): string {
     return `pack-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}-${digest.slice(0, 12)}.md`;
-}
-
-async function ensureFolder(plugin: AIOrganiserPlugin, dir: string): Promise<void> {
-    let current = '';
-    for (const part of dir.split('/')) {
-        current = current ? `${current}/${part}` : part;
-        if (!plugin.app.vault.getAbstractFileByPath(current)) await plugin.app.vault.createFolder(current);
-    }
 }
 
 /** The name of a pack in `dir` that already holds exactly these bytes, or null. */
@@ -74,7 +67,7 @@ async function writeOne(plugin: AIOrganiserPlugin, aioId: string, prepared: Prep
         const path = `${dir}/${name}`;
         const pointer = `${dir}/latest.json`;
         if (!assertWritable(plugin.settings.protectedFolders, 'create', [path, pointer]).ok) return err('protected-path');
-        await ensureFolder(plugin, dir);
+        await ensureFolderTree(plugin, dir);
         const { vault } = plugin.app;
         // A file at this name is trusted only when its bytes are the confirmed pack; anything else (an edit, a prefix clash) is replaced.
         const existing = vault.getAbstractFileByPath(path);

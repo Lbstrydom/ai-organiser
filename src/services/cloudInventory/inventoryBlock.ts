@@ -17,6 +17,7 @@
  */
 import type { Result } from '../../core/result';
 import { findMarkedBlock, replaceMarkedBlock } from '../../utils/ownedBlock';
+import { compareCodeUnits } from '../../utils/typeGuards';
 
 export type Completeness = 'complete' | 'truncated';
 
@@ -43,12 +44,11 @@ export interface BlockMeta {
     listed: string;
 }
 
-const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const ID_PATTERN = /^[A-Za-z0-9_-]+$/;
 
 /** Sorted copy of the files: by folder path, then id. */
 export function sortedFiles(files: readonly InventoryFile[]): InventoryFile[] {
-    return [...files].sort((a, b) => compare(a.path, b.path) || compare(a.id, b.id));
+    return [...files].sort((a, b) => compareCodeUnits(a.path, b.path) || compareCodeUnits(a.id, b.id));
 }
 
 /** The text that is hashed into the content hash: sorted fields plus the completeness status. */

@@ -4,6 +4,7 @@
  * Stored under the data-only key `plaud-ledger`.
  */
 import { isPlaudId } from './plaudTypes';
+import { isNonEmptyString, isRecord } from '../../utils/typeGuards';
 
 export type EntryState = 'imported' | 'linked' | 'declined';
 
@@ -83,8 +84,6 @@ export type DecodedLedger = { status: 'ok'; ledger: PlaudLedger } | { status: 'c
 const SHA = /^[0-9a-f]{64}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const PHASES: readonly LinkPhase[] = ['intent', 'sidecar-created', 'note-edited'];
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const isStr = (v: unknown): v is string => typeof v === 'string' && v !== '';
 const isText = (v: unknown): v is string => typeof v === 'string';
 const isTime = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0;
 const isDate = (v: unknown): v is string => typeof v === 'string' && DATE.test(v);
@@ -95,38 +94,38 @@ function meta(v: Record<string, unknown>): Meta | null {
 }
 
 function entry(v: unknown): LedgerEntry | null {
-    if (!isObj(v)) return null;
+    if (!isRecord(v)) return null;
     if (v.state !== 'imported' && v.state !== 'linked' && v.state !== 'declined') return null;
     const m = meta(v);
-    if (!m || !isStr(v.at)) return null;
-    if (v.path !== undefined && !isStr(v.path)) return null;
-    if (v.sidecar !== undefined && !isStr(v.sidecar)) return null;
-    if (v.audio !== undefined && !isStr(v.audio)) return null;
+    if (!m || !isNonEmptyString(v.at)) return null;
+    if (v.path !== undefined && !isNonEmptyString(v.path)) return null;
+    if (v.sidecar !== undefined && !isNonEmptyString(v.sidecar)) return null;
+    if (v.audio !== undefined && !isNonEmptyString(v.audio)) return null;
     return { state: v.state, at: v.at, ...m, ...(v.path !== undefined ? { path: v.path } : {}), ...(v.sidecar !== undefined ? { sidecar: v.sidecar } : {}), ...(v.audio !== undefined ? { audio: v.audio } : {}) };
 }
 
 function seen(v: unknown): SeenEntry | null {
-    if (!isObj(v)) return null;
+    if (!isRecord(v)) return null;
     const m = meta(v);
     return m && isTime(v.firstSeenAt) ? { ...m, firstSeenAt: v.firstSeenAt } : null;
 }
 
 function pending(v: unknown): Pending | null {
-    if (!isObj(v)) return null;
+    if (!isRecord(v)) return null;
     const m = meta(v);
-    if (!m || !isStr(v.at)) return null;
+    if (!m || !isNonEmptyString(v.at)) return null;
     if (v.ambiguous !== undefined && typeof v.ambiguous !== 'boolean') return null;
     const amb = v.ambiguous === true ? { ambiguous: true as const } : {};
     if (v.kind === 'import') {
-        if (!isStr(v.path) || !(typeof v.hash === 'string' && SHA.test(v.hash))) return null;
+        if (!isNonEmptyString(v.path) || !(typeof v.hash === 'string' && SHA.test(v.hash))) return null;
         // Both or neither: an intent that names an audio file must also say what its bytes are.
         if ((v.audio === undefined) !== (v.audioHash === undefined)) return null;
-        if (v.audio !== undefined && !(isStr(v.audio) && typeof v.audioHash === 'string' && SHA.test(v.audioHash))) return null;
+        if (v.audio !== undefined && !(isNonEmptyString(v.audio) && typeof v.audioHash === 'string' && SHA.test(v.audioHash))) return null;
         const audio = v.audio !== undefined ? { audio: v.audio, audioHash: v.audioHash as string } : {};
         return { kind: 'import', path: v.path, hash: v.hash, ...audio, at: v.at, ...m, ...amb };
     }
     if (v.kind === 'link') {
-        if (!isStr(v.notePath) || !isStr(v.sidecar) || !(typeof v.sidecarHash === 'string' && SHA.test(v.sidecarHash))) return null;
+        if (!isNonEmptyString(v.notePath) || !isNonEmptyString(v.sidecar) || !(typeof v.sidecarHash === 'string' && SHA.test(v.sidecarHash))) return null;
         if (typeof v.phase !== 'string' || !(PHASES as readonly string[]).includes(v.phase)) return null;
         if (v.binary !== undefined && v.binary !== true) return null;
         return { kind: 'link', phase: v.phase as LinkPhase, notePath: v.notePath, sidecar: v.sidecar, sidecarHash: v.sidecarHash, ...(v.binary === true ? { binary: true as const } : {}), at: v.at, ...m, ...amb };
@@ -135,7 +134,7 @@ function pending(v: unknown): Pending | null {
 }
 
 function map<T>(raw: unknown, read: (v: unknown) => T | null): Record<string, T> | null {
-    if (!isObj(raw)) return null;
+    if (!isRecord(raw)) return null;
     const out: Record<string, T> = {};
     for (const [k, v] of Object.entries(raw)) {
         const e = read(v);
@@ -153,7 +152,7 @@ function map<T>(raw: unknown, read: (v: unknown) => T | null): Record<string, T>
 export function decodeLedger(raw: unknown): DecodedLedger {
     if (raw === undefined) return { status: 'ok', ledger: emptyLedger() };
     if (raw === null) return { status: 'corrupt', reason: 'the record is empty' };
-    if (!isObj(raw)) return { status: 'corrupt', reason: 'not an object' };
+    if (!isRecord(raw)) return { status: 'corrupt', reason: 'not an object' };
     if (raw.v !== 1) return { status: 'corrupt', reason: 'unknown version' };
     const e = map(raw.entries, entry);
     const s = map(raw.seen, seen);

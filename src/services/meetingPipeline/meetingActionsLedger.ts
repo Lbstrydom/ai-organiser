@@ -1,3 +1,4 @@
+import { isRecord } from '../../utils/typeGuards';
 /**
  * The decisions the person has made about meeting actions (pure). One entry per action identity (`<meetingId>#<blockId>`); each entry is
  * an append-only list of revisions, the last being current. A revision is FINAL (sent, dismissed, not mine) only for the exact
@@ -42,12 +43,11 @@ export interface MeetingActionsLedger {
 export const emptyLedger = (): MeetingActionsLedger => ({ v: 1, lastSeq: 0, entries: {}, quarantine: [] });
 export const cloneLedger = (l: MeetingActionsLedger): MeetingActionsLedger => JSON.parse(JSON.stringify(l)) as MeetingActionsLedger;
 
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const STATES: readonly string[] = ['queued', 'sent', 'failed', 'dismissed', 'not-mine'];
 const DECISIONS: readonly string[] = ['send', 'dismiss', 'not-mine'];
 
 function decodeRevision(raw: unknown, expected: number): Revision | null {
-    if (!isObj(raw)) return null;
+    if (!isRecord(raw)) return null;
     if (raw.rev !== expected || typeof raw.fingerprint !== 'string' || raw.fingerprint === '' || typeof raw.text !== 'string' || typeof raw.at !== 'string') return null;
     if (!DECISIONS.includes(raw.decision as string) || !STATES.includes(raw.state as string)) return null;
     if (raw.kind !== 'next_action' && raw.kind !== 'waiting_for') return null;
@@ -68,11 +68,11 @@ export type DecodedLedger = { status: 'ok'; ledger: MeetingActionsLedger } | { s
 /** Absent is empty; anything present that is not exactly the shape is corrupt (never silently emptied). */
 export function decodeLedger(raw: unknown): DecodedLedger {
     if (raw === undefined || raw === null) return { status: 'ok', ledger: emptyLedger() };
-    if (!isObj(raw) || raw.v !== 1 || !isObj(raw.entries) || typeof raw.lastSeq !== 'number' || !Number.isInteger(raw.lastSeq) || raw.lastSeq < 0) return { status: 'corrupt', reason: 'the actions record has an unknown shape' };
+    if (!isRecord(raw) || raw.v !== 1 || !isRecord(raw.entries) || typeof raw.lastSeq !== 'number' || !Number.isInteger(raw.lastSeq) || raw.lastSeq < 0) return { status: 'corrupt', reason: 'the actions record has an unknown shape' };
     if (!Array.isArray(raw.quarantine) || !raw.quarantine.every((q) => typeof q === 'string')) return { status: 'corrupt', reason: 'the quarantine list is unreadable' };
     const entries: Record<string, LedgerEntry> = {};
     for (const [key, e] of Object.entries(raw.entries)) {
-        if (!isObj(e) || !Array.isArray(e.revisions) || e.revisions.length === 0 || e.revisions.length > MAX_STORED_REVISIONS) return { status: 'corrupt', reason: `entry ${key.slice(0, 20)} is unreadable` };
+        if (!isRecord(e) || !Array.isArray(e.revisions) || e.revisions.length === 0 || e.revisions.length > MAX_STORED_REVISIONS) return { status: 'corrupt', reason: `entry ${key.slice(0, 20)} is unreadable` };
         const revisions: Revision[] = [];
         for (let i = 0; i < e.revisions.length; i++) {
             const r = decodeRevision(e.revisions[i], i + 1);
@@ -192,7 +192,7 @@ export function replayLog(base: MeetingActionsLedger, text: string): { ledger: M
         let rec: LogRecord | null = null;
         try {
             const parsed = JSON.parse(line) as unknown;
-            if (isObj(parsed) && typeof parsed.seq === 'number' && typeof parsed.key === 'string' && isObj(parsed.revision)) rec = parsed as unknown as LogRecord;
+            if (isRecord(parsed) && typeof parsed.seq === 'number' && typeof parsed.key === 'string' && isRecord(parsed.revision)) rec = parsed as unknown as LogRecord;
         } catch { rec = null; }
         if (!rec) {
             if (i === lines.length - 1 && !endsClean) return;

@@ -5,6 +5,7 @@
  * Ownership of a note is the `aio-meeting-id` key IN the note; the journal only says how far the work got.
  */
 import type { KindSource, RecordingKind } from '../plaudImport/plaudTypes';
+import { isRecord } from '../../utils/typeGuards';
 
 export const PROCESSING_DATA_KEY = 'plaud-processing';
 
@@ -79,7 +80,6 @@ export interface ProcessingJournal {
 export const emptyJournal = (): ProcessingJournal => ({ v: 1, entries: {} });
 export const cloneJournal = (j: ProcessingJournal): ProcessingJournal => JSON.parse(JSON.stringify(j)) as ProcessingJournal;
 
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const str = (v: unknown): v is string => typeof v === 'string' && v !== '';
 const optStr = (v: unknown): boolean => v === undefined || typeof v === 'string';
 
@@ -88,22 +88,22 @@ const finiteNum = (v: unknown, min: number, max: number): v is number => typeof 
 
 /** Strict: anything that is not exactly a split record is unreadable (the whole journal is then `corrupt`, never repaired). */
 export function decodeSplit(raw: unknown): SplitRecord | null {
-    if (!isObj(raw) || raw.v !== 1 || !str(raw.opId) || !str(raw.audioSha256)) return null;
+    if (!isRecord(raw) || raw.v !== 1 || !str(raw.opId) || !str(raw.audioSha256)) return null;
     if (!finiteNum(raw.durationSec, 0, 1e7) || !finiteNum(raw.partCount, 1, 1000) || !Number.isInteger(raw.partCount)) return null;
     if (!finiteNum(raw.partSec, 1, 1e7) || !finiteNum(raw.overlapSec, 0, 1e5)) return null;
     const s = raw.snapshot;
-    if (!isObj(s) || !isObj(s.recipient) || typeof s.recipient.provider !== 'string' || typeof s.recipient.host !== 'string' || typeof s.recipient.deployment !== 'string') return null;
+    if (!isRecord(s) || !isRecord(s.recipient) || typeof s.recipient.provider !== 'string' || typeof s.recipient.host !== 'string' || typeof s.recipient.deployment !== 'string') return null;
     if (!MODELS.includes(s.model) || (s.timestamps !== 'segment' && s.timestamps !== 'word')) return null;
     if (s.locale !== null && typeof s.locale !== 'string') return null;
     if (s.maxSpeakers !== null && !finiteNum(s.maxSpeakers, 0, 100)) return null;
     if (s.phrasesSha256 !== null && !str(s.phrasesSha256)) return null;
     // The numbers must describe a plan that covers the recording, or a resume would stitch a hole.
     if (raw.partSec <= raw.overlapSec || (raw.partCount - 1) * (raw.partSec - raw.overlapSec) + raw.partSec < raw.durationSec) return null;
-    if (!isObj(raw.done)) return null;
+    if (!isRecord(raw.done)) return null;
     const done: SplitRecord['done'] = {};
     for (const [k, v] of Object.entries(raw.done)) {
         const i = Number(k);
-        if (!Number.isInteger(i) || i < 0 || i >= raw.partCount || !isObj(v) || !str(v.sha256) || !MODELS.includes(v.model)) return null;
+        if (!Number.isInteger(i) || i < 0 || i >= raw.partCount || !isRecord(v) || !str(v.sha256) || !MODELS.includes(v.model)) return null;
         done[k] = { sha256: v.sha256, model: v.model as 'default' | 'mai-transcribe' };
     }
     return {
@@ -118,7 +118,7 @@ export function decodeSplit(raw: unknown): SplitRecord | null {
 }
 
 function decodeEntry(raw: unknown): JournalEntry | null {
-    if (!isObj(raw)) return null;
+    if (!isRecord(raw)) return null;
     if (!str(raw.plaudId) || !str(raw.meetingId) || !str(raw.notePath) || !str(raw.audioPath) || !str(raw.audioSha256) || !str(raw.at)) return null;
     if (raw.kind !== 'meeting' && raw.kind !== 'voice') return null;
     if (raw.kindSource !== 'guessed' && raw.kindSource !== 'chosen') return null;
@@ -129,7 +129,7 @@ function decodeEntry(raw: unknown): JournalEntry | null {
     let transcriptIntent: JournalEntry['transcriptIntent'];
     if (raw.transcriptIntent !== undefined) {
         const t = raw.transcriptIntent;
-        if (!isObj(t) || !str(t.path) || !str(t.opId)) return null;
+        if (!isRecord(t) || !str(t.path) || !str(t.opId)) return null;
         transcriptIntent = { path: t.path, opId: t.opId };
     }
     let split: SplitRecord | undefined;
@@ -157,7 +157,7 @@ export type DecodedJournal = { status: 'ok'; journal: ProcessingJournal } | { st
 /** Absent is an empty journal; anything present that is not exactly the shape is corrupt. */
 export function decodeJournal(raw: unknown): DecodedJournal {
     if (raw === undefined || raw === null) return { status: 'ok', journal: emptyJournal() };
-    if (!isObj(raw) || raw.v !== 1 || !isObj(raw.entries)) return { status: 'corrupt', reason: 'the processing record has an unknown shape' };
+    if (!isRecord(raw) || raw.v !== 1 || !isRecord(raw.entries)) return { status: 'corrupt', reason: 'the processing record has an unknown shape' };
     const entries: Record<string, JournalEntry> = {};
     for (const [id, e] of Object.entries(raw.entries)) {
         const decoded = decodeEntry(e);

@@ -41,3 +41,14 @@ export class ConfirmationModal extends Modal {
             });
     }
 }
+
+/** Ask the question and resolve true on confirm, false on any other way of closing. */
+export function confirmWithModal(plugin: AIOrganiserPlugin, title: string, body: string): Promise<boolean> {
+    return new Promise<boolean>((resolve) => {
+        let answered = false;
+        const modal = new ConfirmationModal(plugin.app, title, body, () => { answered = true; resolve(true); }, plugin);
+        const close = modal.onClose.bind(modal);
+        modal.onClose = () => { close(); if (!answered) resolve(false); };
+        modal.open();
+    });
+}
