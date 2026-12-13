@@ -1100,7 +1100,7 @@ export default class AIOrganiserPlugin extends Plugin {
 
         await this.disposeAzureTriageService();
         // A concurrent caller may have built one while we were disposing: reuse it, do not orphan it.
-        const built = this.azureTriageService as CloudLLMService | null;
+        const built = this.azureTriageService;
         if (built && isSameTriageIdentity(this.azureTriageIdentity, identity)) return built;
         const svc = new CloudLLMService({
             endpoint: route.endpoint,
