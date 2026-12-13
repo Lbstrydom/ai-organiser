@@ -122,7 +122,7 @@ export class ExcludedFilesModal extends Modal {
 
         // Create path dropdown container
         this.pathDropdownContainer = inputContainer.createDiv({
-            cls: 'path-dropdown-container'
+            cls: 'ai-organiser-path-dropdown-container'
         });
         
         // Style the dropdown container
@@ -335,7 +335,7 @@ export class ExcludedFilesModal extends Modal {
             if (limitedItems.length === 0) {
                 // Show a message when no items match
                 const noItemsEl = this.pathDropdownContainer.createDiv({
-                    cls: 'path-dropdown-empty'
+                    cls: 'ai-organiser-path-dropdown-empty'
                 });
                 noItemsEl.setCssProps({ '--pad': '10px' }); noItemsEl.addClass('ai-organiser-pad-custom');
                 noItemsEl.addClass('ai-organiser-text-center');
@@ -347,7 +347,7 @@ export class ExcludedFilesModal extends Modal {
                 // Add option to use current text as a pattern
                 if (lowerSearchTerm) {
                     const useCurrentTextEl = this.pathDropdownContainer.createDiv({
-                        cls: 'path-dropdown-item path-use-current'
+                        cls: 'ai-organiser-path-dropdown-item path-use-current'
                     });
                     useCurrentTextEl.setCssProps({ '--pad': '8px 12px' }); useCurrentTextEl.addClass('ai-organiser-pad-custom');
                     useCurrentTextEl.addClass('ai-organiser-cursor-pointer');
@@ -406,7 +406,7 @@ export class ExcludedFilesModal extends Modal {
             
             // Show error state
             const errorEl = this.pathDropdownContainer.createDiv({
-                cls: 'path-dropdown-error'
+                cls: 'ai-organiser-path-dropdown-error'
             });
             errorEl.setCssProps({ '--pad': '10px' }); errorEl.addClass('ai-organiser-pad-custom');
             errorEl.addClass('ai-organiser-text-error');
@@ -416,7 +416,7 @@ export class ExcludedFilesModal extends Modal {
 
     private renderPathItem(item: VaultItem) {
         const itemEl = this.pathDropdownContainer.createDiv({
-            cls: 'path-dropdown-item'
+            cls: 'ai-organiser-path-dropdown-item'
         });
         
         // Style the item
@@ -436,7 +436,7 @@ export class ExcludedFilesModal extends Modal {
         
         // Add appropriate icon
         const iconEl = itemEl.createSpan({
-            cls: `path-item-icon ${item.isFolder ? 'folder-icon' : 'file-icon'}`
+            cls: `ai-organiser-path-item-icon ${item.isFolder ? 'folder-icon' : 'file-icon'}`
         });
         
         iconEl.addClass('ai-organiser-mr-8');
@@ -448,7 +448,7 @@ export class ExcludedFilesModal extends Modal {
         
         // Create text element for path
         const textEl = itemEl.createSpan({
-            cls: 'path-item-text',
+            cls: 'ai-organiser-path-item-text',
             text: item.path
         });
         
