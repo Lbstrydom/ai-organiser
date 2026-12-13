@@ -166,7 +166,7 @@ export class ChatResumePickerModal extends Modal {
 
         const iconEl = row.createSpan({ cls: 'ai-organiser-resume-row-icon' });
         setIcon(iconEl, conv.mode === 'presentation' ? 'layout-template' : 'message-square');
-        const titleSpan = row.createSpan({ cls: 'ai-organiser-resume-row-title', text: conv.title });
+        row.createSpan({ cls: 'ai-organiser-resume-row-title', text: conv.title });
 
         const meta = this.formatTimeAgo(conv.updatedAt ?? conv.lastActiveAt ?? new Date().toISOString());
         const slidePart = conv.slideCount
@@ -180,7 +180,7 @@ export class ChatResumePickerModal extends Modal {
         // Rename button — pencil icon, stops row click from firing
         const renameBtn = row.createSpan({ cls: 'ai-organiser-resume-row-rename', attr: { 'aria-label': this.t.resumeRename } });
         setIcon(renameBtn, 'pencil');
-        makeActivatable(renameBtn, () => this.handleInlineRename(conv, row, titleSpan));
+        makeActivatable(renameBtn, () => this.handleInlineRename(conv, row));
 
         row.addEventListener('click', () => {
             this.resolve({ action: 'resume', filePath: conv.filePath, projectId: conv.projectId });
@@ -188,7 +188,10 @@ export class ChatResumePickerModal extends Modal {
         });
     }
 
-    private handleInlineRename(conv: ConversationSummary, row: HTMLElement, titleSpan: HTMLElement): void {
+    private handleInlineRename(conv: ConversationSummary, row: HTMLElement): void {
+        // Looked up each time: an earlier rename replaced the span this row started with. None = already editing.
+        const titleSpan = row.querySelector<HTMLElement>('.ai-organiser-resume-row-title');
+        if (!titleSpan) return;
         // Replace title span with an inline input
         const input = document.createElement('input');
         input.type = 'text';

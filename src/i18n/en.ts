@@ -4462,6 +4462,7 @@ export const en: Translations = {
         "plaud-sidecar-in-inbox": { message: "The transcript folder is inside an inbox folder.", nextStep: "Move the transcript output folder out of your inbox folders, then try again." },
         "plaud-sidecar-kept-out": { message: "Your keep-out rules exclude the transcript folder.", nextStep: "Nothing was changed. Change the transcript output folder or the keep-out rules." },
         "plaud-busy": { message: "Another Plaud operation is running.", nextStep: "Wait for it to finish, then try again." },
+        "plaud-already-handled": { message: "This recording was already imported, linked or hidden.", nextStep: "Refresh the recordings list to see where it is." },
         "plaud-check-offline": { message: "You are offline, so Plaud could not be checked.", nextStep: "The next check runs when you are back online. You can also use Check now then." },
         "plaud-check-failed": { message: "The check for new recordings failed.", nextStep: "Open the recordings list and choose Check now to see the reason, or check that the Plaud command-line tool still works." },
         "plaud-process-consent-needed": { message: "Automatic processing has no approval on record.", nextStep: "Open the Plaud settings and turn on automatic processing to confirm which providers may receive your recordings." },
@@ -5651,7 +5652,7 @@ export const en: Translations = {
             "older-than-setup": "This note is older than the setup. Use Process now and tick the box to include existing notes.",
             "nothing-to-process": "There was nothing to read: no written words, audio or readable image.",
             "digitisation-off": "This image was not read because image reading is turned off. Turn on Smart digitisation in Features, then Try again.",
-            "attachment-missing": "An attachment this note refers to was not found. Add it, then Try again.",
+            "attachment-missing": "An attachment this note refers to was not found, or its Plaud transcript link block is damaged or moved. Add or repair it, then Try again.",
             handback: "This note is an AI hand-back. Open it and run Review AI hand-back instead.",
             "meeting-pipeline": "This note belongs to the Plaud meeting pipeline. Use Review meeting actions to send its actions."
         },
