@@ -7,10 +7,7 @@ import { getChatRootFullPath } from '../src/core/settings';
 // Import from mock file directly — vitest resolves both 'obsidian' and './mocks/obsidian'
 // to the same module instance (same canonical path), so instanceof TFile works correctly
 import { createTFile } from './mocks/obsidian';
-
-function makeSettings(chatRootFolder = 'AI Chat') {
-    return { chatRootFolder, outputRootFolder: '', pluginFolder: 'AI-Organiser' } as any;
-}
+import { makeSettings } from './helpers/settingsFixtures';
 
 function makeApp(settings: ReturnType<typeof makeSettings>, initialFiles: Record<string, string> = {}) {
     const files: Record<string, string> = { ...initialFiles };

@@ -4,8 +4,8 @@ import { decodeLedger, emptyLedger } from '../src/services/claudeImport/importLe
 import { checkDestination, claudeImportActive, importFolderForInstructions } from '../src/services/claudeImport/importGate';
 import { classifyHandoff } from '../src/services/claudeImport/handoffRoute';
 import type { ProjectRef } from '../src/services/projects/projectIndex';
+import { utf8Bytes as enc } from './helpers/byteFixtures';
 
-const enc = (s: string): Uint8Array => new TextEncoder().encode(s);
 const SHA = 'a'.repeat(64);
 
 describe('claude import: names', () => {

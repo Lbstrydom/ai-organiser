@@ -14,14 +14,13 @@ import { outstandingReads } from '../src/services/claudeImport/sourceFolder';
 import type { ImportVaultPort } from '../src/services/claudeImport/importWriter';
 import type { LedgerPort } from '../src/services/claudeImport/ledgerStore';
 import type { NodeDeps } from '../src/services/offload/fingerprint';
+import { utf8Bytes as enc, sha256Hex as sha } from './helpers/byteFixtures';
 
 vi.stubGlobal('window', globalThis);
 
 const ROOT = '/drive/My Drive/Apps/AI Organiser/From Claude';
 const VAULT = '/vault';
 const DEST = '0 Inbox/From Claude';
-const enc = (s: string): Uint8Array => new TextEncoder().encode(s);
-const sha = (b: Uint8Array): string => nodeCrypto.createHash('sha256').update(b).digest('hex');
 
 interface FakeFile { bytes: Uint8Array; mtimeMs: number; ino: number; symlink?: boolean; nlink?: number; hang?: boolean; fail?: boolean }
 

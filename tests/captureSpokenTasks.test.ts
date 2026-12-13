@@ -16,8 +16,7 @@ import { DEFAULT_SETTINGS } from '../src/core/settings';
 import { ok, err, type Result } from '../src/core/result';
 import { emptyJournal, type CaptureConfig, type CaptureEntry, type CaptureJournal } from '../src/services/captureInbox/captureTypes';
 import type { SweepPolicy } from '../src/services/inboxSweep/sweepGuard';
-
-const texts = (s: string) => spokenTasks(s).map((x) => x.text);
+import { spokenTaskTexts as texts } from './helpers/captureFixtures';
 
 describe('finding tasks in machine text', () => {
   it('takes whole sentences that start with a cue, and open checkboxes, each with its source', () => {

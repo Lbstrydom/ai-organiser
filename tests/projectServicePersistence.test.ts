@@ -4,10 +4,7 @@
 import { describe, it, expect } from 'vitest';
 import { ProjectService } from '../src/services/chat/projectService';
 import { createTFile } from './mocks/obsidian';
-
-function makeSettings(chatRootFolder = 'AI Chat') {
-    return { chatRootFolder, outputRootFolder: '', pluginFolder: 'AI-Organiser' } as any;
-}
+import { makeSettings } from './helpers/settingsFixtures';
 
 function makeApp(initialFiles: Record<string, string> = {}) {
     const files: Record<string, string> = { ...initialFiles };

@@ -13,10 +13,7 @@ import {
     type TimedTranscript,
     type TimedSegment,
 } from '../src/services/transcriptTypes';
-
-function segment(startMs: number, endMs: number, text: string, id?: number): TimedSegment {
-    return id === undefined ? { startMs, endMs, text } : { startMs, endMs, text, id };
-}
+import { segment } from './helpers/transcriptFixtures';
 
 describe('toLabelledTimedTranscript', () => {
     it('labels segments by Whisper segment id when present', () => {
