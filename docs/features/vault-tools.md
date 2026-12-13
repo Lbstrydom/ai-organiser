@@ -345,6 +345,10 @@ No dedicated settings — uses existing plugin folder configuration.
   - **Known limits**: only the core file explorer is decorated (alternative explorer plugins are not); no tooltip on touch (the icon is still shown, larger on mobile); a settings file changed by an external sync is picked up at the next layout change.
   - Tests: `protectedFolderBadgeLogic`, `protectedFolderBadgeDom` (happy-dom), `protectedFolderBadgeCss`.
 
+**An unreadable list is not an empty list.** Readable entries are kept and a damaged value is preserved in `protectedListRejected`. When nothing can be read, `protectedListUnreadable` pauses the sweep, capture inbox, upkeep, attachment trash, retention, offload trash, index, connector, AI packs and bulk tag commands; only `reconcileProtection` (the two recovery actions) clears it. A new automatic or bulk clean-up, or anything that uses the list to keep notes out of an export, must check `isProtectionPaused`.
+
+**Releasable holds** (feature `folder-holds`, default off). `folderHolds` sits beside the list, which stays the only thing enforced: an end date or a finished project releases a folder, a hold with neither is raised as "still needed?" in the upkeep review and is never released automatically. Every doubt keeps the hold, and each change re-checks the hold's revision inside the protection queue (`holdReleaseService.ts`).
+
 ## Setup kit
 
 Shared first-run pieces used by every opt-in feature, so an ordinary user finishes setup in one or two choices.

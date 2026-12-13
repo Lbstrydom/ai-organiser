@@ -1,4 +1,6 @@
 import { Notice, Setting } from 'obsidian';
+import { getProjectService } from '../../services/projects/projectService';
+import { holdsActive, heldFolders } from '../../services/protection/holdReleaseService';
 import { ConfirmationModal } from '../modals/ConfirmationModal';
 import { isProtectionPaused, PROTECTION_UNREADABLE_ERROR } from '../../core/protectedPaths';
 import type AIOrganiserPlugin from '../../main';
@@ -58,6 +60,7 @@ export class ProtectedFoldersSettingsSection extends BaseSettingSection {
             },
         });
         editor.render();
+        if (holdsActive(this.plugin)) this.renderHoldEnds();
 
         this.renderShieldToggle();
     }
@@ -81,6 +84,23 @@ export class ProtectedFoldersSettingsSection extends BaseSettingSection {
                     })();
                 }, this.plugin).open();
             }));
+    }
+
+    /** When each protected folder is released, so no hold is a surprise. */
+    private renderHoldEnds(): void {
+        const t = this.plugin.t.protectedFolders;
+        const projects = getProjectService(this.plugin);
+        const list = this.containerEl.createEl('ul', { cls: 'setting-item-description' });
+        for (const { folder, hold } of heldFolders(this.plugin)) {
+            const ends: string[] = [];
+            if (hold?.until) ends.push(t.endsOnDate.replace('{date}', hold.until));
+            if (hold?.projectId) {
+                const project = projects?.resolveProject(hold.projectId);
+                const name = project?.ok ? project.value.notePath.replace(/^.*\//, '').replace(/\.md$/i, '') : t.unknownProject;
+                ends.push(t.endsWithProject.replace('{project}', name));
+            }
+            list.createEl('li', { text: `${folder}: ${ends.join(', ') || t.noEndDate}` });
+        }
     }
 
     private renderShieldToggle(): void {

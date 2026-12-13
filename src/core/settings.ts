@@ -1,4 +1,5 @@
 import { normaliseAutoFetchMins } from './intervalOptions';
+import { normaliseFolderHolds, type FolderHolds } from './folderHolds';
 import { isMeetingConsent, type MeetingConsent } from '../services/meetingPipeline/meetingConsent';
 import { AZURE_DEFAULT_CLAUDE_HEAVY_MODEL, AZURE_DEFAULT_CLAUDE_MODEL, AZURE_DEFAULT_GPT_MODEL } from './azureDefaults';
 import { LanguageCode } from '../services/types';
@@ -429,6 +430,8 @@ export interface AIOrganiserSettings {
     protectedListUnreadable: boolean;
     /** The stored protected list as it was, when some of it could not be read (null otherwise). Kept for recovery. */
     protectedListRejected: unknown;
+    /** Optional end conditions and review clock per protected folder (feature `folder-holds`). The list above is what is enforced. */
+    folderHolds: FolderHolds;
     /** Show a small shield next to protected folders in the file explorer. A read-only indicator of the
      *  user's own protection, so it defaults to on; inert (no observer, no DOM edits) when the list is empty. */
     showProtectedFolderShield: boolean;
@@ -1170,6 +1173,7 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     protectedFolders: [],
     protectedListUnreadable: false,
     protectedListRejected: null,
+    folderHolds: {},
     showProtectedFolderShield: true,
 
     // Onboarding — no setup finished yet
@@ -2178,6 +2182,7 @@ export function migrateProtectedAndAttachmentSettings(old: Record<string, unknow
     // Sticky: by the next load the list reads as [], so only the user's own reconciliation clears it.
     old.protectedListUnreadable = old.protectedListUnreadable === true || (damaged && readable.length === 0);
     old.protectedFolders = readable;
+    old.folderHolds = normaliseFolderHolds(old.folderHolds);
 
     const done = old.featureSetupCompletedAt;
     const cleaned: Record<string, string> = {};

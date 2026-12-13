@@ -1,0 +1,133 @@
+/** Releasable holds: what releases, what never does, and what a stale action is allowed to change. */
+import { describe, it, expect, vi } from 'vitest';
+import {
+    holdKey, isCalendarDate, isDueForReview, newHold, normaliseFolderHolds, pruneHolds, releaseReason, renameHolds, type FolderHold,
+} from '../src/core/folderHolds';
+import { DEFAULT_SETTINGS } from '../src/core/settings';
+import { evaluateHolds, foldersDueForReview, keepHold, protectWithHold, releaseReviewed } from '../src/services/protection/holdReleaseService';
+import { applyProtectedFolders, reconcileProtection } from '../src/commands/protectedFolderCommands';
+import { en } from '../src/i18n/en';
+
+const NOW = new Date(2026, 11, 13, 12);
+const hold = (extra: Partial<FolderHold> = {}): FolderHold => ({ revision: 'r1', createdAt: '2026-01-01T00:00:00.000Z', ...extra });
+const noProject = () => undefined;
+
+describe('when a hold is over', () => {
+    it.each([
+        ['the day after its end date', '2026-12-12', 'date'],
+        ['on its end date', '2026-12-13', null],
+        ['before its end date', '2027-01-01', null],
+        ['with an unparsable date', 'soon', null],
+        ['with an impossible date', '2026-02-30', null],
+    ])('%s', (_n, until, expected) => {
+        expect(releaseReason(hold({ until }), NOW, noProject)).toBe(expected);
+    });
+
+    it.each([['done', 'project'], ['Completed', 'project'], ['archived', 'project'], ['active', null], ['', null], [undefined, null]])(
+        'project status %s', (status, expected) => {
+            expect(releaseReason(hold({ projectId: 'p' }), NOW, () => status)).toBe(expected);
+        });
+
+    it('a hold with no end is never over, and is raised for review only after 30 days', () => {
+        expect(releaseReason(hold(), NOW, () => 'done')).toBeNull();
+        expect(isDueForReview(hold(), NOW)).toBe(true);
+        expect(isDueForReview(hold({ reviewedAt: '2026-12-01T00:00:00.000Z' }), NOW)).toBe(false);
+        expect(isDueForReview(hold({ until: '2027-01-01' }), NOW)).toBe(false);
+    });
+});
+
+describe('hold metadata', () => {
+    it('drops broken entries and is stable when normalised twice', () => {
+        const once = normaliseFolderHolds({ 'A/B': hold({ until: '2027-01-01' }), bad: { revision: 1 }, worse: null });
+        expect(Object.keys(once)).toEqual(['a/b']);
+        expect(normaliseFolderHolds(once)).toEqual(once);
+        expect(normaliseFolderHolds([1])).toEqual({});
+    });
+
+    it('follows a rename and leaves with its folder', () => {
+        expect(Object.keys(renameHolds({ 'work/a': hold() }, 'Work', 'Old/Work'))).toEqual(['old/work/a']);
+        expect(pruneHolds(['B'], { a: hold(), b: hold() })).toEqual({ b: hold() });
+    });
+
+    it('validates calendar dates', () => {
+        expect(isCalendarDate('2028-02-29')).toBe(true);
+        expect(isCalendarDate('2027-02-29')).toBe(false);
+        expect(holdKey('A//B/')).toBe('a/b');
+        expect(newHold(NOW).revision).not.toBe(newHold(NOW).revision);
+    });
+});
+
+function fakePlugin(over: Record<string, unknown> = {}) {
+    let stored: unknown = null;
+    const settings = { ...structuredClone(DEFAULT_SETTINGS), featureFlags: { 'folder-holds': true }, ...over };
+    const plugin = {
+        settings,
+        t: en,
+        app: { vault: { getAllLoadedFiles: () => [], getMarkdownFiles: () => [] }, workspace: { getLeavesOfType: () => [] } },
+        saveSettings: vi.fn(async () => { stored = structuredClone(plugin.settings); }),
+        loadData: vi.fn(async () => structuredClone(stored ?? plugin.settings)),
+    };
+    return plugin;
+}
+
+describe('acting on holds', () => {
+    it('releases a folder whose date has passed, with its metadata, and keeps the rest', async () => {
+        const p = fakePlugin({ protectedFolders: ['Old', 'Kept'], folderHolds: { old: hold({ until: '2026-12-01' }), kept: hold() } });
+        const released = await evaluateHolds(p as never, NOW);
+        expect(released).toEqual([{ folder: 'Old', reason: 'date' }]);
+        expect(p.settings.protectedFolders).toEqual(['Kept']);
+        expect(Object.keys(p.settings.folderHolds)).toEqual(['kept']);
+    });
+
+    it('does nothing with the feature off or the list unreadable', async () => {
+        for (const over of [{ featureFlags: {} }, { protectedListUnreadable: true }]) {
+            const p = fakePlugin({ protectedFolders: ['Old'], folderHolds: { old: hold({ until: '2026-12-01' }) }, ...over });
+            expect(await evaluateHolds(p as never, NOW)).toEqual([]);
+            expect(p.settings.protectedFolders).toEqual(['Old']);
+            expect(p.saveSettings).not.toHaveBeenCalled();
+        }
+    });
+
+    it('keeps a hold that another device has changed in storage', async () => {
+        const p = fakePlugin({ protectedFolders: ['Old'], folderHolds: { old: hold({ until: '2026-12-01' }) } });
+        p.loadData.mockResolvedValue({ folderHolds: { old: hold({ revision: 'r2', until: '2027-12-01' }) } });
+        expect(await evaluateHolds(p as never, NOW)).toEqual([]);
+        expect(p.settings.protectedFolders).toEqual(['Old']);
+    });
+
+    it('starts the review clock for a folder with no metadata instead of raising it at once', async () => {
+        const p = fakePlugin({ protectedFolders: ['Plain'] });
+        await evaluateHolds(p as never, NOW);
+        expect(p.settings.folderHolds.plain?.createdAt).toBe(NOW.toISOString());
+        expect(foldersDueForReview(p as never, NOW)).toEqual([]);
+    });
+
+    it('a stale Keep or Release changes nothing', async () => {
+        const p = fakePlugin({ protectedFolders: ['A'], folderHolds: { a: hold() } });
+        await protectWithHold(p as never, 'A', { until: '2027-01-01' }, NOW);
+        expect(await releaseReviewed(p as never, 'A', 'r1')).toEqual({ ok: true, value: false });
+        expect(await keepHold(p as never, 'A', 'r1', NOW)).toEqual({ ok: true, value: false });
+        expect(p.settings.protectedFolders).toEqual(['A']);
+        expect(p.settings.folderHolds.a.until).toBe('2027-01-01');
+    });
+
+    it('a current Keep restarts the clock and a current Release removes the folder', async () => {
+        const p = fakePlugin({ protectedFolders: ['A', 'B'], folderHolds: { a: hold(), b: hold() } });
+        await keepHold(p as never, 'A', 'r1', NOW);
+        await releaseReviewed(p as never, 'B', 'r1');
+        expect(p.settings.folderHolds.a.reviewedAt).toBe(NOW.toISOString());
+        expect(p.settings.protectedFolders).toEqual(['A']);
+    });
+
+    it('only the recovery write clears the pause, and a failed save keeps it', async () => {
+        const p = fakePlugin({ protectedListUnreadable: true, protectedListRejected: {} });
+        await applyProtectedFolders(p as never, ['A']);
+        expect(p.settings.protectedListUnreadable).toBe(true);
+        p.saveSettings.mockRejectedValueOnce(new Error('disk'));
+        expect((await reconcileProtection(p as never, [])).ok).toBe(false);
+        expect(p.settings.protectedListUnreadable).toBe(true);
+        await reconcileProtection(p as never, []);
+        expect(p.settings.protectedListUnreadable).toBe(false);
+        expect(p.settings.protectedListRejected).toBeNull();
+    });
+});

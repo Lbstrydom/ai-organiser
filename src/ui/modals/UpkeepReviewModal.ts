@@ -7,6 +7,8 @@
  * A review that is open does not change under the user: if a newer run finishes meanwhile, it offers
  * "Show it". "Save report as note" is the one explicit write, and only that click performs it.
  */
+import { type Result } from '../../core/result';
+import { foldersDueForReview, keepHold, releaseReviewed } from '../../services/protection/holdReleaseService';
 import { App, Modal, Notice } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
@@ -66,6 +68,8 @@ export class UpkeepReviewModal extends Modal {
             this.cleanups.push(listen(show, 'click', () => { this.shown = this.newer; this.newer = null; this.render(); }));
         }
 
+        this.renderHoldReview(el);
+
         const result = this.shown;
         if (!result) {
             el.createEl('p', { text: t.neverRunReview });
@@ -87,6 +91,35 @@ export class UpkeepReviewModal extends Modal {
 
     private statusText(status: 'ok' | 'partial' | 'failed'): string {
         return status === 'ok' ? this.t.statusOk : status === 'partial' ? this.t.statusPartial : this.t.statusFailed;
+    }
+
+    /** Holds with no end that nobody has looked at for a month: keep or release, never automatically. */
+    private renderHoldReview(el: HTMLElement): void {
+        const due = foldersDueForReview(this.plugin);
+        if (due.length === 0) return;
+        const t = this.plugin.t.protectedFolders;
+        el.createEl('h4', { text: `${t.stillNeeded} (${due.length})` });
+        const list = el.createEl('ul');
+        for (const { folder, hold } of due) {
+            const li = list.createEl('li');
+            li.createSpan({ text: `${folder} ` });
+            const buttons: HTMLButtonElement[] = [];
+            const action = (label: string, run: () => Promise<Result<boolean>>): void => {
+                const button = li.createEl('button', { text: label });
+                buttons.push(button);
+                this.cleanups.push(listen(button, 'click', () => {
+                    void (async () => {
+                        for (const b of buttons) b.disabled = true;
+                        const res = await run();
+                        if (!res.ok) new Notice(res.error, 8000);
+                        else if (!res.value) new Notice(t.holdChanged, 6000);
+                        this.render();
+                    })();
+                }));
+            };
+            action(t.keepHold, () => keepHold(this.plugin, folder, hold.revision));
+            action(t.releaseAction, () => releaseReviewed(this.plugin, folder, hold.revision));
+        }
     }
 
     private renderSummary(el: HTMLElement, result: UpkeepResult): void {

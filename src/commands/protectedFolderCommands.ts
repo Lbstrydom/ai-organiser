@@ -9,6 +9,9 @@
  *
  * Nothing here registers a command-palette entry: with an empty list the feature is inert.
  */
+import { ProtectFolderModal } from '../ui/modals/ProtectFolderModal';
+import { holdsActive, registerHoldRelease } from '../services/protection/holdReleaseService';
+import { pruneHolds, renameHolds } from '../core/folderHolds';
 import { MarkdownView, Notice, TAbstractFile, TFolder, type WorkspaceLeaf } from 'obsidian';
 import { addMenuProvider, type MenuContribution } from '../ui/pluginMenu';
 import type AIOrganiserPlugin from '../main';
@@ -91,13 +94,17 @@ async function applyProtectedFoldersNow(
     const previous = plugin.settings.protectedFolders;
     const previousUnreadable = plugin.settings.protectedListUnreadable;
     const previousRejected = plugin.settings.protectedListRejected;
+    const previousHolds = plugin.settings.folderHolds;
     const previousCompleted = { ...plugin.settings.featureSetupCompletedAt };
     plugin.settings.protectedFolders = list;
     alsoSet?.(plugin.settings);
+    // A folder that left the list, by any route, takes its hold with it.
+    plugin.settings.folderHolds = pruneHolds(plugin.settings.protectedFolders, plugin.settings.folderHolds);
     try {
         await plugin.saveSettings();
     } catch (e) {
         plugin.settings.protectedFolders = previous;
+        plugin.settings.folderHolds = previousHolds;
         plugin.settings.protectedListUnreadable = previousUnreadable;
         plugin.settings.protectedListRejected = previousRejected;
         plugin.settings.featureSetupCompletedAt = previousCompleted;
@@ -247,7 +254,7 @@ function protectContribution(plugin: AIOrganiserPlugin, file: TAbstractFile): Me
     const already = plugin.settings.protectedFolders.some((f) => normalisePath(f).toLowerCase() === normalisePath(file.path).toLowerCase());
     return [{
         id: 'protect-folder',
-        title: already ? t.unprotectAction : t.protectAction,
+        title: already ? (holdsActive(plugin) ? t.releaseAction : t.unprotectAction) : t.protectAction,
         icon: 'shield',
         priority: 'cursor',
         run: () => {
@@ -256,6 +263,10 @@ function protectContribution(plugin: AIOrganiserPlugin, file: TAbstractFile): Me
                     const res = await applyProtectedFolders(plugin, (current) =>
                         current.filter((f) => normalisePath(f).toLowerCase() !== normalisePath(file.path).toLowerCase()));
                     new Notice(res.ok ? t.noLongerProtected.replace('{folder}', file.path) : res.error, res.ok ? 4000 : 8000);
+                    return;
+                }
+                if (holdsActive(plugin)) {
+                    new ProtectFolderModal(plugin.app, plugin, file.path).open();
                     return;
                 }
                 const res = await applyProtectedFolders(plugin, (current) => [...current, file.path]);
@@ -294,6 +305,7 @@ export function registerProtectedFolders(plugin: AIOrganiserPlugin): void {
         const res = rewriteOnRename(plugin.settings.protectedFolders, oldPath, file.path);
         if (!res.changed) return;
         plugin.settings.protectedFolders = res.list;
+        plugin.settings.folderHolds = renameHolds(plugin.settings.folderHolds, oldPath, file.path);
         refreshProtectedFolderBadge(); // the explorer row for the moved folder carries the shield with it
         new Notice(plugin.t.protectedFolders.followedRename.replace('{from}', oldPath).replace('{to}', file.path), 6000);
         void enqueueProtectionUpdate(async () => {
@@ -305,6 +317,8 @@ export function registerProtectedFolders(plugin: AIOrganiserPlugin): void {
             }
         });
     }));
+
+    registerHoldRelease(plugin);
 
     addMenuProvider(plugin, (target) => (target.kind === 'folder' ? protectContribution(plugin, target.folder) : []));
 
