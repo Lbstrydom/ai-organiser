@@ -1,8 +1,8 @@
 /**
  * Generic example brand theme (plan BD-2, BD-7 — shipped public default).
  *
- * Lift-and-generalize of the brand MECHANISM (from the de-branded reference
- * `wartsilaTheme.ts`) with NEUTRAL values — no corporate palette, fonts, or
+ * Lift-and-generalize of the brand MECHANISM (from a de-branded reference
+ * corporate theme) with NEUTRAL values — no corporate palette, fonts, or
  * layout numbers. Used as the `'example'` source when on-brand is requested but
  * no vault brand file is present.
  *

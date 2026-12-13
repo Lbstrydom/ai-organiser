@@ -375,7 +375,7 @@ describe('migrateOldSettings', () => {
             expect(caps({ cloudServiceType: 'claude' })).toEqual({});
         });
 
-        it('Wärtsilä azure-claude: transcription+embeddings+websearch → azure (preserved)', () => {
+        it('strict-tenant azure-claude: transcription+embeddings+websearch → azure (preserved)', () => {
             const c = caps({
                 cloudServiceType: 'azure-claude',
                 azureWhisperDeployment: 'whisper',
