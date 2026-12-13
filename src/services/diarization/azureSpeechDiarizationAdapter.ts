@@ -4,7 +4,7 @@
  * Transcribes AND separates speakers in ONE synchronous REST call — exactly the
  * seam Deepgram fills, so this is a second `DiarizationProvider` impl behind
  * the existing injectable coordinator seam (no new abstraction). This is the
- * in-region (Wärtsilä-compliant) diarizer: Speech endpoints are regional,
+ * in-region (strict-compliance) diarizer: Speech endpoints are regional,
  * unlike Deepgram / Azure OpenAI audio (Global-Standard).
  *
  * HTTP + multipart + retry/pacing live in `fastTranscribeRequest`

@@ -6,7 +6,7 @@ import type { LabelledTimedTranscript } from '../transcriptTypes';
  * Acoustic-diarization adapter contract — see plan §1.5
  * (docs/plans/deepgram-diarization-v2.md) + the azure-audio-adapters plan
  * (D2/D9/H3). Two implementations: Deepgram (private/BYO) and Azure AI
- * Speech Fast Transcription (in-region, Wärtsilä path).
+ * Speech Fast Transcription (in-region, strict-compliance path).
  *
  * Seam change (azure-audio H3): the positional `apiKey` parameter was
  * REMOVED — each provider resolves its own credentials through an injected

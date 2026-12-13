@@ -108,7 +108,7 @@ export function assertAllowed(plugin: AudioPolicyHost, q: AudioPolicyQuery): Res
     }
 
     if (settings.azureSpeechRequired === true) {
-        // Strict (Wärtsilä): azure-speech ONLY. Whisper, /audio/speech, gpt-audio,
+        // Strict: azure-speech ONLY. Whisper, /audio/speech, gpt-audio,
         // gemini, deepgram — all refused fail-closed (plan D3, keystone H2).
         return surface === 'azure-speech' ? ok(undefined) : policyDenied('strict-speech-required');
     }
