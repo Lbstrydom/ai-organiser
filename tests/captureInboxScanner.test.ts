@@ -4,6 +4,7 @@ import { finish, upsertEntry, addAlias } from '../src/services/captureInbox/capt
 import { ok, err } from '../src/core/result';
 import { emptyJournal, type CaptureConfig } from '../src/services/captureInbox/captureTypes';
 import type { SweepPolicy } from '../src/services/inboxSweep/sweepGuard';
+import { scanOk } from './helpers/captureFixtures';
 
 const config: CaptureConfig = {
   inboxFolders: ['Inbox'], destinationRoot: 'Areas', since: 1000, onOpen: false, onOpenMaxPerRun: 3, maxPerRun: 10,
@@ -11,13 +12,6 @@ const config: CaptureConfig = {
   stabilityMs: 8000, requireMarker: false,
 };
 const policy: SweepPolicy = { excludedFolders: ['Private'], excludedTags: ['secret'], excludedProperties: [], excludedTerms: ['acme'], protectedFolders: ['Protected'], maxNoteChars: 20000 };
-
-/** The scan outcome of a scan that must have succeeded. */
-async function scanOk(...args: Parameters<typeof scanInbox>): Promise<ScanOutcome> {
-  const r = await scanInbox(...args);
-  if (!r.ok) throw new Error(`scan failed: ${r.error}`);
-  return r.value;
-}
 
 const f = (path: string, over: Partial<VaultFileInfo> = {}): VaultFileInfo => ({ path, extension: path.split('.').pop() ?? '', ctime: 5000, mtime: 5000, size: 100, ...over });
 

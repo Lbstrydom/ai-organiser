@@ -15,13 +15,14 @@ import { isInIndexScope } from '../src/services/agentIndex/agentIndexService';
 import { normaliseShareFolders, shareFolderOf, shareOptInActive } from '../src/services/aiWorkspaces/aiShareScope';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
 import { sha256Hex } from '../src/services/attachmentDuplicateService';
+import { clientOpener } from './helpers/connectorServerHarness';
 
 const ID = '3f2b8f4e-1c2d-4e5f-8a6b-7c8d9e0f1a2b';
 const OTHER = '9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d';
 
 let vault: TestVault;
 const clients: ServerClient[] = [];
-const open = (): ServerClient => { const c = new ServerClient(vault.serverFile, vault.root); clients.push(c); return c; };
+const open = clientOpener(() => vault, clients);
 afterAll(() => { for (const c of clients) c.kill(); vault.cleanup(); });
 
 beforeAll(() => {

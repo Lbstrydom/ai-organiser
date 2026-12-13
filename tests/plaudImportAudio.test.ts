@@ -11,10 +11,10 @@ import { emptyJournal } from '../src/services/captureInbox/captureTypes';
 import { scanInbox, type CaptureVaultPort } from '../src/services/captureInbox/captureScanner';
 import { FAKE_AUDIO_URL, makeRig, OGG, REC_A, REC_B, sha256, type Rig } from './helpers/plaudFakes';
 import * as nodeCrypto from 'node:crypto';
+import { sha256Hex as sha } from './helpers/byteFixtures';
 
 const AUDIO_A = 'AI Organiser/Recordings/Plaud/2026-12-04 Work Coordination - 2027 Presentation and Project Setbacks.ogg';
 const NOTE_A = '0 Inbox/2026-12-04 Work Coordination - 2027 Presentation and Project Setbacks.md';
-const sha = (b: Uint8Array): string => nodeCrypto.createHash('sha256').update(b).digest('hex');
 
 let rig: Rig;
 let svc: PlaudService;

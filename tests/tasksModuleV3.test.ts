@@ -11,13 +11,13 @@ import { approvedBeyondConfigured, classifyTasksScript, pingTasksScript, setTask
 import { approveLists } from '../src/services/inboxSweep/tasksAutoLists';
 import type { ScriptTransport } from '../src/services/appsScriptClient';
 import { newWorld, run, type World } from './helpers/fakeGoogleScript';
+import { exportId, transportWith } from './helpers/tasksFixtures';
 
 const URL_OK = 'https://script.google.com/macros/s/AKfycbxTEST/exec';
-const exportId = (n: number): string => `aio-${n.toString(16).padStart(8, '0')}-0000-4000-8000-000000000000`;
 
 const v3 = buildCombinedScript({ secret: 'S', tasks: { automatic: true } });
 const call = (world: World, request: object, secret = 'S', script = v3) => JSON.parse(run(script, world, JSON.stringify({ secret, ...request })));
-const transportFor = (world: World, script = v3): ScriptTransport => async ({ body }) => ({ status: 200, text: run(script, world, body) });
+const transportFor = transportWith(v3);
 const task = (n: number, title = `Task ${n}`) => ({ exportId: exportId(n), title, notes: '' });
 const pingOf = async (world: World) => { const p = await pingTasksScript({ url: URL_OK, secret: 'S', transport: transportFor(world) }); if (!p.ok) throw new Error(p.error); return p.value; };
 

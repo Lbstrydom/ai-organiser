@@ -20,11 +20,9 @@ import { emptyJournal, type CaptureConfig, type CaptureEntry, type CaptureJourna
 import { ok, err } from '../src/core/result';
 import { en } from '../src/i18n/en';
 import type { SweepPolicy } from '../src/services/inboxSweep/sweepGuard';
+import { captureEntry as mk } from './helpers/captureFixtures';
 
 const t = en.captureInbox;
-const mk = (id: string, state: CaptureEntry['state'], over: Partial<CaptureEntry> = {}): CaptureEntry => ({
-  id, state, fingerprint: 'f', processingVersion: 1, attempts: 0, createdAt: 1000, updatedAt: 1000, ...over,
-});
 
 const config: CaptureConfig = {
   inboxFolders: ['Inbox'], destinationRoot: '', since: 0, onOpen: false, onOpenMaxPerRun: 1, maxPerRun: 10,

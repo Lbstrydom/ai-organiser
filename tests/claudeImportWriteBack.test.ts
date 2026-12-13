@@ -10,6 +10,7 @@ import { createRequire } from 'node:module';
 import { createHash } from 'node:crypto';
 import { CONNECTOR_SERVER_SOURCE } from '../src/services/agentConnectors/connectorServerSource';
 import { makeVault, ServerClient, type TestVault } from './helpers/connectorServerHarness';
+import { clientOpener } from './helpers/connectorServerHarness';
 
 interface ServerExports {
 	signState(key: Buffer, payload: Record<string, unknown>): string;
@@ -27,7 +28,7 @@ let mailbox: string;
 let server: ServerExports;
 let tmpBase: string;
 const clients: ServerClient[] = [];
-const open = (): ServerClient => { const c = new ServerClient(vault.serverFile, vault.root); clients.push(c); return c; };
+const open = clientOpener(() => vault, clients);
 const CAPS = { 'io.modelcontextprotocol/clientCapabilities': { elicitation: { form: {} } } };
 const HAND = '# Session\n\n## Handoff\n- Decision: ship it\n';
 const files = (): string[] => fs.readdirSync(mailbox).sort();

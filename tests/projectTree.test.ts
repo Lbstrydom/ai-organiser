@@ -4,10 +4,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { ProjectService, MAX_PROJECT_DEPTH } from '../src/services/chat/projectService';
 import { createTFile, createTFolder, TFile, TFolder } from './mocks/obsidian';
-
-function makeSettings(chatRootFolder = 'AI Chat') {
-    return { chatRootFolder, outputRootFolder: '', pluginFolder: 'AI-Organiser' } as any;
-}
+import { makeSettings } from './helpers/settingsFixtures';
 
 /** Vault mock with hierarchical folder support. */
 function makeApp() {

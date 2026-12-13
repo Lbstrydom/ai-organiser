@@ -10,6 +10,7 @@ import { sha256Hex } from '../src/services/attachmentDuplicateService';
 import { MAX_AWAITING_REVIEW, emptyJournal, type CaptureConfig, type CaptureJournal } from '../src/services/captureInbox/captureTypes';
 import type { SweepPolicy } from '../src/services/inboxSweep/sweepGuard';
 import type { PromptParts } from '../src/services/prompts/promptParts';
+import { scanOk } from './helpers/captureFixtures';
 
 const baseConfig: CaptureConfig = {
   inboxFolders: ['Inbox'], destinationRoot: 'Areas', since: 0, onOpen: false, onOpenMaxPerRun: 3, maxPerRun: 10,
@@ -96,13 +97,6 @@ function world(): World {
     },
   };
   return w;
-}
-
-/** The scan outcome of a scan that must have succeeded. */
-async function scanOk(...args: Parameters<typeof scanInbox>): Promise<ScanOutcome> {
-  const r = await scanInbox(...args);
-  if (!r.ok) throw new Error(`scan failed: ${r.error}`);
-  return r.value;
 }
 
 describe('unsupported media in a note', () => {

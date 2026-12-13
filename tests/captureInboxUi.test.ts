@@ -9,10 +9,7 @@ import { activitySummary } from '../src/ui/settings/CaptureInboxSettingsSection'
 import { upsertEntry } from '../src/services/captureInbox/captureJournal';
 import { MAX_AWAITING_REVIEW, emptyCounters, emptyJournal, type CaptureEntry } from '../src/services/captureInbox/captureTypes';
 import { en } from '../src/i18n/en';
-
-const mk = (id: string, state: CaptureEntry['state'], over: Partial<CaptureEntry> = {}): CaptureEntry => ({
-  id, state, fingerprint: 'f', processingVersion: 1, attempts: 0, createdAt: 1000, updatedAt: 1000, ...over,
-});
+import { captureEntry as mk } from './helpers/captureFixtures';
 
 describe('why a capture is waiting, failed or set aside', () => {
   const t = en.captureInbox;

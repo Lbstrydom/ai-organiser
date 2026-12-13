@@ -20,9 +20,9 @@ vi.mock('../src/ui/modals/GuidedSetupModal', () => ({
   },
 }));
 import { openTasksSetup } from '../src/commands/inboxSweepCommands';
+import { reply } from './helpers/tasksFixtures';
 
 const URL_OK = 'https://script.google.com/macros/s/AKfycbxTEST/exec';
-const reply = (body: unknown): ScriptTransport => async () => ({ status: 200, text: JSON.stringify(body) });
 
 beforeEach(() => { captured.current = null; });
 

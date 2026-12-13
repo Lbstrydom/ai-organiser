@@ -15,6 +15,7 @@
 import { EnglishAttributionStrategy } from '../src/services/speakerAttribution/englishStrategy';
 import type { Action } from '../src/services/prompts/minutesPrompts';
 import type { LabelledTimedTranscript } from '../src/services/transcriptTypes';
+import { labelled } from './helpers/transcriptFixtures';
 
 function action(overrides: Partial<Action> = {}): Action {
     return {
@@ -24,22 +25,6 @@ function action(overrides: Partial<Action> = {}): Action {
         due_date: '',
         confidence: 'high',
         ...overrides,
-    };
-}
-
-function labelled(segments: Array<{ text: string; speaker?: string; id?: number }>): LabelledTimedTranscript {
-    return {
-        text: segments.map((s) => s.text).join(' '),
-        segments: segments.map((s, i) => ({
-            startMs: i * 1000,
-            endMs: (i + 1) * 1000,
-            text: s.text,
-            id: s.id,
-            speaker: s.speaker,
-        })),
-        timestampSource: 'whisper-verbose-json',
-        languageCode: 'en',
-        speakers: [],
     };
 }
 
