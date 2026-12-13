@@ -345,7 +345,7 @@ export class LocalSetupWizardModal extends Modal {
 
         for (let i = 1; i <= 3; i++) {
             const stepEl = progressEl.createDiv({
-                cls: `progress-step ${i === this.currentStep ? 'active' : ''} ${i < this.currentStep ? 'completed' : ''}`
+                cls: `ai-organiser-progress-step ${i === this.currentStep ? 'active' : ''} ${i < this.currentStep ? 'completed' : ''}`
             });
             stepEl.createSpan({ text: String(i) });
         }
@@ -361,26 +361,26 @@ export class LocalSetupWizardModal extends Modal {
         stepEl.createEl('p', { text: this.plugin.t.modals.localSetupWizard.step1Description });
 
         // Status indicator
-        const statusEl = stepEl.createDiv('status-indicator');
+        const statusEl = stepEl.createDiv('ai-organiser-status-indicator');
         if (this.status.ollama.running) {
-            statusEl.createEl('span', { cls: 'status-success', text: '✓' });
+            statusEl.createEl('span', { cls: 'ai-organiser-wizard-status-success', text: '✓' });
             const versionSuffix = this.status.ollama.version ? ' (v' + this.status.ollama.version + ')' : '';
             statusEl.appendText(' Ollama is running' + versionSuffix);
         } else {
-            statusEl.createEl('span', { cls: 'status-warning', text: '⚠' });
+            statusEl.createEl('span', { cls: 'ai-organiser-wizard-status-warning', text: '⚠' });
             statusEl.appendText(' Ollama not detected');
         }
 
         // Installation instructions
         if (!this.status.ollama.running) {
-            const instructionsEl = stepEl.createDiv('install-instructions');
+            const instructionsEl = stepEl.createDiv('ai-organiser-install-instructions');
             instructionsEl.createEl('h4', { text: 'Installation' });
 
             // Platform-specific instructions
-            const platformEl = instructionsEl.createDiv('platform-instructions');
+            const platformEl = instructionsEl.createDiv('ai-organiser-platform-instructions');
 
             // Windows
-            const windowsEl = platformEl.createDiv('platform-item');
+            const windowsEl = platformEl.createDiv('ai-organiser-platform-item');
             windowsEl.createEl('strong', { text: 'Windows: ' });
             const winLink = windowsEl.createEl('a', {
                 text: 'Download installer',
@@ -389,7 +389,7 @@ export class LocalSetupWizardModal extends Modal {
             winLink.setAttr('target', '_blank');
 
             // macOS
-            const macEl = platformEl.createDiv('platform-item');
+            const macEl = platformEl.createDiv('ai-organiser-platform-item');
             macEl.createEl('strong', { text: 'macOS: ' });
             const macLink = macEl.createEl('a', {
                 text: 'Download .dmg',
@@ -401,7 +401,7 @@ export class LocalSetupWizardModal extends Modal {
             macEl.createEl('code', { text: brewCmd });
 
             // Linux
-            const linuxEl = platformEl.createDiv('platform-item');
+            const linuxEl = platformEl.createDiv('ai-organiser-platform-item');
             linuxEl.createEl('strong', { text: 'Linux: ' });
             linuxEl.createEl('code', { text: 'curl -fsSL https://ollama.com/install.sh | sh' });
         }
@@ -432,7 +432,7 @@ export class LocalSetupWizardModal extends Modal {
         stepEl.createEl('p', { text: this.plugin.t.modals.localSetupWizard.step2Description });
 
         // RAM info
-        const ramEl = stepEl.createDiv('ram-info');
+        const ramEl = stepEl.createDiv('ai-organiser-ram-info');
         ramEl.createEl('strong', { text: `${this.plugin.t.modals.localSetupWizard.ramWarning} ` });
         ramEl.createSpan({ text: `~${this.estimatedRAM}GB RAM detected` });
         ramEl.createEl('p', {
@@ -448,7 +448,7 @@ export class LocalSetupWizardModal extends Modal {
 
         // Installed models
         if (this.status.ollama.models.length > 0) {
-            const installedEl = stepEl.createDiv('installed-models');
+            const installedEl = stepEl.createDiv('ai-organiser-installed-models');
             installedEl.createEl('h4', { text: 'Installed models' });
             const modelsList = installedEl.createEl('ul');
             for (const model of this.status.ollama.models) {
@@ -488,10 +488,10 @@ export class LocalSetupWizardModal extends Modal {
             headerEl.createEl('strong', { text: model.name });
 
             const badges = headerEl.createDiv('ai-organiser-model-badges');
-            if (isRecommended) badges.createSpan({ cls: 'badge recommended', text: 'Recommended' });
-            if (isInstalled) badges.createSpan({ cls: 'badge installed', text: 'Installed' });
-            badges.createSpan({ cls: `badge quality-${model.quality}`, text: model.quality });
-            badges.createSpan({ cls: `badge speed-${model.speed}`, text: model.speed });
+            if (isRecommended) badges.createSpan({ cls: 'ai-organiser-badge recommended', text: 'Recommended' });
+            if (isInstalled) badges.createSpan({ cls: 'ai-organiser-badge installed', text: 'Installed' });
+            badges.createSpan({ cls: `ai-organiser-badge quality-${model.quality}`, text: model.quality });
+            badges.createSpan({ cls: `ai-organiser-badge speed-${model.speed}`, text: model.speed });
 
             modelEl.createEl('p', { cls: 'ai-organiser-model-description', text: model.description });
 
@@ -524,7 +524,7 @@ export class LocalSetupWizardModal extends Modal {
             }
 
             if (!isCompatible) {
-                actionsEl.createSpan({ cls: 'warning-text', text: 'Requires more RAM' });
+                actionsEl.createSpan({ cls: 'ai-organiser-warning-text', text: 'Requires more RAM' });
             }
         }
     }
@@ -560,7 +560,7 @@ export class LocalSetupWizardModal extends Modal {
         stepEl.createEl('p', { text: this.plugin.t.modals.localSetupWizard.step3Description });
 
         // Summary of selections
-        const summaryEl = stepEl.createDiv('selection-summary');
+        const summaryEl = stepEl.createDiv('ai-organiser-selection-summary');
         summaryEl.createEl('h4', { text: 'Your configuration' });
 
         if (this.selectedChatModel) {
@@ -571,12 +571,12 @@ export class LocalSetupWizardModal extends Modal {
         }
 
         // Whisper section
-        const whisperEl = stepEl.createDiv('whisper-section');
+        const whisperEl = stepEl.createDiv('ai-organiser-whisper-section');
         whisperEl.createEl('h4', { text: 'Whisper audio transcription' });
 
         if (this.status.whisper.available) {
             whisperEl.createEl('p', {
-                cls: 'status-success',
+                cls: 'ai-organiser-wizard-status-success',
                 text: this.plugin.t.modals.localSetupWizard.whisperViaOllama
             });
         } else {

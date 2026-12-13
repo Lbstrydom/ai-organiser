@@ -245,8 +245,8 @@ export class TagNetworkView extends ItemView {
         this.buildLegend(contentEl);
 
         const container = contentEl.createDiv({ cls: 'ai-organiser-tag-network-container' });
-        const tooltip = contentEl.createDiv({ cls: 'tag-tooltip tag-tooltip-hidden' });
-        tooltip.createDiv({ cls: 'tag-tooltip-content' });
+        const tooltip = contentEl.createDiv({ cls: 'ai-organiser-tag-tooltip ai-organiser-tag-tooltip-hidden' });
+        tooltip.createDiv({ cls: 'ai-organiser-tag-tooltip-content' });
 
         const statusEl = contentEl.createDiv({ cls: 'ai-organiser-tag-network-status' });
 
@@ -625,16 +625,16 @@ export class TagNetworkView extends ItemView {
             tooltip.setCssProps({ '--popup-left': `${event.pageX + 5}px` });
             tooltip.setCssProps({ '--popup-top': `${event.pageY + 5}px` });
 
-            const content = tooltip.querySelector('.tag-tooltip-content');
+            const content = tooltip.querySelector('.ai-organiser-tag-tooltip-content');
             if (content) {
                 const connectionCount = links.filter((l: SimLink) =>
                     getId(l.source) === d.id || getId(l.target) === d.id
                 ).length;
                 const connectionText = t.tooltipConnections.replace('{count}', String(connectionCount));
                 content.empty();
-                content.createDiv({ cls: 'tag-tooltip-title', text: d.label });
-                content.createDiv({ cls: 'tag-tooltip-info', text: `${t.tooltipFrequency}: ${d.frequency}` });
-                content.createDiv({ cls: 'tag-tooltip-info', text: connectionText });
+                content.createDiv({ cls: 'ai-organiser-tag-tooltip-title', text: d.label });
+                content.createDiv({ cls: 'ai-organiser-tag-tooltip-info', text: `${t.tooltipFrequency}: ${d.frequency}` });
+                content.createDiv({ cls: 'ai-organiser-tag-tooltip-info', text: connectionText });
             }
         }).on('mouseout', () => {
             applyFilterState();

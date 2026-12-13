@@ -86,7 +86,7 @@ export class AudioSelectModal extends Modal {
         });
 
         // File list container (declare before use in event handler)
-        const fileListContainer = contentEl.createEl('div', { cls: 'audio-list' });
+        const fileListContainer = contentEl.createEl('div', { cls: 'ai-organiser-audio-list' });
 
         this.cleanups.push(listen(searchInput, 'input', (e) => {
             this.searchQuery = (e.target as HTMLInputElement).value.toLowerCase();
@@ -111,12 +111,12 @@ export class AudioSelectModal extends Modal {
 
         // Compression notice (hidden by default)
         this.compressionNotice = contentEl.createEl('div', {
-            cls: 'audio-compression-notice hidden'
+            cls: 'ai-organiser-audio-compression-notice hidden'
         });
-        const noticeIcon = this.compressionNotice.createEl('span', { cls: 'compression-notice-icon' });
+        const noticeIcon = this.compressionNotice.createEl('span', { cls: 'ai-organiser-compression-notice-icon' });
         setIcon(noticeIcon, 'file-down');
         this.compressionNotice.createEl('span', {
-            cls: 'compression-notice-text'
+            cls: 'ai-organiser-compression-notice-text'
         });
 
         // Transcription options section
@@ -262,31 +262,31 @@ export class AudioSelectModal extends Modal {
             const isSelected = this.selectedFile?.path === file.path;
 
             const item = container.createEl('div', {
-                cls: `audio-list-item ${requiresCompression ? 'needs-compression' : ''} ${isSelected ? 'selected' : ''}`
+                cls: `ai-organiser-audio-list-item ${requiresCompression ? 'needs-compression' : ''} ${isSelected ? 'selected' : ''}`
             });
 
             // Icon
-            const iconEl = item.createEl('span', { cls: 'audio-icon' });
+            const iconEl = item.createEl('span', { cls: 'ai-organiser-audio-icon' });
             setIcon(iconEl, this.getAudioIcon(file.extension));
 
             // File info
-            const info = item.createEl('div', { cls: 'audio-info' });
+            const info = item.createEl('div', { cls: 'ai-organiser-audio-info' });
 
-            const nameRow = info.createEl('div', { cls: 'audio-name' });
+            const nameRow = info.createEl('div', { cls: 'ai-organiser-audio-name' });
             nameRow.createEl('span', {
                 text: file.name,
-                cls: 'audio-name-text'
+                cls: 'ai-organiser-audio-name-text'
             });
             nameRow.createEl('span', {
                 text: file.extension.toUpperCase(),
-                cls: 'audio-format'
+                cls: 'ai-organiser-audio-format'
             });
 
             // Compression badge for large files
             if (requiresCompression) {
                 const badge = nameRow.createEl('span', {
                     text: this.t.modals.audioSelect?.compressionBadge || 'Will compress',
-                    cls: 'audio-compression-badge'
+                    cls: 'ai-organiser-audio-compression-badge'
                 });
                 badge.setAttribute('title',
                     (this.t.modals.audioSelect?.compressionTooltip ||
@@ -295,10 +295,10 @@ export class AudioSelectModal extends Modal {
             }
 
             // Meta info
-            const meta = info.createEl('div', { cls: 'audio-meta' });
+            const meta = info.createEl('div', { cls: 'ai-organiser-audio-meta' });
             const sizeEl = meta.createEl('span', {
                 text: formatFileSize(fileSize),
-                cls: `audio-size ${requiresCompression ? 'large-file' : ''}`
+                cls: `ai-organiser-audio-size ${requiresCompression ? 'large-file' : ''}`
             });
 
             if (requiresCompression) {
@@ -312,13 +312,13 @@ export class AudioSelectModal extends Modal {
             const dateStr = new Date(file.stat.mtime).toLocaleDateString();
             meta.createEl('span', {
                 text: dateStr,
-                cls: 'audio-modified'
+                cls: 'ai-organiser-audio-modified'
             });
 
             // Click handler - all files are now selectable
             this.cleanups.push(listen(item, 'click', () => {
                 // Deselect previous
-                container.querySelectorAll('.audio-list-item.selected').forEach(el => {
+                container.querySelectorAll('.ai-organiser-audio-list-item.selected').forEach(el => {
                     el.removeClass('selected');
                 });
                 // Select this one
@@ -352,7 +352,7 @@ export class AudioSelectModal extends Modal {
 
         if (requiresCompression) {
             this.compressionNotice.removeClass('hidden');
-            const textEl = this.compressionNotice.querySelector('.compression-notice-text');
+            const textEl = this.compressionNotice.querySelector('.ai-organiser-compression-notice-text');
             if (textEl) {
                 textEl.textContent = getCompressionEstimate(fileSize);
             }
