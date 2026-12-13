@@ -145,8 +145,6 @@ export default class AIOrganiserPlugin extends Plugin {
     private llmInitEpoch = 0;
     /** Set first in onunload, so work still awaiting cannot publish a service afterwards. */
     private unloaded = false;
-    /** Counts committed settings writes: tells a failed write apart from a failed re-initialisation after it. */
-    private settingsCommitCount = 0;
     /** Long-lived coordination SSOTs (D0/D3/D4) — constructed once, live for the
      *  plugin lifetime. NEVER reconstructed in initializeLLMService. */
     public readonly foregroundGate = new ForegroundGate();
@@ -353,7 +351,7 @@ export default class AIOrganiserPlugin extends Plugin {
         }
     }
 
-    public async saveSettings(): Promise<void> {
+    public async saveSettings(onCommitted?: () => void): Promise<void> {
         // Synchronous, before anything is awaited: a live pack write already queued sees that the settings changed.
         this.livePacks?.beforeSave();
         // An output-folder edit that would land inside a protected folder is undone here.
@@ -370,7 +368,7 @@ export default class AIOrganiserPlugin extends Plugin {
             this.settings.newsletterAutoFetchIntervalMins !== this.lastNewsletterConfig.intervalMins;
 
         await saveSettingsData(this, this.settings);
-        this.settingsCommitCount++;
+        onCommitted?.();
         this.livePacks?.afterSave();
         this.claudeImport?.afterSave();
         this.plaudImport?.afterSave();
@@ -446,11 +444,12 @@ export default class AIOrganiserPlugin extends Plugin {
             ).map((f) => f.id);
 
             this.settings.featureFlags = newFlags;
-            const commitsBefore = this.settingsCommitCount;
+            // Told by this call itself: another save finishing meanwhile says nothing about this one.
+            let committed = false;
             try {
-                await this.saveSettings();
+                await this.saveSettings(() => { committed = true; });
             } catch (err) {
-                if (this.settingsCommitCount === commitsBefore) {
+                if (!committed) {
                     this.settings.featureFlags = prev; // full-snapshot revert (cascade-safe)
                     logger.error('Core', 'Failed to persist feature flags — reverted', err);
                     await this.settingTab?.render();
@@ -1099,6 +1098,8 @@ export default class AIOrganiserPlugin extends Plugin {
         }
 
         await this.disposeAzureTriageService();
+        // Unloaded while we were awaiting: publish nothing new.
+        if (this.unloaded) return this.llmService;
         // A concurrent caller may have built one while we were disposing: reuse it, do not orphan it.
         const built = this.azureTriageService;
         if (built && isSameTriageIdentity(this.azureTriageIdentity, identity)) return built;

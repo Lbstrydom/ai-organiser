@@ -66,8 +66,8 @@ describe('AIOrganiserPlugin.applyFeatureFlags (FT-5/FT-12)', () => {
     it('keeps the flags and tears down when the save committed but re-initialising failed', async () => {
         const plugin = makePlugin();
         plugin.settings.featureFlags = { 'semantic-search': true };
-        vi.spyOn(plugin, 'saveSettings').mockImplementation(async () => {
-            (plugin as unknown as { settingsCommitCount: number }).settingsCommitCount++;
+        vi.spyOn(plugin, 'saveSettings').mockImplementation(async (onCommitted?: () => void) => {
+            onCommitted?.();
             throw new Error('embedding init failed');
         });
         const teardownSpy = vi.spyOn(plugin as never as { teardownFeature: (id: string) => void }, 'teardownFeature')

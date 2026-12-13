@@ -76,7 +76,8 @@ export async function applySuggestionPlan(
     let needsFolder: boolean;
     try {
         if (port.occupied(plan.finalPath, source)) return err('suggestion-collision');
-        needsFolder = plan.finalFolder !== rootless(source.parentPath) && !port.folderExists(plan.finalFolder);
+        // '' is the vault root: it always exists and is never created.
+        needsFolder = plan.finalFolder !== '' && plan.finalFolder !== rootless(source.parentPath) && !port.folderExists(plan.finalFolder);
         // A file sits where the folder should go: refuse before any write.
         if (needsFolder && port.occupied(plan.finalFolder, source)) return err('suggestion-collision');
         const footprint: Array<string | { path: string; folder: boolean }> = [source.path, plan.finalPath];

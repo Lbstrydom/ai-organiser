@@ -25,8 +25,7 @@ describe('brand folder seeding', () => {
 
 describe('picker category ids', () => {
     it('keeps an inherited-property name as the string it is', () => {
-        const ids = migrate({ pickerExpandedCategoryIds: ['constructor'] }).pickerExpandedCategoryIds as unknown[];
-        expect(ids.every((id) => typeof id === 'string')).toBe(true);
+        expect(migrate({ pickerExpandedCategoryIds: ['constructor'] }).pickerExpandedCategoryIds).toEqual(['constructor']);
     });
 });
 
