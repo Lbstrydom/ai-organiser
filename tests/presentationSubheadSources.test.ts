@@ -22,29 +22,14 @@ import { buildStoryboardPrompt, buildStoryboardRevisionPrompt } from '../src/ser
 import { buildVisualSelectionGuide } from '../src/services/presentationIr/visualSelection';
 import { isKnownIcon } from '../src/services/presentationIr/iconRegistry';
 import { resolveTheme } from '../src/services/export/exportTheme';
+import { CapSlide, CapPptx } from './helpers/pptxCapture';
+import type { Call } from './helpers/pptxCapture';
 
 const theme = resolveTheme('navy-gold', '', '', 'Inter', 14);
 const deck = (slides: SlideIr[]): SlideDeckIr => ({ schemaVersion: IR_SCHEMA_VERSION, slides });
 const content = (extra: Partial<SlideIr> & { blocks: SlideIr['blocks'] }): SlideIr => ({ id: 's1', type: 'content', title: 'T', ...extra });
 
 // ── Capturing pptxgenjs stub (same shape the parity tests use) ───────────────
-interface Call { method: string; args: unknown[] }
-class CapSlide {
-    calls: Call[] = [];
-    background: { color: string } | undefined;
-    addText(...a: unknown[]) { this.calls.push({ method: 'addText', args: a }); }
-    addShape(...a: unknown[]) { this.calls.push({ method: 'addShape', args: a }); }
-    addTable(...a: unknown[]) { this.calls.push({ method: 'addTable', args: a }); }
-    addChart(...a: unknown[]) { this.calls.push({ method: 'addChart', args: a }); }
-    addImage(...a: unknown[]) { this.calls.push({ method: 'addImage', args: a }); }
-    addNotes() { /* not asserted */ }
-}
-class CapPptx {
-    layout = '';
-    slides: CapSlide[] = [];
-    addSlide() { const s = new CapSlide(); this.slides.push(s); return s; }
-    async write() { return new ArrayBuffer(16); }
-}
 async function pptxSlides(d: SlideDeckIr, opts: { sourceLabel?: string } = {}): Promise<CapSlide[]> {
     const instances: CapPptx[] = [];
     class Wrapped extends CapPptx { constructor() { super(); instances.push(this); } }

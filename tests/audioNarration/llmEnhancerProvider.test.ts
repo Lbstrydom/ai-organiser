@@ -19,8 +19,8 @@ import {
     LLM_ENHANCEMENT_PROVIDERS,
     __resetHaikuModelCacheForTests,
 } from '../../src/services/audioNarration/llmEnhancerProvider';
+import { vaultOnlyApp as makeApp } from '../helpers/appFixtures';
 
-const makeApp = (): any => ({ vault: {} });
 const CTX = {
     noteTitle: 'Test',
     chunkIndex: 1,

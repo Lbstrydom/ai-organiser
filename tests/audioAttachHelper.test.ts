@@ -24,6 +24,7 @@ import type {
     AudioSource,
 } from '../src/ui/components/speakerReviewState';
 import type { Translations } from '../src/i18n/types';
+import { makeNamedTFile as makeTFile } from './helpers/fileFixtures';
 
 // Minimal translations stub — we only need the keys the helper consumes.
 const t: Translations = {
@@ -100,14 +101,6 @@ function polyfillObsidianElement(el: HTMLElement): HTMLElement {
 
 function makeRoot(): HTMLElement {
     return polyfillObsidianElement(document.createElement('div'));
-}
-
-function makeTFile(path: string): TFile {
-    const f = Object.create(TFile.prototype) as TFile;
-    (f as { path: string }).path = path;
-    (f as { name: string }).name = path.split('/').pop() ?? path;
-    (f as { extension: string }).extension = path.split('.').pop() ?? '';
-    return f;
 }
 
 function makeSource(path: string): AudioSource {

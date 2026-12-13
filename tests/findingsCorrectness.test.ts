@@ -17,8 +17,7 @@ import { describeError, formatGuidance } from '../src/core/friendlyErrors';
 import { en } from '../src/i18n/en';
 import { ok } from '../src/core/result';
 import * as yaml from 'js-yaml';
-
-const files = (n: number) => Array.from({ length: n }, (_, i) => ({ path: `n${i}.md` })) as never[];
+import { markdownFiles as files } from './helpers/fileFixtures';
 
 describe('deck HTML export and protected folders', () => {
     function makeCtx(settings: Record<string, unknown>) {

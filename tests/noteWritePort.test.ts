@@ -6,10 +6,7 @@ import type { TFile } from 'obsidian';
 import { createTFile, MarkdownView } from './mocks/obsidian';
 import { writeNote, minimalEdit, type ApplyFn } from '../src/services/noteEdit/noteWritePort';
 import { ok, err } from '../src/core/result';
-
-function makeFile(path: string): TFile {
-    return createTFile(path) as unknown as TFile;
-}
+import { makeFile } from './helpers/fileFixtures';
 
 function makeEditor(content: string) {
     const replaceRange = vi.fn();

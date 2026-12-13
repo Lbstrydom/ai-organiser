@@ -11,18 +11,10 @@ import { App } from 'obsidian';
 import { LocalOnnxConsentModal } from '../src/ui/modals/LocalOnnxConsentModal';
 import { en } from '../src/i18n/en';
 import type { Translations } from '../src/i18n/types';
-
-function makeApp(): App {
-    return new App();
-}
+import { dispatchClick } from './helpers/testUtils';
+import { makeObsidianApp as makeApp } from './helpers/appFixtures';
 
 const t: Translations = en;
-
-type MockEl = { _dispatch(event: string): void };
-
-function dispatchClick(el: unknown): void {
-    (el as MockEl)._dispatch('click');
-}
 
 describe('LocalOnnxConsentModal', () => {
     let app: App;

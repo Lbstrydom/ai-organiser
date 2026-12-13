@@ -22,23 +22,6 @@ const primaryHex = theme.primaryColor.replace('#', '').toUpperCase();
 const accentHex = theme.accentColor.replace('#', '').toUpperCase();
 
 // ── Capturing pptxgenjs stub ─────────────────────────────────────────────────
-interface Call { method: string; args: unknown[] }
-class CapSlide {
-    calls: Call[] = [];
-    background: { color: string } | undefined;
-    addText(...a: unknown[]) { this.calls.push({ method: 'addText', args: a }); }
-    addShape(...a: unknown[]) { this.calls.push({ method: 'addShape', args: a }); }
-    addTable(...a: unknown[]) { this.calls.push({ method: 'addTable', args: a }); }
-    addChart(...a: unknown[]) { this.calls.push({ method: 'addChart', args: a }); }
-    addImage(...a: unknown[]) { this.calls.push({ method: 'addImage', args: a }); }
-    addNotes() { /* not asserted */ }
-}
-class CapPptx {
-    layout = '';
-    slides: CapSlide[] = [];
-    addSlide() { const s = new CapSlide(); this.slides.push(s); return s; }
-    async write() { return new ArrayBuffer(16); }
-}
 async function pptxSlides(deck: SlideDeckIr): Promise<CapSlide[]> {
     const instances: CapPptx[] = [];
     class Wrapped extends CapPptx { constructor() { super(); instances.push(this); } }
@@ -170,6 +153,8 @@ describe('parity #2 — accent motif is an underline, not a top bar', () => {
 // Both renderers derive every font/geometry value from IR_RENDER_SPEC, so a
 // drift is a failing assertion. HTML px == ptToPx/inToPx(spec) == PPTX value.
 import { ptToPx, inToPx } from '../src/services/presentationIr/irRenderSpec';
+import { CapSlide, CapPptx } from './helpers/pptxCapture';
+import type { Call } from './helpers/pptxCapture';
 
 function fontSizesOf(s: CapSlide): number[] {
     return s.calls

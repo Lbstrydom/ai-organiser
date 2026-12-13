@@ -8,40 +8,13 @@
 import { describe, it, expect, vi } from 'vitest';
 import { auditIntegrationWithLLM } from '../src/services/validators/integrationAuditor';
 import type { IntegrationAuditResult } from '../src/services/validators/integrationAuditor';
+import { makeMockLLMRaw, makeMockLLMUnsuccessful, makeMockLLM } from './helpers/llmFixtures';
 
 // --- Helpers ---
-
-function makeMockLLM(response: object) {
-    return {
-        summarizeText: vi.fn().mockResolvedValue({
-            success: true,
-            content: JSON.stringify(response)
-        })
-    } as any;
-}
-
-function makeMockLLMRaw(content: string) {
-    return {
-        summarizeText: vi.fn().mockResolvedValue({
-            success: true,
-            content
-        })
-    } as any;
-}
 
 function makeMockLLMFailing() {
     return {
         summarizeText: vi.fn().mockRejectedValue(new Error('Network timeout'))
-    } as any;
-}
-
-function makeMockLLMUnsuccessful() {
-    return {
-        summarizeText: vi.fn().mockResolvedValue({
-            success: false,
-            content: null,
-            error: 'Rate limited'
-        })
     } as any;
 }
 

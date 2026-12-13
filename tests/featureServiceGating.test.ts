@@ -12,8 +12,7 @@ import {
 import { buildCommandCategories, type CommandCategory } from '../src/ui/modals/CommandPickerModal';
 import { REGISTER_BY_FEATURE } from '../src/commands/index';
 import { en } from '../src/i18n/en';
-
-const noop = (): void => {};
+import { noop } from './helpers/testUtils';
 
 /** Leaf feature ids (LEAF_FEATURE — the leaf field is the map). */
 function leafFeatures(categories: CommandCategory[]): FeatureId[] {

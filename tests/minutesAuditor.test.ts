@@ -9,6 +9,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { auditMinutesWithLLM } from '../src/services/validators/minutesAuditor';
 import type { MinutesJSON } from '../src/services/prompts/minutesPrompts';
 import type { ValidationIssue } from '../src/services/validators/types';
+import { makeMockLLMRaw, makeMockLLMUnsuccessful, makeMockLLM } from './helpers/llmFixtures';
 
 // --- Helpers ---
 
@@ -40,37 +41,9 @@ function makeMinimalMinutesJSON(overrides?: Partial<MinutesJSON>): MinutesJSON {
     };
 }
 
-function makeMockLLM(response: object) {
-    return {
-        summarizeText: vi.fn().mockResolvedValue({
-            success: true,
-            content: JSON.stringify(response)
-        })
-    } as any;
-}
-
-function makeMockLLMRaw(content: string) {
-    return {
-        summarizeText: vi.fn().mockResolvedValue({
-            success: true,
-            content
-        })
-    } as any;
-}
-
 function makeMockLLMFailing() {
     return {
         summarizeText: vi.fn().mockRejectedValue(new Error('LLM timeout'))
-    } as any;
-}
-
-function makeMockLLMUnsuccessful() {
-    return {
-        summarizeText: vi.fn().mockResolvedValue({
-            success: false,
-            content: null,
-            error: 'Rate limited'
-        })
     } as any;
 }
 
