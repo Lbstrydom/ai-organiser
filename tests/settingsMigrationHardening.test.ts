@@ -73,14 +73,32 @@ describe('shape and number guards', () => {
         expect(out.visualEmbeddingDim).toBe(1024);
     });
 
-    it.each(['azureCapabilities', 'presentationModelRoles', 'azureDeployments', 'azureApiVersionOverride', 'taskModels', 'presLayout'])(
-        '%s stored as an array is replaced by a real object that survives JSON',
-        (key) => {
-            const out = migrateOldSettings(fresh({ [key]: [] }))!;
-            expect(Array.isArray(out[key])).toBe(false);
-            expect(JSON.parse(JSON.stringify(out[key]))).toEqual(out[key]);
-        },
-    );
+    // The canonical value each record-shaped setting must take when it is stored as an array.
+    const canonical: Array<[string, (out: Stored) => unknown]> = [
+        ['azureCapabilities', () => expect.any(Object)],
+        ['presentationModelRoles', () => ({ storyboardGenerator: null, independentCritic: null })],
+        ['presLayout', () => ({ railCollapsed: false, railWidthPx: 360, filmstripCollapsed: false })],
+        ['azureDeployments', () => DEFAULT_SETTINGS.azureDeployments],
+        ['azureApiVersionOverride', () => DEFAULT_SETTINGS.azureApiVersionOverride],
+        ['taskModels', () => expect.objectContaining(Object.fromEntries(Object.keys(DEFAULT_SETTINGS.taskModels).map((k) => [k, expect.anything()])))],
+    ];
+    it.each(canonical)('%s stored as an array becomes its canonical object and survives JSON', (key, expected) => {
+        const out = migrateOldSettings(fresh({ [key]: [] }))!;
+        expect(Array.isArray(out[key])).toBe(false);
+        expect(out[key]).toEqual(expected(out));
+        expect(JSON.parse(JSON.stringify(out[key]))).toEqual(out[key]);
+    });
+
+    it('control: a well-formed record keeps its content', () => {
+        const out = migrateOldSettings(fresh({ presentationModelRoles: { storyboardGenerator: 'm1', independentCritic: 'm2' } }))!;
+        expect(out.presentationModelRoles).toEqual({ storyboardGenerator: 'm1', independentCritic: 'm2' });
+    });
+
+    it('azureCapabilities stored as an array gets its named seeds on the real object', () => {
+        const caps = migrateOldSettings(fresh({ azureCapabilities: [], azureFirstMode: true, cloudServiceType: 'azure-claude' }))!.azureCapabilities as Stored;
+        expect(Array.isArray(caps)).toBe(false);
+        expect(Object.keys(JSON.parse(JSON.stringify(caps)))).toEqual(expect.arrayContaining(['transcription', 'embeddings', 'websearch', 'tts']));
+    });
 
     it('an array is not an RPM map', () => {
         expect(canonicalRpmMap([5, 6])).toEqual({});
@@ -119,11 +137,15 @@ describe('an unusable approval record is set aside, not deleted', () => {
         expect(s.sweepApprovalsQuarantine).toHaveLength(1);
     });
 
-    it('caps the quarantine at the newest 50', () => {
+    it('never trims the quarantine: every rejected record is kept, in order', () => {
         const s: Stored = { sweepApprovals: Array.from({ length: 60 }, (_, i) => ({ runId: `r${i}`, tasks: 'bad' })) };
         migrateSweepSettings(s);
-        expect(s.sweepApprovalsQuarantine).toHaveLength(50);
-        expect(s.sweepApprovalsQuarantine[49].runId).toBe('r59');
+        expect(s.sweepApprovalsQuarantine.map((r: Stored) => r.runId)).toEqual(Array.from({ length: 60 }, (_, i) => `r${i}`));
+        // and a later load adds to it without losing any earlier record
+        s.sweepApprovals = [{ runId: 'late', tasks: 'bad' }];
+        migrateSweepSettings(s);
+        expect(s.sweepApprovalsQuarantine).toHaveLength(61);
+        expect(s.sweepApprovalsQuarantine[0].runId).toBe('r0');
     });
 
     it('control: an all-valid list is untouched and the quarantine stays empty', () => {

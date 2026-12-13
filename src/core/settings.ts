@@ -604,7 +604,7 @@ export interface AIOrganiserSettings {
     sweepMaxChars: number;
     sweepLedger: SweepLedger;
     sweepApprovals: ApprovalRecord[];
-    /** Approval records that no longer validate, kept verbatim (newest last, capped) so a bad field never silently deletes recovery state. Read-only; nothing consumes it yet. */
+    /** Approval records that no longer validate, kept verbatim (newest last, never trimmed) so a bad field never silently deletes recovery state. Read-only; nothing consumes it yet. */
     sweepApprovalsQuarantine: unknown[];
     /** Identity keys of the items already added to the sweep report, per source note (see sweepLedger `itemKeys`) */
     sweepReportedItems: ReportedItems;
@@ -1574,7 +1574,7 @@ export function restrictiveFolderList(value: unknown): string[] {
 export function canonicalRpmMap(raw: unknown): Record<string, number> {
     const clean: Record<string, number> = {};
     if (isPlainRecord(raw)) {
-        for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+        for (const [k, v] of Object.entries(raw)) {
             const name = String(k).trim();
             const n = Math.floor(toNumberSafe(v));
             if (name && Number.isFinite(n) && n >= 1 && !Object.prototype.hasOwnProperty.call(clean, name)) clean[name] = n;
@@ -1759,7 +1759,7 @@ export function migrateOldSettings(oldSettings: Record<string, unknown> | null):
     if (!isPlainRecord(roles)) {
         oldSettings.presentationModelRoles = { storyboardGenerator: null, independentCritic: null };
     } else {
-        const r = roles as Record<string, unknown>;
+        const r = roles;
         if (typeof r.storyboardGenerator !== 'string') r.storyboardGenerator = null;
         if (typeof r.independentCritic !== 'string') r.independentCritic = null;
     }
@@ -2130,7 +2130,7 @@ export function migrateSweepSettings(old: Record<string, unknown>): void {
         }
     }
     old.sweepApprovals = approvals;
-    old.sweepApprovalsQuarantine = quarantine.slice(-50);
+    old.sweepApprovalsQuarantine = quarantine;
 
     const reported: ReportedItems = {};
     if (old.sweepReportedItems && typeof old.sweepReportedItems === 'object' && !Array.isArray(old.sweepReportedItems)) {
@@ -2217,7 +2217,7 @@ function migrateLocalOnnxConsent(s: Record<string, unknown>): void {
  */
 function migrateFeatureFlags(s: Record<string, unknown>): void {
     const existing = isPlainRecord(s.featureFlags)
-        ? (s.featureFlags as Record<string, unknown>)
+        ? (s.featureFlags)
         : {};
     const flags: Partial<Record<FeatureId, boolean>> = {};
     for (const [k, v] of Object.entries(existing)) {
@@ -2405,7 +2405,7 @@ function migrateAzureSettings(s: Record<string, unknown>): void {
         s.azureGPTModel = bumpModel(s.azureGPTModel);
         s.cloudModel = bumpModel(s.cloudModel);
         if (isPlainRecord(s.taskModels)) {
-            const tm = s.taskModels as Record<string, unknown>;
+            const tm = s.taskModels;
             for (const k of Object.keys(tm)) tm[k] = bumpModel(tm[k]);
         }
         s.azureModelDefaultsV3 = true;
