@@ -41,7 +41,7 @@ import { CommandPickerModal, buildCommandCategories } from './ui/modals/CommandP
 import { TagUtils, TagOperationResult, setGlobalDebugMode } from './utils/tagUtils';
 import { logger } from './utils/logger';
 import { registerCommands } from './commands/index';
-import { assertWritable, setActiveProtection, splitByProtection } from './core/protectedPaths';
+import { assertWritable, setActiveProtection, splitByProtection, isProtectionPaused, PROTECTION_UNREADABLE_ERROR } from './core/protectedPaths';
 import { plural } from './utils/plural';
 import { referrersProtectedActive } from './utils/protectedGuard';
 import { trackMetadataIndex } from './utils/metadataIndexState';
@@ -1719,7 +1719,7 @@ export default class AIOrganiserPlugin extends Plugin {
 
     /** The threshold in force RIGHT NOW, or 0 when a sweep must not (start or go on): off, the feature disabled, or unloaded. */
     private catchUpCleanupAllowedDays(): number {
-        if (this.catchUpCleanupCancelled || !isFeatureEnabled(this.settings, 'newsletter')) return 0;
+        if (this.catchUpCleanupCancelled || !isFeatureEnabled(this.settings, 'newsletter') || isProtectionPaused(this.settings)) return 0;
         return this.catchUpCleanupDays();
     }
 
@@ -2267,6 +2267,7 @@ export default class AIOrganiserPlugin extends Plugin {
 
     /** True when tags were cleared. False when nothing was (declined, nothing allowed, or the clearing failed). */
     public async clearAllNotesTags(): Promise<boolean> {
+        if (this.refuseBulkWhilePaused()) return false;
         const m = this.t.messages;
         const { writable, protectedOut } = splitByProtection(this.settings.protectedFolders, this.getNonExcludedMarkdownFiles());
         if (writable.length === 0) {
@@ -2306,6 +2307,13 @@ export default class AIOrganiserPlugin extends Plugin {
         this.handleTagUpdateResult(result);
     }
 
+    /** True, after saying why, when bulk changes must wait for the protected list to be reconciled. */
+    public refuseBulkWhilePaused(): boolean {
+        if (!isProtectionPaused(this.settings)) return false;
+        new Notice(formatGuidance(describeError(this.t, PROTECTION_UNREADABLE_ERROR)), 9000);
+        return true;
+    }
+
     public async clearDirectoryTags(directory: TFile[]): Promise<BatchProcessResult> {
         return this.tagOperations.clearDirectoryTags(directory);
     }
@@ -2330,6 +2338,8 @@ export default class AIOrganiserPlugin extends Plugin {
     }
 
     public async analyzeAndTagFiles(files: TFile[]): Promise<void> {
+        // One note is a command the user ran on it; more than one is bulk work.
+        if (files.length > 1 && this.refuseBulkWhilePaused()) return;
         if (!files?.length) return;
 
         this.novelDisciplineCollector = new Set();

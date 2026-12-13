@@ -9,7 +9,7 @@ import { Notice, Platform, TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { Result, ok, err } from '../../core/result';
 import { PLUGIN_SECRET_IDS } from '../../core/secretIds';
-import { isProtectedPath } from '../../core/protectedPaths';
+import { isProtectedPath, isProtectionPaused, PROTECTION_UNREADABLE_ERROR } from '../../core/protectedPaths';
 import { isFeatureEnabled } from '../featureService';
 import { logger } from '../../utils/logger';
 import { buildAgentIndex, checkAgentIndex } from '../agentIndex/agentIndexService';
@@ -212,6 +212,7 @@ export class UpkeepController {
 
     /** Page visible, mobile only with opt-in, and no interactive model work in flight. */
     private contextAllows(): boolean {
+        if (isProtectionPaused(this.plugin.settings)) return false;
         if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return false;
         if (Platform.isMobile && !this.plugin.settings.upkeepRunOnMobile) return false;
         if (this.plugin.foregroundGate.isActive()) return false;
@@ -221,6 +222,7 @@ export class UpkeepController {
     /** A manual run. `err('upkeep-running')` when one is already active. */
     async runNow(): Promise<Result<UpkeepResult>> {
         if (!isFeatureEnabled(this.plugin.settings, 'vault-upkeep')) return err('upkeep-feature-off');
+        if (isProtectionPaused(this.plugin.settings)) return err(PROTECTION_UNREADABLE_ERROR);
         const release = this.job.claim();
         if (!release) return err('upkeep-running');
         try {
@@ -300,6 +302,7 @@ export class UpkeepController {
 /** The setup's dry run: unsaved draft selections, no publishing, nothing retained or announced. */
 export async function previewUpkeep(plugin: AIOrganiserPlugin, draftTasks: Record<TaskName, boolean>): Promise<Result<ExecutedRun>> {
     const s = plugin.settings;
+    if (isProtectionPaused(s)) return err(PROTECTION_UNREADABLE_ERROR);
     const ctl = new AbortController();
     const timer = window.setTimeout(() => ctl.abort(), s.upkeepRunCapSeconds * 1000);
     try {

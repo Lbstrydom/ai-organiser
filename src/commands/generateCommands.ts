@@ -186,6 +186,7 @@ async function tagCurrentFolder(plugin: AIOrganiserPlugin): Promise<void> {
         return;
     }
 
+    if (plugin.refuseBulkWhilePaused()) return;
     await plugin.analyzeAndTagFiles(filesInFolder);
     ensureStructureIfInBatch(plugin, filesInFolder);
 }
@@ -206,6 +207,7 @@ async function tagVault(plugin: AIOrganiserPlugin): Promise<void> {
         return;
     }
 
+    if (plugin.refuseBulkWhilePaused()) return;
     await plugin.analyzeAndTagFiles(files);
     ensureStructureIfInBatch(plugin, files);
 }

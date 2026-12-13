@@ -16,6 +16,7 @@ import type { Translations } from '../i18n/types';
 export const GUIDANCE_CODES = [
     // Note-edit write seam
     'protected-path',
+    'protection-list-unreadable',
     'output-overlap',
     'target-missing',
     'empty-output',

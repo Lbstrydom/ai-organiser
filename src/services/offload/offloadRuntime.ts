@@ -9,7 +9,7 @@ import { FileSystemAdapter, Platform, TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { Result, ok, err } from '../../core/result';
 import { inventorySecretFor } from '../googleScript/sharedSecret';
-import { assertWritable } from '../../core/protectedPaths';
+import { assertWritable, isProtectionPaused, PROTECTION_UNREADABLE_ERROR } from '../../core/protectedPaths';
 import { isFeatureEnabled } from '../featureService';
 import { applyNoteEdit } from '../noteEdit/applyNoteEdit';
 import { rewriteCanvasNodes } from '../canvas/canvasWritePort';
@@ -116,6 +116,7 @@ export function createOffloadDeps(plugin: AIOrganiserPlugin, options: { signal?:
             return rewriteCanvasNodes(app, path, nodeIds.map((nodeId) => ({ nodeId, url: url2 })), baseline, plugin.settings.protectedFolders);
         },
         trash: async (path, expected) => {
+            if (isProtectionPaused(plugin.settings)) return err(PROTECTION_UNREADABLE_ERROR);
             const allowed = assertWritable(plugin.settings.protectedFolders, 'delete', path);
             if (!allowed.ok) return err(allowed.error);
             const file = app.vault.getAbstractFileByPath(path);

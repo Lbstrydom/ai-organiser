@@ -9,6 +9,9 @@
  *
  * Nothing here registers a command-palette entry: with an empty list the feature is inert.
  */
+import { ProtectFolderModal } from '../ui/modals/ProtectFolderModal';
+import { holdsActive, registerHoldRelease } from '../services/protection/holdReleaseService';
+import { pruneHolds, renameHolds } from '../core/folderHolds';
 import { MarkdownView, Notice, TAbstractFile, TFolder, type WorkspaceLeaf } from 'obsidian';
 import { addMenuProvider, type MenuContribution } from '../ui/pluginMenu';
 import type AIOrganiserPlugin from '../main';
@@ -19,8 +22,7 @@ import {
     resolveProtectedFolders,
     rewriteOnRename,
     setActiveProtection,
-    type OutputRootConflict,
-} from '../core/protectedPaths';
+    type OutputRootConflict, hasRejectedEntries, isProtectionPaused, PROTECTION_UNREADABLE_ERROR } from '../core/protectedPaths';
 import { getPluginManagedFolders, OUTPUT_ROOT_SETTING_KEYS } from '../core/settings';
 import { GuidedSetupModal } from '../ui/modals/GuidedSetupModal';
 import { describeError, formatGuidance } from '../core/friendlyErrors';
@@ -90,13 +92,21 @@ async function applyProtectedFoldersNow(
     // Stage, persist, and put the previous list back if saving fails, so the live settings never
     // claim a protection that was not stored.
     const previous = plugin.settings.protectedFolders;
+    const previousUnreadable = plugin.settings.protectedListUnreadable;
+    const previousRejected = plugin.settings.protectedListRejected;
+    const previousHolds = plugin.settings.folderHolds;
     const previousCompleted = { ...plugin.settings.featureSetupCompletedAt };
     plugin.settings.protectedFolders = list;
     alsoSet?.(plugin.settings);
+    // A folder that left the list, by any route, takes its hold with it.
+    plugin.settings.folderHolds = pruneHolds(plugin.settings.protectedFolders, plugin.settings.folderHolds);
     try {
         await plugin.saveSettings();
     } catch (e) {
         plugin.settings.protectedFolders = previous;
+        plugin.settings.folderHolds = previousHolds;
+        plugin.settings.protectedListUnreadable = previousUnreadable;
+        plugin.settings.protectedListRejected = previousRejected;
         plugin.settings.featureSetupCompletedAt = previousCompleted;
         logger.error('Protected', 'Could not save protected folders', e);
         refreshProtectedFolderBadge();
@@ -104,6 +114,22 @@ async function applyProtectedFoldersNow(
     }
     refreshProtectedFolderBadge();
     return ok(undefined);
+}
+
+/**
+ * The user's own answer to an unreadable protected list: the list they chose replaces it and clean-up
+ * resumes. Only the two recovery actions call this; every other update leaves the pause in place.
+ */
+export function reconcileProtection(
+    plugin: AIOrganiserPlugin,
+    next: ProtectedListUpdate,
+    alsoSet?: (settings: AIOrganiserPlugin['settings']) => void,
+): Promise<Result<void>> {
+    return applyProtectedFolders(plugin, next, (settings) => {
+        settings.protectedListUnreadable = false;
+        settings.protectedListRejected = null;
+        alsoSet?.(settings);
+    });
 }
 
 // ── Output-folder disjointness at every settings save ──────────────────────────────────────────
@@ -207,7 +233,9 @@ export function openProtectedFoldersSetup(plugin: AIOrganiserPlugin, onDone?: ()
         ],
         onFinish: async () => {
             // The list and the completed-setup time are saved together, once.
-            const res = await applyProtectedFolders(plugin, draft, (settings) => {
+            const unsettled = isProtectionPaused(plugin.settings) || hasRejectedEntries(plugin.settings);
+            const write = unsettled && draft.length > 0 ? reconcileProtection : applyProtectedFolders;
+            const res = await write(plugin, draft, (settings) => {
                 settings.featureSetupCompletedAt['protected-folders'] = new Date().toISOString();
             });
             if (!res.ok) {
@@ -227,7 +255,7 @@ function protectContribution(plugin: AIOrganiserPlugin, file: TAbstractFile): Me
     const already = plugin.settings.protectedFolders.some((f) => normalisePath(f).toLowerCase() === normalisePath(file.path).toLowerCase());
     return [{
         id: 'protect-folder',
-        title: already ? t.unprotectAction : t.protectAction,
+        title: already ? (holdsActive(plugin) ? t.releaseAction : t.unprotectAction) : t.protectAction,
         icon: 'shield',
         priority: 'cursor',
         run: () => {
@@ -236,6 +264,10 @@ function protectContribution(plugin: AIOrganiserPlugin, file: TAbstractFile): Me
                     const res = await applyProtectedFolders(plugin, (current) =>
                         current.filter((f) => normalisePath(f).toLowerCase() !== normalisePath(file.path).toLowerCase()));
                     new Notice(res.ok ? t.noLongerProtected.replace('{folder}', file.path) : res.error, res.ok ? 4000 : 8000);
+                    return;
+                }
+                if (holdsActive(plugin)) {
+                    new ProtectFolderModal(plugin.app, plugin, file.path).open();
                     return;
                 }
                 const res = await applyProtectedFolders(plugin, (current) => [...current, file.path]);
@@ -274,6 +306,7 @@ export function registerProtectedFolders(plugin: AIOrganiserPlugin): void {
         const res = rewriteOnRename(plugin.settings.protectedFolders, oldPath, file.path);
         if (!res.changed) return;
         plugin.settings.protectedFolders = res.list;
+        plugin.settings.folderHolds = renameHolds(plugin.settings.folderHolds, oldPath, file.path);
         refreshProtectedFolderBadge(); // the explorer row for the moved folder carries the shield with it
         new Notice(plugin.t.protectedFolders.followedRename.replace('{from}', oldPath).replace('{to}', file.path), 6000);
         void enqueueProtectionUpdate(async () => {
@@ -286,6 +319,8 @@ export function registerProtectedFolders(plugin: AIOrganiserPlugin): void {
         });
     }));
 
+    registerHoldRelease(plugin);
+
     addMenuProvider(plugin, (target) => (target.kind === 'folder' ? protectContribution(plugin, target.folder) : []));
 
     badge?.dispose();
@@ -297,6 +332,13 @@ export function registerProtectedFolders(plugin: AIOrganiserPlugin): void {
     // An explorer opened late, reopened, or moved to another window shows up as a layout change.
     plugin.registerEvent(plugin.app.workspace.on('layout-change', () => refreshProtectedFolderBadge()));
     plugin.app.workspace.onLayoutReady(() => refreshProtectedFolderBadge());
+    plugin.app.workspace.onLayoutReady(() => {
+        if (isProtectionPaused(plugin.settings)) {
+            new Notice(formatGuidance(describeError(plugin.t, PROTECTION_UNREADABLE_ERROR)), 15000);
+        } else if (hasRejectedEntries(plugin.settings)) {
+            new Notice(plugin.t.protectedFolders.partlyUnreadable, 12000);
+        }
+    });
 
     warnAboutOverlap(plugin);
 }

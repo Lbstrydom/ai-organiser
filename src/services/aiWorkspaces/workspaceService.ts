@@ -4,6 +4,7 @@
  *
  * Nothing here talks to an AI app. The plugin only prepares text; the person copies or uploads it.
  */
+import { isProtectionPaused, PROTECTION_UNREADABLE_ERROR } from '../../core/protectedPaths';
 import { TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { Result, ok, err } from '../../core/result';
@@ -119,6 +120,7 @@ export interface PackNotes {
 export async function collectPackNotes(plugin: AIOrganiserPlugin, aioId: string): Promise<Result<PackNotes>> {
     // The declared contract is a Result: a vault read that throws becomes an error, never a rejection.
     try {
+        if (isProtectionPaused(plugin.settings)) return err(PROTECTION_UNREADABLE_ERROR);
         return await collectPackNotesUnsafe(plugin, aioId);
     } catch (e) {
         logger.error('AiWorkspaces', 'Could not read the notes of the pack', e);

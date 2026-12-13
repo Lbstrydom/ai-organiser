@@ -5,7 +5,7 @@
  */
 import { TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
-import { assertWritable, normalisePath } from '../../core/protectedPaths';
+import { assertWritable, normalisePath, isProtectionPaused, PROTECTION_UNREADABLE_ERROR } from '../../core/protectedPaths';
 import { Result, ok, err } from '../../core/result';
 import { logger } from '../../utils/logger';
 import type { PreparedPack } from './contextPack';
@@ -63,6 +63,7 @@ export function writePack(plugin: AIOrganiserPlugin, aioId: string, prepared: Pr
 
 async function writeOne(plugin: AIOrganiserPlugin, aioId: string, prepared: PreparedPack, now: Date): Promise<Result<PackEntry>> {
     try {
+        if (isProtectionPaused(plugin.settings)) return err(PROTECTION_UNREADABLE_ERROR);
         const root = packFolderPath(plugin.settings.aiWorkspacePackFolder, plugin.settings.protectedFolders);
         if (!root.ok) return err(root.error);
         // The project id is one path segment (a UUID); nothing else is ever appended to the pack folder.
@@ -101,7 +102,7 @@ async function prune(plugin: AIOrganiserPlugin, dir: string, keep: string): Prom
     // The pack just written is never a candidate, whatever its name sorts to; the quota counts every pack.
     const candidates = packs.filter((p) => p.name !== keep);
     for (const old of candidates.slice(0, Math.max(0, packs.length - MAX_PACKS_KEPT))) {
-        if (!assertWritable(plugin.settings.protectedFolders, 'delete', old.path).ok) continue;
+        if (isProtectionPaused(plugin.settings) || !assertWritable(plugin.settings.protectedFolders, 'delete', old.path).ok) continue;
         await plugin.app.fileManager.trashFile(old);
     }
 }

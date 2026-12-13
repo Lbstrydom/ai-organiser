@@ -28,6 +28,22 @@ export type ProtectedSource = readonly string[] | { protectedFolders?: readonly 
 /** Stable error code returned by every guard. */
 export const PROTECTED_PATH_ERROR = 'protected-path';
 
+/** Stable code: the stored protected list could not be read, so clean-up is paused. */
+export const PROTECTION_UNREADABLE_ERROR = 'protection-list-unreadable';
+
+/**
+ * True while the protected list is unreadable. Automatic and bulk clean-up (and anything that uses the
+ * list to keep notes OUT of an export) must refuse; a command the user runs on one note is not gated.
+ */
+export function isProtectionPaused(settings: { protectedListUnreadable?: boolean } | null | undefined): boolean {
+    return settings?.protectedListUnreadable === true;
+}
+
+/** True while part of a stored list was unreadable and the user has not yet confirmed what is left. */
+export function hasRejectedEntries(settings: { protectedListRejected?: unknown } | null | undefined): boolean {
+    return settings?.protectedListRejected !== null && settings?.protectedListRejected !== undefined;
+}
+
 /**
  * Normalise a vault path for comparison: forward slashes, no leading or trailing slash, no `.`
  * segments, and `..` resolved (`A/../B` is `B`; a `..` at the root cannot climb out of the vault).

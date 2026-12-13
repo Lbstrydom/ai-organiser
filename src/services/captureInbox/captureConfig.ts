@@ -4,7 +4,7 @@
  * privacy policy. Everything here works with the inbox sweep switched off.
  */
 import { getPluginManagedFolders, type AIOrganiserSettings } from '../../core/settings';
-import { normalisePath, rewriteOnRename } from '../../core/protectedPaths';
+import { normalisePath, rewriteOnRename, isProtectionPaused, PROTECTION_UNREADABLE_ERROR } from '../../core/protectedPaths';
 import { propertiesAreReadable } from '../inboxSweep/sweepGuard';
 import { validateCaptureSetup } from './capturePolicy';
 import type { CaptureConfig } from './captureTypes';
@@ -51,7 +51,7 @@ export function captureOutputRoots(s: Pick<AIOrganiserSettings, 'sweepReportPath
     ].filter((p) => normalisePath(p) !== '');
 }
 
-type BlockerSettings = Pick<AIOrganiserSettings, 'sweepInboxFolders' | 'sweepExcludedFolders' | 'sweepExcludedTags' | 'sweepExcludedProperties' | 'sweepExcludedTerms' | 'sweepNothingToExclude' | 'captureDestinationRoot' | 'protectedFolders' | 'sweepReportPath' | 'upkeepReportFolder' | 'agentIndexOutputPath'> & Parameters<typeof getPluginManagedFolders>[0];
+type BlockerSettings = Pick<AIOrganiserSettings, 'protectedListUnreadable' | 'sweepInboxFolders' | 'sweepExcludedFolders' | 'sweepExcludedTags' | 'sweepExcludedProperties' | 'sweepExcludedTerms' | 'sweepNothingToExclude' | 'captureDestinationRoot' | 'protectedFolders' | 'sweepReportPath' | 'upkeepReportFolder' | 'agentIndexOutputPath'> & Parameters<typeof getPluginManagedFolders>[0];
 
 /**
  * A stable code for the first thing missing, or null when a run may start. Fails closed. It repeats the
@@ -59,6 +59,7 @@ type BlockerSettings = Pick<AIOrganiserSettings, 'sweepInboxFolders' | 'sweepExc
  * adds the capture-only rules.
  */
 export function captureBlocker(s: BlockerSettings, hasProvider: boolean): string | null {
+    if (isProtectionPaused(s)) return PROTECTION_UNREADABLE_ERROR;
     if (s.sweepInboxFolders.length === 0) return 'capture-no-folders';
     const anyExclusion = s.sweepExcludedFolders.length + s.sweepExcludedTags.length + s.sweepExcludedProperties.length + s.sweepExcludedTerms.length > 0;
     if (!anyExclusion && !s.sweepNothingToExclude) return 'capture-keepout-required';

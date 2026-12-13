@@ -59,6 +59,8 @@ async function clearTagsForCurrentFolder(plugin: AIOrganiserPlugin): Promise<voi
         return;
     }
 
+    if (plugin.refuseBulkWhilePaused()) return;
+
     const filesInFolder = plugin.getNonExcludedMarkdownFilesFromFolder(parentFolder);
 
     if (filesInFolder.length === 0) {

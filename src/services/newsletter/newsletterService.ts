@@ -6,6 +6,7 @@
  * and generates digest + individual notes in the vault.
  */
 
+import { isProtectionPaused } from '../../core/protectedPaths';
 import { Notice, normalizePath, requestUrl, TAbstractFile, TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { logger } from '../../utils/logger';
@@ -1353,6 +1354,7 @@ export class NewsletterService {
      * Only touches folders/files matching the newsletter date pattern (YYYY-MM-DD).
      */
     private async pruneOldNewsletters(retentionDays: number): Promise<void> {
+        if (isProtectionPaused(this.plugin.settings)) return;
         const { vault, fileManager } = this.plugin.app;
         const outputRoot = getNewsletterOutputFullPath(this.plugin.settings);
         const rootFolder = vault.getAbstractFileByPath(normalizePath(outputRoot));

@@ -1,11 +1,15 @@
 import { Notice, Setting } from 'obsidian';
+import { getProjectService } from '../../services/projects/projectService';
+import { holdsActive, heldFolders } from '../../services/protection/holdReleaseService';
+import { ConfirmationModal } from '../modals/ConfirmationModal';
+import { hasRejectedEntries, isProtectionPaused, PROTECTION_UNREADABLE_ERROR } from '../../core/protectedPaths';
 import type AIOrganiserPlugin from '../../main';
 import type { AIOrganiserSettingTab } from './AIOrganiserSettingTab';
 import { BaseSettingSection } from './BaseSettingSection';
 import { evaluateSetup, toFolderSet } from '../../core/setupState';
 import { renderSetupStatusRow } from '../setup/SetupStatusRow';
 import { FolderListEditor } from '../setup/FolderListEditor';
-import { openProtectedFoldersSetup, applyProtectedFolders, refreshProtectedFolderBadge } from '../../commands/protectedFolderCommands';
+import { openProtectedFoldersSetup, applyProtectedFolders, refreshProtectedFolderBadge, reconcileProtection } from '../../commands/protectedFolderCommands';
 import { TFolder } from 'obsidian';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { logger } from '../../utils/logger';
@@ -38,6 +42,9 @@ export class ProtectedFoldersSettingsSection extends BaseSettingSection {
         });
         this.containerEl.createEl('p', { text: t.protectedFolders.description, cls: 'setting-item-description' });
 
+        if (isProtectionPaused(this.plugin.settings)) this.renderUnreadable();
+        else if (hasRejectedEntries(this.plugin.settings)) this.renderPartlyUnreadable();
+
         const editor = new FolderListEditor({
             app: this.plugin.app,
             container: this.containerEl,
@@ -54,8 +61,66 @@ export class ProtectedFoldersSettingsSection extends BaseSettingSection {
             },
         });
         editor.render();
+        if (holdsActive(this.plugin)) this.renderHoldEnds();
 
         this.renderShieldToggle();
+    }
+
+    /** Some entries could not be read: the rest are enforced until the user confirms or re-chooses. */
+    private renderPartlyUnreadable(): void {
+        const t = this.plugin.t.protectedFolders;
+        const warning = this.containerEl.createDiv({ cls: 'ai-organiser-protection-warning' });
+        warning.setAttribute('role', 'alert');
+        warning.createEl('p', { text: t.partlyUnreadable });
+        new Setting(warning)
+            .addButton((b) => b.setButtonText(t.chooseAgain).setCta().onClick(() => {
+                openProtectedFoldersSetup(this.plugin, () => this.settingTab.display());
+            }))
+            .addButton((b) => b.setButtonText(t.keepThisList).onClick(() => {
+                void (async () => {
+                    const res = await reconcileProtection(this.plugin, (current) => current);
+                    if (!res.ok) new Notice(res.error, 8000);
+                    this.settingTab.display();
+                })();
+            }));
+    }
+
+    /** The stored list could not be read: say so and offer the two ways out. */
+    private renderUnreadable(): void {
+        const t = this.plugin.t;
+        const warning = this.containerEl.createDiv({ cls: 'ai-organiser-protection-warning' });
+        warning.setAttribute('role', 'alert');
+        warning.createEl('p', { text: formatGuidance(describeError(t, PROTECTION_UNREADABLE_ERROR)) });
+        new Setting(warning)
+            .addButton((b) => b.setButtonText(t.protectedFolders.chooseAgain).setCta().onClick(() => {
+                openProtectedFoldersSetup(this.plugin, () => this.settingTab.display());
+            }))
+            .addButton((b) => b.setButtonText(t.protectedFolders.resumeUnprotected).onClick(() => {
+                new ConfirmationModal(this.plugin.app, t.protectedFolders.resumeUnprotected, t.protectedFolders.resumeConfirm, () => {
+                    void (async () => {
+                        const res = await reconcileProtection(this.plugin, []);
+                        if (!res.ok) new Notice(res.error, 8000);
+                        this.settingTab.display();
+                    })();
+                }, this.plugin).open();
+            }));
+    }
+
+    /** When each protected folder is released, so no hold is a surprise. */
+    private renderHoldEnds(): void {
+        const t = this.plugin.t.protectedFolders;
+        const projects = getProjectService(this.plugin);
+        const list = this.containerEl.createEl('ul', { cls: 'setting-item-description' });
+        for (const { folder, hold } of heldFolders(this.plugin)) {
+            const ends: string[] = [];
+            if (hold?.until) ends.push(t.endsOnDate.replace('{date}', hold.until));
+            if (hold?.projectId) {
+                const project = projects?.resolveProject(hold.projectId);
+                const name = project?.ok ? project.value.notePath.replace(/^.*\//, '').replace(/\.md$/i, '') : t.unknownProject;
+                ends.push(t.endsWithProject.replace('{project}', name));
+            }
+            list.createEl('li', { text: `${folder}: ${ends.join(', ') || t.noEndDate}` });
+        }
     }
 
     private renderShieldToggle(): void {

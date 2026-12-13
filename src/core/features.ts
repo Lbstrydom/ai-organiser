@@ -57,6 +57,7 @@ export type FeatureId =
     | 'google-tasks-export'
     | 'ai-workspaces'
     | 'vault-upkeep'
+    | 'folder-holds'
     | 'agent-connectors'
     | 'claude-import'
     | 'plaud-import';
@@ -173,6 +174,8 @@ export const FEATURE_REGISTRY: readonly Readonly<FeatureDef>[] = Object.freeze((
     // Import Plaud meetings: pick new recordings from the Plaud CLI and import the raw transcript into the inbox, or link one to an existing inbox note (desktop only).
     { id: 'plaud-import', labelKey: 'features.plaud-import.label', descKey: 'features.plaud-import.desc', stage: 'capture', requires: [], defaultOn: false },
     { id: 'vault-upkeep', labelKey: 'features.vault-upkeep.label', descKey: 'features.vault-upkeep.desc', stage: 'maintain', requires: [], defaultOn: false },
+    // Releasable holds: an optional end (date or finished project) on a protected folder, and a "still needed?" review.
+    { id: 'folder-holds', labelKey: 'features.folder-holds.label', descKey: 'features.folder-holds.desc', stage: 'maintain', requires: [], defaultOn: false },
     { id: 'cloud-offload', labelKey: 'features.cloud-offload.label', descKey: 'features.cloud-offload.desc', stage: 'maintain', requires: ['cloud-inventory'], defaultOn: false },
 ] as FeatureDef[]).map(freezeDef));
 
@@ -231,7 +234,7 @@ export const SECTION_FEATURE: Readonly<Partial<Record<string, FeatureId>>> = Obj
  * feature is enabled, so it renders ungated inside the semantic-search section — an own
  * SECTION_FEATURE mapping would hide the consent UI whenever the feature is off.
  */
-export const SECTION_HOSTED_FEATURES: readonly FeatureId[] = Object.freeze(['visual-search']);
+export const SECTION_HOSTED_FEATURES: readonly FeatureId[] = Object.freeze(['visual-search', 'folder-holds']);
 
 /** Always-rendered, ungated child sections owned by no feature (R3-H4). */
 export const INFRA_SECTIONS: readonly string[] = Object.freeze([
