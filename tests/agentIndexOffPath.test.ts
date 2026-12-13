@@ -5,7 +5,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { FEATURE_BY_ID } from '../src/core/features';
 import { isFeatureEnabled } from '../src/services/featureService';
-import { DEFAULT_SETTINGS, migrateOldSettings } from '../src/core/settings';
+import { DEFAULT_SETTINGS, migrateOldSettings, UNMATCHABLE_SCOPE_FOLDER } from '../src/core/settings';
 import { REGISTER_BY_FEATURE, registerCommands } from '../src/commands/index';
 import { registerAgentIndexCommands } from '../src/commands/agentIndexCommands';
 
@@ -76,7 +76,8 @@ describe('agent index off path', () => {
 		}) as Record<string, unknown>;
 		expect(out.agentIndexOutputPath).toBe(DEFAULT_SETTINGS.agentIndexOutputPath);
 		expect(out.agentIndexAutoRebuild).toBe('off');
-		expect(out.agentIndexIncludeFolders).toEqual([]);
+		// An include list narrows the index, so an unusable one is not repaired to [] (the whole vault).
+		expect(out.agentIndexIncludeFolders).toEqual([UNMATCHABLE_SCOPE_FOLDER]);
 		expect(out.agentIndexIncludeAliases).toBe(false);
 	});
 });
