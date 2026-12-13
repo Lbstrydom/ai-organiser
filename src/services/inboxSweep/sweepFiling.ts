@@ -19,7 +19,7 @@ import { assertWritable, isInsideOrEqual, normalisePath } from '../../core/prote
 import { referrersProtectedActive } from '../../utils/protectedGuard';
 import { isFeatureEnabled } from '../featureService';
 import { logger } from '../../utils/logger';
-import { getOutputSubfolderPath } from '../../core/settings';
+import { getOutputSubfolderPath, SWEEP_ARCHIVE_FOLDER } from '../../core/settings';
 import { ensureFolderExists } from '../../utils/minutesUtils';
 import { plural } from '../../utils/plural';
 import type { ParaKind, ParaRoot } from '../projects/paraRoots';
@@ -33,7 +33,6 @@ const FILING_KINDS: readonly ParaKind[] = ['projects', 'areas', 'reference', 'ar
 /** How deep below a root the folder list goes: the root, its folders and theirs. */
 const MAX_DEPTH = 2;
 /** The plugin's archive folder under the output root. */
-const PLUGIN_ARCHIVE_SUBFOLDER = 'Archive';
 /** The list is a dropdown, not a vault map. */
 const MAX_FOLDERS = 200;
 
@@ -63,7 +62,7 @@ export function filingFolders(roots: readonly ParaRoot[], folders: readonly stri
  */
 export function pluginArchiveFolder(settings: AIOrganiserPlugin['settings']): string | null {
     if (normaliseParaRoots(settings.paraRoots).some((r) => r.kind === 'archive')) return null;
-    const folder = normalisePath(getOutputSubfolderPath(settings, PLUGIN_ARCHIVE_SUBFOLDER));
+    const folder = normalisePath(getOutputSubfolderPath(settings, SWEEP_ARCHIVE_FOLDER));
     const overlapsInbox = (settings.sweepInboxFolders ?? []).map(normalisePath).some((i) => i !== '' && (isInsideOrEqual(folder, i) || isInsideOrEqual(i, folder)));
     if (overlapsInbox || (settings.protectedFolders ?? []).some((p) => isInsideOrEqual(folder, p))) return null;
     return folder;

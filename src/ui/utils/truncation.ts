@@ -44,7 +44,7 @@ export function getTruncationOptions(t?: TruncationTranslations): Record<Truncat
     return {
         truncate: {
             label: t?.truncateOption || 'Truncate',
-            tooltip: t?.truncateTooltip || 'Keep first 50k chars - safe for most LLMs'
+            tooltip: t?.truncateTooltip || 'Keep only up to your maximum document size - safe for most LLMs'
         },
         full: {
             label: t?.useFullOption || 'Use Full',

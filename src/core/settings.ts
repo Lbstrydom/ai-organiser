@@ -1,3 +1,4 @@
+import { logger } from '../utils/logger';
 import { normaliseAutoFetchMins } from './intervalOptions';
 import { normaliseFolderHolds, type FolderHolds } from './folderHolds';
 import { isMeetingConsent, type MeetingConsent } from '../services/meetingPipeline/meetingConsent';
@@ -415,6 +416,8 @@ export interface AIOrganiserSettings {
      *  persist ahead of the flip via the DEFAULT_SETTINGS merge (mirrors
      *  azureModelDefaultsV3). */
     thinkingDefaultOffV1: boolean;
+    /** One-shot: the brand folder has been seeded from the old guidelines path. */
+    brandFolderSeededV1: boolean;
 
     // === FEATURE TOGGLES (outer feature flags — distinct from inner enable* configs) ===
     /** Per-feature on/off. Absent/undefined entries resolve to the registry's defaultOn (FT-3 coalesce). */
@@ -1162,6 +1165,7 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
 
     // Claude Thinking Mode Defaults
     claudeThinkingMode: 'standard' as const,            // Thinking is opt-in (D3); Research's Deep-thinking toggle restores it
+    brandFolderSeededV1: false,
     thinkingDefaultOffV1: false,                        // One-time migration guard (D3) — see interface doc
 
     // Feature toggles — empty map; isFeatureEnabled coalesces unset → registry.defaultOn
@@ -1657,9 +1661,13 @@ export function getPluginManagedFolders(settings: AIOrganiserSettings): string[]
         getSketchOutputFullPath(settings),
         getResearchOutputFullPath(settings),
         getOutputSubfolderPath(settings, DEFAULT_RECORDING_FOLDER),
+        getOutputSubfolderPath(settings, SWEEP_ARCHIVE_FOLDER),
         ...packs,
     ])];
 }
+
+/** Output subfolder the inbox sweep archives into. */
+export const SWEEP_ARCHIVE_FOLDER = 'Archive';
 
 /** Full absolute path to the chat root folder (conversations + projects). */
 export function getChatRootFullPath(settings: AIOrganiserSettings): string {
@@ -1721,7 +1729,7 @@ export function migrateOldSettings(oldSettings: Record<string, unknown> | null):
         oldSettings.interfaceLanguage = 'en';
     }
 
-    // Plaud import mode: anything but an explicit `audio` is the transcript default (fail closed to the old behaviour).
+    // Plaud import mode: anything but an explicit `audio` or `auto` is the transcript default (fail closed to the old behaviour).
     if (oldSettings.plaudImportAs !== undefined && oldSettings.plaudImportAs !== 'transcript' && oldSettings.plaudImportAs !== 'audio' && oldSettings.plaudImportAs !== 'auto') {
         oldSettings.plaudImportAs = 'transcript';
     }
@@ -1884,6 +1892,15 @@ export function migrateOldSettings(oldSettings: Record<string, unknown> | null):
     return oldSettings;
 }
 
+/** A stored whole number inside [min, max]. Anything else, a blank string included, is `fallback`. */
+function boundedInt(value: unknown, fallback: number, min: number, max: number): number {
+    if (typeof value !== 'number' && typeof value !== 'string') return fallback;
+    // Number('') and Number('  ') are 0: a blank is "no value", not a request for the minimum.
+    if (typeof value === 'string' && value.trim() === '') return fallback;
+    const n = toNumberSafe(value);
+    return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.floor(n))) : fallback;
+}
+
 /**
  * Newsletter audio mode + catch-up limits. Order-safe and idempotent.
  *
@@ -1893,15 +1910,8 @@ export function migrateOldSettings(oldSettings: Record<string, unknown> | null):
  */
 export function migrateNewsletterAudioSettings(old: Record<string, unknown>): void {
     old.newsletterAudioMode = deriveAudioMode(old);
-    const intIn = (value: unknown, fallback: number, min: number, max: number): number => {
-        if (typeof value !== 'number' && typeof value !== 'string') return fallback;
-        // Number('') and Number('  ') are 0: a blank is "no value", not a request for the minimum.
-        if (typeof value === 'string' && value.trim() === '') return fallback;
-        const n = toNumberSafe(value);
-        return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.floor(n))) : fallback;
-    };
-    old.newsletterCatchUpLookbackDays = intIn(old.newsletterCatchUpLookbackDays, DEFAULT_SETTINGS.newsletterCatchUpLookbackDays, 1, 14);
-    old.newsletterCatchUpMaxMins = intIn(old.newsletterCatchUpMaxMins, DEFAULT_SETTINGS.newsletterCatchUpMaxMins, 5, 20);
+    old.newsletterCatchUpLookbackDays = boundedInt(old.newsletterCatchUpLookbackDays, DEFAULT_SETTINGS.newsletterCatchUpLookbackDays, 1, 14);
+    old.newsletterCatchUpMaxMins = boundedInt(old.newsletterCatchUpMaxMins, DEFAULT_SETTINGS.newsletterCatchUpMaxMins, 5, 20);
     old.newsletterCatchUpStatusBar = typeof old.newsletterCatchUpStatusBar === 'boolean' ? old.newsletterCatchUpStatusBar : true;
     old.newsletterCatchUpAudioCleanupDays = normaliseCleanupDays(old.newsletterCatchUpAudioCleanupDays);
     // Fail closed: only the exact value 'replace' enables automatic replacement.
@@ -1925,11 +1935,6 @@ export function migrateAgentIndexAndInventorySettings(old: Record<string, unknow
         return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string' && v.trim() !== '') : [];
     };
     const bool = (value: unknown, fallback: boolean): boolean => (typeof value === 'boolean' ? value : fallback);
-    const intIn = (value: unknown, fallback: number, min: number, max: number): number => {
-        if (typeof value !== 'number' && typeof value !== 'string') return fallback;
-        const n = toNumberSafe(value);
-        return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.floor(n))) : fallback;
-    };
     const d = DEFAULT_SETTINGS;
 
     old.agentIndexOutputPath = typeof old.agentIndexOutputPath === 'string' && old.agentIndexOutputPath.trim() !== ''
@@ -1942,6 +1947,9 @@ export function migrateAgentIndexAndInventorySettings(old: Record<string, unknow
         old.agentIndexIncludeFolders = closedIncludeScope(old.agentIndexIncludeFolders as string[]);
     }
     old.agentIndexExcludeFolders = strings(old.agentIndexExcludeFolders);
+    if ((old.agentIndexIncludeFolders as string[]).some(isClosedScopeEntry)) {
+        logger.warn('Settings', 'The stored agent index folder lists could not be read, so nothing is indexed until they are chosen again');
+    }
     old.agentIndexAutoRebuild = old.agentIndexAutoRebuild === 'on-change' ? 'on-change' : 'off';
     old.agentIndexIncludeAliases = bool(old.agentIndexIncludeAliases, false);
     old.agentIndexIncludeHeadings = bool(old.agentIndexIncludeHeadings, false);
@@ -2006,9 +2014,9 @@ export function migrateAgentIndexAndInventorySettings(old: Record<string, unknow
             localMountFolder: typeof r.localMountFolder === 'string' && r.localMountFolder.trim() !== '' ? r.localMountFolder.trim() : undefined,
         }];
     });
-    old.cloudInventoryMaxFolders = intIn(old.cloudInventoryMaxFolders, d.cloudInventoryMaxFolders, 1, 5000);
-    old.cloudInventoryMaxFiles = intIn(old.cloudInventoryMaxFiles, d.cloudInventoryMaxFiles, 1, 50000);
-    old.cloudInventoryDeadlineMinutes = intIn(old.cloudInventoryDeadlineMinutes, d.cloudInventoryDeadlineMinutes, 1, 30);
+    old.cloudInventoryMaxFolders = boundedInt(old.cloudInventoryMaxFolders, d.cloudInventoryMaxFolders, 1, 5000);
+    old.cloudInventoryMaxFiles = boundedInt(old.cloudInventoryMaxFiles, d.cloudInventoryMaxFiles, 1, 50000);
+    old.cloudInventoryDeadlineMinutes = boundedInt(old.cloudInventoryDeadlineMinutes, d.cloudInventoryDeadlineMinutes, 1, 30);
 
     const checked = old.cloudInventoryLastChecked;
     const cleaned: Record<string, string> = {};
@@ -2035,19 +2043,14 @@ export function migrateUpkeepSettings(old: Record<string, unknown>): void {
     const d = DEFAULT_SETTINGS;
     const intervals = ['off', 'hourly', 'daily', 'weekly', 'custom'];
     old.upkeepInterval = typeof old.upkeepInterval === 'string' && intervals.includes(old.upkeepInterval) ? old.upkeepInterval : d.upkeepInterval;
-    const num = (v: unknown, fallback: number, min: number, max: number): number => {
-        if (typeof v !== 'number' && typeof v !== 'string') return fallback;
-        const n = toNumberSafe(v);
-        return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.floor(n))) : fallback;
-    };
-    old.upkeepCustomMinutes = num(old.upkeepCustomMinutes, d.upkeepCustomMinutes, 15, 10080);
+    old.upkeepCustomMinutes = boundedInt(old.upkeepCustomMinutes, d.upkeepCustomMinutes, 15, 10080);
     const t = (old.upkeepTasks && typeof old.upkeepTasks === 'object' ? old.upkeepTasks : {}) as Record<string, unknown>;
     old.upkeepTasks = { agentIndex: t.agentIndex === true, inventories: t.inventories === true, attachments: t.attachments === true };
     old.upkeepAutoRefreshIndex = old.upkeepAutoRefreshIndex === true;
     old.upkeepIncludeDuplicates = old.upkeepIncludeDuplicates === true;
     old.upkeepReportFolder = typeof old.upkeepReportFolder === 'string' ? old.upkeepReportFolder.trim() : '';
     old.upkeepRunOnMobile = old.upkeepRunOnMobile === true;
-    old.upkeepRunCapSeconds = num(old.upkeepRunCapSeconds, d.upkeepRunCapSeconds, 10, 900);
+    old.upkeepRunCapSeconds = boundedInt(old.upkeepRunCapSeconds, d.upkeepRunCapSeconds, 10, 900);
     const last = old.upkeepLastRun as Record<string, unknown> | null | undefined;
     const taskNames = ['agentIndex', 'inventories', 'attachments'];
     const taskStatuses = ['ok', 'skipped', 'failed', 'cancelled'];
@@ -2068,27 +2071,22 @@ export function migrateUpkeepSettings(old: Record<string, unknown>): void {
     old.upkeepLastProposals = kept && typeof kept === 'object' && Array.isArray(kept.items) && typeof kept.omitted === 'number'
         ? { items: kept.items.filter((p) => p && typeof p === 'object' && typeof (p as { kind?: unknown }).kind === 'string').slice(0, 200), omitted: Math.max(0, Math.floor(kept.omitted)) }
         : null;
-    old.upkeepFailures = num(old.upkeepFailures, 0, 0, 100);
+    old.upkeepFailures = boundedInt(old.upkeepFailures, 0, 0, 100);
     old.upkeepLastNotified = typeof old.upkeepLastNotified === 'string' ? old.upkeepLastNotified : '';
 }
 
 /** Coerce the capture inbox settings to valid shapes. Order-safe and idempotent. */
 export function migrateCaptureSettings(old: Record<string, unknown>): void {
-    const intIn = (value: unknown, fallback: number, min: number, max: number): number => {
-        if (typeof value !== 'number' && typeof value !== 'string') return fallback;
-        const n = toNumberSafe(value);
-        return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.floor(n))) : fallback;
-    };
     const d = DEFAULT_SETTINGS;
     old.captureOnOpen = old.captureOnOpen === true;
-    old.captureOnOpenMaxPerRun = intIn(old.captureOnOpenMaxPerRun, d.captureOnOpenMaxPerRun, 1, 10);
-    old.captureMaxPerRun = intIn(old.captureMaxPerRun, d.captureMaxPerRun, 1, 50);
-    old.captureMaxAttachmentMB = intIn(old.captureMaxAttachmentMB, d.captureMaxAttachmentMB, 1, 25);
-    old.captureMinWords = intIn(old.captureMinWords, d.captureMinWords, 1, 50);
+    old.captureOnOpenMaxPerRun = boundedInt(old.captureOnOpenMaxPerRun, d.captureOnOpenMaxPerRun, 1, 10);
+    old.captureMaxPerRun = boundedInt(old.captureMaxPerRun, d.captureMaxPerRun, 1, 50);
+    old.captureMaxAttachmentMB = boundedInt(old.captureMaxAttachmentMB, d.captureMaxAttachmentMB, 1, 25);
+    old.captureMinWords = boundedInt(old.captureMinWords, d.captureMinWords, 1, 50);
     old.captureDigitiseImages = old.captureDigitiseImages === true;
-    old.captureMaxImagesPerCapture = intIn(old.captureMaxImagesPerCapture, d.captureMaxImagesPerCapture, 1, 10);
-    old.captureMaxTextChars = intIn(old.captureMaxTextChars, d.captureMaxTextChars, 1000, 60000);
-    old.captureStabilitySeconds = intIn(old.captureStabilitySeconds, d.captureStabilitySeconds, 2, 120);
+    old.captureMaxImagesPerCapture = boundedInt(old.captureMaxImagesPerCapture, d.captureMaxImagesPerCapture, 1, 10);
+    old.captureMaxTextChars = boundedInt(old.captureMaxTextChars, d.captureMaxTextChars, 1000, 60000);
+    old.captureStabilitySeconds = boundedInt(old.captureStabilitySeconds, d.captureStabilitySeconds, 2, 120);
     old.captureRequireMarker = old.captureRequireMarker === true;
     old.captureDestinationRoot = typeof old.captureDestinationRoot === 'string' ? old.captureDestinationRoot.trim() : '';
     old.captureConfirmedAt = typeof old.captureConfirmedAt === 'string' ? old.captureConfirmedAt : '';
@@ -2103,11 +2101,6 @@ export function migrateSweepSettings(old: Record<string, unknown>): void {
     const strings = (value: unknown): string[] => {
         if (typeof value === 'string') return value.trim() === '' ? [] : [value.trim()];
         return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string' && v.trim() !== '').map((v) => v.trim()) : [];
-    };
-    const intIn = (value: unknown, fallback: number, min: number, max: number): number => {
-        if (typeof value !== 'number' && typeof value !== 'string') return fallback;
-        const n = toNumberSafe(value);
-        return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.floor(n))) : fallback;
     };
     const d = DEFAULT_SETTINGS;
     for (const key of ['sweepInboxFolders', 'sweepExcludedFolders', 'sweepSkipFolders', 'sweepExcludedTags', 'sweepExcludedProperties', 'sweepExcludedTerms'] as const) {
@@ -2124,8 +2117,8 @@ export function migrateSweepSettings(old: Record<string, unknown>): void {
     old.tasksReadBack = old.tasksReadBack === true;
     old.tasksIncludeNoteLink = old.tasksIncludeNoteLink === true;
     old.sweepReportPath = typeof old.sweepReportPath === 'string' && old.sweepReportPath.trim() !== '' ? old.sweepReportPath.trim() : d.sweepReportPath;
-    old.sweepMaxNotes = intIn(old.sweepMaxNotes, d.sweepMaxNotes, 1, 200);
-    old.sweepMaxChars = intIn(old.sweepMaxChars, d.sweepMaxChars, 500, 100000);
+    old.sweepMaxNotes = boundedInt(old.sweepMaxNotes, d.sweepMaxNotes, 1, 200);
+    old.sweepMaxChars = boundedInt(old.sweepMaxChars, d.sweepMaxChars, 500, 100000);
 
     const ledger: SweepLedger = {};
     if (old.sweepLedger && typeof old.sweepLedger === 'object' && !Array.isArray(old.sweepLedger)) {
@@ -2311,7 +2304,7 @@ function migratePickerTaxonomy(s: Record<string, unknown>): void {
         const out: string[] = [];
         for (const raw of s.pickerExpandedCategoryIds) {
             if (typeof raw !== 'string') continue;
-            const id = remap[raw] ?? raw;
+            const id = Object.prototype.hasOwnProperty.call(remap, raw) ? remap[raw] : raw;
             if (!seen.has(id)) { seen.add(id); out.push(id); }
         }
         s.pickerExpandedCategoryIds = out;
@@ -2371,6 +2364,9 @@ function migrateVisualSearchSettings(s: Record<string, unknown>): void {
 }
 
 function migrateBrandSettings(s: Record<string, unknown>): void {
+    // Seed once: afterwards a folder set back to the default is the user's choice.
+    if (s.brandFolderSeededV1 === true) return;
+    s.brandFolderSeededV1 = true;
     const oldPath = s.presentationBrandGuidelinesPath;
     if (typeof oldPath !== 'string' || oldPath.trim() === '') return;
 
@@ -2382,7 +2378,7 @@ function migrateBrandSettings(s: Record<string, unknown>): void {
     if (!isUnset) return;
 
     // Parent folder = the path with the trailing filename segment dropped.
-    const segments = oldPath.trim().split('/').filter(Boolean);
+    const segments = oldPath.trim().replace(/\\/g, '/').split('/').filter(Boolean);
     if (segments.length <= 1) return; // bare filename — no parent folder to seed
     const parent = segments.slice(0, -1).join('/');
     if (parent) s.brandFolderPath = parent;
@@ -2414,10 +2410,6 @@ function migrateAzureSettings(s: Record<string, unknown>): void {
     if (typeof s.azureApiKey !== 'string') s.azureApiKey = DEFAULT_SETTINGS.azureApiKey;
     if (typeof s.azureKeyStored !== 'boolean') s.azureKeyStored = DEFAULT_SETTINGS.azureKeyStored;
     // Azure rate-limit pacing: coerce to finite ints in range, else default.
-    const clampInt = (v: unknown, def: number, lo: number, hi: number): number => {
-        const n = Math.floor(toNumberSafe(v));
-        return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : def;
-    };
     // One-time bump: the old conservative defaults (2 concurrent / 10 RPM) were
     // set for a low Azure quota. Post-quota-upgrade defaults are 4/60. Bump ONLY
     // when the user is still on the exact old defaults (never clobber a custom value).
@@ -2514,8 +2506,8 @@ function migrateAzureSettings(s: Record<string, unknown>): void {
         s.azureDeploymentRpmSeedV3 = true;
     }
     if (typeof s.azureDeploymentRpmSeedV3 !== 'boolean') s.azureDeploymentRpmSeedV3 = false;
-    s.azureMaxConcurrentRequests = clampInt(s.azureMaxConcurrentRequests, 4, 1, 10);
-    s.azureMaxRpm = clampInt(s.azureMaxRpm, 60, 1, 600);
+    s.azureMaxConcurrentRequests = boundedInt(s.azureMaxConcurrentRequests, 4, 1, 10);
+    s.azureMaxRpm = boundedInt(s.azureMaxRpm, 60, 1, 600);
     // Per-deployment RPM map: keep only string→finite-positive-int entries (drop blanks/garbage).
     s.azurePerDeploymentRpm = canonicalRpmMap(s.azurePerDeploymentRpm);
     // Azure fast-model deployment names: optional trimmed strings per surface.
@@ -2623,7 +2615,7 @@ function migrateAzureSettings(s: Record<string, unknown>): void {
     if (typeof s.azureSpeechRegion !== 'string') s.azureSpeechRegion = '';
     if (typeof s.azureSpeechEndpoint !== 'string') s.azureSpeechEndpoint = '';
     if (typeof s.azureSpeechVoice !== 'string') s.azureSpeechVoice = '';
-    s.azureSpeechMaxSpeakers = clampInt(s.azureSpeechMaxSpeakers, 4, AZURE_SPEECH_MAX_SPEAKERS_MIN, AZURE_SPEECH_MAX_SPEAKERS_MAX);
+    s.azureSpeechMaxSpeakers = boundedInt(s.azureSpeechMaxSpeakers, 4, AZURE_SPEECH_MAX_SPEAKERS_MIN, AZURE_SPEECH_MAX_SPEAKERS_MAX);
     if (s.azureSpeechModel !== 'mai-transcribe') s.azureSpeechModel = 'default';
     s.azureSpeechGlossary = Array.isArray(s.azureSpeechGlossary) ? s.azureSpeechGlossary.filter((g): g is string => typeof g === 'string').map((g) => g.trim()).filter((g) => g !== '') : [];
     if (typeof s.azureSpeechRequired !== 'boolean') s.azureSpeechRequired = false;

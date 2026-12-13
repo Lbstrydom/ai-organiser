@@ -2839,7 +2839,7 @@ export class MinutesCreationModal extends Modal {
             generalOption: t?.general || 'General',
             newTopicOption: '+ ' + (t?.addTopicButton || 'New topic…'),
             topicNamePrompt: t?.topicNamePlaceholder || 'Topic name',
-            topicNameTooLong: t?.topicNameTooLong || `Topic name must be ${SectionRegistryController.MAX_NAME_LENGTH} characters or fewer`,
+            topicNameTooLong: t?.topicNameTooLong?.replace('{max}', String(SectionRegistryController.MAX_NAME_LENGTH)) || `Topic name must be ${SectionRegistryController.MAX_NAME_LENGTH} characters or fewer`,
             topicCreated: t?.topicCreated || 'Created topic',
             topicPrefix: 'Topic: ',
         };

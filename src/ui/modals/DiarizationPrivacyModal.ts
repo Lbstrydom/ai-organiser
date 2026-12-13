@@ -1,5 +1,6 @@
 import { Modal, type App } from 'obsidian';
 import { listen } from '../utils/domUtils';
+import { DEEPGRAM_COST_PER_MIN_USD } from '../../services/diarization/types';
 import type { Translations } from '../../i18n/types';
 
 /**
@@ -44,7 +45,7 @@ export class DiarizationPrivacyModal extends Modal {
         const body = this.contentEl.createDiv({ cls: 'ai-organiser-diarization-privacy-body' });
         body.createEl('p', {
             text:
-                tDia.privacyDescription
+                tDia.privacyDescription?.replace('{price}', String(DEEPGRAM_COST_PER_MIN_USD))
                 || "When enabled, this audio file will be sent to Deepgram for transcription with speaker labels.",
         });
 
