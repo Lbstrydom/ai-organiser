@@ -802,7 +802,7 @@ export interface AIOrganiserSettings {
     /** Deployment-qualified paths (whisper + chat/embeddings) carry a DATED api-version;
      *  pin here when the resource is on an older/newer API surface. `embeddings` falls
      *  back to `chat` when unset, so an existing single pin keeps working. */
-    azureApiVersionOverride: { whisper?: string; chat?: string; embeddings?: string };
+    azureApiVersionOverride: { whisper?: string; chat?: string; embeddings?: string; speech?: string };
     /** Per-capability Azure routing (flexible Azure config). Stores ONLY the
      *  mode + (for azure) the deployment name SSOT. BYO provider/key/model live
      *  in the existing specialist settings. Consulted ONLY in Azure mode.

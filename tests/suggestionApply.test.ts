@@ -69,6 +69,13 @@ describe('applySuggestionPlan', () => {
         expect(writes(calls)).toEqual(['createFolder:Archive', 'renameFile:Archive/T.md']);
     });
 
+    it('refuses before any write when a file sits where the folder should go', async () => {
+        const { port, calls } = fakePort({ occupied: new Set(['Archive']) });
+        const r = await applySuggestionPlan(port, source, { applyFolder: true, folder: 'Archive' });
+        expect(r).toEqual({ ok: false, error: 'suggestion-collision' });
+        expect(writes(calls)).toEqual([]);
+    });
+
     it("a title-only rename of a root note (parent '/') never looks up or creates a folder", async () => {
         const root = { path: 'Note.md', name: 'Note.md', parentPath: '/' };
         const { port, calls } = fakePort();

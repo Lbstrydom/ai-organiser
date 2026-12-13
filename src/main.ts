@@ -143,6 +143,10 @@ export default class AIOrganiserPlugin extends Plugin {
     private azureMisconfigNoticeShown = false;
     /** Monotonic init epoch — overlapping initializeLLMService calls: latest wins (H5). */
     private llmInitEpoch = 0;
+    /** Set first in onunload, so work still awaiting cannot publish a service afterwards. */
+    private unloaded = false;
+    /** Counts committed settings writes: tells a failed write apart from a failed re-initialisation after it. */
+    private settingsCommitCount = 0;
     /** Long-lived coordination SSOTs (D0/D3/D4) — constructed once, live for the
      *  plugin lifetime. NEVER reconstructed in initializeLLMService. */
     public readonly foregroundGate = new ForegroundGate();
@@ -366,6 +370,7 @@ export default class AIOrganiserPlugin extends Plugin {
             this.settings.newsletterAutoFetchIntervalMins !== this.lastNewsletterConfig.intervalMins;
 
         await saveSettingsData(this, this.settings);
+        this.settingsCommitCount++;
         this.livePacks?.afterSave();
         this.claudeImport?.afterSave();
         this.plaudImport?.afterSave();
@@ -441,14 +446,19 @@ export default class AIOrganiserPlugin extends Plugin {
             ).map((f) => f.id);
 
             this.settings.featureFlags = newFlags;
+            const commitsBefore = this.settingsCommitCount;
             try {
                 await this.saveSettings();
             } catch (err) {
-                this.settings.featureFlags = prev; // full-snapshot revert (cascade-safe)
-                logger.error('Core', 'Failed to persist feature flags — reverted', err);
-                await this.settingTab?.render();
-                new Notice(this.t.features.saveError, 6000);
-                return;
+                if (this.settingsCommitCount === commitsBefore) {
+                    this.settings.featureFlags = prev; // full-snapshot revert (cascade-safe)
+                    logger.error('Core', 'Failed to persist feature flags — reverted', err);
+                    await this.settingTab?.render();
+                    new Notice(this.t.features.saveError, 6000);
+                    return;
+                }
+                // The flags are on disk; only re-initialising a service failed. Keep them and finish applying.
+                logger.error('Core', 'Feature flags saved, but re-initialising services failed', err);
             }
 
             for (const id of turnedOff) {
@@ -1001,7 +1011,7 @@ export default class AIOrganiserPlugin extends Plugin {
         const profile = await resolveProviderProfile(this);
 
         // H5: a newer init superseded us while awaiting — abandon this result.
-        if (myEpoch !== this.llmInitEpoch) return;
+        if (myEpoch !== this.llmInitEpoch || this.unloaded) return;
         this.providerProfile = profile;
 
         // Azure rate-limit pacing: push the current cap/RPM into the shared pacer
@@ -1089,6 +1099,9 @@ export default class AIOrganiserPlugin extends Plugin {
         }
 
         await this.disposeAzureTriageService();
+        // A concurrent caller may have built one while we were disposing: reuse it, do not orphan it.
+        const built = this.azureTriageService as CloudLLMService | null;
+        if (built && isSameTriageIdentity(this.azureTriageIdentity, identity)) return built;
         const svc = new CloudLLMService({
             endpoint: route.endpoint,
             apiKey,
@@ -1892,6 +1905,7 @@ export default class AIOrganiserPlugin extends Plugin {
     public onunload(): void {
         this.livePacks?.stop();
         this.claudeImport?.stop();
+        this.unloaded = true;
         this.plaudImport?.stop();
         // Invalidate any read-signal session that already qualified, so it cannot commit after unload.
         bumpReadGeneration();
@@ -2724,7 +2738,7 @@ export default class AIOrganiserPlugin extends Plugin {
                 const existing = this.app.vault.getAbstractFileByPath(path);
                 return !!existing && existing.path !== source.path;
             },
-            folderExists: (path) => !!this.app.vault.getAbstractFileByPath(path),
+            folderExists: (path) => this.app.vault.getAbstractFileByPath(path) instanceof TFolder,
             writable: (paths) => assertWritable(this.settings, 'rename', paths).ok,
             referrersProtected: (path) => referrersProtectedActive(this.app, path),
             createFolder: async (path) => {
