@@ -18,6 +18,7 @@ vi.mock('obsidian', async () => {
 import { App, TFile } from 'obsidian';
 import { resolvePreview } from '../src/ui/coordinators/AudioPreviewSource';
 import type { AudioSource } from '../src/ui/components/speakerReviewState';
+import { makeBareTFile as makeTFile } from './helpers/fileFixtures';
 
 function makeApp(getResourcePath: (file: TFile) => string): App {
     return {
@@ -26,12 +27,6 @@ function makeApp(getResourcePath: (file: TFile) => string): App {
         },
         workspace: {},
     } as unknown as App;
-}
-
-function makeTFile(path: string): TFile {
-    const f = Object.create(TFile.prototype) as TFile;
-    (f as { path: string }).path = path;
-    return f;
 }
 
 describe('resolvePreview', () => {

@@ -24,10 +24,10 @@ import { getPdfProviderConfig } from '../src/services/pdfTranslationService';
 import { LLMSettingsSection } from '../src/ui/settings/LLMSettingsSection';
 import { disposeAzurePacers } from '../src/services/azure/azureRequestPacer';
 import { setupSettingsDom, makeSettingsPlugin, flushRender, recordedSettings } from './helpers/settingsHarness';
+import { makeFullSettings as make } from './helpers/fullSettingsFixtures';
 
 const mockRequestUrl = requestUrl as unknown as ReturnType<typeof vi.fn>;
 const az = en.settings.llm.azure;
-const make = (o: Partial<AIOrganiserSettings> = {}): AIOrganiserSettings => ({ ...structuredClone(DEFAULT_SETTINGS), ...o });
 const CLAUDE = {
     serviceType: 'cloud', azureFirstMode: true, cloudServiceType: 'azure-claude', cloudModel: 'team-sonnet',
     azureAIEndpoint: 'https://r.services.ai.azure.com', azureApiKey: 'k',

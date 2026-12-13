@@ -68,6 +68,7 @@ import { CDPClient } from '../src/services/research/brightdata/cdpClient';
 import { ScrapingBrowser } from '../src/services/research/brightdata/scrapingBrowser';
 import { ResearchOrchestrator } from '../src/services/research/researchOrchestrator';
 import type { SourceExtraction } from '../src/services/research/researchTypes';
+import { makeSearchStub as makeSearchService } from './helpers/searchFixtures';
 // Facade imports unused here — facade is mocked for orchestrator tests.
 // Direct facade tests would go in a separate file without the module mock.
 
@@ -93,10 +94,6 @@ function makePlugin() {
         },
         secretStorageService: { getSecret: vi.fn().mockResolvedValue(null) },
     } as any;
-}
-
-function makeSearchService() {
-    return { search: vi.fn() } as any;
 }
 
 // ══════════════════════════════════════════════════════════════════════════════

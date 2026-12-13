@@ -12,10 +12,7 @@ import {
     MAX_HISTORY_CHARS,
     ChatExportMessage
 } from '../src/utils/chatExportUtils';
-
-function msg(role: ChatExportMessage['role'], content: string): ChatExportMessage {
-    return { role, content, timestamp: Date.now() };
-}
+import { msg } from './helpers/chatFixtures';
 
 describe('formatConversationHistory', () => {
     it('returns empty string when no non-system messages exist', () => {

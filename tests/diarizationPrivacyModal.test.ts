@@ -11,19 +11,12 @@ import { App } from 'obsidian';
 import { DiarizationPrivacyModal } from '../src/ui/modals/DiarizationPrivacyModal';
 import { en } from '../src/i18n/en';
 import type { Translations } from '../src/i18n/types';
-
-function makeApp(): App {
-    return new App();
-}
+import { dispatchClick } from './helpers/testUtils';
+import { makeObsidianApp as makeApp } from './helpers/appFixtures';
 
 const t: Translations = en;
 
 // Cast helpers — the mocked elements support `_dispatch` for synthetic events
-type MockEl = { _dispatch(event: string): void };
-
-function dispatchClick(el: unknown): void {
-    (el as MockEl)._dispatch('click');
-}
 
 describe('DiarizationPrivacyModal', () => {
     let app: App;

@@ -27,17 +27,7 @@ import {
     AUDIO_EXTENSIONS,
 } from '../src/ui/utils/AudioSourcePicker';
 import { setRequireImpl } from './helpers/testUtils';
-
-function makeTFile(path: string): TFile {
-    const f = Object.create(TFile.prototype) as TFile;
-    (f as { path: string }).path = path;
-    const ext = path.includes('.') ? path.split('.').pop() ?? '' : '';
-    (f as { extension: string }).extension = ext;
-    const basename = path.split('/').pop() ?? path;
-    (f as { name: string }).name = basename;
-    (f as { stat: { mtime: number } }).stat = { mtime: 0 };
-    return f;
-}
+import { makeStatTFile as makeTFile } from './helpers/fileFixtures';
 
 // ============================================================================
 // pickAudioFromDesktop

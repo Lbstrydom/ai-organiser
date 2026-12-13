@@ -39,14 +39,7 @@ const { desktopPicker, mobilePicker, vaultPicker, previewSpy, importSpy } = mock
 import { App, Platform, TFile } from 'obsidian';
 import { AudioAttachCoordinator } from '../src/ui/coordinators/AudioAttachCoordinator';
 import type { AudioSource } from '../src/ui/components/speakerReviewState';
-
-function makeTFile(path: string): TFile {
-    const f = Object.create(TFile.prototype) as TFile;
-    (f as { path: string }).path = path;
-    (f as { name: string }).name = path.split('/').pop() ?? path;
-    (f as { extension: string }).extension = path.split('.').pop() ?? '';
-    return f;
-}
+import { makeNamedTFile as makeTFile } from './helpers/fileFixtures';
 
 function makeApp(): App {
     return {

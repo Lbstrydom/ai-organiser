@@ -12,6 +12,7 @@ import type {
     EnhancerCallOutcome,
     LlmEnhancementProvider,
 } from '../../src/services/audioNarration/llmEnhancerProvider';
+import { vaultOnlyApp as makeApp } from '../helpers/appFixtures';
 
 const FIXTURE = readFileSync(
     join(__dirname, '..', 'fixtures', 'llmEnhancer', 'input-mermaid-heavy.md'),
@@ -36,8 +37,6 @@ function okOutcome(text: string, cost = 0.001): EnhancerCallOutcome {
         metadata: { httpStatus: 200, retryable: false },
     };
 }
-
-const makeApp = (): any => ({ vault: {} });
 
 describe('splitByH2 — fence and structure awareness', () => {
     it('returns one chunk for a note with no H2', () => {

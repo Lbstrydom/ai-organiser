@@ -8,10 +8,7 @@ import {
     HISTORY_BUDGET_FRACTION,
 } from '../src/services/chat/conversationCompactionService';
 import type { ChatExportMessage } from '../src/utils/chatExportUtils';
-
-function msg(role: ChatExportMessage['role'], content: string): ChatExportMessage {
-    return { role, content, timestamp: Date.now() };
-}
+import { msg } from './helpers/chatFixtures';
 
 function makeLongMessage(role: ChatExportMessage['role'], chars: number): ChatExportMessage {
     return msg(role, 'x'.repeat(chars));

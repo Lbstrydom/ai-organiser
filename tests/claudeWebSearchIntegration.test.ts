@@ -48,6 +48,7 @@ import { requestUrl } from 'obsidian';
 import { ResearchOrchestrator } from '../src/services/research/researchOrchestrator';
 import type { ClaudeWebSearchResponse } from '../src/services/research/researchTypes';
 import { ClaudeWebSearchAdapter } from '../src/services/research/adapters/claudeWebSearchAdapter';
+import { makeClaudeSearchService as makeSearchService, makeUsageService } from './helpers/searchFixtures';
 
 const mockRequestUrl = requestUrl as unknown as ReturnType<typeof vi.fn>;
 
@@ -64,20 +65,6 @@ function makePlugin(overrides: Record<string, unknown> = {}) {
         },
         app: { vault: { getAbstractFileByPath: vi.fn(), read: vi.fn(), modify: vi.fn(), create: vi.fn() } },
         secretStorageService: { getSecret: vi.fn().mockResolvedValue(null) },
-    } as any;
-}
-
-function makeSearchService(adapter: ClaudeWebSearchAdapter) {
-    return {
-        search: vi.fn(),
-        getProvider: vi.fn().mockReturnValue(adapter),
-    } as any;
-}
-
-function makeUsageService() {
-    return {
-        checkBudget: vi.fn().mockReturnValue({ allowed: true }),
-        recordOperation: vi.fn().mockResolvedValue(undefined),
     } as any;
 }
 

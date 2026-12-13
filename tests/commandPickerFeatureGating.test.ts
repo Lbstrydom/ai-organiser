@@ -3,9 +3,9 @@ import { buildCommandCategories, type CommandCategory, type PickerCommand } from
 import { buildVisibleItems, filterCategoriesByFeature } from '../src/ui/modals/commandPickerViewModel';
 import { en } from '../src/i18n/en';
 import { FEATURE_REGISTRY, type FeatureId } from '../src/core/features';
+import { noop } from './helpers/testUtils';
 
 const REGISTRY_IDS = new Set<string>(FEATURE_REGISTRY.map((f) => f.id));
-const noop = (): void => {};
 
 /** Collect every executable leaf (no subCommands) across the tree. */
 function collectLeaves(categories: CommandCategory[]): PickerCommand[] {

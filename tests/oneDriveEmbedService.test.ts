@@ -23,12 +23,7 @@ import {
 } from '../src/services/oneDriveEmbedService';
 import type { OneDriveEmbedMarker } from '../src/ui/utils/oneDriveLinkUtils';
 import { setRequireImpl } from './helpers/testUtils';
-
-function makeTFile(path: string): TFile {
-    const f = Object.create(TFile.prototype) as TFile;
-    (f as { path: string }).path = path;
-    return f;
-}
+import { makeBareTFile as makeTFile } from './helpers/fileFixtures';
 
 function makeFsImpl(opts: {
     statImpl?: (p: string) => { size: number; mtimeMs: number };

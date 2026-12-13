@@ -10,13 +10,12 @@ import { DEFAULT_SETTINGS } from '../src/core/settings';
 import { en } from '../src/i18n/en';
 import { ok } from '../src/core/result';
 import { createTFile } from './mocks/obsidian';
+import { utf8Buffer as enc } from './helpers/bufferFixtures';
 
 afterEach(() => {
 	setActiveProtection(null);
 	unregisterProtectedFolders();
 });
-
-const enc = (s: string) => new TextEncoder().encode(s).buffer as ArrayBuffer;
 
 describe('duplicate analysis input validation', () => {
 	it.each([Number.NaN, 0, -3, Number.POSITIVE_INFINITY, 1.7])('falls back to a working concurrency for %s', async (concurrency) => {

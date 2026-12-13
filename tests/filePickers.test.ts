@@ -18,6 +18,7 @@ vi.mock('obsidian', async () => {
 import { App, FuzzySuggestModal, TFile } from 'obsidian';
 import { tryNativeFilePicker, openVaultFilePicker, isNativeFilePickerAvailable } from '../src/ui/utils/filePickers';
 import { setRequireImpl } from './helpers/testUtils';
+import { makeStatTFile as makeTFile } from './helpers/fileFixtures';
 
 interface MockRemoteDialog {
     showOpenDialog: ReturnType<typeof vi.fn>;
@@ -28,17 +29,6 @@ function makeRemote(dialog: MockRemoteDialog): (mod: string) => unknown {
         if (mod === '@electron/remote') return { dialog };
         throw new Error(`Unexpected require: ${mod}`);
     };
-}
-
-function makeTFile(path: string): TFile {
-    const f = Object.create(TFile.prototype) as TFile;
-    (f as { path: string }).path = path;
-    const ext = path.includes('.') ? path.split('.').pop() ?? '' : '';
-    (f as { extension: string }).extension = ext;
-    const basename = path.split('/').pop() ?? path;
-    (f as { name: string }).name = basename;
-    (f as { stat: { mtime: number } }).stat = { mtime: 0 };
-    return f;
 }
 
 describe('tryNativeFilePicker', () => {

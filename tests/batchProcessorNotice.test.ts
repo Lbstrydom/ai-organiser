@@ -6,8 +6,8 @@ import { mockNotices, clearMockNotices } from './mocks/obsidian';
 import { BatchProcessor } from '../src/utils/batchProcessor';
 import { TagOperations } from '../src/utils/tagOperations';
 import { TagUtils } from '../src/utils/tagUtils';
+import { markdownFiles as files } from './helpers/fileFixtures';
 
-const files = (n: number) => Array.from({ length: n }, (_, i) => ({ path: `n${i}.md` })) as never[];
 const cleared = (): string[] => mockNotices.filter((m: string) => /^Cleared \d+ notes$/.test(m));
 
 describe('BatchProcessor closing notice', () => {

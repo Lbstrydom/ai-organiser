@@ -74,6 +74,7 @@ vi.mock('../src/services/research/brightdata/scrapingBrowser', () => {
 
 import { ResearchOrchestrator } from '../src/services/research/researchOrchestrator';
 import type { SearchResult } from '../src/services/research/researchTypes';
+import { makeSearchStub as makeSearchService } from './helpers/searchFixtures';
 
 function makePlugin() {
     return {
@@ -91,10 +92,6 @@ function makePlugin() {
             getSecret: vi.fn().mockResolvedValue(null),
         },
     } as any;
-}
-
-function makeSearchService() {
-    return { search: vi.fn() } as any;
 }
 
 function makeResult(overrides: Partial<SearchResult> = {}): SearchResult {

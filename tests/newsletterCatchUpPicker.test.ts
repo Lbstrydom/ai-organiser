@@ -9,8 +9,8 @@ import { buildCommandCategories, AVAILABLE_GROUP_ID, type CommandCategory, type 
 import { buildVisibleItems, filterCategoriesByFeature, stageChipFor } from '../src/ui/modals/commandPickerViewModel';
 import { en } from '../src/i18n/en';
 import type { FeatureId } from '../src/core/features';
+import { noop } from './helpers/testUtils';
 
-const noop = (): void => {};
 const categories = buildCommandCategories(en, noop);
 const NEWSLETTER = [
     'newsletter-fetch', 'newsletter-audio', 'newsletter-mark-caught-up', 'newsletter-mark-brief-read',

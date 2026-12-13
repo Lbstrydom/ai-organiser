@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { analyseDuplicates, groupBySize, sha256Hex, type DuplicateOptions, type DuplicatePort, type DuplicateFile } from '../src/services/attachmentDuplicateService';
-
-const enc = (s: string) => new TextEncoder().encode(s).buffer as ArrayBuffer;
+import { utf8Buffer as enc } from './helpers/bufferFixtures';
 
 /** Run the analysis and unwrap the Result (the tests below exercise the payload). */
 async function run(files: readonly DuplicateFile[], port: DuplicatePort, options: DuplicateOptions) {

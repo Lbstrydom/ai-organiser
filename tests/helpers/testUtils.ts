@@ -16,3 +16,11 @@ export function setRequireImpl(impl: ((mod: string) => unknown) | null): void {
 
 /** A deterministic `aio-…` UUID-shaped id for fixture number `n`. */
 export const id = (n: number): string => `aio-${n.toString(16).padStart(8, '0')}-0000-4000-8000-000000000000`;
+
+export const noop = (): void => {};
+
+type MockEl = { _dispatch(event: string): void };
+
+export function dispatchClick(el: unknown): void {
+    (el as MockEl)._dispatch('click');
+}

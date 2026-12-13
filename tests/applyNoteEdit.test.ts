@@ -13,6 +13,7 @@ vi.mock('../src/utils/reviewEditsHelper', () => ({
 import { applyNoteEdit, type EditTarget } from '../src/services/noteEdit/applyNoteEdit';
 import { NoteMutation } from '../src/services/noteEdit/noteMutation';
 import { showReviewOrApply } from '../src/utils/reviewEditsHelper';
+import { makeFile } from './helpers/fileFixtures';
 
 const reviewMock = showReviewOrApply as unknown as ReturnType<typeof vi.fn>;
 
@@ -24,10 +25,6 @@ const MESSAGES = {
     insertionPointMovedAppended: 'moved',
     openNote: 'open',
 };
-
-function makeFile(path: string): TFile {
-    return createTFile(path) as unknown as TFile;
-}
 
 function makePlugin(file: TFile | null, editorContent: string) {
     const replaceRange = vi.fn();

@@ -18,8 +18,8 @@ import { azureCapabilityModel, mainCapabilityModel } from '../src/services/azure
 import { researchDeepThinkingAvailable } from '../src/services/research/researchOrchestrator';
 import { getPdfProviderConfig } from '../src/services/pdfTranslationService';
 import { ClaudeWebSearchAdapter } from '../src/services/research/adapters/claudeWebSearchAdapter';
+import { makeFullSettings as make } from './helpers/fullSettingsFixtures';
 
-const make = (o: Partial<AIOrganiserSettings> = {}): AIOrganiserSettings => ({ ...structuredClone(DEFAULT_SETTINGS), ...o });
 const CLAUDE = { serviceType: 'cloud', cloudServiceType: 'azure-claude', cloudModel: 'team-sonnet' } as const;
 
 describe('Azure setup import — Claude as main provider', () => {
