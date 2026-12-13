@@ -25,6 +25,7 @@ import { ACKS_DATA_KEY, DRAFT_DATA_KEY, RECORD_SCHEMA_VERSION } from '../src/ser
 import { runExclusive, __resetCatchUpLockForTests } from '../src/services/newsletter/catchUp/catchUpService';
 import { getMetadataIndexState, observeMetadataIndex } from '../src/utils/metadataIndexState';
 import { makeCatchUpVault } from './helpers/catchUpVault';
+import { episodeNotePathIn } from './helpers/catchUpFixtures';
 
 const ROOT = 'AI-Organiser/Newsletter Inbox';
 const FOLDER = `${ROOT}/Catch-up`;
@@ -49,7 +50,7 @@ function episode(over: Partial<EpisodeNoteInput> = {}): EpisodeNoteInput {
         ...over,
     };
 }
-const notePath = (i: EpisodeNoteInput) => `${FOLDER}/${buildEpisodeName(i.from, i.to, i.id)}`;
+const notePath = episodeNotePathIn(FOLDER);
 
 function makePlugin(stored: Record<string, unknown> = {}) {
     const state = { stored: structuredClone(stored) };

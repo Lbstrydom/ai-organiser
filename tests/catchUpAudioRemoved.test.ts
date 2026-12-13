@@ -27,6 +27,7 @@ import { buildCatchUpSnapshot } from '../src/services/newsletter/catchUp/catchUp
 import { markCatchUpAudioPlayed } from '../src/services/newsletter/catchUp/catchUpListen';
 import { loadAcks } from '../src/services/newsletter/catchUp/catchUpDraft';
 import { makeCatchUpVault } from './helpers/catchUpVault';
+import { episodeNotePathIn } from './helpers/catchUpFixtures';
 
 const ROOT = 'AI-Organiser/Newsletter Inbox';
 const FOLDER = `${ROOT}/Catch-up`;
@@ -50,7 +51,7 @@ function input(over: Partial<EpisodeNoteInput> = {}): EpisodeNoteInput {
     };
 }
 
-const notePath = (i: EpisodeNoteInput) => `${FOLDER}/${buildEpisodeName(i.from, i.to, i.id)}`;
+const notePath = episodeNotePathIn(FOLDER);
 
 function removedNote(over: Partial<EpisodeNoteInput> = {}): string {
     const i = input(over);

@@ -22,14 +22,14 @@ import {
     type ReplaceRequest,
 } from '../src/services/newsletter/catchUp/catchUpReplace';
 import { makeCatchUpVault } from './helpers/catchUpVault';
+import { brief, digest, counterRandom, catchUpSettings as settings } from './helpers/catchUpFixtures';
+import { oneSecondTone as tone } from './helpers/audioFixtures';
 
 const ROOT = 'AI-Organiser/Newsletter Inbox';
 const FOLDER = `${ROOT}/Catch-up`;
 const NOW1 = new Date(2026, 9, 23, 12, 0, 0);
 const NOW2 = new Date(2026, 9, 24, 12, 0, 0);
 
-const brief = (n: string) => `### Fixtures\n\n- **Story ${n} alpha**: Synthetic summary alpha for fixture ${n}. (Sources: Fixture A)\n- **Story ${n} beta**: Synthetic summary beta for fixture ${n}. (Sources: Fixture B)\n`;
-const digest = (d: string) => `# Newsletter Digest — ${d}\n\n<!-- DAILY_BRIEF_START -->\n## Daily Brief\n\n${brief(d.slice(-2))}\n<!-- DAILY_BRIEF_END -->\n\n## Sources\n\n- [[${d}/Fixture 1|Fixture 1]]\n- [[${d}/Fixture 2|Fixture 2]]\n`;
 
 function ledgerData(revisions: Record<string, number>) {
     const buckets: Record<string, unknown> = {};
@@ -51,29 +51,12 @@ function makePlugin(initial: Record<string, unknown>) {
     };
 }
 
-const settings = (over: Record<string, unknown> = {}) => ({
-    ...DEFAULT_SETTINGS,
-    featureFlags: { newsletter: true },
-    newsletterAudioPodcast: true,
-    newsletterAudioMode: 'on-demand',
-    newsletterStoryMemory: true,
-    newsletterCatchUpLookbackDays: 7,
-    newsletterRetentionDays: 30,
-    newsletterPodcastVoice: 'Charon',
-    ...over,
-}) as never;
 
-function tone(): Int16Array {
-    const out = new Int16Array(24000);
-    for (let i = 0; i < out.length; i++) out[i] = Math.round(Math.sin((2 * Math.PI * 440 * i) / 24000) * 8000);
-    return out;
-}
 
 let vault: ReturnType<typeof makeCatchUpVault>;
 let plugin: ReturnType<typeof makePlugin>;
 let engine: { providerId: string; synthesizeChunk: ReturnType<typeof vi.fn> };
-let counter = 0;
-const nextRandom = () => ((++counter * 0.137) % 1);
+const nextRandom = counterRandom();
 const SCRIPT = 'Good morning. Here is what happened across the days you missed, in a short synthetic script.';
 
 function ports(now: Date, over: Partial<CatchUpPorts> = {}, s: Record<string, unknown> = {}): CatchUpPorts & { generateScript: ReturnType<typeof vi.fn> } {
@@ -121,7 +104,7 @@ const request = (prep: Extract<ReplacePrep, { kind: 'ready' }>, over: Partial<Re
 beforeEach(() => {
     // Obsidian provides `activeDocument`; the default playback probe needs it to look at any player.
     (globalThis as { activeDocument?: Document }).activeDocument = document;
-    counter = 0;
+    nextRandom.reset();
     __resetChainForTests();
     __resetCatchUpLockForTests();
     vault = makeCatchUpVault();

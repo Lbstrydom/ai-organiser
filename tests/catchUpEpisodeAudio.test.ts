@@ -16,15 +16,11 @@ import {
 import { sha256Hex } from '../src/services/tts/fingerprint';
 import type { TtsEngine } from '../src/services/tts/ttsEngine';
 import { makeCatchUpVault } from './helpers/catchUpVault';
+import { secondsTone as tone } from './helpers/audioFixtures';
 
 const FOLDER = 'AI-Organiser/Newsletter Inbox/Catch-up';
 const PATH = `${FOLDER}/catchup-20261023-081502-a1b2-c3d4e5f6.mp3`;
 
-function tone(seconds = 1): Int16Array {
-    const out = new Int16Array(24000 * seconds);
-    for (let i = 0; i < out.length; i++) out[i] = Math.round(Math.sin((2 * Math.PI * 440 * i) / 24000) * 8000);
-    return out;
-}
 const engine = (fn?: TtsEngine['synthesizeChunk']) => ({ providerId: 'fixture', synthesizeChunk: vi.fn(fn ?? (async () => tone())) }) as TtsEngine & { synthesizeChunk: ReturnType<typeof vi.fn> };
 
 const LONG = Array.from({ length: 3 }, (_, p) => `Paragraph ${p}. ` + 'Synthetic sentence about fictional events. '.repeat(40)).join('\n\n');

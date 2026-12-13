@@ -28,14 +28,14 @@ import { buildCatchUpSnapshot } from '../src/services/newsletter/catchUp/catchUp
 import { buildEpisodeNote, findLatestNarratedEpisode, parseEpisodeContent } from '../src/services/newsletter/catchUp/catchUpEpisode';
 import { buildEpisodeName } from '../src/services/newsletter/catchUp/catchUpCoverage';
 import { makeCatchUpVault } from './helpers/catchUpVault';
+import { brief, digest, catchUpSettings as settings } from './helpers/catchUpFixtures';
+import { oneSecondTone as tone } from './helpers/audioFixtures';
 
 const ROOT = 'AI-Organiser/Newsletter Inbox';
 const FOLDER = `${ROOT}/Catch-up`;
 const NOW = new Date(2026, 9, 23, 12, 0, 0);
 const DATES = ['2026-10-21', '2026-10-22', '2026-10-23'];
 
-const brief = (n: string) => `### Fixtures\n\n- **Story ${n} alpha**: Synthetic summary alpha for fixture ${n}. (Sources: Fixture A)\n- **Story ${n} beta**: Synthetic summary beta for fixture ${n}. (Sources: Fixture B)\n`;
-const digest = (d: string) => `# Newsletter Digest — ${d}\n\n<!-- DAILY_BRIEF_START -->\n## Daily Brief\n\n${brief(d.slice(-2))}\n<!-- DAILY_BRIEF_END -->\n\n## Sources\n\n- [[${d}/Fixture 1|Fixture 1]]\n- [[${d}/Fixture 2|Fixture 2]]\n`;
 
 function ledgerData(revisions: Record<string, number> = { '2026-10-21': 2, '2026-10-22': 3, '2026-10-23': 1 }, extraStories: Record<string, Array<[string, number]>> = {}) {
     const buckets: Record<string, unknown> = {};
@@ -62,23 +62,7 @@ function makePlugin(initial: Record<string, unknown> = ledgerData()) {
     };
 }
 
-const settings = (over: Record<string, unknown> = {}) => ({
-    ...DEFAULT_SETTINGS,
-    featureFlags: { newsletter: true },
-    newsletterAudioPodcast: true,
-    newsletterAudioMode: 'on-demand',
-    newsletterStoryMemory: true,
-    newsletterCatchUpLookbackDays: 7,
-    newsletterRetentionDays: 30,
-    newsletterPodcastVoice: 'Charon',
-    ...over,
-}) as never;
 
-function tone(): Int16Array {
-    const out = new Int16Array(24000);
-    for (let i = 0; i < out.length; i++) out[i] = Math.round(Math.sin((2 * Math.PI * 440 * i) / 24000) * 8000);
-    return out;
-}
 
 let vault: ReturnType<typeof makeCatchUpVault>;
 let plugin: ReturnType<typeof makePlugin>;
