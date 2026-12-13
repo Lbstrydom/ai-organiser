@@ -42,12 +42,15 @@ export function protectWithHold(plugin: AIOrganiserPlugin, folder: string, end: 
     );
 }
 
-/** Release a folder only if its hold is still the one the caller saw. `ok(false)` when it has changed. */
-async function releaseIfUnchanged(plugin: AIOrganiserPlugin, folder: string, revision: string): Promise<Result<boolean>> {
+/**
+ * Release a folder only if its hold is still the one the caller saw. `ok(false)` when it has changed.
+ * `stillAllowed` is asked inside the queue, so anything that changed while the update waited counts.
+ */
+async function releaseIfUnchanged(plugin: AIOrganiserPlugin, folder: string, revision: string, stillAllowed: () => boolean = () => true): Promise<Result<boolean>> {
     const key = holdKey(folder);
     let matched = false;
     const res = await applyProtectedFolders(plugin, (current) => {
-        matched = plugin.settings.folderHolds[key]?.revision === revision;
+        matched = plugin.settings.folderHolds[key]?.revision === revision && stillAllowed();
         return matched ? current.filter((f) => holdKey(f) !== key) : current;
     });
     return res.ok ? ok(matched) : err(res.error);
@@ -65,13 +68,18 @@ export async function keepHold(plugin: AIOrganiserPlugin, folder: string, revisi
     return res.ok ? ok(matched) : err(res.error);
 }
 
-export const releaseReviewed = releaseIfUnchanged;
+export const releaseReviewed = (plugin: AIOrganiserPlugin, folder: string, revision: string): Promise<Result<boolean>> =>
+    releaseIfUnchanged(plugin, folder, revision);
 
-/** True only when the stored settings still hold this exact revision (another device may have changed it). */
-async function storedRevisionMatches(plugin: AIOrganiserPlugin, folder: string, revision: string): Promise<boolean> {
+/**
+ * False when the stored settings disagree with memory about a hold (another device changed it) or cannot
+ * be read. An automatic pass then writes nothing: any save would put this device's older copy back.
+ */
+async function storedHoldsAgree(plugin: AIOrganiserPlugin): Promise<boolean> {
     try {
         const stored = await plugin.loadData() as { folderHolds?: unknown } | null;
-        return normaliseFolderHolds(stored?.folderHolds)[holdKey(folder)]?.revision === revision;
+        const saved = normaliseFolderHolds(stored?.folderHolds);
+        return Object.entries(plugin.settings.folderHolds).every(([key, hold]) => !saved[key] || saved[key].revision === hold.revision);
     } catch (e) {
         logger.warn('Protected', 'Could not re-read the stored holds; keeping them', e);
         return false;
@@ -103,6 +111,7 @@ async function evaluateNow(plugin: AIOrganiserPlugin, now: Date): Promise<Releas
     const released: Released[] = [];
     if (!holdsActive(plugin) || isProtectionPaused(plugin.settings)) return released;
     try {
+        if (!await storedHoldsAgree(plugin)) return released;
         await stampMissing(plugin, now);
         const held = heldFolders(plugin);
         const projects = held.some((h) => h.hold?.projectId) ? getProjectService(plugin) : null;
@@ -112,8 +121,9 @@ async function evaluateNow(plugin: AIOrganiserPlugin, now: Date): Promise<Releas
         };
         for (const { folder, hold } of held) {
             const reason = hold ? releaseReason(hold, now, statusOf) : null;
-            if (!hold || !reason || !await storedRevisionMatches(plugin, folder, hold.revision)) continue;
-            const res = await releaseIfUnchanged(plugin, folder, hold.revision);
+            if (!hold || !reason) continue;
+            const res = await releaseIfUnchanged(plugin, folder, hold.revision,
+                () => holdsActive(plugin) && !isProtectionPaused(plugin.settings) && releaseReason(hold, now, statusOf) !== null);
             if (!res.ok || !res.value) continue;
             released.push({ folder, reason });
             const t = plugin.t.protectedFolders;

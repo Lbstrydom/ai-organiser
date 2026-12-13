@@ -102,7 +102,7 @@ async function prune(plugin: AIOrganiserPlugin, dir: string, keep: string): Prom
     // The pack just written is never a candidate, whatever its name sorts to; the quota counts every pack.
     const candidates = packs.filter((p) => p.name !== keep);
     for (const old of candidates.slice(0, Math.max(0, packs.length - MAX_PACKS_KEPT))) {
-        if (!assertWritable(plugin.settings.protectedFolders, 'delete', old.path).ok) continue;
+        if (isProtectionPaused(plugin.settings) || !assertWritable(plugin.settings.protectedFolders, 'delete', old.path).ok) continue;
         await plugin.app.fileManager.trashFile(old);
     }
 }
