@@ -1,3 +1,4 @@
+import { isClosedScopeEntry } from '../../core/settings';
 import { Notice, Setting, TFolder } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import type { AIOrganiserSettingTab } from './AIOrganiserSettingTab';
@@ -45,6 +46,10 @@ export class AgentIndexSettingsSection extends BaseSettingSection {
             }).render();
         };
         editor(a.includeHeading, a.includeHelp, () => s.agentIndexIncludeFolders, (v) => { s.agentIndexIncludeFolders = v; });
+        // The odd-looking entry above is deliberate: say what it is and how to clear it.
+        if (s.agentIndexIncludeFolders.some(isClosedScopeEntry)) {
+            this.containerEl.createEl('p', { text: a.includeUnreadable, cls: 'setting-item-description' });
+        }
         editor(a.excludeHeading, a.excludeHelp, () => s.agentIndexExcludeFolders, (v) => { s.agentIndexExcludeFolders = v; });
 
         new Setting(this.containerEl).setName(a.autoRebuildName).addDropdown((d) => d

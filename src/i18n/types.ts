@@ -4151,6 +4151,7 @@ export interface Translations {
         description: string;
         includeHeading: string;
         includeHelp: string;
+        includeUnreadable: string;
         excludeHeading: string;
         excludeHelp: string;
         autoRebuildName: string;

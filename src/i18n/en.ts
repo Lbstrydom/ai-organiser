@@ -4588,6 +4588,7 @@ export const en: Translations = {
         description: "Writes a note index that AI coding tools such as Claude Code can read, so they find notes without searching every file. By default it holds structure only (paths, tags, links), never note text. You can choose to add short free-text fields (aliases, headings, selected properties).",
         includeHeading: "Folders to include",
         includeHelp: "Leave empty to include the whole vault.",
+        includeUnreadable: "A saved folder list could not be read, so nothing is indexed. Remove the .ai-organiser-invalid-scope entries and choose your folders again.",
         excludeHeading: "Folders to keep out",
         excludeHelp: "Notes in these folders never appear in the index, and links to them are shown only as excluded. Protected folders are always kept out too.",
         autoRebuildName: "Rebuild automatically",
