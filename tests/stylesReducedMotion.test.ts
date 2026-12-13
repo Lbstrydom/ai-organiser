@@ -16,7 +16,8 @@ function blockAt(text: string, openIdx: number): string {
 
 const mediaStart = css.indexOf('@media (prefers-reduced-motion: reduce)');
 const reduced = blockAt(css, css.indexOf('{', mediaStart));
-const outside = css.slice(0, mediaStart) + css.slice(mediaStart + reduced.length + 60);
+// Exactly the media block: its opening brace, its body and its closing brace.
+const outside = css.slice(0, mediaStart) + css.slice(css.indexOf('{', mediaStart) + reduced.length + 2);
 const norm = (s: string) => s.replace(/\s+/g, ' ').trim();
 
 /** Selector -> declarations, for the rules inside the reduced-motion block. */
