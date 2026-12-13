@@ -34,4 +34,19 @@ describe('paused while the protected list is unreadable', () => {
         expect(plugin.saveSettings).not.toHaveBeenCalled();
         expect(plugin.settings.protectedFolders).toEqual(['Old', 'Plain']);
     });
+
+    it.each([
+        ['added a folder', { protectedFolders: ['Old', 'New'], folderHolds: {} }],
+        ['removed a folder', { protectedFolders: [], folderHolds: {} }],
+    ])('the hold evaluator writes nothing when another device has %s', async (_n, stored) => {
+        const hold = { revision: 'r1', createdAt: '2026-01-01T00:00:00.000Z', until: '2026-02-01' };
+        const plugin = {
+            settings: { ...structuredClone(DEFAULT_SETTINGS), featureFlags: { 'folder-holds': true }, protectedFolders: ['Old'], folderHolds: { old: hold } },
+            t: en,
+            saveSettings: vi.fn(),
+            loadData: vi.fn(async () => ({ ...stored, folderHolds: { old: hold } })),
+        };
+        expect(await evaluateHolds(plugin as never, new Date(2026, 11, 13))).toEqual([]);
+        expect(plugin.saveSettings).not.toHaveBeenCalled();
+    });
 });

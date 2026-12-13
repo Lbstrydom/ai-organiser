@@ -71,15 +71,21 @@ export async function keepHold(plugin: AIOrganiserPlugin, folder: string, revisi
 export const releaseReviewed = (plugin: AIOrganiserPlugin, folder: string, revision: string): Promise<Result<boolean>> =>
     releaseIfUnchanged(plugin, folder, revision);
 
+/** The protected folders and hold revisions as one comparable string. */
+function protectionSnapshot(source: { protectedFolders?: unknown; folderHolds?: unknown } | null): string {
+    const folders = resolveProtectedFolders(source as Parameters<typeof resolveProtectedFolders>[0]).map(holdKey).sort();
+    const holds = Object.entries(normaliseFolderHolds(source?.folderHolds)).map(([key, hold]) => [key, hold.revision]).sort();
+    return JSON.stringify([folders, holds]);
+}
+
 /**
- * False when the stored settings disagree with memory about a hold (another device changed it) or cannot
- * be read. An automatic pass then writes nothing: any save would put this device's older copy back.
+ * False when the stored protection differs from memory in any way (another device added, removed or changed
+ * a hold) or cannot be read. An automatic pass then writes nothing: any save would put the older copy back.
  */
-async function storedHoldsAgree(plugin: AIOrganiserPlugin): Promise<boolean> {
+async function storedProtectionAgrees(plugin: AIOrganiserPlugin): Promise<boolean> {
     try {
-        const stored = await plugin.loadData() as { folderHolds?: unknown } | null;
-        const saved = normaliseFolderHolds(stored?.folderHolds);
-        return Object.entries(plugin.settings.folderHolds).every(([key, hold]) => !saved[key] || saved[key].revision === hold.revision);
+        const stored = await plugin.loadData() as { protectedFolders?: unknown; folderHolds?: unknown } | null;
+        return protectionSnapshot(stored) === protectionSnapshot(plugin.settings);
     } catch (e) {
         logger.warn('Protected', 'Could not re-read the stored holds; keeping them', e);
         return false;
@@ -111,7 +117,7 @@ async function evaluateNow(plugin: AIOrganiserPlugin, now: Date): Promise<Releas
     const released: Released[] = [];
     if (!holdsActive(plugin) || isProtectionPaused(plugin.settings)) return released;
     try {
-        if (!await storedHoldsAgree(plugin)) return released;
+        if (!await storedProtectionAgrees(plugin)) return released;
         await stampMissing(plugin, now);
         const held = heldFolders(plugin);
         const projects = held.some((h) => h.hold?.projectId) ? getProjectService(plugin) : null;
