@@ -116,6 +116,11 @@ beforeEach(() => {
 });
 
 describe('linkOne', () => {
+    it('says a recording already linked is already handled, not that Plaud is busy', async () => {
+        await svc.linkOne(REC_A, NOTE);
+        expect(await svc.linkOne(REC_A, NOTE)).toEqual({ ok: false, error: 'plaud-already-handled' });
+    });
+
     it('writes the transcript file, links the note once, and records it', async () => {
         const r = await svc.linkOne(REC_A, NOTE);
         expect(r).toEqual({ ok: true, value: { path: NOTE, sidecar: SIDECAR } });

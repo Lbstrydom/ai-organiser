@@ -90,7 +90,7 @@ interface EndpointSettings {
 	azureRoutingMode?: 'model-based' | 'deployment-based';
 	azureDeployments?: { chat?: string; embeddings?: string };
 	azureGPTModel?: string;
-	azureApiVersionOverride?: { whisper?: string; chat?: string; embeddings?: string };
+	azureApiVersionOverride?: { whisper?: string; chat?: string; embeddings?: string; speech?: string };
 	/** Per-capability deployment SSOT (H1). Read first; legacy fields are the one-release fallback. */
 	azureCapabilities?: Partial<Record<string, { mode?: string; deployment?: string }>>;
 	/** See settings.ts — routes Claude through the OpenAI-compatible gateway host/auth. */
@@ -241,7 +241,7 @@ export function getFoundryTextEmbeddingsEndpoint(settings: EndpointSettings): Fo
 export function getSpeechEndpoint(settings: EndpointSettings): SpeechEndpoint {
 	if (settings.azureRoutingMode === 'deployment-based') {
 		const dep = capabilityDeployment(settings, 'tts') ?? 'tts';
-		const apiVersion = AZURE_API_VERSIONS.speech;  // own surface — not chat's version (H5)
+		const apiVersion = settings.azureApiVersionOverride?.speech || AZURE_API_VERSIONS.speech;  // own surface — not chat's version (H5)
 		return (normalizeEndpointUrl(settings.azureOpenAIEndpoint) + `/openai/deployments/${dep}/audio/speech?api-version=${apiVersion}`) as SpeechEndpoint;
 	}
 	return (normalizeEndpointUrl(settings.azureOpenAIEndpoint) + '/openai/v1/audio/speech') as SpeechEndpoint;

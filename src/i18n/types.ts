@@ -2529,7 +2529,6 @@ export interface Translations {
             modeModular: string;
             modeSingle: string;
             wordBudgetLabel: string;
-            wordBudgetDesc: string;
             postExportLabel: string;
             postExportDesc: string;
             actionKeep: string;
@@ -3700,7 +3699,7 @@ export interface Translations {
         cancelLabel: string;
         proceedAnyway: string;
         // Multi-segment minutes (plan: docs/plans/multi-segment-minutes.md)
-        sections?: {
+        sections: {
             general: string;
             addTopicButton: string;
             topicNamePlaceholder: string;

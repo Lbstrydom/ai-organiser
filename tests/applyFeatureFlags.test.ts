@@ -63,6 +63,22 @@ describe('AIOrganiserPlugin.applyFeatureFlags (FT-5/FT-12)', () => {
         expect((plugin.settingTab as unknown as { render: ReturnType<typeof vi.fn> }).render).toHaveBeenCalled();
     });
 
+    it('keeps the flags and tears down when the save committed but re-initialising failed', async () => {
+        const plugin = makePlugin();
+        plugin.settings.featureFlags = { 'semantic-search': true };
+        vi.spyOn(plugin, 'saveSettings').mockImplementation(async (onCommitted?: () => void) => {
+            onCommitted?.();
+            throw new Error('embedding init failed');
+        });
+        const teardownSpy = vi.spyOn(plugin as never as { teardownFeature: (id: string) => void }, 'teardownFeature')
+            .mockImplementation(() => {});
+
+        await plugin.applyFeatureFlags({ 'semantic-search': false });
+
+        expect(plugin.settings.featureFlags['semantic-search']).toBe(false);
+        expect(teardownSpy).toHaveBeenCalledWith('semantic-search');
+    });
+
     it('a throwing teardown is caught and does not block the flow', async () => {
         const plugin = makePlugin();
         plugin.settings.featureFlags = { newsletter: true };

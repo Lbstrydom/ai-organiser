@@ -1,3 +1,4 @@
+import { MAX_GLOBAL_MEMORY_ITEMS } from '../../services/chat/globalMemoryService';
 import { App, Modal, Notice, setIcon } from 'obsidian';
 import type { GlobalMemoryService } from '../../services/chat/globalMemoryService';
 import type { Translations } from '../../i18n/types';
@@ -60,7 +61,7 @@ export class GlobalMemoryModal extends Modal {
         const doAdd = () => {
             const val = input.value.trim();
             if (!val) return;
-            if (this.items.length >= 50) {
+            if (this.items.length >= MAX_GLOBAL_MEMORY_ITEMS) {
                 new Notice(this.t.globalMemoryFull);
                 return;
             }

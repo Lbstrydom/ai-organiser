@@ -283,6 +283,7 @@ export const GUIDANCE_CODES = [
     'plaud-sidecar-in-inbox',
     'plaud-sidecar-kept-out',
     'plaud-busy',
+    'plaud-already-handled',
     'plaud-check-offline',
     'plaud-check-failed',
     'plaud-process-consent-needed',

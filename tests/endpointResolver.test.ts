@@ -193,6 +193,13 @@ describe('speech (TTS) endpoint, deployment-based', () => {
 	});
 });
 
+describe('speech (TTS) api-version override', () => {
+	it('uses the speech override when set', () => {
+		const url = resolver.getSpeechEndpoint(base({ azureRoutingMode: 'deployment-based', azureApiVersionOverride: { speech: '2099-02-02' } }));
+		expect(url).toBe(`${OAI}/openai/deployments/tts/audio/speech?api-version=2099-02-02`);
+	});
+});
+
 // ── Azure AI Speech builders (azure-audio-adapters plan D10 / R2-M2) ────────
 
 const SPEECH_EP = 'https://my-resource.cognitiveservices.azure.com';

@@ -164,6 +164,11 @@ export function createPlaudVaultPort(plugin: AIOrganiserPlugin): PlaudVaultPort 
             const allowed = assertWritable(plugin.settings, 'delete', path);
             if (!allowed.ok) return err('plaud-folder-protected');
             const f = app.vault.getAbstractFileByPath(path);
+            if (f === null) {
+                // Not indexed is not evidence of gone: ask the disk, and report failure if it is there or cannot be read.
+                const onDisk = await app.vault.adapter.exists(path).catch(() => true);
+                return onDisk ? err('plaud-import-failed') : ok(undefined);
+            }
             if (!(f instanceof TFile)) return ok(undefined);
             try {
                 await app.fileManager.trashFile(f);

@@ -464,7 +464,7 @@ export class PlaudService {
 
         if (signal.aborted) return err('plaud-cancelled');
         const l1 = this.env.ledger.get();
-        if (l1.entries[rec.id] || l1.pending[rec.id]) return err('plaud-busy');
+        if (l1.entries[rec.id] || l1.pending[rec.id]) return err('plaud-already-handled');
         l1.pending[rec.id] = { kind: 'link', phase: 'intent', notePath: path, sidecar: audioPath, sidecarHash: audioHash, binary: true, at: new Date(this.env.now()).toISOString(), ...metaOf(rec) };
         const marked = await this.env.ledger.save(l1);
         if (!marked.ok) return err(marked.error);
@@ -583,7 +583,7 @@ export class PlaudService {
             if (!isPlaudId(rec.id)) return err('plaud-id-invalid');
             if (!this.env.captureReady()) return err('plaud-link-needs-capture');
             const l0 = this.env.ledger.get();
-            if (l0.entries[rec.id] || l0.pending[rec.id]) return err('plaud-busy');
+            if (l0.entries[rec.id] || l0.pending[rec.id]) return err('plaud-already-handled');
 
             const path = normalisePath(notePath);
             if (!/\.md$/i.test(path)) return err('plaud-note-unreadable');
@@ -619,7 +619,7 @@ export class PlaudService {
 
             if (signal.aborted) return err('plaud-cancelled');
             const l1 = this.env.ledger.get();
-            if (l1.entries[rec.id] || l1.pending[rec.id]) return err('plaud-busy');
+            if (l1.entries[rec.id] || l1.pending[rec.id]) return err('plaud-already-handled');
             l1.pending[rec.id] = { kind: 'link', phase: 'intent', notePath: path, sidecar, sidecarHash, at: new Date(this.env.now()).toISOString(), ...metaOf(rec) };
             const marked = await this.env.ledger.save(l1);
             if (!marked.ok) return err(marked.error);

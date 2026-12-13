@@ -26,7 +26,7 @@ export interface AzureConfigExport {
     /** The Claude deployment in effect for the exporter. */
     azureClaudeDeployment?: string;
     azureWhisperDeployment?: string;
-    azureApiVersionOverride?: { whisper?: string; chat?: string; embeddings?: string };
+    azureApiVersionOverride?: { whisper?: string; chat?: string; embeddings?: string; speech?: string };
     azureClaudeViaOpenAIGateway?: boolean;
     azureCapabilities?: unknown;
     azurePerDeploymentRpm?: Record<string, number>;
@@ -148,6 +148,7 @@ export function applyAzureConfigImport(settings: AIOrganiserSettings, raw: unkno
             whisper: isString(o.whisper) ? o.whisper : settings.azureApiVersionOverride?.whisper,
             chat: isString(o.chat) ? o.chat : settings.azureApiVersionOverride?.chat,
             embeddings: isString(o.embeddings) ? o.embeddings : settings.azureApiVersionOverride?.embeddings,
+            speech: isString(o.speech) ? o.speech : settings.azureApiVersionOverride?.speech,
         };
         applied.push('azureApiVersionOverride');
     }

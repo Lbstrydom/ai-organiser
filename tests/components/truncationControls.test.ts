@@ -47,7 +47,7 @@ describe('Truncation Controls - Pure Logic', () => {
             
             expect(options.truncate.label).toBe('Custom');
             expect(options.full.label).toBe('Use Full'); // Default
-            expect(options.truncate.tooltip).toContain('50k'); // Default
+            expect(options.truncate.tooltip).toContain('maximum document size'); // Default
         });
 
         it('should handle undefined translations gracefully', () => {
@@ -92,7 +92,7 @@ describe('Truncation Controls - Pure Logic', () => {
         it('should have tooltips that mention token limits and behavior', () => {
             const options = getTruncationOptions();
             
-            expect(options.truncate.tooltip).toContain('50k');
+            expect(options.truncate.tooltip).toContain('maximum document size');
             expect(options.full.tooltip).toContain('entire document');
             expect(options.skip.tooltip).toContain('Exclude');
         });
