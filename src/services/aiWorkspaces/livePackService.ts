@@ -20,6 +20,7 @@ import type { LiveStatus } from './liveStatus';
 import { stripWorkspaceBlock } from './workspaceBlock';
 import type { PackNotes } from './workspaceService';
 import { emptyWorkspace, normaliseWorkspace, type LiveApproval, type PendingRevocation, type WorkspaceRecord } from './workspaceRecord';
+import { toForwardSlashes } from '../../utils/typeGuards';
 
 export interface LiveEnv {
     settings(): AIOrganiserSettings;
@@ -85,7 +86,6 @@ export interface RefreshOutcome {
 
 export type RevokeCause = 'turn-off' | 'scope-lost' | 'feature-off';
 
-const norm = (p: string): string => p.replace(/\\/g, '/');
 
 export class LivePackService {
     private epoch = 0;
@@ -166,13 +166,13 @@ export class LivePackService {
         if (!notes.ok) return err(notes.error);
         const input = await this.env.packInput(aioId, notes.value);
         const live = notes.value.record.live;
-        const approved = new Set((live?.approvedSources ?? []).map(norm));
+        const approved = new Set((live?.approvedSources ?? []).map(toForwardSlashes));
         const all = [notes.value.project, ...(notes.value.area ? [notes.value.area] : []), ...notes.value.sources];
         const out: CandidateNote[] = [];
         for (const n of all) {
             if (out.some((o) => o.path === n.path)) continue;
             const reason = input.reasonNotShareable(n.path);
-            out.push({ path: n.path, shareable: reason === null, reason, approved: approved.has(norm(n.path)), hash: await packSha256(stripWorkspaceBlock(n.text)) });
+            out.push({ path: n.path, shareable: reason === null, reason, approved: approved.has(toForwardSlashes(n.path)), hash: await packSha256(stripWorkspaceBlock(n.text)) });
         }
         const snapshot: CandidateSnapshot = {
             aioId, revision, generation: live?.generation ?? 0, projectPath: notes.value.project.path, areaPath: notes.value.area?.path ?? null,
@@ -239,9 +239,9 @@ export class LivePackService {
     async previewSelection(review: LiveReview, ticked: readonly string[]): Promise<Result<SelectionPreview>> {
         try {
             // The project note anchors the pack: when it may not be shared there is nothing to review, and saying so beats 'paused'.
-            const project = review.snapshot.notes.find((n) => norm(n.path) === norm(review.snapshot.projectPath));
+            const project = review.snapshot.notes.find((n) => toForwardSlashes(n.path) === toForwardSlashes(review.snapshot.projectPath));
             if (project && !project.shareable) return err('live-project-not-shared');
-            if (!ticked.map(norm).includes(norm(review.snapshot.projectPath))) return err('live-needs-review');
+            if (!ticked.map(toForwardSlashes).includes(toForwardSlashes(review.snapshot.projectPath))) return err('live-needs-review');
             const c = await this.collectCandidates(review.aioId);
             if (!c.ok) return err(c.error);
             const built = await this.build(c.value.input, ticked, review.fileName);
@@ -267,9 +267,9 @@ export class LivePackService {
                 const c = await this.collectCandidates(review.aioId);
                 if (!c.ok) return err(c.error);
                 if (c.value.input.sharePolicyRevision !== review.policy) return err('pack-preview-stale');
-                const ticked = new Set(preview.ticked.map(norm));
+                const ticked = new Set(preview.ticked.map(toForwardSlashes));
                 for (const n of review.snapshot.notes) {
-                    if (!ticked.has(norm(n.path))) continue;
+                    if (!ticked.has(toForwardSlashes(n.path))) continue;
                     const now = c.value.snapshot.notes.find((x) => x.path === n.path);
                     if (!now || !now.shareable || now.hash !== n.hash) return err('pack-preview-stale');
                 }
@@ -277,7 +277,7 @@ export class LivePackService {
                 if (!built.ok) return err(built.error);
                 if (built.value.kind !== 'pack' || built.value.digest !== preview.digest) return err('pack-preview-stale');
                 const approval: LiveApproval = {
-                    approvedSources: [c.value.snapshot.projectPath, ...preview.ticked.filter((p) => norm(p) !== norm(c.value.snapshot.projectPath))],
+                    approvedSources: [c.value.snapshot.projectPath, ...preview.ticked.filter((p) => toForwardSlashes(p) !== toForwardSlashes(c.value.snapshot.projectPath))],
                     approvedPolicy: review.policy,
                     approvedAt: this.env.now().toISOString(),
                     deviceId: this.env.deviceId(),
@@ -356,7 +356,7 @@ export class LivePackService {
         this.deliver(snapshot);
         // The share policy changed since the approval: stop, and withdraw if an approved note may no longer be shared.
         if (c.value.input.sharePolicyRevision !== live.approvedPolicy) {
-            const lost = snapshot.notes.some((n) => n.approved && !n.shareable) || live.approvedSources.some((p) => !snapshot.notes.some((n) => norm(n.path) === norm(p)) && c.value.input.reasonNotShareable(p) !== null);
+            const lost = snapshot.notes.some((n) => n.approved && !n.shareable) || live.approvedSources.some((p) => !snapshot.notes.some((n) => toForwardSlashes(n.path) === toForwardSlashes(p)) && c.value.input.reasonNotShareable(p) !== null);
             if (lost) { const r = await this.revokeNow(aioId, 'scope-lost'); return r.ok ? ok({ kind: 'revoked', snapshot }) : err(r.error); }
             await this.setStatus(aioId, { state: 'needs-review', held: snapshot.notes.filter((n) => n.shareable && !n.approved).map((n) => n.path) });
             return ok({ kind: 'needs-review', snapshot });

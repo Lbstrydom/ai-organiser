@@ -6,13 +6,6 @@ import { claudeSupportsAdaptiveThinking, claudeAlwaysThinkingParams, resolveRequ
 import { parseAnthropicSseLine } from './anthropicStream';
 import { buildClaudeCachedPrompt } from './claudePromptCache';
 
-/** Thin export so existing call sites don't change — capability logic lives in
- *  modelCapabilities.ts, pattern-matched on family+version so new releases pick
- *  up the capability without code edits. */
-export function supportsAdaptiveThinking(modelName: string | undefined): boolean {
-    return claudeSupportsAdaptiveThinking(modelName);
-}
-
 /**
  * Azure AI Foundry Claude adapter.
  *
@@ -65,7 +58,7 @@ export class AzureClaudeAdapter extends BaseAdapter {
 
     /** Whether adaptive thinking is active for this adapter instance */
     private get useAdaptiveThinking(): boolean {
-        return supportsAdaptiveThinking(this.capabilityModel) && this.config.thinkingMode === 'adaptive';
+        return claudeSupportsAdaptiveThinking(this.capabilityModel) && this.config.thinkingMode === 'adaptive';
     }
 
     /**

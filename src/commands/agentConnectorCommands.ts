@@ -13,22 +13,12 @@ import { collectRecords, projectionScope, scopedFiles, scopeConfigFromSettings }
 import { buildChatExport, CHAT_EXPORT_INSTRUCTIONS } from '../services/agentConnectors/chatExport';
 import { connectorFolderPath, exportChatProject, exportRevision } from '../services/agentConnectors/connectorRuntime';
 import { AgentConnectorsModal } from '../ui/modals/AgentConnectorsModal';
-import { ConfirmationModal } from '../ui/modals/ConfirmationModal';
+import { confirmWithModal } from '../ui/modals/ConfirmationModal';
 import { logger } from '../utils/logger';
 import { plural } from '../utils/plural';
 
 export function openAgentConnectors(plugin: AIOrganiserPlugin): void {
     new AgentConnectorsModal(plugin.app, plugin, () => exportWithConfirmation(plugin)).open();
-}
-
-function confirm(plugin: AIOrganiserPlugin, title: string, body: string): Promise<boolean> {
-    return new Promise<boolean>((resolve) => {
-        let answered = false;
-        const modal = new ConfirmationModal(plugin.app, title, body, () => { answered = true; resolve(true); }, plugin);
-        const close = modal.onClose.bind(modal);
-        modal.onClose = () => { close(); if (!answered) resolve(false); };
-        modal.open();
-    });
 }
 
 const filesText = (plugin: AIOrganiserPlugin, count: number): string => (count === 1 ? plugin.t.agentConnectors.fileSingular : plugin.t.agentConnectors.filePlural.replace('{count}', String(count)));
@@ -56,7 +46,7 @@ export async function exportWithConfirmation(plugin: AIOrganiserPlugin): Promise
     try {
         const preview = await previewExport(plugin);
         if (!preview.ok) return err(preview.error);
-        const agreed = await confirm(plugin, t.chatConfirmTitle, plural(t.chatConfirmBody, preview.value.notes, 'notes'));
+        const agreed = await confirmWithModal(plugin, t.chatConfirmTitle, plural(t.chatConfirmBody, preview.value.notes, 'notes'));
         if (!agreed) return ok(null);
         const res = await exportChatProject(plugin, { expectedRevision: preview.value.revision });
         if (!res.ok) return err(res.error);

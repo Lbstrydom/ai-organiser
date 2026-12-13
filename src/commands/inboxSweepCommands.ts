@@ -40,7 +40,7 @@ import { LIST_CONFIG_CAPABILITY } from '../services/googleScript/tasksModuleV3';
 import { normaliseTasksLists, type TasksListConfig } from '../services/inboxSweep/tasksRouting';
 import { classifyTasksScript, fetchTaskLists, pingTasksScript, type TaskList } from '../services/inboxSweep/tasksExportService';
 import { GuidedSetupModal } from '../ui/modals/GuidedSetupModal';
-import { ConfirmationModal } from '../ui/modals/ConfirmationModal';
+import { confirmWithModal } from '../ui/modals/ConfirmationModal';
 import { InboxSweepReviewModal, type QuickTask } from '../ui/modals/InboxSweepReviewModal';
 import { draftFromSettings, draftPolicy, exclusionCount, lines, propertyLines, renderInboxFolders, renderKeepOut, validateKeepOut, type ScopeDraft } from '../ui/setup/inboxScopeSteps';
 import { refreshProcessViews } from '../ui/views/processRefresh';
@@ -127,16 +127,6 @@ const sendGuidanceNotice = (plugin: AIOrganiserPlugin, code: string, ms = 9000):
 
 let privacyNoticeShown = false;
 
-function confirm(plugin: AIOrganiserPlugin, title: string, body: string): Promise<boolean> {
-    return new Promise<boolean>((resolve) => {
-        let answered = false;
-        const modal = new ConfirmationModal(plugin.app, title, body, () => { answered = true; resolve(true); }, plugin);
-        const close = modal.onClose.bind(modal);
-        modal.onClose = () => { close(); if (!answered) resolve(false); };
-        modal.open();
-    });
-}
-
 /** A Notice with a Cancel button; hide it when the work ends. */
 function cancellableNotice(text: string, label: string, onCancel: () => void): Notice {
     const notice = new Notice('', 0);
@@ -178,7 +168,7 @@ export async function runInboxSweep(plugin: AIOrganiserPlugin): Promise<void> {
             plural(t.confirmBody, estimate.notes, 'notes').replace('{chars}', estimate.chars.toLocaleString()),
             cloud && !privacyNoticeShown ? t.privacyNotice : '',
         ].filter(Boolean).join('\n\n');
-        if (!(await confirm(plugin, t.confirmTitle, body))) return;
+        if (!(await confirmWithModal(plugin, t.confirmTitle, body))) return;
         if (cloud) privacyNoticeShown = true;
 
         const working = cancellableNotice(t.working, plugin.t.modals.cancel, () => ctl.abort());

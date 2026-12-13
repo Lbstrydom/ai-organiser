@@ -7,7 +7,6 @@ import { openSettingsSection } from '../utils/noticeUtils';
 import { actionName } from '../core/actionRegistry';
 import { Notice, TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
-import { describeError, formatGuidance } from '../core/friendlyErrors';
 import { getProjectService } from '../services/projects/projectService';
 import type { ProjectRef } from '../services/projects/projectIndex';
 import { handbackActive, prepareHandback } from '../services/aiWorkspaces/handbackService';
@@ -19,15 +18,12 @@ import { SharePreviewModal } from '../ui/modals/SharePreviewModal';
 import { openLiveReview, outcomeMessage } from '../ui/modals/LivePackReviewModal';
 import { ProjectPickerModal } from '../ui/components/ProjectPicker';
 import { logger } from '../utils/logger';
-
-const guidance = (plugin: AIOrganiserPlugin, code: string): void => {
-    new Notice(formatGuidance(describeError(plugin.t, code)), 9000);
-};
+import { showGuidance } from '../ui/utils/guidanceNotice';
 
 /** The active note if it is an adopted project, else a picker. */
 function chooseProject(plugin: AIOrganiserPlugin, then: (project: ProjectRef) => void): void {
     const service = getProjectService(plugin);
-    if (!service) { guidance(plugin, 'unknown'); return; }
+    if (!service) { showGuidance(plugin, 'unknown'); return; }
     const index = service.index();
     const active = plugin.app.workspace.getActiveFile();
     const here = active ? index.projects.find((p) => p.notePath === active.path && !index.duplicates.has(p.aioId)) : undefined;
@@ -43,23 +39,23 @@ function chooseProject(plugin: AIOrganiserPlugin, then: (project: ProjectRef) =>
 
 async function share(plugin: AIOrganiserPlugin, project: ProjectRef, mode: 'pack' | 'copy'): Promise<void> {
     const prepared = await preparePack(plugin, project.aioId);
-    if (!prepared.ok) { guidance(plugin, prepared.error); return; }
+    if (!prepared.ok) { showGuidance(plugin, prepared.error); return; }
     new SharePreviewModal(plugin.app, plugin, prepared.value, mode, () => {
         void (async () => {
             try {
                 if (mode === 'pack') {
                     const res = await confirmPack(plugin, prepared.value);
                     if (res.ok) new Notice(plugin.t.aiWorkspaces.packCreatedNotice.replace('{path}', res.value.path), 8000);
-                    else guidance(plugin, res.error);
+                    else showGuidance(plugin, res.error);
                 } else {
                     const res = await confirmInstructions(plugin, prepared.value);
-                    if (!res.ok) { guidance(plugin, res.error); return; }
+                    if (!res.ok) { showGuidance(plugin, res.error); return; }
                     await navigator.clipboard.writeText(res.value);
                     new Notice(plugin.t.aiWorkspaces.instructionsCopiedNotice, 6000);
                 }
             } catch (e) {
                 logger.error('AiWorkspaces', 'Sharing failed', e);
-                guidance(plugin, 'unknown');
+                showGuidance(plugin, 'unknown');
             }
         })();
     }).open();
@@ -68,22 +64,22 @@ async function share(plugin: AIOrganiserPlugin, project: ProjectRef, mode: 'pack
 /** Refresh now; a paused live pack opens its review instead (the person decides what may be shared). */
 async function refreshLive(plugin: AIOrganiserPlugin, project: ProjectRef): Promise<void> {
     const service = plugin.livePacks?.service;
-    if (!service) { guidance(plugin, 'live-desktop-only'); return; }
+    if (!service) { showGuidance(plugin, 'live-desktop-only'); return; }
     try {
         const res = await service.refresh(project.aioId, { force: true });
-        if (!res.ok) { guidance(plugin, res.error); return; }
+        if (!res.ok) { showGuidance(plugin, res.error); return; }
         if (res.value.kind === 'needs-review') { await openLiveReview(plugin, project.aioId); return; }
         new Notice(outcomeMessage(plugin, res.value), 6000);
     } catch (e) {
         logger.error('AiWorkspaces', 'Live pack refresh failed', e);
-        guidance(plugin, 'unknown');
+        showGuidance(plugin, 'unknown');
     }
 }
 
 /** Read a note as a hand-back and open its review. Used by the command and by the Process view. */
 export async function openHandbackReview(plugin: AIOrganiserPlugin, file: TFile): Promise<void> {
     const prepared = await prepareHandback(plugin, file);
-    if (!prepared.ok) { guidance(plugin, prepared.error); return; }
+    if (!prepared.ok) { showGuidance(plugin, prepared.error); return; }
     if (prepared.value.parse.status === 'malformed' && prepared.value.parse.reasons.includes('no-section')) { new Notice(plugin.t.handback.noHandoffHere, 6000); return; }
     new HandbackReviewModal(plugin.app, plugin, prepared.value, (notes, contexts, projectId) => review(plugin, notes, contexts, projectId)).open();
 }

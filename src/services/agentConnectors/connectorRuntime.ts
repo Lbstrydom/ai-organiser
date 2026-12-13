@@ -16,6 +16,7 @@ import type { ProjectionScope } from '../agentIndex/agentIndexProjection';
 import { logger } from '../../utils/logger';
 import { buildChatExport, CHAT_EXPORT_INSTRUCTIONS, CHAT_EXPORT_NAME_PATTERN, isOwnExport } from './chatExport';
 import { validateVaultPath } from './connectorGuides';
+import { ensureFolderTree } from '../../utils/ensureFolderTree';
 
 /** The vault's folder on disk. Desktop only: other adapters have no such path. */
 export function vaultBasePath(plugin: AIOrganiserPlugin): Result<string> {
@@ -36,14 +37,6 @@ export function connectorFolderPath(raw: string, protectedFolders: ProtectedSour
     if (dir === '' || dir.split('/').some((s) => s.startsWith('.'))) return err('connector-folder-invalid');
     if (!assertWritable(protectedFolders, 'create', `${dir}/x`).ok) return err('protected-path');
     return ok(dir);
-}
-
-async function ensureFolder(plugin: AIOrganiserPlugin, dir: string): Promise<void> {
-    let current = '';
-    for (const part of dir.split('/')) {
-        current = current ? `${current}/${part}` : part;
-        if (!plugin.app.vault.getAbstractFileByPath(current)) await plugin.app.vault.createFolder(current);
-    }
 }
 
 /** The scope and folder a confirmation applies to. Captured when the confirmation is shown, compared before writing. */
@@ -123,7 +116,7 @@ export async function exportChatProject(plugin: AIOrganiserPlugin, options: { ex
             if (!(await unchanged())) return err('baseline-changed');
             if (!assertWritable(plugin.settings.protectedFolders, 'create', target.path).ok) return err('protected-path');
             if (target.existing === null) {
-                await ensureFolder(plugin, folder.value);
+                await ensureFolderTree(plugin, folder.value);
                 // Everything that authorised this export (the scope, the sharing allow-list, the folder, the feature) is checked again after the wait.
                 if (!(await unchanged())) return err('baseline-changed');
                 if (!assertWritable(plugin.settings.protectedFolders, 'create', target.path).ok) return err('protected-path');

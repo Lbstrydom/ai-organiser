@@ -28,6 +28,7 @@ const TRACKER = 'http://127.0.0.1:59999/should-never-be-fetched.png';
 
 /** Faithful inline copy of buildForeignObjectSvg (the part under test is the
  *  browser's handling of it, not the string builder — which is unit-tested). */
+// @duplicate-justification: target=src/services/chat/slideThumbnailProvider.ts:buildForeignObjectSvg reason=the Playwright spec mirrors the builder inline on purpose: the provider module imports Obsidian, which does not load in the browser test
 function buildForeignObjectSvg(styles: string, slideXhtml: string): string {
     const scale = THUMB_W / SLIDE_W;
     const safeStyles = styles.replaceAll(']]>', ']]]]><![CDATA[>');

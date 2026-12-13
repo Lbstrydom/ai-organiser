@@ -1,3 +1,4 @@
+import { isNonEmptyString, isRecord } from '../../utils/typeGuards';
 /**
  * The import record of the Claude importer: what was observed in the source folder and what was copied into the vault.
  * Pure: types, an empty record and a strict decoder. Stored under the data-only key `claude-import-ledger`.
@@ -75,26 +76,24 @@ export const emptyLedger = (): ImportLedger => ({ v: 1, pending: {}, imported: {
 export type DecodedLedger = { status: 'ok'; ledger: ImportLedger } | { status: 'corrupt'; reason: string };
 
 const SHA = /^[0-9a-f]{64}$/;
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const isStr = (v: unknown): v is string => typeof v === 'string' && v !== '';
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0;
 const optNum = (v: unknown): boolean => v === undefined || isNum(v);
 /** A file time: any finite number (a time before 1970 is negative) */
 const isTime = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
 function pending(v: unknown): PendingEntry | null {
-    if (!isObj(v) || !isStr(v.name) || !isStr(v.path) || !isStr(v.at)) return null;
+    if (!isRecord(v) || !isNonEmptyString(v.name) || !isNonEmptyString(v.path) || !isNonEmptyString(v.at)) return null;
     if (v.ambiguous !== undefined && typeof v.ambiguous !== 'boolean') return null;
     return { name: v.name, path: v.path, at: v.at, ...(v.ambiguous === true ? { ambiguous: true } : {}) };
 }
 
 function imported(v: unknown): ImportedEntry | null {
-    if (!isObj(v) || !isStr(v.name) || !isStr(v.path) || !isStr(v.at) || typeof v.verified !== 'boolean') return null;
+    if (!isRecord(v) || !isNonEmptyString(v.name) || !isNonEmptyString(v.path) || !isNonEmptyString(v.at) || typeof v.verified !== 'boolean') return null;
     return { name: v.name, path: v.path, at: v.at, verified: v.verified };
 }
 
 function seen(v: unknown): SeenEntry | null {
-    if (!isObj(v) || !isStr(v.fid) || !isNum(v.size) || !isTime(v.mtimeMs) || !isNum(v.at)) return null;
+    if (!isRecord(v) || !isNonEmptyString(v.fid) || !isNum(v.size) || !isTime(v.mtimeMs) || !isNum(v.at)) return null;
     if (v.hash !== undefined && !(typeof v.hash === 'string' && SHA.test(v.hash))) return null;
     if (!optNum(v.hashedAt) || !optNum(v.attemptedAt)) return null;
     return {
@@ -106,13 +105,13 @@ function seen(v: unknown): SeenEntry | null {
 }
 
 function refused(v: unknown): RefusedEntry | null {
-    if (!isObj(v) || !isStr(v.fid) || !isNum(v.size) || !isTime(v.mtimeMs) || !isNum(v.maxKB)) return null;
+    if (!isRecord(v) || !isNonEmptyString(v.fid) || !isNum(v.size) || !isTime(v.mtimeMs) || !isNum(v.maxKB)) return null;
     if (typeof v.reason !== 'string' || !(REFUSAL_REASONS as readonly string[]).includes(v.reason)) return null;
     return { fid: v.fid, size: v.size, mtimeMs: v.mtimeMs, reason: v.reason as RefusalReason, maxKB: v.maxKB };
 }
 
 function map<T>(raw: unknown, entry: (v: unknown) => T | null, keyOk: (k: string) => boolean): Record<string, T> | null {
-    if (!isObj(raw)) return null;
+    if (!isRecord(raw)) return null;
     const out: Record<string, T> = {};
     for (const [k, v] of Object.entries(raw)) {
         const e = entry(v);
@@ -129,7 +128,7 @@ function map<T>(raw: unknown, entry: (v: unknown) => T | null, keyOk: (k: string
 export function decodeLedger(raw: unknown): DecodedLedger {
     if (raw === undefined) return { status: 'ok', ledger: emptyLedger() };
     if (raw === null) return { status: 'corrupt', reason: 'the record is empty' };
-    if (!isObj(raw)) return { status: 'corrupt', reason: 'not an object' };
+    if (!isRecord(raw)) return { status: 'corrupt', reason: 'not an object' };
     if (raw.v !== 1) return { status: 'corrupt', reason: 'unknown version' };
     const isSha = (k: string): boolean => SHA.test(k);
     const any = (k: string): boolean => k !== '';

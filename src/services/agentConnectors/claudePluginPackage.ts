@@ -10,6 +10,7 @@ import vaultHandbackSkill from '../../../docs/skills/vault-handback/SKILL.md';
 import weeklyReviewSkill from '../../../docs/skills/weekly-review/SKILL.md';
 import { CONNECTOR_SERVER_SOURCE } from './connectorServerSource';
 import { CONNECTOR_ENTRY_NAME, validateVaultPath } from './connectorGuides';
+import { utf8Bytes } from '../../utils/typeGuards';
 
 export const CLAUDE_PLUGIN_FILE = 'ai-organiser-claude-plugin.zip';
 /** Written into the ZIP's end record so a later save replaces only a package that is ours. */
@@ -22,7 +23,6 @@ export interface ClaudePluginInput {
     vaultPath: string;
 }
 
-const utf8 = (s: string): Uint8Array => new TextEncoder().encode(s);
 const json = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
 const lf = (text: string): string => text.replace(/\r\n/g, '\n');
 
@@ -39,20 +39,20 @@ export function buildClaudePluginPackage(input: ClaudePluginInput): Result<Uint8
     const entries: ZipEntry[] = [
         {
             name: '.claude-plugin/plugin.json',
-            data: utf8(json({
+            data: utf8Bytes(json({
                 name: CLAUDE_PLUGIN_NAME,
                 version: input.pluginVersion,
                 description: 'Connects Claude to your Obsidian vault through AI Organiser: reads only the notes you chose, and hands work back for your review.',
                 author: { name: 'AI Organiser' },
             })),
         },
-        ...PLUGIN_SKILLS.map(([name, text]): ZipEntry => ({ name: `skills/${name}/SKILL.md`, data: utf8(lf(text)) })),
+        ...PLUGIN_SKILLS.map(([name, text]): ZipEntry => ({ name: `skills/${name}/SKILL.md`, data: utf8Bytes(lf(text)) })),
         {
             name: '.mcp.json',
-            data: utf8(json({ mcpServers: { [CONNECTOR_ENTRY_NAME]: { command: 'node', args: ['${CLAUDE_PLUGIN_ROOT}/server/index.cjs', vault.value] } } })),
+            data: utf8Bytes(json({ mcpServers: { [CONNECTOR_ENTRY_NAME]: { command: 'node', args: ['${CLAUDE_PLUGIN_ROOT}/server/index.cjs', vault.value] } } })),
         },
-        { name: 'server/package.json', data: utf8('{"type":"commonjs"}\n') },
-        { name: 'server/index.cjs', data: utf8(CONNECTOR_SERVER_SOURCE) },
+        { name: 'server/package.json', data: utf8Bytes('{"type":"commonjs"}\n') },
+        { name: 'server/index.cjs', data: utf8Bytes(CONNECTOR_SERVER_SOURCE) },
     ];
     return ok(buildZip(entries, CLAUDE_PLUGIN_COMMENT));
 }

@@ -15,6 +15,7 @@ import { launchOrAttach, ensureVaultOpen, waitForPluginReady, runCommand } from 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const OUT = join(__dirname, 'sessions', 'pres-websearch-throttle');
 mkdirSync(OUT, { recursive: true });
+// @duplicate-justification: target=scripts/persona-harness/azure-ui-flows.mjs:shot reason=one-line path join bound to each standalone harness script's own output folder
 const shot = (n) => join(OUT, `${n}.png`);
 
 const WEB_QUERY = 'latest 2024-2025 global coffee production volumes, top producing countries, and arabica price trends';
