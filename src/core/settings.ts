@@ -425,6 +425,10 @@ export interface AIOrganiserSettings {
     /** Folders the plugin never modifies, renames, trashes or creates inside. Empty = no protection
      *  (byte-identical behaviour). Vault-relative paths chosen by the user; see core/protectedPaths.ts. */
     protectedFolders: string[];
+    /** True when a stored protected list could not be read at all: automatic and bulk clean-up pauses until the user reconciles it. */
+    protectedListUnreadable: boolean;
+    /** The stored protected list as it was, when some of it could not be read (null otherwise). Kept for recovery. */
+    protectedListRejected: unknown;
     /** Show a small shield next to protected folders in the file explorer. A read-only indicator of the
      *  user's own protection, so it defaults to on; inert (no observer, no DOM edits) when the list is empty. */
     showProtectedFolderShield: boolean;
@@ -1164,6 +1168,8 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
 
     // Protected folders — empty list = feature unused, behaviour byte-identical
     protectedFolders: [],
+    protectedListUnreadable: false,
+    protectedListRejected: null,
     showProtectedFolderShield: true,
 
     // Onboarding — no setup finished yet
@@ -2159,9 +2165,19 @@ export function migrateProtectedAndAttachmentSettings(old: Record<string, unknow
     const folders = typeof old.protectedFolders === 'string' && old.protectedFolders.trim() !== ''
         ? [old.protectedFolders]
         : old.protectedFolders;
-    old.protectedFolders = Array.isArray(folders)
+    const readable = Array.isArray(folders)
         ? folders.filter((f): f is string => typeof f === 'string' && f.trim() !== '')
         : [];
+    // Damaged means something was stored that is not a folder name; blank entries and an empty value are not damage.
+    const stored = old.protectedFolders;
+    const damaged = Array.isArray(folders)
+        ? folders.some((f) => typeof f !== 'string')
+        : stored !== undefined && stored !== null && !(typeof stored === 'string' && stored.trim() === '');
+    if (damaged) old.protectedListRejected = stored;
+    else if (old.protectedListRejected === undefined) old.protectedListRejected = null;
+    // Sticky: by the next load the list reads as [], so only the user's own reconciliation clears it.
+    old.protectedListUnreadable = old.protectedListUnreadable === true || (damaged && readable.length === 0);
+    old.protectedFolders = readable;
 
     const done = old.featureSetupCompletedAt;
     const cleaned: Record<string, string> = {};

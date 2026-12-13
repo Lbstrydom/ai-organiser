@@ -14,7 +14,7 @@
 import { App, Modal, TFile, setIcon, Notice, type EventRef } from 'obsidian';
 import type { Translations } from '../../i18n/types';
 import type AIOrganiserPlugin from '../../main';
-import { assertWritable, isProtectedPath } from '../../core/protectedPaths';
+import { assertWritable, isProtectedPath, isProtectionPaused, PROTECTION_UNREADABLE_ERROR } from '../../core/protectedPaths';
 import { openOffloadForFile } from '../../commands/offloadCommands';
 import { isOffloadAvailable } from '../../services/offload/offloadRuntime';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
@@ -1384,6 +1384,10 @@ export class EmbedScanResultsModal extends Modal {
                 }
                 first = false;
                 try {
+                    if (isProtectionPaused(this.ctx?.plugin.settings)) {
+                        new Notice(formatGuidance(describeError(this.t, PROTECTION_UNREADABLE_ERROR)), 8000);
+                        break;
+                    }
                     if (!assertWritable(this.ctx?.plugin.settings, 'delete', file.path).ok) {
                         new Notice(formatGuidance(describeError(this.t, 'protected-path')), 6000);
                         continue;

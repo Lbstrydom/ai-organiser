@@ -5,7 +5,7 @@
  */
 import { TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
-import { assertWritable, normalisePath } from '../../core/protectedPaths';
+import { assertWritable, normalisePath, isProtectionPaused, PROTECTION_UNREADABLE_ERROR } from '../../core/protectedPaths';
 import { Result, ok, err } from '../../core/result';
 import { logger } from '../../utils/logger';
 import type { PreparedPack } from './contextPack';
@@ -63,6 +63,7 @@ export function writePack(plugin: AIOrganiserPlugin, aioId: string, prepared: Pr
 
 async function writeOne(plugin: AIOrganiserPlugin, aioId: string, prepared: PreparedPack, now: Date): Promise<Result<PackEntry>> {
     try {
+        if (isProtectionPaused(plugin.settings)) return err(PROTECTION_UNREADABLE_ERROR);
         const root = packFolderPath(plugin.settings.aiWorkspacePackFolder, plugin.settings.protectedFolders);
         if (!root.ok) return err(root.error);
         // The project id is one path segment (a UUID); nothing else is ever appended to the pack folder.

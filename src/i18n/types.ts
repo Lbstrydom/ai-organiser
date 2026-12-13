@@ -4081,6 +4081,10 @@ export interface Translations {
     };
     guidance: { unknown: GuidanceEntry } & Record<GuidanceCode, GuidanceEntry>;
     protectedFolders: {
+        chooseAgain: string;
+        resumeUnprotected: string;
+        resumeConfirm: string;
+        partlyUnreadable: string;
         sectionTitle: string;
         statusName: string;
         description: string;

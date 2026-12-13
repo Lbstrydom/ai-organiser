@@ -9,7 +9,7 @@
  */
 import type { DataAdapter } from 'obsidian';
 import { Result, ok, err } from '../../core/result';
-import { assertWritable, normalisePath, resolveProtectedFolders } from '../../core/protectedPaths';
+import { assertWritable, normalisePath, resolveProtectedFolders, isProtectionPaused } from '../../core/protectedPaths';
 import type { AIOrganiserSettings } from '../../core/settings';
 import { isFeatureEnabled } from '../featureService';
 import { sha256Hex } from '../attachmentDuplicateService';
@@ -55,7 +55,7 @@ export interface ScopeDocument {
 }
 
 type ScopeSettings = Pick<AIOrganiserSettings,
-    'featureFlags' | 'protectedFolders' | 'agentIndexOutputPath' | 'aiShareFolders' | 'aiShareRequireOptIn' | 'aiWorkspacePackFolder' | 'agentIndexIncludeFolders' | 'agentIndexExcludeFolders'
+    'featureFlags' | 'protectedFolders' | 'protectedListUnreadable' | 'agentIndexOutputPath' | 'aiShareFolders' | 'aiShareRequireOptIn' | 'aiWorkspacePackFolder' | 'agentIndexIncludeFolders' | 'agentIndexExcludeFolders'
     | 'agentIndexIncludeAliases' | 'agentIndexIncludeHeadings' | 'agentIndexFrontmatterKeys' | 'agentIndexExportUnresolvedLinks'
     | 'agentConnectorWriteBack' | 'agentConnectorWriteBackConfirm' | 'agentConnectorConfirmPacks' | 'claudeImportSourceFolder' | 'claudeImportMaxKB'>;
 
@@ -94,7 +94,8 @@ export function writeBackPolicy(settings: ScopeSettings): ScopeDocument['writeBa
 
 /** The document for the current settings. When the connector is not effectively on it is the tombstone. */
 export async function buildScopeDocument(settings: ScopeSettings, now: string): Promise<Result<ScopeDocument>> {
-    const enabled = isFeatureEnabled(settings as never, 'agent-connectors');
+    // An unreadable protected list means the connector cannot keep protected notes out: publish the tombstone.
+    const enabled = isFeatureEnabled(settings as never, 'agent-connectors') && !isProtectionPaused(settings);
     let body: Omit<ScopeDocument, 'revision' | 'generatedAt'>;
     if (!enabled) {
         body = { generator: CONNECTOR_SCOPE_GENERATOR, version: 1, disabled: true, includeFolders: [], excludeFolders: [], protectedFolders: [], indexPath: '' };

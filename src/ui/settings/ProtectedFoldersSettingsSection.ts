@@ -1,11 +1,13 @@
 import { Notice, Setting } from 'obsidian';
+import { ConfirmationModal } from '../modals/ConfirmationModal';
+import { isProtectionPaused, PROTECTION_UNREADABLE_ERROR } from '../../core/protectedPaths';
 import type AIOrganiserPlugin from '../../main';
 import type { AIOrganiserSettingTab } from './AIOrganiserSettingTab';
 import { BaseSettingSection } from './BaseSettingSection';
 import { evaluateSetup, toFolderSet } from '../../core/setupState';
 import { renderSetupStatusRow } from '../setup/SetupStatusRow';
 import { FolderListEditor } from '../setup/FolderListEditor';
-import { openProtectedFoldersSetup, applyProtectedFolders, refreshProtectedFolderBadge } from '../../commands/protectedFolderCommands';
+import { openProtectedFoldersSetup, applyProtectedFolders, refreshProtectedFolderBadge, reconcileProtection } from '../../commands/protectedFolderCommands';
 import { TFolder } from 'obsidian';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { logger } from '../../utils/logger';
@@ -38,6 +40,8 @@ export class ProtectedFoldersSettingsSection extends BaseSettingSection {
         });
         this.containerEl.createEl('p', { text: t.protectedFolders.description, cls: 'setting-item-description' });
 
+        if (isProtectionPaused(this.plugin.settings)) this.renderUnreadable();
+
         const editor = new FolderListEditor({
             app: this.plugin.app,
             container: this.containerEl,
@@ -56,6 +60,27 @@ export class ProtectedFoldersSettingsSection extends BaseSettingSection {
         editor.render();
 
         this.renderShieldToggle();
+    }
+
+    /** The stored list could not be read: say so and offer the two ways out. */
+    private renderUnreadable(): void {
+        const t = this.plugin.t;
+        const warning = this.containerEl.createDiv({ cls: 'ai-organiser-protection-warning' });
+        warning.setAttribute('role', 'alert');
+        warning.createEl('p', { text: formatGuidance(describeError(t, PROTECTION_UNREADABLE_ERROR)) });
+        new Setting(warning)
+            .addButton((b) => b.setButtonText(t.protectedFolders.chooseAgain).setCta().onClick(() => {
+                openProtectedFoldersSetup(this.plugin, () => this.settingTab.display());
+            }))
+            .addButton((b) => b.setButtonText(t.protectedFolders.resumeUnprotected).onClick(() => {
+                new ConfirmationModal(this.plugin.app, t.protectedFolders.resumeUnprotected, t.protectedFolders.resumeConfirm, () => {
+                    void (async () => {
+                        const res = await reconcileProtection(this.plugin, []);
+                        if (!res.ok) new Notice(res.error, 8000);
+                        this.settingTab.display();
+                    })();
+                }, this.plugin).open();
+            }));
     }
 
     private renderShieldToggle(): void {

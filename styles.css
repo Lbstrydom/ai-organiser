@@ -10847,3 +10847,10 @@
 .ai-organiser-plaud-setup-step { margin-bottom: var(--size-4-3); }
 .ai-organiser-plaud-setup-step h4 { margin: 0 0 var(--size-4-1); }
 .ai-organiser-plaud-setup-output { max-height: 12em; overflow: auto; white-space: pre-wrap; font-size: var(--font-smaller); }
+
+.ai-organiser-protection-warning {
+    border: 1px solid var(--text-warning);
+    border-radius: var(--radius-m);
+    padding: var(--size-4-3);
+    margin-bottom: var(--size-4-3);
+}

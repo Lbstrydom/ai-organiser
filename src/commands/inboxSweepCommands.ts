@@ -16,7 +16,7 @@ import type AIOrganiserPlugin from '../main';
 import { Result, ok, err } from '../core/result';
 import { describeError, formatGuidance } from '../core/friendlyErrors';
 import { PLUGIN_SECRET_IDS } from '../core/secretIds';
-import { normalisePath, isInsideOrEqual } from '../core/protectedPaths';
+import { normalisePath, isInsideOrEqual, isProtectionPaused, PROTECTION_UNREADABLE_ERROR } from '../core/protectedPaths';
 import { isFeatureEnabled } from '../services/featureService';
 import { pluginContext, summarizeText } from '../services/llmFacade';
 import { validateScriptUrl } from '../services/appsScriptClient';
@@ -104,6 +104,7 @@ function previewSweep(plugin: AIOrganiserPlugin, draft: ScopeDraft & { report: s
 /** A stable code for the first thing missing, or null when a sweep may start. Fails closed. */
 export function sweepBlocker(plugin: AIOrganiserPlugin): string | null {
     const s = plugin.settings;
+    if (isProtectionPaused(s)) return PROTECTION_UNREADABLE_ERROR;
     if (s.sweepInboxFolders.length === 0) return 'sweep-no-folders';
     const anyExclusion = s.sweepExcludedFolders.length + s.sweepExcludedTags.length + s.sweepExcludedProperties.length + s.sweepExcludedTerms.length > 0;
     if (!anyExclusion && !s.sweepNothingToExclude) return 'sweep-keepout-required';

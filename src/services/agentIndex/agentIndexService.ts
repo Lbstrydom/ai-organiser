@@ -15,7 +15,7 @@ import * as yaml from 'js-yaml';
 import type { App, DataAdapter, TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { Result, ok, err } from '../../core/result';
-import { assertWritable, isInsideOrEqual, normalisePath, resolveProtectedFolders } from '../../core/protectedPaths';
+import { assertWritable, isInsideOrEqual, normalisePath, resolveProtectedFolders, isProtectionPaused, PROTECTION_UNREADABLE_ERROR } from '../../core/protectedPaths';
 import { logger } from '../../utils/logger';
 import { nonBodyLines } from '../../utils/markdownRegions';
 import { sha256Hex } from '../attachmentDuplicateService';
@@ -333,6 +333,8 @@ export function buildAgentIndex(plugin: AIOrganiserPlugin, options: { signal?: A
     return serialised(async () => {
         try {
             if (options.signal?.aborted) return err('cancelled');
+            // Protected notes are kept out of the index; with an unreadable list nothing can be kept out.
+            if (isProtectionPaused(plugin.settings)) return err(PROTECTION_UNREADABLE_ERROR);
             const app = plugin.app;
             const snapshot = () => {
                 const s = plugin.settings;

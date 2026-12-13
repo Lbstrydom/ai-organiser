@@ -19,8 +19,7 @@ import {
     resolveProtectedFolders,
     rewriteOnRename,
     setActiveProtection,
-    type OutputRootConflict,
-} from '../core/protectedPaths';
+    type OutputRootConflict, isProtectionPaused, PROTECTION_UNREADABLE_ERROR } from '../core/protectedPaths';
 import { getPluginManagedFolders, OUTPUT_ROOT_SETTING_KEYS } from '../core/settings';
 import { GuidedSetupModal } from '../ui/modals/GuidedSetupModal';
 import { describeError, formatGuidance } from '../core/friendlyErrors';
@@ -90,6 +89,8 @@ async function applyProtectedFoldersNow(
     // Stage, persist, and put the previous list back if saving fails, so the live settings never
     // claim a protection that was not stored.
     const previous = plugin.settings.protectedFolders;
+    const previousUnreadable = plugin.settings.protectedListUnreadable;
+    const previousRejected = plugin.settings.protectedListRejected;
     const previousCompleted = { ...plugin.settings.featureSetupCompletedAt };
     plugin.settings.protectedFolders = list;
     alsoSet?.(plugin.settings);
@@ -97,6 +98,8 @@ async function applyProtectedFoldersNow(
         await plugin.saveSettings();
     } catch (e) {
         plugin.settings.protectedFolders = previous;
+        plugin.settings.protectedListUnreadable = previousUnreadable;
+        plugin.settings.protectedListRejected = previousRejected;
         plugin.settings.featureSetupCompletedAt = previousCompleted;
         logger.error('Protected', 'Could not save protected folders', e);
         refreshProtectedFolderBadge();
@@ -104,6 +107,22 @@ async function applyProtectedFoldersNow(
     }
     refreshProtectedFolderBadge();
     return ok(undefined);
+}
+
+/**
+ * The user's own answer to an unreadable protected list: the list they chose replaces it and clean-up
+ * resumes. Only the two recovery actions call this; every other update leaves the pause in place.
+ */
+export function reconcileProtection(
+    plugin: AIOrganiserPlugin,
+    next: ProtectedListUpdate,
+    alsoSet?: (settings: AIOrganiserPlugin['settings']) => void,
+): Promise<Result<void>> {
+    return applyProtectedFolders(plugin, next, (settings) => {
+        settings.protectedListUnreadable = false;
+        settings.protectedListRejected = null;
+        alsoSet?.(settings);
+    });
 }
 
 // ── Output-folder disjointness at every settings save ──────────────────────────────────────────
@@ -207,7 +226,8 @@ export function openProtectedFoldersSetup(plugin: AIOrganiserPlugin, onDone?: ()
         ],
         onFinish: async () => {
             // The list and the completed-setup time are saved together, once.
-            const res = await applyProtectedFolders(plugin, draft, (settings) => {
+            const write = isProtectionPaused(plugin.settings) && draft.length > 0 ? reconcileProtection : applyProtectedFolders;
+            const res = await write(plugin, draft, (settings) => {
                 settings.featureSetupCompletedAt['protected-folders'] = new Date().toISOString();
             });
             if (!res.ok) {
@@ -297,6 +317,13 @@ export function registerProtectedFolders(plugin: AIOrganiserPlugin): void {
     // An explorer opened late, reopened, or moved to another window shows up as a layout change.
     plugin.registerEvent(plugin.app.workspace.on('layout-change', () => refreshProtectedFolderBadge()));
     plugin.app.workspace.onLayoutReady(() => refreshProtectedFolderBadge());
+    plugin.app.workspace.onLayoutReady(() => {
+        if (isProtectionPaused(plugin.settings)) {
+            new Notice(formatGuidance(describeError(plugin.t, PROTECTION_UNREADABLE_ERROR)), 15000);
+        } else if (plugin.settings.protectedListRejected !== null && plugin.settings.protectedListRejected !== undefined) {
+            new Notice(plugin.t.protectedFolders.partlyUnreadable, 12000);
+        }
+    });
 
     warnAboutOverlap(plugin);
 }
