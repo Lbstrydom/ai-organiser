@@ -4097,6 +4097,16 @@ export interface Translations {
         holdProjectChoose: string;
         holdPastDate: string;
         holdSaved: string;
+        untilReleased: string;
+        changeAction: string;
+        changeTitle: string;
+        saveChange: string;
+        holdProjectClear: string;
+        heldLine: string;
+        endsEither: string;
+        reviewAge: string;
+        releaseConfirm: string;
+        kept: string;
         releasedByDate: string;
         releasedByProject: string;
         endsOnDate: string;

@@ -1,6 +1,7 @@
 import { Notice, Setting } from 'obsidian';
-import { getProjectService } from '../../services/projects/projectService';
-import { holdsActive, heldFolders } from '../../services/protection/holdReleaseService';
+import { holdsActive, holdEndText } from '../../services/protection/holdReleaseService';
+import { holdKey } from '../../core/folderHolds';
+import { ProtectFolderModal } from '../modals/ProtectFolderModal';
 import { ConfirmationModal } from '../modals/ConfirmationModal';
 import { hasRejectedEntries, isProtectionPaused, PROTECTION_UNREADABLE_ERROR } from '../../core/protectedPaths';
 import type AIOrganiserPlugin from '../../main';
@@ -51,6 +52,7 @@ export class ProtectedFoldersSettingsSection extends BaseSettingSection {
             t,
             getFolders: () => this.plugin.settings.protectedFolders,
             emptyText: t.protectedFolders.empty,
+            decorateRow: holdsActive(this.plugin) ? (row, folder, desc) => this.decorateHold(row, folder, desc) : undefined,
             onChange: async (next) => {
                 const res = await applyProtectedFolders(this.plugin, next);
                 if (!res.ok) {
@@ -61,7 +63,6 @@ export class ProtectedFoldersSettingsSection extends BaseSettingSection {
             },
         });
         editor.render();
-        if (holdsActive(this.plugin)) this.renderHoldEnds();
 
         this.renderShieldToggle();
     }
@@ -106,21 +107,16 @@ export class ProtectedFoldersSettingsSection extends BaseSettingSection {
             }));
     }
 
-    /** When each protected folder is released, so no hold is a surprise. */
-    private renderHoldEnds(): void {
+    /** The folder's own row says when it is released, and offers to change that. */
+    private decorateHold(row: Setting, folder: string, desc: string): void {
         const t = this.plugin.t.protectedFolders;
-        const projects = getProjectService(this.plugin);
-        const list = this.containerEl.createEl('ul', { cls: 'setting-item-description' });
-        for (const { folder, hold } of heldFolders(this.plugin)) {
-            const ends: string[] = [];
-            if (hold?.until) ends.push(t.endsOnDate.replace('{date}', hold.until));
-            if (hold?.projectId) {
-                const project = projects?.resolveProject(hold.projectId);
-                const name = project?.ok ? project.value.notePath.replace(/^.*\//, '').replace(/\.md$/i, '') : t.unknownProject;
-                ends.push(t.endsWithProject.replace('{project}', name));
-            }
-            list.createEl('li', { text: `${folder}: ${ends.join(', ') || t.noEndDate}` });
-        }
+        const end = holdEndText(this.plugin, this.plugin.settings.folderHolds[holdKey(folder)] ?? null, t.noEndDate);
+        row.setDesc(`${desc} \u00b7 ${t.heldLine.replace('{end}', () => end)}`);
+        row.addExtraButton((btn) => {
+            btn.setIcon('calendar-clock').setTooltip(t.changeAction)
+                .onClick(() => { new ProtectFolderModal(this.plugin.app, this.plugin, folder, () => this.settingTab.display()).open(); });
+            btn.extraSettingsEl.setAttribute('aria-label', `${t.changeAction}: ${folder}`);
+        });
     }
 
     private renderShieldToggle(): void {

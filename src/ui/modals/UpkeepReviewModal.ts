@@ -9,6 +9,8 @@
  */
 import { type Result } from '../../core/result';
 import { foldersDueForReview, keepHold, releaseReviewed } from '../../services/protection/holdReleaseService';
+import { daysUnreviewed, localDate, readableDate } from '../../core/folderHolds';
+import { ConfirmationModal } from './ConfirmationModal';
 import { App, Modal, Notice } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
@@ -99,26 +101,38 @@ export class UpkeepReviewModal extends Modal {
         if (due.length === 0) return;
         const t = this.plugin.t.protectedFolders;
         el.createEl('h4', { text: `${t.stillNeeded} (${due.length})` });
-        const list = el.createEl('ul');
+        const list = el.createEl('ul', { cls: 'ai-organiser-hold-review' });
+        const now = new Date();
         for (const { folder, hold } of due) {
-            const li = list.createEl('li');
-            li.createSpan({ text: `${folder} ` });
+            const li = list.createEl('li', { cls: 'ai-organiser-hold-review-row' });
+            const info = li.createDiv({ cls: 'ai-organiser-hold-review-info' });
+            info.createDiv({ text: folder });
+            const since = readableDate(localDate(new Date(hold.reviewedAt ?? hold.createdAt)));
+            info.createDiv({
+                text: t.reviewAge.replace('{date}', () => since).replace('{days}', String(daysUnreviewed(hold, now))),
+                cls: 'setting-item-description',
+            });
             const buttons: HTMLButtonElement[] = [];
-            const action = (label: string, run: () => Promise<Result<boolean>>): void => {
-                const button = li.createEl('button', { text: label });
-                buttons.push(button);
-                this.cleanups.push(listen(button, 'click', () => {
-                    void (async () => {
-                        for (const b of buttons) b.disabled = true;
-                        const res = await run();
-                        if (!res.ok) new Notice(res.error, 8000);
-                        else if (!res.value) new Notice(t.holdChanged, 6000);
-                        this.render();
-                    })();
-                }));
+            const act = async (run: () => Promise<Result<boolean>>, done: string): Promise<void> => {
+                for (const b of buttons) b.disabled = true;
+                const res = await run();
+                if (!res.ok) new Notice(res.error, 8000);
+                else if (!res.value) new Notice(t.holdChanged, 6000);
+                else new Notice(done.replace('{folder}', () => folder), 5000);
+                this.render();
             };
-            action(t.keepHold, () => keepHold(this.plugin, folder, hold.revision));
-            action(t.releaseAction, () => releaseReviewed(this.plugin, folder, hold.revision));
+            const action = (label: string, onClick: () => void): void => {
+                const button = li.createEl('button', { text: label });
+                button.setAttribute('aria-label', `${label}: ${folder}`);
+                buttons.push(button);
+                this.cleanups.push(listen(button, 'click', onClick));
+            };
+            action(t.keepHold, () => { void act(() => keepHold(this.plugin, folder, hold.revision), t.kept); });
+            action(t.releaseAction, () => {
+                new ConfirmationModal(this.app, t.releaseAction, t.releaseConfirm.replace('{folder}', () => folder), () => {
+                    void act(() => releaseReviewed(this.plugin, folder, hold.revision), t.noLongerProtected);
+                }, this.plugin).open();
+            });
         }
     }
 
