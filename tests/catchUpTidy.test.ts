@@ -16,6 +16,8 @@ import { generatedEmbedLines } from '../src/services/newsletter/catchUp/catchUpD
 import { replaceDailyEmbedText, runDailyAudioTidy, type TidyDeps } from '../src/services/newsletter/catchUp/catchUpTidy';
 import type { TidyFile } from '../src/services/newsletter/catchUp/catchUpTypes';
 import { makeCatchUpVault } from './helpers/catchUpVault';
+import { brief, trashedPathsOf } from './helpers/catchUpFixtures';
+import { storedDataPlugin as makePlugin } from './helpers/pluginFixtures';
 
 const ROOT = 'AI-Organiser/Newsletter Inbox';
 const FOLDER = `${ROOT}/Catch-up`;
@@ -23,7 +25,6 @@ const NOW = new Date(2026, 9, 24, 12, 0, 0);
 const EP_ID = '20261024-100000-aaaa';
 const REMOVED = (d: string) => `Audio removed on ${d}`;
 
-const brief = (n: string) => `### Fixtures\n\n- **Story ${n} alpha**: Synthetic summary alpha for fixture ${n}. (Sources: Fixture A)\n- **Story ${n} beta**: Synthetic summary beta for fixture ${n}. (Sources: Fixture B)\n`;
 const audioName = (d: string, fp = 'abcd1234', ext = 'mp3') => `brief-${d}-${fp}.${ext}`;
 const digest = (d: string, names: string[] = [audioName(d)], text = brief(d.slice(-2))) =>
     `# Newsletter Digest — ${d}\n\n${names.map((n) => `🎧 **Listen:** ![[${n}]]`).join('\n')}\n\n<!-- DAILY_BRIEF_START -->\n## Daily Brief\n\n${text}\n<!-- DAILY_BRIEF_END -->\n\n## Sources\n\n- [[${d}/Fixture 1|Fixture 1]]\n`;
@@ -38,10 +39,6 @@ function ledger(audio: Record<string, Record<string, number>> = {}) {
     return { 'newsletter-story-ledger': { version: 1, buckets } };
 }
 
-function makePlugin(initial: Record<string, unknown>) {
-    const state = { stored: structuredClone(initial) as Record<string, unknown> };
-    return { state, loadData: async () => structuredClone(state.stored), saveData: vi.fn(async (d: Record<string, unknown>) => { state.stored = structuredClone(d); }) };
-}
 
 const settings = (over: Record<string, unknown> = {}) => ({
     ...DEFAULT_SETTINGS,
@@ -99,7 +96,7 @@ beforeEach(() => {
     writeResult = () => ok(undefined);
 });
 
-const trashed = () => vault.app.fileManager.trashFile.mock.calls.map((c) => (c[0] as { path: string }).path);
+const trashed = trashedPathsOf(() => vault);
 
 describe('replaceDailyEmbedText (pure)', () => {
     const NAME = audioName('2026-10-21');

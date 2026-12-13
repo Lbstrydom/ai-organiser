@@ -9,6 +9,7 @@ import {
     loadPluginData,
     __resetChainForTests,
 } from '../src/core/pluginDataStore';
+import { asPlugin } from './helpers/pluginFixtures';
 
 /**
  * Fake plugin whose loadData/saveData deliberately model Obsidian's semantics:
@@ -35,7 +36,6 @@ function makePlugin(initial: Record<string, unknown> = {}) {
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- test double
-const asPlugin = (p: ReturnType<typeof makePlugin>) => p as any;
 
 beforeEach(() => __resetChainForTests());
 

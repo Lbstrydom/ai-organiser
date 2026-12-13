@@ -23,6 +23,7 @@ import { loadAcks } from '../src/services/newsletter/catchUp/catchUpDraft';
 import { buildEpisodeNote, type EpisodeNoteInput } from '../src/services/newsletter/catchUp/catchUpEpisode';
 import { buildEpisodeName } from '../src/services/newsletter/catchUp/catchUpCoverage';
 import { makeCatchUpVault } from './helpers/catchUpVault';
+import { episodeNotePathIn } from './helpers/catchUpFixtures';
 
 const ROOT = 'AI-Organiser/Newsletter Inbox';
 const FOLDER = `${ROOT}/Catch-up`;
@@ -60,7 +61,7 @@ function episode(over: Partial<EpisodeNoteInput> = {}): EpisodeNoteInput {
     };
 }
 
-const notePath = (i: EpisodeNoteInput) => `${FOLDER}/${buildEpisodeName(i.from, i.to, i.id)}`;
+const notePath = episodeNotePathIn(FOLDER);
 
 beforeEach(() => { __resetChainForTests(); });
 

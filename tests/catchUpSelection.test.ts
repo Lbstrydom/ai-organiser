@@ -17,12 +17,12 @@ import { buildEpisodeName } from '../src/services/newsletter/catchUp/catchUpCove
 import { makeCatchUpVault } from './helpers/catchUpVault';
 
 import { deriveModalView } from '../src/services/newsletter/catchUp/catchUpModalState';
+import { brief } from './helpers/catchUpFixtures';
 
 const ROOT = 'AI-Organiser/Newsletter Inbox';
 const FOLDER = `${ROOT}/Catch-up`;
 const TODAY = '2026-10-23';
 
-const brief = (n: string) => `### Fixtures\n\n- **Story ${n} alpha**: Synthetic summary alpha for fixture ${n}. (Sources: Fixture A)\n- **Story ${n} beta**: Synthetic summary beta for fixture ${n}. (Sources: Fixture B)\n`;
 
 function digest(date: string, text: string, sources = 2): string {
     const links = Array.from({ length: sources }, (_, i) => `- [[${date}/Fixture ${i + 1}|Fixture ${i + 1}]]`).join('\n');

@@ -18,6 +18,9 @@ import { ackEpisodes } from '../src/services/newsletter/catchUp/catchUpDraft';
 import { __resetAutoReplaceMemoryForTests, AUTO_MIN_AGE_MS, episodeCreatedAt } from '../src/services/newsletter/catchUp/catchUpReplace';
 import { normaliseWhenBehind } from '../src/services/newsletter/catchUp/catchUpTypes';
 import { makeCatchUpVault } from './helpers/catchUpVault';
+import { oneSecondTone as tone } from './helpers/audioFixtures';
+import { counterRandom, trashedPathsOf } from './helpers/catchUpFixtures';
+import { storedDataPlugin as makePlugin } from './helpers/pluginFixtures';
 
 const ROOT = 'AI-Organiser/Newsletter Inbox';
 const FOLDER = `${ROOT}/Catch-up`;
@@ -33,10 +36,6 @@ const ledger = (revs: Record<string, number>) => ({
     },
 });
 
-function makePlugin(initial: Record<string, unknown>) {
-    const state = { stored: structuredClone(initial) as Record<string, unknown> };
-    return { state, loadData: async () => structuredClone(state.stored), saveData: vi.fn(async (d: Record<string, unknown>) => { state.stored = structuredClone(d); }) };
-}
 
 const settings = (over: Record<string, unknown> = {}) => ({
     ...DEFAULT_SETTINGS,
@@ -50,17 +49,11 @@ const settings = (over: Record<string, unknown> = {}) => ({
     ...over,
 }) as never;
 
-function tone(): Int16Array {
-    const out = new Int16Array(24000);
-    for (let i = 0; i < out.length; i++) out[i] = Math.round(Math.sin((2 * Math.PI * 440 * i) / 24000) * 8000);
-    return out;
-}
 
 let vault: ReturnType<typeof makeCatchUpVault>;
 let plugin: ReturnType<typeof makePlugin>;
 let engine: { providerId: string; synthesizeChunk: ReturnType<typeof vi.fn> };
-let counter = 0;
-const nextRandom = () => ((++counter * 0.137) % 1);
+const nextRandom = counterRandom();
 const SCRIPT = 'Good morning. Here is what happened across the days you missed, in a short synthetic script.';
 let recentPlay: ReturnType<typeof vi.fn>;
 
@@ -76,7 +69,7 @@ function ports(now: Date, s: Record<string, unknown> = {}, over: Partial<CatchUp
 }
 
 const notes = () => [...vault.files.keys()].filter((k) => k.startsWith(`${FOLDER}/Catch-up `) && k.endsWith('.md'));
-const trashed = () => vault.app.fileManager.trashFile.mock.calls.map((c) => (c[0] as { path: string }).path);
+const trashed = trashedPathsOf(() => vault);
 
 /** An unheard episode made on the 23rd, then two newer days (24th closed by the 25th) waiting. */
 async function behind(): Promise<void> {
@@ -88,7 +81,7 @@ async function behind(): Promise<void> {
 
 beforeEach(() => {
     (globalThis as { activeDocument?: Document }).activeDocument = document;
-    counter = 0;
+    nextRandom.reset();
     __resetChainForTests();
     __resetCatchUpLockForTests();
     __resetAutoReplaceMemoryForTests();

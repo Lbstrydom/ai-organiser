@@ -17,16 +17,11 @@ import { generateAudioPodcast } from '../src/services/newsletter/newsletterAudio
 import { sha256Hex } from '../src/services/tts/fingerprint';
 import type { TtsEngine } from '../src/services/tts/ttsEngine';
 import { makeCatchUpVault } from './helpers/catchUpVault';
+import { secondsTone as tone } from './helpers/audioFixtures';
 
 const FOLDER = 'AI-Organiser/Newsletter Inbox/2026-04-23';
 const DATE = '2026-04-23';
 
-/** One second of a deterministic 440 Hz tone at the 24 kHz engine contract. */
-function tone(seconds = 1): Int16Array {
-    const out = new Int16Array(24000 * seconds);
-    for (let i = 0; i < out.length; i++) out[i] = Math.round(Math.sin((2 * Math.PI * 440 * i) / 24000) * 8000);
-    return out;
-}
 
 function engine(over: Partial<TtsEngine> = {}): TtsEngine & { synthesizeChunk: ReturnType<typeof vi.fn> } {
     return {
