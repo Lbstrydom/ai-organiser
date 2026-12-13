@@ -4314,7 +4314,7 @@ export const en: Translations = {
         "tasks-wizard-no-list": { message: "No Google Tasks list is chosen yet.", nextStep: "Choose Load my lists, then pick your main list." },
         "tasks-wizard-unchecked": { message: "The script has not been checked yet.", nextStep: "Choose Test again. Finish unlocks when the check says the script is ready." },
         "tasks-wizard-setup": { message: "Your script is deployed, but it has no list yet, so it cannot create tasks.", nextStep: "Copy the final script from this step, paste it over the old code, deploy a new version of the same deployment, then choose Test again." },
-        "tasks-script-approves-extra": { message: "Your Google script approves a list that is not set up here.", nextStep: "See which one in Integrations. If you did not add it on another device, someone may hold your secret: under Your lists, open If your script and this device disagree and choose Send these lists to put back your own lists." },
+        "tasks-script-approves-extra": { message: "Your Google script approves a list that is not set up here.", nextStep: "See which one in Integrations. If you did not add it on another device, someone may hold your secret: under Your lists, open If your script and this device disagree and choose Send these lists to put back your own lists. Then open the Google Tasks setup window, open Connect this device, choose Replace secret and deploy the new script: restoring the lists alone leaves the old secret working." },
         "tasks-lists-stale": { message: "Your script's lists were changed somewhere else since this device last looked.", nextStep: "Check your lists under Your lists, then open If your script and this device disagree and choose Send these lists to replace them." },
         "tasks-list-gone": { message: "One of these lists no longer exists in Google Tasks.", nextStep: "Choose Load my lists, remove the list that is gone, then send your lists to the script again." },
         "tasks-lists-not-saved": { message: "Your script did not keep the lists it was given.", nextStep: "Check the script's deployment, then send your lists to the script again." },
@@ -5936,7 +5936,7 @@ export const en: Translations = {
         connectCopyButton: "Copy connection code",
         connectCopied: "Connection code copied. Paste it on the other device, then copy something else so it does not stay on your clipboard.",
         connectReplaceName: "Replace the secret",
-        connectReplaceDesc: "Only if no device works and you cannot open the script. Every other device stops working until it is connected again.",
+        connectReplaceDesc: "Use this if someone else may have your secret, or if no device works and you cannot open the script. Every other device stops working until it is connected again.",
         connectReplaceButton: "Replace secret",
         connectReplaceConfirm: "This makes a new secret and copies a script containing it. Once that script is deployed, your other devices stop working until you connect them again. Until then, this device cannot use the script. Continue?"
     },

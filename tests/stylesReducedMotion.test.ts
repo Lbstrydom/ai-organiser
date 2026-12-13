@@ -27,11 +27,9 @@ function reducedRules(): Map<string, string> {
     while ((m = re.exec(reduced))) for (const sel of m[1].split(',')) map.set(norm(sel), m[2]);
     return map;
 }
-/** Effective: the animation is switched off, or replaced by a rotation of 3 s or longer (a spinner stays a spinner, slowly). */
+/** Effective only when the animation is off: a slow rotation is still movement. */
 function stopsAnimation(decl: string): boolean {
-    if (/animation\s*:\s*none/.test(decl)) return true;
-    const slow = /animation\s*:[^;]*?(\d+(?:\.\d+)?)s/.exec(decl);
-    return slow !== null && Number(slow[1]) >= 3;
+    return /animation\s*:\s*none/.test(decl);
 }
 
 /** Rules outside the reduced-motion block that animate without end. */
@@ -61,7 +59,7 @@ describe('reduced motion coverage', () => {
         expect(missing).toEqual([]);
     });
 
-    it('each listed selector really stops or slows its animation (not just named)', () => {
+    it('each listed selector really stops its animation (not just named)', () => {
         const rules = reducedRules();
         const ineffective = selectors.filter((s) => !stopsAnimation(rules.get(s) ?? ''));
         expect(ineffective).toEqual([]);
@@ -73,7 +71,7 @@ describe('reduced motion coverage', () => {
     });
 
     it('the effectiveness check can fail (negative control)', () => {
-        expect(stopsAnimation('animation: ai-organiser-spin 1s linear infinite;')).toBe(false);
+        expect(stopsAnimation('animation: ai-organiser-spin 4s linear infinite;')).toBe(false);
         expect(stopsAnimation('animation: none;')).toBe(true);
     });
 });

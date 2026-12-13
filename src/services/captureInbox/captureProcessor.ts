@@ -44,6 +44,7 @@ import {
     type CaptureStage,
     type SkipReason,
 } from './captureTypes';
+import { holdMachineText } from './spokenTasks';
 
 /** Bytes and stats; the production port wraps the vault adapter. */
 export interface ProcessorPort {
@@ -445,7 +446,7 @@ async function processOne(deps: CaptureDeps, id: string, cap: ScannedCapture, ct
                 machine.push(result.value.trim());
             }
         }
-        const machineText = machine.join('\n\n').slice(0, MAX_HELD_CHARS);
+        const machineText = holdMachineText(machine.join('\n\n'), MAX_HELD_CHARS, segmented ? { segmentPrefix: true } : {});
         // Held, shown and copied as the user wrote it; only the prompt below gets the stripped words.
         const noteText = plan.useNoteText ? userText(cap.text, basename(id)).slice(0, MAX_HELD_CHARS) : '';
         if (machineText === '' && noteText === '') throw new Skip('nothing-to-process');

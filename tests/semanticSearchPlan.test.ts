@@ -104,6 +104,35 @@ describe('AIOrganiserPlugin.saveSettings', () => {
     });
 });
 
+describe('AIOrganiserPlugin.saveSettings with a changed embedding key', () => {
+    it('rebuilds the service and keeps the index', async () => {
+        const app = new App();
+        const plugin = new AIOrganiserPlugin(app as any, { id: 'test', version: '1.0.0', name: 'Test', author: 'Test', minAppVersion: '0.0.0', description: 'Test' });
+        plugin.settings = { ...DEFAULT_SETTINGS, enableSemanticSearch: true, featureFlags: { 'semantic-search': true } };
+        (plugin as any).lastEmbeddingConfig = {
+            provider: plugin.settings.embeddingProvider,
+            model: plugin.settings.embeddingModel,
+            enabled: true,
+            allowLocalOnnx: plugin.settings.enableLocalOnnxEmbeddings,
+        };
+        let key = 'first';
+        vi.spyOn(plugin as any, 'initializeLLMService').mockResolvedValue(undefined);
+        vi.spyOn(plugin as any, 'resolveEmbeddingApiKey').mockImplementation(async () => key);
+        const update = vi.fn(async (_svc: unknown, _clear: boolean) => undefined);
+        plugin.vectorStoreService = { updateEmbeddingService: update } as any;
+        await (plugin as any).initializeEmbeddingService();
+        update.mockClear();
+
+        await plugin.saveSettings();
+        expect(update).not.toHaveBeenCalled();
+
+        key = 'rotated';
+        await plugin.saveSettings();
+        expect(update).toHaveBeenCalledTimes(1);
+        expect(update.mock.calls[0][1]).toBe(false);
+    });
+});
+
 describe('VectorStoreService metadata prefix', () => {
     it('builds a metadata prefix with title, path, and tags', () => {
         const app = new App();
