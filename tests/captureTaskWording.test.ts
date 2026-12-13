@@ -8,8 +8,8 @@ import { applyAccept, renderCaptureBlock, type BlockContent } from '../src/servi
 import { setCaptureKeys } from '../src/services/captureInbox/frontmatterKey';
 import { organisedBody } from '../src/services/captureInbox/captureWriter';
 import type { CaptureEntry } from '../src/services/captureInbox/captureTypes';
+import { spokenTaskTexts as texts } from './helpers/captureFixtures';
 
-const texts = (s: string) => spokenTasks(s).map((x) => x.text);
 const content = (tasks: string[]): BlockContent => ({ machineText: 'x', proposal: { title: 't', tags: [], folder: null }, source: 'mixed', tasks });
 
 describe('wording is kept', () => {

@@ -20,6 +20,7 @@ import { emptyJournal, type CaptureConfig, type CaptureJournal } from '../src/se
 import type { SweepPolicy } from '../src/services/inboxSweep/sweepGuard';
 import { renderPlaudBlock } from '../src/services/plaudImport/plaudBlock';
 import { REC_A, SEGMENTS, importedText } from './helpers/plaudFakes';
+import { utf8Bytes as enc } from './helpers/byteFixtures';
 
 const config: CaptureConfig = {
     inboxFolders: ['Inbox'], destinationRoot: 'Areas', since: 0, onOpen: false, onOpenMaxPerRun: 3, maxPerRun: 10,
@@ -29,7 +30,6 @@ const policy: SweepPolicy = { excludedFolders: ['Private'], excludedTags: [], ex
 const ROOT = 'AI Organiser/Transcripts/Plaud';
 const SIDECAR = `${ROOT}/2026-12-04 Work.md`;
 const NOW = 10_000_000;
-const enc = (s: string): Uint8Array => new TextEncoder().encode(s);
 const BLOCK = renderPlaudBlock(REC_A, SIDECAR, 'Work coordination');
 const NOTE = `My own words about the meeting today\n\n${BLOCK}\n`;
 

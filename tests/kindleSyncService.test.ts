@@ -45,26 +45,7 @@ import {
 import { updateFrontmatterInContent } from '../src/services/kindle/kindleNoteBuilder';
 import type { KindleBook, KindleHighlight, KindleSyncState, KindleScrapedBook } from '../src/services/kindle/kindleTypes';
 import { generateBookKey, toKindleBook } from '../src/services/kindle/kindleTypes';
-
-function makeHighlight(overrides: Partial<KindleHighlight> = {}): KindleHighlight {
-    return {
-        id: 'kh-00000001',
-        text: 'Test highlight text.',
-        page: 42,
-        location: '1406-1407',
-        ...overrides,
-    };
-}
-
-function makeBook(overrides: Partial<KindleBook> = {}): KindleBook {
-    return {
-        title: 'Thinking, Fast and Slow',
-        author: 'Daniel Kahneman',
-        highlightCount: 1,
-        highlights: [makeHighlight()],
-        ...overrides,
-    };
-}
+import { makeHighlight, makeBook } from './helpers/kindleFixtures';
 
 function makeState(overrides: Partial<KindleSyncState> = {}): KindleSyncState {
     return {

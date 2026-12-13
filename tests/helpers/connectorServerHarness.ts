@@ -162,3 +162,6 @@ export class ServerClient {
 	async waitExit(): Promise<number | null> { return this.exited; }
 	kill(): void { this.child.kill(); }
 }
+
+/** Start a server client on the current test vault and remember it for teardown. */
+export const clientOpener = (vault: () => TestVault, clients: ServerClient[]) => (): ServerClient => { const c = new ServerClient(vault().serverFile, vault().root); clients.push(c); return c; };

@@ -9,6 +9,7 @@ import { buildCombinedScript } from '../src/services/googleScript/combinedScript
 import { approvedListsHashOf, buildTasksScriptV2, TASKS_V2_CAPABILITIES } from '../src/services/googleScript/googleScriptBuilder';
 import { buildInventoryScript, rootsHashOf } from '../src/services/cloudInventory/scriptTemplate';
 import { normaliseModulePing } from '../src/services/googleScript/modulePing';
+import { exportId } from './helpers/tasksFixtures';
 
 describe('standalone scripts are unchanged (pinned by stored copies)', () => {
   it('inventory v1 and tasks v2 standalone match byte for byte', () => {
@@ -20,7 +21,6 @@ describe('standalone scripts are unchanged (pinned by stored copies)', () => {
 type FakeTask = { id: string; title: string; notes?: string; status?: string; due?: string };
 interface World { lists: Record<string, FakeTask[]>; props: Record<string, string>; cache: Record<string, string>; parents: Record<string, string[]>; seq: number; driveCalls: number; taskCalls: number }
 const newWorld = (): World => ({ lists: { LA: [], LB: [] }, props: {}, cache: {}, parents: { ROOT: [], CHILD: ['ROOT'], GRAND: ['CHILD'], OUTSIDE: ['ELSEWHERE'], ELSEWHERE: [] }, seq: 0, driveCalls: 0, taskCalls: 0 });
-const exportId = (n: number): string => `aio-${n.toString(16).padStart(8, '0')}-0000-4000-8000-000000000000`;
 
 function call(script: string, world: World, request: unknown, secret = 'S') {
   const sandbox = {

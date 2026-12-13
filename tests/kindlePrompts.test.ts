@@ -7,16 +7,7 @@
 
 import { buildBookSummaryPrompt, buildHighlightThemePrompt } from '../src/services/prompts/kindlePrompts';
 import type { KindleBook, KindleHighlight } from '../src/services/kindle/kindleTypes';
-
-function makeHighlight(overrides: Partial<KindleHighlight> = {}): KindleHighlight {
-    return {
-        id: 'kh-00000001',
-        text: 'Test highlight text.',
-        page: 42,
-        location: '1406-1407',
-        ...overrides,
-    };
-}
+import { makeHighlight } from './helpers/kindleFixtures';
 
 function makeBook(overrides: Partial<KindleBook> = {}): KindleBook {
     return {

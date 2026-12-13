@@ -36,10 +36,7 @@ import {
     mapLabelledTextToSegments,
 } from '../src/services/speakerLabellingService';
 import type { TimedTranscript, TimedSegment } from '../src/services/transcriptTypes';
-
-function segment(startMs: number, endMs: number, text: string, id?: number): TimedSegment {
-    return id === undefined ? { startMs, endMs, text } : { startMs, endMs, text, id };
-}
+import { segment } from './helpers/transcriptFixtures';
 
 function timed(segments: TimedSegment[], extras?: Partial<TimedTranscript>): TimedTranscript {
     return {

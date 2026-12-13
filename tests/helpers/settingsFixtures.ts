@@ -47,3 +47,7 @@ export const SETTINGS_FIXTURES: Record<string, Record<string, unknown>> = {
         serviceType: 'local', localEndpoint: 'http://localhost:11434/v1/chat/completions', localModel: 'llama3',
     },
 };
+
+export function makeSettings(chatRootFolder = 'AI Chat') {
+    return { chatRootFolder, outputRootFolder: '', pluginFolder: 'AI-Organiser' } as any;
+}

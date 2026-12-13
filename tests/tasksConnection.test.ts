@@ -13,6 +13,7 @@ import { connectDevice, createConnectionCode, encodeConnectionCode, ensureTasksS
 import type { ScriptTransport } from '../src/services/appsScriptClient';
 import { logger } from '../src/utils/logger';
 import { newWorld, run, type World } from './helpers/fakeGoogleScript';
+import { transportWith } from './helpers/tasksFixtures';
 
 vi.stubGlobal('window', globalThis);
 
@@ -34,7 +35,7 @@ const approvedWorld = (): World => {
   run(v3, world, JSON.stringify({ secret: SECRET, op: 'setLists', main: 'LA', ids: ['LA', 'LB'], expectedRevision: 0 }));
   return world;
 };
-const transportFor = (world: World, script = v3): ScriptTransport => async ({ body }) => ({ status: 200, text: run(script, world, body) });
+const transportFor = transportWith(v3);
 
 describe('the connection code', () => {
   it('round trips, and survives the line breaks and spaces a phone paste can add', () => {

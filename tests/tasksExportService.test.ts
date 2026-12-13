@@ -5,9 +5,9 @@ import { markReported, newApproval, type ApprovalRecord } from '../src/services/
 import { approvedListHashOf } from '../src/services/inboxSweep/tasksScriptTemplate';
 import type { ScriptTransport } from '../src/services/appsScriptClient';
 import { id } from './helpers/testUtils';
+import { reply } from './helpers/tasksFixtures';
 
 const URL_OK = 'https://script.google.com/macros/s/AKfycbxTEST/exec';
-const reply = (body: unknown): ScriptTransport => async () => ({ status: 200, text: JSON.stringify(body) });
 
 function record(count: number): ApprovalRecord {
 	const tasks = Array.from({ length: count }, (_, i) => ({ id: id(i), text: `Task ${i}`, context: i % 2 ? '@home' : '', sourcePath: `Inbox/n${i}.md`, sourceHash: `h${i}` }));

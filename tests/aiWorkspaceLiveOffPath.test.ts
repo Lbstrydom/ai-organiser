@@ -7,21 +7,9 @@ import { buildContextPack } from '../src/services/aiWorkspaces/contextPack';
 import { buildWorkspaceInstructions } from '../src/services/aiWorkspaces/workspaceInstructions';
 import { normaliseWorkspace } from '../src/services/aiWorkspaces/workspaceRecord';
 import { packSha256 } from '../src/services/aiWorkspaces/contextPack';
+import { packInput as input } from './helpers/workspaceFixtures';
 
 const ID = '3f2b8f4e-1c2d-4e5f-8a6b-7c8d9e0f1a2b';
-
-const input = () => ({
-    vaultId: 'vault',
-    aioId: ID,
-    projectName: 'Pkm',
-    project: { path: 'Projects/Pkm/Pkm.md', text: '---\nstatus: active\n---\n# Pkm\n\nKeep the phone project current.\n' },
-    area: { path: 'Areas/Learning.md', text: '# Learning\n\n## AI context\n\nPrefer short answers.\n' },
-    sources: [{ path: 'Projects/Pkm/Reading.md', text: 'Read the Drive docs.\n' }],
-    reasonNotShareable: () => null,
-    resolveLink: () => null,
-    linksOf: () => [],
-    sharePolicyRevision: 'a'.repeat(64),
-});
 
 describe('live pack off path is byte-identical to 2b29b6b', () => {
     it('the context pack digest is unchanged', async () => {
