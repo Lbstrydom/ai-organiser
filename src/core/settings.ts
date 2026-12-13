@@ -1580,6 +1580,24 @@ export function restrictiveFolderList(value: unknown): string[] {
     return asked ? [UNMATCHABLE_SCOPE_FOLDER] : [];
 }
 
+/** True when a stored exclusion list asked for something that cannot be read: it cannot simply be dropped. */
+export function hasUnreadableExclusion(value: unknown): boolean {
+    if (value === undefined || value === null || typeof value === 'string') return false;
+    return !Array.isArray(value) || value.some((v) => typeof v !== 'string');
+}
+
+/**
+ * Close an include scope without losing what the user chose: each folder moves under the unmatchable
+ * folder, where no note is, and stays readable in settings so it can be chosen again.
+ */
+export function closedIncludeScope(include: readonly string[]): string[] {
+    if (include.length === 0) return [UNMATCHABLE_SCOPE_FOLDER];
+    return include.map((f) => (isClosedScopeEntry(f) ? f : `${UNMATCHABLE_SCOPE_FOLDER}/${f}`));
+}
+
+export const isClosedScopeEntry = (folder: string): boolean =>
+    folder === UNMATCHABLE_SCOPE_FOLDER || folder.startsWith(`${UNMATCHABLE_SCOPE_FOLDER}/`);
+
 /** The per-deployment RPM map in its canonical form: trimmed names, finite positive whole numbers; the first spelling of a name wins. */
 export function canonicalRpmMap(raw: unknown): Record<string, number> {
     const clean: Record<string, number> = {};
@@ -1919,6 +1937,10 @@ export function migrateAgentIndexAndInventorySettings(old: Record<string, unknow
         : d.agentIndexOutputPath;
     // An include list narrows the index: an unusable value must keep it narrow, never widen it to the whole vault.
     old.agentIndexIncludeFolders = restrictiveFolderList(old.agentIndexIncludeFolders);
+    // An exclusion that cannot be read would let its folder into the index: index nothing until the user chooses again.
+    if (hasUnreadableExclusion(old.agentIndexExcludeFolders)) {
+        old.agentIndexIncludeFolders = closedIncludeScope(old.agentIndexIncludeFolders as string[]);
+    }
     old.agentIndexExcludeFolders = strings(old.agentIndexExcludeFolders);
     old.agentIndexAutoRebuild = old.agentIndexAutoRebuild === 'on-change' ? 'on-change' : 'off';
     old.agentIndexIncludeAliases = bool(old.agentIndexIncludeAliases, false);

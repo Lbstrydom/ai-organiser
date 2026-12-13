@@ -69,7 +69,7 @@ import { AdapterType } from './services/adapters';
 import cloudEndpoints from './services/adapters/cloudEndpoints.json';
 import { EMBEDDING_PROVIDER_TO_SECRET_ID, PLUGIN_SECRET_IDS } from './core/secretIds';
 import { getAzureApiKey, resolveEndpoint } from './services/apiKeyHelpers';
-import { isAzureMode } from './services/azure/endpointResolver';
+import { isAzureMode, getOpenAIEmbeddingsEndpoint } from './services/azure/endpointResolver';
 import { ProviderProfile, resolveProviderProfile } from './services/providerProfile';
 import { NullLLMService } from './services/llm/nullLLMService';
 import { ForegroundGate } from './services/foregroundGate';
@@ -125,6 +125,8 @@ export default class AIOrganiserPlugin extends Plugin {
         enabled: isFeatureEnabled(DEFAULT_SETTINGS, 'semantic-search'),
         allowLocalOnnx: DEFAULT_SETTINGS.enableLocalOnnxEmbeddings
     };
+    /** Key and endpoint the embedding service was built with; null until one has been built. Never logged or stored. */
+    private embeddingCredential: string | null = null;
     public llmService: SummarizableLLMService;
     /** Dedicated Azure triage service for high-volume tagging, bound to the fast
      *  deployment (Phase 3). Lazily built, cached, and invalidated on every
@@ -383,6 +385,10 @@ export default class AIOrganiserPlugin extends Plugin {
                     }
                 });
             }
+        } else if (this.embeddingCredential !== null && isFeatureEnabled(this.settings, 'semantic-search')
+            && await this.currentEmbeddingCredential() !== this.embeddingCredential) {
+            // Same model, so the stored vectors stay valid: only the service is rebuilt.
+            await this.initializeEmbeddingService(false);
         }
 
         this.lastEmbeddingConfig = {
@@ -509,7 +515,7 @@ export default class AIOrganiserPlugin extends Plugin {
     /**
      * Initialize or reinitialize the embedding service based on current settings
      */
-    private async initializeEmbeddingService(): Promise<void> {
+    private async initializeEmbeddingService(clearIndex = true): Promise<void> {
         // Dispose existing embedding service
         await this.embeddingService?.dispose();
         this.embeddingService = null;
@@ -545,9 +551,27 @@ export default class AIOrganiserPlugin extends Plugin {
 
             // Update vector store service with new embedding service
             if (this.vectorStoreService) {
-                await this.vectorStoreService.updateEmbeddingService(this.embeddingService, true);
+                await this.vectorStoreService.updateEmbeddingService(this.embeddingService, clearIndex);
+            }
+            // Only a finished rebuild counts: after a failure the next save tries again.
+            this.embeddingCredential = this.embeddingCredentialOf(apiKey);
+        }
+    }
+
+    private embeddingCredentialOf(apiKey: string | null): string {
+        let endpoint: unknown = this.settings.embeddingProvider === 'ollama' ? this.settings.localEndpoint : '';
+        if (this.settings.embeddingProvider === 'openai' && isAzureMode(this.settings)) {
+            try {
+                endpoint = getOpenAIEmbeddingsEndpoint(this.settings);
+            } catch {
+                endpoint = '';
             }
         }
+        return JSON.stringify([apiKey ?? '', this.settings.embeddingApiKey ?? '', endpoint]);
+    }
+
+    private async currentEmbeddingCredential(): Promise<string> {
+        return this.embeddingCredentialOf(await this.resolveEmbeddingApiKey());
     }
 
     /**
@@ -1200,6 +1224,7 @@ export default class AIOrganiserPlugin extends Plugin {
                     this.embeddingQueue
                 );
                 this.vectorStore = await this.vectorStoreService.createVectorStore();
+                this.embeddingCredential = this.embeddingCredentialOf(embeddingApiKey);
 
                 // Register file event handlers for auto-indexing
                 if (this.settings.autoIndexNewNotes) {
@@ -2385,7 +2410,9 @@ export default class AIOrganiserPlugin extends Plugin {
                     if (!content.trim()) { processed++; controller.recordProgress(processed); statusBar.update(processed, files.length, Date.now() - startedAt); continue; }
 
                     // A batch of 2+ notes repeats the same instruction head within the cache TTL.
-                    const result = await this.analyzeAndTagNote(file, content, { cacheTagPrefix: files.length >= 2 });
+                    const result = await this.analyzeAndTagNote(file, content, { cacheTagPrefix: files.length >= 2, signal: abortController.signal });
+                    // Cancelled while this note was with the provider: it is neither done nor failed.
+                    if (!result.success && abortController.signal.aborted) { aborted = true; break; }
 
                     if (result.success) { successful++; }
                     this.handleTagUpdateResult(result, true);
@@ -2465,6 +2492,8 @@ export default class AIOrganiserPlugin extends Plugin {
             onProgress?: (phase: string) => void;
             /** Send the batch-stable instruction head as a cacheable prefix. Set by multi-note batches only; a one-off tag would pay the cache-write premium for nothing. */
             cacheTagPrefix?: boolean;
+            /** Cancel or the batch's time budget: once aborted, nothing more is written. */
+            signal?: AbortSignal;
         }
     ): Promise<TagOperationResult> {
         const onProgress = options?.onProgress;
@@ -2504,12 +2533,20 @@ export default class AIOrganiserPlugin extends Plugin {
             // Get tags from LLM — routed through the Azure fast/triage
             // deployment when configured (Phase 3), else the main service.
             const taggingService = await this.getTaggingService();
+            if (options?.signal?.aborted) {
+                return { success: false, message: 'Tagging cancelled' };
+            }
             const response = await withBusyIndicator(this, () => options?.cacheTagPrefix
                 ? taggingService.generateTags(parts.prompt, { stablePrefix: parts.stablePrefix, label: 'tagging' })
                 : taggingService.generateTags(joinPromptParts(parts.stablePrefix, parts.prompt), { label: 'tagging' }));
 
             if (!response.success || !response.tags) {
                 return { success: false, message: response.error || 'Failed to generate tags' };
+            }
+
+            // Cancelled while the provider had it: no further calls either.
+            if (options?.signal?.aborted) {
+                return { success: false, message: 'Tagging cancelled' };
             }
 
             // Format tags
@@ -2520,6 +2557,9 @@ export default class AIOrganiserPlugin extends Plugin {
             if (this.settings.enableTaxonomyGuardrail) {
                 onProgress?.('Validating against taxonomy…');
                 taxonomy = await this.configService.getTaxonomy();
+                if (options?.signal?.aborted) {
+                    return { success: false, message: 'Tagging cancelled' };
+                }
                 const guardrailResult = await this.taxonomyGuardrailService.validateTags(
                     tags, taxonomy, this.llmService
                 );
@@ -2572,6 +2612,11 @@ export default class AIOrganiserPlugin extends Plugin {
 
             if (tags.length === 0) {
                 return { success: false, message: 'No valid tags were generated' };
+            }
+
+            // The provider calls above cannot be recalled; their answer is dropped if the user has cancelled since.
+            if (options?.signal?.aborted) {
+                return { success: false, message: 'Tagging cancelled' };
             }
 
             // Update the note with tags

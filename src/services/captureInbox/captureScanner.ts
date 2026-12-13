@@ -126,15 +126,16 @@ export async function scanInbox(port: CaptureVaultPort, deps: ScanDeps): Promise
 
 /**
  * The transcript file an inbox note's `aio:plaud` block links to, when it lies inside a transcript root: present (the link resolved) or
- * missing (not there yet: the capture waits). A damaged block, or a link outside the roots, is not a transcript: the note is read as it is.
+ * missing (not there yet: the capture waits). A damaged block, or a link outside the roots, is never read as a transcript, and
+ * never read as if the note had none either: accepting it would settle the note without the meeting's words and tasks.
  */
-function plaudTranscriptOf(text: string, resolved: readonly string[], roots: readonly string[]): { state: 'present' | 'missing' | 'damaged'; path: string } | null {
+function plaudTranscriptOf(text: string, resolved: readonly string[], roots: readonly string[]): { state: 'present' | 'missing' | 'damaged' | 'outside'; path: string } | null {
     const block = readPlaudBlock(text);
     // A damaged block is not read as plain text: the note waits (and is set aside with a reason after a day) instead of losing its transcript.
     if (!block.ok) return { state: 'damaged', path: '' };
     if (block.value === null) return null;
     const target = normalisePath(linkTargetPath(block.value.link));
-    if (!roots.some((r) => isInsideOrEqual(target, normalisePath(r)))) return null;
+    if (!roots.some((r) => isInsideOrEqual(target, normalisePath(r)))) return { state: 'outside', path: target };
     return { state: resolved.includes(target) ? 'present' : 'missing', path: target };
 }
 
@@ -223,6 +224,7 @@ async function scan(port: CaptureVaultPort, deps: ScanDeps): Promise<ScanOutcome
         if (roots.length > 0) {
             const linked = plaudTranscriptOf(text, refs.resolved, roots);
             if (linked?.state === 'damaged') refs.unresolvedMedia.push(`${id} (damaged Plaud link block)`);
+            else if (linked?.state === 'outside') refs.unresolvedMedia.push(`${linked.path} (outside the transcript folders)`);
             else if (linked?.state === 'missing') refs.unresolvedMedia.push(linked.path);
             else if (linked) {
                 const meta = info.get(linked.path);

@@ -183,3 +183,24 @@ describe('Azure-first with no stored provider is reconciled', () => {
         expect(migrateOldSettings(stored)!.cloudServiceType).toBeUndefined();
     });
 });
+
+describe('an unreadable exclusion list closes the index instead of widening it', () => {
+    it.each([[[null]], [['Private', 7]], [{}], [42]])('%j keeps the chosen folders visible but matching nothing', (bad) => {
+        const s = fresh({ agentIndexIncludeFolders: ['Projects'], agentIndexExcludeFolders: bad });
+        migrateAgentIndexAndInventorySettings(s);
+        expect(s.agentIndexIncludeFolders).toEqual([`${UNMATCHABLE_SCOPE_FOLDER}/Projects`]);
+        expect(isInIndexScope('Projects/Plan.md', scope(s.agentIndexIncludeFolders))).toBe(false);
+        migrateAgentIndexAndInventorySettings(s);
+        expect(s.agentIndexIncludeFolders).toEqual([`${UNMATCHABLE_SCOPE_FOLDER}/Projects`]);
+    });
+
+    it('closes a whole-vault scope too, and leaves a readable list alone', () => {
+        const closed = fresh({ agentIndexExcludeFolders: [null] });
+        migrateAgentIndexAndInventorySettings(closed);
+        expect(closed.agentIndexIncludeFolders).toEqual([UNMATCHABLE_SCOPE_FOLDER]);
+        const fine = fresh({ agentIndexIncludeFolders: ['Projects'], agentIndexExcludeFolders: ['Private', ''] });
+        migrateAgentIndexAndInventorySettings(fine);
+        expect(fine.agentIndexIncludeFolders).toEqual(['Projects']);
+        expect(fine.agentIndexExcludeFolders).toEqual(['Private']);
+    });
+});

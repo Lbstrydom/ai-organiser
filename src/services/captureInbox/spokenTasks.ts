@@ -173,3 +173,48 @@ export function spokenTasks(machineText: string, opts: { segmentPrefix?: boolean
         return [{ text, source: task.source }];
     });
 }
+
+/** Said above the sentences carried over from the part of a long recording that is not held. */
+export const LATER_TASKS_HEADING = 'Tasks heard later in the recording:';
+/** Said when even the carried tasks do not all fit, so the reader knows to look in the recording. */
+export const TASKS_LEFT_OUT = 'Some later items did not fit here. Check the recording for them.';
+
+/** The last line end at or before `cut`, else the last sentence end (a transcription is often one long line), else `cut`. */
+function cutPoint(text: string, cut: number): number {
+    const lineEnd = text.lastIndexOf('\n', cut);
+    if (lineEnd > 0) return lineEnd;
+    let end = 0;
+    for (const m of text.slice(0, cut + 1).matchAll(/[.!?](?=\s)/g)) end = m.index + 1;
+    return end > 0 ? end : cut;
+}
+
+/**
+ * Machine text cut to `max` characters for the journal, keeping every task said after the cut: its own sentence is
+ * carried to the TOP, under a heading (nothing the cut leaves open, a code fence or a quotation, can hide it there),
+ * so the review and the write find it like any other. The cut falls on a line or sentence end. Pure.
+ */
+export function holdMachineText(full: string, max: number, opts: { segmentPrefix?: boolean } = {}): string {
+    if (full.length <= max) return full;
+    const all = spokenTasks(full, opts);
+    let cut = max;
+    for (;;) {
+        const head = full.slice(0, cutPoint(full, cut));
+        const inHead = new Set(spokenTasks(head, opts).map((t) => taskKey(t.text)));
+        const later = all.filter((t) => !inHead.has(taskKey(t.text))).map((t) => t.source);
+        // Tasks come first: they may take the whole allowance. Whole sentences only, never one cut in half.
+        const room = max - LATER_TASKS_HEADING.length - TASKS_LEFT_OUT.length - 4;
+        let tasks = '';
+        let leftOut = false;
+        for (const source of later) {
+            const next = `${tasks}${source}\n\n`;
+            if (next.length <= room) tasks = next;
+            else leftOut = true;
+        }
+        if (tasks === '' && !leftOut) return head;
+        const carried = tasks === '' ? '' : `${LATER_TASKS_HEADING}\n\n${tasks}`;
+        const top = `${carried}${leftOut ? `${TASKS_LEFT_OUT}\n\n` : ''}`;
+        if (top.length + head.length <= max) return `${top}${head}`;
+        // Making room shortens the head, which may move more tasks to the top: cut again. `cut` only shrinks.
+        cut = Math.min(cut - 1, max - top.length);
+    }
+}

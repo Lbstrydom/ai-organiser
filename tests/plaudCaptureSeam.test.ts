@@ -131,6 +131,8 @@ describe('scanning a linked note', () => {
         w.sidecar(SIDECAR, importedText(REC_A));
         const r = await w.scan();
         expect(r.captures.map((c) => c.attachments.length)).toEqual([0, 0]);
+        // A link outside the folders makes the note wait, so it is never accepted without the meeting's words.
+        expect(r.captures.find((c) => c.id === 'Inbox/a.md')?.missingAttachments).toEqual(['Elsewhere/x.md (outside the transcript folders)']);
     });
 
     it('sets the whole note aside when the transcript folder is kept out', async () => {
