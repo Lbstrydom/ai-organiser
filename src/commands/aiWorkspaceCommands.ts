@@ -7,7 +7,6 @@ import { openSettingsSection } from '../utils/noticeUtils';
 import { actionName } from '../core/actionRegistry';
 import { Notice, TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
-import { describeError, formatGuidance } from '../core/friendlyErrors';
 import { getProjectService } from '../services/projects/projectService';
 import type { ProjectRef } from '../services/projects/projectIndex';
 import { handbackActive, prepareHandback } from '../services/aiWorkspaces/handbackService';

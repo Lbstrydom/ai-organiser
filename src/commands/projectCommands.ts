@@ -5,7 +5,6 @@
 import { actionName } from '../core/actionRegistry';
 import { Notice, TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
-import { describeError, formatGuidance } from '../core/friendlyErrors';
 import { getProjectService } from '../services/projects/projectService';
 import { ProjectPickerModal } from '../ui/components/ProjectPicker';
 import { showGuidance } from '../ui/utils/guidanceNotice';

@@ -2,10 +2,8 @@
  * Import from Claude: registered only while `claude-import` is on. The import itself runs on a desktop computer; on a phone
  * the command explains where it runs.
  */
-import { Notice } from 'obsidian';
 import type AIOrganiserPlugin from '../main';
 import { actionName } from '../core/actionRegistry';
-import { describeError, formatGuidance } from '../core/friendlyErrors';
 import { openSettingsSection } from '../utils/noticeUtils';
 import { ClaudeImportResultModal } from '../ui/modals/ClaudeImportResultModal';
 import { logger } from '../utils/logger';
