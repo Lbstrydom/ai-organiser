@@ -10764,22 +10764,24 @@
 .ai-organiser-meeting .callout[data-callout="aio-context"] { --callout-icon: lucide-book-open; --callout-color: var(--color-base-60-rgb, var(--color-accent-rgb)); }
 .ai-organiser-meeting .callout[data-callout="aio-quote"] { --callout-icon: lucide-quote; --callout-color: var(--color-purple-rgb); }
 .ai-organiser-meeting .callout[data-callout="aio-option"] { --callout-icon: lucide-circle-dot; --callout-color: var(--color-purple-rgb); margin-block: 0; }
-/* Key figures as tiles, options side by side; both wrap to one column in a narrow pane. */
+/* Key figures as tiles, options side by side; both wrap to one column in a narrow pane (a track never exceeds its container).
+   The options grid applies only to topic cards (an options callout holding nested option cards): a classic options callout holds a
+   plain list and keeps its classic look. */
 .ai-organiser-meeting .callout[data-callout="aio-figures"] .callout-content > ul {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(12em, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12em), 1fr));
     column-gap: var(--size-4-4);
     row-gap: var(--size-4-2);
     padding-inline-start: 0;
     list-style: none;
 }
-.ai-organiser-meeting .callout[data-callout="aio-options"] > .callout-content {
+.ai-organiser-meeting .callout[data-callout="aio-options"] > .callout-content:has(> .callout[data-callout="aio-option"]) {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(14em, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 14em), 1fr));
     column-gap: var(--size-4-3);
     row-gap: var(--size-4-2);
 }
-.ai-organiser-meeting .callout[data-callout="aio-options"] > .callout-content > p { grid-column: 1 / -1; margin-block: 0; }
+.ai-organiser-meeting .callout[data-callout="aio-options"] > .callout-content:has(> .callout[data-callout="aio-option"]) > p { grid-column: 1 / -1; margin-block: 0; }
 .ai-organiser-meeting .callout[data-callout="aio-quote"] .callout-content p:first-child { font-style: italic; }
 
 /* Action-line fields in Reading view: a muted label instead of raw [at:: 01:57] text. */
