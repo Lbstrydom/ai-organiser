@@ -153,7 +153,7 @@ function resolveBase(opts, env, cwd) {
   let common = '';
   try {
     common = execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'],
-      { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+      { windowsHide: true, cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   } catch { /* handled below */ }
   // The common dir's parent is the main checkout only when it holds that `.git`. With
   // `git init --separate-git-dir` (or a bare repo) it does not, and git itself cannot name the main
