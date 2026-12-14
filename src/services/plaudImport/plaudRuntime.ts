@@ -64,6 +64,7 @@ export class PlaudRuntime {
         this.processing = new ProcessingRuntime(plugin, {
             plaudLedger: () => this.store.get(),
             sidecarFolder: () => plaudSidecarFolder(plugin.settings),
+            importFolder: () => plugin.settings.plaudImportFolder,
             ownsImport: () => !this.stopped && plaudImportActive(plugin.settings) && this.ownership() === 'this',
             emit: () => this.emit(),
             notePathMoved: async (id, from, to) => {

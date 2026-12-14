@@ -1427,6 +1427,7 @@ export interface Translations {
         importFromClaude: string;
         openClaudeImportSettings: string;
         importPlaudMeetings: string;
+        importMeetingTranscript: string;
         openPlaudImportSettings: string;
         checkPlaudRecordings: string;
         reviewMeetingActions: string;
@@ -3117,6 +3118,7 @@ export interface Translations {
                 importFromClaude: string;
                 openClaudeImportSettings: string;
                 importPlaudMeetings: string;
+                importMeetingTranscript: string;
                 openPlaudImportSettings: string;
                 checkPlaudRecordings: string;
                 reviewMeetingActions: string;
@@ -4879,6 +4881,11 @@ export interface Translations {
         nameSpeakersDesc: string;
         knownPeopleName: string;
         knownPeopleDesc: string;
+        transcriptImportName: string;
+        transcriptImportDesc: string;
+        transcriptChooserPlaceholder: string;
+        transcriptChooserEmpty: string;
+        transcriptImportDone: string;
         summaryStyleName: string;
         summaryStyleDesc: string;
         summaryStyleClassic: string;

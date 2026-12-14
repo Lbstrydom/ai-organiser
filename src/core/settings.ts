@@ -525,6 +525,11 @@ export interface AIOrganiserSettings {
      */
     meetingNameSpeakers: boolean;
     meetingKnownPeople: string[]; // People who are in meetings with you: hints for speaker naming and Azure spelling; grows with named speakers
+    /**
+     * Meeting pipeline: make meeting notes from transcripts that Teams, Zoom or Meet exported (.vtt, .docx, .txt), one chosen file at a
+     * time. Default off. Needs automatic processing and its consent; only the already-consented LLM is asked.
+     */
+    meetingTranscriptImport: boolean;
     meetingSummaryStyle: 'classic' | 'sections'; // Layout of a newly generated meeting summary; 'classic' (default) is today's glance, unchanged
     /** Meeting actions: the Google Tasks list for sent actions ('' = the main list). */
     meetingActionsListId: string;
@@ -1232,6 +1237,7 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     meetingMyNames: [],
     meetingNameSpeakers: true,
     meetingKnownPeople: [],
+    meetingTranscriptImport: false,
     meetingSummaryStyle: 'classic',                    // New capability ships off: the sections layout is an explicit choice
     meetingActionsListId: '',
     meetingWaitingListId: '',
@@ -1755,6 +1761,7 @@ export function migrateOldSettings(oldSettings: Record<string, unknown> | null):
         if (!Array.isArray(o.meetingMyNames) || !o.meetingMyNames.every((n) => typeof n === 'string')) o.meetingMyNames = [];
         if (typeof o.meetingNameSpeakers !== 'boolean') o.meetingNameSpeakers = true;
         if (!Array.isArray(o.meetingKnownPeople) || !o.meetingKnownPeople.every((n) => typeof n === 'string')) o.meetingKnownPeople = [];
+        if (typeof o.meetingTranscriptImport !== 'boolean') o.meetingTranscriptImport = false;
         if (o.meetingSummaryStyle !== 'sections') o.meetingSummaryStyle = 'classic';
         if (typeof o.meetingActionsListId !== 'string') o.meetingActionsListId = '';
         if (typeof o.meetingWaitingListId !== 'string') o.meetingWaitingListId = '';
