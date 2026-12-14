@@ -242,18 +242,18 @@ describe('Command Picker — five-section layout', () => {
     });
 
     describe('counts', () => {
-        it('total picker rows = 103 (100 unique + 3 Pinned cross-listings)', () => {
+        it('total picker rows = 104 (101 unique + 3 Pinned cross-listings)', () => {
             const cats = buildCommandCategories(mockTranslations, mockExecuteCommand);
             const leafCount = cats.reduce((sum, cat) => sum + countLeafCommands(cat.commands), 0);
-            expect(leafCount).toBe(103);
+            expect(leafCount).toBe(104);
         });
-        it('unique command IDs = 100', () => {
+        it('unique command IDs = 101', () => {
             const cats = buildCommandCategories(mockTranslations, mockExecuteCommand);
             const leaves = cats.flatMap(c => collectLeafCommands(c.commands));
             const uniqueIds = new Set(leaves.map(l => l.id));
-            expect(uniqueIds.size).toBe(100);
+            expect(uniqueIds.size).toBe(101);
         });
-        it('alphabetised ai-organiser:* callbacks (100 unique)', () => {
+        it('alphabetised ai-organiser:* callbacks (101 unique)', () => {
             const cats = buildCommandCategories(mockTranslations, mockExecuteCommand);
             const leaves = cats.flatMap(c => collectLeafCommands(c.commands));
             mockExecuteCommand.mockClear();
@@ -299,6 +299,7 @@ describe('Command Picker — five-section layout', () => {
                 'ai-organiser:find-embeds',
                 'ai-organiser:find-related',
                 'ai-organiser:import-from-claude',
+                'ai-organiser:import-meeting-transcript',
                 'ai-organiser:import-plaud-meetings',
                 'ai-organiser:insert-onedrive-link',
                 'ai-organiser:insert-related-notes',
@@ -366,7 +367,7 @@ describe('Command Picker — five-section layout', () => {
                 'ai-organiser:web-reader',
                 'ai-organiser:write-agent-instructions',
             ]);
-            expect(unique.size).toBe(100);
+            expect(unique.size).toBe(101);
         });
     });
 });

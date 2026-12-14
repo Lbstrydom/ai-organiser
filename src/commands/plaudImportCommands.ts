@@ -13,6 +13,8 @@ import { actionName } from '../core/actionRegistry';
 import { describeError, formatGuidance } from '../core/friendlyErrors';
 import { openSettingsSection } from '../utils/noticeUtils';
 import { PlaudPickerModal } from '../ui/modals/PlaudPickerModal';
+import { MeetingTranscriptChooserModal } from '../ui/modals/MeetingTranscriptChooserModal';
+import { TRANSCRIPT_EXTENSIONS } from '../services/meetingPipeline/meetingTranscriptParse';
 import { plural } from '../utils/plural';
 
 /** Open the picker. Shared by the command and the settings button. */
@@ -63,6 +65,19 @@ export async function copyMeetingActions(plugin: AIOrganiserPlugin, file?: TFile
     const written = await writeRichClipboard(copy);
     if (written === 'failed') new Notice(t.copyFailed, 8000);
     else new Notice(plural(written === 'rich' ? t.copyDone : t.copyPlainOnly, copy.count), 4000);
+}
+
+/** Transcript import is on and can run here (desktop, the pipeline enabled, its own setting on). */
+const transcriptImportOn = (plugin: AIOrganiserPlugin): boolean => plugin.plaudImport?.processing.transcriptImportOn() === true;
+
+/** Make a meeting note from one exported transcript, then open it. Every refusal is a guidance notice; nothing is written on one. */
+export async function importMeetingTranscriptFile(plugin: AIOrganiserPlugin, file: TFile): Promise<void> {
+    const runtime = plugin.plaudImport;
+    if (!runtime) { new Notice(formatGuidance(describeError(plugin.t, Platform.isMobile ? 'plaud-desktop-only' : 'plaud-needs-reload')), 9000); return; }
+    const res = await runtime.processing.importTranscript({ path: file.path, basename: file.basename, extension: file.extension, mtime: file.stat.mtime });
+    if (!res.ok) { new Notice(formatGuidance(describeError(plugin.t, res.error)), 9000); return; }
+    new Notice(plugin.t.meetingPipeline.transcriptImportDone.replace('{count}', String(res.value.lines)), 6000);
+    await plugin.app.workspace.openLinkText(res.value.notePath, '', false);
 }
 
 /** Open the window that reviews the actions of every meeting and voice note. */
@@ -118,6 +133,22 @@ export function registerPlaudImportCommands(plugin: AIOrganiserPlugin): void {
         name: actionName(plugin.t, 'import-plaud-meetings'),
         icon: 'mic',
         callback: () => { void importPlaudMeetings(plugin); },
+    });
+    // Only while its setting is on: off, there is no command and no menu item.
+    plugin.addCommand({
+        id: 'import-meeting-transcript',
+        name: actionName(plugin.t, 'import-meeting-transcript'),
+        icon: 'file-text',
+        checkCallback: (checking) => {
+            if (!transcriptImportOn(plugin)) return false;
+            if (!checking) new MeetingTranscriptChooserModal(plugin.app, plugin, (file) => { void importMeetingTranscriptFile(plugin, file); }).open();
+            return true;
+        },
+    });
+    addMenuProvider(plugin, (target) => {
+        if (target.kind !== 'file' || !TRANSCRIPT_EXTENSIONS.includes(target.file.extension.toLowerCase()) || !transcriptImportOn(plugin)) return [];
+        const file = target.file;
+        return [{ id: 'import-meeting-transcript', title: actionName(plugin.t, 'import-meeting-transcript'), icon: 'file-text', priority: 'cursor' as const, run: () => importMeetingTranscriptFile(plugin, file) }];
     });
     plugin.addCommand({
         id: 'open-plaud-import-settings',

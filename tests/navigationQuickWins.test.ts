@@ -75,10 +75,10 @@ describe('Phase 1 oracle: the picker tree is the 2b29b6b tree plus the declared 
 });
 
 describe('desktop-only leaves', () => {
-    it('are the canvas boards, the OneDrive commands, Resume offload, the live pack refresh and Import from Claude and Import Plaud meetings', () => {
+    it('are the canvas boards, the OneDrive commands, Resume offload, the live pack refresh and Import from Claude, Import Plaud meetings and Make a meeting note from a transcript', () => {
         const flagged = current.filter((r) => r.platform === 'desktop').map((r) => r.id).sort();
         expect(flagged).toEqual([...DESKTOP_ONLY_LEAVES].sort());
-        expect(flagged).toHaveLength(11);
+        expect(flagged).toHaveLength(12);
     });
 });
 

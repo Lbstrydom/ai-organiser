@@ -10,7 +10,7 @@ const ROW = /^ {2}(\S+) {2,}(.+?) {2,}(\d{4}-\d{2}-\d{2}) {2,}(\S+)[ \t]*$/;
 const COUNT = /^Recordings in the last \d+ days?: (\d+)[ \t]*$/;
 const NONE = /^No recordings\b.*$/i;
 /** An owned-block marker, a templater tag or an inline script a note must never take from outside */
-const ACTIVE = /<!--\s*\/?\s*aio[:\s-]|<%|`\$=/i;
+export const ACTIVE_MARKUP = /<!--\s*\/?\s*aio[:\s-]|<%|`\$=/i;
 /** Control characters (a line break, a tab, an escape) become a space: a title is one line of text */
 const withoutControls = (text: string): string => Array.from(text, (ch) => (ch.charCodeAt(0) < 32 || ch.charCodeAt(0) === 127 ? ' ' : ch)).join('');
 
@@ -71,7 +71,7 @@ export function parseTranscript(stdout: string): Result<ParsedTranscript> {
             if (all.slice(i).some((l) => l.trim() !== '')) return err('plaud-output-unreadable');
             break;
         }
-        if (!PLAUD_SEGMENT_LINE.test(line) || ACTIVE.test(line)) return err('plaud-output-unreadable');
+        if (!PLAUD_SEGMENT_LINE.test(line) || ACTIVE_MARKUP.test(line)) return err('plaud-output-unreadable');
         segments.push(line);
     }
     if (segments.length === 0) return err('plaud-transcript-empty');

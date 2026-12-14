@@ -524,6 +524,11 @@ export interface AIOrganiserSettings {
      * minutes are written. Default on: it only acts while the opt-in pipeline runs, and it sends nothing to a new recipient.
      */
     meetingNameSpeakers: boolean;
+    /**
+     * Meeting pipeline: make meeting notes from transcripts that Teams, Zoom or Meet exported (.vtt, .docx, .txt), one chosen file at a
+     * time. Default off. Needs automatic processing and its consent; only the already-consented LLM is asked.
+     */
+    meetingTranscriptImport: boolean;
     /** Meeting actions: the Google Tasks list for sent actions ('' = the main list). */
     meetingActionsListId: string;
     /** Meeting actions: the Google Tasks list for waiting-for items ('' = the same list). */
@@ -1229,6 +1234,7 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     plaudAutoProcessConsent: null,
     meetingMyNames: [],
     meetingNameSpeakers: true,
+    meetingTranscriptImport: false,
     meetingActionsListId: '',
     meetingWaitingListId: '',
     meetingActionsNoteLink: true,
@@ -1750,6 +1756,7 @@ export function migrateOldSettings(oldSettings: Record<string, unknown> | null):
         if (!isMeetingConsent(o.plaudAutoProcessConsent)) o.plaudAutoProcessConsent = null;
         if (!Array.isArray(o.meetingMyNames) || !o.meetingMyNames.every((n) => typeof n === 'string')) o.meetingMyNames = [];
         if (typeof o.meetingNameSpeakers !== 'boolean') o.meetingNameSpeakers = true;
+        if (typeof o.meetingTranscriptImport !== 'boolean') o.meetingTranscriptImport = false;
         if (typeof o.meetingActionsListId !== 'string') o.meetingActionsListId = '';
         if (typeof o.meetingWaitingListId !== 'string') o.meetingWaitingListId = '';
         if (typeof o.meetingActionsNoteLink !== 'boolean') o.meetingActionsNoteLink = true;
