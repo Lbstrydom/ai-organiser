@@ -63,10 +63,16 @@ export interface TranscriptSource {
 const PLATFORMS: readonly unknown[] = ['teams', 'zoom', 'meet', 'transcript'];
 const FORMATS: readonly unknown[] = ['vtt', 'docx', 'text'];
 
+/**
+ * Platform and format only label the note, so a value this version does not know (written by a newer one) degrades to the generic
+ * `transcript`/`text` instead of making the whole record unreadable. The fields that steer work (kind, title, date) stay strict.
+ */
 function decodeSource(raw: unknown): TranscriptSource | null {
-    if (!isRecord(raw) || raw.kind !== 'transcript' || !PLATFORMS.includes(raw.platform) || !FORMATS.includes(raw.format)) return null;
+    if (!isRecord(raw) || raw.kind !== 'transcript' || typeof raw.platform !== 'string' || typeof raw.format !== 'string') return null;
     if (typeof raw.title !== 'string' || raw.title.trim() === '' || typeof raw.recorded !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(raw.recorded)) return null;
-    return { kind: 'transcript', platform: raw.platform as TranscriptPlatform, format: raw.format as TranscriptFormat, title: raw.title, recorded: raw.recorded };
+    const platform = (PLATFORMS.includes(raw.platform) ? raw.platform : 'transcript') as TranscriptPlatform;
+    const format = (FORMATS.includes(raw.format) ? raw.format : 'text') as TranscriptFormat;
+    return { kind: 'transcript', platform, format, title: raw.title, recorded: raw.recorded };
 }
 
 export interface JournalEntry {

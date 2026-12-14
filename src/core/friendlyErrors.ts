@@ -297,6 +297,7 @@ export const GUIDANCE_CODES = [
     'meeting-transcript-already-imported',
     'meeting-transcript-name-taken',
     'meeting-transcript-import-interrupted',
+    'meeting-transcript-import-failed',
     'plaud-process-generate-failed',
     'plaud-process-generate-truncated',
     'plaud-process-note-changed',

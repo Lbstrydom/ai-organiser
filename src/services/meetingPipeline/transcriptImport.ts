@@ -9,6 +9,7 @@
  * Pure of Obsidian: every effect is a port.
  */
 import { Result, err, ok } from '../../core/result';
+import { logger } from '../../utils/logger';
 import { displayTitle, fileTitle } from '../plaudImport/plaudParse';
 import { isMeetingNote } from './meetingClaim';
 import { formatOfExtension, parseMeetingTranscript, type ParsedMeetingTranscript, type TranscriptFormat, type TranscriptPlatform } from './meetingTranscriptParse';
@@ -120,9 +121,25 @@ async function replaceable(existing: JournalEntry | undefined, p: Pick<Transcrip
 }
 
 const baseName = (path: string): string => path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/i, '');
-const textOf = (parsed: ParsedMeetingTranscript): string => parsed.lines.map((l) => l.text).join('\n');
+/** What the keep-out guard reads: every speaker name and every spoken line, as the transcript file will hold them. */
+export const guardTextOf = (parsed: ParsedMeetingTranscript): string => parsed.lines.map((l) => (l.speaker ? `${l.speaker}: ${l.text}` : l.text)).join('\n');
 
-export async function importMeetingTranscript(file: TranscriptFileInfo, p: TranscriptImportPorts): Promise<Result<TranscriptImported>> {
+/** One import at a time per journal: admission (the duplicate check) and the claim are one step, so the same export cannot be claimed twice. */
+const importChains = new WeakMap<object, Promise<unknown>>();
+
+export function importMeetingTranscript(file: TranscriptFileInfo, p: TranscriptImportPorts): Promise<Result<TranscriptImported>> {
+    const prior = importChains.get(p.journal) ?? Promise.resolve();
+    // A port that throws becomes a failure Result: the caller handles one failure shape.
+    const safe = (): Promise<Result<TranscriptImported>> => importOne(file, p).catch((e: unknown): Result<TranscriptImported> => {
+        logger.error('MeetingPipeline', 'A transcript import failed unexpectedly', e);
+        return err('meeting-transcript-import-failed');
+    });
+    const run = prior.then(safe, safe);
+    importChains.set(p.journal, run.catch(() => undefined));
+    return run;
+}
+
+async function importOne(file: TranscriptFileInfo, p: TranscriptImportPorts): Promise<Result<TranscriptImported>> {
     if (!p.enabled()) return err('meeting-transcript-off');
     if (!p.journal.isLoaded()) return err('plaud-process-journal-corrupt');
     const format = formatOfExtension(file.extension);
@@ -146,7 +163,7 @@ export async function importMeetingTranscript(file: TranscriptFileInfo, p: Trans
     const notePath = await uniquePath(p.importFolder(), `${recorded} ${fileTitle(title)}`, tail, (x) => p.exists(x));
     if (!notePath) return err('meeting-transcript-name-taken');
     // Nothing is written for a transcript the keep-out rules would hold back: the same checks the queue makes, made first.
-    if (!p.notePathAllowed(notePath) || !p.textAllowed(notePath, textOf(parsed.value))) return err('plaud-process-kept-out');
+    if (!p.notePathAllowed(notePath) || !p.textAllowed(notePath, guardTextOf(parsed.value))) return err('plaud-process-kept-out');
 
     const meetingId = p.uuid();
     const opId = p.uuid();
@@ -166,8 +183,7 @@ export async function importMeetingTranscript(file: TranscriptFileInfo, p: Trans
     };
     const j = p.journal.get();
     // Checked again on the state the save builds on: a second import of the same bytes may have started meanwhile.
-    const again = j.entries[key];
-    if (again && !SETTLED.has(again.stage)) return err('meeting-transcript-already-imported');
+    if (!(await replaceable(j.entries[key], p))) return err('meeting-transcript-already-imported');
     j.entries[key] = claim;
     const claimed = await p.journal.save(j);
     if (!claimed.ok) return err(claimed.error);
@@ -177,19 +193,38 @@ export async function importMeetingTranscript(file: TranscriptFileInfo, p: Trans
     if (!created.ok) {
         // No note, no meeting: the claim goes (the transcript file stays, outside the inbox; it carries no meeting key).
         const back = p.journal.get();
-        delete back.entries[key];
-        await p.journal.save(back);
+        if (back.entries[key]?.meetingId === meetingId) delete back.entries[key];
+        const released = await p.journal.save(back);
+        // The claim could not be taken back: say so (a retry would be refused); the next start drops it, as its note does not exist.
+        if (!released.ok) return err(released.error);
         return err(created.error === 'exists' ? 'meeting-transcript-name-taken' : created.error);
     }
 
     const transcribed = advance(claim, 'transcribed', p.now(), { transcriptPath, transcriptSha256: await p.sha256(new TextEncoder().encode(transcriptText)) });
     delete transcribed.transcriptIntent;
-    const after = p.journal.get();
-    after.entries[key] = transcribed;
-    // Not saved: the entry stays `importing`, and the next start settles it from the vault (both files are there).
-    await p.journal.save(after);
+    const promoted = await promote(key, claim, transcribed, p);
+    // Not saved: the note exists, but the meeting is not queued. The entry stays `importing` and the next start settles it from the
+    // vault (both files are there); the person is told now, not shown a success.
+    if (!promoted.ok) return err(promoted.error);
     const speakers = [...new Set(parsed.value.lines.map((l) => l.speaker).filter((s): s is string => !!s))];
     return ok({ key, notePath, platform: parsed.value.platform, lines: parsed.value.lines.length, speakers });
+}
+
+/**
+ * Record `transcribed` over this import's own claim. A save the store refused because the record changed underneath is tried once more
+ * on the state it now holds, still only while the entry there is this claim (same meeting, still `importing`).
+ */
+async function promote(key: string, claim: JournalEntry, transcribed: JournalEntry, p: TranscriptImportPorts): Promise<Result<void>> {
+    let last: Result<void> = err('plaud-process-journal-corrupt');
+    for (let attempt = 0; attempt < 2; attempt++) {
+        const j = p.journal.get();
+        const current = j.entries[key];
+        if (!current || current.meetingId !== claim.meetingId || current.stage !== 'importing') return err('plaud-process-note-changed');
+        j.entries[key] = transcribed;
+        last = await p.journal.save(j);
+        if (last.ok || last.error !== 'plaud-process-journal-conflict') return last;
+    }
+    return last;
 }
 
 /**

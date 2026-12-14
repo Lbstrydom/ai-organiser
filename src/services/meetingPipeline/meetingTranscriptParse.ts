@@ -131,24 +131,8 @@ function teamsHeader(line: string): { speaker: string; at: number } | null {
 }
 
 /**
- * The Teams turn headers of a document, by line index. The one-line form (`Name   0:03`) always counts; the two-line form (the name on
- * its own line, the clock on the next) only in a document with no `Name: text` line, so a Meet stamp after a short line is not a turn.
- */
-function teamsHeaders(all: readonly string[]): Map<number, { speaker: string; at: number; span: number }> {
-    const found = new Map<number, { speaker: string; at: number; span: number }>();
-    const twoLine = !all.some((l) => speakerPrefix(l) !== null);
-    for (let i = 0; i < all.length; i++) {
-        const h = teamsHeader(all[i]);
-        if (h) { found.set(i, { ...h, span: 1 }); continue; }
-        const at = i + 1 < all.length ? clockSeconds(all[i + 1]) : null;
-        if (twoLine && at !== null && speakerName(all[i])) { found.set(i, { speaker: all[i], at, span: 2 }); i++; }
-    }
-    return found;
-}
-
-/**
  * Plain transcript text (a `.docx` read to text, or a `.txt`). Lines before the first turn are the document's own heading (title, date,
- * length, attendees) and are left out. Teams form: header lines start turns and every other line is that turn's text. Meet form:
+ * length, attendees) and are left out. Teams form: `Name   0:03` header lines start turns and every other line is that turn's text. Meet form:
  * `Name: text` lines, stamp lines move the clock, and any other line continues the line before it. Neither form found: unreadable.
  */
 export function parsePlainTranscript(text: string, format: TranscriptFormat): Result<ParsedMeetingTranscript> {
@@ -159,15 +143,16 @@ export function parsePlainTranscript(text: string, format: TranscriptFormat): Re
     if (all.length === 0) return err('meeting-transcript-empty');
     if (/^WEBVTT\b/.test(raw[0])) return parseVtt(text);
 
-    const headers = teamsHeaders(all);
-    if (headers.size > 0) {
+    // Teams writes the name and the clock on ONE line. (A layout with the name and the clock on separate lines is not supported: it
+    // cannot be told apart from a Meet title above its first stamp, so it is not guessed at.)
+    if (all.some((l) => teamsHeader(l) !== null)) {
         const lines: TranscriptLine[] = [];
         let turn: { speaker: string; at: number; parts: string[] } | null = null;
         const close = (): void => { if (turn && turn.parts.length > 0) lines.push({ at: turn.at, speaker: turn.speaker, text: oneLine(turn.parts.join(' ')) }); };
-        for (let i = 0; i < all.length; i++) {
-            const h = headers.get(i);
-            if (h) { close(); turn = { speaker: h.speaker, at: h.at, parts: [] }; i += h.span - 1; continue; }
-            if (turn) turn.parts.push(all[i]);
+        for (const l of all) {
+            const h = teamsHeader(l);
+            if (h) { close(); turn = { ...h, parts: [] }; continue; }
+            if (turn) turn.parts.push(l);
         }
         close();
         return finish(lines, 'teams', format);

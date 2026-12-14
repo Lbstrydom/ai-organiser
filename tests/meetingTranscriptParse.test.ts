@@ -92,7 +92,7 @@ describe('parseVtt', () => {
 
     it('does not take an odd prefix in an unlabelled file as a speaker', () => {
         const r = parseVtt('WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHello there.\n\n00:00:03.000 --> 00:00:04.000\nNote: this is a note.\n\n00:00:05.000 --> 00:00:06.000\nAnd more.\n');
-        expect(r.ok && r.value.lines.every((l) => l.speaker === undefined)).toBe(true);
+        expect(r.ok && r.value.lines).toEqual([{ at: 1, text: 'Hello there.' }, { at: 3, text: 'Note: this is a note.' }, { at: 5, text: 'And more.' }]);
     });
 
     it('refuses a file without the header, a broken cue, an empty one, and active markup', () => {
@@ -121,10 +121,25 @@ describe('parsePlainTranscript', () => {
         expect(r.ok && r.value.lines).toEqual([{ at: 3, speaker: 'Louis Strydom', text: 'We meet again at 3:45' }]);
     });
 
-    it('reads the two-line Teams form (name, then the clock)', () => {
-        const r = parsePlainTranscript('Title\n\nLouis Strydom\n0:03\nHello.\nKenneth\n0:10\nHi.\n', 'docx');
-        expect(r.ok && r.value.lines).toEqual([{ at: 3, speaker: 'Louis Strydom', text: 'Hello.' }, { at: 10, speaker: 'Kenneth', text: 'Hi.' }]);
+
+    it('a Meet title or a wrapped line before a stamp is not a Teams turn', () => {
+        // Teams labelled speech in a one-line Teams transcript stays that turn's text.
+        expect(parsePlainTranscript('Alice Smith   0:03\nAction: send report.\nNote: attach figures.\nBob Jones   0:10\nStatus: done.\n', 'docx')).toEqual({ ok: true, value: { platform: 'teams', format: 'docx', lines: [
+            { at: 3, speaker: 'Alice Smith', text: 'Action: send report. Note: attach figures.' }, { at: 10, speaker: 'Bob Jones', text: 'Status: done.' },
+        ] } });
+        const a = parsePlainTranscript('Weekly sync\n00:00:00\nAlice: Hello.\nThanks\n00:05:00\nBob: Bye.\n', 'text');
+        expect(a.ok && a.value.platform).toBe('meet');
+        expect(a.ok && a.value.lines).toEqual([{ at: 0, speaker: 'Alice', text: 'Hello. Thanks' }, { at: 300, speaker: 'Bob', text: 'Bye.' }]);
+        const b = parsePlainTranscript('Alice Smith\n00:00:00\nLouis: Hello.\nBob Jones\n00:05:00\nKenneth: Bye.\n', 'text');
+        expect(b.ok && b.value.lines).toEqual([{ at: 0, speaker: 'Louis', text: 'Hello. Bob Jones' }, { at: 300, speaker: 'Kenneth', text: 'Bye.' }]);
     });
+
+    it('a Meet transcript with a short line before a stamp stays a Meet transcript', () => {
+        const r = parsePlainTranscript('Transcript\n00:00:00\nLouis: Hello.\nThanks\n00:05:00\nKenneth: Bye.\nOkay\n00:10:00\nLouis: Done.\n', 'text');
+        expect(r.ok && r.value.platform).toBe('meet');
+        expect(r.ok && r.value.lines.map((l) => l.speaker)).toEqual(['Louis', 'Kenneth', 'Louis']);
+    });
+
 
     it('reads a Meet transcript: stamps move the clock, wrapped lines continue', () => {
         const r = parsePlainTranscript(MEET_TEXT, 'text');

@@ -181,6 +181,31 @@ describe('importMeetingTranscript', () => {
         expect(w.journal.saves + kept.journal.saves).toBe(0);
     });
 
+    it('the keep-out guard reads speaker names too', async () => {
+        const w = world({ textAllowed: (_p, text) => !text.includes('Kenneth') });
+        w.files.set(SOURCE.path, TEAMS_VTT);
+        expect(await importMeetingTranscript(SOURCE, w.ports)).toEqual({ ok: false, error: 'plaud-process-kept-out' });
+        expect(w.created).toEqual([]);
+    });
+
+    it('two imports of the same export at once: one note, one refusal', async () => {
+        const w = world();
+        w.files.set(SOURCE.path, TEAMS_VTT);
+        const [a, b] = await Promise.all([importMeetingTranscript(SOURCE, w.ports), importMeetingTranscript(SOURCE, w.ports)]);
+        expect([a.ok, b.ok].sort()).toEqual([false, true]);
+        expect(w.created.filter((p) => p.startsWith('0 Inbox/'))).toHaveLength(1);
+    });
+
+    it('a failed save of the finished import is reported, and the next start completes it', async () => {
+        const w = world();
+        w.files.set(SOURCE.path, TEAMS_VTT);
+        w.journal.failSaveAt = 2;
+        const r = await importMeetingTranscript(SOURCE, w.ports);
+        expect(r).toEqual({ ok: false, error: 'plaud-process-journal-corrupt' });
+        const settled = await reconcileTranscriptImports(cloneJournal(w.journal.current), w.ports);
+        expect(Object.values(settled.journal.entries)[0].stage).toBe('transcribed');
+    });
+
     it('refuses the same export twice, unless the person deleted the note it made', async () => {
         const w = world();
         w.files.set(SOURCE.path, TEAMS_VTT);
@@ -205,6 +230,14 @@ describe('importMeetingTranscript', () => {
         expect(w.journal.current.entries).toEqual({});
     });
 
+    it('a port that throws is a failure Result, and the next import still runs', async () => {
+        const w = world({ sha256: () => Promise.reject(new Error('boom')) });
+        w.files.set(SOURCE.path, TEAMS_VTT);
+        expect(await importMeetingTranscript(SOURCE, w.ports)).toEqual({ ok: false, error: 'meeting-transcript-import-failed' });
+        w.ports.sha256 = sha;
+        expect((await importMeetingTranscript(SOURCE, w.ports)).ok).toBe(true);
+    });
+
     it('a duplicate title gets the importer suffixes', async () => {
         const w = world();
         w.files.set('0 Inbox/2024-12-10 Weekly sync.md', 'mine');
@@ -221,10 +254,11 @@ describe('reconcileTranscriptImports', () => {
         w.files.set(SOURCE.path, TEAMS_VTT);
         w.journal.failSaveAt = 2; // the save that would record `transcribed`
         const r = await importMeetingTranscript(SOURCE, w.ports);
-        if (!r.ok) throw new Error(r.error);
-        const e = w.journal.current.entries[r.value.key];
+        expect(r.ok).toBe(false);
+        const key = transcriptKey(await sha(enc(TEAMS_VTT)));
+        const e = w.journal.current.entries[key];
         expect(e.stage).toBe('importing');
-        return { w, key: r.value.key, e };
+        return { w, key, e };
     }
 
     it('both files there: the import finished', async () => {
@@ -260,12 +294,14 @@ describe('reconcileTranscriptImports', () => {
 });
 
 describe('journal source field', () => {
-    it('a Plaud entry has no source and is stored byte-identically; a bad source makes the record unreadable', () => {
+    it('a Plaud entry has no source and is stored byte-identically; an unknown platform degrades, a broken source is unreadable', () => {
         const plaudEntry: JournalEntry = { plaudId: 'abc123', meetingId: 'm', kind: 'meeting', kindSource: 'guessed', notePath: 'n.md', audioPath: 'a.ogg', audioSha256: 'h', stage: 'queued', attempts: 0, at: '2026-01-01T00:00:00.000Z' };
         const raw = { v: 1, entries: { abc123: plaudEntry } };
         const d = decodeJournal(raw);
         expect(d.status === 'ok' && JSON.stringify(d.journal)).toBe(JSON.stringify(raw));
-        expect(decodeJournal({ v: 1, entries: { abc123: { ...plaudEntry, source: { kind: 'transcript', platform: 'skype', format: 'vtt', title: 't', recorded: '2024-01-01' } } } }).status).toBe('corrupt');
+        const newer = decodeJournal({ v: 1, entries: { abc123: { ...plaudEntry, source: { kind: 'transcript', platform: 'skype', format: 'pdf', title: 't', recorded: '2024-01-01' } } } });
+        expect(newer.status === 'ok' && newer.journal.entries.abc123.source).toEqual({ kind: 'transcript', platform: 'transcript', format: 'text', title: 't', recorded: '2024-01-01' });
+        expect(decodeJournal({ v: 1, entries: { abc123: { ...plaudEntry, source: { kind: 'transcript', platform: 'teams', format: 'vtt', title: '', recorded: '2024-01-01' } } } }).status).toBe('corrupt');
     });
 });
 
