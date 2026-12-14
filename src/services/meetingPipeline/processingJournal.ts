@@ -6,6 +6,7 @@
  */
 import type { KindSource, RecordingKind } from '../plaudImport/plaudTypes';
 import { isRecord } from '../../utils/typeGuards';
+import type { TranscriptFormat, TranscriptPlatform } from './meetingTranscriptParse';
 
 export const PROCESSING_DATA_KEY = 'plaud-processing';
 
@@ -45,12 +46,43 @@ export interface SplitRecord {
     done: Record<string, { sha256: string; model: 'default' | 'mai-transcribe' }>;
 }
 
+/**
+ * A meeting that arrived as a platform's exported transcript (Teams, Zoom, Meet) instead of a Plaud recording. Its transcript is
+ * published at import, so the entry starts at `transcribed` and no speech provider is ever asked. Absent on every Plaud entry.
+ */
+export interface TranscriptSource {
+    kind: 'transcript';
+    platform: TranscriptPlatform;
+    format: TranscriptFormat;
+    /** The title the note was imported with (its heading and file name), so the rename can prove the name is still the importer's */
+    title: string;
+    /** YYYY-MM-DD */
+    recorded: string;
+}
+
+const PLATFORMS: readonly unknown[] = ['teams', 'zoom', 'meet', 'transcript'];
+const FORMATS: readonly unknown[] = ['vtt', 'docx', 'text'];
+
+/**
+ * Platform and format only label the note, so a value this version does not know (written by a newer one) degrades to the generic
+ * `transcript`/`text` instead of making the whole record unreadable. The fields that steer work (kind, title, date) stay strict.
+ */
+function decodeSource(raw: unknown): TranscriptSource | null {
+    if (!isRecord(raw) || raw.kind !== 'transcript' || typeof raw.platform !== 'string' || typeof raw.format !== 'string') return null;
+    if (typeof raw.title !== 'string' || raw.title.trim() === '' || typeof raw.recorded !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(raw.recorded)) return null;
+    const platform = (PLATFORMS.includes(raw.platform) ? raw.platform : 'transcript') as TranscriptPlatform;
+    const format = (FORMATS.includes(raw.format) ? raw.format : 'text') as TranscriptFormat;
+    return { kind: 'transcript', platform, format, title: raw.title, recorded: raw.recorded };
+}
+
 export interface JournalEntry {
+    /** The Plaud recording id, or for a transcript import `tx_` and the first 32 hex characters of the source file's sha256 */
     plaudId: string;
     meetingId: string;
     kind: RecordingKind;
     kindSource: KindSource;
     notePath: string;
+    /** The recording; for a transcript import, the source file it was read from (kept for the record, never read again) */
     audioPath: string;
     audioSha256: string;
     stage: Stage;
@@ -72,6 +104,8 @@ export interface JournalEntry {
     split?: SplitRecord;
     /** A rename of the written note to its generated title, recorded before the rename (see `meetingNoteRename.ts`) */
     renameIntent?: { from: string; to: string };
+    /** Set only on a meeting imported from an exported transcript (see `TranscriptSource`) */
+    source?: TranscriptSource;
 }
 
 export interface ProcessingJournal {
@@ -140,6 +174,12 @@ function decodeEntry(raw: unknown): JournalEntry | null {
         if (!isRecord(r) || !str(r.from) || !str(r.to)) return null;
         renameIntent = { from: r.from, to: r.to };
     }
+    let source: TranscriptSource | undefined;
+    if (raw.source !== undefined) {
+        const d = decodeSource(raw.source);
+        if (!d) return null;
+        source = d;
+    }
     let split: SplitRecord | undefined;
     if (raw.split !== undefined) {
         const d = decodeSplit(raw.split);
@@ -158,6 +198,7 @@ function decodeEntry(raw: unknown): JournalEntry | null {
         ...(typeof raw.writeId === 'string' ? { writeId: raw.writeId } : {}),
         ...(split ? { split } : {}),
         ...(renameIntent ? { renameIntent } : {}),
+        ...(source ? { source } : {}),
     };
 }
 
@@ -204,7 +245,8 @@ export function reconcileImports(journal: ProcessingJournal, plaud: { entries: R
     const queued: string[] = [];
     const dropped: string[] = [];
     for (const [id, e] of Object.entries(next.entries)) {
-        if (e.stage !== 'importing') continue;
+        // A transcript import is not in the Plaud record: `reconcileTranscriptImports` settles it against the vault.
+        if (e.stage !== 'importing' || e.source) continue;
         if (plaud.entries[id]) { next.entries[id] = advance(e, 'queued', now); queued.push(id); }
         else if (plaud.pending[id]) continue;
         else { delete next.entries[id]; dropped.push(id); }

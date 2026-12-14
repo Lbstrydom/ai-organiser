@@ -131,6 +131,16 @@ export class PlaudImportSettingsSection extends BaseSettingSection {
                 }));
 
         new Setting(el)
+            .setName(mp.transcriptImportName)
+            .setDesc(mp.transcriptImportDesc)
+            .addToggle((toggle) => toggle
+                .setValue(s.meetingTranscriptImport)
+                .onChange(async (value) => {
+                    s.meetingTranscriptImport = value;
+                    await this.plugin.saveSettings();
+                }));
+
+        new Setting(el)
             .setName(mp.summaryStyleName)
             .setDesc(mp.summaryStyleDesc)
             .addDropdown((dd) => dd

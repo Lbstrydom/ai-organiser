@@ -6,7 +6,7 @@
 import { Platform, TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { Result, err, ok } from '../../core/result';
-import { assertWritable, normalisePath } from '../../core/protectedPaths';
+import { assertWritable, isProtectedPath, normalisePath } from '../../core/protectedPaths';
 import { getLanguageNameForPrompt } from '../languages';
 import { logger } from '../../utils/logger';
 import { sha256Hex } from '../attachmentDuplicateService';
@@ -45,6 +45,9 @@ import { checkSplitCapability, cutPart, disposeSplit, prepareSplit, probeAudioDu
 import type { PartResult } from './longRecording';
 import type { StitchSegment } from './speakerStitch';
 import { formatClock, parseTranscriptFile, type TranscriptLine } from './transcriptFile';
+import { importMeetingTranscript, reconcileTranscriptImports, type TranscriptFileInfo, type TranscriptImported, type TranscriptImportPorts } from './transcriptImport';
+import { transcriptText } from './transcriptSourceText';
+import { checkImportFolder } from '../plaudImport/plaudGate';
 
 void PROCESSING_CONCURRENCY;
 
@@ -57,6 +60,8 @@ export interface ProcessingDeps {
     emit(): void;
     /** A processed note was renamed to its title: the importer's record follows (best effort) */
     notePathMoved?(plaudId: string, from: string, to: string): Promise<void>;
+    /** Where an imported transcript's note is created (the importer's folder, as typed) */
+    importFolder?(): string;
 }
 
 const bytesOf = (b: Uint8Array): ArrayBuffer => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
@@ -109,6 +114,11 @@ export class ProcessingRuntime {
         if (settled.queued.length + settled.dropped.length + restarted.changed.length > 0) {
             const saved = await this.store.save(restarted.journal);
             // Nothing may start from a state that was not made durable.
+            if (!saved.ok) { logger.warn('MeetingPipeline', `The processing record could not be saved at start (${saved.error})`); this.deps.emit(); return; }
+        }
+        const settledTranscripts = await reconcileTranscriptImports(this.store.get(), this.transcriptImportPorts());
+        if (settledTranscripts.changed.length > 0) {
+            const saved = await this.store.save(settledTranscripts.journal);
             if (!saved.ok) { logger.warn('MeetingPipeline', `The processing record could not be saved at start (${saved.error})`); this.deps.emit(); return; }
         }
         await this.finishInterruptedReleases();
@@ -211,6 +221,55 @@ export class ProcessingRuntime {
         };
         const saved = await this.store.save(j);
         return saved.ok ? ok({ meetingId }) : err(saved.error);
+    }
+
+    /** Transcript import is wanted (its own setting, default off) and the pipeline may run. */
+    transcriptImportOn(): boolean {
+        return this.plugin.settings.meetingTranscriptImport && this.enabled();
+    }
+
+    /**
+     * Make a meeting note from a transcript Teams, Zoom or Meet exported (see `transcriptImport.ts`). Off, it writes nothing and records
+     * nothing.
+     */
+    async importTranscript(file: TranscriptFileInfo): Promise<Result<TranscriptImported>> {
+        if (!this.transcriptImportOn()) return err('meeting-transcript-off');
+        const folder = checkImportFolder(this.deps.importFolder?.() ?? '', (path) => isProtectedPath(this.plugin.settings, path), this.plugin.app.vault.configDir);
+        if (!folder.ok) return err(folder.error);
+        const done = await importMeetingTranscript(file, { ...this.transcriptImportPorts(), importFolder: () => folder.value });
+        this.deps.emit();
+        if (done.ok) this.pump();
+        return done;
+    }
+
+    /** A transcript file the chooser and the menu may offer: not in a folder the sweep excludes or the person keeps out. */
+    transcriptSourceAllowed(path: string): boolean {
+        return pathExclusion(normalisePath(path), sweepPolicy(this.plugin)) === null;
+    }
+
+    private transcriptImportPorts(): TranscriptImportPorts {
+        const plugin = this.plugin;
+        return {
+            enabled: () => this.transcriptImportOn(),
+            journal: this.store,
+            readSource: async (path) => {
+                const r = await this.vault.readAudio(path);
+                return r.ok ? (r.value ? ok(r.value) : err('meeting-transcript-unreadable')) : err(r.error);
+            },
+            sourceText: (bytes, format) => transcriptText(bytes, format),
+            sha256: hashBytes,
+            sourceAllowed: (path) => this.transcriptSourceAllowed(path),
+            notePathAllowed: (path) => this.notePathAllowed(path),
+            textAllowed: (notePath, text) => exclusionReason(notePath, text, meetingGuardPolicy(plugin)) === null,
+            importFolder: () => normalisePath(this.deps.importFolder?.() ?? ''),
+            transcriptFolder: () => normalisePath(this.deps.sidecarFolder()),
+            ensureFolder: (folder) => this.vault.ensureFolder(folder),
+            exists: (path) => this.vault.exists(path),
+            createNote: (path, text) => this.vault.createNote(path, text),
+            readText: (path) => this.vault.readText(path),
+            uuid: () => crypto.randomUUID(),
+            now: () => new Date(),
+        };
     }
 
     /**
@@ -524,10 +583,12 @@ export class ProcessingRuntime {
             journal: this.store,
             enabled: () => this.enabled(),
             isLarge: (entry) => {
+                if (entry.source) return Promise.resolve(false);
                 const f = plugin.app.vault.getAbstractFileByPath(entry.audioPath);
                 return Promise.resolve(f instanceof TFile && f.stat.size > LARGE_AUDIO_BYTES);
             },
-            transcribe: (entry, signal) => transcribeRecording(entry, tp(), signal),
+            // A transcript import has its transcript from the start: reaching transcription means its import never finished. No provider is asked.
+            transcribe: (entry, signal) => (entry.source ? Promise.resolve(err('meeting-transcript-import-interrupted')) : transcribeRecording(entry, tp(), signal)),
             transcriptAllowed: (entry, text) => exclusionReason(entry.notePath, text, meetingGuardPolicy(plugin)) === null,
             nameSpeakers: (lines, signal) => this.nameSpeakers(lines, signal),
             discardParts: Platform.isMobile ? undefined : (entry) => this.longPorts().discardParts(entry),
@@ -580,7 +641,9 @@ export class ProcessingRuntime {
                 if (!written.ok || !written.value.writeId) return written;
                 // The note is written and valid; renaming it to its title is a separate, fail-open step.
                 const recorded = this.deps.plaudLedger().entries[entry.plaudId];
-                const imported = recorded ? { recorded: recorded.recorded, title: recorded.title, plaudId: entry.plaudId } : undefined;
+                const imported = entry.source
+                    ? { recorded: entry.source.recorded, title: entry.source.title, plaudId: entry.plaudId }
+                    : recorded ? { recorded: recorded.recorded, title: recorded.title, plaudId: entry.plaudId } : undefined;
                 return ok(await renameAfterWrite(written.value, content.title, written.value.writeId, this.renamePorts(), imported));
             },
             now: () => new Date(),
@@ -593,7 +656,7 @@ export class ProcessingRuntime {
         const plugin = this.plugin;
         const tp = (): TranscribePorts => this.transcribePorts();
         // The heading the importer wrote, from its own record: only that heading may be replaced by the generated title.
-        const importedTitle = this.deps.plaudLedger().entries[entry.plaudId]?.title;
+        const importedTitle = entry.source?.title ?? this.deps.plaudLedger().entries[entry.plaudId]?.title;
         return writeMeetingNote(entry, content, {
             readText: (p) => this.vault.readText(p),
             editNote: async (path, baseline, recompute) => applyNoteEdit(plugin, {
