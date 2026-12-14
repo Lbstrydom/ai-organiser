@@ -7,7 +7,9 @@
  */
 import { Result, err, ok } from '../../core/result';
 import { tryExtractJson } from '../../utils/responseParser';
-import { GLANCE_BOUNDS, buildMeetingGlancePrompt } from '../prompts/meetingGlancePrompts';
+import { GLANCE_BOUNDS, buildMeetingGlancePrompt, buildMeetingSectionsPrompt } from '../prompts/meetingGlancePrompts';
+import { SECTIONS_OUT_CHARS } from './glanceSections';
+import { parseSections } from './glanceSectionsParse';
 import { VOICE_BOUNDS, buildVoiceNotePrompt } from '../prompts/voiceNotePrompts';
 import type { Glance, KeyFact, MeetingAction, MeetingContent, VoiceContent } from './meetingNoteFormat';
 import { cleanTitle, validDue } from './meetingNoteFormat';
@@ -26,6 +28,8 @@ export interface GenerateMeetingPorts {
     /** Characters of transcript one call may take (from the model's budget) */
     inputBudgetChars: number;
     log(message: string): void;
+    /** The meeting summary layout for this generation; absent is 'classic' (today's glance, unchanged) */
+    summaryStyle?: 'sections' | 'classic';
 }
 
 const cap = (s: unknown, n: number): string => (typeof s === 'string' ? s.replace(/\s+/g, ' ').trim().slice(0, n).trim() : '');
@@ -166,6 +170,13 @@ async function boundedCall<T>(
 export async function generateMeetingContent(lines: readonly TranscriptLine[], p: GenerateMeetingPorts, signal: AbortSignal): Promise<Result<MeetingContent>> {
     const minutes = await p.minutes(lines, signal);
     if (!minutes.ok) return err(minutes.error);
+    if (p.summaryStyle === 'sections') {
+        const sections = await boundedCall(lines, p, signal, (t) => buildMeetingSectionsPrompt(t, p.language), SECTIONS_OUT_CHARS, (text) => parseSections(text, lines));
+        if (!sections.ok) return err(sections.error);
+        if (sections.value.dropped > 0) p.log(`${sections.value.dropped} summary item(s) dropped: not grounded in the transcript or not usable`);
+        const t = sections.value.title;
+        return ok({ kind: 'meeting', glance: sections.value.glance, actions: minutes.value.actions, minutes: minutes.value.markdown, ...(t ? { title: t } : {}) });
+    }
     const b = GLANCE_BOUNDS;
     const outChars = b.title + b.purpose + b.coreIssue + b.keyFacts * b.keyFactChars + b.options * b.optionChars + b.nextSteps * b.nextStepChars;
     const glance = await boundedCall(lines, p, signal, (t) => buildMeetingGlancePrompt(t, p.language), outChars, (text) => parseGlance(text, lines));

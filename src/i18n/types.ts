@@ -4884,6 +4884,10 @@ export interface Translations {
         transcriptChooserPlaceholder: string;
         transcriptChooserEmpty: string;
         transcriptImportDone: string;
+        summaryStyleName: string;
+        summaryStyleDesc: string;
+        summaryStyleClassic: string;
+        summaryStyleSections: string;
         actionsListName: string;
         actionsListDesc: string;
         waitingListName: string;
