@@ -65,13 +65,20 @@ export function safeText(raw: unknown, max: number, heading = false): string {
 
 // ---- numbers and quantities --------------------------------------------------------------------------------------------------
 
-/** A number as written: digits with `,`/`.` thousands groups and one decimal part. Spaces are never separators ("2028 2029" is two). */
-const NUM = /\d+(?:[.,]\d{3}(?!\d))*(?:[.,]\d+)?/g;
-const canonNumber = (n: string): string => {
+/**
+ * A number as written: an optional sign, digits with `,`/`.` thousands groups and one decimal part. Spaces are never separators
+ * ("2028 2029" is two). A minus counts as a sign only when it does not follow a word character, so "2028-2029" is two unsigned
+ * numbers while "-5%" is negative: "5%" never grounds against "-5%", and the reverse.
+ */
+const NUM_SRC = String.raw`(?:(?<![\w.,])[-−+])?\d+(?:[.,]\d{3}(?!\d))*(?:[.,]\d+)?`;
+const NUM = new RegExp(NUM_SRC, 'g');
+const canonNumber = (raw: string): string => {
+    const sign = /^[-−]/.test(raw) ? '-' : '';
+    const n = raw.replace(/^[-−+]/, '');
     // A final group of exactly three digits is a thousands group; anything else after the last separator is a decimal part.
     const m = /^(.*?)([.,])(\d+)$/.exec(n);
-    if (m && m[3].length !== 3) return `${m[1].replace(/[.,]/g, '')}.${m[3]}`;
-    return n.replace(/[.,]/g, '');
+    if (m && m[3].length !== 3) return `${sign}${m[1].replace(/[.,]/g, '')}.${m[3]}`;
+    return sign + n.replace(/[.,]/g, '');
 };
 /** The numbers of a text, canonical. */
 export const numbersIn = (t: string): string[] => (t.match(NUM) ?? []).map(canonNumber);
@@ -86,16 +93,21 @@ const canonUnit = (u: string): string => {
     return UNIT_ALIASES[x] ?? x;
 };
 
-/** A quantity: a canonical number and the unit or currency written next to it ('' when none). */
-interface Quantity { n: string; unit: string }
-const QTY = /(?:(€|\$|£|EUR|USD|GBP)\s?)?(\d+(?:[.,]\d{3}(?!\d))*(?:[.,]\d+)?)(?:\s?(%|[€$£]|per cent\b|[A-Za-z]{1,12}\b))?/gi;
+const SCALES: Record<string, string> = { k: 'k', thousand: 'k', m: 'm', mn: 'm', million: 'm', bn: 'b', billion: 'b' };
 
-/** The quantities written in a text: a prefix currency counts as the unit; a suffix word or symbol after the number does too. */
+/**
+ * A quantity: a canonical signed number, its scale word ('' / k / m / b) and the unit or currency written next to it ('' when none).
+ * The scale is part of the magnitude, never mistaken for the unit: "140 million EUR" is {140, m, eur}, not {140, million}.
+ */
+interface Quantity { n: string; scale: string; unit: string }
+const QTY = new RegExp(String.raw`(?:(€|\$|£|EUR|USD|GBP)\s?)?(${NUM_SRC})(?:\s?(thousand|million|billion|mn|bn|k)\b)?(?:\s?(%|[€$£]|per cent\b|[A-Za-z]{1,12}\b))?`, 'gi');
+
+/** The quantities written in a text: a prefix currency counts as the unit; a suffix word or symbol after the number (and scale) does too. */
 export function quantitiesIn(t: string): Quantity[] {
     const out: Quantity[] = [];
     for (const m of t.matchAll(QTY)) {
-        const unit = m[1] ?? m[3] ?? '';
-        out.push({ n: canonNumber(m[2]), unit: unit === '' ? '' : canonUnit(unit) });
+        const unit = m[1] ?? m[4] ?? '';
+        out.push({ n: canonNumber(m[2]), scale: m[3] ? SCALES[m[3].toLowerCase()] : '', unit: unit === '' ? '' : canonUnit(unit) });
     }
     return out;
 }
@@ -122,7 +134,7 @@ export function groundValue(value: string, window: readonly TranscriptLine[]): b
     const want = quantitiesIn(value);
     if (want.length === 0) return false;
     const heard = window.flatMap((l) => quantitiesIn(l.text));
-    return want.every((q) => heard.some((h) => h.n === q.n && (q.unit === '' || h.unit === q.unit)));
+    return want.every((q) => heard.some((h) => h.n === q.n && h.scale === q.scale && (q.unit === '' || h.unit === q.unit)));
 }
 
 // ---- times ------------------------------------------------------------------------------------------------------------------
@@ -175,8 +187,11 @@ interface Counter { dropped: number }
 function parseFigure(raw: unknown, sectionSec: number, ix: Index, c: Counter): Figure | null {
     if (!isObj(raw)) { c.dropped++; return null; }
     const label = prose(raw.label, B.figures.label, ix);
-    const when = groundedAt(raw.at, ix, FIGURE_WINDOW_S);
-    const sec = when?.sec ?? sectionSec;
+    // The section's time is inherited only when the figure gives none: a supplied time that is malformed or not near a transcript
+    // line drops the figure, so its quantity is never grounded against a window the model did not point at.
+    const when = raw.at === undefined || raw.at === '' ? { sec: sectionSec } : groundedAt(raw.at, ix, FIGURE_WINDOW_S);
+    if (!when) { c.dropped++; return null; }
+    const sec = when.sec;
     const window = near(ix, sec, FIGURE_WINDOW_S);
     const v = (x: unknown): string => safeText(x, B.figures.value);
     let fig: Figure | null = null;
@@ -288,10 +303,9 @@ export function parseSections(text: string, lines: readonly TranscriptLine[]): {
     const sections = arrangeSections(parsed, subtitle.length, c);
     if (sections.length === 0 && subtitle === '') return null;
     const glance: GlanceV2 = { schemaVersion: 2, ...(subtitle ? { subtitle } : {}), sections };
-    // Belt and braces: the parser only builds values the stored validator accepts; if one ever slips through, drop from the end.
-    const valid = (): boolean => isGlanceV2(glance as unknown);
-    while (!valid() && glance.sections.length > 0) { glance.sections.pop(); c.dropped++; }
-    if (!valid() || (glance.sections.length === 0 && !glance.subtitle)) return null;
+    // An invariant, not a degradation: the parser only builds values the stored validator accepts. A failure here is a parser defect,
+    // reported as an unusable reply (the existing generation error) rather than hidden by silently dropping sections.
+    if (!isGlanceV2(glance as unknown)) return null;
     const title = cleanTitle(raw.title, B.title);
     return { glance, dropped: c.dropped, ...(title ? { title } : {}) };
 }

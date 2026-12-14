@@ -127,7 +127,8 @@ function isSection(s: unknown): s is GlanceSection {
 
 /**
  * The stored v2 glance, checked without changing it: version, known kinds, every field's type and bounds, tags from the list, canonical
- * times, at most one quote and five sections, sections in `SECTION_ORDER`, safe text everywhere, and the total visible budget.
+ * times, at most one quote and five sections, sections in `SECTION_ORDER`, safe text everywhere, the total visible budget, and at
+ * least one section or a subtitle.
  */
 export function isGlanceV2(v: unknown): v is GlanceV2 {
     if (!isObj(v) || v.schemaVersion !== 2 || !optStr(v.subtitle, B.subtitle)) return false;
@@ -137,5 +138,7 @@ export function isGlanceV2(v: unknown): v is GlanceV2 {
     const ranks = sections.map((s) => SECTION_ORDER.indexOf(s.kind));
     if (ranks.some((r, i) => i > 0 && r < ranks[i - 1])) return false;
     const subtitle = typeof v.subtitle === 'string' ? v.subtitle.length : 0;
+    // Nothing usable (no section and no subtitle) is not a stored glance: the parser never produces it, so such a file is regenerated.
+    if (sections.length === 0 && subtitle === 0) return false;
     return subtitle + sections.reduce((n, s) => n + visibleChars(s), 0) <= B.visibleChars;
 }

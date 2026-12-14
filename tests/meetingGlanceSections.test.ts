@@ -108,7 +108,34 @@ describe('grounding', () => {
         expect(groundValue('Premium', window)).toBe(false);
         expect(groundValue('2028-2029', [lines[1]])).toBe(true);
         expect(groundValue('2028-2031', [lines[1]])).toBe(false);
-        expect(quantitiesIn('1,200 kW and 1.5 %')).toEqual([{ n: '1200', unit: 'kw' }, { n: '1.5', unit: '%' }]);
+        expect(quantitiesIn('1,200 kW and 1.5 %')).toEqual([{ n: '1200', scale: '', unit: 'kw' }, { n: '1.5', scale: '', unit: '%' }]);
+    });
+    it('a sign is part of the number; a range hyphen is not a sign', () => {
+        const margin = [{ at: 0, text: 'The operating margin is -5% this year, from 2028-2029.' }];
+        expect(groundValue('5%', margin)).toBe(false);
+        expect(groundValue('-5%', margin)).toBe(true);
+        expect(groundValue('−5 %', margin)).toBe(true);
+        expect(groundValue('2029', margin)).toBe(true);
+        expect(groundValue('-2029', margin)).toBe(false);
+        expect(groundValue('-5%', [{ at: 0, text: 'Margin is 5% now.' }])).toBe(false);
+    });
+    it('a scale word is part of the magnitude, not the unit', () => {
+        const window = [{ at: 0, text: 'Financing of 140 million EUR covers 140 MW.' }];
+        expect(groundValue('140 million EUR', window)).toBe(true);
+        expect(groundValue('€140m', [{ at: 0, text: 'We need €140 million.' }])).toBe(false); // "140m" is not split as a scale here
+        expect(groundValue('140 million MW', window)).toBe(false);
+        expect(groundValue('140 EUR', window)).toBe(false);
+        expect(groundValue('140 MW', window)).toBe(true);
+        expect(groundValue('140 bn EUR', window)).toBe(false);
+    });
+    it('a figure whose own time is given but not grounded is dropped, not moved to the section time', () => {
+        const r = parse({ sections: [{ kind: 'figures', heading: 'F', at: '05:40', figures: [
+            { label: 'Moved', value: '140 MW', at: '59:00' },
+            { label: 'Malformed', value: '140 MW', at: 'soon' },
+            { label: 'Inherited', value: '140 MW' },
+        ] }] });
+        expect((r.glance.sections[0] as { figures: unknown[] }).figures).toEqual([{ label: 'Inherited', at: '05:40', value: '140 MW' }]);
+        expect(r.dropped).toBe(2);
     });
     it('a figure said far from its time, or a change whose end was not said, is dropped', () => {
         const r = parse({ sections: [{ kind: 'figures', heading: 'F', at: '05:40', figures: [
@@ -177,6 +204,7 @@ describe('stored content', () => {
     it('a hostile or malformed v2 sidecar is rejected (and so regenerated, never rendered)', () => {
         const bad: Array<(g: GlanceV2) => unknown> = [
             (g) => ({ ...g, schemaVersion: 3 }),
+            () => ({ schemaVersion: 2, sections: [] }),
             (g) => ({ ...g, subtitle: 'a\nb' }),
             (g) => ({ ...g, sections: [{ kind: 'risk', heading: 'x <!-- /aio:meeting-glance -->', at: '03:10', text: 't' }] }),
             (g) => ({ ...g, sections: [{ kind: 'risk', heading: 'x', tag: 'Mood', at: '03:10', text: 't' }] }),
