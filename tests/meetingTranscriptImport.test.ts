@@ -54,6 +54,7 @@ function world(over: Partial<TranscriptImportPorts> = {}): World {
         readSource: (path) => { const f = files.get(path); return Promise.resolve(f === undefined ? err('plaud-note-unreadable') : ok(typeof f === 'string' ? enc(f) : f)); },
         sourceText: (bytes, format) => transcriptText(bytes, format),
         sha256: sha,
+        sourceAllowed: () => true,
         notePathAllowed: () => true,
         textAllowed: () => true,
         importFolder: () => '0 Inbox',
@@ -179,6 +180,17 @@ describe('importMeetingTranscript', () => {
         expect(w.created).toEqual([]);
         expect(kept.created).toEqual([]);
         expect(w.journal.saves + kept.journal.saves).toBe(0);
+    });
+
+    it('a source file in a kept-out folder is refused before it is read', async () => {
+        let reads = 0;
+        const w = world({ sourceAllowed: () => false });
+        w.files.set(SOURCE.path, TEAMS_VTT);
+        const real = w.ports.readSource;
+        w.ports.readSource = (path) => { reads++; return real(path); };
+        expect(await importMeetingTranscript(SOURCE, w.ports)).toEqual({ ok: false, error: 'plaud-process-kept-out' });
+        expect(reads).toBe(0);
+        expect(w.created).toEqual([]);
     });
 
     it('the keep-out guard reads speaker names too', async () => {

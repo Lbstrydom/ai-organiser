@@ -147,6 +147,7 @@ export function registerPlaudImportCommands(plugin: AIOrganiserPlugin): void {
     });
     addMenuProvider(plugin, (target) => {
         if (target.kind !== 'file' || !TRANSCRIPT_EXTENSIONS.includes(target.file.extension.toLowerCase()) || !transcriptImportOn(plugin)) return [];
+        if (plugin.plaudImport?.processing.transcriptSourceAllowed(target.file.path) !== true) return [];
         const file = target.file;
         return [{ id: 'import-meeting-transcript', title: actionName(plugin.t, 'import-meeting-transcript'), icon: 'file-text', priority: 'cursor' as const, run: () => importMeetingTranscriptFile(plugin, file) }];
     });

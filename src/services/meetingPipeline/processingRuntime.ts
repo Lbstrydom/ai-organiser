@@ -241,6 +241,11 @@ export class ProcessingRuntime {
         return done;
     }
 
+    /** A transcript file the chooser and the menu may offer: not in a folder the sweep excludes or the person keeps out. */
+    transcriptSourceAllowed(path: string): boolean {
+        return pathExclusion(normalisePath(path), sweepPolicy(this.plugin)) === null;
+    }
+
     private transcriptImportPorts(): TranscriptImportPorts {
         const plugin = this.plugin;
         return {
@@ -252,6 +257,7 @@ export class ProcessingRuntime {
             },
             sourceText: (bytes, format) => transcriptText(bytes, format),
             sha256: hashBytes,
+            sourceAllowed: (path) => this.transcriptSourceAllowed(path),
             notePathAllowed: (path) => this.notePathAllowed(path),
             textAllowed: (notePath, text) => exclusionReason(notePath, text, meetingGuardPolicy(plugin)) === null,
             importFolder: () => normalisePath(this.deps.importFolder?.() ?? ''),

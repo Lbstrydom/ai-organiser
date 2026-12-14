@@ -13,7 +13,7 @@ import { logger } from '../../utils/logger';
 import { displayTitle, fileTitle } from '../plaudImport/plaudParse';
 import { isMeetingNote } from './meetingClaim';
 import { formatOfExtension, parseMeetingTranscript, type ParsedMeetingTranscript, type TranscriptFormat, type TranscriptPlatform } from './meetingTranscriptParse';
-import { MAX_AUTO_ATTEMPTS, advance, type JournalEntry, type ProcessingJournal, type TranscriptSource } from './processingJournal';
+import { MAX_AUTO_ATTEMPTS, advance, hasAutoAttempts, type JournalEntry, type ProcessingJournal, type TranscriptSource } from './processingJournal';
 import { parseTranscriptFile, renderTranscriptFile } from './transcriptFile';
 
 /** An export larger than this is not a meeting transcript (a two-hour Teams VTT is well under 1 MB). */
@@ -36,6 +36,8 @@ export interface TranscriptImportPorts {
     /** The file as text: UTF-8 for `.vtt`/`.txt`, the document's paragraphs for `.docx` */
     sourceText(bytes: Uint8Array, format: TranscriptFormat): Promise<Result<string>>;
     sha256(bytes: Uint8Array): Promise<string>;
+    /** The source file may be read for a model at all: not in an excluded or kept-out folder */
+    sourceAllowed(path: string): boolean;
     /** Protected folders and the keep-out rules allow writing and reading this note */
     notePathAllowed(path: string): boolean;
     /** The sweep guard on the transcript text (false = kept out) */
@@ -115,7 +117,8 @@ const SETTLED = new Set(['written', 'failed', 'kept-out', 'released']);
 /** No entry yet, or one that is settled and whose note the person deleted (they want the meeting made again). */
 async function replaceable(existing: JournalEntry | undefined, p: Pick<TranscriptImportPorts, 'readText'>): Promise<boolean> {
     if (!existing) return true;
-    if (!SETTLED.has(existing.stage)) return false;
+    // A failed entry the queue will still retry on its own is not settled: its worker could land on a new claim.
+    if (!SETTLED.has(existing.stage) || hasAutoAttempts(existing)) return false;
     const note = await p.readText(existing.notePath);
     return note.ok && note.value === null;
 }
@@ -144,6 +147,8 @@ async function importOne(file: TranscriptFileInfo, p: TranscriptImportPorts): Pr
     if (!p.journal.isLoaded()) return err('plaud-process-journal-corrupt');
     const format = formatOfExtension(file.extension);
     if (!format) return err('meeting-transcript-unreadable');
+    // Judged by path before a byte is read: a transcript in a kept-out folder never reaches the parser, the vault or a model.
+    if (!p.sourceAllowed(file.path)) return err('plaud-process-kept-out');
 
     const bytes = await p.readSource(file.path);
     if (!bytes.ok) return err(bytes.error);

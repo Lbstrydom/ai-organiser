@@ -79,6 +79,11 @@ describe('parseVtt', () => {
         ]);
     });
 
+    it('two voices in one cue are two lines', () => {
+        const r = parseVtt('WEBVTT\n\n00:00:01.000 --> 00:00:03.000\n<v Alice>Hi</v>\n<v Bob>Hello</v>\n');
+        expect(r.ok && r.value.lines).toEqual([{ at: 1, speaker: 'Alice', text: 'Hi' }, { at: 1, speaker: 'Bob', text: 'Hello' }]);
+    });
+
     it('reads Zoom name prefixes, keeping a later colon in the text', () => {
         const r = parseMeetingTranscript(ZOOM_VTT, 'vtt');
         expect(r.ok).toBe(true);
@@ -114,6 +119,25 @@ describe('parsePlainTranscript', () => {
             { at: 62, speaker: "Kenneth O'Brien", text: "I'll send the revised numbers by Friday." },
             { at: 3909, speaker: 'Louis Strydom', text: 'Thanks all.' },
         ]);
+    });
+
+    it('speaker names with a comma, digits or an email address keep their own turns', () => {
+        const teams = parsePlainTranscript('Alice Jones   0:03\nHello there.\nSmith, John   0:10\nI disagree strongly.\nGuest 2   0:20\nMe too.\nann.lee@example.com   0:30\nNoted.\n李明   0:40\n好的。\n', 'docx');
+        expect(teams.ok && teams.value.lines.map((l) => [l.speaker, l.text])).toEqual([
+            ['Alice Jones', 'Hello there.'], ['Smith, John', 'I disagree strongly.'], ['Guest 2', 'Me too.'], ['ann.lee@example.com', 'Noted.'], ['李明', '好的。'],
+        ]);
+        const meet = parsePlainTranscript('00:00:00\nAlice Jones: Proposal is ready.\nSmith, John: I object.\n', 'text');
+        expect(meet.ok && meet.value.lines.map((l) => l.speaker)).toEqual(['Alice Jones', 'Smith, John']);
+    });
+
+    it('a speech line shaped like a header right after a header is that turn\'s speech', () => {
+        const r = parsePlainTranscript('Alice Jones   0:03\nWe meet at  10:30\nBob Smith   0:10\nok\n', 'docx');
+        expect(r.ok && r.value.lines).toEqual([{ at: 3, speaker: 'Alice Jones', text: 'We meet at  10:30'.replace(/\s+/g, ' ') }, { at: 10, speaker: 'Bob Smith', text: 'ok' }]);
+    });
+
+    it('a lower-case line with a colon continues the Meet line before it', () => {
+        const r = parsePlainTranscript('00:00:00\nAlice: Here is the summary.\nso the plan is: ship friday\nBob: Agreed.\n', 'text');
+        expect(r.ok && r.value.lines).toEqual([{ at: 0, speaker: 'Alice', text: 'Here is the summary. so the plan is: ship friday' }, { at: 0, speaker: 'Bob', text: 'Agreed.' }]);
     });
 
     it('a text line ending in a time after one space is speech, not a turn header', () => {

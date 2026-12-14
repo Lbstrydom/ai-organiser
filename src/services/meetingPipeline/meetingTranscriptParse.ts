@@ -24,8 +24,13 @@ export interface ParsedMeetingTranscript {
 
 /** A merged turn stays one readable line: consecutive cues of one speaker are joined up to this many characters. */
 const MERGE_MAX_CHARS = 1200;
-/** A speaker prefix is a short name, not a sentence: one to five words, starting with a letter. */
-const NAME = /^(\p{L}[\p{L}\p{M}.'’-]*(?:[ \t]+[\p{L}\p{M}(][\p{L}\p{M}.'’()-]*){0,4})$/u;
+/**
+ * A speaker as platforms write one: a capitalised name of up to six words, which may carry a comma (`Smith, John`), digits
+ * (`Guest 2`), brackets (`Ann (Guest)`) or dots, or is written in a script without case (`李明`); or an email address (Teams shows some external guests by address). A line that starts
+ * in lower case (`so the plan is: …`) is speech, not a speaker.
+ */
+const NAME = /^[\p{Lu}\p{Lo}][\p{L}\p{M}\p{N}.,'’()&-]*(?:[ \t]+[\p{L}\p{M}\p{N}(][\p{L}\p{M}\p{N}.,'’()&-]*){0,5}$/u;
+const EMAIL = /^[^\s@:]{1,64}@[^\s@:]{1,190}\.[A-Za-z]{2,}$/;
 /** Words that start a line like a speaker label but are a document's own headings */
 const NOT_SPEAKERS = new Set(['attendees', 'participants', 'transcript', 'date', 'time', 'duration', 'meeting', 'title', 'recording', 'summary', 'notes', 'note', 'agenda', 'http', 'https']);
 /** Teams and Meet narrate the transcription itself: not speech. */
@@ -55,12 +60,16 @@ const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"'
 /** Cue text as text: tags removed, the few entities VTT uses decoded (once, so `&amp;lt;` stays `&lt;`). */
 const cueText = (raw: string): string => oneLine(raw.replace(/<[^>]*>/g, ' ').replace(/&(amp|lt|gt|quot|apos|nbsp);/g, (_m, e: string) => ENTITIES[e]));
 
+function speakerName(name: string): boolean {
+    return (NAME.test(name) || EMAIL.test(name)) && !/[,.]$/.test(name) && !NOT_SPEAKERS.has(name.toLowerCase());
+}
+
 /** A `Name: text` split, or null when the start is not a plausible name. */
 function speakerPrefix(text: string): { speaker: string; text: string } | null {
     const m = /^([^:]{1,60}):\s+(\S.*)$/.exec(text);
     if (!m) return null;
     const name = m[1].trim();
-    if (!NAME.test(name) || NOT_SPEAKERS.has(name.toLowerCase())) return null;
+    if (!speakerName(name)) return null;
     return { speaker: name, text: m[2].trim() };
 }
 
@@ -101,8 +110,13 @@ export function parseVtt(text: string): Result<ParsedMeetingTranscript> {
         const payload = block.slice(timingAt + 1).join('\n');
         // Judged before the tags are stripped: markup that stripping would hide still refuses the file.
         if (ACTIVE_MARKUP.test(payload)) return err('meeting-transcript-unreadable');
-        const voice = /<v(?:\.[^\s>]*)?[ \t]+([^>]+)>/.exec(payload)?.[1]?.trim();
-        cues.push({ at, ...(voice ? { voice } : {}), text: cueText(payload) });
+        // A cue may hold more than one voice (`<v Alice>Hi</v> <v Bob>Hello</v>`): each voice is its own line, at the cue's time.
+        const parts = payload.split(/(?=<v(?:\.[^\s>]*)?[ \t]+[^>]+>)/);
+        for (const part of parts) {
+            const voice = /^<v(?:\.[^\s>]*)?[ \t]+([^>]+)>/.exec(part)?.[1]?.trim();
+            const text = cueText(part);
+            if (voice || text !== '') cues.push({ at, ...(voice ? { voice } : {}), text });
+        }
     }
     const voiced = cues.filter((c) => c.voice !== undefined).length;
     if (voiced > 0) {
@@ -120,7 +134,6 @@ export function parseVtt(text: string): Result<ParsedMeetingTranscript> {
 /** Teams' turn header: the name, then (after a tab or two or more spaces) `m:ss` or `h:mm:ss`. */
 const TEAMS_HEADER = /^(.{1,80}?)(?:\t+|[ \u00a0]{2,})((?:\d{1,2}:)?\d{1,2}:\d{2})$/;
 
-const speakerName = (name: string): boolean => NAME.test(name) && !NOT_SPEAKERS.has(name.toLowerCase());
 
 function teamsHeader(line: string): { speaker: string; at: number } | null {
     const m = TEAMS_HEADER.exec(line);
@@ -150,7 +163,8 @@ export function parsePlainTranscript(text: string, format: TranscriptFormat): Re
         let turn: { speaker: string; at: number; parts: string[] } | null = null;
         const close = (): void => { if (turn && turn.parts.length > 0) lines.push({ at: turn.at, speaker: turn.speaker, text: oneLine(turn.parts.join(' ')) }); };
         for (const l of all) {
-            const h = teamsHeader(l);
+            // A header-shaped line straight after a header is that turn's speech (`We meet at  10:30`): Teams never writes an empty turn.
+            const h: { speaker: string; at: number } | null = turn && turn.parts.length === 0 ? null : teamsHeader(l);
             if (h) { close(); turn = { ...h, parts: [] }; continue; }
             if (turn) turn.parts.push(l);
         }

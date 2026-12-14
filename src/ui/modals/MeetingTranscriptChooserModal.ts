@@ -21,7 +21,7 @@ export class MeetingTranscriptChooserModal extends FuzzySuggestModal<TFile> {
 
     getItems(): TFile[] {
         return this.app.vault.getFiles()
-            .filter((f) => TRANSCRIPT_EXTENSIONS.includes(f.extension.toLowerCase()))
+            .filter((f) => TRANSCRIPT_EXTENSIONS.includes(f.extension.toLowerCase()) && this.plugin.plaudImport?.processing.transcriptSourceAllowed(f.path) === true)
             .sort((a, b) => b.stat.mtime - a.stat.mtime);
     }
 
