@@ -44,6 +44,8 @@ export interface DiarizationOptions {
     mimeType?: string;
     /** Azure Speech with MAI: ask for word timing (long-recording parts need it to be stitched exactly). Default: segment. */
     timestamps?: 'segment' | 'word';
+    /** Azure Speech with MAI: names added to the phrase list after the person's own (the meeting pipeline's people you meet). Absent adds nothing. */
+    phraseNames?: readonly string[];
 }
 
 /**

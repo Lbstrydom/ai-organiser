@@ -16,13 +16,20 @@ export function cleanSpeakerName(name: string): string {
     return name.replace(/[\r\n]+/g, ' ').replace(/[()[\]{}<>:*#|`"]/g, '').replace(/\s+/g, ' ').trim().slice(0, 60).trim();
 }
 
-/** The lines with every suggested label named; a label without a usable name, or a line without a label, is unchanged. */
-export function applySpeakerNames(lines: readonly TranscriptLine[], names: readonly SpeakerName[]): TranscriptLine[] {
+/** The name each label present in the lines gets: the first usable suggestion per label. The one decision both naming and remembering use. */
+export function acceptedSpeakerNames(lines: readonly TranscriptLine[], names: readonly SpeakerName[]): Map<string, string> {
+    const present = new Set(lines.map((l) => l.speaker).filter((s): s is string => !!s));
     const byLabel = new Map<string, string>();
     for (const n of names) {
         const clean = cleanSpeakerName(n.name);
-        if (clean !== '' && !byLabel.has(n.label)) byLabel.set(n.label, clean);
+        if (clean !== '' && present.has(n.label) && !byLabel.has(n.label)) byLabel.set(n.label, clean);
     }
+    return byLabel;
+}
+
+/** The lines with every suggested label named; a label without a usable name, or a line without a label, is unchanged. */
+export function applySpeakerNames(lines: readonly TranscriptLine[], names: readonly SpeakerName[]): TranscriptLine[] {
+    const byLabel = acceptedSpeakerNames(lines, names);
     if (byLabel.size === 0) return [...lines];
     return lines.map((l) => {
         const name = l.speaker ? byLabel.get(l.speaker) : undefined;
@@ -62,7 +69,7 @@ export async function nameSpeakersInLines(lines: TranscriptLine[], p: NamingPort
         const found = await p.suggest(labelled);
         if (!found.ok) { p.log(`no speaker names (${found.error})`); return lines; }
         const named = applySpeakerNames(lines, found.value);
-        const used = [...new Set(found.value.map((n) => cleanSpeakerName(n.name)).filter((n) => n !== ''))];
+        const used = [...new Set(acceptedSpeakerNames(lines, found.value).values())];
         if (used.length > 0 && p.remember) {
             try { await p.remember(used); } catch (e) { p.log(`names not remembered (${e instanceof Error ? e.message : 'unknown'})`); }
         }
@@ -120,4 +127,28 @@ export function namingHints(myNames: readonly string[], known: readonly string[]
         seen.add(k);
         return true;
     });
+}
+
+export interface KnownPeoplePorts {
+    get(): readonly string[];
+    myNames(): readonly string[];
+    set(next: string[]): void;
+    save(): Promise<void>;
+}
+
+/**
+ * The `remember` port over the setting: merges, sets, saves. A failed save leaves the list marked unsaved, so the next meeting saves it
+ * even when it adds nobody new; the error still reaches the caller, which logs it and keeps the named lines.
+ */
+export function knownPeopleRemember(p: KnownPeoplePorts): (names: string[]) => Promise<void> {
+    let unsaved = false;
+    return async (names) => {
+        const current = p.get();
+        const next = mergeKnownPeople(current, names, p.myNames());
+        if (next === current && !unsaved) return;
+        if (next !== current) p.set([...next]);
+        unsaved = true;
+        await p.save();
+        unsaved = false;
+    };
 }

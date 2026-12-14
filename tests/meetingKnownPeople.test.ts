@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ok, err, type Result } from '../src/core/result';
-import { KNOWN_PEOPLE_CAP, mergeKnownPeople, nameSpeakersInLines, namingHints, type NamingPorts } from '../src/services/meetingPipeline/speakerLabels';
+import { KNOWN_PEOPLE_CAP, acceptedSpeakerNames, knownPeopleRemember, mergeKnownPeople, nameSpeakersInLines, namingHints, type NamingPorts } from '../src/services/meetingPipeline/speakerLabels';
 import type { TranscriptLine } from '../src/services/meetingPipeline/transcriptFile';
 import { DEFAULT_SETTINGS, migrateOldSettings } from '../src/core/settings';
 import { resolveSpeechModelRequest } from '../src/services/azure/speechModel';
@@ -67,9 +67,38 @@ describe('people you meet', () => {
         migrateOldSettings(kept);
         expect((kept as unknown as { meetingKnownPeople: string[] }).meetingKnownPeople).toEqual(['Thorsten']);
     });
-    it('people I meet join the transcription phrase list after my names; an empty list changes nothing', () => {
+    it('people I meet join the phrase list only when a caller passes them; the settings list alone changes nothing', () => {
         const base = { azureSpeechModel: 'mai-transcribe' as const, azureSpeechGlossary: ['Wartsila'], meetingMyNames: ['Louis'] };
-        expect(resolveSpeechModelRequest({ ...base, meetingKnownPeople: ['Thorsten'] }).phrases).toEqual(['Louis', 'Thorsten', 'Wartsila']);
-        expect(resolveSpeechModelRequest({ ...base, meetingKnownPeople: [] })).toEqual(resolveSpeechModelRequest(base));
+        expect(resolveSpeechModelRequest(base, { extraNames: ['Thorsten'] }).phrases).toEqual(['Louis', 'Thorsten', 'Wartsila']);
+        expect(resolveSpeechModelRequest(base, { extraNames: [] })).toEqual(resolveSpeechModelRequest(base));
+        const withList = { ...base, meetingKnownPeople: ['Thorsten'] } as typeof base;
+        expect(resolveSpeechModelRequest(withList)).toEqual(resolveSpeechModelRequest(base));
+    });
+    it('only names actually put on a label present in the lines are remembered', async () => {
+        const suggestions = [
+            { label: 'Speaker 2', name: 'Thorsten' }, { label: 'Speaker 2', name: 'Priya' },
+            { label: 'Speaker 9', name: 'Ghost' }, { label: 'Speaker 3', name: '::' },
+        ];
+        expect([...acceptedSpeakerNames(lines, suggestions)]).toEqual([['Speaker 2', 'Thorsten']]);
+        const p = ports({ suggest: async () => ok(suggestions) });
+        const named = await nameSpeakersInLines(lines, p);
+        expect(p.remembered).toEqual([['Thorsten']]);
+        expect(named.map((l) => l.speaker)).toEqual(['Speaker 1', 'Speaker 3', 'Thorsten (Speaker 2)']);
+    });
+    it('a failed save is retried at the next meeting even when it adds nobody new', async () => {
+        let list: string[] = [];
+        let saves = 0;
+        let fail = true;
+        const remember = knownPeopleRemember({
+            get: () => list, myNames: () => ['Louis'], set: (n) => { list = n; },
+            save: async () => { saves++; if (fail) throw new Error('disk'); },
+        });
+        await expect(remember(['Thorsten'])).rejects.toThrow('disk');
+        expect(list).toEqual(['Thorsten']);
+        fail = false;
+        await remember(['Thorsten']);
+        expect(saves).toBe(2);
+        await remember(['Thorsten', 'Louis']);
+        expect(saves).toBe(2);
     });
 });
