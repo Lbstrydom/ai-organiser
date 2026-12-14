@@ -605,18 +605,33 @@ describe('migrateOldSettings', () => {
             expect(r.azureGPTModel).toBe('gpt-5.5');
             expect(r.azureModelDefaultsV3).toBe(true);
         });
-        it('bumps stale taskModels + cloudModel claude-opus-4-6 → claude-opus-4-7', () => {
+        it('bumps the tasks whose shipped default was claude-opus-4-6 → claude-opus-4-7', () => {
             const r = migrateOldSettings({
                 cloudServiceType: 'azure-claude',
-                cloudModel: 'claude-opus-4-6',
                 taskModels: { audit: 'claude-opus-4-6', research: 'claude-opus-4-6', tagging: 'claude-sonnet-4-6' },
             })!;
             const tm = r.taskModels as Record<string, string>;
-            expect(r.cloudModel).toBe('claude-opus-4-7');
             expect(tm.audit).toBe('claude-opus-4-7');
             expect(tm.research).toBe('claude-opus-4-7');
             // current model untouched
             expect(tm.tagging).toBe('claude-sonnet-4-6');
+        });
+        it('bumps an azure-openai cloudModel still on its old default', () => {
+            const r = migrateOldSettings({ cloudServiceType: 'azure-openai', cloudModel: 'gpt-5.3-chat' })!;
+            expect(r.cloudModel).toBe('gpt-5.5');
+        });
+        it('keeps an old model the user chose for a field that never defaulted to it', () => {
+            const chosen = {
+                cloudServiceType: 'azure-claude',
+                cloudModel: 'claude-opus-4-6',
+                taskModels: { chat: 'claude-opus-4-6', tagging: 'claude-opus-4-6', audit: 'gpt-5.3-chat' },
+            };
+            const once = migrateOldSettings(structuredClone(chosen))!;
+            const twice = migrateOldSettings(structuredClone(once))!;
+            for (const r of [once, twice]) {
+                expect(r.cloudModel).toBe('claude-opus-4-6');
+                expect(r.taskModels).toMatchObject(chosen.taskModels);
+            }
         });
         it('self-heals an instance left stuck by the old default-true V2 guard', () => {
             // V2 stuck true on disk, model never bumped — V3 (absent) must re-fire.
