@@ -130,9 +130,9 @@ describe('parsePlainTranscript', () => {
         expect(meet.ok && meet.value.lines.map((l) => l.speaker)).toEqual(['Alice Jones', 'Smith, John']);
     });
 
-    it('a speech line shaped like a header right after a header is that turn\'s speech', () => {
-        const r = parsePlainTranscript('Alice Jones   0:03\nWe meet at  10:30\nBob Smith   0:10\nok\n', 'docx');
-        expect(r.ok && r.value.lines).toEqual([{ at: 3, speaker: 'Alice Jones', text: 'We meet at  10:30'.replace(/\s+/g, ' ') }, { at: 10, speaker: 'Bob Smith', text: 'ok' }]);
+    it('an empty turn (a notice or nothing under a header) is dropped and every speaker keeps their turns', () => {
+        const r = parsePlainTranscript('Alice Jones   0:00\nAlice Jones started transcription\nBob Smith   0:05\nHi all.\nCarol   0:07\nAlice Jones   0:09\nHello.\n', 'docx');
+        expect(r.ok && r.value.lines).toEqual([{ at: 5, speaker: 'Bob Smith', text: 'Hi all.' }, { at: 9, speaker: 'Alice Jones', text: 'Hello.' }]);
     });
 
     it('a lower-case line with a colon continues the Meet line before it', () => {

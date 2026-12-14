@@ -163,8 +163,7 @@ export function parsePlainTranscript(text: string, format: TranscriptFormat): Re
         let turn: { speaker: string; at: number; parts: string[] } | null = null;
         const close = (): void => { if (turn && turn.parts.length > 0) lines.push({ at: turn.at, speaker: turn.speaker, text: oneLine(turn.parts.join(' ')) }); };
         for (const l of all) {
-            // A header-shaped line straight after a header is that turn's speech (`We meet at  10:30`): Teams never writes an empty turn.
-            const h: { speaker: string; at: number } | null = turn && turn.parts.length === 0 ? null : teamsHeader(l);
+            const h = teamsHeader(l);
             if (h) { close(); turn = { ...h, parts: [] }; continue; }
             if (turn) turn.parts.push(l);
         }
