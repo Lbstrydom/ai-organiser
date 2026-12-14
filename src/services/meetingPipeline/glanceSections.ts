@@ -59,11 +59,13 @@ export const SECTIONS_OUT_CHARS = Math.ceil((B.title + B.subtitle + B.sections *
 
 /**
  * Sequences that would turn one line of text into structure or into a fetch when the note renders: a line break, an owned-block marker,
- * a block id, a leading heading, quote, list or checkbox marker, a callout opener, an embed or image, a wikilink or link, raw HTML, a
- * bold or underline run.
+ * a block id, a leading heading, quote, list or checkbox marker, a callout opener, an embed or image, a wikilink or link, raw HTML, and the
+ * inline syntax of Markdown and Obsidian: emphasis markers and backslash escapes (either could also break the renderer's own
+ * `**value**`), an Obsidian comment, highlight or strikethrough, inline math (two dollar signs), a footnote, and a tag.
  */
 const UNSAFE: readonly RegExp[] = [
-    /[\r\n]/, /<!--|-->/, /\^aio-/, /^\s*(?:#|>|[-*+]\s|\d+[.)]\s|\[[ xX]?\])/, /\[!/, /!\[/, /\[\[/, /\]\(/, /<[A-Za-z/!]/, /\*\*|__/,
+    /[\r\n]/, /<!--|-->/, /\^aio-/, /^\s*(?:#|>|[-*+]\s|\d+[.)]\s|\[[ xX]?\])/, /\[!/, /!\[/, /\[\[/, /\]\(/, /<[A-Za-z/!]/,
+    /[*\\]/, /__/, /%%/, /==/, /~~/, /\$[^$]*\$/, /\^\[|\[\^/, /(?:^|\s)#[\p{L}\p{N}_]/u,
 ];
 
 /** Text that is one plain line with nothing that could open structure. Headings also may not carry `|`. */
@@ -75,7 +77,8 @@ export function isSafeText(s: string, heading = false): boolean {
 
 // ---- the canonical validator ------------------------------------------------------------------------------------------------
 
-const CLOCK = /^(?:\d+:)?\d{2}:\d{2}$/;
+/** A time exactly as `formatClock` writes it: `mm:ss`, or `h:mm:ss` with no leading zero on the hour. */
+const CLOCK = /^(?:[1-9]\d*:)?[0-5]\d:[0-5]\d$/;
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
 const str = (x: unknown, max: number, heading = false): x is string => typeof x === 'string' && x.length <= max && isSafeText(x, heading);
 const optStr = (x: unknown, max: number): boolean => x === undefined || str(x, max);

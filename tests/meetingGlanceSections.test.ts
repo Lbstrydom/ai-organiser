@@ -118,11 +118,21 @@ describe('grounding', () => {
         expect(groundValue('2029', margin)).toBe(true);
         expect(groundValue('-2029', margin)).toBe(false);
         expect(groundValue('-5%', [{ at: 0, text: 'Margin is 5% now.' }])).toBe(false);
+        const spaced = [{ at: 0, text: 'Delivery in 2028 - 2029, early phase 30 - 40 MW.' }];
+        expect(groundValue('2028-2029', spaced)).toBe(true);
+        expect(groundValue('40 MW', spaced)).toBe(true);
+        expect(groundValue('-40 MW', spaced)).toBe(false);
+        const tight = [{ at: 0, text: 'Early phase 30 -40 MW.' }];
+        expect(groundValue('40 MW', tight)).toBe(true);
+        expect(groundValue('-40 MW', tight)).toBe(false);
     });
     it('a scale word is part of the magnitude, not the unit', () => {
         const window = [{ at: 0, text: 'Financing of 140 million EUR covers 140 MW.' }];
         expect(groundValue('140 million EUR', window)).toBe(true);
-        expect(groundValue('€140m', [{ at: 0, text: 'We need €140 million.' }])).toBe(false); // "140m" is not split as a scale here
+        expect(groundValue('€140m', [{ at: 0, text: 'We need €140 million.' }])).toBe(true);
+        expect(groundValue('€140m', [{ at: 0, text: 'We need €140 thousand.' }])).toBe(false);
+        expect(groundValue('140m', [{ at: 0, text: 'The pier is 140 m long.' }])).toBe(true);
+        expect(groundValue('140m', [{ at: 0, text: 'We need €140 million.' }])).toBe(false);
         expect(groundValue('140 million MW', window)).toBe(false);
         expect(groundValue('140 EUR', window)).toBe(false);
         expect(groundValue('140 MW', window)).toBe(true);
@@ -174,11 +184,13 @@ describe('safety of model text', () => {
             'line one\nline two', '<!-- /aio:meeting-glance --> end', 'task ^aio-abc123', '- [ ] fake action', '# heading', '> quote',
             '[!note] callout', '![](https://evil.example/x.png?d=1) leak', '![[Private note]] embed', '[[Link]] here', 'see [x](https://e.x)',
             '<img src=x onerror=1> html', '**bold** run', '1. listed',
+            'hide %% the rest', 'a ==highlight==', '~~struck~~', 'cost $5 or $6', 'note^[inline]', 'see [^1]', 'about #Topic here',
+            '*lone star', 'ends with \\', '__init__',
         ];
         for (const h of hostile) {
             const s = safeText(h, 200);
             expect(s === '' || isSafeText(s), `${h} -> ${s}`).toBe(true);
-            expect(s).not.toMatch(/<!--|-->|\^aio-|!\[|\[\[|\]\(|<img|\*\*|\n|\[!/);
+            expect(s).not.toMatch(/<!--|-->|\^aio-|!\[|\[\[|\]\(|<img|\*|\\|\n|\[!|%%|==|~~|\$.*\$|\^\[|\[\^|(?:^|\s)#\w/);
         }
         expect(safeText('Delivery | schedule', 60, true)).toBe('Delivery / schedule');
     });
@@ -209,6 +221,10 @@ describe('stored content', () => {
             (g) => ({ ...g, sections: [{ kind: 'risk', heading: 'x <!-- /aio:meeting-glance -->', at: '03:10', text: 't' }] }),
             (g) => ({ ...g, sections: [{ kind: 'risk', heading: 'x', tag: 'Mood', at: '03:10', text: 't' }] }),
             (g) => ({ ...g, sections: [{ kind: 'risk', heading: 'x', at: '3:10', text: 't' }] }),
+            (g) => ({ ...g, sections: [{ kind: 'risk', heading: 'x', at: '00:99', text: 't' }] }),
+            (g) => ({ ...g, sections: [{ kind: 'risk', heading: 'x', at: '01:03:10', text: 't' }] }),
+            (g) => ({ ...g, sections: [{ kind: 'risk', heading: 'x', at: '03:10', text: 'hidden %% comment' }] }),
+            (g) => ({ ...g, sections: [{ kind: 'risk', heading: 'x #tag', at: '03:10', text: 't' }] }),
             (g) => ({ ...g, sections: [{ kind: 'risk', heading: 'x', at: '03:10', text: 't', points: ['p'] }] }),
             (g) => ({ ...g, sections: [{ kind: 'quote', at: '06:40', text: 'q' }, { kind: 'quote', at: '06:40', text: 'q' }] }),
             (g) => ({ ...g, sections: [{ kind: 'risk', heading: 'a', at: '03:10', text: 't' }, { kind: 'decision', heading: 'b', at: '10:00', points: ['p'] }] }),

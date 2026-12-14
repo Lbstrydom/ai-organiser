@@ -54,11 +54,19 @@ export function safeText(raw: unknown, max: number, heading = false): string {
         .replace(/\[!/g, '[')
         .replace(/\]\(/g, '] (')
         .replace(/<(?=[A-Za-z/!])/g, '')
-        .replace(/\*\*|__/g, '')
+        .replace(/[*\\]/g, '')
+        .replace(/_{2,}/g, '_')
+        .replace(/%{2,}/g, '%')
+        .replace(/={2,}/g, '=')
+        .replace(/~{2,}/g, '~')
+        .replace(/\^\[|\[\^/g, '[')
+        .replace(/(^|\s)#(?=[\p{L}\p{N}_])/gu, '$1')
         .replace(/^[\s>#]+/, '')
         .replace(/^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]?\]\s*)?/, '')
         .replace(/^\[[ xX]?\]\s*/, '');
     if (heading) s = s.replace(/\|/g, '/');
+    // Two dollar signs would open inline math: spell the currency out instead.
+    if ((s.match(/\$/g) ?? []).length > 1) s = s.replace(/\$\s?/g, 'USD ');
     s = cut(s.replace(/\s+/g, ' ').trim(), max);
     return isSafeText(s, heading) ? s : '';
 }
@@ -68,9 +76,10 @@ export function safeText(raw: unknown, max: number, heading = false): string {
 /**
  * A number as written: an optional sign, digits with `,`/`.` thousands groups and one decimal part. Spaces are never separators
  * ("2028 2029" is two). A minus counts as a sign only when it does not follow a word character, so "2028-2029" is two unsigned
- * numbers while "-5%" is negative: "5%" never grounds against "-5%", and the reverse.
+ * numbers while "-5%" is negative: "5%" never grounds against "-5%", and the reverse. A minus after a number and a space is a spaced
+ * range ("2028 - 2029", "30 - 40 MW"), not a sign.
  */
-const NUM_SRC = String.raw`(?:(?<![\w.,])[-−+])?\d+(?:[.,]\d{3}(?!\d))*(?:[.,]\d+)?`;
+const NUM_SRC = String.raw`(?:(?<![\w.,])(?<!\d\s)[-−+])?\d+(?:[.,]\d{3}(?!\d))*(?:[.,]\d+)?`;
 const NUM = new RegExp(NUM_SRC, 'g');
 const canonNumber = (raw: string): string => {
     const sign = /^[-−]/.test(raw) ? '-' : '';
@@ -106,8 +115,12 @@ const QTY = new RegExp(String.raw`(?:(€|\$|£|EUR|USD|GBP)\s?)?(${NUM_SRC})(?:
 export function quantitiesIn(t: string): Quantity[] {
     const out: Quantity[] = [];
     for (const m of t.matchAll(QTY)) {
-        const unit = m[1] ?? m[4] ?? '';
-        out.push({ n: canonNumber(m[2]), scale: m[3] ? SCALES[m[3].toLowerCase()] : '', unit: unit === '' ? '' : canonUnit(unit) });
+        // After a prefix currency a bare scale suffix is a scale ("€140m" = 140 million euros); without one, "140m" stays a unit (metres).
+        const suffix = m[4]?.toLowerCase();
+        const suffixScale = m[1] && !m[3] && suffix !== undefined && suffix in SCALES ? SCALES[suffix] : undefined;
+        const unit = m[1] ?? (suffixScale ? '' : m[4]) ?? '';
+        const scale = m[3] ? SCALES[m[3].toLowerCase()] : (suffixScale ?? '');
+        out.push({ n: canonNumber(m[2]), scale, unit: unit === '' ? '' : canonUnit(unit) });
     }
     return out;
 }
