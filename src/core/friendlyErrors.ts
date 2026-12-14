@@ -289,6 +289,7 @@ export const GUIDANCE_CODES = [
     'plaud-process-consent-needed',
     'plaud-process-consent-stale',
     'plaud-process-transcribe-failed',
+    'plaud-process-no-speech',
     'plaud-process-generate-failed',
     'plaud-process-generate-truncated',
     'plaud-process-note-changed',

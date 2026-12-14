@@ -10,7 +10,7 @@ import { tryExtractJson } from '../../utils/responseParser';
 import { GLANCE_BOUNDS, buildMeetingGlancePrompt } from '../prompts/meetingGlancePrompts';
 import { VOICE_BOUNDS, buildVoiceNotePrompt } from '../prompts/voiceNotePrompts';
 import type { Glance, KeyFact, MeetingAction, MeetingContent, VoiceContent } from './meetingNoteFormat';
-import { validDue } from './meetingNoteFormat';
+import { cleanTitle, validDue } from './meetingNoteFormat';
 import { formatClock, linesToPrompt, parseClock, type TranscriptLine } from './transcriptFile';
 
 export interface LlmReply { text: string; truncated: boolean }
@@ -57,7 +57,7 @@ export function groundKeyFact(f: KeyFact, lines: readonly TranscriptLine[]): boo
 
 // ---- parsing -------------------------------------------------------------------------------------------------------------------
 
-export function parseGlance(text: string, lines: readonly TranscriptLine[]): { glance: Glance; dropped: number } | null {
+export function parseGlance(text: string, lines: readonly TranscriptLine[]): { glance: Glance; dropped: number; title?: string } | null {
     const raw = tryExtractJson(text);
     if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
     const o = raw as Record<string, unknown>;
@@ -83,10 +83,14 @@ export function parseGlance(text: string, lines: readonly TranscriptLine[]): { g
             nextSteps: strings(o.next_steps, b.nextSteps, b.nextStepChars),
         },
         dropped,
+        ...withTitle(o.title, b.title),
     };
 }
 
-export function parseVoice(text: string): { summary: string; ideas: string[]; actions: MeetingAction[] } | null {
+/** `{ title }` when the model gave a usable one, else nothing: a missing or unusable title degrades to the import's own. */
+const withTitle = (raw: unknown, max: number): { title?: string } => { const t = cleanTitle(raw, max); return t ? { title: t } : {}; };
+
+export function parseVoice(text: string): { summary: string; ideas: string[]; actions: MeetingAction[]; title?: string } | null {
     const raw = tryExtractJson(text);
     if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
     const o = raw as Record<string, unknown>;
@@ -105,6 +109,7 @@ export function parseVoice(text: string): { summary: string; ideas: string[]; ac
         summary: cap(o.summary, b.summary),
         ideas: asList(o.ideas).map((x) => cap(x, b.ideaChars)).filter((x) => x !== '').slice(0, b.ideas),
         actions,
+        ...withTitle(o.title, b.title),
     };
 }
 
@@ -162,11 +167,12 @@ export async function generateMeetingContent(lines: readonly TranscriptLine[], p
     const minutes = await p.minutes(lines, signal);
     if (!minutes.ok) return err(minutes.error);
     const b = GLANCE_BOUNDS;
-    const outChars = b.purpose + b.coreIssue + b.keyFacts * b.keyFactChars + b.options * b.optionChars + b.nextSteps * b.nextStepChars;
+    const outChars = b.title + b.purpose + b.coreIssue + b.keyFacts * b.keyFactChars + b.options * b.optionChars + b.nextSteps * b.nextStepChars;
     const glance = await boundedCall(lines, p, signal, (t) => buildMeetingGlancePrompt(t, p.language), outChars, (text) => parseGlance(text, lines));
     if (!glance.ok) return err(glance.error);
     if (glance.value.dropped > 0) p.log(`${glance.value.dropped} key fact(s) dropped: not grounded in the transcript`);
-    return ok({ kind: 'meeting', glance: glance.value.glance, actions: minutes.value.actions, minutes: minutes.value.markdown });
+    const title = glance.value.title;
+    return ok({ kind: 'meeting', glance: glance.value.glance, actions: minutes.value.actions, minutes: minutes.value.markdown, ...(title ? { title } : {}) });
 }
 
 /** Lines split into parts that each fit one call (a part is never empty). */
@@ -186,7 +192,7 @@ export function partition(lines: readonly TranscriptLine[], budgetChars: number)
 
 export async function generateVoiceContent(lines: readonly TranscriptLine[], p: GenerateMeetingPorts, signal: AbortSignal): Promise<Result<VoiceContent>> {
     const b = VOICE_BOUNDS;
-    const outChars = b.summary + b.ideas * b.ideaChars + b.actions * b.actionChars;
+    const outChars = b.title + b.summary + b.ideas * b.ideaChars + b.actions * b.actionChars;
     // A note larger than one call is partitioned; each part is extracted under the same bounds and the results merged deterministically.
     const results: NonNullable<ReturnType<typeof parseVoice>>[] = [];
     for (const part of partition(lines, p.inputBudgetChars)) {
@@ -202,5 +208,7 @@ export async function generateVoiceContent(lines: readonly TranscriptLine[], p: 
     const modelActions = results.reduce<MeetingAction[]>((acc, r) => mergeActions(acc, r.actions), []);
     // What the deterministic cues find is added, so nothing the old path would have found is lost.
     const cues: MeetingAction[] = p.spokenTasks(lines.map((l) => l.text).join('\n')).map((text) => ({ text: cap(text, b.actionChars), owner: '' }));
-    return ok({ kind: 'voice', summary, ideas: ideas.slice(0, b.ideas), actions: mergeActions(modelActions, cues).slice(0, b.actions) });
+    // A partitioned note takes the first part's title: it names how the note opens, which is what the person will recognise.
+    const title = results.find((r) => r.title)?.title;
+    return ok({ kind: 'voice', summary, ideas: ideas.slice(0, b.ideas), actions: mergeActions(modelActions, cues).slice(0, b.actions), ...(title ? { title } : {}) });
 }

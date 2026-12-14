@@ -519,6 +519,11 @@ export interface AIOrganiserSettings {
     plaudAutoProcessConsent: MeetingConsent | null;
     /** Meeting actions: the names the person appears as in an Actions list. The first is the one written. */
     meetingMyNames: string[];
+    /**
+     * Plaud meeting pipeline: name `Speaker N` labels from the conversation (grounded, one call to the already-consented LLM) before the
+     * minutes are written. Default on: it only acts while the opt-in pipeline runs, and it sends nothing to a new recipient.
+     */
+    meetingNameSpeakers: boolean;
     /** Meeting actions: the Google Tasks list for sent actions ('' = the main list). */
     meetingActionsListId: string;
     /** Meeting actions: the Google Tasks list for waiting-for items ('' = the same list). */
@@ -1223,6 +1228,7 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     plaudAutoProcess: false,
     plaudAutoProcessConsent: null,
     meetingMyNames: [],
+    meetingNameSpeakers: true,
     meetingActionsListId: '',
     meetingWaitingListId: '',
     meetingActionsNoteLink: true,
@@ -1743,6 +1749,7 @@ export function migrateOldSettings(oldSettings: Record<string, unknown> | null):
         if (typeof o.plaudAutoProcess !== 'boolean') o.plaudAutoProcess = false;
         if (!isMeetingConsent(o.plaudAutoProcessConsent)) o.plaudAutoProcessConsent = null;
         if (!Array.isArray(o.meetingMyNames) || !o.meetingMyNames.every((n) => typeof n === 'string')) o.meetingMyNames = [];
+        if (typeof o.meetingNameSpeakers !== 'boolean') o.meetingNameSpeakers = true;
         if (typeof o.meetingActionsListId !== 'string') o.meetingActionsListId = '';
         if (typeof o.meetingWaitingListId !== 'string') o.meetingWaitingListId = '';
         if (typeof o.meetingActionsNoteLink !== 'boolean') o.meetingActionsNoteLink = true;

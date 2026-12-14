@@ -98,8 +98,11 @@ export function cliErrorOf(text: string, opts?: { notFoundCode?: string }): CliE
     return { cliCode, message, code: authLike ? 'plaud-signed-out' : 'plaud-cli-failed' };
 }
 
-/** A recording title safe to show as a heading: no control characters, no markup that could open structure. */
-export function displayTitle(title: string): string {
+/**
+ * A recording title safe to show as a heading: no control characters, no markup that could open structure. `legacy` gives the rendering
+ * of imports made before 2026-12-14 (a bare timestamp kept whole), so a note imported then is still recognised as the importer's.
+ */
+export function displayTitle(title: string, legacy = false): string {
     // External text that becomes a heading or a link label: no inline code (so no inline script), no markup that opens a tag, a comment
     // or a link, and square brackets become round ones. The same policy the transcript lines meet, applied to the title.
     const cleaned = withoutControls(title)
@@ -109,12 +112,22 @@ export function displayTitle(title: string): string {
         .replace(/^\d{2}-\d{2}\s+/, '')
         .replace(/\s+/g, ' ')
         .trim();
-    return cleaned === '' ? 'Plaud meeting' : cleaned;
+    if (cleaned === '') return 'Plaud meeting';
+    if (legacy) return cleaned;
+    // Without a Plaud subscription the title is only the recording's date and time. The date is already in the file name and the
+    // `recorded` property, so the title keeps just the time.
+    const stamp = BARE_TIMESTAMP.exec(cleaned);
+    return stamp ? `Recording ${stamp[1]}:${stamp[2]}` : cleaned;
 }
 
-/** The title as a file name part: Windows-safe, at most 100 characters, no trailing space or dot. */
-export function fileTitle(title: string): string {
-    const cleaned = displayTitle(title)
+/** A title that is nothing but a date and a time, as Plaud names a recording when it has no title of its own. */
+const BARE_TIMESTAMP = /^\d{4}-\d{2}-\d{2}[ T](\d{2}):(\d{2})(?::\d{2})?$/;
+
+/** The title as a file name part: Windows-safe, at most 100 characters, no trailing space or dot. `legacy`: see `displayTitle`. */
+export function fileTitle(title: string, legacy = false): string {
+    const shown = displayTitle(title, legacy);
+    // A clock time keeps its shape (09-30); any other colon becomes a spaced dash (before 2026-12-14 every colon did).
+    const cleaned = (legacy ? shown : shown.replace(/(\d):(?=\d)/g, '$1-'))
         .replace(/:/g, ' -')
         .replace(/[\\/*?"<>|#^[\]]/g, '')
         .replace(/\s+/g, ' ')

@@ -45,8 +45,15 @@ export function planWrite(current: string, entry: Pick<JournalEntry, 'meetingId'
 
     const adds = { 'aio-note-type': entry.kind, 'aio-actions': 'pending' };
     if (isUntouchedImport(body)) {
-        // Keep the title and the audio embed, then the rendered sections.
-        const kept = body.split(/\r?\n/).filter((l) => l.trim() !== '');
+        // Keep the title and the audio embed, then the rendered sections. The importer's heading (a bare timestamp without a Plaud
+        // subscription) gives way to the generated title, but only while it reads exactly as imported: a heading the person retyped stays.
+        const imported = new Set((opts.importedHeadings ?? []).map((h) => `# ${h}`));
+        let titled = false;
+        const kept = body.split(/\r?\n/).filter((l) => l.trim() !== '').map((l) => {
+            if (titled || !content.title || !imported.has(l.trim())) return l;
+            titled = true;
+            return `# ${content.title}`;
+        });
         const head = withMeetingFrontmatter(current.slice(0, current.length - body.length), adds, MEETING_CSS_CLASS);
         return { kind: 'write', text: `${head}\n${kept.join('\n\n')}\n\n${rendered}` };
     }

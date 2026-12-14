@@ -169,7 +169,8 @@ export async function transcribeRecording(entry: JournalEntry, p: TranscribePort
         lines = heard.value;
     }
     if (signal.aborted) return err('plaud-cancelled');
-    if (lines.length === 0) return err('plaud-process-transcribe-failed');
+    // The provider answered, but heard nothing (a silent or accidental recording): not a provider or key problem.
+    if (lines.every((l) => l.text.trim() === '')) return err('plaud-process-no-speech');
 
     // (b) publish the file, (c) commit
     const text = renderTranscriptFile(entry.meetingId, opId, lines, meta);

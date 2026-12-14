@@ -66,6 +66,10 @@ export class PlaudRuntime {
             sidecarFolder: () => plaudSidecarFolder(plugin.settings),
             ownsImport: () => !this.stopped && plaudImportActive(plugin.settings) && this.ownership() === 'this',
             emit: () => this.emit(),
+            notePathMoved: async (id, from, to) => {
+                const moved = await this.service.moveNotePath(id, from, to);
+                if (!moved.ok) logger.warn('PlaudImport', `The import record still names the old note path (${moved.error})`);
+            },
         });
         this.service = new PlaudService(this.env());
         this.scheduler = new PlaudCheckScheduler({

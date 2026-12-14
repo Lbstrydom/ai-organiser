@@ -4875,6 +4875,8 @@ export interface Translations {
         copyNotMeeting: string;
         myNamesName: string;
         myNamesDesc: string;
+        nameSpeakersName: string;
+        nameSpeakersDesc: string;
         actionsListName: string;
         actionsListDesc: string;
         waitingListName: string;
