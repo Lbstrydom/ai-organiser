@@ -70,6 +70,8 @@ export interface JournalEntry {
     writeId?: string;
     /** A long recording transcribed in parts (see `SplitRecord`) */
     split?: SplitRecord;
+    /** A rename of the written note to its generated title, recorded before the rename (see `meetingNoteRename.ts`) */
+    renameIntent?: { from: string; to: string };
 }
 
 export interface ProcessingJournal {
@@ -132,6 +134,12 @@ function decodeEntry(raw: unknown): JournalEntry | null {
         if (!isRecord(t) || !str(t.path) || !str(t.opId)) return null;
         transcriptIntent = { path: t.path, opId: t.opId };
     }
+    let renameIntent: JournalEntry['renameIntent'];
+    if (raw.renameIntent !== undefined) {
+        const r = raw.renameIntent;
+        if (!isRecord(r) || !str(r.from) || !str(r.to)) return null;
+        renameIntent = { from: r.from, to: r.to };
+    }
     let split: SplitRecord | undefined;
     if (raw.split !== undefined) {
         const d = decodeSplit(raw.split);
@@ -149,6 +157,7 @@ function decodeEntry(raw: unknown): JournalEntry | null {
         ...(typeof raw.contentSha256 === 'string' ? { contentSha256: raw.contentSha256 } : {}),
         ...(typeof raw.writeId === 'string' ? { writeId: raw.writeId } : {}),
         ...(split ? { split } : {}),
+        ...(renameIntent ? { renameIntent } : {}),
     };
 }
 

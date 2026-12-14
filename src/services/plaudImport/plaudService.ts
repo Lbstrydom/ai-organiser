@@ -137,6 +137,22 @@ export class PlaudService {
 
     constructor(private readonly env: PlaudEnv) {}
 
+    /**
+     * The meeting pipeline renamed an imported note: the record follows, so "Open note" still opens it. Only an imported entry still
+     * pointing at `from` changes; anything else is left as it is.
+     */
+    moveNotePath(id: string, from: string, to: string): Promise<Result<void>> {
+        return this.exclusive(async () => {
+            const gate = this.gate();
+            if (!gate.ok) return err(gate.error);
+            const ledger = gate.value;
+            const entry = ledger.entries[id];
+            if (!entry || entry.state !== 'imported' || entry.path !== from) return ok(undefined);
+            ledger.entries[id] = { ...entry, path: to };
+            return this.env.ledger.save(ledger);
+        });
+    }
+
     /** Aborts the running operation (feature off, unload). Writes already past their write-ahead save finish. */
     abort(): void {
         this.controller?.abort();
@@ -416,7 +432,8 @@ export class PlaudService {
         done.lastImportAt = this.env.now();
         const saved = await this.env.ledger.save(done);
         if (hooks && claim) await hooks.onImported(rec.id);
-        const notice = this.sizeNotice(bytes.byteLength);
+        // The capture inbox's size limit is irrelevant to a recording the meeting pipeline claimed: the pipeline transcribes it.
+        const notice = claim ? undefined : this.sizeNotice(bytes.byteLength);
         return { id: rec.id, status: 'imported', path, ...(saved.ok ? {} : { warning: saved.error }), ...(notice ? { notice } : {}) };
     }
 

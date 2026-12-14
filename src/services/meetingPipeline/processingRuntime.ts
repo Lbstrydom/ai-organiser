@@ -21,17 +21,19 @@ import { sweepPolicy } from '../inboxSweep/sweepCommit';
 import { meetingGuardPolicy } from './meetingPolicy';
 import { pathExclusion } from '../captureInbox/capturePolicy';
 import { spokenTasks } from '../captureInbox/spokenTasks';
-import { collectSpeakerHints } from '../speakerNames/speakerNameSuggester';
+import { suggestSpeakerNames } from '../speakerNames/speakerNameSuggester';
 import { applyNoteEdit } from '../noteEdit/applyNoteEdit';
 import { createPlaudVaultPort, type PlaudVaultPort } from '../plaudImport/plaudWriter';
+import { displayTitle } from '../plaudImport/plaudParse';
 import type { ImportClaim, ImportHooks } from '../plaudImport/plaudService';
 import type { PlaudLedger } from '../plaudImport/plaudLedger';
-import type { LabelledTimedTranscript } from '../transcriptTypes';
 import { egressMismatch, resolveMeetingEgress } from './meetingEgress';
 import { generateMeetingContent, generateVoiceContent, normText, type GenerateMeetingPorts, type LlmReply } from './generateMeetingContent';
 import { MEETING_CSS_CLASS, replaceOwnedBlocks, writeMeetingNote } from './meetingNoteWriter';
 import { isMeetingNote } from './meetingClaim';
 import { renderNoteBody, validDue, type MeetingAction, type NoteContent } from './meetingNoteFormat';
+import { renameAfterWrite, settleRenameIntent, type RenamePorts } from './meetingNoteRename';
+import { nameSpeakersInLines, namedParticipants } from './speakerLabels';
 import { PROCESSING_CONCURRENCY, MeetingProcessingQueue, type QueuePorts } from './processingQueue';
 import { advance, reconcileImports, reconcileOnStart, type JournalEntry } from './processingJournal';
 import { ProcessingJournalStore } from './processingJournalStore';
@@ -52,6 +54,8 @@ export interface ProcessingDeps {
     /** This computer imports */
     ownsImport(): boolean;
     emit(): void;
+    /** A processed note was renamed to its title: the importer's record follows (best effort) */
+    notePathMoved?(plaudId: string, from: string, to: string): Promise<void>;
 }
 
 const bytesOf = (b: Uint8Array): ArrayBuffer => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
@@ -62,6 +66,8 @@ const baseName = (path: string): string => path.slice(path.lastIndexOf('/') + 1)
 /** The speaker service refused the audio itself (a 422 or an unreadable format), not the request: worth a try without speaker labels. */
 const AUDIO_TOO_LONG = /AudioLengthLimitExceeded|http-413/i;
 const AUDIO_NOT_DECODED = /http-422|InvalidAudioFormat|could not be decoded/i;
+/** The speaker service decoded the audio and found nothing to transcribe (Azure Speech answers a silent clip with no phrases). */
+const NO_SPEECH = /\bno-phrases\b/;
 
 /** A hash of the phrase list a MAI request would carry (null when none), so a changed glossary or name list is seen on resume. */
 async function phrasesSha(plugin: AIOrganiserPlugin): Promise<string | null> {
@@ -105,6 +111,7 @@ export class ProcessingRuntime {
             if (!saved.ok) { logger.warn('MeetingPipeline', `The processing record could not be saved at start (${saved.error})`); this.deps.emit(); return; }
         }
         await this.finishInterruptedReleases();
+        await this.settleRenames();
         this.started = true;
         this.deps.emit();
         this.pump();
@@ -122,6 +129,39 @@ export class ProcessingRuntime {
             }, { review: false });
             if (!done.ok) logger.warn('MeetingPipeline', `Could not finish releasing ${e.notePath} (${done.error})`);
         }
+    }
+
+    /**
+     * A rename to the generated title that the app was closed in the middle of: the vault decides which name won. Then the importer's
+     * record is brought in line with any note a rename moved (its "Open note" link), which a failed best-effort update left behind.
+     */
+    private async settleRenames(): Promise<void> {
+        const ports = this.renamePorts();
+        for (const e of this.entries()) if (e.renameIntent) await settleRenameIntent(e, ports);
+        if (!this.deps.notePathMoved) return;
+        const ledger = this.deps.plaudLedger();
+        for (const e of this.entries()) {
+            const recorded = ledger.entries[e.plaudId];
+            if (e.stage !== 'written' || !recorded || recorded.state !== 'imported' || !recorded.path || recorded.path === e.notePath) continue;
+            // The record follows the note that carries this meeting, whatever now sits at the old path (the person may have reused it).
+            const atOld = await this.vault.readText(recorded.path);
+            const atNew = await this.vault.readText(e.notePath);
+            if (!atOld.ok || !atNew.ok || atNew.value === null || isMeetingNote(atNew.value)?.meetingId !== e.meetingId) continue;
+            if (atOld.value !== null && isMeetingNote(atOld.value)?.meetingId === e.meetingId) continue;
+            try { await this.deps.notePathMoved(e.plaudId, recorded.path, e.notePath); } catch (err2) { logger.warn('MeetingPipeline', 'The import record could not follow a renamed note', err2); }
+        }
+    }
+
+    private renamePorts(): RenamePorts {
+        return {
+            exists: (path) => this.vault.exists(path),
+            readText: (path) => this.vault.readText(path),
+            pathAllowed: (path) => this.notePathAllowed(path),
+            rename: (from, to) => this.vault.renameNote(from, to),
+            saveEntry: (entry) => this.transcribePorts().saveEntry(entry),
+            notePathMoved: async (id, from, to) => { await this.deps.notePathMoved?.(id, from, to); },
+            log: (m) => logger.debug('MeetingPipeline', m),
+        };
     }
 
     pump(): void {
@@ -225,8 +265,11 @@ export class ProcessingRuntime {
         const parsed = file.ok && file.value !== null ? parseTranscriptFile(file.value) : null;
         if (!parsed) return err('plaud-process-transcribe-failed');
         if (exclusionReason(notePath, parsed.lines.map((l) => l.text).join('\n'), meetingGuardPolicy(this.plugin)) !== null) return err('plaud-process-kept-out');
-        const made = await this.generate(entry, parsed.lines, new AbortController().signal, new MinutesService(this.plugin));
+        const signal = new AbortController().signal;
+        const named = await this.nameSpeakers(parsed.lines, signal);
+        const made = await this.generate(entry, named, signal, new MinutesService(this.plugin));
         if (!made.ok) return err(made.error);
+        // Only the owned blocks are replaced below: the title, the file name and the transcript link stay as they are.
         const opts = { writeId: crypto.randomUUID(), myNames: this.plugin.settings.meetingMyNames };
         const rendered = renderNoteBody(made.value, opts);
         const existing = new Set(text.value.split(/\r?\n/).filter((l) => /^\s*- \[[ xX]\]/.test(l)).map((l) => normText(l.replace(/^\s*- \[[ xX]\]\s*/, '').replace(/\s*\[(?:due|at):: [^\]]*\]/g, '').replace(/\s*\^aio-\w+\s*$/, ''))));
@@ -412,6 +455,7 @@ export class ProcessingRuntime {
                 if (res.ok) return ok(res.value.labelled.segments.map((s) => ({ at: s.startMs / 1000, ...(s.speaker ? { speaker: s.speaker } : {}), text: s.text })));
                 // The stored guidance is generic; the real reason goes to the log so a failure can be diagnosed.
                 logger.warn('MeetingPipeline', `Speaker transcription failed: ${String(res.error)}`);
+                if (NO_SPEECH.test(String(res.error))) return err('plaud-process-no-speech');
                 // A recording the speaker service cannot decode (Plaud's Opus audio, for one) is still transcribed, without speaker labels:
                 // a meeting without names is far better than no meeting. The plain provider is a separate consent recipient, so it is checked first.
                 // The service said the recording is longer than one request takes (the duration probe was unavailable or wrong).
@@ -425,6 +469,7 @@ export class ProcessingRuntime {
                     const again = await provider.transcribeWithDiarization(plugin.app, bytesOf(wav.value), { signal, filename: wavName, mimeType: 'audio/wav' });
                     if (again.ok) return ok(again.value.labelled.segments.map((s) => ({ at: s.startMs / 1000, ...(s.speaker ? { speaker: s.speaker } : {}), text: s.text })));
                     logger.warn('MeetingPipeline', `Speaker transcription of the WAV copy failed: ${String(again.error)}`);
+                    if (NO_SPEECH.test(String(again.error))) return err('plaud-process-no-speech');
                     if (signal.aborted) return err('plaud-process-transcribe-failed');
                 }
                 const plainRoute: Route | null = bytes.byteLength <= PLAIN_DIRECT_MAX_BYTES ? 'plain' : (Platform.isMobile ? null : 'plain-chunked');
@@ -459,9 +504,11 @@ export class ProcessingRuntime {
             logger.warn('MeetingPipeline', `Plain transcription failed: ${String(result.errorCode ?? result.error ?? '')}`);
             return err(result.errorCode ?? 'plaud-process-transcribe-failed');
         }
-        const segs = result.segments ?? [];
-        if (segs.length > 0) return ok(segs.map((s) => ({ at: s.start, text: s.text.trim() })).filter((l) => l.text !== ''));
-        return result.transcript ? ok([{ at: 0, text: result.transcript.trim() }]) : err('plaud-process-transcribe-failed');
+        const segs = (result.segments ?? []).map((s) => ({ at: s.start, text: s.text.trim() })).filter((l) => l.text !== '');
+        if (segs.length > 0) return ok(segs);
+        // A successful answer with no words: the recording has no speech, which no change of provider or key would fix.
+        const whole = (result.transcript ?? '').trim();
+        return whole !== '' ? ok([{ at: 0, text: whole }]) : err('plaud-process-no-speech');
     }
 
     private sidecarPath(entry: JournalEntry): string {
@@ -481,7 +528,7 @@ export class ProcessingRuntime {
             },
             transcribe: (entry, signal) => transcribeRecording(entry, tp(), signal),
             transcriptAllowed: (entry, text) => exclusionReason(entry.notePath, text, meetingGuardPolicy(plugin)) === null,
-            nameSpeakers: (lines) => this.nameSpeakers(lines),
+            nameSpeakers: (lines, signal) => this.nameSpeakers(lines, signal),
             discardParts: Platform.isMobile ? undefined : (entry) => this.longPorts().discardParts(entry),
             egressAllowed: () => this.checkEgress('llm'),
             readTranscript: async (entry) => {
@@ -527,42 +574,57 @@ export class ProcessingRuntime {
                     return ok(null);
                 }
             },
-            write: (entry, content) => writeMeetingNote(entry, content, {
-                readText: (p) => this.vault.readText(p),
-                editNote: async (path, baseline, recompute) => applyNoteEdit(plugin, {
-                    kind: 'composite', filePath: path, baseline,
-                    recompute: (current) => { const r = recompute(current); return r.ok ? ok({ content: r.value }) : err(r.error); },
-                }, { review: false }),
-                notePathAllowed: (p) => this.notePathAllowed(p),
-                saveEntry: (e) => tp().saveEntry(e),
-                uuid: () => crypto.randomUUID(),
-                now: () => new Date(),
-            }, { myNames: plugin.settings.meetingMyNames }),
+            write: async (entry, content) => {
+                const written = await this.writeNote(entry, content);
+                if (!written.ok || !written.value.writeId) return written;
+                // The note is written and valid; renaming it to its title is a separate, fail-open step.
+                const recorded = this.deps.plaudLedger().entries[entry.plaudId];
+                const imported = recorded ? { recorded: recorded.recorded, title: recorded.title, plaudId: entry.plaudId } : undefined;
+                return ok(await renameAfterWrite(written.value, content.title, written.value.writeId, this.renamePorts(), imported));
+            },
             now: () => new Date(),
             onChange: () => this.deps.emit(),
             log: (m) => logger.debug('MeetingPipeline', m),
         };
     }
 
-    /** Grounded names for `Speaker N` labels; fails open (the lines come back unchanged). */
-    private async nameSpeakers(lines: TranscriptLine[]): Promise<TranscriptLine[]> {
+    private writeNote(entry: JournalEntry, content: NoteContent): Promise<Result<JournalEntry>> {
         const plugin = this.plugin;
-        if (!plugin.settings.suggestSpeakerNamesFromConversation) return lines;
-        try {
-            const sel = await resolveDiarizationFor(plugin);
-            if (sel.kind !== 'available') return lines;
-            const speakers = [...new Set(lines.map((l) => l.speaker).filter((s): s is string => !!s))];
-            if (speakers.length === 0) return lines;
-            const labelled: LabelledTimedTranscript = {
-                text: lines.map((l) => l.text).join('\n'),
-                segments: lines.map((l, i) => ({ startMs: l.at * 1000, endMs: (lines[i + 1]?.at ?? l.at + 1) * 1000, text: l.text, ...(l.speaker ? { speaker: l.speaker } : {}) })),
-                timestampSource: 'whisper-verbose-json', languageCode: 'und', speakers,
-            };
-            const hints = await collectSpeakerHints(plugin, sel.providerName, labelled, []);
-            return lines.map((l) => (l.speaker && hints[l.speaker] ? { ...l, speaker: `${hints[l.speaker].name} (${l.speaker})` } : l));
-        } catch {
-            return lines;
-        }
+        const tp = (): TranscribePorts => this.transcribePorts();
+        // The heading the importer wrote, from its own record: only that heading may be replaced by the generated title.
+        const importedTitle = this.deps.plaudLedger().entries[entry.plaudId]?.title;
+        return writeMeetingNote(entry, content, {
+            readText: (p) => this.vault.readText(p),
+            editNote: async (path, baseline, recompute) => applyNoteEdit(plugin, {
+                kind: 'composite', filePath: path, baseline,
+                recompute: (current) => { const r = recompute(current); return r.ok ? ok({ content: r.value }) : err(r.error); },
+            }, { review: false }),
+            notePathAllowed: (p) => this.notePathAllowed(p),
+            saveEntry: (e) => tp().saveEntry(e),
+            uuid: () => crypto.randomUUID(),
+            now: () => new Date(),
+        }, {
+            myNames: plugin.settings.meetingMyNames,
+            ...(entry.transcriptPath ? { transcriptPath: entry.transcriptPath } : {}),
+            // Today's rendering and the one before 2026-12-14, so a recording imported earlier is still retitled.
+            ...(importedTitle !== undefined ? { importedHeadings: [displayTitle(importedTitle), displayTitle(importedTitle, true)] } : {}),
+        });
+    }
+
+    /**
+     * Grounded names for `Speaker N` labels, under the pipeline's own setting (`meetingNameSpeakers`). The call goes to the LLM the
+     * person approved for this pipeline, so the same consent check as generation runs first. Fails open: any refusal or error gives the
+     * lines back unchanged, and the queue's own consent check then decides.
+     */
+    private nameSpeakers(lines: TranscriptLine[], signal: AbortSignal): Promise<TranscriptLine[]> {
+        const plugin = this.plugin;
+        return nameSpeakersInLines(lines, {
+            enabled: () => plugin.settings.meetingNameSpeakers,
+            egressAllowed: () => this.checkEgress('llm'),
+            suggest: (labelled) => suggestSpeakerNames(plugin, labelled, plugin.settings.meetingMyNames),
+            aborted: () => signal.aborted,
+            log: (m) => logger.debug('MeetingPipeline', m),
+        });
     }
 
     private async generate(entry: JournalEntry, lines: TranscriptLine[], signal: AbortSignal, minutes: MinutesService): Promise<Result<NoteContent>> {
@@ -585,7 +647,7 @@ export class ProcessingRuntime {
                             meetingContext: 'internal', outputAudience: 'internal', confidentialityLevel: 'internal', chair: '', location: '',
                             agenda: [], dualOutput: false, obsidianTasksFormat: false, minuteTaker: '',
                         },
-                        participantsRaw: '', transcript: text, outputFolder: '',
+                        participantsRaw: namedParticipants(ls), transcript: text, outputFolder: '',
                     }, { notify: (m) => logger.debug('MeetingPipeline', m) });
                     const actions: MeetingAction[] = (content.json.actions ?? []).map((a) => {
                         const due = validDue(a.due_date);
@@ -615,13 +677,15 @@ function stripClaim(current: string): string {
     return current.slice(0, m.index) + m[0].replace(m[1], fm) + current.slice(m.index + m[0].length);
 }
 
-function isNoteContent(v: unknown): v is NoteContent {
+export function isNoteContent(v: unknown): v is NoteContent {
     if (typeof v !== 'object' || v === null) return false;
     const o = v as Record<string, unknown>;
     const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
     const strings = (x: unknown): boolean => Array.isArray(x) && x.every((e) => typeof e === 'string');
     const actionsOk = Array.isArray(o.actions) && o.actions.every((a) => isObj(a) && typeof a.text === 'string' && typeof a.owner === 'string' && (a.due === undefined || typeof a.due === 'string') && (a.at === undefined || typeof a.at === 'string'));
     const optText = (x: unknown): boolean => x === undefined || typeof x === 'string';
+    // `title` arrived later: a sidecar written before it has none and is still rendered.
+    if (!optText(o.title)) return false;
     if (o.kind === 'meeting') {
         const g = o.glance;
         return typeof o.minutes === 'string' && actionsOk && isObj(g) && optText(g.purpose) && optText(g.coreIssue) && Array.isArray(g.keyFacts) && g.keyFacts.every((k) => isObj(k) && typeof k.text === 'string' && typeof k.at === 'string') && strings(g.options) && strings(g.nextSteps);

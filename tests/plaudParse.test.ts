@@ -98,6 +98,20 @@ describe('names and notes', () => {
         expect(fileTitle('???')).toBe('Plaud meeting');
         expect(displayTitle('<!-- aio:capture --> hi')).not.toContain('<');
     });
+    it('a bare timestamp title (no Plaud subscription) keeps only the time, and the file name keeps its clock shape', () => {
+        const stamp = { id: 'f_s_aaaaaaaa', title: '2026-12-14 09:30:49', recorded: '2026-12-14', duration: '1m' };
+        expect(displayTitle(stamp.title)).toBe('Recording 09:30');
+        expect(fileTitle(stamp.title)).toBe('Recording 09-30');
+        expect(fileNameFor(stamp, () => false)).toBe('2026-12-14 Recording 09-30.md');
+        expect(renderNote(stamp, ['[00:01 - 00:02] A: x'])).toContain('\n# Recording 09:30\n');
+        expect(displayTitle('2026-12-14T09:30')).toBe('Recording 09:30');
+        // A real title that merely contains a time is left alone, and its time keeps the dash shape in the file name.
+        expect(displayTitle('Standup at 09:30')).toBe('Standup at 09:30');
+        expect(fileTitle('Standup at 09:30')).toBe('Standup at 09-30');
+        // The rendering of imports made before this change, used to recognise them.
+        expect(displayTitle(stamp.title, true)).toBe('2026-12-14 09:30:49');
+        expect(fileTitle(stamp.title, true)).toBe('2026-12-14 09 -30 -49');
+    });
     it('cuts at 100 characters and never ends in a space or dot', () => {
         const long = fileTitle(`${'word '.repeat(40)}end.`);
         expect(long.length).toBeLessThanOrEqual(100);

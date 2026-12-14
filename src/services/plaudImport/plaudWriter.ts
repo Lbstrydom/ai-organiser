@@ -36,6 +36,8 @@ export interface PlaudVaultPort {
     readAudio(path: string): Promise<Result<Uint8Array | null>>;
     /** Send a file to the trash. Only called for a file this run created */
     trashFile(path: string): Promise<Result<void>>;
+    /** Rename a note (links to it follow). `exists` when anything is at the target; both paths are checked against protected folders */
+    renameNote(from: string, to: string): Promise<Result<void>>;
     /** Every markdown file whose frontmatter has a `plaud-id` property */
     notesWithPlaudId(): PlaudNoteRef[];
     /** The one reviewed insertion into a note. `rejected` = the person declined the review */
@@ -175,6 +177,20 @@ export function createPlaudVaultPort(plugin: AIOrganiserPlugin): PlaudVaultPort 
                 return ok(undefined);
             } catch (e) {
                 logger.warn('PlaudImport', `Could not trash ${path}`, e);
+                return err('plaud-import-failed');
+            }
+        },
+        async renameNote(from, to) {
+            const allowed = assertWritable(plugin.settings, 'rename', [from, to]);
+            if (!allowed.ok) return err('plaud-note-protected');
+            const f = app.vault.getAbstractFileByPath(from);
+            if (!(f instanceof TFile)) return err('plaud-process-note-changed');
+            if (app.vault.getAbstractFileByPath(to) !== null) return err('exists');
+            try {
+                await app.fileManager.renameFile(f, to);
+                return ok(undefined);
+            } catch (e) {
+                logger.warn('PlaudImport', `Could not rename ${from}`, e);
                 return err('plaud-import-failed');
             }
         },

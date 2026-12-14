@@ -34,8 +34,9 @@ export interface Glance {
     nextSteps: string[];
 }
 
-export interface MeetingContent { kind: 'meeting'; glance: Glance; actions: MeetingAction[]; minutes: string }
-export interface VoiceContent { kind: 'voice'; summary: string; ideas: string[]; actions: MeetingAction[] }
+/** `title` is the short generated title (no date); absent in content generated before titles existed. */
+export interface MeetingContent { kind: 'meeting'; glance: Glance; actions: MeetingAction[]; minutes: string; title?: string }
+export interface VoiceContent { kind: 'voice'; summary: string; ideas: string[]; actions: MeetingAction[]; title?: string }
 export type NoteContent = MeetingContent | VoiceContent;
 
 export interface RenderOptions {
@@ -43,6 +44,36 @@ export interface RenderOptions {
     myNames: readonly string[];
     /** Random source for block ids, 6 base36 characters; injectable for tests */
     newId?: () => string;
+    /** The vault path of the meeting's transcript file: rendered as one link line above the sections */
+    transcriptPath?: string;
+    /** The heading texts the importer may have written; the generated title replaces only a heading that still reads exactly one */
+    importedHeadings?: readonly string[];
+}
+
+const TITLE_MAX_WORDS = 12;
+
+/**
+ * A generated title made safe for a heading and a file name, or undefined when nothing usable is left: one line, no markup, no
+ * leading date or time (the file name and the `recorded` property carry the date), at most `max` characters and 12 words.
+ */
+export function cleanTitle(raw: unknown, max: number): string | undefined {
+    if (typeof raw !== 'string') return undefined;
+    const t = plainLine(raw)
+        .replace(/^\s*(?:\d{4}-\d{2}-\d{2}|\d{1,2}[./]\d{1,2}[./]\d{2,4})(?:[ T]\d{1,2}:\d{2}(?::\d{2})?)?[\s,:-]*/, '')
+        .replace(/[<>`[\]|#^*_"\\/]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, max)
+        .replace(/[\s.,;:!?-]+$/, '')
+        .trim();
+    if (t === '' || t.split(' ').length > TITLE_MAX_WORDS || !/\p{L}/u.test(t)) return undefined;
+    return t;
+}
+
+/** The link line to the transcript file, or '' when the path could not be written as a link. */
+export function transcriptLinkLine(path: string | undefined): string {
+    if (!path || /[[\]|#^\r\n]/.test(path)) return '';
+    return `Transcript: [[${path.replace(/\.md$/i, '')}|Full transcript]]`;
 }
 
 const randomId = (): string => Array.from({ length: 6 }, () => Math.floor(Math.random() * 36).toString(36)).join('');
@@ -68,9 +99,15 @@ export function validDue(due: string | undefined): string | undefined {
 /** A diarization label is not a person: "Speaker 2" is as good as no owner, and the reviewer can claim the line. */
 const UNASSIGNED = /^(?:|tbc|tbd|n\/a|none|unassigned|unknown|(?:speaker|participant|guest|voice)\s*\d+)$/i;
 
-/** The heading an owner is filed under: the person's own names collapse to the first one, TBC and empty to Unassigned. */
+/** A name the speaker step gave a diarization label keeps the label in brackets: "Kenneth (Speaker 6)". */
+const NAMED_LABEL = /\s*\((?:speaker|participant|guest|voice)\s*\d+\)$/i;
+
+/**
+ * The heading an owner is filed under: the person's own names collapse to the first one, TBC and empty to Unassigned, and a named
+ * speaker label ("Kenneth (Speaker 6)") files under the name.
+ */
 export function ownerHeading(owner: string, myNames: readonly string[]): string {
-    const clean = plainLine(owner).replace(/^#+/, '').trim();
+    const clean = plainLine(owner).replace(/^#+/, '').trim().replace(NAMED_LABEL, '').trim();
     if (UNASSIGNED.test(clean)) return 'Unassigned';
     const lower = clean.toLowerCase();
     for (const mine of myNames) {
@@ -164,7 +201,12 @@ export function renderVoiceBody(c: VoiceContent, opts: RenderOptions): string {
     return `${head}\n${renderActions(c.actions, { ...opts, grouped: false })}`;
 }
 
-export const renderNoteBody = (c: NoteContent, opts: RenderOptions): string => (c.kind === 'meeting' ? renderMeetingBody(c, opts) : renderVoiceBody(c, opts));
+/** The rendered sections, after one transcript link line when the transcript is known (outside the owned blocks, so Regenerate keeps it). */
+export const renderNoteBody = (c: NoteContent, opts: RenderOptions): string => {
+    const link = transcriptLinkLine(opts.transcriptPath);
+    const body = c.kind === 'meeting' ? renderMeetingBody(c, opts) : renderVoiceBody(c, opts);
+    return link === '' ? body : `${link}\n\n${body}`;
+};
 
 export interface LintProblem { code: 'checkbox-in-minutes' | 'action-id' | 'action-in-callout' | 'actions-position' | 'marker'; line: number }
 

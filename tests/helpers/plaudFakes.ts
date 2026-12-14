@@ -90,6 +90,19 @@ export class FakeVault implements PlaudVaultPort {
         this.trashed.push(path);
         return ok(undefined);
     }
+    renames: Array<[string, string]> = [];
+    failRename: string | null = null;
+    async renameNote(from: string, to: string): Promise<Result<void>> {
+        if (this.isProtected(from) || this.isProtected(to)) return err('plaud-note-protected');
+        if (this.failRename !== null) return err(this.failRename);
+        const text = this.files.get(from);
+        if (text === undefined) return err('plaud-process-note-changed');
+        if (this.files.has(to) || this.binaries.has(to)) return err('exists');
+        this.files.delete(from);
+        this.files.set(to, text);
+        this.renames.push([from, to]);
+        return ok(undefined);
+    }
     notesWithPlaudId(): PlaudNoteRef[] {
         const out: PlaudNoteRef[] = [];
         for (const [path, text] of this.files) {
