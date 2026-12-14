@@ -2420,9 +2420,10 @@ function migrateAzureSettings(s: Record<string, unknown>): void {
     }
     // One-time bump of the superseded Azure default model IDs to their current
     // equivalents (the old low-tier gpt-5.3-chat / claude-opus-4-6 deployments are
-    // 10 RPM; the standard current deployments are gpt-5.5 / claude-opus-4-7) + seed
-    // the standard per-deployment RPM map. Exact-match only — a custom deployment name
-    // is never touched. The guard DEFAULTS TO FALSE (unlike azureThrottleDefaultsV2) so
+    // 10 RPM; the standard current deployments are gpt-5.5 / claude-opus-4-7). Each field
+    // is bumped only from the value that was ITS OWN shipped default: the same id in any
+    // other field can only be there because the user chose it, so it is kept. A custom
+    // deployment name is never touched. The guard DEFAULTS TO FALSE (unlike azureThrottleDefaultsV2) so
     // it can never be persisted true-without-bump through the DEFAULT_SETTINGS merge; the
     // V3 version also re-fires once to self-heal any instance the earlier default-true V2
     // guard left stuck. The legacy azureModelDefaultsV2 key (if present) is ignored.
@@ -2432,16 +2433,15 @@ function migrateAzureSettings(s: Record<string, unknown>): void {
         (typeof s.cloudServiceType === 'string' && s.cloudServiceType.startsWith('azure')) ||
         s.azureFirstMode === true;
     if (isAzureUserForV3 && s.azureModelDefaultsV3 !== true) {
-        const bumpModel = (v: unknown): unknown => {
-            if (v === 'gpt-5.3-chat') return 'gpt-5.5';
-            if (v === 'claude-opus-4-6') return 'claude-opus-4-7';
-            return v;
-        };
-        s.azureGPTModel = bumpModel(s.azureGPTModel);
-        s.cloudModel = bumpModel(s.cloudModel);
+        if (s.azureGPTModel === 'gpt-5.3-chat') s.azureGPTModel = 'gpt-5.5';
+        // cloudModel defaulted to gpt-5.3-chat on azure-openai only; azure-claude defaulted to a Sonnet.
+        if (s.cloudServiceType === 'azure-openai' && s.cloudModel === 'gpt-5.3-chat') s.cloudModel = 'gpt-5.5';
         if (isPlainRecord(s.taskModels)) {
+            // Only the two heavy tasks ever defaulted to claude-opus-4-6.
             const tm = s.taskModels;
-            for (const k of Object.keys(tm)) tm[k] = bumpModel(tm[k]);
+            for (const k of ['audit', 'research'] as const) {
+                if (tm[k] === 'claude-opus-4-6') tm[k] = 'claude-opus-4-7';
+            }
         }
         s.azureModelDefaultsV3 = true;
     }
