@@ -525,6 +525,7 @@ export interface AIOrganiserSettings {
      */
     meetingNameSpeakers: boolean;
     meetingKnownPeople: string[]; // People who are in meetings with you: hints for speaker naming and Azure spelling; grows with named speakers
+    meetingSummaryStyle: 'classic' | 'sections'; // Layout of a newly generated meeting summary; 'classic' (default) is today's glance, unchanged
     /** Meeting actions: the Google Tasks list for sent actions ('' = the main list). */
     meetingActionsListId: string;
     /** Meeting actions: the Google Tasks list for waiting-for items ('' = the same list). */
@@ -1231,6 +1232,7 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     meetingMyNames: [],
     meetingNameSpeakers: true,
     meetingKnownPeople: [],
+    meetingSummaryStyle: 'classic',                    // New capability ships off: the sections layout is an explicit choice
     meetingActionsListId: '',
     meetingWaitingListId: '',
     meetingActionsNoteLink: true,
@@ -1753,6 +1755,7 @@ export function migrateOldSettings(oldSettings: Record<string, unknown> | null):
         if (!Array.isArray(o.meetingMyNames) || !o.meetingMyNames.every((n) => typeof n === 'string')) o.meetingMyNames = [];
         if (typeof o.meetingNameSpeakers !== 'boolean') o.meetingNameSpeakers = true;
         if (!Array.isArray(o.meetingKnownPeople) || !o.meetingKnownPeople.every((n) => typeof n === 'string')) o.meetingKnownPeople = [];
+        if (o.meetingSummaryStyle !== 'sections') o.meetingSummaryStyle = 'classic';
         if (typeof o.meetingActionsListId !== 'string') o.meetingActionsListId = '';
         if (typeof o.meetingWaitingListId !== 'string') o.meetingWaitingListId = '';
         if (typeof o.meetingActionsNoteLink !== 'boolean') o.meetingActionsNoteLink = true;

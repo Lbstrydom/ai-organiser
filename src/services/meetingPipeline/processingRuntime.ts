@@ -32,6 +32,7 @@ import { generateMeetingContent, generateVoiceContent, normText, type GenerateMe
 import { MEETING_CSS_CLASS, replaceOwnedBlocks, writeMeetingNote } from './meetingNoteWriter';
 import { isMeetingNote } from './meetingClaim';
 import { renderNoteBody, validDue, type MeetingAction, type NoteContent } from './meetingNoteFormat';
+import { isGlanceV2 } from './glanceSections';
 import { renameAfterWrite, settleRenameIntent, type RenamePorts } from './meetingNoteRename';
 import { knownPeopleRemember, nameSpeakersInLines, namedParticipants, namingHints } from './speakerLabels';
 import { saveSettingsData } from '../../core/pluginDataStore';
@@ -679,6 +680,8 @@ export class ProcessingRuntime {
             language,
             inputBudgetChars: 60_000,
             log: (m: string) => logger.debug('MeetingPipeline', m),
+            // Chooses the layout of THIS generation only; stored content always renders by its own version.
+            summaryStyle: plugin.settings.meetingSummaryStyle === 'sections' ? 'sections' : 'classic',
         };
         return entry.kind === 'meeting' ? generateMeetingContent(lines, ports, signal) : generateVoiceContent(lines, ports, signal);
     }
@@ -703,6 +706,8 @@ export function isNoteContent(v: unknown): v is NoteContent {
     if (!optText(o.title)) return false;
     if (o.kind === 'meeting') {
         const g = o.glance;
+        // A sections glance is checked by its own canonical validator; anything else must be the classic shape, checked as before.
+        if (isObj(g) && 'schemaVersion' in g) return typeof o.minutes === 'string' && actionsOk && isGlanceV2(g);
         return typeof o.minutes === 'string' && actionsOk && isObj(g) && optText(g.purpose) && optText(g.coreIssue) && Array.isArray(g.keyFacts) && g.keyFacts.every((k) => isObj(k) && typeof k.text === 'string' && typeof k.at === 'string') && strings(g.options) && strings(g.nextSteps);
     }
     if (o.kind === 'voice') return typeof o.summary === 'string' && actionsOk && strings(o.ideas);

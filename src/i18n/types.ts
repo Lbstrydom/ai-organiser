@@ -4879,6 +4879,10 @@ export interface Translations {
         nameSpeakersDesc: string;
         knownPeopleName: string;
         knownPeopleDesc: string;
+        summaryStyleName: string;
+        summaryStyleDesc: string;
+        summaryStyleClassic: string;
+        summaryStyleSections: string;
         actionsListName: string;
         actionsListDesc: string;
         waitingListName: string;

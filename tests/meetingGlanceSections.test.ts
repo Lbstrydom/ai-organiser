@@ -1,0 +1,308 @@
+/**
+ * The sections meeting summary (glance v2): parsing, grounding, safety, order, storage and rendering.
+ */
+import { describe, expect, it } from 'vitest';
+import { ok } from '../src/core/result';
+import { generateMeetingContent, type GenerateMeetingPorts } from '../src/services/meetingPipeline/generateMeetingContent';
+import { SECTIONS_OUT_CHARS, isGlanceV2, isSafeText, type GlanceV2 } from '../src/services/meetingPipeline/glanceSections';
+import { groundValue, parseSections, quantitiesIn, safeText, speakerName } from '../src/services/meetingPipeline/glanceSectionsParse';
+import { lintMeetingNote, renderGlance, renderNoteBody, type MeetingContent } from '../src/services/meetingPipeline/meetingNoteFormat';
+import { replaceOwnedBlocks } from '../src/services/meetingPipeline/meetingNoteWriter';
+import { parseMeetingActions } from '../src/services/meetingPipeline/meetingActions';
+import { isNoteContent } from '../src/services/meetingPipeline/processingRuntime';
+import { buildMeetingGlancePrompt, buildMeetingSectionsPrompt } from '../src/services/prompts/meetingGlancePrompts';
+import type { TranscriptLine } from '../src/services/meetingPipeline/transcriptFile';
+
+const lines: TranscriptLine[] = [
+    { at: 10, speaker: 'Louis (Speaker 1)', text: 'Welcome, this is the Gabon delivery review.' },
+    { at: 190, speaker: 'Speaker 2', text: 'The committed window was 2028-2029 but the best indication is now 2030.' },
+    { at: 340, speaker: 'Randa (Speaker 3)', text: 'The total requirement is 140 MW and fuel costs 70 EUR per unit.' },
+    { at: 400, speaker: 'Randa (Speaker 3)', text: 'The sponsors believe they can find financial solutions, but could no longer deliver the plant physically on the schedule promised.' },
+    { at: 500, speaker: 'Speaker 2', text: 'We could use interim 9L32 engines, available earlier, but they cannot convert to gas.' },
+    { at: 520, speaker: 'Louis (Speaker 1)', text: 'Or phase it: 30-40 MW early. First credit committee approval, then sponsor equity.' },
+    { at: 600, speaker: 'Louis (Speaker 1)', text: 'Agreed: we ask the lenders for a bridge facility.' },
+];
+
+const reply = (o: unknown): string => JSON.stringify(o);
+const full = {
+    title: 'Gabon power delivery review',
+    subtitle: 'Sponsors weigh delivery moving to 2030 against financing options.',
+    sections: [
+        { kind: 'quote', at: '06:40', text: 'could no longer deliver the plant physically on the schedule promised' },
+        { kind: 'context', heading: 'Gabon power need', tag: 'Context', at: '05:40', text: 'The plant must supply the processing facility.' },
+        { kind: 'options', heading: 'Engine alternatives', tag: 'technical', at: '08:20', options: [
+            { name: 'Interim 9L32 engines', pros: ['Available earlier'], cons: ['Cannot convert to gas'] },
+            { name: 'Phased deployment', pros: ['30-40 MW early'], cons: [] },
+        ] },
+        { kind: 'figures', heading: 'Key figures', at: '05:40', figures: [
+            { label: 'Total requirement', value: '140 MW', at: '05:40' },
+            { label: 'Best delivery indication', from: '2028-2029', to: '2030', at: '03:10' },
+        ] },
+        { kind: 'sequence', heading: 'Financing sequence', tag: 'Financing', at: '08:40', steps: [{ title: 'Credit committee approval' }, { title: 'Sponsor equity', detail: 'Committed first' }] },
+        { kind: 'risk', heading: 'Physical delivery shift', tag: 'Schedule risk', at: '03:10', text: 'Delivery moved beyond the committed window.' },
+        { kind: 'decision', heading: 'Bridge facility', tag: 'Decision', at: '10:00', points: ['Ask the lenders for a bridge facility'] },
+    ],
+};
+
+const parse = (o: unknown): NonNullable<ReturnType<typeof parseSections>> => {
+    const r = parseSections(reply(o), lines);
+    if (!r) throw new Error('parse returned null');
+    return r;
+};
+
+describe('parsing and order', () => {
+    it('keeps grounded sections, in the fixed kind order, at most five', () => {
+        const r = parse(full);
+        expect(r.title).toBe('Gabon power delivery review');
+        expect(r.glance.subtitle).toBe(full.subtitle);
+        expect(r.glance.sections.map((s) => s.kind)).toEqual(['decision', 'risk', 'figures', 'options', 'sequence']);
+        expect(r.dropped).toBeGreaterThanOrEqual(2); // context and quote cut by the five-section cap
+        expect(isGlanceV2(r.glance)).toBe(true);
+    });
+    it('tags come only from the closed list; case is normalised and an unknown tag is dropped with the section kept', () => {
+        const r = parse({ sections: [
+            { kind: 'risk', heading: 'A', tag: 'schedule RISK', at: '03:10', text: 'x' },
+            { kind: 'context', heading: 'B', tag: 'Industrial need', at: '05:40', text: 'y' },
+        ] });
+        const [risk, context] = r.glance.sections as Array<{ tag?: string }>;
+        expect(risk.tag).toBe('Schedule risk');
+        expect(context.tag).toBeUndefined();
+        expect(r.dropped).toBe(1);
+    });
+    it('an unknown kind, a section whose time is not in the transcript, or a list below its minimum is dropped', () => {
+        const r = parse({ sections: [
+            { kind: 'mood', heading: 'x', at: '03:10', text: 'x' },
+            { kind: 'risk', heading: 'Late', at: '59:00', text: 'x' },
+            { kind: 'options', heading: 'One option', at: '08:20', options: [{ name: 'Interim 9L32 engines', pros: [], cons: [] }] },
+            { kind: 'sequence', heading: 'One step', at: '08:40', steps: [{ title: 'Approval' }] },
+            { kind: 'context', heading: 'Kept', at: '00:10', text: 'Kept text' },
+        ] });
+        expect(r.glance.sections.map((s) => s.kind)).toEqual(['context']);
+        expect(r.dropped).toBe(4);
+    });
+    it('nothing usable is null (the generation error path); a subtitle alone is kept', () => {
+        expect(parseSections('not json', lines)).toBeNull();
+        expect(parseSections(reply({ sections: [{ kind: 'risk', heading: 'x', at: '59:00', text: 'x' }] }), lines)).toBeNull();
+        const r = parse({ subtitle: 'Only a subtitle', sections: [] });
+        expect(r.glance).toEqual({ schemaVersion: 2, subtitle: 'Only a subtitle', sections: [] });
+    });
+    it('one quote at most; the total visible text stays within the budget', () => {
+        const q = { kind: 'quote', at: '06:40', text: 'could no longer deliver the plant physically' };
+        expect(parse({ sections: [q, q] }).glance.sections).toHaveLength(1);
+        const long = 'word '.repeat(60).trim();
+        const r = parse({ subtitle: 'x', sections: Array.from({ length: 5 }, () => ({ kind: 'decision', heading: 'H', at: '10:00', points: [long, long, long, long] })) });
+        expect(r.glance.sections.length).toBeLessThan(5);
+        expect(isGlanceV2(r.glance)).toBe(true);
+    });
+});
+
+describe('grounding', () => {
+    it('a figure is grounded as a whole quantity: the number with its own unit, said near its time', () => {
+        const window = [lines[2]];
+        expect(groundValue('140 MW', window)).toBe(true);
+        expect(groundValue('140 megawatts', window)).toBe(true);
+        expect(groundValue('140', window)).toBe(true);
+        expect(groundValue('140 EUR', window)).toBe(false); // 140 is MW, 70 is EUR: never mixed
+        expect(groundValue('€70', window)).toBe(true);
+        expect(groundValue('70 MW', window)).toBe(false);
+        expect(groundValue('Premium', window)).toBe(false);
+        expect(groundValue('2028-2029', [lines[1]])).toBe(true);
+        expect(groundValue('2028-2031', [lines[1]])).toBe(false);
+        expect(quantitiesIn('1,200 kW and 1.5 %')).toEqual([{ n: '1200', scale: '', unit: 'kw' }, { n: '1.5', scale: '', unit: '%' }]);
+    });
+    it('a sign is part of the number; a range hyphen is not a sign', () => {
+        const margin = [{ at: 0, text: 'The operating margin is -5% this year, from 2028-2029.' }];
+        expect(groundValue('5%', margin)).toBe(false);
+        expect(groundValue('-5%', margin)).toBe(true);
+        expect(groundValue('−5 %', margin)).toBe(true);
+        expect(groundValue('2029', margin)).toBe(true);
+        expect(groundValue('-2029', margin)).toBe(false);
+        expect(groundValue('-5%', [{ at: 0, text: 'Margin is 5% now.' }])).toBe(false);
+        const spaced = [{ at: 0, text: 'Delivery in 2028 - 2029, early phase 30 - 40 MW.' }];
+        expect(groundValue('2028-2029', spaced)).toBe(true);
+        expect(groundValue('40 MW', spaced)).toBe(true);
+        expect(groundValue('-40 MW', spaced)).toBe(false);
+        const tight = [{ at: 0, text: 'Early phase 30 -40 MW.' }];
+        expect(groundValue('40 MW', tight)).toBe(true);
+        expect(groundValue('-40 MW', tight)).toBe(false);
+    });
+    it('a scale word is part of the magnitude, not the unit', () => {
+        const window = [{ at: 0, text: 'Financing of 140 million EUR covers 140 MW.' }];
+        expect(groundValue('140 million EUR', window)).toBe(true);
+        expect(groundValue('€140m', [{ at: 0, text: 'We need €140 million.' }])).toBe(true);
+        expect(groundValue('€140m', [{ at: 0, text: 'We need €140 thousand.' }])).toBe(false);
+        expect(groundValue('140m', [{ at: 0, text: 'The pier is 140 m long.' }])).toBe(true);
+        expect(groundValue('140m', [{ at: 0, text: 'We need €140 million.' }])).toBe(false);
+        expect(groundValue('140 million MW', window)).toBe(false);
+        expect(groundValue('140 EUR', window)).toBe(false);
+        expect(groundValue('140 MW', window)).toBe(true);
+        expect(groundValue('140 bn EUR', window)).toBe(false);
+    });
+    it('a figure whose own time is given but not grounded is dropped, not moved to the section time', () => {
+        const r = parse({ sections: [{ kind: 'figures', heading: 'F', at: '05:40', figures: [
+            { label: 'Moved', value: '140 MW', at: '59:00' },
+            { label: 'Malformed', value: '140 MW', at: 'soon' },
+            { label: 'Inherited', value: '140 MW' },
+        ] }] });
+        expect((r.glance.sections[0] as { figures: unknown[] }).figures).toEqual([{ label: 'Inherited', at: '05:40', value: '140 MW' }]);
+        expect(r.dropped).toBe(2);
+    });
+    it('a figure said far from its time, or a change whose end was not said, is dropped', () => {
+        const r = parse({ sections: [{ kind: 'figures', heading: 'F', at: '05:40', figures: [
+            { label: 'Far', value: '2030', at: '10:00' },
+            { label: 'Change', from: '2028-2029', to: '2031', at: '03:10' },
+            { label: 'Kept', value: '140 MW', at: '05:40' },
+        ] }] });
+        const figs = (r.glance.sections[0] as { figures: unknown[] }).figures;
+        expect(figs).toEqual([{ label: 'Kept', at: '05:40', value: '140 MW' }]);
+    });
+    it('prose with a number the transcript never contains loses that field, never just the digit', () => {
+        const r = parse({ subtitle: 'Delivery slips to 2035', sections: [
+            { kind: 'risk', heading: 'Slip to 2035', at: '03:10', text: 'x' },
+            { kind: 'decision', heading: 'Bridge', at: '10:00', points: ['Ask for 99 million', 'Ask the lenders'] },
+        ] });
+        expect(r.glance.subtitle).toBeUndefined();
+        expect(r.glance.sections).toEqual([{ kind: 'decision', heading: 'Bridge', at: '10:00', points: ['Ask the lenders'] }]);
+    });
+    it('a quote keeps the transcript line\'s own words and its speaker; the model\'s speaker is never used', () => {
+        const r = parse({ sections: [{ kind: 'quote', at: '06:30', text: '“Could no longer deliver the plant physically”', speaker: 'Trevor' }] });
+        expect(r.glance.sections[0]).toEqual({ kind: 'quote', at: '06:40', text: lines[3].text, speaker: 'Randa' });
+        expect(speakerName('Speaker 2')).toBe('Speaker 2');
+        expect(speakerName(undefined)).toBeUndefined();
+        expect(parseSections(reply({ sections: [{ kind: 'quote', at: '06:40', text: 'never said in this meeting at all' }] }), lines)).toBeNull();
+        expect(parseSections(reply({ sections: [{ kind: 'quote', at: '00:10', text: 'could no longer deliver the plant' }] }), lines)).toBeNull();
+    });
+    it('a quote line that is not safe as written is dropped, never altered', () => {
+        const unsafe: TranscriptLine[] = [{ at: 5, speaker: 'Speaker 1', text: 'see ![[secret note]] for the plan we agreed' }];
+        expect(parseSections(reply({ sections: [{ kind: 'quote', at: '00:05', text: 'for the plan we agreed' }] }), unsafe)).toBeNull();
+    });
+});
+
+describe('safety of model text', () => {
+    it('removes structure, embeds, links, HTML and block ids; what is left passes the stored check', () => {
+        const hostile = [
+            'line one\nline two', '<!-- /aio:meeting-glance --> end', 'task ^aio-abc123', '- [ ] fake action', '# heading', '> quote',
+            '[!note] callout', '![](https://evil.example/x.png?d=1) leak', '![[Private note]] embed', '[[Link]] here', 'see [x](https://e.x)',
+            '<img src=x onerror=1> html', '**bold** run', '1. listed',
+            'hide %% the rest', 'a ==highlight==', '~~struck~~', 'cost $5 or $6', 'note^[inline]', 'see [^1]', 'about #Topic here',
+            '*lone star', 'ends with \\', '__init__',
+        ];
+        for (const h of hostile) {
+            const s = safeText(h, 200);
+            expect(s === '' || isSafeText(s), `${h} -> ${s}`).toBe(true);
+            expect(s).not.toMatch(/<!--|-->|\^aio-|!\[|\[\[|\]\(|<img|\*|\\|\n|\[!|%%|==|~~|\$.*\$|\^\[|\[\^|(?:^|\s)#\w/);
+        }
+        expect(safeText('Delivery | schedule', 60, true)).toBe('Delivery / schedule');
+    });
+    it('a heading carrying the owned-block close marker cannot end the block early', () => {
+        const r = parse({ sections: [{ kind: 'risk', heading: 'x <!-- /aio:meeting-glance --> y', at: '03:10', text: 'Delivery moved.' }] });
+        const content: MeetingContent = { kind: 'meeting', glance: r.glance, actions: [], minutes: 'm' };
+        const body = renderNoteBody(content, { writeId: 'w', myNames: [] });
+        expect(body.match(/<!-- \/aio:meeting-glance -->/g)).toHaveLength(1);
+        const note = `---\naio-meeting-id: x\n---\n\n# T\n\n${body}`;
+        const again = replaceOwnedBlocks(note, renderNoteBody({ ...content, glance: { schemaVersion: 2, sections: [] , subtitle: 'New' } }, { writeId: 'w2', myNames: [] }));
+        expect(again).not.toBeNull();
+        expect(again!.match(/<!-- aio:meeting-glance/g)).toHaveLength(1);
+    });
+});
+
+describe('stored content', () => {
+    const v2 = (): GlanceV2 => parse(full).glance;
+    const meeting = (glance: unknown): unknown => ({ kind: 'meeting', glance, actions: [], minutes: 'm' });
+    it('a classic sidecar is still accepted; a valid v2 sidecar is accepted', () => {
+        expect(isNoteContent(meeting({ keyFacts: [], options: [], nextSteps: [] }))).toBe(true);
+        expect(isNoteContent(meeting(v2()))).toBe(true);
+    });
+    it('a hostile or malformed v2 sidecar is rejected (and so regenerated, never rendered)', () => {
+        const bad: Array<(g: GlanceV2) => unknown> = [
+            (g) => ({ ...g, schemaVersion: 3 }),
+            () => ({ schemaVersion: 2, sections: [] }),
+            (g) => ({ ...g, subtitle: 'a\nb' }),
+            (g) => ({ ...g, sections: [{ kind: 'risk', heading: 'x <!-- /aio:meeting-glance -->', at: '03:10', text: 't' }] }),
+            (g) => ({ ...g, sections: [{ kind: 'risk', heading: 'x', tag: 'Mood', at: '03:10', text: 't' }] }),
+            (g) => ({ ...g, sections: [{ kind: 'risk', heading: 'x', at: '3:10', text: 't' }] }),
+            (g) => ({ ...g, sections: [{ kind: 'risk', heading: 'x', at: '00:99', text: 't' }] }),
+            (g) => ({ ...g, sections: [{ kind: 'risk', heading: 'x', at: '01:03:10', text: 't' }] }),
+            (g) => ({ ...g, sections: [{ kind: 'risk', heading: 'x', at: '03:10', text: 'hidden %% comment' }] }),
+            (g) => ({ ...g, sections: [{ kind: 'risk', heading: 'x #tag', at: '03:10', text: 't' }] }),
+            (g) => ({ ...g, sections: [{ kind: 'risk', heading: 'x', at: '03:10', text: 't', points: ['p'] }] }),
+            (g) => ({ ...g, sections: [{ kind: 'quote', at: '06:40', text: 'q' }, { kind: 'quote', at: '06:40', text: 'q' }] }),
+            (g) => ({ ...g, sections: [{ kind: 'risk', heading: 'a', at: '03:10', text: 't' }, { kind: 'decision', heading: 'b', at: '10:00', points: ['p'] }] }),
+            (g) => ({ ...g, sections: Array.from({ length: 6 }, () => ({ kind: 'decision', heading: 'b', at: '10:00', points: ['p'] })) }),
+            (g) => ({ ...g, sections: [{ kind: 'decision', heading: 'b', at: '10:00', points: ['- [ ] task ^aio-abcdef'] }] }),
+            (g) => ({ ...g, sections: [{ kind: 'context', heading: 'b', at: '10:00', text: '![x](https://evil.example/a)' }] }),
+        ];
+        for (const f of bad) expect(isNoteContent(meeting(f(v2())))).toBe(false);
+    });
+    it('stored content renders by its own version, whatever the current setting', () => {
+        const classic = renderGlance({ keyFacts: [], options: [], nextSteps: [], purpose: 'P' }, 'w');
+        expect(classic).toContain('[!aio-purpose] Purpose');
+        const sections = renderGlance(v2(), 'w');
+        expect(sections).toContain('[!aio-decision] Bridge facility · Decision');
+        expect(sections).not.toContain('aio-purpose');
+    });
+});
+
+describe('rendering', () => {
+    const content = (): MeetingContent => ({
+        kind: 'meeting', glance: parse(full).glance, minutes: '## Notes\n\n- point',
+        actions: [{ text: 'Check 9L32 capacity', owner: 'Louis' }, { text: 'Update the group', owner: 'Trevor' }],
+    });
+    const body = (): string => renderNoteBody(content(), { writeId: 'w', myNames: ['Louis'], newId: (() => { let i = 0; return () => `id${String(i++).padStart(4, '0')}`; })() });
+    it('renders the subtitle, then each section as a titled callout with a visible tag', () => {
+        const md = renderGlance(parse(full).glance, 'w');
+        expect(md).toBe([
+            '<!-- aio:meeting-glance write=w -->', '## At a glance', '',
+            'Sponsors weigh delivery moving to 2030 against financing options.', '',
+            '> [!aio-decision] Bridge facility · Decision', '> - Ask the lenders for a bridge facility', '> ', '> (10:00)', '',
+            '> [!aio-risk] Physical delivery shift · Schedule risk', '> Delivery moved beyond the committed window. (03:10)', '',
+            '> [!aio-figures] Key figures', '> - **140 MW** · Total requirement (05:40)', '> - 2028-2029 → **2030** · Best delivery indication (03:10)', '',
+            '> [!aio-options] Engine alternatives · Technical',
+            '> > [!aio-option] Interim 9L32 engines', '> > - Pro: Available earlier', '> > - Con: Cannot convert to gas', '> ',
+            '> > [!aio-option] Phased deployment', '> > - Pro: 30-40 MW early', '> ', '> (08:20)', '',
+            '> [!aio-sequence] Financing sequence · Financing', '> 1. **Credit committee approval**', '> 2. **Sponsor equity** — Committed first', '> ', '> (08:40)',
+            '<!-- /aio:meeting-glance -->', '',
+        ].join('\n'));
+    });
+    it('a quote renders the transcript words and the speaker', () => {
+        const r = parse({ sections: [{ kind: 'quote', at: '06:40', text: 'could no longer deliver the plant physically' }] });
+        expect(renderGlance(r.glance, 'w')).toContain(`> [!aio-quote] In their words\n> "${lines[3].text}"\n> — Randa (06:40)\n`);
+    });
+    it('the whole note lints clean, and the actions parser sees only the Actions section', () => {
+        const md = body();
+        expect(lintMeetingNote(md)).toEqual([]);
+        const parsed = parseMeetingActions(md, ['Louis'], false);
+        expect(parsed.lines.map((l) => l.text)).toEqual(['Check 9L32 capacity', 'Update the group']);
+    });
+});
+
+describe('generation', () => {
+    const ports = (seen: { prompt?: string; max?: number }, text: string, style?: 'sections' | 'classic'): GenerateMeetingPorts => ({
+        callLlm: async (prompt, maxTokens) => { seen.prompt = prompt; seen.max = maxTokens; return ok({ text, truncated: false }); },
+        minutes: async () => ok({ actions: [], markdown: 'm' }),
+        spokenTasks: () => [], language: 'English', inputBudgetChars: 50_000, log: () => undefined,
+        ...(style ? { summaryStyle: style } : {}),
+    });
+    it('without a style, or with classic, the classic prompt runs unchanged', async () => {
+        for (const style of [undefined, 'classic'] as const) {
+            const seen: { prompt?: string } = {};
+            const made = await generateMeetingContent(lines, ports(seen, '{"key_facts":[],"options":[],"next_steps":[]}', style), new AbortController().signal);
+            expect(made.ok).toBe(true);
+            expect(seen.prompt).toBe(buildMeetingGlancePrompt(seen.prompt!.slice(seen.prompt!.indexOf('<transcript>\n') + 13, -'\n</transcript>'.length), 'English'));
+        }
+    });
+    it('the sections style sends the sections prompt with its derived output cap and stores a v2 glance', async () => {
+        const seen: { prompt?: string; max?: number } = {};
+        const made = await generateMeetingContent(lines, ports(seen, reply(full), 'sections'), new AbortController().signal);
+        expect(made.ok).toBe(true);
+        expect(seen.prompt).toContain('"sections"');
+        expect(seen.prompt!.startsWith(buildMeetingSectionsPrompt('', 'English').slice(0, 200))).toBe(true);
+        expect(seen.max).toBe(Math.ceil((SECTIONS_OUT_CHARS / 3.5) * 1.25) + 64);
+        expect(made.ok && 'schemaVersion' in made.value.glance && made.value.glance.schemaVersion).toBe(2);
+        expect(made.ok && made.value.title).toBe('Gabon power delivery review');
+    });
+    it('an unusable sections reply is the existing generation error', async () => {
+        const made = await generateMeetingContent(lines, ports({}, '{"sections":[]}', 'sections'), new AbortController().signal);
+        expect(made.ok ? 'ok' : made.error).toBe('plaud-process-generate-failed');
+    });
+});

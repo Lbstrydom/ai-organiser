@@ -140,6 +140,18 @@ export class PlaudImportSettingsSection extends BaseSettingSection {
                     await this.plugin.saveSettings();
                 }));
 
+        new Setting(el)
+            .setName(mp.summaryStyleName)
+            .setDesc(mp.summaryStyleDesc)
+            .addDropdown((dd) => dd
+                .addOption('classic', mp.summaryStyleClassic)
+                .addOption('sections', mp.summaryStyleSections)
+                .setValue(s.meetingSummaryStyle)
+                .onChange(async (value) => {
+                    s.meetingSummaryStyle = value === 'sections' ? 'sections' : 'classic';
+                    await this.plugin.saveSettings();
+                }));
+
         const listOptions = (dd: { addOption(value: string, label: string): unknown }): void => {
             dd.addOption('', mp.listAutomatic);
             if (s.tasksListId !== '' && !s.tasksLists.some((l) => l.id === s.tasksListId)) dd.addOption(s.tasksListId, mp.listMain);

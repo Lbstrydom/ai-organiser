@@ -6,6 +6,8 @@
  * with no owner groups. The two owned blocks may be regenerated; everything between `## Actions` and the next owned marker is the
  * person's once written.
  */
+import { SECTION_ORDER, type Figure, type GlanceSection, type GlanceV2 } from './glanceSections';
+
 export const GLANCE_OPEN = '<!-- aio:meeting-glance';
 export const GLANCE_CLOSE = '<!-- /aio:meeting-glance -->';
 export const VOICE_OPEN = '<!-- aio:voice-summary';
@@ -35,7 +37,8 @@ export interface Glance {
 }
 
 /** `title` is the short generated title (no date); absent in content generated before titles existed. */
-export interface MeetingContent { kind: 'meeting'; glance: Glance; actions: MeetingAction[]; minutes: string; title?: string }
+/** `glance` is the classic shape (no `schemaVersion`) or the sections shape (`schemaVersion: 2`); each renders by its own version. */
+export interface MeetingContent { kind: 'meeting'; glance: Glance | GlanceV2; actions: MeetingAction[]; minutes: string; title?: string }
 export interface VoiceContent { kind: 'voice'; summary: string; ideas: string[]; actions: MeetingAction[]; title?: string }
 export type NoteContent = MeetingContent | VoiceContent;
 
@@ -160,7 +163,13 @@ export function renderActions(actions: readonly MeetingAction[], opts: RenderOpt
 
 const callout = (type: string, title: string, lines: readonly string[]): string => `> [!${type}] ${title}\n${lines.map((l) => `> ${l}`).join('\n')}\n`;
 
-export function renderGlance(g: Glance, writeId: string): string {
+/** The glance block, rendered by the stored content's own version (a classic glance renders exactly as before sections existed). */
+export function renderGlance(g: Glance | GlanceV2, writeId: string): string {
+    return 'schemaVersion' in g && g.schemaVersion === 2 ? renderSectionsGlance(g, writeId) : renderClassicGlance(g as Glance, writeId);
+}
+
+/** The classic glance. Frozen: its bytes are pinned by tests, so notes and stored content from before sections never change. */
+export function renderClassicGlance(g: Glance, writeId: string): string {
     const parts: string[] = [];
     if (g.purpose) parts.push(callout('aio-purpose', 'Purpose', [plainLine(g.purpose)]));
     if (g.coreIssue) parts.push(callout('aio-issue', 'Core issue', [plainLine(g.coreIssue)]));
@@ -168,6 +177,35 @@ export function renderGlance(g: Glance, writeId: string): string {
     if (g.options.length > 0) parts.push(callout('aio-options', 'Options', g.options.map((o) => `- ${plainLine(o)}`)));
     if (g.nextSteps.length > 0) parts.push(callout('aio-next', 'Next steps', g.nextSteps.map((s) => `- ${plainLine(s)}`)));
     return `${GLANCE_OPEN} write=${writeId} -->\n## At a glance\n\n${parts.join('\n')}${GLANCE_CLOSE}\n`;
+}
+
+const titled = (heading: string, tag: string | undefined): string => (tag ? `${heading} · ${tag}` : heading);
+const figureLine = (f: Figure): string => (f.value !== undefined
+    ? `- **${f.value}** · ${f.label} (${f.at})`
+    : `- ${f.from} → **${f.to}** · ${f.label} (${f.at})`);
+
+/** One section as a callout. Every string was made safe and grounded by the parser and re-checked by the stored validator. */
+function renderSection(s: GlanceSection): string {
+    switch (s.kind) {
+        case 'quote': return callout('aio-quote', 'In their words', [`"${s.text}"`, `— ${s.speaker ? `${s.speaker} ` : ''}(${s.at})`]);
+        case 'decision': return callout('aio-decision', titled(s.heading, s.tag), [...s.points.map((p) => `- ${p}`), '', `(${s.at})`]);
+        case 'risk': return callout('aio-risk', titled(s.heading, s.tag), [`${s.text} (${s.at})`]);
+        case 'context': return callout('aio-context', titled(s.heading, s.tag), [`${s.text} (${s.at})`]);
+        case 'figures': return callout('aio-figures', titled(s.heading, s.tag), s.figures.map(figureLine));
+        case 'sequence': return callout('aio-sequence', titled(s.heading, s.tag), [...s.steps.map((t, i) => `${i + 1}. **${t.title}**${t.detail ? ` — ${t.detail}` : ''}`), '', `(${s.at})`]);
+        case 'options': {
+            const cards = s.options.map((o) => [`> [!aio-option] ${o.name}`, ...o.pros.map((x) => `> - Pro: ${x}`), ...o.cons.map((x) => `> - Con: ${x}`)].join('\n'));
+            return callout('aio-options', titled(s.heading, s.tag), [...cards.join('\n\n').split('\n'), '', `(${s.at})`]);
+        }
+    }
+}
+
+/** The sections glance: the subtitle, then the sections in the fixed kind order (the stored order already is; sorted again here). */
+export function renderSectionsGlance(g: GlanceV2, writeId: string): string {
+    const rank = (s: GlanceSection): number => SECTION_ORDER.indexOf(s.kind);
+    const sections = g.sections.map((s, i) => ({ s, i })).sort((a, b) => rank(a.s) - rank(b.s) || a.i - b.i).map((x) => renderSection(x.s));
+    const lead = g.subtitle ? `${g.subtitle}\n\n` : '';
+    return `${GLANCE_OPEN} write=${writeId} -->\n## At a glance\n\n${lead}${sections.join('\n')}${GLANCE_CLOSE}\n`;
 }
 
 /** Headings of the minutes markdown demoted to level 3 or below, and every checkbox made a plain bullet. */
