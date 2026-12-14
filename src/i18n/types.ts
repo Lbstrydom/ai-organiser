@@ -4879,6 +4879,8 @@ export interface Translations {
         myNamesDesc: string;
         nameSpeakersName: string;
         nameSpeakersDesc: string;
+        knownPeopleName: string;
+        knownPeopleDesc: string;
         transcriptImportName: string;
         transcriptImportDesc: string;
         transcriptChooserPlaceholder: string;

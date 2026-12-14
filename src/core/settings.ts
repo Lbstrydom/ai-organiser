@@ -524,6 +524,7 @@ export interface AIOrganiserSettings {
      * minutes are written. Default on: it only acts while the opt-in pipeline runs, and it sends nothing to a new recipient.
      */
     meetingNameSpeakers: boolean;
+    meetingKnownPeople: string[]; // People who are in meetings with you: hints for speaker naming and Azure spelling; grows with named speakers
     /**
      * Meeting pipeline: make meeting notes from transcripts that Teams, Zoom or Meet exported (.vtt, .docx, .txt), one chosen file at a
      * time. Default off. Needs automatic processing and its consent; only the already-consented LLM is asked.
@@ -1235,6 +1236,7 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     plaudAutoProcessConsent: null,
     meetingMyNames: [],
     meetingNameSpeakers: true,
+    meetingKnownPeople: [],
     meetingTranscriptImport: false,
     meetingSummaryStyle: 'classic',                    // New capability ships off: the sections layout is an explicit choice
     meetingActionsListId: '',
@@ -1758,6 +1760,7 @@ export function migrateOldSettings(oldSettings: Record<string, unknown> | null):
         if (!isMeetingConsent(o.plaudAutoProcessConsent)) o.plaudAutoProcessConsent = null;
         if (!Array.isArray(o.meetingMyNames) || !o.meetingMyNames.every((n) => typeof n === 'string')) o.meetingMyNames = [];
         if (typeof o.meetingNameSpeakers !== 'boolean') o.meetingNameSpeakers = true;
+        if (!Array.isArray(o.meetingKnownPeople) || !o.meetingKnownPeople.every((n) => typeof n === 'string')) o.meetingKnownPeople = [];
         if (typeof o.meetingTranscriptImport !== 'boolean') o.meetingTranscriptImport = false;
         if (o.meetingSummaryStyle !== 'sections') o.meetingSummaryStyle = 'classic';
         if (typeof o.meetingActionsListId !== 'string') o.meetingActionsListId = '';

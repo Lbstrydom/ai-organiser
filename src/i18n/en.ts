@@ -5347,6 +5347,8 @@ export const en: Translations = {
         reviewSendingTo: "Sent tasks go to the Google Tasks list \"{list}\".",
         myNamesDesc: "The names you go by in meetings, separated by commas. Actions under these names are yours; actions under anyone else's are tracked as waiting for. Empty means no action is treated as yours.",
         nameSpeakersName: "Name the speakers",
+        knownPeopleName: "People you meet",
+        knownPeopleDesc: "Names of people who are often in your meetings, separated by commas. They help put names on the speakers and help the transcription spell them. A name the meeting notes give a speaker is added here; remove any you do not want kept.",
         transcriptImportName: "Make meeting notes from transcripts",
         transcriptImportDesc: "Turn a transcript that Teams, Zoom or Meet exported (.vtt, Word or text) into a meeting note, one file at a time: right-click the file, or use the command. The speakers are named by the platform, so only the AI provider you approved for meeting notes is asked. Put the transcript anywhere in the vault first.",
         transcriptChooserPlaceholder: "Choose a transcript (.vtt, .docx or .txt)",

@@ -131,6 +131,16 @@ export class PlaudImportSettingsSection extends BaseSettingSection {
                 }));
 
         new Setting(el)
+            .setName(mp.knownPeopleName)
+            .setDesc(mp.knownPeopleDesc)
+            .addTextArea((text) => text
+                .setValue(s.meetingKnownPeople.join(', '))
+                .onChange(async (value) => {
+                    s.meetingKnownPeople = value.split(',').map((n) => n.trim()).filter((n) => n !== '');
+                    await this.plugin.saveSettings();
+                }));
+
+        new Setting(el)
             .setName(mp.transcriptImportName)
             .setDesc(mp.transcriptImportDesc)
             .addToggle((toggle) => toggle
