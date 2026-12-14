@@ -524,6 +524,7 @@ export interface AIOrganiserSettings {
      * minutes are written. Default on: it only acts while the opt-in pipeline runs, and it sends nothing to a new recipient.
      */
     meetingNameSpeakers: boolean;
+    meetingKnownPeople: string[]; // People who are in meetings with you: hints for speaker naming and Azure spelling; grows with named speakers
     /** Meeting actions: the Google Tasks list for sent actions ('' = the main list). */
     meetingActionsListId: string;
     /** Meeting actions: the Google Tasks list for waiting-for items ('' = the same list). */
@@ -1229,6 +1230,7 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     plaudAutoProcessConsent: null,
     meetingMyNames: [],
     meetingNameSpeakers: true,
+    meetingKnownPeople: [],
     meetingActionsListId: '',
     meetingWaitingListId: '',
     meetingActionsNoteLink: true,
@@ -1750,6 +1752,7 @@ export function migrateOldSettings(oldSettings: Record<string, unknown> | null):
         if (!isMeetingConsent(o.plaudAutoProcessConsent)) o.plaudAutoProcessConsent = null;
         if (!Array.isArray(o.meetingMyNames) || !o.meetingMyNames.every((n) => typeof n === 'string')) o.meetingMyNames = [];
         if (typeof o.meetingNameSpeakers !== 'boolean') o.meetingNameSpeakers = true;
+        if (!Array.isArray(o.meetingKnownPeople) || !o.meetingKnownPeople.every((n) => typeof n === 'string')) o.meetingKnownPeople = [];
         if (typeof o.meetingActionsListId !== 'string') o.meetingActionsListId = '';
         if (typeof o.meetingWaitingListId !== 'string') o.meetingWaitingListId = '';
         if (typeof o.meetingActionsNoteLink !== 'boolean') o.meetingActionsNoteLink = true;

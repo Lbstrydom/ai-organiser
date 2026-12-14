@@ -39,6 +39,8 @@ export interface NamingPorts {
     suggest(labelled: LabelledTimedTranscript): Promise<Result<SpeakerName[]>>;
     aborted(): boolean;
     log(message: string): void;
+    /** Told the names that were put on labels, so a later meeting can be given them as hints. Its failure never changes the lines. */
+    remember?(names: string[]): Promise<void>;
 }
 
 /**
@@ -59,7 +61,12 @@ export async function nameSpeakersInLines(lines: TranscriptLine[], p: NamingPort
         };
         const found = await p.suggest(labelled);
         if (!found.ok) { p.log(`no speaker names (${found.error})`); return lines; }
-        return applySpeakerNames(lines, found.value);
+        const named = applySpeakerNames(lines, found.value);
+        const used = [...new Set(found.value.map((n) => cleanSpeakerName(n.name)).filter((n) => n !== ''))];
+        if (used.length > 0 && p.remember) {
+            try { await p.remember(used); } catch (e) { p.log(`names not remembered (${e instanceof Error ? e.message : 'unknown'})`); }
+        }
+        return named;
     } catch (e) {
         p.log(`no speaker names (${e instanceof Error ? e.message : 'unknown'})`);
         return lines;
@@ -76,4 +83,41 @@ export function namedParticipants(lines: readonly TranscriptLine[]): string {
         if (name && !seen.some((s) => s.toLowerCase() === name.toLowerCase())) seen.push(name);
     }
     return seen.join('\n');
+}
+
+/** How many remembered people are kept: the hint list stays short enough for the prompt and the phrase list. */
+export const KNOWN_PEOPLE_CAP = 100;
+
+/**
+ * The known-people list after a meeting named `found`: newly named people first (most recent first), keeping a spelling already listed, then the existing list, de-duplicated
+ * case-insensitively, the person's own names left out, at most KNOWN_PEOPLE_CAP. Returns the existing array itself when nothing changes. Pure.
+ */
+export function mergeKnownPeople(existing: readonly string[], found: readonly string[], myNames: readonly string[]): readonly string[] {
+    const mine = new Set(myNames.map((n) => n.trim().toLowerCase()));
+    // A spelling already in the list (often typed by the person) wins over the transcript's casing.
+    const spelling = new Map(existing.map((n) => [cleanSpeakerName(n).toLowerCase(), cleanSpeakerName(n)] as const));
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const raw of [...found, ...existing]) {
+        const clean = cleanSpeakerName(raw);
+        const name = spelling.get(clean.toLowerCase()) ?? clean;
+        const key = name.toLowerCase();
+        if (name === '' || mine.has(key) || seen.has(key)) continue;
+        seen.add(key);
+        out.push(name);
+        if (out.length >= KNOWN_PEOPLE_CAP) break;
+    }
+    const same = out.length === existing.length && out.every((n, i) => n === existing[i]);
+    return same ? existing : out;
+}
+
+/** The hint list for the suggester: the person's own names, then the people they meet. */
+export function namingHints(myNames: readonly string[], known: readonly string[]): string[] {
+    const seen = new Set<string>();
+    return [...myNames, ...known].map((n) => n.trim()).filter((n) => {
+        const k = n.toLowerCase();
+        if (n === '' || seen.has(k)) return false;
+        seen.add(k);
+        return true;
+    });
 }

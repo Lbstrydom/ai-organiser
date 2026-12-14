@@ -29,6 +29,8 @@ export interface SpeechModelSettings {
     azureSpeechModel: SpeechModelChoice;
     azureSpeechGlossary: string[];
     meetingMyNames: string[];
+    /** Optional so older callers and fixtures keep their phrase list; empty adds nothing. */
+    meetingKnownPeople?: string[];
     azureSpeechEndpoint?: string;
 }
 
@@ -56,7 +58,7 @@ export function buildPhraseList(names: readonly string[], glossary: readonly str
 /** What to send, from settings alone. `timestamps` is 'word' when the caller needs word timing (split parts). Pure. */
 export function resolveSpeechModelRequest(settings: SpeechModelSettings, opts: { timestamps?: 'segment' | 'word' } = {}): SpeechModelRequest {
     if (settings.azureSpeechModel !== 'mai-transcribe') return {};
-    const phrases = buildPhraseList(settings.meetingMyNames ?? [], settings.azureSpeechGlossary ?? []);
+    const phrases = buildPhraseList([...(settings.meetingMyNames ?? []), ...(settings.meetingKnownPeople ?? [])], settings.azureSpeechGlossary ?? []);
     return {
         enhanced: { model: AZURE_SPEECH_MAI_MODEL, transcribeStyle: 'clean', timestamps: opts.timestamps ?? 'segment' },
         ...(phrases.length > 0 ? { phrases } : {}),

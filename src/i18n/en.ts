@@ -5337,6 +5337,8 @@ export const en: Translations = {
         reviewSendingTo: "Sent tasks go to the Google Tasks list \"{list}\".",
         myNamesDesc: "The names you go by in meetings, separated by commas. Actions under these names are yours; actions under anyone else's are tracked as waiting for. Empty means no action is treated as yours.",
         nameSpeakersName: "Name the speakers",
+        knownPeopleName: "People you meet",
+        knownPeopleDesc: "Names of people who are often in your meetings, separated by commas. They help put names on the speakers and help the transcription spell them. A name the meeting notes give a speaker is added here; remove any you do not want kept.",
         nameSpeakersDesc: "Before the minutes are written, put names on the speaker labels from what people say (\"I'm Kenneth\", \"thanks, Priya\"). A name is used only when the transcript backs it up. It uses the same AI provider you approved for the meeting notes.",
         setupOpen: "Set up Plaud import",
         setupOpenDesc: "Check Node.js, install the Plaud tool, sign in and test, with a button for each step.",

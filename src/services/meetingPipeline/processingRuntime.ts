@@ -33,7 +33,8 @@ import { MEETING_CSS_CLASS, replaceOwnedBlocks, writeMeetingNote } from './meeti
 import { isMeetingNote } from './meetingClaim';
 import { renderNoteBody, validDue, type MeetingAction, type NoteContent } from './meetingNoteFormat';
 import { renameAfterWrite, settleRenameIntent, type RenamePorts } from './meetingNoteRename';
-import { nameSpeakersInLines, namedParticipants } from './speakerLabels';
+import { mergeKnownPeople, nameSpeakersInLines, namedParticipants, namingHints } from './speakerLabels';
+import { saveSettingsData } from '../../core/pluginDataStore';
 import { PROCESSING_CONCURRENCY, MeetingProcessingQueue, type QueuePorts } from './processingQueue';
 import { advance, reconcileImports, reconcileOnStart, type JournalEntry } from './processingJournal';
 import { ProcessingJournalStore } from './processingJournalStore';
@@ -621,9 +622,17 @@ export class ProcessingRuntime {
         return nameSpeakersInLines(lines, {
             enabled: () => plugin.settings.meetingNameSpeakers,
             egressAllowed: () => this.checkEgress('llm'),
-            suggest: (labelled) => suggestSpeakerNames(plugin, labelled, plugin.settings.meetingMyNames),
+            suggest: (labelled) => suggestSpeakerNames(plugin, labelled, namingHints(plugin.settings.meetingMyNames, plugin.settings.meetingKnownPeople)),
             aborted: () => signal.aborted,
             log: (m) => logger.debug('MeetingPipeline', m),
+            // Data save only: a full saveSettings would rebuild the LLM service between naming and generation.
+            remember: async (names) => {
+                const s = plugin.settings;
+                const next = mergeKnownPeople(s.meetingKnownPeople, names, s.meetingMyNames);
+                if (next === s.meetingKnownPeople) return;
+                s.meetingKnownPeople = [...next];
+                await saveSettingsData(plugin, s);
+            },
         });
     }
 

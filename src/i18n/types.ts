@@ -4877,6 +4877,8 @@ export interface Translations {
         myNamesDesc: string;
         nameSpeakersName: string;
         nameSpeakersDesc: string;
+        knownPeopleName: string;
+        knownPeopleDesc: string;
         actionsListName: string;
         actionsListDesc: string;
         waitingListName: string;
