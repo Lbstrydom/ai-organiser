@@ -1,4 +1,4 @@
-import { GLANCE_TAGS, SECTIONS_BOUNDS } from '../meetingPipeline/glanceSections';
+import { GLANCE_TAGS, SECTIONS_ASKS, SECTIONS_BOUNDS } from '../meetingPipeline/glanceSections';
 /**
  * The "At a glance" prompt: a short, bounded extraction over a timestamped transcript. The bounds are stated here and enforced again
  * by the parser, so a model that ignores them cannot grow the note. Numbers and times must come from the transcript; the code drops
@@ -57,7 +57,7 @@ capture what this meeting was about.
   - "risk": the main problem, blocker or risk discussed. "text": at most ${b.text} characters.
   - "figures": key numbers. "figures": 1 to ${b.figures.max} items, each {"label": what it measures (at most ${b.figures.label}
     characters), "value": the number with its unit exactly as spoken, e.g. "140 MW"} or, for a change, {"label", "from": old, "to": new}
-    (each value at most ${b.figures.value} characters), and "at" = the [mm:ss] time where that number was said.
+    (each value at most ${SECTIONS_ASKS.figureValue} characters, only the number and its unit), and "at" = the [mm:ss] time where that number was said.
   - "options": alternatives that were weighed. "options": 2 to ${b.options.max} items {"name", "pros": [], "cons": []}, each pro or con
     at most ${b.options.chars} characters and only as stated in the meeting. Leave pros or cons empty rather than invent one.
   - "sequence": stages of a process or plan in order. "steps": 2 to ${b.steps.max} items {"title", "detail"}. Stages, not tasks: no
@@ -66,7 +66,7 @@ capture what this meeting was about.
   - "quote": at most one, only when someone said something that captures the meeting. "text": the words exactly as in one transcript
     line. Do not give a speaker; it is taken from the transcript.
 - Every section has "at" = the [mm:ss] time in the transcript where it is discussed.
-- Every section except "quote" has a "heading" (at most ${b.heading} characters) that names the specific topic, such as "Engine
+- Every section except "quote" has a "heading" (at most ${SECTIONS_ASKS.heading} characters) that names the specific topic, such as "Engine
   delivery moves to 2030", and may have one "tag" from exactly this list: ${GLANCE_TAGS.join(', ')}. Use no other tag.
 - Plain text only: no markdown, no links, no lists inside strings.
 </requirements>
