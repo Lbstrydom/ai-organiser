@@ -35,7 +35,7 @@ export function parseCorrections(lines: readonly string[]): TranscriptCorrection
     const seenFrom = new Set<string>();
     const seenHint = new Set<string>();
     const hint = (term: string): void => {
-        const key = term.toLocaleLowerCase();
+        const key = term.toLowerCase();
         if (!seenHint.has(key)) { seenHint.add(key); hints.push(term); }
     };
     for (const raw of lines) {
@@ -45,14 +45,15 @@ export function parseCorrections(lines: readonly string[]): TranscriptCorrection
             const parts = line.split(ARROW);
             if (parts.length !== 2) continue;
             const from = parts[0].trim().replace(/\s+/g, ' ');
-            const to = parts[1].trim().replace(/\s+/g, ' ');
+            // The right side is written as typed; only the left side's spacing is flexible.
+            const to = parts[1].trim();
             if (from === '' || to === '') continue;
-            const key = from.toLocaleLowerCase();
+            const key = from.toLowerCase();
             // The first rule for a word wins, as it reads top to bottom.
             if (seenFrom.has(key)) continue;
             seenFrom.add(key);
             if (from !== to) rules.push({ from, to });
-            hint(to);
+            hint(to.replace(/\s+/g, ' '));
         } else {
             hint(line.replace(/\s+/g, ' '));
         }
@@ -64,16 +65,20 @@ function escapeRegExp(s: string): string {
     return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+interface Compiled {
+    re: RegExp;
+    /** The replacement of each capture group, in order: the rule that matched is known by its group, never looked up by its text. */
+    to: string[];
+}
+
 /** One regular expression for every rule, longest first, matching whole words only. Null when there is nothing to replace. */
-function compile(rules: readonly CorrectionRule[]): { re: RegExp; to: Map<string, string> } | null {
+function compile(rules: readonly CorrectionRule[]): Compiled | null {
     if (rules.length === 0) return null;
     const sorted = [...rules].sort((a, b) => b.from.length - a.from.length);
-    const to = new Map<string, string>();
-    for (const r of sorted) to.set(r.from.toLocaleLowerCase().replace(/\s+/g, ' '), r.to);
-    const alternatives = sorted.map((r) => r.from.split(' ').map(escapeRegExp).join('\\s+'));
+    const groups = sorted.map((r) => `(${r.from.split(' ').map(escapeRegExp).join('\\s+')})`);
     // Not preceded or followed by a letter, mark or digit of any script, so a word inside a longer word is left alone.
-    const re = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])(?:${alternatives.join('|')})(?![\\p{L}\\p{M}\\p{N}])`, 'giu');
-    return { re, to };
+    const re = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])(?:${groups.join('|')})(?![\\p{L}\\p{M}\\p{N}])`, 'giu');
+    return { re, to: sorted.map((r) => r.to) };
 }
 
 /** The text with every rule applied in one pass. */
@@ -82,8 +87,11 @@ export function correctText(text: string, rules: readonly CorrectionRule[]): str
     return c ? applyCompiled(text, c) : text;
 }
 
-function applyCompiled(text: string, c: { re: RegExp; to: Map<string, string> }): string {
-    return text.replace(c.re, (m) => c.to.get(m.toLocaleLowerCase().replace(/\s+/g, ' ')) ?? m);
+function applyCompiled(text: string, c: Compiled): string {
+    return text.replace(c.re, (match: string, ...args: unknown[]) => {
+        const group = args.slice(0, c.to.length).findIndex((g) => g !== undefined);
+        return group >= 0 ? c.to[group] : match;
+    });
 }
 
 /**

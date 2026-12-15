@@ -144,7 +144,7 @@ export class PlaudImportSettingsSection extends BaseSettingSection {
             .setName(mp.correctionsName)
             .setDesc(mp.correctionsDesc)
             .addTextArea((text) => text
-                .setPlaceholder('Orenco -> Orinko')
+                .setPlaceholder('Wrong -> right')
                 .setValue(s.meetingTranscriptCorrections.join('\n'))
                 .onChange(async (value) => {
                     s.meetingTranscriptCorrections = value.split(/\r?\n/).map((l) => l.trim()).filter((l) => l !== '');

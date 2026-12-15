@@ -46,6 +46,13 @@ describe('transcript corrections: applying them', () => {
         expect(correctText('a.b axb', rules(['a.b -> AB']))).toBe('AB axb');
     });
 
+    it('every case-insensitive match is replaced, whatever its case folding, and the right side keeps its own spacing', () => {
+        expect(correctText('ς and Σ', rules(['σ -> sigma']))).toBe('sigma and sigma');
+        expect(correctText('\u017Fun', rules(['sun -> Sun']))).toBe('Sun');
+        expect(correctText('code', rules(['code -> A  B']))).toBe('A  B');
+        expect(correctText('cost', rules(['cost -> $1 $& fee']))).toBe('$1 $& fee');
+    });
+
     it('changes what was said but not the speaker label, and gives the same lines back when nothing changes', () => {
         const lines: TranscriptLine[] = [{ at: 0, speaker: 'Orenco', text: 'Orenco is late' }, { at: 5, speaker: 'Speaker 2', text: 'yes' }];
         const out = correctLines(lines, rules(['Orenco -> Orinko']));
