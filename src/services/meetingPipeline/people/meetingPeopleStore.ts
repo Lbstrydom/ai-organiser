@@ -9,7 +9,7 @@
  *    is in memory and those changes, and the old one is left alone.
  */
 import type AIOrganiserPlugin from '../../../main';
-import { TFile, type App, type TAbstractFile } from 'obsidian';
+import { TFile, TFolder, type App, type TAbstractFile } from 'obsidian';
 import { Result, err, ok } from '../../../core/result';
 import { assertWritable, normalisePath, type ProtectedSource } from '../../../core/protectedPaths';
 import { getConfigFolderFullPath } from '../../../core/settings';
@@ -93,7 +93,10 @@ export class MeetingPeopleStore {
     /** How often the files were combined (the proof that a burst is one) */
     combinations = 0;
 
-    constructor(private readonly p: PeopleStorePorts) {}
+    /** The state the listeners know */
+    private told: string;
+
+    constructor(private readonly p: PeopleStorePorts) { this.told = canonical([...this.summary(), this.state]); }
 
     get(): CombinedPeople { return this.combined; }
     health(): PeopleHealth {
@@ -222,14 +225,17 @@ export class MeetingPeopleStore {
         const ids = new Set(read.filter((l) => l.file !== null).map((l) => l.file!.file));
         const seen = [...new Set([...local.seen, ...ids])];
         if (seen.length !== local.seen.length) this.keepLocal({ ...local, seen });
-        const was = canonical([...this.summary(), this.state]);
         this.combined = combinePeople(read.map((l) => l.file ?? l.lastGood).filter((f): f is PeopleFile => f !== null));
         this.combinations++;
         this.state = {
             unreadable: read.filter((l) => l.file === null).length, missing: seen.filter((id) => !here.has(id)), files: files.length,
             many: files.length >= MANY_FILES || files.reduce((n, f) => n + f.size, 0) >= MANY_BYTES,
         };
-        if (canonical([...this.summary(), this.state]) !== was) this.emit();
+        // Compared with what listeners were told last, not with a state the reading has already changed.
+        const now = canonical([...this.summary(), this.state]);
+        if (now === this.told) return;
+        this.told = now;
+        this.emit();
     }
 
     /** What a listener can notice: cheap enough to compare after every look. */
@@ -314,8 +320,15 @@ export class MeetingPeopleStore {
         for (const r of recent) next = applyPatch(next, r);
         next = withoutRemoved(next, (x) => this.combined.finalId(x) === null);
         const fits = (await encodePeopleFile(next, this.p.sha256)).length <= MAX_WRITE_CHARS;
-        // Too much for one file: the old one is still read, so only the changes go along.
-        if (!fits) next = recent.reduce<PeopleFile>((f, r) => applyPatch(f, r), emptyPeopleFile(id));
+        if (!fits) {
+            // Too much for one file. What the old one held may be gone from it, so that goes into a file of its own, and the changes into the next.
+            if (this.own) {
+                const kept = await this.create(local, withoutRemoved({ ...this.own, file: id }, (x) => this.combined.finalId(x) === null), { older: [...local.older, id] });
+                if (!kept.ok) return kept;
+                local = this.local!;
+            }
+            next = recent.reduce<PeopleFile>((f, r) => applyPatch(f, r), emptyPeopleFile(this.own ? this.p.newFileId() : id));
+        }
         const done = await this.create(local, next, { recent: this.scrubbed(recent, patch) });
         return done.ok ? this.scrubOlder(patch, local.older) : done;
     }
@@ -426,7 +439,7 @@ export function peopleVaultPorts(app: App, settings: ProtectedSource): Pick<Peop
 
 /** Calls `fn` when a people file appears, changes, is renamed or goes. Returns how to stop. */
 export function watchPeopleFiles(app: App, fn: () => void): () => void {
-    const hit = (f: TAbstractFile, old?: string): void => { if (isPeopleFile(f.path) || (old !== undefined && isPeopleFile(old))) fn(); };
+    const hit = (f: TAbstractFile, old?: string): void => { if (f instanceof TFolder || isPeopleFile(f.path) || (old !== undefined && isPeopleFile(old))) fn(); };
     const refs = [app.vault.on('create', (f) => hit(f)), app.vault.on('modify', (f) => hit(f)), app.vault.on('delete', (f) => hit(f)), app.vault.on('rename', (f, old) => hit(f, old))];
     return () => { for (const r of refs) app.vault.offref(r); };
 }

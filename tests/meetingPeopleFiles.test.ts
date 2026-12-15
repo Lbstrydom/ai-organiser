@@ -4,9 +4,10 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
-import { addPatch, answerPatch, applyPatch, mergePatch, removePatch, type CombinedPeople, type PeoplePatch } from '../src/services/meetingPipeline/people/meetingPeople';
+import { addPatch, answerPatch, applyPatch, combinePeople, mergePatch, removePatch, type CombinedPeople, type PeoplePatch } from '../src/services/meetingPipeline/people/meetingPeople';
 import { MAX_WRITE_CHARS, decodePeopleFile, emptyPeopleFile, encodePeopleFile, isPeopleFile, peopleFileId, type PeopleFile } from '../src/services/meetingPipeline/people/peopleFile';
 import { createMeetingPeopleStore, watchPeopleFiles, type MeetingPeopleStore } from '../src/services/meetingPipeline/people/meetingPeopleStore';
+import { createTFile, TFolder } from './mocks/obsidian';
 import { computer, type Computer } from './helpers/meetingNamesWorld';
 
 const sha = async (t: string): Promise<string> => createHash('sha256').update(t).digest('hex');
@@ -393,5 +394,65 @@ describe('more of the same', () => {
         expect(c.writes).toHaveLength(n + 1);
         expect(s.get().live.get('m')).toHaveLength(1);
         expect(names(s)).toEqual(['Anna', 'Bo']);
+    });
+});
+
+describe('found by the code audit', () => {
+    it('a rename on another computer is told, also when its number is below one that is known', async () => {
+        const c = computer('anvil');
+        const s = start(c);
+        const other = 'AI-Organiser/Config/People/aio-people-00000000000b.md';
+        const bo = async (name: string, n: number): Promise<string> => encodePeopleFile({ ...emptyPeopleFile('00000000000b'), people: { b: { name, aliases: [], n } } }, sha);
+        put(c, other, await bo('Bo', 1));
+        for (const n of ['Anna', 'Cem', 'Dora']) await add(s, n);
+        const told = vi.fn();
+        s.subscribe(told);
+        put(c, other, await bo('Bosse', 2));
+        await s.refresh();
+        expect(names(s)).toContain('Bosse');
+        expect(told).toHaveBeenCalledTimes(1);
+        await s.refresh();
+        expect(told).toHaveBeenCalledTimes(1);
+    });
+
+    it('a full own file that is gone is made again, next to a file with the new change', async () => {
+        const c = computer('anvil');
+        const s = start(c);
+        const many = (x: CombinedPeople, from: number, count: number): PeoplePatch => ({ people: Object.fromEntries(Array.from({ length: count }, (_, i) => [`m${from + i}`, { name: `${from + i} ${'n'.repeat(90)}`, aliases: Array.from({ length: 4 }, (_x, k) => `${k} ${from + i} ${'a'.repeat(80)}`), n: x.maxN + 1 }])) });
+        expect((await s.update((x) => many(x, 0, 1100))).ok).toBe(true);
+        for (let i = 0; i < 51; i++) await add(s, `Small ${i}`);
+        expect(peoplePaths(c)).toHaveLength(1);
+        c.files.delete(ownPath(c));
+        expect((await s.update((x) => many(x, 5000, 500))).ok).toBe(true);
+        expect(s.get().people.size).toBe(1100 + 51 + 500);
+        for (const p of peoplePaths(c)) expect(c.files.get(p)!.length).toBeLessThanOrEqual(MAX_WRITE_CHARS);
+        const again = start(c);
+        await again.refresh();
+        expect(again.get().people.size).toBe(1100 + 51 + 500);
+    });
+
+    it('a folder that is moved or deleted is looked at too', () => {
+        const c = computer('anvil');
+        const handlers: Record<string, (f: unknown, old?: string) => void> = {};
+        const app = { vault: { on: (ev: string, fn: (f: unknown, old?: string) => void) => { handlers[ev] = fn; return {}; }, offref: () => undefined } };
+        void c;
+        const seen = vi.fn();
+        watchPeopleFiles(app as never, seen);
+        const folder = new TFolder();
+        folder.path = 'Elsewhere';
+        handlers.rename(folder, 'AI-Organiser/Config');
+        handlers.delete(folder);
+        expect(seen).toHaveBeenCalledTimes(2);
+        handlers.modify(createTFile('Notes/a.md'));
+        expect(seen).toHaveBeenCalledTimes(2);
+    });
+
+    it('a long chain of merges is followed to its end, and a circle ends in its smallest id', () => {
+        const merged = Object.fromEntries(Array.from({ length: 1000 }, (_, i) => [`c${i}`, { into: `c${i + 1}`, n: i + 1 }]));
+        const people = Object.fromEntries(Array.from({ length: 1001 }, (_, i) => [`c${i}`, { name: `N${i}`, aliases: [], n: i + 1 }]));
+        const all = combinePeople([{ ...emptyPeopleFile('00000000000a'), people, merged }]);
+        expect(all.finalId('c0')).toBe('c1000');
+        const ring = combinePeople([{ ...emptyPeopleFile('00000000000a'), people: { x: people.c1, y: people.c2, z: people.c3 }, merged: { z: { into: 'y', n: 1 }, y: { into: 'x', n: 2 }, x: { into: 'y', n: 3 } } }]);
+        expect(['x', 'y', 'z'].map((p) => ring.finalId(p))).toEqual(['x', 'x', 'x']);
     });
 });

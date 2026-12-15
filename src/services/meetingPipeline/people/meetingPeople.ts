@@ -55,12 +55,12 @@ function winners<T extends { n: number }>(files: readonly PeopleFile[], pick: (f
 
 /** Ids followed through the merges to the last one. In a circle, the smallest id of the circle. */
 function follow(id: PersonId, into: ReadonlyMap<PersonId, PersonId>): PersonId {
-    const path: PersonId[] = [];
+    const path = new Map<PersonId, number>();
     let at = id;
     for (;;) {
-        const seen = path.indexOf(at);
-        if (seen >= 0) return path.slice(seen).reduce((a, b) => (a < b ? a : b));
-        path.push(at);
+        const seen = path.get(at);
+        if (seen !== undefined) return [...path.keys()].slice(seen).reduce((a, b) => (a < b ? a : b));
+        path.set(at, path.size);
         const next = into.get(at);
         if (next === undefined) return at;
         at = next;

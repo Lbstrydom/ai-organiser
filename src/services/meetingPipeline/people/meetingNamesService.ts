@@ -219,7 +219,12 @@ export class MeetingNamesService {
         if (!this.d.journalReady() || !this.d.owns()) return;
         await this.settleReceipts();
         const held = this.held();
-        for (const e of held) if (!isOpen(this.store.get().waiting.get(e.meetingId))) await this.publish(e);
+        for (const e of held) {
+            const c = this.store.get();
+            const w = c.waiting.get(e.meetingId);
+            // Answered, but not for the speakers that were published: the transcript was changed while the meeting waited.
+            if (!isOpen(w) || ((c.live.get(e.meetingId) ?? []).some((a) => a.kind !== 'planned') && answerState(c, e.meetingId, w.speakersSha256).state === 'none')) await this.publish(e);
+        }
         await this.noteAnswers(held);
         if (this.on() && this.plugin.settings.meetingNameSpeakers) for (const e of held) { const w = this.store.get().waiting.get(e.meetingId); if (isOpen(w) && !w.asked) this.askLater(e.meetingId); }
         if (!this.d.processingOn()) return;
@@ -280,7 +285,7 @@ export class MeetingNamesService {
     }
 
     /** For Regenerate: the answer, or today's way when there is none. Two answers, or one for other speakers, are the person's to settle. */
-    async decideAgain(entry: JournalEntry, raw: readonly TranscriptLine[]): Promise<Result<NamesDecision>> {
+    async decideAgain(entry: JournalEntry, raw: readonly TranscriptLine[]): Promise<Result<Exclude<NamesDecision, { do: 'wait' }>>> {
         if (!this.on() && !this.store.hasFiles()) return ok({ do: 'auto' });
         await this.store.refresh();
         await this.cleanHints();
@@ -339,7 +344,9 @@ export class MeetingNamesService {
 
     /** Kept before the note changes, so that a stop at any point still leaves which speaker each action came from. Gives the action ids. */
     async keepReceipt(meetingId: MeetingId, writeId: string, content: MeetingContent, names: AppliedNames): Promise<Result<string[]>> {
-        const before = await this.readReceipt(this.receiptPath(meetingId));
+        const read = await this.readReceipt(this.receiptPath(meetingId));
+        if (!read.ok) return err(read.error);
+        const before = read.value;
         const actions = writtenActions(content.actions);
         if (before?.writeId === writeId && before.actionIds.length === actions.length) { this.writing.add(writeId); return ok(before.actionIds); }
         const actionIds = drawActionIds(actions.length);
@@ -351,8 +358,9 @@ export class MeetingNamesService {
 
     /** Regenerate leaves the Actions alone, so what is known about them is carried on. */
     async keepReceiptAgain(meetingId: MeetingId, writeId: string, names: AppliedNames): Promise<Result<void>> {
-        const before = await this.readReceipt(this.receiptPath(meetingId));
-        return this.saveReceipt({ v: 1, meetingId, writeId, answers: names.answers, actionIds: [], speakersOf: before?.speakersOf ?? this.store.get().written.get(meetingId)?.speakersOf ?? {} });
+        const read = await this.readReceipt(this.receiptPath(meetingId));
+        if (!read.ok) return err(read.error);
+        return this.saveReceipt({ v: 1, meetingId, writeId, answers: names.answers, actionIds: [], speakersOf: read.value?.speakersOf ?? this.store.get().written.get(meetingId)?.speakersOf ?? {} });
     }
 
     private async saveReceipt(r: Receipt): Promise<Result<void>> {
@@ -368,15 +376,19 @@ export class MeetingNamesService {
         }
     }
 
-    private async readReceipt(path: string): Promise<Receipt | null> {
+    /** Null: there is none, or it is not one. An error: it could not be looked at now, which says nothing about the write. */
+    private async readReceipt(path: string): Promise<Result<Receipt | null>> {
         const { adapter } = this.plugin.app.vault;
         try {
-            if (!(await adapter.exists(path))) return null;
-            const r = JSON.parse(await adapter.read(path)) as Partial<Receipt> | null;
+            if (!(await adapter.exists(path))) return ok(null);
+            const text = await adapter.read(path);
+            let r: Partial<Receipt> | null = null;
+            try { r = JSON.parse(text) as Partial<Receipt> | null; } catch { return ok(null); }
             const good = r !== null && r.v === 1 && typeof r.meetingId === 'string' && typeof r.writeId === 'string' && Array.isArray(r.answers) && Array.isArray(r.actionIds) && typeof r.speakersOf === 'object' && r.speakersOf !== null;
-            return good ? (r as Receipt) : null;
-        } catch {
-            return null;
+            return ok(good ? (r as Receipt) : null);
+        } catch (e) {
+            logger.debug('MeetingPipeline', `A receipt could not be read (${e instanceof Error ? e.message : 'unknown'})`);
+            return err('plaud-process-generate-failed');
         }
     }
 
@@ -391,7 +403,7 @@ export class MeetingNamesService {
         if (outcome === 'rejected') { await this.dropReceipt(meetingId); return; }
         if (outcome === 'failed') return;
         const r = await this.readReceipt(this.receiptPath(meetingId));
-        if (r?.writeId === writeId) await this.publishWritten(r);
+        if (r.ok && r.value?.writeId === writeId) await this.publishWritten(r.value);
     }
 
     /** What the note was written with goes into the people file; the receipt goes only then. */
@@ -416,11 +428,14 @@ export class MeetingNamesService {
         let files: string[] = [];
         try { if (await adapter.exists(this.dir())) files = (await adapter.list(this.dir())).files.filter((f) => f.endsWith('.receipt.json')); } catch { return; }
         for (const f of files) {
-            const r = await this.readReceipt(f);
+            const read = await this.readReceipt(f);
+            const r = read.ok ? read.value : null;
             if (!r || this.writing.has(r.writeId)) continue;
             const entry = this.d.entries().find((e) => e.meetingId === r.meetingId);
             const note = entry ? await this.d.readText(entry.notePath) : null;
-            if (note?.ok && note.value?.includes(` write=${r.writeId} -->`)) await this.publishWritten(r);
+            // A note that cannot be read now proves nothing: the next look decides.
+            if (note && !note.ok) continue;
+            if (note?.value?.includes(` write=${r.writeId} -->`)) await this.publishWritten(r);
             // A Regenerate that never reached the note; a first write is tried again with the same receipt.
             else if (!entry || entry.stage === 'written' || entry.stage === 'released' || isWaitingForNames(entry)) await this.dropReceipt(r.meetingId);
         }
@@ -729,7 +744,7 @@ export class MeetingNamesService {
     }
 
     /** Speaker labels for many meetings, 25 to a write. A stop halfway leaves whole groups skipped and the rest waiting. */
-    async skipAll(items: readonly { meetingId: MeetingId; basis: Basis }[]): Promise<Result<{ skipped: number; changed: number }>> {
+    async skipAll(items: readonly { meetingId: MeetingId; basis: Basis }[]): Promise<Result<{ skipped: number; changed: number; stopped?: string }>> {
         let skipped = 0;
         for (let i = 0; i < items.length; i += SKIP_GROUP) {
             const group = items.slice(i, i + SKIP_GROUP);
@@ -745,7 +760,7 @@ export class MeetingNamesService {
                 taken = Object.keys(answers).length;
                 return taken > 0 ? { answers } : null;
             });
-            if (!saved.ok) { this.rowCache = null; await this.sync(); return skipped > 0 ? ok({ skipped, changed: items.length - skipped }) : err(saved.error); }
+            if (!saved.ok) { this.rowCache = null; await this.sync(); return skipped > 0 ? ok({ skipped, changed: items.length - skipped, stopped: saved.error }) : err(saved.error); }
             skipped += taken;
         }
         this.rowCache = null;
@@ -814,6 +829,8 @@ export class MeetingNamesService {
             if (!marked.ok) return err(marked.error);
             if (mine === null) return ok(undefined);
             const lines = correctLines(raw, parseCorrections(this.plugin.settings.meetingTranscriptCorrections ?? []).rules);
+            const transcriptPath = this.transcriptPath(meetingId);
+            if (transcriptPath === null || !this.d.allowed(transcriptPath)) return err('plaud-process-kept-out');
             if (!this.d.allowed(entry.notePath, lines.map((l) => l.text).join('\n'))) return err('plaud-process-kept-out');
             const allowed = await this.d.egressAllowed();
             if (!allowed.ok) return err(allowed.error);

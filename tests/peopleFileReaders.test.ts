@@ -21,7 +21,8 @@ const AUDIO = 'lists audio, documents or other non-note files only';
 const BY_PROPERTY = 'picks notes by a property or a tag in the metadata cache, and a people file has neither';
 const ROOT = 'reads only notes inside its own output folder that carry its own marker';
 
-type Reader = { count: number } & ({ guarded: true } | { why: string });
+/** `other`: one of the readers needs no guard, and why */
+type Reader = { count: number } & ({ guarded: true; other?: string } | { why: string });
 const READERS: Record<string, Reader> = {
     'src/commands/agentIndexCommands.ts': { count: 1, guarded: true },
     'src/commands/canvasCommands.ts': { count: 1, why: BY_PROPERTY },
@@ -40,7 +41,7 @@ const READERS: Record<string, Reader> = {
     'src/services/captureInbox/captureWriter.ts': { count: 1, why: BY_PROPERTY },
     'src/services/chat/chatSearchService.ts': { count: 1, why: ROOT },
     'src/services/chat/conversationPersistenceService.ts': { count: 2, why: ROOT },
-    'src/services/embedScanService.ts': { count: 2, guarded: true },
+    'src/services/embedScanService.ts': { count: 2, guarded: true, other: 'compares file names only' },
     'src/services/meetingPipeline/meetingActionsService.ts': { count: 1, why: BY_PROPERTY },
     'src/services/meetingPipeline/people/meetingNamesService.ts': { count: 1, why: 'it takes only transcript files and notes with a meeting id; a people file has neither marker' },
     'src/services/meetingPipeline/people/meetingPeopleStore.ts': { count: 1, guarded: true },
@@ -51,20 +52,20 @@ const READERS: Record<string, Reader> = {
     'src/services/plaudImport/plaudWriter.ts': { count: 1, why: BY_PROPERTY },
     'src/services/projects/projectService.ts': { count: 1, why: BY_PROPERTY },
     'src/services/referrerSet.ts': { count: 2, why: 'looks for links to one file, and a people file has none' },
-    'src/services/upkeep/upkeepRuntime.ts': { count: 3, guarded: true },
+    'src/services/upkeep/upkeepRuntime.ts': { count: 3, guarded: true, other: 'lists canvas files only' },
     'src/services/vector/vectorStoreService.ts': { count: 2, guarded: true },
     'src/services/visualEmbedding/visualIndexService.ts': { count: 1, guarded: true },
     'src/ui/components/PlaudStatusBar.ts': { count: 1, why: BY_PROPERTY },
     'src/ui/coordinators/AudioAttachCoordinator.ts': { count: 1, why: AUDIO },
     'src/ui/modals/CommandPickerModal.ts': { count: 2, why: 'asks only whether the vault has any note' },
     'src/ui/modals/ExportModal.ts': { count: 1, guarded: true },
-    'src/ui/modals/FlashcardExportModal.ts': { count: 2, guarded: true },
+    'src/ui/modals/FlashcardExportModal.ts': { count: 2, guarded: true, other: 'lists documents and images only' },
     'src/ui/modals/GuidedJobModal.ts': { count: 1, why: AUDIO },
     'src/ui/modals/KindleSyncModal.ts': { count: 1, why: AUDIO },
     'src/ui/modals/MeetingTranscriptChooserModal.ts': { count: 1, why: 'lists transcript exports by extension, and .md is not one' },
     'src/ui/modals/MermaidChatModal.ts': { count: 1, why: AUDIO },
-    'src/ui/modals/MinutesCreationModal.ts': { count: 3, guarded: true },
-    'src/ui/modals/PlaudLinkChooserModal.ts': { count: 2, guarded: true },
+    'src/ui/modals/MinutesCreationModal.ts': { count: 3, guarded: true, other: 'lists audio, documents or other non-note files only' },
+    'src/ui/modals/PlaudLinkChooserModal.ts': { count: 2, guarded: true, other: 'takes only notes the guarded reader gave' },
     'src/ui/modals/SourcePickerModal.ts': { count: 1, guarded: true },
     'src/ui/modals/pickerRequirements.ts': { count: 1, why: 'a comment' },
     'src/ui/settings/AgentIndexSettingsSection.ts': { count: 1, why: MD_FOLDERS },
@@ -76,7 +77,7 @@ const READERS: Record<string, Reader> = {
     'src/ui/settings/VaultUpkeepSettingsSection.ts': { count: 1, why: MD_FOLDERS },
     'src/ui/settings/components/FolderSuggest.ts': { count: 1, why: MD_FOLDERS },
     'src/ui/setup/FolderListEditor.ts': { count: 1, why: 'counts notes per folder; shows no file' },
-    'src/ui/utils/filePickers.ts': { count: 2, guarded: true },
+    'src/ui/utils/filePickers.ts': { count: 2, guarded: true, other: 'lists files of the other chosen types' },
     'src/ui/utils/vaultFileScope.ts': { count: 1, guarded: true },
     'src/ui/views/ProcessView.ts': { count: 1, why: 'picks notes by a heading in the metadata cache, and a people file has none' },
     'src/utils/folderContextUtils.ts': { count: 1, guarded: true },
@@ -128,7 +129,11 @@ describe('every reader of vault files is known', () => {
 
     it('each one leaves people files out, or says why it never meets one', () => {
         for (const [file, r] of [...Object.entries(READERS), ...Object.entries(WALKERS)]) {
-            if ('guarded' in r) expect(GUARD.test(all.get(file) ?? ''), file).toBe(true);
+            if ('guarded' in r) {
+                // One guard for each reader at least, without the import
+                const uses: number = (all.get(file) ?? '').split('\n').filter((l) => !/^\s*(import|export|\*|\/\/)/.test(l)).join('\n').match(new RegExp(GUARD.source, 'g'))?.length ?? 0;
+                expect(uses, `${file}: guards`).toBeGreaterThanOrEqual('count' in r ? (r as { count: number }).count - ('other' in r ? 1 : 0) : 1);
+            }
             else expect(r.why.length, file).toBeGreaterThan(8);
         }
     });

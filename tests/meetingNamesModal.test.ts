@@ -34,6 +34,7 @@ import { ok } from '../src/core/result';
 import type { PlaudRuntime } from '../src/services/plaudImport/plaudRuntime';
 import type { TranscriptLine } from '../src/services/meetingPipeline/transcriptFile';
 import { MeetingNamesModal } from '../src/ui/modals/MeetingNamesModal';
+import { playSample } from '../src/ui/components/playSample';
 import { installObsidianDomShims } from './helpers/obsidianDom';
 import { TWO_SPEAKERS, computer, copy, launch, model, owner, resetModel, rest, seedMeeting, type Computer } from './helpers/meetingNamesWorld';
 
@@ -354,5 +355,53 @@ describe('what the window leaves alone and what it says', () => {
         const w = await show(c, r);
         expect(text(w)).toContain('No meetings are waiting');
         expect(text(w)).toContain('when automatic processing is on again');
+    });
+});
+
+describe('found by the code audit', () => {
+    it('other speakers arrive while the window is open: who was there stays chosen, the labels are asked again', async () => {
+        const c = importer();
+        await seedMeeting(c, 1);
+        const r = await go(c);
+        const w = await show(c, r);
+        type(w, 'Anna Berg');
+        key(filter(w), 'Enter');
+        expect(slot(w, 'Speaker 1')).toBe('Anna Berg');
+        const p = c.journal().rec1.transcriptPath!;
+        c.files.set(p, `${c.files.get(p)!.trimEnd()}\n[01:50] **Speaker 3:** I have one more question about the budget.\n`);
+        c.tick(p);
+        c.fire('modify', p);
+        button(w, 'Confirm').click();
+        await settle(r);
+        expect(c.journal().rec1.stage).toBe('kept-out');
+        expect([slot(w, 'Speaker 1'), slot(w, 'Speaker 3')]).toEqual(['No name yet', 'No name yet']);
+        expect(button(w, 'Anna Berg').getAttribute('aria-pressed')).toBe('true');
+    });
+
+    it('a name that matches very many people can still be added', async () => {
+        const c = importer();
+        await seedMeeting(c, 1);
+        await seedMeeting(c, 2);
+        const r = await go(c);
+        await know(r, 1, Array.from({ length: 45 }, (_, i) => `An Person ${i}`));
+        const w = await show(c, r);
+        type(w, 'An');
+        button(w, /^Add .An.$/).click();
+        expect(slot(w, 'Speaker 1')).toBe('An');
+    });
+});
+
+describe('a sample that cannot be played', () => {
+    it('is silent: neither a refused playback nor a failing seek escapes', async () => {
+        const escaped = vi.fn();
+        process.on('unhandledRejection', escaped);
+        try {
+            const refusing = { currentTime: 0, play: () => Promise.reject(new Error('NotSupported')) };
+            expect(() => playSample(refusing as never, 1000)).not.toThrow();
+            const stuck = { set currentTime(_v: number) { throw new Error('no data'); }, play: vi.fn() };
+            expect(() => playSample(stuck as never, 1000)).not.toThrow();
+            await new Promise((r) => setTimeout(r, 20));
+            expect(escaped).not.toHaveBeenCalled();
+        } finally { process.off('unhandledRejection', escaped); }
     });
 });

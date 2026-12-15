@@ -4,6 +4,7 @@
  */
 import { setIcon, setTooltip } from 'obsidian';
 import { listen } from '../utils/domUtils';
+import { logger } from '../../utils/logger';
 
 const SAMPLE_SECONDS = 5;
 
@@ -12,11 +13,13 @@ export const sampleUrl = (url: string, startMs: number): string => `${url}#t=${(
 
 /** Play a sample from its start; a repeated click plays the same seconds again. A refused playback is silent. */
 export function playSample(audio: HTMLAudioElement, startMs: number): void {
+    const refused = (e: unknown): void => logger.debug('SpeakerNames', `A sample was not played (${e instanceof Error ? e.message : 'unknown'})`);
     try {
         audio.currentTime = Number((startMs / 1000).toFixed(2));
-        void audio.play();
-    } catch {
-        /* The browser may refuse to play; naming works without sound. */
+        // Naming works without sound.
+        audio.play().catch(refused);
+    } catch (e) {
+        refused(e);
     }
 }
 

@@ -506,7 +506,7 @@ export class ProcessingRuntime {
         if (exclusionReason(notePath, parsed.lines.map((l) => l.text).join('\n'), meetingGuardPolicy(this.plugin)) !== null) return err('plaud-process-kept-out');
         const signal = new AbortController().signal;
         const names = this.deps.names?.();
-        const decided = names ? await names.decideAgain(entry, parsed.lines) : ok<NamesDecision>({ do: 'auto' });
+        const decided = names ? await names.decideAgain(entry, parsed.lines) : ok<Exclude<NamesDecision, { do: 'wait' }>>({ do: 'auto' });
         if (!decided.ok) return err(decided.error);
         const answer = decided.value.do === 'go' ? decided.value.named : null;
         const named = answer ? answer.lines : await this.nameSpeakers(parsed.lines, signal);

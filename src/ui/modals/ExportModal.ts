@@ -18,7 +18,7 @@ export class ExportModal extends Modal {
     constructor(app: App, plugin: AIOrganiserPlugin, initialNotes: TFile[]) {
         super(app);
         this.plugin = plugin;
-        this.notes = initialNotes;
+        this.notes = initialNotes.filter(notPeopleFile);
         // Default to the source note's parent folder so a meeting note in
         // `0 Inbox/Meetings/2026-05-22 Board Meeting/` exports alongside the
         // transcripts + minutes that already live there (user workflow:

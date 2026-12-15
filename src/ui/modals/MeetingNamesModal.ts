@@ -20,7 +20,8 @@ const MORE_PEOPLE = 24;
 /** The rows this window can do something with; the others only say what they wait for. */
 const ACTIONABLE: ReadonlySet<NamesRow['state']> = new Set(['waiting', 'answer-missing', 'two-answers', 'without-names', 'rewrite', 'note-missing']);
 
-interface Choice { key: string; name: string; ref: PersonRef }
+/** `add`: the button that makes a new person of what was typed */
+interface Choice { key: string; name: string; ref: PersonRef; add?: true }
 const chosen = (p: { id: string; name: string }): Choice => ({ key: `id:${p.id}`, name: p.name, ref: { id: p.id } });
 const typed = (name: string): Choice => ({ key: `name:${name.trim().toLowerCase()}`, name: name.trim(), ref: { name: name.trim() } });
 
@@ -110,6 +111,16 @@ export class MeetingNamesModal extends Modal {
         }
     }
 
+    /** The same meeting again. With other speakers the names no longer belong to the labels; who was there still holds. */
+    private take(v: NamesView): void {
+        if (this.view === null || v.basis.speakersSha256 === this.view.basis.speakersSha256) { this.view = v; return; }
+        const there = [...this.ticked.values()];
+        this.begin(v);
+        for (const c of there) this.ticked.set(c.key, c);
+        this.front = [...this.ticked.values()];
+        this.problem = 'meeting-names-transcript-changed';
+    }
+
     /** Start with what was answered before; nothing else is filled in. */
     private begin(v: NamesView): void {
         this.view = v;
@@ -145,7 +156,7 @@ export class MeetingNamesModal extends Modal {
             const id = this.view.meetingId;
             void this.load().then((v) => {
                 if (this.closed || this.busy || !this.view || this.view.meetingId !== id || !v) return;
-                if (v.basis.speakersSha256 !== this.view.basis.speakersSha256) { this.begin(v); this.problem = 'meeting-names-transcript-changed'; } else this.view = v;
+                this.take(v);
                 this.render();
             });
         }, 300);
@@ -190,7 +201,7 @@ export class MeetingNamesModal extends Modal {
             // The choices stay. Other speakers, or an answer from elsewhere: look again and show it.
             if (r.code === 'meeting-names-transcript-changed' || r.code === 'meeting-names-answer-changed') {
                 const now = await this.load();
-                if (now && now.basis.speakersSha256 !== v.basis.speakersSha256) this.begin(now); else if (now) this.view = now;
+                if (now) this.take(now);
             }
             this.problem = r.code;
             return;
@@ -219,13 +230,14 @@ export class MeetingNamesModal extends Modal {
             const r = await this.names.skipAll(rows.map(({ meetingId, basis }) => ({ meetingId, basis })));
             if (!r.ok) { this.problem = r.error; return; }
             new Notice(r.value.changed === 0 ? plural(this.t.skippedAll, r.value.skipped)
-                : this.t.skippedSome.replace('{done}', String(r.value.skipped)).replace('{all}', String(rows.length)).replace('{left}', String(r.value.changed)), 8000);
+                : this.t.skippedSome.replace('{done}', String(r.value.skipped)).replace('{all}', String(rows.length)).replace('{left}', String(r.value.changed)) + (r.value.stopped === undefined ? '' : ` ${this.say(r.value.stopped)}`), 8000);
             this.close();
         });
     }
 
     /** A click on a person: that speaker, and present. Without a chosen speaker: only present. */
-    private pick(c: Choice): void {
+    private pick({ key, name, ref }: Choice): void {
+        const c: Choice = { key, name, ref };
         const label = this.selected;
         if (label !== null) {
             if (this.slots.get(label)?.key === c.key) { this.slots.delete(label); } else {
@@ -447,7 +459,7 @@ export class MeetingNamesModal extends Modal {
         const added = this.front.filter((c) => c.key.startsWith('name:') && c.name.toLowerCase().includes(wanted));
         const seen = this.seen().filter((c) => c.name.toLowerCase().includes(wanted) && !added.some((a) => a.key === c.key));
         const exact = [...this.order.map((p) => p.name), ...added.map((c) => c.name), ...seen.map((c) => c.name)].some((n) => n.toLowerCase() === wanted);
-        return [...added, ...kept, ...seen, ...(exact ? [] : [typed(this.filter)])];
+        return [...added, ...kept, ...seen, ...(exact ? [] : [{ ...typed(this.filter), add: true as const }])];
     }
     private seen(): Choice[] { return this.names.seenBefore().map(typed); }
 
@@ -457,19 +469,19 @@ export class MeetingNamesModal extends Modal {
         const t = this.t;
         el.empty();
         const filtering = this.filter.trim() !== '';
-        const found = this.results().slice(0, filtering ? FIRST_PEOPLE + MORE_PEOPLE : undefined);
+        const all = this.results();
+        // Only so many matches, but always the button that adds what was typed.
+        const found = filtering ? [...all.filter((c) => !c.add).slice(0, FIRST_PEOPLE + MORE_PEOPLE), ...all.filter((c) => c.add)] : all;
         const seen = new Set((filtering || this.order.length === 0 ? this.seen() : []).map((c) => c.key));
         const unconfirmed = filtering ? [] : [...this.seen().filter((c) => seen.has(c.key) && !found.some((f) => f.key === c.key))].slice(0, MORE_PEOPLE);
-        const isAdd = (c: Choice, i: number): boolean => filtering && i === found.length - 1 && c.key.startsWith('name:') && !seen.has(c.key) && !this.front.some((f) => f.key === c.key);
-        const group = (into: HTMLElement, list: Choice[], offset = 0): void => list.forEach((c, i) => {
-            const add = isAdd(c, i + offset);
-            const b = into.createEl('button', { text: add ? t.add.replace('{name}', () => c.name) : c.name, cls: 'ai-organiser-names-person', attr: { type: 'button', 'data-control': `person-${c.key}` } });
-            if (!add) b.setAttribute('aria-pressed', String(this.ticked.has(c.key)));
+        const group = (into: HTMLElement, list: Choice[]): void => list.forEach((c) => {
+            const b = into.createEl('button', { text: c.add ? t.add.replace('{name}', () => c.name) : c.name, cls: 'ai-organiser-names-person', attr: { type: 'button', 'data-control': `person-${c.key}` } });
+            if (!c.add) b.setAttribute('aria-pressed', String(this.ticked.has(c.key)));
             b.addEventListener('click', () => { this.filter = ''; this.pick(c); });
         });
         const main = el.createDiv({ cls: 'ai-organiser-names-chips', attr: { role: 'group', 'aria-label': t.peopleHeading } });
         main.addEventListener('keydown', (e) => this.arrows(e, main));
-        group(main, filtering ? found.filter((c, i) => !seen.has(c.key) || isAdd(c, i)) : found, 0);
+        group(main, filtering ? found.filter((c) => !seen.has(c.key)) : found);
         const before = filtering ? found.filter((c) => seen.has(c.key)) : unconfirmed;
         if (before.length > 0) {
             el.createDiv({ cls: 'setting-item-description', text: t.seenBefore });
@@ -512,7 +524,7 @@ export class MeetingNamesModal extends Modal {
             choice(t.askSuggest, 'suggest', t.askSuggestSays, () => { void this.act(async () => {
                 const r = await this.names.suggest(v.meetingId);
                 const now = await this.load();
-                if (now) this.view = now;
+                if (now) this.take(now);
                 if (!r.ok) this.problem = r.error;
             }); });
         }

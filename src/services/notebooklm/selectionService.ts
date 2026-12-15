@@ -86,7 +86,7 @@ export class SelectionService {
 
         for (const path of filePaths) {
             const file = this.app.vault.getAbstractFileByPath(path);
-            if (file instanceof TFile && file.extension === 'md') {
+            if (file instanceof TFile && file.extension === 'md' && notPeopleFile(file)) {
                 files.push(file);
             }
         }
@@ -252,7 +252,7 @@ export class SelectionService {
     getSelectionCount(): number {
         const tag = this.selectionTag;
         let count = 0;
-        for (const file of this.app.vault.getMarkdownFiles()) {
+        for (const file of this.app.vault.getMarkdownFiles().filter(notPeopleFile)) {
             const cache = this.app.metadataCache.getFileCache(file);
             // normaliseFrontmatterTags returns [] for missing/empty tags,
             // so the early-return + null-guard from the old inline shape

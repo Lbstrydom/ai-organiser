@@ -496,7 +496,7 @@ describe('many, and gone', () => {
         expect(r.names.counts().waiting).toBe(60);
         c.failWrites.when = (p) => isPeople(p) && r.names.store.get().live.size >= 50;
         const items = r.names.list().map(({ meetingId, basis }) => ({ meetingId, basis }));
-        expect(await r.names.skipAll(items)).toEqual({ ok: true, value: { skipped: 50, changed: 10 } });
+        expect(await r.names.skipAll(items)).toEqual({ ok: true, value: { skipped: 50, changed: 10, stopped: 'meeting-people-not-saved' } });
         c.failWrites.when = null;
         const left = r.names.list().filter((x) => x.state === 'waiting');
         expect(left).toHaveLength(10);
@@ -546,5 +546,67 @@ describe('many, and gone', () => {
         await rest(r);
         expect(c.writes).toHaveLength(before);
         expect(stage(c, 1)).toBe(HELD);
+    });
+});
+
+describe('found by the code audit', () => {
+    const transcriptOf = (c: Computer, n: number): string => c.journal()[`rec${n}`].transcriptPath!;
+    const relabel = (c: Computer, n: number): void => {
+        const p = transcriptOf(c, n);
+        c.files.set(p, `${c.files.get(p)!.trimEnd()}\n[01:50] **Speaker 3:** I have one more question about the budget.\n`);
+        c.tick(p);
+        c.fire('modify', p);
+    };
+
+    it('a transcript changed while the meeting waits: the answer for the new speakers lets it go on', async () => {
+        const c = importer();
+        await seedMeeting(c, 1);
+        const r = await go(c);
+        relabel(c, 1);
+        const v = await open(r, 1);
+        expect(v.speakers.map((s) => s.label)).toEqual(['Speaker 1', 'Speaker 2', 'Speaker 3']);
+        expect(await r.names.answer(idOf(1), 'named', named('Anna Berg', 'Bo Lund'), v.basis)).toEqual({ ok: true, value: { next: 'queued' } });
+        await rest(r);
+        expect(note(c, 1)).toContain('### Anna Berg');
+        expect(r.names.counts().waiting).toBe(0);
+    });
+
+    it('a transcript moved to a protected folder is not sent for suggestions', async () => {
+        const c = importer({ meetingNameSpeakers: true, protectedFolders: ['Private'] });
+        await seedMeeting(c, 1, TWO_SPEAKERS, WAITING);
+        const from = transcriptOf(c, 1);
+        c.files.set('Private/moved (transcript).md', c.files.get(from)!);
+        c.files.delete(from);
+        const r = await go(c);
+        await r.names.whenAsked();
+        expect(await r.names.suggest(idOf(1))).toEqual({ ok: false, error: 'plaud-process-kept-out' });
+        expect(model.calls.suggestHints).toEqual([]);
+    });
+
+    it('a note that cannot be read after a restart keeps its receipt, and is noted once it can', async () => {
+        const c = importer();
+        await seedMeeting(c, 1);
+        let r = await go(c);
+        const v = await open(r, 1);
+        // The note is written, and then the people file cannot be
+        let answered = false;
+        c.failWrites.when = (p) => isPeople(p) && answered;
+        const unsub = r.names.store.subscribe(() => { if (r.names.store.get().live.size > 0) answered = true; });
+        await r.names.answer(idOf(1), 'named', named('Anna Berg'), v.basis);
+        await rest(r);
+        unsub();
+        expect(stage(c, 1)).toBe('written');
+        expect(await receipts(c)).toHaveLength(1);
+        r.stop();
+        c.failWrites.when = null;
+        const path = c.journal().rec1.notePath;
+        c.unreadable.add(path);
+        r = await go(c);
+        expect(await receipts(c)).toHaveLength(1);
+        c.unreadable.delete(path);
+        await r.names.sync();
+        await rest(r);
+        expect(await receipts(c)).toEqual([]);
+        expect(Object.keys(r.names.store.get().written.get(idOf(1))!.speakersOf)).not.toHaveLength(0);
     });
 });
