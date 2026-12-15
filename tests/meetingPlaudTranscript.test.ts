@@ -13,6 +13,8 @@ import { transcribeRecording, type TranscribePorts } from '../src/services/meeti
 import { parseTranscriptFile, renderTranscriptFile, type TranscriptLine } from '../src/services/meetingPipeline/transcriptFile';
 import { nameSpeakersInLines } from '../src/services/meetingPipeline/speakerLabels';
 import { ProcessingRuntime } from '../src/services/meetingPipeline/processingRuntime';
+import { inboxKey } from '../src/services/meetingPipeline/inboxRecording';
+import { transcriptKey } from '../src/services/meetingPipeline/transcriptImport';
 import type { JournalEntry } from '../src/services/meetingPipeline/processingJournal';
 
 const ID = '123e4567-e89b-42d3-a456-426614174000';
@@ -160,6 +162,20 @@ describe('transcribing with a Plaud transcript', () => {
         expect(fallback.calls).toEqual(off.calls);
         expect(fallback.saved).toEqual(off.saved);
         expect([...fallback.files]).toEqual([...off.files]);
+    });
+    it.each([
+        ['a recording from the meeting inbox', inboxKey('ab'.repeat(32))],
+        ['an imported transcript', transcriptKey('ab'.repeat(32))],
+    ])('%s has no Plaud recording behind it: Plaud is never asked, and every step is as with the setting off', async (_, plaudId) => {
+        let asked = 0;
+        const off = world();
+        const on = world({ plaudTranscript: () => { asked++; return Promise.resolve(ok(PLAUD)); } });
+        await run(off, entry({ plaudId }));
+        await run(on, entry({ plaudId }));
+        expect(asked).toBe(0);
+        expect(on.calls).toEqual(off.calls);
+        expect(on.saved).toEqual(off.saved);
+        expect([...on.files]).toEqual([...off.files]);
     });
     it('a kept-out note is not fetched, and a cancel writes nothing', async () => {
         let asked = 0;

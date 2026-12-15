@@ -8,7 +8,8 @@
  */
 import { Result, err, ok } from '../../core/result';
 import { parseTranscriptFile, renderTranscriptFile, type TranscriptLine, type TranscriptMeta } from './transcriptFile';
-import { advance, type JournalEntry, type SplitRecord } from './processingJournal';
+import { advance, isInboxKey, type JournalEntry, type SplitRecord } from './processingJournal';
+import { isTranscriptKey } from './transcriptImport';
 import { exceedsLimit, diarizedLimit, minBytesForLimit, planSplit, SPLIT_MAX_TOTAL_SEC, type SpeechModelId } from '../azure/speechLimits';
 import { newSplitRecord, transcribeInParts, type LongPorts } from './longRecording';
 
@@ -127,6 +128,8 @@ async function publishTranscript(
  * write, so a crash during it leaves the recording queued. A vault or journal fault is an error, never a reason to pay for a transcription.
  */
 async function reusePlaudTranscript(entry: JournalEntry, p: TranscribePorts, signal: AbortSignal): Promise<Result<Transcribed | null>> {
+    // A file from the meeting inbox or an imported transcript has no recording in Plaud: its key is ours and never leaves the plugin.
+    if (isInboxKey(entry.plaudId) || isTranscriptKey(entry.plaudId)) return ok(null);
     // A recording already being transcribed in parts finishes that way: its parts are paid for.
     if (!p.plaudTranscript || entry.split) return ok(null);
     const got = await p.plaudTranscript(entry, signal);
