@@ -67,7 +67,7 @@ describe('the button in Live Preview', () => {
 });
 
 describe('the right-click items of a meeting note', () => {
-    const items = (fm: Record<string, unknown>, kind: 'file' | 'editor' = 'file', runtime: unknown = {}): string[] => {
+    const items = (fm: Record<string, unknown>, kind: 'file' | 'editor' = 'file', runtime: unknown = { names: { wanted: () => false } }): string[] => {
         const file = { path: 'Inbox/M.md', extension: 'md' };
         const plugin = { t: en, settings: {}, plaudImport: runtime, addCommand: () => {}, app: { metadataCache: { getFileCache: () => ({ frontmatter: fm }) } } };
         registerPlaudImportCommands(plugin as never);
@@ -78,6 +78,12 @@ describe('the right-click items of a meeting note', () => {
         for (const type of ['meeting', 'voice']) for (const kind of ['file', 'editor'] as const) {
             expect(items({ 'aio-meeting-id': id, 'aio-note-type': type }, kind).slice(0, 3)).toEqual(['review-meeting-actions', 'copy-meeting-actions', 'export-meeting-docx']);
         }
+    });
+    it('naming the speakers comes after them, and only where names are in use', () => {
+        const names = { wanted: () => true, meetingOf: () => id };
+        const meeting = { 'aio-meeting-id': id, 'aio-note-type': 'meeting' };
+        expect(items(meeting, 'file', { names }).slice(0, 4)).toEqual(['review-meeting-actions', 'copy-meeting-actions', 'export-meeting-docx', 'name-meeting-speakers']);
+        expect(items(meeting)).not.toContain('name-meeting-speakers');
     });
     it('are absent without a valid meeting id, and the review is absent where it cannot run', () => {
         expect(items({ 'aio-note-type': 'meeting' })).not.toContain('review-meeting-actions');
