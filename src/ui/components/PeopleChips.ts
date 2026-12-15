@@ -55,14 +55,13 @@ export class PeopleChips {
         this.drawPeople();
     }
 
-    /** The people to show: those of this opening in their order, or what the filter finds, with Add at the end. */
+    /** Everyone to choose from: those of this opening in their order, or what the filter finds, with Add at the end. */
     private results(): Choice[] {
         const wanted = this.filter.trim().toLowerCase();
         const all = this.order.map(chosen);
         if (wanted === '') {
             const front = new Set(this.front.map((c) => c.key));
-            const rest = all.filter((c) => !front.has(c.key));
-            return [...this.front, ...rest.slice(0, Math.max(0, this.shown - this.front.length))];
+            return [...this.front, ...all.filter((c) => !front.has(c.key))];
         }
         const kept = this.order.filter((p) => [p.name, ...p.aliases].some((n) => n.toLowerCase().includes(wanted))).map(chosen);
         const added = this.front.filter((c) => c.key.startsWith('name:') && c.name.toLowerCase().includes(wanted));
@@ -79,8 +78,10 @@ export class PeopleChips {
         el.empty();
         const filtering = this.filter.trim() !== '';
         const all = this.results();
-        // Only so many matches, but always the button that adds what was typed.
-        const found = filtering ? [...all.filter((c) => !c.add).slice(0, FIRST_PEOPLE + MORE_PEOPLE), ...all.filter((c) => c.add)] : all;
+        const people = all.filter((c) => !c.add);
+        // Only so many at once, but always those in front and the button that adds what was typed.
+        const page = Math.max(this.shown, filtering ? FIRST_PEOPLE + MORE_PEOPLE : this.front.length);
+        const found = [...people.slice(0, page), ...all.filter((c) => c.add)];
         const seen = new Set((filtering || this.order.length === 0 ? this.seen() : []).map((c) => c.key));
         const unconfirmed = filtering ? [] : [...this.seen().filter((c) => seen.has(c.key) && !found.some((f) => f.key === c.key))].slice(0, MORE_PEOPLE);
         const group = (into: HTMLElement, list: Choice[]): void => list.forEach((c) => {
@@ -98,9 +99,14 @@ export class PeopleChips {
             old.addEventListener('keydown', (e) => this.arrows(e, old));
             group(old, before);
         }
-        if (filtering || this.order.length <= this.shown) return;
+        if (people.length <= page) return;
         const more = main.createEl('button', { text: t.more, attr: { type: 'button', 'data-control': 'more' } });
-        more.addEventListener('click', () => { this.shown += MORE_PEOPLE; this.drawPeople(); });
+        more.addEventListener('click', () => {
+            this.shown = page + MORE_PEOPLE;
+            this.drawPeople();
+            // The button is gone or has moved: go on with the first person it brought.
+            el.querySelector<HTMLElement>(`[data-control="${CSS.escape(`person-${people[page].key}`)}"]`)?.focus();
+        });
     }
 
     private arrows(e: KeyboardEvent, box: HTMLElement): void {

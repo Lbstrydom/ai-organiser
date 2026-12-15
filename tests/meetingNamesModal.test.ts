@@ -402,6 +402,34 @@ describe('found by the code audit', () => {
     });
 });
 
+describe('a long list of people', () => {
+    it('everyone can be reached with More, also beside someone just added and while filtering; the keyboard goes on from there', async () => {
+        const c = importer();
+        await seedMeeting(c, 1);
+        await seedMeeting(c, 2);
+        const r = await go(c);
+        const chips = (w: MeetingNamesModal): string[] => Array.from(w.contentEl.querySelectorAll('.ai-organiser-names-person')).map((b) => b.textContent ?? '');
+        await know(r, 1, Array.from({ length: 12 }, (_, i) => `An Person ${i + 10}`));
+        const w = await show(c, r);
+        expect(chips(w)).toHaveLength(12);
+        expect(buttons(w).some((b) => b.textContent === 'More')).toBe(false);
+        type(w, 'Zed New');
+        key(filter(w), 'Enter');
+        expect(chips(w)).toHaveLength(12);
+        button(w, 'More').click();
+        expect(chips(w)).toHaveLength(13);
+        expect(document.activeElement?.textContent).toBe(chips(w)[12]);
+        w.close();
+        await know(r, 1, Array.from({ length: 45 }, (_, i) => `An Person ${i + 10}`));
+        const again = await show(c, r);
+        type(again, 'An');
+        expect(chips(again)).toHaveLength(37);
+        button(again, 'More').click();
+        expect(chips(again)).toHaveLength(46);
+        expect(button(again, /^Add .An.$/)).toBeTruthy();
+    });
+});
+
 describe('a sample that cannot be played', () => {
     it('is silent: neither a refused playback nor a failing seek escapes', async () => {
         const escaped = vi.fn();
