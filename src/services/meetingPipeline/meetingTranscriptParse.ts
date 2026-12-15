@@ -90,11 +90,18 @@ function mergeTurns(lines: readonly TranscriptLine[]): TranscriptLine[] {
 /** Every line is checked for markup a note must never take from outside; one such line refuses the whole transcript. */
 const hasActiveMarkup = (lines: readonly TranscriptLine[]): boolean => lines.some((l) => ACTIVE_MARKUP.test(l.text) || ACTIVE_MARKUP.test(l.speaker ?? ''));
 
+/**
+ * Text from outside shows as text: `<` becomes `&lt;` (no HTML, so no remote image or link renders in the transcript or the note), and
+ * an embed (`![…`) loses its `!`-bracket meaning. A VTT cue's own `&lt;img…&gt;` is decoded first, so it is caught here too.
+ */
+const inert = (text: string): string => text.replace(/</g, '&lt;').replace(/!\[/g, '!\\[');
+
 const finish = (lines: TranscriptLine[], platform: TranscriptPlatform, format: TranscriptFormat): Result<ParsedMeetingTranscript> => {
     const spoken = lines.filter((l) => l.text !== '' && !SYSTEM.test(l.text));
     if (spoken.length === 0) return err('meeting-transcript-empty');
     if (hasActiveMarkup(spoken)) return err('meeting-transcript-unreadable');
-    return ok({ lines: mergeTurns(spoken), platform, format });
+    const shown = spoken.map((l) => ({ ...l, text: inert(l.text), ...(l.speaker !== undefined ? { speaker: inert(l.speaker) } : {}) }));
+    return ok({ lines: mergeTurns(shown), platform, format });
 };
 
 /** WebVTT: a `WEBVTT` header, then cue blocks. NOTE, STYLE and REGION blocks are skipped. A block that is none of these refuses the file. */

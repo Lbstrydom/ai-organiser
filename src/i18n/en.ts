@@ -5353,7 +5353,7 @@ export const en: Translations = {
         transcriptImportDesc: "Turn a transcript that Teams, Zoom or Meet exported (.vtt, Word or text) into a meeting note, one file at a time: right-click the file, or use the command. The speakers are named by the platform, so only the AI provider you approved for meeting notes is asked. Put the transcript anywhere in the vault first.",
         transcriptChooserPlaceholder: "Choose a transcript (.vtt, .docx or .txt)",
         transcriptChooserEmpty: "No transcript files in the vault. Drag the exported .vtt, .docx or .txt file into the vault first.",
-        transcriptImportDone: "Meeting note created from the transcript ({count} lines). The summary and actions follow shortly.",
+        transcriptImportDone: "Meeting note created from the transcript ({count} line[s]). The summary and actions follow shortly.",
         summaryStyleName: "Meeting summary layout",
         summaryStyleDesc: "How the summary at the top of a new meeting note is laid out. The topic-card layout picks the few sections that fit each meeting (decisions, risks, key figures, options, steps, a quote), each with a short tag; every figure and quote is checked against the transcript. Applies to notes processed or regenerated from now on; existing notes keep their layout.",
         summaryStyleClassic: "Classic (purpose, issue, facts, options, next steps)",

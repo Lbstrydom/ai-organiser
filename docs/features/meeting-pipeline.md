@@ -42,6 +42,7 @@ A meeting held on Teams, Zoom or Meet has the platform's own transcript, with re
   - **Meet stays Meet:** with bare stamp lines present, a transcript is read as Teams only when its turns outnumber its `Name: text` lines. Labels such as `Action:` or `Owner:` do not count as speaker lines.
   - **Known limit:** a fully capitalised spoken line ending in two spaces and an in-order clock still reads as a header. This is rare, recorded debt.
   - **The speaker step leaves real names alone:** "Name the speakers" sends nothing when every speaker is already a person, and it only ever renames `Speaker N` labels. Those names are the minutes' participants list.
+  - **Text stays text:** an imported line's `<` becomes `&lt;` (including a VTT cue's own `&lt;img…&gt;`), and `![` loses its embed meaning. No remote image, link or embed from a transcript renders in the transcript file or the note. A file whose stat size is over the 20 MB cap is refused before it is read.
   - **Known people:** while the speaker step is on, an import's people join `meetingKnownPeople` (`transcriptPeople`). `Speaker N` labels, email addresses and dial-ins are left out.
 - **Not built:** the capture inbox claiming a transcript dropped in an inbox folder (an explicit act per file keeps consent per file); files outside the vault (drag them in first).
 

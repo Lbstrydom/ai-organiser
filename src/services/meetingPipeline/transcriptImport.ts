@@ -26,6 +26,8 @@ export interface TranscriptFileInfo {
     extension: string;
     /** Last modified, ms since the epoch: the recorded date when nothing better is found */
     mtime: number;
+    /** The file's size from its stat, when known: a file over the cap is refused before it is read. */
+    size?: number;
 }
 
 export interface TranscriptImportPorts {
@@ -127,18 +129,18 @@ const baseName = (path: string): string => path.slice(path.lastIndexOf('/') + 1)
 /** What the keep-out guard reads: every speaker name and every spoken line, as the transcript file will hold them. */
 export const guardTextOf = (parsed: ParsedMeetingTranscript): string => parsed.lines.map((l) => (l.speaker ? `${l.speaker}: ${l.text}` : l.text)).join('\n');
 
-/** One import at a time per journal: admission (the duplicate check) and the claim are one step, so the same export cannot be claimed twice. */
-const importChains = new WeakMap<object, Promise<unknown>>();
+/** One import at a time: admission (the duplicate check) and the claim are one step, so the same export cannot be claimed twice. */
+let importChain: Promise<unknown> = Promise.resolve();
 
 export function importMeetingTranscript(file: TranscriptFileInfo, p: TranscriptImportPorts): Promise<Result<TranscriptImported>> {
-    const prior = importChains.get(p.journal) ?? Promise.resolve();
+    const prior = importChain;
     // A port that throws becomes a failure Result: the caller handles one failure shape.
     const safe = (): Promise<Result<TranscriptImported>> => importOne(file, p).catch((e: unknown): Result<TranscriptImported> => {
         logger.error('MeetingPipeline', 'A transcript import failed unexpectedly', e);
         return err('meeting-transcript-import-failed');
     });
     const run = prior.then(safe, safe);
-    importChains.set(p.journal, run.catch(() => undefined));
+    importChain = run.catch(() => undefined);
     return run;
 }
 
@@ -149,6 +151,7 @@ async function importOne(file: TranscriptFileInfo, p: TranscriptImportPorts): Pr
     if (!format) return err('meeting-transcript-unreadable');
     // Judged by path before a byte is read: a transcript in a kept-out folder never reaches the parser, the vault or a model.
     if (!p.sourceAllowed(file.path)) return err('plaud-process-kept-out');
+    if (file.size !== undefined && file.size > TRANSCRIPT_MAX_BYTES) return err('meeting-transcript-too-large');
 
     const bytes = await p.readSource(file.path);
     if (!bytes.ok) return err(bytes.error);

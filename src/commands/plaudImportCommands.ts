@@ -74,9 +74,9 @@ const transcriptImportOn = (plugin: AIOrganiserPlugin): boolean => plugin.plaudI
 export async function importMeetingTranscriptFile(plugin: AIOrganiserPlugin, file: TFile): Promise<void> {
     const runtime = plugin.plaudImport;
     if (!runtime) { new Notice(formatGuidance(describeError(plugin.t, Platform.isMobile ? 'plaud-desktop-only' : 'plaud-needs-reload')), 9000); return; }
-    const res = await runtime.processing.importTranscript({ path: file.path, basename: file.basename, extension: file.extension, mtime: file.stat.mtime });
+    const res = await runtime.processing.importTranscript({ path: file.path, basename: file.basename, extension: file.extension, mtime: file.stat.mtime, size: file.stat.size });
     if (!res.ok) { new Notice(formatGuidance(describeError(plugin.t, res.error)), 9000); return; }
-    new Notice(plugin.t.meetingPipeline.transcriptImportDone.replace('{count}', String(res.value.lines)), 6000);
+    new Notice(plural(plugin.t.meetingPipeline.transcriptImportDone, res.value.lines), 6000);
     await plugin.app.workspace.openLinkText(res.value.notePath, '', false);
 }
 

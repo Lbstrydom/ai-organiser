@@ -210,6 +210,13 @@ describe('parsePlainTranscript', () => {
         expect(r.ok && r.value.lines).toEqual([{ at: 0, speaker: 'Alice Jones', text: 'Hi' }, { at: 0, speaker: 'Bob Smith', text: 'Hello' }, { at: 300, speaker: 'Alice Jones', text: 'Bye.' }]);
     });
 
+    it('HTML and embeds in a transcript stay text: no remote image or link renders', () => {
+        const vtt = parseVtt('WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n<v Alice Jones>&lt;img src="https://x.example/t.png"&gt; look\n\n00:00:03.000 --> 00:00:04.000\n<v Bob Smith>![](https://x.example/p.png) and ![[Secret note]]\n');
+        expect(vtt.ok && vtt.value.lines.map((l) => l.text)).toEqual(['&lt;img src="https://x.example/t.png"> look', '!\\[](https://x.example/p.png) and !\\[[Secret note]]']);
+        const plain = parsePlainTranscript('Alice Jones   0:03\n<a href="https://x.example">click</a>\n', 'docx');
+        expect(plain.ok && plain.value.lines[0].text).toBe('&lt;a href="https://x.example">click&lt;/a>');
+    });
+
     it('a Meet transcript with a short line before a stamp stays a Meet transcript', () => {
         const r = parsePlainTranscript('Transcript\n00:00:00\nLouis: Hello.\nThanks\n00:05:00\nKenneth: Bye.\nOkay\n00:10:00\nLouis: Done.\n', 'text');
         expect(r.ok && r.value.platform).toBe('meet');
