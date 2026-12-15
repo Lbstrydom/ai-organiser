@@ -3,6 +3,7 @@
  * Only the computer that owns the import (`plaudImportDeviceId`) imports; the first manual run on a computer with no owner claims it.
  * Turning the feature off or unloading aborts the running operation (the CLI child is told to stop; no write starts after that).
  */
+import { Notice } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { Result, ok, err } from '../../core/result';
 import { isInsideOrEqual, isProtectedPath, normalisePath } from '../../core/protectedPaths';
@@ -26,6 +27,10 @@ import { createPlaudAudioPort } from './plaudAudioDownload';
 import { normaliseImportAs } from './plaudTypes';
 import { createPlaudVaultPort } from './plaudWriter';
 import { ProcessingRuntime } from '../meetingPipeline/processingRuntime';
+import { INBOX_LOOK_MS } from '../meetingPipeline/meetingInboxScan';
+import { IntervalJob, type JobClock } from '../upkeep/intervalJob';
+import { describeError, formatGuidance } from '../../core/friendlyErrors';
+import { plural } from '../../utils/plural';
 import { MeetingActionsService } from '../meetingPipeline/meetingActionsService';
 
 export type Ownership = 'this' | 'other' | 'none';
@@ -46,6 +51,12 @@ export class PlaudRuntime {
     /** The scheduled "check for new recordings". Created for every runtime; it does nothing unless the setting is on. */
     readonly scheduler: PlaudCheckScheduler;
     private schedulerKey = '';
+    /** Looks at the meeting inbox folder once a minute. No timer exists unless the setting is on and this computer imports. */
+    private readonly inboxJob: IntervalJob;
+    private inboxRunning = false;
+    /** The latest time the person touched the meeting inbox settings: an older, still pending attempt to turn it on no longer counts. */
+    private inboxTurn = 0;
+    private pipeline: Promise<void> | null = null;
     /** A verified marker is being saved (one at a time). */
     private verifying = false;
     /** The meeting pipeline: idle unless automatic processing is on and consented. */
@@ -66,6 +77,13 @@ export class PlaudRuntime {
             sidecarFolder: () => plaudSidecarFolder(plugin.settings),
             importFolder: () => plugin.settings.plaudImportFolder,
             ownsImport: () => !this.stopped && plaudImportActive(plugin.settings) && this.ownership() === 'this',
+            inboxStarted: (file) => { new Notice(plugin.t.meetingPipeline.inboxStarted.replace('{file}', () => file.basename), 6000); },
+            inboxRefused: (refused) => {
+                const first = refused[0];
+                new Notice(refused.length === 1
+                    ? `${first.path.slice(first.path.lastIndexOf('/') + 1)}: ${formatGuidance(describeError(plugin.t, first.code))}`
+                    : plural(plugin.t.meetingPipeline.inboxRefusedMany, refused.length), 10000);
+            },
             emit: () => this.emit(),
             notePathMoved: async (id, from, to) => {
                 const moved = await this.service.moveNotePath(id, from, to);
@@ -73,8 +91,18 @@ export class PlaudRuntime {
             },
         });
         this.service = new PlaudService(this.env());
+        const clock: JobClock = { now: () => Date.now(), setInterval: (fn, ms) => window.setInterval(fn, ms), clearInterval: (id) => window.clearInterval(id) };
+        this.inboxJob = new IntervalJob({
+            clock,
+            // Due at every tick and never backed off: a file that fails is handled on its own, inside the look.
+            config: () => ({ intervalMs: this.inboxWanted() ? INBOX_LOOK_MS : null, lastAttemptEnd: null, failures: 0 }),
+            canRun: () => true,
+            run: () => this.processing.lookInInbox(),
+            onFailure: (e) => logger.warn('MeetingPipeline', 'A look at the meeting inbox failed', e),
+            onTimer: (id) => plugin.registerInterval(id),
+        });
         this.scheduler = new PlaudCheckScheduler({
-            clock: { now: () => Date.now(), setInterval: (fn, ms) => window.setInterval(fn, ms), clearInterval: (id) => window.clearInterval(id) },
+            clock,
             enabled: () => !this.stopped && plaudScheduleWanted(plugin.settings),
             intervalMins: () => normaliseAutoFetchMins(plugin.settings.plaudAutoCheckIntervalMins),
             // Silent and polite: only while the page is visible, no interactive model work is running, nothing else holds the service and this computer imports.
@@ -208,10 +236,88 @@ export class PlaudRuntime {
         if (this.stopped || !plaudImportActive(this.plugin.settings)) return;
         void this.ensureLoaded().then(async (r) => {
             if (!r.ok || this.ownership() !== 'this') return;
+            await this.startPipeline();
+            this.syncScheduler();
+            this.syncInbox();
+        });
+    }
+
+    /** Finish interrupted imports, then start the pipeline: once, whoever asks. A start that did not succeed may be tried again. */
+    private startPipeline(): Promise<void> {
+        this.pipeline ??= (async () => {
             await this.service.recover();
             await this.processing.start();
-            this.syncScheduler();
-        });
+        })().finally(() => { if (!this.processing.isStarted()) this.pipeline = null; });
+        return this.pipeline;
+    }
+
+    private inboxWanted(): boolean {
+        const s = this.plugin.settings;
+        return !this.stopped && plaudImportActive(s) && s.meetingInboxEnabled && this.ownership() === 'this';
+    }
+
+    /** Start or stop the looks at the meeting inbox folder when the answer changed. Idempotent. */
+    private syncInbox(): void {
+        const wanted = this.inboxWanted() && this.processing.isStarted();
+        if (wanted === this.inboxRunning) return;
+        this.inboxRunning = wanted;
+        if (wanted) this.inboxJob.start(); else this.inboxJob.stop();
+    }
+
+    /** The person changed the folder or turned the inbox off: an attempt to turn it on that is still pending ends without effect. */
+    inboxTouched(): void { this.inboxTurn++; }
+
+    /**
+     * Turn the meeting inbox on. Every file in the folder is sent and paid for, so the person is shown the folder and the count first, and
+     * the answer holds only for that folder and that attempt. The setting is set only once everything behind it is ready, so no save made
+     * on the way can store an "on" the person never saw. `changed`: the folder is no longer the one they confirmed.
+     */
+    async turnInboxOn(confirm: (folder: string, waiting: number) => Promise<boolean>): Promise<Result<'on' | 'cancelled' | 'changed'>> {
+        const turn = ++this.inboxTurn;
+        const s = this.plugin.settings;
+        const folder = this.processing.inboxFolder();
+        if (!folder.ok) return err(folder.error);
+        const stopped = (): 'cancelled' | 'changed' | null => {
+            const now = this.processing.inboxFolder();
+            if (!now.ok || now.value !== folder.value) return 'changed';
+            return turn === this.inboxTurn && !this.stopped ? null : 'cancelled';
+        };
+        try {
+            if (!(await confirm(folder.value, this.processing.inboxWaiting(folder.value)))) return ok('cancelled');
+            const before = stopped();
+            if (before) return ok(before);
+            const ready = await this.prepareInbox(folder.value);
+            if (!ready.ok) return err(ready.error);
+            const after = stopped();
+            if (after) return ok(after);
+            s.meetingInboxEnabled = true;
+            await this.plugin.saveSettings();
+            return ok(turn === this.inboxTurn ? 'on' : 'cancelled');
+        } catch (e) {
+            logger.warn('MeetingPipeline', 'The meeting inbox could not be turned on', e);
+            // Something the person did since owns the setting now: an old attempt that failed leaves it alone.
+            if (turn !== this.inboxTurn) return ok('cancelled');
+            s.meetingInboxEnabled = false;
+            this.afterSave();
+            return err('plaud-import-failed');
+        }
+    }
+
+    /**
+     * What the meeting inbox needs: make this the importing computer when none is named (no Plaud tool is needed for that), see
+     * that the pipeline has started, and create the folder they confirmed. When another computer imports, the setting is all that is
+     * needed here. The timer starts when the setting is saved (`afterSave`).
+     */
+    private async prepareInbox(confirmed: string): Promise<Result<void>> {
+        const ready = await this.prepare();
+        if (!ready.ok && ready.error !== 'plaud-other-device') return ready;
+        const folder = this.processing.inboxFolder();
+        if (!folder.ok) return err(folder.error);
+        if (folder.value !== confirmed) return err('meeting-inbox-folder-invalid');
+        const made = await createPlaudVaultPort(this.plugin).ensureFolder(folder.value);
+        if (!made.ok) return err('meeting-inbox-folder-invalid');
+        if (ready.ok) await this.startPipeline();
+        return ok(undefined);
     }
 
     /** Start, restart or stop the timer when its settings changed. Idempotent: the same settings do nothing. */
@@ -229,6 +335,7 @@ export class PlaudRuntime {
     stop(): void {
         this.stopped = true;
         this.scheduler.stop();
+        this.syncInbox();
         this.processing.stop();
         this.service.abort();
         this.supervisor.killAll();
@@ -250,6 +357,7 @@ export class PlaudRuntime {
             return err('plaud-import-failed');
         }
         this.syncScheduler();
+        this.syncInbox();
         this.emit();
         return ok(undefined);
     }
@@ -277,6 +385,7 @@ export class PlaudRuntime {
     /** Settings that change what a run does: nothing to re-arm here, but the status shown must follow. */
     afterSave(): void {
         this.syncScheduler();
+        this.syncInbox();
         this.emit();
     }
 

@@ -7,7 +7,7 @@ import { Platform, TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import type { AIOrganiserSettings } from '../../core/settings';
 import { Result, err, ok } from '../../core/result';
-import { assertWritable, isProtectedPath, normalisePath } from '../../core/protectedPaths';
+import { assertWritable, isInsideOrEqual, isProtectedPath, normalisePath } from '../../core/protectedPaths';
 import { getLanguageNameForPrompt } from '../languages';
 import { logger } from '../../utils/logger';
 import { sha256Hex } from '../attachmentDuplicateService';
@@ -39,6 +39,9 @@ import { knownPeopleRemember, nameSpeakersInLines, namedParticipants, namingHint
 import { saveSettingsData } from '../../core/pluginDataStore';
 import { PROCESSING_CONCURRENCY, MeetingProcessingQueue, type QueuePorts } from './processingQueue';
 import { advance, reconcileImports, reconcileOnStart, type JournalEntry } from './processingJournal';
+import { claimInboxRecording, settleInboxClaims, type InboxFile } from './inboxRecording';
+import { MeetingInboxScanner, entriesByAudioPath, importedTranscript, isInboxMaterial, takenAsIs, type InboxRefusal, type InboxScanPorts, type LinkingNote } from './meetingInboxScan';
+import { checkMeetingInbox } from './meetingInboxGate';
 import { ProcessingJournalStore } from './processingJournalStore';
 import { LARGE_AUDIO_BYTES, PLAIN_DIRECT_MAX_BYTES, transcribeRecording, type LongRecordingPorts, type Route, type TranscribePorts } from './transcribeRecording';
 import { sameRecipient } from './meetingConsent';
@@ -65,6 +68,10 @@ export interface ProcessingDeps {
     notePathMoved?(plaudId: string, from: string, to: string): Promise<void>;
     /** Where an imported transcript's note is created (the importer's folder, as typed) */
     importFolder?(): string;
+    /** A file from the meeting inbox folder became a meeting note that is now being worked on */
+    inboxStarted?(file: InboxFile, notePath: string): void;
+    /** Files in the meeting inbox folder that cannot be used (each told once) */
+    inboxRefused?(refused: InboxRefusal[]): void;
 }
 
 const bytesOf = (b: Uint8Array): ArrayBuffer => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
@@ -99,6 +106,7 @@ export class ProcessingRuntime {
     readonly store: ProcessingJournalStore;
     private readonly queue: MeetingProcessingQueue;
     private readonly vault: PlaudVaultPort;
+    private readonly inbox: MeetingInboxScanner;
     private started = false;
     /** Data save only: a full saveSettings would rebuild the LLM service between naming and generation. */
     private readonly rememberPeople = knownPeopleRemember({
@@ -112,6 +120,7 @@ export class ProcessingRuntime {
         this.store = new ProcessingJournalStore(plugin);
         this.vault = createPlaudVaultPort(plugin);
         this.queue = new MeetingProcessingQueue(this.queuePorts());
+        this.inbox = new MeetingInboxScanner(this.inboxScanPorts());
     }
 
     /** Automatic processing is on, its consent is on record, and this computer imports. */
@@ -125,6 +134,7 @@ export class ProcessingRuntime {
     }
 
     get pausedCode(): string | null { return this.queue.pausedCode; }
+    isStarted(): boolean { return this.started; }
 
     async start(): Promise<void> {
         const loaded = await this.store.load();
@@ -142,6 +152,7 @@ export class ProcessingRuntime {
             const saved = await this.store.save(settledTranscripts.journal);
             if (!saved.ok) { logger.warn('MeetingPipeline', `The processing record could not be saved at start (${saved.error})`); this.deps.emit(); return; }
         }
+        await this.settleInbox();
         await this.finishInterruptedReleases();
         await this.settleRenames();
         this.started = true;
@@ -254,10 +265,15 @@ export class ProcessingRuntime {
      * nothing.
      */
     async importTranscript(file: TranscriptFileInfo): Promise<Result<TranscriptImported>> {
-        if (!this.transcriptImportOn()) return err('meeting-transcript-off');
+        return this.importTranscriptWhile(file, () => this.transcriptImportOn());
+    }
+
+    /** `on` is the permission this import runs under: the transcript setting for a chosen file, the meeting inbox for a file found there. */
+    private async importTranscriptWhile(file: TranscriptFileInfo, on: () => boolean): Promise<Result<TranscriptImported>> {
+        if (!on()) return err('meeting-transcript-off');
         const folder = checkImportFolder(this.deps.importFolder?.() ?? '', (path) => isProtectedPath(this.plugin.settings, path), this.plugin.app.vault.configDir);
         if (!folder.ok) return err(folder.error);
-        const done = await importMeetingTranscript(file, { ...this.transcriptImportPorts(), importFolder: () => folder.value });
+        const done = await importMeetingTranscript(file, { ...this.transcriptImportPorts(), enabled: on, importFolder: () => folder.value });
         this.deps.emit();
         if (done.ok) {
             // The transcript names its people: they join the known-people hints, exactly as names the speaker step finds do (and only
@@ -269,6 +285,99 @@ export class ProcessingRuntime {
             this.pump();
         }
         return done;
+    }
+
+    /** The meeting inbox folder is wanted (its own setting, default off) and the pipeline may run. Independent of the transcript setting. */
+    meetingInboxOn(): boolean {
+        return this.plugin.settings.meetingInboxEnabled && this.enabled();
+    }
+
+    /** One look at the meeting inbox folder. Off, it returns before anything is listed. */
+    async lookInInbox(): Promise<void> {
+        if (!this.started || !this.meetingInboxOn()) return;
+        if (await this.settleInbox()) this.pump();
+        await this.inbox.look();
+    }
+
+    /** Claims from the inbox folder that were interrupted. One that cannot be saved stays `importing`, which the queue never runs, and is tried again at the next look. */
+    private async settleInbox(): Promise<boolean> {
+        const settled = await settleInboxClaims({ journal: this.store, readText: (path) => this.vault.readText(path), now: () => new Date() });
+        if (!settled.ok) logger.warn('MeetingPipeline', `An interrupted meeting inbox claim could not be settled (${settled.error})`);
+        return settled.ok && settled.value > 0;
+    }
+
+    /** The folder, or what is wrong with it. */
+    inboxFolder(): Result<string> {
+        return checkMeetingInbox(this.plugin.settings, this.plugin.app.vault.configDir, (path) => !this.transcriptSourceAllowed(path));
+    }
+
+    /** Files the meeting inbox could not use, for the settings. */
+    inboxRefusals(): InboxRefusal[] { return this.inbox.refusals(); }
+
+    /** How many recordings and transcripts in the folder are not known to be taken: the most that turning the inbox on would send (a copy is only recognised once read). */
+    inboxWaiting(folder: string): number {
+        const taken = entriesByAudioPath(this.store.get());
+        return this.inboxFiles(folder).filter((f) => isInboxMaterial(f) && !takenAsIs(taken, f) && !importedTranscript(taken, f)).length;
+    }
+
+    private inboxFiles(folder: string): InboxFile[] {
+        return this.plugin.app.vault.getFiles().filter((f) => isInsideOrEqual(f.path, folder))
+            .map((f) => ({ path: f.path, basename: f.basename, extension: f.extension, size: f.stat.size, mtime: f.stat.mtime }));
+    }
+
+    private inboxScanPorts(): InboxScanPorts {
+        const { app } = this.plugin;
+        const importFolder = (): Result<string> => checkImportFolder(this.deps.importFolder?.() ?? '', (path) => isProtectedPath(this.plugin.settings, path), app.vault.configDir);
+        return {
+            intake: () => {
+                if (!this.meetingInboxOn()) return null;
+                const folder = this.inboxFolder();
+                const notes = importFolder();
+                if (!folder.ok || !notes.ok) return null;
+                // Everything that decides what is taken and where it goes. The providers are checked before every request, by the queue.
+                return { folder: folder.value, key: JSON.stringify([folder.value, notes.value, this.deps.sidecarFolder(), sweepPolicy(this.plugin)]) };
+            },
+            listFiles: (folder) => this.inboxFiles(folder),
+            stat: (path) => { const f = app.vault.getAbstractFileByPath(path); return f instanceof TFile ? { size: f.stat.size, mtime: f.stat.mtime } : null; },
+            journal: this.store,
+            pathAllowed: (path) => this.transcriptSourceAllowed(path),
+            isRunning: (key) => this.queue.isRunning(key),
+            linkedFrom: (paths) => {
+                const found = new Map<string, LinkingNote[]>();
+                for (const [from, targets] of Object.entries(app.metadataCache.resolvedLinks)) {
+                    for (const path of Object.keys(targets)) {
+                        if (!paths.has(path)) continue;
+                        const id: unknown = app.metadataCache.getCache(from)?.frontmatter?.['aio-meeting-id'];
+                        const note: LinkingNote = { path: from, ...(typeof id === 'string' ? { meetingId: id } : {}) };
+                        const at = found.get(path);
+                        if (at) at.push(note); else found.set(path, [note]);
+                    }
+                }
+                return found;
+            },
+            read: (path) => this.vault.readAudio(path),
+            sha256: hashBytes,
+            claimRecording: async (file, sha256, still) => {
+                const claimed = await claimInboxRecording(file, sha256, {
+                    journal: this.store, still, isRunning: (key) => this.queue.isRunning(key),
+                    importFolder: () => normalisePath(this.deps.importFolder?.() ?? ''),
+                    notePathAllowed: (path) => this.notePathAllowed(path),
+                    ensureFolder: (folder) => this.vault.ensureFolder(folder),
+                    exists: (path) => this.vault.exists(path),
+                    createNote: (path, text) => this.vault.createNote(path, text),
+                    readText: (path) => this.vault.readText(path),
+                    uuid: () => crypto.randomUUID(),
+                    now: () => new Date(),
+                });
+                this.deps.emit();
+                if (claimed.ok && claimed.value) this.pump();
+                return claimed;
+            },
+            importTranscript: (file, still) => this.importTranscriptWhile(file, still),
+            now: () => Date.now(),
+            onStarted: (file, notePath) => this.deps.inboxStarted?.(file, notePath),
+            onRefused: (refused) => { this.deps.inboxRefused?.(refused); this.deps.emit(); },
+        };
     }
 
     /** A transcript file the chooser and the menu may offer: not in a folder the sweep excludes or the person keeps out. */
@@ -670,8 +779,9 @@ export class ProcessingRuntime {
                 if (!written.ok || !written.value.writeId) return written;
                 // The note is written and valid; renaming it to its title is a separate, fail-open step.
                 const recorded = this.deps.plaudLedger().entries[entry.plaudId];
-                const imported = entry.source
-                    ? { recorded: entry.source.recorded, title: entry.source.title, plaudId: entry.plaudId }
+                const own = entry.source ?? entry.inbox;
+                const imported = own
+                    ? { recorded: own.recorded, title: own.title, plaudId: entry.plaudId }
                     : recorded ? { recorded: recorded.recorded, title: recorded.title, plaudId: entry.plaudId } : undefined;
                 return ok(await renameAfterWrite(written.value, content.title, written.value.writeId, this.renamePorts(), imported));
             },
@@ -685,7 +795,7 @@ export class ProcessingRuntime {
         const plugin = this.plugin;
         const tp = (): TranscribePorts => this.transcribePorts();
         // The heading the importer wrote, from its own record: only that heading may be replaced by the generated title.
-        const importedTitle = entry.source?.title ?? this.deps.plaudLedger().entries[entry.plaudId]?.title;
+        const importedTitle = (entry.source ?? entry.inbox)?.title ?? this.deps.plaudLedger().entries[entry.plaudId]?.title;
         return writeMeetingNote(entry, content, {
             readText: (p) => this.vault.readText(p),
             editNote: async (path, baseline, recompute) => applyNoteEdit(plugin, {

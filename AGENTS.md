@@ -484,7 +484,7 @@ Repo-wide rules that bind *every* subsystem are in
 
 | Subsystem | What it is | Read it when |
 |---|---|---|
-| Plaud meeting pipeline | Opt-in, consent-bound processing of imported recordings (and, behind `meetingTranscriptImport`, Teams/Zoom/Meet transcript exports, which skip transcription) into meeting and voice notes (`aio-meeting-id` claim, journal, glance cards, Actions with block ids), a scheduled list-only check, **Review meeting actions** through the sweep outbox (revisioned ledger, snapshot send, Google task id), and rich Copy for the team; default off, off byte-identical | Touching consent or egress, the journal, the note writer, the claim seams in the capture inbox and sweep (**both key-based**), the actions ledger, or the meeting-only outbox fields |
+| Plaud meeting pipeline | Opt-in, consent-bound processing of imported recordings (and, behind `meetingTranscriptImport`, Teams/Zoom/Meet transcript exports, which skip transcription, and, behind `meetingInboxEnabled`, files put in one synced meeting inbox folder) into meeting and voice notes (`aio-meeting-id` claim, journal, glance cards, Actions with block ids), a scheduled list-only check, **Review meeting actions** through the sweep outbox (revisioned ledger, snapshot send, Google task id), and rich Copy for the team; default off, off byte-identical | Touching consent or egress, the journal, the note writer, the claim seams in the capture inbox and sweep (**both key-based**), the actions ledger, or the meeting-only outbox fields |
 
 ### [Projects, Operations and the Google Script Row](docs/features/projects.md)
 

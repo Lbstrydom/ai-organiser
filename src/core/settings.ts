@@ -531,6 +531,13 @@ export interface AIOrganiserSettings {
      * time. Default off. Needs automatic processing and its consent; only the already-consented LLM is asked.
      */
     meetingTranscriptImport: boolean;
+    /**
+     * Meeting pipeline: every recording and exported transcript placed in `meetingInboxFolder` becomes a meeting note on the importing
+     * computer. Default off; turning it on asks first. Needs automatic processing and its consent, not `meetingTranscriptImport`.
+     */
+    meetingInboxEnabled: boolean;
+    /** Meeting pipeline: the folder it watches. Files are read, never moved or deleted; it may not overlap an inbox folder. */
+    meetingInboxFolder: string;
     meetingSummaryStyle: 'classic' | 'sections'; // Layout of a newly generated meeting summary; 'classic' (default) is today's glance, unchanged
     /** Meeting actions: the Google Tasks list for sent actions ('' = the main list). */
     meetingActionsListId: string;
@@ -1240,6 +1247,8 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     meetingKnownPeople: [],
     meetingTranscriptCorrections: [],
     meetingTranscriptImport: false,
+    meetingInboxEnabled: false,
+    meetingInboxFolder: 'Meeting inbox',
     meetingSummaryStyle: 'classic',                    // New capability ships off: the sections layout is an explicit choice
     meetingActionsListId: '',
     meetingWaitingListId: '',
@@ -1765,6 +1774,8 @@ export function migrateOldSettings(oldSettings: Record<string, unknown> | null):
         if (!Array.isArray(o.meetingKnownPeople) || !o.meetingKnownPeople.every((n) => typeof n === 'string')) o.meetingKnownPeople = [];
         if (!Array.isArray(o.meetingTranscriptCorrections) || !o.meetingTranscriptCorrections.every((n) => typeof n === 'string')) o.meetingTranscriptCorrections = [];
         if (typeof o.meetingTranscriptImport !== 'boolean') o.meetingTranscriptImport = false;
+        if (typeof o.meetingInboxEnabled !== 'boolean') o.meetingInboxEnabled = false;
+        if (typeof o.meetingInboxFolder !== 'string') o.meetingInboxFolder = 'Meeting inbox';
         if (o.meetingSummaryStyle !== 'sections') o.meetingSummaryStyle = 'classic';
         if (typeof o.meetingActionsListId !== 'string') o.meetingActionsListId = '';
         if (typeof o.meetingWaitingListId !== 'string') o.meetingWaitingListId = '';
