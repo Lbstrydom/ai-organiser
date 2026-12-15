@@ -117,7 +117,14 @@ function planTop(ports: MenuPorts, onItem: ReadonlyMap<string, PlannedAction>): 
 const PROMOTED = [...new Set(MENU_FACTS.flatMap((f) => TOP_ACTIONS[f] ?? []))];
 const promotedRank = (a: PlannedAction): number => { const i = PROMOTED.indexOf(a.id); return i < 0 ? PROMOTED.length : i; };
 
-export function planMenu(ports: MenuPorts, defs: readonly ActionDef[] = ACTIONS): MenuPlan {
+export function planMenu(live: MenuPorts, defs: readonly ActionDef[] = ACTIONS): MenuPlan {
+    // A provider registered while its feature was on stays until the reload, so what it offers is
+    // checked here too. An id that is no registry action (highlight, protect folder) is its provider's to decide.
+    const byId = new Map(defs.map((d) => [d.id, d]));
+    const ports: MenuPorts = {
+        ...live,
+        contributions: live.contributions.filter((c) => { const def = byId.get(c.id); return !def || live.offered(def); }),
+    };
     const resolved = defs.flatMap((def) => {
         const menu = menuOf(def);
         const r = menu ? resolveAction(def, menu, ports) : null;

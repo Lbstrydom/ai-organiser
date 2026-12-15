@@ -41,6 +41,9 @@ describe('commandReady', () => {
         expect(ready({ open: note, shownIn: file('B.md') })).toBe(false);
         expect(ready({ open: null })).toBe(false);
         expect(ready({ open: note, focused: true })).toBe(false); // the check itself decides
+        // A command with a check of its own is never judged by the view.
+        const own = app({ commands: { ed: { editorCheckCallback: () => true, checkCallback: () => false } }, open: note, focused: false });
+        expect(commandReady(own.a, 'ed')).toBe(false);
     });
 });
 

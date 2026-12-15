@@ -47,14 +47,17 @@ function setup() {
     return { seen, commands };
 }
 
-async function reads(id: string): Promise<string[]> {
+async function run(id: string): Promise<{ reads: string[]; stopped: string | null }> {
     const { seen, commands } = setup();
-    const command = commands.get(id)!;
+    const command = commands.get(id);
+    if (!command?.callback && !command?.checkCallback) throw new Error(`${id} is not registered as a plain command`);
+    let stopped: string | null = null;
     seen.length = 0; // what registration itself asked for is not the command's doing
-    try { await (command.callback ? command.callback() : command.checkCallback!(false)); } catch { /* the stand-ins are not real; only the reads matter */ }
+    try { await (command.callback ? command.callback() : command.checkCallback!(false)); } catch (e) { stopped = String(e); }
     for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 1));
-    return [...new Set(seen)];
+    return { reads: [...new Set(seen)], stopped };
 }
+const reads = async (id: string): Promise<string[]> => (await run(id)).reads;
 
 describe('global actions never read the open note', () => {
     const ignore = (): void => {};
@@ -70,6 +73,7 @@ describe('global actions never read the open note', () => {
         for (const id of Object.keys(MAY_LOOK)) expect(globals).toContain(id);
     });
     it.each(globals.filter((id) => !(id in MAY_LOOK)))('%s', async (id) => {
-        expect(await reads(id)).toEqual([]);
+        // It must also get to the end: a command that stops early proves nothing.
+        expect(await run(id)).toEqual({ reads: [], stopped: null });
     }, 60000);
 });

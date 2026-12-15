@@ -87,7 +87,8 @@ describe('what was clicked is what runs', () => {
 describe('what cannot run is not there', () => {
     it('a feature that is off contributes nothing, even through a provider, and an emptied group goes', () => {
         const off = new Set([...menus].filter(([, m]) => m.group === 'web').map(([id]) => id));
-        const { p } = ports({ facts: ['note'], isOpenFile: true, offered: (d) => !off.has(d.id) });
+        const contributions = [offer('newsletter-mark-brief-read'), offer('web-reader', 'ranked')];
+        const { p } = ports({ facts: ['note', 'brief'], isOpenFile: true, contributions, offered: (d) => !off.has(d.id) });
         const plan = planMenu(p);
         expect(group(plan, 'web')).toBeUndefined();
         expect(ids(all(plan)).filter((id) => off.has(id))).toEqual([]);

@@ -193,10 +193,10 @@ describe('the coordinator owns the three menu events', () => {
 });
 
 describe('when planning fails', () => {
-    it('reports it and still shows what the providers offered, and the search', () => {
+    it('reports it and shows only the search, nothing unchecked', () => {
         const handlers: Record<string, (...args: unknown[]) => void> = {};
         const plugin = { registerEvent: () => {}, app: { workspace: { on: (n: string, fn: (...args: unknown[]) => void) => { handlers[n] = fn; return {}; } } } };
-        addMenuProvider(plugin, () => ['a', 'b', 'c', 'd', 'e'].map((id) => c(id, 'cursor')));
+        addMenuProvider(plugin, () => [c('a', 'cursor')]);
         const onError = vi.fn();
         registerPluginMenu(plugin as never, {
             rankedFor: () => [], openScoped: vi.fn(), openPicker: vi.fn(), openFile: () => null, labels: () => labels, onError,
@@ -204,7 +204,7 @@ describe('when planning fails', () => {
         });
         const menu = new FakeMenu();
         handlers['file-menu'](menu, Object.assign(new TFile(), { path: 'a.md' }));
-        expect(titles((menu.items[0] as FakeItem).sub!)).toEqual(['a', 'b', 'c', 'd', '—', 'Search all']);
+        expect(titles((menu.items[0] as FakeItem).sub!)).toEqual(['Search all']);
         expect(onError).toHaveBeenCalledTimes(1);
     });
 });

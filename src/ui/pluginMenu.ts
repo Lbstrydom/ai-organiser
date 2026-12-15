@@ -15,7 +15,7 @@
  * the items of `planMenuSection`.
  */
 import { Menu, MenuItem, Platform, TFile, TFolder, type Editor, type EventRef, type MarkdownFileInfo, type MarkdownView, type TAbstractFile, type Workspace } from 'obsidian';
-import { MENU_TOP_MAX, type MenuGroupId } from '../core/menuGroups';
+import type { MenuGroupId } from '../core/menuGroups';
 import type { MenuContribution, MenuPlan, PlannedAction, PlannedGroup } from './menuPlan';
 
 export type { MenuContribution } from './menuPlan';
@@ -192,13 +192,13 @@ function guarded<T extends PlannedAction>(item: T, onError: (e: unknown) => void
     };
 }
 
-/** The plan for a target. When planning fails, what the providers offered is still there, and so is the search. */
+/** The plan for a target. When planning fails nothing has been checked, so only the search is left. */
 function guardedPlan(target: MenuTarget | null, contributions: readonly MenuContribution[], deps: MenuDeps): MenuPlan {
     const guard = (a: PlannedAction): PlannedAction => guarded(a, deps.onError);
     let plan: MenuPlan;
     try { plan = deps.planFor(target, contributions); } catch (e) {
         deps.onError(e);
-        plan = { top: planMenuSection(contributions, []).slice(0, MENU_TOP_MAX), groups: [] };
+        plan = { top: [], groups: [] };
     }
     return {
         top: plan.top.map(guard),
