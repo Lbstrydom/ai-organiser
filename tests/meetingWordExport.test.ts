@@ -172,6 +172,8 @@ describe('how it looks', () => {
         expect(many.reduce((a, b) => a + b, 0)).toBe(9638);
         expect(Math.min(...many)).toBeGreaterThan(0);
         expect(columnWidths([row('', '')], 100, 110).reduce((a, b) => a + b, 0)).toBe(100);
+        // A cell with far more words than a call can take arguments
+        expect(columnWidths([row('x '.repeat(300_000), 'y')], 1000, 110).reduce((a, b) => a + b, 0)).toBe(1000);
     });
 
     it('a day in the minutes reads like the other dates; what is not a real day stays as written', async () => {

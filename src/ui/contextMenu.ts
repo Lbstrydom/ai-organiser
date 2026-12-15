@@ -6,7 +6,7 @@
  * cursor items (Digitise on an image line, Edit diagram in a mermaid fence, Quick peek on a source).
  */
 
-import { type App, Editor, TFile } from 'obsidian';
+import { type App, Editor, MarkdownView, TFile } from 'obsidian';
 import { addMenuProvider, type MenuContribution } from './pluginMenu';
 import type AIOrganiserPlugin from '../main';
 import { HighlightColorModal, HighlightColor } from '../ui/modals/HighlightColorModal';
@@ -15,6 +15,7 @@ import { translateSelectionFromMenu } from '../commands/translateCommands';
 import { openChatWithSelection } from '../commands/chatCommands';
 import { dropSelectionToPending } from '../commands/integrationCommands';
 import { quickPeekFromSelection } from '../commands/quickPeekCommands';
+import { digitiseClickedImage, linesEmbedding } from '../commands/digitisationCommands';
 import { cursorInsideMermaidFence } from '../utils/mermaidUtils';
 import { detectEmbeddedContent, getQuickPeekSources } from '../utils/embeddedContentDetector';
 import { isFeatureEnabled } from '../services/featureService';
@@ -132,9 +133,24 @@ export function editorContributions(plugin: AIOrganiserPlugin, editor: Editor, f
 }
 
 /**
+ * A picture right-clicked inside a note. Obsidian reports that as a click on the image FILE before it reports the editor, and the
+ * section is rendered for the first report, so Digitise is offered here as well. Only for a picture in the note being edited: the
+ * result is inserted there, which Reading view and a click in the file list do not allow.
+ */
+export function imageContributions(plugin: AIOrganiserPlugin, image: TFile): MenuContribution[] {
+    if (!IMAGE_EXTS.has(image.extension.toLowerCase()) || !isFeatureEnabled(plugin.settings, 'digitisation')) return [];
+    const view = plugin.app.workspace.getActiveViewOfType(MarkdownView);
+    if (view?.getMode() !== 'source' || linesEmbedding(plugin, view, image).length === 0) return [];
+    return [{ id: 'digitise-image', title: plugin.t.contextMenu.digitise || 'AI: digitise', icon: 'sparkles', priority: 'cursor', run: () => digitiseClickedImage(plugin, view, image) }];
+}
+
+/**
  * Register the editor's contributions. Unconditional (cross-cutting); each item gates by its
  * feature. The menu itself is rendered once by src/ui/pluginMenu.ts.
  */
 export function registerContextMenu(plugin: AIOrganiserPlugin): void {
-    addMenuProvider(plugin, (target) => (target.kind === 'editor' ? editorContributions(plugin, target.editor, target.file) : []));
+    addMenuProvider(plugin, (target) => {
+        if (target.kind === 'editor') return editorContributions(plugin, target.editor, target.file);
+        return target.kind === 'file' ? imageContributions(plugin, target.file) : [];
+    });
 }

@@ -19,6 +19,9 @@ export const GUIDANCE_CODES = [
     'protection-list-unreadable',
     'output-overlap',
     'target-missing',
+    // Minutes window and transcripts
+    'minutes-folder-protected',
+    'transcript-not-saved',
     'empty-output',
     'baseline-changed',
     'range-invalid',

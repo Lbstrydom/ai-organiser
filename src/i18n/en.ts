@@ -4218,6 +4218,8 @@ export const en: Translations = {
         "translation-truncated":{ message: "The translation was too long for the model to finish, so it was not added.", nextStep: "Split the source into smaller parts and translate each one, or choose a model that allows longer replies. A PDF with selectable text saved in your vault is translated in parts." },
         "protection-list-unreadable": { message: "Your list of protected folders could not be read, so clean-up is paused.", nextStep: "In settings, under protected folders, choose the folders again or resume with nothing protected." },
         "protected-path": { message: "This folder is protected, so AI Organiser did not change it.", nextStep: "To allow changes, remove the folder from protected folders in settings." },
+        "minutes-folder-protected": { message: "The output folder is protected, so nothing was saved there. Your recording was not changed.", nextStep: "Choose another output folder in this window, or remove the folder from protected folders in settings." },
+        "transcript-not-saved": { message: "The transcript could not be saved, so your recording was kept as it is.", nextStep: "Copy the text if it is still on screen, check the output folder, and try again." },
         "output-overlap": { message: "A plugin output folder is inside a folder you chose.", nextStep: "Choose a different output folder in settings first, or protect a different folder." },
         "target-missing": { message: "The note no longer exists.", nextStep: "Open the note again and re-run the command." },
         "empty-output": { message: "There was nothing to write.", nextStep: "Try again, or choose a different source." },
