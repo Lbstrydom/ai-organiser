@@ -33,7 +33,7 @@ import { egressMismatch, resolveMeetingEgress } from './meetingEgress';
 import { generateMeetingContent, generateVoiceContent, normText, type GenerateMeetingPorts, type LlmReply } from './generateMeetingContent';
 import { MEETING_CSS_CLASS, replaceOwnedBlocks, writeMeetingNote, type WriterPorts } from './meetingNoteWriter';
 import { isMeetingNote } from './meetingClaim';
-import { renderNoteBody, validDue, type MeetingAction, type NoteContent } from './meetingNoteFormat';
+import { renderNoteBody, validDue, withoutMinutesTitle, type MeetingAction, type NoteContent } from './meetingNoteFormat';
 import { isGlanceV2 } from './glanceSections';
 import { renameAfterWrite, settleRenameIntent, type RenamePorts } from './meetingNoteRename';
 import { knownPeopleRemember, nameSpeakersInLines, namedParticipants, namingHints, transcriptPeople } from './speakerLabels';
@@ -286,7 +286,24 @@ export class ProcessingRuntime {
         };
     }
 
+    /**
+     * Whether the same recording already has a meeting note made from the meeting inbox folder, and that note is still there. A note that
+     * cannot be read is not known to be gone: that is an error, so no second note is made beside it.
+     */
+    private async madeFromInbox(sha256: string): Promise<Result<boolean>> {
+        for (const e of this.entries()) {
+            if (!e.inbox || e.audioSha256 !== sha256) continue;
+            const note = await this.vault.readText(e.notePath);
+            if (!note.ok) return err('plaud-inbox-note-unreadable');
+            if (note.value !== null && (e.stage === 'released' || isMeetingNote(note.value)?.meetingId === e.meetingId)) return ok(true);
+        }
+        return ok(false);
+    }
+
     private async onImporting(claim: ImportClaim): Promise<Result<{ meetingId: string }>> {
+        const made = await this.madeFromInbox(claim.audioSha256);
+        if (!made.ok) return made;
+        if (made.value) return err('plaud-in-meeting-inbox');
         const j = this.store.get();
         const existing = j.entries[claim.plaudId];
         if (existing && existing.stage !== 'importing') return err('plaud-process-note-changed');
@@ -940,9 +957,10 @@ export class ProcessingRuntime {
                     const stamped = this.deps.plaudLedger().entries[entry.plaudId]?.recorded ?? /^(\d{4}-\d{2}-\d{2})\s/.exec(baseName(entry.notePath))?.[1];
                     const date = stamped && /^\d{4}-\d{2}-\d{2}$/.test(stamped) ? stamped : new Date().toISOString().slice(0, 10);
                     const text = ls.map((l) => `[${formatClock(l.at)}] ${l.speaker ? `${l.speaker}: ` : ''}${l.text}`).join('\n');
+                    const title = baseName(entry.notePath).replace(/^\d{4}-\d{2}-\d{2}\s+/, '');
                     const content = await minutes.generateMinutesContent({
                         metadata: {
-                            title: baseName(entry.notePath).replace(/^\d{4}-\d{2}-\d{2}\s+/, ''), date, startTime: '', endTime: '', timezone: '',
+                            title, date, startTime: '', endTime: '', timezone: '',
                             meetingContext: 'internal', outputAudience: 'internal', confidentialityLevel: 'internal', chair: '', location: '',
                             agenda: [], dualOutput: false, obsidianTasksFormat: false, minuteTaker: '',
                         },
@@ -953,7 +971,7 @@ export class ProcessingRuntime {
                         const at = a.source_timecodes?.[0];
                         return { text: a.text, owner: a.owner ?? '', ...(due ? { due } : {}), ...(at ? { at } : {}) };
                     });
-                    return ok({ actions, markdown: content.markdown });
+                    return ok({ actions, markdown: withoutMinutesTitle(content.markdown, [title, content.json.metadata?.title, 'Meeting Minutes']) });
                 } catch (e) {
                     logger.warn('MeetingPipeline', 'Minutes generation failed', e);
                     return err('plaud-process-generate-failed');

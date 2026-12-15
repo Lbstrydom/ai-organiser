@@ -178,6 +178,48 @@ describe('grounding', () => {
     });
 });
 
+describe('text that runs long', () => {
+    it('a heading a little over the asked length is kept whole; a far longer one ends in an ellipsis at a word', () => {
+        const heading = 'Competition squeezes mid-size plants and supply is tight until 2030';
+        expect(heading.length).toBeGreaterThan(60);
+        const r = parse({ sections: [{ kind: 'risk', heading, at: '03:10', text: 'Delivery moved.' }] });
+        expect(r.glance.sections[0]).toMatchObject({ heading });
+        const cut = safeText('supply stays tight '.repeat(20), 100, true);
+        expect(cut).toMatch(/(?:supply|stays|tight)…$/);
+        expect(cut.length).toBeLessThanOrEqual(100);
+        expect(isSafeText(cut, true)).toBe(true);
+    });
+    it('text over the bound ends at its last whole sentence when that keeps at least half', () => {
+        expect(safeText('The first sentence is here. The second one runs on', 40)).toBe('The first sentence is here.');
+        expect(safeText('Short. The second one runs on and on', 24)).toBe('Short. The second one…');
+        // A word is never cut through, however early the last space is; a single word too long for the place is dropped.
+        expect(safeText(`Long part ${'ab-'.repeat(20)}`, 40)).toBe('Long part…');
+        expect(safeText('x'.repeat(50), 40)).toBe('');
+        expect(safeText('Exactly at the bound.', 21)).toBe('Exactly at the bound.');
+    });
+    it('a figure value that runs long is whole, or stops at its first clause, or is dropped', () => {
+        const value = (v: string, at = '05:40'): unknown => {
+            const r = parseSections(reply({ sections: [
+                { kind: 'figures', heading: 'F', at: '05:40', figures: [{ label: 'L', value: v, at }] },
+                { kind: 'risk', heading: 'R', at: '03:10', text: 'Delivery moved.' },
+            ] }), lines);
+            const s = r?.glance.sections.find((x) => x.kind === 'figures');
+            return s?.kind === 'figures' ? s.figures[0].value : undefined;
+        };
+        expect(value('140 MW, more than first planned')).toBe('140 MW, more than first planned');
+        expect(value('140 MW, which is a good deal more than anyone at the table had planned for')).toBe('140 MW');
+        // A range is never shortened to its first number.
+        expect(value('30 - 40 MW, up from the much lower level of the year before that one', '08:40')).toBe('30 - 40 MW');
+        expect(value('30 - 40 MW up from the much lower level of the year before that one', '08:40')).toBeUndefined();
+        expect(value('140 MW which is a good deal more than anyone at the table had planned for')).toBeUndefined();
+    });
+    it('the prompt still asks for the short lengths', () => {
+        const prompt = buildMeetingSectionsPrompt('', 'English');
+        expect(prompt).toContain('"heading" (at most 60 characters)');
+        expect(prompt).toContain('(each value at most 24 characters');
+    });
+});
+
 describe('safety of model text', () => {
     it('removes structure, embeds, links, HTML and block ids; what is left passes the stored check', () => {
         const hostile = [

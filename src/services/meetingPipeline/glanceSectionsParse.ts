@@ -32,12 +32,23 @@ const asList = (v: unknown, cap: number): unknown[] => (Array.isArray(v) ? v.sli
 
 // ---- safe text --------------------------------------------------------------------------------------------------------------
 
-/** Cut at a word boundary to at most `max` characters. */
+/**
+ * At most `max` characters, so that a reader never takes half a sentence for a whole one: up to the last sentence that ends in the
+ * second half, else the whole words that fit and an ellipsis; '' when not even one word fits.
+ */
 function cut(s: string, max: number): string {
     if (s.length <= max) return s;
-    const head = s.slice(0, max);
-    const space = head.lastIndexOf(' ');
-    return (space > max * 0.6 ? head.slice(0, space) : head).replace(/[\s.,;:!?-]+$/, '').trim();
+    const sentence = /^.*[.!?](?=\s)/.exec(s.slice(0, max + 1))?.[0] ?? '';
+    if (sentence.length > max / 2) return sentence;
+    const head = s.slice(0, max - 1);
+    const words = head.slice(0, s[max - 1] === ' ' ? head.length : Math.max(0, head.lastIndexOf(' '))).replace(/[\s.,;:!?-]+$/, '');
+    return words === '' ? '' : `${words}…`;
+}
+
+/** A figure value too long to show whole, up to its first comma, semicolon or bracket; '' when that is too long as well. Never at a dash, which may be a range. */
+function figureHead(s: string, max: number): string {
+    const head = s.length <= max ? s : s.split(/[,;]\s|\s\(/, 1)[0].trim();
+    return head.length <= max ? head : '';
 }
 
 /**
@@ -206,7 +217,7 @@ function parseFigure(raw: unknown, sectionSec: number, ix: Index, c: Counter): F
     if (!when) { c.dropped++; return null; }
     const sec = when.sec;
     const window = near(ix, sec, FIGURE_WINDOW_S);
-    const v = (x: unknown): string => safeText(x, B.figures.value);
+    const v = (x: unknown): string => figureHead(safeText(x, B.text), B.figures.value);
     let fig: Figure | null = null;
     if (raw.from !== undefined || raw.to !== undefined) {
         const from = v(raw.from);
