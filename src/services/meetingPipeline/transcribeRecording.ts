@@ -45,8 +45,8 @@ export interface LongRecordingPorts extends LongPorts {
 
 export interface TranscribePorts {
     long?: LongRecordingPorts;
-    /** Plaud's own transcript of the recording, or null when it has none to use. Absent (the setting is off), Plaud is never asked. */
-    plaudTranscript?(entry: JournalEntry, signal: AbortSignal): Promise<TranscriptLine[] | null>;
+    /** Plaud's own transcript of the recording; an error (with Plaud's code) when there is none to use. Absent (the setting is off), Plaud is never asked. */
+    plaudTranscript?(entry: JournalEntry, signal: AbortSignal): Promise<Result<TranscriptLine[]>>;
     /** The sweep guard on the note path: false = kept out, nothing is sent */
     notePathAllowed(path: string): boolean;
     readAudio(path: string): Promise<Result<Uint8Array>>;
@@ -129,16 +129,20 @@ async function publishTranscript(
 async function reusePlaudTranscript(entry: JournalEntry, p: TranscribePorts, signal: AbortSignal): Promise<Result<Transcribed | null>> {
     // A recording already being transcribed in parts finishes that way: its parts are paid for.
     if (!p.plaudTranscript || entry.split) return ok(null);
-    const lines = await p.plaudTranscript(entry, signal);
+    const got = await p.plaudTranscript(entry, signal);
     if (signal.aborted) return err('plaud-cancelled');
-    if (!lines) return ok(null);
+    // None to use, whatever the reason (the source logged it): the audio is transcribed, under the consent already given.
+    if (!got.ok) return ok(null);
     const path = await p.transcriptPath(entry);
     if (!path.ok) return err(path.error);
+    // Stopped meanwhile: no new write starts. Before the intent the recording is still queued; after it, the intent is enough to resume from.
+    if (signal.aborted) return err('plaud-cancelled');
     const intent = { path: path.value, opId: p.uuid() };
     const working = advance(entry, 'transcribing', p.now(), { transcriptIntent: intent });
     const marked = await p.saveEntry(working);
     if (!marked.ok) return err(marked.error);
-    return publishTranscript(working, intent, lines, p, { source: 'plaud' });
+    if (signal.aborted) return err('plaud-cancelled');
+    return publishTranscript(working, intent, got.value, p, { source: 'plaud' });
 }
 
 export async function transcribeRecording(entry: JournalEntry, p: TranscribePorts, signal: AbortSignal): Promise<Result<Transcribed>> {

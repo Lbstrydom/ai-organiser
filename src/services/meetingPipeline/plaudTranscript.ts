@@ -1,9 +1,9 @@
 /**
  * Plaud's own transcript as the pipeline's `TranscriptLine[]`, so a recording Plaud already transcribed is not transcribed again. Opt-in
- * (`meetingUsePlaudTranscript`). FAIL-CLOSED: anything that is not wholly readable gives null, and the recording is then transcribed
+ * (`meetingUsePlaudTranscript`). FAIL-CLOSED: anything that is not wholly readable is an error, and the recording is then transcribed
  * from its audio as before. Pure of Obsidian and of the CLI: the fetch is a port.
  */
-import type { Result } from '../../core/result';
+import { Result, err, ok } from '../../core/result';
 import { PLAUD_SEGMENT_LINE } from '../plaudImport/plaudTypes';
 import { PROTECTED_CUES } from '../captureInbox/spokenTasks';
 import { inert, speakerName } from './meetingTranscriptParse';
@@ -53,23 +53,24 @@ export interface PlaudTranscriptPorts {
 }
 
 /**
- * Plaud's transcript of one recording, or null when there is none to use. Never rejects. One fetch at a time: the plugin runs at most two
+ * Plaud's transcript of one recording, or the stable code of why there is none to use. Never rejects. One fetch at a time: the plugin runs at most two
  * Plaud commands at once, and two workers fetching together would leave the picker none.
  */
-export function plaudTranscriptSource(p: PlaudTranscriptPorts): (entry: JournalEntry, signal: AbortSignal) => Promise<TranscriptLine[] | null> {
+export function plaudTranscriptSource(p: PlaudTranscriptPorts): (entry: JournalEntry, signal: AbortSignal) => Promise<Result<TranscriptLine[]>> {
     let chain: Promise<unknown> = Promise.resolve();
-    const one = async (entry: JournalEntry, signal: AbortSignal): Promise<TranscriptLine[] | null> => {
-        if (signal.aborted) return null;
+    const one = async (entry: JournalEntry, signal: AbortSignal): Promise<Result<TranscriptLine[]>> => {
+        if (signal.aborted) return err('plaud-cancelled');
         try {
             const got = await p.fetch(entry.plaudId, signal);
-            if (!got.ok) { p.log(`no Plaud transcript (${got.error})`); return null; }
+            if (signal.aborted) return err('plaud-cancelled');
+            if (!got.ok) { p.log(`no Plaud transcript (${got.error})`); return err(got.error); }
             const lines = plaudTranscriptLines(got.value);
-            if (!lines) { p.log('no Plaud transcript (nothing readable)'); return null; }
+            if (!lines) { p.log('no Plaud transcript (nothing readable)'); return err('plaud-output-unreadable'); }
             try { await p.remember?.(entry, lines); } catch (e) { p.log(`names not remembered (${e instanceof Error ? e.message : 'unknown'})`); }
-            return lines;
+            return ok(lines);
         } catch (e) {
             p.log(`no Plaud transcript (${e instanceof Error ? e.message : 'unknown'})`);
-            return null;
+            return err('plaud-cli-failed');
         }
     };
     return (entry, signal) => {

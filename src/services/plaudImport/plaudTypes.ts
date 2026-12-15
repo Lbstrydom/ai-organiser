@@ -42,7 +42,7 @@ export const DAY_MS = 86_400_000;
 export const PLAUD_TITLE_MAX = 100;
 
 /** One line of a Plaud transcript as the CLI prints it: `[00:01 - 00:13] Name: text`. It prints no hours, so a long recording reaches `100:05`. */
-export const PLAUD_SEGMENT_LINE = /^\[\d{1,3}:\d{2}(?::\d{2})? - \d{1,3}:\d{2}(?::\d{2})?\] .+$/;
+export const PLAUD_SEGMENT_LINE = /^\[\d+:\d{2}(?::\d{2})? - \d+:\d{2}(?::\d{2})?\] .+$/;
 
 /** What the importer brings in: Plaud's own transcript text (the default), or the audio for the capture inbox to transcribe. */
 /** `auto` = Plaud's transcript when the recording has one, the audio (for the capture inbox) only when it has none. */
