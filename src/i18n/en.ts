@@ -5360,6 +5360,8 @@ export const en: Translations = {
         knownPeopleDesc: "Names of people who are often in your meetings, separated by commas. They help put names on the speakers and help the transcription spell them. A name the meeting notes give a speaker is added here; remove any you do not want kept.",
         correctionsName: "Transcript corrections",
         correctionsDesc: "Words the transcription often gets wrong, one per line, written as wrong -> right (for example Orenco -> Orinko). They are fixed in every new meeting note and when you regenerate one; the transcript file keeps what was heard. A line with only a word is a spelling hint for the transcription. Whole words only, so add other word forms on their own lines.",
+        plaudTranscriptName: "Use Plaud's transcript when there is one",
+        plaudTranscriptDesc: "When Plaud has already transcribed a recording, the meeting note is made from that transcript and keeps the speaker names you set in Plaud. The audio is not sent to your transcription provider. Recordings without a usable Plaud transcript are transcribed from the audio as before.",
         transcriptImportName: "Make meeting notes from transcripts",
         transcriptImportDesc: "Turn a transcript that Teams, Zoom or Meet exported (.vtt, Word or text) into a meeting note, one file at a time: right-click the file, or use the command. The speakers are named by the platform, so only the AI provider you approved for meeting notes is asked. Put the transcript anywhere in the vault first.",
         transcriptChooserPlaceholder: "Choose a transcript (.vtt, .docx or .txt)",

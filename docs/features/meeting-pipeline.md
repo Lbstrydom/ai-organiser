@@ -61,6 +61,18 @@ One synced vault folder (`meetingInboxFolder`, default `Meeting inbox`). A phone
 - **Transcripts** go through `importMeetingTranscript` unchanged, under the inbox's permission.
 - **Limits:** one file is one meeting (a recording split by the phone makes several notes); the file name needs to be free of `[ ] # ^ |`; 200 MB for a recording, 20 MB for a transcript.
 
+### Plaud's own transcript (2026-12-15)
+
+`meetingUsePlaudTranscript` (default off): when Plaud has already transcribed a recording, the note is made from that transcript and no speech provider is asked. Off, the pipeline has no way to ask Plaud (the `plaudTranscript` port is absent) and every step is as before (`tests/meetingPlaudTranscript.test.ts` pins the call order and the file bytes).
+
+- **Where.** In `transcribeRecording`, after the recorded and the half-published transcript are looked for and the note path is allowed, and before the audio is read. The fetch comes before any write. Then the same transaction as for audio: intent, file, `transcribed`. A crash after the file is adopted without asking Plaud or a provider. There is no journal change; the file says `aio-transcript-source: plaud`.
+- **Fallback.** No transcript, an unreadable one (`parseTranscript` takes it whole or not at all), one that stops more than two minutes and a fifth of the length before the end of the recording (`coversRecording`: Plaud may not have finished it), signed out, a timeout: the audio is transcribed under the consent already given. A vault or journal fault is an error, not a fallback, so a write problem never causes a paid transcription.
+- **No waiting.** Plaud is asked each time a recording reaches transcription, so one that arrives later is used by a retry or by **Start transcription over**. Once a transcript is on record it stays. A recording with a split plan finishes its parts. A meeting inbox recording (`ia_` key) and an imported transcript (`tx_`) have no recording in Plaud, so it is never asked for them.
+- **Consent.** The text goes only to the LLM, behind the queue's guard and `checkEgress('llm')`.
+- **Speakers** (`plaudTranscript.ts`). Names set in Plaud are kept; `Speaker N` labels go through the naming step. A label counts only when most lines have one, and only when it is a plausible name or comes back (`Reminder: call Bob` stays speech). Named people join `meetingKnownPeople` as for an imported transcript. Text is made inert like an imported transcript's.
+- **One fetch at a time**, so the two Plaud commands the plugin allows at once still leave one for the picker.
+- **Import mode.** The audio is still imported (the note embeds it). In import mode `auto`, a recording that has a Plaud transcript becomes a plain transcript note for the capture inbox and never enters this pipeline; use `audio`.
+
 ### Long recordings (split, transcribe in parts, stitch)
 
 - **Admission is bytes first, then duration.** A diarized recording at or above `minBytesForLimit` (limit seconds x 1000 bytes) is probed with FFprobe; one over `limit x 0.95` (the margin applies only where splitting exists) is cut into overlapping parts (`speechLimits.ts`: about 50 min each, 60 s overlap, at most 2 in flight, 6 h total). A failed probe leaves the recording to be tried whole; the provider's length error then maps to `plaud-process-audio-too-long`. Mobile and no-FFmpeg get their own guidance codes. `TranscribePorts.long` absent = the old bytes-only path, byte-identical.
@@ -80,4 +92,4 @@ One synced vault folder (`meetingInboxFolder`, default `Meeting inbox`). A phone
 
 ## Where things live
 
-`src/services/meetingPipeline/` (transcript import: `meetingTranscriptParse.ts`, `transcriptImport.ts`, `transcriptSourceText.ts`; meeting inbox folder: `meetingInboxGate.ts`, `meetingInboxScan.ts`, `inboxRecording.ts`; journal, queue, runtime, egress, transcribe, generate, glance sections contract and parser, note format and writer, actions parser, ledger, review model, service, team copy), `src/services/plaudImport/plaudCheckScheduler.ts`, `src/ui/modals/MeetingActionsReviewModal.ts`, `MeetingTranscriptChooserModal.ts`, `PlaudAutoProcessConsentModal.ts`, `src/ui/components/PlaudStatusBar.ts`, `src/ui/utils/richClipboard.ts`.
+`src/services/meetingPipeline/` (Plaud's transcript: `plaudTranscript.ts`; transcript import: `meetingTranscriptParse.ts`, `transcriptImport.ts`, `transcriptSourceText.ts`; meeting inbox folder: `meetingInboxGate.ts`, `meetingInboxScan.ts`, `inboxRecording.ts`; journal, queue, runtime, egress, transcribe, generate, glance sections contract and parser, note format and writer, actions parser, ledger, review model, service, team copy), `src/services/plaudImport/plaudCheckScheduler.ts`, `src/ui/modals/MeetingActionsReviewModal.ts`, `MeetingTranscriptChooserModal.ts`, `PlaudAutoProcessConsentModal.ts`, `src/ui/components/PlaudStatusBar.ts`, `src/ui/utils/richClipboard.ts`.

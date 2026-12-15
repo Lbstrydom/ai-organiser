@@ -46,14 +46,16 @@ export interface TranscriptMeta {
     counts: string;
 }
 
-export function renderTranscriptFile(meetingId: string, opId: string, lines: readonly TranscriptLine[], meta?: TranscriptMeta): string {
+/** `source` is set only when the words are not from the person's own transcription provider. */
+export function renderTranscriptFile(meetingId: string, opId: string, lines: readonly TranscriptLine[], meta?: TranscriptMeta, source?: 'plaud'): string {
     const body = lines
         .map((l) => ({ ...l, text: oneLine(l.text) }))
         .filter((l) => l.text !== '')
         .map((l) => { const label = speakerLabel(l.speaker); return `[${formatClock(l.at)}] ${label}${label === '' ? escapeLead(l.text) : l.text}`; })
         .join('\n');
     const extra = meta ? `aio-transcript-parts: ${meta.parts}\naio-transcript-stitch: "${oneLine(meta.stitch).replace(/["\\]/g, '')}"\naio-transcript-stitch-counts: "${oneLine(meta.counts).replace(/["\\]/g, '')}"\n` : '';
-    return `---\naio-transcript-of: ${meetingId}\naio-transcript-op: ${opId}\n${extra}---\n\n${body}\n`;
+    const origin = source ? `aio-transcript-source: ${source}\n` : '';
+    return `---\naio-transcript-of: ${meetingId}\naio-transcript-op: ${opId}\n${origin}${extra}---\n\n${body}\n`;
 }
 
 /** Null when the file is not a transcript this module wrote (wrong frontmatter, or a body line it cannot read). */

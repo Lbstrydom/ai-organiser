@@ -110,10 +110,10 @@ function isTask(said: string, rest: string): boolean {
  * when it looks like a name: one to three words of letters, digits, `.`, an apostrophe, `-` or space, not made only of digits, no URL scheme
  * and not one of the cues the sentence rules read ("Action item:", "Note:"). Anything else is kept, so an ambiguous prefix is never lost.
  */
-const SEGMENT_TIME = /^\s*\[\d{1,2}:\d{2}(?::\d{2})? - \d{1,2}:\d{2}(?::\d{2})?\]\s+/;
+const SEGMENT_TIME = /^\s*\[\d{1,4}:\d{2}(?::\d{2})? - \d{1,4}:\d{2}(?::\d{2})?\]\s+/;
 const SPEAKER = /^([^:\]\n]{1,40}):\s+/;
 const LABEL_SHAPE = /^[\p{L}\p{N}.'’ -]+$/u;
-const PROTECTED_CUES = new Set(['task', 'todo', 'to-do', 'to do', 'action', 'action item', 'reminder', 'follow up', 'follow-up', 'next step', 'note', 'decision']);
+export const PROTECTED_CUES = new Set(['task', 'todo', 'to-do', 'to do', 'action', 'action item', 'reminder', 'follow up', 'follow-up', 'next step', 'note', 'decision']);
 const URL_SCHEMES = new Set(['http', 'https', 'ftp', 'file', 'mailto']);
 export function isSpeakerLabel(label: string): boolean {
     const norm = label.trim().toLowerCase().replace(/\s+/g, ' ');

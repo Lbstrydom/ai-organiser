@@ -26,6 +26,7 @@ import { suggestSpeakerNames } from '../speakerNames/speakerNameSuggester';
 import { applyNoteEdit } from '../noteEdit/applyNoteEdit';
 import { createPlaudVaultPort, type PlaudVaultPort } from '../plaudImport/plaudWriter';
 import { displayTitle } from '../plaudImport/plaudParse';
+import { parseDurationSec } from '../plaudImport/plaudTypes';
 import type { ImportClaim, ImportHooks } from '../plaudImport/plaudService';
 import type { PlaudLedger } from '../plaudImport/plaudLedger';
 import { egressMismatch, resolveMeetingEgress } from './meetingEgress';
@@ -49,7 +50,8 @@ import { resolveSpeechModelRequest } from '../azure/speechModel';
 import { checkSplitCapability, cutPart, disposeSplit, prepareSplit, probeAudioDurationSec } from '../audioSplitService';
 import type { PartResult } from './longRecording';
 import type { StitchSegment } from './speakerStitch';
-import { formatClock, parseTranscriptFile, type TranscriptLine } from './transcriptFile';
+import { distinctSpeakers, formatClock, parseTranscriptFile, type TranscriptLine } from './transcriptFile';
+import { plaudTranscriptSource } from './plaudTranscript';
 import { correctLines, parseCorrections } from './transcriptCorrections';
 import { importMeetingTranscript, reconcileTranscriptImports, type TranscriptFileInfo, type TranscriptImported, type TranscriptImportPorts } from './transcriptImport';
 import { transcriptText } from './transcriptSourceText';
@@ -72,6 +74,8 @@ export interface ProcessingDeps {
     inboxStarted?(file: InboxFile, notePath: string): void;
     /** Files in the meeting inbox folder that cannot be used (each told once) */
     inboxRefused?(refused: InboxRefusal[]): void;
+    /** The segment lines of Plaud's own transcript of a recording */
+    plaudTranscript?(plaudId: string, signal: AbortSignal): Promise<Result<string[]>>;
 }
 
 const bytesOf = (b: Uint8Array): ArrayBuffer => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
@@ -114,6 +118,20 @@ export class ProcessingRuntime {
         myNames: () => this.plugin.settings.meetingMyNames,
         set: (next) => { this.plugin.settings.meetingKnownPeople = next; },
         save: () => saveSettingsData(this.plugin, this.plugin.settings),
+    });
+
+    /** One per runtime: it fetches one Plaud transcript at a time. */
+    private readonly plaudLines = plaudTranscriptSource({
+        fetch: (plaudId, signal) => this.deps.plaudTranscript?.(plaudId, signal) ?? Promise.resolve(err('plaud-transcript-empty')),
+        durationSec: (plaudId) => parseDurationSec(this.deps.plaudLedger().entries[plaudId]?.duration ?? ''),
+        remember: async (entry, lines) => {
+            // As for an imported transcript: its named people become hints, while the speaker step is on and the text is not kept out.
+            const people = transcriptPeople(distinctSpeakers(lines));
+            if (!this.plugin.settings.meetingNameSpeakers || people.length === 0) return;
+            if (exclusionReason(entry.notePath, lines.map((l) => l.text).join('\n'), meetingGuardPolicy(this.plugin)) !== null) return;
+            await this.rememberPeople(people);
+        },
+        log: (m) => logger.debug('MeetingPipeline', m),
     });
 
     constructor(private readonly plugin: AIOrganiserPlugin, private readonly deps: ProcessingDeps) {
@@ -505,6 +523,7 @@ export class ProcessingRuntime {
             canChunk: () => !Platform.isMobile,
             egressAllowed: (route) => this.checkEgress(route === 'diarized' || route === 'diarized-split' ? 'diarization' : 'transcription'),
             ...(Platform.isMobile ? {} : { long: this.longPorts() }),
+            ...(plugin.settings.meetingUsePlaudTranscript ? { plaudTranscript: this.plaudLines } : {}),
             transcribe: (route, bytes, entry, signal) => this.transcribeProvider(route, bytes, entry, signal),
             uuid: () => crypto.randomUUID(),
             transcriptPath: async (entry) => {

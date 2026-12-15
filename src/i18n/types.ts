@@ -4883,6 +4883,8 @@ export interface Translations {
         knownPeopleDesc: string;
         correctionsName: string;
         correctionsDesc: string;
+        plaudTranscriptName: string;
+        plaudTranscriptDesc: string;
         transcriptImportName: string;
         transcriptImportDesc: string;
         transcriptChooserPlaceholder: string;

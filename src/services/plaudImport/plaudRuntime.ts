@@ -85,6 +85,10 @@ export class PlaudRuntime {
                     : plural(plugin.t.meetingPipeline.inboxRefusedMany, refused.length), 10000);
             },
             emit: () => this.emit(),
+            plaudTranscript: async (id, signal) => {
+                const r = await this.cli.transcript(id, signal);
+                return r.ok ? ok(r.value.lines) : err(r.error);
+            },
             notePathMoved: async (id, from, to) => {
                 const moved = await this.service.moveNotePath(id, from, to);
                 if (!moved.ok) logger.warn('PlaudImport', `The import record still names the old note path (${moved.error})`);

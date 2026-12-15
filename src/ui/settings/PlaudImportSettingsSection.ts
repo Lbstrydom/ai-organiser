@@ -123,6 +123,16 @@ export class PlaudImportSettingsSection extends BaseSettingSection {
                 }));
 
         new Setting(el)
+            .setName(mp.plaudTranscriptName)
+            .setDesc(mp.plaudTranscriptDesc)
+            .addToggle((toggle) => toggle
+                .setValue(s.meetingUsePlaudTranscript)
+                .onChange(async (value) => {
+                    s.meetingUsePlaudTranscript = value;
+                    await this.plugin.saveSettings();
+                }));
+
+        new Setting(el)
             .setName(mp.nameSpeakersName)
             .setDesc(mp.nameSpeakersDesc)
             .addToggle((toggle) => toggle
