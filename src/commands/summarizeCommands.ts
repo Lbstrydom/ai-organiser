@@ -8,6 +8,7 @@ import { Editor, MarkdownView, Notice, Platform, TFile, normalizePath } from 'ob
 import type AIOrganiserPlugin from '../main';
 import { isFeatureEnabled } from '../services/featureService';
 import { logger } from '../utils/logger';
+import { describeError, formatGuidance } from '../core/friendlyErrors';
 import { getPath } from '../utils/desktopRequire';
 import { fetchArticle, openInBrowser, WebContent } from '../services/webContentService';
 import { assessContent } from '../services/contentSizePolicy';
@@ -1483,8 +1484,10 @@ async function handleAudioSummarization(
         logger.debug('Summary', 'Transcript saved to:', transcriptPath);
     }
 
-    // Post-transcription cleanup: offer keep / compress / delete
-    if (file) {
+    // Post-transcription cleanup: offer keep / compress / delete. Not when a transcript that should have been saved was not.
+    if (file && !transcriptPath && plugin.settings.saveTranscripts !== 'none') {
+        new Notice(formatGuidance(describeError(plugin.t, 'transcript-not-saved')), 10000);
+    } else if (file) {
         const { offerPostTranscriptionCleanup } = await import('../services/audioCleanupService');
         await offerPostTranscriptionCleanup(plugin, { file, transcriptionResult });
     }
