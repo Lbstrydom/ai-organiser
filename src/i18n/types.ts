@@ -4887,6 +4887,18 @@ export interface Translations {
         transcriptImportDesc: string;
         transcriptChooserPlaceholder: string;
         transcriptChooserEmpty: string;
+        inboxFolderName: string;
+        inboxFolderDesc: string;
+        inboxName: string;
+        inboxDesc: string;
+        inboxConfirmTitle: string;
+        inboxConfirm: string;
+        inboxChanged: string;
+        inboxNeedsProcessing: string;
+        inboxWatching: string;
+        inboxMissing: string;
+        inboxStarted: string;
+        inboxRefusedMany: string;
         transcriptImportDone: string;
         summaryStyleName: string;
         summaryStyleDesc: string;

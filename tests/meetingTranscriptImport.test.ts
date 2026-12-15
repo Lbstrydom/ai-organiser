@@ -158,6 +158,47 @@ describe('importMeetingTranscript', () => {
         expect(written).toContain('Send the revised numbers');
     });
 
+    it('keeps what the queue saved while the last duplicate check was reading, and yields to a claim made meanwhile', async () => {
+        const key = transcriptKey(await sha(enc(TEAMS_VTT)));
+        const old = { plaudId: key, meetingId: 'old', kind: 'meeting', kindSource: 'chosen', notePath: '0 Inbox/gone.md', audioPath: SOURCE.path, audioSha256: 'h', stage: 'written', attempts: 0, at: '2026-12-01T00:00:00.000Z' } as const;
+        const other = { ...old, plaudId: 'rec', meetingId: 'other', notePath: '0 Inbox/other.md' };
+        const run = async (during: (entries: Record<string, unknown>) => void) => {
+            const w = world();
+            w.files.set(SOURCE.path, TEAMS_VTT);
+            w.journal.current.entries[key] = { ...old };
+            w.journal.current.entries.rec = { ...other, stage: 'transcribing' };
+            const { readText } = w.ports;
+            let reads = 0;
+            // The second read of the deleted note is the check right before the claim.
+            w.ports.readText = (path) => { if (path === old.notePath && ++reads === 2) during(w.journal.current.entries); return readText(path); };
+            return { w, r: await importMeetingTranscript(SOURCE, w.ports) };
+        };
+        const kept = await run((e) => { e.rec = { ...other, stage: 'written' }; });
+        expect(kept.r.ok).toBe(true);
+        expect(kept.w.journal.current.entries.rec.stage).toBe('written');
+        const raced = await run((e) => { e[key] = { ...old, meetingId: 'newer', stage: 'transcribed' }; });
+        expect(raced.r).toEqual({ ok: false, error: 'meeting-transcript-already-imported' });
+        expect(raced.w.journal.current.entries[key].meetingId).toBe('newer');
+        expect(raced.w.created).toEqual([]);
+    });
+
+    it('turned off during any write: no meeting note, and the claim is taken back', async () => {
+        for (const stopAt of ['save', 'transcript', 'folder']) {
+            let on = true;
+            const w = world({ enabled: () => on });
+            w.files.set(SOURCE.path, TEAMS_VTT);
+            const { journal, createNote, ensureFolder } = w.ports;
+            let claimed = false;
+            w.ports.journal = { ...journal, isLoaded: () => journal.isLoaded(), get: () => journal.get(), save: (j) => { claimed = true; if (stopAt === 'save') on = false; return journal.save(j); } };
+            w.ports.createNote = (path, text) => { if (stopAt === 'transcript') on = false; return createNote(path, text); };
+            w.ports.ensureFolder = (f) => { if (stopAt === 'folder' && claimed) on = false; return ensureFolder(f); };
+            expect(await importMeetingTranscript(SOURCE, w.ports)).toEqual({ ok: false, error: 'meeting-transcript-off' });
+            expect(w.journal.current.entries).toEqual({});
+            expect(w.created.filter((p) => p.startsWith('0 Inbox/'))).toEqual([]);
+            expect(w.created).toHaveLength(stopAt === 'save' ? 0 : 1);
+        }
+    });
+
     it('is off: nothing read, written or recorded', async () => {
         const w = world({ enabled: () => false });
         w.files.set(SOURCE.path, TEAMS_VTT);

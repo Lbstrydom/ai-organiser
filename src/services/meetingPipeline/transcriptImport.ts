@@ -4,7 +4,7 @@
  * transcript is published, and a claimed note is created. The journal entry then starts at `transcribed`: the queue guards, generates,
  * writes and renames exactly as for a recording, and no speech provider is ever asked.
  *
- * Write order: transcript file (outside the inbox; harmless alone) -> entry `importing` with the transcript intent -> claimed note ->
+ * Write order: entry `importing` with the transcript intent -> transcript file (outside the inbox; harmless alone) -> claimed note ->
  * entry `transcribed`. `reconcileTranscriptImports` settles an import the app was closed in the middle of, from what is in the vault.
  * Pure of Obsidian: every effect is a port.
  */
@@ -106,7 +106,7 @@ export function transcriptNoteText(source: TranscriptSource, meetingId: string):
 }
 
 /** `<folder>/<stem>.md`, then ` (2)`..` (9)`, then the key's last six characters (the same rule the Plaud importer and the rename use). */
-async function uniquePath(folder: string, stem: string, tail: string, exists: (p: string) => Promise<boolean>): Promise<string | null> {
+export async function uniquePath(folder: string, stem: string, tail: string, exists: (p: string) => Promise<boolean>): Promise<string | null> {
     const at = (name: string): string => (folder === '' ? `${name}.md` : `${folder}/${name}.md`);
     const names = [stem, ...Array.from({ length: 8 }, (_, k) => `${stem} (${k + 2})`), `${stem} ${tail}`];
     for (const n of names) if (!(await exists(at(n)))) return at(n);
@@ -181,25 +181,33 @@ async function importOne(file: TranscriptFileInfo, p: TranscriptImportPorts): Pr
     const transcriptPath = await uniquePath(folder, `${baseName(notePath)} (transcript)`, tail, (x) => p.exists(x));
     if (!transcriptPath) return err('meeting-transcript-name-taken');
     const transcriptText = renderTranscriptFile(meetingId, opId, parsed.value.lines);
-    const published = await p.createNote(transcriptPath, transcriptText);
-    if (!published.ok) return err(published.error === 'exists' ? 'meeting-transcript-name-taken' : published.error);
 
     const now = p.now();
     const claim: JournalEntry = {
         plaudId: key, meetingId, kind: 'meeting', kindSource: 'chosen', notePath, audioPath: file.path, audioSha256: sha,
         stage: 'importing', attempts: 0, at: now.toISOString(), transcriptIntent: { path: transcriptPath, opId }, source,
     };
+    // Checked again: a second import of the same bytes may have started meanwhile. The check reads a note, so the record is taken after
+    // it and must still hold the entry that was judged. From there to the save there is no await: whatever the queue saved is kept.
+    const judged = p.journal.get().entries[key];
+    if (!(await replaceable(judged, p))) return err('meeting-transcript-already-imported');
     const j = p.journal.get();
-    // Checked again on the state the save builds on: a second import of the same bytes may have started meanwhile.
-    if (!(await replaceable(j.entries[key], p))) return err('meeting-transcript-already-imported');
+    const live = j.entries[key];
+    if (live?.meetingId !== judged?.meetingId || live?.stage !== judged?.stage) return err('meeting-transcript-already-imported');
+    // Turned off (or, for the meeting inbox, its settings changed) while the file was read: nothing is claimed, and nothing was written yet.
+    if (!p.enabled()) return err('meeting-transcript-off');
     j.entries[key] = claim;
     const claimed = await p.journal.save(j);
     if (!claimed.ok) return err(claimed.error);
 
-    const madeNoteFolder = await p.ensureFolder(p.importFolder());
-    const created = madeNoteFolder.ok ? await p.createNote(notePath, transcriptNoteText(source, meetingId)) : madeNoteFolder;
+    // The transcript file, then the note that makes it a meeting.
+    // Each write starts only while the import is still on.
+    const whileOn = (write: () => Promise<Result<void>>): Promise<Result<void>> => (p.enabled() ? write() : Promise.resolve(err('meeting-transcript-off')));
+    const published = await whileOn(() => p.createNote(transcriptPath, transcriptText));
+    const madeNoteFolder = published.ok ? await whileOn(() => p.ensureFolder(p.importFolder())) : published;
+    const created = madeNoteFolder.ok ? await whileOn(() => p.createNote(notePath, transcriptNoteText(source, meetingId))) : madeNoteFolder;
     if (!created.ok) {
-        // No note, no meeting: the claim goes (the transcript file stays, outside the inbox; it carries no meeting key).
+        // No note, no meeting: the claim goes (a transcript file already written stays, outside the inbox; it carries no meeting key).
         const back = p.journal.get();
         if (back.entries[key]?.meetingId === meetingId) delete back.entries[key];
         const released = await p.journal.save(back);

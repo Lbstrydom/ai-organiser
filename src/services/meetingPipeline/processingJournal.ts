@@ -75,8 +75,30 @@ function decodeSource(raw: unknown): TranscriptSource | null {
     return { kind: 'transcript', platform, format, title: raw.title, recorded: raw.recorded };
 }
 
+/** A recording taken from the meeting inbox folder: how its note was named, and the file as it was, so an unchanged file is known without reading it. */
+export interface InboxOrigin {
+    title: string;
+    /** YYYY-MM-DD */
+    recorded: string;
+    size: number;
+    mtime: number;
+}
+
+/**
+ * An inbox recording is recognised by its key (`ia_` and 32 hex characters of its sha256), never by `inbox`: an older version that saves
+ * the synced record drops fields it does not know.
+ */
+export const isInboxKey = (id: string): boolean => /^ia_[0-9a-f]{32}$/.test(id);
+
+/** A convenience record, so a malformed one is left out rather than making the whole record unreadable. */
+function decodeInbox(raw: unknown): InboxOrigin | undefined {
+    if (!isRecord(raw) || typeof raw.title !== 'string' || raw.title.trim() === '' || typeof raw.recorded !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(raw.recorded)) return undefined;
+    if (typeof raw.size !== 'number' || typeof raw.mtime !== 'number') return undefined;
+    return { title: raw.title, recorded: raw.recorded, size: raw.size, mtime: raw.mtime };
+}
+
 export interface JournalEntry {
-    /** The Plaud recording id, or for a transcript import `tx_` and the first 32 hex characters of the source file's sha256 */
+    /** The Plaud recording id; for a transcript import `tx_`, for an inbox recording `ia_`, and the first 32 hex characters of the file's sha256 */
     plaudId: string;
     meetingId: string;
     kind: RecordingKind;
@@ -106,6 +128,8 @@ export interface JournalEntry {
     renameIntent?: { from: string; to: string };
     /** Set only on a meeting imported from an exported transcript (see `TranscriptSource`) */
     source?: TranscriptSource;
+    /** Set only on a recording from the meeting inbox folder (see `InboxOrigin`) */
+    inbox?: InboxOrigin;
 }
 
 export interface ProcessingJournal {
@@ -180,6 +204,7 @@ function decodeEntry(raw: unknown): JournalEntry | null {
         if (!d) return null;
         source = d;
     }
+    const inbox = decodeInbox(raw.inbox);
     let split: SplitRecord | undefined;
     if (raw.split !== undefined) {
         const d = decodeSplit(raw.split);
@@ -199,6 +224,7 @@ function decodeEntry(raw: unknown): JournalEntry | null {
         ...(split ? { split } : {}),
         ...(renameIntent ? { renameIntent } : {}),
         ...(source ? { source } : {}),
+        ...(inbox ? { inbox } : {}),
     };
 }
 
@@ -245,8 +271,8 @@ export function reconcileImports(journal: ProcessingJournal, plaud: { entries: R
     const queued: string[] = [];
     const dropped: string[] = [];
     for (const [id, e] of Object.entries(next.entries)) {
-        // A transcript import is not in the Plaud record: `reconcileTranscriptImports` settles it against the vault.
-        if (e.stage !== 'importing' || e.source) continue;
+        // Transcript imports and inbox recordings are not in the Plaud record: their own reconcile step settles them against the vault.
+        if (e.stage !== 'importing' || e.source || isInboxKey(id)) continue;
         if (plaud.entries[id]) { next.entries[id] = advance(e, 'queued', now); queued.push(id); }
         else if (plaud.pending[id]) continue;
         else { delete next.entries[id]; dropped.push(id); }

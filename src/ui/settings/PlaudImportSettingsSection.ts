@@ -9,11 +9,13 @@ import { PLAUD_MAX_DAYS, PLAUD_MIN_DAYS, normaliseImportAs } from '../../service
 import { importPlaudMeetings } from '../../commands/plaudImportCommands';
 import { PlaudAutoProcessConsentModal } from '../modals/PlaudAutoProcessConsentModal';
 import { PlaudSetupModal } from '../modals/PlaudSetupModal';
+import { confirmWithModal } from '../modals/ConfirmationModal';
 import { AUTO_FETCH_INTERVAL_MINS, normaliseAutoFetchMins } from '../../core/intervalOptions';
 
 /** Import Plaud meetings: the vault folder, how far back to look the first time, where the command-line tool is, and a read-only check. */
 export class PlaudImportSettingsSection extends BaseSettingSection {
     private unsubscribe: (() => void) | null = null;
+    private unsubscribeInbox: (() => void) | null = null;
 
     constructor(plugin: AIOrganiserPlugin, containerEl: HTMLElement, settingTab: AIOrganiserSettingTab) {
         super(plugin, containerEl, settingTab);
@@ -161,6 +163,8 @@ export class PlaudImportSettingsSection extends BaseSettingSection {
                     await this.plugin.saveSettings();
                 }));
 
+        this.renderInbox(el);
+
         new Setting(el)
             .setName(mp.summaryStyleName)
             .setDesc(mp.summaryStyleDesc)
@@ -246,6 +250,88 @@ export class PlaudImportSettingsSection extends BaseSettingSection {
             .addButton((b) => b.setButtonText(t.openPicker).setCta().onClick(() => { void importPlaudMeetings(this.plugin); }));
 
         this.renderOwnership(el);
+    }
+
+    /** The meeting inbox: its folder, its switch (asks before it turns on), and what is happening there. */
+    private renderInbox(el: HTMLElement): void {
+        const runtime = this.plugin.plaudImport;
+        const mp = this.plugin.t.meetingPipeline;
+        const s = this.plugin.settings;
+        let toggle: { setValue(v: boolean): unknown } | null = null;
+        // Programmatic setValue calls must not re-enter the change handler (it would ask again).
+        let programmatic = false;
+        const show = (v: boolean): void => { programmatic = true; try { toggle?.setValue(v); } finally { programmatic = false; } };
+        new Setting(el)
+            .setName(mp.inboxFolderName)
+            .setDesc(mp.inboxFolderDesc)
+            .addText((text) => text
+                .setValue(s.meetingInboxFolder)
+                .onChange(async (value) => {
+                    // A half-typed path must never become a live folder: any change turns the inbox off.
+                    s.meetingInboxFolder = value.trim();
+                    s.meetingInboxEnabled = false;
+                    runtime?.inboxTouched();
+                    show(false);
+                    await this.plugin.saveSettings();
+                    draw();
+                }));
+        new Setting(el)
+            .setName(mp.inboxName)
+            .setDesc(mp.inboxDesc)
+            .addToggle((tg) => {
+                toggle = tg;
+                tg.setValue(s.meetingInboxEnabled).onChange(async (value) => {
+                    if (programmatic) return;
+                    if (value) {
+                        show(false);
+                        await this.turnInboxOn();
+                        show(s.meetingInboxEnabled);
+                    } else {
+                        s.meetingInboxEnabled = false;
+                        runtime?.inboxTouched();
+                        await this.plugin.saveSettings();
+                    }
+                    draw();
+                });
+            });
+        const status = el.createDiv({ cls: 'setting-item-description' });
+        const draw = (): void => {
+            status.empty();
+            if (!s.meetingInboxEnabled || !runtime) return;
+            for (const line of this.inboxStatus()) status.createDiv({ text: line });
+        };
+        this.unsubscribeInbox?.();
+        this.unsubscribeInbox = runtime?.subscribe(() => { if (status.isConnected) draw(); else { this.unsubscribeInbox?.(); this.unsubscribeInbox = null; } }) ?? null;
+        draw();
+    }
+
+    private inboxStatus(): string[] {
+        const runtime = this.plugin.plaudImport;
+        if (!runtime) return [];
+        const mp = this.plugin.t.meetingPipeline;
+        const say = (code: string): string => formatGuidance(describeError(this.plugin.t, code));
+        const folder = runtime.processing.inboxFolder();
+        if (!folder.ok) return [say(folder.error)];
+        if (runtime.ownership() === 'other') return [say('plaud-other-device')];
+        if (runtime.processing.store.corruption() !== null) return [say('plaud-process-journal-corrupt')];
+        if (!runtime.processing.enabled()) return [mp.inboxNeedsProcessing];
+        if (this.plugin.app.vault.getAbstractFileByPath(folder.value) === null) return [mp.inboxMissing.replace('{folder}', () => folder.value)];
+        return [
+            mp.inboxWatching.replace('{folder}', () => folder.value),
+            ...runtime.processing.inboxRefusals().map((r) => `${r.path.slice(r.path.lastIndexOf('/') + 1)}: ${say(r.code)}`),
+        ];
+    }
+
+    /** Asks first, then turns it on (see `PlaudRuntime.turnInboxOn`). */
+    private async turnInboxOn(): Promise<void> {
+        const runtime = this.plugin.plaudImport;
+        const mp = this.plugin.t.meetingPipeline;
+        const refuse = (code: string): void => { new Notice(formatGuidance(describeError(this.plugin.t, code)), 9000); };
+        if (!runtime) { refuse(Platform.isMobile ? 'plaud-desktop-only' : 'plaud-needs-reload'); return; }
+        const done = await runtime.turnInboxOn((folder, waiting) =>
+            confirmWithModal(this.plugin, mp.inboxConfirmTitle, mp.inboxConfirm.replace('{folder}', () => folder).replace('{count}', String(waiting))));
+        if (!done.ok) refuse(done.error);
+        else if (done.value === 'changed') new Notice(mp.inboxChanged, 9000);
     }
 
     private renderOwnership(el: HTMLElement): void {
