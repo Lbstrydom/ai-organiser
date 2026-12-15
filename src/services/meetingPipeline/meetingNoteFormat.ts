@@ -208,12 +208,29 @@ export function renderSectionsGlance(g: GlanceV2, writeId: string): string {
     return `${GLANCE_OPEN} write=${writeId} -->\n## At a glance\n\n${lead}${sections.join('\n')}${GLANCE_CLOSE}\n`;
 }
 
-/** Headings of the minutes markdown demoted to level 3 or below, and every checkbox made a plain bullet. */
+const TBC_ONLY = /^(?:[\s()–-]|TBC)+$/;
+
+/** A line of the minutes' header block without the fields nobody filled in (`**Chair:** TBC`); null when nothing is left of it. */
+function filledFields(line: string): string | null {
+    if (!/^\*\*[^*]+:\*\*/.test(line) || !/\bTBC\b/.test(line)) return line;
+    const kept = line.split(' | ').filter((f) => !TBC_ONLY.test(f.replace(/^\*\*[^*]+:\*\*/, '')));
+    return kept.length > 0 ? kept.join(' | ') : null;
+}
+
+/**
+ * Headings of the minutes markdown demoted to level 3 or below, and every checkbox made a plain bullet. The title the minutes open with
+ * (the name the file was imported under) and empty header fields go: the note has its own title.
+ */
 export function defuseMinutes(markdown: string): string {
     const out: string[] = [];
     let skip = false;
-    for (const raw of markdown.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '').split(/\r?\n/)) {
-        const h = /^(#{1,6})\s+(.*)$/.exec(raw);
+    let header = true;
+    for (const line of markdown.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '').split(/\r?\n/)) {
+        const h = /^(#{1,6})\s+(.*)$/.exec(line);
+        if (h && header && h[1].length === 1 && out.every((l) => l.trim() === '')) continue;
+        if (h) header = false;
+        const raw = header ? filledFields(line) : line;
+        if (raw === null) continue;
         if (h) {
             // The minutes' own action list is dropped: the Actions section above is the one the person works from.
             skip = /^(?:action items?|actions?|next actions?)\b/i.test(h[2].trim());

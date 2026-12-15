@@ -171,6 +171,21 @@ describe('meeting inbox: the pipeline', () => {
         expect([...r.files.keys()].filter((p) => p.endsWith('.md') && p.startsWith('0 Inbox/'))).toHaveLength(1);
     });
 
+    it('importing the same recording from Plaud is refused while its inbox note is there, and allowed once that note is gone', async () => {
+        const r = await processing({ meetingInboxEnabled: true });
+        r.files.set(REC, 'ID3one');
+        await r.look(2);
+        const [e] = Object.values(r.journal());
+        const claim = { plaudId: 'a'.repeat(32), kind: 'meeting' as const, kindSource: 'guessed' as const, notePath: '0 Inbox/2026-12-14 Same.md', audioPath: 'A/Same.mp3', audioSha256: e.audioSha256 };
+        const hooks = r.runtime.hooks()!;
+        expect(await hooks.onImporting(claim)).toEqual({ ok: false, error: 'plaud-in-meeting-inbox' });
+        expect(Object.keys(r.journal())).toEqual([e.plaudId]);
+        // Another recording is not affected.
+        expect(await hooks.onImporting({ ...claim, plaudId: 'b'.repeat(32), audioSha256: 'f'.repeat(64) })).toMatchObject({ ok: true });
+        r.files.delete(e.notePath);
+        expect(await hooks.onImporting(claim)).toMatchObject({ ok: true });
+    });
+
     it('the production writer and rename finish its note: title, name, record, and the recording still embedded', async () => {
         const r = await processing({ meetingInboxEnabled: true });
         r.files.set(REC, 'ID3one');

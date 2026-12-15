@@ -307,6 +307,7 @@ export const GUIDANCE_CODES = [
     'meeting-inbox-unreadable',
     'meeting-inbox-name',
     'meeting-inbox-waiting',
+    'plaud-in-meeting-inbox',
     'plaud-process-generate-failed',
     'plaud-process-generate-truncated',
     'plaud-process-note-changed',

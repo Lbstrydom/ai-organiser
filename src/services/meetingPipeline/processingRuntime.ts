@@ -260,7 +260,19 @@ export class ProcessingRuntime {
         };
     }
 
+    /** The same recording already has a meeting note made from the meeting inbox folder, and that note is still there. */
+    private async madeFromInbox(sha256: string): Promise<boolean> {
+        for (const e of this.entries()) {
+            if (!e.inbox || e.audioSha256 !== sha256) continue;
+            const note = await this.vault.readText(e.notePath);
+            // A note that cannot be read is not known to be gone: no second one is made beside it.
+            if (!note.ok || (note.value !== null && (e.stage === 'released' || isMeetingNote(note.value)?.meetingId === e.meetingId))) return true;
+        }
+        return false;
+    }
+
     private async onImporting(claim: ImportClaim): Promise<Result<{ meetingId: string }>> {
+        if (await this.madeFromInbox(claim.audioSha256)) return err('plaud-in-meeting-inbox');
         const j = this.store.get();
         const existing = j.entries[claim.plaudId];
         if (existing && existing.stage !== 'importing') return err('plaud-process-note-changed');

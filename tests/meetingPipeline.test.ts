@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { hasMeetingClaim, isMeetingNote } from '../src/services/meetingPipeline/meetingClaim';
 import { advance, decodeJournal, emptyJournal, reconcileImports, reconcileOnStart, resumeStage, type JournalEntry } from '../src/services/meetingPipeline/processingJournal';
 import { formatClock, linesToPrompt, parseClock, parseTranscriptFile, renderTranscriptFile } from '../src/services/meetingPipeline/transcriptFile';
-import { ACTIONS_HEADING, lintMeetingNote, renderNoteBody, type MeetingContent, type VoiceContent } from '../src/services/meetingPipeline/meetingNoteFormat';
+import { ACTIONS_HEADING, defuseMinutes, lintMeetingNote, renderNoteBody, type MeetingContent, type VoiceContent } from '../src/services/meetingPipeline/meetingNoteFormat';
 import { isUntouchedImport, planWrite, replaceOwnedBlocks } from '../src/services/meetingPipeline/meetingNoteWriter';
 import { admitAudio } from '../src/services/meetingPipeline/transcribeRecording';
 import { egressMismatch } from '../src/services/meetingPipeline/meetingEgress';
@@ -140,5 +140,14 @@ describe('audio admission and consent', () => {
         expect(egressMismatch(consent, 'transcription', { ...r, deployment: 'other' })).toBe('transcription');
         expect(egressMismatch(null, 'llm', r)).toBe('llm');
         expect(egressMismatch(consent, 'diarization', r)).toBe('diarization');
+    });
+});
+
+describe('the detailed minutes in a note', () => {
+    it('drop their own title and the header fields nobody filled in, and keep the rest as written', () => {
+        const md = ['# Test A first five minutes', '', '**Date:** 2026-12-15 | **Time:** TBC–TBC (TBC)', '**Location:** TBC', '**Chair:** TBC', '**Minute taker:** Ann', '', '**Attendees:** Ann, Ben (TBC)', '', '## Summary', '', '**Budget:** TBC', '', '# Not the title'].join('\n');
+        expect(defuseMinutes(md)).toBe(['**Date:** 2026-12-15', '**Minute taker:** Ann', '', '**Attendees:** Ann, Ben (TBC)', '', '### Summary', '', '**Budget:** TBC', '', '### Not the title'].join('\n'));
+        expect(defuseMinutes('**Location:** Room 331 (TBC)\n\n# Later heading')).toBe('**Location:** Room 331 (TBC)\n\n### Later heading');
+        expect(defuseMinutes('## The big thing\n\nText')).toBe('### The big thing\n\nText');
     });
 });
