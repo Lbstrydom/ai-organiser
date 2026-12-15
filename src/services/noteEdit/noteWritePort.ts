@@ -7,11 +7,12 @@
  * `applyNoteEdit` → here.
  *
  * Commit strategy (D1b):
- *  - If the target file is open in ANY visible markdown leaf (not just the active
- *    one — split-pane safe, R3-H2), apply the change as an undo-safe editor
+ *  - If the target file is open for EDITING in ANY visible markdown leaf (not just the
+ *    active one — split-pane safe, R3-H2), apply the change as an undo-safe editor
  *    transaction on THAT leaf's editor, computed as a MINIMAL targeted edit
  *    (common-prefix/suffix diff) so unchanged regions keep their folds + cursor (G1/D3).
- *  - Otherwise (user navigated away / closed the note), write via the transactional
+ *  - Otherwise (user navigated away / closed the note / has it in Reading view, whose
+ *    hidden editor Obsidian never saves), write via the transactional
  *    `vault.process` API (falling back to `vault.modify` on older Obsidian) so the
  *    result still lands in the captured file (R2-H1) — no abort just because the
  *    note isn't focused.
@@ -53,12 +54,15 @@ type VaultWithProcess = App['vault'] & {
 
 /**
  * Find an open editor for `file` in any visible markdown leaf (active or split).
- * Returns the first match, or null when the note is not open anywhere.
+ * Returns the first match, or null when the note is not open for editing anywhere.
+ *
+ * A leaf in Reading view is skipped: its hidden editor accepts the change, but Obsidian
+ * saves the rendered text, so the write would report success and never reach the file.
  */
 function findEditorForFile(app: App, file: TFile): Editor | null {
     for (const leaf of app.workspace.getLeavesOfType('markdown')) {
         const view = leaf.view;
-        if (view instanceof MarkdownView && view.file?.path === file.path) {
+        if (view instanceof MarkdownView && view.file?.path === file.path && view.getMode() !== 'preview') {
             return view.editor;
         }
     }
