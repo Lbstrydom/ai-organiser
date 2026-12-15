@@ -141,6 +141,17 @@ export class PlaudImportSettingsSection extends BaseSettingSection {
                 }));
 
         new Setting(el)
+            .setName(mp.correctionsName)
+            .setDesc(mp.correctionsDesc)
+            .addTextArea((text) => text
+                .setPlaceholder('Wrong -> right')
+                .setValue(s.meetingTranscriptCorrections.join('\n'))
+                .onChange(async (value) => {
+                    s.meetingTranscriptCorrections = value.split(/\r?\n/).map((l) => l.trim()).filter((l) => l !== '');
+                    await this.plugin.saveSettings();
+                }));
+
+        new Setting(el)
             .setName(mp.transcriptImportName)
             .setDesc(mp.transcriptImportDesc)
             .addToggle((toggle) => toggle

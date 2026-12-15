@@ -5349,6 +5349,8 @@ export const en: Translations = {
         nameSpeakersName: "Name the speakers",
         knownPeopleName: "People you meet",
         knownPeopleDesc: "Names of people who are often in your meetings, separated by commas. They help put names on the speakers and help the transcription spell them. A name the meeting notes give a speaker is added here; remove any you do not want kept.",
+        correctionsName: "Transcript corrections",
+        correctionsDesc: "Words the transcription often gets wrong, one per line, written as wrong -> right (for example Orenco -> Orinko). They are fixed in every new meeting note and when you regenerate one; the transcript file keeps what was heard. A line with only a word is a spelling hint for the transcription. Whole words only, so add other word forms on their own lines.",
         transcriptImportName: "Make meeting notes from transcripts",
         transcriptImportDesc: "Turn a transcript that Teams, Zoom or Meet exported (.vtt, Word or text) into a meeting note, one file at a time: right-click the file, or use the command. The speakers are named by the platform, so only the AI provider you approved for meeting notes is asked. Put the transcript anywhere in the vault first.",
         transcriptChooserPlaceholder: "Choose a transcript (.vtt, .docx or .txt)",
