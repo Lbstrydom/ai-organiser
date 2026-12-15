@@ -16,13 +16,13 @@ vi.mock('../src/utils/desktopRequire', async () => {
     };
 });
 
-import { exportMeetingToWord, leftOutText } from '../src/commands/meetingWordExport';
+import { documentSizes, exportMeetingToWord, leftOutText } from '../src/commands/meetingWordExport';
 import { registerMinutesCommands } from '../src/commands/minutesCommands';
 import { setActiveProtection } from '../src/core/protectedPaths';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
 import { en } from '../src/i18n/en';
 import type AIOrganiserPlugin from '../src/main';
-import { generateMeetingDocx, xmlSafe, type MeetingDocxLabels } from '../src/services/export/meetingDocxGenerator';
+import { columnWidths, generateMeetingDocx, xmlSafe, type MeetingDocxLabels } from '../src/services/export/meetingDocxGenerator';
 import { inlineRuns, parseMeetingDocument, plainText, MAX_NOTE_CHARS, type MeetingDocument } from '../src/services/meetingPipeline/meetingDocument';
 import { renderNoteBody, ACTIONS_GUIDANCE, type NoteContent } from '../src/services/meetingPipeline/meetingNoteFormat';
 
@@ -142,6 +142,50 @@ describe('what is in the file', () => {
         // eslint-disable-next-line no-control-regex -- looking for exactly these
         expect(xml).not.toMatch(/[\u0000-\u0008]/);
         expect(visible(xml)).toContain('and <tag> & "more"');
+    });
+});
+
+describe('how it looks', () => {
+    const sizes = (xml: string): Set<string> => new Set([...xml.matchAll(/<w:sz w:val="(\d+)"/g)].map((m) => m[1]));
+
+    it('the untouched slide size becomes a document size; a chosen size and a brand are kept', () => {
+        const floor = { table: 12 };
+        expect(documentSizes({ exportFontSize: DEFAULT_SETTINGS.exportFontSize, onBrandByDefault: false }, { fontSize: 14, minFont: floor })).toEqual({ fontSize: 11 });
+        expect(documentSizes({ exportFontSize: 16, onBrandByDefault: false }, { fontSize: 16, minFont: floor })).toEqual({ fontSize: 16 });
+        expect(documentSizes({ exportFontSize: 14, onBrandByDefault: true }, { fontSize: 14, minFont: floor })).toEqual({ fontSize: 14, tableMinFont: 12 });
+    });
+
+    it('tables are one point under the body, never under a brand minimum', async () => {
+        expect([...sizes(await xmlOf(note(CLASSIC)))]).toEqual(['20']);
+        const r = await generateMeetingDocx(read(note(CLASSIC)), { labels: LABELS, fontSize: 11, tableMinFont: 12 });
+        expect([...sizes(r.ok ? await unzip(r.value) : '')]).toEqual(['24']);
+    });
+
+    it('columns follow their text and always fill the page width', () => {
+        const row = (...cells: string[]) => cells.map((text) => [{ text }]);
+        const w = columnWidths([row('ID', 'Decision', 'Owner'), row('D1', 'Team members volunteer for the packages on a voluntary basis and say so', 'Louis')], 9638, 110);
+        expect(w.reduce((a, b) => a + b, 0)).toBe(9638);
+        expect(w[0]).toBeLessThan(900);
+        expect(w[1]).toBeGreaterThan(6000);
+        const many = columnWidths([Array.from({ length: 12 }, () => [{ text: 'Averyveryverylongword' }])], 9638, 110);
+        expect(many.reduce((a, b) => a + b, 0)).toBe(9638);
+        expect(Math.min(...many)).toBeGreaterThan(0);
+        expect(columnWidths([row('', '')], 100, 110).reduce((a, b) => a + b, 0)).toBe(100);
+    });
+
+    it('a day in the minutes reads like the other dates; what is not a real day stays as written', async () => {
+        const text = visible(await xmlOf(`${front('meeting')}# T\n\n## Detailed minutes\n\n**Date:** 2026-12-15\n\n**Chair:** Anna\n\n| What | Due |\n|---|---|\n| a | 2027-01-05 |\n| b | 2026-02-31 |\n| c | by 2027-01-05 |\n`));
+        expect(text).toContain('Date: <2026-12-15>');
+        expect(text).toContain('<2027-01-05>');
+        expect(text).toContain('\n2026-02-31');
+        expect(text).toContain('by 2027-01-05');
+    });
+
+    it('has page numbers', async () => {
+        const r = await generateMeetingDocx(read(note(CLASSIC)), { labels: LABELS });
+        const footer = r.ok ? await unzip(r.value, 'word/footer1.xml') : '';
+        expect(footer).toContain('PAGE');
+        expect(footer).toContain('NUMPAGES');
     });
 });
 

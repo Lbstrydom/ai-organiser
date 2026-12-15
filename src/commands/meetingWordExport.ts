@@ -5,9 +5,9 @@
 import { MarkdownView, Notice, Platform, type TFile } from 'obsidian';
 import { describeError, formatGuidance } from '../core/friendlyErrors';
 import { ok, type Result } from '../core/result';
-import { getExportOutputFullPath } from '../core/settings';
+import { DEFAULT_SETTINGS, getExportOutputFullPath, type AIOrganiserSettings } from '../core/settings';
 import type AIOrganiserPlugin from '../main';
-import { generateMeetingDocx, type MeetingDocxLabels } from '../services/export/meetingDocxGenerator';
+import { DOCUMENT_FONT_SIZE, generateMeetingDocx, type MeetingDocxLabels } from '../services/export/meetingDocxGenerator';
 import { isMeetingNote } from '../services/meetingPipeline/meetingClaim';
 import { parseMeetingDocument, type LeftOut } from '../services/meetingPipeline/meetingDocument';
 import { resolveNoteExportTheme } from '../ui/utils/noteExportTheme';
@@ -43,6 +43,15 @@ async function save(plugin: AIOrganiserPlugin, file: TFile, bytes: ArrayBuffer):
     return saveWordInVault(plugin.app, getExportOutputFullPath(plugin.settings), name, bytes);
 }
 
+/**
+ * The export settings are shared with slides: their untouched body size (14 pt) and their smallest table size are slide sizes, far too
+ * large on a page. A size the person chose is used as it is, and a brand keeps its own sizes.
+ */
+export function documentSizes(s: Pick<AIOrganiserSettings, 'exportFontSize' | 'onBrandByDefault'>, theme: { fontSize: number; minFont?: { table: number } }): { fontSize: number; tableMinFont?: number } {
+    if (s.onBrandByDefault) return { fontSize: theme.fontSize, ...(theme.minFont ? { tableMinFont: theme.minFont.table } : {}) };
+    return { fontSize: s.exportFontSize === DEFAULT_SETTINGS.exportFontSize ? DOCUMENT_FONT_SIZE : theme.fontSize };
+}
+
 let running = false;
 
 export async function exportMeetingToWord(plugin: AIOrganiserPlugin, file?: TFile): Promise<void> {
@@ -64,9 +73,7 @@ export async function exportMeetingToWord(plugin: AIOrganiserPlugin, file?: TFil
             action: t.wordAction, owner: t.wordOwner, due: t.wordDue, status: t.wordStatus, done: t.wordDone, open: t.wordOpen, unassigned: t.wordUnassigned, formatDate,
         };
         const bytes = await generateMeetingDocx(doc.value, {
-            labels, fontFace: theme.fontFace, fontSize: theme.fontSize,
-            // As in the note export: only a brand theme (it carries a minimum font) sets the heading colour.
-            ...(theme.minFont ? { headingColor: theme.primaryColor, tableMinFont: theme.minFont.table } : {}),
+            labels, fontFace: theme.fontFace, headingColor: theme.primaryColor, ...documentSizes(plugin.settings, theme),
         });
         if (!bytes.ok) { fail(bytes.error); return; }
         const saved = await save(plugin, target, bytes.value);
