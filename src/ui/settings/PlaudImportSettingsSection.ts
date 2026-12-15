@@ -9,6 +9,7 @@ import { PLAUD_MAX_DAYS, PLAUD_MIN_DAYS, normaliseImportAs } from '../../service
 import { importPlaudMeetings } from '../../commands/plaudImportCommands';
 import { PlaudAutoProcessConsentModal } from '../modals/PlaudAutoProcessConsentModal';
 import { PlaudSetupModal } from '../modals/PlaudSetupModal';
+import { MeetingPeopleList } from './meetingPeopleList';
 import { confirmWithModal } from '../modals/ConfirmationModal';
 import { AUTO_FETCH_INTERVAL_MINS, normaliseAutoFetchMins } from '../../core/intervalOptions';
 
@@ -16,6 +17,7 @@ import { AUTO_FETCH_INTERVAL_MINS, normaliseAutoFetchMins } from '../../core/int
 export class PlaudImportSettingsSection extends BaseSettingSection {
     private unsubscribe: (() => void) | null = null;
     private unsubscribeInbox: (() => void) | null = null;
+    private unsubscribeNames: (() => void) | null = null;
 
     constructor(plugin: AIOrganiserPlugin, containerEl: HTMLElement, settingTab: AIOrganiserSettingTab) {
         super(plugin, containerEl, settingTab);
@@ -142,6 +144,8 @@ export class PlaudImportSettingsSection extends BaseSettingSection {
                     await this.plugin.saveSettings();
                 }));
 
+        this.renderNames(el);
+
         new Setting(el)
             .setName(mp.knownPeopleName)
             .setDesc(mp.knownPeopleDesc)
@@ -260,6 +264,34 @@ export class PlaudImportSettingsSection extends BaseSettingSection {
             .addButton((b) => b.setButtonText(t.openPicker).setCta().onClick(() => { void importPlaudMeetings(this.plugin); }));
 
         this.renderOwnership(el);
+    }
+
+    /** "Ask who was there": the switch, what still waits, and the people that were named. */
+    private renderNames(el: HTMLElement): void {
+        const s = this.plugin.settings;
+        const t = this.plugin.t.meetingNames;
+        const runtime = this.plugin.plaudImport;
+        new Setting(el)
+            .setName(t.settingName)
+            .setDesc(t.settingDesc)
+            .addToggle((toggle) => toggle
+                .setValue(s.meetingNamesFirst)
+                .onChange(async (value) => {
+                    s.meetingNamesFirst = value;
+                    await this.plugin.saveSettings();
+                    draw();
+                }));
+        const box = el.createDiv();
+        let people: MeetingPeopleList | null = null;
+        const draw = (): void => {
+            const names = runtime?.names;
+            if (!names?.wanted()) { people = null; box.empty(); return; }
+            people ??= new MeetingPeopleList(this.plugin, names, box);
+            people.draw();
+        };
+        this.unsubscribeNames?.();
+        this.unsubscribeNames = runtime?.subscribe(() => { if (box.isConnected) draw(); else { this.unsubscribeNames?.(); this.unsubscribeNames = null; } }) ?? null;
+        draw();
     }
 
     /** The meeting inbox: its folder, its switch (asks before it turns on), and what is happening there. */

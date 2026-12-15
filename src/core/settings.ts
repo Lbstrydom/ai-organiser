@@ -525,6 +525,11 @@ export interface AIOrganiserSettings {
      */
     meetingNameSpeakers: boolean;
     /**
+     * Meeting pipeline: a transcribed meeting waits until the person says who was there (`people/meetingNamesService.ts`). Default off.
+     * Meetings that already wait keep waiting when it is turned off.
+     */
+    meetingNamesFirst: boolean;
+    /**
      * Plaud meeting pipeline: use Plaud's own transcript when it has one, and transcribe the audio only when it has none. Default off. The
      * text goes to the already-consented LLM; no speech provider is asked.
      */
@@ -1249,6 +1254,7 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     plaudAutoProcessConsent: null,
     meetingMyNames: [],
     meetingNameSpeakers: true,
+    meetingNamesFirst: false,
     meetingKnownPeople: [],
     meetingTranscriptCorrections: [],
     meetingTranscriptImport: false,
@@ -1777,6 +1783,7 @@ export function migrateOldSettings(oldSettings: Record<string, unknown> | null):
         if (!isMeetingConsent(o.plaudAutoProcessConsent)) o.plaudAutoProcessConsent = null;
         if (!Array.isArray(o.meetingMyNames) || !o.meetingMyNames.every((n) => typeof n === 'string')) o.meetingMyNames = [];
         if (typeof o.meetingNameSpeakers !== 'boolean') o.meetingNameSpeakers = true;
+        if (typeof o.meetingNamesFirst !== 'boolean') o.meetingNamesFirst = false;
         if (!Array.isArray(o.meetingKnownPeople) || !o.meetingKnownPeople.every((n) => typeof n === 'string')) o.meetingKnownPeople = [];
         if (!Array.isArray(o.meetingTranscriptCorrections) || !o.meetingTranscriptCorrections.every((n) => typeof n === 'string')) o.meetingTranscriptCorrections = [];
         if (typeof o.meetingTranscriptImport !== 'boolean') o.meetingTranscriptImport = false;

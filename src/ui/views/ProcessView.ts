@@ -5,7 +5,9 @@ import { isFeatureEnabled } from '../../services/featureService';
 import { getCaptureController } from '../../commands/captureInboxCommands';
 import { handbackActive } from '../../services/aiWorkspaces/handbackService';
 import { isInsideOrEqual, normalisePath } from '../../core/protectedPaths';
-import { capRows, captureItems, handbackItems, heldItems, newHandbackItems, projectProcess, PROCESS_GROUPS, type ProcessAction, type ProcessAdapter, type ProcessItem } from '../../services/process/processProjection';
+import { capRows, captureItems, handbackItems, heldItems, namesItems, newHandbackItems, projectProcess, PROCESS_GROUPS, type ProcessAction, type ProcessAdapter, type ProcessItem } from '../../services/process/processProjection';
+import { meetingNamesActive } from '../../services/plaudImport/plaudGate';
+import { openMeetingNames } from '../modals/MeetingNamesModal';
 import { ok } from '../../core/result';
 import { openHandbackReview } from '../../commands/aiWorkspaceCommands';
 import { PROCESS_VIEW_TYPE } from './processRefresh';
@@ -39,6 +41,8 @@ export class ProcessView extends ItemView {
         this.contentEl.addClass('ai-organiser-process');
         const ctl = isFeatureEnabled(this.plugin.settings, 'capture-inbox') ? getCaptureController(this.plugin) : null;
         this.unsubscribe = ctl ? ctl.store.subscribe(() => this.schedule()) : null;
+        const stopNames = this.plugin.plaudImport?.subscribe(() => this.schedule());
+        if (stopNames) this.register(stopNames);
         this.registerEvent(this.app.workspace.on('active-leaf-change', (leaf) => { if (leaf === this.leaf) this.schedule(); }));
         // A hand-back note arriving or changing in the inbox shows up without pressing Refresh.
         this.registerEvent(this.app.metadataCache.on('changed', () => this.schedule()));
@@ -68,6 +72,8 @@ export class ProcessView extends ItemView {
     private adapters(): ProcessAdapter[] {
         const s = this.plugin.settings;
         const out: ProcessAdapter[] = [];
+        const names = this.plugin.plaudImport?.names;
+        if (names && (meetingNamesActive(s) || names.isStarted())) out.push({ group: 'names', read: () => ok(namesItems(names.list(), this.plugin.t.meetingNames.states)) });
         const ctl = isFeatureEnabled(s, 'capture-inbox') ? getCaptureController(this.plugin) : null;
         if (ctl) out.push({ group: 'captures', read: () => ok(captureItems(ctl.store.get(), Date.now(), ctl.stabilityMs())) });
         if (handbackActive(this.plugin)) out.push({ group: 'handbacks', read: () => ok([...handbackItems(s.aiHandbacks, (p) => this.app.vault.getAbstractFileByPath(p) instanceof TFile), ...newHandbackItems(this.inboxHandbacks(), s.aiHandbacks)]) });
@@ -158,6 +164,7 @@ export class ProcessView extends ItemView {
     private async go(item: ProcessItem, action: ProcessAction): Promise<void> {
         const route = item.route;
         try {
+            if (route.type === 'names') { openMeetingNames(this.plugin, route.meetingId); return; }
             if (route.type === 'command') { (this.app as App & { commands: { executeCommandById: (id: string) => void } }).commands.executeCommandById(`ai-organiser:${route.id}`); return; }
             const file = this.app.vault.getAbstractFileByPath(route.path);
             if (!(file instanceof TFile)) { new Notice(this.plugin.t.process.noteMissing, 6000); return; }

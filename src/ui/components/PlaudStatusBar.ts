@@ -4,6 +4,7 @@
  */
 import { Platform, debounce } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
+import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { plural } from '../../utils/plural';
 import { plaudImportActive } from '../../services/plaudImport/plaudGate';
 import { meetingIdentityOf } from '../../services/meetingPipeline/meetingClaim';
@@ -11,10 +12,11 @@ import { meetingIdentityOf } from '../../services/meetingPipeline/meetingClaim';
 export class PlaudStatusBar {
     private el: HTMLElement | null = null;
     private review: HTMLElement | null = null;
+    private names: HTMLElement | null = null;
     private readonly refreshReview = debounce(() => this.updateReview(), 1500, true);
     private unsubscribe: (() => void) | null = null;
 
-    constructor(private readonly plugin: AIOrganiserPlugin, private readonly open: () => void, private readonly openReview: () => void = () => undefined, private readonly openSetup: () => void = () => undefined) {}
+    constructor(private readonly plugin: AIOrganiserPlugin, private readonly open: () => void, private readonly openReview: () => void = () => undefined, private readonly openSetup: () => void = () => undefined, private readonly openNames: () => void = () => undefined) {}
 
     mount(): void {
         const runtime = this.plugin.plaudImport;
@@ -30,7 +32,7 @@ export class PlaudStatusBar {
         el.addEventListener('click', activate);
         el.addEventListener('keydown', (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activate(); } });
         this.el = el;
-        this.unsubscribe = runtime.subscribe(() => { this.update(); this.refreshReview(); });
+        this.unsubscribe = runtime.subscribe(() => { this.update(); this.updateNames(); this.refreshReview(); });
         this.update();
         // The unreviewed-actions badge reads only the metadata cache (no note is opened); it follows cache changes, debounced.
         const rv = this.plugin.addStatusBarItem();
@@ -43,6 +45,31 @@ export class PlaudStatusBar {
         this.review = rv;
         this.plugin.registerEvent(this.plugin.app.metadataCache.on('resolved', () => this.refreshReview()));
         this.updateReview();
+        this.updateNames();
+    }
+
+    /** "N meetings waiting for names". The item is made when there is something to say, so nothing changes for someone who never uses it. */
+    private updateNames(): void {
+        const service = this.plugin.plaudImport?.names;
+        if (!service || (!this.names && !service.isStarted())) return;
+        const { waiting, toCheck } = service.counts();
+        if (waiting + toCheck === 0 || !plaudImportActive(this.plugin.settings)) { this.names?.hide(); return; }
+        const t = this.plugin.t;
+        if (!this.names) {
+            const el = this.plugin.addStatusBarItem();
+            el.addClass('ai-organiser-plaud-status-item');
+            el.setAttribute('role', 'button');
+            el.setAttribute('tabindex', '0');
+            el.addEventListener('click', this.openNames);
+            el.addEventListener('keydown', (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this.openNames(); } });
+            this.names = el;
+        }
+        const text = waiting > 0 ? plural(t.meetingPipeline.namesWaiting, waiting) : plural(t.meetingNames.statusToCheck, toCheck);
+        const h = service.health();
+        const trouble = h.unreadable + h.missing.length > 0 ? ` ${formatGuidance(describeError(t, 'meeting-people-unreadable'))}` : '';
+        this.names.setText(text);
+        this.names.setAttribute('aria-label', `${text}. ${t.meetingNames.statusTip}.${trouble}`);
+        this.names.show();
     }
 
     /** Meetings whose note still says `aio-actions: pending`: the count, and after 48 hours the age of the oldest. */
@@ -99,5 +126,7 @@ export class PlaudStatusBar {
         this.el = null;
         this.review?.remove();
         this.review = null;
+        this.names?.remove();
+        this.names = null;
     }
 }

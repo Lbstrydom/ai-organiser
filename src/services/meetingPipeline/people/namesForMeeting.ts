@@ -15,6 +15,8 @@ export interface AppliedNames {
     answers: string[];
     /** One entry per speaker of the transcript; an unnamed one has its label as its name */
     labels: { label: string; name: string }[];
+    /** The speakers the answers were given for */
+    speakersSha256: string;
 }
 export interface NamedLines extends AppliedNames { lines: TranscriptLine[]; present: string[] }
 
@@ -37,6 +39,7 @@ export function applyAnswer(c: CombinedPeople, answer: Answer, ids: string[], li
     return {
         lines: applySpeakerNames(lines, given),
         answers: [...ids],
+        speakersSha256: answer.speakersSha256 ?? '',
         labels: distinctSpeakers(lines).map((label) => ({ label, name: used.get(label) ?? label })),
         present: presentNow(c, answer).map((id) => c.people.get(id)?.name ?? '').filter((n) => n !== ''),
     };

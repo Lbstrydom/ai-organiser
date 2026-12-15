@@ -12,6 +12,7 @@ import { getTranslations } from '../../src/i18n';
 import type { JournalEntry, ProcessingJournal } from '../../src/services/meetingPipeline/processingJournal';
 import { renderTranscriptFile, type TranscriptLine } from '../../src/services/meetingPipeline/transcriptFile';
 import { sha256Hex } from '../../src/services/attachmentDuplicateService';
+import type { PlaudRuntime } from '../../src/services/plaudImport/plaudRuntime';
 import { createTFile, TFolder, type TFile } from '../mocks/obsidian';
 
 export const WHO = { provider: 'p', host: 'h', deployment: 'd' };
@@ -185,7 +186,7 @@ export function computer(name: string, over: Partial<AIOrganiserSettings> = {}, 
             fileManager: {
                 renameFile: async (f: TFile, to: string) => { const t = files.get(f.path)!; files.delete(f.path); files.set(to, t); tick(to); writes.push(to); },
             },
-            metadataCache: { resolvedLinks: {}, on, offref: vault.offref, getCache: cacheOf, getFileCache: (f: TFile) => cacheOf(f.path) },
+            metadataCache: { resolvedLinks: {}, on, offref: vault.offref, getFirstLinkpathDest: (l: string) => { const p = [...files.keys()].find((f) => f === l || f.endsWith(`/${l}`)); return p ? fileAt(p) : null; }, getCache: cacheOf, getFileCache: (f: TFile) => cacheOf(f.path) },
             loadLocalStorage: (k: string) => { if (storage.broken) throw new Error('no storage'); const v = local.get(k); return v === undefined ? null : structuredClone(v); },
             saveLocalStorage: (k: string, v: unknown) => { if (storage.broken) throw new Error('no storage'); local.set(k, structuredClone(v)); },
         },
@@ -234,4 +235,47 @@ export function freeze(at = T0): void {
     vi.spyOn(Date, 'now').mockReturnValue(at);
     vi.spyOn(crypto, 'randomUUID').mockImplementation(() => `${String(++uuid).padStart(8, '0')}-2222-4222-8222-222222222222`);
     vi.spyOn(Math, 'random').mockImplementation(() => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; });
+}
+
+/** `window` for the runtimes in a Node test: the real timers, and focus events a test can send. */
+export function stubWindow(): { focus(): void } {
+    const fns = new Set<() => void>();
+    vi.stubGlobal('window', {
+        setTimeout: (fn: () => void, ms?: number) => setTimeout(fn, ms), clearTimeout: (id: never) => clearTimeout(id), setInterval: (fn: () => void, ms?: number) => setInterval(fn, ms), clearInterval: (id: never) => clearInterval(id),
+        addEventListener: (_e: string, fn: () => void) => { fns.add(fn); }, removeEventListener: (_e: string, fn: () => void) => { fns.delete(fn); },
+    });
+    return { focus: () => { for (const f of [...fns]) f(); } };
+}
+
+export const isPeople = (p: string): boolean => /aio-people-[0-9a-f]{12}/.test(p);
+export const peopleOf = (c: Computer): string[] => [...c.files.keys()].filter(isPeople).sort();
+/** This computer imports */
+export function owner(c: Computer): Computer { c.settings.plaudImportDeviceId = c.local.get('ai-organiser-device') as string; return c; }
+
+/** Everything that runs by itself has come to rest. */
+export async function rest(...runtimes: PlaudRuntime[]): Promise<void> {
+    for (let i = 0; i < 12; i++) {
+        for (const r of runtimes) { await r.processing.whenIdle(); await r.names.sync(); }
+        await new Promise((r) => setTimeout(r, 0));
+    }
+}
+export async function launch(c: Computer): Promise<PlaudRuntime> {
+    const { PlaudRuntime: Runtime } = await import('../../src/services/plaudImport/plaudRuntime');
+    const r = new Runtime(c.plugin);
+    r.start();
+    for (let i = 0; i < 30; i++) await new Promise((res) => setTimeout(res, 0));
+    await rest(r);
+    return r;
+}
+/** Copy what changed, as a sync service does, and tell the other computer about it. `which` picks the files. */
+export async function copy(from: Computer, to: Computer, reader: PlaudRuntime | null, which: (p: string) => boolean = isPeople): Promise<void> {
+    for (const p of [...from.files.keys()].filter(which)) {
+        if (to.files.get(p) === from.files.get(p)) continue;
+        const had = to.files.has(p);
+        to.files.set(p, from.files.get(p)!);
+        to.tick(p);
+        to.fire(had ? 'modify' : 'create', p);
+        to.fire('changed' as never, p);
+    }
+    if (reader) { await reader.names.refresh(); await rest(reader); }
 }

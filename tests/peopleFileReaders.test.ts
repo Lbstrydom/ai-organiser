@@ -42,6 +42,7 @@ const READERS: Record<string, Reader> = {
     'src/services/chat/conversationPersistenceService.ts': { count: 2, why: ROOT },
     'src/services/embedScanService.ts': { count: 2, guarded: true },
     'src/services/meetingPipeline/meetingActionsService.ts': { count: 1, why: BY_PROPERTY },
+    'src/services/meetingPipeline/people/meetingNamesService.ts': { count: 1, why: 'it takes only transcript files and notes with a meeting id; a people file has neither marker' },
     'src/services/meetingPipeline/people/meetingPeopleStore.ts': { count: 1, guarded: true },
     'src/services/meetingPipeline/processingRuntime.ts': { count: 1, why: 'the meeting inbox takes recordings and transcript files; a people file is neither (it has no transcript marker and no timed lines)' },
     'src/services/migrationService.ts': { count: 2, guarded: true },

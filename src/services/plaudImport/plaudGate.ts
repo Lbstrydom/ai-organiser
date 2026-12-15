@@ -1,6 +1,7 @@
 /**
- * The Plaud importer's gate and the checks the settings and the service share. Pure: no Obsidian runtime, no Node.
+ * The Plaud importer's gate and the checks the settings and the service share. Pure apart from the platform flag: no Node.
  */
+import { Platform } from 'obsidian';
 import { Result, ok, err } from '../../core/result';
 import { isInsideOrEqual, normalisePath } from '../../core/protectedPaths';
 import { getOutputSubfolderPath, getTranscriptFullPath, resolvePluginPath, type AIOrganiserSettings } from '../../core/settings';
@@ -13,6 +14,11 @@ type FlagSettings = Pick<AIOrganiserSettings, 'featureFlags'>;
 /** The feature is on. Synced settings only, so every device gives the same answer. */
 export function plaudImportActive(settings: FlagSettings): boolean {
     return isFeatureEnabled(settings, 'plaud-import');
+}
+
+/** "Ask who was there" is on here: the feature, a desktop computer and its own setting (which may differ per computer). */
+export function meetingNamesActive(settings: FlagSettings & Pick<AIOrganiserSettings, 'meetingNamesFirst'>): boolean {
+    return !Platform.isMobile && plaudImportActive(settings) && settings.meetingNamesFirst;
 }
 
 /**

@@ -5,6 +5,7 @@ import {
 	planOutput,
 	buildAgentIndex,
 	checkAgentIndex,
+	dropPeopleFromAgentIndex,
 	recoverPublication,
 	scopeConfigFromSettings,
 } from '../src/services/agentIndex/agentIndexService';
@@ -237,5 +238,33 @@ describe('checkAgentIndex: unreadable is not removed', () => {
 describe('scope config', () => {
 	it('scopeConfigFromSettings mirrors the settings', () => {
 		expect(scopeConfigFromSettings({ ...DEFAULT_SETTINGS, agentIndexIncludeHeadings: true } as never).includeHeadings).toBe(true);
+	});
+});
+
+describe('people files in an index an older version made', () => {
+	const OUT = '.ai-organiser/agent-index.jsonl';
+	const PEOPLE = 'AI-Organiser/aio-people-0123456789ab.md';
+
+	it('makes it again without them, once', async () => {
+		const { plugin, a } = makePlugin({ 'Public/a.md': '# A', [PEOPLE]: 'encoded' });
+		await buildAgentIndex(plugin);
+		const made = a.files.get(OUT)!;
+		expect(made).not.toContain('aio-people');
+		// What the older version would have left: the same signed file with one more line
+		a.files.set(OUT, `${made}${JSON.stringify({ path: PEOPLE })}\n`);
+		await dropPeopleFromAgentIndex(plugin);
+		expect(a.files.get(OUT)).not.toContain('aio-people');
+		const ops = a.ops.length;
+		await dropPeopleFromAgentIndex(plugin);
+		expect(a.ops).toHaveLength(ops);
+	});
+
+	it('writes nothing without an index, and leaves a file it did not sign', async () => {
+		const none = makePlugin({ [PEOPLE]: 'encoded' });
+		await dropPeopleFromAgentIndex(none.plugin);
+		expect(none.a.ops).toEqual([]);
+		const other = makePlugin({}, {}, { [OUT]: `mine ${PEOPLE}\n` });
+		await dropPeopleFromAgentIndex(other.plugin);
+		expect([other.a.files.get(OUT), other.a.ops]).toEqual([`mine ${PEOPLE}\n`, []]);
 	});
 });

@@ -309,6 +309,7 @@ describe('Command Picker — five-section layout', () => {
                 'ai-organiser:make-google-task',
                 'ai-organiser:manage-index',
                 'ai-organiser:move-ai-status-marks',
+                'ai-organiser:name-meeting-speakers',
                 'ai-organiser:narrate-note',
                 'ai-organiser:new-sketch',
                 'ai-organiser:newsletter-audio',

@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { capRows, handbackItems, heldItems, projectProcess, MAX_ROWS_PER_GROUP, type ProcessAdapter, type ProcessItem } from '../src/services/process/processProjection';
+import { getTranslations } from '../src/i18n';
+import type { NamesRow } from '../src/services/meetingPipeline/people/meetingNamesService';
+import { capRows, handbackItems, heldItems, namesItems, projectProcess, MAX_ROWS_PER_GROUP, PROCESS_GROUPS, type ProcessAdapter, type ProcessItem } from '../src/services/process/processProjection';
 import { processViewActive } from '../src/services/process/processGate';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
 import { REGISTER_BY_FEATURE, registerCommands } from '../src/commands';
@@ -51,6 +53,24 @@ describe('Process projection', () => {
     const { shown, more } = capRows(many);
     expect(shown).toHaveLength(MAX_ROWS_PER_GROUP);
     expect(more).toBe(7);
+  });
+});
+
+describe('meetings that wait for names', () => {
+  const states = getTranslations('en').meetingNames.states;
+  const row = (state: NamesRow['state']): NamesRow => ({ meetingId: 'm', state, title: 'Weekly', recorded: '2026-12-01', notePath: 'a.md', here: true, basis: { answerIds: [], speakersSha256: '' } } as unknown as NamesRow);
+
+  it('come first, say why they are there and open the naming window', () => {
+    expect(PROCESS_GROUPS[0]).toBe('names');
+    expect(namesItems([row('waiting')], states)[0]).toEqual({ sourceId: 'm', group: 'names', title: 'Weekly', detail: '2026-12-01 · Waiting for names', actions: ['review'], route: { type: 'names', meetingId: 'm' } });
+    expect(namesItems([row('no-transcript')], states)[0].actions).toEqual([]);
+  });
+
+  it('the view exists while the setting is on, on a desktop only with the importer on', () => {
+    const on = { ...DEFAULT_SETTINGS, featureFlags: { 'plaud-import': true }, meetingNamesFirst: true };
+    expect(processViewActive(on)).toBe(true);
+    expect(processViewActive({ ...on, meetingNamesFirst: false })).toBe(false);
+    expect(processViewActive({ ...on, featureFlags: {} })).toBe(false);
   });
 });
 

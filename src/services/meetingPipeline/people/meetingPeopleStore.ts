@@ -435,7 +435,7 @@ export const PEOPLE_SUBFOLDER = 'People';
 
 export function createMeetingPeopleStore(plugin: AIOrganiserPlugin, hostname: () => string = () => getOs()?.hostname() ?? ''): MeetingPeopleStore {
     const { app } = plugin;
-    const sha256 = (text: string): Promise<string> => sha256Hex(new TextEncoder().encode(text).buffer as ArrayBuffer);
+    const sha256 = (text: string): Promise<string> => sha256Hex(new TextEncoder().encode(text).buffer);
     return new MeetingPeopleStore({
         ...peopleVaultPorts(app, plugin.settings),
         folder: () => normalisePath(`${getConfigFolderFullPath(plugin.settings)}/${PEOPLE_SUBFOLDER}`),

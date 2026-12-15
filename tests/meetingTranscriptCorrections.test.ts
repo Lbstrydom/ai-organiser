@@ -75,7 +75,7 @@ describe('transcript corrections: applying them', () => {
 describe('transcript corrections: the step before generation', () => {
     type Naming = { nameSpeakers(lines: TranscriptLine[], signal: AbortSignal): Promise<TranscriptLine[]> };
     const run = (settings: object, lines: TranscriptLine[]) => {
-        const fake = { plugin: { settings }, checkEgress: () => Promise.resolve({ ok: false, error: 'no-consent' }), rememberPeople: () => Promise.resolve() };
+        const fake = { deps: {}, plugin: { settings }, checkEgress: () => Promise.resolve({ ok: false, error: 'no-consent' }), rememberPeople: () => Promise.resolve() };
         return (ProcessingRuntime.prototype as unknown as Naming).nameSpeakers.call(fake, lines, new AbortController().signal);
     };
     const lines: TranscriptLine[] = [{ at: 0, speaker: 'Speaker 1', text: 'Orenco is late' }, { at: 4, speaker: 'Speaker 2', text: 'yes' }];

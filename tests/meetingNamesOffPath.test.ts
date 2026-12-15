@@ -16,6 +16,7 @@ vi.mock('../src/services/meetingPipeline/meetingEgress', async (orig) => {
 });
 
 import { ok } from '../src/core/result';
+import { MeetingNamesService } from '../src/services/meetingPipeline/people/meetingNamesService';
 import { ProcessingRuntime, phraseNames } from '../src/services/meetingPipeline/processingRuntime';
 import type { TranscriptLine } from '../src/services/meetingPipeline/transcriptFile';
 import { TWO_SPEAKERS, computer, freeze, model, resetModel, seedMeeting, type Computer } from './helpers/meetingNamesWorld';
@@ -25,16 +26,24 @@ const TEAMS: TranscriptLine[] = [{ at: 0, speaker: 'Maria Lind', text: 'We start
 const NO_LABELS: TranscriptLine[] = [{ at: 0, text: 'We start with the budget.' }, { at: 8, text: 'I send the figures.' }];
 const ALONE: TranscriptLine[] = [{ at: 0, speaker: 'Speaker 1', text: 'A short memo to myself.' }, { at: 30, speaker: 'Speaker 1', text: 'Call the garage.' }];
 
-export async function runOffPath(c: Computer): Promise<unknown> {
+export async function runOffPath(c: Computer, withNames = false): Promise<unknown> {
     model.suggest = async () => ok([{ label: 'Speaker 2', name: 'Anna', basis: 'addressed', quote: 'Thank you Anna', atMs: 90_000 }]);
     await seedMeeting(c, 1, TWO_SPEAKERS);
     await seedMeeting(c, 2, TEAMS);
     await seedMeeting(c, 3, NO_LABELS);
     await seedMeeting(c, 4, ALONE, { kind: 'voice', kindSource: 'guessed' });
-    const runtime = new ProcessingRuntime(c.plugin, {
+    const names = withNames ? new MeetingNamesService(c.plugin, {
+        journalReady: () => runtime.isStarted(), entries: () => runtime.entries(), owns: () => true, processingOn: () => true, release: (id) => runtime.release(id), dropHeld: (id) => runtime.dropHeld(id),
+        regenerate: (p) => runtime.regenerate(p), readText: (p) => runtime.readText(p), allowed: (p, t) => runtime.readAllowed(p, t), egressAllowed: () => runtime.llmAllowed(), recordedOf: (e) => runtime.recordedOf(e),
+        importFolder: () => '0 Inbox', emit: () => undefined, tellWaiting: () => { throw new Error('nothing waits'); },
+    }) : null;
+    const runtime: ProcessingRuntime = new ProcessingRuntime(c.plugin, {
+        ...(names ? { names: () => names } : {}),
         plaudLedger: () => ({ v: 1, entries: {}, pending: {} }) as never, sidecarFolder: () => 'AI-Organiser/Transcripts/Plaud', importFolder: () => '0 Inbox', ownsImport: () => true, emit: () => undefined,
     });
     await runtime.start();
+    await names?.start();
+    expect(names?.isStarted() ?? false).toBe(false);
     for (let i = 0; i < 50; i++) { await runtime.whenIdle(); await new Promise((r) => setTimeout(r, 0)); }
     const first = Object.values(c.journal()).find((e) => e.plaudId === 'rec1')!;
     const again = await runtime.regenerate(first.notePath);
@@ -46,8 +55,8 @@ beforeEach(() => { resetModel(); freeze(); vi.useFakeTimers({ now: Date.parse('2
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
 describe('names before the summary: off', () => {
-    it('gives the same requests, notes, hints and journal, byte for byte, as before the feature', async () => {
-        const got = await runOffPath(computer('alpha', { meetingKnownPeople: ['Maria Lind'] }));
+    it.each([false, true])('gives the same requests, notes, hints and journal, byte for byte, as before the feature (names service there: %s)', async (there) => {
+        const got = await runOffPath(computer('alpha', { meetingKnownPeople: ['Maria Lind'] }), there);
         if (process.env.CAPTURE_GOLDEN && !existsSync(FIXTURE)) writeFileSync(FIXTURE, `${JSON.stringify(got, null, 1)}\n`);
         const golden = JSON.parse(readFileSync(FIXTURE, 'utf8')) as { calls: { prompts: string[] }; files: Array<[string, string]> };
         expect(golden.calls.prompts).toHaveLength(5);

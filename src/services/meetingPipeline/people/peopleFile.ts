@@ -153,7 +153,7 @@ const readMerged = (v: unknown): MergedRecord | null => (isRecord(v) && isN(v.n)
 const KINDS: readonly unknown[] = ['named', 'labels', 'suggested', 'planned'];
 function readLabel(v: unknown): AnswerLabel | null {
     if (!isRecord(v) || !isName(v.label) || !isName(v.name) || (v.personId !== undefined && !isId(v.personId))) return null;
-    return { label: v.label, name: v.name, ...(v.personId === undefined ? {} : { personId: v.personId as string }) };
+    return { label: v.label, name: v.name, ...(v.personId === undefined ? {} : { personId: v.personId }) };
 }
 function readAnswer(v: unknown): Answer | null {
     if (!isRecord(v) || !isId(v.id) || !isN(v.n) || !KINDS.includes(v.kind) || !isDay(v.recorded)) return null;
@@ -162,7 +162,7 @@ function readAnswer(v: unknown): Answer | null {
     const labels = v.labels.map(readLabel);
     if (labels.includes(null)) return null;
     return {
-        id: v.id, n: v.n, replaces: [...v.replaces], kind: v.kind as AnswerKind, recorded: v.recorded, ...(v.speakersSha256 === undefined ? {} : { speakersSha256: v.speakersSha256 as string }),
+        id: v.id, n: v.n, replaces: [...v.replaces], kind: v.kind as AnswerKind, recorded: v.recorded, ...(v.speakersSha256 === undefined ? {} : { speakersSha256: v.speakersSha256 }),
         present: [...v.present], labels: labels as AnswerLabel[],
     };
 }

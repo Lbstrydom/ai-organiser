@@ -2,6 +2,7 @@ import { PlaudStatusBar } from './ui/components/PlaudStatusBar';
 import { createLivePackRuntime, type LivePackRuntime } from './services/aiWorkspaces/livePackRuntime';
 import { createClaudeImportRuntime, type ClaudeImportRuntime } from './services/claudeImport/importRuntime';
 import { meetingFieldsPostProcessor } from './ui/meetingFieldsPostProcessor';
+import { dropPeopleFromAgentIndex } from './services/agentIndex/agentIndexService';
 import { createPlaudRuntime, type PlaudRuntime } from './services/plaudImport/plaudRuntime';
 import { addIcon, App, debounce, loadPdfJs, MarkdownView, Notice, Platform, Plugin, TFile, TFolder, type EventRef } from 'obsidian';
 import { FeatureActivationModal } from './ui/modals/FeatureActivationModal';
@@ -1297,6 +1298,10 @@ export default class AIOrganiserPlugin extends Plugin {
         this.plaudImport = createPlaudRuntime(this);
         this.registerMarkdownPostProcessor(meetingFieldsPostProcessor);
         this.app.workspace.onLayoutReady(() => this.plaudImport?.start());
+        // People files that an older version put in the agent index leave it, whatever is switched on now.
+        // Once the note index of Obsidian is complete, because the index is made from it.
+        let peopleChecked = false;
+        this.registerEvent(this.app.metadataCache.on('resolved', () => { if (!peopleChecked) { peopleChecked = true; void dropPeopleFromAgentIndex(this); } }));
         this.setUpPlaudCheck();
         this.settingTab = new AIOrganiserSettingTab(this.app, this);
         this.addSettingTab(this.settingTab);
@@ -1560,7 +1565,9 @@ export default class AIOrganiserPlugin extends Plugin {
         const runtime = this.plaudImport;
         // Desktop only, and only while the feature is on: no status item, listener or ribbon icon for someone who never turned it on.
         if (!runtime || Platform.isMobile || !isFeatureEnabled(this.settings, 'plaud-import')) return;
-        const bar = new PlaudStatusBar(this, () => { void import('./commands/plaudImportCommands').then((m) => m.importPlaudMeetings(this)); }, () => { void import('./commands/plaudImportCommands').then((m) => { m.reviewMeetingActions(this); }); }, () => { void import('./ui/modals/PlaudSetupModal').then((m) => { new m.PlaudSetupModal(this.app, this).open(); }); });
+        const openNames = (): void => { void import('./ui/modals/MeetingNamesModal').then((m) => m.openMeetingNames(this)); };
+        runtime.openNames = openNames;
+        const bar = new PlaudStatusBar(this, () => { void import('./commands/plaudImportCommands').then((m) => m.importPlaudMeetings(this)); }, () => { void import('./commands/plaudImportCommands').then((m) => { m.reviewMeetingActions(this); }); }, () => { void import('./ui/modals/PlaudSetupModal').then((m) => { new m.PlaudSetupModal(this.app, this).open(); }); }, openNames);
         this.register(() => bar.dispose());
         this.app.workspace.onLayoutReady(() => bar.mount());
         // The wake-up exists only for the scheduled check; with it off nothing listens.
