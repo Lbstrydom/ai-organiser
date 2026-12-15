@@ -524,6 +524,7 @@ export interface AIOrganiserSettings {
      * minutes are written. Default on: it only acts while the opt-in pipeline runs, and it sends nothing to a new recipient.
      */
     meetingNameSpeakers: boolean;
+    meetingTranscriptCorrections: string[]; // Lines of `wrong -> right` fixed in every new meeting transcript, or bare spelling hints; empty = off
     meetingKnownPeople: string[]; // People who are in meetings with you: hints for speaker naming and Azure spelling; grows with named speakers
     /**
      * Meeting pipeline: make meeting notes from transcripts that Teams, Zoom or Meet exported (.vtt, .docx, .txt), one chosen file at a
@@ -1237,6 +1238,7 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     meetingMyNames: [],
     meetingNameSpeakers: true,
     meetingKnownPeople: [],
+    meetingTranscriptCorrections: [],
     meetingTranscriptImport: false,
     meetingSummaryStyle: 'classic',                    // New capability ships off: the sections layout is an explicit choice
     meetingActionsListId: '',
@@ -1761,6 +1763,7 @@ export function migrateOldSettings(oldSettings: Record<string, unknown> | null):
         if (!Array.isArray(o.meetingMyNames) || !o.meetingMyNames.every((n) => typeof n === 'string')) o.meetingMyNames = [];
         if (typeof o.meetingNameSpeakers !== 'boolean') o.meetingNameSpeakers = true;
         if (!Array.isArray(o.meetingKnownPeople) || !o.meetingKnownPeople.every((n) => typeof n === 'string')) o.meetingKnownPeople = [];
+        if (!Array.isArray(o.meetingTranscriptCorrections) || !o.meetingTranscriptCorrections.every((n) => typeof n === 'string')) o.meetingTranscriptCorrections = [];
         if (typeof o.meetingTranscriptImport !== 'boolean') o.meetingTranscriptImport = false;
         if (o.meetingSummaryStyle !== 'sections') o.meetingSummaryStyle = 'classic';
         if (typeof o.meetingActionsListId !== 'string') o.meetingActionsListId = '';

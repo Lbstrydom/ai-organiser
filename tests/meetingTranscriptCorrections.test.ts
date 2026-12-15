@@ -1,0 +1,82 @@
+import { describe, expect, it } from 'vitest';
+import { correctLines, correctText, parseCorrections } from '../src/services/meetingPipeline/transcriptCorrections';
+import { phraseNames } from '../src/services/meetingPipeline/processingRuntime';
+import { DEFAULT_SETTINGS, migrateOldSettings } from '../src/core/settings';
+import type { TranscriptLine } from '../src/services/meetingPipeline/transcriptFile';
+
+const rules = (lines: string[]) => parseCorrections(lines).rules;
+
+describe('transcript corrections: the list', () => {
+    it('reads rules and hints; the right side of a rule is a hint too', () => {
+        const c = parseCorrections(['Orenco -> Orinko', 'Varsila → Wärtsilä', '  Wärtsilä  ', 'mai transcribe => MAI-Transcribe', '', 'broken ->', '-> nothing', 'a -> b -> c']);
+        expect(c.rules).toEqual([
+            { from: 'Orenco', to: 'Orinko' },
+            { from: 'Varsila', to: 'Wärtsilä' },
+            { from: 'mai transcribe', to: 'MAI-Transcribe' },
+        ]);
+        expect(c.hints).toEqual(['Orinko', 'Wärtsilä', 'MAI-Transcribe']);
+    });
+
+    it('the first rule for a word wins; a rule that changes nothing is dropped', () => {
+        expect(rules(['Orenco -> Orinko', 'orenco -> Other', 'Same -> Same', 'orinko -> Orinko'])).toEqual([
+            { from: 'Orenco', to: 'Orinko' },
+            { from: 'orinko', to: 'Orinko' },
+        ]);
+    });
+});
+
+describe('transcript corrections: applying them', () => {
+    it('replaces whole words, ignoring case, with the right side as typed', () => {
+        expect(correctText('The orenco engine. ORENCO said so; Orenco-built.', rules(['Orenco -> Orinko']))).toBe('The Orinko engine. Orinko said so; Orinko-built.');
+    });
+
+    it('leaves a word inside a longer word alone, in any script', () => {
+        const r = rules(['Varsila -> Wärtsilä', 'ab -> XY']);
+        expect(correctText('Varsilan ja Varsilassa, but Varsila.', r)).toBe('Varsilan ja Varsilassa, but Wärtsilä.');
+        expect(correctText('äb abä ab 2ab ab2', r)).toBe('äb abä XY 2ab ab2');
+    });
+
+    it('matches phrases across any spacing, longest first, and never chains', () => {
+        expect(correctText('the gabon  power project', rules(['gabon -> Gabon', 'gabon power -> Gabon Power'])) ).toBe('the Gabon Power project');
+        expect(correctText('A then B', rules(['A -> B', 'B -> C']))).toBe('B then C');
+    });
+
+    it('treats the left side literally, not as a pattern', () => {
+        expect(correctText('cost (est.) and costs', rules(['(est.) -> (estimate)']))).toBe('cost (estimate) and costs');
+        expect(correctText('a.b axb', rules(['a.b -> AB']))).toBe('AB axb');
+    });
+
+    it('changes what was said but not the speaker label, and gives the same lines back when nothing changes', () => {
+        const lines: TranscriptLine[] = [{ at: 0, speaker: 'Orenco', text: 'Orenco is late' }, { at: 5, speaker: 'Speaker 2', text: 'yes' }];
+        const out = correctLines(lines, rules(['Orenco -> Orinko']));
+        expect(out).toEqual([{ at: 0, speaker: 'Orenco', text: 'Orinko is late' }, { at: 5, speaker: 'Speaker 2', text: 'yes' }]);
+        expect(out[1]).toBe(lines[1]);
+        expect(lines[0].text).toBe('Orenco is late');
+        expect(correctLines(lines, [])).toBe(lines);
+        expect(correctLines(lines, rules(['Absent -> Here']))).toBe(lines);
+        expect(correctLines(lines, rules(['just a hint']))).toBe(lines);
+    });
+});
+
+describe('transcript corrections: settings and the phrase list', () => {
+    it('defaults to empty and a stored value that is not a list of strings is reset', () => {
+        expect(DEFAULT_SETTINGS.meetingTranscriptCorrections).toEqual([]);
+        const bad = migrateOldSettings({ meetingTranscriptCorrections: 'Orenco -> Orinko' } as never) as { meetingTranscriptCorrections: unknown };
+        expect(bad.meetingTranscriptCorrections).toEqual([]);
+        const kept = migrateOldSettings({ meetingTranscriptCorrections: ['Orenco -> Orinko'] } as never) as { meetingTranscriptCorrections: unknown };
+        expect(kept.meetingTranscriptCorrections).toEqual(['Orenco -> Orinko']);
+    });
+
+    it('an empty list leaves the phrase terms exactly as they were', () => {
+        const people = ['Thorsten'];
+        const on = phraseNames({ meetingNameSpeakers: true, meetingKnownPeople: people, meetingTranscriptCorrections: [] });
+        expect(on).toBe(people);
+        expect(phraseNames({ meetingNameSpeakers: false, meetingKnownPeople: people, meetingTranscriptCorrections: [] })).toEqual([]);
+    });
+
+    it('correction spellings join the phrase terms, whether or not speakers are named', () => {
+        const list = ['Orenco -> Orinko', 'Wärtsilä'];
+        expect(phraseNames({ meetingNameSpeakers: true, meetingKnownPeople: ['Thorsten'], meetingTranscriptCorrections: list })).toEqual(['Thorsten', 'Orinko', 'Wärtsilä']);
+        expect(phraseNames({ meetingNameSpeakers: false, meetingKnownPeople: ['Thorsten'], meetingTranscriptCorrections: list })).toEqual(['Orinko', 'Wärtsilä']);
+    });
+});

@@ -4881,6 +4881,8 @@ export interface Translations {
         nameSpeakersDesc: string;
         knownPeopleName: string;
         knownPeopleDesc: string;
+        correctionsName: string;
+        correctionsDesc: string;
         transcriptImportName: string;
         transcriptImportDesc: string;
         transcriptChooserPlaceholder: string;

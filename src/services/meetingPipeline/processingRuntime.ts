@@ -5,6 +5,7 @@
  */
 import { Platform, TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
+import type { AIOrganiserSettings } from '../../core/settings';
 import { Result, err, ok } from '../../core/result';
 import { assertWritable, isProtectedPath, normalisePath } from '../../core/protectedPaths';
 import { getLanguageNameForPrompt } from '../languages';
@@ -46,6 +47,7 @@ import { checkSplitCapability, cutPart, disposeSplit, prepareSplit, probeAudioDu
 import type { PartResult } from './longRecording';
 import type { StitchSegment } from './speakerStitch';
 import { formatClock, parseTranscriptFile, type TranscriptLine } from './transcriptFile';
+import { correctLines, parseCorrections } from './transcriptCorrections';
 import { importMeetingTranscript, reconcileTranscriptImports, type TranscriptFileInfo, type TranscriptImported, type TranscriptImportPorts } from './transcriptImport';
 import { transcriptText } from './transcriptSourceText';
 import { checkImportFolder } from '../plaudImport/plaudGate';
@@ -76,14 +78,19 @@ const AUDIO_NOT_DECODED = /http-422|InvalidAudioFormat|could not be decoded/i;
 /** The speaker service decoded the audio and found nothing to transcribe (Azure Speech answers a silent clip with no phrases). */
 const NO_SPEECH = /\bno-phrases\b/;
 
-/** The people you meet, for the MAI phrase list: only while the pipeline names speakers, so that setting off leaves the request as it was. */
-function phraseNames(plugin: AIOrganiserPlugin): readonly string[] {
-    return plugin.settings.meetingNameSpeakers ? plugin.settings.meetingKnownPeople : [];
+/**
+ * Extra terms for the MAI phrase list: the people you meet (only while the pipeline names speakers) and the spellings in your transcript
+ * corrections. Both empty, the request is as it was.
+ */
+export function phraseNames(settings: Pick<AIOrganiserSettings, 'meetingNameSpeakers' | 'meetingKnownPeople' | 'meetingTranscriptCorrections'>): readonly string[] {
+    const people = settings.meetingNameSpeakers ? settings.meetingKnownPeople : [];
+    const hints = parseCorrections(settings.meetingTranscriptCorrections ?? []).hints;
+    return hints.length === 0 ? people : [...people, ...hints];
 }
 
 /** A hash of the phrase list a MAI request would carry (null when none), so a changed glossary or name list is seen on resume. */
 async function phrasesSha(plugin: AIOrganiserPlugin): Promise<string | null> {
-    const names = phraseNames(plugin);
+    const names = phraseNames(plugin.settings);
     const phrases = resolveSpeechModelRequest(plugin.settings, names.length > 0 ? { extraNames: names } : {}).phrases;
     return phrases && phrases.length > 0 ? hashText(JSON.stringify(phrases)) : null;
 }
@@ -469,7 +476,7 @@ export class ProcessingRuntime {
                     const sel = await resolveDiarizationFor(plugin);
                     if (sel.kind !== 'available') return err('plaud-process-transcribe-failed');
                     const provider = createDiarizationProviderFor(plugin, sel.providerName);
-                    const res = await provider.transcribeWithDiarization(plugin.app, bytesOf(bytes), { signal, filename: `part-${i}.mp3`, mimeType: 'audio/mpeg', timestamps: 'word', timeoutMs: 20 * 60 * 1000, phraseNames: phraseNames(plugin) });
+                    const res = await provider.transcribeWithDiarization(plugin.app, bytesOf(bytes), { signal, filename: `part-${i}.mp3`, mimeType: 'audio/mpeg', timestamps: 'word', timeoutMs: 20 * 60 * 1000, phraseNames: phraseNames(plugin.settings) });
                     if (!res.ok) {
                         logger.warn('MeetingPipeline', `Part ${i} failed: ${String(res.error)}`);
                         return err('plaud-process-transcribe-failed');
@@ -533,7 +540,7 @@ export class ProcessingRuntime {
                 const sel = await resolveDiarizationFor(plugin);
                 if (sel.kind !== 'available') return err('plaud-process-transcribe-failed');
                 const provider = createDiarizationProviderFor(plugin, sel.providerName);
-                const res = await provider.transcribeWithDiarization(plugin.app, bytesOf(bytes), { signal, filename: name, phraseNames: phraseNames(plugin) });
+                const res = await provider.transcribeWithDiarization(plugin.app, bytesOf(bytes), { signal, filename: name, phraseNames: phraseNames(plugin.settings) });
                 if (res.ok) return ok(res.value.labelled.segments.map((s) => ({ at: s.startMs / 1000, ...(s.speaker ? { speaker: s.speaker } : {}), text: s.text })));
                 // The stored guidance is generic; the real reason goes to the log so a failure can be diagnosed.
                 logger.warn('MeetingPipeline', `Speaker transcription failed: ${String(res.error)}`);
@@ -548,7 +555,7 @@ export class ProcessingRuntime {
                 if (signal.aborted) return err('plaud-process-transcribe-failed');
                 if (wav.ok) {
                     const wavName = `${name.replace(/\.[^.]+$/, '')}.wav`;
-                    const again = await provider.transcribeWithDiarization(plugin.app, bytesOf(wav.value), { signal, filename: wavName, mimeType: 'audio/wav', phraseNames: phraseNames(plugin) });
+                    const again = await provider.transcribeWithDiarization(plugin.app, bytesOf(wav.value), { signal, filename: wavName, mimeType: 'audio/wav', phraseNames: phraseNames(plugin.settings) });
                     if (again.ok) return ok(again.value.labelled.segments.map((s) => ({ at: s.startMs / 1000, ...(s.speaker ? { speaker: s.speaker } : {}), text: s.text })));
                     logger.warn('MeetingPipeline', `Speaker transcription of the WAV copy failed: ${String(again.error)}`);
                     if (NO_SPEECH.test(String(again.error))) return err('plaud-process-no-speech');
@@ -700,10 +707,13 @@ export class ProcessingRuntime {
     /**
      * Grounded names for `Speaker N` labels, under the pipeline's own setting (`meetingNameSpeakers`). The call goes to the LLM the
      * person approved for this pipeline, so the same consent check as generation runs first. Fails open: any refusal or error gives the
-     * lines back unchanged, and the queue's own consent check then decides.
+     * lines back unchanged, and the queue's own consent check then decides. The person's transcript corrections are applied first, here,
+     * because every path to generation (the queue and Regenerate) comes through this step.
      */
-    private nameSpeakers(lines: TranscriptLine[], signal: AbortSignal): Promise<TranscriptLine[]> {
+    private nameSpeakers(raw: TranscriptLine[], signal: AbortSignal): Promise<TranscriptLine[]> {
         const plugin = this.plugin;
+        // The person's transcript corrections, first, so naming, the summary, the facts and the actions all read the same words.
+        const lines = correctLines(raw, parseCorrections(plugin.settings.meetingTranscriptCorrections ?? []).rules);
         return nameSpeakersInLines(lines, {
             enabled: () => plugin.settings.meetingNameSpeakers,
             egressAllowed: () => this.checkEgress('llm'),
