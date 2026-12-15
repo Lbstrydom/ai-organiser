@@ -10731,19 +10731,23 @@
 .ai-organiser-plaud-status-item { cursor: pointer; }
 
 /* ── Meeting and voice notes written by the Plaud pipeline ─────────────────────────── */
+/* Colours come from Obsidian's own callout variables (--callout-default, -success, -warning, …), never
+   --color-*-rgb. Obsidian changed the format --callout-color must hold (an "r, g, b" triplet in older
+   releases, a full colour read by color-mix() in 1.16), and its own --callout-* variables always hold the
+   format that release expects. A triplet left every card grey in 1.16. Pinned by tests/meetingCalloutColours.test.ts. */
 .ai-organiser-meeting .callout[data-callout="aio-purpose"],
 .ai-organiser-meeting .callout[data-callout="aio-issue"],
 .ai-organiser-meeting .callout[data-callout="aio-facts"],
 .ai-organiser-meeting .callout[data-callout="aio-options"],
 .ai-organiser-meeting .callout[data-callout="aio-next"] {
     --callout-icon: lucide-info;
-    --callout-color: var(--color-accent-rgb);
+    --callout-color: var(--callout-default);
     margin-block: var(--size-4-2);
 }
-.ai-organiser-meeting .callout[data-callout="aio-issue"] { --callout-icon: lucide-alert-circle; --callout-color: var(--color-orange-rgb); }
-.ai-organiser-meeting .callout[data-callout="aio-facts"] { --callout-icon: lucide-list; --callout-color: var(--color-blue-rgb); }
-.ai-organiser-meeting .callout[data-callout="aio-options"] { --callout-icon: lucide-git-branch; --callout-color: var(--color-purple-rgb); }
-.ai-organiser-meeting .callout[data-callout="aio-next"] { --callout-icon: lucide-arrow-right-circle; --callout-color: var(--color-green-rgb); }
+.ai-organiser-meeting .callout[data-callout="aio-issue"] { --callout-icon: lucide-alert-circle; --callout-color: var(--callout-warning); }
+.ai-organiser-meeting .callout[data-callout="aio-facts"] { --callout-icon: lucide-list; --callout-color: var(--callout-info); }
+.ai-organiser-meeting .callout[data-callout="aio-options"] { --callout-icon: lucide-git-branch; --callout-color: var(--callout-example); }
+.ai-organiser-meeting .callout[data-callout="aio-next"] { --callout-icon: lucide-arrow-right-circle; --callout-color: var(--callout-success); }
 
 /* Topic-card layout (summary layout "Topic cards"): one callout per section, the tag shown after "·" in the title. */
 .ai-organiser-meeting .callout[data-callout="aio-decision"],
@@ -10754,16 +10758,16 @@
 .ai-organiser-meeting .callout[data-callout="aio-quote"],
 .ai-organiser-meeting .callout[data-callout="aio-option"] {
     --callout-icon: lucide-info;
-    --callout-color: var(--color-accent-rgb);
+    --callout-color: var(--callout-default);
     margin-block: var(--size-4-2);
 }
-.ai-organiser-meeting .callout[data-callout="aio-decision"] { --callout-icon: lucide-check-circle; --callout-color: var(--color-green-rgb); }
-.ai-organiser-meeting .callout[data-callout="aio-risk"] { --callout-icon: lucide-alert-triangle; --callout-color: var(--color-orange-rgb); }
-.ai-organiser-meeting .callout[data-callout="aio-figures"] { --callout-icon: lucide-bar-chart-3; --callout-color: var(--color-blue-rgb); }
-.ai-organiser-meeting .callout[data-callout="aio-sequence"] { --callout-icon: lucide-list-ordered; --callout-color: var(--color-cyan-rgb); }
-.ai-organiser-meeting .callout[data-callout="aio-context"] { --callout-icon: lucide-book-open; --callout-color: var(--color-base-60-rgb, var(--color-accent-rgb)); }
-.ai-organiser-meeting .callout[data-callout="aio-quote"] { --callout-icon: lucide-quote; --callout-color: var(--color-purple-rgb); }
-.ai-organiser-meeting .callout[data-callout="aio-option"] { --callout-icon: lucide-circle-dot; --callout-color: var(--color-purple-rgb); margin-block: 0; }
+.ai-organiser-meeting .callout[data-callout="aio-decision"] { --callout-icon: lucide-check-circle; --callout-color: var(--callout-success); }
+.ai-organiser-meeting .callout[data-callout="aio-risk"] { --callout-icon: lucide-alert-triangle; --callout-color: var(--callout-warning); }
+.ai-organiser-meeting .callout[data-callout="aio-figures"] { --callout-icon: lucide-bar-chart-3; --callout-color: var(--callout-info); }
+.ai-organiser-meeting .callout[data-callout="aio-sequence"] { --callout-icon: lucide-list-ordered; --callout-color: var(--callout-tip); }
+.ai-organiser-meeting .callout[data-callout="aio-context"] { --callout-icon: lucide-book-open; --callout-color: var(--callout-quote); }
+.ai-organiser-meeting .callout[data-callout="aio-quote"] { --callout-icon: lucide-quote; --callout-color: var(--callout-example); }
+.ai-organiser-meeting .callout[data-callout="aio-option"] { --callout-icon: lucide-circle-dot; --callout-color: var(--callout-example); margin-block: 0; }
 /* Key figures as tiles, options side by side; both wrap to one column in a narrow pane (a track never exceeds its container).
    The options grid applies only to topic cards (an options callout holding nested option cards): a classic options callout holds a
    plain list and keeps its classic look. */
