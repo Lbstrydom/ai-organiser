@@ -102,7 +102,7 @@ async function build(doc: MeetingDocument, options: MeetingDocxOptions): Promise
     const thin = { style: BorderStyle.SINGLE, size: 4, color: 'BFBFBF' };
 
     const table = (rows: Run[][][], widths: number[]): DocxTable => new Table({
-        width: { size: WIDTH, type: WidthType.DXA },
+        width: { size: widths.reduce((x, y) => x + y, 0), type: WidthType.DXA },
         columnWidths: widths,
         borders: { top: thin, bottom: thin, left: none, right: none, insideHorizontal: thin, insideVertical: none },
         rows: rows.map((row, i) => new TableRow({
