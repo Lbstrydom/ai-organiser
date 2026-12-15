@@ -1,6 +1,7 @@
 /**
  * Review meeting actions: one window across every meeting and voice note with actions to decide. Nothing is ticked for you, nothing
- * is sent without Send selected, and the ledger decides what is still on offer.
+ * is sent without Send selected, and the ledger decides what is still on offer. Opened from a note, that meeting comes first and is the
+ * only one unfolded.
  */
 import { meetingActionsDestination } from '../../services/meetingPipeline/meetingDestination';
 import { App, Modal, Notice } from 'obsidian';
@@ -20,8 +21,10 @@ export class MeetingActionsReviewModal extends Modal {
     private readonly waiting = new Set<string>();
     private error: string | null = null;
     private busy = false;
+    /** Meetings the person folded or unfolded, kept when the window is drawn again */
+    private readonly unfolded = new Map<string, boolean>();
 
-    constructor(app: App, private readonly plugin: AIOrganiserPlugin, private readonly service: MeetingActionsService) {
+    constructor(app: App, private readonly plugin: AIOrganiserPlugin, private readonly service: MeetingActionsService, private readonly focusPath?: string) {
         super(app);
     }
 
@@ -83,14 +86,17 @@ export class MeetingActionsReviewModal extends Modal {
             el.createEl('p', { cls: 'setting-item-description', text: t.reviewSendingTo.replace('{list}', dest.title || this.plugin.t.meetingPipeline.listMain) });
         }
         if (this.model.meetings.length === 0) { el.createEl('p', { text: t.reviewEmpty }); return; }
-        for (const m of this.model.meetings) this.renderMeeting(el, m, reviewer === 'this');
+        const here = this.model.meetings.filter((m) => m.notePath === this.focusPath);
+        if (this.focusPath !== undefined && here.length === 0) el.createEl('p', { text: t.reviewNoneHere });
+        for (const m of [...here, ...this.model.meetings.filter((x) => x.notePath !== this.focusPath)]) this.renderMeeting(el, m, reviewer === 'this');
         this.renderFooter(el, reviewer === 'this');
     }
 
     private renderMeeting(el: HTMLElement, m: ReviewMeeting, canAct: boolean): void {
         const t = this.plugin.t.meetingPipeline;
         const details = el.createEl('details', { cls: 'ai-organiser-meeting-group' });
-        details.open = true;
+        details.open = this.unfolded.get(m.notePath) ?? (this.focusPath === undefined || m.notePath === this.focusPath);
+        details.addEventListener('toggle', () => { this.unfolded.set(m.notePath, details.open); });
         const summary = details.createEl('summary');
         summary.createSpan({ text: m.title });
         if (m.recorded) summary.createSpan({ cls: 'ai-organiser-meeting-date', text: ` · ${m.recorded}` });

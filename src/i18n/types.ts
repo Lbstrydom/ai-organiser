@@ -4843,6 +4843,8 @@ export interface Translations {
         reviewIntro: string;
         reviewEmpty: string;
         reviewNoneYet: string;
+        reviewNoneHere: string;
+        reviewButton: string;
         reviewOtherDevice: string;
         reviewHere: string;
         reviewMeetingCount: string;

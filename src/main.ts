@@ -2,6 +2,8 @@ import { PlaudStatusBar } from './ui/components/PlaudStatusBar';
 import { createLivePackRuntime, type LivePackRuntime } from './services/aiWorkspaces/livePackRuntime';
 import { createClaudeImportRuntime, type ClaudeImportRuntime } from './services/claudeImport/importRuntime';
 import { meetingFieldsPostProcessor } from './ui/meetingFieldsPostProcessor';
+import { meetingActionsButtonExtension, meetingActionsButtonPostProcessor, type ActionsButtonDeps } from './ui/meetingActionsButton';
+import { plaudImportActive } from './services/plaudImport/plaudGate';
 import { createPlaudRuntime, type PlaudRuntime } from './services/plaudImport/plaudRuntime';
 import { addIcon, App, debounce, loadPdfJs, MarkdownView, Notice, Platform, Plugin, TFile, TFolder, type EventRef } from 'obsidian';
 import { FeatureActivationModal } from './ui/modals/FeatureActivationModal';
@@ -1296,6 +1298,13 @@ export default class AIOrganiserPlugin extends Plugin {
         this.app.workspace.onLayoutReady(() => this.claudeImport?.start());
         this.plaudImport = createPlaudRuntime(this);
         this.registerMarkdownPostProcessor(meetingFieldsPostProcessor);
+        const actionsButton: ActionsButtonDeps = {
+            active: () => plaudImportActive(this.settings) && this.plaudImport !== null,
+            label: () => this.t.meetingPipeline.reviewButton,
+            open: (path) => { void import('./commands/plaudImportCommands').then((m) => m.reviewMeetingActions(this, path)); },
+        };
+        this.registerMarkdownPostProcessor(meetingActionsButtonPostProcessor(actionsButton));
+        this.registerEditorExtension([meetingActionsButtonExtension(actionsButton)]);
         this.app.workspace.onLayoutReady(() => this.plaudImport?.start());
         this.setUpPlaudCheck();
         this.settingTab = new AIOrganiserSettingTab(this.app, this);

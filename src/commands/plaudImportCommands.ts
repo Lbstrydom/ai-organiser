@@ -80,11 +80,11 @@ export async function importMeetingTranscriptFile(plugin: AIOrganiserPlugin, fil
     await plugin.app.workspace.openLinkText(res.value.notePath, '', false);
 }
 
-/** Open the window that reviews the actions of every meeting and voice note. */
-export function reviewMeetingActions(plugin: AIOrganiserPlugin): void {
+/** Open the window that reviews the actions of every meeting and voice note; with `notePath`, at that note's meeting. */
+export function reviewMeetingActions(plugin: AIOrganiserPlugin, notePath?: string): void {
     const runtime = plugin.plaudImport;
     if (!runtime) return;
-    new MeetingActionsReviewModal(plugin.app, plugin, runtime.actions).open();
+    new MeetingActionsReviewModal(plugin.app, plugin, runtime.actions, notePath).open();
 }
 
 export function registerPlaudImportCommands(plugin: AIOrganiserPlugin): void {
@@ -108,13 +108,14 @@ export function registerPlaudImportCommands(plugin: AIOrganiserPlugin): void {
             return true;
         },
     });
-    // Right-click on a meeting note: the same copy and export, from the AI Organiser section.
+    // Right-click on a meeting note, in the file list or in its text: review, copy and export, from the AI Organiser section.
     addMenuProvider(plugin, (target) => {
-        if (target.kind !== 'file' || target.file.extension !== 'md') return [];
-        const fm = plugin.app.metadataCache.getFileCache(target.file)?.frontmatter as Record<string, unknown> | undefined;
+        const file = target.kind === 'file' || target.kind === 'editor' ? target.file : null;
+        if (file?.extension !== 'md') return [];
+        const fm = plugin.app.metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
         if (!fm || (fm['aio-note-type'] !== 'meeting' && fm['aio-note-type'] !== 'voice')) return [];
-        const file = target.file;
         return [
+            ...(plugin.plaudImport ? [{ id: 'review-meeting-actions', title: actionName(plugin.t, 'review-meeting-actions'), icon: 'list-checks', priority: 'cursor' as const, run: () => reviewMeetingActions(plugin, file.path) }] : []),
             { id: 'copy-meeting-actions', title: actionName(plugin.t, 'copy-meeting-actions'), icon: 'clipboard-copy', priority: 'cursor' as const, run: () => copyMeetingActions(plugin, file) },
             { id: 'export-meeting-docx', title: actionName(plugin.t, 'export-meeting-docx'), icon: 'file-output', priority: 'cursor' as const, run: () => exportMeetingToWord(plugin, file) },
         ];

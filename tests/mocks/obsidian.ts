@@ -4,6 +4,7 @@
  */
 
 // Track notices for testing
+import { StateField } from '@codemirror/state';
 export const mockNotices: string[] = [];
 
 export class TFile {
@@ -533,3 +534,7 @@ export class PluginSettingTab {
 
     display(): void {}
 }
+
+/** The editor's state fields Obsidian provides to CodeMirror extensions. */
+export const editorInfoField = StateField.define<{ file: { path: string } | null }>({ create: () => ({ file: null }), update: (v) => v });
+export const editorLivePreviewField = StateField.define<boolean>({ create: () => true, update: (v) => v });

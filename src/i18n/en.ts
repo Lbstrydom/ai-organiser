@@ -5316,6 +5316,8 @@ export const en: Translations = {
         reviewTitle: "Review meeting actions",
         reviewIntro: "Tick the actions to send to Google Tasks. Ticking a line in the note does not unsend it.",
         reviewEmpty: "No meeting actions are waiting for review.",
+        reviewNoneHere: "Nothing in this note is waiting for review. Other meetings are below.",
+        reviewButton: "Review actions",
         reviewNoneYet: "Actions are not being reviewed on any computer yet. Review them on this one to send or dismiss them.",
         reviewOtherDevice: "Actions are reviewed on another computer. Let sync finish first, then review on this one instead.",
         reviewHere: "Review on this device",
