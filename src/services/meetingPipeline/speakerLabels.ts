@@ -50,15 +50,20 @@ export interface NamingPorts {
     remember?(names: string[]): Promise<void>;
 }
 
+/** A diarization label (`Speaker 2`), as opposed to a person's name. */
+const GENERIC = /^(?:speaker|participant|guest|voice)\s*\d+$/i;
+export const isGenericSpeaker = (speaker: string): boolean => GENERIC.test(speaker.trim());
+
 /**
- * Name the `Speaker N` labels of a transcript. Nothing is sent while the setting is off, with fewer than two labels, or when the
- * consent check refuses. Fails open: any refusal or error gives the lines back unchanged.
+ * Name the `Speaker N` labels of a transcript. Nothing is sent while the setting is off, with fewer than two labels, when every label
+ * is already a person's name (a Teams, Zoom or Meet transcript, or a recording whose speakers were named at the source), or when the
+ * consent check refuses. Only `Speaker N` labels are ever renamed. Fails open: any refusal or error gives the lines back unchanged.
  */
 export async function nameSpeakersInLines(lines: TranscriptLine[], p: NamingPorts): Promise<TranscriptLine[]> {
     if (!p.enabled()) return lines;
     try {
         const speakers = [...new Set(lines.map((l) => l.speaker).filter((s): s is string => !!s))];
-        if (speakers.length < 2) return lines;
+        if (speakers.length < 2 || !speakers.some(isGenericSpeaker)) return lines;
         const allowed = await p.egressAllowed();
         if (!allowed.ok || p.aborted()) return lines;
         const labelled: LabelledTimedTranscript = {
@@ -68,8 +73,10 @@ export async function nameSpeakersInLines(lines: TranscriptLine[], p: NamingPort
         };
         const found = await p.suggest(labelled);
         if (!found.ok) { p.log(`no speaker names (${found.error})`); return lines; }
-        const named = applySpeakerNames(lines, found.value);
-        const used = [...new Set(acceptedSpeakerNames(lines, found.value).values())];
+        // Only `Speaker N` labels are ever renamed (and remembered), whatever the suggester returns.
+        const suggested = found.value.filter((n) => isGenericSpeaker(n.label));
+        const named = applySpeakerNames(lines, suggested);
+        const used = [...new Set(acceptedSpeakerNames(lines, suggested).values())];
         if (used.length > 0 && p.remember) {
             try { await p.remember(used); } catch (e) { p.log(`names not remembered (${e instanceof Error ? e.message : 'unknown'})`); }
         }
@@ -82,14 +89,24 @@ export async function nameSpeakersInLines(lines: TranscriptLine[], p: NamingPort
 
 const NAMED = /^(.+?) \((?:speaker|participant|guest|voice)\s*\d+\)$/i;
 
-/** The named speakers of a transcript, one per line in order of first appearance (the minutes' participants list). '' when none. */
+/**
+ * The named speakers of a transcript, one per line in order of first appearance (the minutes' participants list). '' when none. A named
+ * label (`Kenneth (Speaker 6)`) gives its name; a speaker that is already a person's name (`Alice Jones` from a Teams transcript) is
+ * itself; a bare `Speaker N` is nobody.
+ */
 export function namedParticipants(lines: readonly TranscriptLine[]): string {
     const seen: string[] = [];
     for (const l of lines) {
-        const name = l.speaker ? NAMED.exec(l.speaker)?.[1]?.trim() : undefined;
+        const s = l.speaker?.trim();
+        const name = !s || isGenericSpeaker(s) ? undefined : NAMED.exec(s)?.[1]?.trim() ?? cleanSpeakerName(s);
         if (name && !seen.some((s) => s.toLowerCase() === name.toLowerCase())) seen.push(name);
     }
     return seen.join('\n');
+}
+
+/** The speakers of an imported transcript worth remembering as people: not `Speaker N`, an email address or a phone dial-in. */
+export function transcriptPeople(speakers: readonly string[]): string[] {
+    return speakers.filter((s) => !isGenericSpeaker(s) && !s.includes('@') && !/^[+\d*]/.test(s.trim()) && cleanSpeakerName(s) !== '');
 }
 
 /** How many remembered people are kept: the hint list stays short enough for the prompt and the phrase list. */

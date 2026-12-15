@@ -34,7 +34,7 @@ import { isMeetingNote } from './meetingClaim';
 import { renderNoteBody, validDue, type MeetingAction, type NoteContent } from './meetingNoteFormat';
 import { isGlanceV2 } from './glanceSections';
 import { renameAfterWrite, settleRenameIntent, type RenamePorts } from './meetingNoteRename';
-import { knownPeopleRemember, nameSpeakersInLines, namedParticipants, namingHints } from './speakerLabels';
+import { knownPeopleRemember, nameSpeakersInLines, namedParticipants, namingHints, transcriptPeople } from './speakerLabels';
 import { saveSettingsData } from '../../core/pluginDataStore';
 import { PROCESSING_CONCURRENCY, MeetingProcessingQueue, type QueuePorts } from './processingQueue';
 import { advance, reconcileImports, reconcileOnStart, type JournalEntry } from './processingJournal';
@@ -252,7 +252,15 @@ export class ProcessingRuntime {
         if (!folder.ok) return err(folder.error);
         const done = await importMeetingTranscript(file, { ...this.transcriptImportPorts(), importFolder: () => folder.value });
         this.deps.emit();
-        if (done.ok) this.pump();
+        if (done.ok) {
+            // The transcript names its people: they join the known-people hints, exactly as names the speaker step finds do (and only
+            // while that step is on). Its failure never changes the import.
+            const people = transcriptPeople(done.value.speakers);
+            if (this.plugin.settings.meetingNameSpeakers && people.length > 0) {
+                try { await this.rememberPeople(people); } catch (e) { logger.warn('Meetings', `names not remembered (${e instanceof Error ? e.message : 'unknown'})`); }
+            }
+            this.pump();
+        }
         return done;
     }
 

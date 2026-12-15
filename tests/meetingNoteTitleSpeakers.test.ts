@@ -12,7 +12,7 @@ import { planWrite, replaceOwnedBlocks } from '../src/services/meetingPipeline/m
 import { isImporterName, renameAfterWrite as renameWith, renameTarget, settleRenameIntent, type RenamePorts } from '../src/services/meetingPipeline/meetingNoteRename';
 import { decodeJournal, type JournalEntry } from '../src/services/meetingPipeline/processingJournal';
 import { isNoteContent } from '../src/services/meetingPipeline/processingRuntime';
-import { applySpeakerNames, nameSpeakersInLines, namedParticipants, type NamingPorts } from '../src/services/meetingPipeline/speakerLabels';
+import { applySpeakerNames, nameSpeakersInLines, namedParticipants, transcriptPeople, type NamingPorts } from '../src/services/meetingPipeline/speakerLabels';
 import { transcribeRecording, type TranscribePorts } from '../src/services/meetingPipeline/transcribeRecording';
 import { GUIDANCE_CODES } from '../src/core/friendlyErrors';
 import { en } from '../src/i18n/en';
@@ -274,6 +274,21 @@ describe('speaker names', () => {
         const named = applySpeakerNames(lines, [{ label: 'Speaker 1', name: 'Louis' }, { label: 'Speaker 6', name: 'Kenneth' }]);
         expect(namedParticipants(named)).toBe('Louis\nKenneth');
         expect(namedParticipants(lines)).toBe('');
+    });
+    it('speakers that are already people (a Teams transcript) are the participants and are never sent to be named', async () => {
+        const teams: TranscriptLine[] = [{ at: 1, speaker: 'Alice Jones', text: 'Hi.' }, { at: 4, speaker: 'van der Berg, Jan', text: 'Hallo.' }, { at: 6, speaker: 'Alice Jones', text: 'Bye.' }];
+        expect(namedParticipants(teams)).toBe('Alice Jones\nvan der Berg, Jan');
+        expect(namedParticipants([...lines, ...teams])).toBe('Alice Jones\nvan der Berg, Jan');
+        const p = ports();
+        expect(await nameSpeakersInLines(teams, p)).toBe(teams);
+        expect(p.calls).toBe(0);
+        // A mixed transcript: only the Speaker N labels may be renamed, whatever the suggester returns.
+        const mixed: TranscriptLine[] = [{ at: 1, speaker: 'Alice Jones', text: 'Hi.' }, { at: 4, speaker: 'Speaker 6', text: "I'm Kenneth." }];
+        const out = await nameSpeakersInLines(mixed, ports({ suggest: async () => ok([{ label: 'Alice Jones', name: 'Bob' }, { label: 'Speaker 6', name: 'Kenneth' }]) }));
+        expect(out.map((l) => l.speaker)).toEqual(['Alice Jones', 'Kenneth (Speaker 6)']);
+    });
+    it('the people an imported transcript names are remembered; labels, addresses and dial-ins are not', () => {
+        expect(transcriptPeople(['Alice Jones', 'Speaker 2', 'jane.doe@contoso.com', '+44 20 7946 0000', 'van der Berg, Jan'])).toEqual(['Alice Jones', 'van der Berg, Jan']);
     });
     it('a named label files under the name; my names map to my section; a bare label stays unassigned', () => {
         expect(ownerHeading('Kenneth (Speaker 6)', ['Louis'])).toBe('Kenneth');

@@ -31,6 +31,8 @@ const MERGE_MAX_CHARS = 1200;
  */
 const NAME = /^[\p{Lu}\p{Lo}][\p{L}\p{M}\p{N}.,'’()&-]*(?:[ \t]+[\p{L}\p{M}\p{N}(][\p{L}\p{M}\p{N}.,'’()&-]*){0,5}$/u;
 const EMAIL = /^[^\s@:]{1,64}@[^\s@:]{1,190}\.[A-Za-z]{2,}$/;
+/** A phone dial-in, shown with or without masking (`+44 20 7946 0000`, `+44 ** **** 0000`). */
+const PHONE = /^\+?[\d*][\d* ().-]{4,}[\d*]$/;
 /** Words that start a line like a speaker label but are a document's own headings */
 const NOT_SPEAKERS = new Set(['attendees', 'participants', 'transcript', 'date', 'time', 'duration', 'meeting', 'title', 'recording', 'summary', 'notes', 'note', 'agenda', 'http', 'https']);
 /** Teams and Meet narrate the transcription itself: not speech. */
@@ -61,7 +63,7 @@ const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"'
 const cueText = (raw: string): string => oneLine(raw.replace(/<[^>]*>/g, ' ').replace(/&(amp|lt|gt|quot|apos|nbsp);/g, (_m, e: string) => ENTITIES[e]));
 
 function speakerName(name: string): boolean {
-    return (NAME.test(name) || EMAIL.test(name)) && !/[,.]$/.test(name) && !NOT_SPEAKERS.has(name.toLowerCase());
+    return (NAME.test(name) || EMAIL.test(name) || PHONE.test(name)) && !/[,.]$/.test(name) && !NOT_SPEAKERS.has(name.toLowerCase());
 }
 
 /** A `Name: text` split, or null when the start is not a plausible name. */
@@ -133,15 +135,91 @@ export function parseVtt(text: string): Result<ParsedMeetingTranscript> {
 
 /** Teams' turn header: the name, then (after a tab or two or more spaces) `m:ss` or `h:mm:ss`. */
 const TEAMS_HEADER = /^(.{1,80}?)(?:\t+|[ \u00a0]{2,})((?:\d{1,2}:)?\d{1,2}:\d{2})$/;
+/** Name particles that stay lower case inside a display name (`van der Berg, Jan`, `María de la Vega`). */
+const PARTICLES = new Set(['van', 'der', 'den', 'de', 'del', 'della', 'di', 'da', 'das', 'dos', 'du', 'la', 'le', 'les', 'von', 'zu', 'ten', 'ter', 'bin', 'binti', 'al', 'el', 'y', 'e', 'st', 'mc']);
+/** One word of a display name: capitalised or caseless (`Jan`, `李明`, `Jr.`, `4B`), a particle, or a bracketed tag (`(Guest)`, `[EXT]`). */
+const NAME_WORD = /^(?:[\p{Lu}\p{Lt}\p{Lo}\p{N}][\p{L}\p{M}\p{N}.'’&_-]*|\([^()]{1,30}\)|\[[^[\]]{1,30}\]),?$/u;
 
+/**
+ * A display name as Teams writes one in front of the clock. Looser than {@link NAME}, because the clock already marks the line: up to
+ * ten words, lower-case name particles (`van der Berg, Jan`), a trailing dot (`John Smith Jr.`), a tenant tag (`Jane Doe [EXT]`,
+ * `Bob | Contoso`, `Ann Lee - Contoso`), an email address or a phone dial-in. Every other word is capitalised, so ordinary speech
+ * (`we finish at`, `The score was`) is not a name. It cannot end in a comma.
+ */
+function teamsName(name: string): boolean {
+    if (NOT_SPEAKERS.has(name.toLowerCase()) || /,$/.test(name)) return false;
+    if (EMAIL.test(name) || PHONE.test(name)) return true;
+    const words = name.split(/[ \t]+/);
+    if (words.length > 10 || /^[|\u2013\u2014-]$/.test(words[0])) return false;
+    return words.every((w) => NAME_WORD.test(w) || PARTICLES.has(w.toLowerCase()) || /^[|\u2013\u2014-]$/.test(w) || EMAIL.test(w));
+}
 
+/** A line in the shape of a Teams header, with its name and time. Whether it really starts a turn is decided by {@link teamsTurns}. */
 function teamsHeader(line: string): { speaker: string; at: number } | null {
     const m = TEAMS_HEADER.exec(line);
     if (!m) return null;
     const at = clockSeconds(m[2]);
     const name = m[1].trim();
-    return at === null || !speakerName(name) ? null : { speaker: name, at };
+    return at === null || !teamsName(name) ? null : { speaker: name, at };
 }
+
+/** How far back a real header's clock may step and still start a turn. */
+const BACKSTEP_MAX_SECONDS = 60;
+
+/**
+ * Which header-shaped lines start a turn. Teams' clocks only move forward, so the turn headers are the heaviest run of header lines
+ * whose times never go back; a spoken line that happens to end in two spaces and a clock (`The score was  3:15`) breaks the order and
+ * stays speech. A header followed by text weighs more than one followed by another header (a misread line leaves its real header
+ * empty), and a name that passes the strict speaker test or recurs weighs a little more, which settles a tie. Returns the indexes of
+ * `lines` that start turns.
+ */
+function teamsTurns(lines: readonly string[], headers: ReadonlyArray<{ index: number; speaker: string; at: number }>): Set<number> {
+    if (headers.length === 0) return new Set();
+    const isHeader = new Set(headers.map((h) => h.index));
+    const counts = new Map<string, number>();
+    for (const h of headers) counts.set(h.speaker, (counts.get(h.speaker) ?? 0) + 1);
+    const weight = headers.map((h) =>
+        1 + (h.index + 1 < lines.length && !isHeader.has(h.index + 1) ? 1 : 0) + (speakerName(h.speaker) ? 0.5 : 0) + ((counts.get(h.speaker) ?? 0) > 1 ? 0.5 : 0));
+    // Heaviest non-decreasing run by time: a Fenwick tree over the distinct times keeps "best run ending at a time <= t" in O(n log n).
+    const times = [...new Set(headers.map((h) => h.at))].sort((a, b) => a - b);
+    const rank = new Map(times.map((t, i) => [t, i + 1]));
+    const tree: Array<{ score: number; at: number }> = Array.from({ length: times.length + 1 }, () => ({ score: 0, at: -1 }));
+    const best: number[] = [];
+    const prev: number[] = [];
+    for (let i = 0; i < headers.length; i++) {
+        let top = { score: 0, at: -1 };
+        for (let r = rank.get(headers[i].at) ?? 0; r > 0; r -= r & -r) if (tree[r].score > top.score) top = tree[r];
+        best[i] = top.score + weight[i];
+        prev[i] = top.at;
+        for (let r = rank.get(headers[i].at) ?? 0; r <= times.length; r += r & -r) if (best[i] > tree[r].score) tree[r] = { score: best[i], at: i };
+    }
+    let end = 0;
+    for (let i = 1; i < headers.length; i++) if (best[i] > best[end]) end = i;
+    const chosen = new Set<number>();
+    for (let i = end; i >= 0; i = prev[i]) chosen.add(i);
+    // A real header whose clock steps back a little (overlapping speech, an edited transcript) is still a turn: it names a speaker,
+    // text follows it, and it is no more than a minute behind the turn before it.
+    let last = -1;
+    for (let i = 0; i < headers.length; i++) {
+        if (chosen.has(i)) { last = i; continue; }
+        const h = headers[i];
+        const hasText = h.index + 1 < lines.length && !isHeader.has(h.index + 1);
+        if (last >= 0 && hasText && speakerName(h.speaker) && h.at < headers[last].at && headers[last].at - h.at <= BACKSTEP_MAX_SECONDS) chosen.add(i);
+    }
+    // No line is lost: a header with no text of its own whose name is only the looser Teams shape is read back as speech.
+    const starts = [...chosen].sort((a, b) => a - b).map((i) => headers[i]);
+    const turns = new Set<number>();
+    starts.forEach((h, k) => {
+        const next = k + 1 < starts.length ? starts[k + 1].index : lines.length;
+        if (next === h.index + 1 && k > 0 && !speakerName(h.speaker)) return;
+        turns.add(h.index);
+    });
+    return turns;
+}
+
+/** Words a note or a Teams turn uses as a label (`Action: send deck`): such a line is not a speaker line when the form is chosen. */
+const LABELS = new Set(['action', 'actions', 'owner', 'decision', 'decisions', 'status', 'next steps', 'next step', 'todo', 'to do', 'question', 'answer', 'update', 'risk', 'risks', 'issue', 'issues', 'follow up', 'follow-up', 'deadline', 'due', 'outcome', 'result', 'topic', 'background', 'goal', 'goals']);
+const isSpeakerLine = (line: string): boolean => { const p = speakerPrefix(line); return p !== null && !LABELS.has(p.speaker.toLowerCase()); };
 
 /**
  * Plain transcript text (a `.docx` read to text, or a `.txt`). Lines before the first turn are the document's own heading (title, date,
@@ -158,15 +236,22 @@ export function parsePlainTranscript(text: string, format: TranscriptFormat): Re
 
     // Teams writes the name and the clock on ONE line. (A layout with the name and the clock on separate lines is not supported: it
     // cannot be told apart from a Meet title above its first stamp, so it is not guessed at.)
-    if (all.some((l) => teamsHeader(l) !== null)) {
+    const candidates = all.flatMap((l, index) => { const h = teamsHeader(l); return h ? [{ index, ...h }] : []; });
+    const turnStarts = teamsTurns(all, candidates);
+    // A header-shaped line (`Weekly sync  10:30`) in a Meet transcript does not make it a Teams one. Teams never writes a bare stamp
+    // line, so with stamps the `Name: text` lines must not outnumber the turns; a label inside a turn (`Action: send deck`) is not a
+    // speaker line.
+    const prefixLines = all.filter((l, i) => !turnStarts.has(i) && isSpeakerLine(l)).length;
+    const stampLines = all.filter((l) => clockSeconds(l) !== null).length;
+    if (turnStarts.size > 0 && (stampLines === 0 ? turnStarts.size >= 2 || prefixLines <= 1 : prefixLines < turnStarts.size)) {
         const lines: TranscriptLine[] = [];
         let turn: { speaker: string; at: number; parts: string[] } | null = null;
         const close = (): void => { if (turn && turn.parts.length > 0) lines.push({ at: turn.at, speaker: turn.speaker, text: oneLine(turn.parts.join(' ')) }); };
-        for (const l of all) {
-            const h = teamsHeader(l);
-            if (h) { close(); turn = { ...h, parts: [] }; continue; }
+        all.forEach((l, i) => {
+            const h = turnStarts.has(i) ? teamsHeader(l) : null;
+            if (h) { close(); turn = { ...h, parts: [] }; return; }
             if (turn) turn.parts.push(l);
-        }
+        });
         close();
         return finish(lines, 'teams', format);
     }
