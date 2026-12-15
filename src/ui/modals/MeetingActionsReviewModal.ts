@@ -10,7 +10,7 @@ import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { plural } from '../../utils/plural';
 import { logger } from '../../utils/logger';
 import { runSendApproved } from '../../commands/inboxSweepCommands';
-import type { MeetingActionsService, Selection } from '../../services/meetingPipeline/meetingActionsService';
+import { ACTIONS_CHANGED, type MeetingActionsService, type Selection } from '../../services/meetingPipeline/meetingActionsService';
 import type { ReviewMeeting, ReviewModel, ReviewRow, RowState } from '../../services/meetingPipeline/reviewModel';
 import type { ActionKind } from '../../services/meetingPipeline/meetingActionsLedger';
 
@@ -176,18 +176,20 @@ export class MeetingActionsReviewModal extends Modal {
     private async run(sel: Selection[], what: 'send' | 'dismiss' | 'not-mine'): Promise<void> {
         const t = this.plugin.t.meetingPipeline;
         if (this.busy || sel.length === 0) return;
+        // The choices stay, unless the actions moved to other people since this window read them: then it reads them again.
+        const refused = (code: string): boolean => { new Notice(formatGuidance(describeError(this.plugin.t, code)), 9000); return code !== ACTIONS_CHANGED; };
         this.busy = true;
         try {
             if (what === 'send') {
                 const res = await this.service.send(sel);
-                if (!res.ok) { new Notice(formatGuidance(describeError(this.plugin.t, res.error)), 9000); return; }
-                new Notice(plural(t.sentNotice, res.value.sent), 5000);
-                await runSendApproved(this.plugin);
-                await this.service.afterSend();
+                if (!res.ok) { if (refused(res.error)) return; } else {
+                    new Notice(plural(t.sentNotice, res.value.sent), 5000);
+                    await runSendApproved(this.plugin);
+                    await this.service.afterSend();
+                }
             } else {
                 const res = await this.service.settle(sel, what);
-                if (!res.ok) { new Notice(formatGuidance(describeError(this.plugin.t, res.error)), 9000); return; }
-                new Notice(plural(t.settledNotice, sel.length), 4000);
+                if (!res.ok) { if (refused(res.error)) return; } else new Notice(plural(t.settledNotice, sel.length), 4000);
             }
             this.ticked.clear();
             this.claimed.clear();

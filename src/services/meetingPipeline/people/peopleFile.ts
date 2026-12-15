@@ -48,7 +48,14 @@ export interface OpenWaiting {
 export interface ClosedWaiting { n: number; closed: true }
 export type WaitingRecord = OpenWaiting | ClosedWaiting;
 /** Written by the importing computer once the note is. `speakersOf`: action id to the speaker labels its owner came from. */
-export interface WrittenRecord { n: number; writeId: string; answers: string[]; speakersOf: Record<BlockId, string[]> }
+export interface WrittenRecord {
+    n: number;
+    writeId: string;
+    answers: string[];
+    speakersOf: Record<BlockId, string[]>;
+    /** The names each speaker's actions were filed under, oldest first */
+    filed?: { label: string; names: string[] }[];
+}
 
 export interface PeopleFile {
     v: 1;
@@ -188,7 +195,14 @@ function readWaiting(v: unknown): WaitingRecord | null {
 function readWritten(v: unknown): WrittenRecord | null {
     if (!isRecord(v) || !isN(v.n) || !isId(v.writeId) || !listOf(v.answers, isId, 1000)) return null;
     const speakersOf = mapOf(v.speakersOf, (x) => (listOf(x, isName, LIMITS.labels) ? [...x] : null));
-    return speakersOf && Object.keys(speakersOf).length <= LIMITS.actions ? { n: v.n, writeId: v.writeId, answers: [...v.answers], speakersOf } : null;
+    if (!speakersOf || Object.keys(speakersOf).length > LIMITS.actions) return null;
+    const filed = readFiled(v.filed);
+    return { n: v.n, writeId: v.writeId, answers: [...v.answers], speakersOf, ...(filed.length > 0 ? { filed } : {}) };
+}
+/** Only helps to place actions: what is not readable is left out, and the rest of the file still counts. */
+function readFiled(v: unknown): NonNullable<WrittenRecord['filed']> {
+    if (!Array.isArray(v)) return [];
+    return v.slice(0, LIMITS.labels).flatMap((f) => (isRecord(f) && isName(f.label) && listOf(f.names, isName, LIMITS.ids) ? [{ label: f.label, names: [...f.names] }] : []));
 }
 
 function decodeShape(raw: unknown): PeopleFile | null {

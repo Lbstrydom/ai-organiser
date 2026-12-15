@@ -85,7 +85,9 @@ export class PlaudRuntime {
             processingOn: () => this.processing.enabled(),
             release: (id) => this.processing.release(id),
             dropHeld: (id) => this.processing.dropHeld(id),
-            regenerate: (path) => this.processing.regenerate(path),
+            regenerate: (path, request) => this.processing.regenerate(path, request),
+            moveActions: (path, request) => this.processing.moveActions(path, request),
+            decided: (id) => this.actions.decided(id),
             readText: (path) => this.processing.readText(path),
             allowed: (path, text) => this.processing.readAllowed(path, text),
             egressAllowed: () => this.processing.llmAllowed(),
@@ -100,6 +102,7 @@ export class PlaudRuntime {
         });
         this.processing = new ProcessingRuntime(plugin, {
             names: () => this.names,
+            actions: () => this.actions,
             plaudLedger: () => this.store.get(),
             sidecarFolder: () => plaudSidecarFolder(plugin.settings),
             importFolder: () => plugin.settings.plaudImportFolder,

@@ -4819,7 +4819,17 @@ export interface Translations {
         differs: string;
         orChooseAgain: string;
         wereSuggested: string;
-        finishedActions: string;
+        actionsLeft: string;
+        actionsMoved: string;
+        /** {count}, {name}: the heading */
+        belongsTo: string;
+        leaveAsIs: string;
+        /** {action} */
+        whoseAction: string;
+        actionsMove: string;
+        actionsKept: string;
+        whoWasThereSays: string;
+        presentDone: string;
         otherComputerWrites: string;
         doneCount: string;
         statusToCheck: string;

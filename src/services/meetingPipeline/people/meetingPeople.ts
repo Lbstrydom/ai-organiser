@@ -181,7 +181,8 @@ export function missingAnswers(c: CombinedPeople, meeting: MeetingId): string[] 
     return w.known.filter((id) => !here.has(id) && !gone.has(id));
 }
 
-export interface NewAnswer { id: string; kind: AnswerKind; recorded: string; speakersSha256: string; present: PersonId[]; labels: AnswerLabel[] }
+/** A planned one has no speakers yet */
+export interface NewAnswer { id: string; kind: AnswerKind; recorded: string; speakersSha256?: string; present: PersonId[]; labels: AnswerLabel[] }
 
 const newest = (ids: Iterable<string>): string[] => [...new Set(ids)].slice(-LIMITS.ids);
 

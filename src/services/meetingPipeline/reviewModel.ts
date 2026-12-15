@@ -17,6 +17,8 @@ export interface ScannedMeeting {
     parsed: ParsedActions;
     /** The note's `aio-actions` value: pending or reviewed */
     actionsStatus?: string;
+    /** How often its actions were moved to other people while the plugin runs */
+    relabels?: number;
 }
 
 export type RowState =
@@ -42,6 +44,8 @@ export interface ReviewMeeting {
     /** Rows the person still has to decide */
     pending: number;
     needsId: boolean;
+    /** As it was when this was read: a decision made on an older reading is refused */
+    relabels?: number;
 }
 
 export interface ReviewModel { meetings: ReviewMeeting[]; pending: number }
@@ -91,7 +95,7 @@ export async function buildReviewModel(meetings: readonly ScannedMeeting[], ledg
         }
         const pending = rows.filter((r) => r.state === 'open' || r.state === 'failed' || r.state === 'changed' || r.state === 'needs-id' || r.state === 'quarantined' || r.state === 'unknown').length;
         if (rows.length === 0) continue;
-        out.push({ notePath: m.notePath, title: m.title, recorded: m.recorded, meetingId: m.meetingId, rows, pending, needsId: m.meetingId === null || rows.some((r) => r.state === 'needs-id') });
+        out.push({ notePath: m.notePath, title: m.title, recorded: m.recorded, meetingId: m.meetingId, rows, pending, needsId: m.meetingId === null || rows.some((r) => r.state === 'needs-id'), ...(m.relabels ? { relabels: m.relabels } : {}) });
     }
     out.sort((a, b) => b.recorded.localeCompare(a.recorded) || a.title.localeCompare(b.title));
     return { meetings: out, pending: out.reduce((n, m) => n + m.pending, 0) };

@@ -12,7 +12,8 @@ import type { HandledRow, HiddenRow, ImportOutcome, ListResult } from '../../ser
 import { guessRecordingKind, type ImportKind, type PlaudRecording, type RecordingKind } from '../../services/plaudImport/plaudTypes';
 import type { PendingImport, PendingLink } from '../../services/plaudImport/plaudLedger';
 import { isWaitingForNames } from '../../services/meetingPipeline/processingJournal';
-import { openMeetingNames } from './MeetingNamesModal';
+import { MeetingPresentModal, openMeetingNames } from './MeetingNamesModal';
+import type { Choice } from '../components/PeopleChips';
 import { listen } from '../utils/domUtils';
 import { PlaudLinkChooserModal } from './PlaudLinkChooserModal';
 import { PlaudAutoProcessConsentModal } from './PlaudAutoProcessConsentModal';
@@ -30,6 +31,8 @@ interface Row {
     note?: string;
     /** Meeting or voice note: guessed from the length until the person changes it (only used while automatic processing is on) */
     kind: ImportKind;
+    /** Who was there, as far as the person said so before the import */
+    present?: Choice[];
 }
 
 type View =
@@ -184,6 +187,7 @@ export class PlaudPickerModal extends Modal {
         text.createEl('strong', { text: row.rec.title });
         text.createDiv({ cls: 'setting-item-description', text: `${row.rec.recorded} · ${row.rec.duration}` });
         if (this.runtime.processingOn() && row.outcome === null) this.drawType(head, row);
+        if (this.canName(row)) this.drawPresent(head, text, row);
         const o = row.outcome;
         if (row.note && o === null) text.createDiv({ cls: 'setting-item-description', text: row.note });
         if (row.busy) text.createDiv({ cls: 'setting-item-description', text: row.busy === 'importing' ? t.importing : t.linking });
@@ -213,7 +217,22 @@ export class PlaudPickerModal extends Modal {
         select.createEl('option', { value: 'voice', text: mp.typeVoice });
         select.value = row.kind.kind;
         select.disabled = this.busy;
-        this.cleanups.push(listen(select, 'change', () => { row.kind = { kind: select.value as RecordingKind, source: 'chosen' }; }));
+        this.cleanups.push(listen(select, 'change', () => { row.kind = { kind: select.value as RecordingKind, source: 'chosen' }; if (this.runtime.names.on()) this.render(); }));
+    }
+
+    /** "Who was there?" is asked only of a ticked meeting that this plugin will transcribe, and only while that setting is on. */
+    private canName(row: Row): boolean {
+        return row.ticked && row.kind.kind === 'meeting' && this.selectable(row) && this.runtime.processingOn() && this.plugin.settings.plaudImportAs !== 'transcript' && this.runtime.names.on();
+    }
+
+    private drawPresent(head: HTMLElement, text: HTMLElement, row: Row): void {
+        const t = this.plugin.t.meetingNames;
+        const present = row.present ?? [];
+        if (present.length > 0) text.createDiv({ cls: 'setting-item-description', text: `${t.whoWasThere} ${present.map((c) => c.name).join(', ')}` });
+        const b = this.button(head.createDiv({ cls: 'ai-organiser-plaud-row-actions' }), t.whoWasThere, () => {
+            new MeetingPresentModal(this.app, this.plugin, this.runtime.names, row.rec.title, present, (chosen) => { row.present = chosen; this.render(); }).open();
+        }, 'present', false, row.rec.id, `${t.whoWasThere} ${row.rec.title}`);
+        b.setDisabled(this.busy);
     }
 
     /** Recordings the pipeline owns and has not finished: where each is, what failed, and the two things the person can do about it. */
@@ -411,7 +430,8 @@ export class PlaudPickerModal extends Modal {
         for (const r of todo) { r.busy = 'importing'; r.outcome = null; r.note = undefined; }
         this.setBusy(true);
         const kinds = this.runtime.processingOn() ? Object.fromEntries(todo.map((r) => [r.rec.id, r.kind])) : undefined;
-        const res = await this.runtime.service.importMany(todo.map((r) => r.rec), kinds ? { kinds } : {});
+        const present = todo.filter((r) => r.kind.kind === 'meeting' && this.runtime.names.on()).flatMap((r) => (r.present && r.present.length > 0 ? [[r.rec.id, r.present.map((c) => c.ref)] as const] : []));
+        const res = await this.runtime.service.importMany(todo.map((r) => r.rec), kinds ? { kinds, ...(present.length > 0 ? { present: Object.fromEntries(present) } : {}) } : {});
         for (const r of todo) r.busy = null;
         if (!res.ok) {
             this.setBusy(false);

@@ -26,7 +26,7 @@ export interface LongPorts {
     cut(src: SplitSource, index: number, startSec: number, lenSec: number, signal: AbortSignal): Promise<Result<Uint8Array>>;
     /** The consent and the snapshot, checked before each part is sent. */
     beforePart(entry: JournalEntry): Promise<Result<void>>;
-    transcribePart(bytes: Uint8Array, index: number, signal: AbortSignal): Promise<Result<PartResult>>;
+    transcribePart(bytes: Uint8Array, index: number, signal: AbortSignal, entry: JournalEntry): Promise<Result<PartResult>>;
     /** A stored part, or null when it is absent, unreadable or does not hash to `sha256`. A read FAULT is an error, not null. */
     loadPart(entry: JournalEntry, index: number, sha256: string): Promise<Result<PartResult | null>>;
     savePart(entry: JournalEntry, index: number, part: PartResult): Promise<Result<string>>;
@@ -103,7 +103,7 @@ export async function transcribeInParts(entryIn: JournalEntry, ports: LongPorts,
                 // Consent is checked after the cut, immediately before the bytes are sent: a revocation during the cut still stops it.
                 const ok1 = await ports.beforePart(entry);
                 if (!ok1.ok) { failure ??= ok1.error; stop.abort(); return; }
-                const heard = await ports.transcribePart(bytes.value, i, stop.signal);
+                const heard = await ports.transcribePart(bytes.value, i, stop.signal, entry);
                 if (!heard.ok) { failure ??= heard.error; stop.abort(); return; }
                 if (stop.signal.aborted) return;
                 const sha = await ports.savePart(entry, i, heard.value);

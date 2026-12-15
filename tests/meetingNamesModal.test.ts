@@ -17,7 +17,15 @@ vi.mock('obsidian', async (orig) => {
         open(): void { document.body.append(this.modalEl); this.modalEl.append(this.contentEl); this.onOpen(); }
         close(): void { if (!this.modalEl.isConnected) return; this.modalEl.remove(); this.onClose(); }
     }
-    return { ...real, requestUrl: vi.fn(), Modal: DomModal, setIcon: vi.fn(), setTooltip: vi.fn() };
+    class ButtonComponent {
+        buttonEl = document.createElement('button');
+        constructor(parent: HTMLElement) { parent.append(this.buttonEl); }
+        setButtonText(t: string): this { this.buttonEl.textContent = t; return this; }
+        onClick(fn: () => void): this { this.buttonEl.addEventListener('click', fn); return this; }
+        setCta(): this { return this; }
+        setDisabled(d: boolean): this { this.buttonEl.disabled = d; return this; }
+    }
+    return { ...real, ButtonComponent, requestUrl: vi.fn(), Modal: DomModal, setIcon: vi.fn(), setTooltip: vi.fn() };
 });
 vi.mock('../src/ui/modals/ConfirmationModal', () => ({ confirmWithModal: vi.fn(async () => true) }));
 vi.mock('../src/services/llmFacade', async () => (await import('./helpers/meetingNamesWorld')).llmFacadeMock);
@@ -34,6 +42,7 @@ import { ok } from '../src/core/result';
 import type { PlaudRuntime } from '../src/services/plaudImport/plaudRuntime';
 import type { TranscriptLine } from '../src/services/meetingPipeline/transcriptFile';
 import { MeetingNamesModal } from '../src/ui/modals/MeetingNamesModal';
+import { PlaudPickerModal } from '../src/ui/modals/PlaudPickerModal';
 import { plural } from '../src/utils/plural';
 import { en } from '../src/i18n/en';
 import { playSample } from '../src/ui/components/playSample';
@@ -411,4 +420,115 @@ describe('a sample that cannot be played', () => {
 it('counts are worded for one and for several', () => {
     expect(plural(en.meetingNames.settingHeld, 1)).toBe('1 meeting still waits. Turning this off does not release it.');
     expect(plural(en.meetingNames.settingHeld, 3)).toBe('3 meetings still wait. Turning this off does not release them.');
+});
+
+describe('a finished note', () => {
+    const FEW = (o: (clock: string) => string): Array<{ text: string; owner: string }> => [{ text: 'Send the figures', owner: o('00:08') }, { text: 'Book the room', owner: o('01:30') }];
+    const finish = async (over: object = {}): Promise<{ c: Computer; r: PlaudRuntime }> => {
+        const c = importer(over);
+        model.actions = FEW;
+        await seedMeeting(c, 1);
+        const r = await go(c);
+        return { c, r };
+    };
+    const select = (w: MeetingNamesModal, control: string, value: string): void => { const s = w.contentEl.querySelector<HTMLSelectElement>(`[data-control="${control}"]`)!; s.value = value; s.dispatchEvent(new Event('change')); };
+    const heading = (t: string, name: string): string => new RegExp(`### ${name}\\n([\\s\\S]*?)(?=\\n#|$)`).exec(t)?.[1] ?? '';
+
+    it('says how many actions move, and Confirm moves them', async () => {
+        const { c, r } = await finish();
+        const v = await r.names.open(idOf(1));
+        if (!v.ok) throw new Error(v.error);
+        await r.names.answer(idOf(1), 'named', { present: [], labels: [{ label: 'Speaker 1', person: { name: 'Bo Lund' } }, { label: 'Speaker 2', person: { name: 'Anna Berg' } }] }, v.value.basis);
+        await rest(r);
+        const w = await show(c, r, idOf(1));
+        expect(text(w)).not.toContain('to the right person');
+        w.contentEl.querySelector<HTMLInputElement>('[data-control="speaker-Speaker 2"]')!.dispatchEvent(new Event('change'));
+        type(w, 'Anna Holm');
+        key(filter(w), 'Enter');
+        expect(text(w)).toContain('1 action moves to the right person.');
+        button(w, 'Confirm').click();
+        await settle(r);
+        await settle(r);
+        expect(heading(note(c, 1), 'Anna Holm')).toContain('Send the figures');
+        expect(note(c, 1)).not.toContain('### Anna Berg');
+    });
+
+    it('asks whose an unknown heading is, with Leave as it is as the answer until the person chooses', async () => {
+        const { c, r } = await finish({ meetingNamesFirst: false, meetingNameSpeakers: true });
+        // The automatic path found no names here: the person puts one action under a heading of their own.
+        const p = c.journal().rec1.notePath;
+        c.files.set(p, c.files.get(p)!.replace(/### Unassigned\n/, '### Kenneth\n'));
+        c.settings.meetingNamesFirst = true;
+        const w = await show(c, r, idOf(1));
+        expect(text(w)).toContain('“Kenneth” (2 actions) belongs to');
+        const choice = w.contentEl.querySelector<HTMLSelectElement>('[data-control="heading-0"]')!;
+        expect([choice.value, ...Array.from(choice.options).map((o) => o.textContent)]).toEqual(['', 'Leave as it is', 'Speaker 1', 'Speaker 2']);
+        for (const n of ['Bo Lund', 'Anna Holm']) { type(w, n); key(filter(w), 'Enter'); }
+        select(w, 'heading-0', 'Speaker 2');
+        expect(text(w)).toContain('2 actions move to the right person.');
+        button(w, 'Confirm').click();
+        await settle(r);
+        await settle(r);
+        expect(heading(note(c, 1), 'Anna Holm')).toContain('Send the figures');
+        expect(note(c, 1)).not.toContain('### Kenneth');
+    });
+
+    it('says why the actions are left alone', async () => {
+        const { c, r } = await finish({ meetingNamesFirst: false });
+        c.settings.meetingActionsDeviceId = 'elsewhere';
+        c.settings.meetingNamesFirst = true;
+        const w = await show(c, r, idOf(1));
+        expect(text(w)).toContain('Actions stay under their old headings. Actions are reviewed on another computer.');
+    });
+});
+
+describe('who was there, from the recordings list', () => {
+    const REC = { id: 'rec7', title: 'Weekly', recorded: '2026-12-10', duration: '45m 0s' };
+    const picker = async (c: Computer, r: PlaudRuntime): Promise<{ w: PlaudPickerModal; importMany: ReturnType<typeof vi.fn> }> => {
+        vi.spyOn(r, 'prepare').mockResolvedValue(ok(undefined) as never);
+        vi.spyOn(r.service, 'listNew').mockResolvedValue(ok({ since: '2026-12-01', cut: false, duplicates: [], check: [], hidden: [], handled: [], rows: [REC, { ...REC, id: 'rec8', title: 'Memo' }] }) as never);
+        const importMany = vi.spyOn(r.service, 'importMany').mockResolvedValue(ok({ items: [] }) as never);
+        const w = new PlaudPickerModal(c.plugin.app, c.plugin, r);
+        w.open();
+        await settle(r);
+        return { w, importMany: importMany as never };
+    };
+    const tick = (w: PlaudPickerModal, at: number): void => { const b = w.contentEl.querySelectorAll<HTMLInputElement>('[data-control="select"]')[at]; b.checked = true; b.dispatchEvent(new Event('change')); };
+    const find = (el: ParentNode, name: string): HTMLButtonElement | undefined => Array.from(el.querySelectorAll('button')).find((b) => b.textContent === name);
+
+    it('a ticked meeting can be given its people; they go with the import of that recording only', async () => {
+        const c = importer({ plaudImportAs: 'audio' });
+        const r = await go(c);
+        const { w, importMany } = await picker(c, r);
+        expect(find(w.contentEl, 'Who was there?')).toBeUndefined();
+        tick(w, 0);
+        tick(w, 1);
+        find(w.contentEl, 'Who was there?')!.click();
+        const dialog = Array.from(document.querySelectorAll<HTMLElement>('.ai-organiser-names')).pop()!;
+        const field = dialog.querySelector<HTMLInputElement>('[data-control="filter"]')!;
+        expect(document.activeElement).toBe(field);
+        field.value = 'Anna Berg';
+        field.dispatchEvent(new Event('input'));
+        find(dialog, 'Add “Anna Berg”')!.click();
+        expect(find(dialog, 'Anna Berg')!.getAttribute('aria-pressed')).toBe('true');
+        find(dialog, 'Done')!.click();
+        expect(w.contentEl.textContent).toContain('Who was there? Anna Berg');
+        w.contentEl.querySelector<HTMLElement>('[data-control="import"]')!.click();
+        await settle(r);
+        expect(importMany.mock.calls[0][1]).toMatchObject({ present: { rec7: [{ name: 'Anna Berg' }] } });
+        expect(Object.keys((importMany.mock.calls[0][1] as { present: object }).present)).toEqual(['rec7']);
+        w.close();
+    });
+
+    it('is not offered with the setting off, and the import is asked for as before', async () => {
+        const c = importer({ plaudImportAs: 'audio', meetingNamesFirst: false });
+        const r = await go(c);
+        const { w, importMany } = await picker(c, r);
+        tick(w, 0);
+        expect(find(w.contentEl, 'Who was there?')).toBeUndefined();
+        w.contentEl.querySelector<HTMLElement>('[data-control="import"]')!.click();
+        await settle(r);
+        expect(Object.keys(importMany.mock.calls[0][1] as object)).toEqual(['kinds']);
+        w.close();
+    });
 });

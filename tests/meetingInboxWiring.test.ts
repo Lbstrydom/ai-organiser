@@ -72,7 +72,7 @@ describe('meeting inbox: the pipeline', () => {
     async function processing(over: Partial<AIOrganiserSettings>, owns = true) {
         const f = fakePlugin(over);
         const runtime = new ProcessingRuntime(f.plugin, {
-            plaudLedger: () => ({ v: 1, entries: {}, pending: {} }) as never, sidecarFolder: () => 'AI-Organiser/T/Plaud', importFolder: () => '0 Inbox', ownsImport: () => owns, emit: () => undefined,
+            actions: () => { throw new Error('no actions here'); }, plaudLedger: () => ({ v: 1, entries: {}, pending: {} }) as never, sidecarFolder: () => 'AI-Organiser/T/Plaud', importFolder: () => '0 Inbox', ownsImport: () => owns, emit: () => undefined,
         });
         // The queue itself is tested elsewhere; here nothing may reach a provider.
         vi.spyOn(runtime, 'pump').mockImplementation(() => undefined);

@@ -30,6 +30,8 @@ export interface SplitSnapshot {
     timestamps: 'segment' | 'word';
     /** sha256 of the phrase list held in the split-artifact store, or null when there are none. */
     phrasesSha256: string | null;
+    /** The names sent as spelling help, when "Ask who was there" chose them: the same for every part, also after a restart */
+    phraseNames?: string[];
 }
 
 /** A long recording being transcribed in parts. Present only while the job runs; removed when the transcript is committed. */
@@ -172,6 +174,7 @@ export function decodeSplit(raw: unknown): SplitRecord | null {
             recipient: { provider: s.recipient.provider, host: s.recipient.host, deployment: s.recipient.deployment },
             model: s.model as 'default' | 'mai-transcribe', locale: s.locale, maxSpeakers: s.maxSpeakers,
             timestamps: s.timestamps, phrasesSha256: s.phrasesSha256,
+            ...(Array.isArray(s.phraseNames) && s.phraseNames.every((n) => typeof n === 'string') ? { phraseNames: [...s.phraseNames] as string[] } : {}),
         },
         done,
     };

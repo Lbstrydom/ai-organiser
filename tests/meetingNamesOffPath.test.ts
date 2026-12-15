@@ -34,12 +34,12 @@ export async function runOffPath(c: Computer, withNames = false): Promise<unknow
     await seedMeeting(c, 4, ALONE, { kind: 'voice', kindSource: 'guessed' });
     const names = withNames ? new MeetingNamesService(c.plugin, {
         journalReady: () => runtime.isStarted(), entries: () => runtime.entries(), owns: () => true, processingOn: () => true, release: (id) => runtime.release(id), dropHeld: (id) => runtime.dropHeld(id),
-        regenerate: (p) => runtime.regenerate(p), readText: (p) => runtime.readText(p), allowed: (p, t) => runtime.readAllowed(p, t), egressAllowed: () => runtime.llmAllowed(), recordedOf: (e) => runtime.recordedOf(e),
+        regenerate: (p) => runtime.regenerate(p), moveActions: () => { throw new Error('no actions here'); }, decided: () => { throw new Error('no actions here'); }, readText: (p) => runtime.readText(p), allowed: (p, t) => runtime.readAllowed(p, t), egressAllowed: () => runtime.llmAllowed(), recordedOf: (e) => runtime.recordedOf(e),
         importFolder: () => '0 Inbox', emit: () => undefined, tellWaiting: () => { throw new Error('nothing waits'); },
     }) : null;
     const runtime: ProcessingRuntime = new ProcessingRuntime(c.plugin, {
         ...(names ? { names: () => names } : {}),
-        plaudLedger: () => ({ v: 1, entries: {}, pending: {} }) as never, sidecarFolder: () => 'AI-Organiser/Transcripts/Plaud', importFolder: () => '0 Inbox', ownsImport: () => true, emit: () => undefined,
+        actions: () => { throw new Error('no actions here'); }, plaudLedger: () => ({ v: 1, entries: {}, pending: {} }) as never, sidecarFolder: () => 'AI-Organiser/Transcripts/Plaud', importFolder: () => '0 Inbox', ownsImport: () => true, emit: () => undefined,
     });
     await runtime.start();
     await names?.start();

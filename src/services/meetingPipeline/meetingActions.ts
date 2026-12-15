@@ -20,6 +20,8 @@ export interface ActionLine {
     ownerKind: OwnerKind;
     /** 1-based line number in the note, for "Give it an id" */
     line: number;
+    /** The line of the action this one is indented under */
+    under?: number;
 }
 
 export interface ParsedActions {
@@ -70,17 +72,28 @@ function actionsSection(text: string): { lines: string[]; first: number; fenced:
     return { lines: all.slice(start + 1, end), first: start + 2, fenced: fenced.slice(start + 1, end) };
 }
 
+const indentOf = (l: string): number => /^\s*/.exec(l)![0].replace(/\t/g, '    ').length;
+/** The end of a line and what is indented under it, up to the first blank line. */
+function blockEnd(lines: readonly string[], at: number): number {
+    let end = at + 1;
+    while (end < lines.length && lines[end].trim() !== '' && indentOf(lines[end]) > indentOf(lines[at])) end++;
+    return end;
+}
+
 export function parseMeetingActions(text: string, myNames: readonly string[], voice: boolean): ParsedActions {
     const section = actionsSection(text);
     const out: ActionLine[] = [];
     if (!section) return { lines: out, duplicateIds: new Set() };
     let heading = '';
+    let top: { line: number; until: number } | null = null;
     section.lines.forEach((raw, i) => {
         if (section.fenced[i]) return;
         const h = /^###\s+(.*?)\s*$/.exec(raw);
         if (h) { heading = h[1]; return; }
         const m = LINE.exec(raw);
         if (!m) return;
+        if (top === null || i >= top.until) top = { line: section.first + i, until: blockEnd(section.lines, i) };
+        const under = top.line === section.first + i ? undefined : top.line;
         let body = m[2];
         const id = ID.exec(body)?.[1];
         if (id) body = body.replace(ID, '');
@@ -93,12 +106,78 @@ export function parseMeetingActions(text: string, myNames: readonly string[], vo
         });
         const clean = plainLine(body);
         if (clean === '') return;
-        out.push({ ...(id ? { blockId: id } : {}), text: clean, ...(due ? { due } : {}), ...(at ? { at } : {}), ticked: m[1] !== ' ', heading, ownerKind: ownerKindOf(heading, myNames, voice), line: section.first + i });
+        out.push({ ...(id ? { blockId: id } : {}), text: clean, ...(due ? { due } : {}), ...(at ? { at } : {}), ticked: m[1] !== ' ', heading, ownerKind: ownerKindOf(heading, myNames, voice), line: section.first + i, ...(under === undefined ? {} : { under }) });
     });
     const seen = new Set<string>();
     const dup = new Set<string>();
     for (const l of out) if (l.blockId) { if (seen.has(l.blockId)) dup.add(l.blockId); seen.add(l.blockId); }
     return { lines: out, duplicateIds: dup };
+}
+
+/**
+ * Put actions under other owner headings: the lines move as they are, with what is indented under them, and a heading left with nothing
+ * goes. An action written under another one stays with it, so the pair moves only when both go to the same place. Null when a line cannot
+ * be found or cannot move that way. `mine`: the person's own heading, which comes first when it has to be made.
+ */
+export function moveActions(text: string, moves: ReadonlyMap<string, string>, mine = ''): string | null {
+    if (moves.size === 0) return text;
+    const section = actionsSection(text);
+    if (!section) return null;
+    const all = text.split('\n');
+    const eol = /\r\n/.test(text) ? '\r' : '';
+    const body = all.slice(section.first - 1, section.first - 1 + section.lines.length);
+    const fenced = section.fenced;
+    const idAt = (i: number): string | undefined => { const m = fenced[i] ? null : LINE.exec(section.lines[i]); return m ? ID.exec(m[2])?.[1] : undefined; };
+    // Each action with its indented lines
+    const taken = new Map<string, string[]>();
+    const gone = new Set<number>();
+    const left = new Set<string>();
+    let heading = '';
+    for (let i = 0; i < body.length; i++) {
+        if (fenced[i]) continue;
+        const h = /^###\s+(.*?)\s*$/.exec(section.lines[i]);
+        if (h) { heading = h[1]; continue; }
+        if (!LINE.test(section.lines[i])) continue;
+        const end = blockEnd(section.lines, i);
+        const to = moves.get(idAt(i) ?? '');
+        const inside = Array.from({ length: end - i - 1 }, (_, k) => i + 1 + k).filter((k) => idAt(k) !== undefined);
+        if (inside.some((k) => moves.get(idAt(k)!) !== to)) return null;
+        if (to !== undefined) {
+            for (const k of [i, ...inside]) { const id = idAt(k)!; if (left.has(id)) return null; left.add(id); }
+            taken.set(to, [...(taken.get(to) ?? []), ...body.slice(i, end)]);
+            for (let k = i; k < end; k++) gone.add(k);
+            left.add(`#${heading}`);
+        }
+        i = end - 1;
+    }
+    for (const id of moves.keys()) if (!left.has(id)) return null;
+
+    // The section in groups: what stands above the first heading, then one per heading
+    interface Group { heading: string | null; lines: string[] }
+    const groups: Group[] = [{ heading: null, lines: [] }];
+    body.forEach((raw, i) => {
+        const h = fenced[i] ? null : /^###\s+(.*?)\s*$/.exec(section.lines[i]);
+        if (h) groups.push({ heading: h[1], lines: [raw] });
+        else if (!gone.has(i)) groups[groups.length - 1].lines.push(raw);
+    });
+    const same = (a: string, b: string): boolean => normaliseText(plainLine(a)) === normaliseText(plainLine(b));
+    for (const [to, lines] of taken) {
+        let group = groups.find((g) => g.heading !== null && same(g.heading, to));
+        if (!group) {
+            group = { heading: to, lines: [`### ${to}${eol}`, eol] };
+            const unassigned = groups.findIndex((g) => g.heading !== null && UNASSIGNED_HEADING.test(plainLine(g.heading).trim()));
+            const at = mine !== '' && same(to, mine) ? 1 : unassigned > 0 && !UNASSIGNED_HEADING.test(to) ? unassigned : groups.length;
+            const above = groups[at - 1].lines;
+            if (above.length > 0 && above[above.length - 1].trim() !== '') above.push(eol);
+            groups.splice(at, 0, group);
+        }
+        let end = group.lines.length;
+        while (end > 1 && group.lines[end - 1].trim() === '') end--;
+        group.lines.splice(end, 0, ...lines.map((l) => (eol !== '' && !l.endsWith('\r') ? `${l}\r` : l)));
+    }
+    const kept = groups.filter((g) => g.heading === null || !left.has(`#${g.heading}`) || g.lines.slice(1).some((l) => l.trim() !== ''));
+    const out = [...all.slice(0, section.first - 1), ...kept.flatMap((g) => g.lines), ...all.slice(section.first - 1 + body.length)];
+    return out.join('\n');
 }
 
 /** 1-based line of the Actions heading, or null when the note has no such section or nothing in it to decide on. */
