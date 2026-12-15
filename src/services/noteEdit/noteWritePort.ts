@@ -58,8 +58,10 @@ type VaultWithProcess = App['vault'] & {
  *
  * A leaf in Reading view is skipped: its hidden editor accepts the change, but Obsidian
  * saves the rendered text, so the write would report success and never reach the file.
+ * Going to the vault instead keeps text typed just before the switch: Obsidian saves it as
+ * part of switching, before `getMode()` reports 'preview' (checked in the real app).
  */
-function findEditorForFile(app: App, file: TFile): Editor | null {
+export function findEditorForFile(app: App, file: TFile): Editor | null {
     for (const leaf of app.workspace.getLeavesOfType('markdown')) {
         const view = leaf.view;
         if (view instanceof MarkdownView && view.file?.path === file.path && view.getMode() !== 'preview') {

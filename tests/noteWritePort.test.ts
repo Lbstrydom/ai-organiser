@@ -136,6 +136,14 @@ describe('writeNote — note open in Reading view', () => {
         expect(state.content).toBe('abcXYZ');
     });
 
+    it('builds on the file, not on an older hidden editor', async () => {
+        const file = makeFile('a.md');
+        const { app, state } = makeAppNoEditor('abc just typed');
+        app.workspace.getLeavesOfType = () => [leafFor(file, 'preview', 'abc').leaf];
+        await writeNote(app, file, appendXYZ);
+        expect(state.content).toBe('abc just typedXYZ');
+    });
+
     it('uses the editing pane when the note is also open in Reading view', async () => {
         const file = makeFile('a.md');
         const { app, vault } = makeAppNoEditor('abc');

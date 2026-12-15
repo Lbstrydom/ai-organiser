@@ -2,6 +2,7 @@
  * Word export of meeting and voice notes: what is in the file, what is left out and named, how it is saved, and that nothing is offered
  * while the feature is off. The file is checked by unzipping it and reading the XML Word reads.
  */
+import type { TFile } from 'obsidian';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import JSZip from 'jszip';
 import { MarkdownView, Platform, createTFile, mockNotices } from './mocks/obsidian';
@@ -16,7 +17,7 @@ vi.mock('../src/utils/desktopRequire', async () => {
     };
 });
 
-import { documentSizes, exportMeetingToWord, leftOutText } from '../src/commands/meetingWordExport';
+import { currentNoteText, documentSizes, exportMeetingToWord, leftOutText } from '../src/commands/meetingWordExport';
 import { registerMinutesCommands } from '../src/commands/minutesCommands';
 import { setActiveProtection } from '../src/core/protectedPaths';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
@@ -325,7 +326,7 @@ describe('inline text', () => {
 // ---- the command --------------------------------------------------------------------------------------------------------------
 
 interface World { plugin: AIOrganiserPlugin; created: string[]; path: string; commands: Map<string, { checkCallback?: (c: boolean) => boolean }>; taken: Set<string>; failCreate: boolean }
-function world(text: string, over: { editor?: string; on?: boolean } = {}): World {
+function world(text: string, over: { editor?: string; mode?: 'source' | 'preview'; on?: boolean } = {}): World {
     const path = '0 Inbox/2026-12-10 Budget review.md';
     const file = createTFile(path);
     file.parent = { path: '0 Inbox' } as never;
@@ -333,12 +334,13 @@ function world(text: string, over: { editor?: string; on?: boolean } = {}): Worl
     const view = new MarkdownView();
     view.file = file;
     view.editor = { getValue: () => over.editor ?? text };
+    view.getMode = () => over.mode ?? 'source';
     const settings = { ...structuredClone(DEFAULT_SETTINGS), meetingMyNames: ['Louis Strydom'] };
     settings.featureFlags = { ...settings.featureFlags, 'plaud-import': over.on ?? true };
     w.plugin = {
         t: en, settings, addCommand: (c: { id: string; checkCallback?: (checking: boolean) => boolean }) => { w.commands.set(c.id, c); },
         app: {
-            workspace: { getActiveFile: () => file, getActiveViewOfType: () => (over.editor === undefined ? null : view) },
+            workspace: { getActiveFile: () => file, getLeavesOfType: () => (over.editor === undefined ? [] : [{ view }]) },
             vault: {
                 cachedRead: () => Promise.resolve(text),
                 adapter: { basePath: 'C:\\Vault' },
@@ -369,6 +371,14 @@ describe('the command', () => {
         expect(desktop.written).toEqual(['D:\\Out\\m.docx']);
         expect(w.created).toEqual([]);
         expect(mockNotices).toEqual(['Meeting exported to word: D:\\Out\\m.docx\nLeft out, as it is not part of the meeting sections: "My notes".']);
+    });
+
+    it('reads unsaved edits from an editing pane, and the file when the note is in Reading view', async () => {
+        const at = (w: World): TFile => w.plugin.app.workspace.getActiveFile() as TFile;
+        const editing = world('in the file', { editor: 'just typed' });
+        expect(await currentNoteText(editing.plugin, at(editing))).toBe('just typed');
+        const reading = world('in the file', { editor: 'out of date', mode: 'preview' });
+        expect(await currentNoteText(reading.plugin, at(reading))).toBe('in the file');
     });
 
     it('cancel writes nothing and says nothing', async () => {
