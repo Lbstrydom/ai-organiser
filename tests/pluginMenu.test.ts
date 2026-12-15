@@ -1,91 +1,132 @@
 /**
- * The one AI Organiser right-click section (docs/plans/navigation-discoverability.md, decision 6):
- * ordering and the cap, one render per menu instance, the desktop submenu, the mobile single
- * item, the fallback without a submenu API, and the coordinator owning the three events.
+ * The one AI Organiser right-click section: one render per menu instance, the cascading desktop
+ * menu, the mobile single item, the flat fallback without a submenu API, the ribbon variant, and
+ * the coordinator owning the three events. What goes into the menu is tested in menuPlan.test.ts.
  */
 import { describe, it, expect, vi } from 'vitest';
 import { TFile, TFolder } from 'obsidian';
 import {
-    planMenuSection, renderPluginSection, registerPluginMenu, addMenuProvider, fileTarget, filesTarget,
-    MENU_RANKED_CAP, MENU_SECTION, type MenuContribution, type MenuDeps,
+    planMenuSection, renderPluginSection, renderRibbonMenu, registerPluginMenu, showRibbonMenu, addMenuProvider, fileTarget, filesTarget,
+    MENU_SECTION, type MenuContribution, type MenuDeps,
 } from '../src/ui/pluginMenu';
+import type { MenuPlan } from '../src/ui/menuPlan';
+import { en } from '../src/i18n/en';
+import { FakeMenu, type FakeItem } from './helpers/fakeMenu';
+
+const shown = vi.hoisted(() => ({ menus: [] as unknown[] }));
+vi.mock('obsidian', async (importOriginal) => {
+    const { FakeMenu: Fake } = await import('./helpers/fakeMenu');
+    return { ...await importOriginal<typeof import('obsidian')>(), Menu: class extends Fake { constructor() { super(); shown.menus.push(this); } } };
+});
 
 const c = (id: string, priority: 'cursor' | 'ranked' = 'ranked'): MenuContribution => ({ id, title: id, icon: 'x', priority, run: vi.fn() });
+const a = (id: string) => ({ id, title: id, icon: 'x', run: vi.fn() });
+const labels = { title: 'AI organiser', mobileTitle: 'AI organiser…', searchAll: 'Search all', groups: en.pluginMenu.groups };
+const titles = (m: FakeMenu) => m.titles();
+const plan = (top: string[], groups: MenuPlan['groups'] = []): MenuPlan => ({ top: top.map(a), groups });
+const twoGroups: MenuPlan['groups'] = [
+    { id: 'meetings', icon: 'mic', onItem: [a('on-1')], anywhere: [a('any-1'), a('any-2')] },
+    { id: 'find', icon: 'search', onItem: [], anywhere: [a('any-3')] },
+];
 
-interface FakeItem { title: string; section?: string; icon?: string; click?: () => void; sub?: FakeMenu }
-class FakeMenu {
-    items: Array<FakeItem | 'separator'> = [];
-    constructor(private readonly submenus = true) {}
-    addItem(cb: (item: unknown) => void): this {
-        const it: FakeItem = { title: '' };
-        const api: Record<string, unknown> = {
-            setTitle: (t: string) => { it.title = t; return api; },
-            setIcon: (i: string) => { it.icon = i; return api; },
-            setSection: (s: string) => { it.section = s; return api; },
-            onClick: (fn: () => void) => { it.click = fn; return api; },
-        };
-        if (this.submenus) api.setSubmenu = () => { it.sub = new FakeMenu(); return it.sub; };
-        cb(api);
-        this.items.push(it);
-        return this;
-    }
-    addSeparator(): this { this.items.push('separator'); return this; }
-}
-const labels = { title: 'AI organiser', mobileTitle: 'AI organiser…', more: 'More…' };
-const titles = (m: FakeMenu) => m.items.map((i) => (i === 'separator' ? '—' : i.title));
-
-describe('planMenuSection', () => {
-    it('puts every cursor item first, then ranked items up to the cap, de-duplicated by id', () => {
+describe('planMenuSection (the scoped picker)', () => {
+    it('puts every cursor item first, then every ranked item, de-duplicated by id', () => {
         const out = planMenuSection([c('r1'), c('cur', 'cursor'), c('r2')], [c('r2'), c('r3'), c('r4'), c('r5')]);
-        expect(out.map((x) => x.id)).toEqual(['cur', 'r1', 'r2', 'r3']);
-        expect(out.filter((x) => x.priority === 'ranked')).toHaveLength(MENU_RANKED_CAP);
-    });
-    it('keeps every cursor item even past the cap (they are where the user clicked)', () => {
-        const out = planMenuSection([c('a', 'cursor'), c('b', 'cursor'), c('c', 'cursor'), c('d', 'cursor')], [c('r1')]);
-        expect(out.map((x) => x.id)).toEqual(['a', 'b', 'c', 'd', 'r1']);
+        expect(out.map((x) => x.id)).toEqual(['cur', 'r1', 'r2', 'r3', 'r4', 'r5']);
     });
 });
 
 describe('renderPluginSection', () => {
-    it('desktop: ONE "AI organiser" item whose submenu holds the items, a separator and More…', () => {
+    it('desktop: one root that cascades: the items, the groups as submenus, the search last', () => {
         const menu = new FakeMenu();
-        const onMore = vi.fn();
-        renderPluginSection(menu as never, [c('Transcribe audio')], labels, onMore, false);
+        const onSearch = vi.fn();
+        renderPluginSection(menu as never, () => plan(['t1', 't2'], twoGroups), labels, onSearch, false);
         expect(titles(menu)).toEqual(['AI organiser']);
         const root = menu.items[0] as FakeItem;
         expect(root.section).toBe(MENU_SECTION);
-        expect(titles(root.sub!)).toEqual(['Transcribe audio', '—', 'More…']);
-        expect(root.sub!.items.filter((i) => i !== 'separator').length).toBeLessThanOrEqual(4);
-        (root.sub!.items[2] as FakeItem).click!();
-        expect(onMore).toHaveBeenCalled();
+        expect(titles(root.sub!)).toEqual(['t1', 't2', '—', 'Meetings and audio', 'Find and chat', '—', 'Search all']);
+        expect(titles(root.sub!.item('Meetings and audio').sub!)).toEqual(['on-1', '—', 'any-1', 'any-2']);
+        expect(titles(root.sub!.item('Find and chat').sub!)).toEqual(['any-3']);
+        root.sub!.item('Search all').click!();
+        expect(onSearch).toHaveBeenCalled();
     });
-    it('desktop with nothing to offer still shows More…', () => {
+    it('desktop with nothing to offer still shows the search, with no stray separator', () => {
         const menu = new FakeMenu();
-        renderPluginSection(menu as never, [], labels, vi.fn(), false);
-        expect(titles((menu.items[0] as FakeItem).sub!)).toEqual(['More…']);
+        renderPluginSection(menu as never, () => plan([]), labels, vi.fn(), false);
+        expect(titles((menu.items[0] as FakeItem).sub!)).toEqual(['Search all']);
     });
-    it('mobile: exactly one "AI organiser…" item that opens the scoped picker', () => {
+    it('mobile: exactly one "AI organiser…" item that opens the scoped picker, and nothing is planned', () => {
         const menu = new FakeMenu();
-        const onMore = vi.fn();
-        renderPluginSection(menu as never, [c('a'), c('b')], labels, onMore, true);
+        const onSearch = vi.fn();
+        const makePlan = vi.fn(() => plan(['a']));
+        renderPluginSection(menu as never, makePlan, labels, onSearch, true);
         expect(titles(menu)).toEqual(['AI organiser…']);
         (menu.items[0] as FakeItem).click!();
-        expect(onMore).toHaveBeenCalled();
+        expect(onSearch).toHaveBeenCalled();
+        expect(makePlan).not.toHaveBeenCalled();
     });
     it('renders once per menu instance, however many events reach it', () => {
         const menu = new FakeMenu();
-        renderPluginSection(menu as never, [c('a')], labels, vi.fn(), false);
-        renderPluginSection(menu as never, [c('a')], labels, vi.fn(), false);
+        renderPluginSection(menu as never, () => plan(['a']), labels, vi.fn(), false);
+        renderPluginSection(menu as never, () => plan(['a']), labels, vi.fn(), false);
         expect(titles(menu)).toEqual(['AI organiser']);
     });
-    it('without a submenu API: the root opens the picker and the items follow in the same section', () => {
+    it('without a submenu API: only the top items and the search, flat in one section', () => {
         const menu = new FakeMenu(false);
-        const onMore = vi.fn();
-        renderPluginSection(menu as never, [c('a'), c('b')], labels, onMore, false);
-        expect(titles(menu)).toEqual(['AI organiser', 'a', 'b']);
+        const onSearch = vi.fn();
+        const p = plan(['a', 'b'], twoGroups);
+        renderPluginSection(menu as never, () => p, labels, onSearch, false);
+        expect(titles(menu)).toEqual(['a', 'b', 'Search all']);
         expect(menu.items.every((i) => i !== 'separator' && i.section === MENU_SECTION)).toBe(true);
-        (menu.items[0] as FakeItem).click!();
-        expect(onMore).toHaveBeenCalled();
+        menu.item('a').click!();
+        expect(p.top[0].run).toHaveBeenCalled();
+        menu.item('Search all').click!();
+        expect(onSearch).toHaveBeenCalled();
+    });
+    it('without a submenu API and nothing to offer: the search alone', () => {
+        const menu = new FakeMenu(false);
+        renderPluginSection(menu as never, () => plan([], twoGroups), labels, vi.fn(), false);
+        expect(titles(menu)).toEqual(['Search all']);
+    });
+});
+
+describe('the ribbon', () => {
+    const deps = (over: Partial<MenuDeps> = {}): MenuDeps => ({
+        rankedFor: () => [], openScoped: vi.fn(), openPicker: vi.fn(), openFile: () => null,
+        planFor: () => plan([], twoGroups), labels: () => labels, onError: vi.fn(), ...over,
+    });
+    const click = () => {
+        const icon = { getBoundingClientRect: () => ({ x: 4, y: 90, width: 30 }) };
+        return { currentTarget: icon } as unknown as MouseEvent;
+    };
+    const last = () => shown.menus[shown.menus.length - 1] as FakeMenu;
+
+    it('with nothing open: the search first, then the groups, at the icon', () => {
+        const d = deps();
+        showRibbonMenu({}, d, click(), false);
+        expect(titles(last())).toEqual(['Search all', '—', 'Meetings and audio', 'Find and chat']);
+        expect(last().shownAt).toEqual({ x: 4, y: 90, width: 30 });
+        last().item('Search all').click!();
+        expect(d.openPicker).toHaveBeenCalled();
+    });
+    it('with a file open: that file is the target and its items come before the groups', () => {
+        const file = new TFile();
+        const planFor = vi.fn(() => plan(['t1'], twoGroups));
+        showRibbonMenu({}, deps({ openFile: () => file, planFor }), click(), false);
+        expect(planFor).toHaveBeenCalledWith({ kind: 'file', file }, []);
+        expect(titles(last())).toEqual(['Search all', '—', 't1', '—', 'Meetings and audio', 'Find and chat']);
+    });
+    it('on mobile opens the picker, no menu', () => {
+        const before = shown.menus.length;
+        const d = deps();
+        showRibbonMenu({}, d, click(), true);
+        expect(d.openPicker).toHaveBeenCalled();
+        expect(shown.menus.length).toBe(before);
+    });
+    it('without a submenu API: the search and the top items only', () => {
+        const menu = new FakeMenu(false);
+        renderRibbonMenu(menu as never, plan(['t1'], twoGroups), labels, vi.fn());
+        expect(titles(menu)).toEqual(['Search all', '—', 't1']);
     });
 });
 
@@ -96,7 +137,7 @@ describe('the coordinator owns the three menu events', () => {
             registerEvent: () => {},
             app: { workspace: { on: (name: string, fn: (...a: unknown[]) => void) => { handlers[name] = fn; return {}; } } },
         };
-        const deps: MenuDeps = { rankedFor: () => [c('ranked-1'), c('ranked-2'), c('ranked-3'), c('ranked-4')], openScoped: vi.fn(), labels: () => labels, onError: vi.fn() };
+        const deps: MenuDeps = { rankedFor: () => [c('ranked-1'), c('ranked-2'), c('ranked-3'), c('ranked-4')], openScoped: vi.fn(), openPicker: vi.fn(), openFile: () => null, planFor: vi.fn((_t, cs: readonly MenuContribution[]) => ({ top: [...new Map(cs.map((x) => [x.id, x])).values()], groups: [] })), labels: () => labels, onError: vi.fn() };
         return { handlers, plugin, deps };
     }
     const file = (path: string, extension: string) => Object.assign(new TFile(), { path, extension, name: path });
@@ -107,7 +148,7 @@ describe('the coordinator owns the three menu events', () => {
         expect(Object.keys(handlers).sort()).toEqual(['editor-menu', 'file-menu', 'files-menu']);
     });
 
-    it('three providers contributing to the same menu yield ONE root and at most three ranked items plus More…', () => {
+    it('three providers contributing to the same menu yield ONE root, and a broken provider is reported', () => {
         const { handlers, plugin, deps } = setup();
         addMenuProvider(plugin, () => [c('p1')]);
         addMenuProvider(plugin, () => [c('p2'), c('p1')]);
@@ -117,7 +158,7 @@ describe('the coordinator owns the three menu events', () => {
         handlers['file-menu'](menu, file('a.md', 'md'));
         expect(titles(menu)).toEqual(['AI organiser']);
         const sub = (menu.items[0] as FakeItem).sub!;
-        expect(titles(sub)).toEqual(['p1', 'p2', 'ranked-1', '—', 'More…']);
+        expect(titles(sub)).toEqual(['p1', 'p2', '—', 'Search all']);
         expect(deps.onError).toHaveBeenCalled();
     });
 
@@ -137,7 +178,7 @@ describe('the coordinator owns the three menu events', () => {
         expect(deps.onError).toHaveBeenCalledTimes(2);
     });
 
-    it('More… passes the frozen target and every item, not only the capped ones', () => {
+    it('the search passes the frozen target and every item, not only the capped ones', () => {
         const { handlers, plugin, deps } = setup();
         registerPluginMenu(plugin as never, deps);
         const menu = new FakeMenu();
@@ -148,6 +189,23 @@ describe('the coordinator owns the three menu events', () => {
         const [target, items] = (deps.openScoped as ReturnType<typeof vi.fn>).mock.calls[0];
         expect(target).toEqual({ kind: 'file', file: f });
         expect((items as MenuContribution[]).length).toBe(4);
+    });
+});
+
+describe('when planning fails', () => {
+    it('reports it and still shows what the providers offered, and the search', () => {
+        const handlers: Record<string, (...args: unknown[]) => void> = {};
+        const plugin = { registerEvent: () => {}, app: { workspace: { on: (n: string, fn: (...args: unknown[]) => void) => { handlers[n] = fn; return {}; } } } };
+        addMenuProvider(plugin, () => ['a', 'b', 'c', 'd', 'e'].map((id) => c(id, 'cursor')));
+        const onError = vi.fn();
+        registerPluginMenu(plugin as never, {
+            rankedFor: () => [], openScoped: vi.fn(), openPicker: vi.fn(), openFile: () => null, labels: () => labels, onError,
+            planFor: () => { throw new Error('planning'); },
+        });
+        const menu = new FakeMenu();
+        handlers['file-menu'](menu, Object.assign(new TFile(), { path: 'a.md' }));
+        expect(titles((menu.items[0] as FakeItem).sub!)).toEqual(['a', 'b', 'c', 'd', '—', 'Search all']);
+        expect(onError).toHaveBeenCalledTimes(1);
     });
 });
 

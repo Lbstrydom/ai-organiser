@@ -115,7 +115,7 @@ Candidates for consolidation, surfaced either from code inspection or persona se
 ### 3.4. Chat surfaces
 - **Chat with AI** (free-form with attachments)
 - **Mermaid chat** (diagram editing)
-- **Presentation chat** (slide building)
+- **Create slides with AI chat** (slide building)
 - **Highlight chat** (chat about highlights)
 
 **Question**: Four chat modes. Do personas discover them? Does the naming signal which to choose?

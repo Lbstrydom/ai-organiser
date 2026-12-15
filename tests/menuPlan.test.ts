@@ -1,0 +1,145 @@
+/**
+ * The cascading menu's contract (src/ui/menuPlan.ts): an item runs on the thing that was
+ * clicked, or it is not there. Also the order, the limits, and that what is off leaves no trace.
+ */
+import { describe, it, expect, vi } from 'vitest';
+import { planMenu, type MenuContribution, type MenuPlan, type MenuPorts, type PlanTargetKind } from '../src/ui/menuPlan';
+import { ACTIONS } from '../src/core/actionRegistry';
+import { MENU_FACTS, MENU_GROUPS, MENU_GROUP_MAX, MENU_TOP_MAX, type ActionMenu, type MenuFact } from '../src/core/menuGroups';
+
+const menus = new Map(ACTIONS.flatMap((d) => (d.menu && d.menu !== 'search-only' ? [[d.id, d.menu as ActionMenu] as const] : [])));
+const withScope = (scope: string) => [...menus].filter(([, m]) => m.scope === scope).map(([id]) => id);
+
+function ports(over: Partial<Omit<MenuPorts, 'facts'>> & { facts?: MenuFact[] } = {}) {
+    const runs = { file: vi.fn(), open: vi.fn(), command: vi.fn() };
+    const p: MenuPorts = {
+        kind: 'file', isOpenFile: false, contributions: [], offered: () => true, commandReady: () => true, acceptsFile: () => false,
+        label: (d) => d.id, runOnFile: runs.file, runOnOpen: runs.open, runCommand: runs.command, ...over, facts: new Set(over.facts ?? []),
+    };
+    return { p, runs };
+}
+const all = (plan: MenuPlan) => [...plan.top, ...plan.groups.flatMap((g) => [...g.onItem, ...g.anywhere])];
+const ids = (xs: readonly { id: string }[]) => xs.map((x) => x.id);
+const group = (plan: MenuPlan, id: string) => plan.groups.find((g) => g.id === id);
+const offer = (id: string, priority: 'cursor' | 'ranked' = 'cursor'): MenuContribution => ({ id, title: `provider ${id}`, icon: 'x', priority, run: vi.fn() });
+
+describe('what was clicked is what runs', () => {
+    const targets: Array<[string, PlanTargetKind, MenuFact[]]> = [
+        ['a file', 'file', [...MENU_FACTS]], ['several files', 'files', []], ['a folder', 'folder', []], ['an editor', 'editor', [...MENU_FACTS]],
+    ];
+    it.each(targets)('%s that is not the open note: nothing runs through the open note', (_n, kind, facts) => {
+        const { p, runs } = ports({ kind, facts });
+        const plan = planMenu(p);
+        for (const a of all(plan)) void a.run();
+        expect(runs.open).not.toHaveBeenCalled();
+        expect(all(plan).length).toBeGreaterThan(0);
+        const listed = new Set(ids(all(plan)));
+        for (const id of [...withScope('aware'), ...withScope('item')]) expect(listed.has(id), id).toBe(false);
+    });
+    it('an action with a file handler runs on the clicked file', () => {
+        const { p, runs } = ports({ facts: ['audio'], acceptsFile: (id) => id === 'transcribe-audio' });
+        const plan = planMenu(p);
+        expect(ids(group(plan, 'meetings')!.onItem)).toEqual(['transcribe-audio']);
+        void plan.top[0].run();
+        expect(runs.file).toHaveBeenCalledWith('transcribe-audio');
+    });
+    it('a provider\'s own binding wins, under the registry label in the group and its own title above', () => {
+        const review = offer('review-meeting-actions');
+        const { p, runs } = ports({ facts: ['meeting', 'note'], contributions: [review] });
+        const plan = planMenu(p);
+        expect(plan.top[0].title).toBe('provider review-meeting-actions');
+        const inGroup = group(plan, 'meetings')!.onItem[0];
+        expect(inGroup.title).toBe('review-meeting-actions');
+        void inGroup.run();
+        expect(review.run).toHaveBeenCalled();
+        expect(runs.command).not.toHaveBeenCalled();
+    });
+    it('the open note clicked: note actions run on it', () => {
+        const { p, runs } = ports({ facts: ['note'], isOpenFile: true });
+        const plan = planMenu(p);
+        expect(ids(plan.top)).toEqual(['smart-summarize', 'enhance-note', 'find-related', 'export-note']);
+        for (const a of plan.top) void a.run();
+        expect(runs.open.mock.calls.map((c) => c[0])).toEqual(ids(plan.top));
+        expect(ids(group(plan, 'find')!.onItem)).toContain('chat-with-ai');
+    });
+    it('in the text, the command sees the selection before the file handler is tried', () => {
+        const base = { kind: 'editor' as const, facts: ['note'] as MenuFact[], isOpenFile: true, acceptsFile: () => true };
+        const open = ports(base);
+        for (const g of planMenu(open.p).groups) for (const a of g.onItem) void a.run();
+        expect(open.runs.file).not.toHaveBeenCalled();
+        const reading = ports({ ...base, commandReady: () => false });
+        for (const g of planMenu(reading.p).groups) for (const a of g.onItem) void a.run();
+        expect(reading.runs.file).toHaveBeenCalled();
+        expect(reading.runs.open).not.toHaveBeenCalled();
+    });
+    it('only the ribbon with nothing open offers actions that would use the open note, and they refuse if one was opened', () => {
+        const { p, runs } = ports({ kind: 'none' });
+        const plan = planMenu(p);
+        expect(plan.top).toEqual([]);
+        const chat = group(plan, 'find')!.anywhere.find((a) => a.id === 'chat-with-ai')!;
+        void chat.run();
+        expect(runs.command).toHaveBeenCalledWith('chat-with-ai', true);
+        void group(plan, 'find')!.anywhere.find((a) => a.id === 'semantic-search')!.run();
+        expect(runs.command).toHaveBeenCalledWith('semantic-search', false);
+    });
+});
+
+describe('what cannot run is not there', () => {
+    it('a feature that is off contributes nothing, even through a provider, and an emptied group goes', () => {
+        const off = new Set([...menus].filter(([, m]) => m.group === 'web').map(([id]) => id));
+        const { p } = ports({ facts: ['note'], isOpenFile: true, offered: (d) => !off.has(d.id) });
+        const plan = planMenu(p);
+        expect(group(plan, 'web')).toBeUndefined();
+        expect(ids(all(plan)).filter((id) => off.has(id))).toEqual([]);
+    });
+    it('everything off: no groups and no items', () => {
+        expect(planMenu(ports({ offered: () => false, facts: ['note'], isOpenFile: true }).p)).toEqual({ top: [], groups: [] });
+    });
+    it('a command that is not ready is left out', () => {
+        const { p } = ports({ facts: ['note'], isOpenFile: true, commandReady: (id) => id !== 'record-audio' && id !== 'enhance-note' });
+        const listed = ids(all(planMenu(p)));
+        expect(listed).not.toContain('record-audio');
+        expect(listed).not.toContain('enhance-note');
+        expect(listed).toContain('smart-summarize');
+    });
+    it('an action for another kind of note is left out', () => {
+        const listed = ids(all(planMenu(ports({ facts: ['note'], isOpenFile: true }).p)));
+        for (const id of ['copy-meeting-actions', 'export-meeting-docx', 'export-minutes-docx', 'review-ai-handback', 'play-narration']) expect(listed).not.toContain(id);
+    });
+});
+
+describe('order and limits', () => {
+    it('a meeting note: its four actions first, the meeting review in both groups', () => {
+        const cs = ['review-meeting-actions', 'copy-meeting-actions', 'export-meeting-docx', 'regenerate-meeting-summary'].map((id) => offer(id));
+        const plan = planMenu(ports({ facts: ['meeting', 'adoptable', 'note'], isOpenFile: true, contributions: cs }).p);
+        expect(ids(plan.top)).toEqual(ids(cs));
+        expect(ids(group(plan, 'meetings')!.onItem).slice(0, 3)).toEqual(['review-meeting-actions', 'copy-meeting-actions', 'regenerate-meeting-summary']);
+        expect(group(plan, 'tasks')!.onItem[0].id).toBe('review-meeting-actions');
+    });
+    it('what is under the cursor comes before what the note is, in a fixed order, four at most', () => {
+        const cs = ['copy-meeting-actions', 'translate-selection', 'ask-ai-selection', 'digitise-image', 'edit-mermaid-diagram'].map((id) => offer(id));
+        const plan = planMenu(ports({ kind: 'editor', facts: ['note'], contributions: cs }).p);
+        expect(ids(plan.top)).toEqual(['digitise-image', 'edit-mermaid-diagram', 'ask-ai-selection', 'translate-selection']);
+    });
+    it('a folder keeps its own items above the groups', () => {
+        const plan = planMenu(ports({ kind: 'folder', contributions: [offer('protect-folder', 'ranked')] }).p);
+        expect(ids(plan.top)).toEqual(['protect-folder']);
+    });
+    it('for every fact, alone and together: limits hold, groups keep their order, nothing is listed twice, and a second plan is the same', () => {
+        for (const facts of [...MENU_FACTS.map((f) => [f]), [...MENU_FACTS]]) {
+            const make = () => planMenu(ports({ facts, isOpenFile: true }).p);
+            const plan = make();
+            expect(plan.top.length).toBeLessThanOrEqual(MENU_TOP_MAX);
+            expect(new Set(ids(plan.top)).size).toBe(plan.top.length);
+            const order = MENU_GROUPS.map((g) => g.id).filter((id) => group(plan, id));
+            expect(plan.groups.map((g) => g.id)).toEqual(order);
+            for (const g of plan.groups) {
+                const listed = ids([...g.onItem, ...g.anywhere]);
+                expect(listed.length).toBeLessThanOrEqual(MENU_GROUP_MAX);
+                expect(new Set(listed).size).toBe(listed.length);
+            }
+            const shape = (x: MenuPlan) => [ids(x.top), x.groups.map((g) => [g.id, ids(g.onItem), ids(g.anywhere)])];
+            expect(shape(make())).toEqual(shape(plan));
+        }
+    });
+});

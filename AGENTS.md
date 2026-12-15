@@ -345,7 +345,9 @@ sections** (For this context, Pinned, Jobs, All actions, Setup and tools); the f
 stages (`src/core/workflowStages.ts`) are the shared classification, the Features settings
 grouping and the All actions filter, and each row's stage chip shows its declared stage
 (`tests/crossSurfaceTaxonomy.test.ts`). Actions of an off feature are listed under
-"Available to turn on" and open activation, never run. **Right-click items are contributions**: a feature calls `addMenuProvider` (`src/ui/pluginMenu.ts`, the only menu-event handler), never `menu.addItem` on its own event. Adding an action:
+"Available to turn on" and open activation, never run. **Right-click items are contributions**: a feature calls `addMenuProvider` (`src/ui/pluginMenu.ts`, the only menu-event handler), never `menu.addItem` on its own event. **The desktop menu cascades into subject groups**: every `daily` action declares `menu` in the
+registry (a group and a `scope`, or `'search-only'`). `scope` is a safety contract, an item runs on the
+clicked thing or is not shown, so never mark an action that reads the open note `global`. Adding an action:
 [platform](docs/features/platform.md#command-picker-architecture).
 
 ## Feature Subsystems

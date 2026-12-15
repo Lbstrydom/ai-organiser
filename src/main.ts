@@ -12,7 +12,9 @@ import { consumePendingResume } from './services/featureActivation';
 import { actionAvailability, type Availability } from './core/actionAvailability';
 import { candidatesFor, resolveRoles, type ContextRole } from './core/contextResolver';
 import { acceptsTarget, runAction, type RunContext } from './services/actionRunner';
-import { targetLabel, type MenuContribution, type MenuDeps, type MenuTarget } from './ui/pluginMenu';
+import { showRibbonMenu, targetLabel, type MenuContribution, type MenuDeps, type MenuTarget } from './ui/pluginMenu';
+import { planMenu } from './ui/menuPlan';
+import { menuPortsFor, type MenuHost } from './ui/menuPorts';
 import type { PickerContextItem } from './ui/modals/CommandPickerModal';
 import type { RequirementKind } from './core/actionRegistry';
 import { ACTION_BY_ID, actionName, type ActionDef } from './core/actionRegistry';
@@ -1434,7 +1436,7 @@ export default class AIOrganiserPlugin extends Plugin {
         this.addRibbonIcon(
             'ai-organiser',
             this.t.commands.ribbonTooltip || 'AI Organiser',
-            () => this.openCommandPicker()
+            (evt) => showRibbonMenu(this, this.menuDeps(), evt)
         );
 
         // Dedicated Chat ribbon icon (R5 menu audit 2026-04-21). Replaces the
@@ -2176,8 +2178,28 @@ export default class AIOrganiserPlugin extends Plugin {
         return {
             rankedFor: (target) => this.rankedForTarget(target),
             openScoped: (target, items) => this.openCommandPicker({ label: targetLabel(target), items: items.map((c) => ({ id: c.id, title: c.title, icon: c.icon, run: () => { void c.run(); } })) }),
-            labels: () => ({ title: this.t.pluginMenu.title, mobileTitle: this.t.pluginMenu.mobileTitle, more: this.t.pluginMenu.more }),
+            labels: () => ({ title: this.t.pluginMenu.title, mobileTitle: this.t.pluginMenu.mobileTitle, searchAll: this.t.pluginMenu.searchAll, groups: this.t.pluginMenu.groups }),
+            openPicker: () => this.openCommandPicker(),
+            openFile: () => this.app.workspace.getActiveFile(),
+            planFor: (target, contributions) => planMenu(menuPortsFor(this.menuHost(), target, contributions)),
             onError: (e) => { logger.error('Menu', 'A menu item failed', e); new Notice(this.t.messages.failedToGenerate, 6000); },
+        };
+    }
+
+    private menuHost(): MenuHost {
+        const vaultHas = this.activeRequirement();
+        // What a note must be is the menu plan's question (it knows the clicked file); what the vault must have is asked here.
+        const ready = this.availabilityWith((kind) => (kind === 'vault' || kind === 'semantic-search' ? vaultHas(kind) : true));
+        return {
+            app: this.app,
+            settings: this.settings,
+            offered: (def) => ready(def).state === 'ready',
+            label: (id) => actionName(this.t, id),
+            rolesOf: (file) => this.rolesOfFile(file),
+            runOnFile: (id, file) => runAction(this, id, { kind: 'file', file }, this.runContext()),
+            runOnOpen: (id, file, selection) => this.runOnActive(id, file, selection),
+            runCommand: (id) => runAction(this, id, { kind: 'active' }, this.runContext()),
+            stale: () => { new Notice(this.t.pluginMenu.staleTarget, 6000); },
         };
     }
 
