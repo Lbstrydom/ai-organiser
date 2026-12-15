@@ -154,12 +154,14 @@ export interface KnownPeoplePorts {
 }
 
 /**
- * The `remember` port over the setting: merges, sets, saves. A failed save leaves the list marked unsaved, so the next meeting saves it
- * even when it adds nobody new; the error still reaches the caller, which logs it and keeps the named lines.
+ * The `remember` port over the setting: merges, sets, saves. Calls run one at a time (two meetings, or a meeting and an import, may
+ * finish together), so each merges onto the list the one before it saved. A failed save leaves the list marked unsaved, so the next
+ * call saves it even when it adds nobody new; the error still reaches the caller, which logs it and keeps the named lines.
  */
 export function knownPeopleRemember(p: KnownPeoplePorts): (names: string[]) => Promise<void> {
     let unsaved = false;
-    return async (names) => {
+    let chain: Promise<void> = Promise.resolve();
+    const one = async (names: string[]): Promise<void> => {
         const current = p.get();
         const next = mergeKnownPeople(current, names, p.myNames());
         if (next === current && !unsaved) return;
@@ -167,5 +169,10 @@ export function knownPeopleRemember(p: KnownPeoplePorts): (names: string[]) => P
         unsaved = true;
         await p.save();
         unsaved = false;
+    };
+    return (names) => {
+        const run = chain.then(() => one(names));
+        chain = run.catch(() => undefined);
+        return run;
     };
 }

@@ -204,14 +204,15 @@ function teamsTurns(lines: readonly string[], headers: ReadonlyArray<{ index: nu
     for (let i = 1; i < headers.length; i++) if (best[i] > best[end]) end = i;
     const chosen = new Set<number>();
     for (let i = end; i >= 0; i = prev[i]) chosen.add(i);
-    // A real header whose clock steps back a little (overlapping speech, an edited transcript) is still a turn: it names a speaker,
-    // text follows it, and it is no more than a minute behind the turn before it.
+    // A real header whose clock steps back a little (overlapping speech, an edited transcript) is still a turn: text follows it, and
+    // it is no more than a minute behind the turn accepted just before it (which may itself be one recovered here). Its name already
+    // passed the Teams display-name test.
     let last = -1;
     for (let i = 0; i < headers.length; i++) {
         if (chosen.has(i)) { last = i; continue; }
         const h = headers[i];
         const hasText = h.index + 1 < lines.length && !isHeader.has(h.index + 1);
-        if (last >= 0 && hasText && speakerName(h.speaker) && h.at < headers[last].at && headers[last].at - h.at <= BACKSTEP_MAX_SECONDS) chosen.add(i);
+        if (last >= 0 && hasText && h.at < headers[last].at && headers[last].at - h.at <= BACKSTEP_MAX_SECONDS) { chosen.add(i); last = i; }
     }
     // No line is lost: a header with no text of its own whose name is only the looser Teams shape is read back as speech.
     const starts = [...chosen].sort((a, b) => a - b).map((i) => headers[i]);

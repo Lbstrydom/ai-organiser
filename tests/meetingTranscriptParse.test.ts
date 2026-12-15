@@ -184,6 +184,14 @@ describe('parsePlainTranscript', () => {
     it('a real header whose clock steps back a little still starts a turn', () => {
         const r = parsePlainTranscript('Alice Smith  0:10\na\nBob Jones  0:09\nb\nCarol King  0:12\nc\n', 'docx');
         expect(r.ok && r.value.lines.map((l) => [l.speaker, l.text])).toEqual([['Alice Smith', 'a'], ['Bob Jones', 'b'], ['Carol King', 'c']]);
+        // Any Teams display name may step back, and each step is measured from the turn accepted just before it.
+        const loose = parsePlainTranscript('Alice Jones  0:10\na\nvan der Berg, Jan  0:05\nj\nJane Doe [EXT]  0:02\nd\nBob Smith  0:20\nb\n', 'docx');
+        expect(loose.ok && loose.value.lines.map((l) => l.speaker)).toEqual(['Alice Jones', 'van der Berg, Jan', 'Jane Doe [EXT]', 'Bob Smith']);
+        const steps = parsePlainTranscript('Alice Jones  1:40\na\nBob Smith  0:50\nb\nCarol King  0:00\nc\n', 'docx');
+        expect(steps.ok && steps.value.lines.map((l) => l.speaker)).toEqual(['Alice Jones', 'Bob Smith', 'Carol King']);
+        // More than a minute back is not a step: that line stays speech.
+        const far = parsePlainTranscript('Alice Jones  5:00\na\nBob Smith  1:00\nb\nCarol King  5:10\nc\n', 'docx');
+        expect(far.ok && far.value.lines.map((l) => [l.speaker, l.text])).toEqual([['Alice Jones', 'a Bob Smith 1:00 b'], ['Carol King', 'c']]);
     });
 
     it('reads a phone dial-in as a Teams speaker', () => {
