@@ -39,10 +39,41 @@ const TONES: ReadonlyMap<string, string> = new Map(Object.entries({
     'aio-facts': '1565C0', 'aio-figures': '1565C0', 'aio-options': '6A1B9A', 'aio-option': '6A1B9A', 'aio-quote': '6A1B9A', 'aio-sequence': '00796B',
 }));
 const GREY = '5F6368';
-/** A4 between one inch margins, in twentieths of a point */
-const WIDTH = 9026;
+/** A4 with 2 cm margins, in twentieths of a point */
+const PAGE = { width: 11906, height: 16838, margin: 1134 };
+const WIDTH = PAGE.width - 2 * PAGE.margin;
+/** Body size of a document to read on paper or on screen, in points */
+export const DOCUMENT_FONT_SIZE = 11;
 
 const points = (value: number | undefined, fallback: number): number => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : fallback);
+
+const textOf = (cell: readonly Run[]): string => cell.map((r) => r.text).join('');
+/** A real calendar day, written `YYYY-MM-DD` */
+const isDay = (s: string): boolean => {
+    const d = /^\d{4}-\d{2}-\d{2}$/.test(s) ? new Date(`${s}T00:00:00Z`) : null;
+    return d !== null && !Number.isNaN(d.getTime()) && d.toISOString().startsWith(s);
+};
+
+/**
+ * Column widths that follow the text: a column of ids or dates gets what its longest word needs, long text gets the rest. `charWidth`
+ * is the width of an average character. Always adds up to `total`.
+ */
+export function columnWidths(rows: readonly Run[][][], total: number, charWidth: number): number[] {
+    const n = rows[0]?.length ?? 0;
+    if (n === 0) return [];
+    const cols = Array.from({ length: n }, (_, c) => rows.map((r) => textOf(r[c] ?? [])));
+    const PADDING = 260;
+    const cap = Math.floor(total / n);
+    // Never narrower than the longest word (up to an even share), so words are not broken; a short cell (a date, a name) stays on one line.
+    const least = cols.map((texts) => Math.min(cap, PADDING + Math.ceil(charWidth * Math.max(3, ...texts.flatMap((x) => (x.length <= 14 ? [x.length] : x.split(/\s+/).map((w) => w.length)))))));
+    // What one line of the longest cell would take, beyond that minimum.
+    const wants = cols.map((texts, c) => Math.max(0, PADDING + charWidth * Math.min(200, Math.max(0, ...texts.map((x) => x.length))) - least[c]));
+    const spare = total - least.reduce((x, y) => x + y, 0);
+    const wanted = wants.reduce((x, y) => x + y, 0);
+    const widths = least.map((w, c) => w + Math.floor(spare * (wanted > 0 ? wants[c] / wanted : 1 / n)));
+    widths[wants.indexOf(Math.max(...wants))] += total - widths.reduce((x, y) => x + y, 0);
+    return widths;
+}
 
 type OrderedItem = Extract<Block, { type: 'item' }>;
 function orderedLists(blocks: readonly Block[], found: Map<number, OrderedItem>): void {
@@ -53,11 +84,12 @@ function orderedLists(blocks: readonly Block[], found: Map<number, OrderedItem>)
 }
 
 async function build(doc: MeetingDocument, options: MeetingDocxOptions): Promise<ArrayBuffer> {
-    const { AlignmentType, BorderStyle, Document, HeadingLevel, LevelFormat, Packer, Paragraph, ShadingType, Table, TableCell, TableRow, TextRun, WidthType } = await import('docx');
+    const { AlignmentType, BorderStyle, Document, Footer, HeadingLevel, LevelFormat, Packer, PageNumber, Paragraph, ShadingType, Table, TableCell, TableRow, TextRun, WidthType } = await import('docx');
     const { labels } = options;
     const font = options.fontFace ?? 'Calibri';
-    const body = points(options.fontSize, 11);
-    const tableSize = Math.max(body, points(options.tableMinFont, 0)) * 2;
+    const body = points(options.fontSize, DOCUMENT_FONT_SIZE);
+    const tablePoints = Math.max(body - 1, points(options.tableMinFont, 0));
+    const tableSize = tablePoints * 2;
     const hex = options.headingColor ? safeHex(options.headingColor, '') : undefined;
     const color = hex?.ok ? hex.hex : undefined;
 
@@ -70,9 +102,9 @@ async function build(doc: MeetingDocument, options: MeetingDocxOptions): Promise
     const thin = { style: BorderStyle.SINGLE, size: 4, color: 'BFBFBF' };
 
     const table = (rows: Run[][][], widths: number[]): DocxTable => new Table({
-        width: { size: WIDTH, type: WidthType.DXA },
+        width: { size: widths.reduce((x, y) => x + y, 0), type: WidthType.DXA },
         columnWidths: widths,
-        borders: { top: thin, bottom: thin, left: thin, right: thin, insideHorizontal: thin, insideVertical: thin },
+        borders: { top: thin, bottom: thin, left: none, right: none, insideHorizontal: thin, insideVertical: none },
         rows: rows.map((row, i) => new TableRow({
             tableHeader: i === 0,
             cantSplit: true,
@@ -84,7 +116,13 @@ async function build(doc: MeetingDocument, options: MeetingDocxOptions): Promise
             })),
         })),
     });
-    const evenly = (n: number): number[] => Array.from({ length: n }, () => Math.floor(WIDTH / n));
+    /** A cell that is only a date reads like the dates in the actions table. */
+    const readable = (cell: Run[]): Run[] => {
+        const text = textOf(cell).trim();
+        return isDay(text) ? [{ ...cell[0], text: labels.formatDate(text, 'short') }] : cell;
+    };
+    /** "Chair: Louis": a line of facts, kept close to its neighbours. */
+    const isFact = (b: Block | undefined): boolean => b?.type === 'paragraph' && b.runs[0]?.bold === true && /:\s*$/.test(b.runs[0].text);
 
     /** `sink` is the document or, inside a box, the box's cell. */
     const render = (blocks: readonly Block[], sink: Array<DocxParagraph | DocxTable>, inBox: boolean): void => {
@@ -97,20 +135,27 @@ async function build(doc: MeetingDocument, options: MeetingDocxOptions): Promise
                     if (inBox) para({ children: runs(b.runs, { bold: true }), keepNext: true });
                     else para({ children: runs(b.runs), heading: LEVELS[Math.min(Math.max(b.level - 1, 1), 3)], keepNext: true, spacing: { before: 200, after: 80 } });
                     break;
-                case 'paragraph':
-                    para({ children: runs(b.runs, b.quote ? { italics: true } : {}), ...(b.quote ? { indent: { left: 360 } } : {}) });
+                case 'paragraph': {
+                    const day = isFact(b) && b.runs.length === 2 ? b.runs[1].text.trim() : '';
+                    para({
+                        children: runs(isDay(day) ? [b.runs[0], { text: `${/\s$/.test(b.runs[0].text) ? '' : ' '}${labels.formatDate(day, 'long')}` }] : b.runs, b.quote ? { italics: true } : {}), ...(b.quote ? { indent: { left: 360 } } : {}),
+                        ...(isFact(b) && isFact(blocks[i + 1]) ? { spacing: { after: 20 } } : {}),
+                    });
                     break;
+                }
                 case 'item': {
                     const { level } = b;
-                    para({ children: runs(b.runs), spacing: { after: 40 }, ...(b.ordered ? { numbering: { reference: `list-${b.list}`, level } } : { bullet: { level } }) });
+                    para({ children: runs(b.runs), spacing: { after: 40 }, ...(b.ordered ? { numbering: { reference: `list-${b.list}`, level } } : { numbering: { reference: 'bullets', level } }) });
                     break;
                 }
                 case 'code':
                     for (const l of b.lines) para({ children: [new TextRun({ text: xmlSafe(l), font: 'Consolas' })], spacing: { after: 0 } });
                     break;
-                case 'table':
-                    sink.push(table(b.rows, evenly(b.rows[0].length)), gap());
+                case 'table': {
+                    const rows = b.rows.map((r) => r.map(readable));
+                    sink.push(table(rows, columnWidths(rows, inBox ? WIDTH - 300 : WIDTH, tablePoints * 11)), gap());
                     break;
+                }
                 case 'box': {
                     const tone = TONES.get(b.tone) ?? GREY;
                     const title = b.title.length > 0 ? [new Paragraph({ children: runs(b.title, { bold: true, color: tone }), keepNext: true, spacing: { before: inBox ? 60 : 0, after: 60 } })] : [];
@@ -149,7 +194,7 @@ async function build(doc: MeetingDocument, options: MeetingDocxOptions): Promise
                 ...(status ? [cell(a.done ? labels.done : labels.open)] : []),
             ]),
         ];
-        const side = [...(owners ? [1900] : []), ...(due ? [1700] : []), ...(status ? [1000] : [])];
+        const side = [...(owners ? [1900] : []), ...(due ? [1500] : []), ...(status ? [1000] : [])];
         sink.push(table(rows, [WIDTH - side.reduce((x, y) => x + y, 0), ...side]), gap());
     };
 
@@ -163,20 +208,33 @@ async function build(doc: MeetingDocument, options: MeetingDocxOptions): Promise
     }
 
     const heading = (size: number): { run: { font: string; size: number; bold: boolean; color?: string } } => ({ run: { font, size: size * 2, bold: true, ...(color ? { color } : {}) } });
+    const indentAt = (level: number): { left: number; hanging: number } => ({ left: 360 * (level + 1), hanging: 260 });
     const file = new Document({
         title: xmlSafe(doc.title),
         creator: 'AI Organiser',
-        styles: { default: { document: { run: { font, size: body * 2 } }, title: heading(body + 9), heading1: heading(body + 5), heading2: heading(body + 2), heading3: heading(body + 1), heading4: heading(body) } },
+        styles: { default: { document: { run: { font, size: body * 2 } }, title: heading(body + 9), heading1: heading(body + 4), heading2: heading(body + 2), heading3: heading(body + 1), heading4: heading(body) } },
         numbering: {
-            config: [...ordered].map(([list, first]) => ({
+            config: [{
+                reference: 'bullets',
+                levels: Array.from({ length: MAX_LIST_LEVEL + 1 }, (_, level) => ({
+                    level, format: LevelFormat.BULLET, text: level % 2 === 0 ? '\u2022' : '\u2013', alignment: AlignmentType.START, style: { paragraph: { indent: indentAt(level) } },
+                })),
+            }, ...[...ordered].map(([list, first]) => ({
                 reference: `list-${list}`,
                 levels: Array.from({ length: MAX_LIST_LEVEL + 1 }, (_, level) => ({
                     level, format: LevelFormat.DECIMAL, text: `%${level + 1}.`, alignment: AlignmentType.START, start: level === first.level ? first.start : 1,
-                    style: { paragraph: { indent: { left: 720 * (level + 1), hanging: 360 } } },
+                    style: { paragraph: { indent: indentAt(level) } },
                 })),
-            })),
+            }))],
         },
-        sections: [{ children }],
+        sections: [{
+            properties: { page: { size: { width: PAGE.width, height: PAGE.height }, margin: { top: PAGE.margin, bottom: PAGE.margin, left: PAGE.margin, right: PAGE.margin } } },
+            footers: { default: new Footer({ children: [new Paragraph({
+                alignment: AlignmentType.RIGHT,
+                children: [new TextRun({ children: [PageNumber.CURRENT, ' / ', PageNumber.TOTAL_PAGES], size: 18, color: GREY })],
+            })] }) },
+            children,
+        }],
     });
     return Packer.toArrayBuffer(file);
 }
