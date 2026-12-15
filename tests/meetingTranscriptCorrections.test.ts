@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { correctLines, correctText, parseCorrections } from '../src/services/meetingPipeline/transcriptCorrections';
-import { phraseNames } from '../src/services/meetingPipeline/processingRuntime';
+import { phraseNames, ProcessingRuntime } from '../src/services/meetingPipeline/processingRuntime';
 import { DEFAULT_SETTINGS, migrateOldSettings } from '../src/core/settings';
 import type { TranscriptLine } from '../src/services/meetingPipeline/transcriptFile';
 
@@ -53,6 +53,13 @@ describe('transcript corrections: applying them', () => {
         expect(correctText('cost', rules(['cost -> $1 $& fee']))).toBe('$1 $& fee');
     });
 
+    it('matches accented letters in either Unicode form, and leaves unmatched text exactly as it was', () => {
+        const decomposed = 'Wa\u0308rtsila\u0308';
+        expect(correctText(`at ${decomposed}`, rules(['Wärtsilä -> WRT']))).toBe('at WRT');
+        expect(correctText('at Varsila', rules([`Varsila -> ${decomposed}`]))).toBe('at Wärtsilä');
+        expect(correctText(decomposed, rules(['Orenco -> Orinko']))).toBe(decomposed);
+    });
+
     it('changes what was said but not the speaker label, and gives the same lines back when nothing changes', () => {
         const lines: TranscriptLine[] = [{ at: 0, speaker: 'Orenco', text: 'Orenco is late' }, { at: 5, speaker: 'Speaker 2', text: 'yes' }];
         const out = correctLines(lines, rules(['Orenco -> Orinko']));
@@ -62,6 +69,25 @@ describe('transcript corrections: applying them', () => {
         expect(correctLines(lines, [])).toBe(lines);
         expect(correctLines(lines, rules(['Absent -> Here']))).toBe(lines);
         expect(correctLines(lines, rules(['just a hint']))).toBe(lines);
+    });
+});
+
+describe('transcript corrections: the step before generation', () => {
+    type Naming = { nameSpeakers(lines: TranscriptLine[], signal: AbortSignal): Promise<TranscriptLine[]> };
+    const run = (settings: object, lines: TranscriptLine[]) => {
+        const fake = { plugin: { settings }, checkEgress: () => Promise.resolve({ ok: false, error: 'no-consent' }), rememberPeople: () => Promise.resolve() };
+        return (ProcessingRuntime.prototype as unknown as Naming).nameSpeakers.call(fake, lines, new AbortController().signal);
+    };
+    const lines: TranscriptLine[] = [{ at: 0, speaker: 'Speaker 1', text: 'Orenco is late' }, { at: 4, speaker: 'Speaker 2', text: 'yes' }];
+
+    it('hands corrected lines on, with naming off and when naming fails open', async () => {
+        const list = { meetingTranscriptCorrections: ['Orenco -> Orinko'], meetingMyNames: [], meetingKnownPeople: [] };
+        expect((await run({ ...list, meetingNameSpeakers: false }, lines))[0].text).toBe('Orinko is late');
+        expect((await run({ ...list, meetingNameSpeakers: true }, lines))[0].text).toBe('Orinko is late');
+    });
+
+    it('an empty list hands back the very same lines', async () => {
+        expect(await run({ meetingTranscriptCorrections: [], meetingMyNames: [], meetingKnownPeople: [], meetingNameSpeakers: false }, lines)).toBe(lines);
     });
 });
 

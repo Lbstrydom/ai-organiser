@@ -39,7 +39,8 @@ export function parseCorrections(lines: readonly string[]): TranscriptCorrection
         if (!seenHint.has(key)) { seenHint.add(key); hints.push(term); }
     };
     for (const raw of lines) {
-        const line = raw.trim();
+        // Composed letters throughout: a name pasted from a file name can carry `a` plus a combining mark, which would never match.
+        const line = raw.normalize('NFC').trim();
         if (line === '') continue;
         if (ARROW.test(line)) {
             const parts = line.split(ARROW);
@@ -88,10 +89,13 @@ export function correctText(text: string, rules: readonly CorrectionRule[]): str
 }
 
 function applyCompiled(text: string, c: Compiled): string {
-    return text.replace(c.re, (match: string, ...args: unknown[]) => {
+    const composed = text.normalize('NFC');
+    const out = composed.replace(c.re, (match: string, ...args: unknown[]) => {
         const group = args.slice(0, c.to.length).findIndex((g) => g !== undefined);
         return group >= 0 ? c.to[group] : match;
     });
+    // Nothing replaced: the text goes back exactly as it came, decomposed letters included.
+    return out === composed ? text : out;
 }
 
 /**
