@@ -296,10 +296,48 @@ Setup and tools    ← every ready setup / tool action (Set up …, Open Process
   reload goes through `src/services/pluginLifecycle.ts` (Obsidian's internal plugin manager,
   checked first); without it, or if the re-enable fails, a guidance code tells the user what to
   do. After the reload the chosen action is offered once ("Continue: …"), never run.
-- **Context and menus** (`src/core/contextResolver.ts`, `src/ui/pluginMenu.ts`): roles come only from path, extension, plugin-written frontmatter and settings. `src/ui/pluginMenu.ts` is the ONLY handler of `file-menu` / `files-menu` / `editor-menu`; a feature contributes with `addMenuProvider` from its registrar (so an off feature contributes nothing). Desktop renders one submenu (cursor items, up to 3 ranked, More… = scoped picker); mobile one item. Scoped targets run through `runAction` (`src/services/actionRunner.ts`) and only actions with a binding accept a file.
+- **Context and menus** (`src/core/contextResolver.ts`, `src/ui/pluginMenu.ts`): roles come only from path, extension, plugin-written frontmatter and settings. `src/ui/pluginMenu.ts` is the ONLY handler of `file-menu` / `files-menu` / `editor-menu`; a feature contributes with `addMenuProvider` from its registrar (so an off feature contributes nothing). Desktop renders the cascading menu below; mobile one item that opens the scoped picker. Scoped targets run through `runAction` (`src/services/actionRunner.ts`) and only actions with a binding accept a file.
 - **Settings search and welcome**: the tab searches the live DOM on each query and restores the user's open/closed state on clear; `WelcomeModal` shows once on a new install (`welcomeSeen`, decided from the raw saved data).
 - **Adding an action**: one registry entry + its i18n label and description. Every surface
-  picks it up; the classification test forces the decision for any new command id.
+  picks it up; the classification test forces the decision for any new command id. A `daily`
+  action must also say where it sits in the right-click menu (`menu`: a group, or
+  `'search-only'`); the type and `tests/actionRegistry.test.ts` refuse one that does not.
+
+### The cascading right-click menu
+
+```
+AI Organiser ▸  up to 4 items for what was clicked (what is under the cursor first)
+                ─────
+                Meetings and audio ▸ · Tasks and inbox ▸ · Write and improve ▸ · Slides and diagrams ▸
+                Find and chat ▸ · Web and reading ▸ · Export and share ▸      ← an empty group is left out
+                ─────
+                Search all actions…      ← the picker, scoped to what was clicked
+```
+
+In a group: the actions that run on the clicked thing, a separator, the ones that need no target.
+The ribbon icon opens the same menu on desktop, search first, with the open file as the target.
+Without Obsidian's submenu API only the top items and the search are shown. The **Open command
+picker** command and its hotkey, and everything on mobile, open the picker.
+
+- **The contract: an item runs on the thing that was clicked, or it is not there.** Each placed
+  action declares its relation to the open note (`scope`, `src/core/menuGroups.ts`):
+  `item` works only on the clicked thing; `global` never reads the open note, so it may be offered
+  anywhere; `aware` uses the open note when there is one, so it is offered only when the open note
+  was clicked, or in the ribbon with nothing open (and then refuses if a file was opened since).
+  A wrong `scope` breaks the contract silently, so `tests/menuScope.test.ts` runs every `global`
+  command and fails if it asks for the open note. The two exceptions are named there.
+- **How a clicked file reaches an action** (`src/ui/menuPlan.ts`, pure): the provider's own
+  binding, else the file handler in `ACTION_TARGET_HANDLERS`, else, only when the clicked file is
+  the open one, the command itself. To offer an action on files that are not open, add a binding.
+- **Which files an action fits** is `on`, a list of facts (`meeting`, `audio`, `handback`, …)
+  computed in `menuFactsOf` (`src/ui/menuPorts.ts`) with the same tests the commands use.
+- **An action that cannot run now is hidden**, not greyed out: feature off, wrong platform,
+  missing index, or the command's own check says no (`commandReady`, which fails closed).
+- **Limits** are data: 8 per group (counted with every feature on), 4 at the top. The top order
+  per fact is `TOP_ACTIONS`; nothing is ranked by use. Search only, by choice: set-up, the pending-integration commands,
+  index and vault upkeep, offload, Bases, embed scans and the smaller NotebookLM commands.
+- **Labels name the outcome and where it goes** ("Review meeting actions for Google Tasks"), and
+  keep the old wording as a synonym.
 
 ### Earlier layouts (mechanics still apply)
 
