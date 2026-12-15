@@ -7,6 +7,8 @@
  */
 import { Result, err, ok } from '../../../core/result';
 
+export { isPeopleFile, peopleFileId } from '../../../core/peopleFiles';
+
 export type PersonId = string;
 export type MeetingId = string;
 /** The id an action line carries in its note (`^aio-xxxxxx`) */
@@ -64,17 +66,6 @@ export const LIMITS = { labels: 64, people: 64, actions: 500, nameChars: 100, id
 export const MAX_WRITE_CHARS = 1_000_000;
 /** A larger file is refused unread. */
 export const MAX_READ_BYTES = 5_000_000;
-
-const FILE_NAME = /^aio-people-([0-9a-f]{12})(?![0-9a-f]).*\.md$/i;
-const nameOf = (path: string): string => path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1);
-
-/**
- * A people file or a sync service's conflict copy of one, by its name alone, wherever it is. Every reader of vault files that feeds a
- * model, an index, an export or a picker leaves these out.
- */
-export const isPeopleFile = (path: string): boolean => FILE_NAME.test(nameOf(path));
-/** The computer's file id in a people file's name; conflict copies have their original's. */
-export const peopleFileId = (path: string): string | null => FILE_NAME.exec(nameOf(path))?.[1].toLowerCase() ?? null;
 
 export const emptyPeopleFile = (file: string): PeopleFile => ({ v: 1, file, people: {}, removed: {}, merged: {}, answers: {}, waiting: {}, written: {} });
 

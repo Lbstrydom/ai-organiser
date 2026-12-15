@@ -1,6 +1,7 @@
 import { App, FuzzySuggestModal, TFile } from 'obsidian';
 import { desktopRequire } from '../../utils/desktopRequire';
 import { logger } from '../../utils/logger';
+import { notPeopleFile } from '../../core/peopleFiles';
 
 /**
  * File-extension filter for the native Electron open dialog.
@@ -138,7 +139,7 @@ export function openVaultFilePicker(
 
         getItems(): TFile[] {
             const filter = predicate ?? ((): boolean => true);
-            const md = vaultApp.vault.getMarkdownFiles().filter(filter);
+            const md = vaultApp.vault.getMarkdownFiles().filter(notPeopleFile).filter(filter);
             const nonMd = vaultApp.vault
                 .getFiles()
                 .filter((f: TFile) => !f.path.endsWith('.md') && filter(f));

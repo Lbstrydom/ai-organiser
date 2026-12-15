@@ -46,6 +46,7 @@ import { draftFromSettings, draftPolicy, exclusionCount, lines, propertyLines, r
 import { refreshProcessViews } from '../ui/views/processRefresh';
 import { plural } from '../utils/plural';
 import { runPendingFiling } from '../services/inboxSweep/sweepFiling';
+import { notPeopleFile } from '../core/peopleFiles';
 
 // ─── Deps over the live vault ───────────────────────────────────────────────
 
@@ -54,7 +55,7 @@ function inboxFiles(plugin: AIOrganiserPlugin, inbox: readonly string[] = plugin
     const report = normalisePath(reportPath);
     return plugin.app.vault
         .getMarkdownFiles()
-        .filter((f) => f.path !== report && folders.some((folder) => isInsideOrEqual(normalisePath(f.path), folder)))
+        .filter((f) => notPeopleFile(f) && f.path !== report && folders.some((folder) => isInsideOrEqual(normalisePath(f.path), folder)))
         .sort((a, b) => b.stat.mtime - a.stat.mtime);
 }
 

@@ -29,6 +29,7 @@ import { getTranslations } from '../../i18n';
 import { logger } from '../../utils/logger';
 import { excalidrawIndexParts } from '../../utils/excalidrawContent';
 import { normaliseFrontmatterTags } from '../../utils/tagFrontmatter';
+import { isPeopleFile, notPeopleFile } from '../../core/peopleFiles';
 
 export { INDEX_SCHEMA_VERSION } from './types';
 
@@ -148,6 +149,7 @@ export class VectorStoreService implements AttachmentConsumer {
     private pendingRenames: Array<{ oldPath: string; newPath: string }> = [];
     private renameTimer: number | null = null;
     private hasWarnedIndexVersion = false;
+    private peopleFilesDropped = false;
     /** Plugin-scoped serializer (D4.4). When present, all embedding work routes
      *  through it (cap-1 + cooldown + foreground-gated). Optional for legacy
      *  callers / tests, which fall back to direct embedding. */
@@ -370,6 +372,8 @@ export class VectorStoreService implements AttachmentConsumer {
                 return false;
             }
 
+            if (!notPeopleFile(file)) return true; // never indexed, whoever asks
+
             if (!this.vectorStore) {
                 logger.warn('Search', 'Vector store not initialized');
                 return false;
@@ -574,7 +578,7 @@ export class VectorStoreService implements AttachmentConsumer {
      */
     private async indexAllNotes(): Promise<{ indexed: number; failed: number }> {
         const excludedFolders = this.getEffectiveExcludedFolders();
-        const files = this.app.vault.getMarkdownFiles();
+        const files = this.app.vault.getMarkdownFiles().filter(notPeopleFile);
         let indexed = 0, failed = 0;
         for (const file of files) {
             if (excludedFolders.some((folder: string) => file.path.startsWith(folder))) continue;
@@ -669,10 +673,16 @@ export class VectorStoreService implements AttachmentConsumer {
                 await this.indexNote(file);
             }
         } else {
-            await this.vectorStore.renameFile(oldPath, newPath);
+            await this.moveDocuments(oldPath, newPath);
         }
 
         this.searchCache.clear();
+    }
+
+    /** A note that now has the name of a people file leaves the index instead of moving in it. */
+    private async moveDocuments(oldPath: string, newPath: string): Promise<void> {
+        if (isPeopleFile(newPath)) await this.vectorStore?.removeFile(oldPath);
+        else await this.vectorStore?.renameFile(oldPath, newPath);
     }
 
     public queueRenameNote(oldPath: string, newPath: string): void {
@@ -704,7 +714,7 @@ export class VectorStoreService implements AttachmentConsumer {
                 10000
             );
             for (const { oldPath, newPath } of batch) {
-                await this.vectorStore.renameFile(oldPath, newPath);
+                await this.moveDocuments(oldPath, newPath);
             }
             this.searchCache.clear();
             return;
@@ -873,6 +883,23 @@ export class VectorStoreService implements AttachmentConsumer {
         }
 
         await this.checkIndexVersion();
+        await this.dropPeopleFiles();
+    }
+
+    /** Once per session: people files an older version indexed leave the index. Until that works, search results leave them out (the stores do). */
+    private async dropPeopleFiles(): Promise<void> {
+        if (!this.vectorStore || this.peopleFilesDropped) return;
+        this.peopleFilesDropped = true;
+        try {
+            for (const f of this.app.vault.getMarkdownFiles().filter((m) => isPeopleFile(m.path))) {
+                if ((await this.vectorStore.getDocumentsByFile(f.path)).length === 0) continue;
+                await this.vectorStore.removeFile(f.path);
+                this.searchCache.invalidateForFile(f.path);
+            }
+        } catch (e) {
+            this.peopleFilesDropped = false;
+            logger.warn('Search', 'People files could not be taken out of the index yet', e);
+        }
     }
 
     private async checkIndexVersion(): Promise<void> {

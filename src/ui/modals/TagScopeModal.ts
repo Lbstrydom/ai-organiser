@@ -1,5 +1,6 @@
 import { App, Modal, Setting, setIcon, TFolder, TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
+import { notPeopleFile } from '../../core/peopleFiles';
 
 export type TagScope = 'note' | 'folder' | 'vault';
 
@@ -141,7 +142,7 @@ export class TagScopeModal extends Modal {
     private countMarkdownRecursive(folder: TFolder): number {
         let count = 0;
         for (const child of folder.children) {
-            if (child instanceof TFile && child.extension === 'md') {
+            if (child instanceof TFile && child.extension === 'md' && notPeopleFile(child)) {
                 count++;
             } else if (child instanceof TFolder) {
                 count += this.countMarkdownRecursive(child);

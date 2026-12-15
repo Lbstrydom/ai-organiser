@@ -15,6 +15,7 @@ import {
     type FlashcardStyle,
     type FlashcardSource
 } from '../../services/prompts/flashcardPrompts';
+import { notPeopleFile } from '../../core/peopleFiles';
 
 const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg', 'heic', 'heif', 'tiff', 'tif', 'avif']);
 
@@ -276,7 +277,7 @@ export class FlashcardExportModal extends Modal {
             }
 
             getItems(): TFile[] {
-                return this.app.vault.getMarkdownFiles();
+                return this.app.vault.getMarkdownFiles().filter(notPeopleFile);
             }
 
             getItemText(item: TFile): string {

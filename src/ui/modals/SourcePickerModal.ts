@@ -17,6 +17,7 @@
 import { App, FuzzySuggestModal, Modal, ButtonComponent, TFile, TFolder } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import type { SelectedSource } from '../../services/chat/presentationTypes';
+import { notPeopleFile } from '../../core/peopleFiles';
 
 export type SourcePickerKind = 'note' | 'folder' | 'web';
 
@@ -56,7 +57,7 @@ class NoteSourcePickerModal extends FuzzySuggestModal<FuzzyItemFile> {
     }
 
     getItems(): FuzzyItemFile[] {
-        return this.app.vault.getMarkdownFiles().map((f): FuzzyItemFile => ({ kind: 'note', file: f }));
+        return this.app.vault.getMarkdownFiles().filter(notPeopleFile).map((f): FuzzyItemFile => ({ kind: 'note', file: f }));
     }
 
     getItemText(item: FuzzyItemFile): string {

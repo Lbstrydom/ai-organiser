@@ -11,6 +11,7 @@ import { App, TFile } from 'obsidian';
 import { SelectionResult } from './types';
 import { normaliseFrontmatterTags } from '../../utils/tagFrontmatter';
 import { assertWritableActive } from '../../core/protectedPaths';
+import { notPeopleFile } from '../../core/peopleFiles';
 
 /**
  * Service for selecting notes for NotebookLM export
@@ -31,7 +32,7 @@ export class SelectionService {
         const files: TFile[] = [];
 
         // Get all markdown files
-        const allFiles = this.app.vault.getMarkdownFiles();
+        const allFiles = this.app.vault.getMarkdownFiles().filter(notPeopleFile);
 
         for (const file of allFiles) {
             // Check if file has the tag in frontmatter
@@ -56,7 +57,7 @@ export class SelectionService {
     selectByFolder(folderPath: string, recursive: boolean = true): Promise<SelectionResult> {
         const files: TFile[] = [];
 
-        const allFiles = this.app.vault.getMarkdownFiles();
+        const allFiles = this.app.vault.getMarkdownFiles().filter(notPeopleFile);
 
         for (const file of allFiles) {
             const inFolder = recursive

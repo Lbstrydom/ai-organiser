@@ -11,6 +11,7 @@ import { captureEligibilityFor } from '../../services/captureInbox/captureDepsFa
 import { suggestNotes, type LinkCandidate, type SuggestionReason } from '../../services/plaudImport/linkSuggest';
 import type { PlaudRecording } from '../../services/plaudImport/plaudTypes';
 import { listen } from '../utils/domUtils';
+import { notPeopleFile } from '../../core/peopleFiles';
 
 const DATE_KEYS = ['date', 'created', 'recorded'] as const;
 
@@ -18,7 +19,7 @@ const DATE_KEYS = ['date', 'created', 'recorded'] as const;
 export function inboxCandidates(plugin: AIOrganiserPlugin): LinkCandidate[] {
     const inbox = plugin.settings.sweepInboxFolders.map(normalisePath).filter((f) => f !== '');
     return plugin.app.vault.getMarkdownFiles()
-        .filter((f) => inbox.some((i) => isInsideOrEqual(normalisePath(f.path), i)))
+        .filter((f) => notPeopleFile(f) && inbox.some((i) => isInsideOrEqual(normalisePath(f.path), i)))
         .map((f) => {
             const fm = plugin.app.metadataCache.getFileCache(f)?.frontmatter as Record<string, unknown> | undefined;
             const raw = DATE_KEYS.map((k) => fm?.[k]).find((v) => typeof v === 'string' || v instanceof Date);

@@ -4,6 +4,7 @@
  */
 
 import { App, TFolder, TFile } from 'obsidian';
+import { notPeopleFile } from '../core/peopleFiles';
 
 /**
  * Folder context data passed to LLM prompts
@@ -92,7 +93,7 @@ export function getNotesInScope(app: App, rootPath: string): TFile[] {
 
     function collectFiles(folder: TFolder): void {
         for (const child of folder.children) {
-            if (child instanceof TFile && child.extension === 'md') {
+            if (child instanceof TFile && child.extension === 'md' && notPeopleFile(child)) {
                 files.push(child);
             } else if (child instanceof TFolder) {
                 collectFiles(child);

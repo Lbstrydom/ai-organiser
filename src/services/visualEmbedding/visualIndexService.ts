@@ -32,6 +32,7 @@ import type { PdfHandlePool } from '../pdf/pdfHandlePool';
 import type { VisualIndexRepository, VisualIndexIdentity } from './visualIndexRepository';
 import { VISUAL_SOURCE_VERSION } from './visualIndexRepository';
 import type { VisualPageTask } from './types';
+import { notPeopleFile } from '../../core/peopleFiles';
 
 export interface VisualIndexServiceDeps {
     app: App;
@@ -158,7 +159,7 @@ export class VisualIndexService implements AttachmentConsumer {
         this.backfillRunning = true;
         this.backfillCancelled = false;
         try {
-            const files = this.deps.app.vault.getMarkdownFiles();
+            const files = this.deps.app.vault.getMarkdownFiles().filter(notPeopleFile);
             let notes = 0;
             for (const f of files) {
                 if (this.backfillCancelled || !this.deps.isEnabled()) break;

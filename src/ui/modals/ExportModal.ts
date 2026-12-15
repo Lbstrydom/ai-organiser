@@ -5,6 +5,7 @@ import type { ExportFormat } from '../../services/export/exportService';
 import { getExportOutputFullPath } from '../../core/settings';
 import { resolveNoteExportTheme } from '../utils/noteExportTheme';
 import { FolderScopePickerModal } from './FolderScopePickerModal';
+import { notPeopleFile } from '../../core/peopleFiles';
 
 export class ExportModal extends Modal {
     private plugin: AIOrganiserPlugin;
@@ -153,7 +154,7 @@ export class ExportModal extends Modal {
             }
 
             getItems(): TFile[] {
-                return this.app.vault.getMarkdownFiles();
+                return this.app.vault.getMarkdownFiles().filter(notPeopleFile);
             }
 
             getItemText(item: TFile): string {

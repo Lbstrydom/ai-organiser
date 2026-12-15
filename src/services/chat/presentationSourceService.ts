@@ -24,6 +24,7 @@ import type {
 } from './presentationTypes';
 import type { Result } from '../../core/result';
 import { ok, err } from '../../core/result';
+import { notPeopleFile } from '../../core/peopleFiles';
 
 // The resolver reads FULL source content; the single, model-aware truncation
 // point is `allocateBudget` (presentationSourceBudget.ts) at submit time, so
@@ -239,7 +240,7 @@ export class PresentationSourceService {
         const mdFiles: TFile[] = [];
         const collect = (folder: TFolder): void => {
             for (const child of folder.children) {
-                if (child instanceof TFile && child.extension === 'md') mdFiles.push(child);
+                if (child instanceof TFile && child.extension === 'md' && notPeopleFile(child)) mdFiles.push(child);
                 else if (child instanceof TFolder) collect(child);
             }
         };

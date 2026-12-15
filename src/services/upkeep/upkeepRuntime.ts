@@ -31,6 +31,7 @@ import {
     type UpkeepConfigSnapshot,
 } from './upkeepService';
 import type { AttachmentFinding, InventoryCheck, Proposal, RunSummary, TaskName, UpkeepEnv } from './upkeepTasks';
+import { notPeopleFile } from '../../core/peopleFiles';
 
 const browserClock: JobClock = {
     now: () => Date.now(),
@@ -106,7 +107,7 @@ function buildEnv(plugin: AIOrganiserPlugin, config: UpkeepConfigSnapshot): Upke
         },
         scanAttachments: async (ctx) => {
             const s = plugin.settings;
-            const files = [...app.vault.getMarkdownFiles(), ...app.vault.getFiles().filter((f) => f.extension === 'canvas')];
+            const files = [...app.vault.getMarkdownFiles().filter(notPeopleFile), ...app.vault.getFiles().filter((f) => f.extension === 'canvas')];
             const scan = await scanNotes(app, files, { includeOrphans: true, signal: ctx.signal });
             if (scan.cancelled) return err('cancelled');
             const ambiguous = new Set(scan.ambiguousPaths ?? []);
@@ -120,7 +121,7 @@ function buildEnv(plugin: AIOrganiserPlugin, config: UpkeepConfigSnapshot): Upke
                 const e = eligibilityFromScan({ path: f.path, size: f.stat.size, mtime: f.stat.mtime }, 0, ambiguous.has(f.path), failures, s.protectedFolders);
                 attachments.push({ path: f.path, sizeBytes: f.stat.size, referenceCount: 0, unreferenced: e.eligible });
             }
-            const notes = app.vault.getMarkdownFiles().filter((f) => !isProtectedPath(s.protectedFolders, f.path)).map((f) => f.path);
+            const notes = app.vault.getMarkdownFiles().filter((f) => notPeopleFile(f) && !isProtectedPath(s.protectedFolders, f.path)).map((f) => f.path);
             let duplicates: string[][] = [];
             if (config.task.includeDuplicates) {
                 const dup = await analyseDuplicates(
