@@ -27,7 +27,7 @@ recorded: <YYYY-MM-DD>
 [00:01 - 00:13] Louis: …raw lines exactly as the tool prints them…
 ```
 
-No Plaud summary, no polished block. The CLI text is accepted only whole: a header, then only `[mm:ss - mm:ss] text` lines. Any other line rejects the transcript (`plaud-output-unreadable`) so a half transcript never looks complete. A line holding an owned-block marker, a Templater tag or inline script syntax is refused too, and the title (a heading) loses backticks, angle brackets and square brackets.
+No Plaud summary, no polished block. The CLI text is accepted only whole: a header, then only `[mm:ss - mm:ss] text` lines (the tool prints no hours, so minutes may have three digits). Any other line rejects the transcript (`plaud-output-unreadable`) so a half transcript never looks complete. A line holding an owned-block marker, a Templater tag or inline script syntax is refused too, and the title (a heading) loses backticks, angle brackets and square brackets.
 
 ## Import as audio
 
@@ -110,7 +110,7 @@ Import: save the intent (with the sha256 of the bytes) → create the note → s
 
 ## Scheduled check and automatic processing
 
-The importer can list new recordings on a schedule (never importing) and, with explicit consent, hand each imported recording to the meeting pipeline. See [meeting-pipeline](meeting-pipeline.md). With both off, nothing in this file changes.
+The importer can list new recordings on a schedule (never importing) and, with explicit consent, hand each imported recording to the meeting pipeline. It can also reuse Plaud's own transcript instead of transcribing the audio (`meetingUsePlaudTranscript`, default off). See [meeting-pipeline](meeting-pipeline.md). With both off, nothing in this file changes.
 
 
 ## Guided setup (owner scope, 2026-12-12)

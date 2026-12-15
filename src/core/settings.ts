@@ -524,6 +524,11 @@ export interface AIOrganiserSettings {
      * minutes are written. Default on: it only acts while the opt-in pipeline runs, and it sends nothing to a new recipient.
      */
     meetingNameSpeakers: boolean;
+    /**
+     * Plaud meeting pipeline: use Plaud's own transcript when it has one, and transcribe the audio only when it has none. Default off. The
+     * text goes to the already-consented LLM; no speech provider is asked.
+     */
+    meetingUsePlaudTranscript: boolean;
     meetingTranscriptCorrections: string[]; // Lines of `wrong -> right` fixed in every new meeting transcript, or bare spelling hints; empty = off
     meetingKnownPeople: string[]; // People who are in meetings with you: hints for speaker naming and Azure spelling; grows with named speakers
     /**
@@ -1249,6 +1254,7 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     meetingTranscriptImport: false,
     meetingInboxEnabled: false,
     meetingInboxFolder: 'Meeting inbox',
+    meetingUsePlaudTranscript: false,
     meetingSummaryStyle: 'classic',                    // New capability ships off: the sections layout is an explicit choice
     meetingActionsListId: '',
     meetingWaitingListId: '',
@@ -1776,6 +1782,7 @@ export function migrateOldSettings(oldSettings: Record<string, unknown> | null):
         if (typeof o.meetingTranscriptImport !== 'boolean') o.meetingTranscriptImport = false;
         if (typeof o.meetingInboxEnabled !== 'boolean') o.meetingInboxEnabled = false;
         if (typeof o.meetingInboxFolder !== 'string') o.meetingInboxFolder = 'Meeting inbox';
+        if (typeof o.meetingUsePlaudTranscript !== 'boolean') o.meetingUsePlaudTranscript = false;
         if (o.meetingSummaryStyle !== 'sections') o.meetingSummaryStyle = 'classic';
         if (typeof o.meetingActionsListId !== 'string') o.meetingActionsListId = '';
         if (typeof o.meetingWaitingListId !== 'string') o.meetingWaitingListId = '';

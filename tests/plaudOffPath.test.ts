@@ -37,6 +37,10 @@ describe('default off', () => {
         expect(DEFAULT_SETTINGS.meetingTranscriptImport).toBe(false);
     });
 
+    it('asks Plaud for no transcript in the meeting pipeline until its own setting is turned on', () => {
+        expect(DEFAULT_SETTINGS.meetingUsePlaudTranscript).toBe(false);
+    });
+
     it('its actions belong to the feature, six daily and one setup, and the import is desktop only', () => {
         const mine = ACTIONS.filter((a) => a.feature === 'plaud-import');
         expect(mine.map((a) => a.id).sort()).toEqual(['check-plaud-recordings', 'copy-meeting-actions', 'import-meeting-transcript', 'import-plaud-meetings', 'open-plaud-import-settings', 'regenerate-meeting-summary', 'review-meeting-actions']);

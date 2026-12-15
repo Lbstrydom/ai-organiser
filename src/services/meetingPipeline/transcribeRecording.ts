@@ -45,6 +45,8 @@ export interface LongRecordingPorts extends LongPorts {
 
 export interface TranscribePorts {
     long?: LongRecordingPorts;
+    /** Plaud's own transcript of the recording, or null when it has none to use. Absent (the setting is off), Plaud is never asked. */
+    plaudTranscript?(entry: JournalEntry, signal: AbortSignal): Promise<TranscriptLine[] | null>;
     /** The sweep guard on the note path: false = kept out, nothing is sent */
     notePathAllowed(path: string): boolean;
     readAudio(path: string): Promise<Result<Uint8Array>>;
@@ -104,6 +106,41 @@ export async function adoptPublishedTranscript(entry: JournalEntry, p: Transcrib
     return ok({ entry: next, lines: parsed.lines });
 }
 
+/** (b) publish the file at the intent's path, (c) commit `transcribed`. */
+async function publishTranscript(
+    working: JournalEntry, intent: { path: string; opId: string }, lines: TranscriptLine[], p: TranscribePorts, from: { meta?: TranscriptMeta; source?: 'plaud' },
+): Promise<Result<Transcribed>> {
+    const text = renderTranscriptFile(working.meetingId, intent.opId, lines, from.meta, from.source);
+    const created = await p.createTranscript(intent.path, text);
+    if (!created.ok) return err(created.error);
+    const hash = await p.sha256(new TextEncoder().encode(text));
+    const done = advance(working, 'transcribed', p.now(), { transcriptPath: intent.path, transcriptSha256: hash });
+    delete done.transcriptIntent;
+    delete done.split;
+    const saved = await p.saveEntry(done);
+    return saved.ok ? ok({ entry: done, lines }) : err(saved.error);
+}
+
+/**
+ * Plaud's own transcript, published the same way, or null when there is none to use. Nothing is sent to a speech provider, so there is no
+ * transcription recipient to check; the queue's guard and its LLM consent check follow as for any transcript. The fetch comes before any
+ * write, so a crash during it leaves the recording queued. A vault or journal fault is an error, never a reason to pay for a transcription.
+ */
+async function reusePlaudTranscript(entry: JournalEntry, p: TranscribePorts, signal: AbortSignal): Promise<Result<Transcribed | null>> {
+    // A recording already being transcribed in parts finishes that way: its parts are paid for.
+    if (!p.plaudTranscript || entry.split) return ok(null);
+    const lines = await p.plaudTranscript(entry, signal);
+    if (signal.aborted) return err('plaud-cancelled');
+    if (!lines) return ok(null);
+    const path = await p.transcriptPath(entry);
+    if (!path.ok) return err(path.error);
+    const intent = { path: path.value, opId: p.uuid() };
+    const working = advance(entry, 'transcribing', p.now(), { transcriptIntent: intent });
+    const marked = await p.saveEntry(working);
+    if (!marked.ok) return err(marked.error);
+    return publishTranscript(working, intent, lines, p, { source: 'plaud' });
+}
+
 export async function transcribeRecording(entry: JournalEntry, p: TranscribePorts, signal: AbortSignal): Promise<Result<Transcribed>> {
     const reused = await reuseRecorded(entry, p);
     if (!reused.ok) return err(reused.error);
@@ -114,6 +151,9 @@ export async function transcribeRecording(entry: JournalEntry, p: TranscribePort
 
     // The guard on the note path comes first: a kept-out note is never sent.
     if (!p.notePathAllowed(entry.notePath)) return err('plaud-process-kept-out');
+    const plaud = await reusePlaudTranscript(entry, p, signal);
+    if (!plaud.ok) return err(plaud.error);
+    if (plaud.value) return ok(plaud.value);
     const audio = await p.readAudio(entry.audioPath);
     if (!audio.ok) return err(audio.error);
     if ((await p.sha256(audio.value)) !== entry.audioSha256) return err('plaud-process-audio-changed');
@@ -172,16 +212,8 @@ export async function transcribeRecording(entry: JournalEntry, p: TranscribePort
     // The provider answered, but heard nothing (a silent or accidental recording): not a provider or key problem.
     if (lines.every((l) => l.text.trim() === '')) return err('plaud-process-no-speech');
 
-    // (b) publish the file, (c) commit
-    const text = renderTranscriptFile(entry.meetingId, opId, lines, meta);
-    const created = await p.createTranscript(path.value, text);
-    if (!created.ok) return err(created.error);
-    const hash = await p.sha256(new TextEncoder().encode(text));
-    const done = advance(working, 'transcribed', p.now(), { transcriptPath: path.value, transcriptSha256: hash });
-    delete done.transcriptIntent;
-    delete done.split;
-    const saved = await p.saveEntry(done);
-    if (!saved.ok) return err(saved.error);
-    if (route === 'diarized-split') await p.long?.discardParts(done);
-    return ok({ entry: done, lines });
+    const done = await publishTranscript(working, { path: path.value, opId }, lines, p, { meta });
+    if (!done.ok) return err(done.error);
+    if (route === 'diarized-split') await p.long?.discardParts(done.value.entry);
+    return done;
 }

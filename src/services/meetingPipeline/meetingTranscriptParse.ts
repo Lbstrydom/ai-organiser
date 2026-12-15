@@ -62,7 +62,7 @@ const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"'
 /** Cue text as text: tags removed, the few entities VTT uses decoded (once, so `&amp;lt;` stays `&lt;`). */
 const cueText = (raw: string): string => oneLine(raw.replace(/<[^>]*>/g, ' ').replace(/&(amp|lt|gt|quot|apos|nbsp);/g, (_m, e: string) => ENTITIES[e]));
 
-function speakerName(name: string): boolean {
+export function speakerName(name: string): boolean {
     return (NAME.test(name) || EMAIL.test(name) || PHONE.test(name)) && !/[,.]$/.test(name) && !NOT_SPEAKERS.has(name.toLowerCase());
 }
 
@@ -94,7 +94,7 @@ const hasActiveMarkup = (lines: readonly TranscriptLine[]): boolean => lines.som
  * Text from outside shows as text: `<` becomes `&lt;` (no HTML, so no remote image or link renders in the transcript or the note), and
  * an embed (`![…`) loses its `!`-bracket meaning. A VTT cue's own `&lt;img…&gt;` is decoded first, so it is caught here too.
  */
-const inert = (text: string): string => text.replace(/</g, '&lt;').replace(/!\[/g, '!\\[');
+export const inert = (text: string): string => text.replace(/</g, '&lt;').replace(/!\[/g, '!\\[');
 
 const finish = (lines: TranscriptLine[], platform: TranscriptPlatform, format: TranscriptFormat): Result<ParsedMeetingTranscript> => {
     const spoken = lines.filter((l) => l.text !== '' && !SYSTEM.test(l.text));
