@@ -21,7 +21,8 @@ import type { MenuContribution, MenuPlan, PlannedAction, PlannedGroup } from './
 export type { MenuContribution } from './menuPlan';
 
 export type MenuTarget =
-    | { readonly kind: 'file'; readonly file: TFile }
+    /** `link`: the click was on a link to the file or on the picture itself (inside a note), not on the file in a list. */
+    | { readonly kind: 'file'; readonly file: TFile; readonly link?: true }
     | { readonly kind: 'folder'; readonly folder: TFolder }
     | { readonly kind: 'files'; readonly files: readonly TFile[] }
     | { readonly kind: 'editor'; readonly file: TFile | null; readonly editor: Editor; readonly selection: string };
@@ -142,9 +143,9 @@ export function renderRibbonMenu(menu: Menu, plan: MenuPlan, labels: SectionLabe
 }
 
 /** Build the target from what Obsidian passes to each event. */
-export function fileTarget(file: TAbstractFile): MenuTarget | null {
+export function fileTarget(file: TAbstractFile, source?: string): MenuTarget | null {
     if (file instanceof TFolder) return file.isRoot() ? null : { kind: 'folder', folder: file };
-    if (file instanceof TFile) return { kind: 'file', file };
+    if (file instanceof TFile) return { kind: 'file', file, ...(source === 'link-context-menu' ? { link: true as const } : {}) };
     return null;
 }
 
@@ -237,7 +238,7 @@ export function registerPluginMenu(
     deps: MenuDeps,
 ): void {
     const ws = plugin.app.workspace;
-    plugin.registerEvent(ws.on('file-menu', (menu: Menu, file: TAbstractFile) => showSection(plugin, menu, fileTarget(file), deps)));
+    plugin.registerEvent(ws.on('file-menu', (menu: Menu, file: TAbstractFile, source?: string) => showSection(plugin, menu, fileTarget(file, source), deps)));
     plugin.registerEvent(ws.on('files-menu', (menu: Menu, files: TAbstractFile[]) => showSection(plugin, menu, filesTarget(files), deps)));
     plugin.registerEvent(ws.on('editor-menu', (menu: Menu, editor: Editor, info: MarkdownView | MarkdownFileInfo) => {
         const file = info.file instanceof TFile ? info.file : null;

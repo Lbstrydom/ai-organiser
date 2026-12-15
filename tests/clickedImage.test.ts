@@ -13,7 +13,7 @@ import { MarkdownView } from 'obsidian';
 import { createTFile } from './mocks/obsidian';
 import { en } from '../src/i18n/en';
 import { registerContextMenu } from '../src/ui/contextMenu';
-import { collectContributions, menuProviders } from '../src/ui/pluginMenu';
+import { collectContributions, fileTarget, menuProviders } from '../src/ui/pluginMenu';
 
 const ONE = createTFile('img/one.png');
 const TWO = createTFile('img/two.png');
@@ -33,7 +33,7 @@ function setup({ mode = 'source', focused = true, on = true, cursor = 0 } = {}) 
     };
     const plugin = { app, t: en, settings: { featureFlags: { digitisation: on }, serviceType: 'cloud', cloudServiceType: 'openai' } } as any;
     registerContextMenu(plugin);
-    const offered = (file: unknown) => collectContributions(menuProviders(plugin), { kind: 'file', file } as never, (e) => { throw e; });
+    const offered = (file: unknown, source = 'link-context-menu') => collectContributions(menuProviders(plugin), fileTarget(file as never, source)!, (e) => { throw e; });
     return { offered, at, editor };
 }
 
@@ -49,14 +49,17 @@ describe('Digitise on a right-clicked picture', () => {
         // The result goes to the cursor: after the picture that was clicked.
         expect(s.at).toEqual({ line: 4, ch: '![[img/two.png]]'.length });
     });
-    it('leaves the cursor alone when it is already on the picture', async () => {
+    it('goes to the end of the line too when the cursor is already on it', async () => {
         const s = setup({ cursor: 1 });
         await s.offered(ONE)[0].run();
-        expect(s.editor.setCursor).not.toHaveBeenCalled();
+        expect(s.at).toEqual({ line: 1, ch: '![[img/one.png]]'.length });
+    });
+    it('is not offered from the file list, also while the note with the picture is being edited', () => {
+        expect(setup().offered(ONE, 'file-explorer-context-menu')).toEqual([]);
     });
     it.each([
         ['in Reading view', { mode: 'preview' }, ONE],
-        ['from the file list', { focused: false }, ONE],
+        ['while no note is open', { focused: false }, ONE],
         ['while the feature is off', { on: false }, ONE],
         ['for a picture the note does not show', {}, OTHER],
         ['for a note', {}, NOTE],

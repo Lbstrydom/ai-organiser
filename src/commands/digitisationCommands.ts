@@ -44,7 +44,7 @@ export async function digitiseClickedImage(plugin: AIOrganiserPlugin, view: Mark
     const { editor } = view;
     const lines = linesEmbedding(plugin, view, image);
     const at = editor.getCursor().line;
-    if (lines.length > 0 && !lines.includes(at)) {
+    if (lines.length > 0) {
         const line = lines.reduce((best, l) => (Math.abs(l - at) < Math.abs(best - at) ? l : best));
         editor.setCursor({ line, ch: editor.getLine(line).length });
     }

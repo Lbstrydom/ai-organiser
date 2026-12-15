@@ -1175,8 +1175,12 @@ export class MinutesService {
         input: MultiSegmentInput & { outputFolder: string },
         opts: { signal?: AbortSignal; onProgress?: (current: number, total: number, name: string) => void } = {},
     ): Promise<Result<MinutesGenerationResult>> {
-        // Before the paid calls: the result could not be saved.
-        if (!assertWritable(this.plugin.settings, 'create', input.outputFolder).ok) return err(MINUTES_FOLDER_PROTECTED);
+        const datePart = input.metadata.date || new Date().toISOString().slice(0, 10);
+        const safeTitle = sanitizeFileName(input.metadata.title || 'Meeting Minutes');
+        const meetingFolder = `${input.outputFolder}/${datePart} ${safeTitle}`;
+        // Before the paid calls, whose result could not be saved; and again before writing, as the setting can change meanwhile.
+        const writable = (): boolean => assertWritable(this.plugin.settings, 'create', meetingFolder).ok;
+        if (!writable()) return err(MINUTES_FOLDER_PROTECTED);
         const extraction = await runMultiSegmentExtraction(this.plugin, input, opts);
         if (!extraction.ok) return err(extraction.error);
         if (extraction.value.cancelled) return err('cancelled');
@@ -1196,10 +1200,7 @@ export class MinutesService {
             actions: consolidated.actions || [],
         });
 
-        const datePart = input.metadata.date || new Date().toISOString().slice(0, 10);
-        const safeTitle = sanitizeFileName(input.metadata.title || 'Meeting Minutes');
-        const meetingFolder = `${input.outputFolder}/${datePart} ${safeTitle}`;
-        if (!assertWritable(this.plugin.settings, 'create', meetingFolder).ok) return err(MINUTES_FOLDER_PROTECTED);
+        if (!writable()) return err(MINUTES_FOLDER_PROTECTED);
         await ensureFolderExists(this.plugin.app.vault, meetingFolder);
 
         const frontmatter = buildMinutesFrontmatter({

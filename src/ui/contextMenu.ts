@@ -151,6 +151,6 @@ export function imageContributions(plugin: AIOrganiserPlugin, image: TFile): Men
 export function registerContextMenu(plugin: AIOrganiserPlugin): void {
     addMenuProvider(plugin, (target) => {
         if (target.kind === 'editor') return editorContributions(plugin, target.editor, target.file);
-        return target.kind === 'file' ? imageContributions(plugin, target.file) : [];
+        return target.kind === 'file' && target.link ? imageContributions(plugin, target.file) : [];
     });
 }

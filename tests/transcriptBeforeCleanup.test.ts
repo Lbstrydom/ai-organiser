@@ -4,13 +4,15 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { cleanup, notices } = vi.hoisted(() => ({ cleanup: vi.fn(), notices: [] as string[] }));
+const { cleanup, extraction, notices } = vi.hoisted(() => ({ cleanup: vi.fn(), extraction: vi.fn(), notices: [] as string[] }));
 vi.mock('obsidian', async () => ({ ...await import('./mocks/obsidian'), Notice: class { constructor(m: string) { notices.push(m); } hide() { /* nothing */ } } }));
 vi.mock('../src/services/audioCleanupService', () => ({ offerPostTranscriptionCleanup: cleanup }));
 vi.mock('../src/services/audioTranscriptionService', async (original) => ({
     ...await original<typeof import('../src/services/audioTranscriptionService')>(),
     transcribeAudioWithFullWorkflow: async () => ({ success: true, transcript: 'What was said.' }),
 }));
+
+vi.mock('../src/services/minutes/multiSegmentMinutes', async (original) => ({ ...await original<object>(), runMultiSegmentExtraction: extraction }));
 
 import { App, createTFile } from './mocks/obsidian';
 import { en } from '../src/i18n/en';
@@ -38,7 +40,7 @@ async function transcribe(s: ReturnType<typeof setup>) {
     return modal;
 }
 
-beforeEach(() => { cleanup.mockClear(); notices.length = 0; });
+beforeEach(() => { cleanup.mockClear(); extraction.mockClear(); notices.length = 0; });
 
 describe('the recording is only offered for clean-up once its transcript is saved', () => {
     it('saved: the clean-up is offered', async () => {
@@ -67,13 +69,14 @@ describe('the recording is only offered for clean-up once its transcript is save
 
 describe('minutes are not written into a protected folder', () => {
     const metadata = { date: '2026-12-15', title: 'Talk' };
-    it('refuses before anything is written or sent', async () => {
-        const s = setup(['Work']);
+    it.each([['Work'], ['Work/Minutes/2026-12-15 Talk']])('protected folder %s: refuses before anything is written or sent', async (folder) => {
+        const s = setup([folder]);
         const service = new MinutesService(s.plugin);
         const content = vi.spyOn(service, 'generateMinutesContent');
         await expect(service.generateMinutes({ metadata, transcript: 'x', outputFolder: 'Work/Minutes' } as any)).rejects.toThrow('minutes-folder-protected');
         expect(await service.generateMultiSegmentMinutes({ metadata, segments: [], outputFolder: 'Work/Minutes' } as any)).toEqual({ ok: false, error: 'minutes-folder-protected' });
         expect(content).not.toHaveBeenCalled();
+        expect(extraction).not.toHaveBeenCalled();
         expect(s.created).toEqual({ files: [], folders: [] });
     });
 });
