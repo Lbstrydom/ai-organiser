@@ -198,9 +198,9 @@ describe('text that runs long', () => {
         expect(safeText('Exactly at the bound.', 21)).toBe('Exactly at the bound.');
     });
     it('a figure value that runs long is whole, or stops at its first clause, or is dropped', () => {
-        const value = (v: string): unknown => {
+        const value = (v: string, at = '05:40'): unknown => {
             const r = parseSections(reply({ sections: [
-                { kind: 'figures', heading: 'F', at: '05:40', figures: [{ label: 'L', value: v }] },
+                { kind: 'figures', heading: 'F', at: '05:40', figures: [{ label: 'L', value: v, at }] },
                 { kind: 'risk', heading: 'R', at: '03:10', text: 'Delivery moved.' },
             ] }), lines);
             const s = r?.glance.sections.find((x) => x.kind === 'figures');
@@ -208,6 +208,9 @@ describe('text that runs long', () => {
         };
         expect(value('140 MW, more than first planned')).toBe('140 MW, more than first planned');
         expect(value('140 MW, which is a good deal more than anyone at the table had planned for')).toBe('140 MW');
+        // A range is never shortened to its first number.
+        expect(value('30 - 40 MW, up from the much lower level of the year before that one', '08:40')).toBe('30 - 40 MW');
+        expect(value('30 - 40 MW up from the much lower level of the year before that one', '08:40')).toBeUndefined();
         expect(value('140 MW which is a good deal more than anyone at the table had planned for')).toBeUndefined();
     });
     it('the prompt still asks for the short lengths', () => {

@@ -45,9 +45,9 @@ function cut(s: string, max: number): string {
     return words === '' ? '' : `${words}…`;
 }
 
-/** A figure value too long to show whole, up to its first comma, semicolon, bracket or dash; '' when that is too long as well. */
+/** A figure value too long to show whole, up to its first comma, semicolon or bracket; '' when that is too long as well. Never at a dash, which may be a range. */
 function figureHead(s: string, max: number): string {
-    const head = s.length <= max ? s : s.split(/[,;]\s|\s[(–—]|\s-\s/, 1)[0].trim();
+    const head = s.length <= max ? s : s.split(/[,;]\s|\s\(/, 1)[0].trim();
     return head.length <= max ? head : '';
 }
 
