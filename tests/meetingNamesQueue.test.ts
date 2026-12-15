@@ -19,6 +19,7 @@ import type { AnswerValue, NamesView } from '../src/services/meetingPipeline/peo
 import type { PlaudRuntime } from '../src/services/plaudImport/plaudRuntime';
 import { renderTranscriptFile, type TranscriptLine } from '../src/services/meetingPipeline/transcriptFile';
 import { noticeWithAction } from '../src/utils/noticeUtils';
+import { parseMeetingDocument } from '../src/services/meetingPipeline/meetingDocument';
 import { TWO_SPEAKERS, computer, copy, isPeople, launch, model, owner, peopleOf, resetModel, rest, review, seedMeeting, stubWindow, type Computer } from './helpers/meetingNamesWorld';
 
 const TEAMS: TranscriptLine[] = [{ at: 0, speaker: 'Maria Lind', text: 'We start with the budget.' }, { at: 8, speaker: 'Peter Holm', text: 'I send the figures.' }];
@@ -663,5 +664,31 @@ describe('found by the code audit', () => {
         await r.names.whenAsked();
         expect(await r.names.suggest(idOf(1))).toEqual({ ok: false, error: 'plaud-process-kept-out' });
         expect(model.calls.suggestHints).toEqual([]);
+    });
+});
+
+describe('together with the Word export and the meeting inbox', () => {
+    it('a note made with names exports whole: every section, the actions under their people, nothing left out', async () => {
+        const c = importer();
+        await seedMeeting(c, 1);
+        const r = await go(c);
+        await confirm(r, 1, named('Anna Berg', 'Bo Lund'));
+        const path = c.journal().rec1.notePath;
+        const doc = parseMeetingDocument(c.files.get(path)!, { kind: 'meeting', basename: 'x', myNames: [] });
+        if (!doc.ok) throw new Error(doc.error);
+        expect(doc.value.sections.map((s) => s.id)).toEqual(['glance', 'actions', 'minutes']);
+        const actions = doc.value.sections.find((s) => s.id === 'actions') as { actions: Array<{ owner: string }> };
+        expect(actions.actions.map((a) => a.owner)).toContain('Anna Berg');
+        expect(doc.value.leftOut).toEqual([]);
+    });
+
+    it('a recording from the meeting inbox that waits for names still counts as imported', async () => {
+        const c = importer();
+        await seedMeeting(c, 1, TWO_SPEAKERS, { ...WAITING, inbox: { title: 'Same', recorded: '2026-12-02', size: 1, mtime: 1 } });
+        const r = await go(c);
+        expect(r.names.counts().waiting).toBe(1);
+        const claim = { plaudId: 'f'.repeat(32), kind: 'meeting' as const, kindSource: 'guessed' as const, notePath: '0 Inbox/Same.md', audioPath: 'Audio/Same.mp3', audioSha256: 'a'.repeat(64) };
+        expect(await r.processing.hooks()!.onImporting(claim)).toEqual({ ok: false, error: 'plaud-in-meeting-inbox' });
+        expect(stage(c, 1)).toBe(HELD);
     });
 });
