@@ -1,0 +1,83 @@
+/**
+ * "Export meeting to Word": the open (or right-clicked) meeting or voice note as a Word file to send. Reads the note, unsaved edits
+ * included, and changes nothing in it; no provider and no network.
+ */
+import { MarkdownView, Notice, Platform, type TFile } from 'obsidian';
+import { describeError, formatGuidance } from '../core/friendlyErrors';
+import { ok, type Result } from '../core/result';
+import { getExportOutputFullPath } from '../core/settings';
+import type AIOrganiserPlugin from '../main';
+import { generateMeetingDocx, type MeetingDocxLabels } from '../services/export/meetingDocxGenerator';
+import { isMeetingNote } from '../services/meetingPipeline/meetingClaim';
+import { parseMeetingDocument, type LeftOut } from '../services/meetingPipeline/meetingDocument';
+import { resolveNoteExportTheme } from '../ui/utils/noteExportTheme';
+import { saveWordInVault, saveWordWithDialog } from '../ui/utils/saveWordFile';
+import { logger } from '../utils/logger';
+import { sanitizeFileName } from '../utils/minutesUtils';
+
+/** The note's text: the editor's when it is open, so unsaved edits count. */
+export async function currentNoteText(plugin: AIOrganiserPlugin, file: TFile): Promise<string> {
+    const view = plugin.app.workspace.getActiveViewOfType(MarkdownView);
+    return view?.file?.path === file.path ? view.editor.getValue() : plugin.app.vault.cachedRead(file);
+}
+
+const formatDate = (iso: string, style: 'long' | 'short'): string => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: style, year: 'numeric', timeZone: 'UTC' });
+
+/** What was left out, named by at most three places, so a missing section is never a surprise. */
+export function leftOutText(plugin: Pick<AIOrganiserPlugin, 't'>, leftOut: readonly LeftOut[]): string {
+    if (leftOut.length === 0) return '';
+    const t = plugin.t.meetingPipeline;
+    const name = (l: LeftOut): string => (l.where === 'above' ? t.wordLeftAbove : l.where === 'hidden' ? t.wordLeftHidden : (l.where === 'under' ? t.wordLeftUnder : t.wordLeftSection).split('{heading}').join(l.heading));
+    const more = leftOut.length > 3 ? [t.wordLeftMore.replace('{count}', String(leftOut.length - 3))] : [];
+    return t.wordLeftOut.replace('{list}', () => [...leftOut.slice(0, 3).map(name), ...more].join(', '));
+}
+
+/** Where the file went; null when the person cancelled. */
+async function save(plugin: AIOrganiserPlugin, file: TFile, bytes: ArrayBuffer): Promise<Result<string | null>> {
+    const name = sanitizeFileName(file.basename);
+    if (!Platform.isMobile) {
+        const done = await saveWordWithDialog(plugin.app, name, bytes, file.parent && file.parent.path !== '/' ? file.parent.path : '.');
+        if (!done.ok) return done;
+        if (done.value.state !== 'unavailable') return ok(done.value.state === 'saved' ? done.value.path : null);
+    }
+    return saveWordInVault(plugin.app, getExportOutputFullPath(plugin.settings), name, bytes);
+}
+
+let running = false;
+
+export async function exportMeetingToWord(plugin: AIOrganiserPlugin, file?: TFile): Promise<void> {
+    const t = plugin.t.meetingPipeline;
+    const target = file ?? plugin.app.workspace.getActiveFile();
+    if (!target || target.extension !== 'md') { new Notice(t.wordNotMeeting, 6000); return; }
+    if (running) return;
+    running = true;
+    const fail = (code: string): void => { new Notice(formatGuidance(describeError(plugin.t, code)), 9000); };
+    try {
+        const text = await currentNoteText(plugin, target);
+        const identity = isMeetingNote(text);
+        if (!identity) { new Notice(t.wordNotMeeting, 6000); return; }
+        const doc = parseMeetingDocument(text, { kind: identity.kind, basename: target.basename, myNames: plugin.settings.meetingMyNames });
+        if (!doc.ok) { fail(doc.error); return; }
+        const theme = await resolveNoteExportTheme(plugin.app, plugin.settings);
+        const labels: MeetingDocxLabels = {
+            sections: { glance: t.wordGlance, actions: t.wordActions, minutes: t.wordMinutes, summary: t.wordSummary, ideas: t.wordIdeas },
+            action: t.wordAction, owner: t.wordOwner, due: t.wordDue, status: t.wordStatus, done: t.wordDone, open: t.wordOpen, unassigned: t.wordUnassigned, formatDate,
+        };
+        const bytes = await generateMeetingDocx(doc.value, {
+            labels, fontFace: theme.fontFace, fontSize: theme.fontSize,
+            // As in the note export: only a brand theme (it carries a minimum font) sets the heading colour.
+            ...(theme.minFont ? { headingColor: theme.primaryColor, tableMinFont: theme.minFont.table } : {}),
+        });
+        if (!bytes.ok) { fail(bytes.error); return; }
+        const saved = await save(plugin, target, bytes.value);
+        if (!saved.ok) { fail(saved.error); return; }
+        if (saved.value === null) return;
+        const left = leftOutText(plugin, doc.value.leftOut);
+        new Notice([t.wordSaved.replace('{path}', () => saved.value ?? ''), left].filter((x) => x !== '').join('\n'), left ? 12000 : 6000);
+    } catch (e) {
+        logger.error('MeetingWord', 'the export did not finish', e);
+        fail('meeting-word-failed');
+    } finally {
+        running = false;
+    }
+}
