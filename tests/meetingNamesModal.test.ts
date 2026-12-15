@@ -421,12 +421,15 @@ describe('a long list of people', () => {
         expect(document.activeElement?.textContent).toBe(chips(w)[12]);
         w.close();
         await know(r, 1, Array.from({ length: 45 }, (_, i) => `An Person ${i + 10}`));
-        const again = await show(c, r);
+        const again = await show(c, r, idOf(2));
         type(again, 'An');
         expect(chips(again)).toHaveLength(37);
         button(again, 'More').click();
         expect(chips(again)).toHaveLength(46);
         expect(button(again, /^Add .An.$/)).toBeTruthy();
+        // A pick clears the filter: the list starts with its first people again.
+        (again.contentEl.querySelector('.ai-organiser-names-person') as HTMLElement).click();
+        expect(chips(again)).toHaveLength(12);
     });
 });
 

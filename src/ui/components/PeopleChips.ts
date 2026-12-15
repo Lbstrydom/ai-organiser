@@ -32,7 +32,12 @@ export class PeopleChips {
         this.front = front;
         this.shown = FIRST_PEOPLE;
     }
-    clearFilter(): void { this.filter = ''; }
+    clearFilter(): void { this.setFilter(''); }
+    /** Another filter is another list: it starts with its first people again. */
+    private setFilter(text: string): void {
+        if (text !== this.filter) this.shown = FIRST_PEOPLE;
+        this.filter = text;
+    }
     /** Someone who was picked and is not among them yet stays in sight. */
     keep(c: Choice): void { if (![...this.front, ...this.order.map(chosen)].some((x) => x.key === c.key)) this.front = [...this.front, c]; }
     focus(): void { this.input?.focus(); }
@@ -43,13 +48,13 @@ export class PeopleChips {
         const input = el.createEl('input', { type: 'text', cls: 'ai-organiser-names-filter', attr: { placeholder: t.filter, 'aria-label': t.filter, 'data-control': 'filter', maxlength: '100' } });
         this.input = input;
         input.value = this.filter;
-        parts.push(listen(input, 'input', () => { this.filter = input.value; this.drawPeople(); }));
+        parts.push(listen(input, 'input', () => { this.setFilter(input.value); this.drawPeople(); }));
         parts.push(listen(input, 'keydown', (e) => {
             if (e.key === 'ArrowDown') { e.preventDefault(); this.peopleEl?.querySelector<HTMLElement>('button')?.focus(); return; }
             if (e.key !== 'Enter' || e.isComposing) return;
             e.preventDefault();
             const first = this.filter.trim() === '' ? undefined : this.results()[0];
-            if (first) { this.filter = ''; this.onPick(first); this.focus(); }
+            if (first) { this.clearFilter(); this.onPick(first); this.focus(); }
         }));
         this.peopleEl = el.createDiv({ cls: 'ai-organiser-names-people' });
         this.drawPeople();
@@ -87,7 +92,7 @@ export class PeopleChips {
         const group = (into: HTMLElement, list: Choice[]): void => list.forEach((c) => {
             const b = into.createEl('button', { text: c.add ? t.add.replace('{name}', () => c.name) : c.name, cls: 'ai-organiser-names-person', attr: { type: 'button', 'data-control': `person-${c.key}` } });
             if (!c.add) b.setAttribute('aria-pressed', String(this.isTicked(c.key)));
-            b.addEventListener('click', () => { this.filter = ''; this.onPick(c); });
+            b.addEventListener('click', () => { this.clearFilter(); this.onPick(c); });
         });
         const main = el.createDiv({ cls: 'ai-organiser-names-chips', attr: { role: 'group', 'aria-label': t.peopleHeading } });
         main.addEventListener('keydown', (e) => this.arrows(e, main));
