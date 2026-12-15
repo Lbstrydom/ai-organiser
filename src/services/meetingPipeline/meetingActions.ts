@@ -73,10 +73,14 @@ function actionsSection(text: string): { lines: string[]; first: number; fenced:
 }
 
 const indentOf = (l: string): number => /^\s*/.exec(l)![0].replace(/\t/g, '    ').length;
-/** The end of a line and what is indented under it, up to the first blank line. */
+/** The end of a line and what is indented under it, also after a blank line. */
 function blockEnd(lines: readonly string[], at: number): number {
     let end = at + 1;
-    while (end < lines.length && lines[end].trim() !== '' && indentOf(lines[end]) > indentOf(lines[at])) end++;
+    for (let i = at + 1; i < lines.length; i++) {
+        if (lines[i].trim() === '') continue;
+        if (indentOf(lines[i]) <= indentOf(lines[at])) break;
+        end = i + 1;
+    }
     return end;
 }
 
@@ -128,6 +132,14 @@ export function moveActions(text: string, moves: ReadonlyMap<string, string>, mi
     const body = all.slice(section.first - 1, section.first - 1 + section.lines.length);
     const fenced = section.fenced;
     const idAt = (i: number): string | undefined => { const m = fenced[i] ? null : LINE.exec(section.lines[i]); return m ? ID.exec(m[2])?.[1] : undefined; };
+    // An action and those written under it go to one place, or none of them moves
+    const parsed = parseMeetingActions(text, [], false);
+    if (parsed.lines.some((l) => l.blockId !== undefined && moves.has(l.blockId) && parsed.duplicateIds.has(l.blockId))) return null;
+    const goes = (l: ActionLine): string | undefined => (l.blockId === undefined ? undefined : moves.get(l.blockId));
+    const tops = new Map(parsed.lines.filter((l) => l.under === undefined).map((l) => [l.line, l]));
+    if (parsed.lines.some((l) => l.under !== undefined && goes(l) !== (tops.has(l.under) ? goes(tops.get(l.under)!) : undefined))) return null;
+    const inside = new Map<number, string[]>();
+    for (const l of parsed.lines) if (l.under !== undefined && l.blockId !== undefined) inside.set(l.under, [...(inside.get(l.under) ?? []), l.blockId]);
     // Each action with its indented lines
     const taken = new Map<string, string[]>();
     const gone = new Set<number>();
@@ -140,11 +152,11 @@ export function moveActions(text: string, moves: ReadonlyMap<string, string>, mi
         if (!LINE.test(section.lines[i])) continue;
         const end = blockEnd(section.lines, i);
         const to = moves.get(idAt(i) ?? '');
-        const inside = Array.from({ length: end - i - 1 }, (_, k) => i + 1 + k).filter((k) => idAt(k) !== undefined);
-        if (inside.some((k) => moves.get(idAt(k)!) !== to)) return null;
         if (to !== undefined) {
-            for (const k of [i, ...inside]) { const id = idAt(k)!; if (left.has(id)) return null; left.add(id); }
-            taken.set(to, [...(taken.get(to) ?? []), ...body.slice(i, end)]);
+            for (const id of [idAt(i)!, ...(inside.get(section.first + i) ?? [])]) left.add(id);
+            const lines = taken.get(to) ?? [];
+            taken.set(to, lines);
+            for (const l of body.slice(i, end)) lines.push(l);
             for (let k = i; k < end; k++) gone.add(k);
             left.add(`#${heading}`);
         }

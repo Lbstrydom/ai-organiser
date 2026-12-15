@@ -118,7 +118,7 @@ const sha = (text: string): Promise<string> => sha256Hex(new TextEncoder().encod
 const answersOf = (c: CombinedPeople, id: MeetingId): string[] => (c.live.get(id) ?? []).filter((a) => a.kind !== 'planned').map((a) => a.id);
 const isOpen = (w: WaitingRecord | undefined): w is OpenWaiting => w !== undefined && !('closed' in w);
 const folderOf = (path: string): string => path.slice(0, Math.max(0, path.lastIndexOf('/')));
-const withLearned = (speakersOf: Record<string, string[]>, learned: RelabelRequest['learned']): Record<string, string[]> => Object.fromEntries([...Object.entries(speakersOf), ...learned.map(({ id, label }) => [id, [label]] as const)].slice(-LIMITS.actions));
+const withLearned = (speakersOf: Record<string, string[]>, learned: RelabelRequest['learned']): Record<string, string[]> => Object.fromEntries([...new Map([...Object.entries(speakersOf), ...learned.map(({ id, label }) => [id, [label]] as [string, string[]])])].slice(0, LIMITS.actions));
 const same = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((x) => b.includes(x));
 const AUDIO_EMBED = /!\[\[([^\]|#]+\.(?:mp3|m4a|wav|ogg|opus|webm|aac|flac|mp4))(?:[|#][^\]]*)?\]\]/i;
 
@@ -387,13 +387,14 @@ export class MeetingNamesService {
         return { speakersOf: w?.speakersOf ?? {}, filed: w?.filed ?? [] };
     }
 
-    /** Only the actions moved: the summary is the one that was noted before. */
-    async actionsMoved(meetingId: MeetingId, names: AppliedNames, learned: RelabelRequest['learned']): Promise<void> {
-        const done = await this.store.update((c) => {
+    /** Before only the actions move: whose they are, and the names they are filed under from now on. True whether or not the note changes. */
+    async keepActionNames(meetingId: MeetingId, names: AppliedNames, learned: RelabelRequest['learned']): Promise<Result<void>> {
+        await this.store.refresh();
+        if (!this.store.get().written.has(meetingId)) return err('meeting-people-not-saved');
+        return this.store.update((c) => {
             const w = c.written.get(meetingId);
             return w ? { written: { [meetingId]: { ...w, n: c.maxN + 1, speakersOf: withLearned(w.speakersOf, learned), filed: fileUnder(w.filed ?? [], names.labels) } } } : null;
         });
-        if (!done.ok) logger.debug('MeetingPipeline', `Moved actions could not be noted (${done.error})`);
     }
 
     /** What these names mean for the actions of the note that is shown. */

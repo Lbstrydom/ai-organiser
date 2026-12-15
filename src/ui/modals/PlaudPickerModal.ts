@@ -12,7 +12,8 @@ import type { HandledRow, HiddenRow, ImportOutcome, ListResult } from '../../ser
 import { guessRecordingKind, type ImportKind, type PlaudRecording, type RecordingKind } from '../../services/plaudImport/plaudTypes';
 import type { PendingImport, PendingLink } from '../../services/plaudImport/plaudLedger';
 import { isWaitingForNames } from '../../services/meetingPipeline/processingJournal';
-import { MeetingPresentModal, openMeetingNames } from './MeetingNamesModal';
+import { openMeetingNames } from './MeetingNamesModal';
+import { MeetingPresentModal } from './MeetingPresentModal';
 import type { Choice } from '../components/PeopleChips';
 import { listen } from '../utils/domUtils';
 import { PlaudLinkChooserModal } from './PlaudLinkChooserModal';

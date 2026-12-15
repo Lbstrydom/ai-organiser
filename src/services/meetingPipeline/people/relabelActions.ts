@@ -40,6 +40,9 @@ export interface ActionPlan {
     unclear: { id: string; text: string; labels: string[]; label: string }[];
 }
 
+/** The names of a speaker that are remembered */
+const NAMES_KEPT = 50;
+
 /** What a window showed, checked again when the note is written. */
 export interface RelabelRequest { moves: ActionMove[]; learned: ActionPlan['learned'] }
 
@@ -61,25 +64,34 @@ export function planActions(parsed: ParsedActions, known: KnownActions, speakers
         if (!there) plan.moves.push({ id: l.blockId!, label, from: l.heading, to });
     };
 
+    const askHeading = (l: ActionLine): void => {
+        const fits = [...before].filter(([label, names]) => now.has(label) && names.has(key(l.heading))).map(([label]) => label);
+        const label = choices.headings.get(key(l.heading)) ?? (fits.length === 1 ? fits[0] : '');
+        if (free(l)) {
+            const q = asked.get(key(l.heading)) ?? { heading: l.heading, count: 0, label };
+            q.count++;
+            asked.set(key(l.heading), q);
+        }
+        if (label !== '') place(l, label, true);
+    };
+
     for (const l of parsed.lines) {
         const from = l.blockId === undefined || parsed.duplicateIds.has(l.blockId) || !Object.hasOwn(known.speakersOf, l.blockId) ? undefined : known.speakersOf[l.blockId];
         if (from === undefined) {
             // Nothing is known: whoever the heading belongs to. Unassigned is nobody's, and the person's own is not asked about.
             if (l.ownerKind !== 'other' || now.size === 0) continue;
-            const fits = [...before].filter(([label, names]) => now.has(label) && names.has(key(l.heading))).map(([label]) => label);
-            const label = choices.headings.get(key(l.heading)) ?? (fits.length === 1 ? fits[0] : '');
-            if (free(l)) {
-                const q = asked.get(key(l.heading)) ?? { heading: l.heading, count: 0, label };
-                q.count++;
-                asked.set(key(l.heading), q);
-            }
-            if (label !== '') place(l, label, true);
+            askHeading(l);
             continue;
         }
         const labels = from.filter((x) => now.has(x));
-        // Moved by the person since it was written: it stays where they put it.
-        const ours = labels.some((x) => before.get(x)?.has(key(l.heading)) ?? true) || labels.some((x) => key(now.get(x)!) === key(l.heading));
-        if (labels.length === 0 || !ours) continue;
+        // Moved by the person since it was written: it stays where they put it. Without a record of old headings, Unassigned is where a
+        // speaker without a name was filed.
+        const ours = labels.some((x) => before.get(x)?.has(key(l.heading)) ?? (l.ownerKind === 'unassigned')) || labels.some((x) => key(now.get(x)!) === key(l.heading));
+        if (labels.length === 0 || !ours) {
+            // Written before headings were noted: whether the person moved it is not known, so the heading is asked about.
+            if (l.ownerKind === 'other' && labels.some((x) => !before.has(x))) askHeading(l);
+            continue;
+        }
         if (new Set(labels.map((x) => key(now.get(x)!))).size === 1) { place(l, labels[0], false); continue; }
         const label = choices.actions.get(l.blockId!) ?? '';
         if (free(l)) plan.unclear.push({ id: l.blockId!, text: l.text, labels, label });
@@ -92,8 +104,9 @@ export function planActions(parsed: ParsedActions, known: KnownActions, speakers
 /** An action written under another one stays with it: both go to the same place, or neither does. */
 function keepTogether(parsed: ParsedActions, plan: ActionPlan): ActionPlan {
     const to = new Map(plan.moves.map((m) => [m.id, key(m.to)]));
+    const at = new Map(parsed.lines.map((l) => [l.line, l]));
     const apart = new Set(parsed.lines.filter((l) => l.under !== undefined).filter((l) => {
-        const top = parsed.lines.find((t) => t.line === l.under);
+        const top = at.get(l.under!);
         return to.get(top?.blockId ?? '') !== to.get(l.blockId ?? '');
     }).map((l) => l.under));
     if (apart.size === 0) return plan;
@@ -112,8 +125,9 @@ export function movesStillRight(parsed: ParsedActions, request: RelabelRequest, 
     const out: ActionMove[] = [];
     for (const m of request.moves) {
         const line = lines.get(m.id);
-        if (!line || decided.has(m.id)) return null;
-        const to = ownerHeading(names.get(m.label) ?? m.label, myNames);
+        const name = names.get(m.label);
+        if (!line || name === undefined || decided.has(m.id)) return null;
+        const to = ownerHeading(name, myNames);
         if (key(line.heading) === key(to)) continue;
         if (key(line.heading) !== key(m.from)) return null;
         out.push({ ...m, to });
@@ -126,7 +140,7 @@ export function fileUnder(filed: FiledNames, speakers: SpeakerNames): FiledNames
     const out = new Map(filed.map((f) => [f.label, [...f.names]]));
     for (const { label, name } of speakers) {
         if (!isGenericSpeaker(label)) continue;
-        out.set(label, [...(out.get(label) ?? []).filter((n) => key(n) !== key(name)), name].slice(-10));
+        out.set(label, [...(out.get(label) ?? []).filter((n) => key(n) !== key(name)), name].slice(-NAMES_KEPT));
     }
     return [...out].map(([label, names]) => ({ label, names }));
 }

@@ -109,6 +109,8 @@ export function phraseNames(settings: Pick<AIOrganiserSettings, 'meetingNameSpea
     return hints.length === 0 ? people : [...people, ...hints];
 }
 const MAX_PHRASE_NAMES = 250;
+/** How long a text that could not be written waits for the next try */
+const UNWRITTEN_MS = 10 * 60_000;
 /** The names "Ask who was there" knows first, then the list above, without repeats. */
 export function phraseNamesWith(people: readonly string[], rest: readonly string[]): string[] {
     const out = new Map<string, string>();
@@ -128,7 +130,7 @@ export class ProcessingRuntime {
     private readonly vault: PlaudVaultPort;
     private readonly inbox: MeetingInboxScanner;
     /** The last text that was made but not written because its actions had changed */
-    private unwritten: { key: string; content: NoteContent } | null = null;
+    private unwritten: { key: string; content: NoteContent; until: number } | null = null;
     private started = false;
     /** Data save only: a full saveSettings would rebuild the LLM service between naming and generation. */
     private readonly rememberPeople = knownPeopleRemember({
@@ -551,9 +553,10 @@ export class ProcessingRuntime {
         if (!decided.ok) return err(decided.error);
         const answer = decided.value.do === 'go' ? decided.value.named : null;
         const named = answer ? answer.lines : await this.nameSpeakers(parsed.lines, signal);
-        // A text that was made but not written, because an action was decided on meanwhile, is used instead of asking again.
-        const sameText = answer ? await hashText(JSON.stringify([entry.meetingId, answer.lines, answer.present, answer.labels])) : null;
-        const made = sameText !== null && this.unwritten?.key === sameText ? ok(this.unwritten.content) : await this.generate(entry, named, signal, new MinutesService(this.plugin), answer?.present);
+        // A text that was made but not written, because an action was decided on meanwhile, is used when the person tries again soon.
+        // Regenerate on its own always makes a new one.
+        const sameText = answer && request ? await hashText(JSON.stringify([entry.meetingId, answer.lines, answer.present, answer.labels])) : null;
+        const made = sameText !== null && this.unwritten?.key === sameText && Date.now() < this.unwritten.until ? ok(this.unwritten.content) : await this.generate(entry, named, signal, new MinutesService(this.plugin), answer?.present);
         if (!made.ok) return err(made.error);
         // Only the owned blocks are replaced below: the title, the file name and the transcript link stay as they are.
         const opts = { writeId: crypto.randomUUID(), myNames: this.plugin.settings.meetingMyNames };
@@ -562,7 +565,7 @@ export class ProcessingRuntime {
         const newActions = made.value.actions.filter((a) => !existing.has(normText(a.text))).length;
         if (names && answer) {
             const done = await this.regenerateNamed(names, answer, entry.meetingId, { notePath, baseline: text.value, writeId: opts.writeId, rendered, newActions, request });
-            this.unwritten = !done.ok && done.error === ACTIONS_CHANGED && sameText !== null ? { key: sameText, content: made.value } : null;
+            this.unwritten = !done.ok && done.error === ACTIONS_CHANGED && sameText !== null ? { key: sameText, content: made.value, until: Date.now() + UNWRITTEN_MS } : null;
             return done;
         }
         const edited = await applyNoteEdit(this.plugin, {
@@ -588,14 +591,12 @@ export class ProcessingRuntime {
         if (!decided.ok) return err(decided.error);
         if (decided.value.do !== 'go') return err('meeting-names-answer-changed');
         const answer = decided.value.named;
-        // Everything is in the right place: only what the person said about it is kept.
-        if (request.moves.length > 0) {
-            const done = await this.writeNamed(names, answer, entry.meetingId, { notePath, baseline: text.value, request });
-            if (!done.ok) return err(done.error);
-            if (done.value.left !== undefined) return err(done.value.left);
-        }
-        await names.actionsMoved(entry.meetingId, answer, request.learned);
-        return ok(undefined);
+        const kept = await names.keepActionNames(entry.meetingId, answer, request.learned);
+        // Everything may be in the right place already: then only what the person said about it was to be kept.
+        if (!kept.ok || request.moves.length === 0) return kept;
+        const done = await this.writeNamed(names, answer, entry.meetingId, { notePath, baseline: text.value, request });
+        if (!done.ok) return err(done.error);
+        return done.value.left === undefined ? ok(undefined) : err(done.value.left);
     }
 
     /** The note change of a Regenerate made with the person's answer: only while that answer counts, and noted once it has landed. */
@@ -623,8 +624,8 @@ export class ProcessingRuntime {
         const mine = this.plugin.settings.meetingMyNames;
         const known = names.knownActions(meetingId);
         return this.deps.actions().relabel(meetingId, async (decided) => {
-            if (!decided.ok && w.rendered === undefined) return { moved: false, result: ok({ left: decided.error }) };
-            let moved = false;
+            if (!decided.ok && w.rendered === undefined) return { moved: 'no', result: ok({ left: decided.error }) };
+            let found = false;
             const edited = await applyNoteEdit(this.plugin, {
                 kind: 'composite', filePath: w.notePath, baseline: w.baseline,
                 recompute: (current) => {
@@ -636,13 +637,15 @@ export class ProcessingRuntime {
                     const parsed = parseMeetingActions(next, mine, false);
                     const moves = w.request ? movesStillRight(parsed, w.request, answer.labels, mine, decided.value()) : planActions(parsed, known, answer.labels, mine, decided.value()).moves;
                     const content = moves === null ? null : moveActions(next, new Map(moves.map((m) => [m.id, m.to])), mine[0]);
-                    if (moves === null || content === null) return err(ACTIONS_CHANGED);
-                    moved = moves.length > 0;
+                    // Nobody was shown anything: the summary does not fail over actions that cannot move.
+                    if (content === null) return w.request ? err(ACTIONS_CHANGED) : ok({ content: next });
+                    found = (moves ?? []).length > 0;
                     return ok({ content });
                 },
                 // With reviewed edits off there is nothing to show, and the result of the write is needed here.
             }, this.plugin.settings.enableReviewedEdits ? {} : { review: false });
-            return { moved: moved && (edited.ok || edited.error !== 'rejected'), result: edited.ok ? ok(decided.ok ? {} : { left: decided.error }) : err(edited.error) };
+            const moved = !found || (!edited.ok && edited.error === 'rejected') ? 'no' : edited.ok ? 'yes' : 'maybe';
+            return { moved, result: edited.ok ? ok(decided.ok ? {} : { left: decided.error }) : err(edited.error) };
         });
     }
 

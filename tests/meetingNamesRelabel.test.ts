@@ -170,6 +170,26 @@ describe('a finished note with other names', () => {
         expect(c.settings.meetingActionsDeviceId).toBe('someone-else');
     });
 
+    it('a choice that cannot be kept moves nothing, and a note that cannot be written makes open review windows read again', async () => {
+        const { c, r } = await finished('auto');
+        await correct(r, 'Bo Lund', 'Anna Holm');
+        const was = note(c);
+        const choice: ActionChoices = { headings: new Map([['anna', 'Speaker 2']]), actions: new Map() };
+        const plan = r.names.planActions(await open(r), speakers('Bo Lund', 'Anna Holm'), choice)!;
+        c.failWrites.when = (p) => p.includes('aio-people');
+        expect((await r.names.rewrite(idOf(1), plan)).ok).toBe(false);
+        expect(note(c)).toBe(was);
+        const row = await pick(r, 'Send the figures');
+        c.failWrites.when = (p) => p === pathOf(c);
+        expect((await r.names.rewrite(idOf(1), plan)).ok).toBe(false);
+        expect(r.actions.reviewer()).toBe('none');
+        c.failWrites.when = null;
+        await r.actions.claimReviewer();
+        expect(await r.actions.settle([row], 'dismiss')).toEqual({ ok: false, error: ACTIONS_CHANGED });
+        expect((await r.names.rewrite(idOf(1), plan)).ok).toBe(true);
+        expect(under(note(c), 'Anna Holm')).toHaveLength(3);
+    });
+
     it('a change the person declines in the review leaves the note and its actions', async () => {
         const { c, r } = await finished('names', { enableReviewedEdits: true });
         const was = note(c);
@@ -249,6 +269,23 @@ describe('the rules', () => {
         expect(plan.kept).toBe(2);
     });
 
+    it('a child after a blank line goes with its parent; a child without an id keeps the parent in place', () => {
+        const blank = NOTE.replace('    - [ ] Inside', '\n    - [ ] Inside');
+        expect(parsed(blank).lines.find((l) => l.text === 'Inside')?.under).toBeDefined();
+        expect(moveActions(blank, new Map([['aio-aaaaa3', 'Carl']]))).toBeNull();
+        expect(moveActions(blank, new Map([['aio-aaaaa3', 'Carl'], ['aio-aaaaa4', 'Carl']]))).toContain('### Carl\n- [ ] Two ^aio-aaaaa3\n\n    - [ ] Inside ^aio-aaaaa4\n');
+        const bare = NOTE.replace('Inside ^aio-aaaaa4', 'Inside');
+        expect(moveActions(bare, new Map([['aio-aaaaa3', 'Carl']]))).toBeNull();
+        expect(planActions(parsed(bare), known({ 'aio-aaaaa3': ['Speaker 2'] }), speakers('Bo', 'Carl'), ['Louis'], none).moves.map((m) => m.id)).toEqual(['aio-aaaaa2']);
+    });
+
+    it('without a record of old headings, a named heading is asked about and Unassigned is not', () => {
+        const of = { 'aio-aaaaa2': ['Speaker 2'], 'aio-aaaaa5': ['Speaker 1'] };
+        const plan = planActions(parsed(), known(of, []), speakers('Bo', 'Carl'), ['Louis'], none);
+        expect(plan.moves.map((m) => [m.id, m.to])).toEqual([['aio-aaaaa5', 'Bo']]);
+        expect(plan.headings).toEqual([{ heading: 'Anna', count: 3, label: '' }]);
+    });
+
     it('never asks about the person\'s own heading, and leaves Unassigned without a known speaker', () => {
         const plan = planActions(parsed(), known({}, []), speakers('Bo', 'Carl'), ['Louis'], none);
         expect(plan.headings).toEqual([{ heading: 'Anna', count: 3, label: '' }]);
@@ -270,6 +307,7 @@ describe('the rules', () => {
         const still = (t: string, decided = none): unknown => movesStillRight(parsed(t), request, speakers('Bo', 'Carl'), ['Louis'], decided);
         expect(still(NOTE)).toHaveLength(1);
         expect(still(NOTE, new Set(['aio-aaaaa2']))).toBeNull();
+        expect(movesStillRight(parsed(), request, [{ label: 'Speaker 1', name: 'Bo' }], ['Louis'], none)).toBeNull();
         expect(still(NOTE.replace('- [ ] One ^aio-aaaaa2\n', ''))).toBeNull();
         expect(still(moveActions(NOTE, new Map([['aio-aaaaa2', 'Dora']]))!)).toBeNull();
         expect(still(moveActions(NOTE, new Map([['aio-aaaaa2', 'Carl']]))!)).toEqual([]);
