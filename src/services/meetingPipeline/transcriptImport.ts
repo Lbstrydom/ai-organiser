@@ -201,9 +201,11 @@ async function importOne(file: TranscriptFileInfo, p: TranscriptImportPorts): Pr
     if (!claimed.ok) return err(claimed.error);
 
     // The transcript file, then the note that makes it a meeting.
-    const published = p.enabled() ? await p.createNote(transcriptPath, transcriptText) : err<void>('meeting-transcript-off');
-    const madeNoteFolder = published.ok ? await p.ensureFolder(p.importFolder()) : published;
-    const created = madeNoteFolder.ok ? await p.createNote(notePath, transcriptNoteText(source, meetingId)) : madeNoteFolder;
+    // Each write starts only while the import is still on.
+    const whileOn = (write: () => Promise<Result<void>>): Promise<Result<void>> => (p.enabled() ? write() : Promise.resolve(err('meeting-transcript-off')));
+    const published = await whileOn(() => p.createNote(transcriptPath, transcriptText));
+    const madeNoteFolder = published.ok ? await whileOn(() => p.ensureFolder(p.importFolder())) : published;
+    const created = madeNoteFolder.ok ? await whileOn(() => p.createNote(notePath, transcriptNoteText(source, meetingId))) : madeNoteFolder;
     if (!created.ok) {
         // No note, no meeting: the claim goes (a transcript file already written stays, outside the inbox; it carries no meeting key).
         const back = p.journal.get();
