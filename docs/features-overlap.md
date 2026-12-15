@@ -14,8 +14,9 @@ Captured via `npm run persona:entry-points` (2026-04-19).
 
 | Surface | Plugin items | Condition |
 |---|---|---|
-| Ribbon icon "AI organiser" | Opens Command Picker modal | always |
+| Ribbon icon "AI organiser" | Desktop: the cascading menu ([platform](features/platform.md#the-cascading-right-click-menu)), search first. Mobile: the command picker | always |
 | Ribbon icon "Tag this note" | Runs tag command | always (second icon — worth reviewing if necessary) |
+| Any right-click, desktop | One "AI organiser" item: up to four items for what was clicked (the rows below feed these), the subject groups, Search all actions… | always |
 | File tree right-click, single MD file | Tag this note | md extension |
 | File tree right-click, multi-select | Tag N notes | ≥1 md selected |
 | File tree right-click, folder | Create bases dashboard | via dashboardCommands |
@@ -25,7 +26,7 @@ Captured via `npm run persona:entry-points` (2026-04-19).
 | Editor right-click, cursor on image embed | AI: digitise | cursor on `![[...]]` image |
 | Editor right-click, cursor inside mermaid fence | AI: edit diagram | cursor inside ```mermaid fence |
 | Command palette (Ctrl+P) | 54 commands, all prefixed "AI Organiser:" | always |
-| Command picker modal (ribbon) | ~36 leaves across 4 top-level categories | always |
+| Command picker modal (command, hotkey, Search all actions…) | ~36 leaves across 4 top-level categories | always |
 
 Key observation: **command palette exposes 54 commands, the picker exposes ~36** — the 18-command gap is palette-only (highlight colours, quick-add variants, metadata upgrade, ensure-structure, collect-all-tags, drop-selection-pending, manage-index, show-tag-network, newsletter-open-digest). Worth reviewing whether any of these should appear in the picker or be removed/consolidated.
 
