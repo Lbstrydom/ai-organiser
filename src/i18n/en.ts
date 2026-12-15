@@ -5307,7 +5307,7 @@ export const en: Translations = {
         nameThem: "Name them",
         groupHeading: "Waiting for names ({count})",
         settingName: "Ask who was there",
-        settingDesc: "A meeting waits for you to name the speakers before its summary is written, for as long as you like. The people you name are offered again, with the people you meet most in that folder first. Turn this on on every computer where you want to be asked.",
+        settingDesc: "A meeting waits for you to name the speakers before its summary is written, for as long as you like. The people you name are offered again, with the people you meet most in that folder first. The names go with the transcript to the AI provider you approved. Turn this on on every computer where you want to be asked.",
         settingHeld: "{count} meeting[s] still wait[|s]. Turning this off does not release [it|them].",
         peopleName: "People you named",
         peopleDesc: "The people you name are kept in your vault, so they follow the vault, whatever you use to sync it. If you don't sync, each computer keeps its own list. Tested with Obsidian Sync. Other services that sync your notes should work too. The files are encoded so that search and AI do not read them, but they are not encrypted.",
