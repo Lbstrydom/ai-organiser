@@ -6,7 +6,7 @@ import { MeetingActionsReviewModal } from '../ui/modals/MeetingActionsReviewModa
 import { Notice, Platform, type TFile } from 'obsidian';
 import { addMenuProvider } from '../ui/pluginMenu';
 import { buildTeamCopy } from '../services/meetingPipeline/teamCopy';
-import { isMeetingNote } from '../services/meetingPipeline/meetingClaim';
+import { isMeetingNote, meetingIdentityOf } from '../services/meetingPipeline/meetingClaim';
 import { writeRichClipboard } from '../ui/utils/richClipboard';
 import type AIOrganiserPlugin from '../main';
 import { actionName } from '../core/actionRegistry';
@@ -113,7 +113,8 @@ export function registerPlaudImportCommands(plugin: AIOrganiserPlugin): void {
         const file = target.kind === 'file' || target.kind === 'editor' ? target.file : null;
         if (file?.extension !== 'md') return [];
         const fm = plugin.app.metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
-        if (!fm || (fm['aio-note-type'] !== 'meeting' && fm['aio-note-type'] !== 'voice')) return [];
+        // The same identity test as the note's own button and the review window.
+        if (!fm || meetingIdentityOf(fm) === null) return [];
         return [
             ...(plugin.plaudImport ? [{ id: 'review-meeting-actions', title: actionName(plugin.t, 'review-meeting-actions'), icon: 'list-checks', priority: 'cursor' as const, run: () => reviewMeetingActions(plugin, file.path) }] : []),
             { id: 'copy-meeting-actions', title: actionName(plugin.t, 'copy-meeting-actions'), icon: 'clipboard-copy', priority: 'cursor' as const, run: () => copyMeetingActions(plugin, file) },

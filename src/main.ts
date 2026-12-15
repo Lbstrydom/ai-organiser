@@ -1301,7 +1301,7 @@ export default class AIOrganiserPlugin extends Plugin {
         const actionsButton: ActionsButtonDeps = {
             active: () => plaudImportActive(this.settings) && this.plaudImport !== null,
             label: () => this.t.meetingPipeline.reviewButton,
-            open: (path) => { void import('./commands/plaudImportCommands').then((m) => m.reviewMeetingActions(this, path)); },
+            open: (path) => { void import('./commands/plaudImportCommands').then((m) => m.reviewMeetingActions(this, path)).catch((e: unknown) => this.menuDeps().onError(e)); },
         };
         this.registerMarkdownPostProcessor(meetingActionsButtonPostProcessor(actionsButton));
         this.registerEditorExtension([meetingActionsButtonExtension(actionsButton)]);
