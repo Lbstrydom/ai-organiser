@@ -10828,6 +10828,8 @@
 .ai-organiser-plaud-consent ul { margin-block: var(--size-4-2); }
 
 /* ── Review meeting actions ────────────────────────────────────────────────────────── */
+.ai-organiser-meeting-review-button { margin-inline-start: var(--size-4-2); padding: var(--size-2-1) var(--size-4-2); height: auto; font-size: var(--font-ui-small); font-weight: var(--font-normal); vertical-align: middle; cursor: pointer; }
+@media print { .ai-organiser-meeting-review-button { display: none; } }
 .ai-organiser-meeting-review { width: min(720px, 94vw); }
 .ai-organiser-meeting-group { margin-block: var(--size-4-3); border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); padding: var(--size-4-2) var(--size-4-3); }
 .ai-organiser-meeting-group > summary { cursor: pointer; font-weight: var(--font-semibold); }

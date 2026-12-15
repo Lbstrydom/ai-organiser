@@ -101,6 +101,11 @@ export function parseMeetingActions(text: string, myNames: readonly string[], vo
     return { lines: out, duplicateIds: dup };
 }
 
+/** 1-based line of the Actions heading, or null when the note has no such section or nothing in it to decide on. */
+export function actionsHeadingLine(text: string): number | null {
+    return parseMeetingActions(text, [], false).lines.length > 0 ? (actionsSection(text)?.first ?? 0) - 1 : null;
+}
+
 const normaliseText = (s: string): string => s.toLowerCase().replace(/\s+/g, ' ').trim();
 
 /**

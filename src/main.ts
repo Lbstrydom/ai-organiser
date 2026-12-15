@@ -3,6 +3,8 @@ import { createLivePackRuntime, type LivePackRuntime } from './services/aiWorksp
 import { createClaudeImportRuntime, type ClaudeImportRuntime } from './services/claudeImport/importRuntime';
 import { meetingFieldsPostProcessor } from './ui/meetingFieldsPostProcessor';
 import { dropPeopleFromAgentIndex } from './services/agentIndex/agentIndexService';
+import { meetingActionsButtonExtension, meetingActionsButtonPostProcessor, type ActionsButtonDeps } from './ui/meetingActionsButton';
+import { plaudImportActive } from './services/plaudImport/plaudGate';
 import { createPlaudRuntime, type PlaudRuntime } from './services/plaudImport/plaudRuntime';
 import { addIcon, App, debounce, loadPdfJs, MarkdownView, Notice, Platform, Plugin, TFile, TFolder, type EventRef } from 'obsidian';
 import { FeatureActivationModal } from './ui/modals/FeatureActivationModal';
@@ -1297,6 +1299,13 @@ export default class AIOrganiserPlugin extends Plugin {
         this.app.workspace.onLayoutReady(() => this.claudeImport?.start());
         this.plaudImport = createPlaudRuntime(this);
         this.registerMarkdownPostProcessor(meetingFieldsPostProcessor);
+        const actionsButton: ActionsButtonDeps = {
+            active: () => plaudImportActive(this.settings) && this.plaudImport !== null,
+            label: () => this.t.meetingPipeline.reviewButton,
+            open: (path) => { void import('./commands/plaudImportCommands').then((m) => m.reviewMeetingActions(this, path)).catch((e: unknown) => this.menuDeps().onError(e)); },
+        };
+        this.registerMarkdownPostProcessor(meetingActionsButtonPostProcessor(actionsButton));
+        this.registerEditorExtension([meetingActionsButtonExtension(actionsButton)]);
         this.app.workspace.onLayoutReady(() => this.plaudImport?.start());
         // People files that an older version put in the agent index leave it, whatever is switched on now.
         // Once the note index of Obsidian is complete, because the index is made from it.
