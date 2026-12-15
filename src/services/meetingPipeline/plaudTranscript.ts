@@ -17,6 +17,8 @@ const LABEL = /^([^:]{1,60}):(?:\s+(.*))?$/;
 
 /** The tool prints minutes past an hour (`100:05`), so the parts are added up rather than read as a clock. */
 const seconds = (clock: string): number => clock.split(':').reduce((sum, part) => sum * 60 + Number(part), 0);
+/** Only the first part may pass 59, and a segment does not end before it starts. */
+const isRange = (start: string, end: string): boolean => [start, end].every((c) => c.split(':').slice(1).every((part) => Number(part) < 60)) && seconds(start) <= seconds(end);
 
 /**
  * The segment lines `parseTranscript` accepted, as lines with a start time and a speaker. Plaud prints the speaker of every segment it
@@ -27,7 +29,7 @@ export function plaudTranscriptLines(segments: readonly string[]): TranscriptLin
     const rows: Array<{ at: number; text: string; label?: string; rest: string }> = [];
     for (const raw of segments) {
         const m = PLAUD_SEGMENT_LINE.test(raw) ? SEGMENT.exec(raw) : null;
-        if (!m) return null;
+        if (!m || !isRange(m[1], m[2])) return null;
         const label = LABEL.exec(m[3]);
         rows.push({ at: seconds(m[1]), text: m[3], rest: label?.[2] ?? '', ...(label ? { label: label[1].trim() } : {}) });
     }
@@ -45,14 +47,15 @@ export function plaudTranscriptLines(segments: readonly string[]): TranscriptLin
 }
 
 /**
- * Whether the transcript reaches close enough to the end of the recording to be the whole of it: within two minutes or a fifth of the
+ * Whether the transcript ends close enough to the end of the recording to be the whole of it: within two minutes or a fifth of the
  * length, whichever is more (meetings end in silence). One Plaud has not finished would otherwise be kept for good. A recording left
  * running after the meeting fails this too, and is then transcribed from its audio: the safe side to be wrong on.
+ * One that ends well after the recording does is not this recording's.
  */
 export function coversRecording(segments: readonly string[], durationSec: number | null): boolean {
     if (durationSec === null) return true;
     const end = segments.reduce((last, raw) => Math.max(last, seconds(SEGMENT.exec(raw)?.[2] ?? '0')), 0);
-    return end >= durationSec - Math.max(120, durationSec * 0.2);
+    return Math.abs(end - durationSec) <= Math.max(120, durationSec * 0.2);
 }
 
 export interface PlaudTranscriptPorts {
@@ -79,7 +82,7 @@ export function plaudTranscriptSource(p: PlaudTranscriptPorts): (entry: JournalE
             if (!got.ok) { p.log(`no Plaud transcript (${got.error})`); return err(got.error); }
             const lines = plaudTranscriptLines(got.value);
             if (!lines) { p.log('no Plaud transcript (nothing readable)'); return err('plaud-output-unreadable'); }
-            if (!coversRecording(got.value, p.durationSec(entry.plaudId))) { p.log('no Plaud transcript (it stops well before the end of the recording)'); return err('plaud-transcript-incomplete'); }
+            if (!coversRecording(got.value, p.durationSec(entry.plaudId))) { p.log('no Plaud transcript (it does not end where the recording does)'); return err('plaud-transcript-incomplete'); }
             try { await p.remember?.(entry, lines); } catch (e) { p.log(`names not remembered (${e instanceof Error ? e.message : 'unknown'})`); }
             return ok(lines);
         } catch (e) {

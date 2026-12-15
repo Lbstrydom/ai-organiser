@@ -88,6 +88,9 @@ describe('reading Plaud segments', () => {
         const longest = plaudTranscriptLines(['[9999:58 - 9999:59] Louis: bye']) ?? [];
         expect(parseTranscriptFile(renderTranscriptFile(ID, 'op', longest))?.lines).toEqual(longest);
     });
+    it.each(['[00:99 - 01:99] Louis: hi', '[00:01 - 99:60] Louis: hi', '[01:60:00 - 01:60:05] Louis: hi', '[00:09 - 00:01] Louis: hi'])('%s is not a time range, so nothing is used', (line) => {
+        expect(plaudTranscriptLines(['[00:01 - 00:02] Louis: hi', line])).toBeNull();
+    });
     it('the whole grammar accepts minutes past 99, as the tool prints a long recording', () => {
         const r = parseTranscript('Transcript: T\n\n[99:58 - 100:05] A: x\n[1000:05 - 1000:09] A: remind me to call Bob\n');
         expect(r.ok && r.value.lines).toHaveLength(2);
@@ -111,6 +114,12 @@ describe('the Plaud transcript source', () => {
         expect(coversRecording(segments, 3600)).toBe(false);
         expect(coversRecording(segments, null)).toBe(true);
         const source = plaudTranscriptSource({ durationSec: () => 3600, fetch: () => Promise.resolve(ok(segments)), log: () => undefined });
+        expect(await source(entry(), never)).toEqual({ ok: false, error: 'plaud-transcript-incomplete' });
+    });
+    it('one that ends well after the recording does is not used either', async () => {
+        expect(coversRecording(['[00:00 - 9999:59] Louis: hi'], 3600)).toBe(false);
+        expect(coversRecording(['[00:00 - 60:30] Louis: hi'], 3600)).toBe(true);
+        const source = plaudTranscriptSource({ durationSec: () => 3600, fetch: () => Promise.resolve(ok(['[00:00 - 9999:59] Louis: hi'])), log: () => undefined });
         expect(await source(entry(), never)).toEqual({ ok: false, error: 'plaud-transcript-incomplete' });
     });
     it('a throw is an error; a failure to remember the names does not lose the transcript', async () => {
