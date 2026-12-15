@@ -429,7 +429,8 @@ describe('found by the code audit', () => {
         const again = start(c);
         await again.refresh();
         expect(again.get().people.size).toBe(1100 + 51 + 500);
-    });
+        // 52 writes of a file of nearly 1 MB
+    }, 30_000);
 
     it('a folder that is moved or deleted is looked at too', () => {
         const c = computer('anvil');
