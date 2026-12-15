@@ -158,6 +158,73 @@ describe('parsePlainTranscript', () => {
         expect(b.ok && b.value.lines).toEqual([{ at: 0, speaker: 'Louis', text: 'Hello. Bob Jones' }, { at: 300, speaker: 'Kenneth', text: 'Bye.' }]);
     });
 
+    it('reads Teams display names that start in lower case, end in a dot, carry a tenant tag or run long', () => {
+        const names = ['van der Berg, Jan', 'de la Cruz, Maria', 'John Smith Jr.', 'Jane Doe [EXT]', 'Bob | Contoso', 'Ann Lee - Contoso', 'María José García López de la Vega'];
+        const text = ['Alice Jones   0:01', 'Hi.', ...names.flatMap((n, i) => [`${n}   0:${String(10 + i)}`, `Line ${i}.`])].join('\n');
+        const r = parsePlainTranscript(text, 'docx');
+        expect(r.ok && r.value.lines.map((l) => [l.speaker, l.text])).toEqual([['Alice Jones', 'Hi.'], ...names.map((n, i) => [n, `Line ${i}.`])]);
+    });
+
+    it('a spoken line ending in two spaces and a clock that breaks the time order stays speech', () => {
+        const r = parsePlainTranscript('A Person   0:01\nThe score was  3:15\nB Person   0:05\nyes\n', 'docx');
+        expect(r.ok && r.value.lines).toEqual([{ at: 1, speaker: 'A Person', text: 'The score was 3:15' }, { at: 5, speaker: 'B Person', text: 'yes' }]);
+        const back = parsePlainTranscript('Alice Jones   10:00\nwe are back at  2:00\nBob Smith   10:05\nGood.\n', 'docx');
+        expect(back.ok && back.value.lines).toEqual([{ at: 600, speaker: 'Alice Jones', text: 'we are back at 2:00' }, { at: 605, speaker: 'Bob Smith', text: 'Good.' }]);
+    });
+
+    it('ordinary speech ending in two spaces and a clock stays speech, in order or not', () => {
+        const a = parsePlainTranscript('Alice Smith  1:00\nwe finish at  1:05\nBob Jones  1:10\nok\n', 'docx');
+        expect(a.ok && a.value.lines).toEqual([{ at: 60, speaker: 'Alice Smith', text: 'we finish at 1:05' }, { at: 70, speaker: 'Bob Jones', text: 'ok' }]);
+        const b = parsePlainTranscript('Alice Smith  0:03\nhello\nBob Jones  0:10\nThanks all, back at  14:30\n', 'docx');
+        expect(b.ok && b.value.lines).toEqual([{ at: 3, speaker: 'Alice Smith', text: 'hello' }, { at: 10, speaker: 'Bob Jones', text: 'Thanks all, back at 14:30' }]);
+        const c = parsePlainTranscript('Alice Jones   10:00\nBack On Track  2:00\nBob Smith   10:05\nGood.\n', 'docx');
+        expect(c.ok && c.value.lines).toEqual([{ at: 600, speaker: 'Alice Jones', text: 'Back On Track 2:00' }, { at: 605, speaker: 'Bob Smith', text: 'Good.' }]);
+    });
+
+    it('a real header whose clock steps back a little still starts a turn', () => {
+        const r = parsePlainTranscript('Alice Smith  0:10\na\nBob Jones  0:09\nb\nCarol King  0:12\nc\n', 'docx');
+        expect(r.ok && r.value.lines.map((l) => [l.speaker, l.text])).toEqual([['Alice Smith', 'a'], ['Bob Jones', 'b'], ['Carol King', 'c']]);
+        // Any Teams display name may step back, and each step is measured from the turn accepted just before it.
+        const loose = parsePlainTranscript('Alice Jones  0:10\na\nvan der Berg, Jan  0:05\nj\nJane Doe [EXT]  0:02\nd\nBob Smith  0:20\nb\n', 'docx');
+        expect(loose.ok && loose.value.lines.map((l) => l.speaker)).toEqual(['Alice Jones', 'van der Berg, Jan', 'Jane Doe [EXT]', 'Bob Smith']);
+        const steps = parsePlainTranscript('Alice Jones  1:40\na\nBob Smith  0:50\nb\nCarol King  0:00\nc\n', 'docx');
+        expect(steps.ok && steps.value.lines.map((l) => l.speaker)).toEqual(['Alice Jones', 'Bob Smith', 'Carol King']);
+        // More than a minute back is not a step: that line stays speech.
+        const far = parsePlainTranscript('Alice Jones  5:00\na\nBob Smith  1:00\nb\nCarol King  5:10\nc\n', 'docx');
+        expect(far.ok && far.value.lines.map((l) => [l.speaker, l.text])).toEqual([['Alice Jones', 'a Bob Smith 1:00 b'], ['Carol King', 'c']]);
+    });
+
+    it('reads a phone dial-in as a Teams speaker', () => {
+        const r = parsePlainTranscript('Alice Smith  0:03\nhi\n+44 20 7946 0000  0:09\ncalling in\nBob Jones  0:15\nok\n', 'docx');
+        expect(r.ok && r.value.lines.map((l) => l.speaker)).toEqual(['Alice Smith', '+44 20 7946 0000', 'Bob Jones']);
+    });
+
+    it('a single Teams turn with labelled lines stays one Teams turn', () => {
+        const r = parsePlainTranscript('Alice Smith  0:03\nNotes for today\nAction: send deck\nOwner: Bob\n', 'docx');
+        expect(r).toEqual({ ok: true, value: { platform: 'teams', format: 'docx', lines: [{ at: 3, speaker: 'Alice Smith', text: 'Notes for today Action: send deck Owner: Bob' }] } });
+    });
+
+    it('header-shaped title lines above a Meet transcript leave it a Meet transcript', () => {
+        const a = parsePlainTranscript('Weekly sync  10:30\nEnds Late  11:30\n00:00:00\nAlice: hi\nBob: hello\nCarol: hey\n00:05:00\nAlice: bye\n', 'docx');
+        expect(a.ok && a.value.platform).toBe('meet');
+        expect(a.ok && a.value.lines.map((l) => l.speaker)).toEqual(['Alice', 'Bob', 'Carol', 'Alice']);
+        const b = parsePlainTranscript('Weekly sync  10:30\n00:00:00\nAlice: hi there everyone\n', 'docx');
+        expect(b.ok && b.value.platform).toBe('meet');
+    });
+
+    it('one header-shaped line in a Meet transcript does not make it a Teams transcript', () => {
+        const r = parsePlainTranscript('Weekly sync  10:30\n00:00:00\nAlice Jones: Hi\nBob Smith: Hello\n00:05:00\nAlice Jones: Bye.\n', 'docx');
+        expect(r.ok && r.value.platform).toBe('meet');
+        expect(r.ok && r.value.lines).toEqual([{ at: 0, speaker: 'Alice Jones', text: 'Hi' }, { at: 0, speaker: 'Bob Smith', text: 'Hello' }, { at: 300, speaker: 'Alice Jones', text: 'Bye.' }]);
+    });
+
+    it('HTML and embeds in a transcript stay text: no remote image or link renders', () => {
+        const vtt = parseVtt('WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n<v Alice Jones>&lt;img src="https://x.example/t.png"&gt; look\n\n00:00:03.000 --> 00:00:04.000\n<v Bob Smith>![](https://x.example/p.png) and ![[Secret note]]\n');
+        expect(vtt.ok && vtt.value.lines.map((l) => l.text)).toEqual(['&lt;img src="https://x.example/t.png"> look', '!\\[](https://x.example/p.png) and !\\[[Secret note]]']);
+        const plain = parsePlainTranscript('Alice Jones   0:03\n<a href="https://x.example">click</a>\n', 'docx');
+        expect(plain.ok && plain.value.lines[0].text).toBe('&lt;a href="https://x.example">click&lt;/a>');
+    });
+
     it('a Meet transcript with a short line before a stamp stays a Meet transcript', () => {
         const r = parsePlainTranscript('Transcript\n00:00:00\nLouis: Hello.\nThanks\n00:05:00\nKenneth: Bye.\nOkay\n00:10:00\nLouis: Done.\n', 'text');
         expect(r.ok && r.value.platform).toBe('meet');

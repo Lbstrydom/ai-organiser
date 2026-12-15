@@ -101,4 +101,27 @@ describe('people you meet', () => {
         await remember(['Thorsten', 'Louis']);
         expect(saves).toBe(2);
     });
+    it('overlapping calls run one at a time, so a failed save is never marked saved by an older one', async () => {
+        let list: string[] = [];
+        let saves = 0;
+        let releaseFirst: () => void = () => undefined;
+        const remember = knownPeopleRemember({
+            get: () => list, myNames: () => [], set: (n) => { list = n; },
+            save: () => {
+                saves++;
+                if (saves === 1) return new Promise<void>((resolve) => { releaseFirst = resolve; });
+                if (saves === 2) return Promise.reject(new Error('disk'));
+                return Promise.resolve();
+            },
+        });
+        const a = remember(['Alice']);
+        const b = remember(['Bob']);
+        await Promise.resolve();
+        releaseFirst();
+        await a;
+        await expect(b).rejects.toThrow('disk');
+        // Bob is in the list but unsaved: the next call saves even though it adds nobody new.
+        await remember(['Bob']);
+        expect(saves).toBe(3);
+    });
 });

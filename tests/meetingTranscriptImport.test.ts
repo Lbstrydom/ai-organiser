@@ -3,7 +3,7 @@ import { Document, Packer, Paragraph, TextRun } from 'docx';
 import { createHash } from 'node:crypto';
 import { err, ok, type Result } from '../src/core/result';
 import { cloneJournal, decodeJournal, emptyJournal, MAX_AUTO_ATTEMPTS, reconcileImports, type JournalEntry, type ProcessingJournal } from '../src/services/meetingPipeline/processingJournal';
-import { importMeetingTranscript, reconcileTranscriptImports, titleAndDate, transcriptKey, type TranscriptFileInfo, type TranscriptImportPorts } from '../src/services/meetingPipeline/transcriptImport';
+import { importMeetingTranscript, reconcileTranscriptImports, titleAndDate, transcriptKey, TRANSCRIPT_MAX_BYTES, type TranscriptFileInfo, type TranscriptImportPorts } from '../src/services/meetingPipeline/transcriptImport';
 import { transcriptText } from '../src/services/meetingPipeline/transcriptSourceText';
 import { parseMeetingTranscript } from '../src/services/meetingPipeline/meetingTranscriptParse';
 import { parseTranscriptFile, type TranscriptLine } from '../src/services/meetingPipeline/transcriptFile';
@@ -191,6 +191,16 @@ describe('importMeetingTranscript', () => {
         expect(await importMeetingTranscript(SOURCE, w.ports)).toEqual({ ok: false, error: 'plaud-process-kept-out' });
         expect(reads).toBe(0);
         expect(w.created).toEqual([]);
+    });
+
+    it('a source file over the size cap is refused before it is read', async () => {
+        let reads = 0;
+        const w = world();
+        w.files.set(SOURCE.path, TEAMS_VTT);
+        const real = w.ports.readSource;
+        w.ports.readSource = (path) => { reads++; return real(path); };
+        expect(await importMeetingTranscript({ ...SOURCE, size: TRANSCRIPT_MAX_BYTES + 1 }, w.ports)).toEqual({ ok: false, error: 'meeting-transcript-too-large' });
+        expect(reads).toBe(0);
     });
 
     it('the keep-out guard reads speaker names too', async () => {
