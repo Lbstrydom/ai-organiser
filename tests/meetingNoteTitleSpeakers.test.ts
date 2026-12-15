@@ -275,6 +275,18 @@ describe('speaker names', () => {
         expect(namedParticipants(named)).toBe('Louis\nKenneth');
         expect(namedParticipants(lines)).toBe('');
     });
+    it('speakers that are already people (a Teams transcript) are the participants and are never sent to be named', async () => {
+        const teams: TranscriptLine[] = [{ at: 1, speaker: 'Alice Jones', text: 'Hi.' }, { at: 4, speaker: 'van der Berg, Jan', text: 'Hallo.' }, { at: 6, speaker: 'Alice Jones', text: 'Bye.' }];
+        expect(namedParticipants(teams)).toBe('Alice Jones\nvan der Berg, Jan');
+        expect(namedParticipants([...lines, ...teams])).toBe('Alice Jones\nvan der Berg, Jan');
+        const p = ports();
+        expect(await nameSpeakersInLines(teams, p)).toBe(teams);
+        expect(p.calls).toBe(0);
+        // A mixed transcript: only the Speaker N labels may be renamed, whatever the suggester returns.
+        const mixed: TranscriptLine[] = [{ at: 1, speaker: 'Alice Jones', text: 'Hi.' }, { at: 4, speaker: 'Speaker 6', text: "I'm Kenneth." }];
+        const out = await nameSpeakersInLines(mixed, ports({ suggest: async () => ok([{ label: 'Alice Jones', name: 'Bob' }, { label: 'Speaker 6', name: 'Kenneth' }]) }));
+        expect(out.map((l) => l.speaker)).toEqual(['Alice Jones', 'Kenneth (Speaker 6)']);
+    });
     it('a named label files under the name; my names map to my section; a bare label stays unassigned', () => {
         expect(ownerHeading('Kenneth (Speaker 6)', ['Louis'])).toBe('Kenneth');
         expect(ownerHeading('Louis (Speaker 1)', ['Louis'])).toBe('Louis');
