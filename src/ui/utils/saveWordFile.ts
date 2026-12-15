@@ -63,8 +63,8 @@ export async function saveWordWithDialog(app: App, baseName: string, bytes: Arra
         return err(WORD_SAVE_FAILED);
     }
     if (chosen.canceled || !chosen.filePath) return ok({ state: 'cancelled' });
-    // Whatever the dialog allowed: a Word file never takes the place of a note or any other kind of file.
-    if (!/\.docx$/i.test(chosen.filePath)) return err('meeting-word-name');
+    // Whatever the dialog allowed: a Word file never takes the place of a note or any other kind of file, also not through a link.
+    if (![chosen.filePath, onDisk(chosen.filePath)].every((p) => /\.docx$/i.test(p))) return err('meeting-word-name');
     for (const inVault of insideVault(app, chosen.filePath)) {
         const allowed = assertWritableActive('create', inVault);
         if (!allowed.ok) return err(allowed.error);

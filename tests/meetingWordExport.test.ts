@@ -198,6 +198,21 @@ describe('what is left out, and said', () => {
         expect(doc.leftOut).toEqual([{ where: 'section', heading: 'My thoughts' }, { where: 'under', heading: 'Detailed minutes' }]);
     });
 
+    it('an emptied block is still a block: text after its closing marker stays out', () => {
+        for (const inside of ['', '\n<!-- a comment -->']) {
+            const doc = read(`${front('meeting')}# T\n\n## At a glance\n\n<!-- aio:meeting-glance write=w -->${inside}\n<!-- /aio:meeting-glance -->\nPRIVATE\n\n## Detailed minutes\n\nText\n`);
+            expect(doc.sections.map((s) => s.id)).toEqual(['minutes']);
+            expect(doc.leftOut).toEqual([{ where: 'under', heading: 'At a glance' }]);
+        }
+    });
+
+    it('a callout of any name gets a colour Word can read', async () => {
+        const xml = await xmlOf(`${front('meeting')}# T\n\n## Detailed minutes\n\n> [!constructor] One\n> a\n\ntext\n\n> [!__proto__] Two\n> b\n`);
+        expect(visible(xml)).toContain('Two');
+        expect([...xml.matchAll(/w:color="([^"]*)"|<w:color w:val="([^"]*)"/g)].map((m) => m[1] ?? m[2]).filter((c) => !/^([0-9A-F]{6}|auto)$/i.test(c))).toEqual([]);
+        expect(xml).toContain('5F6368');
+    });
+
     it('without its markers a section runs to the next heading', () => {
         const doc = read(`${front('meeting')}# T\n\n## Detailed minutes\n\nText\n\nMore\n`);
         expect(doc.sections[0].id === 'minutes' && doc.sections[0].blocks).toHaveLength(2);
@@ -334,6 +349,12 @@ describe('the command', () => {
             await exportMeetingToWord(world(note(CLASSIC)).plugin);
             expect(mockNotices[0]).toContain('.docx');
         }
+        // A .docx name that is really a link to a note
+        desktop.links = { 'D:\\m.docx': 'D:\\Vault\\note.md' };
+        desktop.dialog = () => Promise.resolve({ canceled: false, filePath: 'D:\\m.docx' });
+        mockNotices.length = 0;
+        await exportMeetingToWord(world(note(CLASSIC)).plugin);
+        expect(mockNotices[0]).toContain('.docx');
         expect(desktop.written).toEqual([]);
     });
 

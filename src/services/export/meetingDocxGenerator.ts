@@ -34,10 +34,10 @@ export function xmlSafe(text: string): string {
 }
 
 /** The left rule of a summary box, by callout type; its title always says the same in words. */
-const TONES: Readonly<Record<string, string>> = {
+const TONES: ReadonlyMap<string, string> = new Map(Object.entries({
     'aio-decision': '2E7D32', 'aio-next': '2E7D32', 'aio-risk': 'B26A00', 'aio-issue': 'B26A00',
     'aio-facts': '1565C0', 'aio-figures': '1565C0', 'aio-options': '6A1B9A', 'aio-option': '6A1B9A', 'aio-quote': '6A1B9A', 'aio-sequence': '00796B',
-};
+}));
 const GREY = '5F6368';
 /** A4 between one inch margins, in twentieths of a point */
 const WIDTH = 9026;
@@ -112,7 +112,7 @@ async function build(doc: MeetingDocument, options: MeetingDocxOptions): Promise
                     sink.push(table(b.rows, evenly(b.rows[0].length)), gap());
                     break;
                 case 'box': {
-                    const tone = TONES[b.tone] ?? GREY;
+                    const tone = TONES.get(b.tone) ?? GREY;
                     const title = b.title.length > 0 ? [new Paragraph({ children: runs(b.title, { bold: true, color: tone }), keepNext: true, spacing: { before: inBox ? 60 : 0, after: 60 } })] : [];
                     if (inBox) { sink.push(...title); render(b.blocks, sink, true); break; }
                     const inner: Array<DocxParagraph | DocxTable> = [...title];

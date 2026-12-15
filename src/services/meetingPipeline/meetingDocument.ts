@@ -389,7 +389,7 @@ export function parseMeetingDocument(text: string, p: { kind: 'meeting' | 'voice
             continue;
         }
         // Inside its markers the section is the pipeline's; what lies outside them is the person's. No markers: it runs to the next heading.
-        const marked = part.owned === spec.owned || part.lines.some((l) => l.owned === spec.owned && l.text.trim() !== '');
+        const marked = part.owned === spec.owned || part.lines.some((l) => l.owned === spec.owned);
         const own = marked ? part.lines.filter((l) => l.owned === spec.owned) : part.lines;
         if (marked && hasText(part.lines.filter((l) => l.owned !== spec.owned))) leave('under', part.heading);
         around.set(spec.owned, part.heading);
