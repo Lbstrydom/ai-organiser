@@ -212,13 +212,18 @@ export class MinutesCreationModal extends Modal {
     /** Container for the SpeakerReviewPanel — kept across renders for in-place re-render */
     private speakerReviewContainerEl: HTMLElement | null = null;
 
-    /** A recording attached by the Meeting recording to minutes job; kept for the window's life. */
-    private initialAudio: TFile | null = null;
+    /**
+     * Recordings the user attached (device, vault, or the Meeting recording to minutes job).
+     * Kept apart from the note's detected audio, which every render rebuilds.
+     */
+    private readonly attachedAudio: TFile[] = [];
+    /** "Ignore" on the detected prompt: the note's own recordings stay out of this window. */
+    private noteAudioIgnored = false;
 
     constructor(app: App, plugin: AIOrganiserPlugin, deps?: MinutesModalDependencies, options?: { initialAudio?: TFile }) {
         super(app);
         this.plugin = plugin;
-        this.initialAudio = options?.initialAudio ?? null;
+        if (options?.initialAudio) this.attachedAudio.push(options.initialAudio);
         // Support dependency injection for testing, with default implementations
         this.minutesService = deps?.minutesService ?? new MinutesService(plugin);
         this.dictionaryService = deps?.dictionaryService ?? new DictionaryService(app, getConfigFolderFullPath(plugin.settings));
@@ -347,9 +352,9 @@ export class MinutesCreationModal extends Modal {
         // / file-system deps that don't exist on mobile) so mobile users can
         // still surface + transcribe audio embeds in their notes (round 10).
         await this.detectEmbeddedAudioOnly();
-        // The job's recording joins the detected audio the window renders and transcribes from.
+        // Attached recordings join the detected audio the window renders and transcribes from.
         // Re-applied on every render (detection above rebuilds the list); idempotent.
-        if (this.initialAudio) this.injectVaultFileAsDetected(this.initialAudio);
+        for (const file of this.attachedAudio) this.injectVaultFileAsDetected(file);
 
         // Document + dictionary detection is desktop-only.
         if (!Platform.isMobile) {
@@ -1492,6 +1497,7 @@ export class MinutesCreationModal extends Modal {
      * pure vault-read + regex match, no desktop-only dependencies.
      */
     private async detectEmbeddedAudioOnly(): Promise<void> {
+        if (this.noteAudioIgnored) return;
         const activeFile = this.app.workspace.getActiveFile();
         if (!activeFile || activeFile.extension !== 'md') return;
 
@@ -1673,7 +1679,7 @@ export class MinutesCreationModal extends Modal {
                 new Notice(`${this.plugin.t.minutes?.transcriptionFailed || 'Failed'}: ${imported.error}`);
                 continue;
             }
-            this.injectVaultFileAsDetected(imported.value.file);
+            this.attachAudioFile(imported.value.file);
         }
         // Re-render the modal so the new files appear in the legacy list AND
         // re-render the helper so the prompt clears once items exist.
@@ -1693,7 +1699,7 @@ export class MinutesCreationModal extends Modal {
             // existing file unchanged, but we still go through it for the
             // uniform ImportedAudio return so downstream wiring is consistent.
             const imported = await this.audioCoordinator.importToVault(source);
-            if (imported.ok) this.injectVaultFileAsDetected(imported.value.file);
+            if (imported.ok) this.attachAudioFile(imported.value.file);
         }
         this.rerenderModal();
     }
@@ -1711,10 +1717,17 @@ export class MinutesCreationModal extends Modal {
     private handleDetectedDismiss(): void {
         // "Ignore" — clear the auto-detected files entirely so they no longer
         // appear in the list below. User has explicitly said these aren't
-        // wanted for this meeting.
+        // wanted for this meeting. Recordings they attached come back on the render.
+        this.noteAudioIgnored = true;
         this.state.detectedAudioFiles = [];
         this.state.detectedAudioFromNoteDismissed = true;
         this.rerenderModal();
+    }
+
+    /** Keep a recording the user attached for the window's life, and list it now. */
+    private attachAudioFile(file: TFile): void {
+        if (!this.attachedAudio.some((f) => f.path === file.path)) this.attachedAudio.push(file);
+        this.injectVaultFileAsDetected(file);
     }
 
     /**
