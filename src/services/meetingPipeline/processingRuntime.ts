@@ -26,6 +26,7 @@ import { suggestSpeakerNames } from '../speakerNames/speakerNameSuggester';
 import { applyNoteEdit } from '../noteEdit/applyNoteEdit';
 import { createPlaudVaultPort, type PlaudVaultPort } from '../plaudImport/plaudWriter';
 import { displayTitle } from '../plaudImport/plaudParse';
+import { parseDurationSec } from '../plaudImport/plaudTypes';
 import type { ImportClaim, ImportHooks } from '../plaudImport/plaudService';
 import type { PlaudLedger } from '../plaudImport/plaudLedger';
 import { egressMismatch, resolveMeetingEgress } from './meetingEgress';
@@ -122,6 +123,7 @@ export class ProcessingRuntime {
     /** One per runtime: it fetches one Plaud transcript at a time. */
     private readonly plaudLines = plaudTranscriptSource({
         fetch: (plaudId, signal) => this.deps.plaudTranscript?.(plaudId, signal) ?? Promise.resolve(err('plaud-transcript-empty')),
+        durationSec: (plaudId) => parseDurationSec(this.deps.plaudLedger().entries[plaudId]?.duration ?? ''),
         remember: async (entry, lines) => {
             // As for an imported transcript: its named people become hints, while the speaker step is on and the text is not kept out.
             const people = transcriptPeople(distinctSpeakers(lines));

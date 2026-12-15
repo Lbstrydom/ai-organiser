@@ -8,7 +8,7 @@ import { err, ok, type Result } from '../src/core/result';
 import { DEFAULT_SETTINGS, migrateOldSettings } from '../src/core/settings';
 import { parseTranscript } from '../src/services/plaudImport/plaudParse';
 import { spokenTasks } from '../src/services/captureInbox/spokenTasks';
-import { plaudTranscriptLines, plaudTranscriptSource } from '../src/services/meetingPipeline/plaudTranscript';
+import { coversRecording, plaudTranscriptLines, plaudTranscriptSource } from '../src/services/meetingPipeline/plaudTranscript';
 import { transcribeRecording, type TranscribePorts } from '../src/services/meetingPipeline/transcribeRecording';
 import { parseTranscriptFile, renderTranscriptFile, type TranscriptLine } from '../src/services/meetingPipeline/transcriptFile';
 import { nameSpeakersInLines } from '../src/services/meetingPipeline/speakerLabels';
@@ -90,18 +90,29 @@ describe('the Plaud transcript source', () => {
     const never = new AbortController().signal;
     it.each(['plaud-transcript-empty', 'plaud-output-unreadable', 'plaud-signed-out', 'plaud-cli-timeout'])('%s is reported, so the audio is used', async (code) => {
         const log: string[] = [];
-        const source = plaudTranscriptSource({ fetch: () => Promise.resolve(err(code)), log: (m) => log.push(m) });
+        const source = plaudTranscriptSource({ durationSec: () => null, fetch: () => Promise.resolve(err(code)), log: (m) => log.push(m) });
         expect(await source(entry(), never)).toEqual({ ok: false, error: code });
         expect(log.join()).toContain(code);
     });
+    it('one that stops well before the end of the recording is not used, as Plaud may still be at work on it', async () => {
+        const segments = ['[00:01 - 10:00] Louis: hi'];
+        expect(coversRecording(segments, 600)).toBe(true);
+        expect(coversRecording(segments, 720)).toBe(true);
+        expect(coversRecording(segments, 750)).toBe(true);
+        expect(coversRecording(segments, 3600)).toBe(false);
+        expect(coversRecording(segments, null)).toBe(true);
+        const source = plaudTranscriptSource({ durationSec: () => 3600, fetch: () => Promise.resolve(ok(segments)), log: () => undefined });
+        expect(await source(entry(), never)).toEqual({ ok: false, error: 'plaud-transcript-incomplete' });
+    });
     it('a throw is an error; a failure to remember the names does not lose the transcript', async () => {
-        expect(await plaudTranscriptSource({ fetch: () => Promise.reject(new Error('boom')), log: () => undefined })(entry(), never)).toEqual({ ok: false, error: 'plaud-cli-failed' });
-        const source = plaudTranscriptSource({ fetch: () => Promise.resolve(ok(['[00:01 - 00:02] Louis: hi'])), remember: () => Promise.reject(new Error('disk')), log: () => undefined });
+        expect(await plaudTranscriptSource({ durationSec: () => null, fetch: () => Promise.reject(new Error('boom')), log: () => undefined })(entry(), never)).toEqual({ ok: false, error: 'plaud-cli-failed' });
+        const source = plaudTranscriptSource({ durationSec: () => null, fetch: () => Promise.resolve(ok(['[00:01 - 00:02] Louis: hi'])), remember: () => Promise.reject(new Error('disk')), log: () => undefined });
         expect(await source(entry(), never)).toEqual(ok([{ at: 1, speaker: 'Louis', text: 'hi' }]));
     });
     it('asks for one recording at a time, and not at all once cancelled', async () => {
         let live = 0; let most = 0; let asked = 0;
         const source = plaudTranscriptSource({
+            durationSec: () => null,
             fetch: async () => { asked++; live++; most = Math.max(most, live); await new Promise((r) => setTimeout(r, 5)); live--; return ok(['[00:01 - 00:02] Louis: hi']); },
             log: () => undefined,
         });
@@ -116,13 +127,13 @@ describe('the Plaud transcript source', () => {
     it('a cancel during the fetch remembers nobody', async () => {
         const ctl = new AbortController();
         let remembered = 0;
-        const source = plaudTranscriptSource({ fetch: () => { ctl.abort(); return Promise.resolve(ok(['[00:01 - 00:02] Louis: hi'])); }, remember: () => { remembered++; return Promise.resolve(); }, log: () => undefined });
+        const source = plaudTranscriptSource({ durationSec: () => null, fetch: () => { ctl.abort(); return Promise.resolve(ok(['[00:01 - 00:02] Louis: hi'])); }, remember: () => { remembered++; return Promise.resolve(); }, log: () => undefined });
         expect(await source(entry(), ctl.signal)).toEqual({ ok: false, error: 'plaud-cancelled' });
         expect(remembered).toBe(0);
     });
     it('a failed fetch does not block the next one', async () => {
         let n = 0;
-        const source = plaudTranscriptSource({ fetch: () => (++n === 1 ? Promise.reject(new Error('boom')) : Promise.resolve(ok(['[00:01 - 00:02] Louis: hi']))), log: () => undefined });
+        const source = plaudTranscriptSource({ durationSec: () => null, fetch: () => (++n === 1 ? Promise.reject(new Error('boom')) : Promise.resolve(ok(['[00:01 - 00:02] Louis: hi']))), log: () => undefined });
         const [first, second] = await Promise.all([source(entry(), never), source(entry(), never)]);
         expect([first.ok, second.ok]).toEqual([false, true]);
     });
