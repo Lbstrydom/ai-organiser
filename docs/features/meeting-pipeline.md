@@ -86,7 +86,7 @@ One synced vault folder (`meetingInboxFolder`, default `Meeting inbox`). A phone
 - **Classic is frozen.** Its prompt and rendering are pinned byte for byte to a golden file (`tests/meetingGlanceClassic.test.ts`); the sections path is a separate prompt and renderer, never a fallback that fakes a v1 glance.
 - **Sections are grounded or dropped** (`glanceSectionsParse.ts`): every section time must be within 60 s of a transcript line; a number in prose that the transcript never contains drops that field; a figure grounds as a whole quantity (signed number, scale word, unit or currency) said within 60 s of its own time (inherited from the section only when it gives none); a quote must be contained in one line within 30 s and is stored as that line's words with its speaker label, never the model's. Every string is made safe (no line breaks, owned markers, block ids, structure, embeds, links, HTML, bold runs) and `isGlanceV2` re-checks a stored file without changing it; a file that fails is regenerated.
 - **Nothing is cut so that it reads as whole.** The prompt asks for shorter headings and figure values (`SECTIONS_ASKS`) than the stored bounds allow. Longer text ends at its last whole sentence or with an ellipsis; a figure value stops at its first clause or the figure is dropped.
-- **Detailed minutes** lose the title they open with (the imported file's name) and header fields that are only `TBC` (`defuseMinutes`).
+- **Detailed minutes** lose the title they were generated with (the imported file's name, `withoutMinutesTitle`) and header fields that are only `TBC` (`defuseMinutes`).
 
 ## Known limits (recorded debt)
 

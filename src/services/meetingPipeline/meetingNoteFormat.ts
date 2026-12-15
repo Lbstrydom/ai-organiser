@@ -208,6 +208,12 @@ export function renderSectionsGlance(g: GlanceV2, writeId: string): string {
     return `${GLANCE_OPEN} write=${writeId} -->\n## At a glance\n\n${lead}${sections.join('\n')}${GLANCE_CLOSE}\n`;
 }
 
+/** The minutes without the title they open with, when it is one of `titles`: the note has its own. Any other opening heading stays. */
+export function withoutMinutesTitle(markdown: string, titles: readonly (string | undefined)[]): string {
+    const m = /^\s*# ([^\r\n]+)(?:\r?\n)*/.exec(markdown);
+    return m && titles.some((t) => t?.trim() === m[1].trim()) ? markdown.slice(m[0].length) : markdown;
+}
+
 const TBC_ONLY = /^(?:[\s()–-]|TBC)+$/;
 
 /** A line of the minutes' header block without the fields nobody filled in (`**Chair:** TBC`); null when nothing is left of it. */
@@ -218,19 +224,15 @@ function filledFields(line: string): string | null {
 }
 
 /**
- * Headings of the minutes markdown demoted to level 3 or below, and every checkbox made a plain bullet. The title the minutes open with
- * (the name the file was imported under) and empty header fields go: the note has its own title.
+ * Headings of the minutes markdown demoted to level 3 or below, every checkbox made a plain bullet, and the header fields nobody filled
+ * in left out.
  */
 export function defuseMinutes(markdown: string): string {
     const out: string[] = [];
     let skip = false;
     let header = true;
-    let opening = true;
     for (const line of markdown.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '').split(/\r?\n/)) {
         const h = /^(#{1,6})\s+(.*)$/.exec(line);
-        const isTitle = opening && h?.[1].length === 1;
-        if (line.trim() !== '') opening = false;
-        if (isTitle) continue;
         if (h) header = false;
         const raw = header ? filledFields(line) : line;
         if (raw === null) continue;

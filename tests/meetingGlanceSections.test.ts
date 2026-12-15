@@ -192,6 +192,9 @@ describe('text that runs long', () => {
     it('text over the bound ends at its last whole sentence when that keeps at least half', () => {
         expect(safeText('The first sentence is here. The second one runs on', 40)).toBe('The first sentence is here.');
         expect(safeText('Short. The second one runs on and on', 24)).toBe('Short. The second one…');
+        // A word is never cut through, however early the last space is; a single word too long for the place is dropped.
+        expect(safeText(`Long part ${'ab-'.repeat(20)}`, 40)).toBe('Long part…');
+        expect(safeText('x'.repeat(50), 40)).toBe('');
         expect(safeText('Exactly at the bound.', 21)).toBe('Exactly at the bound.');
     });
     it('a figure value that runs long is whole, or stops at its first clause, or is dropped', () => {
