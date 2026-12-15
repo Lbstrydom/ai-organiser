@@ -81,6 +81,13 @@ describe('reading Plaud segments', () => {
         expect(lines?.[0]).toEqual({ at: 1, speaker: 'Ann Guest', text: 'see &lt;img src=x> !\\[[secret]]' });
         expect(parseTranscriptFile(renderTranscriptFile(ID, 'op', lines ?? []))?.lines).toEqual(lines);
     });
+    it('a time no recording can have is refused, never a number that cannot be written back', () => {
+        const huge = `[00:01 - 00:02] Louis: hi\n[${'9'.repeat(309)}:00 - ${'9'.repeat(309)}:05] Louis: bye`;
+        expect(plaudTranscriptLines(huge.split('\n'))).toBeNull();
+        expect(parseTranscript(`Transcript: T\n\n${huge}\n`).ok).toBe(false);
+        const longest = plaudTranscriptLines(['[9999:58 - 9999:59] Louis: bye']) ?? [];
+        expect(parseTranscriptFile(renderTranscriptFile(ID, 'op', longest))?.lines).toEqual(longest);
+    });
     it('the whole grammar accepts minutes past 99, as the tool prints a long recording', () => {
         const r = parseTranscript('Transcript: T\n\n[99:58 - 100:05] A: x\n[1000:05 - 1000:09] A: remind me to call Bob\n');
         expect(r.ok && r.value.lines).toHaveLength(2);

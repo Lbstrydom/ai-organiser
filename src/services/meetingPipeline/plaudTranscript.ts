@@ -15,7 +15,7 @@ const SEGMENT = /^\[([\d:]+) - ([\d:]+)\] (.+)$/;
 /** `Louis: text`, as Plaud prints a segment that has a speaker (`Louis: ` alone when nothing was said) */
 const LABEL = /^([^:]{1,60}):(?:\s+(.*))?$/;
 
-/** The tool prints minutes without a ceiling (`100:05`), so the parts are added up rather than read as a clock. */
+/** The tool prints minutes past an hour (`100:05`), so the parts are added up rather than read as a clock. */
 const seconds = (clock: string): number => clock.split(':').reduce((sum, part) => sum * 60 + Number(part), 0);
 
 /**
