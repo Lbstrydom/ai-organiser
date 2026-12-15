@@ -148,6 +148,9 @@ describe('the detailed minutes in a note', () => {
         const md = ['# Test A first five minutes', '', '**Date:** 2026-12-15 | **Time:** TBC–TBC (TBC)', '**Location:** TBC', '**Chair:** TBC', '**Minute taker:** Ann', '', '**Attendees:** Ann, Ben (TBC)', '', '## Summary', '', '**Budget:** TBC', '', '# Not the title'].join('\n');
         expect(defuseMinutes(md)).toBe(['**Date:** 2026-12-15', '**Minute taker:** Ann', '', '**Attendees:** Ann, Ben (TBC)', '', '### Summary', '', '**Budget:** TBC', '', '### Not the title'].join('\n'));
         expect(defuseMinutes('**Location:** Room 331 (TBC)\n\n# Later heading')).toBe('**Location:** Room 331 (TBC)\n\n### Later heading');
+        // Only the opening title goes, also when nothing but empty fields, or nothing at all, stands between it and the next heading.
+        expect(defuseMinutes('# recording\n\n**Chair:** TBC\n\n# Discussion\nApproved.')).toBe('### Discussion\nApproved.');
+        expect(defuseMinutes('# recording\n\n# Discussion\nApproved.')).toBe('### Discussion\nApproved.');
         expect(defuseMinutes('## The big thing\n\nText')).toBe('### The big thing\n\nText');
     });
 });

@@ -225,9 +225,12 @@ export function defuseMinutes(markdown: string): string {
     const out: string[] = [];
     let skip = false;
     let header = true;
+    let opening = true;
     for (const line of markdown.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '').split(/\r?\n/)) {
         const h = /^(#{1,6})\s+(.*)$/.exec(line);
-        if (h && header && h[1].length === 1 && out.every((l) => l.trim() === '')) continue;
+        const isTitle = opening && h?.[1].length === 1;
+        if (line.trim() !== '') opening = false;
+        if (isTitle) continue;
         if (h) header = false;
         const raw = header ? filledFields(line) : line;
         if (raw === null) continue;

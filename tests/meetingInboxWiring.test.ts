@@ -180,6 +180,10 @@ describe('meeting inbox: the pipeline', () => {
         const hooks = r.runtime.hooks()!;
         expect(await hooks.onImporting(claim)).toEqual({ ok: false, error: 'plaud-in-meeting-inbox' });
         expect(Object.keys(r.journal())).toEqual([e.plaudId]);
+        // A note that cannot be read is neither a confirmed copy nor gone.
+        const unreadable = vi.spyOn(r.plugin.app.vault, 'read').mockRejectedValue(new Error('locked'));
+        expect(await hooks.onImporting(claim)).toEqual({ ok: false, error: 'plaud-inbox-note-unreadable' });
+        unreadable.mockRestore();
         // Another recording is not affected.
         expect(await hooks.onImporting({ ...claim, plaudId: 'b'.repeat(32), audioSha256: 'f'.repeat(64) })).toMatchObject({ ok: true });
         r.files.delete(e.notePath);
