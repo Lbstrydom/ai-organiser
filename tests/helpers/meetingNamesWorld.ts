@@ -1,0 +1,237 @@
+/**
+ * One or more simulated computers for the meeting names tests: each has its own vault copy, settings file and local storage, and the real
+ * Plaud and processing runtimes run over them. Only the model calls are fakes, and every one is recorded. `sync` copies one file the way a
+ * sync service would. All names are invented.
+ */
+import yaml from 'js-yaml';
+import { vi } from 'vitest';
+import { ok, type Result } from '../../src/core/result';
+import { DEFAULT_SETTINGS, type AIOrganiserSettings } from '../../src/core/settings';
+import type AIOrganiserPlugin from '../../src/main';
+import { getTranslations } from '../../src/i18n';
+import type { JournalEntry, ProcessingJournal } from '../../src/services/meetingPipeline/processingJournal';
+import { renderTranscriptFile, type TranscriptLine } from '../../src/services/meetingPipeline/transcriptFile';
+import { sha256Hex } from '../../src/services/attachmentDuplicateService';
+import { createTFile, TFolder, type TFile } from '../mocks/obsidian';
+
+export const WHO = { provider: 'p', host: 'h', deployment: 'd' };
+export const CONSENT = { at: '2026-12-01T00:00:00Z', recipients: { transcription: WHO, diarization: null, llm: WHO } };
+export const T0 = Date.parse('2026-12-15T10:00:00Z');
+export const TWO_SPEAKERS: TranscriptLine[] = [
+    { at: 0, speaker: 'Speaker 1', text: 'Good morning, shall we begin with the budget for next year?' },
+    { at: 8, speaker: 'Speaker 2', text: 'Yes, I will send the new figures to everybody by Friday.' },
+    { at: 90, speaker: 'Speaker 1', text: 'Thank you Anna, then I will book the room for the workshop.' },
+    { at: 100, speaker: 'Speaker 2', text: 'Good, that settles the open points from last week.' },
+];
+
+/** Every model call made, in order. */
+export interface Calls { prompts: string[]; suggestHints: string[][]; minutes: Array<{ participants: string; transcript: string }> }
+export interface Model {
+    calls: Calls;
+    /** What the naming call answers */
+    suggest: (hints: string[], signal?: AbortSignal) => Promise<Result<Array<{ label: string; name: string; basis: string; quote: string; atMs: number }>>>;
+    /** Runs while the summary is being made */
+    duringSummary: () => Promise<void>;
+}
+export const model: Model = { calls: { prompts: [], suggestHints: [], minutes: [] }, suggest: async () => ok([]), duringSummary: async () => undefined };
+export function resetModel(): void {
+    model.calls = { prompts: [], suggestHints: [], minutes: [] };
+    model.suggest = async () => ok([]);
+    model.duringSummary = async () => undefined;
+}
+
+// What the test files put in place of the model modules (vi.mock factories import these).
+export const llmFacadeMock = {
+    pluginContext: () => ({}),
+    summarizeText: async (_c: unknown, prompt: string) => {
+        model.calls.prompts.push(prompt);
+        await model.duringSummary();
+        return { success: true, content: JSON.stringify({ title: 'Budget and workshop', purpose: 'Agree the budget', core_issue: 'Figures are late', key_facts: [], options: [], next_steps: ['Book the room'] }) };
+    },
+};
+export const suggesterMock = {
+    suggestSpeakerNames: (_p: unknown, _l: unknown, hints: string[], signal?: AbortSignal) => { model.calls.suggestHints.push([...hints]); return model.suggest(hints, signal); },
+};
+/** Two actions, each owned by the label the transcript gives the speaker, as the real minutes do. */
+export const minutesMock = {
+    MinutesService: class {
+        generateMinutesContent(input: { participantsRaw: string; transcript: string }): Promise<unknown> {
+            model.calls.minutes.push({ participants: input.participantsRaw, transcript: input.transcript });
+            const owner = (clock: string): string => new RegExp(`^\\[${clock}\\] (.+?): `, 'm').exec(input.transcript)?.[1] ?? '';
+            return Promise.resolve({
+                json: { actions: [{ text: 'Send the new figures', owner: owner('00:08'), due_date: '2026-12-18', source_timecodes: ['00:08'] }, { text: 'Book the workshop room', owner: owner('01:30'), due_date: '', source_timecodes: ['01:30'] }] },
+                markdown: `# Minutes\n\nPresent: ${input.participantsRaw.split('\n').join(', ')}\n`,
+            });
+        }
+    },
+};
+
+/** The edit review window: the person always accepts, unless a test says otherwise. */
+export const review = { answer: 'accept' as 'accept' | 'reject' };
+export const reviewMock = {
+    ReviewEditsModal: class {
+        constructor(_a: unknown, _p: unknown, _d: unknown, _s: unknown, _n: unknown, private readonly done: (a: string) => void) {}
+        open(): void { this.done(review.answer); }
+    },
+};
+
+export interface Computer {
+    name: string;
+    files: Map<string, string>;
+    /** Files that are listed but cannot be read right now (an online-only placeholder) */
+    unreadable: Set<string>;
+    local: Map<string, unknown>;
+    storage: { broken: boolean };
+    data(): Record<string, unknown>;
+    setData(d: Record<string, unknown>): void;
+    settings: AIOrganiserSettings;
+    plugin: AIOrganiserPlugin;
+    journal(): Record<string, JournalEntry>;
+    /** Every path written, in order */
+    writes: string[];
+    failWrites: { when: ((path: string) => boolean) | null };
+    /** Tell the vault listeners about a file that arrived or changed outside the plugin */
+    fire(event: 'create' | 'modify' | 'delete' | 'rename', path: string, old?: string): void;
+    tick(path: string): void;
+}
+
+const bytes = (t: string): Uint8Array => new TextEncoder().encode(t);
+
+export function computer(name: string, over: Partial<AIOrganiserSettings> = {}, from?: { data?: Record<string, unknown> }): Computer {
+    const files = new Map<string, string>();
+    const mtimes = new Map<string, number>();
+    const folders = new Set<string>();
+    const unreadable = new Set<string>();
+    const local = new Map<string, unknown>([['ai-organiser-device', `${Buffer.from(name.padEnd(8, 'x')).toString('hex').slice(0, 12)}`]]);
+    const storage = { broken: false };
+    const writes: string[] = [];
+    const failWrites: Computer['failWrites'] = { when: null };
+    let clock = T0;
+    const listeners = new Map<string, Set<(...a: unknown[]) => void>>();
+    const on = (ev: string, fn: (...a: unknown[]) => void): unknown => { (listeners.get(ev) ?? listeners.set(ev, new Set()).get(ev)!).add(fn); return { ev, fn }; };
+    const tick = (path: string): void => { clock += 1000; mtimes.set(path, clock); };
+    const put = (p: string, t: string): void => {
+        if (failWrites.when?.(p)) throw new Error('disk full');
+        files.set(p, t);
+        tick(p);
+        writes.push(p);
+    };
+    const folderOf = (p: string): string => p.slice(0, Math.max(0, p.lastIndexOf('/')));
+    const hasFolder = (p: string): boolean => folders.has(p) || [...files.keys()].some((f) => f.startsWith(`${p}/`));
+    const made = new Map<string, TFile>();
+    const fileAt = (p: string): TFile => {
+        const f = made.get(p) ?? createTFile(p);
+        made.set(p, f);
+        f.stat = { mtime: mtimes.get(p) ?? T0, ctime: T0, size: bytes(files.get(p)!).byteLength };
+        const parent = new TFolder();
+        parent.path = folderOf(p);
+        (f as unknown as { parent: TFolder }).parent = parent;
+        return f;
+    };
+    const readable = (p: string): string => {
+        if (unreadable.has(p)) throw new Error('not downloaded');
+        const t = files.get(p);
+        if (t === undefined) throw new Error('missing');
+        return t;
+    };
+    const hidden = new Map<string, string>();
+    const vault = {
+        configDir: '.obsidian',
+        getName: () => 'Test',
+        on,
+        offref: ({ ev, fn }: { ev: string; fn: (...a: unknown[]) => void }) => { listeners.get(ev)?.delete(fn); },
+        getFiles: () => [...files.keys()].map(fileAt),
+        getMarkdownFiles: () => [...files.keys()].filter((p) => p.endsWith('.md')).map(fileAt),
+        getFileByPath: (p: string) => (files.has(p) ? fileAt(p) : null),
+        getAbstractFileByPath: (p: string) => {
+            if (files.has(p)) return fileAt(p);
+            if (!hasFolder(p)) return null;
+            const d = new TFolder();
+            d.path = p;
+            return d;
+        },
+        getResourcePath: (f: TFile) => `app://${f.path}`,
+        adapter: {
+            exists: (p: string) => Promise.resolve(files.has(p) || hasFolder(p) || hidden.has(p) || [...hidden.keys()].some((h) => h.startsWith(`${p}/`))),
+            mkdir: () => Promise.resolve(),
+            read: async (p: string) => { const t = hidden.get(p); if (t === undefined) throw new Error('missing'); return t; },
+            write: async (p: string, t: string) => { if (failWrites.when?.(p)) throw new Error('disk full'); hidden.set(p, t); writes.push(p); },
+            remove: async (p: string) => { hidden.delete(p); },
+            list: async (d: string) => ({ files: [...hidden.keys()].filter((p) => folderOf(p) === d), folders: [] }),
+        },
+        createFolder: (p: string) => { folders.add(p); return Promise.resolve(); },
+        create: async (p: string, t: string) => { if (files.has(p)) throw new Error('exists'); put(p, t); return fileAt(p); },
+        read: async (f: TFile) => readable(f.path),
+        cachedRead: async (f: TFile) => readable(f.path),
+        modify: async (f: TFile, t: string) => { put(f.path, t); },
+        process: async (f: TFile, fn: (t: string) => string) => { const t = fn(readable(f.path)); put(f.path, t); return t; },
+        readBinary: async (f: TFile) => { const u = bytes(readable(f.path)); return u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength); },
+    };
+    const cacheOf = (p: string): { frontmatter?: Record<string, unknown> } | null => {
+        const m = /^---\n([\s\S]*?)\n---/.exec(files.get(p) ?? '');
+        if (!m) return files.has(p) ? {} : null;
+        return { frontmatter: yaml.load(m[1], { schema: yaml.JSON_SCHEMA }) as Record<string, unknown> };
+    };
+    let data: Record<string, unknown> = structuredClone(from?.data ?? {});
+    const settings = {
+        ...structuredClone(DEFAULT_SETTINGS), featureFlags: { ...DEFAULT_SETTINGS.featureFlags, 'plaud-import': true },
+        plaudAutoCheck: false, plaudAutoProcess: true, plaudAutoProcessConsent: CONSENT, meetingMyNames: ['Louis'], ...over,
+    } as AIOrganiserSettings;
+    const plugin = {
+        settings, registerInterval: vi.fn(), registerEvent: vi.fn(), registerDomEvent: vi.fn(), register: vi.fn(), manifest: { dir: '.obsidian/plugins/x' }, foregroundGate: { isActive: () => false },
+        computerNameForTests: name,
+        app: {
+            vault, workspace: { iterateAllLeaves: () => undefined, getLeavesOfType: () => [], getActiveViewOfType: () => null, getActiveFile: () => null, on: () => ({}), offref: () => undefined },
+            fileManager: {
+                renameFile: async (f: TFile, to: string) => { const t = files.get(f.path)!; files.delete(f.path); files.set(to, t); tick(to); writes.push(to); },
+            },
+            metadataCache: { resolvedLinks: {}, on, offref: vault.offref, getCache: cacheOf, getFileCache: (f: TFile) => cacheOf(f.path) },
+            loadLocalStorage: (k: string) => { if (storage.broken) throw new Error('no storage'); const v = local.get(k); return v === undefined ? null : structuredClone(v); },
+            saveLocalStorage: (k: string, v: unknown) => { if (storage.broken) throw new Error('no storage'); local.set(k, structuredClone(v)); },
+        },
+        loadData: () => Promise.resolve(structuredClone(data)),
+        saveData: (d: Record<string, unknown>) => { data = structuredClone(d); return Promise.resolve(); },
+        saveSettings: () => Promise.resolve(),
+        t: getTranslations('en'),
+    } as unknown as AIOrganiserPlugin;
+    return {
+        name, files, unreadable, local, storage, settings, plugin, writes, failWrites, tick,
+        data: () => data, setData: (d) => { data = structuredClone(d); },
+        journal: () => (data['plaud-processing'] as ProcessingJournal | undefined)?.entries ?? {},
+        fire: (event, path, old) => {
+            if (event !== 'delete' && !files.has(path)) return;
+            const f = event === 'delete' ? createTFile(path) : fileAt(path);
+            for (const fn of [...(listeners.get(event) ?? [])]) fn(f, old);
+        },
+    };
+}
+
+/** An imported meeting whose transcript is on file and which is ready for the next step. */
+export async function seedMeeting(c: Computer, n: number, lines: TranscriptLine[] = TWO_SPEAKERS, over: Partial<JournalEntry> = {}): Promise<JournalEntry> {
+    const id = `${String(n).padStart(8, '0')}-1111-4111-8111-111111111111`;
+    const day = `2026-12-${String(1 + (n % 14)).padStart(2, '0')}`;
+    const notePath = `0 Inbox/${day} Meeting ${n}.md`;
+    const transcriptPath = `AI-Organiser/Transcripts/Plaud/${day} Meeting ${n} (transcript).md`;
+    c.files.set(notePath, `---\nsource: plaud\nplaud-id: rec${n}\nrecorded: ${day}\naio-meeting-id: ${id}\naio-note-type: meeting\n---\n\n# Meeting ${n}\n\n![[rec${n}.mp3]]\n`);
+    const text = renderTranscriptFile(id, `op-${n}`, lines);
+    c.files.set(transcriptPath, text);
+    const entry: JournalEntry = {
+        plaudId: `rec${n}`, meetingId: id, kind: 'meeting', kindSource: 'chosen', notePath, audioPath: `Audio/rec${n}.mp3`, audioSha256: 'a'.repeat(64), stage: 'transcribed', attempts: 0,
+        at: `2026-12-15T09:${String(n % 60).padStart(2, '0')}:00.000Z`, transcriptPath, transcriptSha256: await sha256Hex(bytes(text).buffer as ArrayBuffer), ...over,
+    };
+    const data = structuredClone(c.data());
+    const journal = (data['plaud-processing'] as ProcessingJournal | undefined) ?? { v: 1, entries: {} };
+    journal.entries[entry.plaudId] = entry;
+    data['plaud-processing'] = journal;
+    c.setData(data);
+    return entry;
+}
+
+/** Fixed clock, ids and random numbers, so two runs give the same bytes. */
+export function freeze(at = T0): void {
+    let uuid = 0;
+    let seed = 7;
+    vi.spyOn(Date, 'now').mockReturnValue(at);
+    vi.spyOn(crypto, 'randomUUID').mockImplementation(() => `${String(++uuid).padStart(8, '0')}-2222-4222-8222-222222222222`);
+    vi.spyOn(Math, 'random').mockImplementation(() => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; });
+}

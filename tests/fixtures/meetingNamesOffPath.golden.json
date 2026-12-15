@@ -1,0 +1,165 @@
+{
+ "calls": {
+  "prompts": [
+   "<task>\nRead the meeting transcript and return a short \"at a glance\" summary as JSON.\n</task>\n\n<requirements>\n- Write in American English.\n- Use only what the transcript says. Never invent a number, a date, a name or a risk rating.\n- \"title\": a short title for the meeting, 3 to 8 words, that says what it was about (at most 80 characters). No date, no time, no quotation marks.\n- \"purpose\": one sentence on what the meeting was for (at most 300 characters), or omit it.\n- \"core_issue\": the main problem discussed (at most 300 characters), or omit it.\n- \"key_facts\": at most 8 facts, each at most 200 characters, each with \"at\" = the [mm:ss] time in the transcript where it was said. A fact with a number must use the number exactly as spoken.\n- \"options\": at most 6 options that were weighed, each at most 200 characters. Leave empty if none.\n- \"next_steps\": at most 8 agreed next steps, each at most 200 characters. Leave empty if none.\n- Leave a list empty rather than padding it.\n</requirements>\n\n<output_format>\nReturn only JSON:\n{\"title\": \"\", \"purpose\": \"\", \"core_issue\": \"\", \"key_facts\": [{\"text\": \"\", \"at\": \"mm:ss\"}], \"options\": [], \"next_steps\": []}\n</output_format>\n\n<transcript>\n[00:00] Maria Lind: We start with the budget.\n[00:08] Peter Holm: I send the figures.\n</transcript>",
+   "<task>\nRead the meeting transcript and return a short \"at a glance\" summary as JSON.\n</task>\n\n<requirements>\n- Write in American English.\n- Use only what the transcript says. Never invent a number, a date, a name or a risk rating.\n- \"title\": a short title for the meeting, 3 to 8 words, that says what it was about (at most 80 characters). No date, no time, no quotation marks.\n- \"purpose\": one sentence on what the meeting was for (at most 300 characters), or omit it.\n- \"core_issue\": the main problem discussed (at most 300 characters), or omit it.\n- \"key_facts\": at most 8 facts, each at most 200 characters, each with \"at\" = the [mm:ss] time in the transcript where it was said. A fact with a number must use the number exactly as spoken.\n- \"options\": at most 6 options that were weighed, each at most 200 characters. Leave empty if none.\n- \"next_steps\": at most 8 agreed next steps, each at most 200 characters. Leave empty if none.\n- Leave a list empty rather than padding it.\n</requirements>\n\n<output_format>\nReturn only JSON:\n{\"title\": \"\", \"purpose\": \"\", \"core_issue\": \"\", \"key_facts\": [{\"text\": \"\", \"at\": \"mm:ss\"}], \"options\": [], \"next_steps\": []}\n</output_format>\n\n<transcript>\n[00:00] Speaker 1: Good morning, shall we begin with the budget for next year?\n[00:08] Anna (Speaker 2): Yes, I will send the new figures to everybody by Friday.\n[01:30] Speaker 1: Thank you Anna, then I will book the room for the workshop.\n[01:40] Anna (Speaker 2): Good, that settles the open points from last week.\n</transcript>",
+   "<task>\nRead the meeting transcript and return a short \"at a glance\" summary as JSON.\n</task>\n\n<requirements>\n- Write in American English.\n- Use only what the transcript says. Never invent a number, a date, a name or a risk rating.\n- \"title\": a short title for the meeting, 3 to 8 words, that says what it was about (at most 80 characters). No date, no time, no quotation marks.\n- \"purpose\": one sentence on what the meeting was for (at most 300 characters), or omit it.\n- \"core_issue\": the main problem discussed (at most 300 characters), or omit it.\n- \"key_facts\": at most 8 facts, each at most 200 characters, each with \"at\" = the [mm:ss] time in the transcript where it was said. A fact with a number must use the number exactly as spoken.\n- \"options\": at most 6 options that were weighed, each at most 200 characters. Leave empty if none.\n- \"next_steps\": at most 8 agreed next steps, each at most 200 characters. Leave empty if none.\n- Leave a list empty rather than padding it.\n</requirements>\n\n<output_format>\nReturn only JSON:\n{\"title\": \"\", \"purpose\": \"\", \"core_issue\": \"\", \"key_facts\": [{\"text\": \"\", \"at\": \"mm:ss\"}], \"options\": [], \"next_steps\": []}\n</output_format>\n\n<transcript>\n[00:00] We start with the budget.\n[00:08] I send the figures.\n</transcript>",
+   "<task>\nRead this voice note (one person thinking aloud) and return a summary, the ideas worth keeping and the actions they set themselves, as JSON.\n</task>\n\n<requirements>\n- Write in American English.\n- Use only what was said. Never invent an action, a date or a number.\n- \"title\": a short title for the note, 3 to 8 words, that says what it is about (at most 80 characters). No date, no time, no quotation marks.\n- \"summary\": at most 800 characters.\n- \"ideas\": at most 20 items, each at most 200 characters.\n- \"actions\": at most 30 items, each at most 200 characters, each something the speaker said they will do. \"due\" is YYYY-MM-DD only when a date was stated, else omit it. \"at\" is the [mm:ss] time when it was said.\n- Leave a list empty rather than padding it.\n</requirements>\n\n<output_format>\nReturn only JSON:\n{\"title\": \"\", \"summary\": \"\", \"ideas\": [], \"actions\": [{\"text\": \"\", \"due\": \"YYYY-MM-DD\", \"at\": \"mm:ss\"}]}\n</output_format>\n\n<transcript>\n[00:00] Speaker 1: A short memo to myself.\n[00:30] Speaker 1: Call the garage.\n</transcript>",
+   "<task>\nRead the meeting transcript and return a short \"at a glance\" summary as JSON.\n</task>\n\n<requirements>\n- Write in American English.\n- Use only what the transcript says. Never invent a number, a date, a name or a risk rating.\n- \"title\": a short title for the meeting, 3 to 8 words, that says what it was about (at most 80 characters). No date, no time, no quotation marks.\n- \"purpose\": one sentence on what the meeting was for (at most 300 characters), or omit it.\n- \"core_issue\": the main problem discussed (at most 300 characters), or omit it.\n- \"key_facts\": at most 8 facts, each at most 200 characters, each with \"at\" = the [mm:ss] time in the transcript where it was said. A fact with a number must use the number exactly as spoken.\n- \"options\": at most 6 options that were weighed, each at most 200 characters. Leave empty if none.\n- \"next_steps\": at most 8 agreed next steps, each at most 200 characters. Leave empty if none.\n- Leave a list empty rather than padding it.\n</requirements>\n\n<output_format>\nReturn only JSON:\n{\"title\": \"\", \"purpose\": \"\", \"core_issue\": \"\", \"key_facts\": [{\"text\": \"\", \"at\": \"mm:ss\"}], \"options\": [], \"next_steps\": []}\n</output_format>\n\n<transcript>\n[00:00] Speaker 1: Good morning, shall we begin with the budget for next year?\n[00:08] Anna (Speaker 2): Yes, I will send the new figures to everybody by Friday.\n[01:30] Speaker 1: Thank you Anna, then I will book the room for the workshop.\n[01:40] Anna (Speaker 2): Good, that settles the open points from last week.\n</transcript>"
+  ],
+  "suggestHints": [
+   [
+    "Louis",
+    "Maria Lind"
+   ],
+   [
+    "Louis",
+    "Anna",
+    "Maria Lind"
+   ]
+  ],
+  "minutes": [
+   {
+    "participants": "Maria Lind\nPeter Holm",
+    "transcript": "[00:00] Maria Lind: We start with the budget.\n[00:08] Peter Holm: I send the figures."
+   },
+   {
+    "participants": "Anna",
+    "transcript": "[00:00] Speaker 1: Good morning, shall we begin with the budget for next year?\n[00:08] Anna (Speaker 2): Yes, I will send the new figures to everybody by Friday.\n[01:30] Speaker 1: Thank you Anna, then I will book the room for the workshop.\n[01:40] Anna (Speaker 2): Good, that settles the open points from last week."
+   },
+   {
+    "participants": "",
+    "transcript": "[00:00] We start with the budget.\n[00:08] I send the figures."
+   },
+   {
+    "participants": "Anna",
+    "transcript": "[00:00] Speaker 1: Good morning, shall we begin with the budget for next year?\n[00:08] Anna (Speaker 2): Yes, I will send the new figures to everybody by Friday.\n[01:30] Speaker 1: Thank you Anna, then I will book the room for the workshop.\n[01:40] Anna (Speaker 2): Good, that settles the open points from last week."
+   }
+  ]
+ },
+ "files": [
+  [
+   "0 Inbox/2026-12-02 Meeting 1.md",
+   "---\nsource: plaud\nplaud-id: rec1\nrecorded: 2026-12-02\naio-meeting-id: 00000001-1111-4111-8111-111111111111\naio-note-type: meeting\naio-actions: pending\ncssclasses:\n  - ai-organiser-meeting\n---\n\n# Meeting 1\n\n![[rec1.mp3]]\n\nTranscript: [[AI-Organiser/Transcripts/Plaud/2026-12-02 Meeting 1 (transcript)|Full transcript]]\n\n<!-- aio:meeting-glance write=00000005-2222-4222-8222-222222222222 -->\n## At a glance\n\n> [!aio-purpose] Purpose\n> Agree the budget\n\n> [!aio-issue] Core issue\n> Figures are late\n\n> [!aio-next] Next steps\n> - Book the room\n<!-- /aio:meeting-glance -->\n\n## Actions\n\nTicks mark done. Send from Review meeting actions.\n\n### Anna\n- [ ] Send the new figures [due:: 2026-12-18] [at:: 00:08] ^aio-bjm8wg\n\n### Unassigned\n- [ ] Book the workshop room [at:: 01:30] ^aio-vmmiio\n\n<!-- aio:meeting-minutes -->\n## Detailed minutes\n\n### Minutes\n\nPresent: Anna\n<!-- /aio:meeting-minutes -->\n"
+  ],
+  [
+   "0 Inbox/2026-12-03 Meeting 2.md",
+   "---\nsource: plaud\nplaud-id: rec2\nrecorded: 2026-12-03\naio-meeting-id: 00000002-1111-4111-8111-111111111111\naio-note-type: meeting\naio-actions: pending\ncssclasses:\n  - ai-organiser-meeting\n---\n\n# Meeting 2\n\n![[rec2.mp3]]\n\nTranscript: [[AI-Organiser/Transcripts/Plaud/2026-12-03 Meeting 2 (transcript)|Full transcript]]\n\n<!-- aio:meeting-glance write=00000001-2222-4222-8222-222222222222 -->\n## At a glance\n\n> [!aio-purpose] Purpose\n> Agree the budget\n\n> [!aio-issue] Core issue\n> Figures are late\n\n> [!aio-next] Next steps\n> - Book the room\n<!-- /aio:meeting-glance -->\n\n## Actions\n\nTicks mark done. Send from Review meeting actions.\n\n### Peter Holm\n- [ ] Send the new figures [due:: 2026-12-18] [at:: 00:08] ^aio-xonkww\n\n### Unassigned\n- [ ] Book the workshop room [at:: 01:30] ^aio-dcub5a\n\n<!-- aio:meeting-minutes -->\n## Detailed minutes\n\n### Minutes\n\nPresent: Maria Lind, Peter Holm\n<!-- /aio:meeting-minutes -->\n"
+  ],
+  [
+   "0 Inbox/2026-12-04 Meeting 3.md",
+   "---\nsource: plaud\nplaud-id: rec3\nrecorded: 2026-12-04\naio-meeting-id: 00000003-1111-4111-8111-111111111111\naio-note-type: meeting\naio-actions: pending\ncssclasses:\n  - ai-organiser-meeting\n---\n\n# Meeting 3\n\n![[rec3.mp3]]\n\nTranscript: [[AI-Organiser/Transcripts/Plaud/2026-12-04 Meeting 3 (transcript)|Full transcript]]\n\n<!-- aio:meeting-glance write=00000003-2222-4222-8222-222222222222 -->\n## At a glance\n\n> [!aio-purpose] Purpose\n> Agree the budget\n\n> [!aio-issue] Core issue\n> Figures are late\n\n> [!aio-next] Next steps\n> - Book the room\n<!-- /aio:meeting-glance -->\n\n## Actions\n\nTicks mark done. Send from Review meeting actions.\n\n### Unassigned\n- [ ] Send the new figures [due:: 2026-12-18] [at:: 00:08] ^aio-vwvwr9\n- [ ] Book the workshop room [at:: 01:30] ^aio-0820m8\n\n<!-- aio:meeting-minutes -->\n## Detailed minutes\n\n### Minutes\n\nPresent:\n<!-- /aio:meeting-minutes -->\n"
+  ],
+  [
+   "0 Inbox/2026-12-05 Meeting 4.md",
+   "---\nsource: plaud\nplaud-id: rec4\nrecorded: 2026-12-05\naio-meeting-id: 00000004-1111-4111-8111-111111111111\naio-note-type: voice\naio-actions: pending\ncssclasses:\n  - ai-organiser-meeting\n---\n\n# Meeting 4\n\n![[rec4.mp3]]\n\nTranscript: [[AI-Organiser/Transcripts/Plaud/2026-12-05 Meeting 4 (transcript)|Full transcript]]\n\n<!-- aio:voice-summary write=00000004-2222-4222-8222-222222222222 -->\n## Summary\n\n\n\n<!-- /aio:voice-summary -->\n\n## Actions\n\nTicks mark done. Send from Review meeting actions.\n"
+  ],
+  [
+   "AI-Organiser/Transcripts/Plaud/2026-12-02 Meeting 1 (transcript).md",
+   "---\naio-transcript-of: 00000001-1111-4111-8111-111111111111\naio-transcript-op: op-1\n---\n\n[00:00] **Speaker 1:** Good morning, shall we begin with the budget for next year?\n[00:08] **Speaker 2:** Yes, I will send the new figures to everybody by Friday.\n[01:30] **Speaker 1:** Thank you Anna, then I will book the room for the workshop.\n[01:40] **Speaker 2:** Good, that settles the open points from last week.\n"
+  ],
+  [
+   "AI-Organiser/Transcripts/Plaud/2026-12-03 Meeting 2 (transcript).md",
+   "---\naio-transcript-of: 00000002-1111-4111-8111-111111111111\naio-transcript-op: op-2\n---\n\n[00:00] **Maria Lind:** We start with the budget.\n[00:08] **Peter Holm:** I send the figures.\n"
+  ],
+  [
+   "AI-Organiser/Transcripts/Plaud/2026-12-04 Meeting 3 (transcript).md",
+   "---\naio-transcript-of: 00000003-1111-4111-8111-111111111111\naio-transcript-op: op-3\n---\n\n[00:00] We start with the budget.\n[00:08] I send the figures.\n"
+  ],
+  [
+   "AI-Organiser/Transcripts/Plaud/2026-12-05 Meeting 4 (transcript).md",
+   "---\naio-transcript-of: 00000004-1111-4111-8111-111111111111\naio-transcript-op: op-4\n---\n\n[00:00] **Speaker 1:** A short memo to myself.\n[00:30] **Speaker 1:** Call the garage.\n"
+  ]
+ ],
+ "writes": [
+  ".obsidian/plugins/x/plaud-processing/00000001-1111-4111-8111-111111111111.json",
+  ".obsidian/plugins/x/plaud-processing/00000002-1111-4111-8111-111111111111.json",
+  ".obsidian/plugins/x/plaud-processing/00000003-1111-4111-8111-111111111111.json",
+  ".obsidian/plugins/x/plaud-processing/00000004-1111-4111-8111-111111111111.json",
+  "0 Inbox/2026-12-02 Meeting 1.md",
+  "0 Inbox/2026-12-02 Meeting 1.md",
+  "0 Inbox/2026-12-03 Meeting 2.md",
+  "0 Inbox/2026-12-04 Meeting 3.md",
+  "0 Inbox/2026-12-05 Meeting 4.md"
+ ],
+ "journal": {
+  "rec1": {
+   "plaudId": "rec1",
+   "meetingId": "00000001-1111-4111-8111-111111111111",
+   "kind": "meeting",
+   "kindSource": "chosen",
+   "notePath": "0 Inbox/2026-12-02 Meeting 1.md",
+   "audioPath": "Audio/rec1.mp3",
+   "audioSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "stage": "written",
+   "attempts": 0,
+   "at": "2026-12-15T10:00:00.000Z",
+   "transcriptPath": "AI-Organiser/Transcripts/Plaud/2026-12-02 Meeting 1 (transcript).md",
+   "transcriptSha256": "1125269e2c6c844bbfcf459d8a70dbf0e7b778eede960d819b220c9bebc4d9c0",
+   "contentSha256": "005e6d7a5d8af5d0257a99ec51044560b998d657b5d1b75b7c6bc790a6c9706b",
+   "writeId": "00000002-2222-4222-8222-222222222222"
+  },
+  "rec2": {
+   "plaudId": "rec2",
+   "meetingId": "00000002-1111-4111-8111-111111111111",
+   "kind": "meeting",
+   "kindSource": "chosen",
+   "notePath": "0 Inbox/2026-12-03 Meeting 2.md",
+   "audioPath": "Audio/rec2.mp3",
+   "audioSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "stage": "written",
+   "attempts": 0,
+   "at": "2026-12-15T10:00:00.000Z",
+   "transcriptPath": "AI-Organiser/Transcripts/Plaud/2026-12-03 Meeting 2 (transcript).md",
+   "transcriptSha256": "27b6585d645985570add73f5397ad9246a715428ddeb1f2c0f58c2c50b54a247",
+   "contentSha256": "f9dad75ec7498a39c50fe474038d5074b523306fd00b9c14adfcf7d66a353143",
+   "writeId": "00000001-2222-4222-8222-222222222222"
+  },
+  "rec3": {
+   "plaudId": "rec3",
+   "meetingId": "00000003-1111-4111-8111-111111111111",
+   "kind": "meeting",
+   "kindSource": "chosen",
+   "notePath": "0 Inbox/2026-12-04 Meeting 3.md",
+   "audioPath": "Audio/rec3.mp3",
+   "audioSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "stage": "written",
+   "attempts": 0,
+   "at": "2026-12-15T10:00:00.000Z",
+   "transcriptPath": "AI-Organiser/Transcripts/Plaud/2026-12-04 Meeting 3 (transcript).md",
+   "transcriptSha256": "0e8733f633ba64d14d83d556318dfea53b1fa5d22aafb36197224d6467dc7742",
+   "contentSha256": "efd2be875ad3ad4b97b57391f95920433b4bd0489d2906b097ebd16ce38652f3",
+   "writeId": "00000003-2222-4222-8222-222222222222"
+  },
+  "rec4": {
+   "plaudId": "rec4",
+   "meetingId": "00000004-1111-4111-8111-111111111111",
+   "kind": "voice",
+   "kindSource": "guessed",
+   "notePath": "0 Inbox/2026-12-05 Meeting 4.md",
+   "audioPath": "Audio/rec4.mp3",
+   "audioSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "stage": "written",
+   "attempts": 0,
+   "at": "2026-12-15T10:00:00.000Z",
+   "transcriptPath": "AI-Organiser/Transcripts/Plaud/2026-12-05 Meeting 4 (transcript).md",
+   "transcriptSha256": "53765b7c76f8d47a478ab37f0769b78561344ebd0b640b06b9b75eeeed00eee0",
+   "contentSha256": "078d5bf27e1d3628c0174a7f33f33904376f7c15b8d4d887048e4ef48302db12",
+   "writeId": "00000004-2222-4222-8222-222222222222"
+  }
+ },
+ "known": [
+  "Anna",
+  "Maria Lind"
+ ],
+ "phrases": [
+  "Anna",
+  "Maria Lind"
+ ],
+ "again": {
+  "ok": true,
+  "value": {
+   "newActions": 0
+  }
+ }
+}
