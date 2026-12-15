@@ -1,6 +1,7 @@
 import type { RefineErrorCode } from '../services/chat/refineDeckIrSelectiveTypes';
 import type { GuidanceCode, GuidanceEntry } from '../core/friendlyErrors';
 import type { SetupReason } from '../core/setupState';
+import type { MenuGroupId } from '../core/menuGroups';
 
 export interface Translations {
     // Features settings section (feature-toggle UI). Per-feature label/desc keyed by
@@ -5446,7 +5447,8 @@ export interface Translations {
     pluginMenu: {
         title: string;
         mobileTitle: string;
-        more: string;
+        searchAll: string;
+        groups: Record<MenuGroupId, string>;
         staleTarget: string;
     };
     activation: {

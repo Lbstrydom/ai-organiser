@@ -18,6 +18,7 @@ import { buildCommandCategories } from '../src/ui/modals/CommandPickerModal';
 import { FEATURE_REGISTRY } from '../src/core/features';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
 import { en } from '../src/i18n/en';
+import { MENU_GROUPS, MENU_GROUP_MAX, TOP_ACTIONS, type ActionMenu } from '../src/core/menuGroups';
 import { snapshotPickerTree, type LeafRow } from './helpers/pickerTreeSnapshot';
 
 type Registrar = (plugin: never) => void;
@@ -166,6 +167,39 @@ describe('registry shape', () => {
     });
 });
 
+describe('the right-click menu: every action says where it goes', () => {
+    const placed = ACTIONS.flatMap((d) => (d.menu && d.menu !== 'search-only' ? [{ def: d, menu: d.menu as ActionMenu }] : []));
+    const inGroup = (id: string) => placed.filter((p) => p.menu.group === id || p.menu.alsoIn === id).map((p) => p.def);
+
+    it('every daily action has a group or says it is search only', () => {
+        expect(ACTIONS.filter((d) => d.kind === 'daily' && !d.menu).map((d) => d.id)).toEqual([]);
+        expect(placed.length).toBeGreaterThan(40); // positive control
+    });
+    it('no setup action is in the menu', () => {
+        expect(placed.filter((p) => p.def.kind === 'setup').map((p) => p.def.id)).toEqual([]);
+    });
+    it('no group is empty or above its limit with every feature on, and its labels are unique', () => {
+        for (const { id } of MENU_GROUPS) {
+            const names = inGroup(id).map((d) => actionName(en, d.id));
+            expect(names.length, id).toBeGreaterThan(0);
+            expect(names.length, id).toBeLessThanOrEqual(MENU_GROUP_MAX);
+            expect(new Set(names).size, id).toBe(names.length);
+        }
+    });
+    it('a second home is a different group, and only meeting actions have one', () => {
+        const second = placed.filter((p) => p.menu.alsoIn);
+        expect(second.map((p) => p.def.id)).toEqual(['review-meeting-actions']);
+        expect(second.every((p) => p.menu.alsoIn !== p.menu.group)).toBe(true);
+    });
+    it('an action that works only on the clicked thing says on what', () => {
+        expect(placed.filter((p) => p.menu.scope === 'item' && !p.menu.on?.length).map((p) => p.def.id)).toEqual([]);
+    });
+    it('the items above the groups are placed actions', () => {
+        const ids = new Set(placed.map((p) => p.def.id));
+        expect(Object.values(TOP_ACTIONS).flat().filter((id) => !ids.has(id))).toEqual([]);
+    });
+});
+
 describe('migration oracle: the Phase 1 actions plus the enumerated additions, unchanged', () => {
     const phase1: LeafRow[] = JSON.parse(readFileSync('tests/fixtures/navigation/picker-tree-phase1.json', 'utf8'));
     const rows = snapshotPickerTree(buildCommandCategories(en, () => {}));
@@ -179,6 +213,12 @@ describe('migration oracle: the Phase 1 actions plus the enumerated additions, u
         'open-ai-workspaces-settings', 'open-welcome', 'refresh-ai-live-pack', 'move-ai-status-marks',
         'import-from-claude', 'open-claude-import-settings', 'import-plaud-meetings', 'import-meeting-transcript', 'check-plaud-recordings', 'regenerate-meeting-summary', 'review-meeting-actions', 'copy-meeting-actions', 'export-meeting-docx', 'name-meeting-speakers', 'open-plaud-import-settings', 'replace-model-name',
     ];
+    /** Labels changed since, to name the outcome and where it goes (docs/features/platform.md). */
+    const RENAMED: Record<string, Partial<LeafRow>> = {
+        'narrate-note': { name: 'Create audio narration' },
+        'open-process': { name: 'Open Process: what waits for you' },
+        'presentation-chat': { name: 'Create slides with AI chat' },
+    };
     const phase1Ids = new Set(phase1.filter((r) => r.category !== 'pinned').map((r) => r.id));
 
     it('lists exactly the Phase 1 actions plus the additions, each once', () => {
@@ -190,7 +230,7 @@ describe('migration oracle: the Phase 1 actions plus the enumerated additions, u
         const strip = (r: LeafRow) => ({ ...r, category: undefined, group: undefined });
         for (const old of phase1) {
             if (old.category === 'pinned') continue;
-            expect(strip(current.get(old.id)!), old.id).toEqual(strip(old));
+            expect(strip(current.get(old.id)!), old.id).toEqual({ ...strip(old), ...(RENAMED[old.id] ?? {}) });
         }
     });
 

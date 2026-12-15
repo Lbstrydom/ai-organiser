@@ -82,7 +82,8 @@ describe('the right-click items of a meeting note', () => {
     it('naming the speakers comes after them, and only where names are in use', () => {
         const names = { wanted: () => true, meetingOf: () => id };
         const meeting = { 'aio-meeting-id': id, 'aio-note-type': 'meeting' };
-        expect(items(meeting, 'file', { names }).slice(0, 4)).toEqual(['review-meeting-actions', 'copy-meeting-actions', 'export-meeting-docx', 'name-meeting-speakers']);
+        for (const kind of ['file', 'editor'] as const) expect(items(meeting, kind, { names })).toEqual(['review-meeting-actions', 'copy-meeting-actions', 'export-meeting-docx', 'regenerate-meeting-summary', 'name-meeting-speakers']);
+        expect(items({ ...meeting, 'aio-note-type': 'voice' }, 'file', { names })).not.toContain('name-meeting-speakers');
         expect(items(meeting)).not.toContain('name-meeting-speakers');
     });
     it('are absent without a valid meeting id, and the review is absent where it cannot run', () => {

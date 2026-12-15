@@ -115,6 +115,7 @@ export class Editor {}
 export class MarkdownView {
     file: TFile | null = null;
     editor: any = null;
+    getMode(): 'source' | 'preview' { return 'source'; }
 }
 
 export class App {

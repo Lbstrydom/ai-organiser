@@ -57,8 +57,8 @@ export function nameMeetingSpeakers(plugin: AIOrganiserPlugin, file?: TFile): vo
 }
 
 /** Rewrite the summary and minutes blocks of the open meeting note from its transcript (reviewed; the person's Actions are kept). */
-export async function regenerateMeetingSummary(plugin: AIOrganiserPlugin): Promise<void> {
-    const file = plugin.app.workspace.getActiveFile();
+export async function regenerateMeetingSummary(plugin: AIOrganiserPlugin, clicked?: TFile): Promise<void> {
+    const file = clicked ?? plugin.app.workspace.getActiveFile();
     const runtime = plugin.plaudImport;
     if (!file || !runtime) { new Notice(plugin.t.meetingPipeline.regenerateNotMeeting, 6000); return; }
     const res = await runtime.processing.regenerate(file.path);
@@ -140,6 +140,7 @@ export function registerPlaudImportCommands(plugin: AIOrganiserPlugin): void {
             ...(plugin.plaudImport ? [{ id: 'review-meeting-actions', title: actionName(plugin.t, 'review-meeting-actions'), icon: 'list-checks', priority: 'cursor' as const, run: () => reviewMeetingActions(plugin, file.path) }] : []),
             { id: 'copy-meeting-actions', title: actionName(plugin.t, 'copy-meeting-actions'), icon: 'clipboard-copy', priority: 'cursor' as const, run: () => copyMeetingActions(plugin, file) },
             { id: 'export-meeting-docx', title: actionName(plugin.t, 'export-meeting-docx'), icon: 'file-output', priority: 'cursor' as const, run: () => exportMeetingToWord(plugin, file) },
+            ...(plugin.plaudImport ? [{ id: 'regenerate-meeting-summary', title: actionName(plugin.t, 'regenerate-meeting-summary'), icon: 'refresh-ccw', priority: 'cursor' as const, run: () => regenerateMeetingSummary(plugin, file) }] : []),
         ];
     });
     plugin.addCommand({
@@ -153,10 +154,10 @@ export function registerPlaudImportCommands(plugin: AIOrganiserPlugin): void {
         },
     });
     addMenuProvider(plugin, (target) => {
-        if (target.kind !== 'file' || target.file.extension !== 'md' || !namesOn(plugin)) return [];
-        const fm = plugin.app.metadataCache.getFileCache(target.file)?.frontmatter as Record<string, unknown> | undefined;
-        if (fm?.['aio-note-type'] !== 'meeting' || plugin.plaudImport?.names.meetingOf(target.file.path) == null) return [];
-        const file = target.file;
+        const file = target.kind === 'file' || target.kind === 'editor' ? target.file : null;
+        if (file?.extension !== 'md' || !namesOn(plugin)) return [];
+        const fm = plugin.app.metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
+        if (fm?.['aio-note-type'] !== 'meeting' || plugin.plaudImport?.names.meetingOf(file.path) == null) return [];
         return [{ id: 'name-meeting-speakers', title: actionName(plugin.t, 'name-meeting-speakers'), icon: 'users', priority: 'cursor' as const, run: () => nameMeetingSpeakers(plugin, file) }];
     });
     plugin.addCommand({

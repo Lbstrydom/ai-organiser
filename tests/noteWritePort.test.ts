@@ -114,6 +114,50 @@ describe('writeNote — editor path (file open in a leaf)', () => {
     });
 });
 
+describe('writeNote — note open in Reading view', () => {
+    function leafFor(file: TFile, mode: 'source' | 'preview', content: string) {
+        const { editor, replaceRange } = makeEditor(content);
+        const view = new MarkdownView();
+        (view as any).file = file;
+        (view as any).editor = editor;
+        view.getMode = () => mode;
+        return { leaf: { view }, replaceRange };
+    }
+
+    it('writes to the file, never to the hidden editor Obsidian does not save', async () => {
+        const file = makeFile('a.md');
+        const { app, state, vault } = makeAppNoEditor('abc');
+        const reading = leafFor(file, 'preview', 'abc');
+        app.workspace.getLeavesOfType = () => [reading.leaf];
+        const r = await writeNote(app, file, appendXYZ);
+        expect(r.ok).toBe(true);
+        expect(reading.replaceRange).not.toHaveBeenCalled();
+        expect(vault.process).toHaveBeenCalledTimes(1);
+        expect(state.content).toBe('abcXYZ');
+    });
+
+    it('builds on the file, not on an older hidden editor', async () => {
+        const file = makeFile('a.md');
+        const { app, state } = makeAppNoEditor('abc just typed');
+        app.workspace.getLeavesOfType = () => [leafFor(file, 'preview', 'abc').leaf];
+        await writeNote(app, file, appendXYZ);
+        expect(state.content).toBe('abc just typedXYZ');
+    });
+
+    it('uses the editing pane when the note is also open in Reading view', async () => {
+        const file = makeFile('a.md');
+        const { app, vault } = makeAppNoEditor('abc');
+        const reading = leafFor(file, 'preview', 'abc');
+        const editing = leafFor(file, 'source', 'abc');
+        app.workspace.getLeavesOfType = () => [reading.leaf, editing.leaf];
+        const r = await writeNote(app, file, appendXYZ);
+        expect(r.ok).toBe(true);
+        expect(reading.replaceRange).not.toHaveBeenCalled();
+        expect(editing.replaceRange).toHaveBeenCalledWith('XYZ', 3, 3);
+        expect(vault.process).not.toHaveBeenCalled();
+    });
+});
+
 describe('writeNote — vault path (file not open)', () => {
     it('writes via vault.process when the note is not open', async () => {
         const file = makeFile('a.md');
