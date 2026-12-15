@@ -541,10 +541,18 @@ describe('who was there, from the recordings list', () => {
         expect(find(dialog, 'Anna Berg')!.getAttribute('aria-pressed')).toBe('true');
         find(dialog, 'Done')!.click();
         expect(w.contentEl.textContent).toContain('Who was there? Anna Berg');
+        expect(document.activeElement).toBe(find(w.contentEl, 'Who was there?'));
+        // Looking for new recordings again keeps what was said.
+        find(w.contentEl, c.plugin.t.meetingPipeline.checkNow)!.click();
+        await settle(r);
+        tick(w, 0);
+        expect(w.contentEl.textContent).toContain('Who was there? Anna Berg');
+        importMany.mockResolvedValue(ok({ items: [{ id: 'rec7', status: 'imported', path: 'a.md', presentUnused: true }] }));
         w.contentEl.querySelector<HTMLElement>('[data-control="import"]')!.click();
         await settle(r);
         expect(importMany.mock.calls[0][1]).toMatchObject({ present: { rec7: [{ name: 'Anna Berg' }] } });
         expect(Object.keys((importMany.mock.calls[0][1] as { present: object }).present)).toEqual(['rec7']);
+        expect(w.contentEl.textContent).toContain(c.plugin.t.meetingNames.presentUnused);
         w.close();
     });
 

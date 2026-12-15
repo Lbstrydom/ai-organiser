@@ -5310,6 +5310,7 @@ export const en: Translations = {
         actionsMove: "{count} action[s] move[s|] to the right person.",
         actionsKept: "{count} action[s] stay[s|] where [it is|they are]: already decided, or without an id.",
         whoWasThereSays: "Their names help the transcription to spell them. You say who said what after it.",
+        presentUnused: "Plaud already had a transcript, so who was there was not used for this note.",
         presentDone: "Done",
         otherComputerWrites: "The summary is written on the computer that imports your recordings.",
         doneCount: "Saved {count} meeting[s].",

@@ -274,9 +274,13 @@ export class PlaudRuntime {
                 this.syncScheduler();
                 this.syncInbox();
             }
-            // Also where nothing is imported: meetings can be named on every computer.
-            await this.names.start();
-        });
+        }).catch((e: unknown) => logger.warn('PlaudImport', 'The import could not be started', e))
+            // Also where nothing is imported, or the import did not start: meetings can be named on every computer.
+            .then(() => this.startNames());
+    }
+
+    private startNames(): Promise<void> {
+        return this.names.start().catch((e: unknown) => logger.warn('PlaudImport', 'The names of who was there could not be read', e));
     }
 
     /** Finish interrupted imports, then start the pipeline: once, whoever asks. A start that did not succeed may be tried again. */
@@ -424,7 +428,7 @@ export class PlaudRuntime {
     afterSave(): void {
         this.syncScheduler();
         this.syncInbox();
-        void this.names.start();
+        void this.startNames();
         this.emit();
     }
 

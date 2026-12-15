@@ -45,7 +45,7 @@ import { sameNameKey } from './people/meetingPeople';
 import { moveActions, parseMeetingActions } from './meetingActions';
 import { ACTIONS_CHANGED, type MeetingActionsService } from './meetingActionsService';
 import { participantsWith, type NamedLines } from './people/namesForMeeting';
-import { advance, isWaitingForNames, reconcileImports, reconcileOnStart, type JournalEntry } from './processingJournal';
+import { advance, isWaitingForNames, MAX_PHRASE_PEOPLE, reconcileImports, reconcileOnStart, type JournalEntry, type SplitSnapshot } from './processingJournal';
 import { claimInboxRecording, settleInboxClaims, type InboxFile } from './inboxRecording';
 import { MeetingInboxScanner, entriesByAudioPath, importedTranscript, isInboxMaterial, takenAsIs, type InboxRefusal, type InboxScanPorts, type LinkingNote } from './meetingInboxScan';
 import { checkMeetingInbox } from './meetingInboxGate';
@@ -108,13 +108,12 @@ export function phraseNames(settings: Pick<AIOrganiserSettings, 'meetingNameSpea
     const hints = parseCorrections(settings.meetingTranscriptCorrections ?? []).hints;
     return hints.length === 0 ? people : [...people, ...hints];
 }
-const MAX_PHRASE_NAMES = 250;
 /** How long a text that could not be written waits for the next try */
 const UNWRITTEN_MS = 10 * 60_000;
 /** The names "Ask who was there" knows first, then the list above, without repeats. */
 export function phraseNamesWith(people: readonly string[], rest: readonly string[]): string[] {
     const out = new Map<string, string>();
-    for (const n of [...people, ...rest]) { const k = sameNameKey(n); if (k !== '' && !out.has(k) && out.size < MAX_PHRASE_NAMES) out.set(k, n); }
+    for (const n of [...people, ...rest]) { const k = sameNameKey(n); if (k !== '' && !out.has(k) && out.size < MAX_PHRASE_PEOPLE) out.set(k, n); }
     return [...out.values()];
 }
 
@@ -722,9 +721,9 @@ export class ProcessingRuntime {
             const model = s.azureSpeechModel === 'mai-transcribe' ? 'mai-transcribe' : 'default';
             if (model !== snapshot.model) return err('plaud-process-split-settings-changed');
             if ((typeof s.azureSpeechMaxSpeakers === 'number' ? s.azureSpeechMaxSpeakers : null) !== snapshot.maxSpeakers) return err('plaud-process-split-settings-changed');
-            // Someone removed since is not sent any more, not even in the parts that are left.
-            if (snapshot.phraseNames && (await this.deps.names?.().anyRemoved(snapshot.phraseNames))) return err('plaud-process-split-settings-changed');
-            return (await phrasesSha(plugin, snapshot.phraseNames ?? phraseNames(s))) === snapshot.phrasesSha256 ? ok(undefined) : err('plaud-process-split-settings-changed');
+            // Someone removed or renamed since is not sent any more as before, not even in the parts that are left.
+            const names = await this.splitPhrases(snapshot);
+            return names !== null && (await phrasesSha(plugin, names)) === snapshot.phrasesSha256 ? ok(undefined) : err('plaud-process-split-settings-changed');
         };
         return {
             model: () => (plugin.settings.azureSpeechModel === 'mai-transcribe' ? 'mai-transcribe' : 'default'),
@@ -733,12 +732,12 @@ export class ProcessingRuntime {
             makeSnapshot: async (entry) => {
                 const resolved = await resolveMeetingEgress(plugin);
                 const s = plugin.settings;
-                const names = await this.phraseNamesFor(entry);
+                const { names, people } = await this.phraseNamesFor(entry);
                 return {
                     recipient: resolved.diarization ?? { provider: '', host: '', deployment: '' },
                     model: s.azureSpeechModel === 'mai-transcribe' ? 'mai-transcribe' : 'default',
                     locale: null, maxSpeakers: typeof s.azureSpeechMaxSpeakers === 'number' ? s.azureSpeechMaxSpeakers : null, timestamps: 'word', phrasesSha256: await phrasesSha(plugin, names),
-                    ...(this.deps.names?.().on() ? { phraseNames: [...names] } : {}),
+                    ...(people === null ? {} : { phrasePeople: people }),
                 };
             },
             snapshotAllowed,
@@ -759,8 +758,10 @@ export class ProcessingRuntime {
                 try {
                     const sel = await resolveDiarizationFor(plugin);
                     if (sel.kind !== 'available') return err('plaud-process-transcribe-failed');
+                    const names = entry.split ? await this.splitPhrases(entry.split.snapshot) : phraseNames(plugin.settings);
+                    if (names === null) return err('plaud-process-split-settings-changed');
                     const provider = createDiarizationProviderFor(plugin, sel.providerName);
-                    const res = await provider.transcribeWithDiarization(plugin.app, bytesOf(bytes), { signal, filename: `part-${i}.mp3`, mimeType: 'audio/mpeg', timestamps: 'word', timeoutMs: 20 * 60 * 1000, phraseNames: entry.split?.snapshot.phraseNames ?? phraseNames(plugin.settings) });
+                    const res = await provider.transcribeWithDiarization(plugin.app, bytesOf(bytes), { signal, filename: `part-${i}.mp3`, mimeType: 'audio/mpeg', timestamps: 'word', timeoutMs: 20 * 60 * 1000, phraseNames: names });
                     if (!res.ok) {
                         logger.warn('MeetingPipeline', `Part ${i} failed: ${String(res.error)}`);
                         return err('plaud-process-transcribe-failed');
@@ -816,12 +817,24 @@ export class ProcessingRuntime {
     }
 
     /** The spelling help for one recording, worked out once when its transcription starts. */
-    private async phraseNamesFor(entry: JournalEntry): Promise<readonly string[]> {
+    private async phraseNamesFor(entry: JournalEntry): Promise<{ names: readonly string[]; people: string[] | null }> {
         const rest = phraseNames(this.plugin.settings);
-        const names = this.deps.names?.();
-        if (!names?.on()) return rest;
-        await names.refresh();
-        return phraseNamesWith(names.phraseNames(entry.meetingId) ?? [], rest);
+        const service = this.deps.names?.();
+        if (!service?.on()) return { names: rest, people: null };
+        await service.refresh();
+        const people = service.phrasePeople(entry.meetingId) ?? [];
+        return { names: phraseNamesWith(service.namesOf(people) ?? [], rest), people };
+    }
+
+    /** The spelling help a split was planned with, or null when one of its people was removed or the setting is off now. */
+    private async splitPhrases(snapshot: SplitSnapshot): Promise<readonly string[] | null> {
+        const rest = phraseNames(this.plugin.settings);
+        if (!snapshot.phrasePeople) return rest;
+        const service = this.deps.names?.();
+        if (!service?.on()) return null;
+        await service.refresh();
+        const names = service.namesOf(snapshot.phrasePeople);
+        return names && phraseNamesWith(names, rest);
     }
 
     private async transcribeProvider(route: Route, bytes: Uint8Array, entry: JournalEntry, signal: AbortSignal): Promise<Result<TranscriptLine[]>> {
@@ -833,7 +846,7 @@ export class ProcessingRuntime {
                 const sel = await resolveDiarizationFor(plugin);
                 if (sel.kind !== 'available') return err('plaud-process-transcribe-failed');
                 const provider = createDiarizationProviderFor(plugin, sel.providerName);
-                const spelling = await this.phraseNamesFor(entry);
+                const { names: spelling } = await this.phraseNamesFor(entry);
                 const res = await provider.transcribeWithDiarization(plugin.app, bytesOf(bytes), { signal, filename: name, phraseNames: spelling });
                 if (res.ok) return ok(res.value.labelled.segments.map((s) => ({ at: s.startMs / 1000, ...(s.speaker ? { speaker: s.speaker } : {}), text: s.text })));
                 // The stored guidance is generic; the real reason goes to the log so a failure can be diagnosed.

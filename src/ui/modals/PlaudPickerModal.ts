@@ -21,7 +21,7 @@ import { PlaudAutoProcessConsentModal } from './PlaudAutoProcessConsentModal';
 
 const PAGE = 100;
 
-type Outcome = { kind: 'imported' | 'linked'; path: string; notice?: string } | { kind: 'error'; code: string } | { kind: 'note'; text: string };
+type Outcome = { kind: 'imported' | 'linked'; path: string; notice?: string; say?: string } | { kind: 'error'; code: string } | { kind: 'note'; text: string };
 
 interface Row {
     rec: PlaudRecording;
@@ -93,8 +93,8 @@ export class PlaudPickerModal extends Modal {
         if (!listed.ok) { this.view = { status: 'error', code: listed.error }; this.render(); return; }
         const kept = new Map(this.rows.filter((r) => r.outcome !== null).map((r) => [r.rec.id, r]));
         // Rows already dealt with in this window keep their result until the window closes; the rest come from the list.
-        const previous = new Map(this.rows.map((r) => [r.rec.id, r.kind]));
-        this.rows = [...kept.values(), ...listed.value.rows.filter((r) => !kept.has(r.id)).map((rec): Row => ({ rec, ticked: false, busy: null, outcome: null, kind: previous.get(rec.id) ?? { kind: guessRecordingKind(rec.duration), source: 'guessed' } }))];
+        const previous = new Map(this.rows.map((r) => [r.rec.id, r]));
+        this.rows = [...kept.values(), ...listed.value.rows.filter((r) => !kept.has(r.id)).map((rec): Row => ({ rec, ticked: false, busy: null, outcome: null, kind: previous.get(rec.id)?.kind ?? { kind: guessRecordingKind(rec.duration), source: 'guessed' }, present: previous.get(rec.id)?.present }))];
         this.runtime.recordNew(listed.value.rows.length);
         this.view = { status: 'ready', list: listed.value };
         this.render();
@@ -199,6 +199,7 @@ export class PlaudPickerModal extends Modal {
             done.createSpan({ text: `${o.kind === 'imported' ? t.rowImported : t.rowLinked} · ` });
             const link = done.createEl('a', { text: t.openNote, attr: { href: '#', 'data-plaud-id': id, 'data-control': 'open' } });
             this.cleanups.push(listen(link, 'click', (e) => { e.preventDefault(); void this.app.workspace.openLinkText(o.path, '', false); }));
+            if (o.kind === 'imported' && o.say) text.createDiv({ cls: 'setting-item-description', text: o.say });
             if (o.notice) text.createDiv({ cls: 'ai-organiser-plaud-warning', text: formatGuidance(describeError(this.plugin.t, o.notice)) });
         }
         if (o === null || o.kind === 'error' || o.kind === 'note') {
@@ -231,7 +232,12 @@ export class PlaudPickerModal extends Modal {
         const present = row.present ?? [];
         if (present.length > 0) text.createDiv({ cls: 'setting-item-description', text: `${t.whoWasThere} ${present.map((c) => c.name).join(', ')}` });
         const b = this.button(head.createDiv({ cls: 'ai-organiser-plaud-row-actions' }), t.whoWasThere, () => {
-            new MeetingPresentModal(this.app, this.plugin, this.runtime.names, row.rec.title, present, (chosen) => { row.present = chosen; this.render(); }).open();
+            new MeetingPresentModal(this.app, this.plugin, this.runtime.names, row.rec.title, present, (chosen) => {
+                row.present = chosen;
+                this.render();
+                // The button that had the focus before the small window was drawn again.
+                if (!this.closed) this.restoreFocus({ id: row.rec.id, control: 'present', order: this.rowOrder() });
+            }).open();
         }, 'present', false, row.rec.id, `${t.whoWasThere} ${row.rec.title}`);
         b.setDisabled(this.busy);
     }
@@ -444,7 +450,7 @@ export class PlaudPickerModal extends Modal {
         for (const r of todo) {
             const o = byId.get(r.rec.id);
             if (!o) continue;
-            if (o.status === 'imported' && o.path) { r.outcome = { kind: 'imported', path: o.path, ...(o.notice ? { notice: o.notice } : {}) }; r.ticked = false; done++; }
+            if (o.status === 'imported' && o.path) { r.outcome = { kind: 'imported', path: o.path, ...(o.notice ? { notice: o.notice } : {}), ...(o.presentUnused ? { say: this.plugin.t.meetingNames.presentUnused } : {}) }; r.ticked = false; done++; }
             else if (o.status === 'already-handled') { r.outcome = { kind: 'note', text: t.rowImported }; r.ticked = false; }
             else if (o.status === 'failed') r.outcome = { kind: 'error', code: o.code ?? 'plaud-import-failed' };
             else r.outcome = { kind: 'note', text: o.code ? formatGuidance(describeError(this.plugin.t, o.code)) : t.notAttempted };

@@ -4829,6 +4829,7 @@ export interface Translations {
         actionsMove: string;
         actionsKept: string;
         whoWasThereSays: string;
+        presentUnused: string;
         presentDone: string;
         otherComputerWrites: string;
         doneCount: string;

@@ -335,12 +335,14 @@ describe('who was there, said before the import', () => {
         expect((await open(r)).current?.present.map((p) => p.name)).toEqual(['Anna Berg']);
     });
 
+    const spelling = (r: PlaudRuntime, id: ReturnType<typeof idOf>): string[] | null => r.names.namesOf(r.names.phrasePeople(id)!);
+
     it('is kept by the import, and a list that cannot be saved does not stop it', async () => {
         const c = importer();
         const r = await go(c);
         const claim = { plaudId: 'rec9', kind: 'meeting' as const, kindSource: 'chosen' as const, notePath: '0 Inbox/N.md', audioPath: 'a.mp3', audioSha256: 'a'.repeat(64), planned: { present: [{ name: 'Anna Berg' }], recorded: '2026-12-02' } };
         const one = await r.processing.hooks()!.onImporting(claim);
-        expect(one.ok && r.names.phraseNames(one.value.meetingId)).toEqual(['Anna Berg', 'Anna Berg']);
+        expect(one.ok && spelling(r, one.value.meetingId)).toEqual(['Anna Berg']);
         c.failWrites.when = (p) => p.includes('aio-people');
         expect((await r.processing.hooks()!.onImporting({ ...claim, plaudId: 'rec10' })).ok).toBe(true);
     });
@@ -352,18 +354,24 @@ describe('who was there, said before the import', () => {
         await r.names.plan(idOf(1), [{ name: 'Mia Ström' }], '2026-12-02');
         const long = (r.processing as unknown as { transcribePorts(): TranscribePorts }).transcribePorts().long!;
         const made = await long.makeSnapshot(entry);
-        expect(made.phraseNames).toEqual(['Mia Ström']);
+        expect(r.names.namesOf(made.phrasePeople!)).toEqual(['Mia Ström']);
+        // The journal is in the settings file: no name of a kept person goes there.
+        expect(JSON.stringify(made)).not.toContain('Mia');
         const split = newSplitRecord('op', 'x', 14400, planSplit(14400, diarizedLimit('default')), made);
         const back = decodeJournal(JSON.parse(JSON.stringify({ v: 1, entries: { rec1: { ...entry, split } } })));
         expect(back.status === 'ok' && back.journal.entries.rec1.split?.snapshot).toEqual(made);
+        const bad = { ...made, phrasePeople: ['a name'] };
+        expect(decodeJournal({ v: 1, entries: { rec1: { ...entry, split: { ...split, snapshot: bad } } } }).status).not.toBe('ok');
         // Someone new does not change a recording that is under way.
         await r.names.plan(idOf(2), [{ name: 'Bo Lund' }], '2026-12-02');
         expect(await long.snapshotAllowed(made)).toEqual({ ok: true, value: undefined });
         await r.names.removePerson(r.names.people(null).find((p) => p.name === 'Mia Ström')!.id);
         expect(await long.snapshotAllowed(made)).toEqual({ ok: false, error: 'plaud-process-split-settings-changed' });
         c.settings.meetingNamesFirst = false;
+        // Turned off since: names of kept people are not sent any more.
+        expect(await long.snapshotAllowed(made)).toEqual({ ok: false, error: 'plaud-process-split-settings-changed' });
         const off = await long.makeSnapshot(entry);
-        expect('phraseNames' in off).toBe(false);
+        expect('phrasePeople' in off).toBe(false);
     });
 
     it('spelling help: those who are there, then the kept people by name, then the older list, once each; off it is the older list', async () => {
@@ -372,13 +380,11 @@ describe('who was there, said before the import', () => {
         const r = await go(c);
         await r.names.plan(idOf(1), [{ name: 'Mia Ström' }, { name: 'Carl Dahl' }], '2026-12-02');
         await r.names.removePerson(r.names.people(null).find((p) => p.name === 'Carl Dahl')!.id);
-        const list = phraseNamesWith(r.names.phraseNames(idOf(1))!, phraseNames(c.settings));
+        const list = phraseNamesWith(spelling(r, idOf(1))!, phraseNames(c.settings));
         expect(list).toEqual(['Mia Ström', 'Zoe Ek', 'Anna Berg']);
-        expect(phraseNamesWith(r.names.phraseNames(idOf(2))!, phraseNames(c.settings))).toEqual(['Mia Ström', 'Zoe Ek', 'Anna Berg']);
-        expect(await r.names.anyRemoved(['Mia Ström'])).toBe(false);
-        expect(await r.names.anyRemoved(['Carl Dahl'])).toBe(true);
+        expect(phraseNamesWith(spelling(r, idOf(2))!, phraseNames(c.settings))).toEqual(['Mia Ström', 'Zoe Ek', 'Anna Berg']);
         c.settings.meetingNamesFirst = false;
-        expect(r.names.phraseNames(idOf(1))).toBeNull();
+        expect(r.names.phrasePeople(idOf(1))).toBeNull();
         expect(phraseNamesWith([], Array.from({ length: 400 }, (_, i) => `Name ${i}`))).toHaveLength(250);
     });
 });

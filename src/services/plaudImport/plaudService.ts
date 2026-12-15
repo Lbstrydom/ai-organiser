@@ -104,6 +104,8 @@ export interface ImportOutcome {
     warning?: string;
     /** Audio mode: a size guidance code (the audio is stored; the capture inbox may not transcribe it) */
     notice?: string;
+    /** Plaud had a transcript, so nobody is asked who spoke and the people named before the import have no place */
+    presentUnused?: true;
 }
 export interface LinkOutcome { path: string; sidecar: string; warning?: string; notice?: string }
 export interface HiddenRow { id: string; entry: LedgerEntry }
@@ -283,6 +285,7 @@ export class PlaudService {
                 }
                 const mode = this.env.importAs();
                 let outcome = mode === 'audio' ? await this.importOneAudio(rec, signal, opts.kinds?.[rec.id], opts.present?.[rec.id]) : await this.importOne(rec, signal);
+                if (mode === 'auto' && outcome.status === 'imported' && (opts.present?.[rec.id]?.length ?? 0) > 0) outcome = { ...outcome, presentUnused: true };
                 // Auto: the audio is fetched only when Plaud itself says the recording has no transcript (no plan, or not yet transcribed).
                 // Any other failure stays a failure: an ambiguous error must not send a recording's audio anywhere.
                 if (mode === 'auto' && outcome.status === 'failed' && outcome.code === 'plaud-transcript-empty') outcome = await this.importOneAudio(rec, signal, opts.kinds?.[rec.id], opts.present?.[rec.id]);

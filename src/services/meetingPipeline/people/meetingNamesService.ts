@@ -15,7 +15,7 @@ import { sha256Hex } from '../../attachmentDuplicateService';
 import { suggestSpeakerNames } from '../../speakerNames/speakerNameSuggester';
 import { parseMeetingActions, type ParsedActions } from '../meetingActions';
 import { drawActionIds, writtenActions, type MeetingContent } from '../meetingNoteFormat';
-import { isWaitingForNames, type JournalEntry } from '../processingJournal';
+import { isWaitingForNames, MAX_PHRASE_PEOPLE, type JournalEntry } from '../processingJournal';
 import { ANSWER_CHANGED, type NamesDecision } from '../processingQueue';
 import { cleanSpeakerName, isGenericSpeaker, labelledTranscript } from '../speakerLabels';
 import { correctLines, parseCorrections } from '../transcriptCorrections';
@@ -628,14 +628,6 @@ export class MeetingNamesService {
         if (done.ok) await this.cleanHints();
         return done;
     }
-    /** Someone among these names was removed. */
-    async anyRemoved(names: readonly string[]): Promise<boolean> {
-        const { removedNames, people } = this.store.get();
-        if (removedNames.size === 0) return false;
-        const kept = new Set([...people.values()].map((p) => sameNameKey(p.name)));
-        for (const n of names) if (!kept.has(sameNameKey(n)) && removedNames.has(await sha(sameNameKey(n)))) return true;
-        return false;
-    }
     /** The person said that files which are gone will not come back. */
     async ignoreMissing(): Promise<void> { await this.store.ignoreMissing(); await this.sync(); }
 
@@ -779,14 +771,23 @@ export class MeetingNamesService {
     }
 
     /**
-     * Names that help the transcription to spell: who is there when that is known, then the people met most. Those are sorted by name, so a
-     * request does not show whom the person meets most. Null while the setting is off.
+     * Whose names help the transcription to spell: who is there when that is known, then the people met most. Those are sorted by name, so a
+     * request does not show whom the person meets most. Null while the setting is off. `namesOf` gives the names.
      */
-    phraseNames(meetingId: MeetingId): string[] | null {
+    phrasePeople(meetingId: MeetingId): PersonId[] | null {
         if (!this.on()) return null;
         const c = this.store.get();
-        const there = [...new Set((c.live.get(meetingId) ?? []).flatMap((a) => presentNow(c, a)))].map((id) => c.people.get(id)!.name);
-        return [...there, ...this.people(null).slice(0, PHRASE_PEOPLE).map((p) => p.name).sort((a, b) => a.localeCompare(b))];
+        const there = [...new Set((c.live.get(meetingId) ?? []).flatMap((a) => presentNow(c, a)))].slice(0, MAX_PHRASE_PEOPLE - PHRASE_PEOPLE);
+        const rest = this.people(null).filter((p) => !there.includes(p.id)).slice(0, PHRASE_PEOPLE).sort((a, b) => a.name.localeCompare(b.name));
+        return [...there, ...rest.map((p) => p.id)];
+    }
+
+    /** The names of these people as they are now; null when one was removed, or while the setting is off. */
+    namesOf(ids: readonly PersonId[]): string[] | null {
+        if (!this.on()) return null;
+        const c = this.store.get();
+        const names = ids.map((id) => c.people.get(c.finalId(id) ?? '')?.name);
+        return names.every((n) => n !== undefined) ? names : null;
     }
 
     private dayOf(c: CombinedPeople, id: MeetingId, noted: string | undefined, entry: JournalEntry | undefined): string {

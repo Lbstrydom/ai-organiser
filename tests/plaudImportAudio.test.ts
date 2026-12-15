@@ -398,6 +398,12 @@ describe('import as auto: Plaud transcript, audio only when it has none', () => 
         expect(rig.store.ledger.entries[REC_B.id]?.audio).toBeUndefined();
     });
 
+    it('says so when the people named before the import have no place, and only then', async () => {
+        rig.cli.failTranscript.set(REC_A.id, 'plaud-transcript-empty');
+        const r = await svc.importMany([REC_A, REC_B], { present: { [REC_A.id]: [{ name: 'Anna Berg' }], [REC_B.id]: [{ name: 'Anna Berg' }] } });
+        expect(r.ok && r.value.items.map((i) => i.presentUnused)).toEqual([undefined, true]);
+    });
+
     it('any other transcript failure stays a failure and sends no audio anywhere', async () => {
         rig.cli.failTranscript.set(REC_A.id, 'plaud-cli-failed');
         const r = await svc.importMany([REC_A]);
