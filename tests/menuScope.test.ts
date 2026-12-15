@@ -47,6 +47,14 @@ function setup() {
     return { seen, commands };
 }
 
+/** Work a command left running: the modules it imports on demand, then what it does with them. */
+async function settled(): Promise<void> {
+    for (let round = 0; round < 3; round++) {
+        await vi.dynamicImportSettled();
+        for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 1));
+    }
+}
+
 async function run(id: string): Promise<{ reads: string[]; stopped: string | null }> {
     const { seen, commands } = setup();
     const command = commands.get(id);
@@ -54,7 +62,7 @@ async function run(id: string): Promise<{ reads: string[]; stopped: string | nul
     let stopped: string | null = null;
     seen.length = 0; // what registration itself asked for is not the command's doing
     try { await (command.callback ? command.callback() : command.checkCallback!(false)); } catch (e) { stopped = String(e); }
-    for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 1));
+    await settled();
     return { reads: [...new Set(seen)], stopped };
 }
 const reads = async (id: string): Promise<string[]> => (await run(id)).reads;
@@ -68,6 +76,12 @@ describe('global actions never read the open note', () => {
     it('the harness notices a command that does (positive control)', async () => {
         for (const id of ['chat-with-ai', 'research-web', 'create-ai-context-pack']) expect(await reads(id), id).not.toEqual([]);
     }, 60000);
+    it('it also waits for work a command does not return (positive control)', async () => {
+        let late = false;
+        void import('../src/ui/modals/CommandPickerModal').then(() => new Promise((r) => setTimeout(r, 2))).then(() => { late = true; });
+        await settled();
+        expect(late).toBe(true);
+    });
     it('there are such actions, and the exceptions are among them', () => {
         expect(globals.length).toBeGreaterThan(15);
         for (const id of Object.keys(MAY_LOOK)) expect(globals).toContain(id);
