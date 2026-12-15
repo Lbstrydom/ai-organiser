@@ -3,7 +3,7 @@
  * explains where it runs.
  */
 import { MeetingActionsReviewModal } from '../ui/modals/MeetingActionsReviewModal';
-import { MarkdownView, Notice, Platform, type TFile } from 'obsidian';
+import { Notice, Platform, type TFile } from 'obsidian';
 import { addMenuProvider } from '../ui/pluginMenu';
 import { buildTeamCopy } from '../services/meetingPipeline/teamCopy';
 import { isMeetingNote } from '../services/meetingPipeline/meetingClaim';
@@ -16,6 +16,7 @@ import { PlaudPickerModal } from '../ui/modals/PlaudPickerModal';
 import { MeetingTranscriptChooserModal } from '../ui/modals/MeetingTranscriptChooserModal';
 import { TRANSCRIPT_EXTENSIONS } from '../services/meetingPipeline/meetingTranscriptParse';
 import { plural } from '../utils/plural';
+import { currentNoteText, exportMeetingToWord } from './meetingWordExport';
 
 /** Open the picker. Shared by the command and the settings button. */
 export function importPlaudMeetings(plugin: AIOrganiserPlugin): Promise<void> {
@@ -55,8 +56,7 @@ export async function copyMeetingActions(plugin: AIOrganiserPlugin, file?: TFile
     const t = plugin.t.meetingPipeline;
     const target = file ?? plugin.app.workspace.getActiveFile();
     if (!target) { new Notice(t.copyNotMeeting, 6000); return; }
-    const view = plugin.app.workspace.getActiveViewOfType(MarkdownView);
-    const text = view?.file?.path === target.path ? view.editor.getValue() : await plugin.app.vault.cachedRead(target);
+    const text = await currentNoteText(plugin, target);
     const identity = isMeetingNote(text);
     if (!identity) { new Notice(t.copyNotMeeting, 6000); return; }
     const names = plugin.settings.meetingMyNames.filter((n) => n.trim() !== '');
@@ -98,13 +98,26 @@ export function registerPlaudImportCommands(plugin: AIOrganiserPlugin): void {
             return true;
         },
     });
-    // Right-click on a meeting note: the same copy, from the AI Organiser section.
+    plugin.addCommand({
+        id: 'export-meeting-docx',
+        name: actionName(plugin.t, 'export-meeting-docx'),
+        icon: 'file-output',
+        checkCallback: (checking) => {
+            if (!plugin.app.workspace.getActiveFile()) return false;
+            if (!checking) void exportMeetingToWord(plugin);
+            return true;
+        },
+    });
+    // Right-click on a meeting note: the same copy and export, from the AI Organiser section.
     addMenuProvider(plugin, (target) => {
         if (target.kind !== 'file' || target.file.extension !== 'md') return [];
         const fm = plugin.app.metadataCache.getFileCache(target.file)?.frontmatter as Record<string, unknown> | undefined;
         if (!fm || (fm['aio-note-type'] !== 'meeting' && fm['aio-note-type'] !== 'voice')) return [];
         const file = target.file;
-        return [{ id: 'copy-meeting-actions', title: actionName(plugin.t, 'copy-meeting-actions'), icon: 'clipboard-copy', priority: 'cursor' as const, run: () => copyMeetingActions(plugin, file) }];
+        return [
+            { id: 'copy-meeting-actions', title: actionName(plugin.t, 'copy-meeting-actions'), icon: 'clipboard-copy', priority: 'cursor' as const, run: () => copyMeetingActions(plugin, file) },
+            { id: 'export-meeting-docx', title: actionName(plugin.t, 'export-meeting-docx'), icon: 'file-output', priority: 'cursor' as const, run: () => exportMeetingToWord(plugin, file) },
+        ];
     });
     plugin.addCommand({
         id: 'review-meeting-actions',

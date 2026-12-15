@@ -88,7 +88,7 @@ const MANIFEST: Record<string, Entry> = {
 	'src/ui/chat/PresentationModeHandler.ts': { count: 2, cls: 'guarded', reason: 'storyline notes: the folder create and the note create each assert writability first (the saved-note update goes through applyNoteEdit)' },
 	'src/ui/chat/presentation/presentationExporter.ts': { count: 2, cls: 'guarded', reason: 'deck HTML export: writability is asserted before the folder create and again for the final path' },
 	// ── Plugin output roots (validated disjoint from protected folders) ─────────────────────
-	'src/commands/minutesCommands.ts': { count: 1, cls: 'output-root', reason: 'Word export under the minutes output folder' },
+	'src/ui/utils/saveWordFile.ts': { count: 1, cls: 'guarded', reason: 'Word export (minutes and meetings): a new file only, after assertWritableActive; never replaces one' },
 	'src/services/audio/audioImportService.ts': { count: 3, cls: 'output-root', reason: 'audio import into the configured recordings folder' },
 	'src/services/audioNarration/audioNarrationService.ts': { count: 1, cls: 'output-root', reason: 'narration audio under the narration output folder' },
 	'src/services/canvas/canvasUtils.ts': { count: 2, cls: 'output-root', reason: 'new boards under the canvas output folder' },
@@ -144,7 +144,7 @@ const FS_MANIFEST: Record<string, { count: number; cls: FsClass; reason: string 
 	'src/services/audioCompressionService.ts': { count: 12, cls: 'outside-vault', reason: 'FFmpeg input and output files in the OS temp folder, removed after use' },
 	'src/services/audioSplitService.ts': { count: 8, cls: 'outside-vault', reason: 'long-recording split: probe, re-encode and part files in a private OS temp folder, removed after use' },
 	'src/commands/flashcardCommands.ts': { count: 2, cls: 'outside-vault', reason: 'flashcard CSV to the path the person chose in the save dialog, or the Downloads folder' },
-	'src/commands/minutesCommands.ts': { count: 1, cls: 'outside-vault', reason: 'Word export to the path the person chose in the save dialog' },
+	'src/ui/utils/saveWordFile.ts': { count: 1, cls: 'outside-vault', reason: 'Word export to the path the person chose in the save dialog; a choice inside the vault passes assertWritableActive first' },
 	'src/services/agentConnectors/connectorServerSource.ts': { count: 8, cls: 'not-executed', reason: 'the connector server source carried as text and written out by the export; the plugin never runs these calls (the server it becomes writes only new files in the save folder, in its one marked region)' },
 };
 
