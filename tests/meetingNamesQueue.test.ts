@@ -609,4 +609,59 @@ describe('found by the code audit', () => {
         expect(await receipts(c)).toEqual([]);
         expect(Object.keys(r.names.store.get().written.get(idOf(1))!.speakersOf)).not.toHaveLength(0);
     });
+
+    const move = (c: Computer, from: string, to: string): void => {
+        c.files.set(to, c.files.get(from)!);
+        c.files.delete(from);
+        c.tick(to);
+        c.fire('rename', to, from);
+    };
+
+    it('a note filed after its people file could not be saved: the next start finds it and notes it', async () => {
+        const c = importer();
+        await seedMeeting(c, 1);
+        let r = await go(c);
+        const v = await open(r, 1);
+        let answered = false;
+        c.failWrites.when = (p) => isPeople(p) && answered;
+        const unsub = r.names.store.subscribe(() => { if (r.names.store.get().live.size > 0) answered = true; });
+        await r.names.answer(idOf(1), 'named', named('Anna Berg'), v.basis);
+        await rest(r);
+        unsub();
+        expect(await receipts(c)).toHaveLength(1);
+        r.stop();
+        c.failWrites.when = null;
+        move(c, c.journal().rec1.notePath, '1 Projects/Budget/Filed.md');
+        r = await go(c);
+        expect(await receipts(c)).toEqual([]);
+        expect(Object.keys(r.names.store.get().written.get(idOf(1))!.speakersOf)).not.toHaveLength(0);
+    });
+
+    it('a note that is nowhere to be found keeps its receipt', async () => {
+        const c = importer();
+        await seedMeeting(c, 1);
+        let r = await go(c);
+        const v = await open(r, 1);
+        let answered = false;
+        c.failWrites.when = (p) => isPeople(p) && answered;
+        const unsub = r.names.store.subscribe(() => { if (r.names.store.get().live.size > 0) answered = true; });
+        await r.names.answer(idOf(1), 'named', named('Anna Berg'), v.basis);
+        await rest(r);
+        unsub();
+        r.stop();
+        c.failWrites.when = null;
+        c.files.delete(c.journal().rec1.notePath);
+        r = await go(c);
+        expect(await receipts(c)).toHaveLength(1);
+    });
+
+    it('a waiting note moved to a protected folder: nothing is sent for suggestions', async () => {
+        const c = importer({ meetingNameSpeakers: true, protectedFolders: ['Private'] });
+        await seedMeeting(c, 1, TWO_SPEAKERS, WAITING);
+        move(c, c.journal().rec1.notePath, 'Private/Moved.md');
+        const r = await go(c);
+        await r.names.whenAsked();
+        expect(await r.names.suggest(idOf(1))).toEqual({ ok: false, error: 'plaud-process-kept-out' });
+        expect(model.calls.suggestHints).toEqual([]);
+    });
 });

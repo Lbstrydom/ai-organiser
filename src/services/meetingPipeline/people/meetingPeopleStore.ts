@@ -293,11 +293,13 @@ export class MeetingPeopleStore {
             const text = await encodePeopleFile(next, this.p.sha256);
             if (text.length <= MAX_WRITE_CHARS) {
                 // Noted first, so a stop between the two leaves a file that is still recognised as this computer's.
-                local = { ...local, recent, wrote: [await this.p.sha256(canonical(now.file)), await this.p.sha256(canonical(next))] };
+                local = { ...local, wrote: [await this.p.sha256(canonical(now.file)), await this.p.sha256(canonical(next))] };
                 this.keepLocal(local);
                 const done = await this.p.replace(path, now.text!, text);
                 if (done.ok) {
                     this.own = next;
+                    // Read again in any case, also when the time and the size did not change
+                    this.loaded.set(path, { ...now, key: '' });
                     this.keepLocal({ ...local, recent: this.scrubbed(recent, patch), wrote: local.wrote.slice(1) });
                     return this.scrubOlder(patch, local.older);
                 }

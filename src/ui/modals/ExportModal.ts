@@ -24,7 +24,7 @@ export class ExportModal extends Modal {
         // transcripts + minutes that already live there (user workflow:
         // one folder per meeting). Falls back to the global export folder
         // when the note is at vault root or no notes are selected yet.
-        const sourceFolder = initialNotes[0]?.parent?.path;
+        const sourceFolder = this.notes[0]?.parent?.path;
         this.outputFolder = (sourceFolder && sourceFolder !== '/')
             ? sourceFolder
             : getExportOutputFullPath(plugin.settings);

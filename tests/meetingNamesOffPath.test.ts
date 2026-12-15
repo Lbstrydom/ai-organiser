@@ -1,6 +1,6 @@
 /**
- * "Ask who was there" is default off and byte-identical when off. The fixture was captured by this same file on the code before the feature
- * (origin/main 170dee6c, `CAPTURE_GOLDEN=1`): the queue, Regenerate, every model request, the saved hints, the journal and every file.
+ * "Ask who was there" is default off and byte-identical when off. The fixture comes from the code before the feature (170dee6c): this file and
+ * its helper copied there, without the names service, and run with `CAPTURE_GOLDEN=1`. It holds the queue, Regenerate, every model request, the saved hints, the journal and every file.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';

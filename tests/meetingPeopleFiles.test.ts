@@ -433,10 +433,8 @@ describe('found by the code audit', () => {
     }, 30_000);
 
     it('a folder that is moved or deleted is looked at too', () => {
-        const c = computer('anvil');
         const handlers: Record<string, (f: unknown, old?: string) => void> = {};
         const app = { vault: { on: (ev: string, fn: (f: unknown, old?: string) => void) => { handlers[ev] = fn; return {}; }, offref: () => undefined } };
-        void c;
         const seen = vi.fn();
         watchPeopleFiles(app as never, seen);
         const folder = new TFolder();
@@ -455,5 +453,18 @@ describe('found by the code audit', () => {
         expect(all.finalId('c0')).toBe('c1000');
         const ring = combinePeople([{ ...emptyPeopleFile('00000000000a'), people: { x: people.c1, y: people.c2, z: people.c3 }, merged: { z: { into: 'y', n: 1 }, y: { into: 'x', n: 2 }, x: { into: 'y', n: 3 } } }]);
         expect(['x', 'y', 'z'].map((p) => ring.finalId(p))).toEqual(['x', 'x', 'x']);
+    });
+
+    it('a change that was reported as not saved is not made later', async () => {
+        const c = computer('anvil');
+        const s = start(c);
+        await add(s, 'Anna');
+        c.failWrites.when = isPeopleFile;
+        expect((await s.update((x) => addPatch(x, 'b', 'Bo'))).ok).toBe(false);
+        c.failWrites.when = null;
+        // The own file is gone, so it is made again from what this computer knows
+        c.files.delete(ownPath(c));
+        await add(s, 'Cem');
+        expect(names(s)).toEqual(['Anna', 'Cem']);
     });
 });

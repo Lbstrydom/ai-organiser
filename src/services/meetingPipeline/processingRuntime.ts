@@ -253,7 +253,10 @@ export class ProcessingRuntime {
     /** The day a meeting was recorded (YYYY-MM-DD). */
     recordedOf(entry: JournalEntry): string {
         const day = (entry.source ?? entry.inbox)?.recorded ?? this.deps.plaudLedger().entries[entry.plaudId]?.recorded ?? /^\d{4}-\d{2}-\d{2}/.exec(baseName(entry.notePath))?.[0] ?? '';
-        return /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : entry.at.slice(0, 10);
+        if (/^\d{4}-\d{2}-\d{2}$/.test(day)) return day;
+        // The day here, not in Greenwich
+        const d = new Date(entry.at);
+        return Number.isNaN(d.getTime()) ? entry.at.slice(0, 10) : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     }
     whenIdle(): Promise<void> { return this.queue.whenIdle(); }
 

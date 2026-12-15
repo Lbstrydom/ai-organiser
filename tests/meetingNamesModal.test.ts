@@ -34,6 +34,8 @@ import { ok } from '../src/core/result';
 import type { PlaudRuntime } from '../src/services/plaudImport/plaudRuntime';
 import type { TranscriptLine } from '../src/services/meetingPipeline/transcriptFile';
 import { MeetingNamesModal } from '../src/ui/modals/MeetingNamesModal';
+import { plural } from '../src/utils/plural';
+import { en } from '../src/i18n/en';
 import { playSample } from '../src/ui/components/playSample';
 import { installObsidianDomShims } from './helpers/obsidianDom';
 import { TWO_SPEAKERS, computer, copy, launch, model, owner, resetModel, rest, seedMeeting, type Computer } from './helpers/meetingNamesWorld';
@@ -404,4 +406,9 @@ describe('a sample that cannot be played', () => {
             expect(escaped).not.toHaveBeenCalled();
         } finally { process.off('unhandledRejection', escaped); }
     });
+});
+
+it('counts are worded for one and for several', () => {
+    expect(plural(en.meetingNames.settingHeld, 1)).toBe('1 meeting still waits. Turning this off does not release it.');
+    expect(plural(en.meetingNames.settingHeld, 3)).toBe('3 meetings still wait. Turning this off does not release them.');
 });

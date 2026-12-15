@@ -92,21 +92,22 @@ export class MeetingNamesModal extends Modal {
         if (this.at >= this.queue.length) { this.render(); return; }
         this.body.empty();
         this.body.createEl('p', { text: this.t.opening });
-        const r = await this.load();
+        const r = await this.load(true);
         if (this.closed) return;
         if (r) this.begin(r);
         this.render();
         if (r) this.body.querySelector<HTMLElement>('[data-control="filter"]')?.focus();
     }
 
-    private async load(): Promise<NamesView | null> {
+    /** `first`: there is nothing to show yet, so a failure is what the window shows. Later, what is there stays. */
+    private async load(first = false): Promise<NamesView | null> {
         try {
             const r = await this.names.open(this.queue[this.at]);
-            if (!r.ok) { this.error = r.error; return null; }
+            if (!r.ok) { if (first) this.error = r.error; return null; }
             return r.value;
         } catch (e) {
             logger.warn('MeetingPipeline', 'A meeting could not be opened for naming', e);
-            this.error = 'unknown';
+            if (first) this.error = 'unknown';
             return null;
         }
     }

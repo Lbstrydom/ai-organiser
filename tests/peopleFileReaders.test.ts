@@ -15,6 +15,10 @@ import { CONNECTOR_SERVER_SOURCE } from '../src/services/agentConnectors/connect
 import { SimpleVectorStore } from '../src/services/vector/simpleVectorStore';
 import { VectorStoreService } from '../src/services/vector/vectorStoreService';
 import { createTFile } from './mocks/obsidian';
+import { PresentationSourceService } from '../src/services/chat/presentationSourceService';
+import { createVaultPort } from '../src/services/captureInbox/captureVaultPort';
+import { SelectionService } from '../src/services/notebooklm/selectionService';
+import { getScopedFiles } from '../src/ui/utils/vaultFileScope';
 
 const MD_FOLDERS = 'lists folders only';
 const AUDIO = 'lists audio, documents or other non-note files only';
@@ -77,7 +81,7 @@ const READERS: Record<string, Reader> = {
     'src/ui/settings/VaultUpkeepSettingsSection.ts': { count: 1, why: MD_FOLDERS },
     'src/ui/settings/components/FolderSuggest.ts': { count: 1, why: MD_FOLDERS },
     'src/ui/setup/FolderListEditor.ts': { count: 1, why: 'counts notes per folder; shows no file' },
-    'src/ui/utils/filePickers.ts': { count: 2, guarded: true, other: 'lists files of the other chosen types' },
+    'src/ui/utils/filePickers.ts': { count: 2, guarded: true },
     'src/ui/utils/vaultFileScope.ts': { count: 1, guarded: true },
     'src/ui/views/ProcessView.ts': { count: 1, why: 'picks notes by a heading in the metadata cache, and a people file has none' },
     'src/utils/folderContextUtils.ts': { count: 1, guarded: true },
@@ -212,6 +216,39 @@ describe('semantic search', () => {
         await s.renameNote('Note.md', OLD);
         expect(await store.getDocumentsByFile('Note.md')).toHaveLength(0);
         expect(await store.getDocumentsByFile(OLD)).toHaveLength(0);
+    });
+});
+
+describe('picked or linked by hand', () => {
+    const PEOPLE = createTFile(`Moved/${NAMES[0]}`);
+    const NOTE = createTFile('Note.md');
+    const read = vi.fn(async () => 'text');
+    const byPath = (p: string): unknown => [PEOPLE, NOTE].find((f) => f.path === p) ?? null;
+    const app = (active: unknown = PEOPLE): never => ({
+        workspace: { getActiveFile: () => active },
+        vault: { getAbstractFileByPath: byPath, read, getFiles: () => [PEOPLE, NOTE], getMarkdownFiles: () => [PEOPLE, NOTE] },
+        metadataCache: {
+            getFileCache: () => ({ links: [{ link: PEOPLE.path }, { link: NOTE.path }] }), getCache: () => ({ links: [{ link: PEOPLE.path }, { link: NOTE.path }] }), getFirstLinkpathDest: byPath,
+        },
+    }) as never;
+
+    it('is not a source for slides: not the open note, not a chosen one, and it is not read', async () => {
+        const slides = new PresentationSourceService(app(), {} as never);
+        expect(slides.detectActiveNote()).toBeNull();
+        expect(new PresentationSourceService(app(NOTE), {} as never).detectActiveNote()?.ref).toBe(NOTE.path);
+        const got = await slides.resolve([{ kind: 'note', ref: PEOPLE.path }] as never, {} as never);
+        expect(got.usable).toEqual([]);
+        expect(got.failures.map((f) => f.code)).toEqual(['note-not-found']);
+        expect(read).not.toHaveBeenCalled();
+    });
+
+    it('is not offered as a file of this note, and is no attachment of a capture', () => {
+        expect(getScopedFiles(app(), NOTE as never, 'active-note', () => true).files.map((f) => f.path)).toEqual([NOTE.path]);
+        expect(createVaultPort(app()).resolveAttachments(NOTE.path).resolved).toEqual([NOTE.path]);
+    });
+
+    it('is left out of a NotebookLM selection made by hand', async () => {
+        expect((await new SelectionService(app(), 'x').selectManual([PEOPLE.path, NOTE.path])).files.map((f) => f.path)).toEqual([NOTE.path]);
     });
 });
 

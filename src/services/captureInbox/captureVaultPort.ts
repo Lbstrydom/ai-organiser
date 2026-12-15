@@ -111,6 +111,7 @@ export function createVaultPort(app: App): CaptureVaultPort & ProcessorPort {
             for (const target of new Set(targets)) {
                 const dest = app.metadataCache.getFirstLinkpathDest(target, notePath);
                 if (dest) {
+                    if (!notPeopleFile(dest)) continue;
                     if (!resolved.includes(dest.path)) resolved.push(dest.path);
                 } else if (looksLikeMedia(target) && extensionOf(target) !== '') {
                     unresolvedMedia.push(target);

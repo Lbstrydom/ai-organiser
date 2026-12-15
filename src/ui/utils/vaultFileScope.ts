@@ -92,7 +92,7 @@ function collectFilesReferencedInNote(
         const file = app.metadataCache.getFirstLinkpathDest(cleanLink, sourceFile.path);
         if (!file) continue;
         if (seenPaths.has(file.path)) continue;
-        if (!roleFilter(file)) continue;
+        if (!notPeopleFile(file) || !roleFilter(file)) continue;
         seenPaths.add(file.path);
         resolved.push(file);
     }

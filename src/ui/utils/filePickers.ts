@@ -142,7 +142,7 @@ export function openVaultFilePicker(
             const md = vaultApp.vault.getMarkdownFiles().filter(notPeopleFile).filter(filter);
             const nonMd = vaultApp.vault
                 .getFiles()
-                .filter((f: TFile) => !f.path.endsWith('.md') && filter(f));
+                .filter((f: TFile) => !f.path.endsWith('.md') && notPeopleFile(f) && filter(f));
             const all = md.concat(nonMd);
             if (inNotePaths.size === 0) return all;
             // In-note files first, then everything else. User can still type

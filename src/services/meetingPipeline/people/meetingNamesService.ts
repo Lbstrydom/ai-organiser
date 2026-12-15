@@ -413,7 +413,8 @@ export class MeetingNamesService {
             if (c.written.get(r.meetingId)?.writeId === r.writeId && !isOpen(c.waiting.get(r.meetingId))) return null;
             const n = c.maxN + 1;
             return {
-                written: { [r.meetingId]: { n, writeId: r.writeId, answers: r.answers.slice(-LIMITS.ids), speakersOf: r.speakersOf } },
+                // A Regenerate that could not find out who said what does not wipe what is known.
+                written: { [r.meetingId]: { n, writeId: r.writeId, answers: r.answers.slice(-LIMITS.ids), speakersOf: Object.keys(r.speakersOf).length > 0 ? r.speakersOf : c.written.get(r.meetingId)?.speakersOf ?? {} } },
                 ...(c.waiting.has(r.meetingId) ? { waiting: { [r.meetingId]: { n, closed: true } } } : {}),
             };
         });
@@ -432,10 +433,11 @@ export class MeetingNamesService {
             const r = read.ok ? read.value : null;
             if (!r || this.writing.has(r.writeId)) continue;
             const entry = this.d.entries().find((e) => e.meetingId === r.meetingId);
-            const note = entry ? await this.d.readText(entry.notePath) : null;
-            // A note that cannot be read now proves nothing: the next look decides.
-            if (note && !note.ok) continue;
-            if (note?.value?.includes(` write=${r.writeId} -->`)) await this.publishWritten(r);
+            // The note may have been filed since. One that cannot be found or read now proves nothing: the next look decides.
+            const path = this.notePath(r.meetingId, entry ?? null);
+            const note = path === null ? null : await this.d.readText(path);
+            if (!note?.ok || note.value === null) continue;
+            if (note.value.includes(` write=${r.writeId} -->`)) await this.publishWritten(r);
             // A Regenerate that never reached the note; a first write is tried again with the same receipt.
             else if (!entry || entry.stage === 'written' || entry.stage === 'released' || isWaitingForNames(entry)) await this.dropReceipt(r.meetingId);
         }
@@ -831,7 +833,9 @@ export class MeetingNamesService {
             const lines = correctLines(raw, parseCorrections(this.plugin.settings.meetingTranscriptCorrections ?? []).rules);
             const transcriptPath = this.transcriptPath(meetingId);
             if (transcriptPath === null || !this.d.allowed(transcriptPath)) return err('plaud-process-kept-out');
-            if (!this.d.allowed(entry.notePath, lines.map((l) => l.text).join('\n'))) return err('plaud-process-kept-out');
+            // Where the note is now: it may have been filed while it waited.
+            const path = this.notePath(meetingId, entry);
+            if (path === null || !this.d.allowed(path, lines.map((l) => l.text).join('\n'))) return err('plaud-process-kept-out');
             const allowed = await this.d.egressAllowed();
             if (!allowed.ok) return err(allowed.error);
             await this.cleanHints();

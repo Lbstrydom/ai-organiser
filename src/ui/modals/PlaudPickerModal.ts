@@ -44,6 +44,8 @@ export class PlaudPickerModal extends Modal {
     private shown = PAGE;
     private busy = false;
     private cleanups: Array<() => void> = [];
+    /** Of the recordings under way, which are drawn again at every step */
+    private processingCleanups: Array<() => void> = [];
     private live: HTMLElement | null = null;
     private closed = false;
     private statusEl: HTMLElement | null = null;
@@ -72,7 +74,7 @@ export class PlaudPickerModal extends Modal {
     }
 
     private dispose(): void {
-        for (const c of this.cleanups) c();
+        for (const c of [...this.cleanups, ...this.processingCleanups.splice(0)]) c();
         this.cleanups = [];
     }
 
@@ -225,6 +227,7 @@ export class PlaudPickerModal extends Modal {
     /** Background stage changes update the processing rows in place, without redrawing the list the person is choosing from. */
     private redrawProcessing(): void {
         if (this.closed || !this.processingEl) return;
+        for (const c of this.processingCleanups.splice(0)) c();
         this.processingEl.empty();
         this.fillProcessing(this.processingEl);
     }
@@ -246,7 +249,7 @@ export class PlaudPickerModal extends Modal {
             const path = r.notePath;
             if (path === null) continue;
             const link = actions.createEl('a', { text: this.plugin.t.meetingPipeline.processingOpenNote, attr: { href: '#' } });
-            this.cleanups.push(listen(link, 'click', (ev) => { ev.preventDefault(); void this.app.workspace.openLinkText(path, '', false); }));
+            this.processingCleanups.push(listen(link, 'click', (ev) => { ev.preventDefault(); void this.app.workspace.openLinkText(path, '', false); }));
         }
     }
 
@@ -290,7 +293,7 @@ export class PlaudPickerModal extends Modal {
                 this.button(actions, mp.processingHandOff, () => { void proc.handToCaptureInbox(e.plaudId).then((r) => { if (!r.ok) new Notice(formatGuidance(describeError(this.plugin.t, r.error)), 8000); this.render(); }); }, 'hand-off', false, e.plaudId);
             }
             const link = actions.createEl('a', { text: mp.processingOpenNote, attr: { href: '#' } });
-            this.cleanups.push(listen(link, 'click', (ev) => { ev.preventDefault(); void this.app.workspace.openLinkText(e.notePath, '', false); }));
+            this.processingCleanups.push(listen(link, 'click', (ev) => { ev.preventDefault(); void this.app.workspace.openLinkText(e.notePath, '', false); }));
         }
     }
 

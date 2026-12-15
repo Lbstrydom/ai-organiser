@@ -30,6 +30,7 @@ import { VisionService } from '../services/visionService';
 import { ensurePrivacyConsent } from '../services/privacyNotice';
 import { getFlashcardProviderConfig } from '../services/apiKeyHelpers';
 import { CloudLLMService } from '../services/cloudService';
+import { notPeopleFile } from '../core/peopleFiles';
 
 /**
  * Register flashcard-related commands
@@ -81,7 +82,7 @@ async function handleCurrentNoteSource(
     result: FlashcardExportResult & { source: 'current-note' }
 ): Promise<void> {
     const activeFile = plugin.app.workspace.getActiveFile();
-    if (!activeFile) {
+    if (!activeFile || !notPeopleFile(activeFile)) {
         new Notice(plugin.t.messages.openNoteFirst || 'Please open a note first');
         return;
     }

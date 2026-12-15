@@ -155,7 +155,7 @@ export function registerPlaudImportCommands(plugin: AIOrganiserPlugin): void {
         const fm = plugin.app.metadataCache.getFileCache(target.file)?.frontmatter as Record<string, unknown> | undefined;
         if (fm?.['aio-note-type'] !== 'meeting' || plugin.plaudImport?.names.meetingOf(target.file.path) == null) return [];
         const file = target.file;
-        return [{ id: 'name-meeting-speakers', title: plugin.t.meetingNames.title, icon: 'users', priority: 'cursor' as const, run: () => nameMeetingSpeakers(plugin, file) }];
+        return [{ id: 'name-meeting-speakers', title: actionName(plugin.t, 'name-meeting-speakers'), icon: 'users', priority: 'cursor' as const, run: () => nameMeetingSpeakers(plugin, file) }];
     });
     plugin.addCommand({
         id: 'review-meeting-actions',
