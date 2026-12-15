@@ -66,6 +66,9 @@ export function inboxNoteText(origin: Pick<InboxOrigin, 'title' | 'recorded'>, m
 /** Stages in which an entry without a transcript may be given other content: nothing is running and nothing was paid for. */
 const REPLACEABLE = new Set(['queued', 'failed', 'kept-out']);
 
+/** The live entry is still the claim that was judged, and still one that may be given other content. */
+const stillIncomplete = (now: JournalEntry, before: JournalEntry): boolean => now.meetingId === before.meetingId && !now.transcriptPath && REPLACEABLE.has(now.stage);
+
 /** An earlier, incomplete version of this file: claimed at the same path, never transcribed. */
 const incompleteClaim = (journal: ProcessingJournal, path: string): JournalEntry | undefined =>
     Object.values(journal.entries).find((e) => isInboxKey(e.plaudId) && e.audioPath === path && !e.transcriptPath && REPLACEABLE.has(e.stage));
@@ -85,10 +88,12 @@ export async function claimInboxRecording(file: InboxFile, sha256: string, p: In
         const note = await p.readText(before.notePath);
         if (!note.ok) return err(note.error);
         if (note.value !== null && isMeetingNote(note.value)?.meetingId === before.meetingId) {
+            // Protected or kept out since it was made: it is not taken up again.
+            if (!p.notePathAllowed(before.notePath)) return err('meeting-inbox-kept-out');
             // From here to the save there is no await, and the queue marks an entry running the same way: one of the two comes first.
             const j = p.journal.get();
             const now = j.entries[before.plaudId];
-            if (!p.still() || !now || now.transcriptPath || !REPLACEABLE.has(now.stage) || p.isRunning(before.plaudId)) return err(INBOX_NOT_NOW);
+            if (!p.still() || !now || !stillIncomplete(now, before) || p.isRunning(before.plaudId)) return err(INBOX_NOT_NOW);
             if (knownContent(j, sha256)) return ok(null);
             const taken: JournalEntry = {
                 plaudId: key, meetingId: now.meetingId, kind: now.kind, kindSource: now.kindSource, notePath: now.notePath, audioPath: file.path, audioSha256: sha256,
@@ -116,7 +121,8 @@ export async function claimInboxRecording(file: InboxFile, sha256: string, p: In
     if (knownContent(j, sha256)) return ok(null);
     if (before) {
         // Its note is gone (or is someone else's now): the incomplete claim ends here, and the complete file gets a note of its own.
-        if (p.isRunning(before.plaudId) || j.entries[before.plaudId]?.transcriptPath) return err(INBOX_NOT_NOW);
+        const now = j.entries[before.plaudId];
+        if (p.isRunning(before.plaudId) || (now && !stillIncomplete(now, before))) return err(INBOX_NOT_NOW);
         delete j.entries[before.plaudId];
     }
     const claim: JournalEntry = {
@@ -126,7 +132,8 @@ export async function claimInboxRecording(file: InboxFile, sha256: string, p: In
     j.entries[key] = claim;
     const claimed = await p.journal.save(j);
     if (!claimed.ok) return err(claimed.error);
-    const created = await p.createNote(notePath, inboxNoteText(origin, claim.meetingId, file.path));
+    // Turned off while the claim was being saved: no write starts, and the claim is taken back below.
+    const created = p.still() ? await p.createNote(notePath, inboxNoteText(origin, claim.meetingId, file.path)) : err<void>(INBOX_NOT_NOW);
     if (!created.ok) {
         // No note, no meeting: the claim goes. If that cannot be saved, the next start drops it, as its note does not exist.
         const back = p.journal.get();

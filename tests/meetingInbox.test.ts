@@ -258,6 +258,36 @@ describe('meeting inbox: a file claimed before it had fully arrived', () => {
         expect(w.notes.size).toBe(2);
     });
 
+    it('is not taken up again once its note is in a protected or kept-out folder', async () => {
+        const { w, s, before } = await claimedHalf({ stage: 'kept-out' });
+        w.claimPorts.notePathAllowed = () => false;
+        await looks(w, s, 2);
+        expect(entries(w)).toEqual([before]);
+        expect(s.refusals()).toEqual([{ path: A, code: 'meeting-inbox-kept-out' }]);
+    });
+
+    it('its note was deleted, and the entry changed meanwhile: it is left as it is now', async () => {
+        const { w, s, before } = await claimedHalf({});
+        w.notes.clear();
+        const { ensureFolder } = w.claimPorts;
+        w.claimPorts.ensureFolder = (f) => { w.journal.current.entries[before.plaudId] = { ...before, stage: 'released' }; return ensureFolder(f); };
+        await looks(w, s, 2);
+        expect(entries(w)[0]).toMatchObject({ plaudId: before.plaudId, stage: 'released' });
+        expect(entries(w)).toHaveLength(1);
+    });
+
+    it('turned off while the claim is being saved: no note, and the claim is taken back', async () => {
+        const w = world();
+        let on = true;
+        const { journal } = w.claimPorts;
+        const r = await claimInboxRecording({ path: A, basename: 'r', extension: 'mp3', size: 3, mtime: T0 }, 'ef'.repeat(32), {
+            ...w.claimPorts, still: () => on, journal: { get: journal.get, save: (j) => { on = false; return journal.save(j); } },
+        });
+        expect(r.ok).toBe(false);
+        expect(w.notes.size).toBe(0);
+        expect(entries(w)).toEqual([]);
+    });
+
     it('its note was deleted: the claim is replaced and the complete file gets a note', async () => {
         const { w, s } = await claimedHalf({});
         w.notes.clear();

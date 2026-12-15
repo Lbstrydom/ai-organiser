@@ -95,7 +95,8 @@ const PASSING = /^(?:meeting-inbox-waiting|plaud-process-journal)/;
 export class MeetingInboxScanner {
     private seen: Record<string, FileObservation> = {};
     private readonly judged = new Map<string, Judged>();
-    private readonly announced = new Set<string>();
+    /** The last refusal told for each file still in the folder */
+    private readonly announced = new Map<string, string>();
     private key = '';
 
     constructor(private readonly p: InboxScanPorts) {}
@@ -118,6 +119,7 @@ export class MeetingInboxScanner {
         const files = p.listFiles(intake.folder);
         const present = new Set(files.map((f) => f.path));
         for (const path of this.judged.keys()) if (!present.has(path)) this.judged.delete(path);
+        for (const path of this.announced.keys()) if (!present.has(path)) this.announced.delete(path);
         const byPath = entriesByAudioPath(p.journal.get());
         const now = p.now();
         const seen: Record<string, FileObservation> = {};
@@ -149,8 +151,8 @@ export class MeetingInboxScanner {
             const code = early ?? await this.take(f, linked, still);
             if (code === INBOX_NOT_NOW) continue;
             this.judged.set(f.path, { size: f.size, mtime: f.mtime, ...(code ? { code, ...(FINAL.has(code) ? {} : { retryAt: p.now() + INBOX_RETRY_MS }) } : {}) });
-            const id = `${f.path}|${f.size}|${f.mtime}|${code ?? ''}`;
-            if (code && !PASSING.test(code) && !this.announced.has(id)) { this.announced.add(id); refused.push({ path: f.path, code }); }
+            const id = `${f.size}|${f.mtime}|${code ?? ''}`;
+            if (code && !PASSING.test(code) && this.announced.get(f.path) !== id) { this.announced.set(f.path, id); refused.push({ path: f.path, code }); }
         }
         if (refused.length > 0) p.onRefused(refused);
     }

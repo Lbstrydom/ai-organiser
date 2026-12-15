@@ -187,9 +187,13 @@ async function importOne(file: TranscriptFileInfo, p: TranscriptImportPorts): Pr
         plaudId: key, meetingId, kind: 'meeting', kindSource: 'chosen', notePath, audioPath: file.path, audioSha256: sha,
         stage: 'importing', attempts: 0, at: now.toISOString(), transcriptIntent: { path: transcriptPath, opId }, source,
     };
+    // Checked again: a second import of the same bytes may have started meanwhile. The check reads a note, so the record is taken after
+    // it and must still hold the entry that was judged. From there to the save there is no await: whatever the queue saved is kept.
+    const judged = p.journal.get().entries[key];
+    if (!(await replaceable(judged, p))) return err('meeting-transcript-already-imported');
     const j = p.journal.get();
-    // Checked again on the state the save builds on: a second import of the same bytes may have started meanwhile.
-    if (!(await replaceable(j.entries[key], p))) return err('meeting-transcript-already-imported');
+    const live = j.entries[key];
+    if (live?.meetingId !== judged?.meetingId || live?.stage !== judged?.stage) return err('meeting-transcript-already-imported');
     // Turned off (or, for the meeting inbox, its settings changed) while the file was read: nothing is claimed, and nothing was written yet.
     if (!p.enabled()) return err('meeting-transcript-off');
     j.entries[key] = claim;
@@ -197,7 +201,7 @@ async function importOne(file: TranscriptFileInfo, p: TranscriptImportPorts): Pr
     if (!claimed.ok) return err(claimed.error);
 
     // The transcript file, then the note that makes it a meeting.
-    const published = await p.createNote(transcriptPath, transcriptText);
+    const published = p.enabled() ? await p.createNote(transcriptPath, transcriptText) : err<void>('meeting-transcript-off');
     const madeNoteFolder = published.ok ? await p.ensureFolder(p.importFolder()) : published;
     const created = madeNoteFolder.ok ? await p.createNote(notePath, transcriptNoteText(source, meetingId)) : madeNoteFolder;
     if (!created.ok) {
