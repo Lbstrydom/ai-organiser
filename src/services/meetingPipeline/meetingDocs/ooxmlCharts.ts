@@ -2,10 +2,12 @@
  * A chart made in PowerPoint or Word keeps its title, labels and values as text in the file, so it is read exactly and nothing
  * is recognised or calculated. A percent format is shown as percent and binary rounding noise is removed.
  */
-import { child, cleanText, find, findOne, paragraphs } from './ooxml';
+import { child, children, cleanText, find, findOne, nameOf, paragraphs } from './ooxml';
 
 export const MAX_SERIES = 12;
 export const MAX_POINTS = 60;
+/** Chart types whose series are given in full. Any other (a bubble chart's sizes would be lost) is counted as not read. */
+const FULL_CHARTS = new Set(['areaChart', 'area3DChart', 'barChart', 'bar3DChart', 'doughnutChart', 'lineChart', 'line3DChart', 'ofPieChart', 'pieChart', 'pie3DChart', 'radarChart', 'scatterChart', 'stockChart', 'surfaceChart', 'surface3DChart']);
 
 interface Points { values: Map<number, string>; format: string; numeric: boolean }
 
@@ -29,11 +31,59 @@ const tidy = (n: number): string => String(Number(n.toPrecision(12)));
 function shown(raw: string, format: string): string {
     const n = Number(raw);
     if (raw.trim() === '' || !Number.isFinite(n)) return raw;
-    return activeFormat(format).includes('%') ? `${tidy(n * 100)}%` : tidy(n);
+    // One percent sign makes it a percentage. A format that cannot be read reliably changes nothing: the stored value is shown.
+    return sectionFor(format, n)?.split('%').length === 2 ? `${tidy(n * 100)}%` : tidy(n);
 }
 
-/** The first section of a number format without what it only prints: quoted text, escaped characters, padding, conditions. */
-const activeFormat = (format: string): string => format.replace(/"[^"]*"|\\.|[_*].|\[[^\]]*\]/g, '').split(';')[0];
+/** A number format without what it only prints: quoted text, escaped characters, padding. Conditions and colours stay. */
+const unprinted = (format: string): string => format.replace(/"[^"]*"|\\.|[_*]./g, '');
+
+/** The first section of a number format, without conditions and colours. */
+const activeFormat = (format: string): string => unprinted(format).replace(/\[[^\]]*\]/g, '').split(';')[0];
+
+const CONDITION = /\[(<=|>=|<>|<|>|=)\s*(-?\d+(?:\.\d+)?)\]/;
+const TESTS: Record<string, (n: number, x: number) => boolean> = {
+    '<': (n, x) => n < x, '<=': (n, x) => n <= x, '>': (n, x) => n > x, '>=': (n, x) => n >= x, '=': (n, x) => n === x, '<>': (n, x) => n !== x,
+};
+
+/** The section of a number format that applies to this value (positive; negative; zero, or conditions), or null when unclear. */
+function sectionFor(format: string, n: number): string | null {
+    // A fourth section is for text.
+    const sections = unprinted(format).split(';').slice(0, 3);
+    const conditions = sections.map((s) => CONDITION.exec(s));
+    const bare = (s: string | undefined): string | null => (s === undefined ? null : s.replace(/\[[^\]]*\]/g, ''));
+    if (conditions.every((c) => c === null)) {
+        if (sections.length === 1) return bare(sections[0]);
+        if (sections.length === 2) return bare(sections[n < 0 ? 1 : 0]);
+        return bare(sections[n > 0 ? 0 : n < 0 ? 1 : 2]);
+    }
+    // Conditions come first and what follows them is "otherwise"; any other arrangement is not guessed at.
+    const rest = conditions.indexOf(null);
+    if (rest === 0 || (rest > 0 && conditions.slice(rest).some((c) => c !== null))) return null;
+    const met = conditions.findIndex((c) => c !== null && TESTS[c[1]](n, Number(c[2])));
+    if (met >= 0) return bare(sections[met]);
+    return rest > 0 ? bare(sections[rest]) : null;
+}
+
+/**
+ * The format a chart's values are shown in. The stored one, unless it says nothing and the labels or the value axis carry their own.
+ * A chart stacked to 100 percent has a percent axis over plain amounts, so its axis is not used.
+ */
+function valueFormat(root: Element, group: Element | undefined, ser: Element, stored: string): string {
+    if (stored !== '' && stored !== 'General') return stored;
+    const own = (node: Element | undefined): string | null => {
+        const format = node && child(node, 'c:numFmt');
+        return format && format.getAttribute('sourceLinked') !== '1' ? format.getAttribute('formatCode') : null;
+    };
+    const labels = own(child(ser, 'c:dLbls')) ?? own(group && child(group, 'c:dLbls'));
+    if (labels !== null) return labels;
+    if (!group || child(group, 'c:grouping')?.getAttribute('val') === 'percentStacked') return stored;
+    const ids = new Set(children(group).filter((c) => nameOf(c) === 'c:axId').map((c) => c.getAttribute('val')));
+    const axes = find(root, 'c:valAx').filter((ax) => ids.has(child(ax, 'c:axId')?.getAttribute('val') ?? null));
+    // A scatter chart has two value axes; its values are on the upright one.
+    const axis = axes.length === 1 ? axes[0] : axes.find((ax) => ['l', 'r'].includes(child(ax, 'c:axPos')?.getAttribute('val') ?? ''));
+    return own(axis) ?? stored;
+}
 
 const isDateFormat = (format: string): boolean => /[dy]|mmm/i.test(activeFormat(format));
 
@@ -54,6 +104,9 @@ export function chartText(root: Element): string | null {
     const heading = title ? paragraphs(title, 'a:p').join(' ') || find(title, 'c:v').map((v) => cleanText(v.textContent ?? '')).join(' ') : '';
     const flag = findOne(root, 'c:date1904');
     const date1904 = flag ? flag.getAttribute('val') ?? '1' : null;
+    const plot = chart && child(chart, 'c:plotArea');
+    const groups = plot ? children(plot).filter((c) => nameOf(c).endsWith('Chart')) : [];
+    if (groups.some((g) => !FULL_CHARTS.has(nameOf(g).slice(2)))) return null;
     const series = find(root, 'c:ser');
     const lines: string[] = [];
     for (const [i, ser] of series.slice(0, MAX_SERIES).entries()) {
@@ -62,11 +115,13 @@ export function chartText(root: Element): string | null {
         const cat = points(child(ser, 'c:cat') ?? child(ser, 'c:xVal'));
         const val = points(child(ser, 'c:val') ?? child(ser, 'c:yVal'));
         if (val.values.size === 0) continue;
+        const group = groups.find((g) => children(g).includes(ser));
+        const format = valueFormat(root, group, ser, val.format);
         const order = [...val.values.keys()].sort((a, b) => a - b);
         const items = order.slice(0, MAX_POINTS).map((idx) => {
             const raw = cat.values.get(idx);
             const label = raw === undefined ? null : !cat.numeric ? raw : isDateFormat(cat.format) ? dateLabel(raw, date1904) : shown(raw, cat.format);
-            const value = shown(val.values.get(idx) ?? '', val.format);
+            const value = shown(val.values.get(idx) ?? '', format);
             return label === null ? value : `${label} ${value}`;
         });
         const more = order.length > MAX_POINTS ? ` (first ${MAX_POINTS} of ${order.length} points)` : '';

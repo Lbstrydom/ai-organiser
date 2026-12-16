@@ -126,6 +126,29 @@ describe('charts', () => {
         expect(textFrom(`<c:ser>${cache('cat', many, '', true)}${cache('val', many)}</c:ser>`)).toContain('(first 60 of 240 points)');
         expect(textFrom('<c:ser><c:val/></c:ser>')).toBeNull();
     });
+    const series = (values: string[], format: string, extra = ''): string => `<c:ser>${extra}${cache('val', values, format)}</c:ser>`;
+
+    it('takes the format section that applies to each value', () => {
+        expect(textFrom(series(['0.5', '-0.5', '0'], '0.0;(0.0%);"-"'))).toBe('Series 1: 0.5; -50%; 0.');
+        expect(textFrom(series(['0.5', '-0.5'], '0%;-0.0'))).toBe('Series 1: 50%; -0.5.');
+        expect(textFrom(series(['150', '0.5'], '[&gt;=1]0;0%'))).toBe('Series 1: 150; 50%.');
+        expect(textFrom(series(['0.5'], '[Red]0%;[Blue]0%'))).toBe('Series 1: 50%.');
+    });
+    it('shows the stored value when the format cannot be read reliably', () => {
+        expect(textFrom(series(['0.5'], '0;[&lt;1]0%'))).toBe('Series 1: 0.5.');
+        expect(textFrom(series(['0.5'], '0%%'))).toBe('Series 1: 0.5.');
+        expect(textFrom(series(['0.5'], '[&gt;1]0%'))).toBe('Series 1: 0.5.');
+    });
+    it('takes a percent format set only on the labels or the value axis, but not on a chart stacked to 100 percent', () => {
+        const labelled = series(['0.42'], 'General', '<c:dLbls><c:numFmt formatCode="0%" sourceLinked="0"/></c:dLbls>');
+        expect(textFrom(labelled)).toBe('Series 1: 42%.');
+        const axis = (grouping: string, value: string): string => `<c:plotArea><c:barChart><c:grouping val="${grouping}"/>${series([value], 'General')}<c:axId val="2"/></c:barChart><c:valAx><c:axId val="2"/><c:numFmt formatCode="0%" sourceLinked="0"/></c:valAx></c:plotArea>`;
+        expect(textFrom(axis('clustered', '0.42'))).toBe('Series 1: 42%.');
+        expect(textFrom(axis('percentStacked', '30'))).toBe('Series 1: 30.');
+    });
+    it('counts a bubble chart as not read, since its sizes cannot be given', () => {
+        expect(textFrom(`<c:plotArea><c:bubbleChart>${series(['1'], 'General')}</c:bubbleChart></c:plotArea>`)).toBeNull();
+    });
     it('reads a scatter chart', () => {
         expect(textFrom(`<c:ser>${cache('xVal', ['1', '2'])}${cache('yVal', ['10', '20'])}</c:ser>`)).toBe('Series 1: 1 10; 2 20.');
     });

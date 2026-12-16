@@ -17,8 +17,6 @@ import { listen } from '../utils/domUtils';
 import { openVaultFilePicker, tryNativeFilePicker } from '../utils/filePickers';
 
 export const SLOW_FILE_MS = 60_000;
-/** Off until the picture reading check of the plan (section 9) has been run with a live provider: a wrong number must not arrive by default. */
-export const READ_PICTURES_BY_DEFAULT = false;
 const EXTENSIONS = ['pptx', 'docx', 'pdf', 'gslides', 'gdoc', 'ppt', 'doc'];
 
 type Pick = { vaultPath: string } | { diskPath: string };
@@ -101,7 +99,7 @@ export class MeetingDocumentsModal extends Modal {
     private addPick(pick: Pick, name: string): void {
         const key = 'vaultPath' in pick ? pick.vaultPath : pick.diskPath;
         if (this.rows.some((r) => ('vaultPath' in r.pick ? r.pick.vaultPath : r.pick.diskPath) === key)) return;
-        const row: Row = { pick, name, options: { notes: false, hidden: false }, pictures: READ_PICTURES_BY_DEFAULT, replace: true };
+        const row: Row = { pick, name, options: { notes: false, hidden: false }, pictures: true, replace: true };
         this.rows.push(row);
         // One file at a time: a later choice waits its turn instead of stopping the one being read.
         if (this.reading) this.render(); else void this.readRow(row);

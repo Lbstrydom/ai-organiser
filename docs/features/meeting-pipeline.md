@@ -125,6 +125,10 @@ Invariants:
 - **Text read from a picture is labelled as such** and shown beside the picture before it can be added.
 - **The documents block is owned** (`aio-docs` markers with a checksum per part). A broken or hand-edited block is never
   overwritten. Regenerating the summary sets the block aside and puts it back; with the setting off the writer is byte-identical.
+- **Read pictures starts ticked**: the plan's picture test passed with azure-claude, claude-sonnet-5-5 (no wrong number, 2026-12-16).
+  It speaks for that model only; the guard for any other is the picture shown beside its text.
+- **Charts are given in full or counted as not read** (a bubble chart is not read). A number format's applying section decides
+  percent; one that cannot be read leaves the stored value.
 - **Off means absent**: no command, menu item, picker row or names-window row (`shownWhen` on the action;
   `tests/meetingDocOffSurfaces.test.ts`, `tests/meetingDocOffPath.test.ts`).
 - A Google link is only turned into a download address the person opens; the plugin fetches nothing from it.
