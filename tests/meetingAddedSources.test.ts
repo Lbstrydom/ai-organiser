@@ -1,6 +1,7 @@
 /** Reading an added transcript: which ways in there are, what each refuses before reading, and the limits. All words are invented. */
 import { describe, expect, it, vi } from 'vitest';
 import { Document, Packer, Paragraph } from 'docx';
+import JSZip from 'jszip';
 import { err, ok } from '../src/core/result';
 import { ADD_CANCELLED, WORD_LIMITS, checkWordFile, readSource, type SourcePorts } from '../src/services/meetingPipeline/addedSources';
 import { MAX_ADDED_CHARS, MAX_SOURCES, nothingAdded, sameWords, toStore, workOut, type CallSource } from '../src/services/meetingPipeline/addedEvidence';
@@ -66,6 +67,10 @@ describe('a Word file', () => {
         expect(await checkWordFile(bytes)).toEqual(ok(undefined));
         expect(await checkWordFile(bytes, undefined, { ...WORD_LIMITS, maxTotalBytes: 500 })).toEqual(err('meeting-transcript-too-large'));
         expect(await checkWordFile(bytes, undefined, { ...WORD_LIMITS, maxXmlBytes: 50 })).toEqual(err('meeting-transcript-too-large'));
+        // Every part with text has that limit, not only the main one.
+        const padded = await JSZip.loadAsync(bytes);
+        padded.file('word/styles.xml', ' '.repeat(300_000));
+        expect(await checkWordFile(await padded.generateAsync({ type: 'uint8array', compression: 'DEFLATE' }), undefined, { ...WORD_LIMITS, maxXmlBytes: 200_000 })).toEqual(err('meeting-transcript-too-large'));
         const wordText = vi.fn(async () => ok('x'));
         const bad = await readSource({ vaultPath: 'a.docx' }, ports({ wordText, fromVault: async () => file(enc('not a zip'), 'a.docx') }), go());
         expect(bad).toEqual(err('meeting-transcript-unreadable'));

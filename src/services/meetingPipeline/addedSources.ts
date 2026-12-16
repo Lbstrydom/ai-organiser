@@ -46,7 +46,7 @@ export async function checkWordFile(bytes: Uint8Array, signal?: AbortSignal, lim
     if (!zip.ok) return err(codeOf(zip.error, 'meeting-transcript-unreadable'));
     if (!zip.value.has(WORD_TEXT)) return err('meeting-transcript-unreadable');
     for (const name of zip.value.names()) {
-        const read = await zip.value.bytes(name, name === WORD_TEXT ? limits.maxXmlBytes : limits.maxTotalBytes);
+        const read = await zip.value.bytes(name, /\.(?:xml|rels)$/i.test(name) ? limits.maxXmlBytes : limits.maxTotalBytes);
         if (!read.ok) return err(codeOf(read.error, 'meeting-transcript-unreadable'));
     }
     return ok(undefined);
