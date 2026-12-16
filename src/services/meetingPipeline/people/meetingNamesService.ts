@@ -14,21 +14,25 @@ import { logger } from '../../../utils/logger';
 import { sha256Hex } from '../../attachmentDuplicateService';
 import { suggestSpeakerNames } from '../../speakerNames/speakerNameSuggester';
 import { transcriptText, type AddedTranscript } from '../addedTranscript';
+import { sendsHints, sendsWordList } from '../../azure/speechModel';
+import { nearlySame } from '../addedEvidence';
+import { namesText, planConfirm, restText, wholeFixes, type Applied, type ConfirmPlan } from '../confirmPlan';
 import type { AddedTranscriptStore } from '../addedTranscriptStore';
 import { parseMeetingActions, type ParsedActions } from '../meetingActions';
 import { drawActionIds, writtenActions, type MeetingContent } from '../meetingNoteFormat';
 import { isWaitingForNames, MAX_PHRASE_PEOPLE, type JournalEntry } from '../processingJournal';
 import { ANSWER_CHANGED, type NamesDecision } from '../processingQueue';
 import { cleanSpeakerName, isGenericSpeaker, labelledTranscript } from '../speakerLabels';
-import { correctLines, parseCorrections } from '../transcriptCorrections';
-import { distinctSpeakers, parseTranscriptFile, type TranscriptLine } from '../transcriptFile';
+import { correctLines, parseCorrections, rememberedLines } from '../transcriptCorrections';
+import type { SpellingFix } from '../transcriptDiff';
+import { distinctSpeakers, parseTranscriptFile, transcriptOrigin, type TranscriptMade, type TranscriptLine } from '../transcriptFile';
 import {
     answerPatch, answerState, keptPerson, matchSuggestion, meaning, mergePatch, missingAnswers, nameNow, orderPeople, presentNow, removePatch, renamePatch, sameNameKey,
     type CombinedPeople, type PeoplePatch, type Person,
 } from './meetingPeople';
-import { fileUnder, planActions, type ActionChoices, type ActionPlan, type FiledNames, type KnownActions, type RelabelRequest, type SpeakerNames } from './relabelActions';
+import { fileUnder, planActions, saidIn, type ActionChoices, type ActionPlan, type FiledNames, type KnownActions, type RelabelRequest, type SpeakerNames } from './relabelActions';
 import { createMeetingPeopleStore, watchPeopleFiles, type MeetingPeopleStore, type PeopleHealth } from './meetingPeopleStore';
-import { applyAnswer, needsNames, pickQuotes, speakersKey, speakersOfActions, speakersToName, type AppliedNames, type NamedLines, type Quote } from './namesForMeeting';
+import { applyAnswer, labelsWith, needsNames, pickQuotes, speakersKey, speakersOfActions, speakersToName, type AppliedNames, type NamedLines, type Quote } from './namesForMeeting';
 import { LIMITS, type Answer, type AnswerKind, type AnswerLabel, type MeetingId, type OpenWaiting, type PersonId, type PersonRecord, type WaitingRecord } from './peopleFile';
 
 export type NamesState =
@@ -63,6 +67,8 @@ export interface NamesView {
     folder: string | null;
     transcriptPath: string;
     audioPath: string | null;
+    /** Where the words of the transcript come from, when its file says so */
+    origin: 'plaud' | TranscriptMade | null;
     here: boolean;
     finished: boolean;
     canSuggest: boolean;
@@ -88,6 +94,10 @@ export interface NamesDeps {
     regenerate(notePath: string, request?: RelabelRequest): Promise<Result<Rewritten>>;
     /** Only the actions, with the answer that counts */
     moveActions(notePath: string, request: RelabelRequest): Promise<Result<void>>;
+    /** What the note of a meeting needs now, with what is stored */
+    plan(meetingId: MeetingId): Promise<Result<ConfirmPlan>>;
+    /** Correct words in a finished note, without a model */
+    correctNote(meetingId: MeetingId): Promise<Result<Corrected>>;
     /** The actions of a meeting that were decided on, or why that is not known here */
     decided(meetingId: MeetingId): Promise<Result<ReadonlySet<string>>>;
     /** What was added to meetings from the transcript of the call itself */
@@ -107,8 +117,11 @@ export interface NamesDeps {
     hostname?: () => string;
 }
 
+/** `decidedLeft`: actions that were decided on and keep a wrong word. `left`: why every action stays as it is. */
+export interface Corrected { words: number; decidedLeft: number; left?: string }
 /** `left`: why no action moved */
-export interface Rewritten { newActions: number; left?: string }
+/** `stayed`: actions that were not moved because whoever has them may be right */
+export interface Rewritten { newActions: number; left?: string; stayed?: number }
 
 interface Receipt { v: 1; meetingId: MeetingId; writeId: string; answers: string[]; actionIds: string[]; speakersOf: Record<string, string[]>; filed?: FiledNames }
 interface NoteInfo { path: string; folder: string; title: string; recorded: string; finished: boolean }
@@ -117,6 +130,7 @@ interface VaultIndex { notes: Map<MeetingId, NoteInfo>; transcripts: Map<Meeting
 const SKIP_GROUP = 25;
 const NOTICE_MS = 10_000;
 const MAX_FOLDERS = 6;
+const MAX_DOUBLES = 3;
 const KEPT_HINTS = 40;
 const ALL_HINTS = 100;
 /** Kept people sent as spelling help, beside those who were there */
@@ -390,9 +404,9 @@ export class MeetingNamesService {
     }
 
     /** What is known about whose action is whose in a finished note. */
-    knownActions(meetingId: MeetingId): { speakersOf: Record<string, string[]>; filed: FiledNames } {
+    knownActions(meetingId: MeetingId, lines: readonly TranscriptLine[] = []): { speakersOf: Record<string, string[]>; filed: FiledNames; said: NonNullable<KnownActions['said']> } {
         const w = this.store.get().written.get(meetingId);
-        return { speakersOf: w?.speakersOf ?? {}, filed: w?.filed ?? [] };
+        return { speakersOf: w?.speakersOf ?? {}, filed: w?.filed ?? [], said: saidIn(lines) };
     }
 
     /** Before only the actions move: whose they are, and the names they are filed under from now on. True whether or not the note changes. */
@@ -636,6 +650,51 @@ export class MeetingNamesService {
         return this.store.update((c) => renamePatch(c, id, clean));
     }
     async mergePeople(from: PersonId, into: PersonId): Promise<Result<void>> { return this.store.update((c) => mergePatch(c, from, into)); }
+    /** Kept people who were not at a meeting, and whose name is nearly that of somebody who was: perhaps one person, kept twice. */
+    doublesOf(meetingId: MeetingId): { from: Person; into: Person }[] {
+        const c = this.store.get();
+        const there = new Set((c.live.get(meetingId) ?? []).filter((a) => a.kind === 'named').flatMap((a) => presentNow(c, a)));
+        const was = [...there].flatMap((id) => c.people.get(id) ?? []);
+        return [...c.people.values()].filter((p) => !there.has(p.id)).flatMap((from) => { const into = was.find((p) => nearlySame(from.name, p.name)); return into ? [{ from, into }] : []; }).slice(0, MAX_DOUBLES);
+    }
+
+    /** One at a time, so that each sees what the one before kept */
+    private remembering: Promise<unknown> = Promise.resolve();
+    keptNames(): string[] { return [...this.store.get().people.values()].map((p) => p.name); }
+
+    /** What the spellings ticked for one meeting can add to the corrections list. `there`: names of who was at it. */
+    rememberable(fixes: readonly SpellingFix[], always: ReadonlySet<string>, there: readonly string[]): ReturnType<typeof rememberedLines> {
+        const { meetingMyNames, meetingTranscriptCorrections } = this.plugin.settings;
+        return rememberedLines(fixes, always, [...there, ...meetingMyNames, ...this.keptNames()], meetingTranscriptCorrections ?? []);
+    }
+    /** Keep them for the next meetings. The list in the settings is the only place that says what is remembered. */
+    remember(fixes: readonly SpellingFix[], always: ReadonlySet<string>, there: readonly string[]): Promise<Result<void>> {
+        const run = this.remembering.then(() => this.rememberNow(fixes, always, there)).catch((e: unknown): Result<void> => {
+            logger.warn('MeetingPipeline', 'The spellings could not be remembered', e);
+            return err('unknown');
+        });
+        this.remembering = run;
+        return run;
+    }
+    private async rememberNow(fixes: readonly SpellingFix[], always: ReadonlySet<string>, there: readonly string[]): Promise<Result<void>> {
+        const { lines } = this.rememberable(fixes, always, there);
+        if (lines.length === 0) return ok(undefined);
+        const s = this.plugin.settings;
+        const before = s.meetingTranscriptCorrections ?? [];
+        const mine = [...before, ...lines];
+        s.meetingTranscriptCorrections = mine;
+        try { await saveSettingsData(this.plugin, s); return ok(undefined); } catch (e) {
+            logger.warn('MeetingPipeline', 'The spellings could not be remembered', e);
+            // The list may have been edited in the settings meanwhile: that stays.
+            if (s.meetingTranscriptCorrections === mine) s.meetingTranscriptCorrections = before;
+            return err('unknown');
+        }
+    }
+    /** The transcription of the next recording gets the list of names and terms. */
+    wordsAreSent(): boolean {
+        const s = this.plugin.settings;
+        return !s.meetingUsePlaudTranscript && sendsWordList(s);
+    }
     async removePerson(id: PersonId): Promise<Result<void>> {
         const done = await this.store.update((c) => removePatch(c, id, sha));
         if (done.ok) await this.cleanHints();
@@ -680,8 +739,9 @@ export class MeetingNamesService {
         for (const n of index.notes.values()) if (n.folder !== importFolder && (newest.get(n.folder) ?? '') <= n.recorded) newest.set(n.folder, n.recorded);
         const text = await this.d.readText(path);
         const generic = speakersToName(lines);
+        const source = await this.d.readText(transcriptPath);
         const finished = note?.finished === true || entry?.stage === 'written';
-        const actions = finished && entry && text.ok && text.value !== null ? await this.actionsOf(meetingId, text.value) : null;
+        const actions = finished && entry && text.ok && text.value !== null ? await this.actionsOf(meetingId, text.value, lines) : null;
         return ok({
             meetingId, transcriptPath, speakers: generic.map((label) => this.speakerView(c, label, lines, isOpen(w) && w.speakersSha256 === speakersSha256 ? w : null)),
             title: note?.title ?? path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/i, ''),
@@ -693,17 +753,18 @@ export class MeetingNamesService {
             folders: [...newest].sort((a, b) => b[1].localeCompare(a[1]) || a[0].localeCompare(b[0])).map(([f]) => f),
             folder: note && newest.has(note.folder) ? note.folder : null,
             audioPath: this.audioOf(path, entry, text.ok ? text.value : null),
+            origin: source.ok && source.value !== null ? transcriptOrigin(source.value) : null,
             here: entry !== undefined, finished, actions,
             canSuggest: entry !== undefined && isWaitingForNames(entry) && generic.length > 0 && distinctSpeakers(lines).length > 1,
             readOnly: this.store.health().readOnly,
         });
     }
 
-    private async actionsOf(meetingId: MeetingId, text: string): Promise<NamesView['actions']> {
+    private async actionsOf(meetingId: MeetingId, text: string, lines: readonly TranscriptLine[]): Promise<NamesView['actions']> {
         const parsed = parseMeetingActions(text, this.plugin.settings.meetingMyNames, false);
         if (parsed.lines.length === 0) return null;
         const decided = await this.d.decided(meetingId);
-        return decided.ok ? { parsed, known: this.knownActions(meetingId), decided: decided.value } : { left: decided.error };
+        return decided.ok ? { parsed, known: this.knownActions(meetingId, lines), decided: decided.value } : { left: decided.error };
     }
 
     /** At most this many folders are shown at once. */
@@ -735,8 +796,9 @@ export class MeetingNamesService {
      * Store an answer. Resolves when it is safely stored, not when a summary is made. `basis` is what the person was looking at: other
      * speakers, or an answer they have not seen, is refused so the window can show it. `added`: what goes into the summary from the transcript
      * of the call itself; it is stored together with the answer or not at all. `summaryToo`: the note is out of date even with the same names.
+     * `plan`: what a finished note with an added transcript needs now.
      */
-    async answer(meetingId: MeetingId, kind: Exclude<AnswerKind, 'planned'>, value: AnswerValue, basis: Basis, added?: AddedChange): Promise<Result<{ next: NextStep; summaryToo?: true }>> {
+    async answer(meetingId: MeetingId, kind: Exclude<AnswerKind, 'planned'>, value: AnswerValue, basis: Basis, added?: AddedChange): Promise<Result<{ next: NextStep; summaryToo?: true; plan?: ConfirmPlan }>> {
         const entry = this.entryOf(meetingId);
         const transcriptPath = this.transcriptPath(meetingId, entry);
         let changed = false;
@@ -760,7 +822,34 @@ export class MeetingNamesService {
         // A summary that stopped on the old file goes on with the new one.
         if (changed && (entry?.stage === 'failed' || entry?.stage === 'kept-out') && !isWaitingForNames(entry)) { const r = await this.d.retry(entry.plaudId); if (!r.ok) logger.debug('MeetingPipeline', `A meeting could not be tried again (${r.error})`); }
         const next = this.nextOf(meetingId, finished, entry);
+        if (added?.next && finished && entry) {
+            const plan = await this.d.plan(meetingId);
+            if (plan.ok) return ok(plan.value.do === 'rewrite' ? { next: 'rewrite-offered', summaryToo: true, plan: plan.value } : { next: 'done', plan: plan.value });
+        }
         return ok(changed && finished && entry ? { next: 'rewrite-offered', summaryToo: true } : { next });
+    }
+
+    /** The note was made with another answer than the one that counts */
+    namesStale(meetingId: MeetingId): boolean { return this.list().some((r) => r.meetingId === meetingId && r.state === 'rewrite'); }
+
+    /** What Confirm would do to the note with what is chosen in the window now. Null: it has no finished note here, or nothing is added. */
+    async planOf(v: NamesView, value: AnswerValue, added: AddedChange, applied: Applied | undefined): Promise<ConfirmPlan | null> {
+        if (!v.here || !v.finished || (added.next === null && added.opened === null)) return null;
+        if (added.next === null) return { do: 'rewrite', reason: 'taken-away', gone: applied?.fixes ?? [] };
+        const lines = await this.readLines(v.meetingId);
+        if (lines === null) return null;
+        const c = this.store.get();
+        const fresh: Record<PersonId, PersonRecord> = {};
+        const name = (ref: PersonRef): string[] => { const who = this.personOf(c, fresh, ref); return who ? [who.name] : []; };
+        const given = value.labels.flatMap((l) => name(l.person).map((n) => ({ label: l.label, name: n })));
+        const present = [...given.map((l) => l.name), ...value.present.flatMap(name)];
+        return planConfirm(applied, { namesSha256: await sha(namesText(labelsWith(lines, given), present)), restSha256: await sha(restText(added.next)), fixes: wholeFixes(added.next) }, this.namesStale(v.meetingId));
+    }
+    /** Correct the words in the note; what is stored decides which. */
+    async correctNote(meetingId: MeetingId): Promise<Result<Corrected>> {
+        const done = await this.d.correctNote(meetingId);
+        this.changed();
+        return done;
     }
 
     private async storeAnswer(meetingId: MeetingId, kind: Exclude<AnswerKind, 'planned'>, value: AnswerValue, basis: Basis): Promise<Result<void>> {
@@ -823,8 +912,10 @@ export class MeetingNamesService {
      * Whose names help the transcription to spell: who is there when that is known, then the people met most. Those are sorted by name, so a
      * request does not show whom the person meets most. Null while the setting is off. `namesOf` gives the names.
      */
+    /** Whether the names of kept people go to the transcription, so that it spells them right */
+    helpsSpelling(): boolean { return this.on() || (sendsHints(this.plugin.settings) && this.store.hasFiles()); }
     phrasePeople(meetingId: MeetingId): PersonId[] | null {
-        if (!this.on()) return null;
+        if (!this.helpsSpelling()) return null;
         const c = this.store.get();
         const there = [...new Set((c.live.get(meetingId) ?? []).flatMap((a) => presentNow(c, a)))].slice(0, MAX_PHRASE_PEOPLE - PHRASE_PEOPLE);
         const rest = this.people(null).filter((p) => !there.includes(p.id)).slice(0, PHRASE_PEOPLE).sort((a, b) => a.name.localeCompare(b.name));
@@ -833,7 +924,7 @@ export class MeetingNamesService {
 
     /** The names of these people as they are now; null when one was removed, or while the setting is off. */
     namesOf(ids: readonly PersonId[]): string[] | null {
-        if (!this.on()) return null;
+        if (!this.helpsSpelling()) return null;
         const c = this.store.get();
         const names = ids.map((id) => c.people.get(c.finalId(id) ?? '')?.name);
         return names.every((n) => n !== undefined) ? names : null;

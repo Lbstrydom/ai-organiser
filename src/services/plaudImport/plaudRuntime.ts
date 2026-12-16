@@ -92,6 +92,8 @@ export class PlaudRuntime {
             regenerate: (path, request) => this.processing.regenerate(path, request),
             moveActions: (path, request) => this.processing.moveActions(path, request),
             decided: (id) => this.actions.decided(id),
+            plan: async (id) => { const r = await this.processing.planNote(id); return r.ok ? ok(r.value.plan) : err(r.error); },
+            correctNote: (id) => this.processing.correctNote(id),
             added: () => this.processing.added,
             retry: (id) => this.processing.retry(id),
             readText: (path) => this.processing.readText(path),

@@ -5,6 +5,7 @@
  * The reader is strict: a file it does not fully understand is not used at all, because half of it would give a summary nobody asked for.
  * It belongs to one transcript, by a hash of all its lines; for another one the person confirms again. Pure.
  */
+import type { Applied } from './confirmPlan';
 import { correctText, type CorrectionRule } from './transcriptCorrections';
 import type { LineRef, SpellingFix, SplitLine, Where } from './transcriptDiff';
 import type { TranscriptPlatform } from './meetingTranscriptParse';
@@ -27,10 +28,13 @@ export interface AddedTranscript {
     splits: SplitLine[];
     lines: { where: Where; lines: TranscriptLine[] }[];
     sources: AddedSource[];
+    /** What the note was last made with; absent: not known */
+    applied?: Applied;
 }
 
 export const ADDED_PROPERTY = 'aio-added-transcript-of';
 export const ADDED_KEYS_PROPERTY = 'aio-added-keys';
+const APPLIED = 'aio-added-applied';
 const VERSION = '1';
 const PLATFORMS: readonly TranscriptPlatform[] = ['teams', 'zoom', 'meet', 'transcript'];
 const HEADING: Record<Where, string> = { during: 'Lines added during the recording', before: 'Lines added before the recording', after: 'Lines added after the recording' };
@@ -56,6 +60,27 @@ const ARROW = ' -> ';
 /** What the file can carry, and what can be read back from it */
 export const usableFix = (f: SpellingFix): boolean => [f.from, f.to].every((t) => oneLine(t) !== '' && !t.includes(ARROW.trim()) && !/^\[/.test(oneLine(t)));
 
+/** Encoded, so that no word in it can be read as a property */
+const appliedLine = (a: Applied): string => `${APPLIED}: ${a.namesSha256} ${a.restSha256} ${encodeURIComponent(JSON.stringify(a.fixes.map((f) => [f.from, f.to])))}\n`;
+/** Undefined for anything that is not as it was written: then it is not known, which costs a summary and nothing else. */
+function readApplied(value: string | undefined): Applied | undefined {
+    const m = /^([0-9a-f]{64}) ([0-9a-f]{64}) (\S+)$/.exec(value ?? '');
+    if (!m) return undefined;
+    try {
+        const fixes = JSON.parse(decodeURIComponent(m[3])) as unknown;
+        const pairs = Array.isArray(fixes) && fixes.every((f): f is [string, string] => Array.isArray(f) && f.length === 2 && f.every((x) => typeof x === 'string')) ? fixes : null;
+        return pairs ? { namesSha256: m[1], restSha256: m[2], fixes: pairs.map(([from, to]) => ({ from, to })) } : undefined;
+    } catch { return undefined; }
+}
+/** The same file with only that property set. Everything else stays as it is written, also when the file was put in another form. */
+export function withApplied(text: string, applied: Applied): string {
+    const bare = withoutApplied(text);
+    const head = /^---(\r?\n)(?:(?!---).*\r?\n)*(?=---)/.exec(bare);
+    return head ? `${head[0]}${appliedLine(applied).trimEnd()}${head[1]}${bare.slice(head[0].length)}` : text;
+}
+/** The file without it: what a summary is made from does not change when only this does. */
+export const withoutApplied = (text: string): string => text.replace(new RegExp(`^(---\\r?\\n(?:(?!---).*\\r?\\n)*?)${APPLIED}:.*\\r?\\n`), '$1');
+
 export function renderAdded(a: AddedTranscript): string {
     const part = (heading: string, lines: readonly string[]): string => (lines.length > 0 ? `## ${heading}\n${lines.join('\n')}\n` : '');
     const parts = [
@@ -64,7 +89,7 @@ export function renderAdded(a: AddedTranscript): string {
         ...a.lines.map((g) => part(HEADING[g.where], renderLines(g.lines))),
         ...a.sources.map((s, i) => `## Transcript ${i + 1} (${s.platform}): ${oneLine(s.label) || s.platform}\n${renderLines(s.lines).join('\n')}\n`),
     ];
-    return `---\n${ADDED_PROPERTY}: ${a.meetingId}\n${ADDED_KEYS_PROPERTY}: ${a.sources.map((s) => s.key).join(' ')}\naio-added-for: ${a.transcriptSha256}\naio-added-version: ${VERSION}\n---\n\n${parts.filter((p) => p !== '').join('\n')}`;
+    return `---\n${ADDED_PROPERTY}: ${a.meetingId}\n${ADDED_KEYS_PROPERTY}: ${a.sources.map((s) => s.key).join(' ')}\naio-added-for: ${a.transcriptSha256}\naio-added-version: ${VERSION}\n${a.applied ? appliedLine(a.applied) : ''}---\n\n${parts.filter((p) => p !== '').join('\n')}`;
 }
 
 /** Null: it is not one, or not as it was written. */
@@ -76,6 +101,8 @@ export function parseAdded(text: string): AddedTranscript | null {
     const keys = (property(ADDED_KEYS_PROPERTY) ?? '').split(/\s+/).filter((k) => k !== '');
     if (!fm || !meetingId || !/^[0-9a-f]{64}$/.test(transcriptSha256 ?? '') || property('aio-added-version') !== VERSION) return null;
     const out: AddedTranscript = { meetingId, transcriptSha256: transcriptSha256!, fixes: [], splits: [], lines: [], sources: [] };
+    const applied = readApplied(property(APPLIED));
+    if (applied) out.applied = applied;
     let take: ((line: string) => boolean) | null = null;
     const seen = new Set<string>();
     for (const raw of text.slice(fm[0].length).split(/\r?\n/)) {

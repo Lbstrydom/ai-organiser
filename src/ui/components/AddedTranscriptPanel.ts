@@ -7,6 +7,7 @@ import type { Translations } from '../../i18n/types';
 import { sameWords, type FixChoice, type MissingChoice, type SpeakerHint, type SplitChoice } from '../../services/meetingPipeline/addedEvidence';
 import type { AddedState } from '../../services/meetingPipeline/callTranscripts';
 import { formatClock } from '../../services/meetingPipeline/transcriptFile';
+import type { RememberRow } from '../../services/meetingPipeline/transcriptCorrections';
 import { plural } from '../../utils/plural';
 import { listen } from '../utils/domUtils';
 
@@ -20,16 +21,22 @@ export interface PanelActions {
     /** Someone who spoke there */
     pick(name: string): void;
     openNote(path: string): void;
+    remember(on: boolean): void;
+    /** Correct this wrong spelling in every later meeting; null: all that are shown */
+    always(from: string | null, on: boolean): void;
     redraw(): void;
 }
+/** What the ticked spellings can add to the list for later meetings; null when that is nothing */
+export interface RememberState { on: boolean; rows: readonly RememberRow[]; always: ReadonlySet<string>; wordsAreSent: boolean }
 /** `here`: this computer writes the note, so spellings and lines can be chosen */
-export interface PanelState { added: AddedState | null; comparing: boolean; error: string | null; here: boolean; finished: boolean; slots: ReadonlyMap<string, { name: string }>; others: ReadonlyArray<{ label: string; was: string; now: string }> }
+export interface PanelState { added: AddedState | null; comparing: boolean; error: string | null; here: boolean; finished: boolean; remember: RememberState | null; slots: ReadonlyMap<string, { name: string }>; others: ReadonlyArray<{ label: string; was: string; now: string }> }
 
 const LINES_SHOWN = 200;
 const ALMOST_A_MINUTE = 45;
 
 export class AddedTranscriptPanel {
     private readonly shown = new Set<string>();
+    private readonly touched = new WeakSet<FixChoice>();
 
     constructor(private readonly t: Translations['callTranscript'], private readonly act: PanelActions) {}
 
@@ -137,20 +144,51 @@ export class AddedTranscriptPanel {
         if (e.fixes.length > 0) {
             el.createEl('h4', { text: this.say(t.fixes, { platform }) });
             el.createEl('p', { cls: 'setting-item-description', text: this.say(t.fixesSay, { platform }) });
-            e.fixes.forEach((f, i) => this.drawFix(el, parts, e.fixes, f, i));
+            this.drawFixes(el, parts, e.fixes);
+            if (s.remember) this.drawRemember(el, parts, s.remember);
         }
         if (e.missing.length > 0) {
             el.createEl('h4', { text: t.missing });
             for (const m of e.missing) this.drawMissing(el, parts, m);
         }
-        if (e.fixes.length + e.missing.length + e.splits.length > 0) el.createEl('p', { cls: 'setting-item-description', text: t.sent });
-        if (s.finished) el.createEl('p', { cls: 'setting-item-description', text: t.replaces });
+        // For a finished note the line beside Confirm says what happens.
+        if (!s.finished && e.fixes.length + e.missing.length + e.splits.length > 0) el.createEl('p', { cls: 'setting-item-description', text: t.sent });
+    }
+    /** Under the spellings: keep them for the next meetings. */
+    private drawRemember(el: HTMLElement, parts: Array<() => void>, r: RememberState): void {
+        const t = this.t;
+        const box = el.createDiv({ cls: 'ai-organiser-names-remember' });
+        this.tick(box, parts, 'call-remember', r.on, t.remember, (on) => this.act.remember(on));
+        if (!r.on) return;
+        box.createEl('p', { cls: 'setting-item-description', text: r.wordsAreSent ? t.rememberSays : `${t.rememberSays} ${t.wordsNotSent}` });
+        const free = r.rows.filter((x) => x.state === 'free');
+        if (free.length > 0) box.createEl('p', { cls: 'setting-item-description', text: t.alwaysSays });
+        free.forEach((x, i) => this.tick(box.createDiv(), parts, `call-always-${i}`, r.always.has(x.from), this.say(t.always, { from: x.from, to: x.to }), (on) => this.act.always(x.from, on)));
+        if (free.length > 1) this.button(box, parts, t.tickAll, 'call-always-all', () => { this.act.always(null, true); this.act.redraw(); });
+        for (const x of r.rows) {
+            if (x.state === 'name') box.createEl('p', { cls: 'setting-item-description', text: this.say(t.alwaysName, { from: x.from }) });
+            if (x.state === 'other') box.createEl('p', { cls: 'setting-item-description', text: this.say(t.alwaysOther, { from: x.from, also: x.also ?? '' }) });
+        }
+    }
+    /** Likely ones and what is ticked; the rest behind a button. Nothing is left out. */
+    private drawFixes(el: HTMLElement, parts: Array<() => void>, all: FixChoice[]): void {
+        const open = this.shown.has('fixes');
+        const rows = all.map((f, i) => ({ f, i })).sort((a, b) => Number(b.f.likely) - Number(a.f.likely) || a.i - b.i);
+        // Unticked again, it stays where the person sees it.
+        const always = (f: FixChoice): boolean => f.likely || f.on || this.touched.has(f);
+        const list = el.createDiv();
+        for (const { f, i } of rows) if (always(f)) this.drawFix(list, parts, all, f, i);
+        const less = rows.filter(({ f }) => !always(f));
+        if (less.length === 0) return;
+        this.button(el, parts, open ? this.t.hideLess : this.t.lessCertain.replace('{count}', String(less.length)), 'call-less-certain', () => { if (open) this.shown.delete('fixes'); else this.shown.add('fixes'); this.act.redraw(); }).setAttribute('aria-expanded', String(open));
+        if (open) for (const { f, i } of less) this.drawFix(el, parts, all, f, i);
     }
     private drawFix(el: HTMLElement, parts: Array<() => void>, all: FixChoice[], f: FixChoice, i: number): void {
         const row = this.tick(el.createDiv(), parts, `call-fix-${i}`, f.on, `${f.fix.from} → ${f.fix.to}`, (on) => {
             // Two spellings for the same words: the last one ticked is meant.
             if (on) for (const o of all) if (o !== f && sameWords(o.fix, f.fix)) o.on = false;
             f.on = on;
+            this.touched.add(f);
         });
         const where = [...(f.places > 1 ? [plural(this.t.places, f.places)] : []), ...(f.quote !== '' ? [`${formatClock(f.at)} “${f.quote}”`] : [])].join(', ');
         if (where !== '') row.createSpan({ cls: 'ai-organiser-text-muted', text: where });

@@ -21,6 +21,9 @@ import { capabilityChoice, isByoConfigured } from '../../services/azure/resolveA
 import { resolveAzureSpeechCredential, isAzureSpeechFastTranscriptionConfigured } from '../../services/azure/azureSpeechCredential';
 import { PLUGIN_SECRET_IDS } from '../../core/secretIds';
 import { AZURE_SPEECH_MAX_SPEAKERS_MAX, AZURE_SPEECH_MAX_SPEAKERS_MIN } from '../../core/constants';
+import { resolveSpeechModelRequest } from '../../services/azure/speechModel';
+import { phraseNames, phraseNamesWith } from '../../services/meetingPipeline/processingRuntime';
+import { plural } from '../../utils/plural';
 import { listVoices, clearVoiceCatalogCache } from '../../services/tts/voiceCatalogService';
 
 export class AzureCapabilitiesSettingsSection extends BaseSettingSection {
@@ -202,10 +205,26 @@ export class AzureCapabilitiesSettingsSection extends BaseSettingSection {
                     void this.plugin.saveSettings();
                     this.settingTab.display();
                 }));
-        if (s.azureSpeechModel !== 'mai-transcribe') return;
+        if (s.azureSpeechModel !== 'mai-transcribe') {
+            const kept = this.plugin.plaudImport?.names;
+            const people = s.azureSpeechPhraseHints ? kept?.namesOf(kept.phrasePeople('') ?? []) ?? [] : [];
+            const { phrases = [], left = 0 } = resolveSpeechModelRequest(s, { extraNames: phraseNamesWith(people, phraseNames(s)) });
+            const now = s.azureSpeechPhraseHints ? [plural(t.phraseHintsCount, phrases.length), ...(left > 0 ? [plural(t.phraseHintsLeft, left)] : [])] : [];
+            new Setting(this.containerEl)
+                .setName(t.phraseHints)
+                .setDesc([t.phraseHintsDesc, ...now].join(' '))
+                .addToggle((toggle) => toggle
+                    .setValue(s.azureSpeechPhraseHints)
+                    .onChange((value) => {
+                        s.azureSpeechPhraseHints = value;
+                        void this.plugin.saveSettings();
+                        this.settingTab.display();
+                    }));
+            if (!s.azureSpeechPhraseHints) return;
+        }
         new Setting(this.containerEl)
             .setName(t.glossary)
-            .setDesc(t.glossaryDesc)
+            .setDesc(s.azureSpeechModel === 'mai-transcribe' ? t.glossaryDesc : t.glossaryHintsDesc)
             .addTextArea((ta) => ta
                 .setValue(s.azureSpeechGlossary.join('\n'))
                 .onChange((value) => {

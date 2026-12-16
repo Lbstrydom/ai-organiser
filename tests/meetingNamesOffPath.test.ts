@@ -34,7 +34,7 @@ export async function runOffPath(c: Computer, withNames = false): Promise<unknow
     await seedMeeting(c, 4, ALONE, { kind: 'voice', kindSource: 'guessed' });
     const names = withNames ? new MeetingNamesService(c.plugin, {
         journalReady: () => runtime.isStarted(), entries: () => runtime.entries(), owns: () => true, processingOn: () => true, release: (id) => runtime.release(id), dropHeld: (id) => runtime.dropHeld(id),
-        regenerate: (p) => runtime.regenerate(p), moveActions: () => { throw new Error('no actions here'); }, decided: () => { throw new Error('no actions here'); }, added: () => runtime.added, retry: () => { throw new Error('nothing to retry'); }, readText: (p) => runtime.readText(p), allowed: (p, t) => runtime.readAllowed(p, t), egressAllowed: () => runtime.llmAllowed(), recordedOf: (e) => runtime.recordedOf(e),
+        regenerate: (p) => runtime.regenerate(p), moveActions: () => { throw new Error('no actions here'); }, decided: () => { throw new Error('no actions here'); }, plan: () => { throw new Error('nothing to plan'); }, correctNote: () => { throw new Error('nothing to correct'); }, added: () => runtime.added, retry: () => { throw new Error('nothing to retry'); }, readText: (p) => runtime.readText(p), allowed: (p, t) => runtime.readAllowed(p, t), egressAllowed: () => runtime.llmAllowed(), recordedOf: (e) => runtime.recordedOf(e),
         importFolder: () => '0 Inbox', emit: () => undefined, tellWaiting: () => { throw new Error('nothing waits'); },
     }) : null;
     const runtime: ProcessingRuntime = new ProcessingRuntime(c.plugin, {

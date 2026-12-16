@@ -46,6 +46,10 @@ export interface DiarizationOptions {
     timestamps?: 'segment' | 'word';
     /** Azure Speech with MAI: names added to the phrase list after the person's own (the meeting pipeline's people you meet). Absent adds nothing. */
     phraseNames?: readonly string[];
+    /** Azure Speech, default model: send no names and terms, whatever the settings say (they were refused for an earlier part). */
+    withoutPhrases?: boolean;
+    /** Azure Speech, default model: the list was refused. Awaited before the one request without it; an error stops there. */
+    onPhrasesRefused?: () => Promise<Result<void>>;
 }
 
 /**
@@ -80,6 +84,9 @@ export interface DiarizationResult {
     cost: DiarizationCost;
     /** Azure Speech only: the model that answered ('default' also after a fallback from MAI). */
     model?: 'default' | 'mai-transcribe';
+    /** Azure Speech only, while names and terms are sent: how many the answer was made with, and how many did not fit */
+    hints?: number;
+    hintsLeft?: number;
 }
 
 /** Cost rate — single source of truth for cost preview math */
