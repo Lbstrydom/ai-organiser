@@ -175,7 +175,7 @@ export class MeetingDocumentsService {
     async read(pick: { vaultPath: string } | { diskPath: string }, options: ReadOptions): Promise<Result<PickedDocument>> {
         return guard(async () => {
             const signal = options.signal ?? new AbortController().signal;
-            const file: Result<SourceFile> = 'vaultPath' in pick ? await this.d.sources.fromVault(pick.vaultPath) : await this.d.sources.fromDisk(pick.diskPath, signal);
+            const file: Result<SourceFile> = 'vaultPath' in pick ? await this.d.sources.fromVault(pick.vaultPath, signal) : await this.d.sources.fromDisk(pick.diskPath, signal);
             if (!file.ok) return file;
             if (!documentKindOf(file.value.name)) return err('meeting-docs-protected-file');
             const hash = await this.d.sha256(file.value.bytes);

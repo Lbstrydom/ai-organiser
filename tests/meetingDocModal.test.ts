@@ -47,7 +47,6 @@ async function open() {
     await flush();
     button(en.meetingDocs.chooseFile).click();
     await flush();
-    checkbox(/^Read pictures/).click();
     return { w, modal };
 }
 
@@ -104,12 +103,15 @@ describe('the documents window', () => {
         expect(button('Add to note')).toBeTruthy();
     });
 
-    it('leaves picture reading unticked until the person ticks it', async () => {
+    it('starts with picture reading ticked, and sends no picture once unticked', async () => {
         const { w } = await open();
+        expect(checkbox(/^Read pictures/).checked).toBe(true);
         checkbox(/^Read pictures/).click();
         expect(checkbox(/^Read pictures/).checked).toBe(false);
         expect(text()).toContain('1 slide or page, 0 pictures');
-        expect(w.state.pictures).toBe(0);
+        button(/^Send to /).click();
+        await flush();
+        expect([w.state.pictures, w.state.texts.length]).toEqual([0, 1]);
     });
 
     it('says at once that a link is not one it can use', async () => {

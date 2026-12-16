@@ -138,12 +138,36 @@ export interface SourceFile {
 }
 
 export class DocumentSources {
-    /** Disk reads started and not yet ended, a cancelled one that hangs included. */
-    private reading = 0;
+    /** Reads started and not yet ended, a cancelled one that hangs included; vault and outside counted apart. */
+    private readonly reading = { vault: 0, disk: 0 };
 
     constructor(private readonly vault: VaultPort, private readonly disk: () => DiskPort | null, private readonly policy: () => SweepPolicy) {}
 
-    async fromVault(path: string): Promise<Result<SourceFile>> {
+    async fromVault(path: string, signal: AbortSignal = new AbortController().signal): Promise<Result<SourceFile>> {
+        return this.bounded('vault', signal, () => this.readVault(path, signal));
+    }
+
+    /** A read that hangs in the system cannot be stopped, so its place is given back only when it really ends. */
+    private async bounded(where: 'vault' | 'disk', signal: AbortSignal, read: () => Promise<Result<SourceFile>>): Promise<Result<SourceFile>> {
+        // Already cancelled: nothing is started, so nothing can be left hanging.
+        if (signal.aborted) return err('meeting-docs-cancelled');
+        if (this.reading[where] >= MAX_HUNG_READS) return err('meeting-docs-folder-stuck');
+        this.reading[where]++;
+        const work = read().finally(() => { this.reading[where]--; });
+        let stopped: (() => void) | undefined;
+        const aborted = new Promise<null>((resolve) => {
+            const listener = (): void => resolve(null);
+            stopped = () => signal.removeEventListener('abort', listener);
+            // The read may have cancelled itself before the listener is on.
+            if (signal.aborted) resolve(null); else signal.addEventListener('abort', listener, { once: true });
+        });
+        const got = await Promise.race([work, aborted]);
+        stopped?.();
+        // A cancelled read is left behind and its result ignored.
+        return got ?? err('meeting-docs-cancelled');
+    }
+
+    private async readVault(path: string, signal: AbortSignal): Promise<Result<SourceFile>> {
         if (pathExclusion(path, this.policy()) !== null) return err('meeting-docs-kept-out');
         const disk = this.disk();
         const base = this.vault.basePath();
@@ -161,10 +185,15 @@ export class DocumentSources {
         if (POINTER_EXTENSIONS.includes(extensionOf(name))) return err('meeting-docs-pointer-file');
         if (size > MAX_DOCUMENT_BYTES) return err('meeting-docs-too-large');
         try {
+            // Cancelled while the checks ran: the read, which could hang, is not started.
+            if (signal.aborted) return err('meeting-docs-cancelled');
             const bytes = new Uint8Array(await this.vault.read(path));
+            // The listed size can be behind what is on disk (a file still syncing), so what was read is checked too.
+            if (bytes.length > MAX_DOCUMENT_BYTES) return err('meeting-docs-too-large');
+            if (bytes.length === 0) return err('meeting-docs-unreadable');
             return ok({ name, vaultPath: path, bytes });
         } catch {
-            return err('meeting-docs-unreadable');
+            return err(signal.aborted ? 'meeting-docs-cancelled' : 'meeting-docs-unreadable');
         }
     }
 
@@ -174,20 +203,7 @@ export class DocumentSources {
         if (!disk) return err('meeting-docs-unreadable');
         const name = path.split(/[\\/]/).pop() ?? path;
         if (POINTER_EXTENSIONS.includes(extensionOf(name))) return err('meeting-docs-pointer-file');
-        if (this.reading >= MAX_HUNG_READS) return err('meeting-docs-folder-stuck');
-        this.reading++;
-        // A read that hangs in the system cannot be stopped, so its place is given back only when it really ends.
-        const work = this.readOutside(disk, path, name, signal).finally(() => { this.reading--; });
-        let stopped: (() => void) | undefined;
-        const aborted = new Promise<null>((resolve) => {
-            const listener = (): void => resolve(null);
-            stopped = () => signal.removeEventListener('abort', listener);
-            if (signal.aborted) resolve(null); else signal.addEventListener('abort', listener, { once: true });
-        });
-        const got = await Promise.race([work, aborted]);
-        stopped?.();
-        // A cancelled read is left behind and its result ignored.
-        return got ?? err('meeting-docs-cancelled');
+        return this.bounded('disk', signal, () => this.readOutside(disk, path, name, signal));
     }
 
     private async readOutside(disk: DiskPort, path: string, name: string, signal: AbortSignal): Promise<Result<SourceFile>> {
@@ -197,7 +213,7 @@ export class DocumentSources {
             if (base !== null) {
                 if (await this.realPathKeptOut(disk, base, real)) return err('meeting-docs-kept-out');
                 const inVault = inside(disk, base, path) ?? inside(disk, await disk.realpath(base), real);
-                if (inVault !== null) return await this.fromVault(inVault);
+                if (inVault !== null) return await this.bounded('vault', signal, () => this.readVault(inVault, signal));
             }
             if (await disk.size(real) > MAX_DOCUMENT_BYTES) return err('meeting-docs-too-large');
             const bytes = await disk.read(real, () => signal.aborted);

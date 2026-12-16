@@ -2,7 +2,7 @@ import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync, promises as
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { DocumentSources, parseGoogleLink, parsePointer, suggestDocuments, type DiskPort } from '../src/services/meetingPipeline/meetingDocs/documentSources';
+import { DocumentSources, MAX_DOCUMENT_BYTES, parseGoogleLink, parsePointer, suggestDocuments, type DiskPort } from '../src/services/meetingPipeline/meetingDocs/documentSources';
 import type { SweepPolicy } from '../src/services/inboxSweep/sweepGuard';
 
 const disk: DiskPort = {
@@ -70,6 +70,39 @@ describe('guards before reading', () => {
     it('names a pointer file and a file that cannot be resolved', async () => {
         expect(await refuses(path.join(root, 'x.gslides'))).toBe('meeting-docs-pointer-file');
         expect(await refuses(path.join(root, 'missing.pptx'))).toBe('meeting-docs-unreadable');
+    });
+
+    it('limits vault reads like disk reads: cancel, two hung at most, and the size of what was read', async () => {
+        const hung = new DocumentSources({ basePath: () => null, size: () => 4, read: () => new Promise<ArrayBuffer>(() => {}) }, () => null, () => policy);
+        for (let i = 0; i < 2; i++) {
+            const stop = new AbortController();
+            const pending = hung.fromVault('Open/a.pptx', stop.signal);
+            stop.abort();
+            expect(await pending).toMatchObject({ ok: false, error: 'meeting-docs-cancelled' });
+        }
+        expect(await hung.fromVault('Open/a.pptx')).toMatchObject({ ok: false, error: 'meeting-docs-folder-stuck' });
+        // The same file picked through the system dialog waits for the same places.
+        let started = 0;
+        const viaDialog = new DocumentSources({ basePath: () => vault, size: () => 4, read: () => { started++; return new Promise<ArrayBuffer>(() => {}); } }, () => disk, () => policy);
+        for (let i = 0; i < 2; i++) {
+            const stop = new AbortController();
+            const pending = viaDialog.fromVault('Open/a.pptx', stop.signal);
+            // Only a read that has started can hang.
+            await vi.waitFor(() => expect(started).toBe(i + 1));
+            stop.abort();
+            await pending;
+        }
+        expect(await viaDialog.fromDisk(path.join(vault, 'Open', 'a.pptx'), signal())).toMatchObject({ ok: false, error: 'meeting-docs-folder-stuck' });
+        // Cancelled during the checks before the read: no read is started.
+        const early = new AbortController();
+        const fresh = new DocumentSources({ basePath: () => vault, size: () => 4, read: async () => { started++; return new ArrayBuffer(4); } }, () => disk, () => policy);
+        const none = fresh.fromVault('Open/a.pptx', early.signal);
+        early.abort();
+        await none;
+        await new Promise((r) => setTimeout(r, 30));
+        expect(started).toBe(2);
+        const grown = new DocumentSources({ basePath: () => null, size: () => 4, read: async () => new ArrayBuffer(MAX_DOCUMENT_BYTES + 1) }, () => null, () => policy);
+        expect(await grown.fromVault('Open/a.pptx')).toMatchObject({ ok: false, error: 'meeting-docs-too-large' });
     });
 
     it('leaves at most two hung reads behind and keeps vault files working', async () => {
