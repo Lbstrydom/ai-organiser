@@ -7,6 +7,7 @@
  */
 import { Result, err, ok } from '../../core/result';
 import { tryExtractJson } from '../../utils/responseParser';
+import { getMaxContentCharsForModel } from '../tokenLimits';
 import { GLANCE_BOUNDS, buildMeetingGlancePrompt, buildMeetingSectionsPrompt } from '../prompts/meetingGlancePrompts';
 import { SECTIONS_OUT_CHARS } from './glanceSections';
 import { parseSections } from './glanceSectionsParse';
@@ -25,11 +26,27 @@ export interface GenerateMeetingPorts {
     /** The deterministic spoken-task cues over the transcript text, merged into a voice note's actions */
     spokenTasks(text: string): string[];
     language: string;
-    /** Characters of transcript one call may take (from the model's budget) */
+    /** Characters of transcript one call may take; a longer voice note is done in parts of this size */
     inputBudgetChars: number;
+    /** The same for a meeting's summary, which reads the meeting in ONE call ({@link summaryBudgetChars}); absent is `inputBudgetChars` */
+    summaryBudgetChars?: number;
     log(message: string): void;
     /** The meeting summary layout for this generation; absent is 'classic' (today's glance, unchanged) */
     summaryStyle?: 'sections' | 'classic';
+}
+
+/** What every model got before the budget followed the model; never less than this. */
+const SUMMARY_BUDGET_MIN = 60_000;
+/** About seven hours of talk: past any real meeting, and a bound on what one call may cost. */
+const SUMMARY_BUDGET_MAX = 400_000;
+
+/**
+ * Characters of transcript the summary call may take for this model. A summary that does not fit loses the MIDDLE of the meeting, so the
+ * budget is what the model can read, not a fixed size. Half the window: four characters a token is an estimate for English, and other
+ * languages take up to twice the tokens.
+ */
+export function summaryBudgetChars(provider: string, model?: string): number {
+    return Math.min(SUMMARY_BUDGET_MAX, Math.max(SUMMARY_BUDGET_MIN, Math.floor(getMaxContentCharsForModel(provider, model) / 2)));
 }
 
 const cap = (s: unknown, n: number): string => (typeof s === 'string' ? s.replace(/\s+/g, ' ').trim().slice(0, n).trim() : '');
@@ -153,10 +170,12 @@ export function fitToBudget(lines: readonly TranscriptLine[], budgetChars: numbe
 }
 
 async function boundedCall<T>(
-    lines: readonly TranscriptLine[], p: GenerateMeetingPorts, signal: AbortSignal,
+    lines: readonly TranscriptLine[], budgetChars: number, p: GenerateMeetingPorts, signal: AbortSignal,
     build: (transcript: string) => string, outChars: number, parse: (text: string) => T | null,
 ): Promise<Result<T>> {
-    const text = linesToPrompt(fitToBudget(lines, p.inputBudgetChars));
+    const kept = fitToBudget(lines, budgetChars);
+    if (kept.length < lines.length) p.log(`${lines.length - kept.length} of ${lines.length} transcript lines did not fit one call and were left out of the summary`);
+    const text = linesToPrompt(kept);
     const reply = await p.callLlm(build(text), tokensFor(outChars), signal);
     if (!reply.ok) return err(reply.error);
     // A cut-off answer is never kept as if it were whole: retrying on half the transcript would silently drop the other half.
@@ -170,8 +189,9 @@ async function boundedCall<T>(
 export async function generateMeetingContent(lines: readonly TranscriptLine[], p: GenerateMeetingPorts, signal: AbortSignal): Promise<Result<MeetingContent>> {
     const minutes = await p.minutes(lines, signal);
     if (!minutes.ok) return err(minutes.error);
+    const budget = p.summaryBudgetChars ?? p.inputBudgetChars;
     if (p.summaryStyle === 'sections') {
-        const sections = await boundedCall(lines, p, signal, (t) => buildMeetingSectionsPrompt(t, p.language), SECTIONS_OUT_CHARS, (text) => parseSections(text, lines));
+        const sections = await boundedCall(lines, budget, p, signal, (t) => buildMeetingSectionsPrompt(t, p.language), SECTIONS_OUT_CHARS, (text) => parseSections(text, lines));
         if (!sections.ok) return err(sections.error);
         if (sections.value.dropped > 0) p.log(`${sections.value.dropped} summary item(s) dropped: not grounded in the transcript or not usable`);
         const t = sections.value.title;
@@ -179,7 +199,7 @@ export async function generateMeetingContent(lines: readonly TranscriptLine[], p
     }
     const b = GLANCE_BOUNDS;
     const outChars = b.title + b.purpose + b.coreIssue + b.keyFacts * b.keyFactChars + b.options * b.optionChars + b.nextSteps * b.nextStepChars;
-    const glance = await boundedCall(lines, p, signal, (t) => buildMeetingGlancePrompt(t, p.language), outChars, (text) => parseGlance(text, lines));
+    const glance = await boundedCall(lines, budget, p, signal, (t) => buildMeetingGlancePrompt(t, p.language), outChars, (text) => parseGlance(text, lines));
     if (!glance.ok) return err(glance.error);
     if (glance.value.dropped > 0) p.log(`${glance.value.dropped} key fact(s) dropped: not grounded in the transcript`);
     const title = glance.value.title;
@@ -207,7 +227,7 @@ export async function generateVoiceContent(lines: readonly TranscriptLine[], p: 
     // A note larger than one call is partitioned; each part is extracted under the same bounds and the results merged deterministically.
     const results: NonNullable<ReturnType<typeof parseVoice>>[] = [];
     for (const part of partition(lines, p.inputBudgetChars)) {
-        const one = await boundedCall(part, p, signal, (t) => buildVoiceNotePrompt(t, p.language), outChars, parseVoice);
+        const one = await boundedCall(part, p.inputBudgetChars, p, signal, (t) => buildVoiceNotePrompt(t, p.language), outChars, parseVoice);
         if (!one.ok) return err(one.error);
         results.push(one.value);
     }
