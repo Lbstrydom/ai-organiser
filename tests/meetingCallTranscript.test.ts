@@ -203,7 +203,8 @@ describe('a finished meeting', () => {
         // The first two the wrong way round, one of them by the first name only.
         const first = right[0].split(' ')[0];
         const wrong = [right[1], first, right[2]];
-        for (const name of wrong) {
+        for (const [i, name] of wrong.entries()) {
+            top().querySelector(`[data-control="speaker-${labels[i]}"]`)!.dispatchEvent(new Event('change'));
             const field = top().querySelector<HTMLInputElement>('input[type="text"], input[type="search"]')!;
             field.value = name;
             field.dispatchEvent(new Event('input'));

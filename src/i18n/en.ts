@@ -5436,6 +5436,8 @@ export const en: Translations = {
         speakersHeading: "Speakers",
         peopleHeading: "People",
         whoWasThere: "Who was there?",
+        clickSaysThere: "A click on a person says they were there. To name a speaker, choose the speaker above first.",
+        clickNames: "A click on a person names {label}.",
         noName: "No name yet",
         clear: "Clear",
         suggested: "Suggested: {name}",

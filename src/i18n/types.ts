@@ -4926,6 +4926,8 @@ export interface Translations {
         speakersHeading: string;
         peopleHeading: string;
         whoWasThere: string;
+        clickSaysThere: string;
+        clickNames: string;
         noName: string;
         clear: string;
         suggested: string;

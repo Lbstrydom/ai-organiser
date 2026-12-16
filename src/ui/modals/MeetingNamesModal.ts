@@ -231,7 +231,7 @@ export class MeetingNamesModal extends Modal {
             if (h.verdict === 'mixed' && c && placed.has(c.key) && !h.names.some((n) => this.known(n).key === c.key)) this.slots.delete(h.label);
         }
         for (const c of before) if (!this.isPresent(c.key) && !clear.some(([, now]) => maybeSame(now.name, c.name))) this.ticked.set(c.key, c);
-        this.selected = this.nextEmpty();
+        this.selected = null;
         this.live.setText([...this.slots].map(([label, c]) => `${label}: ${c.name}`).join('. '));
         this.render();
     }
@@ -243,7 +243,7 @@ export class MeetingNamesModal extends Modal {
             this.slots.set(label, c);
             this.people.keep(c);
         }
-        this.selected = this.nextEmpty();
+        this.selected = null;
         this.live.setText([...this.slots].map(([label, c]) => `${label}: ${c.name}`).join('. '));
         this.render();
     }
@@ -299,12 +299,10 @@ export class MeetingNamesModal extends Modal {
         // An action that did not follow these names before was left where it is: moving it now has to be chosen.
         if (this.canAdd()) this.staying = new Set(this.names.planActions(v, v.current?.labels ?? [], this.choices())?.moves.map((m) => m.id) ?? []);
         this.people.sort(v.folder, this.present());
-        this.selected = this.nextEmpty();
+        this.selected = null;
         const file = v.audioPath === null ? null : this.app.vault.getAbstractFileByPath(v.audioPath);
         this.audioUrl = file instanceof TFile ? this.app.vault.getResourcePath(file) : null;
     }
-
-    private nextEmpty(): string | null { return this.view?.speakers.find((s) => !this.slots.has(s.label))?.label ?? null; }
 
     /** Something arrived while the window is open: show it, and keep what the person has chosen. */
     private reloadSoon(): void {
@@ -434,7 +432,7 @@ export class MeetingNamesModal extends Modal {
         this.render();
     }
 
-    /** A click on a person: that speaker, and so present. Without a chosen speaker: only present. */
+    /** A click on a person: the chosen speaker, and so present. Without one: only present. The next speaker is never chosen by itself: clicking who was there would name the speakers in that order. */
     private pick({ key, name, ref }: Choice): void {
         const c: Choice = { key, name, ref };
         const label = this.selected;
@@ -442,7 +440,7 @@ export class MeetingNamesModal extends Modal {
         if (label !== null) {
             if (was?.key === c.key) { this.slots.delete(label); } else {
                 this.slots.set(label, c);
-                this.selected = this.nextEmpty();
+                this.selected = null;
             }
         } else if (this.isPresent(c.key)) {
             this.ticked.delete(c.key);
@@ -522,6 +520,7 @@ export class MeetingNamesModal extends Modal {
         this.drawSpeakers(el, v, panel);
         if (panel) this.panel.drawChoices(el, this.parts, panel);
         el.createEl('h4', { text: v.speakers.length > 0 ? t.peopleHeading : t.whoWasThere });
+        if (v.speakers.length > 0) el.createEl('p', { cls: 'setting-item-description', text: this.selected === null ? t.clickSaysThere : t.clickNames.replace('{label}', this.selected) });
         if (panel) this.panel.drawAlsoSpoke(el, this.parts, panel, (name) => this.isPresent(this.known(name).key));
         this.people.draw(el, this.parts);
         this.drawActions(el, v);
