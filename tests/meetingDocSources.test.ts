@@ -81,6 +81,15 @@ describe('guards before reading', () => {
             expect(await pending).toMatchObject({ ok: false, error: 'meeting-docs-cancelled' });
         }
         expect(await hung.fromVault('Open/a.pptx')).toMatchObject({ ok: false, error: 'meeting-docs-folder-stuck' });
+        // The same file picked through the system dialog waits for the same places.
+        const viaDialog = new DocumentSources({ basePath: () => vault, size: () => 4, read: () => new Promise<ArrayBuffer>(() => {}) }, () => disk, () => policy);
+        for (let i = 0; i < 2; i++) {
+            const stop = new AbortController();
+            const pending = viaDialog.fromVault('Open/a.pptx', stop.signal);
+            stop.abort();
+            await pending;
+        }
+        expect(await viaDialog.fromDisk(path.join(vault, 'Open', 'a.pptx'), signal())).toMatchObject({ ok: false, error: 'meeting-docs-folder-stuck' });
         const grown = new DocumentSources({ basePath: () => null, size: () => 4, read: async () => new ArrayBuffer(MAX_DOCUMENT_BYTES + 1) }, () => null, () => policy);
         expect(await grown.fromVault('Open/a.pptx')).toMatchObject({ ok: false, error: 'meeting-docs-too-large' });
     });

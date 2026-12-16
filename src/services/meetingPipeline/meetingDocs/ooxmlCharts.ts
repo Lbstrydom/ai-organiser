@@ -66,22 +66,42 @@ function sectionFor(format: string, n: number): string | null {
     return rest > 0 ? bare(sections[rest]) : null;
 }
 
+/** An OOXML boolean, written as a digit or a word. */
+const isTrue = (value: string | null): boolean => value === '1' || value === 'true' || value === 'on';
+
+/** A number format set here, apart from the source's. */
+function ownFormat(node: Element | undefined): string | null {
+    const format = node && child(node, 'c:numFmt');
+    return format && !isTrue(format.getAttribute('sourceLinked')) ? format.getAttribute('formatCode') : null;
+}
+
+/** The format of a label that shows the value; one that shows a share of the whole formats that share. */
+function labelFormat(node: Element | undefined): string | null {
+    const on = (name: string): boolean => {
+        const flag = node && child(node, name);
+        return flag !== undefined && isTrue(flag.getAttribute('val') ?? '1');
+    };
+    return on('c:showVal') && !on('c:showPercent') ? ownFormat(node) : null;
+}
+
+/** Single points whose label carries its own format. */
+function pointFormats(ser: Element): Map<number, string> {
+    const labels = child(ser, 'c:dLbls');
+    const own = new Map<number, string>();
+    for (const label of labels ? children(labels).filter((c) => nameOf(c) === 'c:dLbl') : []) {
+        const idx = Number(child(label, 'c:idx')?.getAttribute('val') ?? '-1');
+        const format = labelFormat(label);
+        if (format !== null) own.set(idx, format);
+    }
+    return own;
+}
+
 /**
  * The format a chart's values are shown in. Labels that show values and carry their own format win; then the stored one; then, when
  * that says nothing, the value axis. A chart stacked to 100 percent has a percent axis over plain amounts, so its axis is not used.
  */
 function valueFormat(root: Element, group: Element | undefined, ser: Element, stored: string): string {
-    const own = (node: Element | undefined): string | null => {
-        const format = node && child(node, 'c:numFmt');
-        return format && format.getAttribute('sourceLinked') !== '1' ? format.getAttribute('formatCode') : null;
-    };
-    const on = (node: Element, name: string): boolean => {
-        const flag = child(node, name);
-        return flag !== undefined && (flag.getAttribute('val') ?? '1') !== '0';
-    };
-    // A label that shows a share of the whole formats that share, not the value.
-    const labelled = (node: Element | undefined): string | null => (node && on(node, 'c:showVal') && !on(node, 'c:showPercent') ? own(node) : null);
-    const labels = labelled(child(ser, 'c:dLbls')) ?? labelled(group && child(group, 'c:dLbls'));
+    const labels = labelFormat(child(ser, 'c:dLbls')) ?? labelFormat(group && child(group, 'c:dLbls'));
     if (labels !== null) return labels;
     if (stored !== '' && stored !== 'General') return stored;
     if (!group || child(group, 'c:grouping')?.getAttribute('val') === 'percentStacked') return stored;
@@ -89,7 +109,7 @@ function valueFormat(root: Element, group: Element | undefined, ser: Element, st
     const axes = find(root, 'c:valAx').filter((ax) => ids.has(child(ax, 'c:axId')?.getAttribute('val') ?? null));
     // A scatter chart has two value axes; its values are on the upright one.
     const axis = axes.length === 1 ? axes[0] : axes.find((ax) => ['l', 'r'].includes(child(ax, 'c:axPos')?.getAttribute('val') ?? ''));
-    return own(axis) ?? stored;
+    return ownFormat(axis) ?? stored;
 }
 
 const isDateFormat = (format: string): boolean => /[dy]|mmm/i.test(activeFormat(format));
@@ -127,11 +147,12 @@ export function chartText(root: Element): string | null {
         if (val.values.size === 0) continue;
         const group = groups.find((g) => children(g).includes(ser));
         const format = valueFormat(root, group, ser, val.format);
+        const single = pointFormats(ser);
         const order = [...val.values.keys()].sort((a, b) => a - b);
         const items = order.slice(0, MAX_POINTS).map((idx) => {
             const raw = cat.values.get(idx);
             const label = raw === undefined ? null : !cat.numeric ? raw : isDateFormat(cat.format) ? dateLabel(raw, date1904) : shown(raw, cat.format);
-            const value = shown(val.values.get(idx) ?? '', format);
+            const value = shown(val.values.get(idx) ?? '', single.get(idx) ?? format);
             return label === null ? value : `${label} ${value}`;
         });
         const more = order.length > MAX_POINTS ? ` (first ${MAX_POINTS} of ${order.length} points)` : '';

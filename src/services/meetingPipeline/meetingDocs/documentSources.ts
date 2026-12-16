@@ -211,7 +211,7 @@ export class DocumentSources {
             if (base !== null) {
                 if (await this.realPathKeptOut(disk, base, real)) return err('meeting-docs-kept-out');
                 const inVault = inside(disk, base, path) ?? inside(disk, await disk.realpath(base), real);
-                if (inVault !== null) return await this.readVault(inVault, signal);
+                if (inVault !== null) return await this.bounded('vault', signal, () => this.readVault(inVault, signal));
             }
             if (await disk.size(real) > MAX_DOCUMENT_BYTES) return err('meeting-docs-too-large');
             const bytes = await disk.read(real, () => signal.aborted);
