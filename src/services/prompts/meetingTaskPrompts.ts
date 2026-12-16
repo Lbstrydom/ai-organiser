@@ -20,7 +20,7 @@ Read the tasks on one screenshot of a task list or task board.
 </requirements>
 
 <output_format>
-JSON only: {"p":"${id}","shows":["who","due"],"rows":[{"task":"...","who":["..."],"due":"...","state":"...","list":"..."}],"complete":true}
+JSON only: {"p":"${id}","shows":["..."],"rows":[{"task":"...","who":["..."],"due":"...","state":"...","list":"..."}],"complete":true}
 </output_format>`;
 }
 

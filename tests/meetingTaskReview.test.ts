@@ -22,7 +22,7 @@ import { DEFAULT_SETTINGS } from '../src/core/settings';
 import { addTaskPart, inListActions, renderTaskPart, type Tool } from '../src/services/meetingPipeline/meetingDocs/taskBlock';
 import { parseMeetingActions } from '../src/services/meetingPipeline/meetingActions';
 import { emptyLedger } from '../src/services/meetingPipeline/meetingActionsLedger';
-import type { Selection } from '../src/services/meetingPipeline/meetingActionsService';
+import { MeetingActionsService, type Selection } from '../src/services/meetingPipeline/meetingActionsService';
 import { parseMeetingDocument } from '../src/services/meetingPipeline/meetingDocument';
 import { buildTeamCopy } from '../src/services/meetingPipeline/teamCopy';
 import { buildReviewModel, type ReviewModel } from '../src/services/meetingPipeline/reviewModel';
@@ -95,6 +95,21 @@ describe('actions that are on a shared list', () => {
         expect(await label(listed(2).replace('- [ ] Draft the training plan', '- [ ] Draft the big training plan'))).toEqual([undefined, 'Task 2', undefined]);
         expect(await label(listed(2).replace('Compared on', 'Looked at on'))).toEqual([undefined, undefined, undefined]);
         expect(await label(listed(2), false)).toEqual([undefined, undefined, undefined]);
+    });
+});
+
+describe('the setting', () => {
+    it.each([[true, true, 1], [true, false, 0], [false, true, 0]])('documents %s and task lists %s: %s labelled', async (meetingDocuments, meetingTaskList, labelled) => {
+        const note = listed(1).replace(/^/, '---\naio-meeting-id: 11111111-2222-4333-8444-555555555555\naio-note-type: meeting\n---\n');
+        const file = { path: 'Meetings/n.md', basename: 'n', stat: { ctime: 0 } };
+        const plugin = {
+            settings: { ...DEFAULT_SETTINGS, featureFlags: { 'plaud-import': true }, meetingDocuments, meetingTaskList, meetingMyNames: ['Louis'] },
+            app: { vault: { getMarkdownFiles: () => [file], cachedRead: async () => note }, metadataCache: { getFileCache: () => ({ frontmatter: { 'aio-meeting-id': '11111111-2222-4333-8444-555555555555' } }) } },
+        };
+        const [scanned] = await new MeetingActionsService(plugin as never).scan();
+        expect(scanned.parsed.lines).toHaveLength(3);
+        const model = await buildReviewModel([scanned], emptyLedger(), []);
+        expect(JSON.stringify(model).split('"inList"').length - 1).toBe(labelled);
     });
 });
 

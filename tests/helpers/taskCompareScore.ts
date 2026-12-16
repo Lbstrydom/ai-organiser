@@ -51,7 +51,7 @@ export const actionsOf = (m: MadeMeeting): Array<{ action: NoteAction; task: str
 
 export interface Score {
     tasks: number; shown: number; realChanges: number; mentions: number;
-    right: number; wrongChange: string[]; wrongMatch: string[]; missedChange: string[]; missedMention: string[]; /** Left open in the talk, and neither asked nor stated. */ missedQuestion: string[]; questions: string[]; wrongInList: string[]; missedInList: string[];
+    right: number; wrongChange: string[]; wrongMatch: string[]; missedChange: string[]; missedMention: string[]; /** Left open in the talk, and neither asked nor stated. */ missedQuestion: string[]; questions: string[]; wrongInList: string[]; missedInList: string[]; /** Not there exactly once. */ miscounted: string[];
 }
 const two = (n: number): string => String(n).padStart(2, '0');
 const stated = (c: Change): string => (c.kind === 'date' ? `date ${c.day?.y}-${two(c.day?.m ?? 0)}-${two(c.day?.d ?? 0)}` : c.kind === 'owner' ? `owner ${c.owner ?? ''}` : c.kind);
@@ -65,7 +65,7 @@ const seen = (t: TaskResult): boolean => t.group === 'change' || t.group === 'qu
 export function score(m: MadeMeeting, result: ListResult): Score {
     const truth = truthOf(m);
     const equal = equalIn([...new Set([...cellsOf(m).map((c) => nameKey(c.who)), ...talkOf(m).map((l) => nameKey(l.speaker ?? ''))])].filter((p) => p !== ''));
-    const s: Score = { tasks: result.tasks.length, shown: 0, realChanges: 0, mentions: truth.size, right: 0, wrongChange: [], wrongMatch: [], missedChange: [], missedMention: [], missedQuestion: [], questions: [], wrongInList: [], missedInList: [] };
+    const s: Score = { tasks: result.tasks.length, shown: 0, realChanges: 0, mentions: truth.size, right: 0, wrongChange: [], wrongMatch: [], missedChange: [], missedMention: [], missedQuestion: [], questions: [], wrongInList: [], missedInList: [], miscounted: [] };
     const met = new Set<string>();
     for (const t of result.tasks) {
         const name = nameKey(t.row.name);
@@ -87,9 +87,9 @@ export function score(m: MadeMeeting, result: ListResult): Score {
     // A task that was not read from a picture is missed as well.
     for (const [name, real] of truth) if (!met.has(name)) { s.missedMention.push(`${name} (not read)`); s.realChanges += real.changes.length; s.missedChange.push(...real.changes.map((r) => `${name}: ${r} (not read)`)); }
     const should = new Map(actionsOf(m).map((a) => [a.action.id, a.task]));
-    for (const [id, right] of should) {
+    for (const id of should.keys()) {
         const given = result.actions.filter((a) => a.action.id === id).length;
-        if (given !== 1) (right === null ? s.wrongInList : s.missedInList).push(`${id} is there ${given} times`);
+        if (given !== 1) s.miscounted.push(`${id} is there ${given} times`);
     }
     for (const a of result.actions) {
         const right = should.get(a.action.id) ?? null;

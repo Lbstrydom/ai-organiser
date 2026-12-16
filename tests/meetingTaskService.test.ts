@@ -128,6 +128,18 @@ describe('a shared task list: the run', () => {
         expect(w.service.listRequestsLeft(run)).toBe(3);
     });
 
+    it('makes a question of what is cut off however small it is asked, instead of asking for ever', async () => {
+        const w = await listWorld();
+        w.control.say = (kind, prompt) => (kind === 'check' || kind === 'check-actions' ? { success: true, content: answer(kind, prompt), truncated: true } : undefined);
+        const { run } = await start(w);
+        let state = await go(w, run);
+        for (let i = 0; i < 10 && !(state.ok && state.value.at === 'ready'); i++) state = await go(w, run, true);
+        if (!state.ok || state.value.at !== 'ready') throw new Error('never ready');
+        const { tasks, actions } = state.value.lists[0].result;
+        expect(tasks.slice(0, 4).map((t) => [t.group, t.questions[0]?.reason])).toEqual(Array.from({ length: 4 }, () => ['question', 'many-places']));
+        expect(actions[0].is).toBe('question');
+    });
+
     it.each([
         ['the recipient changed', 'meeting-docs-recipient-changed', (w: ListWorld) => { w.state.provider = 'openai'; }],
         ['the transcript changed', 'meeting-docs-transcript-changed', (w: ListWorld) => { w.state.files.set(TALK, talkFile([...LINES.slice(1), ['Anna Example', 'something else entirely was said']])); }],

@@ -62,8 +62,9 @@ describe('shared task lists: off', () => {
         expect((DEFAULT_SETTINGS as unknown as Record<string, unknown>).meetingTaskList ?? false).toBe(false);
     });
 
-    it('asks, shows and writes the same for a Planner export and a screenshot', async () => {
-        const w = await world();
+    it.each(['off', 'on, and no list ticked'])('asks and writes the same for a Planner export and a screenshot: %s', async (setting) => {
+        const on = setting !== 'off';
+        const w = await world(on ? { taskLists: () => true, meetingDay: () => '2027-01-12' } : {});
         const before = `${noteText}\n${TASK_BLOCK}\n\n${ACTIONS}`;
         w.state.files.set(NOTE, before);
         picker.paths = ['C:\\invented\\Team plan.xlsx', 'C:\\invented\\board.png'];
@@ -78,10 +79,18 @@ describe('shared task lists: off', () => {
         new MeetingDocumentsModal({} as never, { t: en } as never, w.service, NOTE).open();
         await flush();
         await press(/^Choose a file$/);
+        // On, the window has one more box for each file; a Planner export comes ticked, so the person takes the tick away.
+        if (on) { document.querySelector<HTMLInputElement>('input[data-ctl^="list-"]:checked')?.click(); await flush(); }
         const chosen = html();
         await press(/^Send to /);
         const found = html();
         await press(/^Add to note$/);
+        if (on) {
+            const was = recorded.documents as { prompts: string[]; pictures: number; note: string };
+            expect([w.state.texts, w.state.pictures, w.state.files.get(NOTE)]).toEqual([was.prompts, was.pictures, was.note]);
+            expect(chosen).toContain('list-');
+            return;
+        }
         golden('documents', { chosen, found, prompts: w.state.texts, pictures: w.state.pictures, note: w.state.files.get(NOTE), done: html() });
     });
 

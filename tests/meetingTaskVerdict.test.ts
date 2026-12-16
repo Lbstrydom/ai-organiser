@@ -80,6 +80,8 @@ describe('a question, never a change', () => {
         expect(mine('Speaker 2').questions).toEqual(['owner']);
         expect(one(PLAN({ owners: ['Anna Example', 'Anna Other'] }), 'Anna takes the training plan over', { kind: 'owner', value: 'Anna' }, {}, 'Ben').questions).toEqual(['owner']);
         expect(one(PLAN({ owners: ['Anna Example', 'Anna Other'] }), 'Anna takes the training plan over', { kind: 'owner', value: 'Anna Other' }, {}, 'Ben').questions).toEqual(['owner']);
+        // "je" is "you" in Dutch, "ja" is "yes" in German: neither makes the speaker the owner.
+        for (const words of ['kun je dit deze week misschien doen', 'ja das machen wir diese Woche']) expect(one(PLAN(), words, { kind: 'owner', value: 'Clara' }, {}, 'Clara').questions).toEqual(['owner']);
         // A surname that nobody said is not written down.
         const charlie = (words: string) => settle([PLAN()], talk(['Anna', words]), [{ kind: 'owner', value: 'Charlie Brown' }]).changes.map((c) => c.owner);
         expect(charlie('Charlie takes the training plan over')).toEqual(['Charlie']);
@@ -116,7 +118,7 @@ describe('several things said about one task', () => {
     });
     it('dropped stands above what was said before, and not above what comes after', () => {
         expect(short(run({ kind: 'owner', value: 'Clara' }, { kind: 'dropped', at: 4 }))).toEqual({ group: 'change', changes: ['dropped'], questions: [] });
-        expect(short(run({ kind: 'dropped', at: 4 }, { kind: 'date', how: 'proposed', value: '2027-02-09', at: 5 })).changes).toEqual([]);
+        expect(short(run({ kind: 'dropped', at: 4 }, { kind: 'date', how: 'proposed', value: '2027-02-09', at: 5 }))).toEqual({ group: 'question', changes: [], questions: ['after-dropped', 'proposed'] });
     });
 });
 

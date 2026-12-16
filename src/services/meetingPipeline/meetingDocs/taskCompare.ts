@@ -20,7 +20,6 @@ const OVERLAP = 5;
 const MAX_TASKS_PER_REQUEST = 100;
 /** Passages one answer may name for a task. More: the task is a question, never settled on a part of them. */
 export const MAX_PLACES = 8;
-const MAX_PAIRS = 3;
 export const MAX_EVENTS = 6;
 const MAX_WORDS_CHARS = 200;
 const ITEM_TALK_CHARS = 8_000;
@@ -183,6 +182,13 @@ const FAILED = 'meeting-tasks-failed';
 /** The answer held less than was asked for: the request is cut in two. */
 export const CUT_OFF = 'meeting-tasks-cut-off';
 
+/** For a request that cannot be made smaller and whose answer still does not fit: nothing is settled, so it becomes a question. Null: there is nothing to ask about. */
+export function unsettledAnswer(r: TaskRequest): CheckAnswer | null {
+    if (r.kind === 'check') return { tasks: r.items.map((i) => ({ item: i.id, key: i.row.key, task: i.row.key, events: [], more: true })) };
+    if (r.kind === 'check-actions') return { actions: r.items.map((i) => ({ action: i.action.id, task: 'unsure', is: 'related to', inAction: '', inTask: '' })) };
+    return null;
+}
+
 export function parseFind(content: string, r: Extract<TaskRequest, { kind: 'find' | 'pairs' }>): Result<FindAnswer> {
     const json = answerJson(content) as { tasks?: unknown; actions?: unknown; more?: unknown } | null;
     const keys = new Set(r.rows.map((x) => x.key));
@@ -191,7 +197,7 @@ export function parseFind(content: string, r: Extract<TaskRequest, { kind: 'find
         const known = new Set(r.actions.map((a) => a.id));
         return ok({ pairs: json.actions.flatMap((e) => {
             const { a, k } = (e ?? {}) as { a?: unknown; k?: unknown };
-            const found = [...new Set(listOf(k))].filter((x): x is string => typeof x === 'string' && keys.has(x)).slice(0, MAX_PAIRS);
+            const found = [...new Set(listOf(k))].filter((x): x is string => typeof x === 'string' && keys.has(x));
             return typeof a === 'string' && known.has(a) && found.length > 0 ? [{ action: a, keys: found }] : [];
         }) });
     }

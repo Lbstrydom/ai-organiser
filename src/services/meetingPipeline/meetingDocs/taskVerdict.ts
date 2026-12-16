@@ -65,7 +65,8 @@ const saidAt = (p: Spoken, words?: string): Said => ({ at: p.at, who: p.who, tex
 
 // ---- people ----------------------------------------------------------------------------------------------------------------------
 
-const FIRST_PERSON = /(?<!\p{L})(?:i|i'll|i'm|i've|me|my|mine|myself|ich|ik|je|j'|yo|io|eu|jag|jeg|minä|ja)(?!\p{L})/iu;
+// Without "je" and "ja": in other languages they mean "you", "yes" and "and". A change then stays a question.
+const FIRST_PERSON = /(?<!\p{L})(?:i|i'll|i'm|i've|me|my|mine|myself|ich|ik|j'|yo|io|eu|jag|jeg|minä)(?!\p{L})/iu;
 const first = (name: string): string => nameKey(name).split(' ')[0] ?? '';
 
 /** The people the list and the talk know, each once. */

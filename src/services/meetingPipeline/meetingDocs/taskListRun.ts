@@ -8,7 +8,7 @@ import { buildListPicturePrompt } from '../../prompts/meetingTaskPrompts';
 import { answerJson, PICTURE_ANSWER_TOKENS, type PictureImage, type PreparedPicture } from './documentPictures';
 import { MAX_REQUESTS_PER_RUN } from './documentLinks';
 import {
-    answerTokens, checksExpected, CUT_OFF, halves, joinFinds, MAX_REQUESTS_EVER, parseCheck, parseFind, planChecks, planFinds, promptOf,
+    answerTokens, checksExpected, CUT_OFF, halves, joinFinds, MAX_REQUESTS_EVER, parseCheck, parseFind, planChecks, planFinds, promptOf, unsettledAnswer,
     type ActionCheck, type CheckAnswer, type FindAnswer, type Finds, type Limits, type ListInput, type NoteAction, type Spoken, type TaskCheck, type TaskRequest,
 } from './taskCompare';
 import { eligible, rowsFromPicture, type Eligible, type ListChoice, type TaskList, type TaskRow } from './taskList';
@@ -113,7 +113,7 @@ export class TaskListRun {
             if (!planned.ok) return planned;
             this.finds = planned.value.map((request) => ({ request }));
         }
-        const found = await this.work(this.finds, parseFindOf, signal, onProgress);
+        const found = await this.work(this.finds, () => null, parseFindOf, signal, onProgress);
         if (!found.ok) return found;
         if (found.value !== null) return ok(found.value);
         if (!this.checks) {
@@ -129,7 +129,7 @@ export class TaskListRun {
             }
             this.checks = all.map((request) => ({ request }));
         }
-        const checked = await this.work(this.checks, parseCheckOf, signal, onProgress);
+        const checked = await this.work(this.checks, unsettledAnswer, parseCheckOf, signal, onProgress);
         if (!checked.ok) return checked;
         return ok(checked.value ?? { at: 'ready', results: this.settle() });
     }
@@ -160,7 +160,7 @@ export class TaskListRun {
     }
 
     /** Answers the open requests in order. Gives a state when the person has to approve more first, null when all are answered. */
-    private async work<A>(steps: Array<Step<A>>, parse: (content: string, r: TaskRequest) => Result<A>, signal: AbortSignal, onProgress: (p: { done: number; total: number }) => void): Promise<Result<Extract<ListState, { at: 'approve' }> | null>> {
+    private async work<A>(steps: Array<Step<A>>, unsettled: (r: TaskRequest) => A | null, parse: (content: string, r: TaskRequest) => Result<A>, signal: AbortSignal, onProgress: (p: { done: number; total: number }) => void): Promise<Result<Extract<ListState, { at: 'approve' }> | null>> {
         const open = (): number => steps.filter((s) => s.answer === undefined).length;
         const ask = (): Result<Extract<ListState, { at: 'approve' }>> => (this.used + this.sent + open() > MAX_REQUESTS_EVER ? err('meeting-tasks-too-many')
             : ok({ at: 'approve', found: this.joined.reduce((n, f) => n + f.tasks.size, 0), extra: open() }));
@@ -176,8 +176,16 @@ export class TaskListRun {
                 if (parsed.error !== CUT_OFF) return parsed;
                 // Asked for too much at once: two smaller requests take its place, and the person sees the new number first.
                 const two = halves(step.request);
-                if (two) steps.splice(i, 1, ...two.map((request) => ({ request })));
-                return err(FAILED);
+                if (two) {
+                    steps.splice(i, 1, ...two.map((request) => ({ request })));
+                    return err(FAILED);
+                }
+                // Asking the same once more would end the same way.
+                const none = unsettled(step.request);
+                if (none === null) return err('meeting-tasks-too-much');
+                step.answer = none;
+                onProgress(this.progress);
+                continue;
             }
             step.answer = parsed.value;
             onProgress(this.progress);

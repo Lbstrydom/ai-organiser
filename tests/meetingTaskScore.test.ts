@@ -55,7 +55,7 @@ describe('counting a comparison', () => {
 
     it('misses no action that is not there, and knows two people with one first name apart', () => {
         const r = perfect();
-        expect(score(m, { ...r, actions: [] }).missedInList.length + score(m, { ...r, actions: [] }).wrongInList.length).toBe(r.actions.length);
+        expect(score(m, { ...r, actions: [] }).miscounted).toHaveLength(r.actions.length);
         const t = r.tasks.find((x) => x.changes.some((c) => c.kind === 'owner'));
         const change = t?.changes.find((c) => c.kind === 'owner');
         if (!t || !change) throw new Error('no owner change');

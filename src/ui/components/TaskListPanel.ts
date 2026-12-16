@@ -214,7 +214,7 @@ function drawCard(card: HTMLElement, tools: PanelTools, choices: ListChoices, ta
         input.value = choices.drafts.get(ctl) ?? '';
         const use = tools.button(line, day ? t.useDate : t.useName, `list-use-${ctl}`, () => {
             const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(input.value);
-            if (!day && input.value.trim() !== '') give({ owner: input.value });
+            if (!day && input.value.trim() !== '') give({ owner: input.value.trim() });
             else if (day && m) give({ day: { y: Number(m[1]), m: Number(m[2]), d: Number(m[3]) } });
         });
         use.disabled = input.value.trim() === '';
