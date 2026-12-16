@@ -141,7 +141,8 @@ const sameIdentity = (a: BigStats, b: BigStats): boolean => a.dev === b.dev && a
 
 /**
  * Remove a copy this module made, only if the path certainly still names that file: a copy left behind is better than someone else's
- * file removed. A file system without file ids (0) is told apart by the creation time.
+ * file removed. A file system without file ids (0) is told apart by the creation time. Node has no delete that checks the
+ * identity in the same step, so a replacement in the instant between the two calls below is not caught.
  */
 async function removeOwn(deps: NodeDeps, dest: string, made: BigStats | null): Promise<void> {
     const there = await deps.fs.promises.lstat(dest, { bigint: true }).catch(() => null);
