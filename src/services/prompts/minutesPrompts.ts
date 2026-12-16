@@ -168,6 +168,13 @@ export interface MinutesStylePromptOptions {
     meetingContext?: MeetingContext;
     outputAudience?: OutputAudience;
     customInstructions?: string;
+    /**
+     * The whole meeting is in one request: ask for the exact words, the speaker and the state of every action and decision, name no one
+     * by seniority, and set no limit on their number. Absent: the prompt is what it always was, byte for byte.
+     */
+    evidence?: true;
+    /** With `evidence`: first what the meeting was about, then only actions that serve it as main actions */
+    meaning?: true;
 }
 
 /**
@@ -178,10 +185,51 @@ export interface MinutesStylePromptOptions {
  * Replaces the old buildMinutesSystemPrompt() which embedded persona instructions inline.
  */
 export function getStyleSystemPrompt(options: MinutesStylePromptOptions): string {
-    const styleCore = getStyleCore(options);
+    const styleCore = options.evidence ? withoutLimits(getStyleCore(options)) : getStyleCore(options);
     const sharedSuffix = buildSharedPromptSuffix(options);
     return `${styleCore}\n\n${sharedSuffix}`;
 }
+
+/** The style without its limits on actions and decisions: an agreed action is never left out for being the sixteenth. */
+function withoutLimits(core: string): string {
+    return core
+        .replace('- Only include formally agreed decisions and explicitly assigned actions.\n', '')
+        .replace('Maximum 10 rows. ', '')
+        .replace('Maximum 15 rows. ', '')
+        .replace('- Cap decisions at 10 and actions at 15; consolidate where possible.\n', '');
+}
+
+const EVIDENCE_OWNER = `<<< OWNER INFERENCE >>>
+
+The owner is the person who will do it: who took it on, or who was asked and did not refuse.
+If nobody was named or it is not clear, the owner is "TBC". Never choose an owner by seniority, by role or by who talks most.
+If someone says they are waiting for another person to do something, the owner is that other person and state is "waiting".`;
+
+const EVIDENCE_SECTION = `<<< THE WHOLE MEETING >>>
+
+The transcript is the whole meeting. People leave a subject and come back to it, so read to the end before you write.
+- What was said later counts over what was said earlier: a changed owner, date or decision is recorded in its final form only.
+- One action is one entry, however often it was mentioned.
+- List every agreed action and every decision. There is no maximum.
+
+For every action and every decision give:
+- quote: 6 to 30 words copied exactly from the transcript, in its own language, without the time stamp and the speaker's name. For an action, the words in which someone takes it on or is asked to do it. Never translate, correct or shorten them.
+- source_timecodes: the time stamp of the line the quote is from, for example ["12:34"].
+- said_by: the speaker of that line, as the transcript writes it.
+- state: for an action "agreed", "proposed" (an idea nobody took on), "waiting" (it depends on someone else doing it first) or "withdrawn" (taken back later in the meeting). For a decision "agreed", "proposed" or "withdrawn".`;
+
+const MEANING_SECTION = `<<< WHAT THE MEETING WAS ABOUT >>>
+
+Write understanding first: the purpose of the meeting in one sentence, and its 2 to 8 subjects. Each subject has an id (S1, S2, ...), a title, a kind ("decision", "problem" or "goal") and how it ended in one sentence.
+
+Then look at every commitment in the transcript and ask two things: which subject does it serve, and what will exist or be settled when it is done?
+- serves: the id of that subject, or "" when it serves none of them.
+- result: what will exist or be settled, in a few words.
+- text: that result as one sentence with a verb, not just the activity ("Send the revised offer so the customer can decide", not "Look at the offer").
+- Steps by the same person towards one result are ONE action. Two people are two actions.
+- weight: "main" when it serves a subject and has a result. "small" for housekeeping of the meeting itself (sharing a link, sending the slides, booking the next call) and for what serves no subject.
+A commitment made in half a sentence that serves a subject is "main". The number of actions is not a goal, in either direction. Do not bend a task to fit a subject.
+Write actions last, after everything else.`;
 
 function getStyleCore(options: MinutesStylePromptOptions): string {
     switch (options.minutesStyle) {
@@ -305,6 +353,22 @@ Rules:
 Language: ${outputLanguage}.`;
 }
 
+/** The schema with the fields the evidence needs; with meaning, `understanding` comes first and `actions` last. */
+function evidenceSchema(schema: string, meaning: boolean): string {
+    const fields = '      "source_timecodes": [],\n      "quote": "",\n      "said_by": "",\n      "state": "agreed | proposed | withdrawn"\n';
+    const more = '      "source_timecodes": [],\n      "quote": "",\n      "said_by": "",\n      "state": "agreed | proposed | waiting | withdrawn"' + (meaning ? ',\n      "serves": "S1",\n      "result": "",\n      "weight": "main | small"' : '') + '\n';
+    const plain = '      "source_timecodes": []\n';
+    const at = schema.indexOf('  "actions": [');
+    const end = schema.indexOf('  "risks": [');
+    const actions = schema.slice(at, end).replace(plain, more);
+    const before = schema.slice(0, at).replace(plain, fields);
+    if (!meaning) return `${before}${actions}${schema.slice(end)}`;
+    const open = before.indexOf('{\n');
+    const understanding = '  "understanding": {\n    "purpose": "",\n    "subjects": [{ "id": "S1", "title": "", "kind": "decision | problem | goal", "ended": "" }]\n  },\n';
+    const rest = schema.slice(end);
+    return `${before.slice(0, open + 2)}${understanding}${before.slice(open + 2)}${rest.slice(0, rest.lastIndexOf('\n}'))},\n${actions.trimEnd().replace(/,$/, '')}\n}`;
+}
+
 function buildSharedPromptSuffix(options: MinutesStylePromptOptions): string {
     const { useGTD, dualOutput, styleReference, customInstructions } = options;
 
@@ -401,7 +465,7 @@ external
 - Never output confidence annotations, pipeline metadata, or status tags in rendered text. Confidence values exist in JSON for auditing only.`;
 
     // Deadline + owner inference
-    const inferenceSection = `<<< DEADLINE INFERENCE >>>
+    const inferenceStandard = `<<< DEADLINE INFERENCE >>>
 
 Infer due dates from context: "next meeting" → actual date if known, "two months" → approximate date, "before summer" → approximate month.
 Only use TBC when absolutely no temporal reference exists.
@@ -410,6 +474,7 @@ Only use TBC when absolutely no temporal reference exists.
 
 Assign the person explicitly asked or who volunteered.
 If no individual was named, default to the most senior operational person present and note "(owner not explicitly assigned)" in the action text.`;
+    const inferenceSection = options.evidence ? `${inferenceStandard.slice(0, inferenceStandard.indexOf('<<< OWNER INFERENCE'))}${EVIDENCE_OWNER}` : inferenceStandard;
 
     // Terminology dictionary
     const dictionarySection = `<<< TERMINOLOGY DICTIONARY >>>
@@ -474,7 +539,7 @@ The JSON schema above is still required; apply the style when rendering markdown
 and when choosing phrasing for JSON text fields (actions, decisions, notable_points, etc.).` : '';
 
     // Output schema
-    const schemaSection = `<<< OUTPUT SCHEMA >>>
+    const schemaStandard = `<<< OUTPUT SCHEMA >>>
 
 MinutesJSON (valid JSON, no markdown fences, must be first in response):
 
@@ -534,6 +599,7 @@ MinutesJSON (valid JSON, no markdown fences, must be first in response):
     { "id": "P1", "text": "", "reason": "" }
   ]${gtdSchemaFragment}
 }`;
+    const schemaSection = options.evidence ? evidenceSchema(schemaStandard, options.meaning === true) : schemaStandard;
 
     // Self-check
     const customInstructionsCheck = customInstructions && customInstructions.trim().length > 0
@@ -541,6 +607,10 @@ MinutesJSON (valid JSON, no markdown fences, must be first in response):
         : '';
     const guidedStyleCheck = options.minutesStyle === 'guided'
         ? `\n10. Markdown output matches the STYLE REFERENCE's structural conventions (prose vs tables, heading numbering, section types) — not the default tabular format.`
+        : '';
+
+    const evidenceCheck = options.evidence
+        ? `\n11. Every action and decision has a quote copied exactly from the transcript, its time, said_by and state.`
         : '';
 
     const selfCheckSection = `<<< SELF-CHECK (run before returning) >>>
@@ -552,7 +622,7 @@ MinutesJSON (valid JSON, no markdown fences, must be first in response):
 5. No invented names, numbers, or dates.
 6. Confidence is set for every item.
 7. open_questions includes anything marked TBC.
-8. verbatim_quote is empty unless resolution was explicitly read aloud.${gtdSelfCheck}${customInstructionsCheck}${guidedStyleCheck}`;
+8. verbatim_quote is empty unless resolution was explicitly read aloud.${gtdSelfCheck}${customInstructionsCheck}${guidedStyleCheck}${evidenceCheck}`;
 
     // Custom instructions from user — elevated to a CRITICAL block at the
     // top of the prompt so the LLM actually honours them. Previous placement
@@ -594,6 +664,8 @@ the instruction.`
         audienceSection,
         accuracySection,
         inferenceSection,
+        options.evidence ? EVIDENCE_SECTION : '',
+        options.evidence && options.meaning ? MEANING_SECTION : '',
         dictionarySection,
         contextDocsSection,
         styleRefSection,

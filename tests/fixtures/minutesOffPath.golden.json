@@ -1,0 +1,164 @@
+{
+  "pipeline short": {
+    "calls": [
+      {
+        "prompt": "02d2b4b0ddf299cf475620fd4ae31347eb38de92590ca5f9e6b533d56acf2fed",
+        "chars": 3330,
+        "prefix": "75eb468f102d95182abaec8c91b7e159828b4fa8ebaa1145ed16e15c7155e95c",
+        "options": {
+          "maxTokens": 16384,
+          "disableThinking": true,
+          "timeoutMs": 600000
+        }
+      }
+    ],
+    "files": [],
+    "result": "6648e84f939900672a493cb0e2cfb8bec071830ccadd32605a72ac4ac28ddb46"
+  },
+  "window short": {
+    "calls": [
+      {
+        "prompt": "a2cab426334a6073cd84a6a88cb4b2589177e33d026509fc3ba1a102a98e0160",
+        "chars": 3380,
+        "prefix": "c59b8a8e250528d452341d5cb652fa3323c1e4a72785455d27cb20a1420241e9",
+        "options": {
+          "maxTokens": 16384,
+          "disableThinking": true,
+          "timeoutMs": 600000
+        }
+      }
+    ],
+    "files": [
+      "Meetings/2026-03-04 Garden plan/2026-03-04 Garden plan — Transcript.md",
+      "c935a19a850fa0aeeb887e2e6cf213be9a0c4aa3b8a52dbaee950d69204c7c9f",
+      "Meetings/2026-03-04 Garden plan/2026-03-04 Garden plan — Minutes.md",
+      "c572ca766f41d4de2bf19c281eb03deb2a802b5afe54aa0fc60d65c399d4b8a0"
+    ],
+    "result": "e8359cdaf945bb026c6a7e79f0c2a8fadcf9a276cb93fd8f347274b62c221bf1"
+  },
+  "pipeline long": {
+    "calls": [
+      {
+        "prompt": "251f097fe4df158ec36ed378fc8a4a6b5dfeb053ffaf318541189ab9de7be67b",
+        "chars": 48008,
+        "prefix": "28bdc8c3f428d25bd9b1512f9d73098810d5b94072fbb0cf032c079ef442b9ed",
+        "options": {
+          "maxTokens": 8192,
+          "disableThinking": true,
+          "timeoutMs": 120000
+        }
+      },
+      {
+        "prompt": "3b7c7c3e45d21bddcde1bd12fabc4f2e68a3864fb629473763f8ad17a49627a9",
+        "chars": 48021,
+        "prefix": "28bdc8c3f428d25bd9b1512f9d73098810d5b94072fbb0cf032c079ef442b9ed",
+        "options": {
+          "maxTokens": 8192,
+          "disableThinking": true,
+          "timeoutMs": 120000
+        }
+      },
+      {
+        "prompt": "ee024f80913c587a5cd69148e3732826bbdea0fd175c446751f8058fe61b8be2",
+        "chars": 47993,
+        "prefix": "28bdc8c3f428d25bd9b1512f9d73098810d5b94072fbb0cf032c079ef442b9ed",
+        "options": {
+          "maxTokens": 8192,
+          "disableThinking": true,
+          "timeoutMs": 120000
+        }
+      },
+      {
+        "prompt": "eea25894b8e47425b811b3b6cd3e82e505bd9c1002d5b18687773e7cb6d652dd",
+        "chars": 40955,
+        "prefix": "28bdc8c3f428d25bd9b1512f9d73098810d5b94072fbb0cf032c079ef442b9ed",
+        "options": {
+          "maxTokens": 8192,
+          "disableThinking": true,
+          "timeoutMs": 120000
+        }
+      },
+      {
+        "prompt": "2c3166e12b9881d5fc078ee2f4a3c04e33e037239ede9179397b3b6b3341af61",
+        "chars": 793,
+        "prefix": "ea28bbd0f0d17cbf1793849ddb265b5e0a929549f57ada73e27e7bb3088a3a74",
+        "options": {
+          "maxTokens": 16384,
+          "disableThinking": true,
+          "timeoutMs": 600000
+        }
+      }
+    ],
+    "files": [],
+    "result": "5e37c8d3447cab163e9e0534810b7fbb044b4e8aa6fb69048deb585c8cf31d0e"
+  },
+  "window long": {
+    "calls": [
+      {
+        "prompt": "251f097fe4df158ec36ed378fc8a4a6b5dfeb053ffaf318541189ab9de7be67b",
+        "chars": 48008,
+        "prefix": "2047aaeff18156bf00642f121c890675787b09c5b2ecce29c537388e8655e4b4",
+        "options": {
+          "maxTokens": 8192,
+          "disableThinking": true,
+          "timeoutMs": 120000
+        }
+      },
+      {
+        "prompt": "3b7c7c3e45d21bddcde1bd12fabc4f2e68a3864fb629473763f8ad17a49627a9",
+        "chars": 48021,
+        "prefix": "2047aaeff18156bf00642f121c890675787b09c5b2ecce29c537388e8655e4b4",
+        "options": {
+          "maxTokens": 8192,
+          "disableThinking": true,
+          "timeoutMs": 120000
+        }
+      },
+      {
+        "prompt": "ee024f80913c587a5cd69148e3732826bbdea0fd175c446751f8058fe61b8be2",
+        "chars": 47993,
+        "prefix": "2047aaeff18156bf00642f121c890675787b09c5b2ecce29c537388e8655e4b4",
+        "options": {
+          "maxTokens": 8192,
+          "disableThinking": true,
+          "timeoutMs": 120000
+        }
+      },
+      {
+        "prompt": "eea25894b8e47425b811b3b6cd3e82e505bd9c1002d5b18687773e7cb6d652dd",
+        "chars": 40955,
+        "prefix": "2047aaeff18156bf00642f121c890675787b09c5b2ecce29c537388e8655e4b4",
+        "options": {
+          "maxTokens": 8192,
+          "disableThinking": true,
+          "timeoutMs": 120000
+        }
+      },
+      {
+        "prompt": "d0e27ed346f004ffdeea9e32eaaa29f0cfe24a12e2d97310fe7a78644c694271",
+        "chars": 843,
+        "prefix": "917f9d4e2910fe81e7009e5c2f390854fae7b0c3e0b33b1007507b928b4fab8c",
+        "options": {
+          "maxTokens": 16384,
+          "disableThinking": true,
+          "timeoutMs": 600000
+        }
+      }
+    ],
+    "files": [
+      "Meetings/2026-03-04 Garden plan/2026-03-04 Garden plan — Transcript.md",
+      "8cdffe6bc699bdbf8b154753334662b60e7d60e8902409f9a31a12d8d52cda40",
+      "Meetings/2026-03-04 Garden plan/2026-03-04 Garden plan — Minutes.md",
+      "c572ca766f41d4de2bf19c281eb03deb2a802b5afe54aa0fc60d65c399d4b8a0"
+    ],
+    "result": "e8359cdaf945bb026c6a7e79f0c2a8fadcf9a276cb93fd8f347274b62c221bf1"
+  },
+  "prompt smart-brevity false": "480cc85585bf42380fa9c54d5cbbf225220752f1a3b05dba0ed080739cdd7137",
+  "prompt smart-brevity true": "4f81969642fb05d6d8c4a913dc9d55cf33cd440da528bb3caf3a6449cde3d863",
+  "prompt standard false": "fbffb4ceddca5be8c5725b818fa24938c67b5458cbd819e486d056959ba209f8",
+  "prompt standard true": "2b1e8c067ffbabb910c70ae66d6a43c2c25618da73d48f6c40dc35bbc997549e",
+  "prompt detailed false": "ae45e3a841240536c415ccf65b8f7b72dec590b45f6b2fdb9a45755015ce15a5",
+  "prompt detailed true": "f352c62c44333602741bdb3ae566f5f2a5ea101cac204222a256e2e12f07c313",
+  "prompt guided false": "312dbda306dee170d9592525cbb0efffc1eefbb586f82e8aa6b98b539994c314",
+  "prompt guided true": "a69211bd076ce2ab9e41815a3d0ef1d6e714e8be453fb70a6fc4bedb9b58c0a9"
+}

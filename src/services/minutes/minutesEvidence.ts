@@ -1,0 +1,443 @@
+/**
+ * The words behind each action and decision (pure). The model gives a quote and a time with every item; this looks the quote up in the
+ * transcript and keeps the transcript's own words, time and speaker, or none of them. An item is never dropped for a quote that was not
+ * found: a missed action costs more than one to check. A quote that IS found proves only that the words were said, not that the owner
+ * or the state is right.
+ *
+ * Not `groundQuote` (glanceSectionsParse.ts): that one drops what does not match and stays inside one line near the stated time. Here a
+ * miss keeps the item, a quote may run over several lines, and the whole meeting is searched.
+ */
+import type { Action, Decision, MinutesJSON } from '../prompts/minutesPrompts';
+import { formatClock, parseClock, type TranscriptLine } from '../meetingPipeline/transcriptFile';
+
+export type ActionState = 'agreed' | 'waiting';
+/** What the words say about the owner: their own promise, a question put to them (which proves no yes), or neither. */
+export type OwnerGround = 'promised' | 'asked' | 'unclear';
+
+export interface ActionEvidence {
+    state: ActionState;
+    ownerGround: OwnerGround;
+    /** The transcript's own words, their time and the label of that line; all absent when the quote was not found */
+    quote?: string;
+    at?: string;
+    speaker?: string;
+    /** The person confirmed this label, or the platform's transcript gave it. A name only a model suggested is false. */
+    speakerConfirmed?: boolean;
+    /** The subject it serves and what exists when it is done (only when the prompt asked for meaning) */
+    subject?: string;
+    result?: string;
+}
+
+export interface SetApart { text: string; owner?: string; at?: string }
+
+export interface MeetingSubject { id: string; title: string; kind?: 'decision' | 'problem' | 'goal'; ended?: string }
+
+export interface SettledMinutes {
+    /** A normal MinutesJSON: main actions and decided decisions only, numbered A1…, D1… */
+    json: MinutesJSON;
+    evidence: Record<string, ActionEvidence>;
+    /** The time of a decision whose words were found, by decision id */
+    decisionTimes: Record<string, string>;
+    apart: { small: SetApart[]; proposed: SetApart[]; dropped: SetApart[] };
+    /** Action ids whose words were not found */
+    unproven: string[];
+    purpose?: string;
+    subjects: MeetingSubject[];
+    counts: { read: number; main: number; small: number; proposed: number; dropped: number; joined: number; unproven: number; unusable: number };
+}
+
+export interface EvidenceOptions {
+    /** Labels whose name a person confirmed or a meeting platform supplied; absent: none */
+    confirmedSpeakers?: ReadonlySet<string>;
+    /** Everyone who may be named, so a sentence that names two people is not taken as a request to one */
+    participants?: readonly string[];
+}
+
+const MAX_QUOTE = 300;
+const MAX_PIECES = 3;
+const MAX_PLACES = 50;
+const MAX_LINES = 4;
+const WINDOW_S = 60;
+const MIN_WORDS = 4;
+
+// ---- the transcript as one searchable text -------------------------------------------------------------------------------------
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const str = (v: unknown): string => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '');
+const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+/** Scripts written without spaces between words: a space there means nothing, and words cannot be counted by it. */
+const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u;
+const WORD = /[\p{L}\p{N}\p{M}]/u;
+const APOSTROPHE = /['’‘ʼ`´]/;
+
+interface Folded { text: string; /** position in the source of every folded character */ from: number[] }
+
+/** Lower case, without punctuation, one space between words, and none in scripts that have none. */
+function fold(source: string): Folded {
+    const out: string[] = [];
+    const from: number[] = [];
+    let gap = false;
+    let last = '';
+    let i = 0;
+    for (const ch of source) {
+        const at = i;
+        i += ch.length;
+        const code = ch.charCodeAt(0);
+        const word = (code >= 97 && code <= 122) || (code >= 65 && code <= 90) || (code >= 48 && code <= 57) || (code > 127 && WORD.test(ch));
+        if (!word) { if (!APOSTROPHE.test(ch)) gap = true; continue; }
+        if (gap && last !== '' && !(UNSPACED.test(ch) && UNSPACED.test(last))) { out.push(' '); from.push(at); }
+        gap = false;
+        last = ch;
+        for (const c of ch.toLowerCase()) for (let k = 0; k < c.length; k++) { out.push(c[k]); from.push(at); }
+    }
+    return { text: out.join(''), from };
+}
+
+interface Index {
+    lines: readonly TranscriptLine[];
+    labels: readonly string[];
+    raw: string;
+    /** start of every line in `raw` */
+    rawStart: number[];
+    folded: Folded;
+    /** start of every line in the folded text */
+    start: number[];
+}
+
+function buildIndex(lines: readonly TranscriptLine[]): Index {
+    const rawStart: number[] = [];
+    const parts: string[] = [];
+    let n = 0;
+    for (const l of lines) {
+        const t = l.text.normalize('NFC');
+        rawStart.push(n);
+        parts.push(t);
+        n += t.length + 1;
+    }
+    const raw = parts.join('\n');
+    const folded = fold(raw);
+    const start: number[] = [];
+    let p = 0;
+    for (const s of rawStart) {
+        while (p < folded.from.length && folded.from[p] < s) p++;
+        // The space in front of a line's first word carries that word's position.
+        start.push(folded.text[p] === ' ' ? p + 1 : p);
+    }
+    return { lines, labels: [...new Set(lines.flatMap((l) => (l.speaker ? [l.speaker.normalize('NFC')] : [])))], raw, rawStart, folded, start };
+}
+
+/** The last index whose value is at or below `x` (values ascend). */
+function at(values: readonly number[], x: number): number {
+    let lo = 0;
+    let hi = values.length - 1;
+    while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1;
+        if (values[mid] <= x) lo = mid; else hi = mid - 1;
+    }
+    return lo;
+}
+
+/** A hit in the middle of a word is no hit, except in scripts without spaces. */
+function wholeWords(text: string, start: number, end: number): boolean {
+    const cut = (a: string | undefined, b: string): boolean => a !== undefined && a !== ' ' && !(UNSPACED.test(a) || UNSPACED.test(b));
+    return !cut(text[start - 1], text[start]) && !cut(text[end], text[end - 1]);
+}
+
+interface Place { start: number; end: number; line: number; spans: Array<[number, number]> }
+
+function placesIn(ix: Index, pieces: readonly string[], from: number, to: number): Place[] {
+    const { text } = ix.folded;
+    const out: Place[] = [];
+    let tries = 0;
+    for (let p = text.indexOf(pieces[0], from); p >= 0 && p < to && out.length < MAX_PLACES && tries < MAX_PLACES * 4; p = text.indexOf(pieces[0], p + 1)) {
+        tries++;
+        let end = p + pieces[0].length;
+        if (!wholeWords(text, p, end)) continue;
+        const line = at(ix.start, p);
+        const limit = line + MAX_LINES < ix.start.length ? ix.start[line + MAX_LINES] : text.length;
+        const spans: Array<[number, number]> = [[p, end]];
+        let found = end <= limit;
+        for (const piece of pieces.slice(1)) {
+            let q = text.slice(end, limit).indexOf(piece);
+            while (q >= 0 && !wholeWords(text, end + q, end + q + piece.length)) {
+                const next = text.slice(end + q + 1, limit).indexOf(piece);
+                q = next < 0 ? -1 : q + 1 + next;
+            }
+            if (q < 0) { found = false; break; }
+            spans.push([end + q, end + q + piece.length]);
+            end += q + piece.length;
+        }
+        if (found) out.push({ start: p, end, line, spans });
+    }
+    return out;
+}
+
+interface Proof { quote: string; at: string; line: number; speaker?: string; /** the whole sentences the words stand in */ context: string }
+
+const STAMP = /\[?\b(?:\d+:)?\d{1,2}:\d{2}\b\]?/g;
+
+function prove(ix: Index, rawQuote: unknown, times: unknown): Proof | null {
+    if (typeof rawQuote !== 'string' || ix.lines.length === 0) return null;
+    // The model may copy a line with its stamp and speaker: those are not words anyone said.
+    let said = rawQuote.normalize('NFC').replace(/\[(?:\d+:)?\d{1,2}:\d{2}\]/g, ' ').replace(/\s+/g, ' ').trim();
+    for (const label of ix.labels) said = said.split(`${label}: `).join(' ').trim();
+    if (said === '' || said.length > MAX_QUOTE) return null;
+    const pieces = said.split(/…|\.{3,}/).map((s) => fold(s).text).filter((s) => s !== '');
+    if (pieces.length === 0 || pieces.length > MAX_PIECES) return null;
+    const words = (s: string): number => s.split(' ').reduce((n, w) => n + (UNSPACED.test(w) ? w.length / 2 : 1), 0);
+    if (pieces.reduce((n, s) => n + words(s), 0) < MIN_WORDS || pieces.some((s) => words(s) < 2)) return null;
+
+    const stated = list(typeof times === 'string' ? [times] : times)
+        .map((t) => (typeof t === 'string' ? parseClock((t.match(STAMP)?.[0] ?? '').replace(/[[\]]/g, '')) : null)).find((t) => t !== null) ?? null;
+    const distance = (p: Place): number => (stated === null ? 0 : Math.abs(ix.lines[p.line].at - stated));
+    const nearest = (all: Place[]): Place | undefined => all.reduce<Place | undefined>((best, p) => (best === undefined || distance(p) < distance(best) ? p : best), undefined);
+
+    let hit: Place | undefined;
+    if (stated !== null) {
+        const near = ix.lines.map((l, i) => (Math.abs(l.at - stated) <= WINDOW_S ? i : -1)).filter((i) => i >= 0);
+        if (near.length > 0) {
+            const last = near[near.length - 1] + 1;
+            hit = nearest(placesIn(ix, pieces, ix.start[near[0]], last < ix.start.length ? ix.start[last] : ix.folded.text.length));
+        }
+    }
+    hit ??= nearest(placesIn(ix, pieces, 0, ix.folded.text.length));
+    if (!hit) return null;
+
+    const rawEnd = (foldedEnd: number): number => {
+        const p = ix.folded.from[foldedEnd - 1];
+        return p + ((ix.raw.codePointAt(p) ?? 0) > 0xffff ? 2 : 1);
+    };
+    const quote = hit.spans.map(([s, e]) => ix.raw.slice(ix.folded.from[s], rawEnd(e)).replace(/\s+/g, ' ')).join(' … ').slice(0, MAX_QUOTE);
+    const line = ix.lines[hit.line];
+    return {
+        quote, at: formatClock(line.at), line: hit.line, ...(line.speaker ? { speaker: line.speaker } : {}),
+        context: sentences(ix.raw, ix.folded.from[hit.start], rawEnd(hit.end), ix.rawStart[hit.line]),
+    };
+}
+
+/** The sentences `[from, to)` stands in, not reaching before its own line. */
+function sentences(raw: string, from: number, to: number, lineStart: number): string {
+    let s = from;
+    while (s > lineStart && !/[.!?\n]/.test(raw[s - 1])) s--;
+    let e = to;
+    while (e < raw.length && raw[e] !== '\n' && !/[.!?]/.test(raw[e])) e++;
+    if (e < raw.length && raw[e] !== '\n') e++;
+    return raw.slice(s, e).trim();
+}
+
+// ---- who the words speak for ---------------------------------------------------------------------------------------------------
+
+const LABEL_SUFFIX = /\s*\((?:speaker|participant|guest|voice)\s*\d+\)$/i;
+/** The name in a label: `Anna (Speaker 2)` is Anna; `Speaker 2` is nobody. */
+const nameOf = (label: string | undefined): string => {
+    const n = (label ?? '').replace(LABEL_SUFFIX, '').trim();
+    return /^(?:speaker|participant|guest|voice)\s*\d*$/i.test(n) ? '' : n;
+};
+const key = (s: string): string => fold(s.normalize('NFC')).text;
+const first = (name: string): string => key(name).split(' ')[0] ?? '';
+
+/** Same person: the same name, or a first name that only one of the people has. */
+function same(a: string, b: string, people: readonly string[]): boolean {
+    const [x, y] = [key(a), key(b)];
+    if (x === '' || y === '') return false;
+    if (x === y) return true;
+    if (x.includes(' ') && y.includes(' ')) return false;
+    return first(a) === first(b) && new Set(people.map(key).filter((p) => p.split(' ')[0] === first(a) && p.includes(' '))).size <= 1;
+}
+
+const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** A refusal, a doubt or a withdrawal anywhere in the sentences makes them no ground at all. */
+const DOUBT = /\b(?:not|never|no|nor|cannot|unless|instead|maybe|perhaps|might|if)\b|n['’]t\b/i;
+/** Someone else's words being told */
+const TOLD = /\b(?:said|says|say|told|tells|asked|asks|thought|promised|wrote)\b|["“”«»]/i;
+// English only. Other languages simply never match, so they stay `unclear` until they have rules of their own.
+const PROMISE = /\bI(?:['’]ll| will| shall|['’]m going to| am going to)\s+(?!(?:see|think|say|admit|try to remember)\b)(?!be\b(?!\s+\w+ing\b))\w+/i;
+
+/** Who the proven words speak for. Worked out here, not by the model; only the positive rules count, everything else is `unclear`. */
+export function ownerGround(context: string, owner: string, speaker: string | undefined, confirmed: boolean, people: readonly string[]): OwnerGround {
+    const who = owner.trim();
+    if (who === '' || /^(?:tbc|tbd|unassigned|unknown)$/i.test(who) || DOUBT.test(context) || TOLD.test(context)) return 'unclear';
+    const by = nameOf(speaker);
+    if (confirmed && by !== '' && same(by, who, people) && PROMISE.test(context)) return 'promised';
+
+    if (by !== '' && same(by, who, people)) return 'unclear';
+    const name = `(?:${[...new Set([who, who.split(/\s+/)[0]])].map(escape).join('|')})`;
+    const toOwner = [
+        new RegExp(`^(?:(?:so|ok|okay|hey|and|then|well),?\\s+)*${name}\\s*,?\\s+(?:please|(?:can|could|would|will) you)(?=\\s)`, 'iu'),
+        new RegExp(`^(?:(?:so|ok|okay|hey|and|then|well),?\\s+)*(?:can|could|would|will) you\\s.*,\\s*(?:please,?\\s*)?${name}\\s*[?.!]?$`, 'iu'),
+    ];
+    for (const s of context.match(/[^.!?]+[.!?]*/g) ?? []) {
+        if (!toOwner.some((re) => re.test(s.trim()))) continue;
+        const spoken = ` ${key(s)} `;
+        const other = people.some((p) => !same(p, who, people) && first(p) !== '' && (spoken.includes(` ${first(p)} `) || spoken.includes(` ${key(p)} `)));
+        if (!other) return 'asked';
+    }
+    return 'unclear';
+}
+
+// ---- settling ------------------------------------------------------------------------------------------------------------------
+
+const confidence = (v: unknown): 'high' | 'medium' | 'low' => (v === 'high' || v === 'low' ? v : 'medium');
+const agendaRef = (v: unknown): number | null => (typeof v === 'number' && Number.isInteger(v) ? v : null);
+
+/** Objects only, and text where text belongs: the validator and the renderer read these fields without asking. */
+function cleanList<T>(v: unknown, texts: readonly string[]): T[] {
+    return list(v).filter(isObj).filter((o) => str(o.text ?? o.name) !== '').map((o) => {
+        const out: Record<string, unknown> = { ...o };
+        for (const k of ['id', 'text', 'name', ...texts]) if (k in out && typeof out[k] !== 'string') out[k] = typeof out[k] === 'number' ? String(out[k]) : '';
+        return out as T;
+    });
+}
+
+function cleanJson(o: Record<string, unknown>): MinutesJSON {
+    const texts = ['owner', 'impact', 'mitigation', 'reason', 'role', 'organisation', 'confidence'];
+    const metadata = isObj(o.metadata) ? { ...o.metadata } : {};
+    for (const k of ['title', 'date', 'start_time', 'end_time', 'timezone', 'chair', 'minute_taker', 'location', 'meeting_context', 'output_audience', 'confidentiality_level']) {
+        if (typeof metadata[k] !== 'string') metadata[k] = '';
+    }
+    if (typeof metadata.quorum_present !== 'boolean') metadata.quorum_present = null;
+    return {
+        metadata: metadata as unknown as MinutesJSON['metadata'],
+        participants: cleanList(o.participants, texts),
+        agenda: list(o.agenda).filter((a): a is string => typeof a === 'string'),
+        decisions: [],
+        actions: [],
+        risks: cleanList(o.risks, texts),
+        notable_points: cleanList(o.notable_points, texts),
+        open_questions: cleanList(o.open_questions, texts),
+        deferred_items: cleanList(o.deferred_items, texts),
+        ...(isObj(o.gtd_processing) ? { gtd_processing: o.gtd_processing as unknown as MinutesJSON['gtd_processing'] } : {}),
+    };
+}
+
+function readSubjects(v: unknown): { purpose?: string; subjects: MeetingSubject[] } {
+    if (!isObj(v)) return { subjects: [] };
+    const seen = new Set<string>();
+    const subjects: MeetingSubject[] = [];
+    for (const s of list(v.subjects).filter(isObj)) {
+        const id = str(s.id);
+        const title = str(s.title);
+        if (id === '' || title === '' || seen.has(id)) continue;
+        seen.add(id);
+        const ended = str(s.ended);
+        subjects.push({ id, title, ...(s.kind === 'decision' || s.kind === 'problem' || s.kind === 'goal' ? { kind: s.kind } : {}), ...(ended ? { ended } : {}) });
+    }
+    const purpose = str(v.purpose);
+    return { ...(purpose ? { purpose } : {}), subjects };
+}
+
+/** Where an action goes: apart only when the model says exactly `small` AND says it serves nothing. In any doubt it is a main action. */
+export const isSmall = (a: Record<string, unknown>): boolean =>
+    a.weight === 'small' && (a.serves === '' || (Array.isArray(a.serves) && a.serves.length === 0));
+
+const stateOf = (v: unknown): string => str(v).toLowerCase();
+
+/** `raw` is the model's answer as read. Never throws; what is not usable is left out or repaired, and counted. */
+export function settleEvidence(raw: unknown, lines: readonly TranscriptLine[], opts: EvidenceOptions = {}): SettledMinutes {
+    const o = isObj(raw) ? raw : {};
+    const ix = buildIndex(lines);
+    const json = cleanJson(o);
+    const { purpose, subjects } = readSubjects(o.understanding);
+    const people = [...new Set([...(opts.participants ?? []), ...lines.map((l) => nameOf(l.speaker))].map((p) => p.trim()).filter((p) => p !== ''))];
+    const out: SettledMinutes = {
+        json, evidence: {}, decisionTimes: {}, apart: { small: [], proposed: [], dropped: [] }, unproven: [], ...(purpose ? { purpose } : {}), subjects,
+        counts: { read: 0, main: 0, small: 0, proposed: 0, dropped: 0, joined: 0, unproven: 0, unusable: 0 },
+    };
+    const aside = (where: SetApart[], text: string, owner: string, proof: Proof | null): void => {
+        where.push({ text, ...(owner && !/^tbc$/i.test(owner) ? { owner } : {}), ...(proof ? { at: proof.at } : {}) });
+    };
+
+    const seen = new Set<string>();
+    for (const a of list(o.actions)) {
+        out.counts.read++;
+        const text = isObj(a) ? str(a.text) : '';
+        if (!isObj(a) || text === '') { out.counts.unusable++; continue; }
+        const owner = str(a.owner) || 'TBC';
+        const proof = prove(ix, a.quote, a.source_timecodes);
+        const state = stateOf(a.state);
+        if (proof) {
+            const twin = `${key(text)}|${key(owner)}|${proof.line}`;
+            if (seen.has(twin)) { out.counts.joined++; continue; }
+            seen.add(twin);
+        }
+        if (state === 'proposed' || state === 'withdrawn') {
+            aside(state === 'proposed' ? out.apart.proposed : out.apart.dropped, text, owner, proof);
+            continue;
+        }
+        if (isSmall(a)) { aside(out.apart.small, text, owner, proof); continue; }
+        const id = `A${json.actions.length + 1}`;
+        const action: Action = {
+            id, agenda_item_ref: agendaRef(a.agenda_item_ref), text, owner, due_date: str(a.due_date) || 'TBC', status: str(a.status) || 'new',
+            confidence: confidence(a.confidence), source_timecodes: proof ? [proof.at] : [],
+        };
+        json.actions.push(action);
+        const subject = subjects.find((s) => s.id === str(a.serves) || (Array.isArray(a.serves) && str(a.serves[0]) === s.id))?.id;
+        const result = str(a.result);
+        const confirmed = proof?.speaker !== undefined && (opts.confirmedSpeakers?.has(proof.speaker) ?? false);
+        out.evidence[id] = {
+            state: state === 'waiting' ? 'waiting' : 'agreed',
+            ownerGround: proof && state !== 'waiting' ? ownerGround(proof.context, owner, proof.speaker, confirmed, people) : 'unclear',
+            ...(proof ? { quote: proof.quote, at: proof.at, ...(proof.speaker ? { speaker: proof.speaker, speakerConfirmed: confirmed } : {}) } : {}),
+            ...(subject ? { subject } : {}), ...(result ? { result } : {}),
+        };
+        if (!proof) out.unproven.push(id);
+    }
+
+    for (const d of list(o.decisions)) {
+        const text = isObj(d) ? str(d.text) : '';
+        if (!isObj(d) || text === '') { out.counts.unusable++; continue; }
+        const proof = prove(ix, d.quote, d.source_timecodes);
+        const state = stateOf(d.state);
+        const owner = str(d.owner);
+        if (state === 'proposed' || state === 'withdrawn') { aside(state === 'proposed' ? out.apart.proposed : out.apart.dropped, text, owner, proof); continue; }
+        const id = `D${json.decisions.length + 1}`;
+        const decision: Decision = {
+            id, agenda_item_ref: agendaRef(d.agenda_item_ref), text, owner, due_date: str(d.due_date), verbatim_quote: str(d.verbatim_quote),
+            confidence: confidence(d.confidence), source_timecodes: proof ? [proof.at] : [],
+        };
+        json.decisions.push(decision);
+        if (proof) out.decisionTimes[id] = proof.at;
+    }
+
+    const { apart, counts } = out;
+    Object.assign(counts, { main: json.actions.length, small: apart.small.length, proposed: apart.proposed.length, dropped: apart.dropped.length, unproven: out.unproven.length });
+    return out;
+}
+
+/**
+ * Evidence again beside the items it belongs to, after a step that may have removed, changed or renumbered them (the optional audit).
+ * An item keeps its evidence only while its text is the same; anything else has none, and its time goes too.
+ */
+export function rejoinEvidence(json: MinutesJSON, settled: SettledMinutes): SettledMinutes {
+    /** The item it was: same text and owner, else same text when only one had it */
+    const before = <T extends { id: string; text: string; owner?: string }>(all: readonly T[], x: T): T | undefined => {
+        const alike = all.filter((b) => key(b.text) === key(x.text));
+        return alike.find((b) => (b.owner ?? '') === (x.owner ?? '')) ?? (alike.length === 1 ? alike[0] : undefined);
+    };
+    const evidence: Record<string, ActionEvidence> = {};
+    const decisionTimes: Record<string, string> = {};
+    const unproven: string[] = [];
+    const nextActions = json.actions.map((a) => {
+        const was = before(settled.json.actions, a);
+        const e: ActionEvidence = (was && settled.evidence[was.id]) ?? { state: 'agreed', ownerGround: 'unclear' };
+        // Another owner than the words were weighed for: the words stay, the ground does not.
+        evidence[a.id] = was && was.owner !== a.owner ? { ...e, ownerGround: 'unclear' } : e;
+        if (e.at === undefined) unproven.push(a.id);
+        return { ...a, source_timecodes: e.at !== undefined ? [e.at] : [] };
+    });
+    const nextDecisions = json.decisions.map((d) => {
+        const was = before(settled.json.decisions, d);
+        const time = was ? settled.decisionTimes[was.id] : undefined;
+        if (time !== undefined) decisionTimes[d.id] = time;
+        return { ...d, source_timecodes: time !== undefined ? [time] : [] };
+    });
+    return {
+        ...settled, json: { ...json, actions: nextActions, decisions: nextDecisions }, evidence, decisionTimes, unproven,
+        counts: { ...settled.counts, main: nextActions.length, unproven: unproven.length },
+    };
+}
+
+/** The decisions with their time behind the text, for the rendering only: stored and returned decisions stay as they are. */
+export function withDecisionTimes(json: MinutesJSON, times: Record<string, string>): MinutesJSON {
+    return { ...json, decisions: json.decisions.map((d) => (times[d.id] ? { ...d, text: `${d.text} (${times[d.id]})` } : d)) };
+}
