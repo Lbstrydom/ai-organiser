@@ -86,11 +86,11 @@ export function nearlySame(a: string, b: string): boolean {
 
 /** Marks the spellings that are probably right: a name or term that is known, or one that was misheard in two ways. Numbers never are. */
 function markLikely(rows: FixChoice[], known: readonly string[]): void {
-    const words = new Set(known.flatMap((k) => k.normalize('NFC').toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u)));
     const ways = new Map<string, Set<string>>();
-    const key = (s: string): string => s.normalize('NFC').toLowerCase();
+    const key = (s: string): string => ` ${s.normalize('NFC').toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter((w) => w !== '').join(' ')} `;
+    const all = known.map(key).join('|');
     for (const { fix, kind } of rows) if (kind === 'name') (ways.get(key(fix.to)) ?? ways.set(key(fix.to), new Set()).get(key(fix.to))!).add(key(fix.from));
-    for (const r of rows) r.likely = r.kind === 'name' && (words.has(key(r.fix.to)) || ways.get(key(r.fix.to))!.size > 1);
+    for (const r of rows) r.likely = r.kind === 'name' && ((key(r.fix.to).trim() !== '' && all.includes(key(r.fix.to))) || ways.get(key(r.fix.to))!.size > 1);
 }
 
 /**

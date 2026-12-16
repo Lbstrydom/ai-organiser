@@ -117,6 +117,16 @@ describe('in the window', () => {
         expect(text()).toContain('Orenko → Orinko');
         expect(top().querySelector('[data-control="call-remember"]')).toBeNull();
     });
+    it('two at a time: one that cannot be saved takes nothing from the other', async () => {
+        const w = await opened();
+        const save = w.c.plugin.saveData.bind(w.c.plugin);
+        let first = true;
+        w.c.plugin.saveData = (d: Record<string, unknown>) => { if (first) { first = false; return new Promise((_r, no) => setTimeout(() => no(new Error('disk full')), 20)); } return save(d); };
+        const [a, b] = await Promise.all([w.r.names.remember([{ from: 'Orenko', to: 'Orinko' }], none, []), w.r.names.remember([{ from: 'Stam', to: 'Sjtam' }], none, [])]);
+        expect([a.ok, b.ok]).toEqual([false, true]);
+        expect(w.c.settings.meetingTranscriptCorrections).toEqual(['Sjtam']);
+        expect(list(w)).toEqual(['Sjtam']);
+    });
     it('keeps the answer and writes the note when the list cannot be saved', async () => {
         const w = await opened();
         await tick(w, box('Orenko'));

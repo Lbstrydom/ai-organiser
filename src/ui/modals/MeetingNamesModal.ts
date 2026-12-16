@@ -74,7 +74,10 @@ export class MeetingNamesModal extends Modal {
     /** What Confirm does to the finished note, as the window says it; null: it says nothing about it */
     private ahead: ConfirmPlan | null = null;
     private asked = 0;
+    /** It is being worked out for what is chosen now: Confirm waits for it */
+    private looking = false;
     private drawAhead: (() => void) | null = null;
+    private refocus: (() => void) | null = null;
     private readonly panel: AddedTranscriptPanel;
 
     private body!: HTMLElement;
@@ -382,9 +385,11 @@ export class MeetingNamesModal extends Modal {
     private async lookAhead(): Promise<void> {
         const mine = ++this.asked;
         const plan = await this.planNow().catch((e: unknown) => { logger.warn('MeetingPipeline', 'It could not be told what Confirm does', e); return null; });
-        if (mine !== this.asked || this.closed || this.busy) return;
-        this.ahead = plan;
+        if (mine !== this.asked || this.closed) return;
+        this.looking = false;
+        if (!this.busy) this.ahead = plan;
         this.drawAhead?.();
+        this.refocus?.();
     }
 
     /** `again`: write the summary again, also when correcting words would do */
@@ -530,6 +535,8 @@ export class MeetingNamesModal extends Modal {
 
     private render(): void {
         if (this.closed) return;
+        this.looking = false;
+        this.refocus = null;
         const focus = (this.body.ownerDocument.activeElement as HTMLElement | null)?.dataset?.control ?? null;
         for (const c of this.parts.splice(0)) c();
         const el = this.body;
@@ -541,7 +548,9 @@ export class MeetingNamesModal extends Modal {
         else if (this.at >= left) this.drawEmpty(el);
         else if (this.error !== null || !this.view) this.drawError(el, this.error ?? 'unknown');
         else { this.drawMeeting(el, this.view); void this.lookAhead(); }
-        if (focus !== null) el.querySelector<HTMLElement>(`[data-control="${CSS.escape(focus)}"]`)?.focus();
+        if (focus !== null) this.refocus = () => { this.refocus = null; el.querySelector<HTMLElement>(`[data-control="${CSS.escape(focus)}"]`)?.focus(); };
+        // A button that waits cannot have the focus yet.
+        if (!this.looking || focus !== 'confirm') this.refocus?.();
     }
 
     private button(row: HTMLElement, text: string, control: string, onClick: () => void, cta = false): HTMLButtonElement {
@@ -805,8 +814,10 @@ export class MeetingNamesModal extends Modal {
         const again = more.createDiv({ cls: 'ai-organiser-names-line' });
         off(this.button(again, c.writeAgain, 'write-again', () => { void this.answer('named', this.chosenValue(), true); }));
         again.createSpan({ cls: 'setting-item-description', text: c.writeAgainSays });
+        this.looking = v.here && v.finished && this.added !== null;
         this.drawAhead = () => {
             says.empty();
+            confirm.disabled = v.readOnly || this.looking || this.busy;
             again.toggleClass('ai-organiser-hidden', this.ahead === null || this.ahead.do === 'rewrite');
             for (const text of this.sayAhead(v)) says.createEl('p', { cls: 'setting-item-description', text });
             if (this.ahead) confirm.setAttribute('aria-describedby', says.id); else confirm.removeAttribute('aria-describedby');

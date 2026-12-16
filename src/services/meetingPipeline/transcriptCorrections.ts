@@ -83,10 +83,12 @@ export function rememberedLines(fixes: readonly (CorrectionRule & { in?: unknown
     const names = new Set(people.flatMap(nameWords));
     const wanted = new Set([...always].map(keyOf));
     const rows: RememberRow[] = [];
+    const taken = new Set<string>();
     const corrected: string[] = [];
     const kept: string[] = [];
     for (const { from, to, in: place } of fixes) {
-        if (place !== undefined || keyOf(from) === '' || keyOf(to) === '' || ARROW.test(from) || ARROW.test(to) || rows.some((r) => keyOf(r.from) === keyOf(from))) continue;
+        if (place !== undefined || keyOf(from) === '' || keyOf(to) === '' || ARROW.test(from) || ARROW.test(to) || taken.has(keyOf(from))) continue;
+        taken.add(keyOf(from));
         const also = rules.get(keyOf(from));
         const state = also !== undefined ? (also === to.normalize('NFC') ? 'there' : 'other') : nameWords(from).some((w) => names.has(w)) ? 'name' : 'free';
         rows.push({ from, to, state, ...(state === 'other' ? { also } : {}) });
@@ -128,19 +130,39 @@ export type Corrector = (text: string) => { text: string; count: number };
 export function corrector(rules: readonly CorrectionRule[]): Corrector | null {
     const c = compile(rules);
     return c && ((text) => {
+        const at = places(text);
+        const nfc = text.normalize('NFC');
+        let out = '';
+        let done = 0;
         let count = 0;
-        const out = applyCompiled(text, c, (from, to) => { if (from !== to) count++; });
-        return { text: count === 0 ? text : out, count };
+        for (const m of nfc.matchAll(c.re)) {
+            const to = c.to[m.slice(1).findIndex((g) => g !== undefined)];
+            const end = m.index + m[0].length;
+            // "30" in "10:30" or "2026-11-30" is not the number that was meant.
+            if (to === undefined || to === m[0] || (/^\d/.test(m[0]) && /\d[:.,/-]$/.test(nfc.slice(0, m.index))) || (/\d$/.test(m[0]) && /^[:.,/-]\d/.test(nfc.slice(end, end + 2)))) continue;
+            out += text.slice(done, at(m.index)) + to;
+            done = at(end);
+            count++;
+        }
+        return { text: out + text.slice(done), count };
     });
 }
+/** From a place in the composed text to the same place in the text as it is, so that nothing but the words is rewritten. */
+function places(text: string): (i: number) => number {
+    const nfc = text.normalize('NFC');
+    if (nfc === text) return (i) => i;
+    const map: number[] = [];
+    let from = 0;
+    for (const m of text.matchAll(/[^\p{M}]\p{M}*|\p{M}+/gu)) { for (let k = m[0].normalize('NFC').length; k > 0; k--) map.push(m.index); from = m.index + m[0].length; }
+    map.push(from);
+    return (i) => map[Math.min(i, map.length - 1)];
+}
 
-function applyCompiled(text: string, c: Compiled, each?: (from: string, to: string) => void): string {
+function applyCompiled(text: string, c: Compiled): string {
     const composed = text.normalize('NFC');
     const out = composed.replace(c.re, (match: string, ...args: unknown[]) => {
         const group = args.slice(0, c.to.length).findIndex((g) => g !== undefined);
-        if (group < 0) return match;
-        each?.(match, c.to[group]);
-        return c.to[group];
+        return group >= 0 ? c.to[group] : match;
     });
     // Nothing replaced: the text goes back exactly as it came, decomposed letters included.
     return out === composed ? text : out;

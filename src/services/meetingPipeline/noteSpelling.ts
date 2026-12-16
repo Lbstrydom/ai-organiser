@@ -1,7 +1,7 @@
 /**
  * Corrects words in a finished meeting note without a model: in the summary, the minutes and the text of open actions, and nowhere else.
- * The person's own text, the headings of the actions, ids, dates, times, links, comments, code and every action that was decided on stay
- * as they are. A note whose structure would change is refused. Pure.
+ * The person's own text, the headings of the actions, ids, fields, links, comments, code and every action that was decided on stay as they
+ * are, and a part of a date, a time or an amount is never changed. A note whose structure would change is refused. Pure.
  */
 import { Result, err, ok } from '../../core/result';
 import { parseMeetingActions, type ActionLine, type ParsedActions } from './meetingActions';
@@ -18,9 +18,12 @@ export interface NoteCorrection { text: string; words: number; actions: number; 
 const FIXED = new RegExp([
     '<!--[\\s\\S]*?(?:-->|(?![\\s\\S]))',
     '^[> \\t]*(`{3,}|~{3,})[^\\n]*\\n[\\s\\S]*?(?:^[> \\t]*\\1[`~]*[ \\t]*$|(?![\\s\\S]))',
-    '`[^`\\n]+`',
+    '(`+)[^`\\n](?:[^\\n]*?[^`\\n])??\\2(?!`)',
     '!?\\[\\[[^\\]\\n]*\\]\\]',
     '\\]\\([^)\\n]*\\)',
+    '\\[[^\\]\\n]*\\]\\[\\]',
+    '\\]\\[[^\\]\\n]+\\]',
+    '^[> \\t]*\\[[^\\]\\n]+\\]:[^\\n]*',
     '<[/a-zA-Z][^>\\n]*>',
     '\\b(?:https?://|www\\.)[^\\s)>\\]]+',
     '[\\w.+-]{1,64}@[\\w.-]+',

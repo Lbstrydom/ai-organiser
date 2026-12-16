@@ -105,6 +105,21 @@ describe('the words of a note', () => {
             expect([to, r.ok ? 'changed' : r.error]).toEqual([to, SPELLING_REFUSED]);
         }
     });
+    const inMinutes = (line: string, rules: Array<{ from: string; to: string }>): string => { const r = correctNoteText(`${MINUTES_OPEN}\n${line}\n${MINUTES_CLOSE}`, rules, none); return r.ok ? r.value.text.split('\n')[1] : r.error; };
+    it('changes a number, but no part of a time, a date or an amount', () => {
+        expect(inMinutes('30 people at 10:30 on 2026-11-30 for 30.5 or 4,30 euro, so 30.', [{ from: '30', to: '45' }])).toBe('45 people at 10:30 on 2026-11-30 for 30.5 or 4,30 euro, so 45.');
+        expect(inMinutes('At 10:30, not 11:30.', [{ from: '10:30', to: '10:45' }])).toBe('At 10:45, not 11:30.');
+    });
+    it('leaves code in two backticks and the other kinds of links', () => {
+        const line = 'Orenko ``a `Orenko` b`` [Orenko][] [plan][Orenko] end';
+        expect(inMinutes(line, RULES)).toBe(line.replace('Orenko', 'Orinko'));
+        expect(inMinutes('[Orenko]: https://x.example/Orenko "Orenko"', RULES)).toBe('[Orenko]: https://x.example/Orenko "Orenko"');
+    });
+    it('leaves other words exactly as they are, also with letters written in two signs', () => {
+        const two = 'Rene\u0301 and Zoe\u0308';
+        expect(inMinutes(`${two} met Orenko, ${two}`, RULES)).toBe(`${two} met Orinko, ${two}`);
+        expect(inMinutes(`${two} left`, [{ from: 'Ren\u00e9', to: 'Renate' }])).toBe('Renate and Zoe\u0308 left');
+    });
     it('finds the open actions that still have a spelling', () => {
         expect(openActionsWith(parseMeetingActions(NOTE, [], false), new Set(['aio-aaaaa2']), 'orenko')).toBe(1);
         expect(openActionsWith(parseMeetingActions(NOTE, [], false), none, 'Orenko')).toBe(2);
@@ -140,6 +155,9 @@ describe('what Confirm has to do', () => {
         expect(what(A, more('Tom Orenko', 'Tom Falk'))).toBe('overlap');
         expect(what(A, more('Tom Stam', 'Tom Sjtam'))).toBe('overlap');
         expect(what(A, { ...A, fixes: [{ from: 'Orenko', to: 'Oranko' }] })).toBe('taken-away');
+        const none = { ...A, fixes: [] };
+        expect(what(none, { ...A, fixes: [{ from: 'Anna', to: 'Hanna' }, { from: 'Hanna', to: 'Johanna' }] })).toBe('overlap');
+        expect(what(none, { ...A, fixes: [{ from: 'Orenko', to: 'Orinko' }, { from: 'Orinca', to: 'Orinko' }] })).toBe('correct');
     });
     it('gives in two steps what one step gives', () => {
         const said = 'Orenko and Stam met Orenko, Stam said.';
@@ -275,6 +293,18 @@ describe('in the window', () => {
         expect(text()).toContain(en.guidance['meeting-note-plan-changed'].message);
         expect(text()).toContain(t.why.names);
         expect(made()).toBe(2);
+        plan.mockRestore();
+    });
+    it('Confirm waits until the window can say what it does', async () => {
+        const w = await ready();
+        let say: (p: null) => void = () => undefined;
+        const plan = vi.spyOn(w.r.names, 'planOf').mockImplementation(() => new Promise((res) => { say = res; }));
+        await tick(w, box('Hopeler'));
+        const button = (): HTMLButtonElement => top().querySelector<HTMLButtonElement>('[data-control="confirm"]')!;
+        expect(button().disabled).toBe(true);
+        say(null);
+        await settle(w);
+        expect(button().disabled).toBe(false);
         plan.mockRestore();
     });
     it('a spelling taken away is written again, and the window names the actions that keep it', async () => {

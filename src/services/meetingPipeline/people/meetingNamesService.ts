@@ -654,6 +654,8 @@ export class MeetingNamesService {
         return [...c.people.values()].filter((p) => !there.has(p.id)).flatMap((from) => { const into = was.find((p) => nearlySame(from.name, p.name)); return into ? [{ from, into }] : []; }).slice(0, MAX_DOUBLES);
     }
 
+    /** One at a time, so that each sees what the one before kept */
+    private remembering: Promise<unknown> = Promise.resolve();
     keptNames(): string[] { return [...this.store.get().people.values()].map((p) => p.name); }
 
     /** What the spellings ticked for one meeting can add to the corrections list. `there`: names of who was at it. */
@@ -662,15 +664,22 @@ export class MeetingNamesService {
         return rememberedLines(fixes, always, [...there, ...meetingMyNames, ...this.keptNames()], meetingTranscriptCorrections ?? []);
     }
     /** Keep them for the next meetings. The list in the settings is the only place that says what is remembered. */
-    async remember(fixes: readonly SpellingFix[], always: ReadonlySet<string>, there: readonly string[]): Promise<Result<void>> {
+    remember(fixes: readonly SpellingFix[], always: ReadonlySet<string>, there: readonly string[]): Promise<Result<void>> {
+        const run = this.remembering.then(() => this.rememberNow(fixes, always, there));
+        this.remembering = run;
+        return run;
+    }
+    private async rememberNow(fixes: readonly SpellingFix[], always: ReadonlySet<string>, there: readonly string[]): Promise<Result<void>> {
         const { lines } = this.rememberable(fixes, always, there);
         if (lines.length === 0) return ok(undefined);
         const s = this.plugin.settings;
         const before = s.meetingTranscriptCorrections ?? [];
-        s.meetingTranscriptCorrections = [...before, ...lines];
+        const mine = [...before, ...lines];
+        s.meetingTranscriptCorrections = mine;
         try { await saveSettingsData(this.plugin, s); return ok(undefined); } catch (e) {
             logger.warn('MeetingPipeline', 'The spellings could not be remembered', e);
-            s.meetingTranscriptCorrections = before;
+            // The list may have been edited in the settings meanwhile: that stays.
+            if (s.meetingTranscriptCorrections === mine) s.meetingTranscriptCorrections = before;
             return err('unknown');
         }
     }

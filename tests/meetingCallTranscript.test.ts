@@ -306,7 +306,7 @@ describe('what is written differently', () => {
         { right: 'Orinko', wrong: ['Orenko', 'Orinca'], times: 12 }, // misheard in two ways
         { right: 'Marieke', wrong: ['Marika'], times: 5 }, // kept
         { right: 'Velden', wrong: ['Felden'], times: 5 }, // a term of the glossary
-        { right: 'Hoppela', wrong: ['Hopeler'], times: 5 }, // in the corrections list
+        { right: 'Hoppela Bay', wrong: ['Hopeler Bay'], times: 5 }, // in the corrections list
         { right: 'Anna', wrong: ['Enna'], times: 5 }, // speaks in the call
         { right: 'Tomsk', wrong: ['Tomsky'], times: 5 }, // nothing says so
         { right: 'Grafton', wrong: ['Grifton'], times: 5 },
@@ -318,7 +318,7 @@ describe('what is written differently', () => {
     const LIKELY = ['Enna → Anna', 'Felden → Velden', 'Hopeler → Hoppela', 'Marika → Marieke', 'Orenko → Orinko', 'Orinca → Orinko'];
 
     it('shows first what is known or was misheard in two ways; the rest is one click away; nothing is ticked', async () => {
-        const c = importer({ azureSpeechGlossary: ['Velden terminal'], meetingTranscriptCorrections: ['Hoppela'] });
+        const c = importer({ azureSpeechGlossary: ['Velden terminal'], meetingTranscriptCorrections: ['Hoppela Bay'] });
         await seedMeeting(c, 1, mine);
         const w = await start(c);
         await w.r.names.start();
