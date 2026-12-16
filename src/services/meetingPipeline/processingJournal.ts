@@ -38,6 +38,8 @@ export interface SplitSnapshot {
      * Ids only: this journal is in the settings file, and names belong in the people files alone.
      */
     phrasePeople?: string[];
+    /** The rules the list for the default model was cleaned with. Absent: the parts go without a list, as they did when they were planned. */
+    phraseRules?: 1;
 }
 
 /** A long recording being transcribed in parts. Present only while the job runs; removed when the transcript is committed. */
@@ -50,6 +52,8 @@ export interface SplitRecord {
     partSec: number;
     overlapSec: number;
     snapshot: SplitSnapshot;
+    /** The list was refused for a part: the others go without it. What was asked stays in the snapshot. */
+    hintsRefused?: true;
     /** Finished parts by index: the hash of the stored result and the model that answered. */
     done: Record<string, { sha256: string; model: 'default' | 'mai-transcribe' }>;
 }
@@ -167,6 +171,7 @@ export function decodeSplit(raw: unknown): SplitRecord | null {
     if (s.phrasesSha256 !== null && !str(s.phrasesSha256)) return null;
     const people = s.phrasePeople;
     if (people !== undefined && !(Array.isArray(people) && people.length <= MAX_PHRASE_PEOPLE && people.every((p) => typeof p === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(p)))) return null;
+    if ((s.phraseRules !== undefined && s.phraseRules !== 1) || (raw.hintsRefused !== undefined && raw.hintsRefused !== true)) return null;
     // The numbers must describe a plan that covers the recording, or a resume would stitch a hole.
     if (raw.partSec <= raw.overlapSec || (raw.partCount - 1) * (raw.partSec - raw.overlapSec) + raw.partSec < raw.durationSec) return null;
     if (!isRecord(raw.done)) return null;
@@ -183,7 +188,9 @@ export function decodeSplit(raw: unknown): SplitRecord | null {
             model: s.model as 'default' | 'mai-transcribe', locale: s.locale, maxSpeakers: s.maxSpeakers,
             timestamps: s.timestamps, phrasesSha256: s.phrasesSha256,
             ...(people === undefined ? {} : { phrasePeople: [...people] as string[] }),
+            ...(s.phraseRules === 1 ? { phraseRules: 1 as const } : {}),
         },
+        ...(raw.hintsRefused === true ? { hintsRefused: true as const } : {}),
         done,
     };
 }

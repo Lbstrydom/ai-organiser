@@ -61,8 +61,9 @@ export interface DocPart {
     extracts: Extract[];
 }
 
-const PLACE: Record<DocumentKind, string> = { pptx: 'Slide', docx: 'Section', pdf: 'Page' };
-const PLACES: Record<DocumentKind, string> = { pptx: 'slides', docx: 'sections', pdf: 'pages' };
+const PLACE: Record<DocumentKind, string> = { pptx: 'Slide', docx: 'Section', pdf: 'Page', image: 'Picture' };
+const PLACES: Record<DocumentKind, string> = { pptx: 'slides', docx: 'sections', pdf: 'pages', image: 'pictures' };
+const FROM_PICTURE = 'Read by AI from the picture';
 const LABEL: Record<DocumentKind, Record<PartKind, string>> = {
     pptx: {
         text: 'On the slide', table: 'In a table on the slide', chart: 'In a chart on the slide', diagram: 'In a diagram on the slide',
@@ -76,6 +77,7 @@ const LABEL: Record<DocumentKind, Record<PartKind, string>> = {
         text: 'On the page', table: 'In a table on the page', chart: 'In a chart on the page', diagram: 'In a diagram on the page',
         picture: 'Read by AI from a picture of the page', notes: 'In the notes (may not have been shown)',
     },
+    image: { text: FROM_PICTURE, table: FROM_PICTURE, chart: FROM_PICTURE, diagram: FROM_PICTURE, picture: FROM_PICTURE, notes: FROM_PICTURE },
 };
 
 export const placeWord = (kind: DocumentKind, unnamedSections?: true): string => (kind === 'docx' && unnamedSections ? 'Part' : PLACE[kind]);
@@ -85,6 +87,7 @@ const count = (n: number, one: string, many: string): string => `${n} ${n === 1 
 
 export function coverageLine(kind: DocumentKind, c: Coverage): string {
     const places = PLACES[kind];
+    if (kind === 'image') return `Read by AI from the picture and compared with the talk on ${c.on}.`;
     const out = [c.compared < c.total - c.hiddenLeftOut
         ? `Compared on ${c.on} with ${c.compared} of ${c.total} ${places}, those closest to the talk.`
         : `Compared on ${c.on} with ${c.compared} of ${c.total} ${places}.`];
@@ -119,7 +122,11 @@ export function renderPart(p: DocPart): string {
     for (const x of p.extracts) {
         const where = `${placeWord(p.kind, p.unnamedSections)} ${x.place}${x.hidden ? ' (hidden)' : ''}${x.title ? ` · ${harmless(x.title)}` : ''}`;
         body.push('', `> [!aio-document] ${where}`);
-        for (const l of x.lines) body.push(`> ${lineLabel(p.kind, l.kind)}: ${l.kind === 'table' ? l.text.split('\n').map(cells).join(' / ') : harmless(l.text)}`);
+        for (const l of x.lines) {
+            // A screenshot's rows stay rows: one task, one line.
+            if (p.kind === 'image') body.push(`> ${lineLabel(p.kind, l.kind)}:`, ...l.text.split('\n').filter((r) => r.trim() !== '').map((r) => `> - ${cells(r)}`));
+            else body.push(`> ${lineLabel(p.kind, l.kind)}: ${l.kind === 'table' ? l.text.split('\n').map(cells).join(' / ') : harmless(l.text)}`);
+        }
         for (const s of x.said) body.push(`> Possibly meant at ${formatClock(s.at)}: "${harmless(s.text)}"`);
     }
     const below = body.join('\n');

@@ -113,7 +113,8 @@ One synced vault folder (`meetingInboxFolder`, default `Meeting inbox`). A phone
 ### Slides and documents as meeting context (2026-12-16)
 
 Setting `meetingDocuments`, default off, desktop only. **Add documents to this meeting** (command, right-click on a meeting note, or
-"Documents: Add" in the names window) takes PowerPoint, Word and PDF files, or a downloaded Google Slides or Docs file, and puts
+"Documents: Add" in the names window) takes PowerPoint, Word and PDF files, a downloaded Google Slides or Docs file, or pictures
+(PNG, JPEG, WebP, and a screenshot pasted with Ctrl+V), and puts
 into the note only the extracts that were spoken about and that the person ticked. Code: `meetingPipeline/meetingDocs/`,
 window `ui/modals/MeetingDocumentsModal.ts`.
 
@@ -133,8 +134,18 @@ Invariants:
 - **Off means absent**: no command, menu item, picker row or names-window row (`shownWhen` on the action;
   `tests/meetingDocOffSurfaces.test.ts`, `tests/meetingDocOffPath.test.ts`).
 - A Google link is only turned into a download address the person opens; the plugin fetches nothing from it.
+- **A picture is one document**: one place, one picture part, read by the same picture reading, asked alone. It needs a model that
+  reads pictures. Its rows are asked for one per line and written to the note one per line. The spoken-about rule holds: without a
+  link nothing of it is written.
+- **Small text stays readable** (`meetingDocs/picturePieces.ts`): a screenshot is made at most a quarter smaller; what still does
+  not fit goes as up to 8 overlapping pieces, further columns starting with the left edge again. More is refused as too large.
+  A text that is not whole (over 4500 characters, the model says it left something out, or its answer was cut off)
+  says so.
+- **A pasted screenshot is held in memory only**, like a file outside the vault it is never written; the note names it by date
+  and time without a link.
 
-Limits: Excel, SharePoint web links and adding from a phone are not supported. Obsidian's hotkey list still shows the command's name
+Limits: Excel, SharePoint web links, Microsoft Planner itself, HEIC and GIF pictures and adding from a phone are not supported;
+tasks on a board are not matched with what was said. A pasted screenshot cannot be opened again from the note. Obsidian's hotkey list still shows the command's name
 while the setting is off.
 
 ### The call's own transcript, added to a recording (2026-12-16)
@@ -171,6 +182,41 @@ Invariants:
 Limits: text
 copied from Teams has only what the page had loaded: the window says which part is missing. The comparison takes about 0.1 s for four
 hours and never holds the window longer than about 20 ms.
+
+## Spellings from a call transcript, and where the words come from
+
+**Likely first.** `markLikely` puts a spelling in the first list when the right form is a known name or term (people there, people kept,
+`meetingTranscriptCorrections`, `azureSpeechGlossary`) or several wrong forms lead to it. The rest is one click away. Nothing is ticked.
+
+**Remembered.** After Confirm the ticked right forms join `meetingTranscriptCorrections` as hints; `wrong -> right` only for a line the
+person ticks, never for a word of a kept person's name, never over a rule that is there (`rememberedLines`). Two kept people whose names
+are nearly the same (`nearlySame`) are asked about, never joined by themselves.
+
+**Corrected in the note, without a new summary.** `planConfirm` (`confirmPlan.ts`, pure) compares the answer with `aio-added-applied`
+(what the note was made with: a hash of the names, one of the other ticks, and the spellings) and says *nothing*, *correct* or *rewrite*.
+Only new spellings that touch no earlier one, and not each other, are corrected in place. The window says which it is before Confirm,
+and Confirm waits for it; the runtime works it out again before it writes and stops with `meeting-note-plan-changed` when it differs.
+
+- `noteSpelling.ts` changes words only inside the plugin's own blocks and the open actions. Decided actions, ids, dates, times, links,
+  code, comments and everything the person wrote stay byte for byte; `sameStructure` checks it and refuses
+  (`meeting-note-spelling-refused`) rather than write.
+- The write goes through `applyNoteEdit`, after the protected-folder check. Doing it again after an interruption gives the same note.
+
+**Names and terms for the standard model** (`azureSpeechPhraseHints`, default off) are sent as a `phraseList`; details in
+[azure-and-llm](azure-and-llm.md). For a recording in parts, `snapshot.phraseRules` marks a plan made with the switch on (one without
+it finishes without a list), and `split.hintsRefused` keeps a refusal, saved before the request without the list, so no later part asks again.
+
+**Where the words come from.** While that switch or call transcripts are on, a new transcript file says `aio-transcript-model`,
+`aio-transcript-hints` and, when they apply, `-hints-parts` (`3/5`) and `-hints-left`; the names window shows it in one line. Other
+providers than Azure Speech say nothing. With both off the file is byte-identical.
+
+## Whose action it is when a speaker gets another name
+
+`planActions` moves an open action with the speaker label its owner came from. The owner may also come from what was said, so a move is
+in doubt (`ActionMove.doubt`) when somebody else says the owner's name in the meeting (`said`; a name of five letters or more may be
+spelled a little differently), or when the heading is an earlier name of that speaker and not the last one (`back`: put back by the
+person, or left there). A move in doubt is never made by itself: Regenerate leaves the action and says how many stayed, the names
+window lists it unticked. A heading or speaker the person chooses there is never in doubt.
 
 ## Known limits (recorded debt)
 

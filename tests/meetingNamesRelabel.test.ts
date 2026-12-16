@@ -18,14 +18,14 @@ import { ok } from '../src/core/result';
 import { moveActions, parseMeetingActions } from '../src/services/meetingPipeline/meetingActions';
 import { ACTIONS_CHANGED, type Selection } from '../src/services/meetingPipeline/meetingActionsService';
 import type { AnswerValue, NamesView } from '../src/services/meetingPipeline/people/meetingNamesService';
-import { fileUnder, movesStillRight, noChoices, planActions, type ActionChoices, type ActionPlan, type KnownActions, type SpeakerNames } from '../src/services/meetingPipeline/people/relabelActions';
+import { fileUnder, movesStillRight, noChoices, planActions, saidIn, type ActionChoices, type ActionPlan, type KnownActions, type SpeakerNames } from '../src/services/meetingPipeline/people/relabelActions';
 import { phraseNames, phraseNamesWith } from '../src/services/meetingPipeline/processingRuntime';
 import { decodeJournal } from '../src/services/meetingPipeline/processingJournal';
 import type { TranscribePorts } from '../src/services/meetingPipeline/transcribeRecording';
 import { diarizedLimit, planSplit } from '../src/services/azure/speechLimits';
 import { newSplitRecord } from '../src/services/meetingPipeline/longRecording';
 import type { PlaudRuntime } from '../src/services/plaudImport/plaudRuntime';
-import { computer, copy, launch, model, owner, resetModel, rest, review, seedMeeting, stubWindow, type Computer } from './helpers/meetingNamesWorld';
+import { computer, copy, launch, model, owner, resetModel, rest, review, seedMeeting, stubWindow, TWO_SPEAKERS, type Computer } from './helpers/meetingNamesWorld';
 
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -43,13 +43,13 @@ const under = (text: string, heading: string): string[] => parseMeetingActions(t
 const idIn = (text: string, words: string): string => parseMeetingActions(text, ['Louis'], false).lines.find((l) => l.text === words)!.blockId!;
 const lineOf = (text: string, words: string): string => text.split('\n').find((l) => l.includes(words))!;
 
-/** As the window does: the answer, then the rewrite with the actions that were shown. */
-async function correct(r: PlaudRuntime, one: string | undefined, two: string | undefined, choices: ActionChoices = noChoices): Promise<{ plan: ActionPlan | null; next: string; done: Awaited<ReturnType<PlaudRuntime['names']['rewrite']>> }> {
+/** As the window does: the answer, then the rewrite with the actions that were shown. `ticked`: also those that are in doubt. */
+async function correct(r: PlaudRuntime, one: string | undefined, two: string | undefined, choices: ActionChoices = noChoices, ticked = false): Promise<{ plan: ActionPlan | null; next: string; done: Awaited<ReturnType<PlaudRuntime['names']['rewrite']>> }> {
     const v = await open(r);
     const plan = r.names.planActions(v, speakers(one ?? 'Speaker 1', two ?? 'Speaker 2'), choices);
     const a = await r.names.answer(idOf(1), 'named', named(one, two), v.basis);
     if (!a.ok) throw new Error(a.error);
-    const done = await r.names.rewrite(idOf(1), plan ? { moves: plan.moves, learned: plan.learned } : undefined);
+    const done = await r.names.rewrite(idOf(1), plan ? { moves: plan.moves.filter((m) => ticked || !m.doubt), learned: plan.learned } : undefined);
     await rest(r);
     return { plan, next: a.value.next, done };
 }
@@ -130,6 +130,41 @@ describe('a finished note with other names', () => {
         expect(under(note(c), 'Anna Holm')).toEqual(['Send the figures', 'Call the hotel']);
     });
 
+    // Someone else names the owner, who was first taken for the speaker: the name may come from what was said.
+    const spoken = async (): Promise<{ c: Computer; r: PlaudRuntime }> => {
+        const c = importer(SEND);
+        model.actions = FOUR;
+        await seedMeeting(c, 1, TWO_SPEAKERS.map((l) => (l.at === 90 ? { ...l, text: 'Jenny makes the list of open points, as agreed.' } : l)));
+        const r = await go(c);
+        await r.names.answer(idOf(1), 'named', named('Bo Lund', 'Jenni Dahl'), (await open(r)).basis);
+        await rest(r);
+        expect(under(note(c), 'Jenni Dahl')).toHaveLength(3);
+        return { c, r };
+    };
+    it('an owner whose name was said stays when the speaker gets another name, until the person says otherwise', async () => {
+        const { c, r } = await spoken();
+        const v = await open(r);
+        expect(r.names.planActions(v, speakers('Bo Lund', 'Carl Holm'), noChoices)!.moves.map((m) => m.doubt)).toEqual(['said', 'said', 'said']);
+        expect((await r.names.answer(idOf(1), 'named', named('Bo Lund', 'Carl Holm'), v.basis)).ok).toBe(true);
+        expect(await r.processing.regenerate(pathOf(c))).toMatchObject({ ok: true, value: { stayed: 3 } });
+        expect(under(note(c), 'Jenni Dahl')).toHaveLength(3);
+        const again = r.names.planActions(await open(r), speakers('Bo Lund', 'Carl Holm'), noChoices)!;
+        expect((await r.names.rewrite(idOf(1), { moves: again.moves.slice(0, 1), learned: [] })).ok).toBe(true);
+        expect(under(note(c), 'Carl Holm')).toEqual(['Send the figures']);
+        expect(under(note(c), 'Jenni Dahl')).toHaveLength(2);
+    });
+    it('an action the person puts back stays, also when the name was never said', async () => {
+        const { c, r } = await finished('names');
+        // "Anna" is said in this meeting, so it takes a tick.
+        await correct(r, 'Bo Lund', 'Carl Holm', noChoices, true);
+        expect(under(note(c), 'Carl Holm')).toHaveLength(3);
+        c.files.set(pathOf(c), moveActions(note(c), new Map([[idIn(note(c), 'Order the lunch'), 'Anna Berg']]))!);
+        expect((await r.processing.regenerate(pathOf(c))).ok).toBe(true);
+        expect(under(note(c), 'Anna Berg')).toEqual(['Order the lunch']);
+        await correct(r, 'Bo Lund', 'Carl Dahl');
+        expect(r.names.planActions(await open(r), speakers('Bo Lund', 'Carl Dahl'), noChoices)!.moves.map((m) => m.doubt)).toEqual(['back']);
+    });
+
     it('two speakers with one name, one corrected: only the actions of that speaker go', async () => {
         const c = importer(SEND);
         model.actions = FOUR;
@@ -138,7 +173,7 @@ describe('a finished note with other names', () => {
         await r.names.answer(idOf(1), 'named', named('Anna Berg', 'Anna Berg'), (await open(r)).basis);
         await rest(r);
         expect(under(note(c), 'Anna Berg')).toHaveLength(4);
-        await correct(r, 'Anna Berg', 'Carl Dahl');
+        await correct(r, 'Anna Berg', 'Carl Dahl', noChoices, true);
         expect(under(note(c), 'Anna Berg')).toEqual(['Book the room']);
         expect(under(note(c), 'Carl Dahl')).toHaveLength(3);
     });
@@ -326,6 +361,28 @@ describe('the rules', () => {
         const said = planActions(parsed(), k, speakers('Anna', 'Carl'), ['Louis'], none, { headings: new Map(), actions: new Map([['aio-aaaaa2', 'Speaker 2']]) });
         expect(said.moves).toEqual([{ id: 'aio-aaaaa2', label: 'Speaker 2', from: 'Anna', to: 'Carl' }]);
         expect(said.learned).toEqual([{ id: 'aio-aaaaa2', label: 'Speaker 2' }]);
+    });
+
+    it('a name counts as said when somebody else says it, and the speaker does not have it now', () => {
+        const said = saidIn([{ speaker: 'Speaker 1', text: 'Jenny, and later Bo. A mark on the page.' }, { speaker: 'Speaker 2', text: 'I am Dora.' }]);
+        expect(said('Jenni Dahl', 'Speaker 2', 'Carl')).toBe(true);
+        expect(said('Jenni Dahl', 'Speaker 1', 'Carl')).toBe(false);
+        expect(said('Jenni Dahl', 'Speaker 2', 'Jenni Holm')).toBe(false);
+        expect(said('Dora', 'Speaker 2', 'Carl')).toBe(false);
+        expect(said('Bo', 'Speaker 2', 'Carl')).toBe(true);
+        expect(said('Mark Lund', 'Speaker 2', 'Carl')).toBe(false);
+    });
+
+    it('a guess that is in doubt is not remembered, and a doubt about an action is about the one under it too', () => {
+        const k = { ...known({}), said: () => true };
+        const guess = planActions(parsed(), k, speakers('Bo', 'Carl'), ['Louis'], none);
+        expect(guess.moves.map((m) => m.doubt)).toEqual(['said', 'said', 'said']);
+        expect(guess.learned).toEqual([]);
+        const chosen = planActions(parsed(), k, speakers('Bo', 'Carl'), ['Louis'], none, { headings: new Map([['anna', 'Speaker 2']]), actions: new Map() });
+        expect(chosen.moves.map((m) => m.doubt)).toEqual([undefined, undefined, undefined]);
+        expect(chosen.learned).toHaveLength(3);
+        const two = planActions(parsed(), { ...known({ 'aio-aaaaa3': ['Speaker 2'], 'aio-aaaaa4': ['Speaker 1'] }, [{ label: 'Speaker 1', names: ['Anna'] }, { label: 'Speaker 2', names: ['Anna'] }]), said: (_n: string, label: string) => label === 'Speaker 1' }, speakers('Carl', 'Carl'), ['Louis'], none);
+        expect(two.moves.filter((m) => m.id !== 'aio-aaaaa2').map((m) => m.doubt)).toEqual(['said', 'said']);
     });
 
     it('checks what was shown against the note as it is', () => {

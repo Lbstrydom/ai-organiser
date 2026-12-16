@@ -7,19 +7,31 @@ import type AIOrganiserPlugin from '../../main';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { plural } from '../../utils/plural';
 import { lineLabel, placeWord } from '../../services/meetingPipeline/meetingDocs/documentBlock';
-import { parseGoogleLink, type GoogleDocument } from '../../services/meetingPipeline/meetingDocs/documentSources';
+import { parseGoogleLink, PICTURE_EXTENSIONS, type GoogleDocument } from '../../services/meetingPipeline/meetingDocs/documentSources';
 import type {
-    ComparisonRun, FoundLink, MeetingDocumentsService, Opened, PickedDocument, Preview,
+    ComparisonRun, DocumentPick, FoundLink, MeetingDocumentsService, Opened, PickedDocument, Preview,
 } from '../../services/meetingPipeline/meetingDocs/meetingDocumentsService';
 import { meetingDocuments } from '../../services/meetingPipeline/meetingDocs/meetingDocumentsPorts';
 import { formatClock } from '../../services/meetingPipeline/transcriptFile';
 import { listen } from '../utils/domUtils';
+import { logger } from '../../utils/logger';
 import { openVaultFilePicker, tryNativeFilePicker } from '../utils/filePickers';
 
 export const SLOW_FILE_MS = 60_000;
-const EXTENSIONS = ['pptx', 'docx', 'pdf', 'gslides', 'gdoc', 'ppt', 'doc'];
+const EXTENSIONS = ['pptx', 'docx', 'pdf', 'gslides', 'gdoc', 'ppt', 'doc', ...PICTURE_EXTENSIONS];
 
-type Pick = { vaultPath: string } | { diskPath: string };
+type Pick = DocumentPick;
+const keyOf = (pick: Pick): string => ('vaultPath' in pick ? pick.vaultPath : 'diskPath' in pick ? pick.diskPath : pick.pasted.name);
+const PASTED_TYPES: Readonly<Record<string, string>> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' };
+
+/** `Screenshot 2026-12-16 14.32.05.png`, the local time of the paste. */
+export function pastedName(at: Date, ext: string, taken: ReadonlySet<string>): string {
+    const two = (n: number): string => String(n).padStart(2, '0');
+    const stem = `Screenshot ${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())} ${two(at.getHours())}.${two(at.getMinutes())}.${two(at.getSeconds())}`;
+    let name = `${stem}.${ext}`;
+    for (let n = 2; taken.has(name); n++) name = `${stem} (${n}).${ext}`;
+    return name;
+}
 interface Row {
     pick: Pick;
     name: string;
@@ -53,6 +65,10 @@ export class MeetingDocumentsModal extends Modal {
     private unticked = new Set<number>();
     private compared: number[] = [];
     private added = 0;
+    private noText: string[] = [];
+    /** Pasted pictures named and not yet read; they are read one paste after another, so they keep their order. */
+    private readonly pasting = new Set<string>();
+    private pasteQueue: Promise<void> = Promise.resolve();
     private link = '';
     private google: GoogleDocument | null = null;
     private closed = false;
@@ -71,8 +87,47 @@ export class MeetingDocumentsModal extends Modal {
         this.setTitle(this.t.title);
         this.live = this.contentEl.createDiv({ cls: 'ai-organiser-plaud-status', attr: { 'aria-live': 'polite', role: 'status' } });
         this.body = this.contentEl.createDiv();
+        this.cleanups.push(listen(this.modalEl.ownerDocument, 'paste', (e) => { this.paste(e); }));
         this.render();
         void this.load();
+    }
+
+    /** Ctrl+V with pictures on the clipboard; text is left to the field it is pasted into. */
+    private paste(event: ClipboardEvent): void {
+        if (this.closed || this.phase !== 'choose' || !this.opened) return;
+        const files = Array.from(event.clipboardData?.items ?? [])
+            .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
+            .flatMap((item) => { const file = item.getAsFile(); return file ? [file] : []; });
+        if (files.length === 0) return;
+        event.preventDefault();
+        const at = new Date();
+        // Named before anything is awaited, so two pastes in one second keep their order and their own names.
+        const named = files.map((file) => {
+            const ext = PASTED_TYPES[file.type];
+            if (!ext) return null;
+            const taken = new Set([...this.pasting, ...this.rows.map((r) => r.name)]);
+            const name = pastedName(at, ext, taken);
+            this.pasting.add(name);
+            return { file, name };
+        });
+        if (named.some((n) => n === null)) { this.error = 'meeting-docs-picture-unreadable'; this.render(); }
+        this.render();
+        this.pasteQueue = this.pasteQueue.then(async () => {
+            for (const one of named) {
+                if (!one) continue;
+                let bytes: Uint8Array;
+                try { bytes = new Uint8Array(await one.file.arrayBuffer()); } catch { bytes = new Uint8Array(0); }
+                if (this.closed) return;
+                this.pasting.delete(one.name);
+                this.addPick({ pasted: { name: one.name, bytes } }, one.name);
+            }
+        }).catch((error: unknown) => {
+            // One failure must not stop every later paste, or leave Send off.
+            logger.warn('MeetingDocs', `Paste failed: ${error instanceof Error ? error.message : 'unknown'}`);
+            for (const one of named) if (one) this.pasting.delete(one.name);
+            this.error = 'meeting-docs-picture-unreadable';
+            this.render();
+        });
     }
 
     onClose(): void {
@@ -97,8 +152,8 @@ export class MeetingDocumentsModal extends Modal {
     // ---- choosing files ----------------------------------------------------------------------------------------------------------
 
     private addPick(pick: Pick, name: string): void {
-        const key = 'vaultPath' in pick ? pick.vaultPath : pick.diskPath;
-        if (this.rows.some((r) => ('vaultPath' in r.pick ? r.pick.vaultPath : r.pick.diskPath) === key)) return;
+        const key = keyOf(pick);
+        if (this.rows.some((r) => keyOf(r.pick) === key)) return;
         const row: Row = { pick, name, options: { notes: false, hidden: false }, pictures: true, replace: true };
         this.rows.push(row);
         // One file at a time: a later choice waits its turn instead of stopping the one being read.
@@ -237,6 +292,7 @@ export class MeetingDocumentsModal extends Modal {
             return;
         }
         this.links = found.value.links;
+        this.noText = found.value.noText;
         this.compared = found.value.compared;
         this.unticked = new Set();
         this.error = null;
@@ -409,7 +465,7 @@ export class MeetingDocumentsModal extends Modal {
         const box = el.createDiv({ cls: 'ai-organiser-meeting-docs-file' });
         const head = box.createDiv({ cls: 'ai-organiser-meeting-docs-line' });
         head.createEl('strong', { text: row.name });
-        const key = 'vaultPath' in row.pick ? row.pick.vaultPath : row.pick.diskPath;
+        const key = keyOf(row.pick);
         this.button(head, t.remove, `remove-${key}`, () => this.remove(row)).setAttribute('aria-label', `${t.remove} ${row.name}`);
         if (row.error) { box.createEl('p', { cls: 'ai-organiser-plaud-error', text: `${row.name}: ${this.say(row.error)}`, attr: { role: 'alert' } }); return; }
         const picked = row.picked ?? row.shown;
@@ -418,14 +474,17 @@ export class MeetingDocumentsModal extends Modal {
         const d = picked.doc;
         const counts = d.counts;
         const word = placeWord(d.kind, d.unnamedSections);
-        const counted = { Slide: t.slideCount, Page: t.pageCount, Section: t.sectionCount, Part: t.partCount }[word] ?? t.partCount;
+        const counted = { Picture: t.pictureCount, Slide: t.slideCount, Page: t.pageCount, Section: t.sectionCount, Part: t.partCount }[word] ?? t.partCount;
         const facts = [plural(counted, d.places.length)];
         if (counts.charts > 0) facts.push(plural(t.chartCount, counts.charts));
         if (counts.hidden > 0) facts.push(plural(t.hiddenCount, counts.hidden));
         if (counts.unread > 0) facts.push(plural(t.notReadCount, counts.unread));
         box.createEl('p', { cls: 'setting-item-description', text: facts.join(' · ') });
         const options = box.createDiv({ cls: 'ai-organiser-meeting-docs-line' });
-        if (d.pictures.length > 0) {
+        if ('pasted' in row.pick) box.createEl('p', { cls: 'setting-item-description', text: t.pastedNotSaved });
+        if (d.kind === 'image') {
+            if (!opened.pictures) box.createEl('p', { cls: 'ai-organiser-plaud-warning', text: this.say('meeting-docs-picture-needs-vision') });
+        } else if (d.pictures.length > 0) {
             const tick = this.checkbox(options, plural(t.readPictures, d.pictures.length), `pictures-${key}`, opened.pictures && row.pictures, (on) => { row.pictures = on; this.render(); });
             if (!opened.pictures) { tick.disabled = true; box.createEl('p', { cls: 'setting-item-description', text: t.noPictureReading }); }
         }
@@ -448,9 +507,10 @@ export class MeetingDocumentsModal extends Modal {
             else el.insertBefore(el.createEl('p', { cls: 'ai-organiser-plaud-error', text: this.say(got.error), attr: { role: 'alert' } }), buttons);
         }
         if (preview) {
-            const places = preview.files.reduce((n, f) => n + f.compared, 0);
+            const pages = this.chosen().map((c, i) => (c.picked.doc.kind === 'image' ? 0 : preview?.files[i]?.compared ?? 0));
+            const places = pages.reduce((n, p) => n + p, 0);
             const pictures = preview.files.reduce((n, f) => n + f.pictures, 0);
-            const text = t.sends
+            const text = (places === 0 ? t.sendsPictures : t.sends)
                 .replace('{places}', plural(t.placeTotal, places)).replace('{pictures}', plural(t.pictureCount, pictures))
                 .replace('{times}', String(preview.transcriptSends)).replace('{requests}', String(preview.requests));
             el.insertBefore(el.createEl('p', { text }), buttons);
@@ -458,7 +518,7 @@ export class MeetingDocumentsModal extends Modal {
         const recipient = preview?.recipient ?? opened.recipient;
         const who = [recipient.provider, recipient.deployment].filter((x) => x !== '').join(' · ');
         const send = this.button(buttons, t.sendTo.replace('{recipient}', who), 'send', () => this.send(), true);
-        send.disabled = preview === null || this.removing;
+        send.disabled = preview === null || this.removing || this.pasting.size > 0;
         this.button(buttons, t.cancel, 'close', () => this.close());
     }
 
@@ -488,10 +548,12 @@ export class MeetingDocumentsModal extends Modal {
         const run = this.run;
         if (run) {
             for (const [i, file] of run.preview.files.entries()) {
+                if (this.chosen()[i]?.picked.doc.kind === 'image') continue;
                 const text = t.comparedLine.replace('{name}', () => file.name).replace('{compared}', String(this.compared[i])).replace('{total}', String(file.places));
                 el.createEl('p', { cls: 'setting-item-description', text });
             }
         }
+        for (const name of this.noText) el.createEl('p', { cls: 'ai-organiser-plaud-warning', text: `${name}: ${this.say('meeting-docs-picture-empty')}`, attr: { role: 'alert' } });
         if (this.links.length === 0) el.createEl('p', { text: t.noLinks });
         for (const link of this.links) {
             const card = el.createDiv({ cls: 'ai-organiser-meeting-docs-file' });
@@ -504,10 +566,13 @@ export class MeetingDocumentsModal extends Modal {
             for (const line of link.lines) {
                 card.createDiv({ cls: 'ai-organiser-meeting-docs-text', text: `${lineLabel(link.kind, line.label)}: ${line.text}` });
                 if (line.picture) {
-                    card.createEl('img', {
-                        cls: 'ai-organiser-meeting-docs-picture',
-                        attr: { src: `data:${line.picture.mediaType};base64,${line.picture.base64}`, alt: t.pictureAlt.replace('{place}', String(link.place)) },
-                    });
+                    const shown = link.kind === 'image' ? card.createDiv({ cls: 'ai-organiser-meeting-docs-screenshot', attr: { tabindex: '0' } }) : card;
+                    for (const image of [line.picture, ...(line.more ?? [])]) {
+                        shown.createEl('img', {
+                            cls: 'ai-organiser-meeting-docs-picture',
+                            attr: { src: `data:${image.mediaType};base64,${image.base64}`, alt: t.pictureAlt.replace('{place}', String(link.place)) },
+                        });
+                    }
                     card.createDiv({ cls: 'ai-organiser-plaud-warning', text: t.checkNumbers });
                 }
             }

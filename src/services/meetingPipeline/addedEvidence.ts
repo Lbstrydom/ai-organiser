@@ -21,7 +21,11 @@ export interface CallSource extends AddedSource { ownNote?: string }
 
 export interface SpeakerHint { label: string; verdict: Verdict; /** Most words first, as they can be shown */ names: string[]; places: number; outside: boolean; with: string[] }
 /** `on`: the person wants it. Never true by itself: only as it was stored before. */
-export interface FixChoice extends FixRow { on: boolean }
+export interface FixChoice extends FixRow {
+    on: boolean;
+    /** The right spelling is known from elsewhere, or several wrong ones lead to it. Shown first; it ticks nothing. */
+    likely: boolean;
+}
 export interface MissingChoice extends MissingGroup { who: string[]; on: boolean }
 export interface SplitChoice { label: string; lines: SplitLine[]; counts: { name: string; lines: number }[]; on: boolean }
 
@@ -73,12 +77,29 @@ export function namedByPart(full: string, there: readonly string[], inCall: read
 const SAME_NAME = 0.75;
 /** Both names have a word that is the same, or nearly: `Marike` and `Marieke Vos` */
 export const maybeSame = (a: string, b: string): boolean => wordsOf(a).some((x) => wordsOf(b).some((y) => likeness(x, y) >= SAME_NAME));
+/** One name may be the other, spelled differently or not in full: each word of the shorter one is nearly a word of the longer one */
+export function nearlySame(a: string, b: string): boolean {
+    const [short, long] = [wordsOf(a), wordsOf(b)].sort((x, y) => x.length - y.length);
+    const left = [...long];
+    return short.length > 0 && short.every((x) => { const i = left.findIndex((y) => likeness(x, y) >= SAME_NAME); if (i >= 0) left.splice(i, 1); return i >= 0; });
+}
+
+/** Marks the spellings that are probably right: a name or term that is known, or one that was misheard in two ways. Numbers never are. */
+function markLikely(rows: FixChoice[], known: readonly string[]): void {
+    const ways = new Map<string, Set<string>>();
+    const words = (s: string): string[] => s.normalize('NFC').toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter((w) => w !== '');
+    const key = (s: string): string => words(s).join(' ');
+    // Every run of words in a known name, so "Orinko" and "Orinko Systems" are both found.
+    const all = new Set(known.flatMap((k) => { const w = words(k).slice(0, 12); return w.flatMap((_x, i) => w.slice(i).map((_y, n) => w.slice(i, i + n + 1).join(' '))); }));
+    for (const { fix, kind } of rows) if (kind === 'name') (ways.get(key(fix.to)) ?? ways.set(key(fix.to), new Set()).get(key(fix.to))!).add(key(fix.from));
+    for (const r of rows) r.likely = r.kind === 'name' && (all.has(key(r.fix.to)) || ways.get(key(r.fix.to))!.size > 1);
+}
 
 /**
  * Compare every transcript with the recording. `ticks`: what was wanted before, as it was stored or as the window has it. A transcript of
- * another call is refused, and so is more than can be compared without holding up the window.
+ * another call is refused, and so is more than can be compared without holding up the window. `known`: names and terms known from elsewhere.
  */
-export async function workOut(ours: OurSide, given: readonly CallSource[], ticks: Pick<AddedTranscript, 'fixes' | 'lines' | 'splits'> | null, pace: Pace): Promise<Result<AddedEvidence>> {
+export async function workOut(ours: OurSide, given: readonly CallSource[], ticks: Pick<AddedTranscript, 'fixes' | 'lines' | 'splits'> | null, pace: Pace, known: readonly string[] = []): Promise<Result<AddedEvidence>> {
     if (given.length > MAX_SOURCES || charsOf(given) > MAX_ADDED_CHARS) return err(ADDED_TOO_LARGE);
     const sources = given.map((s) => ({ ...s, lines: asStored(s.lines) }));
     const mine = await spoken(ours.lines, pace);
@@ -113,12 +134,13 @@ export async function workOut(ours: OurSide, given: readonly CallSource[], ticks
     const named = (lines: readonly TranscriptLine[]): TranscriptLine[] => lines.map(({ at, speaker, text }) => { const who = speaker === undefined ? null : whose(speaker); return { at, ...(who === null ? {} : { speaker: who }), text }; });
     const people = (lines: readonly TranscriptLine[]): string[] => [...new Set(lines.flatMap((l) => (l.speaker === undefined ? [] : shown(l.speaker) ?? [])))];
 
-    const fixes: FixChoice[] = (await differences(mine, files, pace)).filter((r) => usableFix(r.fix)).map((r) => ({ ...r, on: false }));
+    const fixes: FixChoice[] = (await differences(mine, files, pace)).filter((r) => usableFix(r.fix)).map((r) => ({ ...r, on: false, likely: false }));
     for (const f of ticks?.fixes ?? []) {
         const row = fixes.find((r) => fixKey(r.fix) === fixKey(f));
         // Stored before and not found any more: it stays what the person chose.
-        if (row) row.on = true; else fixes.push({ fix: f, kind: /\d/.test(f.from) ? 'number' : 'name', places: 0, at: f.in?.at ?? 0, quote: '', on: true });
+        if (row) row.on = true; else fixes.push({ fix: f, kind: /\d/.test(f.from) ? 'number' : 'name', places: 0, at: f.in?.at ?? 0, quote: '', on: true, likely: false });
     }
+    markLikely(fixes, [...known, ...labels.flatMap((l) => shown(l) ?? [])]);
     const lost = await missingLines(mine, files, pace);
     const missing: MissingChoice[] = lost.groups.map((g) => ({ ...g, lines: asStored(named(g.lines)), who: people(g.lines), on: (ticks?.lines ?? []).some((l) => l.where === g.where && allSeen(lineKeys(l.lines), lineKeys(named(g.lines)))) }));
     for (const l of ticks?.lines ?? []) if (!missing.some((m) => m.where === l.where)) missing.push({ where: l.where, lines: l.lines, seconds: 0, who: [...new Set(l.lines.flatMap((x) => x.speaker ?? []))], on: true });

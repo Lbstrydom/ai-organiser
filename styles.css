@@ -10827,6 +10827,7 @@
 .ai-organiser-names-added { border-bottom: 1px solid var(--background-modifier-border); padding-bottom: var(--size-4-2); margin-bottom: var(--size-4-2); overflow-wrap: anywhere; }
 .ai-organiser-names-added .ai-organiser-names-line { margin-block: var(--size-2-2); }
 .ai-organiser-names-lines { max-height: 30vh; overflow-y: auto; overflow-wrap: anywhere; padding: var(--size-4-2); margin-block: var(--size-2-2); background-color: var(--background-secondary); font-size: var(--font-smaller); }
+.ai-organiser-names-remember { margin-block: var(--size-4-2); overflow-wrap: anywhere; }
 .ai-organiser-names-paste { width: 100%; resize: vertical; }
 .ai-organiser-people-list { max-height: 40vh; overflow-y: auto; }
 
@@ -10883,3 +10884,6 @@
 .ai-organiser-meeting-docs-file { padding: var(--size-4-2); border-inline-start: var(--size-2-1) solid var(--background-modifier-border); margin-block: var(--size-4-2); min-width: 0; }
 .ai-organiser-meeting-docs-text { overflow-wrap: anywhere; white-space: pre-line; margin-block: var(--size-2-1); }
 .ai-organiser-meeting-docs-picture { display: block; max-width: 100%; max-height: 30vh; }
+/* A screenshot is shown at its own size in a box that scrolls, so its small text can be checked. */
+.ai-organiser-meeting-docs-screenshot { max-height: 45vh; overflow: auto; }
+.ai-organiser-meeting-docs-screenshot .ai-organiser-meeting-docs-picture { max-width: none; max-height: none; }

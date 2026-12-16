@@ -4,7 +4,8 @@
  * note is written; when the answer is not stored the file is put back. Every effect is a port.
  */
 import { Result, err, ok } from '../../core/result';
-import { addedPath, addedText, applyAdded, parseAdded, renderAdded, transcriptText, type AddedTranscript } from './addedTranscript';
+import { addedPath, addedText, applyAdded, parseAdded, renderAdded, transcriptText, withApplied, withoutApplied, type AddedTranscript } from './addedTranscript';
+import type { Applied } from './confirmPlan';
 import type { TranscriptLine } from './transcriptFile';
 import { logger } from '../../utils/logger';
 
@@ -30,7 +31,7 @@ export interface AddedPorts {
     sha(text: string): Promise<string>;
 }
 
-/** `text`: exactly what is in the file, to see later that it did not change */
+/** `text`: exactly what is in the file. `sha256`: of all that a summary is made from, so without what the note was made with */
 export interface AddedFile { path: string; text: string; sha256: string; value: AddedTranscript }
 interface Meeting { meetingId: string; transcriptPath: string }
 
@@ -41,6 +42,8 @@ export class AddedTranscriptStore {
     private readonly last = new Map<string, string | undefined>();
 
     constructor(private readonly p: AddedPorts) {}
+
+    private sha(text: string): Promise<string> { return this.p.sha(withoutApplied(text)); }
 
     /** The file of a meeting, or null. One that is there twice or cannot be understood is an error: half of it is never used. */
     async read({ meetingId, transcriptPath }: Meeting): Promise<Result<AddedFile | null>> {
@@ -54,7 +57,7 @@ export class AddedTranscriptStore {
             const value = parseAdded(text.value);
             if (value === null) return err(ADDED_UNREADABLE);
             // Beside the transcript, but about another meeting: not ours.
-            if (value.meetingId === meetingId) files.push({ path, text: text.value, sha256: await this.p.sha(text.value), value });
+            if (value.meetingId === meetingId) files.push({ path, text: text.value, sha256: await this.sha(text.value), value });
         }
         if (files.length > 1) return err(ADDED_UNREADABLE);
         this.last.set(meetingId, files[0]?.sha256);
@@ -76,10 +79,24 @@ export class AddedTranscriptStore {
     }
 
     /** Before a note is written: look again, so that `counts` speaks about now. */
-    async refresh(m: Meeting): Promise<void> {
+    async refresh(m: Meeting): Promise<AddedFile | null> {
         await this.settled(m.meetingId);
+        const file = await this.read(m);
         // Not readable now: no text made with it may be written.
-        if (!(await this.read(m)).ok) this.last.set(m.meetingId, ADDED_UNREADABLE);
+        if (!file.ok) this.last.set(m.meetingId, ADDED_UNREADABLE);
+        return file.ok ? file.value : null;
+    }
+    /**
+     * The note was written with the file as it was at `used`: say so in it. Only while it still is that file. A failure loses nothing: the
+     * next Confirm finds that the note is not known to have it, and does it again.
+     */
+    async noteMade(m: Meeting, used: string, applied: Applied): Promise<Result<void>> {
+        await this.settled(m.meetingId);
+        const file = await this.read(m);
+        if (!file.ok) return err(file.error);
+        if (file.value?.sha256 !== used) return err(ADDED_CHANGED);
+        const text = withApplied(file.value.text, applied);
+        return text === file.value.text ? ok(undefined) : this.p.change(file.value.path, file.value.text, text);
     }
     /** Whether a text made with `used` (undefined: without a file) is still the right one. Asked in the same step as the write. */
     counts(meetingId: string, used: string | undefined): boolean {
@@ -105,9 +122,11 @@ export class AddedTranscriptStore {
     private async changeOnce<T>(m: Meeting, opened: string | null, next: AddedTranscript | null, then: () => Promise<Result<T>>): Promise<Result<{ changed: boolean; value: T }>> {
         const now = await this.read(m);
         if (!now.ok) return err(now.error);
-        if ((now.value?.text ?? null) !== opened) return err(ADDED_CHANGED);
+        const there = now.value?.text ?? null;
+        const same = (a: string | null, b: string | null): boolean => (a === null || b === null ? a === b : withoutApplied(a) === withoutApplied(b));
+        if (!same(there, opened)) return err(ADDED_CHANGED);
         const path = now.value?.path ?? addedPath(m.transcriptPath);
-        const text = next === null ? null : renderAdded(next);
+        const text = next === null ? null : renderAdded({ ...next, applied: now.value?.value.applied });
         // What cannot be read back must not be written: the meeting would be stuck with it.
         if (text !== null && parseAdded(text) === null) return err(ADDED_UNREADABLE);
         const put = async (from: string | null, to: string | null): Promise<Result<void>> => {
@@ -115,16 +134,16 @@ export class AddedTranscriptStore {
             if (from === null) return to === null ? ok(undefined) : this.p.create(path, to);
             return to === null ? this.p.trash(path, from) : this.p.change(path, from, to);
         };
-        const stored = await put(opened, text);
+        const stored = await put(there, text);
         if (!stored.ok) return err(stored.error === 'exists' || stored.error === 'stale' ? ADDED_CHANGED : stored.error);
         const done = await then().catch((e: unknown): Result<T> => {
             logger.error('MeetingPipeline', 'The names of a meeting could not be stored', e);
             return err('meeting-people-not-saved');
         });
-        const back = done.ok ? null : await put(text, opened);
-        const kept = back !== null && !back.ok ? text : done.ok ? text : opened;
-        this.last.set(m.meetingId, kept === null ? undefined : await this.p.sha(kept));
+        const back = done.ok ? null : await put(text, there);
+        const kept = back !== null && !back.ok ? text : done.ok ? text : there;
+        this.last.set(m.meetingId, kept === null ? undefined : await this.sha(kept));
         if (back !== null && !back.ok) return err(NAMES_NOT_STORED);
-        return done.ok ? ok({ changed: text !== opened, value: done.value }) : err(done.error);
+        return done.ok ? ok({ changed: !same(text, there), value: done.value }) : err(done.error);
     }
 }

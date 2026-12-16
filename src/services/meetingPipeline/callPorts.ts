@@ -54,6 +54,10 @@ export function callPorts(plugin: AIOrganiserPlugin, runtime: () => Pick<PlaudRu
         transcriptOf: (id) => runtime().names.transcriptOf(id),
         readAdded: (m) => runtime().processing.added.read(m),
         corrections: () => parseCorrections(plugin.settings.meetingTranscriptCorrections ?? []).rules,
+        knownTerms: () => {
+            const { meetingMyNames, azureSpeechGlossary, meetingTranscriptCorrections } = plugin.settings;
+            return [...runtime().names.keptNames(), ...meetingMyNames, ...(azureSpeechGlossary ?? []), ...parseCorrections(meetingTranscriptCorrections ?? []).hints];
+        },
         textAllowed: (path, text) => runtime().processing.readAllowed(path, text),
         sha: (text) => sha256Hex(bytesOf(new TextEncoder().encode(text))),
         recordings: () => runtime().processing.entries().flatMap((e) => (e.source || e.kind !== 'meeting' || !e.transcriptPath ? [] : [{ meetingId: e.meetingId, day: runtime().processing.recordedOf(e) }])),

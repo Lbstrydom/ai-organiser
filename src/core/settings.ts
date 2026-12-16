@@ -860,6 +860,8 @@ export interface AIOrganiserSettings {
     azureSpeechModel: 'default' | 'mai-transcribe';
     /** Extra terms that bias MAI recognition (names, products, jargon), one per entry. Sent only with MAI. */
     azureSpeechGlossary: string[];
+    /** Send names and terms to the standard model too, so it spells them right. Off: the request is as it always was. */
+    azureSpeechPhraseHints: boolean;
     /** Compliance-strict mode (plan D3): audio capabilities resolve to azure-speech ONLY —
      *  Global-Standard surfaces (Whisper, /audio/speech, gpt-audio) are refused fail-closed,
      *  never a silent fallback. Default false = backward-compatible legacy behaviour. */
@@ -1429,6 +1431,7 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     azureSpeechMaxSpeakers: 4,
     azureSpeechModel: 'default',
     azureSpeechGlossary: [],
+    azureSpeechPhraseHints: false,
     azureSpeechRequired: false,
     azureTtsSeedV2: false,
     azureSpeechRpmSeedV1: false,
@@ -2674,6 +2677,7 @@ function migrateAzureSettings(s: Record<string, unknown>): void {
     s.azureSpeechMaxSpeakers = boundedInt(s.azureSpeechMaxSpeakers, 4, AZURE_SPEECH_MAX_SPEAKERS_MIN, AZURE_SPEECH_MAX_SPEAKERS_MAX);
     if (s.azureSpeechModel !== 'mai-transcribe') s.azureSpeechModel = 'default';
     s.azureSpeechGlossary = Array.isArray(s.azureSpeechGlossary) ? s.azureSpeechGlossary.filter((g): g is string => typeof g === 'string').map((g) => g.trim()).filter((g) => g !== '') : [];
+    if (typeof s.azureSpeechPhraseHints !== 'boolean') s.azureSpeechPhraseHints = false;
     if (typeof s.azureSpeechRequired !== 'boolean') s.azureSpeechRequired = false;
     if (typeof s.suggestSpeakerNamesFromConversation !== 'boolean') s.suggestSpeakerNamesFromConversation = false;
     // Widened audio-provider enums: coerce unknown persisted values to safe defaults

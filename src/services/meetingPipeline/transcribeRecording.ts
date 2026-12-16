@@ -7,7 +7,7 @@
  * adopted on restart by `adoptPublishedTranscript`: zero new provider requests.
  */
 import { Result, err, ok } from '../../core/result';
-import { parseTranscriptFile, renderTranscriptFile, type TranscriptLine, type TranscriptMeta } from './transcriptFile';
+import { parseTranscriptFile, renderTranscriptFile, type TranscriptLine, type TranscriptMade, type TranscriptMeta } from './transcriptFile';
 import { advance, isInboxKey, type JournalEntry, type SplitRecord } from './processingJournal';
 import { isTranscriptKey } from './transcriptImport';
 import { exceedsLimit, diarizedLimit, minBytesForLimit, planSplit, SPLIT_MAX_TOTAL_SEC, type SpeechModelId } from '../azure/speechLimits';
@@ -44,6 +44,9 @@ export interface LongRecordingPorts extends LongPorts {
     discardParts(entry: JournalEntry): Promise<void>;
 }
 
+/** What a provider heard, and how, when that is known */
+export interface Heard { lines: TranscriptLine[]; made?: TranscriptMade }
+
 export interface TranscribePorts {
     long?: LongRecordingPorts;
     /** Plaud's own transcript of the recording; an error (with Plaud's code) when there is none to use. Absent (the setting is off), Plaud is never asked. */
@@ -56,7 +59,9 @@ export interface TranscribePorts {
     hasDiarizer(): Promise<boolean>;
     canChunk(): boolean;
     /** Provider calls. `plain-chunked` is the plain call over the vault file with FFmpeg chunking. */
-    transcribe(route: Route, bytes: Uint8Array, entry: JournalEntry, signal: AbortSignal): Promise<Result<TranscriptLine[]>>;
+    transcribe(route: Route, bytes: Uint8Array, entry: JournalEntry, signal: AbortSignal): Promise<Result<Heard>>;
+    /** Whether the file says how it was made. Absent or false, it is as it always was. */
+    sayHowMade?(): boolean;
     /** The consent check immediately before the dispatch: `plaud-process-consent-stale` when the recipient changed */
     egressAllowed(route: Route): Promise<Result<void>>;
     uuid(): string;
@@ -109,9 +114,9 @@ export async function adoptPublishedTranscript(entry: JournalEntry, p: Transcrib
 
 /** (b) publish the file at the intent's path, (c) commit `transcribed`. */
 async function publishTranscript(
-    working: JournalEntry, intent: { path: string; opId: string }, lines: TranscriptLine[], p: TranscribePorts, from: { meta?: TranscriptMeta; source?: 'plaud' },
+    working: JournalEntry, intent: { path: string; opId: string }, lines: TranscriptLine[], p: TranscribePorts, from: { meta?: TranscriptMeta; source?: 'plaud'; made?: TranscriptMade },
 ): Promise<Result<Transcribed>> {
-    const text = renderTranscriptFile(working.meetingId, intent.opId, lines, from.meta, from.source);
+    const text = renderTranscriptFile(working.meetingId, intent.opId, lines, from.meta, from.source, p.sayHowMade?.() ? from.made : undefined);
     const created = await p.createTranscript(intent.path, text);
     if (!created.ok) return err(created.error);
     const hash = await p.sha256(new TextEncoder().encode(text));
@@ -203,23 +208,25 @@ export async function transcribeRecording(entry: JournalEntry, p: TranscribePort
 
     let lines: TranscriptLine[];
     let meta: TranscriptMeta | undefined;
+    let made: TranscriptMade | undefined;
     let working = intentEntry;
     if (route === 'diarized-split' && p.long) {
         const parts = await transcribeInParts(intentEntry, p.long, signal);
         if (!parts.ok) return err(parts.error);
         lines = parts.value.lines;
         meta = parts.value.meta;
+        made = parts.value.made;
         working = parts.value.entry;
     } else {
         const heard = await p.transcribe(route, audio.value, intentEntry, signal);
         if (!heard.ok) return err(heard.error);
-        lines = heard.value;
+        ({ lines, made } = heard.value);
     }
     if (signal.aborted) return err('plaud-cancelled');
     // The provider answered, but heard nothing (a silent or accidental recording): not a provider or key problem.
     if (lines.every((l) => l.text.trim() === '')) return err('plaud-process-no-speech');
 
-    const done = await publishTranscript(working, { path: path.value, opId }, lines, p, { meta });
+    const done = await publishTranscript(working, { path: path.value, opId }, lines, p, { meta, made });
     if (!done.ok) return err(done.error);
     if (route === 'diarized-split') await p.long?.discardParts(done.value.entry);
     return done;
