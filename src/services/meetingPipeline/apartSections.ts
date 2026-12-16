@@ -1,0 +1,44 @@
+/**
+ * What a whole reading set apart, as short lists below the minutes: plain lines without a checkbox or an id, so they are never tracked or
+ * sent. Nothing found is left out of the note in silence. Pure; '' when there is nothing to list.
+ */
+import type { SettledMinutes, SetApart } from '../minutes/minutesEvidence';
+import { ownerHeading, plainLine } from './meetingNoteFormat';
+
+// Under a heading of its own: text that follows the minutes' action list would be dropped with it.
+const AGAIN = '### From the new reading\nThe actions above were not changed, so some may appear twice.';
+
+/** `again`: the note exists already and keeps its action lines, so nothing is said about actions it may not have. */
+export function apartSections(settled: SettledMinutes, o: { myNames: readonly string[]; again: boolean }): string {
+    const { apart, json } = settled;
+    const line = (text: string, owner?: string, at?: string): string => {
+        const person = owner ? ownerHeading(owner, o.myNames) : 'Unassigned';
+        return `- ${person === 'Unassigned' ? '' : `${person}: `}${plainLine(text)}${at ? ` (${at})` : ''}`;
+    };
+    const items = (list: readonly SetApart[]): string[] => list.filter((x) => plainLine(x.text) !== '').map((x) => line(x.text, x.owner, x.at));
+    const lists: Array<[string, string[]]> = [
+        ['### Smaller follow-ups', items(apart.small)],
+        ['### Proposed, not agreed', items(apart.proposed)],
+        ['### Dropped during the meeting', items(apart.dropped)],
+    ];
+    const parts = lists.filter(([, l]) => l.length > 0).map(([heading, l]) => [heading, ...l].join('\n'));
+    if (o.again) return parts.length > 0 ? [AGAIN, ...parts].join('\n\n') : '';
+
+    const named = (ids: readonly string[]): string[] => {
+        const asked = new Set(ids);
+        return [
+            ...json.actions.filter((a) => asked.has(a.id)).map((a) => line(a.text, a.owner)),
+            ...json.decisions.filter((d) => asked.has(d.id)).map((d) => line(d.text)),
+        ];
+    };
+    const unproven = named(settled.unproven);
+    const unstated = named(settled.unstated);
+    if (unproven.length + unstated.length > 0) {
+        parts.push(['### Check these',
+            ...(unproven.length > 0 ? ['The words behind these actions were not found in the transcript:', '', ...unproven] : []),
+            ...(unproven.length > 0 && unstated.length > 0 ? [''] : []),
+            ...(unstated.length > 0 ? ['It is not clear whether these were agreed:', '', ...unstated] : []),
+        ].join('\n'));
+    }
+    return parts.join('\n\n');
+}

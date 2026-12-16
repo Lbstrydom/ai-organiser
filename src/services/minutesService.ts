@@ -222,6 +222,14 @@ export interface WholeMinutesRequest {
     meaning: boolean;
     thinking: 'low' | 'adaptive';
     signal?: AbortSignal;
+    /** Where the answer is kept once it is checked, so a new try with the same input does not ask again. Neither call throws. */
+    record?: WholeRecord;
+}
+
+/** `input`: everything the model was given and what the check was told. */
+export interface WholeRecord {
+    take(input: string): Promise<SettledMinutes | null>;
+    keep(input: string, settled: SettledMinutes): Promise<void>;
 }
 
 /** What the generation core needs from its caller: where progress messages go. The foreground path shows them; a background one logs. */
@@ -550,21 +558,27 @@ export class MinutesService {
         const { serviceType, cloudServiceType, cloudModel } = this.plugin.settings;
         const people = this.parseParticipants(input.participantsRaw);
         const transcriptChars = typeof input.transcript === 'string' ? input.transcript.length : input.transcript.reduce((n, s) => n + s.text.length, 0);
+        const system = getStyleSystemPrompt({
+            minutesStyle: wholeStyle(minutesStyle),
+            outputLanguage,
+            useGTD,
+            styleReference: styleGuide,
+            meetingContext: input.metadata.meetingContext,
+            outputAudience: input.metadata.outputAudience,
+            dictionaryContent: input.dictionaryContent,
+            contextSummary,
+            customInstructions: input.customInstructions,
+            evidence: true,
+            ...(whole.meaning ? { meaning: true as const } : {}),
+        });
+        const user = buildMinutesUserPrompt(input.metadata, people, input.participantsRaw, input.transcript, contextSummary, input.dictionaryContent);
+        const recordInput = JSON.stringify([system, user, serviceType, cloudServiceType, cloudModel, whole.thinking, [...(whole.confirmedSpeakers ?? [])].sort()]);
+        const kept = whole.record ? await whole.record.take(recordInput) : null;
+        this.stopIfCancelled();
+        if (kept) return kept;
         const read = await readWhole({
-            system: getStyleSystemPrompt({
-                minutesStyle: wholeStyle(minutesStyle),
-                outputLanguage,
-                useGTD,
-                styleReference: styleGuide,
-                meetingContext: input.metadata.meetingContext,
-                outputAudience: input.metadata.outputAudience,
-                dictionaryContent: input.dictionaryContent,
-                contextSummary,
-                customInstructions: input.customInstructions,
-                evidence: true,
-                ...(whole.meaning ? { meaning: true as const } : {}),
-            }),
-            user: buildMinutesUserPrompt(input.metadata, people, input.participantsRaw, input.transcript, contextSummary, input.dictionaryContent),
+            system,
+            user,
             transcriptChars,
             model: serviceType === 'cloud' ? modelRoom(cloudServiceType, cloudModel) : null,
             call: (prompt, options) => withBusyIndicator(this.plugin, () => summarizeText(pluginContext(this.plugin), prompt, options)),
@@ -584,6 +598,8 @@ export class MinutesService {
             ...(whole.confirmedSpeakers ? { confirmedSpeakers: whole.confirmedSpeakers } : {}),
         });
         logger.debug('Minutes', 'Whole reading', settled.counts);
+        this.stopIfCancelled();
+        await whole.record?.keep(recordInput, settled);
         return settled;
     }
 

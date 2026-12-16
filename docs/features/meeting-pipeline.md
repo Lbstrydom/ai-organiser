@@ -218,6 +218,28 @@ spelled a little differently), or when the heading is an earlier name of that sp
 person, or left there). A move in doubt is never made by itself: Regenerate leaves the action and says how many stayed, the names
 window lists it unticked. A heading or speaker the person chooses there is never in doubt.
 
+## Reading the whole meeting at once (default off)
+
+`meetingReadWhole` (default off; anything but `true` is off, and then no request, file or note differs: `tests/minutesOffPath.test.ts`,
+`tests/meetingReadWhole.test.ts`) asks for the minutes in **one** call over the whole transcript. The call and the check are in the minutes
+service, see [Reading a whole meeting in one call](audio-and-minutes.md#reading-a-whole-meeting-in-one-call). When the meeting does not fit the
+model or the call fails, today's way runs.
+
+- **`MeetingAction.evidence`** holds the words, their time, the speaker, the state and the ground for the owner. It is stored with the
+  content, never written in the note, and a malformed one counts as none (`evidenceOf`).
+- **Whose name is sure** (`confirmedSpeakers`): the person's own answer, or the transcript of a meeting platform. A name a model suggested
+  or a recorder brought along is not, so a promise by that speaker is no ground for the owner.
+- **What was set apart** stands below the minutes as plain lines (`apartSections.ts`): smaller follow-ups, proposed, dropped, and "Check
+  these" for words that were not found and for items without a clear yes. They have no checkbox and no id, so nothing tracks or sends them.
+  After Regenerate the action lines stay as they are, so the lists say that they come from a new reading, and "Check these" is left out.
+- **The meeting record** (`<meetingId>.record.json` in `plaud-processing/`) is the checked answer. It is `open` until the content was made
+  from it, so a failed summary does not cost a second reading; then `done`, so Regenerate reads anew. Its key is a hash of everything the
+  model was given and what the check was told: a changed spelling, name, model or prompt does not match. **The written lines**
+  (`<meetingId>.written.json`, `writtenActions.ts`) are the action lines as written, by block id; nothing reads them yet. Neither file is a
+  condition for the note. Both hold words of the meeting, so they never go into a log.
+- **How long they are kept** (`clearOldWork`, at each start, also with the setting off): a record 30 days after it was used; both until the
+  note has been gone for 30 days. The note is found by its meeting id, so moving it changes nothing, and nothing goes while the vault is loading.
+
 ## Known limits (recorded debt)
 
 - The decisions log is a single device-scoped file replayed over the stored ledger; **segment rotation, verified checkpoints and compaction** from the design are not built yet, nor is cross-device `meeting-actions-ledger-conflict` detection beyond the data-key basis check.

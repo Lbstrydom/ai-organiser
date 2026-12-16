@@ -106,6 +106,15 @@ export function namedParticipants(lines: readonly TranscriptLine[]): string {
     return seen.join('\n');
 }
 
+/**
+ * The labels whose name is sure: the person's own answer gave it (`Kenneth (Speaker 6)` then), or a meeting platform's transcript has it.
+ * A name only a model suggested is not among them, nor one a recorder's own transcript brought along.
+ */
+export function confirmedSpeakers(lines: readonly TranscriptLine[], by: { answered: boolean; platform: boolean }): Set<string> {
+    const labels = new Set(lines.map((l) => l.speaker?.trim() ?? '').filter((s) => s !== '' && !isGenericSpeaker(s)));
+    return new Set([...labels].filter((s) => (NAMED.test(s) ? by.answered : by.platform)));
+}
+
 /** The speakers of an imported transcript worth remembering as people: not `Speaker N`, an email address or a phone dial-in. */
 export function transcriptPeople(speakers: readonly string[]): string[] {
     return speakers.filter((s) => !isGenericSpeaker(s) && !s.includes('@') && !/^[+\d*]/.test(s.trim()) && cleanSpeakerName(s) !== '');

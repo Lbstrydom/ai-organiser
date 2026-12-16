@@ -5202,6 +5202,8 @@ export interface Translations {
         summaryStyleDesc: string;
         summaryStyleClassic: string;
         summaryStyleSections: string;
+        readWholeName: string;
+        readWholeDesc: string;
         actionsListName: string;
         actionsListDesc: string;
         waitingListName: string;
