@@ -60,7 +60,6 @@ export class BoundedZip {
     async bytes(name: string, cap: number): Promise<Result<Uint8Array | null>> {
         const entry = this.zip.files[name];
         if (!entry || entry.dir) return ok(null);
-        const room = Math.min(cap, this.limits.maxTotalBytes - this.used);
         const chunks: Uint8Array[] = [];
         let size = 0;
         const failed = await new Promise<string | null>((resolve) => {
@@ -70,15 +69,16 @@ export class BoundedZip {
             stream.on('data', (chunk: Uint8Array) => {
                 if (done) return;
                 size += chunk.length;
+                // Counted as it comes, so entries that are read at the same time share one limit.
+                this.used += chunk.length;
                 if (this.signal?.aborted) finish('meeting-docs-cancelled');
-                else if (size > room) finish('meeting-docs-too-large');
+                else if (size > cap || this.used > this.limits.maxTotalBytes) finish('meeting-docs-too-large');
                 else chunks.push(chunk);
             });
             stream.on('error', () => finish('meeting-docs-unreadable'));
             stream.on('end', () => finish(null));
             stream.resume();
         });
-        this.used += Math.min(size, room);
         if (failed) return err(failed);
         const out = new Uint8Array(size);
         let at = 0;
