@@ -202,7 +202,7 @@ describe('the right-click menu: every action says where it goes', () => {
 
 describe('migration oracle: the Phase 1 actions plus the enumerated additions, unchanged', () => {
     const phase1: LeafRow[] = JSON.parse(readFileSync('tests/fixtures/navigation/picker-tree-phase1.json', 'utf8'));
-    const rows = snapshotPickerTree(buildCommandCategories(en, () => {}));
+    const rows = snapshotPickerTree(buildCommandCategories(en, () => {}, [], { settings: { meetingDocuments: true } }));
     // The picker lists each action once, plus the default Pinned cross-listings.
     const current = new Map(rows.filter((r) => r.category !== 'pinned').map((r) => [r.id, r]));
     /** Public commands that were palette-only before Phase 2, plus the AI workspaces settings action (Phase 3), the live pack refresh, the reviewed aio-status move and Import from Claude. */

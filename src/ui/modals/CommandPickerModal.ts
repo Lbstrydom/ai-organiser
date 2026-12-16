@@ -856,7 +856,8 @@ export function buildCommandCategories(
 	const cp = t.modals.commandPicker;
 	const isEnabled = options.isEnabled ?? (() => true);
 	const stageOrder = new Map(WORKFLOW_STAGES.map((stage, i) => [stage, i]));
-	const listed = ACTIONS.filter((a) => !options.settings || !a.shownWhen || a.shownWhen(options.settings));
+	// Omitted settings count as all off, so a caller that forgets them hides the action rather than showing it.
+	const listed = ACTIONS.filter((a) => !a.shownWhen || a.shownWhen(options.settings ?? {}));
 	const ordered = [...listed].sort((x, y) => (stageOrder.get(x.stage) ?? 0) - (stageOrder.get(y.stage) ?? 0));
 	const leaves = new Map(ordered.map((def) => {
 		const leaf = leafFromAction(def, t, executeCommand);

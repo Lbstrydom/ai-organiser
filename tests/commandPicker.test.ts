@@ -61,7 +61,7 @@ describe('Command Picker — five-section layout', () => {
         const setup = cats.find(c => c.id === 'setup')!;
 
         it('All actions holds every daily action, Setup and tools every setup and tool action', () => {
-            expect(all.commands.map(c => c.id).sort()).toEqual(ACTIONS.filter(a => a.kind === 'daily').map(a => a.id).sort());
+            expect(all.commands.map(c => c.id).sort()).toEqual(ACTIONS.filter(a => a.kind === 'daily' && !a.shownWhen).map(a => a.id).sort());
             expect(setup.commands.map(c => c.id).sort()).toEqual(ACTIONS.filter(a => a.kind !== 'daily').map(a => a.id).sort());
         });
 
@@ -242,18 +242,18 @@ describe('Command Picker — five-section layout', () => {
     });
 
     describe('counts', () => {
-        it('total picker rows = 107 (104 unique + 3 Pinned cross-listings)', () => {
+        it('total picker rows = 106 (103 unique + 3 Pinned cross-listings)', () => {
             const cats = buildCommandCategories(mockTranslations, mockExecuteCommand);
             const leafCount = cats.reduce((sum, cat) => sum + countLeafCommands(cat.commands), 0);
-            expect(leafCount).toBe(107);
+            expect(leafCount).toBe(106);
         });
-        it('unique command IDs = 104', () => {
+        it('unique command IDs = 103', () => {
             const cats = buildCommandCategories(mockTranslations, mockExecuteCommand);
             const leaves = cats.flatMap(c => collectLeafCommands(c.commands));
             const uniqueIds = new Set(leaves.map(l => l.id));
-            expect(uniqueIds.size).toBe(104);
+            expect(uniqueIds.size).toBe(103);
         });
-        it('alphabetised ai-organiser:* callbacks (104 unique)', () => {
+        it('alphabetised ai-organiser:* callbacks (103 unique)', () => {
             const cats = buildCommandCategories(mockTranslations, mockExecuteCommand);
             const leaves = cats.flatMap(c => collectLeafCommands(c.commands));
             mockExecuteCommand.mockClear();
@@ -265,7 +265,6 @@ describe('Command Picker — five-section layout', () => {
             }
             const unique = new Set(mockExecuteCommand.mock.calls.map(call => call[0]));
             expect(Array.from(unique).sort((a, b) => String(a).localeCompare(String(b)))).toEqual([
-                'ai-organiser:add-meeting-documents',
                 'ai-organiser:add-to-pending-integration',
                 'ai-organiser:adopt-project',
                 'ai-organiser:build-agent-index',
@@ -370,7 +369,7 @@ describe('Command Picker — five-section layout', () => {
                 'ai-organiser:web-reader',
                 'ai-organiser:write-agent-instructions',
             ]);
-            expect(unique.size).toBe(104);
+            expect(unique.size).toBe(103);
         });
     });
 });

@@ -27,7 +27,7 @@ export async function world() {
     const files = new Map<string, string>([[NOTE, noteText], [TALK, talk()]]);
     const state = {
         files, enabled: true, stale: false, provider: 'claude', terms: [] as string[], protectedFolders: [] as string[], corrections: [] as string[],
-        texts: [] as string[], pictures: 0, reply: '', pictureReply: '{"pictures":[{"p":"P1","text":"Total 4.2 MEUR"}]}', failNext: false, failEdit: false,
+        texts: [] as string[], pictures: 0, reply: '', pictureReply: '{"pictures":[{"p":"P1","text":"Total 4.2 MEUR"}]}', failNext: false, disk: new Map<string, Uint8Array>(), failEdit: false,
     };
     const policy = (): SweepPolicy => ({ protectedFolders: state.protectedFolders, excludedFolders: [], excludedTags: [], excludedProperties: [], excludedTerms: state.terms, maxNoteChars: 1e9 }) as unknown as SweepPolicy;
     const ports: DocumentsPorts = {
@@ -52,7 +52,7 @@ export async function world() {
         },
         askPictures: async () => { state.pictures++; return { success: true, content: state.pictureReply }; },
         reader: { parseXml, openPdf: async () => err('corrupt') },
-        sources: { fromVault: async (p: string) => ok({ name: p.split('/').pop() ?? p, vaultPath: p, bytes }), fromDisk: async () => err('meeting-docs-unreadable') } as unknown as DocumentsPorts['sources'],
+        sources: { fromVault: async (p: string) => ok({ name: p.split('/').pop() ?? p, vaultPath: p, bytes }), fromDisk: async (p: string) => (state.disk.has(p) ? ok({ name: p.split('\\').pop() ?? p, bytes: state.disk.get(p)! }) : err('meeting-docs-unreadable')) } as unknown as DocumentsPorts['sources'],
         pictures: { process: async () => ({ base64: 'aaaa', mediaType: 'image/png' }) },
         edit: async (path, _baseline, recompute) => {
             if (state.failEdit) return err('write-failed');
@@ -74,6 +74,6 @@ export async function world() {
         if (!run.ok) throw new Error(run.error);
         return { run: run.value, chosen };
     };
-    return { service, state, start };
+    return { service, state, start, bytes };
 }
 

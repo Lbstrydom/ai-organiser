@@ -19,7 +19,6 @@ vi.mock('obsidian', async (orig) => {
 const picker = vi.hoisted(() => ({ paths: [] as string[] }));
 vi.mock('../src/ui/utils/filePickers', () => ({ tryNativeFilePicker: vi.fn(async () => picker.paths), openVaultFilePicker: vi.fn() }));
 
-import { ok } from '../src/core/result';
 import { en } from '../src/i18n/en';
 import { MeetingDocumentsModal } from '../src/ui/modals/MeetingDocumentsModal';
 import { installObsidianDomShims } from './helpers/obsidianDom';
@@ -42,8 +41,7 @@ const text = (): string => document.body.textContent ?? '';
 async function open() {
     const w = await world();
     picker.paths = ['C:\\invented\\plan.pptx'];
-    const bytes = await (w.service as unknown as { d: { sources: { fromVault(p: string): Promise<{ value: { bytes: Uint8Array } }> } } }).d.sources.fromVault('x');
-    (w.service as unknown as { d: { sources: { fromDisk: unknown } } }).d.sources.fromDisk = async (path: string) => ok({ name: path.split('\\').pop() as string, bytes: bytes.value.bytes });
+    w.state.disk.set(picker.paths[0], w.bytes);
     const modal = new MeetingDocumentsModal({} as never, { t: en } as never, w.service, NOTE);
     modal.open();
     await flush();

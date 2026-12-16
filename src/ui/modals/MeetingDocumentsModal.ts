@@ -40,6 +40,7 @@ export class MeetingDocumentsModal extends Modal {
     private error: string | null = null;
     private reading: AbortController | null = null;
     private slow = false;
+    private readingRow: Row | null = null;
     private running: AbortController | null = null;
     private run: ComparisonRun | null = null;
     private progress = { done: 0, total: 0 };
@@ -94,13 +95,15 @@ export class MeetingDocumentsModal extends Modal {
         if (this.rows.some((r) => ('vaultPath' in r.pick ? r.pick.vaultPath : r.pick.diskPath) === key)) return;
         const row: Row = { pick, name, options: { notes: false, hidden: false }, pictures: true, replace: true };
         this.rows.push(row);
-        void this.readRow(row);
+        // One file at a time: a later choice waits its turn instead of stopping the one being read.
+        if (this.reading) this.render(); else void this.readRow(row);
     }
 
     private async readRow(row: Row): Promise<void> {
         this.reading?.abort();
         const stop = new AbortController();
         this.reading = stop;
+        this.readingRow = row;
         this.slow = false;
         row.picked = undefined;
         row.error = undefined;
@@ -121,7 +124,7 @@ export class MeetingDocumentsModal extends Modal {
 
     private remove(row: Row): void {
         this.rows = this.rows.filter((r) => r !== row);
-        if (!row.picked && !row.error) { this.reading?.abort(); this.reading = null; this.slow = false; }
+        if (this.reading && this.readingRow === row) { this.reading.abort(); this.reading = null; this.slow = false; }
         this.render();
         const waiting = this.rows.find((r) => !r.picked && !r.error);
         if (waiting && !this.reading) void this.readRow(waiting);
@@ -138,10 +141,13 @@ export class MeetingDocumentsModal extends Modal {
     private chooseWithInput(): void {
         const input = this.contentEl.createEl('input', { cls: 'ai-organiser-hidden', attr: { type: 'file', multiple: 'true', accept: EXTENSIONS.map((e) => `.${e}`).join(',') } });
         input.onchange = () => {
+            let dropped = 0;
             for (const file of Array.from(input.files ?? [])) {
                 const path = (file as File & { path?: string }).path;
-                if (path) this.addPick({ diskPath: path }, file.name);
+                if (path) this.addPick({ diskPath: path }, file.name); else dropped++;
             }
+            // Without a path there is nothing to read: say so rather than ignore the choice.
+            if (dropped > 0) { this.error = 'meeting-docs-unreadable'; this.render(); }
             input.remove();
         };
         input.click();
