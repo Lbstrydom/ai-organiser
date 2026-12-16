@@ -69,7 +69,7 @@ const renderName = (r: TaskRow): string => `${r.key} ${short(r.name)}${r.bucket 
 const renderSpoken = (p: Spoken): string => `${p.id} [${formatClock(p.at)}] ${p.who === '' ? '' : `${escapeData(p.who)}: `}${escapeData(p.text)}`;
 const renderAction = (a: NoteAction): string => `${a.id} ${short(a.text)}${a.owner === '' ? '' : ` | for: ${short(a.owner)}`}${a.due === undefined ? '' : ` | due: ${a.due}`}`;
 
-export interface TaskItem { id: string; row: TaskRow; rivals: readonly TaskRow[]; passages: readonly Spoken[] }
+export interface TaskItem { id: string; row: TaskRow; rivals: readonly TaskRow[]; passages: readonly Spoken[]; /** Where the first reading found it: marked for the second, without saying for which task. */ places: ReadonlySet<number> }
 export interface ActionItem { id: string; action: NoteAction; rows: readonly TaskRow[] }
 export type TaskRequest =
     | { kind: 'find'; list: number; rows: readonly TaskRow[]; passages: readonly Spoken[] }
@@ -83,10 +83,10 @@ export const promptOf = (r: TaskRequest): string => {
     if (r.kind === 'check') return buildTaskCheckPrompt(r.items.map(renderItem).join('\n\n'));
     return buildActionCheckPrompt(r.items.map(renderActionItem).join('\n\n'));
 };
-const renderItem = (i: TaskItem): string => `<item id="${i.id}">\n<tasks>\n${[i.row, ...i.rivals].sort((a, b) => num(a.key) - num(b.key)).map(renderTask).join('\n')}\n</tasks>\n<talk>\n${withGaps(i.passages)}\n</talk>\n</item>`;
+const renderItem = (i: TaskItem): string => `<item id="${i.id}">\n<tasks>\n${[i.row, ...i.rivals].sort((a, b) => num(a.key) - num(b.key)).map(renderTask).join('\n')}\n</tasks>\n<talk>\n${withGaps(i.passages, i.places)}\n</talk>\n</item>`;
 const renderActionItem = (i: ActionItem): string => `<item id="${i.id}">\n<action>\n${renderAction(i.action).replace(/^\S+ /, '')}\n</action>\n<tasks>\n${i.rows.map(renderTask).join('\n')}\n</tasks>\n</item>`;
 const num = (key: string): number => Number(key.slice(1));
-const withGaps = (passages: readonly Spoken[]): string => passages.map((p, i) => `${i > 0 && passages[i - 1].ix !== p.ix - 1 ? '…\n' : ''}${renderSpoken(p)}`).join('\n');
+const withGaps = (passages: readonly Spoken[], places: ReadonlySet<number>): string => passages.map((p, i) => `${i > 0 && passages[i - 1].ix !== p.ix - 1 ? '…\n' : ''}${places.has(p.ix) ? '> ' : ''}${renderSpoken(p)}`).join('\n');
 
 export const answerTokens = (r: TaskRequest): number => (r.kind === 'find' ? Math.max(ROOM.findLeast, r.rows.length * ROOM.find)
     : Math.max(ROOM.least, r.kind === 'pairs' ? r.actions.length * ROOM.pair : r.items.length * (r.kind === 'check' ? ROOM.check : ROOM.checkAction)));
@@ -240,12 +240,12 @@ function placesInPieces(places: readonly Spoken[], talk: readonly Spoken[]): Spo
     let used = 0;
     for (const place of places) {
         const around = talk.slice(Math.max(0, place.ix - AROUND), place.ix + AROUND + 1);
-        const size = around.reduce((n, p) => n + renderSpoken(p).length + 1, 0);
+        const size = around.reduce((n, p) => n + renderSpoken(p).length + 3, 0);
         if (out.length === 0 || used + size > ITEM_TALK_CHARS) { out.push([]); used = 0; }
         const piece = out[out.length - 1];
         const fresh = around.filter((p) => !piece.some((x) => x.ix === p.ix));
         piece.push(...fresh);
-        used += fresh.reduce((n, p) => n + renderSpoken(p).length + 1, 0);
+        used += fresh.reduce((n, p) => n + renderSpoken(p).length + 3, 0);
     }
     return out.length > MAX_ITEMS_PER_TASK ? null : out.map((p) => p.sort((a, b) => a.ix - b.ix));
 }
@@ -263,7 +263,8 @@ export function planChecks(list: number, input: ListInput, finds: Finds, talk: r
         const pieces = placesInPieces(find.places, talk);
         if (!pieces) { tooMany.add(row.key); continue; }
         const rivals = rivalsOf(row, input.all, finds);
-        for (const passages of pieces) items.push({ id: `C${items.length + 1}`, row, rivals, passages });
+        const places = new Set(find.places.map((p) => p.ix));
+        for (const passages of pieces) items.push({ id: `C${items.length + 1}`, row, rivals, passages, places });
     }
     const actionItems: ActionItem[] = input.actions.flatMap((action) => {
         const pairs = (finds.pairs.get(action.id) ?? []).flatMap((k) => byKey.get(k) ?? []);

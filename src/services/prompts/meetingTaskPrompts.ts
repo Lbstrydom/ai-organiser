@@ -83,12 +83,12 @@ ${tasks}
 /** The second reading of a task: it is not told what the first one said about changes. */
 export function buildTaskCheckPrompt(items: string): string {
     return `<task>
-Each item below has tasks of a team's list and a piece of a meeting's talk. Say which of the item's tasks the talk is about, and what was said that changes that task.
+Each item below has tasks of a team's list and a piece of a meeting's talk. Say which of the item's tasks the passages marked with > are about, and what was said that changes that task.
 </task>
 
 <requirements>
-- "task": the number (K…) of the one task of the item that the talk is about; "none" when it is about other work; "unsure" when it could be more than one of them.
-- "events": what was said that changes that task, in order of time, at most 6. [] when it was only mentioned or nothing about it changes. Leave out what concerns other tasks.
+- "task": the number (K…) of the one task of the item that the marked passages are about; "none" when they are about other work; "unsure" when they could be about more than one of them. The passages without a mark only show what was said around them and are often about another task: that alone is no reason for "unsure".
+- "events": what was said that changes that task, in order of time, at most 6, also from passages without a mark when they concern that same task. [] when it was only mentioned or nothing about it changes. Leave out what concerns other tasks.
 - "kind": "done" (it is finished), "started" (work on it has begun), "date" (another due date), "owner" (someone else does it), "blocked" (it cannot go on), "dropped" (it is no longer wanted).
 - "how": "agreed" (said as a fact, or settled by those who decide), "proposed" (an idea, a wish, a guess, not settled), "asked" (a question or request without a clear yes), "taken back" (something said before no longer holds).
 - "value": for "date" the day as YYYY-MM-DD, or MM-DD when no year was said, or "" when no exact day was said; for "owner" the name of the person who does it now (for "I'll do it" the name of the speaker); otherwise "".

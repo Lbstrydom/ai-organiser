@@ -35,6 +35,14 @@ describe('a clear change', () => {
         const r = settle([PLAN()], talk(['Anna', 'well'], ['Ben', 'I need until the 3rd of February, sorry']), [{ kind: 'date', value: '2027-02-03', at: 1, words: 'I need until the 3rd of February' }]);
         expect(r.changes[0]).toEqual({ kind: 'date', day: { y: 2027, m: 2, d: 3 }, said: { at: 10, who: 'Ben', text: 'I need until the 3rd of February' } });
     });
+    it('a day named in figures and settled in other words', () => {
+        const spoken = talk(['Ben', 'I need until the 3rd of February'], ['Clara', 'third of February is fine with me']);
+        const r = settle([PLAN()], spoken, [{ kind: 'date', how: 'proposed', value: '02-03' }, { kind: 'date', value: '02-03', at: 1 }]);
+        expect(r.changes).toMatchObject([{ kind: 'date', day: { y: 2027, m: 2, d: 3 }, said: { at: 10, who: 'Clara' } }]);
+        // Another day, or one that was taken back, proves nothing.
+        expect(short(settle([PLAN()], spoken, [{ kind: 'date', how: 'proposed', value: '02-03' }, { kind: 'date', value: '02-04', at: 1 }])).questions).toEqual(['date']);
+        expect(short(settle([PLAN()], spoken, [{ kind: 'date', how: 'taken back', value: '02-03' }, { kind: 'date', value: '02-03', at: 1 }])).questions).toEqual(['date']);
+    });
     it('is nothing to change when the list says it already', () => {
         const same = (row: TaskRow, kind: ChangeKind, words: string, value = '') => short(settle([row], talk(['Ben', words]), [{ kind, value }])).group;
         expect(same(PLAN(), 'date', 'it stays with 20 January then', '2027-01-20')).toBe('same');

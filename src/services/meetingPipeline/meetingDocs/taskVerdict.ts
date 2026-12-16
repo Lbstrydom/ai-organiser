@@ -128,7 +128,8 @@ export function settleField(events: readonly SpokenEvent[]): { settled?: SpokenE
 export interface Context { talk: readonly Spoken[]; people: readonly string[]; meetingDay: string | null }
 type Outcome = { change: Change } | { question: Question } | null;
 
-function judge(row: TaskRow, e: SpokenEvent, find: Find, c: Context): Outcome {
+/** `others`: what else was said about the same field of this task. */
+function judge(row: TaskRow, e: SpokenEvent, find: Find, c: Context, others: readonly SpokenEvent[]): Outcome {
     const proven = standsIn(e.words, e.place.text, MIN_WORDS);
     const said = saidAt(e.place, proven ? e.words : undefined);
     const ask = (reason: Reason, more: Partial<Question> = {}): Outcome => ({ question: { kind: e.kind, reason, said, can: 'confirm', ...more } });
@@ -145,7 +146,11 @@ function judge(row: TaskRow, e: SpokenEvent, find: Find, c: Context): Outcome {
     if (e.kind === 'dropped') return isDone(row) ? ask('proposed') : settled({}, true);
     if (e.kind === 'blocked') return /block|on hold|waiting/i.test(`${row.labels} ${row.bucket} ${'text' in state ? state.text : ''}`) ? null : settled({}, true);
     if (e.kind === 'date') {
-        const date = resolveDate(proven ? e.words : '', claimedDay(e.value), c.meetingDay);
+        const claimed = claimedDay(e.value);
+        // "The third is fine" settles a day that was named in figures just before: the words that name it count as well.
+        const told = [e, ...others.filter((o) => o !== e && o.how !== 'taken back' && nameKey(o.value) === nameKey(e.value))].filter((o) => standsIn(o.words, o.place.text, MIN_WORDS));
+        const dates = told.map((o) => resolveDate(o.words, claimed, c.meetingDay));
+        const date = dates.find((d) => 'certain' in d) ?? dates[0] ?? resolveDate('', claimed, c.meetingDay);
         const day = 'certain' in date ? date.certain : date.likely;
         if (day && due.form === 'value' && sameDay(day, due.value)) return null;
         if (!('certain' in date)) return ask('date', { can: 'day', ...(day ? { day } : {}) });
@@ -185,8 +190,8 @@ function settleTask(row: TaskRow, find: Find | undefined, checks: readonly TaskC
         // Once it is dropped, what was settled before no longer matters; what comes after makes it a question.
         if (dropAt >= 0 && name !== 'dropped' && !list.some((e) => events.indexOf(e) > dropAt)) continue;
         const { settled, before, open } = settleField(list);
-        const outcome = settled ? judge(row, settled, find, c) : null;
-        const later = open ? judge(row, open, find, c) : null;
+        const outcome = settled ? judge(row, settled, find, c, list) : null;
+        const later = open ? judge(row, open, find, c, list) : null;
         const afterDrop = dropAt >= 0 && (name === 'dropped' ? events.some((e, i) => i > dropAt && fieldOf(e.kind) !== 'dropped') : true);
         for (const o of later && outcome && 'change' in outcome ? [asQuestion(outcome.change, 'proposed'), later] : [outcome, later]) {
             if (!o) continue;

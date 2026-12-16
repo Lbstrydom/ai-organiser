@@ -126,7 +126,14 @@ describe('checking', () => {
 
     const all = [task(1, 'Training plan'), task(2, 'Price list')];
     const spoken = talk(['Anna', 'the training plan needs until the third']);
-    const request = { kind: 'check', list: 0, items: [{ id: 'C1', row: all[0], rivals: [all[1]], passages: spoken }] } as const;
+    const request = { kind: 'check', list: 0, items: [{ id: 'C1', row: all[0], rivals: [all[1]], passages: spoken, places: new Set([0]) }] } as const;
+    it('marks where the first reading found it, and does not say for which task', () => {
+        const around = talk(['Ben', 'the price list is fine'], ['Anna', 'the training plan needs until the third']);
+        const prompt = promptOf({ ...request, items: [{ ...request.items[0], passages: around, places: new Set([1]) }] });
+        expect(prompt).toContain('\nT1 [');
+        expect(prompt).toContain('\n> T2 [');
+        expect(prompt.slice(prompt.indexOf('<item id'))).not.toMatch(/K1(?! Training)/);
+    });
     it('needs an answer for every item, and an unknown event is said', () => {
         expect(parseCheck('{"items":[]}', request)).toEqual({ ok: false, error: CUT_OFF });
         const got = parseCheck('{"items":[{"id":"C1","task":"K9","events":[{"kind":"date","how":"agreed","value":"","t":"T7","words":"x"}]}]}', request);
