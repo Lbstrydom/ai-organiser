@@ -143,8 +143,8 @@ export async function generateMinutesDocx(
         children.push(spacer(Paragraph));
     }
 
-    // ── Summary (standard/guided — brief overview, matches markdown) ──
-    if (style !== 'smart-brevity' && style !== 'detailed' && json.notable_points?.length > 0) {
+    // ── Summary (guided only: the first two points; the standard style has none, as in the markdown) ──
+    if (style === 'guided' && json.notable_points?.length > 0) {
         children.push(heading2('Summary', { Paragraph, TextRun, HeadingLevel }));
         const summaryText = json.notable_points.slice(0, 2).map(p => p.text).join(' ');
         children.push(new Paragraph({
@@ -398,7 +398,8 @@ function renderDocxAgendaGrouped(
 ): void {
     const { Paragraph, TextRun, HeadingLevel, Table, TableRow, TableCell, WidthType, ShadingType } = docx;
     const agenda = json.agenda || [];
-    const renderedPointIds = new Set<string>();
+    // By object, not by id: ids come from the model and can repeat
+    const renderedPoints = new Set<MinutesJSON['notable_points'][number]>();
     const renderedDecisionIds = new Set<string>();
     const renderedActionIds = new Set<string>();
 
@@ -462,7 +463,7 @@ function renderDocxAgendaGrouped(
                     }
                 }
             }
-            points.forEach(p => renderedPointIds.add(p.id));
+            points.forEach(p => renderedPoints.add(p));
         }
 
         // Decisions table
@@ -504,7 +505,7 @@ function renderDocxAgendaGrouped(
     }
 
     // General Items — unlinked items (no agenda_item_ref)
-    const unlinkedPoints = (json.notable_points || []).filter(p => !renderedPointIds.has(p.id));
+    const unlinkedPoints = (json.notable_points || []).filter(p => !renderedPoints.has(p));
     const unlinkedDecisions = (json.decisions || []).filter(d => !renderedDecisionIds.has(d.id));
     const unlinkedActions = (json.actions || []).filter(a => !renderedActionIds.has(a.id));
 
