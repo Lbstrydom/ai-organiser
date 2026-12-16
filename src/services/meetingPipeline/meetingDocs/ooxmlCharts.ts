@@ -26,7 +26,8 @@ function points(node: Element | undefined): Points {
     return { values, format: findOne(node, 'c:formatCode')?.textContent ?? '', numeric: findOne(node, 'c:numRef') !== undefined || findOne(node, 'c:numLit') !== undefined };
 }
 
-const tidy = (n: number): string => String(Number(n.toPrecision(12)));
+// 15 significant digits drop binary rounding noise and leave every number a chart can hold exactly as it is.
+const tidy = (n: number): string => String(Number(n.toPrecision(15)));
 
 function shown(raw: string, format: string): string {
     const n = Number(raw);
@@ -66,17 +67,23 @@ function sectionFor(format: string, n: number): string | null {
 }
 
 /**
- * The format a chart's values are shown in. The stored one, unless it says nothing and the labels or the value axis carry their own.
- * A chart stacked to 100 percent has a percent axis over plain amounts, so its axis is not used.
+ * The format a chart's values are shown in. Labels that show values and carry their own format win; then the stored one; then, when
+ * that says nothing, the value axis. A chart stacked to 100 percent has a percent axis over plain amounts, so its axis is not used.
  */
 function valueFormat(root: Element, group: Element | undefined, ser: Element, stored: string): string {
-    if (stored !== '' && stored !== 'General') return stored;
     const own = (node: Element | undefined): string | null => {
         const format = node && child(node, 'c:numFmt');
         return format && format.getAttribute('sourceLinked') !== '1' ? format.getAttribute('formatCode') : null;
     };
-    const labels = own(child(ser, 'c:dLbls')) ?? own(group && child(group, 'c:dLbls'));
+    const on = (node: Element, name: string): boolean => {
+        const flag = child(node, name);
+        return flag !== undefined && (flag.getAttribute('val') ?? '1') !== '0';
+    };
+    // A label that shows a share of the whole formats that share, not the value.
+    const labelled = (node: Element | undefined): string | null => (node && on(node, 'c:showVal') && !on(node, 'c:showPercent') ? own(node) : null);
+    const labels = labelled(child(ser, 'c:dLbls')) ?? labelled(group && child(group, 'c:dLbls'));
     if (labels !== null) return labels;
+    if (stored !== '' && stored !== 'General') return stored;
     if (!group || child(group, 'c:grouping')?.getAttribute('val') === 'percentStacked') return stored;
     const ids = new Set(children(group).filter((c) => nameOf(c) === 'c:axId').map((c) => c.getAttribute('val')));
     const axes = find(root, 'c:valAx').filter((ax) => ids.has(child(ax, 'c:axId')?.getAttribute('val') ?? null));
@@ -91,7 +98,10 @@ const isDateFormat = (format: string): boolean => /[dy]|mmm/i.test(activeFormat(
 function dateLabel(raw: string, date1904: string | null): string | null {
     const n = Number(raw);
     if (date1904 === null || !Number.isFinite(n)) return null;
-    const start = date1904 === '1' || date1904 === 'true' ? Date.UTC(1904, 0, 1) : Date.UTC(1899, 11, 30);
+    const from1904 = date1904 === '1' || date1904 === 'true';
+    // The 1900 calendar counts a 29 February 1900 that never was: day 60 is that day, and the days before it are one off.
+    if (!from1904 && Math.floor(n) === 60) return null;
+    const start = from1904 ? Date.UTC(1904, 0, 1) : Date.UTC(1899, 11, n < 60 ? 31 : 30);
     const d = new Date(start + Math.floor(n) * 86_400_000);
     return Number.isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10);
 }

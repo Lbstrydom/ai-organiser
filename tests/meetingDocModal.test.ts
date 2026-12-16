@@ -111,7 +111,7 @@ describe('the documents window', () => {
         expect(text()).toContain('1 slide or page, 0 pictures');
         button(/^Send to /).click();
         await flush();
-        expect(w.state.pictures).toBe(0);
+        expect([w.state.pictures, w.state.texts.length]).toEqual([0, 1]);
     });
 
     it('says at once that a link is not one it can use', async () => {

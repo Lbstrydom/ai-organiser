@@ -149,6 +149,8 @@ export class DocumentSources {
 
     /** A read that hangs in the system cannot be stopped, so its place is given back only when it really ends. */
     private async bounded(where: 'vault' | 'disk', signal: AbortSignal, read: () => Promise<Result<SourceFile>>): Promise<Result<SourceFile>> {
+        // Already cancelled: nothing is started, so nothing can be left hanging.
+        if (signal.aborted) return err('meeting-docs-cancelled');
         if (this.reading[where] >= MAX_HUNG_READS) return err('meeting-docs-folder-stuck');
         this.reading[where]++;
         const work = read().finally(() => { this.reading[where]--; });
@@ -156,6 +158,7 @@ export class DocumentSources {
         const aborted = new Promise<null>((resolve) => {
             const listener = (): void => resolve(null);
             stopped = () => signal.removeEventListener('abort', listener);
+            // The read may have cancelled itself before the listener is on.
             if (signal.aborted) resolve(null); else signal.addEventListener('abort', listener, { once: true });
         });
         const got = await Promise.race([work, aborted]);

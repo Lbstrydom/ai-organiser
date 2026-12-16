@@ -140,8 +140,13 @@ describe('charts', () => {
         expect(textFrom(series(['0.5'], '[&gt;1]0%'))).toBe('Series 1: 0.5.');
     });
     it('takes a percent format set only on the labels or the value axis, but not on a chart stacked to 100 percent', () => {
-        const labelled = series(['0.42'], 'General', '<c:dLbls><c:numFmt formatCode="0%" sourceLinked="0"/></c:dLbls>');
+        const labelled = series(['0.42'], 'General', '<c:dLbls><c:numFmt formatCode="0%" sourceLinked="0"/><c:showVal val="1"/></c:dLbls>');
         expect(textFrom(labelled)).toBe('Series 1: 42%.');
+        // The label's own format wins over a stored one, but not when the label shows a share of the whole.
+        const label = (show: string): string => series(['0.25'], '0.00', `<c:dLbls><c:numFmt formatCode="0%" sourceLinked="0"/>${show}</c:dLbls>`);
+        expect(textFrom(label('<c:showVal val="1"/>'))).toBe('Series 1: 25%.');
+        expect(textFrom(label('<c:showVal val="0"/><c:showPercent val="1"/>'))).toBe('Series 1: 0.25.');
+        expect(textFrom(series(['1234567890123'], 'General'))).toBe('Series 1: 1234567890123.');
         const axis = (grouping: string, value: string): string => `<c:plotArea><c:barChart><c:grouping val="${grouping}"/>${series([value], 'General')}<c:axId val="2"/></c:barChart><c:valAx><c:axId val="2"/><c:numFmt formatCode="0%" sourceLinked="0"/></c:valAx></c:plotArea>`;
         expect(textFrom(axis('clustered', '0.42'))).toBe('Series 1: 42%.');
         expect(textFrom(axis('percentStacked', '30'))).toBe('Series 1: 30.');
