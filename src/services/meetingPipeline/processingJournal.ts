@@ -298,6 +298,9 @@ export const isWaitingForNames = (e: JournalEntry): boolean => e.stage === 'kept
 /** A failed entry that still has automatic attempts left (the queue retries these on its own). */
 export const hasAutoAttempts = (e: JournalEntry): boolean => e.stage === 'failed' && e.attempts < MAX_AUTO_ATTEMPTS;
 
+/** Work on this recording is going on or will go on by itself: not finished, not held for the person, not given up. */
+export const isUnderWay = (e: JournalEntry): boolean => !TERMINAL_STAGES.includes(e.stage) && (e.stage !== 'failed' || hasAutoAttempts(e));
+
 /** The stage a retry resumes from: transcription is reused when its transcript file is on record, generation when its sidecar is. */
 export function resumeStage(e: JournalEntry): Stage {
     if (e.contentSha256) return 'generated';

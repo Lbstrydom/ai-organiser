@@ -59,7 +59,7 @@ describe('what was clicked is what runs', () => {
         expect(ids(all(planMenu(ports(base).p)))).not.toContain('name-meeting-speakers');
         const name = offer('name-meeting-speakers');
         const { p, runs } = ports({ ...base, contributions: [name] });
-        void group(planMenu(p), 'write')!.onItem.find((a) => a.id === 'name-meeting-speakers')!.run();
+        void group(planMenu(p), 'meetings')!.onItem.find((a) => a.id === 'name-meeting-speakers')!.run();
         expect(name.run).toHaveBeenCalled();
         expect(runs.open).not.toHaveBeenCalled();
     });
@@ -119,12 +119,12 @@ describe('what cannot run is not there', () => {
 });
 
 describe('order and limits', () => {
-    it('a meeting note: its four actions first, the meeting review in both groups', () => {
+    it('a meeting note: its four actions first, the meeting review in its one group', () => {
         const cs = ['review-meeting-actions', 'copy-meeting-actions', 'export-meeting-docx', 'regenerate-meeting-summary'].map((id) => offer(id));
         const plan = planMenu(ports({ facts: ['meeting', 'adoptable', 'note'], isOpenFile: true, contributions: cs }).p);
         expect(ids(plan.top)).toEqual(ids(cs));
         expect(ids(group(plan, 'meetings')!.onItem).slice(0, 3)).toEqual(['review-meeting-actions', 'copy-meeting-actions', 'regenerate-meeting-summary']);
-        expect(group(plan, 'tasks')!.onItem[0].id).toBe('review-meeting-actions');
+        expect(ids(group(plan, 'tasks')!.onItem)).not.toContain('review-meeting-actions');
     });
     it('what is under the cursor comes before what the note is, in a fixed order, four at most', () => {
         const cs = ['copy-meeting-actions', 'translate-selection', 'ask-ai-selection', 'digitise-image', 'edit-mermaid-diagram'].map((id) => offer(id));

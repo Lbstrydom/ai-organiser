@@ -2,7 +2,7 @@
  * Inbox sweep (F6) and the optional Google Tasks export: commands, the two guided setups and the
  * rename tracking for the ledger.
  *
- *  - "Sweep inbox": estimate and confirm, guard and extract, review, then commit through the outbox
+ *  - "Find tasks in inbox": estimate and confirm, guard and extract, review, then commit through the outbox
  *    (`sweepCommit`). Source notes are never modified.
  *  - "Send approved tasks to Google Tasks": exports only what the report already holds.
  *

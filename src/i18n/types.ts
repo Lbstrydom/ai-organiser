@@ -4740,11 +4740,18 @@ export interface Translations {
         importN: string;
         close: string;
         hide: string;
+        hideN: string;
         unhide: string;
         linkTo: string;
         tryAgain: string;
         rowImported: string;
         rowLinked: string;
+        rowReady: string;
+        audioSaved: string;
+        audioMissing: string;
+        audioNone: string;
+        audioLine: string;
+        noteMoved: string;
         openNote: string;
         importing: string;
         linking: string;
@@ -4758,6 +4765,7 @@ export interface Translations {
         selectRow: string;
         showMore: string;
         hiddenHeading: string;
+        ignoreLine: string;
         noticeImported: string;
         noticeLinked: string;
         announceDone: string;
@@ -4941,6 +4949,9 @@ export interface Translations {
         handledImported: string;
         handledLinked: string;
         processingHeading: string;
+        processingCanClose: string;
+        processingReady: string;
+        processingNotDone: string;
         processingPaused: string;
         processingRetry: string;
         processingRestart: string;
