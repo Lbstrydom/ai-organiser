@@ -28,7 +28,7 @@ const MAX_ITEMS_PER_REQUEST = 10;
 const AROUND = 3;
 const MAX_RIVALS = 4;
 /** Tokens kept free for an answer, per thing asked for. */
-const ROOM = { find: 65, findLeast: 1_500, pair: 40, check: 700, checkAction: 160, least: 500 };
+const ROOM = { find: 65, findLeast: 1_500, pair: 60, check: 700, checkAction: 160, least: 500 };
 
 export const CHANGE_KINDS = ['done', 'started', 'date', 'owner', 'blocked', 'dropped'] as const;
 export type ChangeKind = (typeof CHANGE_KINDS)[number];

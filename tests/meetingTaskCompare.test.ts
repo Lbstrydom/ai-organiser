@@ -95,6 +95,8 @@ describe('what was found', () => {
         const five = rows(5);
         const got = parseFind('{"actions":[{"a":"A1","k":["K1","K2","K3","K4","K5"]}]}', { kind: 'pairs', list: 0, rows: five, actions: [action(1, 'x')] });
         expect(got).toEqual({ ok: true, value: { pairs: [{ action: 'A1', keys: ['K1', 'K2', 'K3', 'K4', 'K5'] }] } });
+        // Nor does the request ask for only some of them.
+        expect(promptOf({ kind: 'pairs', list: 0, rows: five, actions: [action(1, 'x')] })).not.toMatch(/at most \d/i);
     });
     it('sends names and actions whole, so that two with the same beginning stay apart', () => {
         const name = `${'a long beginning '.repeat(25)}for the north`;

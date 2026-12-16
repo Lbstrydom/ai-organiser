@@ -62,7 +62,7 @@ A meeting note has actions. A team has a shared task list. Find, for each action
 
 <requirements>
 - Compare the work, not single words. The same work can have another name.
-- At most 3 tasks per action, the most likely first. Leave out an action with no such task.
+- Name every task that could be it, the most likely first. Leave out an action with no such task.
 ${LANGUAGES}
 ${DATA}
 </requirements>
