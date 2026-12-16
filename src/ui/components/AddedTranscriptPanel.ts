@@ -151,8 +151,8 @@ export class AddedTranscriptPanel {
             el.createEl('h4', { text: t.missing });
             for (const m of e.missing) this.drawMissing(el, parts, m);
         }
-        if (e.fixes.length + e.missing.length + e.splits.length > 0) el.createEl('p', { cls: 'setting-item-description', text: t.sent });
-        if (s.finished) el.createEl('p', { cls: 'setting-item-description', text: t.replaces });
+        // For a finished note the line beside Confirm says what happens.
+        if (!s.finished && e.fixes.length + e.missing.length + e.splits.length > 0) el.createEl('p', { cls: 'setting-item-description', text: t.sent });
     }
     /** Under the spellings: keep them for the next meetings. */
     private drawRemember(el: HTMLElement, parts: Array<() => void>, r: RememberState): void {

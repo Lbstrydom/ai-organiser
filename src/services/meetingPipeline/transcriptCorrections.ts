@@ -123,11 +123,24 @@ export function correctText(text: string, rules: readonly CorrectionRule[]): str
     return c ? applyCompiled(text, c) : text;
 }
 
-function applyCompiled(text: string, c: Compiled): string {
+/** One text after the other with every rule, and how many words were changed. */
+export type Corrector = (text: string) => { text: string; count: number };
+export function corrector(rules: readonly CorrectionRule[]): Corrector | null {
+    const c = compile(rules);
+    return c && ((text) => {
+        let count = 0;
+        const out = applyCompiled(text, c, (from, to) => { if (from !== to) count++; });
+        return { text: count === 0 ? text : out, count };
+    });
+}
+
+function applyCompiled(text: string, c: Compiled, each?: (from: string, to: string) => void): string {
     const composed = text.normalize('NFC');
     const out = composed.replace(c.re, (match: string, ...args: unknown[]) => {
         const group = args.slice(0, c.to.length).findIndex((g) => g !== undefined);
-        return group >= 0 ? c.to[group] : match;
+        if (group < 0) return match;
+        each?.(match, c.to[group]);
+        return c.to[group];
     });
     // Nothing replaced: the text goes back exactly as it came, decomposed letters included.
     return out === composed ? text : out;

@@ -35,13 +35,15 @@ import { MEETING_CSS_CLASS, replaceOwnedBlocks, writeMeetingNote, type WriterPor
 import { isMeetingNote } from './meetingClaim';
 import { renderNoteBody, validDue, withoutMinutesTitle, type MeetingAction, type NoteContent } from './meetingNoteFormat';
 import { isGlanceV2 } from './glanceSections';
-import { ADDED_PROPERTY } from './addedTranscript';
+import { ADDED_PROPERTY, transcriptText as ownText, type AddedTranscript } from './addedTranscript';
+import { namesText, planConfirm, restText, wholeFixes, type Applied, type ConfirmPlan } from './confirmPlan';
+import { correctActions, correctNoteText, type NoteCorrection } from './noteSpelling';
 import { AddedTranscriptStore } from './addedTranscriptStore';
 import { renameAfterWrite, settleRenameIntent, type RenamePorts } from './meetingNoteRename';
 import { knownPeopleRemember, nameSpeakersInLines, namedParticipants, namingHints, transcriptPeople } from './speakerLabels';
 import { saveSettingsData } from '../../core/pluginDataStore';
 import { ANSWER_CHANGED, PROCESSING_CONCURRENCY, MeetingProcessingQueue, type NamesDecision, type QueuePorts } from './processingQueue';
-import type { MeetingNamesService, Rewritten } from './people/meetingNamesService';
+import type { Corrected, MeetingNamesService, Rewritten } from './people/meetingNamesService';
 import { movesStillRight, planActions, type RelabelRequest } from './people/relabelActions';
 import { sameNameKey } from './people/meetingPeople';
 import { moveActions, parseMeetingActions } from './meetingActions';
@@ -60,7 +62,7 @@ import type { PartResult } from './longRecording';
 import type { StitchSegment } from './speakerStitch';
 import { distinctSpeakers, formatClock, parseTranscriptFile, type TranscriptLine } from './transcriptFile';
 import { plaudTranscriptSource } from './plaudTranscript';
-import { correctLines, parseCorrections } from './transcriptCorrections';
+import { correctLines, parseCorrections, type CorrectionRule } from './transcriptCorrections';
 import { importMeetingTranscript, reconcileTranscriptImports, type TranscriptFileInfo, type TranscriptImported, type NewTranscript, type TranscriptImportPorts } from './transcriptImport';
 import { addCallTranscriptOn } from '../plaudImport/plaudGate';
 import type { SameCall } from './callTranscripts';
@@ -122,6 +124,8 @@ export function phraseNames(settings: Pick<AIOrganiserSettings, 'meetingNameSpea
     const hints = parseCorrections(settings.meetingTranscriptCorrections ?? []).hints;
     return hints.length === 0 ? people : [...people, ...hints];
 }
+/** Between Confirm and the write it turned out that the note needs something else than was shown. */
+export const PLAN_CHANGED = 'meeting-note-plan-changed';
 /** How long a text that could not be written waits for the next try */
 const UNWRITTEN_MS = 10 * 60_000;
 /** The names "Ask who was there" knows first, then the list above, without repeats. */
@@ -624,7 +628,7 @@ export class ProcessingRuntime {
         const made = sameText !== null && this.unwritten?.key === sameText && Date.now() < this.unwritten.until && this.added.counts(entry.meetingId, usedOf(this.unwritten.content)) ? ok(this.unwritten.content) : await this.generate(entry, named, signal, new MinutesService(this.plugin), answer?.present);
         if (!made.ok) return err(made.error);
         const used = usedOf(made.value);
-        await this.added.refresh(meeting);
+        const added = await this.added.refresh(meeting);
         const addedCounts = (): string | null => (this.added.counts(entry.meetingId, used) ? null : ANSWER_CHANGED);
         // Only the owned blocks are replaced below: the title, the file name and the transcript link stay as they are.
         const opts = { writeId: crypto.randomUUID(), myNames: this.plugin.settings.meetingMyNames };
@@ -632,7 +636,8 @@ export class ProcessingRuntime {
         const existing = new Set(text.value.split(/\r?\n/).filter((l) => /^\s*- \[[ xX]\]/.test(l)).map((l) => normText(l.replace(/^\s*- \[[ xX]\]\s*/, '').replace(/\s*\[(?:due|at):: [^\]]*\]/g, '').replace(/\s*\^aio-\w+\s*$/, ''))));
         const newActions = made.value.actions.filter((a) => !existing.has(normText(a.text))).length;
         if (names && answer) {
-            const done = await this.regenerateNamed(names, answer, entry.meetingId, { notePath, baseline: text.value, writeId: opts.writeId, rendered, newActions, request, addedCounts });
+            const done = await this.regenerateNamed(names, answer, entry.meetingId, { notePath, baseline: text.value, writeId: opts.writeId, rendered, newActions, request, addedCounts, fixes: added && added.sha256 === used ? wholeFixes(added.value) : [] });
+            if (done.ok && used !== undefined) await this.noteMade(entry, used, answer);
             this.unwritten = !done.ok && done.error === ACTIONS_CHANGED && sameText !== null ? { key: sameText, content: made.value, until: Date.now() + UNWRITTEN_MS } : null;
             return done;
         }
@@ -667,9 +672,85 @@ export class ProcessingRuntime {
         return done.value.left === undefined ? ok(undefined) : err(done.value.left);
     }
 
+    /** Say in the added file what the note was made with. Not being able to costs a summary later and nothing else. */
+    private async noteMade(entry: JournalEntry, used: string, answer: Pick<NamedLines, 'labels' | 'present'>): Promise<void> {
+        if (!entry.transcriptPath) return;
+        const meeting = { meetingId: entry.meetingId, transcriptPath: entry.transcriptPath };
+        const file = await this.added.read(meeting);
+        const done = file.ok && file.value ? await this.added.noteMade(meeting, used, await this.madeWith(file.value.value, answer)) : err('unknown');
+        if (!done.ok) logger.debug('MeetingPipeline', `It could not be noted what a note was made with (${done.error})`);
+    }
+    private async madeWith(added: AddedTranscript, answer: Pick<NamedLines, 'labels' | 'present'>): Promise<Applied> {
+        return { namesSha256: await hashText(namesText(answer.labels, answer.present)), restSha256: await hashText(restText(added)), fixes: wholeFixes(added) };
+    }
+
+    /** What the finished note of a meeting needs now: the answer and the added file, against what the note was last made with. */
+    async planNote(meetingId: string): Promise<Result<{ plan: ConfirmPlan; entry: JournalEntry; answer: NamedLines; used: string }>> {
+        const entry = this.entries().find((e) => e.meetingId === meetingId);
+        const names = this.deps.names?.();
+        if (!entry?.transcriptPath || !names) return err('plaud-process-note-changed');
+        const file = await this.vault.readText(entry.transcriptPath);
+        const parsed = file.ok && file.value !== null ? parseTranscriptFile(file.value) : null;
+        if (!parsed) return err('meeting-names-no-transcript');
+        const decided = await names.decideAgain(entry, parsed.lines);
+        if (!decided.ok) return err(decided.error);
+        if (decided.value.do !== 'go') return err(ANSWER_CHANGED);
+        const answer = decided.value.named;
+        const added = await this.added.refresh({ meetingId, transcriptPath: entry.transcriptPath });
+        if (!added) return err(PLAN_CHANGED);
+        if (added.value.transcriptSha256 !== (await hashText(ownText(parsed.lines)))) return err('meeting-names-transcript-changed');
+        return ok({ plan: planConfirm(added.value.applied, await this.madeWith(added.value, answer), names.namesStale(meetingId)), entry, answer, used: added.sha256 });
+    }
+
+    /**
+     * Put the ticked spellings that are missing into a finished note. No model is asked and nothing is sent. It is worked out again inside
+     * the lock of the actions review: when the summary would have to be written again after all, nothing is changed.
+     */
+    correctNote(meetingId: string): Promise<Result<Corrected>> {
+        const names = this.deps.names?.();
+        if (!names) return Promise.resolve(err('plaud-process-note-changed'));
+        return this.deps.actions().relabel<Result<Corrected>>(meetingId, async (decided) => {
+            const no = (code: string): { moved: 'no'; result: Result<Corrected> } => ({ moved: 'no', result: err(code) });
+            const now = await this.planNote(meetingId);
+            if (!now.ok) return no(now.error);
+            const { plan, answer, used, entry } = now.value;
+            if (plan.do === 'rewrite') return no(PLAN_CHANGED);
+            if (plan.do === 'nothing') return { moved: 'no', result: ok({ words: 0, decidedLeft: 0 }) };
+            const path = names.notePathOf(meetingId);
+            const text = path === null ? null : await this.vault.readText(path);
+            if (path === null || !text?.ok || text.value === null) return no('meeting-names-note-missing');
+            const refused = (): string | null => {
+                const writable = assertWritable(this.plugin.settings, 'modify', path);
+                if (!writable.ok) return writable.error;
+                return this.notePathAllowed(path) ? (names.answerCounts(meetingId, answer) ?? (this.added.counts(meetingId, used) ? null : PLAN_CHANGED)) : 'plaud-process-kept-out';
+            };
+            const work = (current: string): Result<NoteCorrection> => {
+                const late = refused();
+                if (late !== null) return err(late);
+                if (isMeetingNote(current)?.meetingId !== meetingId) return err('plaud-process-note-changed');
+                return correctNoteText(current, plan.fixes, decided.ok ? decided.value() : null);
+            };
+            let done = work(text.value);
+            if (!done.ok) return no(done.error);
+            let edited: Result<void> = ok(undefined);
+            if (done.value.words > 0) edited = await applyNoteEdit(this.plugin, {
+                kind: 'composite', filePath: path, baseline: text.value,
+                recompute: (current) => { done = work(current); return done.ok ? ok({ content: done.value.text }) : err(done.error); },
+            }, this.plugin.settings.enableReviewedEdits ? {} : { review: false });
+            const touched = done.ok && done.value.actions > 0 && (edited.ok || edited.error !== 'rejected');
+            if (!edited.ok || !done.ok) return { moved: touched ? 'maybe' : 'no', result: err(!edited.ok ? edited.error : 'unknown') };
+            await this.noteMade(entry, used, answer);
+            const { words, decidedLeft } = done.value;
+            return { moved: touched ? 'yes' : 'no', result: ok({ words, decidedLeft, ...(decided.ok ? {} : { left: decided.error }) }) };
+        }).catch((e: unknown) => {
+            logger.warn('MeetingPipeline', 'A note could not be corrected', e);
+            return err('unknown');
+        });
+    }
+
     /** The note change of a Regenerate made with the person's answer: only while that answer counts, and noted once it has landed. */
     private async regenerateNamed(
-        names: MeetingNamesService, answer: NamedLines, meetingId: string, w: { notePath: string; baseline: string; writeId: string; rendered: string; newActions: number; request?: RelabelRequest; addedCounts(): string | null },
+        names: MeetingNamesService, answer: NamedLines, meetingId: string, w: { notePath: string; baseline: string; writeId: string; rendered: string; newActions: number; request?: RelabelRequest; addedCounts(): string | null; fixes: readonly CorrectionRule[] },
     ): Promise<Result<Rewritten>> {
         await names.refresh();
         const changed = names.answerCounts(meetingId, answer);
@@ -687,7 +768,7 @@ export class ProcessingRuntime {
      * actions, checked against the note and the decisions at the moment of writing. `left`: why no action moved.
      */
     private writeNamed(
-        names: MeetingNamesService, answer: NamedLines, meetingId: string, w: { notePath: string; baseline: string; rendered?: string; request?: RelabelRequest; addedCounts?(): string | null },
+        names: MeetingNamesService, answer: NamedLines, meetingId: string, w: { notePath: string; baseline: string; rendered?: string; request?: RelabelRequest; addedCounts?(): string | null; fixes?: readonly CorrectionRule[] },
     ): Promise<Result<{ left?: string }>> {
         const mine = this.plugin.settings.meetingMyNames;
         const known = names.knownActions(meetingId);
@@ -706,9 +787,11 @@ export class ProcessingRuntime {
                     const moves = w.request ? movesStillRight(parsed, w.request, answer.labels, mine, decided.value()) : planActions(parsed, known, answer.labels, mine, decided.value()).moves;
                     const content = moves === null ? null : moveActions(next, new Map(moves.map((m) => [m.id, m.to])), mine[0]);
                     // Nobody was shown anything: the summary does not fail over actions that cannot move.
-                    if (content === null) return w.request ? err(ACTIONS_CHANGED) : ok({ content: next });
-                    found = (moves ?? []).length > 0;
-                    return ok({ content });
+                    if (content === null && w.request) return err(ACTIONS_CHANGED);
+                    // The summary is new; open actions keep their words, so the ticked spellings are put into them here.
+                    const spelled = w.fixes && w.fixes.length > 0 ? correctActions(content ?? next, w.fixes, decided.value()) : null;
+                    found = (content !== null && (moves ?? []).length > 0) || (spelled?.actions ?? 0) > 0;
+                    return ok({ content: spelled?.text ?? content ?? next });
                 },
                 // With reviewed edits off there is nothing to show, and the result of the write is needed here.
             }, this.plugin.settings.enableReviewedEdits ? {} : { review: false });
@@ -1074,6 +1157,11 @@ export class ProcessingRuntime {
         });
         const id = written.ok ? written.value.writeId ?? writeId : writeId;
         if (id !== null && id !== undefined) await names.writeEnded(entry.meetingId, id, written.ok ? 'written' : 'failed');
+        if (written.ok && content.added !== undefined) {
+            const now = await this.planNote(entry.meetingId);
+            // Only while the names are still those the summary was made with
+            if (now.ok && now.value.used === content.added && JSON.stringify(now.value.answer.labels) === JSON.stringify(used.labels) && names.answerCounts(entry.meetingId, used) === null) await this.noteMade(entry, content.added, now.value.answer);
+        }
         return written;
     }
 

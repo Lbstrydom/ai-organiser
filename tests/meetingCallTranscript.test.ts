@@ -100,7 +100,7 @@ describe('a finished meeting', () => {
         await paste(w, TEAMS);
         await press(w, t.useAll);
         await tick(w, 'call-missing-during');
-        expect(text()).toContain(t.replaces);
+        expect(text()).toContain(t.willRewrite);
         await confirm(w);
         expect(model.calls.minutes).toHaveLength(2);
         expect(model.calls.minutes[1].transcript).toMatch(sentence);

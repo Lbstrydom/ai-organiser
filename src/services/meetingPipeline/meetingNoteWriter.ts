@@ -128,7 +128,7 @@ export async function writeMeetingNote(entry: JournalEntry, content: NoteContent
 const BLOCKS: ReadonlyArray<readonly [string, string]> = [[GLANCE_OPEN, GLANCE_CLOSE], [VOICE_OPEN, VOICE_CLOSE], [MINUTES_OPEN, MINUTES_CLOSE]];
 
 /** The span of one owned block (open marker line through close marker), or null when the note lacks it. */
-function blockSpan(text: string, open: string, close: string): { start: number; end: number } | null {
+export function blockSpan(text: string, open: string, close: string): { start: number; end: number } | null {
     // Marker LINES outside fenced code: an example of a block in the person's text is not the owned block.
     let offset = 0;
     let fence: { ch: string; len: number } | null = null;

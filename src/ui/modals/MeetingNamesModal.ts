@@ -7,7 +7,7 @@ import type AIOrganiserPlugin from '../../main';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { logger } from '../../utils/logger';
 import { plural } from '../../utils/plural';
-import { MeetingNamesService, type AnswerValue, type AnswerView, type NamesRow, type NamesView, type NextStep } from '../../services/meetingPipeline/people/meetingNamesService';
+import { MeetingNamesService, type AnswerValue, type AnswerView, type Corrected, type NamesRow, type NamesView, type NextStep } from '../../services/meetingPipeline/people/meetingNamesService';
 import type { ActionPlan, RelabelRequest, SpeakerNames } from '../../services/meetingPipeline/people/relabelActions';
 import { ACTIONS_CHANGED } from '../../services/meetingPipeline/meetingActionsService';
 import { sameNameKey } from '../../services/meetingPipeline/people/meetingPeople';
@@ -21,10 +21,12 @@ import { confirmWithModal } from './ConfirmationModal';
 import { openMeetingDocuments } from './MeetingDocumentsModal';
 import { addCallTranscriptOn, meetingDocumentsOn } from '../../services/plaudImport/plaudGate';
 import type { Result } from '../../core/result';
+import type { ConfirmPlan } from '../../services/meetingPipeline/confirmPlan';
+import { openActionsWith } from '../../services/meetingPipeline/noteSpelling';
+import { PLAN_CHANGED } from '../../services/meetingPipeline/processingRuntime';
 import { AddedTranscriptPanel, type PanelState, type RememberState } from '../components/AddedTranscriptPanel';
 import { maybeSame, namedByPart } from '../../services/meetingPipeline/addedEvidence';
 import { ADD_CANCELLED, type SourcePick } from '../../services/meetingPipeline/addedSources';
-import { NAMES_NOT_STORED } from '../../services/meetingPipeline/addedTranscriptStore';
 import { madeFromTranscript } from '../../services/meetingPipeline/callPorts';
 import type { AddedState, CallTranscripts } from '../../services/meetingPipeline/callTranscripts';
 import { AddTranscriptModal } from './AddTranscriptModal';
@@ -69,6 +71,10 @@ export class MeetingNamesModal extends Modal {
     private readonly twoPeople = new Set<string>();
     private saved = '';
     private comparing: AbortController | null = null;
+    /** What Confirm does to the finished note, as the window says it; null: it says nothing about it */
+    private ahead: ConfirmPlan | null = null;
+    private asked = 0;
+    private drawAhead: (() => void) | null = null;
     private readonly panel: AddedTranscriptPanel;
 
     private body!: HTMLElement;
@@ -128,6 +134,7 @@ export class MeetingNamesModal extends Modal {
         this.comparing = null;
         this.added = null;
         this.addedError = null;
+        this.ahead = null;
         this.audio.pause();
         this.audioUrl = null;
         if (this.at >= this.queue.length) { this.render(); return; }
@@ -364,28 +371,58 @@ export class MeetingNamesModal extends Modal {
         if (!this.closed && this.view) this.render();
     }
 
-    private async answer(kind: 'named' | 'labels' | 'suggested', value: AnswerValue): Promise<void> {
+    private chosenValue(): AnswerValue { return { present: this.present().map((c) => c.ref), labels: [...this.slots].map(([label, c]) => ({ label, person: c.ref })) }; }
+    /** What Confirm would do with what is chosen now. Nothing is stored or sent for it. */
+    private async planNow(): Promise<ConfirmPlan | null> {
+        const [v, added] = [this.view, this.added];
+        const change = v && added ? this.plugin.plaudImport?.calls.change(v.meetingId, added) : undefined;
+        return v && added && change ? this.names.planOf(v, this.chosenValue(), change, added.applied) : null;
+    }
+    /** After each drawing: say it beside Confirm. Until it is known, what stood there stays. */
+    private async lookAhead(): Promise<void> {
+        const mine = ++this.asked;
+        const plan = await this.planNow().catch((e: unknown) => { logger.warn('MeetingPipeline', 'It could not be told what Confirm does', e); return null; });
+        if (mine !== this.asked || this.closed || this.busy) return;
+        this.ahead = plan;
+        this.drawAhead?.();
+    }
+
+    /** `again`: write the summary again, also when correcting words would do */
+    private async answer(kind: 'named' | 'labels' | 'suggested', value: AnswerValue, again = false): Promise<void> {
         const v = this.view;
         if (!v) return;
         await this.act(async () => {
             const names = kind === 'suggested' ? value.labels.map((l) => ({ label: l.label, name: 'name' in l.person ? l.person.name : l.label })) : kind === 'named' ? this.chosenNames() : [];
             // Skip says nothing about what was added, so it leaves it as it was.
             const change = this.added && v.here && kind !== 'labels' ? this.plugin.plaudImport?.calls.change(v.meetingId, this.added) : undefined;
+            // What the window says is what happens: a summary that nobody expects is not made.
+            const said = kind === 'named' && !again && change ? this.ahead : null;
+            if (said && said.do !== 'rewrite') {
+                const now = await this.planNow();
+                if (now?.do === 'rewrite') { this.ahead = now; this.problem = PLAN_CHANGED; return; }
+            }
             const r = await this.names.answer(v.meetingId, kind, value, v.basis, change);
             // Only after the answer is safe, and nothing waits for it: what is not remembered is offered again next time.
             if (r.ok && change && this.remember && !(await this.names.remember(change.next?.fixes ?? [], this.always, this.present().map((c) => c.name))).ok) new Notice(this.plugin.t.callTranscript.notRemembered, 9000);
-            await this.after(r.ok ? { ok: true, ...r.value } : { ok: false, code: r.error }, v, names);
+            if (!r.ok) { await this.after({ ok: false, code: r.error }, v, names); return; }
+            if (said && said.do !== 'rewrite' && r.value.next === 'rewrite-offered') { await this.after({ ok: false, code: PLAN_CHANGED }, v, names); return; }
+            if (again && v.finished) { await this.after({ ok: true, next: 'rewrite-offered', summaryToo: true }, v, names); return; }
+            if (r.value.next !== 'done' || (r.value.plan ?? said)?.do !== 'correct') { await this.after({ ok: true, ...r.value }, v, names); return; }
+            const done = await this.names.correctNote(v.meetingId);
+            await this.after(done.ok ? { ok: true, next: 'done', corrected: done.value } : { ok: false, code: done.error }, v, names);
         });
     }
+    private sayCorrected(c: Corrected): string {
+        const t = this.plugin.t.callTranscript;
+        return [c.words > 0 ? plural(t.corrected, c.words) : t.correctedNone, ...(c.decidedLeft > 0 ? [plural(t.decidedKeep, c.decidedLeft)] : []), ...(c.left !== undefined ? [`${this.t.actionsLeft} ${this.say(c.left)}`] : [])].join(' ');
+    }
 
-    private async after(r: { ok: true; next: NextStep; summaryToo?: true } | { ok: false; code: string }, v: NamesView, names: SpeakerNames): Promise<void> {
+    private async after(r: { ok: true; next: NextStep; summaryToo?: true; corrected?: Corrected } | { ok: false; code: string }, v: NamesView, names: SpeakerNames): Promise<void> {
         if (!r.ok) {
-            // The choices stay. Other speakers, or an answer from elsewhere: look again and show it.
-            if (r.code === 'meeting-names-transcript-changed' || r.code === 'meeting-names-answer-changed') {
-                const now = await this.load();
-                if (now) this.take(now);
-            }
-            if (r.code === 'meeting-names-transcript-changed' || r.code === NAMES_NOT_STORED) await this.compareAgain();
+            // The choices stay. Other speakers, an answer from elsewhere, or this one stored while the note was not changed: look again.
+            const now = await this.load();
+            if (now) this.take(now);
+            if (r.code !== 'meeting-names-answer-changed') await this.compareAgain();
             this.problem = r.code;
             return;
         }
@@ -394,7 +431,8 @@ export class MeetingNamesModal extends Modal {
         if (r.next === 'rewrite-offered') this.rewrite(v.meetingId, plan, false, r.summaryToo === true);
         // The same names, but actions that still stand under another one: only those are moved.
         else if (r.next === 'done' && plan && (plan.moves.length > 0 || (plan.learned.length > 0 && this.headings.size + this.actionOf.size > 0))) this.rewrite(v.meetingId, plan, true);
-        this.saved = this.t.saved[r.next];
+        this.saved = r.corrected ? this.sayCorrected(r.corrected) : this.t.saved[r.next];
+        if (r.corrected) new Notice(this.saved, 9000);
         this.doubles = (this.added?.evidence.sources.length ?? 0) > 0 ? this.names.doublesOf(v.meetingId).filter((d) => !this.twoPeople.has(`${d.from.id} ${d.into.id}`)) : [];
         this.view = null;
         if (this.doubles.length === 0) { this.next(this.saved); return; }
@@ -440,7 +478,7 @@ export class MeetingNamesModal extends Modal {
     }
 
     private confirm(): void {
-        void this.answer('named', { present: this.present().map((c) => c.ref), labels: [...this.slots].map(([label, c]) => ({ label, person: c.ref })) });
+        void this.answer('named', this.chosenValue());
     }
 
     private async skipAll(): Promise<void> {
@@ -502,7 +540,7 @@ export class MeetingNamesModal extends Modal {
         if (this.doubles.length > 0) this.drawDouble(el, this.doubles[0]);
         else if (this.at >= left) this.drawEmpty(el);
         else if (this.error !== null || !this.view) this.drawError(el, this.error ?? 'unknown');
-        else this.drawMeeting(el, this.view);
+        else { this.drawMeeting(el, this.view); void this.lookAhead(); }
         if (focus !== null) el.querySelector<HTMLElement>(`[data-control="${CSS.escape(focus)}"]`)?.focus();
     }
 
@@ -738,17 +776,42 @@ export class MeetingNamesModal extends Modal {
         }
     }
 
+    private sayAhead(v: NamesView): string[] {
+        const t = this.plugin.t.callTranscript;
+        const plan = this.ahead;
+        if (!plan) return [];
+        if (plan.do === 'nothing') return [t.willNothing];
+        if (plan.do === 'correct') return [`${t.notYet.replace('{count}', String(plan.fixes.length))} ${t.willCorrect}`];
+        // A spelling that is not wanted any more stays in the actions: only the person knows what they made of them.
+        const a = v.actions && 'parsed' in v.actions ? v.actions : null;
+        const still = a ? plan.gone.map((g) => ({ word: g.to, count: openActionsWith(a.parsed, a.decided, g.to) })).filter((x) => x.count > 0) : [];
+        return [`${t.why[plan.reason]} ${t.willRewrite}`, ...still.map((s) => t.stillSay.replace(/\{(word|count)\}/g, (_all, k: string) => (k === 'word' ? s.word : String(s.count))))];
+    }
+
     private drawButtons(el: HTMLElement, v: NamesView): void {
         const t = this.t;
         const off = (...bs: HTMLButtonElement[]): void => { for (const b of bs) b.disabled = v.readOnly; };
         const row = el.createDiv({ cls: 'ai-organiser-names-buttons' });
-        off(this.button(row, t.confirm, 'confirm', () => this.confirm(), true));
+        const confirm = this.button(row, t.confirm, 'confirm', () => this.confirm(), true);
+        off(confirm);
+        const says = el.createDiv({ attr: { id: `ai-organiser-names-ahead-${v.meetingId}` } });
         const more = el.createDiv({ cls: 'ai-organiser-names-choices' });
         const choice = (text: string, control: string, says: string, run: () => void): void => {
             const line = more.createDiv({ cls: 'ai-organiser-names-line' });
             off(this.button(line, text, control, run));
             line.createSpan({ cls: 'setting-item-description', text: says });
         };
+        const c = this.plugin.t.callTranscript;
+        const again = more.createDiv({ cls: 'ai-organiser-names-line' });
+        off(this.button(again, c.writeAgain, 'write-again', () => { void this.answer('named', this.chosenValue(), true); }));
+        again.createSpan({ cls: 'setting-item-description', text: c.writeAgainSays });
+        this.drawAhead = () => {
+            says.empty();
+            again.toggleClass('ai-organiser-hidden', this.ahead === null || this.ahead.do === 'rewrite');
+            for (const text of this.sayAhead(v)) says.createEl('p', { cls: 'setting-item-description', text });
+            if (this.ahead) confirm.setAttribute('aria-describedby', says.id); else confirm.removeAttribute('aria-describedby');
+        };
+        this.drawAhead();
         choice(t.skip, 'skip', v.speakers.length > 0 ? t.skipSays.replace('{labels}', v.speakers.map((s) => s.label).join(', ')) : t.skipNoLabels, () => { void this.answer('labels', { present: [], labels: [] }); });
         // Exactly the names listed here when it is pressed.
         const matched = this.clearNames();

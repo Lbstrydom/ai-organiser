@@ -8,6 +8,7 @@ import { logger } from '../../utils/logger';
 import { NOT_SAME_CALL, nothingAdded, toStore, workOut, type AddedEvidence, type CallSource } from './addedEvidence';
 import { ADD_CANCELLED, readSource, type SourcePick, type SourcePorts } from './addedSources';
 import { transcriptText, type AddedTranscript } from './addedTranscript';
+import type { Applied } from './confirmPlan';
 import type { AddedFile } from './addedTranscriptStore';
 import type { AddedChange } from './people/meetingNamesService';
 import { correctLines, type CorrectionRule } from './transcriptCorrections';
@@ -23,6 +24,8 @@ export interface AddedState {
     opened: string | null;
     /** The recording was transcribed again since: nothing that was chosen for the old one still counts */
     stale: boolean;
+    /** What the note was last made with, as the file said */
+    applied?: Applied;
 }
 export interface Candidate { kind: 'file' | 'note'; path: string; name: string; /** YYYY-MM-DD, when it says one */ day: string }
 
@@ -70,9 +73,9 @@ export class CallTranscripts {
             if (file.value === null) return ok(null);
             const { text, value } = file.value;
             const stale = value.transcriptSha256 !== (await this.p.sha(transcriptText(ours.value.lines)));
-            const done = await this.compare(meetingId, value.sources, stale ? null : value, { opened: text, stale }, signal);
+            const done = await this.compare(meetingId, value.sources, stale ? null : value, { opened: text, stale, applied: value.applied }, signal);
             // Transcribed again, and what was added does not fit any more: the person sees that it would be taken away.
-            return !done.ok && done.error === NOT_SAME_CALL && stale ? ok({ evidence: nothingAdded(await this.p.sha(transcriptText(ours.value.lines))), opened: text, stale }) : done;
+            return !done.ok && done.error === NOT_SAME_CALL && stale ? ok({ evidence: nothingAdded(await this.p.sha(transcriptText(ours.value.lines))), opened: text, stale, applied: value.applied }) : done;
         });
     }
 
@@ -137,7 +140,7 @@ export class CallTranscripts {
             .sort((a, b) => daysApart(a.day, day) - daysApart(b.day, day) || a.name.localeCompare(b.name)).slice(0, MAX_CANDIDATES);
     }
 
-    private async compare(meetingId: string, sources: readonly CallSource[], ticks: AddedTranscript | null, from: { opened: string | null; stale: boolean } | null, signal: AbortSignal, onlyFound = false): Promise<Result<AddedState>> {
+    private async compare(meetingId: string, sources: readonly CallSource[], ticks: AddedTranscript | null, from: Pick<AddedState, 'opened' | 'stale' | 'applied'> | null, signal: AbortSignal, onlyFound = false): Promise<Result<AddedState>> {
         const ours = await this.p.transcriptOf(meetingId);
         if (!ours.ok) return err(ours.error);
         const { notePath, lines } = ours.value;
@@ -149,7 +152,7 @@ export class CallTranscripts {
             done.value.fixes = done.value.fixes.filter((f) => f.places > 0);
             done.value.missing = done.value.missing.filter((m) => m.seconds > 0);
         }
-        return ok({ evidence: done.value, opened: from?.opened ?? null, stale: from?.stale ?? false });
+        return ok({ evidence: done.value, opened: from?.opened ?? null, stale: from?.stale ?? false, ...(from?.applied ? { applied: from.applied } : {}) });
     }
 
     private async run<T>(work: () => Promise<Result<T>>): Promise<Result<T>> {

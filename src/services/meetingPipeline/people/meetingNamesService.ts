@@ -15,6 +15,7 @@ import { sha256Hex } from '../../attachmentDuplicateService';
 import { suggestSpeakerNames } from '../../speakerNames/speakerNameSuggester';
 import { transcriptText, type AddedTranscript } from '../addedTranscript';
 import { nearlySame } from '../addedEvidence';
+import { namesText, planConfirm, restText, wholeFixes, type Applied, type ConfirmPlan } from '../confirmPlan';
 import type { AddedTranscriptStore } from '../addedTranscriptStore';
 import { parseMeetingActions, type ParsedActions } from '../meetingActions';
 import { drawActionIds, writtenActions, type MeetingContent } from '../meetingNoteFormat';
@@ -30,7 +31,7 @@ import {
 } from './meetingPeople';
 import { fileUnder, planActions, type ActionChoices, type ActionPlan, type FiledNames, type KnownActions, type RelabelRequest, type SpeakerNames } from './relabelActions';
 import { createMeetingPeopleStore, watchPeopleFiles, type MeetingPeopleStore, type PeopleHealth } from './meetingPeopleStore';
-import { applyAnswer, needsNames, pickQuotes, speakersKey, speakersOfActions, speakersToName, type AppliedNames, type NamedLines, type Quote } from './namesForMeeting';
+import { applyAnswer, labelsWith, needsNames, pickQuotes, speakersKey, speakersOfActions, speakersToName, type AppliedNames, type NamedLines, type Quote } from './namesForMeeting';
 import { LIMITS, type Answer, type AnswerKind, type AnswerLabel, type MeetingId, type OpenWaiting, type PersonId, type PersonRecord, type WaitingRecord } from './peopleFile';
 
 export type NamesState =
@@ -90,6 +91,10 @@ export interface NamesDeps {
     regenerate(notePath: string, request?: RelabelRequest): Promise<Result<Rewritten>>;
     /** Only the actions, with the answer that counts */
     moveActions(notePath: string, request: RelabelRequest): Promise<Result<void>>;
+    /** What the note of a meeting needs now, with what is stored */
+    plan(meetingId: MeetingId): Promise<Result<ConfirmPlan>>;
+    /** Correct words in a finished note, without a model */
+    correctNote(meetingId: MeetingId): Promise<Result<Corrected>>;
     /** The actions of a meeting that were decided on, or why that is not known here */
     decided(meetingId: MeetingId): Promise<Result<ReadonlySet<string>>>;
     /** What was added to meetings from the transcript of the call itself */
@@ -109,6 +114,8 @@ export interface NamesDeps {
     hostname?: () => string;
 }
 
+/** `decidedLeft`: actions that were decided on and keep a wrong word. `left`: why every action stays as it is. */
+export interface Corrected { words: number; decidedLeft: number; left?: string }
 /** `left`: why no action moved */
 export interface Rewritten { newActions: number; left?: string }
 
@@ -771,8 +778,9 @@ export class MeetingNamesService {
      * Store an answer. Resolves when it is safely stored, not when a summary is made. `basis` is what the person was looking at: other
      * speakers, or an answer they have not seen, is refused so the window can show it. `added`: what goes into the summary from the transcript
      * of the call itself; it is stored together with the answer or not at all. `summaryToo`: the note is out of date even with the same names.
+     * `plan`: what a finished note with an added transcript needs now.
      */
-    async answer(meetingId: MeetingId, kind: Exclude<AnswerKind, 'planned'>, value: AnswerValue, basis: Basis, added?: AddedChange): Promise<Result<{ next: NextStep; summaryToo?: true }>> {
+    async answer(meetingId: MeetingId, kind: Exclude<AnswerKind, 'planned'>, value: AnswerValue, basis: Basis, added?: AddedChange): Promise<Result<{ next: NextStep; summaryToo?: true; plan?: ConfirmPlan }>> {
         const entry = this.entryOf(meetingId);
         const transcriptPath = this.transcriptPath(meetingId, entry);
         let changed = false;
@@ -796,7 +804,34 @@ export class MeetingNamesService {
         // A summary that stopped on the old file goes on with the new one.
         if (changed && (entry?.stage === 'failed' || entry?.stage === 'kept-out') && !isWaitingForNames(entry)) { const r = await this.d.retry(entry.plaudId); if (!r.ok) logger.debug('MeetingPipeline', `A meeting could not be tried again (${r.error})`); }
         const next = this.nextOf(meetingId, finished, entry);
+        if (added?.next && finished && entry) {
+            const plan = await this.d.plan(meetingId);
+            if (plan.ok) return ok(plan.value.do === 'rewrite' ? { next: 'rewrite-offered', summaryToo: true, plan: plan.value } : { next: 'done', plan: plan.value });
+        }
         return ok(changed && finished && entry ? { next: 'rewrite-offered', summaryToo: true } : { next });
+    }
+
+    /** The note was made with another answer than the one that counts */
+    namesStale(meetingId: MeetingId): boolean { return this.list().some((r) => r.meetingId === meetingId && r.state === 'rewrite'); }
+
+    /** What Confirm would do to the note with what is chosen in the window now. Null: it has no finished note here, or nothing is added. */
+    async planOf(v: NamesView, value: AnswerValue, added: AddedChange, applied: Applied | undefined): Promise<ConfirmPlan | null> {
+        if (!v.here || !v.finished || (added.next === null && added.opened === null)) return null;
+        if (added.next === null) return { do: 'rewrite', reason: 'taken-away', gone: applied?.fixes ?? [] };
+        const lines = await this.readLines(v.meetingId);
+        if (lines === null) return null;
+        const c = this.store.get();
+        const fresh: Record<PersonId, PersonRecord> = {};
+        const name = (ref: PersonRef): string[] => { const who = this.personOf(c, fresh, ref); return who ? [who.name] : []; };
+        const given = value.labels.flatMap((l) => name(l.person).map((n) => ({ label: l.label, name: n })));
+        const present = [...given.map((l) => l.name), ...value.present.flatMap(name)];
+        return planConfirm(applied, { namesSha256: await sha(namesText(labelsWith(lines, given), present)), restSha256: await sha(restText(added.next)), fixes: wholeFixes(added.next) }, this.namesStale(v.meetingId));
+    }
+    /** Correct the words in the note; what is stored decides which. */
+    async correctNote(meetingId: MeetingId): Promise<Result<Corrected>> {
+        const done = await this.d.correctNote(meetingId);
+        this.changed();
+        return done;
     }
 
     private async storeAnswer(meetingId: MeetingId, kind: Exclude<AnswerKind, 'planned'>, value: AnswerValue, basis: Basis): Promise<Result<void>> {

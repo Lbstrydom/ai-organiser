@@ -4855,7 +4855,17 @@ export interface Translations {
         hide: string;
         moreLines: string;
         sent: string;
-        replaces: string;
+        willCorrect: string;
+        notYet: string;
+        willNothing: string;
+        willRewrite: string;
+        corrected: string;
+        correctedNone: string;
+        decidedKeep: string;
+        stillSay: string;
+        writeAgain: string;
+        writeAgainSays: string;
+        why: Record<'first-time' | 'names' | 'lines' | 'taken-away' | 'overlap', string>;
         otherComputer: string;
         noteTitle: string;
         noteDay: string;

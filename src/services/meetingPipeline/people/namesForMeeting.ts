@@ -33,14 +33,19 @@ export const speakersKey = (lines: readonly TranscriptLine[]): string => JSON.st
 /** The `Speaker N` labels to name, in order of first appearance. */
 export const speakersToName = (lines: readonly TranscriptLine[]): string[] => distinctSpeakers(lines).filter(isGenericSpeaker);
 
+/** Every speaker with the name they get; without one, the label */
+export function labelsWith(lines: readonly TranscriptLine[], given: readonly { label: string; name: string }[]): AppliedNames['labels'] {
+    const used = acceptedSpeakerNames(lines, given);
+    return distinctSpeakers(lines).map((label) => ({ label, name: used.get(label) ?? label }));
+}
+
 export function applyAnswer(c: CombinedPeople, answer: Answer, ids: string[], lines: readonly TranscriptLine[]): NamedLines {
     const given = answer.labels.filter((l) => isGenericSpeaker(l.label)).map((l) => ({ label: l.label, name: nameNow(c, l) }));
-    const used = acceptedSpeakerNames(lines, given);
     return {
         lines: applySpeakerNames(lines, given),
         answers: [...ids],
         speakersSha256: answer.speakersSha256 ?? '',
-        labels: distinctSpeakers(lines).map((label) => ({ label, name: used.get(label) ?? label })),
+        labels: labelsWith(lines, given),
         present: presentNow(c, answer).map((id) => c.people.get(id)?.name ?? '').filter((n) => n !== ''),
     };
 }
