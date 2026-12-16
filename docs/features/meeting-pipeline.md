@@ -113,7 +113,8 @@ One synced vault folder (`meetingInboxFolder`, default `Meeting inbox`). A phone
 ### Slides and documents as meeting context (2026-12-16)
 
 Setting `meetingDocuments`, default off, desktop only. **Add documents to this meeting** (command, right-click on a meeting note, or
-"Documents: Add" in the names window) takes PowerPoint, Word and PDF files, or a downloaded Google Slides or Docs file, and puts
+"Documents: Add" in the names window) takes PowerPoint, Word and PDF files, a downloaded Google Slides or Docs file, or pictures
+(PNG, JPEG, WebP, and a screenshot pasted with Ctrl+V), and puts
 into the note only the extracts that were spoken about and that the person ticked. Code: `meetingPipeline/meetingDocs/`,
 window `ui/modals/MeetingDocumentsModal.ts`.
 
@@ -133,8 +134,18 @@ Invariants:
 - **Off means absent**: no command, menu item, picker row or names-window row (`shownWhen` on the action;
   `tests/meetingDocOffSurfaces.test.ts`, `tests/meetingDocOffPath.test.ts`).
 - A Google link is only turned into a download address the person opens; the plugin fetches nothing from it.
+- **A picture is one document**: one place, one picture part, read by the same picture reading, asked alone. It needs a model that
+  reads pictures. Its rows are asked for one per line and written to the note one per line. The spoken-about rule holds: without a
+  link nothing of it is written.
+- **Small text stays readable** (`meetingDocs/picturePieces.ts`): a screenshot is made at most a quarter smaller; what still does
+  not fit goes as up to 8 overlapping pieces, further columns starting with the left edge again. More is refused as too large.
+  A text that is not whole (over 4500 characters, the model says it left something out, or its answer was cut off)
+  says so.
+- **A pasted screenshot is held in memory only**, like a file outside the vault it is never written; the note names it by date
+  and time without a link.
 
-Limits: Excel, SharePoint web links and adding from a phone are not supported. Obsidian's hotkey list still shows the command's name
+Limits: Excel, SharePoint web links, Microsoft Planner itself, HEIC and GIF pictures and adding from a phone are not supported;
+tasks on a board are not matched with what was said. A pasted screenshot cannot be opened again from the note. Obsidian's hotkey list still shows the command's name
 while the setting is off.
 
 ### The call's own transcript, added to a recording (2026-12-16)

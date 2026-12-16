@@ -9,6 +9,9 @@ import { BoundedZip, isOldOffice, ZIP_LIMITS, type ZipLimits } from './boundedZi
 import type { DocumentKind, Part, PartKind, PictureData, Place, ReadCounts, ReadDocument, ReadOptions } from './documentTypes';
 import { child, children, cleanText, find, findOne, nameOf, paragraphs, parseXml, relAttr, relations, relsPathOf, targetPath, type Relation, type XmlParse } from './ooxml';
 import { chartText } from './ooxmlCharts';
+import { MAX_PICTURE_PIXELS, pictureSize } from './documentPictures';
+import { PICTURE_EXTENSIONS } from './documentSources';
+import { planPieces } from './picturePieces';
 import { choosePictures, MAX_PICTURES_PER_RUN, MIN_DOC_HEIGHT_PX, MIN_DOC_WIDTH_PX, type PictureCandidate } from './pictureChoice';
 
 export const MAX_PLACES = 500;
@@ -32,7 +35,31 @@ export interface ReaderPorts {
 
 export function documentKindOf(name: string): DocumentKind | null {
     const ext = name.split('.').pop()?.toLowerCase();
+    if (ext !== undefined && PICTURE_EXTENSIONS.includes(ext)) return 'image';
     return ext === 'pptx' || ext === 'docx' || ext === 'pdf' ? ext : null;
+}
+
+/** The format the bytes are in, whatever the file is called. */
+function pictureFormat(bytes: Uint8Array): 'png' | 'jpg' | 'webp' | null {
+    const at = (from: number, s: string): boolean => [...s].every((c, i) => bytes[from + i] === c.charCodeAt(0));
+    if (bytes[0] === 0x89 && at(1, 'PNG')) return 'png';
+    if (bytes[0] === 0xff && bytes[1] === 0xd8) return 'jpg';
+    return at(0, 'RIFF') && at(8, 'WEBP') ? 'webp' : null;
+}
+
+/** A picture is one place with one picture part. */
+function readPicture(bytes: Uint8Array): Result<ReadDocument> {
+    const ext = pictureFormat(bytes);
+    const size = ext === null ? null : pictureSize(bytes);
+    if (ext === null || !size || size.width < 1 || size.height < 1) return err('meeting-docs-picture-unreadable');
+    if (size.width * size.height > MAX_PICTURE_PIXELS || planPieces(size.width, size.height) === null) return err('meeting-docs-picture-too-large');
+    return ok({
+        kind: 'image',
+        places: [{ n: 1, title: '', parts: [{ kind: 'picture', text: '', picture: 'P1' }] }],
+        pictures: [{ id: 'P1', place: 1, ext, bytes, screenshot: true }],
+        counts: { ...emptyCounts(), total: 1 },
+        hasNotes: false,
+    });
 }
 
 export async function readDocument(name: string, bytes: Uint8Array, options: ReadOptions, ports: ReaderPorts): Promise<Result<ReadDocument>> {
@@ -41,6 +68,7 @@ export async function readDocument(name: string, bytes: Uint8Array, options: Rea
     const kind = documentKindOf(name);
     if (!kind) return err('meeting-docs-unreadable');
     if (bytes.length > (ports.zipLimits ?? ZIP_LIMITS).maxFileBytes) return err('meeting-docs-too-large');
+    if (kind === 'image') return readPicture(bytes);
     try {
         const read = kind === 'pdf' ? await readPdf(bytes, options, ports) : await readOffice(kind, bytes, options, ports);
         if (!read.ok) return read;

@@ -1,5 +1,5 @@
 /** A document as the meeting sees it: numbered places (slides, pages, sections) made of parts. */
-export type DocumentKind = 'pptx' | 'docx' | 'pdf';
+export type DocumentKind = 'pptx' | 'docx' | 'pdf' | 'image';
 export type PartKind = 'text' | 'table' | 'chart' | 'diagram' | 'notes' | 'picture';
 
 export interface Part {
@@ -27,6 +27,8 @@ export interface PictureData {
     /** File extension without the dot; `page` pictures are JPEG. */
     ext: string;
     bytes: Uint8Array;
+    /** The picture is the whole document (a screenshot): read in pieces, row by row. */
+    screenshot?: true;
 }
 
 export interface ReadCounts {
