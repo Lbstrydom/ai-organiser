@@ -20,16 +20,23 @@ export const UNREAD_CELL = '[not read: a formula without a stored value]';
 /** A, B, … AA: for a column without a heading. */
 const columnName = (col: number): string => (col < 26 ? '' : columnName(Math.floor(col / 26) - 1)) + String.fromCharCode(65 + (col % 26));
 
+const isWords = (row: CellSheet['rows'][number]): boolean => [...row.cells.values()].every((c) => c.date === undefined && !c.number && !c.unread);
+
 /**
- * The first row that is nearly as wide as the widest of the first rows and holds words only: a title or a few lines above an
+ * A row of words after an empty row that is wider than everything above it starts the table: what stood above was about it.
+ * Else the first row that is nearly as wide as the widest of the first rows and holds words only: a title or a few lines above an
  * exported table are narrower. -1 when the sheet is not a table with headings.
  */
 export function headingRow(rows: CellSheet['rows']): number {
     const head = rows.slice(0, HEADING_SEARCH_ROWS);
     const widest = head.reduce((n, r) => Math.max(n, r.cells.size), 0);
     if (widest < 2) return -1;
-    return head.findIndex((r) => r.cells.size >= Math.max(2, Math.ceil(widest * HEADING_SHARE))
-        && [...r.cells.values()].every((c) => c.date === undefined && !c.number && !c.unread));
+    let above = 0;
+    for (const [i, row] of head.entries()) {
+        if (i > 0 && row.n > head[i - 1].n + 1 && row.cells.size > above && row.cells.size === widest && isWords(row)) return i;
+        above = Math.max(above, row.cells.size);
+    }
+    return head.findIndex((r) => r.cells.size >= Math.max(2, Math.ceil(widest * HEADING_SHARE)) && isWords(r));
 }
 
 function readSheet(sheet: CellSheet, n: number): Place {

@@ -344,13 +344,21 @@ export interface CellSheet {
 /** How many cells of one sheet merged values are carried to, all merges together. */
 const MAX_MERGED_VALUES = 100_000;
 
+/** A format with a day, month or year in it. A time of day or a duration (`h:mm`, `[h]:mm`) is a number, not a date. */
+function namesADay(format: string): boolean {
+    // Elapsed hours, minutes or seconds: a duration.
+    if (!XLSX.SSF.is_date(format) || /\[(h+|m+|s+)\]/i.test(format)) return false;
+    const tokens = format.replace(/"[^"]*"|\\.|\[[^\]]*\]/g, '');
+    return /[yd]/i.test(tokens) || (/m/i.test(tokens) && !/[hs]/i.test(tokens));
+}
+
 function cellOf(cell: XLSX.CellObject, date1904: boolean): SheetCell | null {
     if (cell.v === undefined || cell.v === null) return cell.f === undefined ? null : { text: '', unread: true };
     const text = (cell.w ?? XLSX.utils.format_cell(cell)).trim();
     if (text === '') return null;
     if (cell.t !== 'n' || typeof cell.v !== 'number') return { text };
     const format = typeof cell.z === 'string' ? cell.z : '';
-    const parts = XLSX.SSF.is_date(format) && cell.v >= (date1904 ? 0 : 1) ? XLSX.SSF.parse_date_code(cell.v, { date1904 }) : null;
+    const parts = namesADay(format) && cell.v >= (date1904 ? 0 : 1) ? XLSX.SSF.parse_date_code(cell.v, { date1904 }) : null;
     if (!parts) return { text, number: true };
     const two = (n: number): string => String(n).padStart(2, '0');
     return { text, number: true, date: `${parts.y}-${two(parts.m)}-${two(parts.d)}` };

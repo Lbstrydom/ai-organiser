@@ -523,8 +523,10 @@ export class MeetingDocumentsModal extends Modal {
                 .filter(([n]) => n > 0).map(([n, text]) => plural(text, n));
             if (lost.length > 0) box.createEl('p', { cls: 'ai-organiser-plaud-warning', text: `${place.title}: ${lost.join(' · ')}` });
         }
-        const hidden = ([[counts.hidden, t.hiddenSheetCount], [places.reduce((n, p) => n + (p.sheet?.hiddenRows ?? 0), 0), t.hiddenRowCount],
-            [places.reduce((n, p) => n + (p.sheet?.hiddenColumns ?? 0), 0), t.hiddenColumnCount]] as const).filter(([n]) => n > 0).map(([n, text]) => plural(text, n));
+        // As the note will count them: only of the ticked sheets.
+        const ticked = places.filter((p) => !row.skipSheets.has(p.n));
+        const hidden = ([[counts.hidden, t.hiddenSheetCount], [ticked.reduce((n, p) => n + (p.sheet?.hiddenRows ?? 0), 0), t.hiddenRowCount],
+            [ticked.reduce((n, p) => n + (p.sheet?.hiddenColumns ?? 0), 0), t.hiddenColumnCount]] as const).filter(([n]) => n > 0).map(([n, text]) => plural(text, n));
         if (hidden.length > 0) box.createEl('p', { cls: 'setting-item-description', text: `${t.leftOut} ${hidden.join(' · ')}` });
         if ((counts.sheetsNotRead ?? 0) > 0) box.createEl('p', { cls: 'ai-organiser-plaud-warning', text: plural(t.sheetsNotRead, counts.sheetsNotRead ?? 0) });
         this.drawReplace(box, opened, row, picked, key);

@@ -50,6 +50,20 @@ describe('reading a workbook', () => {
         expect(place.parts[1]).toMatchObject({ row: 6, text: 'Task: Book room; Done: 1,234.50' });
     });
 
+    it('takes the wider row after an empty row as the headings', async () => {
+        const doc = await ok(book([['S', aoa([['Plan name', 'Example plan'], ['Plan ID', 'x1'], [], ['Task', 'Owner', 'State'], ['order', 'Alex', 'open']])]]));
+        expect(doc.places[0].parts.map((p) => p.text)).toEqual(['Task: order; Owner: Alex; State: open']);
+    });
+
+    it('does not call a time of day or a duration a date', async () => {
+        const sheet = aoa([['Start', 'Spent', 'Due'], [0.5, 1.5, 46100]]);
+        sheet.A2 = { t: 'n', v: 0.5, z: 'h:mm' };
+        sheet.B2 = { t: 'n', v: 1.5, z: '[h]:mm' };
+        sheet.C2 = { t: 'n', v: 46100, z: 'd-mmm' };
+        const doc = await ok(book([['S', sheet]]));
+        expect(doc.places[0].parts[0].cells?.map((c) => c.date)).toEqual([undefined, undefined, '2026-03-19']);
+    });
+
     it('leaves hidden sheets, rows and columns out and counts them', async () => {
         const sheet = aoa([['Task', 'Secret', 'State'], ['one', 'x', 'open'], ['two', 'y', 'open'], ['three', 'z', 'done']]);
         sheet['!rows'] = [{}, {}, { hidden: true }];
