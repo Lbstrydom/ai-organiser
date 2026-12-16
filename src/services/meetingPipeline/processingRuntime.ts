@@ -30,7 +30,7 @@ import { parseDurationSec } from '../plaudImport/plaudTypes';
 import type { ImportClaim, ImportHooks } from '../plaudImport/plaudService';
 import type { PlaudLedger } from '../plaudImport/plaudLedger';
 import { egressMismatch, resolveMeetingEgress } from './meetingEgress';
-import { generateMeetingContent, generateVoiceContent, normText, type GenerateMeetingPorts, type LlmReply } from './generateMeetingContent';
+import { generateMeetingContent, generateVoiceContent, normText, summaryBudgetChars, type GenerateMeetingPorts, type LlmReply } from './generateMeetingContent';
 import { MEETING_CSS_CLASS, replaceOwnedBlocks, writeMeetingNote, type WriterPorts } from './meetingNoteWriter';
 import { isMeetingNote } from './meetingClaim';
 import { renderNoteBody, validDue, withoutMinutesTitle, type MeetingAction, type NoteContent } from './meetingNoteFormat';
@@ -1165,6 +1165,9 @@ export class ProcessingRuntime {
             spokenTasks: (text: string) => spokenTasks(text).map((t) => t.text),
             language,
             inputBudgetChars: 60_000,
+            summaryBudgetChars: plugin.settings.serviceType === 'cloud'
+                ? summaryBudgetChars(plugin.settings.cloudServiceType, plugin.settings.cloudModel)
+                : summaryBudgetChars('local', plugin.settings.localModel),
             log: (m: string) => logger.debug('MeetingPipeline', m),
             // Chooses the layout of THIS generation only; stored content always renders by its own version.
             summaryStyle: plugin.settings.meetingSummaryStyle === 'sections' ? 'sections' : 'classic',
