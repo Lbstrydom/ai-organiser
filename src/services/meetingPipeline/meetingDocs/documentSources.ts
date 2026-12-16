@@ -219,6 +219,8 @@ export class DocumentSources {
             }
             if (await disk.size(real) > this.maxBytes) return err('meeting-docs-too-large');
             const bytes = await disk.read(real, () => signal.aborted);
+            // It can have grown since its size was asked.
+            if (bytes && bytes.length > this.maxBytes) return err('meeting-docs-too-large');
             if (bytes.length === 0) return err('meeting-docs-unreadable');
             return ok({ name, bytes });
         } catch {

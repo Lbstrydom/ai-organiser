@@ -4,7 +4,7 @@
  * again shows the same. Only what the person ticks goes on (`toStore`). Local: nothing is sent.
  */
 import { Result, err, ok } from '../../core/result';
-import { asStored, displayName, type AddedSource, type AddedTranscript } from './addedTranscript';
+import { asStored, displayName, usableFix, type AddedSource, type AddedTranscript } from './addedTranscript';
 import { differences, holes, missingLines, splitSpeaker, type FixRow, type Hole, type MissingGroup, type SplitLine } from './transcriptDiff';
 import { MATCH, judgeSpeakers, matchCall, spoken, type Compared, type Pace, type Spoken, type Verdict } from './transcriptMatch';
 import type { TranscriptPlatform } from './meetingTranscriptParse';
@@ -56,8 +56,8 @@ const charsOf = (sources: readonly AddedSource[]): number => sources.reduce((n, 
  * another call is refused, and so is more than can be compared without holding up the window.
  */
 export async function workOut(ours: OurSide, given: readonly CallSource[], ticks: Pick<AddedTranscript, 'fixes' | 'lines' | 'splits'> | null, pace: Pace): Promise<Result<AddedEvidence>> {
+    if (given.length > MAX_SOURCES || charsOf(given) > MAX_ADDED_CHARS) return err(ADDED_TOO_LARGE);
     const sources = given.map((s) => ({ ...s, lines: asStored(s.lines) }));
-    if (sources.length > MAX_SOURCES || charsOf(sources) > MAX_ADDED_CHARS) return err(ADDED_TOO_LARGE);
     const mine = await spoken(ours.lines, pace);
     if (mine.words.length > MATCH.maxWords) return err(ADDED_TOO_LARGE);
     const heard = new Map<string, Spoken>();
@@ -90,7 +90,7 @@ export async function workOut(ours: OurSide, given: readonly CallSource[], ticks
     const named = (lines: readonly TranscriptLine[]): TranscriptLine[] => lines.map(({ at, speaker, text }) => { const who = speaker === undefined ? null : whose(speaker); return { at, ...(who === null ? {} : { speaker: who }), text }; });
     const people = (lines: readonly TranscriptLine[]): string[] => [...new Set(lines.flatMap((l) => (l.speaker === undefined ? [] : shown(l.speaker) ?? [])))];
 
-    const fixes: FixChoice[] = (await differences(mine, files, pace)).map((r) => ({ ...r, on: false }));
+    const fixes: FixChoice[] = (await differences(mine, files, pace)).filter((r) => usableFix(r.fix)).map((r) => ({ ...r, on: false }));
     for (const f of ticks?.fixes ?? []) {
         const row = fixes.find((r) => fixKey(r.fix) === fixKey(f));
         // Stored before and not found any more: it stays what the person chose.

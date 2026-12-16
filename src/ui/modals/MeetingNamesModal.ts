@@ -124,8 +124,10 @@ export class MeetingNamesModal extends Modal {
         if (this.closed) return;
         if (r) this.begin(r);
         this.render();
-        if (r) this.people.focus();
-        if (!r || !this.canAdd()) return;
+        const adds = r !== null && this.canAdd();
+        // What was found stands at the top: there the field with people further down must not scroll it away.
+        if (r && !adds) this.people.focus();
+        if (!adds) return;
         await this.compare((id, calls, signal) => calls.open(id, signal));
         const first = this.addFirst;
         if (this.closed || this.addedError !== null) return;
@@ -198,10 +200,10 @@ export class MeetingNamesModal extends Modal {
     private known(name: string): Choice { const p = this.names.knownAs(name); return p ? chosen(p) : typed(name); }
     /** Only speakers that have no name yet. */
     private useAllClear(): void {
-        for (const h of this.added?.evidence.speakers ?? []) {
-            if (h.verdict !== 'clear' || this.slots.has(h.label) || h.names[0] === undefined) continue;
-            const c = this.known(h.names[0]);
-            this.slots.set(h.label, c);
+        for (const [label, name] of this.clearNames()) {
+            if (this.slots.has(label)) continue;
+            const c = this.known(name);
+            this.slots.set(label, c);
             this.people.keep(c);
         }
         this.selected = this.nextEmpty();
@@ -209,6 +211,8 @@ export class MeetingNamesModal extends Modal {
         this.render();
     }
     private panelState(v: NamesView): PanelState { return { added: this.added, comparing: this.comparing !== null, error: this.addedError, here: v.here, finished: v.finished, slots: this.slots }; }
+    /** Our label with the one name the call's own transcript gives it */
+    private clearNames(): Map<string, string> { return new Map((this.added?.evidence.speakers ?? []).flatMap((h) => (h.verdict === 'clear' && h.names[0] !== undefined ? [[h.label, h.names[0]] as const] : []))); }
     /** What the model guessed counts only where the call's own transcript has nothing to say. */
     private guessCounts(label: string): boolean { const h = this.added?.evidence.speakers.find((x) => x.label === label); return h === undefined || h.verdict === 'little'; }
 
@@ -308,7 +312,7 @@ export class MeetingNamesModal extends Modal {
         await this.act(async () => {
             const names = kind === 'suggested' ? value.labels.map((l) => ({ label: l.label, name: 'name' in l.person ? l.person.name : l.label })) : kind === 'named' ? this.chosenNames() : [];
             // Skip says nothing about what was added, so it leaves it as it was.
-            const change = this.added && kind !== 'labels' ? this.plugin.plaudImport?.calls.change(v.meetingId, this.added) : undefined;
+            const change = this.added && v.here && kind !== 'labels' ? this.plugin.plaudImport?.calls.change(v.meetingId, this.added) : undefined;
             const r = await this.names.answer(v.meetingId, kind, value, v.basis, change);
             await this.after(r.ok ? { ok: true, ...r.value } : { ok: false, code: r.error }, v, names);
         });
@@ -630,7 +634,7 @@ export class MeetingNamesModal extends Modal {
         };
         choice(t.skip, 'skip', v.speakers.length > 0 ? t.skipSays.replace('{labels}', v.speakers.map((s) => s.label).join(', ')) : t.skipNoLabels, () => { void this.answer('labels', { present: [], labels: [] }); });
         // Exactly the names listed here when it is pressed.
-        const matched = new Map(this.added?.evidence.speakers.flatMap((h) => (h.verdict === 'clear' && h.names[0] !== undefined ? [[h.label, h.names[0]] as const] : [])));
+        const matched = this.clearNames();
         const suggested = v.speakers.flatMap((s) => { const name = matched.get(s.label) ?? (this.guessCounts(s.label) ? s.suggested?.name : undefined); return name === undefined ? [] : [{ label: s.label, name }]; });
         if (suggested.length > 0) {
             choice(t.useSuggested, 'use-suggested', `${suggested.map((s) => `${s.label}: ${s.name}`).join(', ')}. ${t.suggestedSays}`, () => { void this.answer('suggested', { present: [], labels: suggested.map((s) => ({ label: s.label, person: { name: s.name } })) }); });

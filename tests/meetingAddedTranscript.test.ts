@@ -95,7 +95,7 @@ describe('the store', () => {
         const write = (path: string, go: () => void, kind: string): Promise<ReturnType<typeof ok<void>>> => { if (fail.on === kind) return Promise.resolve(err('plaud-folder-protected') as never); go(); return Promise.resolve(ok(undefined)); };
         const p: AddedPorts = {
             readText: (x) => Promise.resolve(f.get(x) === 'LOCKED' ? err('locked') : ok(f.get(x) ?? null)), exists: (x) => Promise.resolve(f.has(x)),
-            create: (x, t) => write(x, () => { f.set(x, t); }, 'create'), change: (x, _b, t) => write(x, () => { f.set(x, t); }, 'change'), trash: (x) => write(x, () => { f.delete(x); }, 'trash'),
+            create: (x, t) => write(x, () => { f.set(x, t); }, 'create'), change: (x, _b, t) => write(x, () => { f.set(x, t); }, 'change'), trash: (x, b) => (f.get(x) === b ? write(x, () => { f.delete(x); }, 'trash') : Promise.resolve(err('stale'))),
             found: (id) => [...f].filter(([, t]) => t.includes(`aio-added-transcript-of: ${id}\n`)).map(([x]) => x), allowed: (_n, t) => !t.includes('SECRET'), sha,
         };
         return { files: f, p, s: new AddedTranscriptStore(p), fail };
@@ -147,6 +147,30 @@ describe('the store', () => {
         const r = await s.change(M, null, await value(), () => { fail.on = 'trash'; return Promise.resolve(err('meeting-people-not-saved')); });
         expect(r).toEqual(err('meeting-transcript-names-not-stored'));
         expect(files.has(PATH)).toBe(true);
+    });
+    it('puts the file back when storing the names breaks', async () => {
+        const { s, files } = world();
+        expect(await s.change(M, null, await value(), () => Promise.reject(new Error('disk')))).toEqual(err('meeting-people-not-saved'));
+        expect(files.size).toBe(0);
+        expect(s.counts('m1', undefined)).toBe(true);
+    });
+    it('takes away nothing that somebody else wrote meanwhile', async () => {
+        const { s, files } = world();
+        const r = await s.change(M, null, await value(), () => { files.set(PATH, 'another text'); return Promise.resolve(err('meeting-people-not-saved')); });
+        expect(r).toEqual(err('meeting-transcript-names-not-stored'));
+        expect(files.get(PATH)).toBe('another text');
+    });
+    it('does two changes of one meeting one after the other', async () => {
+        const { s } = world();
+        const order: string[] = [];
+        const step = (name: string) => async (): Promise<ReturnType<typeof ok<void>>> => { order.push(`${name} starts`); await new Promise((r) => setTimeout(r, 5)); expect(s.counts('m1', undefined)).toBe(false); order.push(`${name} ends`); return ok(undefined); };
+        await Promise.all([s.change(M, null, null, step('a')), s.change(M, null, null, step('b'))]);
+        expect(order).toEqual(['a starts', 'a ends', 'b starts', 'b ends']);
+        expect(s.counts('m1', undefined)).toBe(true);
+    });
+    it('refuses a file with a spelling that could not be written again', async () => {
+        const text = renderAdded(await value()).replace('- Orenko -> Orinko', '- [Orenko] -> Orinko');
+        expect(await world({ [PATH]: text }).s.read(M)).toEqual(err(ADDED_UNREADABLE));
     });
     it('lets no summary start and no note be written while it changes', async () => {
         const { s } = world();

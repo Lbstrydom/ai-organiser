@@ -261,7 +261,12 @@ export class ProcessingRuntime {
             const r = await applyNoteEdit(this.plugin, { kind: 'composite', filePath: path, baseline, recompute: (current) => { stale = current !== baseline; return stale ? err('stale') : ok({ content: text }); } }, { review: false });
             return r.ok ? ok(undefined) : err(stale ? 'stale' : r.error);
         },
-        trash: (path) => this.vault.trashFile(path),
+        trash: async (path, baseline) => {
+            const now = await this.vault.readText(path);
+            if (!now.ok) return err(now.error);
+            if (now.value === null) return ok(undefined);
+            return now.value === baseline ? this.vault.trashFile(path) : err('stale');
+        },
         found: (meetingId) => {
             const { vault, metadataCache } = this.plugin.app;
             return vault.getMarkdownFiles().filter((f) => metadataCache.getFileCache(f)?.frontmatter?.[ADDED_PROPERTY] === meetingId).map((f) => f.path);

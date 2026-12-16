@@ -53,7 +53,8 @@ const readRef = (clock: string, nth: string | undefined): LineRef | null => {
 };
 const oneLine = (t: string): string => t.replace(/\s+/g, ' ').trim();
 const ARROW = ' -> ';
-const usableFix = (f: SpellingFix): boolean => [f.from, f.to].every((t) => oneLine(t) !== '' && !t.includes(ARROW.trim()) && !/^\[/.test(oneLine(t)));
+/** What the file can carry, and what can be read back from it */
+export const usableFix = (f: SpellingFix): boolean => [f.from, f.to].every((t) => oneLine(t) !== '' && !t.includes(ARROW.trim()) && !/^\[/.test(oneLine(t)));
 
 export function renderAdded(a: AddedTranscript): string {
     const part = (heading: string, lines: readonly string[]): string => (lines.length > 0 ? `## ${heading}\n${lines.join('\n')}\n` : '');
@@ -89,7 +90,9 @@ export function parseAdded(text: string): AddedTranscript | null {
             const m = /^- (?:\[([\d:]+)(?: #(\d+))?\] )?(.+?) -> (.+)$/.exec(l);
             const ref = m?.[1] === undefined ? undefined : readRef(m[1], m[2]);
             if (!m || ref === null) return false;
-            out.fixes.push({ from: m[3], to: m[4], ...(ref ? { in: ref } : {}) });
+            const fix: SpellingFix = { from: m[3], to: m[4], ...(ref ? { in: ref } : {}) };
+            if (!usableFix(fix)) return false;
+            out.fixes.push(fix);
             return true;
         }; else if (heading === WHO) take = (l) => {
             const m = /^- \[([\d:]+)(?: #(\d+))?\] (.+?) = (.+)$/.exec(l);

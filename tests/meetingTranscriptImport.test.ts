@@ -321,9 +321,11 @@ describe('a pasted transcript', () => {
         expect(entry.audioPath).toBe(entry.transcriptPath);
         expect(entry.stage).toBe('transcribed');
     });
-    it('gets a title and a date of its own when none is given', async () => {
-        const r = await importMeetingTranscript(pasted({ title: '', recorded: '' }), world().ports);
-        expect(r.ok && r.value.notePath).toBe('0 Inbox/2026-12-16 Teams meeting.md');
+    it('gets a title and a date of its own when none is given, or no such day exists', async () => {
+        for (const recorded of ['', '2026-02-31', 'today']) {
+            const r = await importMeetingTranscript(pasted({ title: '', recorded }), world().ports);
+            expect(r.ok && r.value.notePath).toBe('0 Inbox/2026-12-16 Teams meeting.md');
+        }
     });
     it('writes nothing when the call already has a note, or when the window was closed', async () => {
         const asked: string[] = [];

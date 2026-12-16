@@ -95,7 +95,9 @@ export async function spoken(source: readonly TranscriptLine[], pace: Pace = () 
         const first = words.length;
         for (let line = from; line < to; line++) {
             const { text } = lines[line];
+            let n = 0;
             for (const m of text.matchAll(WORD)) {
+                if (++n % EVERY === 0) await pace();
                 const opens = SENTENCE_END.test(text.slice(Math.max(0, m.index - 8), m.index));
                 if (!NO_SPACES.test(m[0])) { words.push({ w: m[0].toLowerCase(), raw: m[0], line, pos: m.index, at: 0, opens }); continue; }
                 for (const c of m[0].matchAll(CHARS)) words.push({ w: c[0].toLowerCase(), raw: c[0], line, pos: m.index + c.index, at: 0, opens });
@@ -218,7 +220,9 @@ export async function matchCall(ours: Spoken, theirs: Spoken, coarse = false, pa
     const shiftCell = coarse ? MATCH.shiftSecondsCoarse : MATCH.shiftSeconds;
     const all: Array<Pair & { cell: [number, number] }> = [];
     const cells = new Map<string, number>();
+    let looked = 0;
     for (const [key, i] of a) {
+        if (++looked % EVERY === 0) await pace();
         const j = b.get(key);
         if (i < 0 || j === undefined || j < 0) continue;
         const at = ours.words[i].at;
@@ -226,7 +230,6 @@ export async function matchCall(ours: Spoken, theirs: Spoken, coarse = false, pa
         const cell: [number, number] = [Math.floor(at / MATCH.cellSeconds), Math.floor(shift / shiftCell)];
         cells.set(cell.join(), (cells.get(cell.join()) ?? 0) + 1);
         all.push({ ours: i, theirs: j, at, shift, cell });
-        if (all.length % EVERY === 0) await pace();
     }
     const supported = ([m, s]: [number, number]): boolean => {
         let n = 0;

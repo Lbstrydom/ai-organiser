@@ -6,6 +6,7 @@
 import { Result, err, ok } from '../../core/result';
 import { addedPath, addedText, applyAdded, parseAdded, renderAdded, transcriptText, type AddedTranscript } from './addedTranscript';
 import type { TranscriptLine } from './transcriptFile';
+import { logger } from '../../utils/logger';
 
 export const ADDED_UNREADABLE = 'meeting-transcript-added-unreadable';
 export const ADDED_STALE = 'meeting-transcript-added-stale';
@@ -20,7 +21,8 @@ export interface AddedPorts {
     create(path: string, text: string): Promise<Result<void>>;
     /** Only while the text is still `baseline` */
     change(path: string, baseline: string, text: string): Promise<Result<void>>;
-    trash(path: string): Promise<Result<void>>;
+    /** Only while the text is still `baseline` */
+    trash(path: string, baseline: string): Promise<Result<void>>;
     /** Paths whose properties say they belong to the meeting: for a file that was renamed or moved */
     found(meetingId: string): string[];
     /** The keep-out rules, for the note and this text */
@@ -90,12 +92,14 @@ export class AddedTranscriptStore {
     /**
      * Store `next` (null: nothing is added any more) and then run `then`; when that fails the file is put back. `opened`: the text the
      * person was looking at, null when there was no file. `changed`: what a summary is made from is not the same any more.
+     * One at a time for a meeting: the next waits for the one before it.
      */
     async change<T>(m: Meeting, opened: string | null, next: AddedTranscript | null, then: () => Promise<Result<T>>): Promise<Result<{ changed: boolean; value: T }>> {
-        await this.settled(m.meetingId);
-        const run = this.changeOnce(m, opened, next, then);
+        // In the list before anything is awaited, so two that start together cannot run together.
+        const before = this.changing.get(m.meetingId) ?? Promise.resolve();
+        const run = before.catch(() => undefined).then(() => this.changeOnce(m, opened, next, then));
         this.changing.set(m.meetingId, run);
-        try { return await run; } finally { this.changing.delete(m.meetingId); }
+        try { return await run; } finally { if (this.changing.get(m.meetingId) === run) this.changing.delete(m.meetingId); }
     }
 
     private async changeOnce<T>(m: Meeting, opened: string | null, next: AddedTranscript | null, then: () => Promise<Result<T>>): Promise<Result<{ changed: boolean; value: T }>> {
@@ -108,11 +112,15 @@ export class AddedTranscriptStore {
         if (text !== null && parseAdded(text) === null) return err(ADDED_UNREADABLE);
         const put = async (from: string | null, to: string | null): Promise<Result<void>> => {
             if (from === to) return ok(undefined);
-            return to === null ? this.p.trash(path) : from === null ? this.p.create(path, to) : this.p.change(path, from, to);
+            if (from === null) return to === null ? ok(undefined) : this.p.create(path, to);
+            return to === null ? this.p.trash(path, from) : this.p.change(path, from, to);
         };
         const stored = await put(opened, text);
         if (!stored.ok) return err(stored.error === 'exists' || stored.error === 'stale' ? ADDED_CHANGED : stored.error);
-        const done = await then();
+        const done = await then().catch((e: unknown): Result<T> => {
+            logger.error('MeetingPipeline', 'The names of a meeting could not be stored', e);
+            return err('meeting-people-not-saved');
+        });
         const back = done.ok ? null : await put(text, opened);
         const kept = back !== null && !back.ok ? text : done.ok ? text : opened;
         this.last.set(m.meetingId, kept === null ? undefined : await this.p.sha(kept));

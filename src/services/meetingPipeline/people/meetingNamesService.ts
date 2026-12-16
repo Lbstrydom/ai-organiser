@@ -740,7 +740,9 @@ export class MeetingNamesService {
         const entry = this.entryOf(meetingId);
         const transcriptPath = this.transcriptPath(meetingId, entry);
         let changed = false;
-        if (added && entry && transcriptPath !== null) {
+        if (added) {
+            // Only the computer that writes the note keeps it; storing the names alone would lose what was ticked without a word.
+            if (!entry || transcriptPath === null) return err('plaud-other-device');
             const lines = await this.readLines(meetingId);
             if (lines === null) return err('meeting-names-no-transcript');
             // Other words than it was compared with: the window compares again.

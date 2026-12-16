@@ -81,7 +81,10 @@ export class CallTranscripts {
             const there = before?.evidence.sources ?? [];
             // The same content again changes nothing.
             if (before && there.some((s) => s.key === source.value.key)) return ok(before);
-            return this.compare(meetingId, [...there, source.value], wanted(before), before, signal);
+            // Two pasted parts have the same name: a number tells them apart.
+            let label = source.value.label;
+            for (let n = 2; there.some((s) => s.label === label); n++) label = `${source.value.label} ${n}`;
+            return this.compare(meetingId, [...there, { ...source.value, label }], wanted(before), before, signal);
         });
     }
 

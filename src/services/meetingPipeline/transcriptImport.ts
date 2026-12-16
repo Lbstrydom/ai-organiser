@@ -81,7 +81,7 @@ const pad = (n: number): string => String(n).padStart(2, '0');
 const localDate = (ms: number): string => { const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
 const isoOf = (y: string, m: string, d: string): string | null => {
     const mm = Number(m), dd = Number(d), yy = Number(y);
-    return yy >= 2000 && yy <= 2100 && mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31 ? `${y}-${pad(mm)}-${pad(dd)}` : null;
+    return yy >= 2000 && yy <= 2100 && mm >= 1 && mm <= 12 && dd >= 1 && dd <= new Date(yy, mm, 0).getDate() ? `${y}-${pad(mm)}-${pad(dd)}` : null;
 };
 
 const PLATFORM_TITLE: Record<TranscriptPlatform, string> = { teams: 'Teams meeting', zoom: 'Zoom meeting', meet: 'Meet meeting', transcript: 'Meeting' };
@@ -177,7 +177,8 @@ async function importOne(file: TranscriptFileInfo, p: TranscriptImportPorts): Pr
 
     const found = titleAndDate(file.basename, text.value, file.mtime, parsed.value.platform);
     const title = pasted?.title || found.title;
-    const recorded = pasted && /^20\d\d-\d\d-\d\d$/.test(pasted.recorded) ? pasted.recorded : found.recorded;
+    const day = /^(\d{4})-(\d\d)-(\d\d)$/.exec(pasted?.recorded ?? '');
+    const recorded = (day && isoOf(day[1], day[2], day[3])) ?? found.recorded;
     const source: TranscriptSource = { kind: 'transcript', platform: parsed.value.platform, format, title, recorded };
     const tail = key.slice(-6);
     const notePath = await uniquePath(p.importFolder(), `${recorded} ${fileTitle(title)}`, tail, (x) => p.exists(x));

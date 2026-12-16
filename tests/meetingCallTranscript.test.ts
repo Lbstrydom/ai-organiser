@@ -77,7 +77,21 @@ async function start(c: Computer): Promise<World> {
     return { c, r, commands, opened, active };
 }
 const importer = (over: object = {}): Computer => owner(computer('alpha', { meetingNameSpeakers: false, meetingAddTranscript: true, ...over }));
-const settle = async (w: World): Promise<void> => { for (let i = 0; i < 6; i++) { await new Promise((res) => setTimeout(res, 60)); await rest(w.r); } };
+/** Until nothing changes any more: no work is announced, and the windows, files and journal stay the same for some turns. */
+const settle = async (w: World): Promise<void> => {
+    let last = '';
+    let same = 0;
+    for (let i = 0; i < 400 && same < 4; i++) {
+        await new Promise((res) => setTimeout(res, 10));
+        await rest(w.r);
+        const shown = document.body.textContent ?? '';
+        const now = JSON.stringify([shown, w.c.writes.length, w.c.files.size, w.c.journal(), w.opened.length]);
+        const busy = [t.comparing, w.c.plugin.t.meetingNames.opening].some((x) => shown.includes(x));
+        same = now === last && !busy ? same + 1 : 0;
+        last = now;
+    }
+    if (same < 4) throw new Error('the window never came to rest');
+};
 const entry = (w: World): { notePath: string; transcriptPath?: string; stage: string } => w.c.journal().rec1;
 const note = (w: World): string => w.c.files.get(entry(w).notePath)!;
 const addedFile = (w: World): string | undefined => [...w.c.files.keys()].find((p) => p.endsWith('(added).md'));

@@ -33,6 +33,8 @@ describe('the ways in', () => {
         expect(await readSource({ notePath: 'N/b.md' }, p, go())).toMatchObject(ok({ label: 'b', key: 'tx_9', platform: 'zoom', ownNote: 'N/b.md', lines: [{ speaker: 'Anna Berg' }] }));
         expect(await readSource({ notePath: 'N/b.md' }, { ...p, noteInfo: () => ({ ...info, meetingId: 'm3' }) }, go())).toEqual(err('meeting-transcript-file-gone'));
         expect(await readSource({ notePath: 'N/b.md' }, ports(), go())).toEqual(err('meeting-transcript-file-gone'));
+        const long = renderTranscriptFile('m2', 'op', [{ at: 0, speaker: 'Anna Berg', text: 'x'.repeat(MAX_ADDED_CHARS) }]);
+        expect(await readSource({ notePath: 'N/b.md' }, { ...p, readText: async () => ok(long) }, go())).toEqual(err('meeting-transcript-too-large'));
         const readText = vi.fn(async () => ok(text));
         expect(await readSource({ notePath: 'N/b.md' }, { ...p, readText, allowed: (x) => x !== 'T/b.md' }, go())).toEqual(err('plaud-process-kept-out'));
         expect(readText).not.toHaveBeenCalled();

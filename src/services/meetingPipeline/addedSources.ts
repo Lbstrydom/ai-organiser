@@ -54,7 +54,7 @@ export async function checkWordFile(bytes: Uint8Array, signal?: AbortSignal, lim
 
 export async function readSource(pick: SourcePick, p: SourcePorts, signal: AbortSignal): Promise<Result<CallSource>> {
     if ('paste' in pick) return readPaste(pick.paste, p);
-    const r = 'notePath' in pick ? await readNote(pick.notePath, p) : await readFile(pick, p, signal);
+    const r = 'notePath' in pick ? await readNote(pick.notePath, p, signal) : await readFile(pick, p, signal);
     return signal.aborted ? err(ADD_CANCELLED) : r;
 }
 
@@ -86,11 +86,13 @@ function parsed(text: string, format: TranscriptFormat, label: string, sha256: s
 }
 
 /** The note itself is not read: its transcript file is, and that must say it belongs to the same meeting. */
-async function readNote(path: string, p: SourcePorts): Promise<Result<CallSource>> {
+async function readNote(path: string, p: SourcePorts, signal: AbortSignal): Promise<Result<CallSource>> {
     const info = p.noteInfo(path);
     if (!info) return err('meeting-transcript-file-gone');
     if (!p.allowed(path) || !p.allowed(info.transcriptPath)) return err('plaud-process-kept-out');
     const text = await p.readText(info.transcriptPath);
+    if (signal.aborted) return err(ADD_CANCELLED);
+    if (text.ok && (text.value?.length ?? 0) > MAX_ADDED_CHARS) return err(ADDED_TOO_LARGE);
     const file = text.ok && text.value !== null ? parseTranscriptFile(text.value) : null;
     if (!text.ok || text.value === null || file?.meetingId !== info.meetingId) return err('meeting-transcript-file-gone');
     const platform = info.source === 'teams' || info.source === 'zoom' || info.source === 'meet' ? info.source : 'transcript';

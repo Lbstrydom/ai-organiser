@@ -82,11 +82,11 @@ export async function differences(ours: Spoken, files: readonly Compared[], pace
     const rows = new Map<string, FixRow>();
     const often = new Map<string, number>();
     for (const w of ours.words) often.set(w.w, (often.get(w.w) ?? 0) + 1);
+    /** Words an added transcript has too somewhere: there ours is right, so a fix of one cannot hold for the whole meeting */
+    const agreed = new Set<string>();
+    for (const { match } of files) match.links.forEach((j, i) => { if (j >= 0) agreed.add(ours.words[i].w); });
     for (const { theirs, match } of files) {
         const isName = namesIn(theirs);
-        /** Words both sides have somewhere: there ours is right, so a fix of one cannot hold for the whole meeting */
-        const agreed = new Set<string>();
-        match.links.forEach((j, i) => { if (j >= 0) agreed.add(ours.words[i].w); });
         const speaker = (s: Spoken, w: Word): string | undefined => s.lines[w.line].speaker;
         let last = -1;
         for (let i = 0; i < match.links.length; i++) {
@@ -100,10 +100,14 @@ export async function differences(ours: Spoken, files: readonly Compared[], pace
             if (x.length === 0 || y.length === 0 || x.length > DIFF.gapWords || y.length > DIFF.gapWords) continue;
             if (x.some((w) => speaker(ours, w) !== speaker(ours, x[0])) || y.some((w) => speaker(theirs, w) !== speaker(theirs, y[0]))) continue;
             const found: Array<{ kind: FixRow['kind']; fix: SpellingFix; word: Word; whole: number }> = [];
-            if (x.every(hasDigit) && y.every(hasDigit)) {
-                const fix = numberFix(ours, theirs, ours.words[before], ours.words[i], x, y);
-                if (fix) found.push({ kind: 'number', fix, word: x[0], whole: 1 });
-            } else {
+            const gap: Gap = { before: ours.words[before], after: ours.words[i], x, y };
+            const numbers = x.every(hasDigit) && y.every(hasDigit);
+            for (const g of numbers ? [gap] : between(gap)) {
+                if (g.x.length === 0 || g.y.length === 0 || !g.x.every(hasDigit) || !g.y.every(hasDigit)) continue;
+                const fix = numberFix(ours, theirs, g);
+                if (fix) found.push({ kind: 'number', fix, word: g.x[0], whole: 1 });
+            }
+            if (!numbers) {
                 const free = new Set(x);
                 for (const name of y.filter(isName)) {
                     const like = [...free].filter((w) => !hasDigit(w) && w.raw.length <= DIFF.maxWordChars).map((w) => ({ w, n: likeness(w.raw, name.raw) })).sort((p, q) => q.n - p.n)[0];
@@ -124,17 +128,41 @@ export async function differences(ours: Spoken, files: readonly Compared[], pace
     return [...rows.values()].sort((p, q) => q.places - p.places || p.at - q.at).slice(0, DIFF.maxFixes);
 }
 
+/** Words of ours and of theirs at one place, and our words on each side, which both have */
+interface Gap { before: Word; after: Word; x: readonly Word[]; y: readonly Word[] }
+/** A gap split at the words both sides have in it: `Hopeller they ask 115` and `Hoppela they ask 150` differ in two places. */
+function between({ before, after, x, y }: Gap): Gap[] {
+    const same = (i: number, j: number): boolean => x[i].w === y[j].w && !hasDigit(x[i]);
+    /** The most words in the same order from here on */
+    const most = (i: number, j: number): number => (i >= x.length || j >= y.length ? 0 : same(i, j) ? 1 + most(i + 1, j + 1) : Math.max(most(i + 1, j), most(i, j + 1)));
+    const out: Gap[] = [];
+    let i = 0;
+    let j = 0;
+    let from = { i: 0, j: 0, before };
+    while (i < x.length && j < y.length) {
+        if (same(i, j)) {
+            out.push({ before: from.before, after: x[i], x: x.slice(from.i, i), y: y.slice(from.j, j) });
+            from = { i: i + 1, j: j + 1, before: x[i] };
+            i++;
+            j++;
+        } else if (most(i + 1, j) >= most(i, j + 1)) i++; else j++;
+    }
+    out.push({ before: from.before, after, x: x.slice(from.i), y: y.slice(from.j) });
+    return out;
+}
+
 /** `about 50` to `about 15`: the word beside the number goes along, so it fits this place only. */
-function numberFix(ours: Spoken, theirs: Spoken, before: Word, after: Word, x: readonly Word[], y: readonly Word[]): SpellingFix | null {
+function numberFix(ours: Spoken, theirs: Spoken, { before, after, x, y }: Gap): SpellingFix | null {
     const mine = span(ours, x[0], x[x.length - 1]);
     const other = span(theirs, y[0], y[y.length - 1]);
     if (mine === null || other === null || digits(mine) === digits(other) || !/^[\p{L}\p{N}.,:/ -]+$/u.test(other)) return null;
     const lead = before.line === x[0].line ? span(ours, before, x[x.length - 1]) : null;
     const tail = lead === null && after.line === x[0].line ? span(ours, x[0], after) : null;
-    const from = (lead ?? tail ?? '').replace(/\s+/g, ' ');
+    const squash = (s: string): string => s.replace(/\s+/g, ' ');
+    const from = squash(lead ?? tail ?? '');
     // Only what the list of fixes can carry and what is found again as whole words.
     if (from === '' || /->|=>|→/.test(from)) return null;
-    const to = lead !== null ? from.slice(0, from.length - mine.length) + other : other + from.slice(mine.length);
+    const to = squash(lead !== null ? lead.slice(0, lead.length - mine.length) + other : other + (tail ?? '').slice(mine.length));
     return { from, to, in: lineRef(ours.lines, x[0].line) };
 }
 const timesIn = (text: string, part: string): number => ` ${text.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ')} `.split(` ${part.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim()} `).length - 1;
@@ -192,7 +220,9 @@ export async function missingLines(ours: Spoken, files: readonly Compared[], pac
             const mineFrom = start + shift;
             const mineTo = Math.max(end + shift, mineFrom + 1);
             if ((given.get(who) ?? []).some((g) => Math.min(g.to, mineTo) - Math.max(g.from, mineFrom) >= (mineTo - mineFrom) / 2)) continue;
-            own.set(who, [...(own.get(who) ?? []), { from: mineFrom, to: mineTo }]);
+            const spans = own.get(who) ?? [];
+            spans.push({ from: mineFrom, to: mineTo });
+            own.set(who, spans);
             if (inside) lost += count;
             const group = found.get(where) ?? { lines: [], seconds: 0 };
             group.lines.push({ at: Math.max(0, Math.floor(start + shift)), ...(l.speaker ? { speaker: l.speaker } : {}), text: l.text });

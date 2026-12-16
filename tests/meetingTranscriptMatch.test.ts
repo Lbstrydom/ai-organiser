@@ -241,6 +241,29 @@ describe('names and numbers that differ', () => {
         const before = a[at[0]].text.split(' ')[3];
         expect(row).toMatchObject({ kind: 'number', fix: { from: `${before} 50`, to: `${before} 15`, in: { at: a[at[0]].at } } });
     });
+    it('finds a number that stands beside a misheard name', async () => {
+        const [n] = places(1);
+        const { a, b } = seeded(1, insert([n], 'Hopeller they ask 115'), insert([n], 'Hoppela they ask 150'));
+        const rows = await rowsOf(a, b);
+        expect(rows).toHaveLength(2);
+        expect(rows.find((r) => r.kind === 'number')?.fix).toEqual({ from: 'ask 115', to: 'ask 150', in: { at: a[n].at } });
+        expect(rows.find((r) => r.kind === 'name')?.fix).toEqual({ from: 'Hopeller', to: 'Hoppela' });
+    });
+    it('keeps the words around a number whole when there are several spaces', async () => {
+        const [n] = places(1);
+        const { a, b } = seeded(1, insert([n], '50   000'), insert([n], '15 000'));
+        const before = a[n].text.split(' ')[3];
+        expect((await rowsOf(a, b))[0].fix).toMatchObject({ from: `${before} 50`, to: `${before} 15` });
+        const other = seeded(1, insert([n], '50   001'), insert([n], '15  002'));
+        expect((await rowsOf(other.a, other.b))[0].fix).toMatchObject({ from: `${before} 50 001`, to: `${before} 15 002` });
+    });
+    it('keeps a name fix to its place when another added transcript has the word', async () => {
+        const at = places(1);
+        const { a, b } = seeded(1, insert(at, 'Kent'), insert(at.slice(0, 1), 'Trent'));
+        const { b: second } = seeded(1, insert(at, 'Kent'), insert(at.slice(1), 'Kent'));
+        const r = (await compare(a, b, second))!;
+        expect((await differences(r.mine, r.files)).map((x) => x.fix)).toEqual([{ from: 'Kent', to: 'Trent', in: { at: a[at[0]].at } }]);
+    });
     it('lists nothing for other words, and nothing for the same number written otherwise', async () => {
         const at = places(1);
         const other = seeded(1, insert(at, 'bandage'), insert(at, 'bandwidth'));
