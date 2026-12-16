@@ -196,9 +196,9 @@ describe('a finished meeting', () => {
         const c = importer();
         await seedMeeting(c, 1, OURS);
         const w = await start(c);
-        const slots = (): string[] => [...top().querySelectorAll<HTMLElement>('[data-slot]')].map((x) => x.textContent ?? '');
+        const slots = (): string[] => Array.from(top().querySelectorAll<HTMLElement>('[data-slot]')).map((x) => x.textContent ?? '');
         await run(w, 'name-meeting-speakers', entry(w).notePath);
-        const labels = [...top().querySelectorAll<HTMLElement>('[data-slot]')].map((x) => x.dataset.slot!);
+        const labels = Array.from(top().querySelectorAll<HTMLElement>('[data-slot]')).map((x) => x.dataset.slot!);
         const right = labels.map((l) => PEOPLE[[0, 1, 2].find((who) => ours(who) === l)!]);
         // The first two the wrong way round, one of them by the first name only.
         const first = right[0].split(' ')[0];
