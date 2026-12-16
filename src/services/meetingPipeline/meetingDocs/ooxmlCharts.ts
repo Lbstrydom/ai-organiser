@@ -52,6 +52,8 @@ function sectionFor(format: string, n: number): string | null {
     // A fourth section is for text.
     const sections = unprinted(format).split(';').slice(0, 3);
     const conditions = sections.map((s) => CONDITION.exec(s));
+    // A condition written in a way not understood here must not count as no condition.
+    if (sections.some((s, i) => conditions[i] === null && /\[\s*[<>=]/.test(s))) return null;
     const bare = (s: string | undefined): string | null => (s === undefined ? null : s.replace(/\[[^\]]*\]/g, ''));
     if (conditions.every((c) => c === null)) {
         if (sections.length === 1) return bare(sections[0]);
