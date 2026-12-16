@@ -211,12 +211,12 @@ describe('Standard renderer', () => {
         expect(result).toContain('**Apologies:** Carol');
     });
 
-    it('should render Summary from notable points', () => {
+    it('should render notable points under Discussion', () => {
         const result = renderMinutesFromJson(makeMinimalJson({
             notable_points: [{ id: 'N1', text: 'Revenue up 15%', confidence: 'high' }],
         }), 'standard');
-        expect(result).toContain('## Summary');
-        expect(result).toContain('Revenue up 15%');
+        expect(result).toContain('## Discussion\n\n- Revenue up 15%');
+        expect(result).not.toContain('## Summary');
     });
 
     it('should render Decisions as flat table when no agenda', () => {
@@ -505,7 +505,7 @@ describe('Guided renderer', () => {
         }), 'guided', false, 'too short');
         // Should get standard renderer output
         expect(result).toContain('# Test Meeting');
-        expect(result).toContain('## Summary');
+        expect(result).toContain('## Discussion');
     });
 
     it('should fall back to standard when no LLM markdown provided', () => {

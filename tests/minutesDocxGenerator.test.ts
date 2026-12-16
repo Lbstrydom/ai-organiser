@@ -1,6 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import { extractMinutesJsonFromNote, generateMinutesDocx } from '../src/services/export/minutesDocxGenerator';
 import type { MinutesJSON } from '../src/services/prompts/minutesPrompts';
+import JSZip from 'jszip';
+
+async function documentXml(docx: ArrayBuffer): Promise<string> {
+    return (await JSZip.loadAsync(docx)).file('word/document.xml')!.async('string');
+}
 
 // Note: DOCX is a ZIP archive with compressed XML — raw byte search is unreliable.
 // We use size-comparison and mutation-checking for content-level assertions.
@@ -393,12 +398,22 @@ describe('generateMinutesDocx — per-agenda-item layout', () => {
         expect(result.byteLength).toBeGreaterThan(0);
     });
 
-    it('produces Summary section for standard style with notable_points', async () => {
-        const json = makeAgendaGroupedJson();
-        const withSummary = await generateMinutesDocx(json, { style: 'standard' });
-        // Summary section adds content — should be larger than without
-        const jsonNoPoints = makeAgendaGroupedJson({ notable_points: [] });
-        const withoutSummary = await generateMinutesDocx(jsonNoPoints, { style: 'standard' });
-        expect(withSummary.byteLength).toBeGreaterThan(withoutSummary.byteLength);
+    it('has no joined Summary in the standard style, and keeps it in the guided style', async () => {
+        const standard = await documentXml(await generateMinutesDocx(makeAgendaGroupedJson(), { style: 'standard' }));
+        expect(standard).not.toContain('>Summary<');
+        const guided = await documentXml(await generateMinutesDocx(makeAgendaGroupedJson(), { style: 'guided' }));
+        expect(guided).toContain('>Summary<');
+    });
+
+    it('keeps an unlinked point whose id repeats the id of a linked one', async () => {
+        const json = makeAgendaGroupedJson({
+            notable_points: [
+                { id: 'N1', agenda_item_ref: 1, text: 'The paint needs three dry days', confidence: 'high' },
+                { id: 'N1', text: 'The harbour kiosk opens in May', confidence: 'high' },
+            ],
+        });
+        const xml = await documentXml(await generateMinutesDocx(json, { style: 'standard' }));
+        expect(xml).toContain('The paint needs three dry days');
+        expect(xml).toContain('The harbour kiosk opens in May');
     });
 });
