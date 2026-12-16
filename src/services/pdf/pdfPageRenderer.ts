@@ -52,6 +52,8 @@ export interface PdfHandle {
     readonly numPages: number;
     /** Page text (1-based). Empty string on a text-less page. */
     getPageText(page: number): Promise<string>;
+    /** Page text (1-based) with its line breaks kept, as far as the PDF says where lines end. */
+    getPageLines(page: number): Promise<string>;
     /** Figure-bearing pages (highest-signal first), truncated to `maxVisualPages` (G3). */
     detectFigurePages(maxVisualPages?: number): Promise<DetectFiguresResult>;
     /** Bounded raster of a page as a data URI; never holds it — caller embeds + discards (C25). */
@@ -82,7 +84,7 @@ interface PdfDocumentProxy {
     destroy(): Promise<void> | void;
 }
 interface PdfPageProxy {
-    getTextContent(): Promise<{ items: Array<{ str?: string }> }>;
+    getTextContent(): Promise<{ items: Array<{ str?: string; hasEOL?: boolean }> }>;
     getOperatorList(): Promise<{ fnArray: number[]; argsArray: unknown[][] }>;
     getViewport(opts: { scale: number }): { width: number; height: number };
     render(opts: { canvasContext: unknown; viewport: unknown }): { promise: Promise<void> };
@@ -156,6 +158,16 @@ class PdfHandleImpl implements PdfHandle {
         try {
             const tc = await p.getTextContent();
             return tc.items.map((it) => it.str ?? '').join(' ').replace(/\s+/g, ' ').trim();
+        } finally {
+            p.cleanup?.();
+        }
+    }
+
+    async getPageLines(page: number): Promise<string> {
+        const p = await this.pdf.getPage(page);
+        try {
+            const tc = await p.getTextContent();
+            return tc.items.map((it) => `${it.str ?? ''}${it.hasEOL ? '\n' : ' '}`).join('').trim();
         } finally {
             p.cleanup?.();
         }
@@ -259,12 +271,23 @@ export async function loadPdf(file: TFile, deps: PdfRendererDeps): Promise<Resul
         logger.warn('Search', `readBinary failed for ${file.path}: ${e instanceof Error ? e.message : String(e)}`);
         return err('corrupt');
     }
+    return openPdf(lib, new Uint8Array(bytes), deps);
+}
+
+async function openPdf(lib: PdfJsLib, data: Uint8Array, deps: PdfRendererDeps): Promise<Result<PdfHandle>> {
     try {
-        const pdf = await lib.getDocument({ data: new Uint8Array(bytes) }).promise;
+        const pdf = await lib.getDocument({ data }).promise;
         return ok(new PdfHandleImpl(pdf, lib, deps));
     } catch (e) {
         return err(classifyLoadError(e));
     }
+}
+
+/** {@link loadPdf} for bytes the caller already holds (a file outside the vault). pdf.js takes the buffer over. */
+export async function loadPdfBytes(data: Uint8Array, deps: Omit<PdfRendererDeps, 'readBinary'>): Promise<Result<PdfHandle>> {
+    const full: PdfRendererDeps = { ...deps, readBinary: () => Promise.reject(new Error('no file')) };
+    const lib = await ensurePdfJs(full);
+    return lib ? openPdf(lib, data, full) : err('pdfjs-unavailable');
 }
 
 /**
