@@ -146,7 +146,7 @@ async function copyExclusive(deps: NodeDeps, src: string, dest: string, options:
     let size = 0;
     let created = false;
     /** Identity of the file this call created, so cleanup never removes something else at the same path */
-    let own: BigStats | null = null;
+    let own: Promise<BigStats | null> = Promise.resolve(null);
     let out: ReturnType<typeof deps.fs.createWriteStream> | null = null;
     try {
         out = deps.fs.createWriteStream(dest, { flags: 'wx' });
@@ -157,7 +157,7 @@ async function copyExclusive(deps: NodeDeps, src: string, dest: string, options:
             options.signal?.addEventListener('abort', onAbort, { once: true });
             target.on('open', (fd: number) => {
                 created = true;
-                deps.fs.fstat(fd, { bigint: true }, (e, st) => { if (!e) own = st; });
+                own = new Promise((done) => { deps.fs.fstat(fd, { bigint: true }, (e, st) => done(e ? null : st)); });
             });
             input.on('data', (chunk: string | Buffer) => {
                 hash.update(chunk);
@@ -181,9 +181,11 @@ async function copyExclusive(deps: NodeDeps, src: string, dest: string, options:
             await new Promise<void>((resolve) => { const t = window.setTimeout(resolve, 2000); stream.once('close', () => { window.clearTimeout(t); resolve(); }); stream.destroy(); });
         }
         if (created) {
-            // Only if the path still names the file we made (when the identity is known).
+            // Only if the path certainly still names the file we made: a partial copy left behind is better than someone else's file removed.
+            const made = await own;
             const st = await deps.fs.promises.lstat(dest, { bigint: true }).catch(() => null);
-            if (st && (own === null || st.ino === 0n || sameIdentity(st, own))) await deps.fs.promises.unlink(dest).catch(() => undefined);
+            // A file system without file ids (0) is told apart by the creation time.
+            if (st && made && sameIdentity(st, made) && (st.ino !== 0n || st.birthtimeNs === made.birthtimeNs)) await deps.fs.promises.unlink(dest).catch(() => undefined);
         }
         if (options.signal?.aborted) return err('cancelled');
         return err((e as NodeJS.ErrnoException).code === 'EEXIST' ? 'dest-exists' : 'copy-failed');

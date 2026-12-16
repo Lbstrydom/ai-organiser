@@ -195,6 +195,28 @@ describe('placeFile', () => {
 		expect(fs.readFileSync(path.join(root, 'Keep.pdf'), 'utf8')).toBe('mine');
 	});
 
+	describe('a copy stopped halfway removes the partial file only when it is certainly its own', () => {
+		type Ids = { made?: object | null; there?: object };
+		const stopHalfway = async ({ made = {}, there = {} }: Ids) => {
+			const root = fs.realpathSync(mount);
+			const ctl = new AbortController();
+			const fstat = (fd: number, opts: { bigint: true }, cb: (e: Error | null, s?: fs.BigIntStats) => void) => fs.fstat(fd, opts, (e, s) => (made === null ? cb(new Error('no id')) : cb(e, Object.assign(s, made))));
+			const lstat = async (p: string, opts?: { bigint: true }) => (opts ? Object.assign(await fs.promises.lstat(p, opts), there) : fs.promises.lstat(p));
+			const faked = { ...deps, fs: { ...fs, fstat, promises: { ...fs.promises, lstat } } } as unknown as NodeDeps;
+			const res = await placeFile(faked, root, src, 'Big.pdf', expectedOf(data), { signal: ctl.signal, onProgress: () => ctl.abort() });
+			expect(res).toEqual({ ok: false, error: 'cancelled' });
+			return fs.readdirSync(root);
+		};
+
+		it('removes its own', async () => { expect(await stopHalfway({})).toEqual([]); });
+		it('keeps a file whose id is another one', async () => { expect(await stopHalfway({ there: { ino: 5n } })).toEqual(['Big.pdf']); });
+		it('keeps the file when the id of the one it made is not known', async () => { expect(await stopHalfway({ made: null })).toEqual(['Big.pdf']); });
+		it('without file ids, goes by the creation time', async () => {
+			expect(await stopHalfway({ made: { ino: 0n, birthtimeNs: 7n }, there: { ino: 0n, birthtimeNs: 7n } })).toEqual([]);
+			expect(await stopHalfway({ made: { ino: 0n, birthtimeNs: 7n }, there: { ino: 0n, birthtimeNs: 8n } })).toEqual(['Big.pdf']);
+		});
+	});
+
 	it('refuses an unsafe name before writing anything', async () => {
 		const root = fs.realpathSync(mount);
 		expect(await placeFile(deps, root, src, '../escape.pdf', expectedOf(data))).toEqual({ ok: false, error: 'name-invalid' });
