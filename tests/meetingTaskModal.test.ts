@@ -128,7 +128,8 @@ describe('the window with a shared task list', () => {
         expect(box(/shared task list/i).checked).toBe(false);
         box(/shared task list/i).click();
         expect(button(/^Send to/).disabled).toBe(true);
-        expect(text()).toContain('The column with the tasks is not known.');
+        // Said once, beside the choice.
+        expect(text().split('The column with the tasks is not known.')).toHaveLength(2);
         for (const [column, heading] of [['task', 'Was'], ['who', 'Wer'], ['due', 'Bis'], ['state', 'Stand']]) {
             const select = document.body.querySelector<HTMLSelectElement>(`select[data-ctl^="list-${column}-"]`);
             if (!select) throw new Error(column);

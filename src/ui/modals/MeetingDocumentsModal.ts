@@ -632,7 +632,8 @@ export class MeetingDocumentsModal extends Modal {
         if (chosen.length > 0 && !this.reading) {
             const got = this.service.preview(chosen);
             if (got.ok) preview = got.value;
-            else el.insertBefore(el.createEl('p', { cls: 'ai-organiser-plaud-error', text: this.say(got.error), attr: { role: 'alert' } }), buttons);
+            // A list that cannot be read as it is chosen says so itself, above.
+            else if (!chosen.some((c) => { const facts = c.list ? this.service.listFacts(c.picked, c.list) : null; return facts !== null && !facts.ok && facts.error === got.error; })) el.insertBefore(el.createEl('p', { cls: 'ai-organiser-plaud-error', text: this.say(got.error), attr: { role: 'alert' } }), buttons);
         }
         if (preview) {
             const pages = this.documents().map((c, i) => (c.picked.doc.kind === 'image' || c.picked.doc.kind === 'xlsx' ? 0 : preview?.files[i]?.compared ?? 0));

@@ -188,8 +188,10 @@ Invariants:
 seen**. When they differ, the person chooses the columns, and the note says "the shared list" instead of "Planner".
 
 Measured on invented meetings (`tests/fixtures/taskCompare/`, count in `tests/helpers/taskCompareScore.ts`) with azure-claude,
-claude-sonnet-5-5: see the PR. A change to the prompts needs a new run. Once a result of the
-locked meetings (m09 to m12) has led to a change, they are no longer locked, and new ones are needed.
+claude-sonnet-5-5 (2026-12-17, eight open and four locked meetings, each twice): no wrong change, no wrong task and no missed change. What
+became a question instead were states that the picture did not show, and two actions worded "Take over … from …". One loose date was
+once shown as only spoken about. The meetings are tidy and made up, and one model was used: this does not prove that it never errs. A change to the prompts needs a new run. Once a result of the locked
+meetings (m09 to m12) has led to a change, they are no longer locked, and new ones are needed.
 
 Limits: English Planner headings only (others by choice of columns), no `.csv`; a board picture that shows people as round pictures has
 no names, so an owner is never compared there; the day of a spoken date without a year counts only up to six months ahead.
