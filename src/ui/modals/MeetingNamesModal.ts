@@ -21,7 +21,7 @@ import { confirmWithModal } from './ConfirmationModal';
 import { openMeetingDocuments } from './MeetingDocumentsModal';
 import { addCallTranscriptOn, meetingDocumentsOn } from '../../services/plaudImport/plaudGate';
 import type { Result } from '../../core/result';
-import { AddedTranscriptPanel, type PanelState } from '../components/AddedTranscriptPanel';
+import { AddedTranscriptPanel, type PanelState, type RememberState } from '../components/AddedTranscriptPanel';
 import { maybeSame, namedByPart } from '../../services/meetingPipeline/addedEvidence';
 import { ADD_CANCELLED, type SourcePick } from '../../services/meetingPipeline/addedSources';
 import { NAMES_NOT_STORED } from '../../services/meetingPipeline/addedTranscriptStore';
@@ -61,6 +61,13 @@ export class MeetingNamesModal extends Modal {
     /** What the transcript of the call itself says, and what was ticked of it */
     private added: AddedState | null = null;
     private addedError: string | null = null;
+    /** Keep the ticked spellings for later meetings, and which of the wrong ones are always corrected */
+    private remember = false;
+    private always = new Set<string>();
+    /** Two kept people who may be one: asked after Confirm, before the next meeting */
+    private doubles: Array<{ from: { id: string; name: string }; into: { id: string; name: string } }> = [];
+    private readonly twoPeople = new Set<string>();
+    private saved = '';
     private comparing: AbortController | null = null;
     private readonly panel: AddedTranscriptPanel;
 
@@ -79,6 +86,8 @@ export class MeetingNamesModal extends Modal {
             replaceAll: () => this.replaceNames(),
             pick: (name) => this.pick(this.known(name)),
             openNote: (path) => { void this.app.workspace.openLinkText(path, '', 'window'); },
+            remember: (on) => { this.remember = on; },
+            always: (from, on) => { for (const f of from === null ? this.rememberable(true).rows.flatMap((r) => (r.state === 'free' ? r.from : [])) : [from]) if (on) this.always.add(f); else this.always.delete(f); },
             redraw: () => this.render(),
         });
         this.people = new PeopleChips(names, plugin.t.meetingNames, (k) => this.isPresent(k), (c) => this.pick(c));
@@ -247,7 +256,16 @@ export class MeetingNamesModal extends Modal {
         this.live.setText([...this.slots].map(([label, c]) => `${label}: ${c.name}`).join('. '));
         this.render();
     }
-    private panelState(v: NamesView): PanelState { return { added: this.added, comparing: this.comparing !== null, error: this.addedError, here: v.here, finished: v.finished, slots: this.slots, others: this.otherNames().map(({ label, was, now }) => ({ label, was, now: now.name })) }; }
+    private panelState(v: NamesView): PanelState { return { added: this.added, comparing: this.comparing !== null, error: this.addedError, here: v.here, finished: v.finished, remember: this.rememberState(), slots: this.slots, others: this.otherNames().map(({ label, was, now }) => ({ label, was, now: now.name })) }; }
+    /** The spellings ticked for the whole meeting, against the corrections list as it is now */
+    private rememberable(all = false): ReturnType<MeetingNamesService['rememberable']> {
+        const fixes = (this.added?.evidence.fixes ?? []).filter((f) => f.on).map((f) => f.fix);
+        return this.names.rememberable(fixes, all ? new Set(fixes.map((f) => f.from)) : this.always, this.present().map((c) => c.name));
+    }
+    private rememberState(): RememberState | null {
+        const { rows, lines } = this.rememberable(true);
+        return lines.length === 0 ? null : { on: this.remember, rows, always: this.always, wordsAreSent: this.names.wordsAreSent() };
+    }
     /** Our label with the one name the call's own transcript gives it */
     private clearNames(): Map<string, string> { return new Map((this.added?.evidence.speakers ?? []).flatMap((h) => (h.verdict === 'clear' && h.names[0] !== undefined ? [[h.label, h.names[0]] as const] : []))); }
     /** What the model guessed counts only where the call's own transcript has nothing to say. */
@@ -286,6 +304,8 @@ export class MeetingNamesModal extends Modal {
         this.headings = new Map();
         this.actionOf = new Map();
         this.staying = new Set();
+        this.remember = false;
+        this.always = new Set();
         this.people.clearFilter();
         for (const p of v.current?.present ?? []) this.ticked.set(`id:${p.id}`, chosen(p));
         for (const l of v.current?.labels ?? []) {
@@ -352,6 +372,8 @@ export class MeetingNamesModal extends Modal {
             // Skip says nothing about what was added, so it leaves it as it was.
             const change = this.added && v.here && kind !== 'labels' ? this.plugin.plaudImport?.calls.change(v.meetingId, this.added) : undefined;
             const r = await this.names.answer(v.meetingId, kind, value, v.basis, change);
+            // Only after the answer is safe, and nothing waits for it: what is not remembered is offered again next time.
+            if (r.ok && change && this.remember && !(await this.names.remember(change.next?.fixes ?? [], this.always, this.present().map((c) => c.name))).ok) new Notice(this.plugin.t.callTranscript.notRemembered, 9000);
             await this.after(r.ok ? { ok: true, ...r.value } : { ok: false, code: r.error }, v, names);
         });
     }
@@ -372,8 +394,22 @@ export class MeetingNamesModal extends Modal {
         if (r.next === 'rewrite-offered') this.rewrite(v.meetingId, plan, false, r.summaryToo === true);
         // The same names, but actions that still stand under another one: only those are moved.
         else if (r.next === 'done' && plan && (plan.moves.length > 0 || (plan.learned.length > 0 && this.headings.size + this.actionOf.size > 0))) this.rewrite(v.meetingId, plan, true);
+        this.saved = this.t.saved[r.next];
+        this.doubles = (this.added?.evidence.sources.length ?? 0) > 0 ? this.names.doublesOf(v.meetingId).filter((d) => !this.twoPeople.has(`${d.from.id} ${d.into.id}`)) : [];
         this.view = null;
-        this.next(this.t.saved[r.next]);
+        if (this.doubles.length === 0) { this.next(this.saved); return; }
+        this.live.setText(this.saved);
+        this.render();
+    }
+
+    private async onePerson(yes: boolean): Promise<void> {
+        const d = this.doubles[0];
+        await this.act(async () => {
+            if (yes) { const r = await this.names.mergePeople(d.from.id, d.into.id); if (!r.ok) { this.problem = r.error; return; } } else this.twoPeople.add(`${d.from.id} ${d.into.id}`);
+            this.doubles.shift();
+        });
+        if (this.closed) return;
+        if (this.doubles.length > 0) this.render(); else this.next(this.saved);
     }
 
     private chosenNames(): SpeakerNames { return [...this.slots].map(([label, c]) => ({ label, name: c.name })); }
@@ -463,7 +499,8 @@ export class MeetingNamesModal extends Modal {
         const left = this.queue.length;
         if (left > 1 && this.at < left) el.createEl('h3', { text: this.t.progress.replace('{at}', String(this.at + 1)).replace('{count}', String(left)) });
         this.drawHealth(el);
-        if (this.at >= left) this.drawEmpty(el);
+        if (this.doubles.length > 0) this.drawDouble(el, this.doubles[0]);
+        else if (this.at >= left) this.drawEmpty(el);
         else if (this.error !== null || !this.view) this.drawError(el, this.error ?? 'unknown');
         else this.drawMeeting(el, this.view);
         if (focus !== null) el.querySelector<HTMLElement>(`[data-control="${CSS.escape(focus)}"]`)?.focus();
@@ -479,6 +516,17 @@ export class MeetingNamesModal extends Modal {
         const h = this.names.health();
         if (h.readOnly) el.createEl('p', { cls: 'ai-organiser-plaud-warning', text: this.say('meeting-people-protected') });
         if (h.unreadable + h.missing.length > 0) el.createEl('p', { cls: 'ai-organiser-plaud-warning', text: this.say('meeting-people-unreadable') });
+    }
+
+    private drawDouble(el: HTMLElement, { from, into }: MeetingNamesModal['doubles'][number]): void {
+        const t = this.plugin.t.callTranscript;
+        const say = (text: string): string => text.replace(/\{(from|into)\}/g, (_all, k: string) => (k === 'from' ? from.name : into.name));
+        el.createEl('h4', { text: say(t.samePerson) });
+        el.createEl('p', { cls: 'setting-item-description', text: say(t.samePersonSays) });
+        if (this.problem !== null) el.createEl('p', { cls: 'ai-organiser-plaud-error', text: this.say(this.problem), attr: { role: 'alert' } });
+        const row = el.createDiv({ cls: 'ai-organiser-names-buttons' });
+        this.button(row, t.onePerson, 'one-person', () => { void this.onePerson(true); });
+        this.button(row, t.twoPeople, 'two-people', () => { void this.onePerson(false); });
     }
 
     private drawEmpty(el: HTMLElement): void {

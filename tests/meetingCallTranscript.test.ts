@@ -5,28 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('obsidian', async (orig) => {
-    const real = await orig<typeof import('./mocks/obsidian')>();
-    class DomModal {
-        contentEl = document.createElement('div');
-        modalEl = document.createElement('div');
-        constructor(public app: unknown) {}
-        setTitle(t: string): void { this.modalEl.setAttribute('data-title', t); }
-        onOpen(): void { /* the window's own */ }
-        onClose(): void { /* the window's own */ }
-        open(): void { document.body.append(this.modalEl); this.modalEl.append(this.contentEl); this.onOpen(); }
-        close(): void { if (!this.modalEl.isConnected) return; this.modalEl.remove(); this.onClose(); }
-    }
-    class ButtonComponent {
-        buttonEl = document.createElement('button');
-        constructor(parent: HTMLElement) { parent.append(this.buttonEl); }
-        setButtonText(t: string): this { this.buttonEl.textContent = t; return this; }
-        onClick(fn: () => void): this { this.buttonEl.addEventListener('click', fn); return this; }
-        setCta(): this { return this; }
-        setDisabled(d: boolean): this { this.buttonEl.disabled = d; return this; }
-    }
-    return { ...real, ButtonComponent, requestUrl: vi.fn(), Modal: DomModal, setIcon: vi.fn(), setTooltip: vi.fn() };
-});
+vi.mock('obsidian', async (orig) => (await import('./helpers/domObsidian')).domObsidian(await orig()));
 vi.mock('../src/ui/modals/ConfirmationModal', () => ({ confirmWithModal: vi.fn(async () => true) }));
 vi.mock('../src/services/llmFacade', async () => (await import('./helpers/meetingNamesWorld')).llmFacadeMock);
 vi.mock('../src/services/speakerNames/speakerNameSuggester', async () => (await import('./helpers/meetingNamesWorld')).suggesterMock);
@@ -38,90 +17,27 @@ vi.mock('../src/services/meetingPipeline/meetingEgress', async (orig) => {
     return { ...(await orig<object>()), resolveMeetingEgress: async () => ({ transcription: WHO, diarization: null, llm: WHO }) };
 });
 
-import type { PlaudRuntime } from '../src/services/plaudImport/plaudRuntime';
-import type { TranscriptLine } from '../src/services/meetingPipeline/transcriptFile';
-import { registerPlaudImportCommands } from '../src/commands/plaudImportCommands';
 import { en } from '../src/i18n/en';
 import { installObsidianDomShims } from './helpers/obsidianDom';
+import { addedFile, all, closeAll, confirm, entry, importer, meetings, note, paste, press, run, settle, start, text, tick, ticks, top, vtt, windows } from './helpers/callWindow';
 import { PEOPLE, call, hear, named, ours, random } from './helpers/inventedCalls';
-import { computer, copy, launch, model, owner, resetModel, rest, seedMeeting, type Computer } from './helpers/meetingNamesWorld';
+import { computer, copy, model, resetModel, rest, seedMeeting } from './helpers/meetingNamesWorld';
 
 installObsidianDomShims();
 vi.setConfig({ testTimeout: 60_000 });
 
 const t = en.callTranscript;
-const running: PlaudRuntime[] = [];
 const MEETING = '00000001-1111-4111-8111-111111111111';
 const HELD = { stage: 'kept-out', code: 'meeting-names-waiting' } as const;
 const SAID = call(random(11), 20, 4);
 /** The recording does not hear David, and starts two minutes late. */
 const OURS = hear(random(12), SAID, { wrong: 0.12, name: (w) => (w === 3 ? null : ours(w)), from: 120, shift: -120 });
-const clock = (s: number): string => `${String(Math.floor(s / 3600)).padStart(2, '0')}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(Math.floor(s) % 60).padStart(2, '0')}.000`;
-const vtt = (lines: readonly TranscriptLine[]): string => `WEBVTT\n\n${lines.map((l) => `${clock(l.at)} --> ${clock(l.at + 4)}\n<v ${l.speaker}>${l.text}</v>\n`).join('\n')}`;
 const TEAMS = vtt(hear(random(13), SAID, { wrong: 0.08, name: named }));
 const OTHER = vtt(hear(random(14), call(random(15), 20, 4), { wrong: 0.08, name: named }));
 const sentence = /^\[\d\d:\d\d(?::\d\d)?\] David Holm: /m;
 
-type Command = { id: string; callback?: () => void; checkCallback?: (checking: boolean) => boolean };
-interface World { c: Computer; r: PlaudRuntime; commands: Map<string, Command>; opened: string[]; active: { path: string | null } }
-async function start(c: Computer): Promise<World> {
-    const commands = new Map<string, Command>();
-    const opened: string[] = [];
-    const active = { path: null as string | null };
-    const r = await launch(c);
-    running.push(r);
-    Object.assign(c.plugin, { plaudImport: r, addCommand: (x: Command) => { commands.set(x.id, x); } });
-    const { app } = c.plugin;
-    Object.assign(app.workspace, { openLinkText: async (p: string) => { opened.push(p); }, getActiveFile: () => (active.path === null ? null : app.vault.getFileByPath(active.path)) });
-    registerPlaudImportCommands(c.plugin);
-    return { c, r, commands, opened, active };
-}
-const importer = (over: object = {}): Computer => owner(computer('alpha', { meetingNameSpeakers: false, meetingAddTranscript: true, ...over }));
-/** Until nothing changes any more: no work is announced, and the windows, files and journal stay the same for some turns. */
-const settle = async (w: World): Promise<void> => {
-    let last = '';
-    let same = 0;
-    for (let i = 0; i < 400 && same < 4; i++) {
-        await new Promise((res) => setTimeout(res, 10));
-        await rest(w.r);
-        const shown = document.body.textContent ?? '';
-        const now = JSON.stringify([shown, w.c.writes.length, w.c.files.size, w.c.journal(), w.opened.length]);
-        const busy = [t.comparing, w.c.plugin.t.meetingNames.opening].some((x) => shown.includes(x));
-        same = now === last && !busy ? same + 1 : 0;
-        last = now;
-    }
-    if (same < 4) throw new Error('the window never came to rest');
-};
-const entry = (w: World): { notePath: string; transcriptPath?: string; stage: string } => w.c.journal().rec1;
-const note = (w: World): string => w.c.files.get(entry(w).notePath)!;
-const addedFile = (w: World): string | undefined => [...w.c.files.keys()].find((p) => p.endsWith('(added).md'));
-const meetings = (w: World): string[] => [...w.c.files].filter(([p, text]) => p.startsWith('0 Inbox/') && text.includes('aio-meeting-id')).map(([p]) => p);
-
-const windows = (): HTMLElement[] => Array.from(document.body.children) as HTMLElement[];
-const top = (): HTMLElement => { const all = windows(); if (all.length === 0) throw new Error('no window is open'); return all[all.length - 1]; };
-const all = (): HTMLButtonElement[] => Array.from(top().querySelectorAll('button'));
-const press = async (w: World, what: string | RegExp): Promise<void> => {
-    const b = all().find((x) => (typeof what === 'string' ? x.textContent === what || x.dataset.control === what : what.test(x.textContent ?? '')));
-    if (!b) throw new Error(`no button ${String(what)} in: ${all().map((x) => x.textContent).join(' | ')}`);
-    b.click();
-    await settle(w);
-};
-const tick = async (w: World, control: string): Promise<void> => { const b = top().querySelector<HTMLInputElement>(`input[data-control="${control}"]`)!; b.checked = !b.checked; b.dispatchEvent(new Event('change')); await settle(w); };
-const ticks = (): HTMLInputElement[] => Array.from(top().querySelectorAll<HTMLInputElement>('input[type="checkbox"][data-control^="call-"]'));
-const text = (): string => top().textContent ?? '';
-const run = async (w: World, id: string, path?: string): Promise<boolean> => {
-    if (path !== undefined) w.active.path = path;
-    const cmd = w.commands.get(id)!;
-    if (cmd.checkCallback?.(true) === false) return false;
-    if (cmd.checkCallback) cmd.checkCallback(false); else cmd.callback?.();
-    await settle(w);
-    return true;
-};
-const paste = async (w: World, what: string): Promise<void> => { const box = top().querySelector('textarea')!; box.value = what; box.dispatchEvent(new Event('input')); await press(w, t.usePaste); };
-const confirm = (w: World): Promise<void> => press(w, /^(?:Confirm|Save)/);
-
 beforeEach(() => { resetModel(); });
-afterEach(() => { for (const el of windows()) el.remove(); for (const r of running.splice(0)) r.stop(); vi.restoreAllMocks(); });
+afterEach(closeAll);
 
 describe('a meeting that waits for names', () => {
     it('gets the names, the missing lines and one summary; the recording keeps its transcript', async () => {

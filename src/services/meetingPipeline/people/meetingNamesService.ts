@@ -14,13 +14,15 @@ import { logger } from '../../../utils/logger';
 import { sha256Hex } from '../../attachmentDuplicateService';
 import { suggestSpeakerNames } from '../../speakerNames/speakerNameSuggester';
 import { transcriptText, type AddedTranscript } from '../addedTranscript';
+import { nearlySame } from '../addedEvidence';
 import type { AddedTranscriptStore } from '../addedTranscriptStore';
 import { parseMeetingActions, type ParsedActions } from '../meetingActions';
 import { drawActionIds, writtenActions, type MeetingContent } from '../meetingNoteFormat';
 import { isWaitingForNames, MAX_PHRASE_PEOPLE, type JournalEntry } from '../processingJournal';
 import { ANSWER_CHANGED, type NamesDecision } from '../processingQueue';
 import { cleanSpeakerName, isGenericSpeaker, labelledTranscript } from '../speakerLabels';
-import { correctLines, parseCorrections } from '../transcriptCorrections';
+import { correctLines, parseCorrections, rememberedLines } from '../transcriptCorrections';
+import type { SpellingFix } from '../transcriptDiff';
 import { distinctSpeakers, parseTranscriptFile, type TranscriptLine } from '../transcriptFile';
 import {
     answerPatch, answerState, keptPerson, matchSuggestion, meaning, mergePatch, missingAnswers, nameNow, orderPeople, presentNow, removePatch, renamePatch, sameNameKey,
@@ -117,6 +119,7 @@ interface VaultIndex { notes: Map<MeetingId, NoteInfo>; transcripts: Map<Meeting
 const SKIP_GROUP = 25;
 const NOTICE_MS = 10_000;
 const MAX_FOLDERS = 6;
+const MAX_DOUBLES = 3;
 const KEPT_HINTS = 40;
 const ALL_HINTS = 100;
 /** Kept people sent as spelling help, beside those who were there */
@@ -636,6 +639,37 @@ export class MeetingNamesService {
         return this.store.update((c) => renamePatch(c, id, clean));
     }
     async mergePeople(from: PersonId, into: PersonId): Promise<Result<void>> { return this.store.update((c) => mergePatch(c, from, into)); }
+    /** Kept people who were not at a meeting, and whose name is nearly that of somebody who was: perhaps one person, kept twice. */
+    doublesOf(meetingId: MeetingId): { from: Person; into: Person }[] {
+        const c = this.store.get();
+        const there = new Set((c.live.get(meetingId) ?? []).filter((a) => a.kind === 'named').flatMap((a) => presentNow(c, a)));
+        const was = [...there].flatMap((id) => c.people.get(id) ?? []);
+        return [...c.people.values()].filter((p) => !there.has(p.id)).flatMap((from) => { const into = was.find((p) => nearlySame(from.name, p.name)); return into ? [{ from, into }] : []; }).slice(0, MAX_DOUBLES);
+    }
+
+    /** What the spellings ticked for one meeting can add to the corrections list. `there`: names of who was at it. */
+    rememberable(fixes: readonly SpellingFix[], always: ReadonlySet<string>, there: readonly string[]): ReturnType<typeof rememberedLines> {
+        const { meetingMyNames, meetingTranscriptCorrections } = this.plugin.settings;
+        return rememberedLines(fixes, always, [...there, ...meetingMyNames, ...[...this.store.get().people.values()].map((p) => p.name)], meetingTranscriptCorrections ?? []);
+    }
+    /** Keep them for the next meetings. The list in the settings is the only place that says what is remembered. */
+    async remember(fixes: readonly SpellingFix[], always: ReadonlySet<string>, there: readonly string[]): Promise<Result<void>> {
+        const { lines } = this.rememberable(fixes, always, there);
+        if (lines.length === 0) return ok(undefined);
+        const s = this.plugin.settings;
+        const before = s.meetingTranscriptCorrections ?? [];
+        s.meetingTranscriptCorrections = [...before, ...lines];
+        try { await saveSettingsData(this.plugin, s); return ok(undefined); } catch (e) {
+            logger.warn('MeetingPipeline', 'The spellings could not be remembered', e);
+            s.meetingTranscriptCorrections = before;
+            return err('unknown');
+        }
+    }
+    /** The transcription of the next recording gets the list of names and terms. */
+    wordsAreSent(): boolean {
+        const s = this.plugin.settings;
+        return !s.meetingUsePlaudTranscript && s.azureSpeechModel === 'mai-transcribe';
+    }
     async removePerson(id: PersonId): Promise<Result<void>> {
         const done = await this.store.update((c) => removePatch(c, id, sha));
         if (done.ok) await this.cleanHints();

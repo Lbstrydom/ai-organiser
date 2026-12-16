@@ -73,6 +73,12 @@ export function namedByPart(full: string, there: readonly string[], inCall: read
 const SAME_NAME = 0.75;
 /** Both names have a word that is the same, or nearly: `Marike` and `Marieke Vos` */
 export const maybeSame = (a: string, b: string): boolean => wordsOf(a).some((x) => wordsOf(b).some((y) => likeness(x, y) >= SAME_NAME));
+/** One name may be the other, spelled differently or not in full: each word of the shorter one is nearly a word of the longer one */
+export function nearlySame(a: string, b: string): boolean {
+    const [short, long] = [wordsOf(a), wordsOf(b)].sort((x, y) => x.length - y.length);
+    const left = [...long];
+    return short.length > 0 && short.every((x) => { const i = left.findIndex((y) => likeness(x, y) >= SAME_NAME); if (i >= 0) left.splice(i, 1); return i >= 0; });
+}
 
 /**
  * Compare every transcript with the recording. `ticks`: what was wanted before, as it was stored or as the window has it. A transcript of

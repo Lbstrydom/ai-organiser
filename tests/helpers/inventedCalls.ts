@@ -70,3 +70,20 @@ export function hear(rnd: Random, said: readonly Said[], { wrong, name, shift = 
 export const PEOPLE = ['Anna Berg', 'Carl Ek', 'Mia Lund', 'David Holm'];
 export const ours = (who: number): string => `Speaker ${who + 1}`;
 export const named = (who: number): string => PEOPLE[who] ?? `Person ${'ABCDEFGH'[who]}`;
+
+/** Names and terms put into a call: how each is written rightly, and how our recogniser writes it (in turn, when there are several) */
+export interface Term { right: string; wrong: string[]; times: number }
+const mark = (i: number): string => `qq${'abcdefgh'[i]}qq`;
+/** The call with each term said a number of times, spread over it. */
+export function withTerms(said: readonly Said[], terms: readonly Term[]): Said[] {
+    const out = said.map((s) => ({ ...s }));
+    const total = terms.reduce((n, x) => n + x.times, 0);
+    let k = 0;
+    for (let round = 0; k < total; round++) terms.forEach((x, i) => { if (round < x.times) { out[Math.floor(((k + 0.5) / total) * out.length)].word = mark(i); k++; } });
+    return out;
+}
+/** Each term as one side writes it down. */
+export function spelled(lines: readonly TranscriptLine[], terms: readonly Term[], side: 'right' | 'wrong'): TranscriptLine[] {
+    const count = terms.map(() => 0);
+    return lines.map((l) => ({ ...l, text: l.text.replace(/qq([a-h])qq/g, (_all, c: string) => { const i = 'abcdefgh'.indexOf(c); const x = terms[i]; return side === 'right' ? x.right : x.wrong[count[i]++ % x.wrong.length]; }) }));
+}

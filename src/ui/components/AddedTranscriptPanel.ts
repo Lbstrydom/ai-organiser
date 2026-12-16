@@ -7,6 +7,7 @@ import type { Translations } from '../../i18n/types';
 import { sameWords, type FixChoice, type MissingChoice, type SpeakerHint, type SplitChoice } from '../../services/meetingPipeline/addedEvidence';
 import type { AddedState } from '../../services/meetingPipeline/callTranscripts';
 import { formatClock } from '../../services/meetingPipeline/transcriptFile';
+import type { RememberRow } from '../../services/meetingPipeline/transcriptCorrections';
 import { plural } from '../../utils/plural';
 import { listen } from '../utils/domUtils';
 
@@ -20,10 +21,15 @@ export interface PanelActions {
     /** Someone who spoke there */
     pick(name: string): void;
     openNote(path: string): void;
+    remember(on: boolean): void;
+    /** Correct this wrong spelling in every later meeting; null: all that are shown */
+    always(from: string | null, on: boolean): void;
     redraw(): void;
 }
+/** What the ticked spellings can add to the list for later meetings; null when that is nothing */
+export interface RememberState { on: boolean; rows: readonly RememberRow[]; always: ReadonlySet<string>; wordsAreSent: boolean }
 /** `here`: this computer writes the note, so spellings and lines can be chosen */
-export interface PanelState { added: AddedState | null; comparing: boolean; error: string | null; here: boolean; finished: boolean; slots: ReadonlyMap<string, { name: string }>; others: ReadonlyArray<{ label: string; was: string; now: string }> }
+export interface PanelState { added: AddedState | null; comparing: boolean; error: string | null; here: boolean; finished: boolean; remember: RememberState | null; slots: ReadonlyMap<string, { name: string }>; others: ReadonlyArray<{ label: string; was: string; now: string }> }
 
 const LINES_SHOWN = 200;
 const ALMOST_A_MINUTE = 45;
@@ -138,6 +144,7 @@ export class AddedTranscriptPanel {
             el.createEl('h4', { text: this.say(t.fixes, { platform }) });
             el.createEl('p', { cls: 'setting-item-description', text: this.say(t.fixesSay, { platform }) });
             e.fixes.forEach((f, i) => this.drawFix(el, parts, e.fixes, f, i));
+            if (s.remember) this.drawRemember(el, parts, s.remember);
         }
         if (e.missing.length > 0) {
             el.createEl('h4', { text: t.missing });
@@ -145,6 +152,22 @@ export class AddedTranscriptPanel {
         }
         if (e.fixes.length + e.missing.length + e.splits.length > 0) el.createEl('p', { cls: 'setting-item-description', text: t.sent });
         if (s.finished) el.createEl('p', { cls: 'setting-item-description', text: t.replaces });
+    }
+    /** Under the spellings: keep them for the next meetings. */
+    private drawRemember(el: HTMLElement, parts: Array<() => void>, r: RememberState): void {
+        const t = this.t;
+        const box = el.createDiv({ cls: 'ai-organiser-names-remember' });
+        this.tick(box, parts, 'call-remember', r.on, t.remember, (on) => this.act.remember(on));
+        if (!r.on) return;
+        box.createEl('p', { cls: 'setting-item-description', text: r.wordsAreSent ? t.rememberSays : `${t.rememberSays} ${t.wordsNotSent}` });
+        const free = r.rows.filter((x) => x.state === 'free');
+        if (free.length > 0) box.createEl('p', { cls: 'setting-item-description', text: t.alwaysSays });
+        free.forEach((x, i) => this.tick(box.createDiv(), parts, `call-always-${i}`, r.always.has(x.from), this.say(t.always, { from: x.from, to: x.to }), (on) => this.act.always(x.from, on)));
+        if (free.length > 1) this.button(box, parts, t.tickAll, 'call-always-all', () => { this.act.always(null, true); this.act.redraw(); });
+        for (const x of r.rows) {
+            if (x.state === 'name') box.createEl('p', { cls: 'setting-item-description', text: this.say(t.alwaysName, { from: x.from }) });
+            if (x.state === 'other') box.createEl('p', { cls: 'setting-item-description', text: this.say(t.alwaysOther, { from: x.from, also: x.also ?? '' }) });
+        }
     }
     private drawFix(el: HTMLElement, parts: Array<() => void>, all: FixChoice[], f: FixChoice, i: number): void {
         const row = this.tick(el.createDiv(), parts, `call-fix-${i}`, f.on, `${f.fix.from} → ${f.fix.to}`, (on) => {

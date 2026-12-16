@@ -62,6 +62,41 @@ export function parseCorrections(lines: readonly string[]): TranscriptCorrection
     return { rules, hints };
 }
 
+const keyOf = (s: string): string => s.normalize('NFC').toLowerCase().replace(/\s+/g, ' ').trim();
+const nameWords = (s: string): string[] => keyOf(s).split(/[^\p{L}\p{M}\p{N}]+/u).filter((w) => w !== '');
+
+/**
+ * A spelling that can be remembered. `free`: it may always be corrected. `name`: the wrong one is part of somebody's name, so only the
+ * right one is kept. `there`: the list has it. `other`: the list corrects it to something else (`also`), which stays.
+ */
+export interface RememberRow { from: string; to: string; state: 'free' | 'name' | 'there' | 'other'; also?: string }
+
+/**
+ * What the spellings of one meeting add to the list for the next ones: the right spelling as a hint, and a correction only for those in
+ * `always` (by the wrong spelling, any case). `people`: who is kept or was there. A spelling for one place says nothing about other
+ * meetings. Pure.
+ */
+export function rememberedLines(fixes: readonly (CorrectionRule & { in?: unknown })[], always: ReadonlySet<string>, people: readonly string[], existing: readonly string[]): { rows: RememberRow[]; lines: string[] } {
+    const now = parseCorrections(existing);
+    const rules = new Map<string, string>();
+    for (const raw of existing) { const p = raw.normalize('NFC').trim().split(ARROW); if (p.length === 2 && p[0] !== '' && p[1] !== '' && !rules.has(keyOf(p[0]))) rules.set(keyOf(p[0]), p[1]); }
+    const names = new Set(people.flatMap(nameWords));
+    const wanted = new Set([...always].map(keyOf));
+    const rows: RememberRow[] = [];
+    const corrected: string[] = [];
+    const kept: string[] = [];
+    for (const { from, to, in: place } of fixes) {
+        if (place !== undefined || keyOf(from) === '' || keyOf(to) === '' || ARROW.test(from) || ARROW.test(to) || rows.some((r) => keyOf(r.from) === keyOf(from))) continue;
+        const also = rules.get(keyOf(from));
+        const state = also !== undefined ? (also === to.normalize('NFC') ? 'there' : 'other') : nameWords(from).some((w) => names.has(w)) ? 'name' : 'free';
+        rows.push({ from, to, state, ...(state === 'other' ? { also } : {}) });
+        if (state === 'free' && wanted.has(keyOf(from))) corrected.push(`${from} -> ${to}`); else if (state !== 'there') kept.push(to);
+    }
+    const said = new Set([...now.hints, ...parseCorrections(corrected).hints].map(keyOf));
+    const hints = kept.filter((to) => { const k = keyOf(to); if (said.has(k)) return false; said.add(k); return true; });
+    return { rows, lines: [...corrected, ...hints] };
+}
+
 function escapeRegExp(s: string): string {
     return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
