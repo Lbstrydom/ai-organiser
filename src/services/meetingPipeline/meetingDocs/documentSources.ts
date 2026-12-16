@@ -185,6 +185,8 @@ export class DocumentSources {
         if (POINTER_EXTENSIONS.includes(extensionOf(name))) return err('meeting-docs-pointer-file');
         if (size > MAX_DOCUMENT_BYTES) return err('meeting-docs-too-large');
         try {
+            // Cancelled while the checks ran: the read, which could hang, is not started.
+            if (signal.aborted) return err('meeting-docs-cancelled');
             const bytes = new Uint8Array(await this.vault.read(path));
             // The listed size can be behind what is on disk (a file still syncing), so what was read is checked too.
             if (bytes.length > MAX_DOCUMENT_BYTES) return err('meeting-docs-too-large');

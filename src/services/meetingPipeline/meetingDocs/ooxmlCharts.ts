@@ -75,11 +75,14 @@ function ownFormat(node: Element | undefined): string | null {
     return format && !isTrue(format.getAttribute('sourceLinked')) ? format.getAttribute('formatCode') : null;
 }
 
+/** A label set back to the source's own format. */
+const SOURCE = Symbol('source format');
+
 /**
  * The format of the label of one point (or of any point, without `idx`), when that label shows the value and carries its own.
  * Each setting is inherited on its own: chart type, then series, then the single points of either.
  */
-function labelFormat(group: Element | undefined, ser: Element, idx?: number): string | null {
+function labelFormat(group: Element | undefined, ser: Element, idx?: number): string | typeof SOURCE | null {
     const all = [group && child(group, 'c:dLbls'), child(ser, 'c:dLbls')].filter((x): x is Element => x !== undefined);
     const single = idx === undefined ? [] : all.flatMap((labels) => children(labels)
         .filter((c) => nameOf(c) === 'c:dLbl' && Number(child(c, 'c:idx')?.getAttribute('val') ?? '-1') === idx));
@@ -91,8 +94,8 @@ function labelFormat(group: Element | undefined, ser: Element, idx?: number): st
     };
     const format = last('c:numFmt');
     // A label that shows a share of the whole formats that share, not the value.
-    if (!on('c:showVal') || on('c:showPercent') || !format || isTrue(format.getAttribute('sourceLinked'))) return null;
-    return format.getAttribute('formatCode');
+    if (!on('c:showVal') || on('c:showPercent') || !format) return null;
+    return isTrue(format.getAttribute('sourceLinked')) ? SOURCE : format.getAttribute('formatCode');
 }
 
 /**
@@ -101,7 +104,7 @@ function labelFormat(group: Element | undefined, ser: Element, idx?: number): st
  */
 function valueFormat(root: Element, group: Element | undefined, ser: Element, stored: string): string {
     const labels = labelFormat(group, ser);
-    if (labels !== null) return labels;
+    if (labels !== null) return labels === SOURCE ? stored : labels;
     if (stored !== '' && stored !== 'General') return stored;
     if (!group || child(group, 'c:grouping')?.getAttribute('val') === 'percentStacked') return stored;
     const ids = new Set(children(group).filter((c) => nameOf(c) === 'c:axId').map((c) => c.getAttribute('val')));
@@ -150,7 +153,8 @@ export function chartText(root: Element): string | null {
         const items = order.slice(0, MAX_POINTS).map((idx) => {
             const raw = cat.values.get(idx);
             const label = raw === undefined ? null : !cat.numeric ? raw : isDateFormat(cat.format) ? dateLabel(raw, date1904) : shown(raw, cat.format);
-            const value = shown(val.values.get(idx) ?? '', labelFormat(group, ser, idx) ?? format);
+            const own = labelFormat(group, ser, idx);
+            const value = shown(val.values.get(idx) ?? '', own === SOURCE ? val.format : own ?? format);
             return label === null ? value : `${label} ${value}`;
         });
         const more = order.length > MAX_POINTS ? ` (first ${MAX_POINTS} of ${order.length} points)` : '';

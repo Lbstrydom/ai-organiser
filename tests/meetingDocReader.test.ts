@@ -150,6 +150,8 @@ describe('charts', () => {
         expect(textFrom(series(['4.2'], 'General', '<c:dLbls><c:numFmt formatCode="0%" sourceLinked="true"/><c:showVal val="true"/></c:dLbls>'))).toBe('Series 1: 4.2.');
         const one = '<c:dLbls><c:dLbl><c:idx val="1"/><c:numFmt formatCode="0%" sourceLinked="0"/><c:showVal val="1"/></c:dLbl></c:dLbls>';
         expect(textFrom(series(['0.1', '0.42'], 'General', one))).toBe('Series 1: 0.1; 42%.');
+        const back = '<c:dLbls><c:dLbl><c:idx val="1"/><c:numFmt formatCode="General" sourceLinked="1"/></c:dLbl><c:numFmt formatCode="0%" sourceLinked="0"/><c:showVal val="1"/></c:dLbls>';
+        expect(textFrom(series(['0.1', '0.42'], 'General', back))).toBe('Series 1: 10%; 0.42.');
         // A single point inherits what it does not say itself, and the chart type can name one too.
         const inherits = '<c:dLbls><c:dLbl><c:idx val="0"/><c:numFmt formatCode="0%" sourceLinked="0"/></c:dLbl><c:showVal val="1"/></c:dLbls>';
         expect(textFrom(series(['0.42'], 'General', inherits))).toBe('Series 1: 42%.');
