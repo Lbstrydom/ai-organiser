@@ -113,6 +113,10 @@ describe('what an added transcript shows', () => {
         expect(stored.lines.map((g) => g.where)).toEqual(['after']);
         const again = await workOut(side, [a], stored, pace);
         expect(again.ok && again.value.missing.filter((m) => m.on).map((m) => m.where)).toEqual(['after']);
+        // With a line among them that was not there when they were ticked, the person is asked again.
+        a.lines.push({ at: 1400, speaker: 'Anna Berg', text: 'and one more thing that nobody saw' });
+        const more = await workOut(side, [a], stored, pace);
+        expect(more.ok && more.value.missing.find((m) => m.where === 'after')?.on).toBe(false);
         expect(toStore('m1', nothingAdded(SHA))).toBeNull();
     });
     it('knows two spellings for the same words', () => {

@@ -9,7 +9,7 @@ import type { CallPorts, Candidate } from './callTranscripts';
 import { DocumentSources, nodeDisk } from './meetingDocs/documentSources';
 import { TRANSCRIPT_EXTENSIONS } from './meetingTranscriptParse';
 import { parseCorrections } from './transcriptCorrections';
-import { TRANSCRIPT_MAX_BYTES, isTranscriptKey } from './transcriptImport';
+import { TRANSCRIPT_MAX_BYTES, isTranscriptKey, isoOf } from './transcriptImport';
 import { transcriptText } from './transcriptSourceText';
 
 /** What `source` says in a note that was made from a transcript */
@@ -19,7 +19,7 @@ const localDay = (ms: number): string => { const d = new Date(ms); return `${d.g
 /** The day in a file's name (`2026-12-10`, `20261210_100000`), else the day it was changed */
 function dayOf(f: TFile): string {
     const m = /(20\d\d)-?([01]\d)-?([0-3]\d)(?!\d)/.exec(f.basename);
-    return m && !Number.isNaN(Date.parse(`${m[1]}-${m[2]}-${m[3]}`)) ? `${m[1]}-${m[2]}-${m[3]}` : localDay(f.stat.mtime);
+    return (m && isoOf(m[1], m[2], m[3])) ?? localDay(f.stat.mtime);
 }
 
 export const madeFromTranscript = (frontmatter: Record<string, unknown> | undefined): boolean => typeof frontmatter?.source === 'string' && FROM_TRANSCRIPT.has(frontmatter.source);

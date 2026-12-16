@@ -29,11 +29,14 @@ describe.each([['add-meeting-documents', 'meetingDocuments'], ['add-call-transcr
         const commands = new Map<string, { checkCallback?: (checking: boolean) => boolean }>();
         const file = { path: 'Meetings/a.md', extension: 'md' };
         const plugin = {
-            t: en, settings: { ...DEFAULT_SETTINGS }, register: vi.fn(), registerEvent: vi.fn(),
+            t: en, settings: { ...DEFAULT_SETTINGS }, register: vi.fn(), plaudImport: { names: { meetingOf: () => 'm1' } }, registerEvent: vi.fn(),
             addCommand: (c: { id: string; checkCallback?: (checking: boolean) => boolean }) => commands.set(c.id, c),
-            app: { workspace: { getActiveFile: () => file, on: vi.fn() } },
+            app: { workspace: { getActiveFile: () => file, on: vi.fn() }, metadataCache: { getFileCache: () => ({ frontmatter: { 'aio-meeting-id': '11111111-1111-4111-8111-111111111111', 'aio-note-type': 'meeting', source: 'plaud' } }) } },
         };
         registerPlaudImportCommands(plugin as never);
         expect(commands.get(ID)?.checkCallback?.(true)).toBe(false);
+        // The setting is what makes the difference.
+        Object.assign(plugin.settings, { [setting]: true, featureFlags: { ...DEFAULT_SETTINGS.featureFlags, 'plaud-import': true } });
+        expect(commands.get(ID)?.checkCallback?.(true)).toBe(true);
     });
 });

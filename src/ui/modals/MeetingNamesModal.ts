@@ -635,6 +635,8 @@ export class MeetingNamesModal extends Modal {
         choice(t.skip, 'skip', v.speakers.length > 0 ? t.skipSays.replace('{labels}', v.speakers.map((s) => s.label).join(', ')) : t.skipNoLabels, () => { void this.answer('labels', { present: [], labels: [] }); });
         // Exactly the names listed here when it is pressed.
         const matched = this.clearNames();
+        // With the call's own transcript, a name the person chose stays.
+        if (matched.size > 0) for (const [label, c] of this.slots) matched.set(label, c.name);
         const suggested = v.speakers.flatMap((s) => { const name = matched.get(s.label) ?? (this.guessCounts(s.label) ? s.suggested?.name : undefined); return name === undefined ? [] : [{ label: s.label, name }]; });
         if (suggested.length > 0) {
             choice(t.useSuggested, 'use-suggested', `${suggested.map((s) => `${s.label}: ${s.name}`).join(', ')}. ${t.suggestedSays}`, () => { void this.answer('suggested', { present: [], labels: suggested.map((s) => ({ label: s.label, person: { name: s.name } })) }); });

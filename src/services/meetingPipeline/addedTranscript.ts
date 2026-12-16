@@ -153,7 +153,7 @@ export function applyAdded(a: AddedTranscript, raw: readonly TranscriptLine[], l
     const during = group('during').sort((x, y) => x.at - y.at);
     let next = 0;
     for (const l of own) {
-        while (next < during.length && during[next].at < l.at) out.push(during[next++]);
+        while (next < during.length && during[next].at <= l.at) out.push(during[next++]);
         out.push(l);
     }
     return [...out, ...during.slice(next), ...group('after')];

@@ -8,6 +8,7 @@ import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { ADD_CANCELLED, type SourcePick } from '../../services/meetingPipeline/addedSources';
 import type { Candidate } from '../../services/meetingPipeline/callTranscripts';
 import { TRANSCRIPT_EXTENSIONS } from '../../services/meetingPipeline/meetingTranscriptParse';
+import { logger } from '../../utils/logger';
 import { listen } from '../utils/domUtils';
 import { tryNativeFilePicker } from '../utils/filePickers';
 import { MeetingTranscriptChooserModal } from './MeetingTranscriptChooserModal';
@@ -107,7 +108,10 @@ export class AddTranscriptModal extends Modal {
         this.status.setText(this.o.newNote ? t.making : t.comparing);
         const controls = Array.from(this.contentEl.querySelectorAll<HTMLButtonElement | HTMLInputElement>('button, input'));
         for (const c of controls) c.disabled = true;
-        const code = await this.o.run(pick, { title: this.about?.title.value.trim() ?? '', day: this.about?.day.value ?? '' }, this.stop.signal).catch(() => 'unknown');
+        const code = await this.o.run(pick, { title: this.about?.title.value.trim() ?? '', day: this.about?.day.value ?? '' }, this.stop.signal).catch((e: unknown) => {
+            logger.error('MeetingPipeline', 'A call transcript could not be used', e);
+            return 'meeting-transcript-unreadable';
+        });
         // Closed meanwhile: there is nobody to tell.
         if (this.stop.signal.aborted) return;
         this.busy = false;

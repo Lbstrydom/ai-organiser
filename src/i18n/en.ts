@@ -4490,7 +4490,7 @@ export const en: Translations = {
         "meeting-transcript-same-call": { message: "This transcript is of a call you also recorded, so no second note was made.", nextStep: "Open the note of the recording and choose “Add a call transcript to this meeting”." },
         "meeting-transcript-names-not-stored": { message: "What you ticked was saved, but the names were not.", nextStep: "Check the names and press Confirm again." },
         "meeting-transcript-empty": { message: "The transcript has no spoken lines.", nextStep: "Check that the export finished and holds the conversation, then choose it again." },
-        "meeting-transcript-too-large": { message: "The file is too large to be a meeting transcript (over 20 MB).", nextStep: "Choose the transcript file itself, not the recording or a combined export." },
+        "meeting-transcript-too-large": { message: "This is more than one meeting transcript can be: a file over 20 MB, a very long text, or more than five parts.", nextStep: "Use the transcript of this one call, not the recording or a combined export." },
         "meeting-transcript-already-imported": { message: "This transcript was already made into a meeting note.", nextStep: "Open the existing meeting note, or delete it first to make the meeting note again." },
         "meeting-transcript-name-taken": { message: "There is no free name for the meeting note in the import folder.", nextStep: "Rename or move older notes with the same date and title, then try again." },
         "meeting-transcript-import-failed": { message: "The transcript could not be imported because of an unexpected problem.", nextStep: "Try again; if it keeps failing, turn on debug mode and check the developer console for the reason." },

@@ -64,8 +64,8 @@ describe('what a summary is made from', () => {
             { at: 10, speaker: 'Speaker 2', text: 'Orinko told me the same.' },
             { at: 10, speaker: 'Anna Berg', text: 'And 60 more in May.' },
             { at: 20, speaker: 'Carl Ek', text: 'I can take that.' },
-            { at: 30, speaker: 'Mia Lund (Speaker 1)', text: 'Good.' },
             { at: 30, speaker: 'Mia Lund (Speaker 1)', text: 'Thank you.' },
+            { at: 30, speaker: 'Mia Lund (Speaker 1)', text: 'Good.' },
             { at: 95, text: '**bold** start' },
             { at: 4000, speaker: 'Carl Ek', text: 'Bye.' },
         ]);

@@ -295,6 +295,8 @@ export function labelOf(files: readonly Compared[], word: number): string | unde
         const j = f.match.links[word];
         if (j < 0) continue;
         const says = f.theirs.lines[f.theirs.words[j].line].speaker;
+        // A line without a name neither votes nor stands in the way.
+        if (says === undefined) continue;
         if (label !== undefined && says !== label) return undefined;
         label = says;
     }

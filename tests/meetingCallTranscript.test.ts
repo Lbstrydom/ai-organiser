@@ -146,6 +146,10 @@ describe('a meeting that waits for names', () => {
         const sent = model.calls.minutes[0].transcript;
         expect(sent).toContain('Anna Berg');
         expect(sent).toMatch(sentence);
+        // What was not ticked is not sent: the words before the recording started.
+        const early = /<v [^>]+>(.{30,})<\/v>/.exec(TEAMS)![1];
+        expect(addedFile(w) && c.files.get(addedFile(w)!)).toContain(early);
+        expect(sent).not.toContain(early);
         expect(entry(w).stage).toBe('written');
         expect(c.files.get(entry(w).transcriptPath!)).toBe(raw);
         expect(addedFile(w)).toBeDefined();

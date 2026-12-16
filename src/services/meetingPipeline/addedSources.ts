@@ -53,14 +53,15 @@ export async function checkWordFile(bytes: Uint8Array, signal?: AbortSignal, lim
 }
 
 export async function readSource(pick: SourcePick, p: SourcePorts, signal: AbortSignal): Promise<Result<CallSource>> {
-    if ('paste' in pick) return readPaste(pick.paste, p);
+    if ('paste' in pick) return readPaste(pick.paste, p, signal);
     const r = 'notePath' in pick ? await readNote(pick.notePath, p, signal) : await readFile(pick, p, signal);
     return signal.aborted ? err(ADD_CANCELLED) : r;
 }
 
-async function readPaste(text: string, p: SourcePorts): Promise<Result<CallSource>> {
+async function readPaste(text: string, p: SourcePorts, signal: AbortSignal): Promise<Result<CallSource>> {
     if (text.length > MAX_ADDED_CHARS) return err(ADDED_TOO_LARGE);
-    return parsed(text, 'text', p.pasted, await p.sha256(new TextEncoder().encode(text)));
+    const sha256 = await p.sha256(new TextEncoder().encode(text));
+    return signal.aborted ? err(ADD_CANCELLED) : parsed(text, 'text', p.pasted, sha256);
 }
 
 async function readFile(pick: { vaultPath: string } | { diskPath: string }, p: SourcePorts, signal: AbortSignal): Promise<Result<CallSource>> {
