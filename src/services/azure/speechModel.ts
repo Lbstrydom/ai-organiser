@@ -3,7 +3,7 @@
  *
  * `azureSpeechModel: 'default'` (the default) resolves to NO enhanced request: the definition is then built by exactly the code that
  * has always built it, so the request is byte-identical. MAI is opt-in and carries a phrase list (names and glossary), the "clean"
- * style and word timing. Pure except for `MaiAvailability`, which the plugin owns.
+ * style and word timing. `azureSpeechPhraseHints` (off by default) sends a phrase list to the default model too. Pure except for `MaiAvailability`, which the plugin owns.
  */
 import { AZURE_SPEECH_MAI_MODEL } from '../../core/azureDefaults';
 
@@ -18,8 +18,10 @@ export interface EnhancedRequest {
 export interface SpeechModelRequest {
     /** Present only for MAI. */
     enhanced?: EnhancedRequest;
-    /** Present only for MAI, and only when non-empty. */
+    /** For MAI, and for the default model while `azureSpeechPhraseHints` is on; only when non-empty. */
     phrases?: string[];
+    /** The default model only: how many names and terms did not fit */
+    left?: number;
 }
 
 /** MAI-Transcribe-2.5 takes up to 10,000 words of keywords. */
@@ -28,6 +30,7 @@ export const MAI_PHRASE_WORD_CAP = 10_000;
 export interface SpeechModelSettings {
     azureSpeechModel: SpeechModelChoice;
     azureSpeechGlossary: string[];
+    azureSpeechPhraseHints?: boolean;
     meetingMyNames: string[];
     azureSpeechEndpoint?: string;
 }
@@ -53,9 +56,39 @@ export function buildPhraseList(names: readonly string[], glossary: readonly str
     return out;
 }
 
+/** The limits for the default model. A longer list helps less, and one that Azure refuses helps nothing. */
+export const STANDARD_PHRASES = { count: 500, chars: 60, total: 8_000 };
+/** Changes when the cleaning below does: a recording that is transcribed in parts is finished with the rules it began with. */
+export const PHRASE_RULES = 1;
+
+/** The first ones stay: letters, digits, spaces, hyphens and apostrophes only, no repeats, whole phrases. `left`: those that did not fit. Pure. */
+export function buildStandardPhrases(terms: readonly string[]): { phrases: string[]; left: number } {
+    const clean = terms.map((t) => (typeof t === 'string' ? t.normalize('NFC').replace(/[^\p{L}\p{M}\p{N}'’ -]+/gu, ' ').replace(/ +/g, ' ').trim() : '')).filter((t) => /[\p{L}\p{N}]/u.test(t));
+    const all = [...new Map(clean.map((t) => [t.toLowerCase(), t] as const).reverse()).values()].reverse();
+    const phrases: string[] = [];
+    let chars = 0;
+    for (const t of all) {
+        if (t.length > STANDARD_PHRASES.chars) continue;
+        if (phrases.length >= STANDARD_PHRASES.count || chars + t.length > STANDARD_PHRASES.total) break;
+        phrases.push(t);
+        chars += t.length;
+    }
+    return { phrases, left: all.length - phrases.length };
+}
+
+/** Whether the default model gets names and terms. */
+export const sendsHints = (s: Pick<SpeechModelSettings, 'azureSpeechModel' | 'azureSpeechPhraseHints'>): boolean => s.azureSpeechModel !== 'mai-transcribe' && s.azureSpeechPhraseHints === true;
+
+/** Whether the list of names and terms is sent at all, whichever model is chosen. */
+export const sendsWordList = (s: Pick<SpeechModelSettings, 'azureSpeechModel' | 'azureSpeechPhraseHints'>): boolean => s.azureSpeechModel === 'mai-transcribe' || sendsHints(s);
+
 /** What to send, from settings alone. `timestamps` is 'word' when the caller needs word timing (split parts). Pure. */
 export function resolveSpeechModelRequest(settings: SpeechModelSettings, opts: { timestamps?: 'segment' | 'word'; extraNames?: readonly string[] } = {}): SpeechModelRequest {
-    if (settings.azureSpeechModel !== 'mai-transcribe') return {};
+    if (settings.azureSpeechModel !== 'mai-transcribe') {
+        if (!sendsHints(settings)) return {};
+        const { phrases, left } = buildStandardPhrases([...(opts.extraNames ?? []), ...(settings.meetingMyNames ?? []), ...(settings.azureSpeechGlossary ?? [])]);
+        return { ...(phrases.length > 0 ? { phrases } : {}), ...(left > 0 ? { left } : {}) };
+    }
     const phrases = buildPhraseList([...(settings.meetingMyNames ?? []), ...(opts.extraNames ?? [])], settings.azureSpeechGlossary ?? []);
     return {
         enhanced: { model: AZURE_SPEECH_MAI_MODEL, transcribeStyle: 'clean', timestamps: opts.timestamps ?? 'segment' },
@@ -83,6 +116,9 @@ export function isMaiUnavailable(error: string): boolean {
     if (/enhanced.?mode|MAI-?Transcribe/i.test(body)) return /unsupported|not (supported|available|enabled|found)|unavailable|isn.?t (supported|available)/i.test(body);
     return /unsupported.{0,20}model|model.{0,40}(not|isn.?t).{0,20}(supported|available|found)|not available in (this )?region|region.{0,30}not (supported|available)/i.test(m[2]);
 }
+
+/** The default model refused the request because of the phrase list. Narrow for the same reason: any other 400 is about something else. */
+export const isPhraseListRefused = (error: string): boolean => /^http-400:[\s\S]*phrase.?list/i.test(error);
 
 /**
  * Whether MAI is currently known to be unavailable on this resource. Owned by the plugin (one instance, dropped with it). The state is

@@ -606,6 +606,7 @@ export class MeetingNamesModal extends Modal {
         const head = el.createDiv({ cls: 'ai-organiser-names-head' });
         head.createEl('strong', { text: v.title });
         if (v.recorded !== '') head.createSpan({ cls: 'ai-organiser-text-muted', text: ` · ${v.recorded}` });
+        if (this.canAdd() || this.plugin.settings.azureSpeechPhraseHints) this.drawOrigin(el, v);
         if (this.problem !== null) el.createEl('p', { cls: 'ai-organiser-plaud-error', text: this.say(this.problem), attr: { role: 'alert' } });
         if (v.missing) el.createEl('p', { cls: 'ai-organiser-plaud-warning', text: this.say('meeting-names-answer-missing') });
         if (v.differing.length > 0) this.drawDiffering(el, v);
@@ -622,6 +623,20 @@ export class MeetingNamesModal extends Modal {
         this.drawDocuments(el);
         this.drawButtons(el, v);
         if (!v.here) el.createEl('p', { cls: 'setting-item-description', text: t.otherComputerWrites });
+    }
+
+    /** One line on where the words come from, so a strange spelling can be understood. */
+    private drawOrigin(el: HTMLElement, { origin }: NamesView): void {
+        const t = this.plugin.t.callTranscript.origin;
+        if (origin === null) return;
+        const { hints, parts, left } = origin === 'plaud' ? { hints: 0, parts: undefined, left: undefined } : origin;
+        const [heard, all] = (parts ?? '').split('/');
+        const text = origin === 'plaud' ? [t.plaud] : [
+            hints > 0 && parts === undefined ? plural(t.withTerms, hints) : t.azure,
+            ...(parts === undefined ? [] : [t.someParts.replace('{heard}', heard).replace('{all}', all)]),
+            ...(left === undefined ? [] : [plural(t.left, left)]),
+        ];
+        el.createEl('p', { cls: 'setting-item-description', text: text.join(' ') });
     }
 
     /** "Documents: Add", while that is on: the same window as from the note, for the meeting shown here. */

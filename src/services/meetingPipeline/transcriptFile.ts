@@ -46,6 +46,16 @@ export interface TranscriptMeta {
     counts: string;
 }
 
+/** How the words were recognised, when it is known. `parts`: `3/5` when only some parts of a long recording were heard with names and terms. */
+export interface TranscriptMade {
+    model: 'default' | 'mai-transcribe' | 'mixed';
+    hints: number;
+    /** Names and terms that did not fit */
+    left?: number;
+    parts?: string;
+}
+const madeLines = (m: TranscriptMade): string => `aio-transcript-model: ${m.model}\naio-transcript-hints: ${m.hints}\n${m.parts === undefined ? '' : `aio-transcript-hints-parts: ${m.parts}\n`}${m.left ? `aio-transcript-hints-left: ${m.left}\n` : ''}`;
+
 /** One text line per transcript line; a line without words gives none. */
 export const renderLines = (lines: readonly TranscriptLine[]): string[] => lines
     .map((l) => ({ ...l, text: oneLine(l.text) }))
@@ -61,15 +71,26 @@ export function readLine(raw: string): TranscriptLine | null {
     return sp ? { at, speaker: sp[1], text: sp[2] } : { at, text: unescapeLead(m[2]) };
 }
 
-/** `source` is set only when the words are not from the person's own transcription provider. */
-export function renderTranscriptFile(meetingId: string, opId: string, lines: readonly TranscriptLine[], meta?: TranscriptMeta, source?: 'plaud'): string {
+/** Where the words come from, as the file says; null when it does not say. */
+export function renderTranscriptFile(meetingId: string, opId: string, lines: readonly TranscriptLine[], meta?: TranscriptMeta, source?: 'plaud', made?: TranscriptMade): string {
     const body = renderLines(lines).join('\n');
     const extra = meta ? `aio-transcript-parts: ${meta.parts}\naio-transcript-stitch: "${oneLine(meta.stitch).replace(/["\\]/g, '')}"\naio-transcript-stitch-counts: "${oneLine(meta.counts).replace(/["\\]/g, '')}"\n` : '';
     const origin = source ? `aio-transcript-source: ${source}\n` : '';
-    return `---\naio-transcript-of: ${meetingId}\naio-transcript-op: ${opId}\n${origin}${extra}---\n\n${body}\n`;
+    return `---\naio-transcript-of: ${meetingId}\naio-transcript-op: ${opId}\n${origin}${extra}${made ? madeLines(made) : ''}---\n\n${body}\n`;
 }
 
 /** Null when the file is not a transcript this module wrote (wrong frontmatter, or a body line it cannot read). */
+export function transcriptOrigin(text: string): 'plaud' | TranscriptMade | null {
+    const fm = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/.exec(text)?.[1] ?? '';
+    const get = (name: string): string | undefined => new RegExp(`^aio-transcript-${name}:[ \\t]*(\\S+)[ \\t]*\\r?$`, 'm').exec(fm)?.[1];
+    if (get('source') === 'plaud') return 'plaud';
+    const model = get('model');
+    if (model !== 'default' && model !== 'mai-transcribe' && model !== 'mixed') return null;
+    const count = (name: string): number => { const v = get(name) ?? ''; return /^\d{1,6}$/.test(v) ? Number(v) : 0; };
+    const parts = get('hints-parts');
+    return { model, hints: count('hints'), ...(count('hints-left') > 0 ? { left: count('hints-left') } : {}), ...(/^\d{1,4}\/\d{1,4}$/.test(parts ?? '') ? { parts } : {}) };
+}
+
 export function parseTranscriptFile(text: string): ParsedTranscript | null {
     const fm = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/.exec(text);
     if (!fm) return null;

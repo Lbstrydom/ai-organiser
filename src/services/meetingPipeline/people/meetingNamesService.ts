@@ -14,6 +14,7 @@ import { logger } from '../../../utils/logger';
 import { sha256Hex } from '../../attachmentDuplicateService';
 import { suggestSpeakerNames } from '../../speakerNames/speakerNameSuggester';
 import { transcriptText, type AddedTranscript } from '../addedTranscript';
+import { sendsHints, sendsWordList } from '../../azure/speechModel';
 import { nearlySame } from '../addedEvidence';
 import { namesText, planConfirm, restText, wholeFixes, type Applied, type ConfirmPlan } from '../confirmPlan';
 import type { AddedTranscriptStore } from '../addedTranscriptStore';
@@ -24,7 +25,7 @@ import { ANSWER_CHANGED, type NamesDecision } from '../processingQueue';
 import { cleanSpeakerName, isGenericSpeaker, labelledTranscript } from '../speakerLabels';
 import { correctLines, parseCorrections, rememberedLines } from '../transcriptCorrections';
 import type { SpellingFix } from '../transcriptDiff';
-import { distinctSpeakers, parseTranscriptFile, type TranscriptLine } from '../transcriptFile';
+import { distinctSpeakers, parseTranscriptFile, transcriptOrigin, type TranscriptMade, type TranscriptLine } from '../transcriptFile';
 import {
     answerPatch, answerState, keptPerson, matchSuggestion, meaning, mergePatch, missingAnswers, nameNow, orderPeople, presentNow, removePatch, renamePatch, sameNameKey,
     type CombinedPeople, type PeoplePatch, type Person,
@@ -66,6 +67,8 @@ export interface NamesView {
     folder: string | null;
     transcriptPath: string;
     audioPath: string | null;
+    /** Where the words of the transcript come from, when its file says so */
+    origin: 'plaud' | TranscriptMade | null;
     here: boolean;
     finished: boolean;
     canSuggest: boolean;
@@ -686,7 +689,7 @@ export class MeetingNamesService {
     /** The transcription of the next recording gets the list of names and terms. */
     wordsAreSent(): boolean {
         const s = this.plugin.settings;
-        return !s.meetingUsePlaudTranscript && s.azureSpeechModel === 'mai-transcribe';
+        return !s.meetingUsePlaudTranscript && sendsWordList(s);
     }
     async removePerson(id: PersonId): Promise<Result<void>> {
         const done = await this.store.update((c) => removePatch(c, id, sha));
@@ -732,6 +735,7 @@ export class MeetingNamesService {
         for (const n of index.notes.values()) if (n.folder !== importFolder && (newest.get(n.folder) ?? '') <= n.recorded) newest.set(n.folder, n.recorded);
         const text = await this.d.readText(path);
         const generic = speakersToName(lines);
+        const source = await this.d.readText(transcriptPath);
         const finished = note?.finished === true || entry?.stage === 'written';
         const actions = finished && entry && text.ok && text.value !== null ? await this.actionsOf(meetingId, text.value) : null;
         return ok({
@@ -745,6 +749,7 @@ export class MeetingNamesService {
             folders: [...newest].sort((a, b) => b[1].localeCompare(a[1]) || a[0].localeCompare(b[0])).map(([f]) => f),
             folder: note && newest.has(note.folder) ? note.folder : null,
             audioPath: this.audioOf(path, entry, text.ok ? text.value : null),
+            origin: source.ok && source.value !== null ? transcriptOrigin(source.value) : null,
             here: entry !== undefined, finished, actions,
             canSuggest: entry !== undefined && isWaitingForNames(entry) && generic.length > 0 && distinctSpeakers(lines).length > 1,
             readOnly: this.store.health().readOnly,
@@ -903,8 +908,10 @@ export class MeetingNamesService {
      * Whose names help the transcription to spell: who is there when that is known, then the people met most. Those are sorted by name, so a
      * request does not show whom the person meets most. Null while the setting is off. `namesOf` gives the names.
      */
+    /** Whether the names of kept people go to the transcription, so that it spells them right */
+    helpsSpelling(): boolean { return this.on() || (sendsHints(this.plugin.settings) && this.store.hasFiles()); }
     phrasePeople(meetingId: MeetingId): PersonId[] | null {
-        if (!this.on()) return null;
+        if (!this.helpsSpelling()) return null;
         const c = this.store.get();
         const there = [...new Set((c.live.get(meetingId) ?? []).flatMap((a) => presentNow(c, a)))].slice(0, MAX_PHRASE_PEOPLE - PHRASE_PEOPLE);
         const rest = this.people(null).filter((p) => !there.includes(p.id)).slice(0, PHRASE_PEOPLE).sort((a, b) => a.name.localeCompare(b.name));
@@ -913,7 +920,7 @@ export class MeetingNamesService {
 
     /** The names of these people as they are now; null when one was removed, or while the setting is off. */
     namesOf(ids: readonly PersonId[]): string[] | null {
-        if (!this.on()) return null;
+        if (!this.helpsSpelling()) return null;
         const c = this.store.get();
         const names = ids.map((id) => c.people.get(c.finalId(id) ?? '')?.name);
         return names.every((n) => n !== undefined) ? names : null;

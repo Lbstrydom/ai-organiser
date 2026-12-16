@@ -442,7 +442,8 @@ export interface Translations {
             testSpeech: string; testSpeechOk: string; testSpeechFailed: string;
             maxSpeakers: string; maxSpeakersDesc: string;
             speechModel: string; speechModelDesc: string; speechModelDefault: string; speechModelMai: string;
-            glossary: string; glossaryDesc: string;
+            glossary: string; glossaryDesc: string; glossaryHintsDesc: string;
+            phraseHints: string; phraseHintsDesc: string; phraseHintsCount: string; phraseHintsLeft: string;
             strictMode: string; strictModeDesc: string;
             legacyGlobalStandardNotice: string;
             strictUnavailableNotice: string;
@@ -4855,6 +4856,7 @@ export interface Translations {
         hide: string;
         moreLines: string;
         sent: string;
+        origin: { plaud: string; azure: string; withTerms: string; someParts: string; left: string };
         willCorrect: string;
         notYet: string;
         willNothing: string;

@@ -353,13 +353,13 @@ describe('a recording with no speech', () => {
         const saved: JournalEntry[] = [];
         const p: TranscribePorts = {
             notePathAllowed: () => true, readAudio: async () => ok(new Uint8Array([1])), sha256: async () => 'x', hasDiarizer: async () => true, canChunk: () => true,
-            transcribe: async () => ok([{ at: 0, text: '  ' }]), egressAllowed: async () => ok(undefined), uuid: () => 'u',
+            transcribe: async () => ok({ lines: [{ at: 0, text: '  ' }] }), egressAllowed: async () => ok(undefined), uuid: () => 'u',
             transcriptPath: async () => ok('t.md'), createTranscript: async () => ok(undefined), readTranscript: async () => ok(null),
             saveEntry: async (e) => { saved.push(e); return ok(undefined); }, now: () => new Date(0),
         };
         const r = await transcribeRecording(entry({ stage: 'queued', transcriptPath: undefined }), p, new AbortController().signal);
         expect(r).toEqual({ ok: false, error: 'plaud-process-no-speech' });
-        const none = await transcribeRecording(entry({ stage: 'queued', transcriptPath: undefined }), { ...p, transcribe: async () => ok([]) }, new AbortController().signal);
+        const none = await transcribeRecording(entry({ stage: 'queued', transcriptPath: undefined }), { ...p, transcribe: async () => ok({ lines: [] }) }, new AbortController().signal);
         expect(none).toEqual({ ok: false, error: 'plaud-process-no-speech' });
     });
 });

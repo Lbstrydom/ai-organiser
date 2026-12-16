@@ -35,7 +35,7 @@ function world(over: Partial<TranscribePorts> = {}): World {
         sha256: (b) => Promise.resolve(b.byteLength === 1 ? 'audio' : sha(b)),
         hasDiarizer: () => call('hasDiarizer', true),
         canChunk: () => true,
-        transcribe: () => call('transcribe', ok([{ at: 0, speaker: 'Speaker 1', text: 'heard' }])),
+        transcribe: () => call('transcribe', ok({ lines: [{ at: 0, speaker: 'Speaker 1', text: 'heard' }] })),
         egressAllowed: () => call('egress', ok(undefined)),
         uuid: () => 'op1',
         transcriptPath: () => call('path', ok('T/m (transcript).md')),

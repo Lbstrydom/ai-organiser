@@ -29,7 +29,7 @@ import {
     type FastTranscriptionResponse,
 } from '../audioTranscriptionService';
 import { resolveAzureSpeechCredential } from '../azure/azureSpeechCredential';
-import { getMaiAvailability, isMaiUnavailable, maiLocale, resolveSpeechModelRequest } from '../azure/speechModel';
+import { getMaiAvailability, isMaiUnavailable, isPhraseListRefused, maiLocale, resolveSpeechModelRequest } from '../azure/speechModel';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { getSpeechFastTranscriptionEndpoint } from '../azure/endpointResolver';
 import type {
@@ -92,11 +92,13 @@ export class AzureSpeechDiarizationAdapter implements DiarizationProvider {
             signal: options.signal,
             timeoutMs: options.timeoutMs,
         };
-        const defaultCall = (): ReturnType<typeof fastTranscribeRequest> => fastTranscribeRequest({
+        const defaultCall = (phrases?: string[]): ReturnType<typeof fastTranscribeRequest> => fastTranscribeRequest({
             ...base,
             locales: locale ? [locale] : undefined,
             diarization: { enabled: true, maxSpeakers: clampMaxSpeakers(settings.azureSpeechMaxSpeakers) },
+            ...(phrases ? { phrases } : {}),
         });
+        let hints = 0;
         let model: 'default' | 'mai-transcribe' = 'default';
         let r: Result<FastTranscriptionResponse>;
         if (wanted.enhanced && !availability.isUnavailable()) {
@@ -108,19 +110,26 @@ export class AzureSpeechDiarizationAdapter implements DiarizationProvider {
                 enhanced: wanted.enhanced,
                 ...(wanted.phrases ? { phrases: wanted.phrases } : {}),
             });
-            if (r.ok) model = 'mai-transcribe';
-            else if (isMaiUnavailable(r.error) && !options.signal?.aborted) {
+            if (r.ok) { model = 'mai-transcribe'; hints = wanted.phrases?.length ?? 0; } else if (isMaiUnavailable(r.error) && !options.signal?.aborted) {
                 // One retry on the default model, once per generation: never a loop.
                 if (availability.markUnavailable(generation)) new Notice(formatGuidance(describeError(this.plugin.t, 'azure-speech-mai-unavailable')));
                 r = await defaultCall();
             }
         } else {
-            r = await defaultCall();
+            const phrases = wanted.enhanced || options.withoutPhrases ? undefined : wanted.phrases;
+            r = await defaultCall(phrases);
+            hints = phrases?.length ?? 0;
+            if (phrases && !r.ok && isPhraseListRefused(r.error) && !options.signal?.aborted) {
+                const noted = await options.onPhrasesRefused?.();
+                if (noted && !noted.ok) return err(noted.error);
+                hints = 0;
+                r = await defaultCall();
+            }
         }
         if (!r.ok) return err(r.error);
         const parsed = parseFastTranscription(model === 'mai-transcribe' ? foldMinorSpeakers(withOneBasedSpeakers(r.value)) : r.value);
         if (!parsed.ok) return parsed;
-        return ok({ ...parsed.value, model });
+        return ok({ ...parsed.value, model, ...(wanted.phrases ? { hints } : {}), ...(wanted.left !== undefined && hints > 0 ? { hintsLeft: wanted.left } : {}) });
     }
 }
 

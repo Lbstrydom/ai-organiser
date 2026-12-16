@@ -777,7 +777,7 @@ export interface FastTranscribeArgs {
     diarization?: { enabled: boolean; maxSpeakers: number };
     /** MAI-Transcribe request (opt-in). Absent = the default model, and the definition is byte-identical to before. */
     enhanced?: { model: string; transcribeStyle: 'clean' | 'verbatim'; timestamps: 'segment' | 'word' | 'none' };
-    /** Keyword biasing; sent only together with `enhanced`. */
+    /** Names and terms to listen for */
     phrases?: string[];
     signal?: AbortSignal;
     timeoutMs?: number;
@@ -807,7 +807,7 @@ const SPEECH_MAX_RETRIES = 3;
 const SPEECH_DEFAULT_TIMEOUT_MS = 300_000; // synchronous endpoint; large files take minutes
 
 /**
- * The `definition` JSON of one request. Without `enhanced` it is exactly what it has always been (a test pins the bytes); with `enhanced`
+ * The `definition` JSON of one request. Without `enhanced` and `phrases` it is exactly what it has always been (a test pins the bytes); with `enhanced`
  * it selects MAI-Transcribe, with the phrase list and no max-speakers hint. Pure.
  */
 export function buildFastDefinition(args: Pick<FastTranscribeArgs, 'locales' | 'diarization' | 'enhanced' | 'phrases'>): Record<string, unknown> {
@@ -826,6 +826,7 @@ export function buildFastDefinition(args: Pick<FastTranscribeArgs, 'locales' | '
     if (args.diarization?.enabled) {
         definition.diarization = { enabled: true, maxSpeakers: args.diarization.maxSpeakers };
     }
+    if (args.phrases && args.phrases.length > 0) definition.phraseList = { phrases: args.phrases };
     return definition;
 }
 

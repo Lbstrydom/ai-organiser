@@ -54,9 +54,10 @@ import { claimInboxRecording, settleInboxClaims, type InboxFile } from './inboxR
 import { MeetingInboxScanner, entriesByAudioPath, importedTranscript, isInboxMaterial, takenAsIs, type InboxRefusal, type InboxScanPorts, type LinkingNote } from './meetingInboxScan';
 import { checkMeetingInbox } from './meetingInboxGate';
 import { ProcessingJournalStore } from './processingJournalStore';
-import { LARGE_AUDIO_BYTES, PLAIN_DIRECT_MAX_BYTES, transcribeRecording, type LongRecordingPorts, type Route, type TranscribePorts } from './transcribeRecording';
+import { LARGE_AUDIO_BYTES, PLAIN_DIRECT_MAX_BYTES, transcribeRecording, type Heard, type LongRecordingPorts, type Route, type TranscribePorts } from './transcribeRecording';
 import { sameRecipient } from './meetingConsent';
-import { resolveSpeechModelRequest } from '../azure/speechModel';
+import { PHRASE_RULES, resolveSpeechModelRequest, sendsHints } from '../azure/speechModel';
+import type { DiarizationResult } from '../diarization/types';
 import { checkSplitCapability, cutPart, disposeSplit, prepareSplit, probeAudioDurationSec } from '../audioSplitService';
 import type { PartResult } from './longRecording';
 import type { StitchSegment } from './speakerStitch';
@@ -124,6 +125,11 @@ export function phraseNames(settings: Pick<AIOrganiserSettings, 'meetingNameSpea
     const hints = parseCorrections(settings.meetingTranscriptCorrections ?? []).hints;
     return hints.length === 0 ? people : [...people, ...hints];
 }
+/** The lines of a speaker transcription. How they were made is known for Azure Speech only. */
+const heardOf = (r: DiarizationResult): Heard => ({
+    lines: r.labelled.segments.map((s) => ({ at: s.startMs / 1000, ...(s.speaker ? { speaker: s.speaker } : {}), text: s.text })),
+    ...(r.provider === 'azure-speech' ? { made: { model: r.model ?? 'default', hints: r.hints ?? 0, ...(r.hintsLeft ? { left: r.hintsLeft } : {}) } } : {}),
+});
 /** Between Confirm and the write it turned out that the note needs something else than was shown. */
 export const PLAN_CHANGED = 'meeting-note-plan-changed';
 /** How long a text that could not be written waits for the next try */
@@ -828,6 +834,7 @@ export class ProcessingRuntime {
             ...(Platform.isMobile ? {} : { long: this.longPorts() }),
             ...(plugin.settings.meetingUsePlaudTranscript ? { plaudTranscript: this.plaudLines } : {}),
             transcribe: (route, bytes, entry, signal) => this.transcribeProvider(route, bytes, entry, signal),
+            sayHowMade: () => plugin.settings.azureSpeechPhraseHints || addCallTranscriptOn(plugin.settings),
             uuid: () => crypto.randomUUID(),
             transcriptPath: async (entry) => {
                 const folder = normalisePath(this.deps.sidecarFolder());
@@ -873,6 +880,8 @@ export class ProcessingRuntime {
             const model = s.azureSpeechModel === 'mai-transcribe' ? 'mai-transcribe' : 'default';
             if (model !== snapshot.model) return err('plaud-process-split-settings-changed');
             if ((typeof s.azureSpeechMaxSpeakers === 'number' ? s.azureSpeechMaxSpeakers : null) !== snapshot.maxSpeakers) return err('plaud-process-split-settings-changed');
+            // Planned before names and terms went to the default model: its parts go on without them.
+            if (sendsHints(s) && snapshot.phraseRules === undefined) return ok(undefined);
             // Someone removed or renamed since is not sent any more as before, not even in the parts that are left.
             const names = await this.splitPhrases(snapshot);
             return names !== null && (await phrasesSha(plugin, names)) === snapshot.phrasesSha256 ? ok(undefined) : err('plaud-process-split-settings-changed');
@@ -890,6 +899,7 @@ export class ProcessingRuntime {
                     model: s.azureSpeechModel === 'mai-transcribe' ? 'mai-transcribe' : 'default',
                     locale: null, maxSpeakers: typeof s.azureSpeechMaxSpeakers === 'number' ? s.azureSpeechMaxSpeakers : null, timestamps: 'word', phrasesSha256: await phrasesSha(plugin, names),
                     ...(people === null ? {} : { phrasePeople: people }),
+                    ...(sendsHints(s) ? { phraseRules: PHRASE_RULES } : {}),
                 };
             },
             snapshotAllowed,
@@ -906,14 +916,16 @@ export class ProcessingRuntime {
             },
             dispose: (src) => disposeSplit(src),
             cut: (src, i, startSec, lenSec, signal) => cutPart(src, i, startSec, lenSec, signal),
-            transcribePart: async (bytes, i, signal, entry) => {
+            transcribePart: async (bytes, i, signal, entry, refused) => {
                 try {
                     const sel = await resolveDiarizationFor(plugin);
                     if (sel.kind !== 'available') return err('plaud-process-transcribe-failed');
-                    const names = entry.split ? await this.splitPhrases(entry.split.snapshot) : phraseNames(plugin.settings);
+                    const bare = sendsHints(plugin.settings) && (entry.split?.hintsRefused === true || entry.split?.snapshot.phraseRules === undefined);
+                    const names = bare ? [] : entry.split ? await this.splitPhrases(entry.split.snapshot) : phraseNames(plugin.settings);
                     if (names === null) return err('plaud-process-split-settings-changed');
                     const provider = createDiarizationProviderFor(plugin, sel.providerName);
-                    const res = await provider.transcribeWithDiarization(plugin.app, bytesOf(bytes), { signal, filename: `part-${i}.mp3`, mimeType: 'audio/mpeg', timestamps: 'word', timeoutMs: 20 * 60 * 1000, phraseNames: names });
+                    const res = await provider.transcribeWithDiarization(plugin.app, bytesOf(bytes), { signal, filename: `part-${i}.mp3`, mimeType: 'audio/mpeg', timestamps: 'word', timeoutMs: 20 * 60 * 1000, phraseNames: names,
+                        withoutPhrases: bare, onPhrasesRefused: refused });
                     if (!res.ok) {
                         logger.warn('MeetingPipeline', `Part ${i} failed: ${String(res.error)}`);
                         return err('plaud-process-transcribe-failed');
@@ -921,7 +933,8 @@ export class ProcessingRuntime {
                     const segments: StitchSegment[] = res.value.labelled.segments.map((s) => ({
                         startMs: s.startMs, endMs: s.endMs, text: s.text, ...(s.speaker ? { speaker: s.speaker } : {}), ...(s.words ? { words: s.words } : {}),
                     }));
-                    return ok({ segments, model: res.value.model ?? 'default' });
+                    const { hints, hintsLeft } = res.value;
+                    return ok({ segments, model: res.value.model ?? 'default', ...(hints === undefined ? {} : { hints }), ...(hintsLeft === undefined ? {} : { hintsLeft }) });
                 } catch (e) {
                     logger.warn('MeetingPipeline', 'A part failed', e);
                     return err('plaud-process-transcribe-failed');
@@ -972,7 +985,7 @@ export class ProcessingRuntime {
     private async phraseNamesFor(entry: JournalEntry): Promise<{ names: readonly string[]; people: string[] | null }> {
         const rest = phraseNames(this.plugin.settings);
         const service = this.deps.names?.();
-        if (!service?.on()) return { names: rest, people: null };
+        if (!service?.helpsSpelling()) return { names: rest, people: null };
         await service.refresh();
         const people = service.phrasePeople(entry.meetingId) ?? [];
         return { names: phraseNamesWith(service.namesOf(people) ?? [], rest), people };
@@ -983,13 +996,13 @@ export class ProcessingRuntime {
         const rest = phraseNames(this.plugin.settings);
         if (!snapshot.phrasePeople) return rest;
         const service = this.deps.names?.();
-        if (!service?.on()) return null;
+        if (!service?.helpsSpelling()) return null;
         await service.refresh();
         const names = service.namesOf(snapshot.phrasePeople);
         return names && phraseNamesWith(names, rest);
     }
 
-    private async transcribeProvider(route: Route, bytes: Uint8Array, entry: JournalEntry, signal: AbortSignal): Promise<Result<TranscriptLine[]>> {
+    private async transcribeProvider(route: Route, bytes: Uint8Array, entry: JournalEntry, signal: AbortSignal): Promise<Result<Heard>> {
         const plugin = this.plugin;
         const name = entry.audioPath.slice(entry.audioPath.lastIndexOf('/') + 1);
         if (signal.aborted) return err('plaud-process-transcribe-failed');
@@ -1000,7 +1013,7 @@ export class ProcessingRuntime {
                 const provider = createDiarizationProviderFor(plugin, sel.providerName);
                 const { names: spelling } = await this.phraseNamesFor(entry);
                 const res = await provider.transcribeWithDiarization(plugin.app, bytesOf(bytes), { signal, filename: name, phraseNames: spelling });
-                if (res.ok) return ok(res.value.labelled.segments.map((s) => ({ at: s.startMs / 1000, ...(s.speaker ? { speaker: s.speaker } : {}), text: s.text })));
+                if (res.ok) return ok(heardOf(res.value));
                 // The stored guidance is generic; the real reason goes to the log so a failure can be diagnosed.
                 logger.warn('MeetingPipeline', `Speaker transcription failed: ${String(res.error)}`);
                 if (NO_SPEECH.test(String(res.error))) return err('plaud-process-no-speech');
@@ -1015,7 +1028,7 @@ export class ProcessingRuntime {
                 if (wav.ok) {
                     const wavName = `${name.replace(/\.[^.]+$/, '')}.wav`;
                     const again = await provider.transcribeWithDiarization(plugin.app, bytesOf(wav.value), { signal, filename: wavName, mimeType: 'audio/wav', phraseNames: spelling });
-                    if (again.ok) return ok(again.value.labelled.segments.map((s) => ({ at: s.startMs / 1000, ...(s.speaker ? { speaker: s.speaker } : {}), text: s.text })));
+                    if (again.ok) return ok(heardOf(again.value));
                     logger.warn('MeetingPipeline', `Speaker transcription of the WAV copy failed: ${String(again.error)}`);
                     if (NO_SPEECH.test(String(again.error))) return err('plaud-process-no-speech');
                     if (signal.aborted) return err('plaud-process-transcribe-failed');
@@ -1035,7 +1048,7 @@ export class ProcessingRuntime {
     }
 
     /** The plain lane: one provider call over the bytes, or the vault file with FFmpeg chunking for a large file. */
-    private async transcribePlain(route: Route, bytes: Uint8Array, entry: JournalEntry, name: string): Promise<Result<TranscriptLine[]>> {
+    private async transcribePlain(route: Route, bytes: Uint8Array, entry: JournalEntry, name: string): Promise<Result<Heard>> {
         const plugin = this.plugin;
         const cfg = await getAudioTranscriptionApiKey(plugin);
         if (!cfg) return err('plaud-process-transcribe-failed');
@@ -1053,10 +1066,10 @@ export class ProcessingRuntime {
             return err(result.errorCode ?? 'plaud-process-transcribe-failed');
         }
         const segs = (result.segments ?? []).map((s) => ({ at: s.start, text: s.text.trim() })).filter((l) => l.text !== '');
-        if (segs.length > 0) return ok(segs);
+        if (segs.length > 0) return ok({ lines: segs });
         // A successful answer with no words: the recording has no speech, which no change of provider or key would fix.
         const whole = (result.transcript ?? '').trim();
-        return whole !== '' ? ok([{ at: 0, text: whole }]) : err('plaud-process-no-speech');
+        return whole !== '' ? ok({ lines: [{ at: 0, text: whole }] }) : err('plaud-process-no-speech');
     }
 
     private sidecarPath(entry: JournalEntry): string {

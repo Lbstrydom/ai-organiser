@@ -12,11 +12,14 @@ import { SPLIT_MAX_PARALLEL, planSplit, type RouteLimit, type SplitPlan } from '
 import type { SplitSource } from '../audioSplitService';
 import type { JournalEntry, SplitRecord } from './processingJournal';
 import { renderStitchCounts, renderStitchSummary, stitchParts, type StitchPart, type StitchReport, type StitchSegment } from './speakerStitch';
-import type { TranscriptLine, TranscriptMeta } from './transcriptFile';
+import type { TranscriptLine, TranscriptMade, TranscriptMeta } from './transcriptFile';
 
 export interface PartResult {
     segments: StitchSegment[];
     model: 'default' | 'mai-transcribe';
+    /** Names and terms this part was heard with, and those that did not fit */
+    hints?: number;
+    hintsLeft?: number;
 }
 
 export interface LongPorts {
@@ -26,7 +29,8 @@ export interface LongPorts {
     cut(src: SplitSource, index: number, startSec: number, lenSec: number, signal: AbortSignal): Promise<Result<Uint8Array>>;
     /** The consent and the snapshot, checked before each part is sent. */
     beforePart(entry: JournalEntry): Promise<Result<void>>;
-    transcribePart(bytes: Uint8Array, index: number, signal: AbortSignal, entry: JournalEntry): Promise<Result<PartResult>>;
+    /** `refused`: call and await it before a second request without names and terms, so that no later part asks with them again. */
+    transcribePart(bytes: Uint8Array, index: number, signal: AbortSignal, entry: JournalEntry, refused: () => Promise<Result<void>>): Promise<Result<PartResult>>;
     /** A stored part, or null when it is absent, unreadable or does not hash to `sha256`. A read FAULT is an error, not null. */
     loadPart(entry: JournalEntry, index: number, sha256: string): Promise<Result<PartResult | null>>;
     savePart(entry: JournalEntry, index: number, part: PartResult): Promise<Result<string>>;
@@ -38,6 +42,15 @@ export interface LongOutcome {
     lines: TranscriptLine[];
     report: StitchReport;
     meta: TranscriptMeta;
+    made: TranscriptMade;
+}
+
+/** One answer for the whole recording: the smallest number, and how many parts had names and terms when that differs. */
+export function madeOfParts(parts: readonly PartResult[]): TranscriptMade {
+    const hints = parts.map((p) => p.hints ?? 0);
+    const heard = hints.filter((n) => n > 0).length;
+    const left = Math.max(0, ...parts.map((p) => p.hintsLeft ?? 0));
+    return { model: parts.every((p) => p.model === parts[0].model) ? parts[0].model : 'mixed', hints: Math.min(...hints), ...(heard > 0 && heard < parts.length ? { parts: `${heard}/${parts.length}` } : {}), ...(left > 0 ? { left } : {}) };
 }
 
 /** The plan a recording of this length gets under this limit. */
@@ -56,11 +69,11 @@ export async function transcribeInParts(entryIn: JournalEntry, ports: LongPorts,
     // Journal writes go one at a time, each on the latest entry.
     let entry = entryIn;
     let chain: Promise<unknown> = Promise.resolve();
-    const record = (index: number, sha: string, model: 'default' | 'mai-transcribe'): Promise<Result<void>> => {
+    const change = (edit: (split: SplitRecord) => SplitRecord): Promise<Result<void>> => {
         const run = chain.then(async (): Promise<Result<void>> => {
             const cur = entry.split;
             if (!cur) return err('plaud-process-split-failed');
-            const next: JournalEntry = { ...entry, split: { ...cur, done: { ...cur.done, [String(index)]: { sha256: sha, model } } } };
+            const next: JournalEntry = { ...entry, split: edit(cur) };
             const saved = await ports.saveEntry(next);
             if (!saved.ok) return err(saved.error);
             entry = next;
@@ -69,6 +82,8 @@ export async function transcribeInParts(entryIn: JournalEntry, ports: LongPorts,
         chain = run.catch(() => undefined);
         return run;
     };
+    const record = (index: number, sha: string, model: 'default' | 'mai-transcribe'): Promise<Result<void>> => change((cur) => ({ ...cur, done: { ...cur.done, [String(index)]: { sha256: sha, model } } }));
+    const refused = (): Promise<Result<void>> => change((cur) => ({ ...cur, hintsRefused: true }));
 
     const results = new Map<number, PartResult>();
     const missing: number[] = [];
@@ -103,7 +118,7 @@ export async function transcribeInParts(entryIn: JournalEntry, ports: LongPorts,
                 // Consent is checked after the cut, immediately before the bytes are sent: a revocation during the cut still stops it.
                 const ok1 = await ports.beforePart(entry);
                 if (!ok1.ok) { failure ??= ok1.error; stop.abort(); return; }
-                const heard = await ports.transcribePart(bytes.value, i, stop.signal, entry);
+                const heard = await ports.transcribePart(bytes.value, i, stop.signal, entry, refused);
                 if (!heard.ok) { failure ??= heard.error; stop.abort(); return; }
                 if (stop.signal.aborted) return;
                 const sha = await ports.savePart(entry, i, heard.value);
@@ -132,7 +147,7 @@ export async function transcribeInParts(entryIn: JournalEntry, ports: LongPorts,
     const stitched = stitchParts(parts, plan.overlapSec);
     if (stitched.lines.length === 0) return err('plaud-process-transcribe-failed');
     return ok({
-        entry, lines: stitched.lines, report: stitched.report,
+        entry, lines: stitched.lines, report: stitched.report, made: madeOfParts(Array.from({ length: plan.partCount }, (_, i) => results.get(i)!)),
         meta: { parts: plan.partCount, stitch: renderStitchSummary(stitched.report), counts: renderStitchCounts(stitched.report) },
     });
 }
