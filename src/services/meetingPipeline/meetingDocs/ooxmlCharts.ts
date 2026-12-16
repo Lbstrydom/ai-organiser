@@ -75,25 +75,24 @@ function ownFormat(node: Element | undefined): string | null {
     return format && !isTrue(format.getAttribute('sourceLinked')) ? format.getAttribute('formatCode') : null;
 }
 
-/** The format of a label that shows the value; one that shows a share of the whole formats that share. */
-function labelFormat(node: Element | undefined): string | null {
+/**
+ * The format of the label of one point (or of any point, without `idx`), when that label shows the value and carries its own.
+ * Each setting is inherited on its own: chart type, then series, then the single points of either.
+ */
+function labelFormat(group: Element | undefined, ser: Element, idx?: number): string | null {
+    const all = [group && child(group, 'c:dLbls'), child(ser, 'c:dLbls')].filter((x): x is Element => x !== undefined);
+    const single = idx === undefined ? [] : all.flatMap((labels) => children(labels)
+        .filter((c) => nameOf(c) === 'c:dLbl' && Number(child(c, 'c:idx')?.getAttribute('val') ?? '-1') === idx));
+    const layers = [...all, ...single];
+    const last = (name: string): Element | undefined => layers.map((l) => child(l, name)).filter((x) => x !== undefined).pop();
     const on = (name: string): boolean => {
-        const flag = node && child(node, name);
+        const flag = last(name);
         return flag !== undefined && isTrue(flag.getAttribute('val') ?? '1');
     };
-    return on('c:showVal') && !on('c:showPercent') ? ownFormat(node) : null;
-}
-
-/** Single points whose label carries its own format. */
-function pointFormats(ser: Element): Map<number, string> {
-    const labels = child(ser, 'c:dLbls');
-    const own = new Map<number, string>();
-    for (const label of labels ? children(labels).filter((c) => nameOf(c) === 'c:dLbl') : []) {
-        const idx = Number(child(label, 'c:idx')?.getAttribute('val') ?? '-1');
-        const format = labelFormat(label);
-        if (format !== null) own.set(idx, format);
-    }
-    return own;
+    const format = last('c:numFmt');
+    // A label that shows a share of the whole formats that share, not the value.
+    if (!on('c:showVal') || on('c:showPercent') || !format || isTrue(format.getAttribute('sourceLinked'))) return null;
+    return format.getAttribute('formatCode');
 }
 
 /**
@@ -101,7 +100,7 @@ function pointFormats(ser: Element): Map<number, string> {
  * that says nothing, the value axis. A chart stacked to 100 percent has a percent axis over plain amounts, so its axis is not used.
  */
 function valueFormat(root: Element, group: Element | undefined, ser: Element, stored: string): string {
-    const labels = labelFormat(child(ser, 'c:dLbls')) ?? labelFormat(group && child(group, 'c:dLbls'));
+    const labels = labelFormat(group, ser);
     if (labels !== null) return labels;
     if (stored !== '' && stored !== 'General') return stored;
     if (!group || child(group, 'c:grouping')?.getAttribute('val') === 'percentStacked') return stored;
@@ -147,12 +146,11 @@ export function chartText(root: Element): string | null {
         if (val.values.size === 0) continue;
         const group = groups.find((g) => children(g).includes(ser));
         const format = valueFormat(root, group, ser, val.format);
-        const single = pointFormats(ser);
         const order = [...val.values.keys()].sort((a, b) => a - b);
         const items = order.slice(0, MAX_POINTS).map((idx) => {
             const raw = cat.values.get(idx);
             const label = raw === undefined ? null : !cat.numeric ? raw : isDateFormat(cat.format) ? dateLabel(raw, date1904) : shown(raw, cat.format);
-            const value = shown(val.values.get(idx) ?? '', single.get(idx) ?? format);
+            const value = shown(val.values.get(idx) ?? '', labelFormat(group, ser, idx) ?? format);
             return label === null ? value : `${label} ${value}`;
         });
         const more = order.length > MAX_POINTS ? ` (first ${MAX_POINTS} of ${order.length} points)` : '';
