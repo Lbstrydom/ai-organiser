@@ -349,17 +349,16 @@ export function widenHeaders(text: string): string | null {
     for (const h of found) counts.set(h.name, (counts.get(h.name) ?? 0) + 1);
     const again = (h: { name: string }): boolean => counts.get(h.name)! > 1;
     const turns = found.filter((h) => again(h) || (lines[h.index - 1] ?? '') === '');
-    // The time of the next turn whose name has others, for each candidate
+    // A name with others is sure. One that stands once is a turn when its time lies between the sure ones around it.
     const next: number[] = [];
     for (let i = turns.length - 1, at = Infinity; i >= 0; i--) { next[i] = at; if (again(turns[i])) at = turns[i].at; }
-    let before = 0;
+    let sure = 0;
     const starts = turns.filter((h, i) => {
-        const fits = again(h) || (h.at >= before && h.at <= next[i]);
-        if (fits) before = h.at;
-        return fits;
+        if (again(h)) { sure = h.at; return true; }
+        return h.at >= Math.min(sure, next[i]) && h.at <= Math.max(sure, next[i]);
     });
-    // With no name twice there is nothing to check a time against: one out of order leaves the form unclear.
-    if (starts.length < 2 || (starts.length < turns.length && !turns.some(again))) return null;
+    // Two that stand once and are out of order: one of them is speech, and nothing says which. Not guessed.
+    if (starts.length < 2 || starts.some((h, i) => i > 0 && !again(h) && !again(starts[i - 1]) && h.at < starts[i - 1].at)) return null;
     for (const h of starts) lines[h.index] = `${h.name}\t${h.clock}`;
     return lines.join('\n');
 }

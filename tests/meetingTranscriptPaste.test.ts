@@ -35,6 +35,10 @@ describe('a transcript copied from the Teams page', () => {
         expect(speakers(around(line('Stockholm', '10:30', 'and then we eat.')))).toEqual(['Berg, Anna', 'Ek, Carl', 'Berg, Anna', 'Ek, Carl']);
         // Someone who speaks once is still a speaker.
         expect(speakers(around(line('Lind, Eva', '0:06', 'Me too.')))).toEqual(['Berg, Anna', 'Lind, Eva', 'Ek, Carl', 'Berg, Anna', 'Ek, Carl']);
+        // Both times fit, and they are out of order: not guessed, so a real speaker is never lost to a place.
+        expect(speakers(line('Berg, Anna', '0:03', 'We leave from') + line('Stockholm', '0:10', 'and then we eat.') + line('Ek, Carl', '0:09', 'Fine.') + line('Berg, Anna', '0:12', 'Good.'))).toBe('meeting-transcript-unreadable');
+        // A time that cannot fit does not take the place of someone who speaks once.
+        expect(speakers(line('Berg, Anna', '0:03', 'We leave from') + line('Stockholm', '10:30', 'and then we eat.') + line('Ek, Carl', '0:09', 'Fine.') + line('Berg, Anna', '0:12', 'Good.'))).toEqual(['Berg, Anna', 'Ek, Carl', 'Berg, Anna']);
         // Nobody twice: in order it is read, out of order it is not guessed.
         expect(speakers(line('Berg, Anna', '0:03', 'One.') + line('Ek, Carl', '0:09', 'Two.'))).toEqual(['Berg, Anna', 'Ek, Carl']);
         expect(parseMeetingTranscript(line('Berg, Anna', '0:03', 'We leave from') + line('Stockholm', '10:30', 'then we eat.') + line('Ek, Carl', '0:09', 'Fine.'), 'text', PASTE).ok).toBe(false);

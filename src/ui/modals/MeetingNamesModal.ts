@@ -676,7 +676,7 @@ export class MeetingNamesModal extends Modal {
         const lineOf = new Map(lines.map((l) => [l.blockId, l]));
         const moving = new Set(moves.map((m) => lineOf.get(m.id)?.line));
         const under = new Map<number, string[]>();
-        for (const m of moves) { const u = lineOf.get(m.id)?.under; if (u !== undefined) under.set(u, [...(under.get(u) ?? []), m.id]); }
+        for (const m of moves) { const u = lineOf.get(m.id)?.under; if (u !== undefined) (under.get(u) ?? under.set(u, []).get(u)!).push(m.id); }
         for (const m of moves) {
             const line = lineOf.get(m.id);
             if (!line || (line.under !== undefined && moving.has(line.under))) continue;
