@@ -55,6 +55,8 @@ export class MeetingNamesModal extends Modal {
     /** Whose actions stand under a heading, and whose an action of two speakers is, as far as the person said so */
     private headings = new Map<string, string>();
     private actionOf = new Map<string, string>();
+    /** Actions the person leaves with who has them now */
+    private staying = new Set<string>();
 
     /** What the transcript of the call itself says, and what was ticked of it */
     private added: AddedState | null = null;
@@ -283,6 +285,7 @@ export class MeetingNamesModal extends Modal {
         this.folder = v.folder;
         this.headings = new Map();
         this.actionOf = new Map();
+        this.staying = new Set();
         this.people.clearFilter();
         for (const p of v.current?.present ?? []) this.ticked.set(`id:${p.id}`, chosen(p));
         for (const l of v.current?.labels ?? []) {
@@ -365,7 +368,7 @@ export class MeetingNamesModal extends Modal {
             return;
         }
         this.done++;
-        const plan = this.names.planActions(v, names, this.choices());
+        const plan = this.planned(v, names, this.choices());
         if (r.next === 'rewrite-offered') this.rewrite(v.meetingId, plan, false, r.summaryToo === true);
         // The same names, but actions that still stand under another one: only those are moved.
         else if (r.next === 'done' && plan && (plan.moves.length > 0 || (plan.learned.length > 0 && this.headings.size + this.actionOf.size > 0))) this.rewrite(v.meetingId, plan, true);
@@ -374,6 +377,12 @@ export class MeetingNamesModal extends Modal {
     }
 
     private chosenNames(): SpeakerNames { return [...this.slots].map(([label, c]) => ({ label, name: c.name })); }
+    /** What moves, without what the person left where it is. An action under another one goes where that one goes. */
+    private planned(v: NamesView, names: SpeakerNames, choices: ReturnType<MeetingNamesModal['choices']>): ActionPlan | null {
+        const plan = this.names.planActions(v, names, choices);
+        if (!plan || this.staying.size === 0) return plan;
+        return { ...plan, moves: plan.moves.filter((m) => !this.staying.has(m.id)) };
+    }
     private choices(): { headings: Map<string, string>; actions: Map<string, string> } { return { headings: this.headings, actions: this.actionOf }; }
 
     /** The summary of a finished note made again in the background, with the actions that were shown as moving. */
@@ -636,8 +645,8 @@ export class MeetingNamesModal extends Modal {
         const t = this.t;
         if (!v.actions) return;
         if ('left' in v.actions) { el.createEl('p', { cls: 'setting-item-description', text: `${t.actionsLeft} ${this.say(v.actions.left)}` }); return; }
-        const plan = this.names.planActions(v, this.chosenNames(), this.choices());
-        if (!plan || plan.moves.length + plan.kept + plan.headings.length + plan.unclear.length === 0) return;
+        const plan = this.planned(v, this.chosenNames(), this.choices());
+        if (!plan || plan.moves.length + this.staying.size + plan.kept + plan.headings.length + plan.unclear.length === 0) return;
         el.createEl('h4', { text: this.plugin.t.meetingPipeline.wordActions });
         const name = (label: string): string => { const c = this.slots.get(label); return c ? `${label}: ${c.name}` : label; };
         const ask = (text: string, control: string, labels: string[], now: string, set: (label: string) => void): void => {
@@ -653,7 +662,26 @@ export class MeetingNamesModal extends Modal {
         plan.headings.forEach((h, i) => ask(plural(t.belongsTo, h.count).replace('{name}', () => h.heading), `heading-${i}`, v.speakers.map((s) => s.label), h.label, (l) => { this.headings.set(sameNameKey(h.heading), l); }));
         plan.unclear.forEach((a) => ask(t.whoseAction.replace('{action}', () => a.text), `action-${a.id}`, a.labels, a.label, (l) => { this.actionOf.set(a.id, l); }));
         if (plan.moves.length > 0) el.createEl('p', { cls: 'setting-item-description', text: plural(t.actionsMove, plan.moves.length) });
+        if (this.canAdd()) this.drawMoves(el, v);
         if (plan.kept > 0) el.createEl('p', { cls: 'setting-item-description', text: plural(t.actionsKept, plan.kept) });
+    }
+
+    /** Each action that changes hands, so one that was the named person's own can stay with them */
+    private drawMoves(el: HTMLElement, v: NamesView): void {
+        const lines = v.actions && 'parsed' in v.actions ? v.actions.parsed.lines : [];
+        const moves = this.names.planActions(v, this.chosenNames(), this.choices())?.moves ?? [];
+        const lineOf = new Map(lines.map((l) => [l.blockId, l]));
+        for (const m of moves) {
+            const line = lineOf.get(m.id);
+            if (!line || (line.under !== undefined && moves.some((o) => lineOf.get(o.id)?.line === line.under))) continue;
+            const label = el.createDiv().createEl('label', { cls: 'ai-organiser-names-slot' });
+            const box = label.createEl('input', { type: 'checkbox', attr: { 'data-control': `move-${m.id}` } });
+            box.checked = !this.staying.has(m.id);
+            box.disabled = v.readOnly;
+            const together = [m.id, ...moves.filter((o) => lineOf.get(o.id)?.under === line.line).map((o) => o.id)];
+            this.parts.push(listen(box, 'change', () => { for (const id of together) if (box.checked) this.staying.delete(id); else this.staying.add(id); this.render(); }));
+            label.createSpan({ text: this.plugin.t.callTranscript.move.replace(/\{(\w+)\}/g, (all, k: string) => ({ to: m.to, from: m.from, action: line.text })[k] ?? all) });
+        }
     }
 
     private drawButtons(el: HTMLElement, v: NamesView): void {
@@ -688,7 +716,7 @@ export class MeetingNamesModal extends Modal {
         const waiting = this.only === null ? this.names.list().filter((r) => r.state === 'waiting').length : 0;
         if (waiting > 1) choice(t.skipAll, 'skip-all', plural(t.skipAllSays, waiting), () => { void this.skipAll(); });
         if (this.names.list().some((r) => r.meetingId === v.meetingId && r.state === 'rewrite')) {
-            choice(t.rewrite, 'rewrite', t.rewriteSays, () => { this.rewrite(v.meetingId, this.names.planActions(v, v.current?.labels ?? [], this.choices())); this.next0(); });
+            choice(t.rewrite, 'rewrite', t.rewriteSays, () => { this.rewrite(v.meetingId, this.planned(v, v.current?.labels ?? [], this.choices())); this.next0(); });
         }
         this.button(row, t.later, 'later', () => this.next0());
     }

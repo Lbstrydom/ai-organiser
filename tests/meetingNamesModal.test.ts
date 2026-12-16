@@ -576,6 +576,29 @@ describe('a finished note', () => {
         expect(note(c, 1)).not.toContain('### Anna Berg');
     });
 
+    it('with call transcripts on, names each action that moves, and leaves one where it is when told', async () => {
+        const { c, r } = await finish({ meetingAddTranscript: true });
+        const v = await r.names.open(idOf(1));
+        if (!v.ok) throw new Error(v.error);
+        await r.names.answer(idOf(1), 'named', { present: [], labels: [{ label: 'Speaker 1', person: { name: 'Bo Lund' } }, { label: 'Speaker 2', person: { name: 'Anna Berg' } }] }, v.value.basis);
+        await rest(r);
+        const w = await show(c, r, idOf(1));
+        w.contentEl.querySelector<HTMLInputElement>('[data-control="speaker-Speaker 2"]')!.dispatchEvent(new Event('change'));
+        type(w, 'Anna Holm');
+        key(filter(w), 'Enter');
+        expect(text(w)).toContain('To Anna Holm, from Anna Berg: Send the figures');
+        const box = (): HTMLInputElement => w.contentEl.querySelector<HTMLInputElement>('[data-control^="move-"]')!;
+        expect(box().checked).toBe(true);
+        box().checked = false;
+        box().dispatchEvent(new Event('change'));
+        expect(text(w)).not.toContain('to the right person');
+        expect(box().checked).toBe(false);
+        button(w, 'Confirm').click();
+        await settle(r);
+        await settle(r);
+        expect(heading(note(c, 1), 'Anna Berg')).toContain('Send the figures');
+    });
+
     it('asks whose an unknown heading is, with Leave as it is as the answer until the person chooses', async () => {
         const { c, r } = await finish({ meetingNamesFirst: false, meetingNameSpeakers: true });
         // The automatic path found no names here: the person puts one action under a heading of their own.

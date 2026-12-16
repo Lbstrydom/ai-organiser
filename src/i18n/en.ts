@@ -5306,6 +5306,7 @@ export const en: Translations = {
         others: "{platform} has another name for {count} speaker[s] than you have now:",
         otherName: "{label}: {now}, not {was}",
         replaceAll: "Use the names from {platform}",
+        move: "To {to}, from {from}: {action}",
         and: "and",
         paste: "Paste the transcript",
         pasteSays: "Copy the text of the transcript in Teams, Zoom or Meet and paste it here.",
