@@ -71,7 +71,8 @@ export class AddedTranscriptPanel {
         e.sources.forEach((source, i) => {
             const row = box.createDiv({ cls: 'ai-organiser-names-line' });
             row.createSpan({ text: `${t.platforms[source.platform]}: ${source.label}` });
-            this.button(row, parts, t.remove, `call-remove-${i}`, () => this.act.remove(source.key)).setAttribute('aria-label', `${t.remove} ${source.label}`);
+            // What is stored can be taken away only where it is written.
+            if (s.here || s.added?.opened === null) this.button(row, parts, t.remove, `call-remove-${i}`, () => this.act.remove(source.key)).setAttribute('aria-label', `${t.remove} ${source.label}`);
             if (source.ownNote !== undefined) {
                 const path = source.ownNote;
                 const two = box.createDiv({ cls: 'ai-organiser-names-line' });
