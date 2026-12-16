@@ -150,7 +150,7 @@ describe('a run over screenshots', () => {
 
     it('marks a text the model says is not whole, and one from a cut-off answer', () => {
         const cut = (content: string, truncated: boolean): string | undefined => {
-            const parsed = parsePictureAnswer(content, ['P1'], truncated, MAX_SCREENSHOT_CHARS);
+            const parsed = parsePictureAnswer(content, ['P1'], truncated, true);
             return parsed.ok ? parsed.value.texts.get('P1')?.text : undefined;
         };
         expect(cut(reply('a | b'), false)).toBe('a | b');

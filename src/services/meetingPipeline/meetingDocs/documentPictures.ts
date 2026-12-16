@@ -152,7 +152,8 @@ export interface PictureAnswer {
     cutOff: boolean;
 }
 
-export function parsePictureAnswer(content: string, asked: readonly string[], truncated: boolean, maxChars = MAX_PICTURE_CHARS): Result<PictureAnswer> {
+export function parsePictureAnswer(content: string, asked: readonly string[], truncated: boolean, screenshot = false): Result<PictureAnswer> {
+    const maxChars = screenshot ? MAX_SCREENSHOT_CHARS : MAX_PICTURE_CHARS;
     const json = answerJson(content) as { pictures?: unknown } | null;
     let list: unknown[] | null = json && Array.isArray(json.pictures) ? json.pictures : null;
     if (!list && truncated) list = completeEntries(content);
@@ -164,7 +165,6 @@ export function parsePictureAnswer(content: string, asked: readonly string[], tr
         const clean = cleanText(text);
         if (clean === '') continue;
         // A screenshot is whole only when the model says so and its answer was not cut off.
-        const screenshot = maxChars > MAX_PICTURE_CHARS;
         const shortened = clean.length > maxChars || (screenshot && (truncated || complete !== true));
         // A cut screenshot says so in its own text: a missing task must not look like there was none.
         const kept = shortened && screenshot ? clean.slice(0, maxChars - CUT_MARK.length) + CUT_MARK : clean.slice(0, maxChars);

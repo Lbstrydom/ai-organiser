@@ -14,6 +14,7 @@ import type {
 import { meetingDocuments } from '../../services/meetingPipeline/meetingDocs/meetingDocumentsPorts';
 import { formatClock } from '../../services/meetingPipeline/transcriptFile';
 import { listen } from '../utils/domUtils';
+import { logger } from '../../utils/logger';
 import { openVaultFilePicker, tryNativeFilePicker } from '../utils/filePickers';
 
 export const SLOW_FILE_MS = 60_000;
@@ -120,6 +121,12 @@ export class MeetingDocumentsModal extends Modal {
                 this.pasting.delete(one.name);
                 this.addPick({ pasted: { name: one.name, bytes } }, one.name);
             }
+        }).catch((error: unknown) => {
+            // One failure must not stop every later paste, or leave Send off.
+            logger.warn('MeetingDocs', `Paste failed: ${error instanceof Error ? error.message : 'unknown'}`);
+            for (const one of named) if (one) this.pasting.delete(one.name);
+            this.error = 'meeting-docs-picture-unreadable';
+            this.render();
         });
     }
 

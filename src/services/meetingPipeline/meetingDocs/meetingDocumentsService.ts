@@ -20,7 +20,7 @@ import {
 import { documentKindOf, readDocument, type ReaderPorts } from './documentReader';
 import { suggestDocuments, type DocumentSources, type SourceFile, type SuggestionCandidate } from './documentSources';
 import {
-    MAX_PICTURE_CHARS, MAX_SCREENSHOT_CHARS, parsePictureAnswer, pictureBudget, pictureRequest, preparePicture, type PictureImage, type PicturePreparePort, type PictureText, type PreparedPicture,
+    parsePictureAnswer, pictureBudget, pictureRequest, preparePicture, type PictureImage, type PicturePreparePort, type PictureText, type PreparedPicture,
 } from './documentPictures';
 import {
     combineLinks, LINK_ANSWER_TOKENS, linkPrompt, parseLinkAnswer, passagesOf, planRequests, renderPlace, type Link, type LinkPlan, type Passage,
@@ -307,7 +307,7 @@ export class MeetingDocumentsService {
                     if (this.live(handle) !== run || signal.aborted) return err('meeting-docs-cancelled');
                     if (!answer.success && !answer.truncated) return err('meeting-docs-pictures-failed');
                     const parsed = parsePictureAnswer(answer.content ?? '', prepared.map((p) => p.id), answer.truncated === true,
-                        file.doc.kind === 'image' ? MAX_SCREENSHOT_CHARS : MAX_PICTURE_CHARS);
+                        file.doc.kind === 'image');
                     if (!parsed.ok) return err('meeting-docs-pictures-failed');
                     for (const [i, picture] of batch.pictures.entries()) {
                         const text = parsed.value.texts.get(`P${i + 1}`);
