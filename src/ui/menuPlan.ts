@@ -132,7 +132,7 @@ export function planMenu(live: MenuPorts, defs: readonly ActionDef[] = ACTIONS):
         return menu && r ? [{ ...r, menu }] : [];
     });
     const groups = MENU_GROUPS.flatMap(({ id, icon }) => {
-        const mine = resolved.filter((r) => r.menu.group === id || r.menu.alsoIn === id);
+        const mine = resolved.filter((r) => r.menu.group === id);
         if (mine.length === 0) return [];
         const onItem = mine.filter((r) => r.onItem).map((r) => r.action).sort((a, b) => promotedRank(a) - promotedRank(b));
         return [{ id, icon, onItem, anywhere: mine.filter((r) => !r.onItem).map((r) => r.action) }];

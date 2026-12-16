@@ -308,8 +308,8 @@ Setup and tools    ← every ready setup / tool action (Set up …, Open Process
 ```
 AI Organiser ▸  up to 4 items for what was clicked (what is under the cursor first)
                 ─────
-                Meetings and audio ▸ · Tasks and inbox ▸ · Write and improve ▸ · Slides and diagrams ▸
-                Find and chat ▸ · Web and reading ▸ · Export and share ▸      ← an empty group is left out
+                Meetings and audio ▸ · Inbox, tasks and projects ▸ · Edit and improve ▸ · Slides and diagrams ▸
+                Find and chat ▸ · Web, Kindle and newsletters ▸ · Export and share ▸      ← an empty group is left out
                 ─────
                 Search all actions…      ← the picker, scoped to what was clicked
 ```
@@ -335,7 +335,8 @@ picker** command and its hotkey, and everything on mobile, open the picker.
   computed in `menuFactsOf` (`src/ui/menuPorts.ts`) with the same tests the commands use.
 - **An action that cannot run now is hidden**, not greyed out: feature off, wrong platform,
   missing index, or the command's own check says no (`commandReady`, which fails closed).
-- **Limits** are data: 8 per group (counted with every feature on), 4 at the top. The top order
+- **One home per action**, in the group of its subject: everything about a meeting is under Meetings and audio, whatever it does.
+- **Limits** are data: 10 per group (counted with every feature on), 4 at the top. The top order
   per fact is `TOP_ACTIONS`; nothing is ranked by use. Search only, by choice: set-up, the pending-integration commands,
   index and vault upkeep, offload, Bases, embed scans and the smaller NotebookLM commands.
 - **Labels name the outcome and where it goes** ("Review meeting actions for Google Tasks"), and

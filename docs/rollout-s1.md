@@ -15,7 +15,7 @@ Manual steps, in order. Nothing here is done for you: the plugin never edits you
 - *Settings > Projects > PARA folders*: add your Inbox, Projects, Areas, Reference and Archive folders (type to search, or pick from the list). Setting a folder moves nothing. Folders are kept even when a line below the rows complains; the lines say what to fix. Check: no lines under the list (an Inbox folder that is not yet an inbox folder says so; go back to step 2).
 
 ## 4. Adopt the projects you will work with
-- Open each project note and run **Adopt note as project** (AI Organiser's command picker, under Refine, or the command palette). Accept the small edit (it adds a hidden id and `status: active`). Nothing is moved or renamed. Check: **Open project** (picker, under Find) lists it.
+- Open each project note and run **Make this note a project** (AI Organiser's command picker, under Refine, or the command palette). Accept the small edit (it adds a hidden id and `status: active`). Nothing is moved or renamed. Check: **Open project** (picker, under Find) lists it.
 
 ## 5. Deploy the Google script (one paste)
 - Open *Settings > Google Tasks > Set up Google Tasks*. Everything from here to the end of the first half of step 6 happens in that one window, so leave it open.
@@ -47,7 +47,7 @@ Manual steps, in order. Nothing here is done for you: the plugin never edits you
 ## 9. Hand-backs
 - End a chat session with the Handoff section the instructions ask for, save the reply as a note, open it and run **Review AI hand-back**. Tick what you want: decisions and questions become one reviewed edit to the project note; next actions go through the usual sweep review. Check: the project note has the new lines, each ending with an `aio:handoff` marker (do not delete them: they stop a repeat).
 - Optional, so Claude writes the hand-back for you: install the **vault-handback** skill (`docs/skills/vault-handback/`). Upload it as a zip to claude.ai (*Customize > Skills*; code execution must be on), or copy the folder to `~/.claude/skills/` for Claude Code; `docs/skills/README.md` has the commands. For file delivery, create `0 Inbox/From Claude/` yourself; otherwise the skill prints text to paste into a new note. Then ask Claude to "hand back this session".
-- A hand-back note left in a sweep inbox is skipped by the sweep (it has its own review). **Process** (palette: "Open Process: what waits for you") lists captures to review, hand-backs with items left to review, and held tasks.
+- A hand-back note left in a sweep inbox is skipped by the sweep (it has its own review). **Process** (palette: "What's waiting for me") lists captures to review, hand-backs with items left to review, and held tasks.
 
 ## 10. Weekly
 - Run **Refresh task status** if you turned on the completion check. Look at **Process** for anything held.

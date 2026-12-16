@@ -18,8 +18,8 @@ export const MENU_GROUPS = [
 ] as const;
 export type MenuGroupId = typeof MENU_GROUPS[number]['id'];
 
-/** The most actions one group may declare, actions with a second home included. */
-export const MENU_GROUP_MAX = 8;
+/** The most actions one group may declare. An action has one home: the group of its subject. */
+export const MENU_GROUP_MAX = 10;
 /** The most items above the groups, cursor items included. */
 export const MENU_TOP_MAX = 4;
 
@@ -45,8 +45,6 @@ export type MenuScope =
 
 export interface ActionMenu {
     readonly group: MenuGroupId;
-    /** One second home at most. */
-    readonly alsoIn?: MenuGroupId;
     readonly scope: MenuScope;
     /** The action works on a clicked file with ANY of these facts. Required for `item`. */
     readonly on?: readonly MenuFact[];

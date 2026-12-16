@@ -8,7 +8,7 @@ It uses the Plaud command-line tool (`@plaud-ai/cli`, checked against 0.3.15) th
 
 1. Settings → Features → **Import Plaud meetings** on, reload Obsidian.
 2. Settings → Integrations → **Import Plaud meetings**: the vault folder (default `0 Inbox`), the first-time look-back (14 days), and, only if they are not found automatically, the Node program and the Plaud tool's `dist/index.js`. **Check Plaud** is a read-only `recent` call: "Signed in. Recordings in the last day: N."
-3. Command **Import Plaud meetings**: the picker lists recordings newest first (title, date, length). Tick and **Import N**; or **Hide** a row for good (**Show hidden** brings it back); or **Link to note…**.
+3. Command **Import Plaud meetings**: the picker lists recordings newest first (title, date, length). Tick and **Import N**; or **Ignore** a row or every ticked row for good (**Show ignored** brings them back; nothing changes in Plaud); or **Link to note…**.
 4. **Link to note…** suggests the best one or two inbox notes (same day, next day, similar title) and any other inbox note can be chosen. A note that cannot be linked is listed with its reason. Choosing one opens the usual review of the exact change to the note. Nothing links automatically.
 
 ## What an import writes

@@ -17,7 +17,7 @@ Two hidden frontmatter keys, owned by the service: `aio-id` (a UUID v4) and `aio
 - **PARA roots** (`projects/paraRoots.ts`): the one shared setting `paraRoots: { path, kind: inbox|projects|areas|reference|archive, driveRootId? }[]` (default `[]`, at most 12). It is only normalised and **validated** here (exists, not protected or inside a protected folder — a protected folder inside a root is fine, writes are guarded path by path — not a plugin output folder, inbox roots equal the capture/sweep inbox folders, no overlap between kinds); setting it moves nothing. Edited in Settings -> Integrations -> Projects.
 - **Shared picker** (`ui/components/ProjectPicker.ts`): one searchable list (title, folder, root kind, status, pairing badge). It highlights a suggestion only when the caller says it is clearly ahead, with the reason beside it, and never pre-selects an ambiguous match. Used today by **Open project**.
 
-Commands: `Adopt note as project` (the active note; picker: Refine) and `Open project` (picker: Find, a declared cross-stage placement). Both picker leaves are gated on `google-tasks-export`, the feature that registers the commands.
+Commands: `Make this note a project` (the active note; picker: Refine) and `Open project` (picker: Find, a declared cross-stage placement). Both picker leaves are gated on `google-tasks-export`, the feature that registers the commands.
 
 ## Operation index
 

@@ -3,7 +3,7 @@
  * the feature is off. This registrar runs only when the feature is on at load (`REGISTER_BY_FEATURE`), so a
  * disabled feature adds no command, listener, timer, status-bar item or data key.
  *
- *  - "Process capture inbox": estimate and confirm, then process one capture at a time into proposals.
+ *  - "Read new captures": estimate and confirm, then process one capture at a time into proposals.
  *  - "Review captures": the compact queue (the status bar opens it too).
  *  - "Set up capture inbox": the guided setup shared with the inbox sweep.
  *

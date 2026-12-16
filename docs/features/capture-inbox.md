@@ -18,7 +18,7 @@ This feature has no task review and no export, and asks no model for tasks. It o
 
 ## What the user does
 
-`Set up capture inbox` (inbox folders and an optional destination folder; **what to keep out**, which is required; limits, the privacy statement and a preview that counts without contacting a provider). `Process capture inbox` shows an estimate (counts, megabytes of audio, images, a cost range) and the privacy statement, then processes one capture at a time. A status-bar item shows "N captures to review"; `Review captures` opens a compact queue. The review window has separate consequences:
+`Set up capture inbox` (inbox folders and an optional destination folder; **what to keep out**, which is required; limits, the privacy statement and a preview that counts without contacting a provider). `Read new captures` shows an estimate (counts, megabytes of audio, images, a cost range) and the privacy statement, then processes one capture at a time. A status-bar item shows "N captures to review"; `Review captures` opens a compact queue. The review window has separate consequences:
 
 1. **Add suggestions to this note.** Adds one labelled section and two properties to the note, and the [found tasks](#tasks-in-recordings-and-images) left in the window below that section. A capture with audio or an image must be accepted this way before 2 and 3 are offered. For a capture with neither (a note you wrote) it is optional.
 2. **Create note in <folder>.** A new note with your text, then the transcript or image text, and a link back. For a note with no audio and no image it works straight from review and writes nothing into your note.

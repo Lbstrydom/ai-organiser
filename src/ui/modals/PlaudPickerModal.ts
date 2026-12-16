@@ -1,6 +1,6 @@
 /**
- * Pick new Plaud recordings. Nothing is written until a button is chosen: Import writes the raw transcript of the ticked rows, Hide
- * removes a row for good (Show hidden brings it back), Link to note opens a chooser and then the usual review of the one change to the
+ * Pick new Plaud recordings. Nothing is written until a button is chosen: Import writes the raw transcript of the ticked rows, Ignore
+ * takes one or every ticked row off the list for good and changes nothing in Plaud (Show ignored brings it back), Link to note opens a chooser and then the usual review of the one change to the
  * note. The window holds no sequencing: it asks the service and draws the per-recording outcomes it gets back.
  */
 import { App, ButtonComponent, Modal, Notice } from 'obsidian';
@@ -144,6 +144,7 @@ export class PlaudPickerModal extends Modal {
         for (const row of visible.slice(0, this.shown)) this.drawRow(listEl.createEl('li'), row);
         if (visible.length > this.shown) this.button(el, t.showMore, () => { this.shown += PAGE; this.render(); }, 'more');
 
+        if (visible.length > 0) el.createEl('p', { cls: 'setting-item-description', text: t.ignoreLine });
         if (list.hidden.length > 0) {
             const toggle = el.createEl('label', { cls: 'ai-organiser-plaud-toggle' });
             const box = toggle.createEl('input', { type: 'checkbox', attr: { 'data-control': 'show-hidden' } });
@@ -164,6 +165,7 @@ export class PlaudPickerModal extends Modal {
         const footer = el.createDiv({ cls: 'ai-organiser-plaud-actions' });
         const importBtn = this.button(footer, t.importN.replace('{count}', String(ticked.length)), () => void this.importTicked(), 'import', true);
         importBtn.setDisabled(this.busy || ticked.length === 0);
+        this.button(footer, t.hideN.replace('{count}', String(ticked.length)), () => void this.hideRows(ticked), 'hide-ticked').setDisabled(this.busy || ticked.length === 0);
         this.button(footer, t.close, () => this.close(), 'close');
     }
 
@@ -205,7 +207,7 @@ export class PlaudPickerModal extends Modal {
         if (o === null || o.kind === 'error' || o.kind === 'note') {
             const actions = head.createDiv({ cls: 'ai-organiser-plaud-row-actions' });
             this.button(actions, t.linkTo, () => void this.linkRow(row), 'link', false, id, t.linkTo);
-            this.button(actions, t.hide, () => void this.hideRow(row), 'hide', false, id, `${t.hide} ${row.rec.title}`);
+            this.button(actions, t.hide, () => void this.hideRows([row]), 'hide', false, id, `${t.hide} ${row.rec.title}`);
         }
     }
 
@@ -467,11 +469,11 @@ export class PlaudPickerModal extends Modal {
         else if (failureText) new Notice(failureText, 8000);
     }
 
-    private async hideRow(row: Row): Promise<void> {
-        if (this.busy) return;
-        const res = await this.runtime.service.declineMany([row.rec]);
+    private async hideRows(rows: readonly Row[]): Promise<void> {
+        if (this.busy || rows.length === 0) return;
+        const res = await this.runtime.service.declineMany(rows.map((r) => r.rec));
         if (!res.ok) { new Notice(formatGuidance(describeError(this.plugin.t, res.error)), 8000); return; }
-        this.rows = this.rows.filter((r) => r !== row);
+        this.rows = this.rows.filter((r) => !rows.includes(r));
         await this.load();
     }
 

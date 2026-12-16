@@ -4740,6 +4740,7 @@ export interface Translations {
         importN: string;
         close: string;
         hide: string;
+        hideN: string;
         unhide: string;
         linkTo: string;
         tryAgain: string;
@@ -4758,6 +4759,7 @@ export interface Translations {
         selectRow: string;
         showMore: string;
         hiddenHeading: string;
+        ignoreLine: string;
         noticeImported: string;
         noticeLinked: string;
         announceDone: string;

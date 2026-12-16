@@ -169,7 +169,7 @@ describe('registry shape', () => {
 
 describe('the right-click menu: every action says where it goes', () => {
     const placed = ACTIONS.flatMap((d) => (d.menu && d.menu !== 'search-only' ? [{ def: d, menu: d.menu as ActionMenu }] : []));
-    const inGroup = (id: string) => placed.filter((p) => p.menu.group === id || p.menu.alsoIn === id).map((p) => p.def);
+    const inGroup = (id: string) => placed.filter((p) => p.menu.group === id).map((p) => p.def);
 
     it('every daily action has a group or says it is search only', () => {
         expect(ACTIONS.filter((d) => d.kind === 'daily' && !d.menu).map((d) => d.id)).toEqual([]);
@@ -186,10 +186,10 @@ describe('the right-click menu: every action says where it goes', () => {
             expect(new Set(names).size, id).toBe(names.length);
         }
     });
-    it('a second home is a different group, and only meeting actions have one', () => {
-        const second = placed.filter((p) => p.menu.alsoIn);
-        expect(second.map((p) => p.def.id)).toEqual(['review-meeting-actions']);
-        expect(second.every((p) => p.menu.alsoIn !== p.menu.group)).toBe(true);
+    it('everything about a meeting is in the meetings group, except its Word export', () => {
+        const meeting = placed.filter((p) => p.def.feature === 'plaud-import' && p.def.id !== 'export-meeting-docx');
+        expect(meeting.length).toBeGreaterThan(5); // positive control
+        expect(meeting.filter((p) => p.menu.group !== 'meetings').map((p) => p.def.id)).toEqual([]);
     });
     it('an action that works only on the clicked thing says on what', () => {
         expect(placed.filter((p) => p.menu.scope === 'item' && !p.menu.on?.length).map((p) => p.def.id)).toEqual([]);
@@ -216,7 +216,10 @@ describe('migration oracle: the Phase 1 actions plus the enumerated additions, u
     /** Labels changed since, to name the outcome and where it goes (docs/features/platform.md). */
     const RENAMED: Record<string, Partial<LeafRow>> = {
         'narrate-note': { name: 'Create audio narration' },
-        'open-process': { name: 'Open Process: what waits for you' },
+        'open-process': { name: "What's waiting for me" },
+        'process-capture-inbox': { name: 'Read new captures' },
+        'sweep-inbox': { name: 'Find tasks in inbox' },
+        'adopt-project': { name: 'Make this note a project' },
         'presentation-chat': { name: 'Create slides with AI chat' },
     };
     const phase1Ids = new Set(phase1.filter((r) => r.category !== 'pinned').map((r) => r.id));
