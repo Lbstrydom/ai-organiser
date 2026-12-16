@@ -1140,8 +1140,7 @@ export class ProcessingRuntime {
             minutes: async (ls: readonly TranscriptLine[]): Promise<Result<{ actions: MeetingAction[]; markdown: string }>> => {
                 try {
                     // The day it was RECORDED: relative words in the talk ("by Friday") and the minutes header are about that day, not today.
-                    const stamped = this.deps.plaudLedger().entries[entry.plaudId]?.recorded ?? /^(\d{4}-\d{2}-\d{2})\s/.exec(baseName(entry.notePath))?.[1];
-                    const date = stamped && /^\d{4}-\d{2}-\d{2}$/.test(stamped) ? stamped : new Date().toISOString().slice(0, 10);
+                    const date = this.recordedOf(entry);
                     const text = ls.map((l) => `[${formatClock(l.at)}] ${l.speaker ? `${l.speaker}: ` : ''}${l.text}`).join('\n');
                     const title = baseName(entry.notePath).replace(/^\d{4}-\d{2}-\d{2}\s+/, '');
                     const content = await minutes.generateMinutesContent({
