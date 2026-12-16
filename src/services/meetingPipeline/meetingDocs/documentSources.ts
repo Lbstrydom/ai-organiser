@@ -153,7 +153,9 @@ export class DocumentSources {
         if (signal.aborted) return err('meeting-docs-cancelled');
         if (this.reading[where] >= MAX_HUNG_READS) return err('meeting-docs-folder-stuck');
         this.reading[where]++;
-        const work = read().finally(() => { this.reading[where]--; });
+        const work = read()
+            .catch((): Result<SourceFile> => err('meeting-docs-unreadable'))
+            .finally(() => { this.reading[where]--; });
         let stopped: (() => void) | undefined;
         const aborted = new Promise<null>((resolve) => {
             const listener = (): void => resolve(null);

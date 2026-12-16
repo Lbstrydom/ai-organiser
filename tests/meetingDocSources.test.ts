@@ -105,6 +105,11 @@ describe('guards before reading', () => {
         expect(await grown.fromVault('Open/a.pptx')).toMatchObject({ ok: false, error: 'meeting-docs-too-large' });
     });
 
+    it('answers with a reason when a check before a vault read throws', async () => {
+        const broken = new DocumentSources({ basePath: () => null, size: () => { throw new Error('gone'); }, read: async () => new ArrayBuffer(4) }, () => null, () => policy);
+        expect(await broken.fromVault('Open/a.pptx')).toMatchObject({ ok: false, error: 'meeting-docs-unreadable' });
+    });
+
     it('leaves at most two hung reads behind and keeps vault files working', async () => {
         const stuck: DiskPort = { ...disk, read: () => new Promise<Uint8Array>(() => {}) };
         const s = sources(stuck);

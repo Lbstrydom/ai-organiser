@@ -137,6 +137,7 @@ describe('charts', () => {
     it('shows the stored value when the format cannot be read reliably', () => {
         expect(textFrom(series(['0.5'], '0;[&lt;1]0%'))).toBe('Series 1: 0.5.');
         expect(textFrom(series(['0.5'], '0%%'))).toBe('Series 1: 0.5.');
+        expect(textFrom(series(['0.5'], '[&gt;=1E3]0%;0'))).toBe('Series 1: 0.5.');
         expect(textFrom(series(['0.5'], '[&gt;1]0%'))).toBe('Series 1: 0.5.');
     });
     it('takes a percent format set only on the labels or the value axis, but not on a chart stacked to 100 percent', () => {
