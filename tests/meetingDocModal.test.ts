@@ -108,9 +108,9 @@ describe('the documents window', () => {
         expect(checkbox(/^Read pictures/).checked).toBe(true);
         checkbox(/^Read pictures/).click();
         expect(checkbox(/^Read pictures/).checked).toBe(false);
+        expect(text()).toContain('1 slide or page, 0 pictures');
         button(/^Send to /).click();
         await flush();
-        expect(text()).toContain('1 slide or page, 0 pictures');
         expect(w.state.pictures).toBe(0);
     });
 
