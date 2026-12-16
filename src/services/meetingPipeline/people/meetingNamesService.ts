@@ -13,6 +13,8 @@ import { saveSettingsData } from '../../../core/pluginDataStore';
 import { logger } from '../../../utils/logger';
 import { sha256Hex } from '../../attachmentDuplicateService';
 import { suggestSpeakerNames } from '../../speakerNames/speakerNameSuggester';
+import { transcriptText, type AddedTranscript } from '../addedTranscript';
+import type { AddedTranscriptStore } from '../addedTranscriptStore';
 import { parseMeetingActions, type ParsedActions } from '../meetingActions';
 import { drawActionIds, writtenActions, type MeetingContent } from '../meetingNoteFormat';
 import { isWaitingForNames, MAX_PHRASE_PEOPLE, type JournalEntry } from '../processingJournal';
@@ -68,6 +70,8 @@ export interface NamesView {
     /** The actions of a finished note, where this computer writes it. `left`: why none of them can move */
     actions: { parsed: ParsedActions; known: KnownActions; decided: ReadonlySet<string> } | { left: string } | null;
 }
+/** What the window wants stored with the answer. `opened`: the file as the window found it, null when there was none */
+export interface AddedChange { transcriptSha256: string; opened: string | null; next: AddedTranscript | null }
 export type NextStep = 'queued' | 'other-computer' | 'processing-off' | 'rewrite-offered' | 'done';
 
 export interface NamesDeps {
@@ -86,6 +90,10 @@ export interface NamesDeps {
     moveActions(notePath: string, request: RelabelRequest): Promise<Result<void>>;
     /** The actions of a meeting that were decided on, or why that is not known here */
     decided(meetingId: MeetingId): Promise<Result<ReadonlySet<string>>>;
+    /** What was added to meetings from the transcript of the call itself */
+    added(): Pick<AddedTranscriptStore, 'change'>;
+    /** Try a failed meeting again */
+    retry(plaudId: string): Promise<Result<void>>;
     readText(path: string): Promise<Result<string | null>>;
     /** The keep-out rules for a note and, with a text, for its transcript */
     allowed(path: string, text?: string): boolean;
@@ -638,17 +646,28 @@ export class MeetingNamesService {
 
     // ---- one meeting ----------------------------------------------------------------------------------------------------------------
 
+    /** The recording's own transcript, when it may be read. */
+    async transcriptOf(meetingId: MeetingId): Promise<Result<{ notePath: string; transcriptPath: string; lines: TranscriptLine[] }>> {
+        const notePath = this.notePath(meetingId);
+        if (notePath === null) return err('meeting-names-note-missing');
+        const transcriptPath = this.transcriptPath(meetingId);
+        if (!this.d.allowed(notePath) || (transcriptPath !== null && !this.d.allowed(transcriptPath))) return err('plaud-process-kept-out');
+        const lines = await this.readLines(meetingId);
+        if (lines === null || transcriptPath === null) return err('meeting-names-no-transcript');
+        return this.d.allowed(notePath, lines.map((l) => l.text).join('\n')) ? ok({ notePath, transcriptPath, lines }) : err('plaud-process-kept-out');
+    }
+    /** Where a meeting's transcript is, also one that was not imported here */
+    transcriptPathOf(meetingId: MeetingId): string | null { return this.transcriptPath(meetingId); }
+    /** The kept person a name of a transcript belongs to */
+    knownAs(name: string): Person | undefined { return matchSuggestion(this.store.get(), name); }
+
     async open(meetingId: MeetingId): Promise<Result<NamesView>> {
         await this.start();
         await this.store.refresh();
         const c = this.store.get();
-        const path = this.notePath(meetingId);
-        if (path === null) return err('meeting-names-note-missing');
-        const transcriptPath = this.transcriptPath(meetingId);
-        if (!this.d.allowed(path) || (transcriptPath !== null && !this.d.allowed(transcriptPath))) return err('plaud-process-kept-out');
-        const lines = await this.readLines(meetingId);
-        if (lines === null || transcriptPath === null) return err('meeting-names-no-transcript');
-        if (!this.d.allowed(path, lines.map((l) => l.text).join('\n'))) return err('plaud-process-kept-out');
+        const own = await this.transcriptOf(meetingId);
+        if (!own.ok) return err(own.error);
+        const { notePath: path, transcriptPath, lines } = own.value;
         const speakersSha256 = await sha(speakersKey(lines));
         const state = answerState(c, meetingId, speakersSha256);
         const older = state.state === 'none' ? answerState(c, meetingId) : state;
@@ -714,9 +733,37 @@ export class MeetingNamesService {
 
     /**
      * Store an answer. Resolves when it is safely stored, not when a summary is made. `basis` is what the person was looking at: other
-     * speakers, or an answer they have not seen, is refused so the window can show it.
+     * speakers, or an answer they have not seen, is refused so the window can show it. `added`: what goes into the summary from the transcript
+     * of the call itself; it is stored together with the answer or not at all. `summaryToo`: the note is out of date even with the same names.
      */
-    async answer(meetingId: MeetingId, kind: Exclude<AnswerKind, 'planned'>, value: AnswerValue, basis: Basis): Promise<Result<{ next: NextStep }>> {
+    async answer(meetingId: MeetingId, kind: Exclude<AnswerKind, 'planned'>, value: AnswerValue, basis: Basis, added?: AddedChange): Promise<Result<{ next: NextStep; summaryToo?: true }>> {
+        const entry = this.entryOf(meetingId);
+        const transcriptPath = this.transcriptPath(meetingId, entry);
+        let changed = false;
+        if (added) {
+            // Only the computer that writes the note keeps it; storing the names alone would lose what was ticked without a word.
+            if (!entry || transcriptPath === null) return err('plaud-other-device');
+            const lines = await this.readLines(meetingId);
+            if (lines === null) return err('meeting-names-no-transcript');
+            // Other words than it was compared with: the window compares again.
+            if ((await sha(transcriptText(lines))) !== added.transcriptSha256) return err('meeting-names-transcript-changed');
+            const both = await this.d.added().change({ meetingId, transcriptPath }, added.opened, added.next, () => this.storeAnswer(meetingId, kind, value, basis));
+            if (!both.ok) return err(both.error);
+            changed = both.value.changed;
+        } else {
+            const stored = await this.storeAnswer(meetingId, kind, value, basis);
+            if (!stored.ok) return err(stored.error);
+        }
+        this.rowCache = null;
+        await this.sync();
+        const finished = this.vaultIndex().notes.get(meetingId)?.finished === true || entry?.stage === 'written';
+        // A summary that stopped on the old file goes on with the new one.
+        if (changed && (entry?.stage === 'failed' || entry?.stage === 'kept-out') && !isWaitingForNames(entry)) { const r = await this.d.retry(entry.plaudId); if (!r.ok) logger.debug('MeetingPipeline', `A meeting could not be tried again (${r.error})`); }
+        const next = this.nextOf(meetingId, finished, entry);
+        return ok(changed && finished && entry ? { next: 'rewrite-offered', summaryToo: true } : { next });
+    }
+
+    private async storeAnswer(meetingId: MeetingId, kind: Exclude<AnswerKind, 'planned'>, value: AnswerValue, basis: Basis): Promise<Result<void>> {
         const lines = await this.readLines(meetingId);
         if (lines === null) return err('meeting-names-no-transcript');
         if ((await sha(speakersKey(lines))) !== basis.speakersSha256) return err('meeting-names-transcript-changed');
@@ -743,10 +790,7 @@ export class MeetingNamesService {
             }, basis, people, (code) => { refused = code; });
         });
         if (refused !== null) return err(refused);
-        if (!saved.ok) return err(saved.error);
-        this.rowCache = null;
-        await this.sync();
-        return ok({ next: this.nextOf(meetingId, note?.finished === true || entry?.stage === 'written', entry) });
+        return saved.ok ? ok(undefined) : err(saved.error);
     }
 
     /** Someone who is kept, or a new record in `added`. */
@@ -860,13 +904,13 @@ export class MeetingNamesService {
         return ok({ skipped, changed: items.length - skipped });
     }
 
-    /** Write the note again with the names that were given (the importing computer only). */
-    async rewrite(meetingId: MeetingId, request?: RelabelRequest): Promise<Result<Rewritten>> {
+    /** Write the note again with the names that were given (the importing computer only). `summaryToo`: although the names are the same. */
+    async rewrite(meetingId: MeetingId, request?: RelabelRequest, summaryToo = false): Promise<Result<Rewritten>> {
         const entry = this.entryOf(meetingId);
         if (!entry) return err('plaud-other-device');
         const path = this.notePath(meetingId) ?? entry.notePath;
         // With the summary already made from this answer, only the actions are left to move: no model is asked.
-        const onlyActions = request !== undefined && !this.list().some((r) => r.meetingId === meetingId && r.state === 'rewrite');
+        const onlyActions = !summaryToo && request !== undefined && !this.list().some((r) => r.meetingId === meetingId && r.state === 'rewrite');
         const moved = onlyActions ? await this.d.moveActions(path, request) : null;
         const done: Result<Rewritten> = moved === null ? await this.d.regenerate(path, request) : moved.ok ? ok({ newActions: 0 }) : err(moved.error);
         this.changed();

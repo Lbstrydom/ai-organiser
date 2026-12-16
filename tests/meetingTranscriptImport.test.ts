@@ -78,6 +78,17 @@ function world(over: Partial<TranscriptImportPorts> = {}): World {
 const SOURCE: TranscriptFileInfo = { path: 'Downloads/Weekly sync-20241210_100000-Meeting Recording.vtt', basename: 'Weekly sync-20241210_100000-Meeting Recording', extension: 'vtt', mtime: Date.parse('2026-12-01T12:00:00Z') };
 
 describe('importMeetingTranscript', () => {
+    it('reads a file with the text of the Teams page, and refuses it as before while call transcripts are off', async () => {
+        const text = 'Weekly sync - transcript\n\nBerg, Anna 0:03\nShall we start?\n\nEk, Carl 0:09\nYes, let us begin.\n\nBerg, Anna 0:20\nGood.\n';
+        const file = { ...SOURCE, path: 'Downloads/a.txt', basename: 'Weekly sync 2026-12-01', extension: 'txt' };
+        const off = world();
+        off.files.set(file.path, text);
+        expect(await importMeetingTranscript(file, off.ports)).toEqual(err('meeting-transcript-unreadable'));
+        const on = world({ pageText: true });
+        on.files.set(file.path, text);
+        const r = await importMeetingTranscript(file, on.ports);
+        expect(r.ok && r.value.speakers).toEqual(['Berg, Anna', 'Ek, Carl']);
+    });
     it('writes the transcript file and a claimed note, and leaves an entry at transcribed (the queue never transcribes it)', async () => {
         const w = world();
         w.files.set(SOURCE.path, TEAMS_VTT);
@@ -308,6 +319,34 @@ describe('importMeetingTranscript', () => {
         const r = await importMeetingTranscript(SOURCE, w.ports);
         expect(r.ok && r.value.notePath).toBe('0 Inbox/2024-12-10 Weekly sync (2).md');
         expect(w.files.get('0 Inbox/2024-12-10 Weekly sync.md')).toBe('mine');
+    });
+});
+
+describe('a pasted transcript', () => {
+    const pasted = (over: Partial<NonNullable<TranscriptFileInfo['pasted']>> = {}): TranscriptFileInfo => ({ path: '', basename: '', extension: 'txt', mtime: new Date(2026, 11, 16, 12).getTime(), pasted: { bytes: enc(TEAMS_VTT), title: 'Weekly planning', recorded: '2026-12-10', ...over } });
+    it('becomes a note with the title and date given, and no file is read', async () => {
+        const w = world({ readSource: () => { throw new Error('there is no file'); }, sourceAllowed: () => { throw new Error('there is no file'); } });
+        const r = await importMeetingTranscript(pasted(), w.ports);
+        expect(r.ok && r.value.notePath).toBe('0 Inbox/2026-12-10 Weekly planning.md');
+        const entry = Object.values(w.journal.current.entries)[0];
+        expect(entry.audioPath).toBe(entry.transcriptPath);
+        expect(entry.stage).toBe('transcribed');
+    });
+    it('gets a title and a date of its own when none is given, or no such day exists', async () => {
+        for (const recorded of ['', '2026-02-31', 'today']) {
+            const r = await importMeetingTranscript(pasted({ title: '', recorded }), world().ports);
+            expect(r.ok && r.value.notePath).toBe('0 Inbox/2026-12-16 Teams meeting.md');
+        }
+    });
+    it('writes nothing when the call already has a note, or when the window was closed', async () => {
+        const asked: string[] = [];
+        const same: Partial<TranscriptImportPorts> = { sameCall: (n) => { asked.push(`${n.key.slice(0, 3)} ${n.recorded}`); return Promise.resolve('meeting-transcript-same-call'); } };
+        for (const [over, code] of [[same, 'meeting-transcript-same-call'], [{ cancelled: () => true }, 'cancelled']] as const) {
+            const w = world(over);
+            expect(await importMeetingTranscript(pasted(), w.ports)).toEqual({ ok: false, error: code });
+            expect([w.created, w.journal.saves]).toEqual([[], 0]);
+        }
+        expect(asked).toEqual(['tx_ 2026-12-10']);
     });
 });
 

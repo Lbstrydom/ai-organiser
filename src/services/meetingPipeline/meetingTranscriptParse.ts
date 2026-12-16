@@ -41,6 +41,14 @@ const SYSTEM = /^(?:.{1,80} )?(?:started|stopped) (?:transcription|recording)\.?
 const CUE_TIMING = /^((?:\d+:)?\d{1,2}:\d{2}[.,]\d{1,3})\s+-->\s+((?:\d+:)?\d{1,2}:\d{2}[.,]\d{1,3})(?:\s.*)?$/;
 const CLOCK = /^(?:(\d+):)?(\d{1,2}):(\d{2})$/;
 
+/** For a transcript that is compared with a recording's. Without options an import reads as it always did. */
+export interface ReadOptions {
+    /** false: every cue keeps its own time, instead of joining the turns of one speaker */
+    merge?: boolean;
+    /** Also read the other forms of a Teams page's text: the name and the time on lines of their own, or with one space between them */
+    split?: boolean;
+}
+
 const normalise = (text: string): string => text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
 const oneLine = (t: string): string => t.replace(/\s+/g, ' ').trim();
 
@@ -96,16 +104,16 @@ const hasActiveMarkup = (lines: readonly TranscriptLine[]): boolean => lines.som
  */
 export const inert = (text: string): string => text.replace(/</g, '&lt;').replace(/!\[/g, '!\\[');
 
-const finish = (lines: TranscriptLine[], platform: TranscriptPlatform, format: TranscriptFormat): Result<ParsedMeetingTranscript> => {
+const finish = (lines: TranscriptLine[], platform: TranscriptPlatform, format: TranscriptFormat, opts: ReadOptions): Result<ParsedMeetingTranscript> => {
     const spoken = lines.filter((l) => l.text !== '' && !SYSTEM.test(l.text));
     if (spoken.length === 0) return err('meeting-transcript-empty');
     if (hasActiveMarkup(spoken)) return err('meeting-transcript-unreadable');
     const shown = spoken.map((l) => ({ ...l, text: inert(l.text), ...(l.speaker !== undefined ? { speaker: inert(l.speaker) } : {}) }));
-    return ok({ lines: mergeTurns(shown), platform, format });
+    return ok({ lines: opts.merge === false ? shown : mergeTurns(shown), platform, format });
 };
 
 /** WebVTT: a `WEBVTT` header, then cue blocks. NOTE, STYLE and REGION blocks are skipped. A block that is none of these refuses the file. */
-export function parseVtt(text: string): Result<ParsedMeetingTranscript> {
+export function parseVtt(text: string, opts: ReadOptions = {}): Result<ParsedMeetingTranscript> {
     const blocks = normalise(text).split(/\n[ \t]*\n/).map((b) => b.split('\n').filter((l) => l.trim() !== '')).filter((b) => b.length > 0);
     if (blocks.length === 0 || !/^WEBVTT(?:[ \t].*)?$/.test(blocks[0][0].trim())) return err('meeting-transcript-unreadable');
     const cues: Array<{ at: number; voice?: string; text: string }> = [];
@@ -129,15 +137,15 @@ export function parseVtt(text: string): Result<ParsedMeetingTranscript> {
     }
     const voiced = cues.filter((c) => c.voice !== undefined).length;
     if (voiced > 0) {
-        return finish(cues.map((c) => ({ at: c.at, ...(c.voice ? { speaker: oneLine(c.voice) } : {}), text: c.text })), 'teams', 'vtt');
+        return finish(cues.map((c) => ({ at: c.at, ...(c.voice ? { speaker: oneLine(c.voice) } : {}), text: c.text })), 'teams', 'vtt', opts);
     }
     // Zoom: the speaker is a prefix. Taken only when most cues carry one, so an odd `Note: …` in an unlabelled file is not a speaker.
     const prefixed = cues.map((c) => speakerPrefix(c.text));
     const withPrefix = prefixed.filter((p) => p !== null).length;
     if (cues.length > 0 && withPrefix / cues.length >= 0.6) {
-        return finish(cues.map((c, i) => { const p = prefixed[i]; return p ? { at: c.at, speaker: p.speaker, text: p.text } : { at: c.at, text: c.text }; }), 'zoom', 'vtt');
+        return finish(cues.map((c, i) => { const p = prefixed[i]; return p ? { at: c.at, speaker: p.speaker, text: p.text } : { at: c.at, text: c.text }; }), 'zoom', 'vtt', opts);
     }
-    return finish(cues.map((c) => ({ at: c.at, text: c.text })), 'transcript', 'vtt');
+    return finish(cues.map((c) => ({ at: c.at, text: c.text })), 'transcript', 'vtt', opts);
 }
 
 /** Teams' turn header: the name, then (after a tab or two or more spaces) `m:ss` or `h:mm:ss`. */
@@ -234,16 +242,16 @@ const isSpeakerLine = (line: string): boolean => { const p = speakerPrefix(line)
  * length, attendees) and are left out. Teams form: `Name   0:03` header lines start turns and every other line is that turn's text. Meet form:
  * `Name: text` lines, stamp lines move the clock, and any other line continues the line before it. Neither form found: unreadable.
  */
-export function parsePlainTranscript(text: string, format: TranscriptFormat): Result<ParsedMeetingTranscript> {
+export function parsePlainTranscript(text: string, format: TranscriptFormat, opts: ReadOptions = {}): Result<ParsedMeetingTranscript> {
     const raw = normalise(text).split('\n').map((l) => l.trim()).filter((l) => l !== '');
     if (raw.length === 0) return err('meeting-transcript-empty');
     // A transcription notice is a whole line of its own; it is never part of a turn.
     const all = raw.filter((l) => !SYSTEM.test(l));
     if (all.length === 0) return err('meeting-transcript-empty');
-    if (/^WEBVTT\b/.test(raw[0])) return parseVtt(text);
+    if (/^WEBVTT\b/.test(raw[0])) return parseVtt(text, opts);
 
     // Teams writes the name and the clock on ONE line. (A layout with the name and the clock on separate lines is not supported: it
-    // cannot be told apart from a Meet title above its first stamp, so it is not guessed at.)
+    // cannot be told apart from a Meet title above its first stamp, so a file is not guessed at; see `joinSplitHeaders` for pasted text.)
     const candidates = all.flatMap((l, index) => { const h = teamsHeader(l); return h ? [{ index, ...h }] : []; });
     const turnStarts = teamsTurns(all, candidates);
     // A header-shaped line (`Weekly sync  10:30`) in a Meet transcript does not make it a Teams one. Teams never writes a bare stamp
@@ -261,7 +269,7 @@ export function parsePlainTranscript(text: string, format: TranscriptFormat): Re
             if (turn) turn.parts.push(l);
         });
         close();
-        return finish(lines, 'teams', format);
+        return finish(lines, 'teams', format, opts);
     }
 
     const lines: TranscriptLine[] = [];
@@ -280,16 +288,88 @@ export function parsePlainTranscript(text: string, format: TranscriptFormat): Re
     }
     // Mostly speaker lines, or this is some other document (notes, an agenda) and not a transcript.
     if (lines.length === 0 || other > lines.length) return err(lines.length === 0 && stamps === 0 ? 'meeting-transcript-unreadable' : lines.length === 0 ? 'meeting-transcript-empty' : 'meeting-transcript-unreadable');
-    return finish(lines, stamps > 0 ? 'meet' : 'transcript', format);
+    return finish(lines, stamps > 0 ? 'meet' : 'transcript', format, opts);
+}
+
+/** The time as the Teams page says it to a screen reader (`1 hour 2 minutes 3 seconds`) */
+const TIME_IN_WORDS = /^(?:(\d{1,2}) hours?)? ?(?:(\d{1,2}) minutes?)? ?(?:(\d{1,2}) seconds?)?$/i;
+function secondsInWords(line: string): number | null {
+    const m = TIME_IN_WORDS.exec(line);
+    return !m || line === '' ? null : Number(m[1] ?? 0) * 3600 + Number(m[2] ?? 0) * 60 + Number(m[3] ?? 0);
+}
+/** The letters of a picture that stands in for a photo: `AB` above `Berg, Anna` */
+const isInitialsOf = (line: string, name: string): boolean => /^\p{Lu}{1,3}$/u.test(line) && [...line].every((c) => name.split(/[\s,]+/).some((w) => w.toUpperCase().startsWith(c)));
+/** This part of the lines that are only a time must stand under a name; a Meet text has its stamps under speech. */
+const SPLIT_SHARE = 0.8;
+
+/**
+ * Text copied from the Teams page: `Berg, Anna`, `0:03`, then the words, each on its own line. Gives the one-line headers the parser
+ * knows, or null when it is not this form. Which headers really start a turn is decided there, as for a file.
+ */
+export function joinSplitHeaders(text: string): string | null {
+    const lines = normalise(text).split('\n').map((l) => l.trim()).filter((l) => l !== '');
+    const out: string[] = [];
+    let times = 0;
+    let headers = 0;
+    for (let i = 0; i < lines.length; i++) {
+        const said = secondsInWords(lines[i + 1] ?? '');
+        const clockAt = said !== null && clockSeconds(lines[i + 2] ?? '') !== null ? i + 2 : i + 1;
+        const at = clockSeconds(lines[clockAt] ?? '') ?? said;
+        if (at !== null && clockSeconds(lines[i]) === null && secondsInWords(lines[i]) === null && teamsName(lines[i])) {
+            if (out.length > 0 && isInitialsOf(out[out.length - 1], lines[i])) out.pop();
+            const clock = `${at >= 3600 ? `${Math.floor(at / 3600)}:` : ''}${String(Math.floor((at % 3600) / 60)).padStart(2, '0')}:${String(at % 60).padStart(2, '0')}`;
+            out.push(`${lines[i]}\t${clock}`);
+            headers++;
+            times++;
+            i = clockAt;
+            continue;
+        }
+        if (clockSeconds(lines[i]) !== null) times++;
+        out.push(lines[i]);
+    }
+    return headers >= 2 && headers >= times * SPLIT_SHARE ? out.join('\n') : null;
+}
+
+const ONE_SPACE_HEADER = /^(.{1,80}?) ((?:\d{1,2}:)?\d{1,2}:\d{2})$/;
+
+/**
+ * Text saved from the Teams page: `Berg, Anna 0:03`, with one space, above the words. Speech can end in a time too (`Stockholm 10:30`),
+ * so such a line starts a turn only with words under it and a name that has others, or under an empty line with a time that fits
+ * between the turns around it. Null when it is not this form.
+ */
+export function widenHeaders(text: string): string | null {
+    const lines = normalise(text).split('\n').map((l) => l.trim());
+    if (lines.some((l) => teamsHeader(l) !== null)) return null;
+    const found = lines.flatMap((l, index) => {
+        const m = ONE_SPACE_HEADER.exec(l);
+        const at = m ? clockSeconds(m[2]) : null;
+        return m && at !== null && teamsName(m[1]) && (lines[index + 1] ?? '') !== '' ? [{ index, name: m[1], clock: m[2], at }] : [];
+    });
+    const counts = new Map<string, number>();
+    for (const h of found) counts.set(h.name, (counts.get(h.name) ?? 0) + 1);
+    const again = (h: { name: string }): boolean => counts.get(h.name)! > 1;
+    const turns = found.filter((h) => again(h) || (lines[h.index - 1] ?? '') === '');
+    // A name with others is sure. One that stands once is a turn when its time lies between the sure ones around it.
+    const next: number[] = [];
+    for (let i = turns.length - 1, at = Infinity; i >= 0; i--) { next[i] = at; if (again(turns[i])) at = turns[i].at; }
+    let sure = 0;
+    const starts = turns.filter((h, i) => {
+        if (again(h)) { sure = h.at; return true; }
+        return h.at >= Math.min(sure, next[i]) && h.at <= Math.max(sure, next[i]);
+    });
+    // Two that stand once and are out of order: one of them is speech, and nothing says which. Not guessed.
+    if (starts.length < 2 || starts.some((h, i) => i > 0 && !again(h) && !again(starts[i - 1]) && h.at < starts[i - 1].at)) return null;
+    for (const h of starts) lines[h.index] = `${h.name}\t${h.clock}`;
+    return lines.join('\n');
 }
 
 /** The one entry point: VTT by its header (whatever the extension), otherwise the plain forms. `format` says how the text was obtained. */
-export function parseMeetingTranscript(text: string, format: TranscriptFormat): Result<ParsedMeetingTranscript> {
+export function parseMeetingTranscript(text: string, format: TranscriptFormat, opts: ReadOptions = {}): Result<ParsedMeetingTranscript> {
     const body = normalise(text);
     if (body.trim() === '') return err('meeting-transcript-empty');
-    if (/^\s*WEBVTT\b/.test(body)) return parseVtt(body.trimStart());
+    if (/^\s*WEBVTT\b/.test(body)) return parseVtt(body.trimStart(), opts);
     if (format === 'vtt') return err('meeting-transcript-unreadable');
-    return parsePlainTranscript(body, format);
+    return parsePlainTranscript((opts.split ? joinSplitHeaders(body) ?? widenHeaders(body) : null) ?? body, format, opts);
 }
 
 /** The extensions a transcript export may have. */

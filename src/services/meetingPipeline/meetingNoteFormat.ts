@@ -39,7 +39,7 @@ export interface Glance {
 
 /** `title` is the short generated title (no date); absent in content generated before titles existed. */
 /** `glance` is the classic shape (no `schemaVersion`) or the sections shape (`schemaVersion: 2`); each renders by its own version. */
-export interface MeetingContent { kind: 'meeting'; glance: Glance | GlanceV2; actions: MeetingAction[]; minutes: string; title?: string; /** Only when the person said who was there */ names?: AppliedNames }
+export interface MeetingContent { kind: 'meeting'; glance: Glance | GlanceV2; actions: MeetingAction[]; minutes: string; title?: string; /** Only when the person said who was there */ names?: AppliedNames; /** Hash of the file with what was added from the transcript of the call itself; absent without one */ added?: string }
 export interface VoiceContent { kind: 'voice'; summary: string; ideas: string[]; actions: MeetingAction[]; title?: string }
 export type NoteContent = MeetingContent | VoiceContent;
 

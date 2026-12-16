@@ -336,7 +336,7 @@ picker** command and its hotkey, and everything on mobile, open the picker.
 - **An action that cannot run now is hidden**, not greyed out: feature off, wrong platform,
   missing index, or the command's own check says no (`commandReady`, which fails closed).
 - **One home per action**, in the group of its subject: everything about a meeting is under Meetings and audio, whatever it does.
-- **Limits** are data: 10 per group (counted with every feature on), 4 at the top. The top order
+- **Limits** are data: 10 per group, 11 for Meetings (counted with every feature on), 4 at the top. The top order
   per fact is `TOP_ACTIONS`; nothing is ranked by use. Search only, by choice: set-up, the pending-integration commands,
   index and vault upkeep, offload, Bases, embed scans and the smaller NotebookLM commands.
 - **Labels name the outcome and where it goes** ("Review meeting actions for Google Tasks"), and
