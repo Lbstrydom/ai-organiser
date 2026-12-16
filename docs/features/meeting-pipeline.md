@@ -149,7 +149,7 @@ Invariants:
   (a system short date is written year first). `Part.cells` keeps the values under their headings, a real date as `YYYY-MM-DD`;
   `Place.sheet.complete` says whether every visible row and column was read. Hidden sheets, rows and columns are left out and
   counted. Limits (1000 rows and 50 columns a sheet, 10 sheets, 500 characters a cell) are said, never cut silently; lines above
-  the heading row are not sent. **Every read row is compared** (pieces of rows times parts of the talk; too many is refused). A row
+  the heading row are not sent; the heading row is a guess (the first wide row of words), so the window shows the column names. **Every read row is compared** (pieces of rows times parts of the talk; too many is refused). A row
   with a keep-out word is taken out before anything is sent and counted.
 
 Limits: `.xls`, `.xlsm`, `.csv`, SharePoint web links, Microsoft Planner itself, HEIC and GIF pictures and adding from a phone are not supported;

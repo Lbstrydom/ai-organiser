@@ -11,6 +11,7 @@ import { cleanText } from './ooxml';
 
 export const MAX_SHEET_ROWS = 1_000;
 export const MAX_CELL_CHARS = 500;
+export const MAX_HEADING_CHARS = 200;
 /** The heading row is looked for among this many of the first rows with something in them. */
 const HEADING_SEARCH_ROWS = 30;
 const HEADING_SHARE = 0.6;
@@ -37,11 +38,18 @@ function readSheet(sheet: CellSheet, n: number): Place {
     const body = sheet.rows.slice(at + 1);
     const used = [...new Set([...headings.keys(), ...body.flatMap((r) => [...r.cells.keys()])])].sort((a, b) => a - b);
     const columns = used.slice(0, MAX_COLS);
-    const headingOf = (col: number): string => cleanText(headings.get(col)?.text ?? '').replace(/\n/g, ' ') || `Column ${columnName(col)}`;
+    let longHeadings = 0;
+    // Once per column: a heading is repeated in every row.
+    const names = new Map(columns.map((col) => {
+        let name = cleanText(headings.get(col)?.text ?? '').replace(/\n/g, ' ') || `Column ${columnName(col)}`;
+        if (name.length > MAX_HEADING_CHARS) { longHeadings++; name = `${name.slice(0, MAX_HEADING_CHARS)}…`; }
+        return [col, name];
+    }));
+    const headingOf = (col: number): string => names.get(col) ?? '';
     const facts: SheetFacts = {
-        headings: columns.map(headingOf), complete: true, rows: 0,
+        headings: [...names.values()], complete: true, rows: 0,
         rowsNotRead: Math.max(0, body.length - MAX_SHEET_ROWS), columnsNotRead: used.length - columns.length,
-        linesAbove: Math.max(0, at), hiddenRows: sheet.hiddenRows, hiddenColumns: sheet.hiddenColumns, unreadCells: 0, shortenedCells: 0,
+        linesAbove: Math.max(0, at), hiddenRows: sheet.hiddenRows, hiddenColumns: sheet.hiddenColumns, unreadCells: 0, shortenedCells: longHeadings, mergesNotRead: sheet.mergesNotRead,
     };
     const parts: Part[] = [];
     for (const row of body.slice(0, MAX_SHEET_ROWS)) {
@@ -58,7 +66,7 @@ function readSheet(sheet: CellSheet, n: number): Place {
         parts.push({ kind: 'table', text: cells.map((c) => `${c.heading}: ${c.text}`).join('; '), row: row.n, cells });
     }
     facts.rows = parts.length;
-    facts.complete = facts.rowsNotRead + facts.columnsNotRead + facts.unreadCells + facts.shortenedCells === 0;
+    facts.complete = facts.rowsNotRead + facts.columnsNotRead + facts.unreadCells + facts.shortenedCells + facts.mergesNotRead === 0;
     return { n, title: sheet.name, parts, sheet: facts };
 }
 
@@ -77,8 +85,9 @@ export async function readWorkbook(bytes: Uint8Array, signal?: AbortSignal, limi
     try { sheets = readCellSheets(bytes); } catch { return err('meeting-docs-unreadable'); }
     if (!sheets) return err('meeting-docs-unreadable');
     const visible = sheets.map((sheet, i) => ({ sheet, n: i + 1 })).filter((s) => !s.sheet.hidden);
-    const places = visible.slice(0, MAX_SHEETS).map((s) => readSheet(s.sheet, s.n)).filter((p) => p.parts.length > 0);
-    if (places.length === 0) return err('meeting-docs-no-text');
+    // Every visible sheet stays, also one with nothing to send: what was not read of it is still said.
+    const places = visible.slice(0, MAX_SHEETS).map((s) => readSheet(s.sheet, s.n));
+    if (!places.some((p) => p.parts.length > 0)) return err('meeting-docs-no-text');
     const sum = (of: (f: SheetFacts) => number): number => places.reduce((n, p) => n + (p.sheet ? of(p.sheet) : 0), 0);
     return ok({
         kind: 'xlsx',

@@ -225,8 +225,12 @@ export class MeetingDocumentsService {
             const rows = doc.kind === 'xlsx' ? this.allowedRows(c, doc, note) : { doc, keptOut: 0, sheetsNotChosen: 0 };
             return { ...c, ...rows, pictures: use, prepared: new Map(), texts: new Map(), unread: new Set(use ? [] : full.pictures.map((p) => p.id)) };
         });
-        if (files.some((f) => f.doc.kind === 'xlsx' && f.doc.places.length === 0)) return err(files.some((f) => f.keptOut > 0) ? 'meeting-docs-kept-out' : 'meeting-docs-no-sheet');
-        if (files.some((f) => !f.doc.places.some((p) => p.parts.length > 0))) return err('meeting-docs-no-text');
+        const nothing = files.find((f) => !f.doc.places.some((p) => p.parts.length > 0));
+        if (nothing) {
+            if (nothing.doc.kind !== 'xlsx') return err('meeting-docs-no-text');
+            if (nothing.keptOut > 0) return err('meeting-docs-kept-out');
+            return err(nothing.sheetsNotChosen > 0 ? 'meeting-docs-no-sheet' : 'meeting-docs-no-text');
+        }
         const passages = passagesOf(note.lines);
         const { perRequest } = pictureBudget(this.d.outputLimit());
         const plan = planRequests({ passages, files: files.map((f) => f.doc), providerChars: this.d.providerChars(), picturesPerRequest: perRequest });
@@ -374,7 +378,7 @@ export class MeetingDocumentsService {
                 const file = run.files[request.file];
                 // Nothing to compare (a screenshot without readable text): the transcript is not sent for it.
                 if (file.doc.kind === 'image' && file.texts.size === 0) { run.answers.set(i, []); continue; }
-                const answer = await this.d.askText(linkPrompt(request, file.doc, file.texts), request.parts ? ROW_LINK_ANSWER_TOKENS : LINK_ANSWER_TOKENS, signal);
+                const answer = await this.d.askText(linkPrompt(request, file.doc, file.texts), request.parts ? Math.min(ROW_LINK_ANSWER_TOKENS, this.d.outputLimit()) : LINK_ANSWER_TOKENS, signal);
                 if (this.live(handle) !== run || signal.aborted) return err('meeting-docs-cancelled');
                 // A cut-off list of links may look valid and still be missing some.
                 if (!answer.success || answer.truncated) return err('meeting-docs-find-failed');
@@ -533,10 +537,12 @@ export class MeetingDocumentsService {
 const rowsOf = (doc: ReadDocument): number => (doc.kind === 'xlsx' ? doc.places.reduce((n, p) => n + p.parts.length, 0) : 0);
 
 function sheetCoverageOf(f: RunFile): SheetCoverage {
-    const sum = (of: (s: SheetFacts) => number): number => f.doc.places.reduce((n, p) => n + (p.sheet ? of(p.sheet) : 0), 0);
+    // From the file as it was read, not from what is sent: a sheet whose rows were all taken out keeps its omissions.
+    const skip = new Set(f.skipSheets ?? []);
+    const sum = (of: (s: SheetFacts) => number): number => f.picked.doc.places.reduce((n, p) => n + (p.sheet && !skip.has(p.n) ? of(p.sheet) : 0), 0);
     return {
         rows: rowsOf(f.doc), rowsNotRead: sum((s) => s.rowsNotRead), columnsNotRead: sum((s) => s.columnsNotRead), sheetsNotRead: f.doc.counts.sheetsNotRead ?? 0,
-        unreadCells: sum((s) => s.unreadCells), shortenedCells: sum((s) => s.shortenedCells), hiddenSheets: f.doc.counts.hidden,
+        unreadCells: sum((s) => s.unreadCells), shortenedCells: sum((s) => s.shortenedCells), mergesNotRead: sum((s) => s.mergesNotRead), hiddenSheets: f.doc.counts.hidden,
         hiddenRows: sum((s) => s.hiddenRows), hiddenColumns: sum((s) => s.hiddenColumns), sheetsNotChosen: f.sheetsNotChosen, keptOut: f.keptOut,
     };
 }

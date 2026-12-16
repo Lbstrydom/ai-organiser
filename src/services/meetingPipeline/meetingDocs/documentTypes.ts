@@ -39,6 +39,8 @@ export interface SheetFacts {
     hiddenColumns: number;
     unreadCells: number;
     shortenedCells: number;
+    /** Merged values not carried to their rows. */
+    mergesNotRead: number;
 }
 
 export interface Place {

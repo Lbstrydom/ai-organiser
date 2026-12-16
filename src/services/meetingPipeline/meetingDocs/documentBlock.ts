@@ -60,6 +60,7 @@ export interface SheetCoverage {
     sheetsNotRead: number;
     unreadCells: number;
     shortenedCells: number;
+    mergesNotRead: number;
     hiddenSheets: number;
     hiddenRows: number;
     hiddenColumns: number;
@@ -120,7 +121,7 @@ export function coverageLine(kind: DocumentKind, c: Coverage): string {
 
 function sheetCoverage(on: string, sheets: number, s: SheetCoverage): string {
     const some = (list: Array<[number, string, string]>): string[] => list.filter(([n]) => n > 0).map(([n, one, many]) => count(n, one, many));
-    const notRead = some([[s.rowsNotRead, 'row', 'rows'], [s.columnsNotRead, 'column', 'columns'], [s.sheetsNotRead, 'sheet', 'sheets'], [s.unreadCells, 'formula without a value', 'formulas without a value']]);
+    const notRead = some([[s.rowsNotRead, 'row', 'rows'], [s.columnsNotRead, 'column', 'columns'], [s.sheetsNotRead, 'sheet', 'sheets'], [s.unreadCells, 'formula without a value', 'formulas without a value'], [s.mergesNotRead, 'merged value', 'merged values']]);
     const left = some([[s.hiddenSheets, 'hidden sheet', 'hidden sheets'], [s.hiddenRows, 'hidden row', 'hidden rows'], [s.hiddenColumns, 'hidden column', 'hidden columns'],
         [s.sheetsNotChosen, 'sheet not chosen', 'sheets not chosen'], [s.keptOut, 'row with a keep-out word', 'rows with a keep-out word']]);
     const out = [`Compared on ${on} with ${count(s.rows, 'row', 'rows')} of ${count(sheets, 'sheet', 'sheets')}.`];

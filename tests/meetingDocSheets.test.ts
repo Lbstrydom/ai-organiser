@@ -79,6 +79,28 @@ describe('reading a workbook', () => {
         expect(doc.places[1].sheet?.complete).toBe(true);
     });
 
+    it('keeps what was not read of a sheet with nothing to send, carries long merges, and caps a heading', async () => {
+        const wide = Array.from({ length: MAX_COLS + 2 }, (_, i) => `h${i}`);
+        const late = [...Array.from({ length: MAX_COLS }, () => null), 'late', 'later'];
+        const merged = aoa([['Project', 'T'.repeat(5_000)], ...Array.from({ length: 2_100 }, (_, i) => [i === 0 ? 'Alpha' : null, `task ${i}`])]);
+        merged['!merges'] = [{ s: { r: 1, c: 0 }, e: { r: 2_100, c: 0 } }];
+        const doc = await ok(book([['Merged', merged], ['Wide', aoa([wide, late])]]));
+        expect(doc.places[0].parts[999].text).toContain('Project: Alpha');
+        expect(doc.places[0].sheet).toMatchObject({ shortenedCells: 1, mergesNotRead: 0 });
+        expect(doc.places[0].sheet?.headings[1].length).toBe(201);
+        expect(doc.places[1]).toMatchObject({ title: 'Wide', sheet: { columnsNotRead: 2, complete: false } });
+    });
+
+    it('reads the first day of a 1904 workbook as a date', async () => {
+        const sheet = aoa([['Due', 'Task'], [0, 'x']]);
+        sheet.A2 = { t: 'n', v: 0, z: 'yyyy-mm-dd' };
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, sheet, 'S');
+        wb.Workbook = { WBProps: { date1904: true } };
+        const doc = await ok(new Uint8Array(XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer));
+        expect(doc.places[0].parts[0].cells?.[0].date).toBe('1904-01-01');
+    });
+
     it('refuses a protected or old file and an empty one', async () => {
         const ports = {} as ReaderPorts;
         const old = new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0, 0]);
@@ -131,6 +153,25 @@ describe('a run over a workbook', () => {
         expect(note).toContain('\\=HYPERLINK("x") \\[\\[link\\]\\] \\!\\[\\[embed\\]\\]');
         expect(note).toContain('with 3 rows of 1 sheet. Left out: 1 sheet not chosen.');
         expect(withoutDocuments(note)).toBe(before);
+    });
+
+    it('offers more than sixty rows of one request, and keeps the omissions of a sheet taken out whole', async () => {
+        const w = await world();
+        const hidden = aoa([['Task', 'Owner'], ['pay salaries', 'Kim'], ['gone', 'x']]);
+        hidden['!rows'] = [{}, {}, { hidden: true }];
+        const many = aoa([['Task', 'Owner'], ...Array.from({ length: 140 }, (_, i) => [`task ${i}`, 'Alex'])]);
+        w.state.disk.set('C:\\invented\\many.xlsx', book([['Many', many], ['Pay', hidden]]));
+        w.state.terms = ['salaries'];
+        w.state.reply = JSON.stringify({ links: Array.from({ length: 140 }, (_, i) => ({ t: 'T1', d: [`D1.${i + 1}`] })) });
+        expect((await w.service.open(NOTE)).ok).toBe(true);
+        const picked = await w.service.read({ diskPath: 'C:\\invented\\many.xlsx' }, { notes: false, hidden: false });
+        if (!picked.ok) throw new Error(picked.error);
+        const confirmed = w.service.confirm([{ picked: picked.value, pictures: true }]);
+        if (!confirmed.ok) throw new Error(confirmed.error);
+        const found = await w.service.find(confirmed.value, signal(), () => {});
+        expect(found.ok && found.value.links).toHaveLength(140);
+        await w.service.add(confirmed.value, [0]);
+        expect(w.state.files.get(NOTE)).toContain('Left out: 1 hidden row, 1 row with a keep-out word.');
     });
 
     it('takes a row with a keep-out word out before anything is sent', async () => {

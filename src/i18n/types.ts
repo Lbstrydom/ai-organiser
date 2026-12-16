@@ -4922,6 +4922,8 @@ export interface Translations {
         sendsRows: string;
         alsoRows: string;
         rowMark: string;
+        headingsFound: string;
+        mergesNotRead: string;
         keepOutPictures: string;
         noPictureReading: string;
         pdfOrder: string;

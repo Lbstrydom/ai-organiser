@@ -337,10 +337,12 @@ export interface CellSheet {
     rows: Array<{ n: number; cells: Map<number, SheetCell> }>;
     hiddenRows: number;
     hiddenColumns: number;
+    /** Values merged down that were not carried to their rows. */
+    mergesNotRead: number;
 }
 
-/** Merged areas larger than this are not spread over their cells. */
-const MAX_MERGE_CELLS = 2_000;
+/** How many cells of one sheet merged values are carried to, all merges together. */
+const MAX_MERGED_VALUES = 100_000;
 
 function cellOf(cell: XLSX.CellObject, date1904: boolean): SheetCell | null {
     if (cell.v === undefined || cell.v === null) return cell.f === undefined ? null : { text: '', unread: true };
@@ -348,7 +350,7 @@ function cellOf(cell: XLSX.CellObject, date1904: boolean): SheetCell | null {
     if (text === '') return null;
     if (cell.t !== 'n' || typeof cell.v !== 'number') return { text };
     const format = typeof cell.z === 'string' ? cell.z : '';
-    const parts = XLSX.SSF.is_date(format) && cell.v >= 1 ? XLSX.SSF.parse_date_code(cell.v, { date1904 }) : null;
+    const parts = XLSX.SSF.is_date(format) && cell.v >= (date1904 ? 0 : 1) ? XLSX.SSF.parse_date_code(cell.v, { date1904 }) : null;
     if (!parts) return { text, number: true };
     const two = (n: number): string => String(n).padStart(2, '0');
     return { text, number: true, date: `${parts.y}-${two(parts.m)}-${two(parts.d)}` };
@@ -356,7 +358,8 @@ function cellOf(cell: XLSX.CellObject, date1904: boolean): SheetCell | null {
 
 /**
  * Every sheet of a workbook as the person sees it: formatted values, real dates, hidden parts marked. A value merged down is on
- * each of its rows, under its own column; a heading merged across stands over each of its columns. Throws as the library does.
+ * each of its rows, under its own column; one merged across stays in its first column. A hidden sheet is only named. Throws as
+ * the library does.
  */
 export function readCellSheets(bytes: Uint8Array): CellSheet[] | null {
     // Format 14 is the system's own short date; written year first, it cannot be read the wrong way round.
@@ -364,7 +367,8 @@ export function readCellSheets(bytes: Uint8Array): CellSheet[] | null {
     if (workbook.SheetNames.length === 0) return null;
     const date1904 = workbook.Workbook?.WBProps?.date1904 === true;
     return workbook.SheetNames.map((name, index): CellSheet => {
-        const sheet = workbook.Sheets[name] ?? {};
+        const hidden = (workbook.Workbook?.Sheets?.[index]?.Hidden ?? 0) !== 0;
+        const sheet = hidden ? {} : workbook.Sheets[name] ?? {};
         const hiddenRow = (r: number): boolean => sheet['!rows']?.[r]?.hidden === true;
         const hiddenCol = (c: number): boolean => sheet['!cols']?.[c]?.hidden === true;
         const rows = new Map<number, Map<number, SheetCell>>();
@@ -383,17 +387,24 @@ export function readCellSheets(bytes: Uint8Array): CellSheet[] | null {
             const cell = cellOf(sheet[key] as XLSX.CellObject, date1904);
             if (cell) put(at.r, at.c, cell);
         }
+        // Only down to the last row that has something of its own: a merge far past it is nothing anyone sees.
+        const lastRow = Math.max(-1, ...rows.keys());
+        let carried = 0;
+        let mergesNotRead = 0;
         for (const merge of sheet['!merges'] ?? []) {
             const first = sheet[XLSX.utils.encode_cell(merge.s)] as XLSX.CellObject | undefined;
             const cell = first ? cellOf(first, date1904) : null;
-            if (!cell || (merge.e.r - merge.s.r + 1) * (merge.e.c - merge.s.c + 1) > MAX_MERGE_CELLS) continue;
-            for (let r = merge.s.r; r <= merge.e.r; r++) {
-                if (r !== merge.s.r) put(r, merge.s.c, cell);
-            }
+            if (!cell) continue;
+            const end = Math.min(merge.e.r, lastRow);
+            const count = Math.max(0, end - merge.s.r);
+            if (carried + count > MAX_MERGED_VALUES) { mergesNotRead++; continue; }
+            carried += count;
+            for (let r = merge.s.r + 1; r <= end; r++) put(r, merge.s.c, cell);
         }
         return {
             name,
-            hidden: (workbook.Workbook?.Sheets?.[index]?.Hidden ?? 0) !== 0,
+            hidden,
+            mergesNotRead,
             rows: [...rows.entries()].sort((a, b) => a[0] - b[0]).map(([r, cells]) => ({ n: r + 1, cells })),
             hiddenRows: lostRows.size,
             hiddenColumns: lostCols.size,

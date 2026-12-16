@@ -517,7 +517,9 @@ export class MeetingDocumentsModal extends Modal {
                     this.render();
                 });
             } else box.createEl('p', { cls: 'setting-item-description', text: line });
-            const lost = ([[f.rowsNotRead, t.rowsNotRead], [f.columnsNotRead, t.columnsNotRead], [f.unreadCells, t.formulasNotRead], [f.shortenedCells, t.cellsShortened]] as const)
+            // The headings found, so a wrong heading row is seen before anything is sent.
+            box.createEl('p', { cls: 'ai-organiser-text-muted', text: `${t.headingsFound} ${f.headings.join(' · ')}` });
+            const lost = ([[f.rowsNotRead, t.rowsNotRead], [f.columnsNotRead, t.columnsNotRead], [f.unreadCells, t.formulasNotRead], [f.shortenedCells, t.cellsShortened], [f.mergesNotRead, t.mergesNotRead]] as const)
                 .filter(([n]) => n > 0).map(([n, text]) => plural(text, n));
             if (lost.length > 0) box.createEl('p', { cls: 'ai-organiser-plaud-warning', text: `${place.title}: ${lost.join(' · ')}` });
         }

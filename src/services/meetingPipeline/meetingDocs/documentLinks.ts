@@ -18,8 +18,9 @@ export const MAX_LINKS_PER_REQUEST = 4;
 export const MAX_LINKS_PER_FILE = 8;
 export const MAX_PASSAGE_CHARS = 300;
 /** A spreadsheet's rows are each their own thing: all that were spoken about are offered. */
-export const MAX_ROW_LINKS_PER_REQUEST = 60;
-export const ROW_LINK_ANSWER_TOKENS = 3_000;
+export const MAX_ROW_LINKS_PER_REQUEST = 150;
+/** Room for an answer that names every row of a request. */
+export const ROW_LINK_ANSWER_TOKENS = 5_000;
 const MAX_PARTS_PER_LINK = 3;
 const MAX_LINKS_PER_PLACE = 2;
 const MIN_PASSAGE_WORDS = 4;
@@ -82,7 +83,12 @@ const pictureChars = (document: ReadDocument): number => (document.kind === 'ima
 
 export function renderPlace(place: Place, pictures: Pictures, max = MAX_PICTURE_CHARS, only?: readonly number[]): string {
     const asked = only ? new Set(only) : null;
-    return place.parts.flatMap((p, i) => { const t = asked && !asked.has(i) ? '' : partText(p, pictures, max); return t === '' ? [] : [`${partId(place, i)} ${t}`]; }).join('\n');
+    return place.parts.flatMap((_, i) => { const line = asked && !asked.has(i) ? '' : renderPart(place, i, pictures, max); return line === '' ? [] : [line]; }).join('\n');
+}
+
+function renderPart(place: Place, ix: number, pictures: Pictures, max: number): string {
+    const text = partText(place.parts[ix], pictures, max);
+    return text === '' ? '' : `${partId(place, ix)} ${text}`;
 }
 
 const renderPassage = (p: Passage): string => `${p.id} ${escapeData(p.text)}`;
@@ -171,9 +177,10 @@ function rowPieces(document: ReadDocument, room: number): Array<{ place: number;
     for (const [place, sheet] of document.places.entries()) {
         let used = room;
         for (const ix of sheet.parts.keys()) {
-            const size = renderPlace(sheet, 'reserve', MAX_PICTURE_CHARS, [ix]).length + 1;
+            const size = renderPart(sheet, ix, 'reserve', MAX_PICTURE_CHARS).length + 1;
             if (size > room) return [];
-            if (used + size > room) { out.push({ place, parts: [] }); used = 0; }
+            // No more rows than the answer can name.
+            if (used + size > room || out[out.length - 1]?.parts.length === MAX_ROW_LINKS_PER_REQUEST) { out.push({ place, parts: [] }); used = 0; }
             out[out.length - 1].parts.push(ix);
             used += size;
         }

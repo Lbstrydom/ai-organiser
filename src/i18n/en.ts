@@ -5397,6 +5397,8 @@ export const en: Translations = {
         sendsRows: "Sends the text of {rows} and the transcript (times sent: {times}). Requests: {requests}.",
         alsoRows: "Also sends {rows} from spreadsheets.",
         rowMark: "Row {row}",
+        headingsFound: "Columns:",
+        mergesNotRead: "{count} merged value[s] not read",
         googleLink: "Link to Google Slides or Docs",
         downloadSlides: "Download as PowerPoint",
         downloadDoc: "Download as Word",
