@@ -35,6 +35,8 @@ import { MEETING_CSS_CLASS, replaceOwnedBlocks, writeMeetingNote, type WriterPor
 import { isMeetingNote } from './meetingClaim';
 import { renderNoteBody, validDue, withoutMinutesTitle, type MeetingAction, type NoteContent } from './meetingNoteFormat';
 import { isGlanceV2 } from './glanceSections';
+import { ADDED_PROPERTY } from './addedTranscript';
+import { AddedTranscriptStore } from './addedTranscriptStore';
 import { renameAfterWrite, settleRenameIntent, type RenamePorts } from './meetingNoteRename';
 import { knownPeopleRemember, nameSpeakersInLines, namedParticipants, namingHints, transcriptPeople } from './speakerLabels';
 import { saveSettingsData } from '../../core/pluginDataStore';
@@ -236,6 +238,25 @@ export class ProcessingRuntime {
             try { await this.deps.notePathMoved(e.plaudId, recorded.path, e.notePath); } catch (err2) { logger.warn('MeetingPipeline', 'The import record could not follow a renamed note', err2); }
         }
     }
+
+    /** What people added to their meetings from the transcript of the call itself. Without such a file nothing here changes anything. */
+    readonly added = new AddedTranscriptStore({
+        readText: (path) => this.vault.readText(path),
+        exists: (path) => this.vault.exists(path),
+        create: (path, text) => this.vault.createNote(path, text),
+        change: async (path, baseline, text) => {
+            let stale = false;
+            const r = await applyNoteEdit(this.plugin, { kind: 'composite', filePath: path, baseline, recompute: (current) => { stale = current !== baseline; return stale ? err('stale') : ok({ content: text }); } }, { review: false });
+            return r.ok ? ok(undefined) : err(stale ? 'stale' : r.error);
+        },
+        trash: (path) => this.vault.trashFile(path),
+        found: (meetingId) => {
+            const { vault, metadataCache } = this.plugin.app;
+            return vault.getMarkdownFiles().filter((f) => metadataCache.getFileCache(f)?.frontmatter?.[ADDED_PROPERTY] === meetingId).map((f) => f.path);
+        },
+        allowed: (notePath, text) => exclusionReason(notePath, text, meetingGuardPolicy(this.plugin)) === null,
+        sha: hashText,
+    });
 
     private renamePorts(): RenamePorts {
         return {
@@ -560,21 +581,26 @@ export class ProcessingRuntime {
         // A text that was made but not written, because an action was decided on meanwhile, is used when the person tries again soon.
         // Regenerate on its own always makes a new one.
         const sameText = answer && request ? await hashText(JSON.stringify([entry.meetingId, answer.lines, answer.present, answer.labels])) : null;
-        const made = sameText !== null && this.unwritten?.key === sameText && Date.now() < this.unwritten.until ? ok(this.unwritten.content) : await this.generate(entry, named, signal, new MinutesService(this.plugin), answer?.present);
+        const meeting = { meetingId: entry.meetingId, transcriptPath: entry.transcriptPath };
+        await this.added.refresh(meeting);
+        const made = sameText !== null && this.unwritten?.key === sameText && Date.now() < this.unwritten.until && this.added.counts(entry.meetingId, usedOf(this.unwritten.content)) ? ok(this.unwritten.content) : await this.generate(entry, named, signal, new MinutesService(this.plugin), answer?.present);
         if (!made.ok) return err(made.error);
+        const used = usedOf(made.value);
+        await this.added.refresh(meeting);
+        const addedCounts = (): string | null => (this.added.counts(entry.meetingId, used) ? null : ANSWER_CHANGED);
         // Only the owned blocks are replaced below: the title, the file name and the transcript link stay as they are.
         const opts = { writeId: crypto.randomUUID(), myNames: this.plugin.settings.meetingMyNames };
         const rendered = renderNoteBody(made.value, opts);
         const existing = new Set(text.value.split(/\r?\n/).filter((l) => /^\s*- \[[ xX]\]/.test(l)).map((l) => normText(l.replace(/^\s*- \[[ xX]\]\s*/, '').replace(/\s*\[(?:due|at):: [^\]]*\]/g, '').replace(/\s*\^aio-\w+\s*$/, ''))));
         const newActions = made.value.actions.filter((a) => !existing.has(normText(a.text))).length;
         if (names && answer) {
-            const done = await this.regenerateNamed(names, answer, entry.meetingId, { notePath, baseline: text.value, writeId: opts.writeId, rendered, newActions, request });
+            const done = await this.regenerateNamed(names, answer, entry.meetingId, { notePath, baseline: text.value, writeId: opts.writeId, rendered, newActions, request, addedCounts });
             this.unwritten = !done.ok && done.error === ACTIONS_CHANGED && sameText !== null ? { key: sameText, content: made.value, until: Date.now() + UNWRITTEN_MS } : null;
             return done;
         }
         const edited = await applyNoteEdit(this.plugin, {
             kind: 'composite', filePath: notePath, baseline: text.value,
-            recompute: (current) => { const next = replaceOwnedBlocks(current, rendered); return next === null ? err('plaud-process-note-changed') : ok({ content: next }); },
+            recompute: (current) => { const late = addedCounts(); if (late !== null) return err(late); const next = replaceOwnedBlocks(current, rendered); return next === null ? err('plaud-process-note-changed') : ok({ content: next }); },
         });
         return edited.ok ? ok({ newActions }) : err(edited.error);
     }
@@ -605,7 +631,7 @@ export class ProcessingRuntime {
 
     /** The note change of a Regenerate made with the person's answer: only while that answer counts, and noted once it has landed. */
     private async regenerateNamed(
-        names: MeetingNamesService, answer: NamedLines, meetingId: string, w: { notePath: string; baseline: string; writeId: string; rendered: string; newActions: number; request?: RelabelRequest },
+        names: MeetingNamesService, answer: NamedLines, meetingId: string, w: { notePath: string; baseline: string; writeId: string; rendered: string; newActions: number; request?: RelabelRequest; addedCounts(): string | null },
     ): Promise<Result<Rewritten>> {
         await names.refresh();
         const changed = names.answerCounts(meetingId, answer);
@@ -623,7 +649,7 @@ export class ProcessingRuntime {
      * actions, checked against the note and the decisions at the moment of writing. `left`: why no action moved.
      */
     private writeNamed(
-        names: MeetingNamesService, answer: NamedLines, meetingId: string, w: { notePath: string; baseline: string; rendered?: string; request?: RelabelRequest },
+        names: MeetingNamesService, answer: NamedLines, meetingId: string, w: { notePath: string; baseline: string; rendered?: string; request?: RelabelRequest; addedCounts?(): string | null },
     ): Promise<Result<{ left?: string }>> {
         const mine = this.plugin.settings.meetingMyNames;
         const known = names.knownActions(meetingId);
@@ -633,7 +659,7 @@ export class ProcessingRuntime {
             const edited = await applyNoteEdit(this.plugin, {
                 kind: 'composite', filePath: w.notePath, baseline: w.baseline,
                 recompute: (current) => {
-                    const late = names.answerCounts(meetingId, answer);
+                    const late = names.answerCounts(meetingId, answer) ?? w.addedCounts?.() ?? null;
                     if (late !== null) return err(late);
                     const next = w.rendered === undefined ? current : replaceOwnedBlocks(current, w.rendered);
                     if (next === null) return err('plaud-process-note-changed');
@@ -999,11 +1025,13 @@ export class ProcessingRuntime {
     private async writeNote(entry: JournalEntry, content: NoteContent): Promise<Result<JournalEntry>> {
         const names = this.deps.names?.();
         const used = content.kind === 'meeting' ? content.names : undefined;
-        if (!names || content.kind !== 'meeting' || !used) return this.writeContent(entry, content, {});
+        if (entry.transcriptPath) await this.added.refresh({ meetingId: entry.meetingId, transcriptPath: entry.transcriptPath });
+        const addedCounts = (): string | null => (!entry.transcriptPath || content.kind !== 'meeting' || this.added.counts(entry.meetingId, content.added) ? null : ANSWER_CHANGED);
+        if (!names || content.kind !== 'meeting' || !used) return this.writeContent(entry, content, { answerCounts: addedCounts });
         await names.refresh();
         let writeId: string | null = null;
         const written = await this.writeContent(entry, content, {
-            answerCounts: () => names.answerCounts(entry.meetingId, used),
+            answerCounts: () => names.answerCounts(entry.meetingId, used) ?? addedCounts(),
             receipt: (id) => { writeId = id; return names.keepReceipt(entry.meetingId, id, content, used); },
         });
         const id = written.ok ? written.value.writeId ?? writeId : writeId;
@@ -1057,8 +1085,14 @@ export class ProcessingRuntime {
         });
     }
 
-    private async generate(entry: JournalEntry, lines: TranscriptLine[], signal: AbortSignal, minutes: MinutesService, present: readonly string[] = []): Promise<Result<NoteContent>> {
+    private async generate(entry: JournalEntry, named: TranscriptLine[], signal: AbortSignal, minutes: MinutesService, present: readonly string[] = []): Promise<Result<NoteContent>> {
         const plugin = this.plugin;
+        const { transcriptPath } = entry;
+        const added = entry.kind === 'meeting' && transcriptPath
+            ? await this.added.apply({ meetingId: entry.meetingId, notePath: entry.notePath, transcriptPath }, named, async () => { const r = await this.vault.readText(transcriptPath); return r.ok && r.value !== null ? parseTranscriptFile(r.value)?.lines ?? null : null; })
+            : ok<{ lines: TranscriptLine[]; used?: string }>({ lines: named });
+        if (!added.ok) return err(added.error);
+        const { lines, used } = added.value;
         const language = getLanguageNameForPrompt(plugin.settings.summaryLanguage) || 'American English';
         const ports: GenerateMeetingPorts = {
             callLlm: async (prompt: string, maxTokens: number, sig: AbortSignal): Promise<Result<LlmReply>> => {
@@ -1098,9 +1132,13 @@ export class ProcessingRuntime {
             // Chooses the layout of THIS generation only; stored content always renders by its own version.
             summaryStyle: plugin.settings.meetingSummaryStyle === 'sections' ? 'sections' : 'classic',
         };
-        return entry.kind === 'meeting' ? generateMeetingContent(lines, ports, signal) : generateVoiceContent(lines, ports, signal);
+        if (entry.kind !== 'meeting') return generateVoiceContent(lines, ports, signal);
+        const made = await generateMeetingContent(lines, ports, signal);
+        return made.ok && used !== undefined && made.value.kind === 'meeting' ? ok({ ...made.value, added: used }) : made;
     }
 }
+
+const usedOf = (c: NoteContent): string | undefined => (c.kind === 'meeting' ? c.added : undefined);
 
 /** Remove the pipeline's keys from the OPENING frontmatter block only: the person's own text, fenced examples included, is never touched. */
 function stripClaim(current: string): string {
@@ -1118,7 +1156,7 @@ export function isNoteContent(v: unknown): v is NoteContent {
     const actionsOk = Array.isArray(o.actions) && o.actions.every((a) => isObj(a) && typeof a.text === 'string' && typeof a.owner === 'string' && (a.due === undefined || typeof a.due === 'string') && (a.at === undefined || typeof a.at === 'string'));
     const optText = (x: unknown): boolean => x === undefined || typeof x === 'string';
     // `title` arrived later: a sidecar written before it has none and is still rendered.
-    if (!optText(o.title)) return false;
+    if (!optText(o.title) || !optText(o.added)) return false;
     if (o.kind === 'meeting') {
         const g = o.glance;
         // A sections glance is checked by its own canonical validator; anything else must be the classic shape, checked as before.
