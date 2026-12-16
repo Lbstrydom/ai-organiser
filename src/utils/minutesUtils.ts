@@ -526,12 +526,18 @@ function renderSmartBrevity(json: MinutesJSON): string {
 
 // ─── Standard renderer ──────────────────────────────────────────
 
+/** How many notable points the Summary of the Standard style shows. */
+const STANDARD_SUMMARY_POINTS = 2;
+
 function renderStandard(json: MinutesJSON, obsidianTasksFormat?: boolean): string {
     const sections = renderHeaderBlock(json, false);
 
+    const points = json.notable_points ?? [];
+    const nextMeeting = points.find(p => /next\s+meeting/i.test(p.text));
+
     // Summary — 1-2 sentences max
-    if (json.notable_points?.length > 0) {
-        const summary = json.notable_points.slice(0, 2).map(p => p.text).join(' ');
+    if (points.length > 0) {
+        const summary = points.slice(0, STANDARD_SUMMARY_POINTS).map(p => p.text).join(' ');
         sections.push(`## Summary\n\n${summary}`);
     }
 
@@ -546,6 +552,12 @@ function renderStandard(json: MinutesJSON, obsidianTasksFormat?: boolean): strin
         if (hasAgenda) {
             const agendaLines = json.agenda.map((item, i) => `${i + 1}. ${item}`);
             sections.push(`## Agenda\n\n${agendaLines.join('\n')}`);
+        }
+
+        // The points that neither the Summary nor the Next meeting section shows
+        const discussion = points.slice(STANDARD_SUMMARY_POINTS).filter(p => p !== nextMeeting);
+        if (discussion.length > 0) {
+            sections.push(`## Discussion\n\n${discussion.map(p => `- ${p.text}`).join('\n')}`);
         }
 
         if (json.decisions?.length > 0) {
@@ -571,7 +583,6 @@ function renderStandard(json: MinutesJSON, obsidianTasksFormat?: boolean): strin
     if (opps) sections.push(opps);
 
     // Next meeting
-    const nextMeeting = json.notable_points?.find(p => /next\s+meeting/i.test(p.text));
     if (nextMeeting) {
         sections.push(`## Next meeting\n\n${nextMeeting.text}`);
     }
