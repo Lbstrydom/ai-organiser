@@ -6,7 +6,7 @@
 import { err, ok, type Result } from '../../../core/result';
 import { buildLinkPrompt } from '../../prompts/meetingDocumentPrompts';
 import type { TranscriptLine } from '../transcriptFile';
-import { answerJson, MAX_PICTURE_CHARS, type PictureText } from './documentPictures';
+import { answerJson, MAX_PICTURE_CHARS, MAX_SCREENSHOT_CHARS, type PictureText } from './documentPictures';
 import type { Part, Place, ReadDocument } from './documentTypes';
 
 export const MAX_REQUEST_CHARS = 60_000;
@@ -57,14 +57,16 @@ export const partId = (place: Place, ix: number): string => `D${place.n}.${ix + 
 export type Pictures = ReadonlyMap<string, PictureText> | 'reserve';
 
 /** The text of a part in a request: '' when it has none. A picture's place is reserved before it is read. */
-function partText(part: Part, pictures: Pictures): string {
+function partText(part: Part, pictures: Pictures, max: number): string {
     if (part.picture === undefined) return escapeData(part.text);
-    if (pictures === 'reserve') return 'x'.repeat(MAX_PICTURE_CHARS);
-    return escapeData(pictures.get(part.picture)?.text ?? '').slice(0, MAX_PICTURE_CHARS);
+    if (pictures === 'reserve') return 'x'.repeat(max);
+    return escapeData(pictures.get(part.picture)?.text ?? '').slice(0, max);
 }
 
-export function renderPlace(place: Place, pictures: Pictures): string {
-    return place.parts.flatMap((p, i) => { const t = partText(p, pictures); return t === '' ? [] : [`${partId(place, i)} ${t}`]; }).join('\n');
+const pictureChars = (document: ReadDocument): number => (document.kind === 'image' ? MAX_SCREENSHOT_CHARS : MAX_PICTURE_CHARS);
+
+export function renderPlace(place: Place, pictures: Pictures, max = MAX_PICTURE_CHARS): string {
+    return place.parts.flatMap((p, i) => { const t = partText(p, pictures, max); return t === '' ? [] : [`${partId(place, i)} ${t}`]; }).join('\n');
 }
 
 const renderPassage = (p: Passage): string => `${p.id} ${escapeData(p.text)}`;
@@ -135,7 +137,7 @@ const wordsOf = (s: string): Set<string> => new Set(s.toLowerCase().match(/\p{N}
 
 /** The whole file when it fits; else the places closest to this part of the talk by the words and numbers they share. */
 function choosePlaces(document: ReadDocument, passages: readonly Passage[], room: number): number[] {
-    const sizes = document.places.map((p) => renderPlace(p, 'reserve').length);
+    const sizes = document.places.map((p) => renderPlace(p, 'reserve', pictureChars(document)).length);
     const all = sizes.flatMap((size, i) => (size > 0 ? [i] : []));
     if (all.reduce((n, i) => n + sizes[i] + 1, 0) <= room) return all;
 
@@ -172,7 +174,7 @@ function choosePlaces(document: ReadDocument, passages: readonly Passage[], room
 export function linkPrompt(request: LinkRequest, document: ReadDocument, pictures: Pictures): string {
     return buildLinkPrompt(
         request.passages.map(renderPassage).join('\n'),
-        request.places.map((i) => renderPlace(document.places[i], pictures)).filter((t) => t !== '').join('\n'),
+        request.places.map((i) => renderPlace(document.places[i], pictures, pictureChars(document))).filter((t) => t !== '').join('\n'),
     );
 }
 
@@ -194,7 +196,7 @@ export function parseLinkAnswer(content: string, request: LinkRequest, document:
     const passages = new Map(request.passages.map((p) => [p.id, p]));
     const parts = new Map<string, { place: number; part: number }>();
     for (const i of request.places) {
-        document.places[i].parts.forEach((p, ix) => { if (partText(p, pictures) !== '') parts.set(partId(document.places[i], ix), { place: i, part: ix }); });
+        document.places[i].parts.forEach((p, ix) => { if (partText(p, pictures, pictureChars(document)) !== '') parts.set(partId(document.places[i], ix), { place: i, part: ix }); });
     }
     const out: Link[] = [];
     for (const entry of json.links) {
@@ -211,7 +213,7 @@ export function parseLinkAnswer(content: string, request: LinkRequest, document:
         const place = found[0]!.place;
         const chosen = found.map((f) => f!.part).sort((a, b) => a - b);
         const all = document.places[place].parts;
-        if (chosen.every((i) => all[i].isTitle) && all.some((p) => !p.isTitle && partText(p, pictures) !== '')) continue;
+        if (chosen.every((i) => all[i].isTitle) && all.some((p) => !p.isTitle && partText(p, pictures, pictureChars(document)) !== '')) continue;
         out.push({ file: request.file, passage, place, parts: chosen });
     }
     return ok(out);

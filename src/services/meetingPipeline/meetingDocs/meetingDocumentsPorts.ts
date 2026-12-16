@@ -14,6 +14,7 @@ import { getMaxContentCharsForModel, getModelOutputLimit } from '../../tokenLimi
 import { describeLlm, egressMismatch, resolveMeetingEgress } from '../meetingEgress';
 import { meetingGuardPolicy } from '../meetingPolicy';
 import { DocumentSources, nodeDisk } from './documentSources';
+import { drawPieces } from './picturePieces';
 import { inAnyFolder, MeetingDocumentsService, type DocumentsPorts } from './meetingDocumentsService';
 
 const services = new WeakMap<AIOrganiserPlugin, MeetingDocumentsService>();
@@ -120,6 +121,7 @@ export function documentsPorts(plugin: AIOrganiserPlugin): DocumentsPorts {
         }, nodeDisk, () => sweepPolicy(plugin)),
         pictures: {
             process: (bytes, ext, maxDimension) => new ImageProcessorService(app).processImageBytes(bytes, ext, { maxDimension }),
+            pieces: (bytes, ext) => drawPieces(bytes, ext),
         },
         edit: (path, baseline, recompute) => applyNoteEdit(plugin, {
             kind: 'composite', filePath: path, baseline,

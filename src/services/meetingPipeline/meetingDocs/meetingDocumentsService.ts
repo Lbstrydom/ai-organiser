@@ -20,10 +20,10 @@ import {
 import { documentKindOf, readDocument, type ReaderPorts } from './documentReader';
 import { suggestDocuments, type DocumentSources, type SourceFile, type SuggestionCandidate } from './documentSources';
 import {
-    parsePictureAnswer, pictureBudget, pictureRequest, preparePicture, type PicturePreparePort, type PictureText, type PreparedPicture,
+    MAX_PICTURE_CHARS, MAX_SCREENSHOT_CHARS, parsePictureAnswer, pictureBudget, pictureRequest, preparePicture, type PictureImage, type PicturePreparePort, type PictureText, type PreparedPicture,
 } from './documentPictures';
 import {
-    combineLinks, LINK_ANSWER_TOKENS, linkPrompt, parseLinkAnswer, passagesOf, planRequests, type Link, type LinkPlan, type Passage,
+    combineLinks, LINK_ANSWER_TOKENS, linkPrompt, parseLinkAnswer, passagesOf, planRequests, renderPlace, type Link, type LinkPlan, type Passage,
 } from './documentLinks';
 import type { PictureData, ReadDocument, ReadOptions } from './documentTypes';
 
@@ -89,12 +89,15 @@ export interface Preview {
 /** Opaque: the service keeps the one that is valid. */
 export interface ComparisonRun { readonly preview: Preview }
 export interface Progress { done: number; total: number }
+/** A pasted picture, held in memory. */
+export interface Pasted { name: string; bytes: Uint8Array }
+export type DocumentPick = { vaultPath: string } | { diskPath: string } | { pasted: Pasted };
 export interface PictureTexts {
     /** Per picture key `file:pictureId`. */
     read: number;
     failed: number;
 }
-export interface FoundLine { label: ExtractLine['kind']; text: string; picture?: { base64: string; mediaType: string } }
+export interface FoundLine { label: ExtractLine['kind']; text: string; picture?: PictureImage; more?: PictureImage[] }
 export interface FoundLink {
     id: number;
     file: number;
@@ -107,7 +110,12 @@ export interface FoundLink {
     lines: FoundLine[];
     said: { at: number; text: string };
 }
-export interface FoundLinks { links: FoundLink[]; compared: number[] }
+export interface FoundLinks {
+    links: FoundLink[];
+    compared: number[];
+    /** Screenshots from which no text was read. */
+    noText: string[];
+}
 
 interface Note { path: string; text: string; meetingId: string; transcript: string; lines: TranscriptLine[]; talk: string }
 interface RunFile extends Chosen {
@@ -172,10 +180,11 @@ export class MeetingDocumentsService {
         });
     }
 
-    async read(pick: { vaultPath: string } | { diskPath: string }, options: ReadOptions): Promise<Result<PickedDocument>> {
+    async read(pick: DocumentPick, options: ReadOptions): Promise<Result<PickedDocument>> {
         return guard(async () => {
             const signal = options.signal ?? new AbortController().signal;
-            const file: Result<SourceFile> = 'vaultPath' in pick ? await this.d.sources.fromVault(pick.vaultPath, signal) : await this.d.sources.fromDisk(pick.diskPath, signal);
+            const file: Result<SourceFile> = 'pasted' in pick ? this.d.sources.fromBytes(pick.pasted.name, pick.pasted.bytes)
+                : 'vaultPath' in pick ? await this.d.sources.fromVault(pick.vaultPath, signal) : await this.d.sources.fromDisk(pick.diskPath, signal);
             if (!file.ok) return file;
             if (!documentKindOf(file.value.name)) return err('meeting-docs-protected-file');
             const hash = await this.d.sha256(file.value.bytes);
@@ -198,8 +207,10 @@ export class MeetingDocumentsService {
         const note = this.note;
         if (!note || chosen.length === 0) return err('meeting-docs-run-ended');
         const vision = this.d.canReadImages();
+        if (!vision && chosen.some((c) => c.picked.doc.kind === 'image')) return err('meeting-docs-picture-needs-vision');
         const files: RunFile[] = chosen.map((c) => {
-            const use = c.pictures && vision;
+            // A screenshot is nothing but its picture, so there is nothing to leave out.
+            const use = c.picked.doc.kind === 'image' || (c.pictures && vision);
             const full = c.picked.doc;
             const doc: ReadDocument = use ? full : { ...full, pictures: [], places: full.places.map((p) => ({ ...p, parts: p.parts.filter((x) => x.picture === undefined) })) };
             return { ...c, pictures: use, doc, prepared: new Map(), texts: new Map(), unread: new Set(use ? [] : full.pictures.map((p) => p.id)) };
@@ -295,7 +306,8 @@ export class MeetingDocumentsService {
                     const answer = await this.d.askPictures(pictureRequest(prepared), maxTokens);
                     if (this.live(handle) !== run || signal.aborted) return err('meeting-docs-cancelled');
                     if (!answer.success && !answer.truncated) return err('meeting-docs-pictures-failed');
-                    const parsed = parsePictureAnswer(answer.content ?? '', prepared.map((p) => p.id), answer.truncated === true);
+                    const parsed = parsePictureAnswer(answer.content ?? '', prepared.map((p) => p.id), answer.truncated === true,
+                        file.doc.kind === 'image' ? MAX_SCREENSHOT_CHARS : MAX_PICTURE_CHARS);
                     if (!parsed.ok) return err('meeting-docs-pictures-failed');
                     for (const [i, picture] of batch.pictures.entries()) {
                         const text = parsed.value.texts.get(`P${i + 1}`);
@@ -335,6 +347,8 @@ export class MeetingDocumentsService {
                 if (!may.ok) return may;
                 if (signal.aborted) return err('meeting-docs-cancelled');
                 const file = run.files[request.file];
+                // Nothing to compare (a screenshot without readable text): the transcript is not sent for it.
+                if (file.doc.kind === 'image' && file.texts.size === 0) { run.answers.set(i, []); continue; }
                 const answer = await this.d.askText(linkPrompt(request, file.doc, file.texts), LINK_ANSWER_TOKENS, signal);
                 if (this.live(handle) !== run || signal.aborted) return err('meeting-docs-cancelled');
                 // A cut-off list of links may look valid and still be missing some.
@@ -345,7 +359,8 @@ export class MeetingDocumentsService {
                 onProgress({ done: run.pictureBatches.length + run.answers.size, total: run.handle.preview.requests });
             }
             run.links = this.foundLinks(run);
-            return ok({ links: run.links, compared: run.plan.compared });
+            const noText = run.files.filter((f) => f.doc.kind === 'image' && f.doc.places.every((p) => renderPlace(p, f.texts) === '')).map((f) => f.picked.name);
+            return ok({ links: run.links, compared: run.plan.compared, noText });
         });
     }
 
@@ -359,7 +374,11 @@ export class MeetingDocumentsService {
                     const part = place.parts[ix];
                     if (part.picture === undefined) return [{ label: part.kind, text: part.text }];
                     const picture = f.prepared.get(part.picture);
-                    return [{ label: 'picture', text: f.texts.get(part.picture)?.text ?? '', ...(picture ? { picture: { base64: picture.base64, mediaType: picture.mediaType } } : {}) }];
+                    return [{
+                        label: 'picture', text: f.texts.get(part.picture)?.text ?? '',
+                        ...(picture ? { picture: { base64: picture.base64, mediaType: picture.mediaType } } : {}),
+                        ...(picture?.more ? { more: picture.more } : {}),
+                    }];
                 });
                 out.push({
                     id: out.length, file, name: f.picked.name, kind: f.doc.kind, place: place.n, title: place.title, lines,

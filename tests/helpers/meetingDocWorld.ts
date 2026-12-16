@@ -52,8 +52,11 @@ export async function world() {
         },
         askPictures: async () => { state.pictures++; return { success: true, content: state.pictureReply }; },
         reader: { parseXml, openPdf: async () => err('corrupt') },
-        sources: { fromVault: async (p: string) => ok({ name: p.split('/').pop() ?? p, vaultPath: p, bytes }), fromDisk: async (p: string) => (state.disk.has(p) ? ok({ name: p.split('\\').pop() ?? p, bytes: state.disk.get(p)! }) : err('meeting-docs-unreadable')) } as unknown as DocumentsPorts['sources'],
-        pictures: { process: async () => ({ base64: 'aaaa', mediaType: 'image/png' }) },
+        sources: { fromVault: async (p: string) => ok({ name: p.split('/').pop() ?? p, vaultPath: p, bytes }), fromBytes: (name: string, b: Uint8Array) => ok({ name, bytes: b }), fromDisk: async (p: string) => (state.disk.has(p) ? ok({ name: p.split('\\').pop() ?? p, bytes: state.disk.get(p)! }) : err('meeting-docs-unreadable')) } as unknown as DocumentsPorts['sources'],
+        pictures: {
+            process: async () => ({ base64: 'aaaa', mediaType: 'image/png' }),
+            pieces: async () => [{ base64: 'bbbb', mediaType: 'image/jpeg' }, { base64: 'cccc', mediaType: 'image/jpeg' }],
+        },
         edit: async (path, _baseline, recompute) => {
             if (state.failEdit) return err('write-failed');
             const next = recompute(files.get(path) ?? '');

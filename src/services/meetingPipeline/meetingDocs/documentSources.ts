@@ -10,7 +10,8 @@ import { pathExclusion } from '../../captureInbox/capturePolicy';
 import type { SweepPolicy } from '../../inboxSweep/sweepGuard';
 
 export const MAX_DOCUMENT_BYTES = 100 * 1024 * 1024;
-export const DOCUMENT_EXTENSIONS = ['pptx', 'docx', 'pdf'];
+export const PICTURE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp'];
+export const DOCUMENT_EXTENSIONS = ['pptx', 'docx', 'pdf', ...PICTURE_EXTENSIONS];
 export const POINTER_EXTENSIONS = ['gslides', 'gdoc'];
 /** Obsidian shares four file-reading slots with everything else, so at most this many reads may be left hanging. */
 export const MAX_HUNG_READS = 2;
@@ -197,6 +198,13 @@ export class DocumentSources {
         } catch {
             return err(signal.aborted ? 'meeting-docs-cancelled' : 'meeting-docs-unreadable');
         }
+    }
+
+    /** A pasted picture: held in memory only, never written anywhere. */
+    fromBytes(name: string, bytes: Uint8Array): Result<SourceFile> {
+        if (bytes.length > this.maxBytes) return err('meeting-docs-too-large');
+        if (bytes.length === 0) return err('meeting-docs-picture-unreadable');
+        return ok({ name, bytes });
     }
 
     /** A file the system dialog returned. */

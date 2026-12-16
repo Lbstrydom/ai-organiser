@@ -5,7 +5,7 @@
  */
 import { err, ok, type Result } from '../../../core/result';
 import type { ContentPart } from '../../adapters/types';
-import { buildPicturePrompt } from '../../prompts/meetingDocumentPrompts';
+import { buildPicturePrompt, buildScreenshotPrompt } from '../../prompts/meetingDocumentPrompts';
 import type { PictureData } from './documentTypes';
 import { cleanText } from './ooxml';
 
@@ -14,12 +14,23 @@ export const PICTURE_MAX_SIDE = 2048;
 export const MAX_PICTURES_PER_REQUEST = 3;
 export const MAX_PICTURE_CHARS = 1_500;
 export const PICTURE_ANSWER_TOKENS = 6_000;
+/** A screenshot that is the whole document: a task board or a table has far more text than a picture on a slide. */
+export const MAX_SCREENSHOT_CHARS = 5_000;
+const CUT_MARK = '\n[the rest of the picture did not fit]';
 
-export interface PreparedPicture { id: string; base64: string; mediaType: string }
+export interface PictureImage { base64: string; mediaType: string }
+export interface PreparedPicture extends PictureImage {
+    id: string;
+    screenshot?: true;
+    /** A screenshot cut into pieces: the pieces after the first. */
+    more?: PictureImage[];
+}
 
 export interface PicturePreparePort {
     /** Converts and makes smaller (the app's image processor). */
-    process(bytes: ArrayBuffer, ext: string, maxDimension: number): Promise<{ base64: string; mediaType: string }>;
+    process(bytes: ArrayBuffer, ext: string, maxDimension: number): Promise<PictureImage>;
+    /** A screenshot in pieces that keep its text readable (`planPieces`). */
+    pieces(bytes: ArrayBuffer, ext: string): Promise<PictureImage[]>;
 }
 
 /** Width and height from the file's own header; null when this module cannot tell. */
@@ -86,6 +97,11 @@ export async function preparePicture(picture: PictureData, id: string, port: Pic
     }
     try {
         const own = picture.bytes.slice().buffer;
+        if (picture.screenshot) {
+            const [first, ...more] = await port.pieces(own, picture.ext);
+            if (!first || [first, ...more].some((x) => x.base64 === '')) return null;
+            return { id, ...first, screenshot: true, ...(more.length > 0 ? { more } : {}) };
+        }
         const made = await port.process(own, picture.ext, PICTURE_MAX_SIDE);
         return made.base64 === '' ? null : { id, base64: made.base64, mediaType: made.mediaType };
     } catch {
@@ -101,10 +117,14 @@ export function pictureBudget(outputLimit: number): { perRequest: number; maxTok
 
 export interface PictureText { text: string; shortened: boolean }
 
+/** A screenshot is always asked alone: each is its own document, and requests never mix documents. */
 export function pictureRequest(pictures: readonly PreparedPicture[]): ContentPart[] {
+    const images = pictures.flatMap((p): PictureImage[] => [p, ...(p.more ?? [])]);
+    const only = pictures[0];
+    const prompt = only?.screenshot ? buildScreenshotPrompt(only.id, images.length, MAX_SCREENSHOT_CHARS - CUT_MARK.length) : buildPicturePrompt(pictures.map((p) => p.id));
     return [
-        { type: 'text', text: buildPicturePrompt(pictures.map((p) => p.id)) },
-        ...pictures.map((p): ContentPart => ({ type: 'image', data: p.base64, mediaType: p.mediaType })),
+        { type: 'text', text: prompt },
+        ...images.map((p): ContentPart => ({ type: 'image', data: p.base64, mediaType: p.mediaType })),
     ];
 }
 
@@ -132,7 +152,7 @@ export interface PictureAnswer {
     cutOff: boolean;
 }
 
-export function parsePictureAnswer(content: string, asked: readonly string[], truncated: boolean): Result<PictureAnswer> {
+export function parsePictureAnswer(content: string, asked: readonly string[], truncated: boolean, maxChars = MAX_PICTURE_CHARS): Result<PictureAnswer> {
     const json = answerJson(content) as { pictures?: unknown } | null;
     let list: unknown[] | null = json && Array.isArray(json.pictures) ? json.pictures : null;
     if (!list && truncated) list = completeEntries(content);
@@ -143,7 +163,10 @@ export function parsePictureAnswer(content: string, asked: readonly string[], tr
         if (typeof p !== 'string' || typeof text !== 'string' || !asked.includes(p) || texts.has(p)) continue;
         const clean = cleanText(text);
         if (clean === '') continue;
-        texts.set(p, { text: clean.slice(0, MAX_PICTURE_CHARS), shortened: clean.length > MAX_PICTURE_CHARS });
+        const shortened = clean.length > maxChars;
+        // A cut screenshot says so in its own text: a missing task must not look like there was none.
+        const kept = !shortened ? clean : maxChars > MAX_PICTURE_CHARS ? clean.slice(0, maxChars - CUT_MARK.length) + CUT_MARK : clean.slice(0, maxChars);
+        texts.set(p, { text: kept, shortened });
     }
     return ok({ texts, missing: asked.filter((id) => !texts.has(id)), cutOff: truncated });
 }
