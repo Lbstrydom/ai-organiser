@@ -131,6 +131,14 @@ export class MeetingDocumentsModal extends Modal {
         if (waiting) void this.readRow(waiting);
     }
 
+    /** An option changed: read this file again, after the one being read if that is another. */
+    private reread(row: Row): void {
+        if (!this.reading || this.readingRow === row) { void this.readRow(row); return; }
+        row.picked = undefined;
+        row.error = undefined;
+        this.render();
+    }
+
     private stopSlowTimer(): void {
         if (this.slowTimer !== null) window.clearTimeout(this.slowTimer);
         this.slowTimer = null;
@@ -424,8 +432,8 @@ export class MeetingDocumentsModal extends Modal {
             if (!opened.pictures) { tick.disabled = true; box.createEl('p', { cls: 'setting-item-description', text: t.noPictureReading }); }
         }
         if (d.kind === 'pdf') box.createEl('p', { cls: 'setting-item-description', text: t.pdfOrder });
-        if (d.hasNotes || row.options.notes) this.checkbox(options, t.speakerNotes, `notes-${key}`, row.options.notes, (on) => { row.options.notes = on; void this.readRow(row); });
-        if (counts.hidden > 0) this.checkbox(options, t.hiddenSlides, `hidden-${key}`, row.options.hidden, (on) => { row.options.hidden = on; void this.readRow(row); });
+        if (d.hasNotes || row.options.notes) this.checkbox(options, t.speakerNotes, `notes-${key}`, row.options.notes, (on) => { row.options.notes = on; this.reread(row); });
+        if (counts.hidden > 0) this.checkbox(options, t.hiddenSlides, `hidden-${key}`, row.options.hidden, (on) => { row.options.hidden = on; this.reread(row); });
         if (opened.sources.some((s) => s.name === row.name && s.id !== picked.hash.slice(0, 12))) {
             this.checkbox(options, t.replaceEarlier, `replace-${key}`, row.replace, (on) => { row.replace = on; });
         }

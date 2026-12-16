@@ -299,7 +299,7 @@ export class MeetingDocumentsService {
                     if (!parsed.ok) return err('meeting-docs-pictures-failed');
                     for (const [i, picture] of batch.pictures.entries()) {
                         const text = parsed.value.texts.get(`P${i + 1}`);
-                        if (text) file.texts.set(picture.id, text);
+                        if (text) { file.texts.set(picture.id, text); file.unread.delete(picture.id); }
                         else file.unread.add(picture.id);
                     }
                 }
@@ -337,7 +337,8 @@ export class MeetingDocumentsService {
                 const file = run.files[request.file];
                 const answer = await this.d.askText(linkPrompt(request, file.doc, file.texts), LINK_ANSWER_TOKENS, signal);
                 if (this.live(handle) !== run || signal.aborted) return err('meeting-docs-cancelled');
-                if (!answer.success) return err('meeting-docs-find-failed');
+                // A cut-off list of links may look valid and still be missing some.
+                if (!answer.success || answer.truncated) return err('meeting-docs-find-failed');
                 const links = parseLinkAnswer(answer.content ?? '', request, file.doc, file.texts);
                 if (!links.ok) return links;
                 run.answers.set(i, links.value);

@@ -48,8 +48,10 @@ function dateLabel(raw: string, date1904: string | null): string | null {
 
 /** Null when nothing can be read from it (a newer chart type, or no stored values): counted as not read. */
 export function chartText(root: Element): string | null {
-    const title = findOne(root, 'c:title');
-    const heading = title ? paragraphs(title, 'a:p').join(' ') : '';
+    // The chart's own title only: an axis has one too. A title taken from a cell has stored values instead of paragraphs.
+    const chart = findOne(root, 'c:chart');
+    const title = chart && child(chart, 'c:title');
+    const heading = title ? paragraphs(title, 'a:p').join(' ') || find(title, 'c:v').map((v) => cleanText(v.textContent ?? '')).join(' ') : '';
     const flag = findOne(root, 'c:date1904');
     const date1904 = flag ? flag.getAttribute('val') ?? '1' : null;
     const series = find(root, 'c:ser');

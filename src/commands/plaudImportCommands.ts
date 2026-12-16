@@ -153,6 +153,8 @@ export function registerPlaudImportCommands(plugin: AIOrganiserPlugin): void {
         checkCallback: (checking) => {
             const file = plugin.app.workspace.getActiveFile();
             if (!meetingDocumentsOn(plugin.settings) || !file) return false;
+            const fm = plugin.app.metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
+            if (!fm || meetingIdentityOf(fm) === null) return false;
             if (!checking) openMeetingDocuments(plugin, file.path);
             return true;
         },

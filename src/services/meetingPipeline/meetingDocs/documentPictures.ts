@@ -63,10 +63,11 @@ function svgLength(root: string, name: string, fallback: number): number {
 }
 
 /** An SVG is drawn only when it has no script and points at nothing outside itself, and is not absurdly large. */
+/** References only within the drawing: an embedded picture would be drawn without its size having been checked. */
 export function safeSvg(bytes: Uint8Array): boolean {
     const text = new TextDecoder().decode(bytes);
     if (/<!DOCTYPE|<!ENTITY|<script|<foreignObject|\son[a-z]+\s*=|@import/i.test(text)) return false;
-    if (/(?:href|src)\s*=\s*["'](?!#|data:image\/)/i.test(text) || /url\(\s*["']?(?!#|data:image\/)/i.test(text)) return false;
+    if (/(?:href|src)\s*=\s*["'](?!#)/i.test(text) || /url\(\s*["']?(?!#)/i.test(text)) return false;
     const root = /<svg\b[^>]*>/i.exec(text)?.[0];
     if (!root) return false;
     const box = /viewBox\s*=\s*["']\s*[-0-9.]+[\s,]+[-0-9.]+[\s,]+([0-9.]+)[\s,]+([0-9.]+)/.exec(root);
