@@ -227,6 +227,14 @@ describe('placeFile', () => {
 		});
 	});
 
+	it('keeps a file that took the place of a copy which then failed its check', async () => {
+		const root = fs.realpathSync(mount);
+		const lstat = async (p: string, opts?: { bigint: true }) => (opts ? Object.assign(await fs.promises.lstat(p, opts), { ino: 5n }) : fs.promises.lstat(p));
+		const replaced = { ...deps, fs: { ...fs, promises: { ...fs.promises, lstat } } } as unknown as NodeDeps;
+		expect(await placeFile(replaced, root, src, 'Big.pdf', { sha256: sha('different'), size: data.length })).toEqual({ ok: false, error: 'file-changed' });
+		expect(fs.readdirSync(root)).toEqual(['Big.pdf']);
+	});
+
 	it('refuses an unsafe name before writing anything', async () => {
 		const root = fs.realpathSync(mount);
 		expect(await placeFile(deps, root, src, '../escape.pdf', expectedOf(data))).toEqual({ ok: false, error: 'name-invalid' });

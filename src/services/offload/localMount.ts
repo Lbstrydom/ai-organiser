@@ -139,8 +139,18 @@ export interface CopyResult {
 type BigStats = import('fs').BigIntStats;
 const sameIdentity = (a: BigStats, b: BigStats): boolean => a.dev === b.dev && a.ino === b.ino;
 
+/**
+ * Remove a copy this module made, only if the path certainly still names that file: a copy left behind is better than someone else's
+ * file removed. A file system without file ids (0) is told apart by the creation time.
+ */
+async function removeOwn(deps: NodeDeps, dest: string, made: BigStats | null): Promise<void> {
+    const there = await deps.fs.promises.lstat(dest, { bigint: true }).catch(() => null);
+    if (!there || !made || !sameIdentity(there, made) || (there.ino === 0n && there.birthtimeNs !== made.birthtimeNs)) return;
+    await deps.fs.promises.unlink(dest).catch(() => undefined);
+}
+
 /** Copy `src` to a NEW file `dest`. Fails if `dest` exists. Hash is computed while copying. */
-async function copyExclusive(deps: NodeDeps, src: string, dest: string, options: StreamOptions): Promise<Result<{ sha256: string; size: number }>> {
+async function copyExclusive(deps: NodeDeps, src: string, dest: string, options: StreamOptions): Promise<Result<{ sha256: string; size: number; made: BigStats | null }>> {
     if (options.signal?.aborted) return err('cancelled');
     const hash = deps.crypto.createHash('sha256');
     let size = 0;
@@ -173,20 +183,14 @@ async function copyExclusive(deps: NodeDeps, src: string, dest: string, options:
             target.on('finish', () => { options.signal?.removeEventListener('abort', onAbort); resolve(); });
             input.pipe(target);
         });
-        return ok({ sha256: hash.digest('hex'), size });
+        return ok({ sha256: hash.digest('hex'), size, made: await own });
     } catch (e) {
         // Wait for the destination to settle, then remove only a file this call created, never one that was already there.
         if (out && !out.closed) {
             const stream = out;
             await new Promise<void>((resolve) => { const t = window.setTimeout(resolve, 2000); stream.once('close', () => { window.clearTimeout(t); resolve(); }); stream.destroy(); });
         }
-        if (created) {
-            // Only if the path certainly still names the file we made: a partial copy left behind is better than someone else's file removed.
-            const made = await own;
-            const st = await deps.fs.promises.lstat(dest, { bigint: true }).catch(() => null);
-            // A file system without file ids (0) is told apart by the creation time.
-            if (st && made && sameIdentity(st, made) && (st.ino !== 0n || st.birthtimeNs === made.birthtimeNs)) await deps.fs.promises.unlink(dest).catch(() => undefined);
-        }
+        if (created) await removeOwn(deps, dest, await own);
         if (options.signal?.aborted) return err('cancelled');
         return err((e as NodeJS.ErrnoException).code === 'EEXIST' ? 'dest-exists' : 'copy-failed');
     }
@@ -248,12 +252,12 @@ export async function placeFile(
         }
         // The source must not have changed while it was being read, and the copy must match it.
         if (copied.value.sha256 !== expected.sha256 || copied.value.size !== expected.size) {
-            await deps.fs.promises.unlink(dest.value).catch(() => undefined);
+            await removeOwn(deps, dest.value, copied.value.made);
             return err('file-changed');
         }
         const verify = await hashStream(deps, dest.value, options);
         if (!verify.ok || verify.value.sha256 !== expected.sha256) {
-            await deps.fs.promises.unlink(dest.value).catch(() => undefined);
+            await removeOwn(deps, dest.value, copied.value.made);
             return err('copy-failed');
         }
         return ok({ destPath: dest.value, destName: name, sha256: expected.sha256, size: expected.size, reused: false });
