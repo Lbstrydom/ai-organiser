@@ -16,7 +16,7 @@ import { exclusionReason } from '../inboxSweep/sweepGuard';
 import { meetingGuardPolicy } from './meetingPolicy';
 import { commitReview, newTaskId } from '../inboxSweep/sweepCommit';
 import type { ApprovedTask } from '../inboxSweep/sweepLedger';
-import { actionFingerprint, parseMeetingActions } from './meetingActions';
+import { actionFingerprint, lineKey, parseMeetingActions } from './meetingActions';
 import { hasMeetingClaim, isMeetingNote } from './meetingClaim';
 import { appendRevision, applyResultByExportId, currentRevision, reconcileQueued, type ActionKind, type Decision, type LogRecord, type MeetingActionsLedger, type Revision } from './meetingActionsLedger';
 import { MeetingActionsLedgerStore } from './meetingActionsLedgerStore';
@@ -24,6 +24,8 @@ import { buildReviewModel, meetingTaskWire, type ReviewMeeting, type ReviewModel
 
 export interface Selection { meeting: ReviewMeeting; row: ReviewRow; kind?: ActionKind; claimed?: boolean }
 export type Reviewer = 'this' | 'other' | 'none';
+/** The actions of a meeting moved to other people, or one of them was decided on, since they were shown. */
+export const ACTIONS_CHANGED = 'meeting-names-actions-changed';
 
 const dayOf = (iso: string): string => iso.slice(0, 10);
 
@@ -34,6 +36,8 @@ export class MeetingActionsService {
     private seq = 0;
     /** Decisions are made one at a time: two overlapping sends or settles must see each other's result */
     private lock: Promise<unknown> = Promise.resolve();
+    /** Per meeting: how often its actions were moved to other people. A window that was open before holds the old headings. */
+    private readonly relabels = new Map<string, number>();
     private serial<T>(run: () => Promise<T>): Promise<T> {
         const next = this.lock.then(run, run);
         this.lock = next.catch(() => undefined);
@@ -73,22 +77,25 @@ export class MeetingActionsService {
     async scan(): Promise<ScannedMeeting[]> {
         const { vault, metadataCache } = this.plugin.app;
         const policy = meetingGuardPolicy(this.plugin);
-        const found: Array<{ file: TFile; text: string; id: string | null; voice: boolean; recorded: string; status: string }> = [];
+        const found: Array<{ file: TFile; text: string; id: string | null; voice: boolean; recorded: string; status: string; relabels?: number }> = [];
         for (const file of vault.getMarkdownFiles()) {
             const fm = metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
             if (!fm || !('aio-meeting-id' in fm)) continue;
             let text: string;
+            // As it is before the text is read: an action moved meanwhile makes this reading an old one.
+            const relabels = typeof fm['aio-meeting-id'] === 'string' ? this.relabels.get(fm['aio-meeting-id']) : undefined;
             try { text = await vault.cachedRead(file); } catch { continue; }
             if (!hasMeetingClaim(text) || exclusionReason(file.path, text, policy) !== null) continue;
             const identity = isMeetingNote(text);
             const rec = typeof fm.recorded === 'string' ? dayOf(fm.recorded) : '';
-            found.push({ file, text, id: identity?.meetingId ?? null, voice: identity?.kind === 'voice', recorded: rec || dayOf(new Date(file.stat.ctime).toISOString()), status: typeof fm['aio-actions'] === 'string' ? fm['aio-actions'] : '' });
+            found.push({ file, text, id: identity?.meetingId ?? null, voice: identity?.kind === 'voice', recorded: rec || dayOf(new Date(file.stat.ctime).toISOString()), status: typeof fm['aio-actions'] === 'string' ? fm['aio-actions'] : '', ...(relabels === undefined ? {} : { relabels }) });
         }
         const count = new Map<string, number>();
         for (const f of found) if (f.id) count.set(f.id, (count.get(f.id) ?? 0) + 1);
         return found.map((f) => ({
             notePath: f.file.path, title: f.file.basename, recorded: f.recorded,
             meetingId: f.id && count.get(f.id) === 1 ? f.id : null, voice: f.voice, parsed: parseMeetingActions(f.text, this.myNames(), f.voice), actionsStatus: f.status,
+            ...(f.relabels === undefined ? {} : { relabels: f.relabels }),
         }));
     }
 
@@ -158,6 +165,48 @@ export class MeetingActionsService {
         }
     }
 
+    /** The actions of a meeting the person has decided on, whatever came of it. */
+    private decidedNow(meetingId: string): Set<string> {
+        const start = lineKey(meetingId, '');
+        const { entries, quarantine } = this.store.get();
+        const out = new Set([...Object.keys(entries), ...quarantine].filter((k) => k.startsWith(start)).map((k) => k.slice(start.length)));
+        for (const t of this.meetingTasks()) if (t.meetingId === meetingId && t.blockId) out.add(t.blockId);
+        return out;
+    }
+
+    /** Why the decisions cannot be relied on here, or null: the record is unreadable, or the review runs on another computer. */
+    private async cannotTell(): Promise<string | null> {
+        if (this.reviewer() === 'other') return 'meeting-actions-other-device';
+        if (this.store.isLoaded()) return null;
+        const loaded = await this.store.load();
+        return loaded.ok ? null : loaded.error;
+    }
+
+    /** For a window: which actions of a meeting stay where they are. */
+    decided(meetingId: string): Promise<Result<ReadonlySet<string>>> {
+        return this.serial(async () => { const no = await this.cannotTell(); return no === null ? ok(this.decidedNow(meetingId)) : err(no); });
+    }
+
+    /**
+     * Change the headings of a meeting's actions with nothing sent, dismissed or shown meanwhile. `edit` gets the decisions as they are
+     * while the note is written, or the reason why none of its actions may move. It says whether some did: 'maybe' when the write failed
+     * half-way, so that windows from before read the note again.
+     */
+    relabel<T>(meetingId: string, edit: (decided: Result<() => ReadonlySet<string>>) => Promise<{ moved: 'yes' | 'maybe' | 'no'; result: T }>): Promise<T> {
+        return this.serial(async () => {
+            const no = await this.cannotTell();
+            const { moved, result } = await edit(no === null ? ok(() => this.decidedNow(meetingId)) : err(no));
+            if (moved !== 'no') this.relabels.set(meetingId, (this.relabels.get(meetingId) ?? 0) + 1);
+            // Nobody reviews anywhere yet: this computer does from now on, as when the review window opens for the first time.
+            if (moved === 'yes' && this.reviewer() === 'none') await this.claimReviewer();
+            return result;
+        });
+    }
+
+    private outdated(selected: readonly Selection[]): boolean {
+        return selected.some(({ meeting }) => meeting.meetingId !== null && (meeting.relabels ?? 0) !== (this.relabels.get(meeting.meetingId) ?? 0));
+    }
+
     private async record(sel: Selection, decision: Decision, state: Revision['state'], patch: Partial<Revision> = {}): Promise<{ ledger: MeetingActionsLedger; log: LogRecord } | null> {
         const { row, meeting } = sel;
         if (!meeting.meetingId || row.key === '') return null;
@@ -175,6 +224,7 @@ export class MeetingActionsService {
 
     private async settleNow(selected: readonly Selection[], decision: 'dismiss' | 'not-mine'): Promise<Result<void>> {
         if (this.reviewer() !== 'this') return err('meeting-actions-other-device');
+        if (this.outdated(selected)) return err(ACTIONS_CHANGED);
         let ledger = this.store.get();
         const logs: LogRecord[] = [];
         for (const sel of selected) {
@@ -194,6 +244,7 @@ export class MeetingActionsService {
     private async sendNow(selected: readonly Selection[], today: string): Promise<Result<{ sent: number }>> {
         if (this.reviewer() !== 'this') return err('meeting-actions-other-device');
         if (!this.canSend()) return err('meeting-actions-needs-tasks');
+        if (this.outdated(selected)) return err(ACTIONS_CHANGED);
         const s = this.plugin.settings;
         const mainList = meetingActionsDestination(s).id;
         const waitList = meetingWaitingDestination(s).id;

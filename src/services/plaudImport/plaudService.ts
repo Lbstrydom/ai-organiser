@@ -9,6 +9,7 @@
  * file -> (link only) the reviewed note edit -> save the final state. A failure before the vault write leaves nothing; a failure after
  * it leaves the intent, and `recover()` finishes it.
  */
+import type { PersonRef } from '../meetingPipeline/people/meetingNamesService';
 import { Result, ok, err, type BatchError, type BatchResult } from '../../core/result';
 import { isInsideOrEqual, normalisePath } from '../../core/protectedPaths';
 import { logger } from '../../utils/logger';
@@ -75,6 +76,8 @@ export interface ImportClaim {
     notePath: string;
     audioPath: string;
     audioSha256: string;
+    /** Who was there, said before the import, and the day (YYYY-MM-DD) */
+    planned?: { present: readonly PersonRef[]; recorded: string };
 }
 export interface ImportHooks {
     /** Before any write: durably record an `importing` claim and return the meeting id the note will carry. */
@@ -87,6 +90,8 @@ export interface ImportHooks {
 export interface ImportOptions {
     /** The kind chosen or guessed per recording id (only used while the hooks are present) */
     kinds?: Readonly<Record<string, ImportKind>>;
+    /** Who was there, per recording id */
+    present?: Readonly<Record<string, readonly PersonRef[]>>;
 }
 
 export type ImportStatus = 'imported' | 'already-handled' | 'failed' | 'not-attempted';
@@ -99,6 +104,8 @@ export interface ImportOutcome {
     warning?: string;
     /** Audio mode: a size guidance code (the audio is stored; the capture inbox may not transcribe it) */
     notice?: string;
+    /** Plaud had a transcript, so nobody is asked who spoke and the people named before the import have no place */
+    presentUnused?: true;
 }
 export interface LinkOutcome { path: string; sidecar: string; warning?: string; notice?: string }
 export interface HiddenRow { id: string; entry: LedgerEntry }
@@ -277,10 +284,11 @@ export class PlaudService {
                     continue;
                 }
                 const mode = this.env.importAs();
-                let outcome = mode === 'audio' ? await this.importOneAudio(rec, signal, opts.kinds?.[rec.id]) : await this.importOne(rec, signal);
+                let outcome = mode === 'audio' ? await this.importOneAudio(rec, signal, opts.kinds?.[rec.id], opts.present?.[rec.id]) : await this.importOne(rec, signal);
+                if (mode === 'auto' && outcome.status === 'imported' && (opts.present?.[rec.id]?.length ?? 0) > 0) outcome = { ...outcome, presentUnused: true };
                 // Auto: the audio is fetched only when Plaud itself says the recording has no transcript (no plan, or not yet transcribed).
                 // Any other failure stays a failure: an ambiguous error must not send a recording's audio anywhere.
-                if (mode === 'auto' && outcome.status === 'failed' && outcome.code === 'plaud-transcript-empty') outcome = await this.importOneAudio(rec, signal, opts.kinds?.[rec.id]);
+                if (mode === 'auto' && outcome.status === 'failed' && outcome.code === 'plaud-transcript-empty') outcome = await this.importOneAudio(rec, signal, opts.kinds?.[rec.id], opts.present?.[rec.id]);
                 items.push(outcome);
                 if (outcome.status === 'failed' && outcome.code && FATAL.has(outcome.code)) stop = outcome.code;
             }
@@ -362,7 +370,7 @@ export class PlaudService {
         return undefined;
     }
 
-    private async importOneAudio(rec: PlaudRecording, signal: AbortSignal, kind?: ImportKind): Promise<ImportOutcome> {
+    private async importOneAudio(rec: PlaudRecording, signal: AbortSignal, kind?: ImportKind, present?: readonly PersonRef[]): Promise<ImportOutcome> {
         const fail = (code: string): ImportOutcome => (code === 'plaud-cancelled' ? { id: rec.id, status: 'not-attempted', code } : { id: rec.id, status: 'failed', code });
         if (!isPlaudId(rec.id)) return fail('plaud-id-invalid');
         const handled = (l: PlaudLedger): boolean => Boolean(l.entries[rec.id] || l.pending[rec.id]);
@@ -398,7 +406,7 @@ export class PlaudService {
         const hooks = kind ? this.env.hooks?.() ?? null : null;
         let claim: { meetingId: string; kind: ImportKind['kind'] } | undefined;
         if (hooks && kind) {
-            const claimed = await hooks.onImporting({ plaudId: rec.id, kind: kind.kind, kindSource: kind.source, notePath: path, audioPath, audioSha256: audioHash });
+            const claimed = await hooks.onImporting({ plaudId: rec.id, kind: kind.kind, kindSource: kind.source, notePath: path, audioPath, audioSha256: audioHash, ...(present && present.length > 0 ? { planned: { present, recorded: rec.recorded } } : {}) });
             if (!claimed.ok) return fail(claimed.error);
             claim = { meetingId: claimed.value.meetingId, kind: kind.kind };
         }

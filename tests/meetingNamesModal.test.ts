@@ -17,7 +17,15 @@ vi.mock('obsidian', async (orig) => {
         open(): void { document.body.append(this.modalEl); this.modalEl.append(this.contentEl); this.onOpen(); }
         close(): void { if (!this.modalEl.isConnected) return; this.modalEl.remove(); this.onClose(); }
     }
-    return { ...real, requestUrl: vi.fn(), Modal: DomModal, setIcon: vi.fn(), setTooltip: vi.fn() };
+    class ButtonComponent {
+        buttonEl = document.createElement('button');
+        constructor(parent: HTMLElement) { parent.append(this.buttonEl); }
+        setButtonText(t: string): this { this.buttonEl.textContent = t; return this; }
+        onClick(fn: () => void): this { this.buttonEl.addEventListener('click', fn); return this; }
+        setCta(): this { return this; }
+        setDisabled(d: boolean): this { this.buttonEl.disabled = d; return this; }
+    }
+    return { ...real, ButtonComponent, requestUrl: vi.fn(), Modal: DomModal, setIcon: vi.fn(), setTooltip: vi.fn() };
 });
 vi.mock('../src/ui/modals/ConfirmationModal', () => ({ confirmWithModal: vi.fn(async () => true) }));
 vi.mock('../src/services/llmFacade', async () => (await import('./helpers/meetingNamesWorld')).llmFacadeMock);
@@ -34,6 +42,7 @@ import { ok } from '../src/core/result';
 import type { PlaudRuntime } from '../src/services/plaudImport/plaudRuntime';
 import type { TranscriptLine } from '../src/services/meetingPipeline/transcriptFile';
 import { MeetingNamesModal } from '../src/ui/modals/MeetingNamesModal';
+import { PlaudPickerModal } from '../src/ui/modals/PlaudPickerModal';
 import { plural } from '../src/utils/plural';
 import { en } from '../src/i18n/en';
 import { playSample } from '../src/ui/components/playSample';
@@ -127,8 +136,8 @@ describe('naming', () => {
         expect(slot(w, 'Speaker 1')).toBe('No name yet');
         button(w, 'Confirm').click();
         await settle(r);
-        // Cleared from the speaker, still there
-        expect(r.names.people(null).map((p) => p.name).sort()).toEqual(['Carl Dahl', 'Zed Old']);
+        // Cleared from the only speaker they had: not there, and nobody to keep
+        expect(r.names.people(null).map((p) => p.name)).toEqual(['Zed Old']);
         expect(note(c, 1)).not.toContain('### Carl Dahl');
     });
 
@@ -167,6 +176,98 @@ describe('naming', () => {
         button(w, 'Confirm').click();
         await settle(r);
         expect(model.calls.minutes[0].participants).toContain('Dora Falk');
+    });
+});
+
+describe('a person who loses their speaker', () => {
+    const START = ['Anna Berg', 'Gus Holm'];
+    const select = (w: MeetingNamesModal, speaker: string): void => { w.contentEl.querySelector(`[data-control="speaker-${speaker}"]`)!.dispatchEvent(new Event('change')); };
+    const add = (w: MeetingNamesModal, name: string): void => { type(w, name); key(filter(w), 'Enter'); };
+    const clear = (w: MeetingNamesModal, speaker: string): void => w.contentEl.querySelector<HTMLButtonElement>(`[data-control="clear-${speaker}"]`)!.click();
+    const pressed = (w: MeetingNamesModal, name: string): string | null => button(w, name).getAttribute('aria-pressed');
+    const said = (w: MeetingNamesModal): string => w.contentEl.querySelector('[aria-live]')!.textContent ?? '';
+    const confirm = async (w: MeetingNamesModal, r: PlaudRuntime): Promise<string[]> => {
+        button(w, 'Confirm').click();
+        await settle(r);
+        await settle(r);
+        const v = await r.names.open(idOf(1));
+        if (!v.ok) throw new Error(v.error);
+        return v.value.current!.present.map((p) => p.name).sort();
+    };
+    /** A finished note with Anna and Gus as its speakers, opened again */
+    const finished = async (one = START[0], two = START[1], present: string[] = []): Promise<{ c: Computer; r: PlaudRuntime; w: MeetingNamesModal }> => {
+        const c = importer();
+        await seedMeeting(c, 1);
+        const r = await go(c);
+        const v = await r.names.open(idOf(1));
+        if (!v.ok) throw new Error(v.error);
+        const labels = [one, two].map((name, i) => ({ label: `Speaker ${i + 1}`, person: { name } }));
+        expect((await r.names.answer(idOf(1), 'named', { labels, present: present.map((name) => ({ name })) }, v.value.basis)).ok).toBe(true);
+        await rest(r);
+        return { c, r, w: await show(c, r, idOf(1)) };
+    };
+
+    it('by Clear: not there any more, in the window, aloud and in the rewritten note', async () => {
+        const { c, r, w } = await finished();
+        clear(w, 'Speaker 1');
+        expect([pressed(w, 'Anna Berg'), said(w)]).toEqual(['false', `Anna Berg: ${en.meetingNames.notPresent}`]);
+        clear(w, 'Speaker 2');
+        select(w, 'Speaker 1');
+        add(w, 'Di Falk');
+        add(w, 'Fay Lund');
+        expect(await confirm(w, r)).toEqual(['Di Falk', 'Fay Lund']);
+        expect(model.calls.minutes.slice(-1)[0].participants).not.toMatch(/Anna|Gus/);
+        expect(note(c, 1)).not.toMatch(/Anna|Gus/);
+    });
+
+    it('by someone else in their place: not there any more, and both are said', async () => {
+        const { r, w } = await finished();
+        select(w, 'Speaker 1');
+        add(w, 'Di Falk');
+        expect([pressed(w, 'Anna Berg'), said(w)]).toEqual(['false', `Speaker 1: Di Falk. Anna Berg: ${en.meetingNames.notPresent}`]);
+        expect(await confirm(w, r)).toEqual(['Di Falk', 'Gus Holm']);
+    });
+
+    it('by a second click on them: not there any more', async () => {
+        const { r, w } = await finished();
+        select(w, 'Speaker 1');
+        button(w, 'Anna Berg').click();
+        expect([slot(w, 'Speaker 1'), pressed(w, 'Anna Berg'), said(w)]).toEqual(['No name yet', 'false', `Anna Berg: ${en.meetingNames.notPresent}`]);
+        expect(await confirm(w, r)).toEqual(['Gus Holm']);
+    });
+
+    it('with another speaker left they stay, until the last one goes', async () => {
+        const { r, w } = await finished('Anna Berg', 'Anna Berg');
+        clear(w, 'Speaker 1');
+        expect([pressed(w, 'Anna Berg'), said(w)]).toEqual(['true', `Anna Berg: ${en.meetingNames.present}`]);
+        clear(w, 'Speaker 2');
+        expect(pressed(w, 'Anna Berg')).toBe('false');
+        add(w, 'Anna Berg');
+        expect(await confirm(w, r)).toEqual(['Anna Berg']);
+    });
+
+    it('ticked under "Also there" by the person they stay, also when it was said in an earlier answer', async () => {
+        const { r, w } = await finished(START[0], START[1], ['Dora Falk']);
+        clear(w, 'Speaker 1');
+        select(w, 'none');
+        button(w, 'Anna Berg').click();
+        select(w, 'Speaker 1');
+        button(w, 'Anna Berg').click();
+        select(w, 'Speaker 2');
+        button(w, 'Dora Falk').click();
+        clear(w, 'Speaker 1');
+        clear(w, 'Speaker 2');
+        expect([pressed(w, 'Anna Berg'), pressed(w, 'Dora Falk'), pressed(w, 'Gus Holm')]).toEqual(['true', 'true', 'false']);
+        expect(said(w)).toBe(`Dora Falk: ${en.meetingNames.present}`);
+        expect(await confirm(w, r)).toEqual(['Anna Berg', 'Dora Falk']);
+    });
+
+    it('a click under "Also there" on someone with a speaker takes both away', async () => {
+        const { r, w } = await finished();
+        select(w, 'none');
+        button(w, 'Anna Berg').click();
+        expect([slot(w, 'Speaker 1'), pressed(w, 'Anna Berg')]).toEqual(['No name yet', 'false']);
+        expect(await confirm(w, r)).toEqual(['Gus Holm']);
     });
 });
 
@@ -393,6 +494,37 @@ describe('found by the code audit', () => {
     });
 });
 
+describe('a long list of people', () => {
+    it('everyone can be reached with More, also beside someone just added and while filtering; the keyboard goes on from there', async () => {
+        const c = importer();
+        await seedMeeting(c, 1);
+        await seedMeeting(c, 2);
+        const r = await go(c);
+        const chips = (w: MeetingNamesModal): string[] => Array.from(w.contentEl.querySelectorAll('.ai-organiser-names-person')).map((b) => b.textContent ?? '');
+        await know(r, 1, Array.from({ length: 12 }, (_, i) => `An Person ${i + 10}`));
+        const w = await show(c, r);
+        expect(chips(w)).toHaveLength(12);
+        expect(buttons(w).some((b) => b.textContent === 'More')).toBe(false);
+        type(w, 'Zed New');
+        key(filter(w), 'Enter');
+        expect(chips(w)).toHaveLength(12);
+        button(w, 'More').click();
+        expect(chips(w)).toHaveLength(13);
+        expect(document.activeElement?.textContent).toBe(chips(w)[12]);
+        w.close();
+        await know(r, 1, Array.from({ length: 45 }, (_, i) => `An Person ${i + 10}`));
+        const again = await show(c, r, idOf(2));
+        type(again, 'An');
+        expect(chips(again)).toHaveLength(37);
+        button(again, 'More').click();
+        expect(chips(again)).toHaveLength(46);
+        expect(button(again, /^Add .An.$/)).toBeTruthy();
+        // A pick clears the filter: the list starts with its first people again.
+        (again.contentEl.querySelector('.ai-organiser-names-person') as HTMLElement).click();
+        expect(chips(again)).toHaveLength(12);
+    });
+});
+
 describe('a sample that cannot be played', () => {
     it('is silent: neither a refused playback nor a failing seek escapes', async () => {
         const escaped = vi.fn();
@@ -411,4 +543,123 @@ describe('a sample that cannot be played', () => {
 it('counts are worded for one and for several', () => {
     expect(plural(en.meetingNames.settingHeld, 1)).toBe('1 meeting still waits. Turning this off does not release it.');
     expect(plural(en.meetingNames.settingHeld, 3)).toBe('3 meetings still wait. Turning this off does not release them.');
+});
+
+describe('a finished note', () => {
+    const FEW = (o: (clock: string) => string): Array<{ text: string; owner: string }> => [{ text: 'Send the figures', owner: o('00:08') }, { text: 'Book the room', owner: o('01:30') }];
+    const finish = async (over: object = {}): Promise<{ c: Computer; r: PlaudRuntime }> => {
+        const c = importer(over);
+        model.actions = FEW;
+        await seedMeeting(c, 1);
+        const r = await go(c);
+        return { c, r };
+    };
+    const select = (w: MeetingNamesModal, control: string, value: string): void => { const s = w.contentEl.querySelector<HTMLSelectElement>(`[data-control="${control}"]`)!; s.value = value; s.dispatchEvent(new Event('change')); };
+    const heading = (t: string, name: string): string => new RegExp(`### ${name}\\n([\\s\\S]*?)(?=\\n#|$)`).exec(t)?.[1] ?? '';
+
+    it('says how many actions move, and Confirm moves them', async () => {
+        const { c, r } = await finish();
+        const v = await r.names.open(idOf(1));
+        if (!v.ok) throw new Error(v.error);
+        await r.names.answer(idOf(1), 'named', { present: [], labels: [{ label: 'Speaker 1', person: { name: 'Bo Lund' } }, { label: 'Speaker 2', person: { name: 'Anna Berg' } }] }, v.value.basis);
+        await rest(r);
+        const w = await show(c, r, idOf(1));
+        expect(text(w)).not.toContain('to the right person');
+        w.contentEl.querySelector<HTMLInputElement>('[data-control="speaker-Speaker 2"]')!.dispatchEvent(new Event('change'));
+        type(w, 'Anna Holm');
+        key(filter(w), 'Enter');
+        expect(text(w)).toContain('1 action moves to the right person.');
+        button(w, 'Confirm').click();
+        await settle(r);
+        await settle(r);
+        expect(heading(note(c, 1), 'Anna Holm')).toContain('Send the figures');
+        expect(note(c, 1)).not.toContain('### Anna Berg');
+    });
+
+    it('asks whose an unknown heading is, with Leave as it is as the answer until the person chooses', async () => {
+        const { c, r } = await finish({ meetingNamesFirst: false, meetingNameSpeakers: true });
+        // The automatic path found no names here: the person puts one action under a heading of their own.
+        const p = c.journal().rec1.notePath;
+        c.files.set(p, c.files.get(p)!.replace(/### Unassigned\n/, '### Kenneth\n'));
+        c.settings.meetingNamesFirst = true;
+        const w = await show(c, r, idOf(1));
+        expect(text(w)).toContain('“Kenneth” (2 actions) belongs to');
+        const choice = w.contentEl.querySelector<HTMLSelectElement>('[data-control="heading-0"]')!;
+        expect([choice.value, ...Array.from(choice.options).map((o) => o.textContent)]).toEqual(['', 'Leave as it is', 'Speaker 1', 'Speaker 2']);
+        for (const n of ['Bo Lund', 'Anna Holm']) { type(w, n); key(filter(w), 'Enter'); }
+        select(w, 'heading-0', 'Speaker 2');
+        expect(text(w)).toContain('2 actions move to the right person.');
+        button(w, 'Confirm').click();
+        await settle(r);
+        await settle(r);
+        expect(heading(note(c, 1), 'Anna Holm')).toContain('Send the figures');
+        expect(note(c, 1)).not.toContain('### Kenneth');
+    });
+
+    it('says why the actions are left alone', async () => {
+        const { c, r } = await finish({ meetingNamesFirst: false });
+        c.settings.meetingActionsDeviceId = 'elsewhere';
+        c.settings.meetingNamesFirst = true;
+        const w = await show(c, r, idOf(1));
+        expect(text(w)).toContain('Actions stay under their old headings. Actions are reviewed on another computer.');
+    });
+});
+
+describe('who was there, from the recordings list', () => {
+    const REC = { id: 'rec7', title: 'Weekly', recorded: '2026-12-10', duration: '45m 0s' };
+    const picker = async (c: Computer, r: PlaudRuntime): Promise<{ w: PlaudPickerModal; importMany: ReturnType<typeof vi.fn> }> => {
+        vi.spyOn(r, 'prepare').mockResolvedValue(ok(undefined) as never);
+        vi.spyOn(r.service, 'listNew').mockResolvedValue(ok({ since: '2026-12-01', cut: false, duplicates: [], check: [], hidden: [], handled: [], rows: [REC, { ...REC, id: 'rec8', title: 'Memo' }] }) as never);
+        const importMany = vi.spyOn(r.service, 'importMany').mockResolvedValue(ok({ items: [] }) as never);
+        const w = new PlaudPickerModal(c.plugin.app, c.plugin, r);
+        w.open();
+        await settle(r);
+        return { w, importMany: importMany as never };
+    };
+    const tick = (w: PlaudPickerModal, at: number): void => { const b = w.contentEl.querySelectorAll<HTMLInputElement>('[data-control="select"]')[at]; b.checked = true; b.dispatchEvent(new Event('change')); };
+    const find = (el: ParentNode, name: string): HTMLButtonElement | undefined => Array.from(el.querySelectorAll('button')).find((b) => b.textContent === name);
+
+    it('a ticked meeting can be given its people; they go with the import of that recording only', async () => {
+        const c = importer({ plaudImportAs: 'audio' });
+        const r = await go(c);
+        const { w, importMany } = await picker(c, r);
+        expect(find(w.contentEl, 'Who was there?')).toBeUndefined();
+        tick(w, 0);
+        tick(w, 1);
+        find(w.contentEl, 'Who was there?')!.click();
+        const dialog = Array.from(document.querySelectorAll<HTMLElement>('.ai-organiser-names')).pop()!;
+        const field = dialog.querySelector<HTMLInputElement>('[data-control="filter"]')!;
+        expect(document.activeElement).toBe(field);
+        field.value = 'Anna Berg';
+        field.dispatchEvent(new Event('input'));
+        find(dialog, 'Add “Anna Berg”')!.click();
+        expect(find(dialog, 'Anna Berg')!.getAttribute('aria-pressed')).toBe('true');
+        find(dialog, 'Done')!.click();
+        expect(w.contentEl.textContent).toContain('Who was there? Anna Berg');
+        expect(document.activeElement).toBe(find(w.contentEl, 'Who was there?'));
+        // Looking for new recordings again keeps what was said.
+        find(w.contentEl, c.plugin.t.meetingPipeline.checkNow)!.click();
+        await settle(r);
+        tick(w, 0);
+        expect(w.contentEl.textContent).toContain('Who was there? Anna Berg');
+        importMany.mockResolvedValue(ok({ items: [{ id: 'rec7', status: 'imported', path: 'a.md', presentUnused: true }] }));
+        w.contentEl.querySelector<HTMLElement>('[data-control="import"]')!.click();
+        await settle(r);
+        expect(importMany.mock.calls[0][1]).toMatchObject({ present: { rec7: [{ name: 'Anna Berg' }] } });
+        expect(Object.keys((importMany.mock.calls[0][1] as { present: object }).present)).toEqual(['rec7']);
+        expect(w.contentEl.textContent).toContain(c.plugin.t.meetingNames.presentUnused);
+        w.close();
+    });
+
+    it('is not offered with the setting off, and the import is asked for as before', async () => {
+        const c = importer({ plaudImportAs: 'audio', meetingNamesFirst: false });
+        const r = await go(c);
+        const { w, importMany } = await picker(c, r);
+        tick(w, 0);
+        expect(find(w.contentEl, 'Who was there?')).toBeUndefined();
+        w.contentEl.querySelector<HTMLElement>('[data-control="import"]')!.click();
+        await settle(r);
+        expect(Object.keys(importMany.mock.calls[0][1] as object)).toEqual(['kinds']);
+        w.close();
+    });
 });

@@ -37,7 +37,7 @@ export interface LongRecordingPorts extends LongPorts {
     /** Whether the recording can be cut here. Error values name why not (`split-mobile`, `split-no-ffmpeg`). */
     canSplit(): Promise<Result<void>>;
     /** The request the parts will be sent with, pinned for this recording. */
-    makeSnapshot(): Promise<SplitRecord['snapshot']>;
+    makeSnapshot(entry: JournalEntry): Promise<SplitRecord['snapshot']>;
     /** Whether the snapshot's recipient is still the approved one. */
     snapshotAllowed(snapshot: SplitRecord['snapshot']): Promise<Result<void>>;
     /** Remove the part sidecars of a committed transcript. Best effort, never throws. */
@@ -185,7 +185,7 @@ export async function transcribeRecording(entry: JournalEntry, p: TranscribePort
                     if (!capable.ok) return err(capable.error === 'split-mobile' ? 'plaud-process-audio-too-long-mobile' : 'plaud-process-audio-too-long-no-ffmpeg');
                     if (probed.value > SPLIT_MAX_TOTAL_SEC) return err('plaud-process-audio-too-long');
                     route = 'diarized-split';
-                    split = newSplitRecord(p.uuid(), entry.audioSha256, probed.value, planSplit(probed.value, limit), await p.long.makeSnapshot());
+                    split = newSplitRecord(p.uuid(), entry.audioSha256, probed.value, planSplit(probed.value, limit), await p.long.makeSnapshot(entry));
                 }
             }
         }

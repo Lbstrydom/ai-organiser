@@ -1,0 +1,416 @@
+/**
+ * Correcting the speakers of a finished note, through the real runtimes: which actions go to another person, which stay, and what happens
+ * when one of them is sent or dismissed at the same time. All names are invented.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('../src/services/llmFacade', async () => (await import('./helpers/meetingNamesWorld')).llmFacadeMock);
+vi.mock('../src/services/speakerNames/speakerNameSuggester', async () => (await import('./helpers/meetingNamesWorld')).suggesterMock);
+vi.mock('../src/services/minutesService', async () => (await import('./helpers/meetingNamesWorld')).minutesMock);
+vi.mock('../src/ui/modals/ReviewEditsModal', async () => (await import('./helpers/meetingNamesWorld')).reviewMock);
+vi.mock('../src/utils/noticeUtils', async (orig) => ({ ...(await orig<object>()), noticeWithAction: vi.fn() }));
+vi.mock('../src/services/meetingPipeline/meetingEgress', async (orig) => {
+    const { WHO } = await import('./helpers/meetingNamesWorld');
+    return { ...(await orig<object>()), resolveMeetingEgress: async () => ({ transcription: WHO, diarization: WHO, llm: WHO }) };
+});
+
+import { ok } from '../src/core/result';
+import { moveActions, parseMeetingActions } from '../src/services/meetingPipeline/meetingActions';
+import { ACTIONS_CHANGED, type Selection } from '../src/services/meetingPipeline/meetingActionsService';
+import type { AnswerValue, NamesView } from '../src/services/meetingPipeline/people/meetingNamesService';
+import { fileUnder, movesStillRight, noChoices, planActions, type ActionChoices, type ActionPlan, type KnownActions, type SpeakerNames } from '../src/services/meetingPipeline/people/relabelActions';
+import { phraseNames, phraseNamesWith } from '../src/services/meetingPipeline/processingRuntime';
+import { decodeJournal } from '../src/services/meetingPipeline/processingJournal';
+import type { TranscribePorts } from '../src/services/meetingPipeline/transcribeRecording';
+import { diarizedLimit, planSplit } from '../src/services/azure/speechLimits';
+import { newSplitRecord } from '../src/services/meetingPipeline/longRecording';
+import type { PlaudRuntime } from '../src/services/plaudImport/plaudRuntime';
+import { computer, copy, launch, model, owner, resetModel, rest, review, seedMeeting, stubWindow, type Computer } from './helpers/meetingNamesWorld';
+
+vi.setConfig({ testTimeout: 30_000 });
+
+const running: PlaudRuntime[] = [];
+const go = async (c: Computer): Promise<PlaudRuntime> => { const r = await launch(c); running.push(r); return r; };
+const importer = (over: object = {}): Computer => owner(computer('alpha', { meetingNamesFirst: true, meetingNameSpeakers: false, ...over }));
+const idOf = (n: number): string => `${String(n).padStart(8, '0')}-1111-4111-8111-111111111111`;
+const pathOf = (c: Computer): string => [...c.files].find(([p, t]) => !p.includes('transcript') && t.includes(`aio-meeting-id: ${idOf(1)}`))![0];
+const note = (c: Computer): string => c.files.get(pathOf(c))!;
+const open = async (r: PlaudRuntime): Promise<NamesView> => { const v = await r.names.open(idOf(1)); if (!v.ok) throw new Error(v.error); return v.value; };
+const named = (one?: string, two?: string): AnswerValue => ({ present: [], labels: [...(one ? [{ label: 'Speaker 1', person: { name: one } }] : []), ...(two ? [{ label: 'Speaker 2', person: { name: two } }] : [])] });
+const speakers = (one: string, two: string): SpeakerNames => [{ label: 'Speaker 1', name: one }, { label: 'Speaker 2', name: two }];
+/** The actions under a heading, by their words */
+const under = (text: string, heading: string): string[] => parseMeetingActions(text, ['Louis'], false).lines.filter((l) => l.heading === heading).map((l) => l.text);
+const idIn = (text: string, words: string): string => parseMeetingActions(text, ['Louis'], false).lines.find((l) => l.text === words)!.blockId!;
+const lineOf = (text: string, words: string): string => text.split('\n').find((l) => l.includes(words))!;
+
+/** As the window does: the answer, then the rewrite with the actions that were shown. */
+async function correct(r: PlaudRuntime, one: string | undefined, two: string | undefined, choices: ActionChoices = noChoices): Promise<{ plan: ActionPlan | null; next: string; done: Awaited<ReturnType<PlaudRuntime['names']['rewrite']>> }> {
+    const v = await open(r);
+    const plan = r.names.planActions(v, speakers(one ?? 'Speaker 1', two ?? 'Speaker 2'), choices);
+    const a = await r.names.answer(idOf(1), 'named', named(one, two), v.basis);
+    if (!a.ok) throw new Error(a.error);
+    const done = await r.names.rewrite(idOf(1), plan ? { moves: plan.moves, learned: plan.learned } : undefined);
+    await rest(r);
+    return { plan, next: a.value.next, done };
+}
+async function pick(r: PlaudRuntime, words: string): Promise<Selection> {
+    const m = await r.actions.open();
+    if (!m.ok) throw new Error(m.error);
+    for (const meeting of m.value.meetings) for (const row of meeting.rows) if (row.line.text === words) return { row, meeting } as Selection;
+    throw new Error(`no action "${words}"`);
+}
+const FOUR = (o: (clock: string) => string): Array<{ text: string; owner: string }> => [
+    { text: 'Send the figures', owner: o('00:08') }, { text: 'Order the lunch', owner: o('00:08') }, { text: 'Call the hotel', owner: o('00:08') }, { text: 'Book the room', owner: o('01:30') },
+];
+const SEND = { featureFlags: { 'plaud-import': true, 'inbox-sweep': true, 'google-tasks-export': true }, tasksListId: 'list1' };
+
+/** A finished note whose speakers were named this way. */
+async function finished(how: 'names' | 'skip' | 'suggested' | 'auto', over: object = {}): Promise<{ c: Computer; r: PlaudRuntime }> {
+    const c = importer({ ...SEND, ...over, ...(how === 'auto' ? { meetingNamesFirst: false, meetingNameSpeakers: true } : {}) });
+    model.actions = FOUR;
+    if (how === 'auto') model.suggest = async () => ok([{ label: 'Speaker 2', name: 'Anna', basis: 'addressed', quote: 'Thank you Anna', atMs: 90_000 }]);
+    await seedMeeting(c, 1);
+    const r = await go(c);
+    if (how !== 'auto') {
+        const value: AnswerValue = how === 'skip' ? named() : named('Bo Lund', 'Anna Berg');
+        expect((await r.names.answer(idOf(1), how === 'skip' ? 'labels' : how === 'suggested' ? 'suggested' : 'named', value, (await open(r)).basis)).ok).toBe(true);
+        await rest(r);
+    }
+    expect(note(c)).toContain('## Actions');
+    c.settings.meetingNamesFirst = true;
+    return { c, r };
+}
+
+beforeEach(() => { resetModel(); review.answer = 'accept'; stubWindow(); });
+afterEach(() => { for (const r of running.splice(0)) r.stop(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+describe('a finished note with other names', () => {
+    for (const [how, old] of [['names', 'Anna Berg'], ['suggested', 'Anna Berg'], ['skip', 'Unassigned']] as const) {
+        it(`after ${how}: only what is undecided goes to the new person, as it was written`, async () => {
+            const { c, r } = await finished(how);
+            expect(under(note(c), old)).toEqual(expect.arrayContaining(['Send the figures', 'Order the lunch', 'Call the hotel']));
+            await r.actions.claimReviewer();
+            expect(await r.actions.settle([await pick(r, 'Order the lunch')], 'dismiss')).toEqual({ ok: true, value: undefined });
+            expect(await r.actions.send([await pick(r, 'Call the hotel')])).toEqual({ ok: true, value: { sent: 1 } });
+            const was = note(c);
+            const { plan, done } = await correct(r, 'Bo Lund', 'Anna Holm');
+            expect(done.ok).toBe(true);
+            expect(plan).toMatchObject({ kept: 2, headings: [], unclear: [] });
+            expect(under(note(c), 'Anna Holm')).toEqual(['Send the figures']);
+            expect(under(note(c), old)).toEqual(['Order the lunch', 'Call the hotel']);
+            expect(under(note(c), 'Bo Lund')).toEqual(['Book the room']);
+            for (const t of ['Send the figures', 'Order the lunch', 'Call the hotel']) expect(lineOf(note(c), t)).toBe(lineOf(was, t));
+            expect(note(c)).toContain('Present: Bo Lund, Anna Holm');
+        });
+    }
+
+    it('from the automatic path: nothing moves until the person says whose heading it is, and that is remembered', async () => {
+        const { c, r } = await finished('auto');
+        expect(under(note(c), 'Anna')).toHaveLength(3);
+        const first = await correct(r, 'Bo Lund', 'Anna Holm');
+        expect(first.plan).toMatchObject({ moves: [], headings: [{ heading: 'Anna', count: 3, label: '' }] });
+        expect(under(note(c), 'Anna')).toHaveLength(3);
+        const calls = model.calls.prompts.length;
+        const second = await correct(r, 'Bo Lund', 'Anna Holm', { headings: new Map([['anna', 'Speaker 2']]), actions: new Map() });
+        expect(second).toMatchObject({ next: 'done', done: { ok: true } });
+        expect(model.calls.prompts).toHaveLength(calls);
+        expect(under(note(c), 'Anna Holm')).toHaveLength(3);
+        // Now it is known: the next correction needs no choice.
+        const third = await correct(r, 'Bo Lund', 'Anna Dahl');
+        expect(third.plan).toMatchObject({ headings: [], unclear: [] });
+        expect(under(note(c), 'Anna Dahl')).toHaveLength(3);
+    });
+
+    it('an action the person filed elsewhere stays where they put it', async () => {
+        const { c, r } = await finished('names');
+        const path = pathOf(c);
+        c.files.set(path, moveActions(note(c), new Map([[idIn(note(c), 'Order the lunch'), 'Carl Dahl']]))!);
+        await correct(r, 'Bo Lund', 'Anna Holm');
+        expect(under(note(c), 'Carl Dahl')).toEqual(['Order the lunch']);
+        expect(under(note(c), 'Anna Holm')).toEqual(['Send the figures', 'Call the hotel']);
+    });
+
+    it('two speakers with one name, one corrected: only the actions of that speaker go', async () => {
+        const c = importer(SEND);
+        model.actions = FOUR;
+        await seedMeeting(c, 1);
+        const r = await go(c);
+        await r.names.answer(idOf(1), 'named', named('Anna Berg', 'Anna Berg'), (await open(r)).basis);
+        await rest(r);
+        expect(under(note(c), 'Anna Berg')).toHaveLength(4);
+        await correct(r, 'Anna Berg', 'Carl Dahl');
+        expect(under(note(c), 'Anna Berg')).toEqual(['Book the room']);
+        expect(under(note(c), 'Carl Dahl')).toHaveLength(3);
+    });
+
+    it('answered on another computer: nothing is written until Rewrite is pressed on the one that imports', async () => {
+        const { c, r } = await finished('names');
+        const b = computer('bravo', { meetingNamesFirst: true, plaudImportDeviceId: c.settings.plaudImportDeviceId });
+        await copy(c, b, null, () => true);
+        const rb = await go(b);
+        const v = await open(rb);
+        expect(v.actions).toBeNull();
+        expect(await rb.names.answer(idOf(1), 'named', named('Bo Lund', 'Anna Holm'), v.basis)).toEqual({ ok: true, value: { next: 'other-computer' } });
+        const was = note(c);
+        await copy(b, c, r);
+        expect(note(c)).toBe(was);
+        // The Rewrite button, without a window in between
+        expect((await r.names.rewrite(idOf(1))).ok).toBe(true);
+        expect(under(note(c), 'Anna Holm')).toHaveLength(3);
+    });
+
+    it('two answers to a finished note: choosing the one it was not written with rewrites it and moves its actions', async () => {
+        const { c, r } = await finished('names');
+        const b = computer('bravo', { meetingNamesFirst: true, plaudImportDeviceId: c.settings.plaudImportDeviceId });
+        await copy(c, b, null, () => true);
+        const rb = await go(b);
+        // Both change it without having seen the other: here one speaker, there the other.
+        const seen = (await open(rb)).basis;
+        expect((await r.names.answer(idOf(1), 'named', named('Bo Lund', 'Anna Berg'), (await open(r)).basis)).ok).toBe(true);
+        expect((await r.names.answer(idOf(1), 'labels', named(), (await open(r)).basis)).ok).toBe(true);
+        expect((await rb.names.answer(idOf(1), 'named', named('Bo Lund', 'Anna Holm'), seen)).ok).toBe(true);
+        const was = note(c);
+        await copy(b, c, r);
+        expect(note(c)).toBe(was);
+        const v = await open(r);
+        const other = v.differing.find((d) => d.labels.some((l) => l.name === 'Anna Holm'))!;
+        expect(v.differing).toHaveLength(2);
+        const plan = r.names.planActions(v, other.labels, noChoices)!;
+        expect(await r.names.useAnswer(idOf(1), other.id, v.basis)).toEqual({ ok: true, value: { next: 'rewrite-offered' } });
+        expect((await r.names.rewrite(idOf(1), { moves: plan.moves, learned: plan.learned })).ok).toBe(true);
+        await rest(r);
+        expect(note(c)).toContain('Present: Bo Lund, Anna Holm');
+        expect(under(note(c), 'Anna Holm')).toEqual(['Send the figures', 'Order the lunch', 'Call the hotel']);
+        expect(under(note(c), 'Anna Berg')).toEqual([]);
+        expect(r.names.list()).toEqual([]);
+    });
+
+    it('with the review on another computer the summary changes and no heading does', async () => {
+        const { c, r } = await finished('names');
+        c.settings.meetingActionsDeviceId = 'someone-else';
+        expect((await open(r)).actions).toEqual({ left: 'meeting-actions-other-device' });
+        const { done } = await correct(r, 'Bo Lund', 'Anna Holm');
+        expect(done).toMatchObject({ ok: true, value: { left: 'meeting-actions-other-device' } });
+        expect(note(c)).toContain('Present: Bo Lund, Anna Holm');
+        expect(under(note(c), 'Anna Berg')).toHaveLength(3);
+        expect(c.settings.meetingActionsDeviceId).toBe('someone-else');
+    });
+
+    it('a choice that cannot be kept moves nothing, and a note that cannot be written makes open review windows read again', async () => {
+        const { c, r } = await finished('auto');
+        await correct(r, 'Bo Lund', 'Anna Holm');
+        const was = note(c);
+        const choice: ActionChoices = { headings: new Map([['anna', 'Speaker 2']]), actions: new Map() };
+        const plan = r.names.planActions(await open(r), speakers('Bo Lund', 'Anna Holm'), choice)!;
+        c.failWrites.when = (p) => p.includes('aio-people');
+        expect((await r.names.rewrite(idOf(1), plan)).ok).toBe(false);
+        expect(note(c)).toBe(was);
+        const row = await pick(r, 'Send the figures');
+        c.failWrites.when = (p) => p === pathOf(c);
+        expect((await r.names.rewrite(idOf(1), plan)).ok).toBe(false);
+        expect(r.actions.reviewer()).toBe('none');
+        c.failWrites.when = null;
+        await r.actions.claimReviewer();
+        expect(await r.actions.settle([row], 'dismiss')).toEqual({ ok: false, error: ACTIONS_CHANGED });
+        expect((await r.names.rewrite(idOf(1), plan)).ok).toBe(true);
+        expect(under(note(c), 'Anna Holm')).toHaveLength(3);
+    });
+
+    it('a change the person declines in the review leaves the note and its actions', async () => {
+        const { c, r } = await finished('names', { enableReviewedEdits: true });
+        const was = note(c);
+        review.answer = 'reject';
+        expect((await correct(r, 'Bo Lund', 'Anna Holm')).done.ok).toBe(false);
+        expect(note(c)).toBe(was);
+        review.answer = 'accept';
+        expect((await correct(r, 'Bo Lund', 'Anna Holm')).done.ok).toBe(true);
+        expect(under(note(c), 'Anna Holm')).toHaveLength(3);
+    });
+});
+
+describe('sending and correcting at the same time', () => {
+    it('sent before the write: nothing is written, the list is new, and the second try asks no model', async () => {
+        const { c, r } = await finished('names');
+        await r.actions.claimReviewer();
+        const one = await pick(r, 'Send the figures');
+        const was = note(c);
+        model.duringSummary = async () => { model.duringSummary = async () => undefined; expect(await r.actions.send([one])).toEqual({ ok: true, value: { sent: 1 } }); };
+        const first = await correct(r, 'Bo Lund', 'Anna Holm');
+        expect(first.done).toEqual({ ok: false, error: ACTIONS_CHANGED });
+        expect(note(c)).toBe(was);
+        const calls = model.calls.prompts.length;
+        const v = await open(r);
+        const plan = r.names.planActions(v, speakers('Bo Lund', 'Anna Holm'), noChoices)!;
+        expect(plan).toMatchObject({ kept: 1 });
+        expect((await r.names.rewrite(idOf(1), plan)).ok).toBe(true);
+        expect(model.calls.prompts).toHaveLength(calls);
+        expect(under(note(c), 'Anna Berg')).toEqual(['Send the figures']);
+        expect(under(note(c), 'Anna Holm')).toEqual(['Order the lunch', 'Call the hotel']);
+        expect(c.settings.sweepApprovals.flatMap((x) => x.tasks)).toHaveLength(1);
+    });
+
+    it('asked for during the write, or from a window opened before it: refused, then sent once from a fresh one', async () => {
+        const { c, r } = await finished('names');
+        await r.actions.claimReviewer();
+        const stale = await pick(r, 'Send the figures');
+        const real = c.plugin.app.vault.process.bind(c.plugin.app.vault);
+        let during: Promise<unknown> | null = null;
+        c.plugin.app.vault.process = (async (f: never, fn: never) => { if ((f as { path: string }).path !== pathOf(c)) return real(f, fn); during ??= r.actions.send([stale]); await new Promise((res) => setTimeout(res, 5)); return real(f, fn); }) as never;
+        const { done } = await correct(r, 'Bo Lund', 'Anna Holm');
+        expect(done.ok).toBe(true);
+        expect(await (during ?? r.actions.send([stale]))).toEqual({ ok: false, error: ACTIONS_CHANGED });
+        expect(await r.actions.settle([stale], 'dismiss')).toEqual({ ok: false, error: ACTIONS_CHANGED });
+        expect(c.settings.sweepApprovals).toEqual([]);
+        expect(await r.actions.send([await pick(r, 'Send the figures')])).toEqual({ ok: true, value: { sent: 1 } });
+        expect(c.settings.sweepApprovals.flatMap((x) => x.tasks)).toHaveLength(1);
+    });
+});
+
+describe('the rules', () => {
+    const NOTE = '# M\n\n## Actions\n\n### Louis\n\n- [ ] Mine ^aio-aaaaa1\n\n### Anna\n\n- [ ] One ^aio-aaaaa2\n    - detail\n- [ ] Two ^aio-aaaaa3\n    - [ ] Inside ^aio-aaaaa4\n\n### Unassigned\n\n- [ ] Free ^aio-aaaaa5\n- [ ] No id\n\n## Minutes\n\n### Anna\n\n- [ ] Not an action ^aio-aaaaa2\n';
+    const parsed = (t = NOTE): ReturnType<typeof parseMeetingActions> => parseMeetingActions(t, ['Louis'], false);
+    const known = (speakersOf: KnownActions['speakersOf'], filed: KnownActions['filed'] = [{ label: 'Speaker 2', names: ['Anna'] }]): KnownActions => ({ speakersOf, filed });
+    const none = new Set<string>();
+
+    it('moves lines with what is under them, makes and removes headings, and leaves the rest byte for byte', () => {
+        const out = moveActions(NOTE, new Map([['aio-aaaaa2', 'Carl Dahl']]))!;
+        expect(out).toContain('### Carl Dahl\n- [ ] One ^aio-aaaaa2\n    - detail\n');
+        expect(out.indexOf('### Carl Dahl')).toBeLessThan(out.indexOf('### Unassigned'));
+        expect(out.slice(out.indexOf('## Minutes'))).toBe(NOTE.slice(NOTE.indexOf('## Minutes')));
+        expect([...out.split('\n')].filter((l) => l.startsWith('- ['))).toHaveLength([...NOTE.split('\n')].filter((l) => l.startsWith('- [')).length);
+        const all = moveActions(NOTE, new Map([['aio-aaaaa2', 'Carl'], ['aio-aaaaa3', 'Carl'], ['aio-aaaaa4', 'Carl']]))!;
+        expect(all.slice(0, all.indexOf('## Minutes'))).not.toContain('### Anna');
+        expect(moveActions(NOTE, new Map())).toBe(NOTE);
+        const crlf = moveActions(NOTE.replace(/\n/g, '\r\n'), new Map([['aio-aaaaa2', 'Carl Dahl']]))!;
+        expect(crlf.replace(/\r\n/g, '\n')).toBe(out);
+        expect(/[^\r]\n/.test(crlf)).toBe(false);
+    });
+
+    it('refuses an action that is not there, and a pair that would be torn apart', () => {
+        expect(moveActions(NOTE, new Map([['aio-zzzzzz', 'Carl']]))).toBeNull();
+        expect(moveActions(NOTE, new Map([['aio-aaaaa3', 'Carl']]))).toBeNull();
+        const of = { 'aio-aaaaa2': ['Speaker 2'], 'aio-aaaaa3': ['Speaker 2'], 'aio-aaaaa4': ['Speaker 2'] };
+        const plan = planActions(parsed(), known(of), speakers('Bo', 'Carl'), ['Louis'], new Set(['aio-aaaaa4']));
+        expect(plan.moves.map((m) => m.id)).toEqual(['aio-aaaaa2']);
+        expect(plan.kept).toBe(2);
+    });
+
+    it('a child after a blank line goes with its parent; a child without an id keeps the parent in place', () => {
+        const blank = NOTE.replace('    - [ ] Inside', '\n    - [ ] Inside');
+        expect(parsed(blank).lines.find((l) => l.text === 'Inside')?.under).toBeDefined();
+        expect(moveActions(blank, new Map([['aio-aaaaa3', 'Carl']]))).toBeNull();
+        expect(moveActions(blank, new Map([['aio-aaaaa3', 'Carl'], ['aio-aaaaa4', 'Carl']]))).toContain('### Carl\n- [ ] Two ^aio-aaaaa3\n\n    - [ ] Inside ^aio-aaaaa4\n');
+        const bare = NOTE.replace('Inside ^aio-aaaaa4', 'Inside');
+        expect(moveActions(bare, new Map([['aio-aaaaa3', 'Carl']]))).toBeNull();
+        expect(planActions(parsed(bare), known({ 'aio-aaaaa3': ['Speaker 2'] }), speakers('Bo', 'Carl'), ['Louis'], none).moves.map((m) => m.id)).toEqual(['aio-aaaaa2']);
+    });
+
+    it('without a record of old headings, a named heading is asked about and Unassigned is not', () => {
+        const of = { 'aio-aaaaa2': ['Speaker 2'], 'aio-aaaaa5': ['Speaker 1'] };
+        const plan = planActions(parsed(), known(of, []), speakers('Bo', 'Carl'), ['Louis'], none);
+        expect(plan.moves.map((m) => [m.id, m.to])).toEqual([['aio-aaaaa5', 'Bo']]);
+        expect(plan.headings).toEqual([{ heading: 'Anna', count: 3, label: '' }]);
+    });
+
+    it('never asks about the person\'s own heading, and leaves Unassigned without a known speaker', () => {
+        const plan = planActions(parsed(), known({}, []), speakers('Bo', 'Carl'), ['Louis'], none);
+        expect(plan.headings).toEqual([{ heading: 'Anna', count: 3, label: '' }]);
+        expect(plan.moves).toEqual([]);
+    });
+
+    it('an action of two speakers who now have two names waits for the person', () => {
+        const k = known({ 'aio-aaaaa2': ['Speaker 1', 'Speaker 2'] }, [{ label: 'Speaker 1', names: ['Anna'] }, { label: 'Speaker 2', names: ['Anna'] }]);
+        const ask = planActions(parsed(), k, speakers('Anna', 'Carl'), ['Louis'], none);
+        expect(ask.unclear).toEqual([{ id: 'aio-aaaaa2', text: 'One', labels: ['Speaker 1', 'Speaker 2'], label: '' }]);
+        expect(ask.moves).toEqual([]);
+        const said = planActions(parsed(), k, speakers('Anna', 'Carl'), ['Louis'], none, { headings: new Map(), actions: new Map([['aio-aaaaa2', 'Speaker 2']]) });
+        expect(said.moves).toEqual([{ id: 'aio-aaaaa2', label: 'Speaker 2', from: 'Anna', to: 'Carl' }]);
+        expect(said.learned).toEqual([{ id: 'aio-aaaaa2', label: 'Speaker 2' }]);
+    });
+
+    it('checks what was shown against the note as it is', () => {
+        const request = { moves: [{ id: 'aio-aaaaa2', label: 'Speaker 2', from: 'Anna', to: 'Carl' }], learned: [] };
+        const still = (t: string, decided = none): unknown => movesStillRight(parsed(t), request, speakers('Bo', 'Carl'), ['Louis'], decided);
+        expect(still(NOTE)).toHaveLength(1);
+        expect(still(NOTE, new Set(['aio-aaaaa2']))).toBeNull();
+        expect(movesStillRight(parsed(), request, [{ label: 'Speaker 1', name: 'Bo' }], ['Louis'], none)).toBeNull();
+        expect(still(NOTE.replace('- [ ] One ^aio-aaaaa2\n', ''))).toBeNull();
+        expect(still(moveActions(NOTE, new Map([['aio-aaaaa2', 'Dora']]))!)).toBeNull();
+        expect(still(moveActions(NOTE, new Map([['aio-aaaaa2', 'Carl']]))!)).toEqual([]);
+    });
+
+    it('keeps the names a speaker had, each once, newest last', () => {
+        expect(fileUnder([{ label: 'Speaker 2', names: ['Anna', 'Carl'] }], [{ label: 'Speaker 2', name: 'anna' }, { label: 'Maria Lind', name: 'Maria Lind' }])).toEqual([{ label: 'Speaker 2', names: ['Carl', 'anna'] }]);
+    });
+});
+
+describe('who was there, said before the import', () => {
+    it('ticks them in the window, names nobody, and gives way to the answer', async () => {
+        const c = importer();
+        await seedMeeting(c, 1);
+        const r = await go(c);
+        expect((await r.names.plan(idOf(1), [{ name: 'Anna Berg' }, { name: 'Bo Lund' }, { name: 'anna berg' }], '2026-12-02')).ok).toBe(true);
+        await rest(r);
+        const v = await open(r);
+        expect(v.current?.present.map((p) => p.name).sort()).toEqual(['Anna Berg', 'Bo Lund']);
+        expect(v.current?.labels).toEqual([]);
+        expect(r.names.counts().waiting).toBe(1);
+        expect(c.journal().rec1.stage).toBe('kept-out');
+        expect((await r.names.answer(idOf(1), 'named', named('Anna Berg'), v.basis)).ok).toBe(true);
+        await rest(r);
+        expect((await open(r)).current?.present.map((p) => p.name)).toEqual(['Anna Berg']);
+    });
+
+    const spelling = (r: PlaudRuntime, id: ReturnType<typeof idOf>): string[] | null => r.names.namesOf(r.names.phrasePeople(id)!);
+
+    it('is kept by the import, and a list that cannot be saved does not stop it', async () => {
+        const c = importer();
+        const r = await go(c);
+        const claim = { plaudId: 'rec9', kind: 'meeting' as const, kindSource: 'chosen' as const, notePath: '0 Inbox/N.md', audioPath: 'a.mp3', audioSha256: 'a'.repeat(64), planned: { present: [{ name: 'Anna Berg' }], recorded: '2026-12-02' } };
+        const one = await r.processing.hooks()!.onImporting(claim);
+        expect(one.ok && spelling(r, one.value.meetingId)).toEqual(['Anna Berg']);
+        c.failWrites.when = (p) => p.includes('aio-people');
+        expect((await r.processing.hooks()!.onImporting({ ...claim, plaudId: 'rec10' })).ok).toBe(true);
+    });
+
+    it('a split recording keeps the list it started with, also after a restart, until someone on it is removed', async () => {
+        const c = importer({ azureSpeechMaxSpeakers: 4 });
+        const entry = await seedMeeting(c, 1);
+        const r = await go(c);
+        await r.names.plan(idOf(1), [{ name: 'Mia Ström' }], '2026-12-02');
+        const long = (r.processing as unknown as { transcribePorts(): TranscribePorts }).transcribePorts().long!;
+        const made = await long.makeSnapshot(entry);
+        expect(r.names.namesOf(made.phrasePeople!)).toEqual(['Mia Ström']);
+        // The journal is in the settings file: no name of a kept person goes there.
+        expect(JSON.stringify(made)).not.toContain('Mia');
+        const split = newSplitRecord('op', 'x', 14400, planSplit(14400, diarizedLimit('default')), made);
+        const back = decodeJournal(JSON.parse(JSON.stringify({ v: 1, entries: { rec1: { ...entry, split } } })));
+        expect(back.status === 'ok' && back.journal.entries.rec1.split?.snapshot).toEqual(made);
+        const bad = { ...made, phrasePeople: ['a name'] };
+        expect(decodeJournal({ v: 1, entries: { rec1: { ...entry, split: { ...split, snapshot: bad } } } }).status).not.toBe('ok');
+        // Someone new does not change a recording that is under way.
+        await r.names.plan(idOf(2), [{ name: 'Bo Lund' }], '2026-12-02');
+        expect(await long.snapshotAllowed(made)).toEqual({ ok: true, value: undefined });
+        await r.names.removePerson(r.names.people(null).find((p) => p.name === 'Mia Ström')!.id);
+        expect(await long.snapshotAllowed(made)).toEqual({ ok: false, error: 'plaud-process-split-settings-changed' });
+        c.settings.meetingNamesFirst = false;
+        // Turned off since: names of kept people are not sent any more.
+        expect(await long.snapshotAllowed(made)).toEqual({ ok: false, error: 'plaud-process-split-settings-changed' });
+        const off = await long.makeSnapshot(entry);
+        expect('phrasePeople' in off).toBe(false);
+    });
+
+    it('spelling help: those who are there, then the kept people by name, then the older list, once each; off it is the older list', async () => {
+        const c = importer({ meetingNameSpeakers: true, meetingKnownPeople: ['Zoe Ek', 'Anna Berg'] });
+        await seedMeeting(c, 1);
+        const r = await go(c);
+        await r.names.plan(idOf(1), [{ name: 'Mia Ström' }, { name: 'Carl Dahl' }], '2026-12-02');
+        await r.names.removePerson(r.names.people(null).find((p) => p.name === 'Carl Dahl')!.id);
+        const list = phraseNamesWith(spelling(r, idOf(1))!, phraseNames(c.settings));
+        expect(list).toEqual(['Mia Ström', 'Zoe Ek', 'Anna Berg']);
+        expect(phraseNamesWith(spelling(r, idOf(2))!, phraseNames(c.settings))).toEqual(['Mia Ström', 'Zoe Ek', 'Anna Berg']);
+        c.settings.meetingNamesFirst = false;
+        expect(r.names.phrasePeople(idOf(1))).toBeNull();
+        expect(phraseNamesWith([], Array.from({ length: 400 }, (_, i) => `Name ${i}`))).toHaveLength(250);
+    });
+});

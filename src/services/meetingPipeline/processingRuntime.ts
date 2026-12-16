@@ -38,10 +38,14 @@ import { isGlanceV2 } from './glanceSections';
 import { renameAfterWrite, settleRenameIntent, type RenamePorts } from './meetingNoteRename';
 import { knownPeopleRemember, nameSpeakersInLines, namedParticipants, namingHints, transcriptPeople } from './speakerLabels';
 import { saveSettingsData } from '../../core/pluginDataStore';
-import { PROCESSING_CONCURRENCY, MeetingProcessingQueue, type NamesDecision, type QueuePorts } from './processingQueue';
-import type { MeetingNamesService } from './people/meetingNamesService';
+import { ANSWER_CHANGED, PROCESSING_CONCURRENCY, MeetingProcessingQueue, type NamesDecision, type QueuePorts } from './processingQueue';
+import type { MeetingNamesService, Rewritten } from './people/meetingNamesService';
+import { movesStillRight, planActions, type RelabelRequest } from './people/relabelActions';
+import { sameNameKey } from './people/meetingPeople';
+import { moveActions, parseMeetingActions } from './meetingActions';
+import { ACTIONS_CHANGED, type MeetingActionsService } from './meetingActionsService';
 import { participantsWith, type NamedLines } from './people/namesForMeeting';
-import { advance, isWaitingForNames, reconcileImports, reconcileOnStart, type JournalEntry } from './processingJournal';
+import { advance, isWaitingForNames, MAX_PHRASE_PEOPLE, reconcileImports, reconcileOnStart, type JournalEntry, type SplitSnapshot } from './processingJournal';
 import { claimInboxRecording, settleInboxClaims, type InboxFile } from './inboxRecording';
 import { MeetingInboxScanner, entriesByAudioPath, importedTranscript, isInboxMaterial, takenAsIs, type InboxRefusal, type InboxScanPorts, type LinkingNote } from './meetingInboxScan';
 import { checkMeetingInbox } from './meetingInboxGate';
@@ -80,6 +84,8 @@ export interface ProcessingDeps {
     plaudTranscript?(plaudId: string, signal: AbortSignal): Promise<Result<string[]>>;
     /** "Ask who was there" */
     names?(): MeetingNamesService;
+    /** Whoever decides on actions: a note's action headings change only inside its lock */
+    actions(): MeetingActionsService;
 }
 
 const bytesOf = (b: Uint8Array): ArrayBuffer => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
@@ -102,10 +108,17 @@ export function phraseNames(settings: Pick<AIOrganiserSettings, 'meetingNameSpea
     const hints = parseCorrections(settings.meetingTranscriptCorrections ?? []).hints;
     return hints.length === 0 ? people : [...people, ...hints];
 }
+/** How long a text that could not be written waits for the next try */
+const UNWRITTEN_MS = 10 * 60_000;
+/** The names "Ask who was there" knows first, then the list above, without repeats. */
+export function phraseNamesWith(people: readonly string[], rest: readonly string[]): string[] {
+    const out = new Map<string, string>();
+    for (const n of [...people, ...rest]) { const k = sameNameKey(n); if (k !== '' && !out.has(k) && out.size < MAX_PHRASE_PEOPLE) out.set(k, n); }
+    return [...out.values()];
+}
 
 /** A hash of the phrase list a MAI request would carry (null when none), so a changed glossary or name list is seen on resume. */
-async function phrasesSha(plugin: AIOrganiserPlugin): Promise<string | null> {
-    const names = phraseNames(plugin.settings);
+async function phrasesSha(plugin: AIOrganiserPlugin, names: readonly string[]): Promise<string | null> {
     const phrases = resolveSpeechModelRequest(plugin.settings, names.length > 0 ? { extraNames: names } : {}).phrases;
     return phrases && phrases.length > 0 ? hashText(JSON.stringify(phrases)) : null;
 }
@@ -115,6 +128,8 @@ export class ProcessingRuntime {
     private readonly queue: MeetingProcessingQueue;
     private readonly vault: PlaudVaultPort;
     private readonly inbox: MeetingInboxScanner;
+    /** The last text that was made but not written because its actions had changed */
+    private unwritten: { key: string; content: NoteContent; until: number } | null = null;
     private started = false;
     /** Data save only: a full saveSettings would rebuild the LLM service between naming and generation. */
     private readonly rememberPeople = knownPeopleRemember({
@@ -313,7 +328,13 @@ export class ProcessingRuntime {
             audioPath: claim.audioPath, audioSha256: claim.audioSha256, stage: 'importing', attempts: 0, at: new Date().toISOString(),
         };
         const saved = await this.store.save(j);
-        return saved.ok ? ok({ meetingId }) : err(saved.error);
+        if (!saved.ok) return err(saved.error);
+        // Help for the spelling and the naming window: without it the import goes on, and the window asks with nobody ticked.
+        if (claim.planned && claim.kind === 'meeting') {
+            const planned = await this.deps.names?.().plan(meetingId, claim.planned.present, claim.planned.recorded);
+            if (planned && !planned.ok) logger.warn('MeetingPipeline', `Who was there could not be kept for a new recording (${planned.error})`);
+        }
+        return ok({ meetingId });
     }
 
     /** Transcript import is wanted (its own setting, default off) and the pipeline may run. */
@@ -507,9 +528,10 @@ export class ProcessingRuntime {
 
     /**
      * Rewrite the two owned blocks of a meeting note from its stored transcript (one reviewed edit). The person's Actions and edits stay;
-     * actions the transcript yields that the note does not already have are counted, not added.
+     * actions the transcript yields that the note does not already have are counted, not added. With the person's answer, undecided actions
+     * of a speaker who has another name now move to that person: those of `request`, or without one those that are clear.
      */
-    async regenerate(notePath: string): Promise<Result<{ newActions: number }>> {
+    async regenerate(notePath: string, request?: RelabelRequest): Promise<Result<Rewritten>> {
         const text = await this.vault.readText(notePath);
         if (!text.ok || text.value === null) return err('plaud-process-note-changed');
         const identity = isMeetingNote(text.value);
@@ -530,14 +552,21 @@ export class ProcessingRuntime {
         if (!decided.ok) return err(decided.error);
         const answer = decided.value.do === 'go' ? decided.value.named : null;
         const named = answer ? answer.lines : await this.nameSpeakers(parsed.lines, signal);
-        const made = await this.generate(entry, named, signal, new MinutesService(this.plugin), answer?.present);
+        // A text that was made but not written, because an action was decided on meanwhile, is used when the person tries again soon.
+        // Regenerate on its own always makes a new one.
+        const sameText = answer && request ? await hashText(JSON.stringify([entry.meetingId, answer.lines, answer.present, answer.labels])) : null;
+        const made = sameText !== null && this.unwritten?.key === sameText && Date.now() < this.unwritten.until ? ok(this.unwritten.content) : await this.generate(entry, named, signal, new MinutesService(this.plugin), answer?.present);
         if (!made.ok) return err(made.error);
         // Only the owned blocks are replaced below: the title, the file name and the transcript link stay as they are.
         const opts = { writeId: crypto.randomUUID(), myNames: this.plugin.settings.meetingMyNames };
         const rendered = renderNoteBody(made.value, opts);
         const existing = new Set(text.value.split(/\r?\n/).filter((l) => /^\s*- \[[ xX]\]/.test(l)).map((l) => normText(l.replace(/^\s*- \[[ xX]\]\s*/, '').replace(/\s*\[(?:due|at):: [^\]]*\]/g, '').replace(/\s*\^aio-\w+\s*$/, ''))));
         const newActions = made.value.actions.filter((a) => !existing.has(normText(a.text))).length;
-        if (names && answer) return this.regenerateNamed(names, answer, entry.meetingId, { notePath, baseline: text.value, writeId: opts.writeId, rendered, newActions });
+        if (names && answer) {
+            const done = await this.regenerateNamed(names, answer, entry.meetingId, { notePath, baseline: text.value, writeId: opts.writeId, rendered, newActions, request });
+            this.unwritten = !done.ok && done.error === ACTIONS_CHANGED && sameText !== null ? { key: sameText, content: made.value, until: Date.now() + UNWRITTEN_MS } : null;
+            return done;
+        }
         const edited = await applyNoteEdit(this.plugin, {
             kind: 'composite', filePath: notePath, baseline: text.value,
             recompute: (current) => { const next = replaceOwnedBlocks(current, rendered); return next === null ? err('plaud-process-note-changed') : ok({ content: next }); },
@@ -545,27 +574,78 @@ export class ProcessingRuntime {
         return edited.ok ? ok({ newActions }) : err(edited.error);
     }
 
+    /**
+     * Only the actions of a finished note, moved to the people of the answer that counts. No model is asked and nothing else changes.
+     */
+    async moveActions(notePath: string, request: RelabelRequest): Promise<Result<void>> {
+        const text = await this.vault.readText(notePath);
+        const identity = text.ok && text.value !== null ? isMeetingNote(text.value) : null;
+        const entry = identity ? this.entries().find((e) => e.meetingId === identity.meetingId) : undefined;
+        const names = this.deps.names?.();
+        if (!text.ok || text.value === null || !entry?.transcriptPath || !names) return err('plaud-process-note-changed');
+        const file = await this.vault.readText(entry.transcriptPath);
+        const parsed = file.ok && file.value !== null ? parseTranscriptFile(file.value) : null;
+        if (!parsed) return err('meeting-names-no-transcript');
+        const decided = await names.decideAgain(entry, parsed.lines);
+        if (!decided.ok) return err(decided.error);
+        if (decided.value.do !== 'go') return err('meeting-names-answer-changed');
+        const answer = decided.value.named;
+        const kept = await names.keepActionNames(entry.meetingId, answer, request.learned);
+        // Everything may be in the right place already: then only what the person said about it was to be kept.
+        if (!kept.ok || request.moves.length === 0) return kept;
+        const done = await this.writeNamed(names, answer, entry.meetingId, { notePath, baseline: text.value, request });
+        if (!done.ok) return err(done.error);
+        return done.value.left === undefined ? ok(undefined) : err(done.value.left);
+    }
+
     /** The note change of a Regenerate made with the person's answer: only while that answer counts, and noted once it has landed. */
     private async regenerateNamed(
-        names: MeetingNamesService, answer: NamedLines, meetingId: string, w: { notePath: string; baseline: string; writeId: string; rendered: string; newActions: number },
-    ): Promise<Result<{ newActions: number }>> {
+        names: MeetingNamesService, answer: NamedLines, meetingId: string, w: { notePath: string; baseline: string; writeId: string; rendered: string; newActions: number; request?: RelabelRequest },
+    ): Promise<Result<Rewritten>> {
         await names.refresh();
         const changed = names.answerCounts(meetingId, answer);
         if (changed !== null) return err(changed);
-        const kept = await names.keepReceiptAgain(meetingId, w.writeId, answer);
+        const kept = await names.keepReceiptAgain(meetingId, w.writeId, answer, w.request?.learned);
         if (!kept.ok) return err(kept.error);
-        const edited = await applyNoteEdit(this.plugin, {
-            kind: 'composite', filePath: w.notePath, baseline: w.baseline,
-            recompute: (current) => {
-                const late = names.answerCounts(meetingId, answer);
-                if (late !== null) return err(late);
-                const next = replaceOwnedBlocks(current, w.rendered);
-                return next === null ? err('plaud-process-note-changed') : ok({ content: next });
-            },
-            // With reviewed edits off there is nothing to show, and the result of the write is needed here.
-        }, this.plugin.settings.enableReviewedEdits ? {} : { review: false });
-        await names.writeEnded(meetingId, w.writeId, edited.ok ? 'written' : edited.error === 'rejected' ? 'rejected' : 'failed');
-        return edited.ok ? ok({ newActions: w.newActions }) : err(edited.error);
+        const edited = await this.writeNamed(names, answer, meetingId, w);
+        const refused = !edited.ok && ['rejected', ACTIONS_CHANGED, ANSWER_CHANGED].includes(edited.error);
+        await names.writeEnded(meetingId, w.writeId, edited.ok ? 'written' : refused ? 'rejected' : 'failed');
+        return edited.ok ? ok({ newActions: w.newActions, ...edited.value }) : err(edited.error);
+    }
+
+    /**
+     * The edit itself, inside the lock of the actions review: the summary blocks (when there are new ones) and the headings of undecided
+     * actions, checked against the note and the decisions at the moment of writing. `left`: why no action moved.
+     */
+    private writeNamed(
+        names: MeetingNamesService, answer: NamedLines, meetingId: string, w: { notePath: string; baseline: string; rendered?: string; request?: RelabelRequest },
+    ): Promise<Result<{ left?: string }>> {
+        const mine = this.plugin.settings.meetingMyNames;
+        const known = names.knownActions(meetingId);
+        return this.deps.actions().relabel(meetingId, async (decided) => {
+            if (!decided.ok && w.rendered === undefined) return { moved: 'no', result: ok({ left: decided.error }) };
+            let found = false;
+            const edited = await applyNoteEdit(this.plugin, {
+                kind: 'composite', filePath: w.notePath, baseline: w.baseline,
+                recompute: (current) => {
+                    const late = names.answerCounts(meetingId, answer);
+                    if (late !== null) return err(late);
+                    const next = w.rendered === undefined ? current : replaceOwnedBlocks(current, w.rendered);
+                    if (next === null) return err('plaud-process-note-changed');
+                    if (!decided.ok) return ok({ content: next });
+                    const parsed = parseMeetingActions(next, mine, false);
+                    const moves = w.request ? movesStillRight(parsed, w.request, answer.labels, mine, decided.value()) : planActions(parsed, known, answer.labels, mine, decided.value()).moves;
+                    const content = moves === null ? null : moveActions(next, new Map(moves.map((m) => [m.id, m.to])), mine[0]);
+                    // Nobody was shown anything: the summary does not fail over actions that cannot move.
+                    if (content === null) return w.request ? err(ACTIONS_CHANGED) : ok({ content: next });
+                    found = (moves ?? []).length > 0;
+                    return ok({ content });
+                },
+                // With reviewed edits off there is nothing to show, and the result of the write is needed here.
+            }, this.plugin.settings.enableReviewedEdits ? {} : { review: false });
+            const moved = !found || (!edited.ok && edited.error === 'rejected') ? 'no' : edited.ok ? 'yes' : 'maybe';
+            return { moved, result: edited.ok ? ok(decided.ok ? {} : { left: decided.error }) : err(edited.error) };
+        });
     }
 
     // ---- ports -------------------------------------------------------------------------------------------------------------
@@ -641,19 +721,23 @@ export class ProcessingRuntime {
             const model = s.azureSpeechModel === 'mai-transcribe' ? 'mai-transcribe' : 'default';
             if (model !== snapshot.model) return err('plaud-process-split-settings-changed');
             if ((typeof s.azureSpeechMaxSpeakers === 'number' ? s.azureSpeechMaxSpeakers : null) !== snapshot.maxSpeakers) return err('plaud-process-split-settings-changed');
-            return (await phrasesSha(plugin)) === snapshot.phrasesSha256 ? ok(undefined) : err('plaud-process-split-settings-changed');
+            // Someone removed or renamed since is not sent any more as before, not even in the parts that are left.
+            const names = await this.splitPhrases(snapshot);
+            return names !== null && (await phrasesSha(plugin, names)) === snapshot.phrasesSha256 ? ok(undefined) : err('plaud-process-split-settings-changed');
         };
         return {
             model: () => (plugin.settings.azureSpeechModel === 'mai-transcribe' ? 'mai-transcribe' : 'default'),
             probeDuration: (bytes, ext) => probeAudioDurationSec(bytes, ext),
             canSplit: () => checkSplitCapability(),
-            makeSnapshot: async () => {
+            makeSnapshot: async (entry) => {
                 const resolved = await resolveMeetingEgress(plugin);
                 const s = plugin.settings;
+                const { names, people } = await this.phraseNamesFor(entry);
                 return {
                     recipient: resolved.diarization ?? { provider: '', host: '', deployment: '' },
                     model: s.azureSpeechModel === 'mai-transcribe' ? 'mai-transcribe' : 'default',
-                    locale: null, maxSpeakers: typeof s.azureSpeechMaxSpeakers === 'number' ? s.azureSpeechMaxSpeakers : null, timestamps: 'word', phrasesSha256: await phrasesSha(plugin),
+                    locale: null, maxSpeakers: typeof s.azureSpeechMaxSpeakers === 'number' ? s.azureSpeechMaxSpeakers : null, timestamps: 'word', phrasesSha256: await phrasesSha(plugin, names),
+                    ...(people === null ? {} : { phrasePeople: people }),
                 };
             },
             snapshotAllowed,
@@ -670,12 +754,14 @@ export class ProcessingRuntime {
             },
             dispose: (src) => disposeSplit(src),
             cut: (src, i, startSec, lenSec, signal) => cutPart(src, i, startSec, lenSec, signal),
-            transcribePart: async (bytes, i, signal) => {
+            transcribePart: async (bytes, i, signal, entry) => {
                 try {
                     const sel = await resolveDiarizationFor(plugin);
                     if (sel.kind !== 'available') return err('plaud-process-transcribe-failed');
+                    const names = entry.split ? await this.splitPhrases(entry.split.snapshot) : phraseNames(plugin.settings);
+                    if (names === null) return err('plaud-process-split-settings-changed');
                     const provider = createDiarizationProviderFor(plugin, sel.providerName);
-                    const res = await provider.transcribeWithDiarization(plugin.app, bytesOf(bytes), { signal, filename: `part-${i}.mp3`, mimeType: 'audio/mpeg', timestamps: 'word', timeoutMs: 20 * 60 * 1000, phraseNames: phraseNames(plugin.settings) });
+                    const res = await provider.transcribeWithDiarization(plugin.app, bytesOf(bytes), { signal, filename: `part-${i}.mp3`, mimeType: 'audio/mpeg', timestamps: 'word', timeoutMs: 20 * 60 * 1000, phraseNames: names });
                     if (!res.ok) {
                         logger.warn('MeetingPipeline', `Part ${i} failed: ${String(res.error)}`);
                         return err('plaud-process-transcribe-failed');
@@ -730,6 +816,27 @@ export class ProcessingRuntime {
         };
     }
 
+    /** The spelling help for one recording, worked out once when its transcription starts. */
+    private async phraseNamesFor(entry: JournalEntry): Promise<{ names: readonly string[]; people: string[] | null }> {
+        const rest = phraseNames(this.plugin.settings);
+        const service = this.deps.names?.();
+        if (!service?.on()) return { names: rest, people: null };
+        await service.refresh();
+        const people = service.phrasePeople(entry.meetingId) ?? [];
+        return { names: phraseNamesWith(service.namesOf(people) ?? [], rest), people };
+    }
+
+    /** The spelling help a split was planned with, or null when one of its people was removed or the setting is off now. */
+    private async splitPhrases(snapshot: SplitSnapshot): Promise<readonly string[] | null> {
+        const rest = phraseNames(this.plugin.settings);
+        if (!snapshot.phrasePeople) return rest;
+        const service = this.deps.names?.();
+        if (!service?.on()) return null;
+        await service.refresh();
+        const names = service.namesOf(snapshot.phrasePeople);
+        return names && phraseNamesWith(names, rest);
+    }
+
     private async transcribeProvider(route: Route, bytes: Uint8Array, entry: JournalEntry, signal: AbortSignal): Promise<Result<TranscriptLine[]>> {
         const plugin = this.plugin;
         const name = entry.audioPath.slice(entry.audioPath.lastIndexOf('/') + 1);
@@ -739,7 +846,8 @@ export class ProcessingRuntime {
                 const sel = await resolveDiarizationFor(plugin);
                 if (sel.kind !== 'available') return err('plaud-process-transcribe-failed');
                 const provider = createDiarizationProviderFor(plugin, sel.providerName);
-                const res = await provider.transcribeWithDiarization(plugin.app, bytesOf(bytes), { signal, filename: name, phraseNames: phraseNames(plugin.settings) });
+                const { names: spelling } = await this.phraseNamesFor(entry);
+                const res = await provider.transcribeWithDiarization(plugin.app, bytesOf(bytes), { signal, filename: name, phraseNames: spelling });
                 if (res.ok) return ok(res.value.labelled.segments.map((s) => ({ at: s.startMs / 1000, ...(s.speaker ? { speaker: s.speaker } : {}), text: s.text })));
                 // The stored guidance is generic; the real reason goes to the log so a failure can be diagnosed.
                 logger.warn('MeetingPipeline', `Speaker transcription failed: ${String(res.error)}`);
@@ -754,7 +862,7 @@ export class ProcessingRuntime {
                 if (signal.aborted) return err('plaud-process-transcribe-failed');
                 if (wav.ok) {
                     const wavName = `${name.replace(/\.[^.]+$/, '')}.wav`;
-                    const again = await provider.transcribeWithDiarization(plugin.app, bytesOf(wav.value), { signal, filename: wavName, mimeType: 'audio/wav', phraseNames: phraseNames(plugin.settings) });
+                    const again = await provider.transcribeWithDiarization(plugin.app, bytesOf(wav.value), { signal, filename: wavName, mimeType: 'audio/wav', phraseNames: spelling });
                     if (again.ok) return ok(again.value.labelled.segments.map((s) => ({ at: s.startMs / 1000, ...(s.speaker ? { speaker: s.speaker } : {}), text: s.text })));
                     logger.warn('MeetingPipeline', `Speaker transcription of the WAV copy failed: ${String(again.error)}`);
                     if (NO_SPEECH.test(String(again.error))) return err('plaud-process-no-speech');

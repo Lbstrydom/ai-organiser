@@ -20,6 +20,9 @@ export const TERMINAL_STAGES: readonly Stage[] = ['written', 'kept-out', 'releas
 /** The stage a retry resumes from, by the stage that failed. */
 export const MAX_AUTO_ATTEMPTS = 3;
 
+/** The most people whose names one transcription request carries */
+export const MAX_PHRASE_PEOPLE = 250;
+
 /** The request a split was planned with. It is the only source for the part requests: current settings never leak into a running split. */
 export interface SplitSnapshot {
     /** The consent recipient the parts go to (provider, host, model pin or ''). Checked against the stored consent before every run. */
@@ -30,6 +33,11 @@ export interface SplitSnapshot {
     timestamps: 'segment' | 'word';
     /** sha256 of the phrase list held in the split-artifact store, or null when there are none. */
     phrasesSha256: string | null;
+    /**
+     * The people whose names are sent as spelling help, when "Ask who was there" chose them: the same for every part, also after a restart.
+     * Ids only: this journal is in the settings file, and names belong in the people files alone.
+     */
+    phrasePeople?: string[];
 }
 
 /** A long recording being transcribed in parts. Present only while the job runs; removed when the transcript is committed. */
@@ -157,6 +165,8 @@ export function decodeSplit(raw: unknown): SplitRecord | null {
     if (s.locale !== null && typeof s.locale !== 'string') return null;
     if (s.maxSpeakers !== null && !finiteNum(s.maxSpeakers, 0, 100)) return null;
     if (s.phrasesSha256 !== null && !str(s.phrasesSha256)) return null;
+    const people = s.phrasePeople;
+    if (people !== undefined && !(Array.isArray(people) && people.length <= MAX_PHRASE_PEOPLE && people.every((p) => typeof p === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(p)))) return null;
     // The numbers must describe a plan that covers the recording, or a resume would stitch a hole.
     if (raw.partSec <= raw.overlapSec || (raw.partCount - 1) * (raw.partSec - raw.overlapSec) + raw.partSec < raw.durationSec) return null;
     if (!isRecord(raw.done)) return null;
@@ -172,6 +182,7 @@ export function decodeSplit(raw: unknown): SplitRecord | null {
             recipient: { provider: s.recipient.provider, host: s.recipient.host, deployment: s.recipient.deployment },
             model: s.model as 'default' | 'mai-transcribe', locale: s.locale, maxSpeakers: s.maxSpeakers,
             timestamps: s.timestamps, phrasesSha256: s.phrasesSha256,
+            ...(people === undefined ? {} : { phrasePeople: [...people] as string[] }),
         },
         done,
     };

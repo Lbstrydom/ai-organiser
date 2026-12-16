@@ -320,6 +320,7 @@ export const GUIDANCE_CODES = [
     'meeting-names-answer-missing',
     'meeting-names-answer-changed',
     'meeting-names-transcript-changed',
+    'meeting-names-actions-changed',
     'meeting-names-note-missing',
     'meeting-names-no-transcript',
     'meeting-names-no-suggestions',

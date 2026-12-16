@@ -13,8 +13,9 @@ import { saveSettingsData } from '../../../core/pluginDataStore';
 import { logger } from '../../../utils/logger';
 import { sha256Hex } from '../../attachmentDuplicateService';
 import { suggestSpeakerNames } from '../../speakerNames/speakerNameSuggester';
+import { parseMeetingActions, type ParsedActions } from '../meetingActions';
 import { drawActionIds, writtenActions, type MeetingContent } from '../meetingNoteFormat';
-import { isWaitingForNames, type JournalEntry } from '../processingJournal';
+import { isWaitingForNames, MAX_PHRASE_PEOPLE, type JournalEntry } from '../processingJournal';
 import { ANSWER_CHANGED, type NamesDecision } from '../processingQueue';
 import { cleanSpeakerName, isGenericSpeaker, labelledTranscript } from '../speakerLabels';
 import { correctLines, parseCorrections } from '../transcriptCorrections';
@@ -23,6 +24,7 @@ import {
     answerPatch, answerState, keptPerson, matchSuggestion, meaning, mergePatch, missingAnswers, nameNow, orderPeople, presentNow, removePatch, renamePatch, sameNameKey,
     type CombinedPeople, type PeoplePatch, type Person,
 } from './meetingPeople';
+import { fileUnder, planActions, type ActionChoices, type ActionPlan, type FiledNames, type KnownActions, type RelabelRequest, type SpeakerNames } from './relabelActions';
 import { createMeetingPeopleStore, watchPeopleFiles, type MeetingPeopleStore, type PeopleHealth } from './meetingPeopleStore';
 import { applyAnswer, needsNames, pickQuotes, speakersKey, speakersOfActions, speakersToName, type AppliedNames, type NamedLines, type Quote } from './namesForMeeting';
 import { LIMITS, type Answer, type AnswerKind, type AnswerLabel, type MeetingId, type OpenWaiting, type PersonId, type PersonRecord, type WaitingRecord } from './peopleFile';
@@ -63,6 +65,8 @@ export interface NamesView {
     finished: boolean;
     canSuggest: boolean;
     readOnly: boolean;
+    /** The actions of a finished note, where this computer writes it. `left`: why none of them can move */
+    actions: { parsed: ParsedActions; known: KnownActions; decided: ReadonlySet<string> } | { left: string } | null;
 }
 export type NextStep = 'queued' | 'other-computer' | 'processing-off' | 'rewrite-offered' | 'done';
 
@@ -76,7 +80,12 @@ export interface NamesDeps {
     release(plaudId: string): Promise<Result<void>>;
     /** Give up a held meeting whose note is gone */
     dropHeld(plaudId: string): Promise<Result<void>>;
-    regenerate(notePath: string): Promise<Result<{ newActions: number }>>;
+    /** `request`: the actions to move with it; without one, those that are clear */
+    regenerate(notePath: string, request?: RelabelRequest): Promise<Result<Rewritten>>;
+    /** Only the actions, with the answer that counts */
+    moveActions(notePath: string, request: RelabelRequest): Promise<Result<void>>;
+    /** The actions of a meeting that were decided on, or why that is not known here */
+    decided(meetingId: MeetingId): Promise<Result<ReadonlySet<string>>>;
     readText(path: string): Promise<Result<string | null>>;
     /** The keep-out rules for a note and, with a text, for its transcript */
     allowed(path: string, text?: string): boolean;
@@ -90,7 +99,10 @@ export interface NamesDeps {
     hostname?: () => string;
 }
 
-interface Receipt { v: 1; meetingId: MeetingId; writeId: string; answers: string[]; actionIds: string[]; speakersOf: Record<string, string[]> }
+/** `left`: why no action moved */
+export interface Rewritten { newActions: number; left?: string }
+
+interface Receipt { v: 1; meetingId: MeetingId; writeId: string; answers: string[]; actionIds: string[]; speakersOf: Record<string, string[]>; filed?: FiledNames }
 interface NoteInfo { path: string; folder: string; title: string; recorded: string; finished: boolean }
 interface VaultIndex { notes: Map<MeetingId, NoteInfo>; transcripts: Map<MeetingId, string> }
 
@@ -99,9 +111,14 @@ const NOTICE_MS = 10_000;
 const MAX_FOLDERS = 6;
 const KEPT_HINTS = 40;
 const ALL_HINTS = 100;
+/** Kept people sent as spelling help, beside those who were there */
+const PHRASE_PEOPLE = 100;
 const sha = (text: string): Promise<string> => sha256Hex(new TextEncoder().encode(text).buffer);
+/** What was only planned is no answer: a meeting does not wait for it to be readable. */
+const answersOf = (c: CombinedPeople, id: MeetingId): string[] => (c.live.get(id) ?? []).filter((a) => a.kind !== 'planned').map((a) => a.id);
 const isOpen = (w: WaitingRecord | undefined): w is OpenWaiting => w !== undefined && !('closed' in w);
 const folderOf = (path: string): string => path.slice(0, Math.max(0, path.lastIndexOf('/')));
+const withLearned = (speakersOf: Record<string, string[]>, learned: RelabelRequest['learned']): Record<string, string[]> => Object.fromEntries([...new Map([...Object.entries(speakersOf), ...learned.map(({ id, label }) => [id, [label]] as [string, string[]])])].slice(0, LIMITS.actions));
 const same = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((x) => b.includes(x));
 const AUDIO_EMBED = /!\[\[([^\]|#]+\.(?:mp3|m4a|wav|ogg|opus|webm|aac|flac|mp4))(?:[|#][^\]]*)?\]\]/i;
 
@@ -244,7 +261,7 @@ export class MeetingNamesService {
             for (const e of held) {
                 const w = c.waiting.get(e.meetingId);
                 if (!isOpen(w)) continue;
-                const known = [...new Set([...w.known, ...(c.live.get(e.meetingId) ?? []).map((a) => a.id)])].slice(-LIMITS.ids);
+                const known = [...new Set([...w.known, ...answersOf(c, e.meetingId)])].slice(-LIMITS.ids);
                 if (!same(known, w.known)) waiting[e.meetingId] = { ...w, n: c.maxN + 1, known };
             }
             for (const e of released) if (isOpen(c.waiting.get(e.meetingId))) waiting[e.meetingId] = { n: c.maxN + 1, closed: true };
@@ -320,7 +337,7 @@ export class MeetingNamesService {
         const done = await this.store.update((c) => {
             const old = c.waiting.get(entry.meetingId);
             if (isOpen(old) && old.speakersSha256 === speakersSha256) return null;
-            const known = [...new Set([...(isOpen(old) ? old.known : []), ...(c.live.get(entry.meetingId) ?? []).map((a) => a.id)])].slice(-LIMITS.ids);
+            const known = [...new Set([...(isOpen(old) ? old.known : []), ...answersOf(c, entry.meetingId)])].slice(-LIMITS.ids);
             return { waiting: { [entry.meetingId]: { n: c.maxN + 1, ask: crypto.randomUUID(), recorded: this.d.recordedOf(entry), speakersSha256, known } } };
         });
         if (!done.ok) logger.debug('MeetingPipeline', `A waiting meeting could not be published yet (${done.error})`);
@@ -352,15 +369,39 @@ export class MeetingNamesService {
         const actionIds = drawActionIds(actions.length);
         const from = speakersOfActions(actions, names.labels);
         const speakersOf = Object.fromEntries(actionIds.map((id, i) => [`aio-${id}`, from[i]] as const).slice(0, LIMITS.actions));
-        const kept = await this.saveReceipt({ v: 1, meetingId, writeId, answers: names.answers, actionIds, speakersOf });
+        const kept = await this.saveReceipt({ v: 1, meetingId, writeId, answers: names.answers, actionIds, speakersOf, filed: fileUnder([], names.labels) });
         return kept.ok ? ok(actionIds) : err(kept.error);
     }
 
-    /** Regenerate leaves the Actions alone, so what is known about them is carried on. */
-    async keepReceiptAgain(meetingId: MeetingId, writeId: string, names: AppliedNames): Promise<Result<void>> {
+    /** Regenerate makes no new Actions, so what is known about them is carried on, with what the person said about them now. */
+    async keepReceiptAgain(meetingId: MeetingId, writeId: string, names: AppliedNames, learned: RelabelRequest['learned'] = []): Promise<Result<void>> {
         const read = await this.readReceipt(this.receiptPath(meetingId));
         if (!read.ok) return err(read.error);
-        return this.saveReceipt({ v: 1, meetingId, writeId, answers: names.answers, actionIds: [], speakersOf: read.value?.speakersOf ?? this.store.get().written.get(meetingId)?.speakersOf ?? {} });
+        const known = read.value ?? this.knownActions(meetingId);
+        return this.saveReceipt({ v: 1, meetingId, writeId, answers: names.answers, actionIds: [], speakersOf: withLearned(known.speakersOf, learned), filed: fileUnder(known.filed ?? [], names.labels) });
+    }
+
+    /** What is known about whose action is whose in a finished note. */
+    knownActions(meetingId: MeetingId): { speakersOf: Record<string, string[]>; filed: FiledNames } {
+        const w = this.store.get().written.get(meetingId);
+        return { speakersOf: w?.speakersOf ?? {}, filed: w?.filed ?? [] };
+    }
+
+    /** Before only the actions move: whose they are, and the names they are filed under from now on. True whether or not the note changes. */
+    async keepActionNames(meetingId: MeetingId, names: AppliedNames, learned: RelabelRequest['learned']): Promise<Result<void>> {
+        await this.store.refresh();
+        if (!this.store.get().written.has(meetingId)) return err('meeting-people-not-saved');
+        return this.store.update((c) => {
+            const w = c.written.get(meetingId);
+            return w ? { written: { [meetingId]: { ...w, n: c.maxN + 1, speakersOf: withLearned(w.speakersOf, learned), filed: fileUnder(w.filed ?? [], names.labels) } } } : null;
+        });
+    }
+
+    /** What these names mean for the actions of the note that is shown. */
+    planActions(v: NamesView, speakers: SpeakerNames, choices: ActionChoices): ActionPlan | null {
+        if (!v.actions || 'left' in v.actions) return null;
+        const { parsed, known, decided } = v.actions;
+        return planActions(parsed, known, v.speakers.map(({ label }) => speakers.find((s) => s.label === label) ?? { label, name: label }), this.plugin.settings.meetingMyNames, decided, choices);
     }
 
     private async saveReceipt(r: Receipt): Promise<Result<void>> {
@@ -414,7 +455,7 @@ export class MeetingNamesService {
             const n = c.maxN + 1;
             return {
                 // A Regenerate that could not find out who said what does not wipe what is known.
-                written: { [r.meetingId]: { n, writeId: r.writeId, answers: r.answers.slice(-LIMITS.ids), speakersOf: Object.keys(r.speakersOf).length > 0 ? r.speakersOf : c.written.get(r.meetingId)?.speakersOf ?? {} } },
+                written: { [r.meetingId]: { n, writeId: r.writeId, answers: r.answers.slice(-LIMITS.ids), speakersOf: Object.keys(r.speakersOf).length > 0 ? r.speakersOf : c.written.get(r.meetingId)?.speakersOf ?? {}, ...(r.filed && r.filed.length > 0 ? { filed: r.filed } : {}) } },
                 ...(c.waiting.has(r.meetingId) ? { waiting: { [r.meetingId]: { n, closed: true } } } : {}),
             };
         });
@@ -615,6 +656,8 @@ export class MeetingNamesService {
         for (const n of index.notes.values()) if (n.folder !== importFolder && (newest.get(n.folder) ?? '') <= n.recorded) newest.set(n.folder, n.recorded);
         const text = await this.d.readText(path);
         const generic = speakersToName(lines);
+        const finished = note?.finished === true || entry?.stage === 'written';
+        const actions = finished && entry && text.ok && text.value !== null ? await this.actionsOf(meetingId, text.value) : null;
         return ok({
             meetingId, transcriptPath, speakers: generic.map((label) => this.speakerView(c, label, lines, isOpen(w) && w.speakersSha256 === speakersSha256 ? w : null)),
             title: note?.title ?? path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/i, ''),
@@ -626,10 +669,17 @@ export class MeetingNamesService {
             folders: [...newest].sort((a, b) => b[1].localeCompare(a[1]) || a[0].localeCompare(b[0])).map(([f]) => f),
             folder: note && newest.has(note.folder) ? note.folder : null,
             audioPath: this.audioOf(path, entry, text.ok ? text.value : null),
-            here: entry !== undefined, finished: note?.finished === true || entry?.stage === 'written',
+            here: entry !== undefined, finished, actions,
             canSuggest: entry !== undefined && isWaitingForNames(entry) && generic.length > 0 && distinctSpeakers(lines).length > 1,
             readOnly: this.store.health().readOnly,
         });
+    }
+
+    private async actionsOf(meetingId: MeetingId, text: string): Promise<NamesView['actions']> {
+        const parsed = parseMeetingActions(text, this.plugin.settings.meetingMyNames, false);
+        if (parsed.lines.length === 0) return null;
+        const decided = await this.d.decided(meetingId);
+        return decided.ok ? { parsed, known: this.knownActions(meetingId), decided: decided.value } : { left: decided.error };
     }
 
     /** At most this many folders are shown at once. */
@@ -671,18 +721,7 @@ export class MeetingNamesService {
         let refused: string | null = null;
         const saved = await this.store.update((c) => {
             const people: Record<PersonId, PersonRecord> = {};
-            const idOf = (ref: PersonRef): { id: PersonId; name: string } | null => {
-                if ('id' in ref) { const id = c.finalId(ref.id); const p = id ? c.people.get(id) : undefined; return p ? { id: p.id, name: p.name } : null; }
-                const name = cleanSpeakerName(ref.name);
-                if (name === '') return null;
-                const kept = keptPerson(c, name);
-                if (kept) return { id: kept.id, name: kept.name };
-                const added = Object.entries(people).find(([, p]) => sameNameKey(p.name) === sameNameKey(name));
-                if (added) return { id: added[0], name: added[1].name };
-                const id = crypto.randomUUID();
-                people[id] = { name, aliases: [], n: c.maxN + 1 };
-                return { id, name };
-            };
+            const idOf = (ref: PersonRef): { id: PersonId; name: string } | null => this.personOf(c, people, ref);
             const labels: AnswerLabel[] = [];
             const present: PersonId[] = [];
             for (const l of kind === 'labels' ? [] : value.labels) {
@@ -703,6 +742,52 @@ export class MeetingNamesService {
         this.rowCache = null;
         await this.sync();
         return ok({ next: this.nextOf(meetingId, note?.finished === true || entry?.stage === 'written', entry) });
+    }
+
+    /** Someone who is kept, or a new record in `added`. */
+    private personOf(c: CombinedPeople, added: Record<PersonId, PersonRecord>, ref: PersonRef): { id: PersonId; name: string } | null {
+        if ('id' in ref) { const id = c.finalId(ref.id); const p = id ? c.people.get(id) : undefined; return p ? { id: p.id, name: p.name } : null; }
+        const name = cleanSpeakerName(ref.name);
+        if (name === '') return null;
+        const kept = keptPerson(c, name);
+        if (kept) return { id: kept.id, name: kept.name };
+        const before = Object.entries(added).find(([, p]) => sameNameKey(p.name) === sameNameKey(name));
+        if (before) return { id: before[0], name: before[1].name };
+        const id = crypto.randomUUID();
+        added[id] = { name, aliases: [], n: c.maxN + 1 };
+        return { id, name };
+    }
+
+    /** Who will be there, said before the recording is transcribed. It helps the spelling and ticks them in the window; it answers nothing. */
+    async plan(meetingId: MeetingId, present: readonly PersonRef[], recorded: string): Promise<Result<void>> {
+        if (!this.on() || present.length === 0) return ok(undefined);
+        await this.start();
+        return this.store.update((c) => {
+            if (answersOf(c, meetingId).length > 0) return null;
+            const people: Record<PersonId, PersonRecord> = {};
+            const ids = present.flatMap((p) => { const who = this.personOf(c, people, p); return who ? [who.id] : []; });
+            return ids.length === 0 ? null : answerPatch(c, meetingId, { id: crypto.randomUUID(), kind: 'planned', recorded, present: [...new Set(ids)].slice(0, LIMITS.people), labels: [] }, people);
+        });
+    }
+
+    /**
+     * Whose names help the transcription to spell: who is there when that is known, then the people met most. Those are sorted by name, so a
+     * request does not show whom the person meets most. Null while the setting is off. `namesOf` gives the names.
+     */
+    phrasePeople(meetingId: MeetingId): PersonId[] | null {
+        if (!this.on()) return null;
+        const c = this.store.get();
+        const there = [...new Set((c.live.get(meetingId) ?? []).flatMap((a) => presentNow(c, a)))].slice(0, MAX_PHRASE_PEOPLE - PHRASE_PEOPLE);
+        const rest = this.people(null).filter((p) => !there.includes(p.id)).slice(0, PHRASE_PEOPLE).sort((a, b) => a.name.localeCompare(b.name));
+        return [...there, ...rest.map((p) => p.id)];
+    }
+
+    /** The names of these people as they are now; null when one was removed, or while the setting is off. */
+    namesOf(ids: readonly PersonId[]): string[] | null {
+        if (!this.on()) return null;
+        const c = this.store.get();
+        const names = ids.map((id) => c.people.get(c.finalId(id) ?? '')?.name);
+        return names.every((n) => n !== undefined) ? names : null;
     }
 
     private dayOf(c: CombinedPeople, id: MeetingId, noted: string | undefined, entry: JournalEntry | undefined): string {
@@ -771,10 +856,14 @@ export class MeetingNamesService {
     }
 
     /** Write the note again with the names that were given (the importing computer only). */
-    async rewrite(meetingId: MeetingId): Promise<Result<{ newActions: number }>> {
+    async rewrite(meetingId: MeetingId, request?: RelabelRequest): Promise<Result<Rewritten>> {
         const entry = this.entryOf(meetingId);
         if (!entry) return err('plaud-other-device');
-        const done = await this.d.regenerate(this.notePath(meetingId) ?? entry.notePath);
+        const path = this.notePath(meetingId) ?? entry.notePath;
+        // With the summary already made from this answer, only the actions are left to move: no model is asked.
+        const onlyActions = request !== undefined && !this.list().some((r) => r.meetingId === meetingId && r.state === 'rewrite');
+        const moved = onlyActions ? await this.d.moveActions(path, request) : null;
+        const done: Result<Rewritten> = moved === null ? await this.d.regenerate(path, request) : moved.ok ? ok({ newActions: 0 }) : err(moved.error);
         this.changed();
         return done;
     }

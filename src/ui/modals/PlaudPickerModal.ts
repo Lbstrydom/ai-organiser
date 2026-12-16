@@ -13,13 +13,15 @@ import { guessRecordingKind, type ImportKind, type PlaudRecording, type Recordin
 import type { PendingImport, PendingLink } from '../../services/plaudImport/plaudLedger';
 import { isWaitingForNames } from '../../services/meetingPipeline/processingJournal';
 import { openMeetingNames } from './MeetingNamesModal';
+import { MeetingPresentModal } from './MeetingPresentModal';
+import type { Choice } from '../components/PeopleChips';
 import { listen } from '../utils/domUtils';
 import { PlaudLinkChooserModal } from './PlaudLinkChooserModal';
 import { PlaudAutoProcessConsentModal } from './PlaudAutoProcessConsentModal';
 
 const PAGE = 100;
 
-type Outcome = { kind: 'imported' | 'linked'; path: string; notice?: string } | { kind: 'error'; code: string } | { kind: 'note'; text: string };
+type Outcome = { kind: 'imported' | 'linked'; path: string; notice?: string; say?: string } | { kind: 'error'; code: string } | { kind: 'note'; text: string };
 
 interface Row {
     rec: PlaudRecording;
@@ -30,6 +32,8 @@ interface Row {
     note?: string;
     /** Meeting or voice note: guessed from the length until the person changes it (only used while automatic processing is on) */
     kind: ImportKind;
+    /** Who was there, as far as the person said so before the import */
+    present?: Choice[];
 }
 
 type View =
@@ -89,8 +93,8 @@ export class PlaudPickerModal extends Modal {
         if (!listed.ok) { this.view = { status: 'error', code: listed.error }; this.render(); return; }
         const kept = new Map(this.rows.filter((r) => r.outcome !== null).map((r) => [r.rec.id, r]));
         // Rows already dealt with in this window keep their result until the window closes; the rest come from the list.
-        const previous = new Map(this.rows.map((r) => [r.rec.id, r.kind]));
-        this.rows = [...kept.values(), ...listed.value.rows.filter((r) => !kept.has(r.id)).map((rec): Row => ({ rec, ticked: false, busy: null, outcome: null, kind: previous.get(rec.id) ?? { kind: guessRecordingKind(rec.duration), source: 'guessed' } }))];
+        const previous = new Map(this.rows.map((r) => [r.rec.id, r]));
+        this.rows = [...kept.values(), ...listed.value.rows.filter((r) => !kept.has(r.id)).map((rec): Row => ({ rec, ticked: false, busy: null, outcome: null, kind: previous.get(rec.id)?.kind ?? { kind: guessRecordingKind(rec.duration), source: 'guessed' }, present: previous.get(rec.id)?.present }))];
         this.runtime.recordNew(listed.value.rows.length);
         this.view = { status: 'ready', list: listed.value };
         this.render();
@@ -184,6 +188,7 @@ export class PlaudPickerModal extends Modal {
         text.createEl('strong', { text: row.rec.title });
         text.createDiv({ cls: 'setting-item-description', text: `${row.rec.recorded} · ${row.rec.duration}` });
         if (this.runtime.processingOn() && row.outcome === null) this.drawType(head, row);
+        if (this.canName(row)) this.drawPresent(head, text, row);
         const o = row.outcome;
         if (row.note && o === null) text.createDiv({ cls: 'setting-item-description', text: row.note });
         if (row.busy) text.createDiv({ cls: 'setting-item-description', text: row.busy === 'importing' ? t.importing : t.linking });
@@ -194,6 +199,7 @@ export class PlaudPickerModal extends Modal {
             done.createSpan({ text: `${o.kind === 'imported' ? t.rowImported : t.rowLinked} · ` });
             const link = done.createEl('a', { text: t.openNote, attr: { href: '#', 'data-plaud-id': id, 'data-control': 'open' } });
             this.cleanups.push(listen(link, 'click', (e) => { e.preventDefault(); void this.app.workspace.openLinkText(o.path, '', false); }));
+            if (o.kind === 'imported' && o.say) text.createDiv({ cls: 'setting-item-description', text: o.say });
             if (o.notice) text.createDiv({ cls: 'ai-organiser-plaud-warning', text: formatGuidance(describeError(this.plugin.t, o.notice)) });
         }
         if (o === null || o.kind === 'error' || o.kind === 'note') {
@@ -213,7 +219,27 @@ export class PlaudPickerModal extends Modal {
         select.createEl('option', { value: 'voice', text: mp.typeVoice });
         select.value = row.kind.kind;
         select.disabled = this.busy;
-        this.cleanups.push(listen(select, 'change', () => { row.kind = { kind: select.value as RecordingKind, source: 'chosen' }; }));
+        this.cleanups.push(listen(select, 'change', () => { row.kind = { kind: select.value as RecordingKind, source: 'chosen' }; if (this.runtime.names.on()) this.render(); }));
+    }
+
+    /** "Who was there?" is asked only of a ticked meeting that this plugin will transcribe, and only while that setting is on. */
+    private canName(row: Row): boolean {
+        return row.ticked && row.kind.kind === 'meeting' && this.selectable(row) && this.runtime.processingOn() && this.plugin.settings.plaudImportAs !== 'transcript' && this.runtime.names.on();
+    }
+
+    private drawPresent(head: HTMLElement, text: HTMLElement, row: Row): void {
+        const t = this.plugin.t.meetingNames;
+        const present = row.present ?? [];
+        if (present.length > 0) text.createDiv({ cls: 'setting-item-description', text: `${t.whoWasThere} ${present.map((c) => c.name).join(', ')}` });
+        const b = this.button(head.createDiv({ cls: 'ai-organiser-plaud-row-actions' }), t.whoWasThere, () => {
+            new MeetingPresentModal(this.app, this.plugin, this.runtime.names, row.rec.title, present, (chosen) => {
+                row.present = chosen;
+                this.render();
+                // The button that had the focus before the small window was drawn again.
+                if (!this.closed) this.restoreFocus({ id: row.rec.id, control: 'present', order: this.rowOrder() });
+            }).open();
+        }, 'present', false, row.rec.id, `${t.whoWasThere} ${row.rec.title}`);
+        b.setDisabled(this.busy);
     }
 
     /** Recordings the pipeline owns and has not finished: where each is, what failed, and the two things the person can do about it. */
@@ -411,7 +437,8 @@ export class PlaudPickerModal extends Modal {
         for (const r of todo) { r.busy = 'importing'; r.outcome = null; r.note = undefined; }
         this.setBusy(true);
         const kinds = this.runtime.processingOn() ? Object.fromEntries(todo.map((r) => [r.rec.id, r.kind])) : undefined;
-        const res = await this.runtime.service.importMany(todo.map((r) => r.rec), kinds ? { kinds } : {});
+        const present = todo.filter((r) => r.kind.kind === 'meeting' && this.runtime.names.on()).flatMap((r) => (r.present && r.present.length > 0 ? [[r.rec.id, r.present.map((c) => c.ref)] as const] : []));
+        const res = await this.runtime.service.importMany(todo.map((r) => r.rec), kinds ? { kinds, ...(present.length > 0 ? { present: Object.fromEntries(present) } : {}) } : {});
         for (const r of todo) r.busy = null;
         if (!res.ok) {
             this.setBusy(false);
@@ -423,7 +450,7 @@ export class PlaudPickerModal extends Modal {
         for (const r of todo) {
             const o = byId.get(r.rec.id);
             if (!o) continue;
-            if (o.status === 'imported' && o.path) { r.outcome = { kind: 'imported', path: o.path, ...(o.notice ? { notice: o.notice } : {}) }; r.ticked = false; done++; }
+            if (o.status === 'imported' && o.path) { r.outcome = { kind: 'imported', path: o.path, ...(o.notice ? { notice: o.notice } : {}), ...(o.presentUnused ? { say: this.plugin.t.meetingNames.presentUnused } : {}) }; r.ticked = false; done++; }
             else if (o.status === 'already-handled') { r.outcome = { kind: 'note', text: t.rowImported }; r.ticked = false; }
             else if (o.status === 'failed') r.outcome = { kind: 'error', code: o.code ?? 'plaud-import-failed' };
             else r.outcome = { kind: 'note', text: o.code ? formatGuidance(describeError(this.plugin.t, o.code)) : t.notAttempted };

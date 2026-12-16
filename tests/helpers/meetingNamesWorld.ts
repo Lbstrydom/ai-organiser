@@ -33,12 +33,15 @@ export interface Model {
     suggest: (hints: string[], signal?: AbortSignal) => Promise<Result<Array<{ label: string; name: string; basis: string; quote: string; atMs: number }>>>;
     /** Runs while the summary is being made */
     duringSummary: () => Promise<void>;
+    /** What the minutes list, by the owner found at a time in the transcript; null: the two usual ones */
+    actions: ((owner: (clock: string) => string) => Array<{ text: string; owner: string }>) | null;
 }
-export const model: Model = { calls: { prompts: [], suggestHints: [], minutes: [] }, suggest: async () => ok([]), duringSummary: async () => undefined };
+export const model: Model = { calls: { prompts: [], suggestHints: [], minutes: [] }, suggest: async () => ok([]), duringSummary: async () => undefined, actions: null };
 export function resetModel(): void {
     model.calls = { prompts: [], suggestHints: [], minutes: [] };
     model.suggest = async () => ok([]);
     model.duringSummary = async () => undefined;
+    model.actions = null;
 }
 
 // What the test files put in place of the model modules (vi.mock factories import these).
@@ -60,7 +63,7 @@ export const minutesMock = {
             model.calls.minutes.push({ participants: input.participantsRaw, transcript: input.transcript });
             const owner = (clock: string): string => new RegExp(`^\\[${clock}\\] (.+?): `, 'm').exec(input.transcript)?.[1] ?? '';
             return Promise.resolve({
-                json: { actions: [{ text: 'Send the new figures', owner: owner('00:08'), due_date: '2026-12-18', source_timecodes: ['00:08'] }, { text: 'Book the workshop room', owner: owner('01:30'), due_date: '', source_timecodes: ['01:30'] }] },
+                json: { actions: model.actions ? model.actions(owner).map((a) => ({ ...a, due_date: '', source_timecodes: [] })) : [{ text: 'Send the new figures', owner: owner('00:08'), due_date: '2026-12-18', source_timecodes: ['00:08'] }, { text: 'Book the workshop room', owner: owner('01:30'), due_date: '', source_timecodes: ['01:30'] }] },
                 markdown: `# Minutes\n\nPresent: ${input.participantsRaw.split('\n').join(', ')}\n`,
             });
         }
@@ -157,6 +160,7 @@ export function computer(name: string, over: Partial<AIOrganiserSettings> = {}, 
             mkdir: () => Promise.resolve(),
             read: async (p: string) => { const t = hidden.get(p); if (t === undefined) throw new Error('missing'); return t; },
             write: async (p: string, t: string) => { if (failWrites.when?.(p)) throw new Error('disk full'); hidden.set(p, t); writes.push(p); },
+            append: async (p: string, t: string) => { hidden.set(p, (hidden.get(p) ?? '') + t); },
             remove: async (p: string) => { hidden.delete(p); },
             list: async (d: string) => ({ files: [...hidden.keys()].filter((p) => folderOf(p) === d), folders: [] }),
         },
