@@ -1,0 +1,310 @@
+// @vitest-environment happy-dom
+/**
+ * "Read the whole meeting at once" in the meeting pipeline, with the real minutes service: only the model is a fake. Off, nothing of it
+ * happens. The meeting is invented.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const ai = vi.hoisted(() => ({ calls: [] as Array<{ prompt: string; options: any }>, answer: (_p: string, _o: any): any => ({ success: false }) }));
+vi.mock('../src/services/llmFacade', () => ({
+    pluginContext: () => ({}),
+    summarizeText: async (_c: unknown, prompt: string, options: any) => { ai.calls.push({ prompt, options }); return ai.answer(prompt, options); },
+}));
+vi.mock('../src/services/speakerNames/speakerNameSuggester', async () => (await import('./helpers/meetingNamesWorld')).suggesterMock);
+vi.mock('../src/ui/modals/ReviewEditsModal', async () => (await import('./helpers/meetingNamesWorld')).reviewMock);
+vi.mock('../src/services/meetingPipeline/meetingEgress', async (orig) => {
+    const { WHO } = await import('./helpers/meetingNamesWorld');
+    return { ...(await orig<object>()), resolveMeetingEgress: async () => ({ transcription: WHO, diarization: null, llm: WHO }) };
+});
+
+import { ok } from '../src/core/result';
+import { DEFAULT_SETTINGS, migrateOldSettings, type AIOrganiserSettings } from '../src/core/settings';
+import { apartSections } from '../src/services/meetingPipeline/apartSections';
+import { parseMeetingActions } from '../src/services/meetingPipeline/meetingActions';
+import { ProcessingRuntime } from '../src/services/meetingPipeline/processingRuntime';
+import { confirmedSpeakers } from '../src/services/meetingPipeline/speakerLabels';
+import type { TranscriptLine } from '../src/services/meetingPipeline/transcriptFile';
+import { settleEvidence } from '../src/services/minutes/minutesEvidence';
+import { logger } from '../src/utils/logger';
+import { computer, freeze, model, resetModel, seedMeeting, type Computer } from './helpers/meetingNamesWorld';
+
+const LINES: TranscriptLine[] = [
+    { at: 0, speaker: 'Speaker 1', text: 'Shall we plan the hedge and the garden party today?' },
+    { at: 20, speaker: 'Speaker 2', text: "I'll order the hedge plants from the nursery this week." },
+    { at: 40, speaker: 'Speaker 1', text: 'Good, then the party is in the garden and not in the hall.' },
+    { at: 70, speaker: 'Speaker 1', text: 'Perhaps somebody could build a pond one day.' },
+    { at: 90, speaker: 'Speaker 2', text: 'I can share the photos of last year with the group.' },
+];
+const REST = { metadata: { title: 'Garden' }, participants: [], agenda: [], risks: [], notable_points: [{ id: 'N1', text: 'The nursery is open on Saturday' }], open_questions: [], deferred_items: [] };
+const FOUND = {
+    understanding: { purpose: 'Plan the garden party', subjects: [{ id: 'S1', title: 'Hedge' }] }, ...REST,
+    decisions: [{ text: 'The party is in the garden', quote: 'then the party is in the garden', source_timecodes: ['00:40'], state: 'agreed' }],
+    actions: [
+        { text: 'Order the hedge plants', owner: 'Anna', due_date: '2026-12-18', quote: "I'll order the hedge plants from the nursery", source_timecodes: ['00:20'], state: 'agreed', serves: 'S1', result: 'Plants are ordered', weight: 'main' },
+        { text: 'Call the neighbour', owner: 'Anna', quote: 'words that nobody ever said', source_timecodes: ['00:30'], state: 'agreed', serves: 'S1', weight: 'main' },
+        { text: 'Share the photos', owner: 'Anna', quote: 'I can share the photos of last year', source_timecodes: ['01:30'], state: 'agreed', serves: '', weight: 'small' },
+        { text: 'Build a pond', owner: 'TBC', quote: 'somebody could build a pond one day', source_timecodes: ['01:10'], state: 'proposed' },
+    ],
+};
+const TODAY = { ...REST, decisions: [], actions: [{ id: 'A1', text: "From today's way", owner: 'Anna', due_date: 'TBC', confidence: 'high' }] };
+const GLANCE = { title: 'Garden party', purpose: 'Plan it', core_issue: 'Plants', key_facts: [], options: [], next_steps: [] };
+
+const isWhole = (o: any): boolean => o?.label === 'minutes-whole';
+/** The summary is the pipeline's own call: it has a time limit of two minutes */
+const isGlance = (o: any): boolean => o?.timeoutMs === 120_000;
+const reply = (v: unknown) => ({ success: true, content: JSON.stringify(v) });
+const usual = (_p: string, o: any) => (isWhole(o) ? reply(FOUND) : isGlance(o) ? reply(GLANCE) : reply(TODAY));
+const count = (which: (o: any) => boolean): number => ai.calls.filter((c) => which(c.options)).length;
+
+const DIR = '.obsidian/plugins/x/plaud-processing';
+const ID = '00000001-1111-4111-8111-111111111111';
+const RECORD = `${DIR}/${ID}.record.json`;
+const own = (c: Computer, kind: 'record' | 'written'): any => { const t = c.hidden.get(`${DIR}/${ID}.${kind}.json`); return t === undefined ? undefined : JSON.parse(t); };
+const note = (c: Computer): string => c.files.get(c.journal().rec1.notePath)!;
+
+const make = (over: Partial<AIOrganiserSettings> = {}): Computer => computer('alpha', { serviceType: 'cloud', cloudServiceType: 'azure-claude', cloudModel: 'claude-sonnet-5-5', meetingNameSpeakers: true, meetingReadWhole: true, ...over });
+const start = (c: Computer): ProcessingRuntime => new ProcessingRuntime(c.plugin, {
+    actions: () => { throw new Error('no actions here'); }, plaudLedger: () => ({ v: 1, entries: {}, pending: {} }) as never, sidecarFolder: () => 'AI-Organiser/Transcripts/Plaud', importFolder: () => '0 Inbox', ownsImport: () => true, emit: () => undefined,
+});
+async function rest(r: ProcessingRuntime): Promise<void> { for (let i = 0; i < 12; i++) { await r.whenIdle(); await new Promise((f) => setTimeout(f, 0)); } }
+async function run(c: Computer): Promise<ProcessingRuntime> { const r = start(c); await r.start(); await rest(r); return r; }
+
+beforeEach(() => {
+    resetModel(); freeze(); vi.useFakeTimers({ now: Date.parse('2026-12-15T10:00:00Z'), toFake: ['Date'] });
+    ai.calls = []; ai.answer = usual;
+    model.suggest = async () => ok([{ label: 'Speaker 2', name: 'Anna', basis: 'addressed', quote: 'q', atMs: 0 }]);
+});
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+describe('a meeting read at once', () => {
+    it('gives a note with proven times, and lists apart what is not an action', async () => {
+        const c = make();
+        await seedMeeting(c, 1, LINES);
+        (await run(c)).stop();
+        expect(c.journal().rec1.stage).toBe('written');
+        expect([count(isWhole), count(isGlance), ai.calls.length]).toEqual([1, 1, 2]);
+        const text = note(c);
+        expect(text).toMatch(/### Anna\n- \[ \] Order the hedge plants \[due:: 2026-12-18\] \[at:: 00:20\] \^aio-\w{6}\n- \[ \] Call the neighbour \^aio-\w{6}\n/);
+        expect(text).toContain('The party is in the garden (00:40)');
+        expect(text.slice(text.indexOf('### Smaller follow-ups'))).toBe([
+            '### Smaller follow-ups', '- Anna: Share the photos (01:30)', '', '### Proposed, not agreed', '- Build a pond (01:10)', '',
+            '### Check these', 'The words behind these actions were not found in the transcript:', '', '- Anna: Call the neighbour', '<!-- /aio:meeting-minutes -->', '',
+        ].join('\n'));
+        // What reads the actions sees the two main ones only
+        expect(parseMeetingActions(text, ['Louis'], false).lines.map((l) => l.text)).toEqual(['Order the hedge plants', 'Call the neighbour']);
+    });
+
+    it('keeps the words behind each action with the line as it was written, and closes the record', async () => {
+        const c = make();
+        await seedMeeting(c, 1, LINES);
+        (await run(c)).stop();
+        const written = own(c, 'written');
+        const ids = [...note(c).matchAll(/\^(aio-\w{6})/g)].map((m) => m[1]);
+        expect(written.lines.map((l: any) => l.id)).toEqual(ids);
+        for (const l of written.lines) expect(note(c).split('\n')).toContain(l.line);
+        // A model suggested the name, so the promise is no ground
+        expect(written.lines[0]).toMatchObject({ person: 'Anna', text: 'Order the hedge plants', due: '2026-12-18', at: '00:20', evidence: { state: 'agreed', ownerGround: 'unclear', quote: "I'll order the hedge plants from the nursery", speaker: 'Anna (Speaker 2)', speakerConfirmed: false, subject: 'S1', result: 'Plants are ordered' } });
+        expect(written.lines[1].evidence).toEqual({ state: 'agreed', ownerGround: 'unclear', subject: 'S1' });
+        expect(own(c, 'record').state).toBe('done');
+        expect([...c.hidden.keys()].filter((k) => k.endsWith('.new'))).toEqual([]);
+        // The words themselves are not in the note
+        expect(note(c)).not.toContain('from the nursery');
+    });
+
+    it('a name the meeting platform gave makes a promise a ground', async () => {
+        const c = make();
+        await seedMeeting(c, 1, LINES.map((l) => ({ ...l, speaker: l.speaker === 'Speaker 2' ? 'Anna' : 'Ben' })), { source: { kind: 'transcript', platform: 'teams', format: 'vtt', title: 'Garden', recorded: '2026-12-01' } });
+        (await run(c)).stop();
+        expect(own(c, 'written').lines[0].evidence).toMatchObject({ ownerGround: 'promised', speaker: 'Anna', speakerConfirmed: true });
+    });
+
+    it('off, or with an odd value: no such call, no file of it, the old note', async () => {
+        for (const value of [false, undefined, 'yes', 1]) {
+            ai.calls = [];
+            const c = make({ meetingReadWhole: value as never });
+            await seedMeeting(c, 1, LINES);
+            (await run(c)).stop();
+            expect(count(isWhole)).toBe(0);
+            expect([...c.hidden.keys()]).toEqual([`${DIR}/${ID}.json`]);
+            expect(c.hidden.get(`${DIR}/${ID}.json`)).not.toContain('evidence');
+            expect(note(c)).toContain("From today's way");
+            expect(note(c)).not.toMatch(/Smaller follow-ups|Check these/);
+        }
+        expect(DEFAULT_SETTINGS.meetingReadWhole).toBe(false);
+        for (const [stored, want] of [[undefined, false], ['true', false], [1, false], [true, true]] as const) {
+            const o = { meetingReadWhole: stored } as unknown as Parameters<typeof migrateOldSettings>[0];
+            migrateOldSettings(o);
+            expect((o as unknown as AIOrganiserSettings).meetingReadWhole).toBe(want);
+        }
+    });
+
+    it('a failed reading gives the note of today, without a record', async () => {
+        ai.answer = (p, o) => (isWhole(o) ? { success: false, error: 'http-500' } : usual(p, o));
+        const c = make();
+        await seedMeeting(c, 1, LINES);
+        (await run(c)).stop();
+        expect(note(c)).toContain("From today's way");
+        expect(note(c)).not.toContain('Check these');
+        expect([own(c, 'record'), own(c, 'written')]).toEqual([undefined, undefined]);
+    });
+});
+
+describe('the record of a meeting', () => {
+    const failOnce = async (c: Computer): Promise<ProcessingRuntime> => {
+        ai.answer = (p, o) => (isGlance(o) ? { success: false } : usual(p, o));
+        await seedMeeting(c, 1, LINES);
+        const r = await run(c);
+        expect(note(c)).not.toContain('## Actions');
+        expect(own(c, 'record').state).toBe('open');
+        ai.answer = usual;
+        return r;
+    };
+    const again = async (r: ProcessingRuntime): Promise<void> => { ai.calls = []; await r.retry('rec1'); await rest(r); };
+
+    it('when the summary fails, the next try does not read the meeting again and gives the same actions', async () => {
+        const c = make();
+        const r = await failOnce(c);
+        await again(r);
+        r.stop();
+        expect([count(isWhole), ai.calls.length]).toEqual([0, 1]);
+        expect(note(c)).toContain('Order the hedge plants [due:: 2026-12-18] [at:: 00:20]');
+        expect(note(c)).toContain('- Anna: Share the photos (01:30)');
+        expect(own(c, 'record').state).toBe('done');
+    });
+
+    it.each<[string, (c: Computer) => void]>([
+        ['a corrected spelling', (c) => { c.settings.meetingTranscriptCorrections = ['nursery -> Nursery']; }],
+        ['another name', () => { model.suggest = async () => ok([{ label: 'Speaker 2', name: 'Petra', basis: 'addressed', quote: 'q', atMs: 0 }]); }],
+        ['another model', (c) => { c.settings.cloudModel = 'claude-opus-5-5'; }],
+        ['another style', (c) => { c.settings.minutesStyle = 'detailed'; }],
+        ['a changed record', (c) => { c.hidden.set(RECORD, c.hidden.get(RECORD)!.replace('Order the hedge plants', 'Order something else')); }],
+        ['half a record', (c) => { c.hidden.set(RECORD, c.hidden.get(RECORD)!.slice(0, 200)); }],
+    ])('%s: the meeting is read anew', async (_what, change) => {
+        const c = make();
+        const r = await failOnce(c);
+        change(c);
+        await again(r);
+        r.stop();
+        expect(count(isWhole)).toBe(1);
+        expect(c.journal().rec1.stage).toBe('written');
+        expect(note(c)).toContain('Order the hedge plants');
+    });
+
+    it('files that cannot be saved change nothing in the note', async () => {
+        const good = make();
+        await seedMeeting(good, 1, LINES);
+        (await run(good)).stop();
+        const c = make();
+        c.failWrites.when = (p) => /\.(record|written)\.json/.test(p);
+        await seedMeeting(c, 1, LINES);
+        (await run(c)).stop();
+        const plain = (t: string): string => t.replace(/aio-\w{6}/g, 'aio-').replace(/write=\S+/g, '');
+        expect(plain(note(c))).toBe(plain(note(good)));
+        expect([own(c, 'record'), own(c, 'written')]).toEqual([undefined, undefined]);
+    });
+
+    it('Regenerate reads anew, keeps the action lines and says that the lists are from the new reading', async () => {
+        const c = make();
+        await seedMeeting(c, 1, LINES);
+        const r = await run(c);
+        const path = c.journal().rec1.notePath;
+        const mine = note(c).replace('Call the neighbour', 'Call the neighbour on Monday');
+        c.files.set(path, mine);
+        const kept = own(c, 'written');
+        // Even a record that could not be closed does not stand in for the new reading
+        c.hidden.set(RECORD, JSON.stringify({ ...own(c, 'record'), state: 'open' }));
+        ai.calls = [];
+        const done = await r.regenerate(path);
+        r.stop();
+        expect(done.ok).toBe(true);
+        expect(count(isWhole)).toBe(1);
+        const section = (t: string): string => t.slice(t.indexOf('## Actions'), t.indexOf('<!-- aio:meeting-minutes'));
+        expect(section(note(c))).toBe(section(mine));
+        expect(note(c)).toContain('### From the new reading\nThe actions above were not changed, so some may appear twice.\n\n### Smaller follow-ups');
+        expect(note(c)).not.toContain('Check these');
+        expect(own(c, 'written')).toEqual(kept);
+    });
+
+    it('Regenerate leaves actions that were moved and deleted as they are', async () => {
+        const c = make();
+        await seedMeeting(c, 1, LINES);
+        const r = await run(c);
+        const path = c.journal().rec1.notePath;
+        const lines = note(c).split('\n');
+        const tasks = lines.filter((l) => l.startsWith('- [ ]'));
+        expect(tasks.length).toBeGreaterThan(1);
+        const rest = lines.filter((l) => !tasks.includes(l));
+        rest.splice(rest.indexOf('## Actions') + 1, 0, '', '### Somebody else', tasks[0]);
+        const mine = rest.join('\n');
+        c.files.set(path, mine);
+        const kept = own(c, 'written');
+        expect((await r.regenerate(path)).ok).toBe(true);
+        r.stop();
+        const section = (t: string): string => t.slice(t.indexOf('## Actions'), t.indexOf('<!-- aio:meeting-minutes'));
+        expect(section(note(c))).toBe(section(mine));
+        expect(note(c).match(/\^aio-/g)).toHaveLength(1);
+        expect(own(c, 'written')).toEqual(kept);
+    });
+
+    it('no log line holds words of the meeting', async () => {
+        const said: string[] = [];
+        for (const level of ['debug', 'warn', 'error'] as const) vi.spyOn(logger, level).mockImplementation((...a: unknown[]) => { said.push(a.map((x) => (x instanceof Error ? x.message : JSON.stringify(x))).join(' ')); });
+        const c = make();
+        c.failWrites.when = (p) => p.includes('.written.json');
+        const r = await failOnce(c);
+        c.hidden.set(RECORD, '{"hedge plants": half');
+        await again(r);
+        r.stop();
+        expect(said.length).toBeGreaterThan(0);
+        expect(said.join('\n')).not.toMatch(/hedge|neighbour|photos|pond|nursery/i);
+    });
+});
+
+describe('old files at the start', () => {
+    const GONE = JSON.stringify({ v: 1, goneSince: '2026-10-01T00:00:00Z' });
+    const WRITTEN = `${DIR}/${ID}.written.json`;
+    const opened = async (prepare: (c: Computer) => void): Promise<any> => {
+        const c = make({ meetingReadWhole: false });
+        c.files.set('Some other note.md', 'text');
+        c.hidden.set(WRITTEN, GONE);
+        prepare(c);
+        (await run(c)).stop();
+        return own(c, 'written');
+    };
+    it('go when the note has been gone long enough, also with the setting off', async () => {
+        expect(await opened(() => undefined)).toBeUndefined();
+    });
+    it('stay when the note was moved, wherever it is', async () => {
+        expect(await opened((c) => { c.files.set('Archive/2026/Garden.md', `---\naio-meeting-id: ${ID}\n---\ntext`); })).toEqual({ v: 1 });
+    });
+    it('stay while the vault is loading or a note was not looked at yet', async () => {
+        expect(await opened((c) => { (c.plugin.app.workspace as { layoutReady: boolean }).layoutReady = false; })).toEqual(JSON.parse(GONE));
+        expect(await opened((c) => { (c.plugin.app.metadataCache as unknown as { getFileCache: () => null }).getFileCache = () => null; })).toEqual(JSON.parse(GONE));
+    });
+});
+
+describe('whose name is sure', () => {
+    const lines: TranscriptLine[] = [{ at: 0, speaker: 'Anna (Speaker 2)', text: 'a' }, { at: 1, speaker: 'Speaker 1', text: 'b' }, { at: 2, speaker: 'Maria Lind', text: 'c' }, { at: 3, text: 'd' }];
+    it('what the person answered, and what a meeting platform supplied', () => {
+        expect([...confirmedSpeakers(lines, { answered: true, platform: false })]).toEqual(['Anna (Speaker 2)']);
+        expect([...confirmedSpeakers(lines, { answered: false, platform: true })]).toEqual(['Maria Lind']);
+        expect([...confirmedSpeakers(lines, { answered: false, platform: false })]).toEqual([]);
+    });
+});
+
+describe('the lists below the minutes', () => {
+    const settle = (o: object) => settleEvidence({ ...REST, decisions: [], actions: [], ...o }, LINES);
+    it('nothing to list gives nothing', () => {
+        for (const again of [true, false]) expect(apartSections(settle({}), { myNames: [], again })).toBe('');
+    });
+    it('a text that looks like an action, a heading or a block stays one plain line', () => {
+        const out = apartSections(settle({ actions: [{ text: '- [ ] Buy <!-- aio:x --> seeds ^aio-abc123\n## Actions', owner: 'Speaker 2', state: 'withdrawn' }] }), { myNames: [], again: false });
+        expect(out.split('\n')).toHaveLength(2);
+        expect(out).toMatch(/^### Dropped during the meeting\n- Buy/);
+        expect(out).not.toMatch(/\^aio-|<!--|\[ \]|Speaker 2/);
+    });
+    it('names what was listed without a clear yes, actions and decisions', () => {
+        const s = settle({ decisions: [{ text: 'The party is in the garden', quote: 'then the party is in the garden', state: 'odd' }], actions: [{ text: 'Order the hedge plants', owner: 'Anna', quote: "I'll order the hedge plants from the nursery" }] });
+        expect(apartSections(s, { myNames: [], again: false })).toBe('### Check these\nIt is not clear whether these were agreed:\n\n- Anna: Order the hedge plants\n- The party is in the garden');
+    });
+});

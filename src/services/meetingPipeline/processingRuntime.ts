@@ -40,7 +40,7 @@ import { namesText, planConfirm, restText, wholeFixes, type Applied, type Confir
 import { correctActions, correctNoteText, openActionsWith, type NoteCorrection } from './noteSpelling';
 import { AddedTranscriptStore } from './addedTranscriptStore';
 import { renameAfterWrite, settleRenameIntent, type RenamePorts } from './meetingNoteRename';
-import { knownPeopleRemember, nameSpeakersInLines, namedParticipants, namingHints, transcriptPeople } from './speakerLabels';
+import { confirmedSpeakers, knownPeopleRemember, nameSpeakersInLines, namedParticipants, namingHints, transcriptPeople } from './speakerLabels';
 import { saveSettingsData } from '../../core/pluginDataStore';
 import { ANSWER_CHANGED, PROCESSING_CONCURRENCY, MeetingProcessingQueue, type NamesDecision, type QueuePorts } from './processingQueue';
 import type { Corrected, MeetingNamesService, Rewritten } from './people/meetingNamesService';
@@ -61,6 +61,9 @@ import type { DiarizationResult } from '../diarization/types';
 import { checkSplitCapability, cutPart, disposeSplit, prepareSplit, probeAudioDurationSec } from '../audioSplitService';
 import type { PartResult } from './longRecording';
 import type { StitchSegment } from './speakerStitch';
+import { apartSections } from './apartSections';
+import { MeetingRecords, clearOldWork, workFiles, type NoteState, type RecordPorts } from './meetingRecord';
+import { keepWrittenLines, linesAsWritten } from './writtenActions';
 import { distinctSpeakers, formatClock, parseTranscriptFile, type TranscriptLine } from './transcriptFile';
 import { plaudTranscriptSource } from './plaudTranscript';
 import { correctLines, parseCorrections, type CorrectionRule } from './transcriptCorrections';
@@ -221,6 +224,7 @@ export class ProcessingRuntime {
         await this.settleInbox();
         await this.finishInterruptedReleases();
         await this.settleRenames();
+        await clearOldWork(this.recordPorts(), this.noteState());
         this.started = true;
         this.deps.emit();
         this.pump();
@@ -284,6 +288,42 @@ export class ProcessingRuntime {
         allowed: (notePath, text) => exclusionReason(notePath, text, meetingGuardPolicy(this.plugin)) === null,
         sha: hashText,
     });
+
+    private recordPorts(): RecordPorts {
+        return {
+            files: workFiles(this.plugin.app.vault.adapter, `${this.plugin.manifest.dir ?? ''}/plaud-processing`),
+            sha: hashText, now: () => new Date(), log: (m) => logger.debug('MeetingPipeline', m),
+        };
+    }
+
+    /** Whether the note of a meeting is in the vault. Not known while the vault is still loading. */
+    private noteState(): (meetingId: string) => NoteState {
+        const { vault, metadataCache, workspace } = this.plugin.app;
+        let seen: { ids: Set<string>; whole: boolean } | null = null;
+        return (meetingId) => {
+            if (!seen) {
+                const files = vault.getMarkdownFiles();
+                const ids = new Set<string>();
+                let whole = workspace.layoutReady && files.length > 0;
+                for (const f of files) {
+                    const cache = metadataCache.getFileCache(f);
+                    if (!cache) whole = false;
+                    const id: unknown = cache?.frontmatter?.['aio-meeting-id'];
+                    if (typeof id === 'string') ids.add(id);
+                }
+                seen = { ids, whole };
+            }
+            return seen.ids.has(meetingId) ? 'there' : seen.whole ? 'gone' : 'unknown';
+        };
+    }
+
+    /** What the note's action lines read when they were written. Only for a meeting that was read in one call; the note never depends on it. */
+    private async keepWritten(entry: JournalEntry, content: NoteContent): Promise<void> {
+        if (content.kind !== 'meeting' || !entry.writeId || !content.actions.some((a) => a.evidence)) return;
+        const note = await this.vault.readText(entry.notePath);
+        if (!note.ok || note.value === null) return;
+        await keepWrittenLines(this.recordPorts(), entry.meetingId, entry.writeId, linesAsWritten(note.value, content.actions, this.plugin.settings.meetingMyNames));
+    }
 
     private renamePorts(): RenamePorts {
         return {
@@ -631,7 +671,7 @@ export class ProcessingRuntime {
         const sameText = answer && request ? await hashText(JSON.stringify([entry.meetingId, answer.lines, answer.present, answer.labels])) : null;
         const meeting = { meetingId: entry.meetingId, transcriptPath: entry.transcriptPath };
         await this.added.refresh(meeting);
-        const made = sameText !== null && this.unwritten?.key === sameText && Date.now() < this.unwritten.until && this.added.counts(entry.meetingId, usedOf(this.unwritten.content)) ? ok(this.unwritten.content) : await this.generate(entry, named, signal, new MinutesService(this.plugin), answer?.present);
+        const made = sameText !== null && this.unwritten?.key === sameText && Date.now() < this.unwritten.until && this.added.counts(entry.meetingId, usedOf(this.unwritten.content)) ? ok(this.unwritten.content) : await this.generate(entry, named, signal, new MinutesService(this.plugin), answer?.present, true);
         if (!made.ok) return err(made.error);
         const used = usedOf(made.value);
         const added = await this.added.refresh(meeting);
@@ -1151,6 +1191,7 @@ export class ProcessingRuntime {
             write: async (entry, content) => {
                 const written = await this.writeNote(entry, content);
                 if (!written.ok || !written.value.writeId) return written;
+                await this.keepWritten(written.value, content);
                 // The note is written and valid; renaming it to its title is a separate, fail-open step.
                 const recorded = this.deps.plaudLedger().entries[entry.plaudId];
                 const own = entry.source ?? entry.inbox;
@@ -1234,9 +1275,12 @@ export class ProcessingRuntime {
         });
     }
 
-    private async generate(entry: JournalEntry, named: TranscriptLine[], signal: AbortSignal, minutes: MinutesService, present: readonly string[] = []): Promise<Result<NoteContent>> {
+    /** `answered`: who was there, when the person said so. `again`: the note exists and keeps its actions. */
+    private async generate(entry: JournalEntry, named: TranscriptLine[], signal: AbortSignal, minutes: MinutesService, answered?: readonly string[], again = false): Promise<Result<NoteContent>> {
         const plugin = this.plugin;
         const { transcriptPath } = entry;
+        const present = answered ?? [];
+        const records = plugin.settings.meetingReadWhole === true ? new MeetingRecords(this.recordPorts()) : null;
         const added = entry.kind === 'meeting' && transcriptPath
             ? await this.added.apply({ meetingId: entry.meetingId, notePath: entry.notePath, transcriptPath }, named, async () => { const r = await this.vault.readText(transcriptPath); return r.ok && r.value !== null ? parseTranscriptFile(r.value)?.lines ?? null : null; })
             : ok<{ lines: TranscriptLine[]; used?: string }>({ lines: named });
@@ -1248,7 +1292,7 @@ export class ProcessingRuntime {
                 const r = await summarizeText(pluginContext(plugin), prompt, { maxTokens, disableThinking: true, signal: sig, timeoutMs: 120_000 });
                 return r.success && r.content ? ok({ text: r.content, truncated: r.truncated === true }) : err('plaud-process-generate-failed');
             },
-            minutes: async (ls: readonly TranscriptLine[]): Promise<Result<{ actions: MeetingAction[]; markdown: string }>> => {
+            minutes: async (ls: readonly TranscriptLine[], sig: AbortSignal): Promise<Result<{ actions: MeetingAction[]; markdown: string }>> => {
                 try {
                     // The day it was RECORDED: relative words in the talk ("by Friday") and the minutes header are about that day, not today.
                     const date = this.recordedOf(entry);
@@ -1261,13 +1305,26 @@ export class ProcessingRuntime {
                             agenda: [], dualOutput: false, obsidianTasksFormat: false, minuteTaker: '',
                         },
                         participantsRaw: present.length > 0 ? participantsWith(ls, present) : namedParticipants(ls), transcript: text, outputFolder: '',
-                    }, { notify: (m) => logger.debug('MeetingPipeline', m) });
+                    }, {
+                        notify: (m) => logger.debug('MeetingPipeline', m),
+                        ...(records ? {
+                            whole: {
+                                lines: ls, confirmedSpeakers: confirmedSpeakers(ls, { answered: answered !== undefined, platform: entry.source !== undefined }), meaning: true, thinking: 'low' as const, signal: sig,
+                                // Regenerate always reads anew, whatever is on file
+                                record: { take: (input) => (again ? Promise.resolve(null) : records.take(entry.meetingId, input)), keep: (input, found) => records.keep(entry.meetingId, input, found) },
+                            },
+                        } : {}),
+                    });
+                    const { settled } = content;
                     const actions: MeetingAction[] = (content.json.actions ?? []).map((a) => {
                         const due = validDue(a.due_date);
                         const at = a.source_timecodes?.[0];
-                        return { text: a.text, owner: a.owner ?? '', ...(due ? { due } : {}), ...(at ? { at } : {}) };
+                        const evidence = settled?.evidence[a.id];
+                        return { text: a.text, owner: a.owner ?? '', ...(due ? { due } : {}), ...(at ? { at } : {}), ...(evidence ? { evidence } : {}) };
                     });
-                    return ok({ actions, markdown: withoutMinutesTitle(content.markdown, [title, content.json.metadata?.title, 'Meeting Minutes']) });
+                    const markdown = withoutMinutesTitle(content.markdown, [title, content.json.metadata?.title, 'Meeting Minutes']);
+                    const apart = settled ? apartSections(settled, { myNames: plugin.settings.meetingMyNames, again }) : '';
+                    return ok({ actions, markdown: apart === '' ? markdown : `${markdown.trimEnd()}\n\n${apart}` });
                 } catch (e) {
                     logger.warn('MeetingPipeline', 'Minutes generation failed', e);
                     return err('plaud-process-generate-failed');
@@ -1285,6 +1342,7 @@ export class ProcessingRuntime {
         };
         if (entry.kind !== 'meeting') return generateVoiceContent(lines, ports, signal);
         const made = await generateMeetingContent(lines, ports, signal);
+        if (made.ok && records) await records.done(entry.meetingId);
         return made.ok && used !== undefined && made.value.kind === 'meeting' ? ok({ ...made.value, added: used }) : made;
     }
 }

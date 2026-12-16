@@ -52,6 +52,16 @@ function getModelInputTokens(provider: string, model: string | undefined): numbe
 }
 
 /**
+ * The input window of a cloud provider's model in tokens, or null when the table has no entry for it (and for local models, whose window
+ * depends on how the person set them up). For a caller that must not guess; the functions below fall back to the local size instead.
+ */
+export function knownInputTokens(provider: string, model?: string): number | null {
+    const p = provider.toLowerCase();
+    if (p === 'local' || !Object.prototype.hasOwnProperty.call(PROVIDER_LIMITS, p)) return null;
+    return getModelInputTokens(p, model) ?? PROVIDER_LIMITS[p].maxInputTokens;
+}
+
+/**
  * Get the maximum content characters allowed for a provider
  */
 export function getMaxContentChars(provider: string): number {

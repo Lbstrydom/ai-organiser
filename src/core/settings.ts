@@ -555,6 +555,8 @@ export interface AIOrganiserSettings {
     /** Meeting pipeline: the folder it watches. Files are read, never moved or deleted; it may not overlap an inbox folder. */
     meetingInboxFolder: string;
     meetingSummaryStyle: 'classic' | 'sections'; // Layout of a newly generated meeting summary; 'classic' (default) is today's glance, unchanged
+    /** Meeting pipeline: write the minutes and actions from the whole transcript in one call, with the words behind each action. Default off. */
+    meetingReadWhole: boolean;
     /** Meeting actions: the Google Tasks list for sent actions ('' = the main list). */
     meetingActionsListId: string;
     /** Meeting actions: the Google Tasks list for waiting-for items ('' = the same list). */
@@ -1273,6 +1275,7 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     meetingInboxFolder: 'Meeting inbox',
     meetingUsePlaudTranscript: false,
     meetingSummaryStyle: 'classic',                    // New capability ships off: the sections layout is an explicit choice
+    meetingReadWhole: false,
     meetingActionsListId: '',
     meetingWaitingListId: '',
     meetingActionsNoteLink: true,
@@ -1806,6 +1809,7 @@ export function migrateOldSettings(oldSettings: Record<string, unknown> | null):
         if (typeof o.meetingInboxFolder !== 'string') o.meetingInboxFolder = 'Meeting inbox';
         if (typeof o.meetingUsePlaudTranscript !== 'boolean') o.meetingUsePlaudTranscript = false;
         if (o.meetingSummaryStyle !== 'sections') o.meetingSummaryStyle = 'classic';
+        if (o.meetingReadWhole !== true) o.meetingReadWhole = false;
         if (typeof o.meetingActionsListId !== 'string') o.meetingActionsListId = '';
         if (typeof o.meetingWaitingListId !== 'string') o.meetingWaitingListId = '';
         if (typeof o.meetingActionsNoteLink !== 'boolean') o.meetingActionsNoteLink = true;
