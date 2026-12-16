@@ -17,7 +17,7 @@ function perfect(): ListResult {
             const [y, mo, d] = rest.join(' ').split('-').map(Number);
             return { kind: kind as 'date', said, ...(kind === 'date' ? { day: { y, m: mo, d } } : kind === 'owner' ? { owner: rest.join(' ') } : {}) };
         });
-        return { row, changes, questions: (t?.open ?? []).map(() => ({ reason: 'proposed' as const, said })), at: [], group: !t ? 'not-found' : changes.length > 0 ? 'change' : t.open.length > 0 ? 'question' : 'same' };
+        return { row, changes, questions: (t?.open ?? []).map((o) => ({ kind: o.split(' ')[0] as 'date', reason: 'proposed' as const, said })), at: [], group: !t ? 'not-found' : changes.length > 0 ? 'change' : t.open.length > 0 ? 'question' : 'same' };
     });
     const rows = rowsOf(m);
     return { tasks, actions: actionsOf(m).map(({ action, task }) => { const row = rows.find((r) => nameKey(r.name) === task); return row ? { action, is: 'in-list', row } : { action, is: 'not-in-list' }; }) };
@@ -26,7 +26,7 @@ const at = (r: ListResult, name: string): TaskResult => { const t = r.tasks.find
 
 describe('counting a comparison', () => {
     it('finds nothing wrong with the right answer', () => {
-        expect(score(m, perfect())).toMatchObject({ right: 5, realChanges: 5, mentions: 7, shown: 7, wrongChange: [], wrongMatch: [], missedChange: [], missedMention: [], questions: [], wrongInList: [], missedInList: [] });
+        expect(score(m, perfect())).toMatchObject({ right: 5, realChanges: 5, mentions: 7, shown: 7, wrongChange: [], wrongMatch: [], missedChange: [], missedMention: [], missedQuestion: [], questions: [], wrongInList: [], missedInList: [] });
     });
 
     it('finds every planted error', () => {
@@ -41,6 +41,16 @@ describe('counting a comparison', () => {
         expect([s.wrongChange, s.wrongMatch, s.wrongInList.length]).toEqual([expect.arrayContaining(['Supplier contract renewal: done', 'Training plan for new starters: date 2027-02-04']), ['Supplier contract renewal'], 1]);
         expect(s.missedChange).toEqual(expect.arrayContaining(['Supplier price list: done [not-found]']));
         expect([s.missedMention, s.questions.length]).toEqual([['Supplier price list'], 1]);
+    });
+
+    it('says when something left open became nothing, or another question', () => {
+        const r = perfect();
+        const t = r.tasks.find((x) => x.group === 'question');
+        if (!t) throw new Error('no question');
+        t.questions[0].kind = t.questions[0].kind === 'done' ? 'started' : 'done';
+        expect(score(m, r).missedQuestion).toHaveLength(1);
+        Object.assign(t, { group: 'same', questions: [] });
+        expect(score(m, r).missedQuestion).toHaveLength(1);
     });
 
     it('misses no action that is not there, and knows two people with one first name apart', () => {

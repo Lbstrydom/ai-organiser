@@ -122,15 +122,15 @@ describe('dates in the talk', () => {
 });
 
 describe('a list from a picture', () => {
-    const answer = (rows: unknown[], more: Record<string, unknown> = {}, pieces = 2) => rowsFromPicture({ p: 'P1', shows: ['due'], rows, complete: true, ...more }, 'P1', false, pieces);
-    it('keeps empty, not shown and unreadable apart, and gives an overlapping row once', () => {
-        const list = answer([{ task: 'Plan', due: '20 Jan', list: 'Team' }, { task: 'Plan', due: '20 Jan', list: 'Team' }, { task: 'Plan', due: '' }, { task: 'Labels', due: '[unreadable]' }, { due: 'x' }]);
+    const answer = (rows: unknown[], more: Record<string, unknown> = {}) => rowsFromPicture({ p: 'P1', shows: ['due'], rows, complete: true, ...more }, 'P1', false);
+    it('keeps empty, not shown and unreadable apart', () => {
+        const list = answer([{ task: 'Plan', due: '20 Jan', list: 'Team' }, { task: 'Plan', due: '' }, { task: 'Labels', due: '[unreadable]' }, { due: 'x' }]);
         if (!list.ok) throw new Error(list.error);
         expect(list.value.rows.map((r) => [r.name, r.due.form, r.owners.form])).toEqual([['Plan', 'value', 'not-shown'], ['Plan', 'empty', 'not-shown'], ['Labels', 'unclear', 'not-shown']]);
         expect(list.value).toMatchObject({ partial: true, unnamed: 1 });
     });
-    it('keeps two equal rows of one picture as two tasks', () => {
-        const list = answer([{ task: 'Plan', due: '20 Jan' }, { task: 'Plan', due: '20 Jan' }], {}, 1);
+    it('keeps two equal rows as two tasks', () => {
+        const list = answer([{ task: 'Plan', due: '20 Jan' }, { task: 'Plan', due: '20 Jan' }]);
         expect(list.ok && list.value.rows.map((r) => r.key)).toEqual(['K1', 'K2']);
     });
     it('does not take a part of the picture for the whole', () => {

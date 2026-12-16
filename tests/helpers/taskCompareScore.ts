@@ -51,7 +51,7 @@ export const actionsOf = (m: MadeMeeting): Array<{ action: NoteAction; task: str
 
 export interface Score {
     tasks: number; shown: number; realChanges: number; mentions: number;
-    right: number; wrongChange: string[]; wrongMatch: string[]; missedChange: string[]; missedMention: string[]; questions: string[]; wrongInList: string[]; missedInList: string[];
+    right: number; wrongChange: string[]; wrongMatch: string[]; missedChange: string[]; missedMention: string[]; /** Left open in the talk, and neither asked nor stated. */ missedQuestion: string[]; questions: string[]; wrongInList: string[]; missedInList: string[];
 }
 const two = (n: number): string => String(n).padStart(2, '0');
 const stated = (c: Change): string => (c.kind === 'date' ? `date ${c.day?.y}-${two(c.day?.m ?? 0)}-${two(c.day?.d ?? 0)}` : c.kind === 'owner' ? `owner ${c.owner ?? ''}` : c.kind);
@@ -65,7 +65,7 @@ const seen = (t: TaskResult): boolean => t.group === 'change' || t.group === 'qu
 export function score(m: MadeMeeting, result: ListResult): Score {
     const truth = truthOf(m);
     const equal = equalIn([...new Set([...cellsOf(m).map((c) => nameKey(c.who)), ...talkOf(m).map((l) => nameKey(l.speaker ?? ''))])].filter((p) => p !== ''));
-    const s: Score = { tasks: result.tasks.length, shown: 0, realChanges: 0, mentions: truth.size, right: 0, wrongChange: [], wrongMatch: [], missedChange: [], missedMention: [], questions: [], wrongInList: [], missedInList: [] };
+    const s: Score = { tasks: result.tasks.length, shown: 0, realChanges: 0, mentions: truth.size, right: 0, wrongChange: [], wrongMatch: [], missedChange: [], missedMention: [], missedQuestion: [], questions: [], wrongInList: [], missedInList: [] };
     const met = new Set<string>();
     for (const t of result.tasks) {
         const name = nameKey(t.row.name);
@@ -76,6 +76,8 @@ export function score(m: MadeMeeting, result: ListResult): Score {
         for (const c of t.changes) if (real?.changes.some((r) => equal(stated(c), r))) s.right++; else s.wrongChange.push(`${t.row.name}: ${stated(c)}`);
         if (!real) continue;
         if (!seen(t)) s.missedMention.push(t.row.name);
+        // A question about which task it is covers every kind.
+        for (const r of real.open) if (!t.questions.some((q) => q.kind === undefined || q.kind === r.split(' ')[0])) s.missedQuestion.push(`${t.row.name}: ${r} [${t.group}]`);
         for (const r of real.changes) {
             s.realChanges++;
             if (t.changes.some((c) => equal(stated(c), r))) continue;

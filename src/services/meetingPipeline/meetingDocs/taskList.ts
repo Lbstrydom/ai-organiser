@@ -172,7 +172,7 @@ const UNREADABLE = '[unreadable]';
 export const PICTURE_FIELDS = ['who', 'due', 'state', 'list'] as const;
 
 /** The answer for a screenshot of a list. `null`: not usable; `more`: the picture has tasks that were not read. */
-export function rowsFromPicture(json: unknown, id: string, truncated: boolean, pieces = 1): Result<TaskList> {
+export function rowsFromPicture(json: unknown, id: string, truncated: boolean): Result<TaskList> {
     const answer = (json ?? {}) as { p?: unknown; shows?: unknown; rows?: unknown; complete?: unknown };
     if (truncated) return err('meeting-tasks-picture-more');
     if (answer.p !== id || !Array.isArray(answer.rows) || !Array.isArray(answer.shows)) return err('meeting-docs-pictures-failed');
@@ -203,8 +203,8 @@ export function rowsFromPicture(json: unknown, id: string, truncated: boolean, p
             state: field('state', e.state, readState),
             bucket: e.list.includes(UNREADABLE) ? '' : e.list, labels: '', notes: '',
         };
-        // Pieces of one screenshot overlap, so an equal row is the same task. In a single picture two equal rows are two tasks.
-        if (pieces === 1 || !rows.some((r) => same(r, row))) rows.push(row);
+        // Two equal rows stay two tasks, as nothing shows that they are one: what is said about them is then a question.
+        rows.push(row);
     }
     if (rows.length === 0) return err('meeting-tasks-no-tasks');
     return ok({ rows: keyed(rows), twoWays, unnamed, partial: true, hiddenRows: 0, hiddenColumns: 0 });
