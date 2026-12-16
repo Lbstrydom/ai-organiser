@@ -526,20 +526,11 @@ function renderSmartBrevity(json: MinutesJSON): string {
 
 // ─── Standard renderer ──────────────────────────────────────────
 
-/** How many notable points the Summary of the Standard style shows. */
-const STANDARD_SUMMARY_POINTS = 2;
-
 function renderStandard(json: MinutesJSON, obsidianTasksFormat?: boolean): string {
     const sections = renderHeaderBlock(json, false);
 
     const points = json.notable_points ?? [];
     const nextMeeting = points.find(p => /next\s+meeting/i.test(p.text));
-
-    // Summary — 1-2 sentences max
-    if (points.length > 0) {
-        const summary = points.slice(0, STANDARD_SUMMARY_POINTS).map(p => p.text).join(' ');
-        sections.push(`## Summary\n\n${summary}`);
-    }
 
     // Per-agenda-item content
     const hasAgenda = json.agenda?.length > 0;
@@ -554,8 +545,8 @@ function renderStandard(json: MinutesJSON, obsidianTasksFormat?: boolean): strin
             sections.push(`## Agenda\n\n${agendaLines.join('\n')}`);
         }
 
-        // The points that neither the Summary nor the Next meeting section shows
-        const discussion = points.slice(STANDARD_SUMMARY_POINTS).filter(p => p !== nextMeeting);
+        // Every point, except the one the Next meeting section shows
+        const discussion = points.filter(p => p !== nextMeeting);
         if (discussion.length > 0) {
             sections.push(`## Discussion\n\n${discussion.map(p => `- ${p.text}`).join('\n')}`);
         }
@@ -592,7 +583,8 @@ function renderStandard(json: MinutesJSON, obsidianTasksFormat?: boolean): strin
 
 function renderStandardAgendaGrouped(json: MinutesJSON, sections: string[], _obsidianTasksFormat?: boolean): void {
     const agenda = json.agenda || [];
-    const renderedPointIds = new Set<string>();
+    // By object, not by id: ids come from the model and can repeat, and a point shown nowhere is lost
+    const renderedPoints = new Set<MinutesJSON['notable_points'][number]>();
     const renderedDecisionIds = new Set<string>();
     const renderedActionIds = new Set<string>();
 
@@ -623,7 +615,7 @@ function renderStandardAgendaGrouped(json: MinutesJSON, sections: string[], _obs
                     parts.push(`### ${group.label}\n\n${group.points.map(p => `- ${p.text}`).join('\n')}`);
                 }
             }
-            points.forEach(p => renderedPointIds.add(p.id));
+            points.forEach(p => renderedPoints.add(p));
         }
 
         // Decisions sub-list
@@ -651,7 +643,7 @@ function renderStandardAgendaGrouped(json: MinutesJSON, sections: string[], _obs
     }
 
     // General Items — unlinked items
-    const unlinkedPoints = (json.notable_points || []).filter(p => !renderedPointIds.has(p.id));
+    const unlinkedPoints = (json.notable_points || []).filter(p => !renderedPoints.has(p));
     const unlinkedDecisions = (json.decisions || []).filter(d => !renderedDecisionIds.has(d.id));
     const unlinkedActions = (json.actions || []).filter(a => !renderedActionIds.has(a.id));
 

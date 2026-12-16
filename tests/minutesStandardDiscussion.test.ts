@@ -1,10 +1,11 @@
 /**
- * Standard minutes, flat layout: every notable point reaches the note.
+ * Standard minutes: every notable point reaches the note, and no "Summary" that
+ * only joins the first two of them.
  *
- * The Summary shows the first two points. The others used to be dropped without
- * a word when no item referred to an agenda item. They are now listed under
- * "Discussion". The snapshots below were written by the renderer before that
- * change, so they prove the other layouts and styles kept their exact bytes.
+ * Without agenda links the other points used to be dropped without a word; all
+ * are now listed under "Discussion". The snapshots of the other styles were
+ * written by the renderer before that change, so they prove those styles kept
+ * their exact bytes.
  */
 import { describe, it, expect } from 'vitest';
 import { renderMinutesFromJson } from '../src/utils/minutesUtils';
@@ -48,6 +49,10 @@ function groupedMeeting(): MinutesJSON {
 const count = (text: string, part: string): number => text.split(part).length - 1;
 
 describe('Standard minutes, flat layout', () => {
+    it('has no Summary section', () => {
+        expect(renderMinutesFromJson(meeting(), 'standard')).not.toContain('## Summary');
+    });
+
     it.each([
         ['no agenda', [] as string[]],
         ['an agenda that no item refers to', ['Painting', 'Rota']],
@@ -55,7 +60,7 @@ describe('Standard minutes, flat layout', () => {
         const result = renderMinutesFromJson(meeting({ agenda }), 'standard');
         for (const point of POINTS) expect(count(result, point)).toBe(1);
         expect(result).toContain(
-            '## Discussion\n\n- The paint needs three dry days.\n- Volunteers asked for a shorter rota.\n\n## Decisions'
+            '## Discussion\n\n- The harbour kiosk opens in May.\n- Two suppliers sent quotes.\n- The paint needs three dry days.\n- Volunteers asked for a shorter rota.\n\n## Decisions'
         );
         expect(result).toContain('## Next meeting\n\nThe next meeting is on 4 June.');
     });
@@ -68,9 +73,9 @@ describe('Standard minutes, flat layout', () => {
         expect(count(result, 'The next meeting is on 4 June.')).toBe(1);
     });
 
-    it('adds no Discussion section when the only other point is the next meeting', () => {
+    it('adds no Discussion section when the only point is the next meeting', () => {
         const json = meeting();
-        json.notable_points = [0, 1, 3].map(i => json.notable_points[i]);
+        json.notable_points = [json.notable_points[3]];
         const result = renderMinutesFromJson(json, 'standard');
         expect(result).not.toContain('## Discussion');
         expect(count(result, 'The next meeting is on 4 June.')).toBe(1);
@@ -84,12 +89,38 @@ describe('Standard minutes, flat layout', () => {
             }],
         } as Partial<MinutesJSON>);
         const result = renderMinutesFromJson(json, 'standard');
-        expect(result.indexOf('## Summary')).toBeLessThan(result.indexOf('## Tea stall'));
+        expect(result).toContain('## Tea stall');
         expect(result.indexOf('## Tea stall')).toBeLessThan(result.indexOf('## Discussion'));
     });
 });
 
-describe('Output that must keep its exact bytes', () => {
+describe('Standard minutes, grouped by agenda', () => {
+    it('has no Summary section and shows every point', () => {
+        const result = renderMinutesFromJson(groupedMeeting(), 'standard');
+        expect(result).not.toContain('## Summary');
+        for (const point of POINTS) expect(result).toContain(point);
+    });
+
+    it.each([
+        ['no agenda item', undefined],
+        ['an agenda item that does not exist', 9],
+    ])('puts a point with %s under General Items', (_name, ref) => {
+        const json = groupedMeeting();
+        json.notable_points[0].agenda_item_ref = ref;
+        const general = renderMinutesFromJson(json, 'standard').split('## General Items')[1];
+        expect(general).toContain(`- ${POINTS[0]}`);
+    });
+
+    it('keeps an unlinked point whose id repeats the id of a linked one', () => {
+        const json = groupedMeeting();
+        json.notable_points[0].id = json.notable_points[2].id;
+        const result = renderMinutesFromJson(json, 'standard');
+        expect(count(result, POINTS[0])).toBe(1);
+        expect(count(result, POINTS[2])).toBe(1);
+    });
+});
+
+describe('Whole output', () => {
     it('Standard, flat, two points', () => {
         expect(renderMinutesFromJson(meeting({}, 2), 'standard')).toMatchInlineSnapshot(`
           "# Harbour kiosk planning
@@ -102,9 +133,10 @@ describe('Output that must keep its exact bytes', () => {
 
           **Attendees:** Robin, Sam
 
-          ## Summary
+          ## Discussion
 
-          The harbour kiosk opens in May. Two suppliers sent quotes.
+          - The harbour kiosk opens in May.
+          - Two suppliers sent quotes.
 
           ## Decisions
 
@@ -135,10 +167,6 @@ describe('Output that must keep its exact bytes', () => {
           **Confidentiality:** internal
 
           **Attendees:** Robin, Sam
-
-          ## Summary
-
-          The harbour kiosk opens in May. Two suppliers sent quotes.
 
           ## 1. Painting
 
