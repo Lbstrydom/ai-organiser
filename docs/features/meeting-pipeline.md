@@ -153,8 +153,49 @@ Invariants:
   with a keep-out word is taken out before anything is sent and counted.
 
 Limits: `.xls`, `.xlsm`, `.csv`, SharePoint web links, Microsoft Planner itself, HEIC and GIF pictures and adding from a phone are not supported;
-tasks on a board are not matched with what was said. A pasted screenshot cannot be opened again from the note. Obsidian's hotkey list still shows the command's name
+tasks on a board are matched with what was said only as a shared task list (below). A pasted screenshot cannot be opened again from the note. Obsidian's hotkey list still shows the command's name
 while the setting is off.
+
+### A shared task list compared with the meeting (2026-12-16)
+
+Setting `meetingTaskList`, default off, shown under `meetingDocuments` and working only together with it (`meetingTaskListOn` in
+`plaudGate.ts`). In **Add documents to this meeting** an Excel export or a screenshot of a team's list (Microsoft Planner or another
+tool) can be ticked as a shared task list. Every open task is then compared with the talk, and the note gets a block that says what to
+change in that tool. The plugin never changes the tool. Code: `meetingDocs/task*.ts`, `ui/components/TaskListPanel.ts`,
+`prompts/meetingTaskPrompts.ts`.
+
+Invariants:
+
+- **A shared task list is not the person's own actions.** A row never becomes an action, and these modules import no ledger, outbox or
+  Google Tasks code (`tests/meetingTaskService.test.ts`). "Already in Planner" in **Review meeting actions** is information only:
+  ticks, **Select all mine**, what is sent and the ids are the same with and without it. No text says "task list" without "shared".
+- **Whole or not at all.** A sheet that was not read completely is refused as a list. Every open task meets every part of the talk;
+  what does not fit makes another request, never a shorter list (`planFinds`).
+- **Two readings, then code decides** (`taskVerdict.ts`). A change is stated only when both readings name the task and the kind, the
+  copied words stand in the passage, and the day or person stands in those words. Anything else is a question, which starts unticked
+  and becomes a change only with the person's answer, marked "(confirmed by you)". The second reading sees which passages were found
+  (marked `>`) but not for which task.
+- **A field is a value, empty, not shown or unclear** (`taskList.ts`). A field the source does not show gives questions, never changes.
+- **One press approves at most 24 requests**, documents included; more need another press, and 48 is the end of a run. A failed or
+  cut-off answer is never a short result: **Try again** sends only what is missing, a cut-off request as two halves.
+- **The state is worked out again before every request and inside the edit**: recipient, consent, keep-out rules, talk and speaker
+  names. A change ends the run. An action edited meanwhile is only left out, and counted.
+- **The block is owned** (`aio:meeting-tasks`, engine `ownedBlock.ts`, shared with the documents block), stands after the documents
+  block, and stays in the note when the setting is turned off.
+- **Off is byte-identical; on without a ticked list, so are the requests and the note** (`tests/meetingTaskOffPath.test.ts`, recorded
+  before the feature; the window then has one more box for each list or picture).
+
+`looksLikePlanner` needs the headings Task ID, Task Name, Bucket Name and Progress. They are **an assumption: no real export has been
+seen**. When they differ, the person chooses the columns, and the note says "the shared list" instead of "Planner".
+
+Measured on invented meetings (`tests/fixtures/taskCompare/`, count in `tests/helpers/taskCompareScore.ts`) with azure-claude,
+claude-sonnet-5-5 (2026-12-17, eight open and four locked meetings, each twice): no wrong change, no wrong task and no missed change. What
+became a question instead were states that the picture did not show, and two actions worded "Take over … from …". In an earlier
+run of the same wording one loose date was once shown as only spoken about. The meetings are tidy and made up, and one model was used: this does not prove that it never errs. A change to the prompts needs a new run. Once a result of the locked
+meetings (m09 to m12) has led to a change, they are no longer locked, and new ones are needed.
+
+Limits: English Planner headings only (others by choice of columns), no `.csv`; a board picture that shows people as round pictures has
+no names, so an owner is never compared there; the day of a spoken date without a year counts only up to six months ahead.
 
 ### The call's own transcript, added to a recording (2026-12-16)
 

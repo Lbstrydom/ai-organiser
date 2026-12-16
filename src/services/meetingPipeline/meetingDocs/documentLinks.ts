@@ -54,7 +54,7 @@ export function passagesOf(lines: readonly TranscriptLine[]): Passage[] {
 }
 
 /** Text as it stands in the request: one line, and unable to close a tag. */
-const escapeData = (s: string): string => s.replace(/\n+/g, ' / ').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+export const escapeData = (s: string): string => s.replace(/\n+/g, ' / ').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 export const partId = (place: Place, ix: number): string => `D${place.n}.${ix + 1}`;
 

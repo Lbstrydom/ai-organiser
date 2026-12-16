@@ -3,6 +3,7 @@
  * Nothing here reads a vault or sends anything, so every state is testable.
  */
 import type { ApprovedTask } from '../inboxSweep/sweepLedger';
+import { inListKey, type InList } from './meetingDocs/taskBlock';
 import { actionFingerprint, lineKey, type ActionLine, type OwnerKind, type ParsedActions } from './meetingActions';
 import { currentRevision, rowStatus, type ActionKind, type MeetingActionsLedger } from './meetingActionsLedger';
 
@@ -19,6 +20,8 @@ export interface ScannedMeeting {
     actionsStatus?: string;
     /** How often its actions were moved to other people while the plugin runs */
     relabels?: number;
+    /** Its actions that were found on a shared task list, by block id; only with that setting on */
+    inLists?: ReadonlyMap<string, InList>;
 }
 
 export type RowState =
@@ -33,6 +36,8 @@ export interface ReviewRow {
     ownerKind: OwnerKind;
     selectable: boolean;
     code?: string;
+    /** Information for the person and nothing else: no tick, state or send may depend on it */
+    inList?: Pick<InList, 'tool' | 'task'>;
 }
 
 export interface ReviewMeeting {
@@ -77,7 +82,8 @@ export async function buildReviewModel(meetings: readonly ScannedMeeting[], ledg
             const kind: ActionKind = currentRevision(ledger, key)?.kind ?? 'next_action';
             const fingerprint = await actionFingerprint(line, kind, claimed);
             const status = rowStatus(ledger, key, fingerprint);
-            const base = { key, line, fingerprint, ownerKind };
+            const listed = m.inLists?.get(line.blockId);
+            const base = { key, line, fingerprint, ownerKind, ...(listed && listed.sum === inListKey(line.text) ? { inList: { tool: listed.tool, task: listed.task } } : {}) };
             if (status === 'final') continue;
             if (status === 'quarantined') { rows.push({ ...base, state: 'quarantined', selectable: false }); continue; }
             if (status === 'changed') { rows.push({ ...base, state: 'changed', selectable: false }); continue; }

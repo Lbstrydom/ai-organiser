@@ -128,6 +128,7 @@ export class MeetingActionsReviewModal extends Modal {
         if (row.line.due) li.createSpan({ cls: 'ai-organiser-meeting-due', text: ` (${row.line.due})` });
         const label = this.stateLabel(row.state);
         if (label !== '') li.createSpan({ cls: 'ai-organiser-meeting-state', text: ` · ${label}` });
+        if (row.inList) li.createSpan({ cls: 'ai-organiser-meeting-in-list', text: ` · ${(row.inList.tool === 'planner' ? t.inPlanner : t.inSharedList).replace('{task}', () => row.inList?.task ?? '')}` });
         if (row.code) li.createDiv({ cls: 'ai-organiser-meeting-error', text: formatGuidance(describeError(this.plugin.t, row.code)) });
         if (row.state === 'other-person') text.addClass('ai-organiser-meeting-muted');
         if (!canAct) return;

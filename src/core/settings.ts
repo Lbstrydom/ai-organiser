@@ -531,6 +531,8 @@ export interface AIOrganiserSettings {
     meetingNamesFirst: boolean;
     /** Meeting pipeline: slides and documents can be added to a meeting note as context (`meetingDocs/`). Default off. */
     meetingDocuments: boolean;
+    /** Meeting documents: a team's shared task list can be compared with the talk (`meetingDocs/taskListRun.ts`). Default off. */
+    meetingTaskList: boolean;
     /** Meeting pipeline: the Teams, Zoom or Meet transcript of a call can be added to the note of its recording (`callTranscripts.ts`). Default off. */
     meetingAddTranscript: boolean;
     /**
@@ -1264,6 +1266,7 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     meetingNameSpeakers: true,
     meetingNamesFirst: false,
     meetingDocuments: false,
+    meetingTaskList: false,
     meetingAddTranscript: false,
     meetingKnownPeople: [],
     meetingTranscriptCorrections: [],
@@ -1797,6 +1800,7 @@ export function migrateOldSettings(oldSettings: Record<string, unknown> | null):
         if (typeof o.meetingNameSpeakers !== 'boolean') o.meetingNameSpeakers = true;
         if (typeof o.meetingNamesFirst !== 'boolean') o.meetingNamesFirst = false;
         if (typeof o.meetingDocuments !== 'boolean') o.meetingDocuments = false;
+        if (typeof o.meetingTaskList !== 'boolean') o.meetingTaskList = false;
         if (typeof o.meetingAddTranscript !== 'boolean') o.meetingAddTranscript = false;
         if (!Array.isArray(o.meetingKnownPeople) || !o.meetingKnownPeople.every((n) => typeof n === 'string')) o.meetingKnownPeople = [];
         if (!Array.isArray(o.meetingTranscriptCorrections) || !o.meetingTranscriptCorrections.every((n) => typeof n === 'string')) o.meetingTranscriptCorrections = [];

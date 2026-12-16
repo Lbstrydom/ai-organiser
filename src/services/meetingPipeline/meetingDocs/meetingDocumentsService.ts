@@ -25,7 +25,14 @@ import {
 import {
     combineLinks, LINK_ANSWER_TOKENS, linkPrompt, parseLinkAnswer, passagesOf, planRequests, renderPlace, ROW_LINK_ANSWER_TOKENS, type Link, type LinkPlan, type Passage,
 } from './documentLinks';
-import type { PictureData, ReadDocument, ReadOptions, SheetFacts } from './documentTypes';
+import type { PictureData, Place, ReadDocument, ReadOptions, SheetFacts } from './documentTypes';
+import { parseMeetingActions } from '../meetingActions';
+import { plainLine } from '../meetingNoteFormat';
+import { addTaskPart, findTaskBlock, mayHaveMore, removeTaskPart, renderTaskPart, type TaskPart, type Tool } from './taskBlock';
+import { CUT_OFF, MAX_REQUESTS_EVER, spokenPassages, type NoteAction, type Spoken } from './taskCompare';
+import { eligible, guessColumns, isDone, looksLikePlanner, rowsFromSheet, wordsOfRow, type ListChoice, type ListColumns, type TaskList, type TaskRow } from './taskList';
+import { planLists, TaskListRun, type ListPlan, type ListRequest, type ListSource } from './taskListRun';
+import { withAnswers, type ActionResult, type Answer, type ListResult, type TaskResult } from './taskVerdict';
 
 export interface DocumentsPorts {
     /** The setting and the feature, on a desktop computer. */
@@ -57,6 +64,12 @@ export interface DocumentsPorts {
     edit(path: string, baseline: string, recompute: (current: string) => Result<string>): Promise<Result<void>>;
     sha256(bytes: Uint8Array): Promise<string>;
     today(): string;
+    /** Comparing shared task lists is on as well. Left out, with what follows: off. */
+    taskLists?(): boolean;
+    /** The day of the meeting, YYYY-MM-DD; null when it is not known for certain. */
+    meetingDay?(notePath: string): string | null;
+    /** The transcript with the speaker names the person confirmed, the person's corrections already applied; null when there is no such answer. */
+    namedLines?(meetingId: string, raw: readonly TranscriptLine[]): Promise<readonly TranscriptLine[] | null>;
 }
 
 export interface ExistingSource { id: string; name: string; talk: string; changed: boolean }
@@ -69,6 +82,8 @@ export interface Opened {
     pictures: boolean;
     /** Keep-out words are set, which a picture cannot be checked against before it is sent. */
     keepOutWords: boolean;
+    /** Only with shared task lists on: the lists the note has. `older`: compared with a transcript or names that have changed since. */
+    lists?: { sources: Array<ExistingSource & { older: boolean }> };
 }
 export interface PickedDocument {
     /** The whole sha256 of the file. */
@@ -83,13 +98,41 @@ export interface Chosen {
     pictures: boolean;
     /** Numbers of the sheets the person unticked. */
     skipSheets?: readonly number[];
+    /** The person says it is a shared task list: it is compared task by task and not as a document. */
+    list?: ListOptions;
 }
+export interface ListOptions extends ListChoice {
+    /** The sheet with the list, by its number; without meaning for a picture. */
+    sheet: number;
+    columns: Partial<ListColumns>;
+}
+/** What the window shows of a list before anything is sent. */
+export interface ListFacts {
+    tool: Tool;
+    headings: string[];
+    list: TaskList;
+    tasks: number;
+    completed: number;
+    buckets: Array<{ name: string; open: number }>;
+    noState: number;
+}
+export interface ListPreview { name: string; picture: boolean; compared: number; all: number; keptOut: number }
+export interface ListDecision {
+    /** Rows the person did not tick: `t:K3`, `a:A2`. */
+    left: ReadonlySet<string>;
+    /** Answers to the questions of a task, by its key and the question's number. */
+    answers: ReadonlyMap<string, ReadonlyMap<number, Answer>>;
+}
+export interface FoundList { name: string; tool: Tool; picture: PictureImage[]; partial: boolean; all: number; result: ListResult }
+export type ListsState = { at: 'approve'; found: number; extra: number } | { at: 'ready'; lists: FoundList[] };
 export interface Preview {
     recipient: Recipient;
     files: Array<{ name: string; places: number; compared: number; pictures: number; rows: number; keptOut: number }>;
     /** All requests of the run, and how often the transcript goes out. */
     requests: number;
     transcriptSends: number;
+    /** The shared task lists of the press, apart from the documents. */
+    lists?: ListPlan & { files: ListPreview[]; actions: number };
 }
 /** Opaque: the service keeps the one that is valid. */
 export interface ComparisonRun { readonly preview: Preview }
@@ -123,7 +166,7 @@ export interface FoundLinks {
     noText: string[];
 }
 
-interface Note { path: string; text: string; meetingId: string; transcript: string; lines: TranscriptLine[]; talk: string }
+interface Note { path: string; text: string; meetingId: string; transcript: string; lines: TranscriptLine[]; talk: string; lists?: { spoken: Spoken[]; talk: string; actions: NoteAction[] } }
 interface RunFile extends Chosen {
     /** The document as it is sent: without the pictures that are not ticked. */
     doc: ReadDocument;
@@ -149,7 +192,9 @@ interface Run {
     answers: Map<number, Link[]>;
     links: FoundLink[] | null;
     used: boolean;
+    lists?: { work: TaskListRun; files: RunListFile[]; talk: string; found: FoundList[] | null };
 }
+interface RunListFile { picked: PickedDocument; options: ListOptions; tool: Tool; place?: Place }
 
 const hex12 = (s: string): string => s.slice(0, 12);
 
@@ -185,6 +230,7 @@ export class MeetingDocumentsService {
                 suggestions: recorded === null ? [] : suggestDocuments(files.filter((f) => pathExclusion(f.path, this.d.policy()) === null), recorded, claimed),
                 pictures: this.d.canReadImages(),
                 keepOutWords: this.d.policy().excludedTerms.length > 0,
+                ...(note.value.lists ? { lists: this.openedLists(note.value) } : {}),
             });
         });
     }
@@ -206,17 +252,81 @@ export class MeetingDocumentsService {
         });
     }
 
+
+    private openedLists(note: Note): NonNullable<Opened['lists']> {
+        const block = findTaskBlock(note.text);
+        return { sources: block.state === 'ok' ? block.parts.map((p) => ({ id: p.id, name: p.name, talk: p.talk, changed: p.changed, older: p.talk !== note.lists?.talk })) : [] };
+    }
+
+    /** The columns a sheet most likely has its tasks in, and whether it is a Planner export. */
+    suggestList(picked: PickedDocument): { planner: boolean; options: ListOptions } | null {
+        const choice = { completed: false, buckets: null };
+        if (picked.doc.kind === 'image') return { planner: false, options: { ...choice, sheet: 1, columns: {} } };
+        const sheets = picked.doc.places.filter((p) => p.sheet);
+        const place = sheets.find((p) => looksLikePlanner(p.sheet?.headings ?? [])) ?? sheets.find((p) => guessColumns(p.sheet?.headings ?? []).task !== undefined) ?? sheets[0];
+        if (!place?.sheet) return null;
+        return { planner: looksLikePlanner(place.sheet.headings), options: { ...choice, sheet: place.n, columns: guessColumns(place.sheet.headings) } };
+    }
+
+    /** A sheet as a shared task list, before anything is sent. Nothing is counted that a keep-out word will take out. */
+    listFacts(picked: PickedDocument, options: ListOptions): Result<ListFacts> {
+        const place = picked.doc.places.find((p) => p.n === options.sheet);
+        if (!place?.sheet) return err('meeting-tasks-no-column');
+        if (options.columns.task === undefined) return err('meeting-tasks-no-column');
+        const list = rowsFromSheet(place, { ...options.columns, task: options.columns.task });
+        if (!list.ok) return list;
+        const rows = list.value.rows.filter((r) => !this.rowKeptOut(picked, place)(r));
+        const open = rows.filter((r) => options.completed || !isDone(r));
+        const buckets = new Map(rows.map((r) => [r.bucket, 0]));
+        for (const r of open) buckets.set(r.bucket, (buckets.get(r.bucket) ?? 0) + 1);
+        return ok({
+            tool: looksLikePlanner(place.sheet.headings) ? 'planner' : null, headings: place.sheet.headings, list: list.value, tasks: rows.length, completed: rows.filter(isDone).length,
+            buckets: [...buckets].map(([name, n]) => ({ name, open: n })), noState: open.filter((r) => r.state.form !== 'value').length,
+        });
+    }
+
+    private rowKeptOut(picked: PickedDocument, place?: Place): (row: TaskRow) => boolean {
+        const policy = this.d.policy();
+        const path = picked.vaultPath ?? this.note?.path ?? '';
+        return (row) => exclusionReason(path, `\n${place?.title ?? ''}\n${wordsOfRow(row)}`, policy) !== null;
+    }
+
+    private listSources(chosen: readonly Chosen[]): Result<{ sources: ListSource[]; files: RunListFile[] }> {
+        const sources: ListSource[] = [];
+        const files: RunListFile[] = [];
+        for (const c of chosen) {
+            if (!c.list) continue;
+            const choice = { completed: c.list.completed, buckets: c.list.buckets };
+            const screenshot = c.picked.doc.kind === 'image' ? c.picked.doc.pictures[0] : undefined;
+            if (screenshot) {
+                sources.push({ choice, keptOut: this.rowKeptOut(c.picked), picture: () => preparePicture(screenshot, 'P1', this.d.pictures) });
+                files.push({ picked: c.picked, options: c.list, tool: null });
+                continue;
+            }
+            const facts = this.listFacts(c.picked, c.list);
+            if (!facts.ok) return facts;
+            const place = c.picked.doc.places.find((p) => p.n === c.list?.sheet);
+            sources.push({ choice, keptOut: this.rowKeptOut(c.picked, place), list: facts.value.list });
+            files.push({ picked: c.picked, options: c.list, tool: facts.value.tool, ...(place ? { place } : {}) });
+        }
+        return ok({ sources, files });
+    }
+
+    private limits(): { providerChars: number; outputLimit: number } { return { providerChars: this.d.providerChars(), outputLimit: this.d.outputLimit() }; }
+
     /** What a press would send. Plans every request and sends nothing. */
     preview(chosen: readonly Chosen[]): Result<Preview> {
         const built = this.build(chosen);
         return built.ok ? ok(built.value.preview) : built;
     }
 
-    private build(chosen: readonly Chosen[]): Result<{ preview: Preview; files: RunFile[]; plan: LinkPlan; passages: Passage[]; batches: Run['pictureBatches']; recipient: Recipient }> {
+    private build(all: readonly Chosen[]): Result<{ preview: Preview; files: RunFile[]; plan: LinkPlan; passages: Passage[]; batches: Run['pictureBatches']; recipient: Recipient; lists?: { sources: ListSource[]; files: RunListFile[] } }> {
         const note = this.note;
-        if (!note || chosen.length === 0) return err('meeting-docs-run-ended');
+        if (!note || all.length === 0) return err('meeting-docs-run-ended');
         const vision = this.d.canReadImages();
-        if (!vision && chosen.some((c) => c.picked.doc.kind === 'image')) return err('meeting-docs-picture-needs-vision');
+        if (!vision && all.some((c) => c.picked.doc.kind === 'image')) return err('meeting-docs-picture-needs-vision');
+        const chosen = all.filter((c) => !c.list);
+        if (chosen.length < all.length && !note.lists) return err('meeting-docs-run-ended');
         const files: RunFile[] = chosen.map((c) => {
             // A screenshot is nothing but its picture, so there is nothing to leave out.
             const use = c.picked.doc.kind === 'image' || (c.pictures && vision);
@@ -233,7 +343,8 @@ export class MeetingDocumentsService {
         }
         const passages = passagesOf(note.lines);
         const { perRequest } = pictureBudget(this.d.outputLimit());
-        const plan = planRequests({ passages, files: files.map((f) => f.doc), providerChars: this.d.providerChars(), picturesPerRequest: perRequest });
+        const plan: ReturnType<typeof planRequests> = files.length === 0 ? { ok: true, value: { requests: [], compared: [], pictureRequests: 0, total: 0 } }
+            : planRequests({ passages, files: files.map((f) => f.doc), providerChars: this.d.providerChars(), picturesPerRequest: perRequest });
         if (!plan.ok) return err(plan.error);
         const batches: Run['pictureBatches'] = [];
         for (const [file, f] of files.entries()) {
@@ -246,7 +357,19 @@ export class MeetingDocumentsService {
             requests: batches.length + plan.value.requests.length,
             transcriptSends: plan.value.requests.length,
         };
-        return ok({ preview, files, plan: plan.value, passages, batches, recipient });
+        if (chosen.length === all.length || !note.lists) return ok({ preview, files, plan: plan.value, passages, batches, recipient });
+        const lists = this.listSources(all);
+        if (!lists.ok) return lists;
+        const planned = planLists({ lists: lists.value.sources, actions: note.lists.actions, talk: note.lists.spoken, limits: this.limits() }, preview.requests);
+        if (!planned.ok) return planned;
+        preview.lists = {
+            ...planned.value, actions: note.lists.actions.length,
+            files: lists.value.sources.map((s, i): ListPreview => {
+                const rows = s.list ? eligible(s.list.rows, s.choice, s.keptOut) : null;
+                return { name: lists.value.files[i].picked.name, picture: !s.list, compared: rows?.open.length ?? 0, all: rows?.all.length ?? 0, keptOut: rows?.keptOut ?? 0 };
+            }),
+        };
+        return ok({ preview, files, plan: plan.value, passages, batches, recipient, lists: lists.value });
     }
 
     /** A spreadsheet as it is sent: the ticked sheets, without the rows in which a keep-out word stands. */
@@ -275,6 +398,17 @@ export class MeetingDocumentsService {
             handle, notePath: note.path, meetingId: note.meetingId, talk: note.talk, passages: built.value.passages, recipient: built.value.recipient,
             plan: built.value.plan, files: built.value.files, pictureBatches: built.value.batches, picturesDone: 0, answers: new Map(), links: null, used: false,
         };
+        const { lists, preview } = built.value;
+        if (lists && preview.lists && note.lists) {
+            const run = this.run;
+            run.lists = {
+                files: lists.files, talk: note.lists.talk, found: null,
+                work: new TaskListRun({
+                    lists: lists.sources, actions: note.lists.actions, talk: note.lists.spoken, meetingDay: this.d.meetingDay?.(note.path) ?? null, limits: this.limits(),
+                    send: (request, signal) => this.sendForLists(run, request, signal),
+                }, preview.lists.first + preview.lists.checks, preview.requests),
+            };
+        }
         return ok(handle);
     }
 
@@ -311,7 +445,90 @@ export class MeetingDocumentsService {
             // A leading line break: a document's own text is never read as frontmatter.
             if (excluded(path ?? run.notePath, `\n${words}`)) return this.end('meeting-docs-kept-out');
         }
+        if (run.lists) {
+            const still = this.listsMaySend(run.lists, note.value, excluded);
+            if (!still.ok) return this.end(still.error);
+        }
         return this.run === run ? ok(undefined) : err('meeting-docs-run-ended');
+    }
+
+    /** The same for the lists of the run: the setting, the names of the speakers, and every task that goes out. */
+    private listsMaySend(lists: NonNullable<Run['lists']>, note: Note, excluded: (path: string, text: string) => boolean): Result<void> {
+        if (!note.lists) return err('meeting-docs-run-ended');
+        if (note.lists.talk !== lists.talk) return err('meeting-docs-transcript-changed');
+        const policy = this.d.policy();
+        if (excluded(note.transcript, `\n${[...new Set(note.lists.spoken.map((p) => p.who))].join('\n')}`)) return err('meeting-docs-kept-out');
+        for (const [i, f] of lists.files.entries()) {
+            const path = f.picked.vaultPath;
+            if ((path !== undefined && pathExclusion(path, policy) !== null) || excluded(path ?? note.path, `\n${f.picked.name}`)) return err('meeting-docs-kept-out');
+            if ((lists.work.rows[i]?.eligible.all ?? []).some(this.rowKeptOut(f.picked, f.place))) return err('meeting-docs-kept-out');
+        }
+        return ok(undefined);
+    }
+
+    private async sendForLists(run: Run, request: ListRequest, signal: AbortSignal): Promise<Result<string>> {
+        const may = await this.maySend(run);
+        if (!may.ok) return may;
+        if (signal.aborted) return err('meeting-docs-cancelled');
+        const answer = request.parts ? await this.d.askPictures(request.parts, request.maxTokens) : await this.d.askText(request.prompt ?? '', request.maxTokens, signal);
+        if (this.run !== run || signal.aborted) return err('meeting-docs-cancelled');
+        if (answer.truncated) return err(CUT_OFF);
+        return answer.success ? ok(answer.content ?? '') : err('meeting-tasks-failed');
+    }
+
+    /**
+     * The shared task lists of the run. `approve`: the person pressed for what is still missing. An error after which the run still
+     * stands (`meeting-tasks-failed`) can be tried again; any other one ends it.
+     */
+    async compareLists(handle: ComparisonRun, signal: AbortSignal, onProgress: (p: Progress) => void, approve = false): Promise<Result<ListsState>> {
+        return guard(async () => {
+            const run = this.live(handle);
+            const lists = run?.lists;
+            if (!run || !lists) return err('meeting-docs-run-ended');
+            if (approve) { const more = lists.work.approve(); if (!more.ok) return this.end(more.error); }
+            const state = await lists.work.advance(signal, onProgress);
+            if (this.live(handle) !== run) return state.ok ? err('meeting-docs-cancelled') : state;
+            if (!state.ok) return state.error === 'meeting-tasks-failed' || state.error === 'meeting-docs-cancelled' ? state : this.end(state.error);
+            if (state.value.at === 'approve') return ok(state.value);
+            lists.found = state.value.results.map((result, i) => {
+                const rows = lists.work.rows[i];
+                return { name: lists.files[i].picked.name, tool: lists.files[i].tool, picture: lists.work.pictureOf(i), partial: rows !== null && mayHaveMore({ picture: !lists.files[i].place, hiddenRows: rows.list.hiddenRows, keptOut: rows.eligible.keptOut, unnamed: rows.list.unnamed }), all: rows?.eligible.all.length ?? 0, result };
+            });
+            return ok({ at: 'ready', lists: lists.found });
+        });
+    }
+
+    /** Requests a press on "Try again" or "Go on" would send now. */
+    listRequestsLeft(handle: ComparisonRun): number {
+        return Math.min(this.live(handle)?.lists?.work.remaining ?? 0, MAX_REQUESTS_EVER);
+    }
+
+    /** One list as it goes into the note as it is now: what was ticked, with the person's answers. Null when nothing was. */
+    private listPart(run: Run, i: number, decision: ListDecision, note: string): TaskPart | null {
+        const lists = run.lists;
+        const found = lists?.found?.[i];
+        const rows = lists?.work.rows[i];
+        if (!lists || !found || !rows) return null;
+        const f = lists.files[i];
+        const shown = (t: TaskResult): boolean => t.group === 'not-found' || t.group === 'not-sure';
+        const tasks = found.result.tasks.map((t) => withAnswers(t, decision.answers.get(t.row.key) ?? new Map<number, Answer>()));
+        // Everything of an action that was compared, not only its words.
+        const compared = (a: NoteAction): string => JSON.stringify([a.text, a.owner, a.due ?? '']);
+        const now = new Map(actionsOf(note).map((a) => [a.blockId, compared(a)]));
+        const same = found.result.actions.filter((a) => now.get(a.action.blockId) === compared(a.action));
+        const ticked = tasks.filter((t) => shown(t) || !decision.left.has(`t:${t.row.key}`));
+        const actions = same.filter((a: ActionResult) => !decision.left.has(`a:${a.action.id}`));
+        if (!ticked.some((t) => !shown(t)) && actions.length === 0 && decision.left.size > 0) return null;
+        const { eligible: e, list } = rows;
+        return {
+            id: hex12(f.picked.hash), talk: lists.talk, name: f.picked.name, tool: f.tool, tasks: ticked, actions,
+            ...(f.picked.vaultPath !== undefined ? { link: f.picked.vaultPath } : {}),
+            leftOut: tasks.length - ticked.length + same.length - actions.length, changedMeanwhile: found.result.actions.length - same.length, noActions: found.result.actions.length === 0,
+            coverage: {
+                on: this.d.today(), compared: e.open.length, all: e.all.length, picture: !f.place, completed: e.completed, keptOut: e.keptOut, otherBuckets: e.otherBuckets, hiddenRows: list.hiddenRows, unnamed: list.unnamed,
+                noState: e.noState, twoWays: list.twoWays, ...(f.place && f.picked.doc.places.length > 1 ? { sheet: f.place.title } : {}),
+            },
+        };
     }
 
     async readPictures(handle: ComparisonRun, signal: AbortSignal, onProgress: (p: Progress) => void): Promise<Result<PictureTexts>> {
@@ -455,12 +672,13 @@ export class MeetingDocumentsService {
 
     /**
      * Writes the ticked links, one part per file, in one edit. `replace` names, per file number, an earlier part to take the place of.
-     * The run is used up only when the edit has succeeded.
+     * The run is used up only when the edit has succeeded. `lists`: per shared task list what the person decided; they go in with the same edit.
      */
-    async add(handle: ComparisonRun, chosen: readonly number[], replace: Readonly<Record<number, string>> = {}): Promise<Result<{ added: number }>> {
+    async add(handle: ComparisonRun, chosen: readonly number[], replace: Readonly<Record<number, string>> = {}, lists: ReadonlyArray<ListDecision & { replaceId?: string }> = []): Promise<Result<{ added: number; lists?: number }>> {
         return guard(async () => {
             const run = this.live(handle);
-            if (!run || !run.links || chosen.length === 0) return err('meeting-docs-run-ended');
+            if (!run || (!run.links && run.files.length > 0) || (chosen.length === 0 && lists.length === 0)) return err('meeting-docs-run-ended');
+            if (lists.length > 0 && (!run.lists?.found || lists.length !== run.lists.files.length)) return err('meeting-docs-run-ended');
             const links = chosen.map((id) => run.links?.[id]);
             if (links.some((l) => l === undefined) || new Set(chosen).size !== chosen.length) return err('meeting-docs-run-ended');
             if (!this.d.enabled()) return err('meeting-docs-run-ended');
@@ -469,6 +687,8 @@ export class MeetingDocumentsService {
             if (note.value.meetingId !== run.meetingId) return err('meeting-docs-not-meeting');
             if (note.value.talk !== run.talk) return err('meeting-docs-transcript-changed');
             if (!this.d.writable(run.notePath)) return err('meeting-docs-kept-out');
+            if (lists.length > 0 && note.value.lists?.talk !== run.lists?.talk) return err(note.value.lists ? 'meeting-docs-transcript-changed' : 'meeting-docs-run-ended');
+            let listsAdded = 0;
             const parts = run.files.flatMap((_, file) => {
                 const own = (links as FoundLink[]).filter((l) => l.file === file);
                 return own.length === 0 ? [] : [{ part: this.partFor(run, file, own), replaceId: replace[file] }];
@@ -483,23 +703,33 @@ export class MeetingDocumentsService {
                     if (!next.ok) return next;
                     text = next.value;
                 }
-                return ok(text);
+                listsAdded = 0;
+                for (const [i, decision] of lists.entries()) {
+                    const part = this.listPart(run, i, decision, current);
+                    if (!part) continue;
+                    const next = addTaskPart(text, renderTaskPart(part), part.id, decision.replaceId);
+                    if (!next.ok) return next;
+                    text = next.value;
+                    listsAdded++;
+                }
+                return text === current && lists.length > 0 && parts.length === 0 && listsAdded === 0 ? err('meeting-tasks-nothing-ticked') : ok(text);
             };
             const written = await this.writeNote(run.notePath, note.value.text, apply);
             if (!written.ok) return written;
             run.used = true;
             if (this.run === run) this.drop();
-            return ok({ added: chosen.length });
+            return ok({ added: chosen.length, ...(lists.length > 0 ? { lists: listsAdded } : {}) });
         });
     }
 
-    async remove(notePath: string, id: string): Promise<Result<void>> {
+    /** `list`: the part of a shared task list instead of a document's. */
+    async remove(notePath: string, id: string, list = false): Promise<Result<void>> {
         return guard(async () => {
             const note = await this.d.readText(notePath);
             if (!note.ok || note.value === null) return err('meeting-docs-not-meeting');
             if (!isMeetingNote(note.value)) return err('meeting-docs-not-meeting');
             if (!this.d.writable(notePath)) return err('meeting-docs-kept-out');
-            return this.writeNote(notePath, note.value, (current) => (isMeetingNote(current) ? removePart(current, id) : err('meeting-docs-not-meeting')));
+            return this.writeNote(notePath, note.value, (current) => (isMeetingNote(current) ? (list ? removeTaskPart : removePart)(current, id) : err('meeting-docs-not-meeting')));
         });
     }
 
@@ -530,8 +760,20 @@ export class MeetingDocumentsService {
         if (!parsed || parsed.meetingId.toLowerCase() !== identity.meetingId || parsed.lines.length === 0) return err('meeting-docs-no-transcript');
         const lines = correctLines(parsed.lines, parseCorrections(this.d.corrections()).rules);
         const talk = hex12(await this.d.sha256(new TextEncoder().encode(JSON.stringify(passagesOf(lines).map((p) => [p.at, p.text])))));
-        return ok({ path, text: text.value, meetingId: identity.meetingId, transcript, lines, talk });
+        const note: Note = { path, text: text.value, meetingId: identity.meetingId, transcript, lines, talk };
+        if (!this.d.taskLists?.()) return ok(note);
+        // Who spoke matters for a list: the names the person confirmed, else those of the transcript itself.
+        const spoken = spokenPassages(await this.d.namedLines?.(identity.meetingId, parsed.lines) ?? lines);
+        const said = hex12(await this.d.sha256(new TextEncoder().encode(JSON.stringify(spoken.map((p) => [p.at, p.who, p.text])))));
+        return ok({ ...note, lists: { spoken, talk: said, actions: actionsOf(text.value) } });
     }
+}
+
+/** The open actions of a note that can be named in it: those with an id of their own. */
+function actionsOf(note: string): NoteAction[] {
+    const { lines, duplicateIds } = parseMeetingActions(note, [], isMeetingNote(note)?.kind === 'voice');
+    return lines.flatMap((l) => (l.blockId === undefined || l.ticked || duplicateIds.has(l.blockId) ? [] : [{ blockId: l.blockId, text: l.text, owner: l.ownerKind === 'other' ? plainLine(l.heading).trim() : '', ...(l.due ? { due: l.due } : {}) }]))
+        .map((a, i) => ({ id: `A${i + 1}`, ...a }));
 }
 
 const rowsOf = (doc: ReadDocument): number => (doc.kind === 'xlsx' ? doc.places.reduce((n, p) => n + p.parts.length, 0) : 0);

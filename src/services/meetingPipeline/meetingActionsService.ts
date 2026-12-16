@@ -3,6 +3,8 @@
  * reviewing device), and send approved actions through the EXISTING sweep outbox (`commitReview` then `sendApproved`). No model call.
  * Nothing reaches Google Tasks unless the person ticks it and chooses Send.
  */
+import { meetingTaskListOn } from '../plaudImport/plaudGate';
+import { inListActions } from './meetingDocs/taskBlock';
 import { meetingActionsDestination, meetingWaitingDestination } from './meetingDestination';
 import { TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
@@ -92,10 +94,12 @@ export class MeetingActionsService {
         }
         const count = new Map<string, number>();
         for (const f of found) if (f.id) count.set(f.id, (count.get(f.id) ?? 0) + 1);
+        const lists = meetingTaskListOn(this.plugin.settings);
         return found.map((f) => ({
             notePath: f.file.path, title: f.file.basename, recorded: f.recorded,
             meetingId: f.id && count.get(f.id) === 1 ? f.id : null, voice: f.voice, parsed: parseMeetingActions(f.text, this.myNames(), f.voice), actionsStatus: f.status,
             ...(f.relabels === undefined ? {} : { relabels: f.relabels }),
+            ...(lists ? { inLists: inListActions(f.text) } : {}),
         }));
     }
 
