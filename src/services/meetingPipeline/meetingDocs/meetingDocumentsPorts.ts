@@ -1,0 +1,131 @@
+/** The plugin behind {@link MeetingDocumentsService}: one service per plugin, so there is never more than one run. */
+import { loadPdfJs, TFile } from 'obsidian';
+import type AIOrganiserPlugin from '../../../main';
+import { ok } from '../../../core/result';
+import { assertWritable } from '../../../core/protectedPaths';
+import { sha256Hex } from '../../attachmentDuplicateService';
+import { sweepPolicy } from '../../inboxSweep/sweepCommit';
+import { ImageProcessorService } from '../../imageProcessorService';
+import { isMultimodalService, pluginContext, sendMultimodal, summarizeText } from '../../llmFacade';
+import { applyNoteEdit } from '../../noteEdit/applyNoteEdit';
+import { loadPdfBytes } from '../../pdf/pdfPageRenderer';
+import { meetingDocumentsOn } from '../../plaudImport/plaudGate';
+import { getMaxContentCharsForModel, getModelOutputLimit } from '../../tokenLimits';
+import { describeLlm, egressMismatch, resolveMeetingEgress } from '../meetingEgress';
+import { meetingGuardPolicy } from '../meetingPolicy';
+import { DocumentSources, nodeDisk } from './documentSources';
+import { inAnyFolder, MeetingDocumentsService, type DocumentsPorts } from './meetingDocumentsService';
+
+const services = new WeakMap<AIOrganiserPlugin, MeetingDocumentsService>();
+
+export function meetingDocuments(plugin: AIOrganiserPlugin): MeetingDocumentsService {
+    let service = services.get(plugin);
+    if (!service) {
+        const made = new MeetingDocumentsService(documentsPorts(plugin));
+        plugin.register(() => made.drop());
+        services.set(plugin, made);
+        service = made;
+    }
+    return service;
+}
+
+const sha256 = (bytes: Uint8Array): Promise<string> => sha256Hex(bytes.slice().buffer);
+
+const localDay = (): string => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+export function documentsPorts(plugin: AIOrganiserPlugin): DocumentsPorts {
+    const { app } = plugin;
+    const fileAt = (path: string): TFile | null => {
+        const f = app.vault.getAbstractFileByPath(path);
+        return f instanceof TFile ? f : null;
+    };
+    const frontmatter = (f: TFile): Record<string, unknown> | undefined => app.metadataCache.getFileCache(f)?.frontmatter as Record<string, unknown> | undefined;
+    const entryOf = (meetingId: string) => plugin.plaudImport?.processing.entries().find((e) => e.meetingId === meetingId);
+    const provider = (): [string, string] => (plugin.settings.serviceType === 'cloud'
+        ? [plugin.settings.cloudServiceType, plugin.settings.cloudModel]
+        : ['local', plugin.settings.localModel]);
+    const readText: DocumentsPorts['readText'] = async (path) => {
+        const file = fileAt(path);
+        return ok(file ? await app.vault.cachedRead(file) : null);
+    };
+
+    return {
+        enabled: () => meetingDocumentsOn(plugin.settings),
+        readText,
+        transcriptPaths: (meetingId) => app.vault.getMarkdownFiles().filter((f) => {
+            const of = frontmatter(f)?.['aio-transcript-of'];
+            return typeof of === 'string' && of.toLowerCase() === meetingId;
+        }).map((f) => f.path),
+        journalTranscript: (meetingId) => entryOf(meetingId)?.transcriptPath,
+        recordedMs: (notePath) => {
+            const file = fileAt(notePath);
+            if (!file) return null;
+            const fm = frontmatter(file);
+            const id = typeof fm?.['aio-meeting-id'] === 'string' ? fm['aio-meeting-id'].toLowerCase() : '';
+            const entry = entryOf(id);
+            const stated = typeof fm?.recorded === 'string' ? fm.recorded.slice(0, 10) : /^\d{4}-\d{2}-\d{2}/.exec(file.basename)?.[0];
+            const day = entry ? plugin.plaudImport?.processing.recordedOf(entry) : stated;
+            const at = day ? Date.parse(`${day}T12:00:00`) : Number.NaN;
+            return Number.isNaN(at) ? file.stat.ctime : at;
+        },
+        inboxFiles: () => {
+            const folders = [...plugin.settings.sweepInboxFolders, plugin.settings.meetingInboxFolder];
+            const claimed = new Set((plugin.plaudImport?.processing.entries() ?? []).flatMap((e) => [e.transcriptPath, e.audioPath].filter((p): p is string => typeof p === 'string')));
+            return { files: app.vault.getFiles().filter((f) => inAnyFolder(f.path, folders)).map((f) => ({ path: f.path, name: f.name, mtime: f.stat.mtime })), claimed };
+        },
+        policy: () => meetingGuardPolicy(plugin),
+        writable: (path) => assertWritable(plugin.settings, 'modify', path).ok,
+        corrections: () => plugin.settings.meetingTranscriptCorrections ?? [],
+        recipient: () => describeLlm(plugin.settings),
+        consentStale: async () => {
+            const consent = plugin.settings.plaudAutoProcessConsent;
+            return consent ? egressMismatch(consent, 'llm', (await resolveMeetingEgress(plugin)).llm) !== null : false;
+        },
+        providerChars: () => getMaxContentCharsForModel(...provider()),
+        outputLimit: () => getModelOutputLimit(...provider()),
+        canReadImages: () => plugin.settings.serviceType === 'cloud' && isMultimodalService(plugin.llmService) && plugin.llmService.getMultimodalCapability() !== 'text-only',
+        askText: (prompt, maxTokens, signal) => summarizeText(pluginContext(plugin), prompt, { maxTokens, disableThinking: true, signal }),
+        askPictures: (parts, maxTokens) => sendMultimodal(pluginContext(plugin), parts, { maxTokens }),
+        reader: {
+            parseXml: (xml) => new DOMParser().parseFromString(xml, 'application/xml'),
+            openPdf: (bytes) => loadPdfBytes(bytes, {
+                loadPdfJs: () => loadPdfJs(),
+                createCanvas: (w, h) => {
+                    const canvas = activeDocument.createElement('canvas');
+                    canvas.width = w;
+                    canvas.height = h;
+                    const context = canvas.getContext('2d');
+                    return context ? { canvas, context } : null;
+                },
+            }),
+        },
+        sources: new DocumentSources({
+            basePath: () => {
+                const adapter = app.vault.adapter as { getBasePath?: () => string };
+                return adapter.getBasePath?.() ?? null;
+            },
+            size: (path) => fileAt(path)?.stat.size ?? null,
+            read: async (path) => {
+                const file = fileAt(path);
+                if (!file) throw new Error('gone');
+                return app.vault.readBinary(file);
+            },
+        }, nodeDisk, () => sweepPolicy(plugin)),
+        pictures: {
+            process: (bytes, ext, maxDimension) => new ImageProcessorService(app).processImageBytes(bytes, ext, { maxDimension }),
+        },
+        edit: (path, baseline, recompute) => applyNoteEdit(plugin, {
+            kind: 'composite', filePath: path, baseline,
+            recompute: (current) => {
+                const next = recompute(current);
+                return next.ok ? ok({ content: next.value }) : next;
+            },
+        // The person has seen and ticked every line that is written.
+        }, { review: false }),
+        sha256,
+        today: localDay,
+    };
+}
