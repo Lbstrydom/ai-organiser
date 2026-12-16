@@ -17,6 +17,7 @@ vi.mock('obsidian', async (orig) => {
     return { ...real, Modal: DomModal };
 });
 
+import * as XLSX from 'xlsx';
 import { en } from '../src/i18n/en';
 import { withoutDocuments } from '../src/services/meetingPipeline/meetingDocs/documentBlock';
 import { CUT_MARK, MAX_SCREENSHOT_CHARS, parsePictureAnswer } from '../src/services/meetingPipeline/meetingDocs/documentPictures';
@@ -241,6 +242,22 @@ describe('pasting in the window', () => {
         const names = Array.from(document.body.querySelectorAll('strong')).map((e) => e.textContent ?? '');
         expect(names).toHaveLength(2);
         expect(names[1]).toContain('(2)');
+    });
+
+    it('lets the person choose the sheets of a spreadsheet', async () => {
+        const w = await world();
+        const wb = XLSX.utils.book_new();
+        for (const name of ['Tasks', 'Notes']) XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['Task', 'Owner'], ['one', 'Alex'], ['two', 'Kim']]), name);
+        w.state.disk.set('C:\\invented\\plan.xlsx', new Uint8Array(XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer));
+        const modal = new MeetingDocumentsModal({} as never, { t: en } as never, w.service, NOTE);
+        modal.open();
+        await flush();
+        (modal as unknown as { addPick: (pick: { diskPath: string }, name: string) => void }).addPick({ diskPath: 'C:\\invented\\plan.xlsx' }, 'plan.xlsx');
+        await flush();
+        expect(document.body.textContent).toContain('Sends the text of 4 rows');
+        const box = Array.from(document.body.querySelectorAll('label')).find((l) => l.textContent?.startsWith('Notes'))?.querySelector('input');
+        box?.click();
+        expect(document.body.textContent).toContain('Sends the text of 2 rows');
     });
 
     it('says what to do with a pasted format it cannot take', async () => {

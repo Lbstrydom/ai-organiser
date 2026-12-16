@@ -317,3 +317,108 @@ function escapeCell(cell: string): string {
 function escapeMd(s: string): string {
     return s.replaceAll(/[*_`]/g, c => `\\${c}`);
 }
+
+// ---- cells as the sheet shows them -------------------------------------------------------------------------------------------
+
+export interface SheetCell {
+    /** As the sheet shows it, number format applied. */
+    text: string;
+    /** YYYY-MM-DD, when the cell holds a real date. */
+    date?: string;
+    number?: true;
+    /** A formula without a stored value. */
+    unread?: true;
+}
+
+export interface CellSheet {
+    name: string;
+    hidden: boolean;
+    /** Visible rows with something in them, with their row numbers as the sheet shows them; cells by column, 0 based. */
+    rows: Array<{ n: number; cells: Map<number, SheetCell> }>;
+    hiddenRows: number;
+    hiddenColumns: number;
+    /** Values merged down that were not carried to their rows. */
+    mergesNotRead: number;
+}
+
+/** How many cells of one sheet merged values are carried to, all merges together. */
+const MAX_MERGED_VALUES = 100_000;
+
+/** A format with a day, month or year in it. A time of day or a duration (`h:mm`, `[h]:mm`) is a number, not a date. */
+function namesADay(format: string): boolean {
+    // Elapsed hours, minutes or seconds: a duration.
+    if (!XLSX.SSF.is_date(format) || /\[(h+|m+|s+)\]/i.test(format)) return false;
+    const tokens = format.replace(/"[^"]*"|\\.|\[[^\]]*\]/g, '');
+    return /[yd]/i.test(tokens) || (/m/i.test(tokens) && !/[hs]/i.test(tokens));
+}
+
+function cellOf(cell: XLSX.CellObject, date1904: boolean): SheetCell | null {
+    if (cell.v === undefined || cell.v === null) return cell.f === undefined ? null : { text: '', unread: true };
+    const text = (cell.w ?? XLSX.utils.format_cell(cell)).trim();
+    if (text === '') return null;
+    if (cell.t !== 'n' || typeof cell.v !== 'number') return { text };
+    const format = typeof cell.z === 'string' ? cell.z : '';
+    const parts = namesADay(format) && cell.v >= (date1904 ? 0 : 1) ? XLSX.SSF.parse_date_code(cell.v, { date1904 }) : null;
+    if (!parts) return { text, number: true };
+    const two = (n: number): string => String(n).padStart(2, '0');
+    return { text, number: true, date: `${parts.y}-${two(parts.m)}-${two(parts.d)}` };
+}
+
+/**
+ * Every sheet of a workbook as the person sees it: formatted values, real dates, hidden parts marked. A value merged down is on
+ * each of its rows, under its own column; one merged across stays in its first column. A hidden sheet is only named. Throws as
+ * the library does.
+ */
+export function readCellSheets(bytes: Uint8Array): CellSheet[] | null {
+    // Format 14 is the system's own short date; written year first, it cannot be read the wrong way round.
+    const workbook = XLSX.read(bytes, { type: 'array', cellNF: true, cellStyles: true, sheetStubs: true, dateNF: 'yyyy-mm-dd' });
+    if (workbook.SheetNames.length === 0) return null;
+    const date1904 = workbook.Workbook?.WBProps?.date1904 === true;
+    return workbook.SheetNames.map((name, index): CellSheet => {
+        const hidden = (workbook.Workbook?.Sheets?.[index]?.Hidden ?? 0) !== 0;
+        const sheet = hidden ? {} : workbook.Sheets[name] ?? {};
+        const hiddenRow = (r: number): boolean => sheet['!rows']?.[r]?.hidden === true;
+        const hiddenCol = (c: number): boolean => sheet['!cols']?.[c]?.hidden === true;
+        const rows = new Map<number, Map<number, SheetCell>>();
+        const lostRows = new Set<number>();
+        const lostCols = new Set<number>();
+        const put = (r: number, c: number, cell: SheetCell): void => {
+            if (hiddenRow(r)) { lostRows.add(r); return; }
+            if (hiddenCol(c)) { lostCols.add(c); return; }
+            let row = rows.get(r);
+            if (!row) rows.set(r, row = new Map());
+            row.set(c, cell);
+        };
+        for (const key of Object.keys(sheet)) {
+            if (key.startsWith('!')) continue;
+            const at = XLSX.utils.decode_cell(key);
+            const cell = cellOf(sheet[key] as XLSX.CellObject, date1904);
+            if (cell) put(at.r, at.c, cell);
+        }
+        // Only down to the last row that has something of its own: a merge far past it is nothing anyone sees.
+        let lastRow = -1;
+        for (const r of rows.keys()) if (r > lastRow) lastRow = r;
+        let carried = 0;
+        let mergesNotRead = 0;
+        for (const merge of sheet['!merges'] ?? []) {
+            const first = sheet[XLSX.utils.encode_cell(merge.s)] as XLSX.CellObject | undefined;
+            const cell = first ? cellOf(first, date1904) : null;
+            if (!cell) continue;
+            // A value of a hidden row stays hidden, also where the merge reaches into visible rows; that it is missing is said.
+            if (hiddenRow(merge.s.r) || hiddenCol(merge.s.c)) { if (merge.e.r > merge.s.r) mergesNotRead++; continue; }
+            const end = Math.min(merge.e.r, lastRow);
+            const count = Math.max(0, end - merge.s.r);
+            if (carried + count > MAX_MERGED_VALUES) { mergesNotRead++; continue; }
+            carried += count;
+            for (let r = merge.s.r + 1; r <= end; r++) put(r, merge.s.c, cell);
+        }
+        return {
+            name,
+            hidden,
+            mergesNotRead,
+            rows: [...rows.entries()].sort((a, b) => a[0] - b[0]).map(([r, cells]) => ({ n: r + 1, cells })),
+            hiddenRows: lostRows.size,
+            hiddenColumns: lostCols.size,
+        };
+    });
+}

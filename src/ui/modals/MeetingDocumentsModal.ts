@@ -9,7 +9,7 @@ import { plural } from '../../utils/plural';
 import { lineLabel, placeWord } from '../../services/meetingPipeline/meetingDocs/documentBlock';
 import { parseGoogleLink, PICTURE_EXTENSIONS, type GoogleDocument } from '../../services/meetingPipeline/meetingDocs/documentSources';
 import type {
-    ComparisonRun, DocumentPick, FoundLink, MeetingDocumentsService, Opened, PickedDocument, Preview,
+    Chosen, ComparisonRun, DocumentPick, FoundLink, MeetingDocumentsService, Opened, PickedDocument, Preview,
 } from '../../services/meetingPipeline/meetingDocs/meetingDocumentsService';
 import { meetingDocuments } from '../../services/meetingPipeline/meetingDocs/meetingDocumentsPorts';
 import { formatClock } from '../../services/meetingPipeline/transcriptFile';
@@ -18,7 +18,7 @@ import { logger } from '../../utils/logger';
 import { openVaultFilePicker, tryNativeFilePicker } from '../utils/filePickers';
 
 export const SLOW_FILE_MS = 60_000;
-const EXTENSIONS = ['pptx', 'docx', 'pdf', 'gslides', 'gdoc', 'ppt', 'doc', ...PICTURE_EXTENSIONS];
+const EXTENSIONS = ['pptx', 'docx', 'pdf', 'xlsx', 'gslides', 'gdoc', 'ppt', 'doc', ...PICTURE_EXTENSIONS];
 
 type Pick = DocumentPick;
 const keyOf = (pick: Pick): string => ('vaultPath' in pick ? pick.vaultPath : 'diskPath' in pick ? pick.diskPath : pick.pasted.name);
@@ -38,6 +38,8 @@ interface Row {
     options: { notes: boolean; hidden: boolean };
     pictures: boolean;
     replace: boolean;
+    /** Sheets of a spreadsheet the person unticked. */
+    skipSheets: Set<number>;
     picked?: PickedDocument;
     /** The last good reading, kept on screen (and its ticks with the focus) while the file is read again. */
     shown?: PickedDocument;
@@ -154,7 +156,7 @@ export class MeetingDocumentsModal extends Modal {
     private addPick(pick: Pick, name: string): void {
         const key = keyOf(pick);
         if (this.rows.some((r) => keyOf(r.pick) === key)) return;
-        const row: Row = { pick, name, options: { notes: false, hidden: false }, pictures: true, replace: true };
+        const row: Row = { pick, name, options: { notes: false, hidden: false }, pictures: true, replace: true, skipSheets: new Set() };
         this.rows.push(row);
         // One file at a time: a later choice waits its turn instead of stopping the one being read.
         if (this.reading) this.render(); else void this.readRow(row);
@@ -249,8 +251,8 @@ export class MeetingDocumentsModal extends Modal {
 
     // ---- sending -----------------------------------------------------------------------------------------------------------------
 
-    private chosen(): Array<{ picked: PickedDocument; pictures: boolean }> {
-        return this.rows.flatMap((r) => (r.picked ? [{ picked: r.picked, pictures: r.pictures }] : []));
+    private chosen(): Chosen[] {
+        return this.rows.flatMap((r) => (r.picked ? [{ picked: r.picked, pictures: r.pictures, skipSheets: [...r.skipSheets] }] : []));
     }
 
     private send(): void {
@@ -473,8 +475,9 @@ export class MeetingDocumentsModal extends Modal {
         if (!picked) return;
         const d = picked.doc;
         const counts = d.counts;
+        if (d.kind === 'xlsx') { this.drawSheets(box, opened, row, picked, key); return; }
         const word = placeWord(d.kind, d.unnamedSections);
-        const counted = { Picture: t.pictureCount, Slide: t.slideCount, Page: t.pageCount, Section: t.sectionCount, Part: t.partCount }[word] ?? t.partCount;
+        const counted = { Sheet: t.sheetCount, Picture: t.pictureCount, Slide: t.slideCount, Page: t.pageCount, Section: t.sectionCount, Part: t.partCount }[word] ?? t.partCount;
         const facts = [plural(counted, d.places.length)];
         if (counts.charts > 0) facts.push(plural(t.chartCount, counts.charts));
         if (counts.hidden > 0) facts.push(plural(t.hiddenCount, counts.hidden));
@@ -491,9 +494,42 @@ export class MeetingDocumentsModal extends Modal {
         if (d.kind === 'pdf') box.createEl('p', { cls: 'setting-item-description', text: t.pdfOrder });
         if (d.hasNotes || row.options.notes) this.checkbox(options, t.speakerNotes, `notes-${key}`, row.options.notes, (on) => { row.options.notes = on; this.reread(row); });
         if (counts.hidden > 0) this.checkbox(options, t.hiddenSlides, `hidden-${key}`, row.options.hidden, (on) => { row.options.hidden = on; this.reread(row); });
+        this.drawReplace(options, opened, row, picked, key);
+    }
+
+    private drawReplace(el: HTMLElement, opened: Opened, row: Row, picked: PickedDocument, key: string): void {
         if (opened.sources.some((s) => s.name === row.name && s.id !== picked.hash.slice(0, 12))) {
-            this.checkbox(options, t.replaceEarlier, `replace-${key}`, row.replace, (on) => { row.replace = on; });
+            this.checkbox(el, this.t.replaceEarlier, `replace-${key}`, row.replace, (on) => { row.replace = on; });
         }
+    }
+
+    /** A spreadsheet: each sheet with what of it is read and what is not, ticked when there are several. */
+    private drawSheets(box: HTMLElement, opened: Opened, row: Row, picked: PickedDocument, key: string): void {
+        const t = this.t;
+        const { places, counts } = picked.doc;
+        for (const place of places) {
+            const f = place.sheet;
+            if (!f) continue;
+            const line = `${place.title} · ${plural(t.rowCount, f.rows)}`;
+            if (places.length > 1) {
+                this.checkbox(box.createDiv(), line, `sheet-${place.n}-${key}`, !row.skipSheets.has(place.n), (on) => {
+                    if (on) row.skipSheets.delete(place.n); else row.skipSheets.add(place.n);
+                    this.render();
+                });
+            } else box.createEl('p', { cls: 'setting-item-description', text: line });
+            // The headings found, so a wrong heading row is seen before anything is sent.
+            box.createEl('p', { cls: 'ai-organiser-text-muted', text: `${t.headingsFound} ${f.headings.join(' · ')}` });
+            const lost = ([[f.rowsNotRead, t.rowsNotRead], [f.columnsNotRead, t.columnsNotRead], [f.unreadCells, t.formulasNotRead], [f.shortenedCells, t.cellsShortened], [f.mergesNotRead, t.mergesNotRead]] as const)
+                .filter(([n]) => n > 0).map(([n, text]) => plural(text, n));
+            if (lost.length > 0) box.createEl('p', { cls: 'ai-organiser-plaud-warning', text: `${place.title}: ${lost.join(' · ')}` });
+        }
+        // As the note will count them: only of the ticked sheets.
+        const ticked = places.filter((p) => !row.skipSheets.has(p.n));
+        const hidden = ([[counts.hidden, t.hiddenSheetCount], [ticked.reduce((n, p) => n + (p.sheet?.hiddenRows ?? 0), 0), t.hiddenRowCount],
+            [ticked.reduce((n, p) => n + (p.sheet?.hiddenColumns ?? 0), 0), t.hiddenColumnCount]] as const).filter(([n]) => n > 0).map(([n, text]) => plural(text, n));
+        if (hidden.length > 0) box.createEl('p', { cls: 'setting-item-description', text: `${t.leftOut} ${hidden.join(' · ')}` });
+        if ((counts.sheetsNotRead ?? 0) > 0) box.createEl('p', { cls: 'ai-organiser-plaud-warning', text: plural(t.sheetsNotRead, counts.sheetsNotRead ?? 0) });
+        this.drawReplace(box, opened, row, picked, key);
     }
 
     private drawSend(el: HTMLElement, opened: Opened): void {
@@ -507,13 +543,19 @@ export class MeetingDocumentsModal extends Modal {
             else el.insertBefore(el.createEl('p', { cls: 'ai-organiser-plaud-error', text: this.say(got.error), attr: { role: 'alert' } }), buttons);
         }
         if (preview) {
-            const pages = this.chosen().map((c, i) => (c.picked.doc.kind === 'image' ? 0 : preview?.files[i]?.compared ?? 0));
+            const pages = this.chosen().map((c, i) => (c.picked.doc.kind === 'image' || c.picked.doc.kind === 'xlsx' ? 0 : preview?.files[i]?.compared ?? 0));
             const places = pages.reduce((n, p) => n + p, 0);
             const pictures = preview.files.reduce((n, f) => n + f.pictures, 0);
-            const text = (places === 0 ? t.sendsPictures : t.sends)
+            const rows = preview.files.reduce((n, f) => n + f.rows, 0);
+            const keptOut = preview.files.reduce((n, f) => n + f.keptOut, 0);
+            const template = places > 0 ? t.sends : pictures > 0 || rows === 0 ? t.sendsPictures : t.sendsRows;
+            const text = template
                 .replace('{places}', plural(t.placeTotal, places)).replace('{pictures}', plural(t.pictureCount, pictures))
+                .replace('{rows}', plural(t.rowCount, rows))
                 .replace('{times}', String(preview.transcriptSends)).replace('{requests}', String(preview.requests));
-            el.insertBefore(el.createEl('p', { text }), buttons);
+            const also = rows > 0 && template !== t.sendsRows ? ` ${t.alsoRows.replace('{rows}', plural(t.rowCount, rows))}` : '';
+            el.insertBefore(el.createEl('p', { text: text + also }), buttons);
+            if (keptOut > 0) el.insertBefore(el.createEl('p', { cls: 'ai-organiser-plaud-warning', text: plural(t.rowsKeptOut, keptOut) }), buttons);
         }
         const recipient = preview?.recipient ?? opened.recipient;
         const who = [recipient.provider, recipient.deployment].filter((x) => x !== '').join(' · ');
@@ -548,7 +590,8 @@ export class MeetingDocumentsModal extends Modal {
         const run = this.run;
         if (run) {
             for (const [i, file] of run.preview.files.entries()) {
-                if (this.chosen()[i]?.picked.doc.kind === 'image') continue;
+                const kind = this.chosen()[i]?.picked.doc.kind;
+                if (kind === 'image' || kind === 'xlsx') continue;
                 const text = t.comparedLine.replace('{name}', () => file.name).replace('{compared}', String(this.compared[i])).replace('{total}', String(file.places));
                 el.createEl('p', { cls: 'setting-item-description', text });
             }
@@ -557,7 +600,7 @@ export class MeetingDocumentsModal extends Modal {
         if (this.links.length === 0) el.createEl('p', { text: t.noLinks });
         for (const link of this.links) {
             const card = el.createDiv({ cls: 'ai-organiser-meeting-docs-file' });
-            const where = `${link.name} · ${placeWord(link.kind, link.unnamedSections)} ${link.place}${link.title ? ` · ${link.title}` : ''}`;
+            const where = `${link.name} · ${placeWord(link.kind, link.unnamedSections)} ${link.place}${link.title ? ` · ${link.title}` : ''}${link.row !== undefined ? ` · ${t.rowMark.replace('{row}', String(link.row))}` : ''}`;
             const name = `${where}${link.hidden ? ` (${t.hiddenMark})` : ''} · ${formatClock(link.said.at)}`;
             this.checkbox(card, name, `link-${link.id}`, !this.unticked.has(link.id), (on) => {
                 if (on) this.unticked.delete(link.id); else this.unticked.add(link.id);
