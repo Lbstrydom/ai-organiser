@@ -1984,6 +1984,7 @@ export default class AIOrganiserPlugin extends Plugin {
             (this.app as App & { commands: { executeCommandById: (id: string) => void } }).commands.executeCommandById(commandId);
         }, this.settings.pickerPinnedCommandIds ?? [], {
             isEnabled: (feature) => isFeatureEnabled(this.settings, feature),
+            settings: this.settings,
             // An off feature's action opens activation; it never runs.
             onActivate: (actionId) => new FeatureActivationModal(this.app, this, actionId).open(),
             ...(context ? { context } : {}),

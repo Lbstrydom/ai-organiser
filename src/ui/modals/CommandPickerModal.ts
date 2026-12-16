@@ -820,6 +820,8 @@ export const AVAILABLE_GROUP_ID = 'available-to-turn-on';
 export interface PickerBuildOptions {
 	/** Feature predicate. Omitted = every feature on (no "Available to turn on" block). */
 	isEnabled?: (feature: FeatureId) => boolean;
+	/** For actions behind their own setting. Omitted = every action is listed. */
+	settings?: { readonly meetingDocuments?: boolean };
 	/** Called instead of running the command when an off action is chosen. */
 	onActivate?: (actionId: string) => void;
 	/** The guided jobs; choosing one calls `onJob`. Omitted = no Jobs section. */
@@ -854,7 +856,8 @@ export function buildCommandCategories(
 	const cp = t.modals.commandPicker;
 	const isEnabled = options.isEnabled ?? (() => true);
 	const stageOrder = new Map(WORKFLOW_STAGES.map((stage, i) => [stage, i]));
-	const ordered = [...ACTIONS].sort((x, y) => (stageOrder.get(x.stage) ?? 0) - (stageOrder.get(y.stage) ?? 0));
+	const listed = ACTIONS.filter((a) => !options.settings || !a.shownWhen || a.shownWhen(options.settings));
+	const ordered = [...listed].sort((x, y) => (stageOrder.get(x.stage) ?? 0) - (stageOrder.get(y.stage) ?? 0));
 	const leaves = new Map(ordered.map((def) => {
 		const leaf = leafFromAction(def, t, executeCommand);
 		leaf.aliases = [...(leaf.aliases ?? []), t.workflowStages[def.stage]];

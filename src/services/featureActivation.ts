@@ -42,7 +42,8 @@ function desktopOnlyFeature(feature: FeatureId): boolean {
 export function planActivation(flags: FeatureFlags, feature: FeatureId, isMobile: boolean): ActivationPlan {
     const resolved = resolveEnable(flags, feature);
     const featureSet = new Set<FeatureId>([feature, ...resolved.also]);
-    const adds = ACTIONS.filter((a) => featureSet.has(a.feature));
+    // An action behind its own setting is not added by turning its feature on.
+    const adds = ACTIONS.filter((a) => featureSet.has(a.feature) && !a.shownWhen);
     const setup = ACTIONS.filter((a) => a.feature === feature && a.kind === 'setup');
     return {
         feature,

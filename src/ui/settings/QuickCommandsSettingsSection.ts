@@ -107,6 +107,7 @@ export class QuickCommandsSettingsSection extends BaseSettingSection {
             this.plugin.t,
             () => { /* no-op — settings UI doesn't execute */ },
             DEFAULT_PINNED,
+            { settings: this.plugin.settings },
         );
         const seen = new Set<string>();
         const out: PickerCommand[] = [];

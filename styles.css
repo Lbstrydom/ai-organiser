@@ -10865,3 +10865,15 @@
     padding: var(--size-4-3);
     margin-bottom: var(--size-4-3);
 }
+
+/* ── Add documents to a meeting ─────────────────────────────────────────────────────── */
+.ai-organiser-meeting-docs { width: min(760px, 96vw); }
+.ai-organiser-meeting-docs-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--size-4-2); min-width: 0; margin-block: var(--size-2-2); overflow-wrap: anywhere; }
+.ai-organiser-meeting-docs-line input[type="url"] { flex: 1 1 16em; min-width: 0; }
+.ai-organiser-meeting-docs-buttons { display: flex; flex-wrap: wrap; gap: var(--size-4-2); margin-block: var(--size-4-2); }
+.ai-organiser-meeting-docs-buttons button,
+.ai-organiser-meeting-docs-line button { height: auto; max-width: 100%; white-space: normal; }
+.ai-organiser-meeting-docs-check { display: flex; align-items: flex-start; gap: var(--size-4-2); min-width: 0; overflow-wrap: anywhere; }
+.ai-organiser-meeting-docs-file { padding: var(--size-4-2); border-inline-start: var(--size-2-1) solid var(--background-modifier-border); margin-block: var(--size-4-2); min-width: 0; }
+.ai-organiser-meeting-docs-text { overflow-wrap: anywhere; white-space: pre-line; margin-block: var(--size-2-1); }
+.ai-organiser-meeting-docs-picture { display: block; max-width: 100%; max-height: 30vh; }

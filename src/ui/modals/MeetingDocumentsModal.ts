@@ -1,0 +1,469 @@
+/**
+ * "Add documents to this meeting": choose files, see what would be sent and to whom, press, tick the links found, add. It holds only
+ * what is on screen; every rule, check and write is in `MeetingDocumentsService`. Closing the window drops the run.
+ */
+import { App, Modal, TFile } from 'obsidian';
+import type AIOrganiserPlugin from '../../main';
+import { describeError, formatGuidance } from '../../core/friendlyErrors';
+import { plural } from '../../utils/plural';
+import { lineLabel, placeWord } from '../../services/meetingPipeline/meetingDocs/documentBlock';
+import { parseGoogleLink, type GoogleDocument } from '../../services/meetingPipeline/meetingDocs/documentSources';
+import type {
+    ComparisonRun, FoundLink, MeetingDocumentsService, Opened, PickedDocument, Preview,
+} from '../../services/meetingPipeline/meetingDocs/meetingDocumentsService';
+import { meetingDocuments } from '../../services/meetingPipeline/meetingDocs/meetingDocumentsPorts';
+import { formatClock } from '../../services/meetingPipeline/transcriptFile';
+import { listen } from '../utils/domUtils';
+import { openVaultFilePicker, tryNativeFilePicker } from '../utils/filePickers';
+
+export const SLOW_FILE_MS = 60_000;
+const EXTENSIONS = ['pptx', 'docx', 'pdf', 'gslides', 'gdoc', 'ppt', 'doc'];
+
+type Pick = { vaultPath: string } | { diskPath: string };
+interface Row {
+    pick: Pick;
+    name: string;
+    options: { notes: boolean; hidden: boolean };
+    pictures: boolean;
+    replace: boolean;
+    picked?: PickedDocument;
+    error?: string;
+}
+type Phase = 'opening' | 'choose' | 'pictures' | 'comparing' | 'pictures-failed' | 'find-failed' | 'found' | 'done';
+
+export class MeetingDocumentsModal extends Modal {
+    private readonly cleanups: Array<() => void> = [];
+    private parts: Array<() => void> = [];
+    private rows: Row[] = [];
+    private opened: Opened | null = null;
+    private phase: Phase = 'opening';
+    private error: string | null = null;
+    private reading: AbortController | null = null;
+    private slow = false;
+    private running: AbortController | null = null;
+    private run: ComparisonRun | null = null;
+    private progress = { done: 0, total: 0 };
+    private links: FoundLink[] = [];
+    private unticked = new Set<number>();
+    private compared: number[] = [];
+    private added = 0;
+    private link = '';
+    private google: GoogleDocument | null = null;
+    private closed = false;
+    private body!: HTMLElement;
+    private live!: HTMLElement;
+
+    constructor(app: App, private readonly plugin: AIOrganiserPlugin, private readonly service: MeetingDocumentsService, private readonly notePath: string) {
+        super(app);
+    }
+
+    private get t(): AIOrganiserPlugin['t']['meetingDocs'] { return this.plugin.t.meetingDocs; }
+    private say(code: string): string { return formatGuidance(describeError(this.plugin.t, code)); }
+
+    onOpen(): void {
+        this.modalEl.addClass('ai-organiser-meeting-docs');
+        this.setTitle(this.t.title);
+        this.live = this.contentEl.createDiv({ cls: 'ai-organiser-plaud-status', attr: { 'aria-live': 'polite', role: 'status' } });
+        this.body = this.contentEl.createDiv();
+        this.render();
+        void this.load();
+    }
+
+    onClose(): void {
+        this.closed = true;
+        this.reading?.abort();
+        this.running?.abort();
+        this.service.drop();
+        for (const c of [...this.parts.splice(0), ...this.cleanups.splice(0)]) c();
+        this.contentEl.empty();
+    }
+
+    private async load(): Promise<void> {
+        const opened = await this.service.open(this.notePath);
+        if (this.closed) return;
+        this.opened = opened.ok ? opened.value : null;
+        this.error = opened.ok ? null : opened.error;
+        this.phase = 'choose';
+        this.render();
+    }
+
+    // ---- choosing files ----------------------------------------------------------------------------------------------------------
+
+    private addPick(pick: Pick, name: string): void {
+        const key = 'vaultPath' in pick ? pick.vaultPath : pick.diskPath;
+        if (this.rows.some((r) => ('vaultPath' in r.pick ? r.pick.vaultPath : r.pick.diskPath) === key)) return;
+        const row: Row = { pick, name, options: { notes: false, hidden: false }, pictures: true, replace: true };
+        this.rows.push(row);
+        void this.readRow(row);
+    }
+
+    private async readRow(row: Row): Promise<void> {
+        this.reading?.abort();
+        const stop = new AbortController();
+        this.reading = stop;
+        this.slow = false;
+        row.picked = undefined;
+        row.error = undefined;
+        this.error = null;
+        this.render();
+        const timer = window.setTimeout(() => { this.slow = true; this.render(); }, SLOW_FILE_MS);
+        const read = await this.service.read(row.pick, { ...row.options, signal: stop.signal });
+        window.clearTimeout(timer);
+        // A later read took over, or the window is gone.
+        if (this.closed || this.reading !== stop) return;
+        this.reading = null;
+        this.slow = false;
+        if (read.ok) row.picked = read.value; else row.error = read.error;
+        this.render();
+        const waiting = this.rows.find((r) => !r.picked && !r.error);
+        if (waiting) void this.readRow(waiting);
+    }
+
+    private remove(row: Row): void {
+        this.rows = this.rows.filter((r) => r !== row);
+        if (!row.picked && !row.error) { this.reading?.abort(); this.reading = null; this.slow = false; }
+        this.render();
+        const waiting = this.rows.find((r) => !r.picked && !r.error);
+        if (waiting && !this.reading) void this.readRow(waiting);
+    }
+
+    private async chooseFromDisk(downloads = false): Promise<void> {
+        const paths = await tryNativeFilePicker([{ name: this.t.fileFilter, extensions: EXTENSIONS }], downloads ? { defaultPath: downloadsFolder() } : {});
+        if (this.closed) return;
+        if (paths === null) { this.chooseWithInput(); return; }
+        for (const path of paths) this.addPick({ diskPath: path }, path.split(/[\\/]/).pop() ?? path);
+    }
+
+    /** Where the system dialog cannot be reached. */
+    private chooseWithInput(): void {
+        const input = this.contentEl.createEl('input', { cls: 'ai-organiser-hidden', attr: { type: 'file', multiple: 'true', accept: EXTENSIONS.map((e) => `.${e}`).join(',') } });
+        input.onchange = () => {
+            for (const file of Array.from(input.files ?? [])) {
+                const path = (file as File & { path?: string }).path;
+                if (path) this.addPick({ diskPath: path }, file.name);
+            }
+            input.remove();
+        };
+        input.click();
+    }
+
+    private chooseFromVault(): void {
+        openVaultFilePicker(this.app, {
+            predicate: (f: TFile) => EXTENSIONS.includes(f.extension.toLowerCase()),
+            onChoose: (f) => this.addPick({ vaultPath: f.path }, f.name),
+        });
+    }
+
+    private async removeSource(id: string): Promise<void> {
+        const removed = await this.service.remove(this.notePath, id);
+        if (this.closed) return;
+        await this.load();
+        if (!removed.ok) { this.error = removed.error; this.render(); }
+    }
+
+    // ---- sending -----------------------------------------------------------------------------------------------------------------
+
+    private chosen(): Array<{ picked: PickedDocument; pictures: boolean }> {
+        return this.rows.flatMap((r) => (r.picked ? [{ picked: r.picked, pictures: r.pictures }] : []));
+    }
+
+    private send(): void {
+        const run = this.service.confirm(this.chosen());
+        if (!run.ok) { this.error = run.error; this.render(); return; }
+        this.run = run.value;
+        this.error = null;
+        this.progress = { done: 0, total: run.value.preview.requests };
+        void this.readPictures();
+    }
+
+    private async readPictures(): Promise<void> {
+        const run = this.run;
+        if (!run) return;
+        this.phase = 'pictures';
+        this.render();
+        const stop = new AbortController();
+        this.running = stop;
+        const read = await this.service.readPictures(run, stop.signal, (p) => this.show(p));
+        if (this.closed || this.running !== stop) return;
+        if (!read.ok) {
+            if (read.error === 'meeting-docs-pictures-failed') this.fail('pictures-failed', read.error); else this.fail('choose', read.error);
+            return;
+        }
+        await this.compare();
+    }
+
+    private async compare(): Promise<void> {
+        const run = this.run;
+        if (!run) return;
+        this.phase = 'comparing';
+        this.render();
+        const stop = new AbortController();
+        this.running = stop;
+        const found = await this.service.find(run, stop.signal, (p) => this.show(p));
+        if (this.closed || this.running !== stop) return;
+        if (!found.ok) {
+            if (found.error === 'meeting-docs-find-failed') this.fail('find-failed', found.error); else this.fail('choose', found.error);
+            return;
+        }
+        this.links = found.value.links;
+        this.compared = found.value.compared;
+        this.unticked = new Set();
+        this.error = null;
+        this.phase = 'found';
+        this.render();
+    }
+
+    private show(progress: { done: number; total: number }): void {
+        this.progress = progress;
+        this.render();
+    }
+
+    private fail(phase: Phase, code: string): void {
+        this.phase = phase;
+        this.error = code;
+        if (phase === 'choose') this.run = null;
+        this.render();
+    }
+
+    private cancel(): void {
+        this.running?.abort();
+        this.running = null;
+        this.run = null;
+        this.service.drop();
+        this.phase = 'choose';
+        this.error = null;
+        this.render();
+    }
+
+    private async add(): Promise<void> {
+        const run = this.run;
+        const opened = this.opened;
+        if (!run || !opened) return;
+        const chosen = this.links.filter((l) => !this.unticked.has(l.id)).map((l) => l.id);
+        const ready = this.rows.filter((r) => r.picked);
+        const replace: Record<number, string> = {};
+        for (const [i, row] of ready.entries()) {
+            const old = opened.sources.find((s) => s.name === row.name && s.id !== row.picked?.hash.slice(0, 12));
+            if (old && row.replace) replace[i] = old.id;
+        }
+        const added = await this.service.add(run, chosen, replace);
+        if (this.closed) return;
+        if (!added.ok) { this.error = added.error; this.render(); return; }
+        this.added = added.value.added;
+        this.run = null;
+        this.error = null;
+        this.phase = 'done';
+        this.render();
+    }
+
+    // ---- drawing -----------------------------------------------------------------------------------------------------------------
+
+    private render(): void {
+        if (this.closed) return;
+        const active = this.body.ownerDocument.activeElement;
+        const focused = active instanceof HTMLElement && this.body.contains(active) ? active.getAttribute('data-ctl') : null;
+        for (const c of this.parts.splice(0)) c();
+        this.body.empty();
+        if (this.error !== null) this.body.createEl('p', { cls: 'ai-organiser-plaud-error', text: this.say(this.error), attr: { role: 'alert' } });
+        if (this.phase === 'opening') this.body.createEl('p', { text: this.t.opening });
+        else if (this.phase === 'choose') this.drawChoose(this.body);
+        else if (this.phase === 'found') this.drawFound(this.body);
+        else if (this.phase === 'done') this.drawDone(this.body);
+        else this.drawWorking(this.body);
+        this.live.setText(this.phase === 'pictures' ? this.t.readingPictures : this.phase === 'comparing' ? this.t.comparing : this.reading ? this.t.reading : '');
+        if (focused !== null) this.body.querySelector<HTMLElement>(`[data-ctl="${CSS.escape(focused)}"]`)?.focus();
+    }
+
+    private button(row: HTMLElement, text: string, control: string, onClick: () => void, cta = false): HTMLButtonElement {
+        const b = row.createEl('button', { text, attr: { type: 'button', 'data-ctl': control } });
+        if (cta) b.addClass('mod-cta');
+        this.parts.push(listen(b, 'click', onClick));
+        return b;
+    }
+
+    private checkbox(el: HTMLElement, label: string, control: string, checked: boolean, change: (on: boolean) => void): HTMLInputElement {
+        const wrap = el.createEl('label', { cls: 'ai-organiser-meeting-docs-check' });
+        const box = wrap.createEl('input', { attr: { type: 'checkbox', 'data-ctl': control } });
+        box.checked = checked;
+        wrap.createSpan({ text: label });
+        this.parts.push(listen(box, 'change', () => change(box.checked)));
+        return box;
+    }
+
+    private drawChoose(el: HTMLElement): void {
+        const t = this.t;
+        const opened = this.opened;
+        if (!opened) { this.button(el.createDiv({ cls: 'ai-organiser-meeting-docs-buttons' }), t.close, 'close', () => this.close()); return; }
+        if (opened.sources.length > 0) {
+            el.createEl('h4', { text: t.inNote });
+            for (const [i, s] of opened.sources.entries()) {
+                const row = el.createDiv({ cls: 'ai-organiser-meeting-docs-line' });
+                row.createSpan({ text: s.changed ? `${s.name} (${t.changedByYou})` : s.name });
+                this.button(row, t.remove, `remove-source-${i}`, () => { void this.removeSource(s.id); }).setAttribute('aria-label', `${t.remove} ${s.name}`);
+            }
+        }
+        this.drawSuggestions(el, opened);
+        const pickers = el.createDiv({ cls: 'ai-organiser-meeting-docs-buttons' });
+        this.button(pickers, t.chooseFile, 'choose-file', () => { void this.chooseFromDisk(); });
+        this.button(pickers, t.chooseVault, 'choose-vault', () => this.chooseFromVault());
+        this.drawGoogle(el);
+        for (const [i, row] of this.rows.entries()) this.drawRow(el, opened, row, i);
+        if (this.slow) {
+            const slow = el.createDiv({ cls: 'ai-organiser-meeting-docs-line' });
+            slow.createSpan({ cls: 'ai-organiser-plaud-warning', text: t.slowFile, attr: { role: 'alert' } });
+            this.button(slow, t.tryAgain, 'slow-again', () => { const r = this.rows.find((x) => !x.picked && !x.error); if (r) void this.readRow(r); });
+        }
+        this.drawSend(el, opened);
+    }
+
+    private drawSuggestions(el: HTMLElement, opened: Opened): void {
+        const fresh = opened.suggestions.filter((s) => !this.rows.some((r) => 'vaultPath' in r.pick && r.pick.vaultPath === s.path));
+        if (fresh.length === 0) return;
+        el.createEl('h4', { text: this.t.suggestions });
+        for (const [i, s] of fresh.entries()) {
+            const when = new Date(s.mtime).toLocaleDateString();
+            this.checkbox(el.createDiv(), `${s.name} (${when})`, `suggest-${i}`, false, () => this.addPick({ vaultPath: s.path }, s.name));
+        }
+    }
+
+    private drawGoogle(el: HTMLElement): void {
+        const t = this.t;
+        const row = el.createDiv({ cls: 'ai-organiser-meeting-docs-line' });
+        const input = row.createEl('input', { attr: { type: 'url', 'data-ctl': 'google-link', 'aria-label': t.googleLink, placeholder: t.googleLink } });
+        input.value = this.link;
+        this.parts.push(listen(input, 'input', () => {
+            this.link = input.value;
+            const parsed = parseGoogleLink(input.value);
+            // Drawn again only when the answer changes, so typing is not interrupted.
+            if ((parsed === null) !== (this.google === null) || parsed?.downloadUrl !== this.google?.downloadUrl) { this.google = parsed; this.render(); }
+        }));
+        if (this.link.trim() !== '' && this.google === null) el.createEl('p', { cls: 'setting-item-description', text: this.say('meeting-docs-bad-link') });
+        const google = this.google;
+        if (!google) return;
+        const buttons = el.createDiv({ cls: 'ai-organiser-meeting-docs-buttons' });
+        this.button(buttons, google.kind === 'slides' ? t.downloadSlides : t.downloadDoc, 'google-download', () => { window.open(google.downloadUrl); });
+        this.button(buttons, t.chooseDownloaded, 'google-choose', () => { void this.chooseFromDisk(true); });
+        el.createEl('p', { cls: 'setting-item-description', text: t.downloadByMenu });
+    }
+
+    private drawRow(el: HTMLElement, opened: Opened, row: Row, i: number): void {
+        const t = this.t;
+        const box = el.createDiv({ cls: 'ai-organiser-meeting-docs-file' });
+        const head = box.createDiv({ cls: 'ai-organiser-meeting-docs-line' });
+        head.createEl('strong', { text: row.name });
+        this.button(head, t.remove, `remove-${i}`, () => this.remove(row)).setAttribute('aria-label', `${t.remove} ${row.name}`);
+        if (row.error) { box.createEl('p', { cls: 'ai-organiser-plaud-error', text: `${row.name}: ${this.say(row.error)}`, attr: { role: 'alert' } }); return; }
+        const picked = row.picked;
+        if (!picked) { box.createEl('p', { cls: 'ai-organiser-text-muted', text: t.reading }); return; }
+        const d = picked.doc;
+        const counts = d.counts;
+        const facts = [`${d.places.length} ${placeWord(d.kind, d.unnamedSections).toLowerCase()}`];
+        if (counts.hidden > 0) facts.push(plural(t.hiddenCount, counts.hidden));
+        if (counts.unread > 0) facts.push(plural(t.notReadCount, counts.unread));
+        box.createEl('p', { cls: 'setting-item-description', text: facts.join(' · ') });
+        const options = box.createDiv({ cls: 'ai-organiser-meeting-docs-line' });
+        if (d.pictures.length > 0 && opened.pictures) this.checkbox(options, plural(t.readPictures, d.pictures.length), `pictures-${i}`, row.pictures, (on) => { row.pictures = on; this.render(); });
+        if (d.hasNotes || row.options.notes) this.checkbox(options, t.speakerNotes, `notes-${i}`, row.options.notes, (on) => { row.options.notes = on; void this.readRow(row); });
+        if (counts.hidden > 0) this.checkbox(options, t.hiddenSlides, `hidden-${i}`, row.options.hidden, (on) => { row.options.hidden = on; void this.readRow(row); });
+        if (opened.sources.some((s) => s.name === row.name && s.id !== picked.hash.slice(0, 12))) {
+            this.checkbox(options, t.replaceEarlier, `replace-${i}`, row.replace, (on) => { row.replace = on; });
+        }
+    }
+
+    private drawSend(el: HTMLElement, opened: Opened): void {
+        const t = this.t;
+        const chosen = this.chosen();
+        const buttons = el.createDiv({ cls: 'ai-organiser-meeting-docs-buttons' });
+        let preview: Preview | null = null;
+        if (chosen.length > 0 && !this.reading) {
+            const got = this.service.preview(chosen);
+            if (got.ok) preview = got.value;
+            else el.insertBefore(el.createEl('p', { cls: 'ai-organiser-plaud-error', text: this.say(got.error), attr: { role: 'alert' } }), buttons);
+        }
+        if (preview) {
+            const places = preview.files.reduce((n, f) => n + f.compared, 0);
+            const pictures = preview.files.reduce((n, f) => n + f.pictures, 0);
+            const text = t.sends
+                .replace('{places}', String(places)).replace('{pictures}', String(pictures))
+                .replace('{times}', String(preview.transcriptSends)).replace('{requests}', String(preview.requests));
+            el.insertBefore(el.createEl('p', { text }), buttons);
+        }
+        const recipient = preview?.recipient ?? opened.recipient;
+        const who = [recipient.provider, recipient.deployment].filter((x) => x !== '').join(' · ');
+        const send = this.button(buttons, t.sendTo.replace('{recipient}', who), 'send', () => this.send(), true);
+        send.disabled = preview === null;
+        this.button(buttons, t.cancel, 'close', () => this.close());
+    }
+
+    private drawWorking(el: HTMLElement): void {
+        const t = this.t;
+        const failed = this.phase === 'pictures-failed' || this.phase === 'find-failed';
+        if (!failed) {
+            el.createEl('p', { text: `${this.phase === 'pictures' ? t.readingPictures : t.comparing} ${this.progress.done} / ${this.progress.total}` });
+        }
+        const buttons = el.createDiv({ cls: 'ai-organiser-meeting-docs-buttons' });
+        if (this.phase === 'pictures-failed') {
+            this.button(buttons, t.tryAgain, 'again', () => { this.error = null; void this.readPictures(); }, true);
+            this.button(buttons, t.withoutPictures, 'skip', () => {
+                const run = this.run;
+                if (!run) return;
+                const skipped = this.service.skipPictures(run);
+                this.error = skipped.ok ? null : skipped.error;
+                if (skipped.ok) void this.compare(); else this.fail('choose', skipped.error);
+            });
+        }
+        if (this.phase === 'find-failed') this.button(buttons, t.tryAgain, 'again', () => { this.error = null; void this.compare(); }, true);
+        this.button(buttons, t.cancel, 'cancel', () => this.cancel());
+    }
+
+    private drawFound(el: HTMLElement): void {
+        const t = this.t;
+        const run = this.run;
+        if (run) {
+            for (const [i, file] of run.preview.files.entries()) {
+                const text = t.comparedLine.replace('{name}', () => file.name).replace('{compared}', String(this.compared[i])).replace('{total}', String(file.places));
+                el.createEl('p', { cls: 'setting-item-description', text });
+            }
+        }
+        if (this.links.length === 0) el.createEl('p', { text: t.noLinks });
+        for (const link of this.links) {
+            const card = el.createDiv({ cls: 'ai-organiser-meeting-docs-file' });
+            const where = `${link.name} · ${placeWord(link.kind, link.unnamedSections)} ${link.place}${link.title ? ` · ${link.title}` : ''}`;
+            this.checkbox(card, where, `link-${link.id}`, !this.unticked.has(link.id), (on) => {
+                if (on) this.unticked.delete(link.id); else this.unticked.add(link.id);
+                this.render();
+            });
+            for (const line of link.lines) {
+                card.createDiv({ cls: 'ai-organiser-meeting-docs-text', text: `${lineLabel(link.kind, line.label)}: ${line.text}` });
+                if (line.picture) {
+                    card.createEl('img', {
+                        cls: 'ai-organiser-meeting-docs-picture',
+                        attr: { src: `data:${line.picture.mediaType};base64,${line.picture.base64}`, alt: t.pictureAlt.replace('{place}', String(link.place)) },
+                    });
+                    card.createDiv({ cls: 'ai-organiser-plaud-warning', text: t.checkNumbers });
+                }
+            }
+            card.createDiv({ cls: 'ai-organiser-text-muted', text: `${t.possiblyMeant.replace('{time}', formatClock(link.said.at))}: "${link.said.text}"` });
+        }
+        const buttons = el.createDiv({ cls: 'ai-organiser-meeting-docs-buttons' });
+        const add = this.button(buttons, t.addToNote, 'add', () => { add.disabled = true; void this.add(); }, true);
+        add.disabled = this.unticked.size === this.links.length;
+        this.button(buttons, t.cancel, 'cancel', () => this.cancel());
+    }
+
+    private drawDone(el: HTMLElement): void {
+        el.createEl('p', { text: plural(this.t.added, this.added) });
+        this.button(el.createDiv({ cls: 'ai-organiser-meeting-docs-buttons' }), this.t.close, 'close', () => this.close(), true);
+    }
+}
+
+/** The one way in: the command, the right-click item and the names window. */
+export function openMeetingDocuments(plugin: AIOrganiserPlugin, notePath: string): void {
+    new MeetingDocumentsModal(plugin.app, plugin, meetingDocuments(plugin), notePath).open();
+}
+
+function downloadsFolder(): string {
+    const home = (window as unknown as { process?: { env: Record<string, string | undefined> } }).process?.env;
+    const dir = home?.USERPROFILE ?? home?.HOME;
+    return dir ? `${dir}/Downloads` : '';
+}

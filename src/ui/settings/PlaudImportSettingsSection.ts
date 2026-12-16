@@ -146,6 +146,18 @@ export class PlaudImportSettingsSection extends BaseSettingSection {
 
         this.renderNames(el);
 
+        if (!Platform.isMobile) {
+            new Setting(el)
+                .setName(this.plugin.t.meetingDocs.settingName)
+                .setDesc(this.plugin.t.meetingDocs.settingDesc)
+                .addToggle((toggle) => toggle
+                    .setValue(s.meetingDocuments)
+                    .onChange(async (value) => {
+                        s.meetingDocuments = value;
+                        await this.plugin.saveSettings();
+                    }));
+        }
+
         new Setting(el)
             .setName(mp.knownPeopleName)
             .setDesc(mp.knownPeopleDesc)

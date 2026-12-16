@@ -1,0 +1,119 @@
+// @vitest-environment happy-dom
+/** The documents window over the real service: what it says before sending, what a click does, and that closing it writes nothing. */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('obsidian', async (orig) => {
+    const real = await orig<typeof import('./mocks/obsidian')>();
+    class DomModal {
+        contentEl = document.createElement('div');
+        modalEl = document.createElement('div');
+        constructor(public app: unknown) {}
+        setTitle(t: string): void { this.modalEl.setAttribute('data-title', t); }
+        onOpen(): void { /* the window's own */ }
+        onClose(): void { /* the window's own */ }
+        open(): void { document.body.append(this.modalEl); this.modalEl.append(this.contentEl); this.onOpen(); }
+        close(): void { if (!this.modalEl.isConnected) return; this.modalEl.remove(); this.onClose(); }
+    }
+    return { ...real, Modal: DomModal };
+});
+const picker = vi.hoisted(() => ({ paths: [] as string[] }));
+vi.mock('../src/ui/utils/filePickers', () => ({ tryNativeFilePicker: vi.fn(async () => picker.paths), openVaultFilePicker: vi.fn() }));
+
+import { ok } from '../src/core/result';
+import { en } from '../src/i18n/en';
+import { MeetingDocumentsModal } from '../src/ui/modals/MeetingDocumentsModal';
+import { installObsidianDomShims } from './helpers/obsidianDom';
+import { NOTE, world } from './helpers/meetingDocWorld';
+
+const flush = async (): Promise<void> => { for (let i = 0; i < 40; i++) await new Promise((r) => setTimeout(r, 0)); };
+const buttons = (): HTMLButtonElement[] => Array.from(document.body.querySelectorAll('button'));
+const button = (name: string | RegExp): HTMLButtonElement => {
+    const found = buttons().find((b) => (typeof name === 'string' ? b.textContent === name : name.test(b.textContent ?? '')));
+    if (!found) throw new Error(`no button ${String(name)} in ${buttons().map((b) => b.textContent).join(' | ')}`);
+    return found;
+};
+const checkbox = (name: RegExp): HTMLInputElement => {
+    const label = Array.from(document.body.querySelectorAll('label')).find((l) => name.test(l.textContent ?? ''));
+    if (!label) throw new Error(`no checkbox ${String(name)}`);
+    return label.querySelector('input') as HTMLInputElement;
+};
+const text = (): string => document.body.textContent ?? '';
+
+async function open() {
+    const w = await world();
+    picker.paths = ['C:\\invented\\plan.pptx'];
+    const bytes = await (w.service as unknown as { d: { sources: { fromVault(p: string): Promise<{ value: { bytes: Uint8Array } }> } } }).d.sources.fromVault('x');
+    (w.service as unknown as { d: { sources: { fromDisk: unknown } } }).d.sources.fromDisk = async (path: string) => ok({ name: path.split('\\').pop() as string, bytes: bytes.value.bytes });
+    const modal = new MeetingDocumentsModal({} as never, { t: en } as never, w.service, NOTE);
+    modal.open();
+    await flush();
+    button(en.meetingDocs.chooseFile).click();
+    await flush();
+    return { w, modal };
+}
+
+beforeEach(() => { installObsidianDomShims(); });
+afterEach(() => { document.body.replaceChildren(); vi.restoreAllMocks(); });
+
+describe('the documents window', () => {
+    it('says who receives what before sending, and sends only on the press', async () => {
+        const { w } = await open();
+        const send = button(/^Send to claude/);
+        expect(send.disabled).toBe(false);
+        expect(text()).toContain('the transcript');
+        expect(text()).toContain('1 slides or pages, 1 pictures');
+        expect([w.state.pictures, w.state.texts.length]).toEqual([0, 0]);
+    });
+
+    it('adds only the ticked links, and shows a picture beside what was read from it', async () => {
+        const { w } = await open();
+        w.state.reply = '{"links":[{"t":"T1","d":["D1.3"]}]}';
+        button(/^Send to /).click();
+        await flush();
+        const picture = document.body.querySelector('img') as HTMLImageElement;
+        expect(picture.alt).not.toBe('');
+        expect(text()).toContain('Read by AI from a picture on the slide: Total 4.2 MEUR');
+        expect(text()).toContain('Check numbers against the picture');
+        const box = document.body.querySelector<HTMLInputElement>('input[type=checkbox]') as HTMLInputElement;
+        box.click();
+        expect(button('Add to note').disabled).toBe(true);
+        (document.body.querySelector('input[type=checkbox]') as HTMLInputElement).click();
+        button('Add to note').click();
+        await flush();
+        const note = w.state.files.get(NOTE) ?? '';
+        expect(note).toContain('Read by AI from a picture on the slide: Total 4.2 MEUR');
+        expect(note).not.toContain('On the slide: Start in 2027');
+    });
+
+    it('changes nothing when closed with the links shown', async () => {
+        const { w, modal } = await open();
+        const before = w.state.files.get(NOTE);
+        button(/^Send to /).click();
+        await flush();
+        modal.close();
+        expect(w.state.files.get(NOTE)).toBe(before);
+    });
+
+    it('offers to go on without pictures that could not be read', async () => {
+        const { w } = await open();
+        w.state.pictureReply = 'no';
+        button(/^Send to /).click();
+        await flush();
+        expect(document.body.querySelector('[role=alert]')?.textContent).toContain('pictures');
+        button(en.meetingDocs.withoutPictures).click();
+        await flush();
+        expect(button('Add to note')).toBeTruthy();
+    });
+
+    it('leads from a Google link to a file', async () => {
+        await open();
+        const input = document.body.querySelector('input[type=url]') as HTMLInputElement;
+        input.value = 'https://docs.google.com/presentation/d/abcdefghij123456/edit';
+        input.dispatchEvent(new Event('input'));
+        const opened = vi.spyOn(window, 'open').mockReturnValue(null);
+        expect(opened).not.toHaveBeenCalled();
+        button('Download as PowerPoint').click();
+        expect(opened).toHaveBeenCalledWith('https://docs.google.com/presentation/d/abcdefghij123456/export/pptx');
+        expect(button('Choose the downloaded file')).toBeTruthy();
+    });
+});

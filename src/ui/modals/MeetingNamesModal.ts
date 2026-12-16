@@ -18,6 +18,8 @@ import { PeopleChips, chosen, typed, type Choice } from '../components/PeopleChi
 import { noticeWithAction } from '../../utils/noticeUtils';
 import { playSample, renderSampleButton, sampleUrl } from '../components/playSample';
 import { confirmWithModal } from './ConfirmationModal';
+import { openMeetingDocuments } from './MeetingDocumentsModal';
+import { meetingDocumentsOn } from '../../services/plaudImport/plaudGate';
 
 /** The rows this window can do something with; the others only say what they wait for. */
 const ACTIONABLE: ReadonlySet<NamesRow['state']> = new Set(['waiting', 'answer-missing', 'two-answers', 'without-names', 'rewrite', 'note-missing']);
@@ -351,8 +353,18 @@ export class MeetingNamesModal extends Modal {
         el.createEl('h4', { text: v.speakers.length > 0 ? t.peopleHeading : t.whoWasThere });
         this.people.draw(el, this.parts);
         this.drawActions(el, v);
+        this.drawDocuments(el);
         this.drawButtons(el, v);
         if (!v.here) el.createEl('p', { cls: 'setting-item-description', text: t.otherComputerWrites });
+    }
+
+    /** "Documents: Add", while that is on: the same window as from the note, for the meeting shown here. */
+    private drawDocuments(el: HTMLElement): void {
+        const path = meetingDocumentsOn(this.plugin.settings) ? this.names.notePathOf(this.queue[this.at]) : null;
+        if (path === null) return;
+        const row = el.createDiv({ cls: 'ai-organiser-names-line' });
+        row.createSpan({ text: this.plugin.t.meetingDocs.namesRow });
+        this.button(row, this.plugin.t.meetingDocs.namesAdd, 'documents', () => openMeetingDocuments(this.plugin, path));
     }
 
     private drawDiffering(el: HTMLElement, v: NamesView): void {
