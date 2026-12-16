@@ -10884,3 +10884,6 @@
 .ai-organiser-meeting-docs-file { padding: var(--size-4-2); border-inline-start: var(--size-2-1) solid var(--background-modifier-border); margin-block: var(--size-4-2); min-width: 0; }
 .ai-organiser-meeting-docs-text { overflow-wrap: anywhere; white-space: pre-line; margin-block: var(--size-2-1); }
 .ai-organiser-meeting-docs-picture { display: block; max-width: 100%; max-height: 30vh; }
+/* A screenshot is shown at its own size in a box that scrolls, so its small text can be checked. */
+.ai-organiser-meeting-docs-screenshot { max-height: 45vh; overflow: auto; }
+.ai-organiser-meeting-docs-screenshot .ai-organiser-meeting-docs-picture { max-width: none; max-height: none; }

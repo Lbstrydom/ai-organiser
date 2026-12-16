@@ -4932,6 +4932,8 @@ export interface Translations {
         linksFound: string;
         changedNoRemove: string;
         emptyHint: string;
+        pastedNotSaved: string;
+        sendsPictures: string;
         keepOutPictures: string;
         noPictureReading: string;
         pdfOrder: string;

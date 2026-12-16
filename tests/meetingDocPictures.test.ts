@@ -30,10 +30,10 @@ describe('preparing', () => {
         expect(pictureSize(new Uint8Array([0xff, 0xd8, 0xff, 0xc0, 0, 17, 8, 0x01, 0xe0, 0x02, 0x80, 3]))).toEqual({ width: 640, height: 480 });
         const process = vi.fn(async () => ({ base64: 'x', mediaType: 'image/png' }));
         for (const bytes of [png(50_000, 50_000), new Uint8Array([1, 2, 3])]) {
-            expect(await preparePicture({ id: 'P1', place: 1, ext: 'png', bytes }, 'P1', { process })).toBeNull();
+            expect(await preparePicture({ id: 'P1', place: 1, ext: 'png', bytes }, 'P1', { process, pieces: async () => [] })).toBeNull();
         }
         expect(process).not.toHaveBeenCalled();
-        expect(await preparePicture({ id: 'P1', place: 1, ext: 'png', bytes: png(10, 10) }, 'P7', { process })).toMatchObject({ id: 'P7' });
+        expect(await preparePicture({ id: 'P1', place: 1, ext: 'png', bytes: png(10, 10) }, 'P7', { process, pieces: async () => [] })).toMatchObject({ id: 'P7' });
     });
     it('draws an SVG only when it is self-contained', () => {
         const svg = (inner: string, attrs = 'width="10" height="10"'): Uint8Array => new TextEncoder().encode(`<svg ${attrs}>${inner}</svg>`);
