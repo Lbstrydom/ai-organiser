@@ -248,7 +248,7 @@ export class MinutesService {
     private plugin: AIOrganiserPlugin;
     /** Where progress messages go while a generation runs (set per call; one service instance runs one generation at a time) */
     private notify: (message: string, durationMs?: number) => void = (m, ms) => { new Notice(m, ms); };
-    /** Only while a meeting is made that asked to be read whole: no call runs past `end` or a cancel. Set per call, like `notify`. */
+    /** Set only on the view that makes one meeting that asked to be read whole: no call runs past `end` or a cancel. Never on the service itself. */
     private bounds: { end: number; signal?: AbortSignal } | null = null;
 
     constructor(plugin: AIOrganiserPlugin) {
@@ -341,13 +341,15 @@ export class MinutesService {
      * `notify` that logs, so no notice appears for work the person did not start.
      */
     async generateMinutesContent(input: MinutesGenerationInput, hooks: MinutesContentHooks): Promise<MinutesContent> {
-        this.notify = hooks.notify;
-        this.bounds = hooks.whole ? { end: Date.now() + WHOLE_MINUTES_MS, ...(hooks.whole.signal ? { signal: hooks.whole.signal } : {}) } : null;
-        try {
-            return await this.makeMinutesContent(input, hooks);
-        } finally {
-            this.bounds = null;
+        if (!hooks.whole) {
+            this.notify = hooks.notify;
+            return this.makeMinutesContent(input, hooks);
         }
+        // A view of this service with an end time and a cancel of its own, so two meetings made at once never share them.
+        const own = Object.create(this) as MinutesService;
+        own.notify = hooks.notify;
+        own.bounds = { end: Date.now() + WHOLE_MINUTES_MS, ...(hooks.whole.signal ? { signal: hooks.whole.signal } : {}) };
+        return own.makeMinutesContent(input, hooks);
     }
 
     private async makeMinutesContent(input: MinutesGenerationInput, hooks: MinutesContentHooks): Promise<MinutesContent> {

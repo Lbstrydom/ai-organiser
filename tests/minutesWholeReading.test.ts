@@ -9,6 +9,7 @@ vi.mock('obsidian', async () => {
 import { cautiousTokens, decodeMinutes, decodeWholeJson, fitsWhole, modelRoom, readWhole, type WholeCall, type WholeReading } from '../src/services/minutes/wholeReading';
 import { MinutesService, type MinutesGenerationInput, type WholeMinutesRequest } from '../src/services/minutesService';
 import { getStyleSystemPrompt } from '../src/services/prompts/minutesPrompts';
+import { logger } from '../src/utils/logger';
 import { PROVIDER_LIMITS } from '../src/services/tokenLimits';
 import { App } from './mocks/obsidian';
 
@@ -109,6 +110,19 @@ describe('the call', () => {
             expect(spy).toHaveBeenCalledTimes(1);
         }
         expect(await run(async () => ({ success: true, content: 'x' }), { decode: () => { throw new Error('x'); } })).toEqual({ ok: false, error: 'unreadable' });
+    });
+
+    it('a failure is logged by its kind, never with the words of the provider or the answer', async () => {
+        const log = vi.spyOn(logger, 'debug').mockImplementation(() => undefined);
+        try {
+            await run(async () => { throw new TypeError('status 429: the hedge is secret'); });
+            await run(async () => ({ success: false, error: 'HTTP 503 the hedge is secret' }));
+            await run(async () => ({ success: true, content: 'the hedge is secret' }));
+            await run(async () => ({ success: true, content: '{}' }), { decode: () => { throw new SyntaxError('the hedge is secret'); } });
+            const said = log.mock.calls.map((c) => c.join(' ')).join('\n');
+            expect(said).not.toContain('secret');
+            for (const part of ['provider, room 16384, TypeError 429', 'provider, room 16384, error 503', 'unreadable, room 16384, 19 characters', 'unreadable, room 16384, SyntaxError']) expect(said).toContain(part);
+        } finally { log.mockRestore(); }
     });
 
     it('one end time for both tries, kept even when the call does not listen', async () => {
@@ -272,6 +286,24 @@ describe('the minutes service', () => {
         await expect(second.service.generateMinutesContent(input(), hooks(whole({ signal: b.signal })))).rejects.toThrow(/cancelled/);
         expect(second.calls).toHaveLength(2);
         expect(second.calls[1].options.signal).toBe(b.signal);
+    });
+
+    it('two meetings at once keep their own cancel and end time', async () => {
+        const a = new AbortController();
+        const b = new AbortController();
+        const open: Array<(v: unknown) => void> = [];
+        const { calls, service } = make((_p, o) => (reading(o) ? new Promise((r) => { open.push(r); }) : { success: true, content: PART }));
+        const first = service.generateMinutesContent(input(), hooks(whole({ signal: a.signal })));
+        const second = service.generateMinutesContent(input(), hooks(whole({ signal: b.signal })));
+        await service.generateMinutesContent(input({ transcript: 'Ben: short one.' }), hooks());
+        expect(calls[2].options).not.toHaveProperty('signal');
+        a.abort();
+        await expect(first).rejects.toThrow(/cancelled/);
+        const before = calls.length;
+        open[1]({ success: false, error: '400' });
+        expect((await second).json.actions.map((x) => x.text)).toEqual(['From the parts']);
+        expect(calls.slice(before).every((c) => c.options.signal === b.signal)).toBe(true);
+        expect(calls.length).toBeGreaterThan(before + 2);
     });
 
     it('the end time holds between two parts; the next meeting starts afresh', async () => {

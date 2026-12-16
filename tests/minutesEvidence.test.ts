@@ -103,6 +103,7 @@ describe('where an item goes', () => {
         expect(s.json.actions.map((a) => [a.id, a.text])).toEqual([['A1', 'Wait'], ['A2', 'Odd']]);
         expect([s.evidence.A1.state, s.evidence.A2.state]).toEqual(['waiting', 'agreed']);
         expect(s.evidence.A1.ownerGround).toBe('unclear');
+        expect(s.unstated).toEqual(['A2']);
         expect(s.apart).toEqual({ small: [], proposed: [{ text: 'Idea', at: '01:05' }], dropped: [{ text: 'Off', owner: 'Ben', at: '01:05' }] });
     });
 
@@ -129,6 +130,24 @@ describe('where an item goes', () => {
         const s = settle([action(), action({ text: 'order the hedge plants.' }), action({ owner: 'Anna' }), action({ quote: undefined }), action({ quote: undefined })]);
         expect(s.json.actions).toHaveLength(4);
         expect(s.counts.joined).toBe(1);
+    });
+
+    it.each([
+        ['agreed', 'withdrawn', 'dropped'], ['proposed', 'agreed', 'main'], ['agreed', 'waiting', 'waiting'], ['proposed', 'withdrawn', 'dropped'],
+    ])('the same action as %s and as %s is one, in either order: %s', (x, y, where) => {
+        for (const states of [[x, y], [y, x]]) {
+            const s = settle(states.map((state) => action({ state })));
+            expect(s.counts.joined).toBe(1);
+            expect([s.json.actions.length, s.apart.dropped.length, s.apart.proposed.length]).toEqual(where === 'dropped' ? [0, 1, 0] : [1, 0, 0]);
+            if (where !== 'dropped') expect(s.evidence.A1.state).toBe(where === 'waiting' ? 'waiting' : 'agreed');
+            const d = settleEvidence(answer({ decisions: states.map((state) => action({ state })) }), LINES);
+            expect([d.json.decisions.length, d.apart.dropped.length]).toEqual(where === 'dropped' ? [0, 1] : [1, 0]);
+        }
+    });
+
+    it('the same action as small and as main is a main one, in either order', () => {
+        const small = action({ weight: 'small', serves: '' });
+        for (const both of [[small, action()], [action(), small]]) expect(settle(both).counts).toMatchObject({ main: 1, small: 0, joined: 1 });
     });
 
     it('decisions: their time, and proposed ones apart', () => {
@@ -173,6 +192,14 @@ describe('who the words speak for', () => {
         expect(settle([action({ quote: 'order the hedge plants from the nursery' })]).evidence.A1.ownerGround).toBe('promised');
     });
 
+    it('a promise by the next speaker is not the owner\'s, also across a gap', () => {
+        const lines = [{ at: 1, speaker: 'Ben', text: 'The hedge plants are available and' }, { at: 4, speaker: 'Anna', text: "I'll order them from the nursery." }, { at: 9, speaker: 'Ben', text: "I'll paint the long fence" }, { at: 12, speaker: 'Ben', text: 'on Monday morning.' }];
+        for (const quote of ["plants are available and I'll order them", "The hedge plants … I'll order them"]) {
+            expect(settle([action({ quote })], lines).evidence.A1).toMatchObject({ at: '00:01', speaker: 'Ben', ownerGround: 'unclear' });
+        }
+        expect(settle([action({ quote: "I'll paint the long fence on Monday morning" })], lines).evidence.A1.ownerGround).toBe('promised');
+    });
+
     it('a first name is enough only when one person has it', () => {
         expect(ground("I'll order it.", 'Ben', 'Ben Vale', true, ['Ben Vale', 'Anna'])).toBe('promised');
         expect(ground("I'll order it.", 'Ben', 'Ben Vale', true, ['Ben Vale', 'Ben Moor'])).toBe('unclear');
@@ -185,6 +212,14 @@ describe('who the words speak for', () => {
 });
 
 describe('evidence after the audit', () => {
+    it('a state nobody gave is named, for actions and decisions, and stays with its item', () => {
+        const s = settleEvidence(answer({ actions: [action({ text: 'One' }), action({ text: 'Two', state: undefined }), action({ text: 'Two', state: 7 })], decisions: [{ text: 'Keep it', state: 'tentative' }, { text: 'Paint it', state: 'agreed' }] }), LINES);
+        expect(s.unstated).toEqual(['A2', 'D1']);
+        const r = rejoinEvidence({ ...s.json, actions: [{ ...s.json.actions[1], id: 'A1' }], decisions: s.json.decisions }, s);
+        expect(r.unstated).toEqual(['A1', 'D1']);
+        expect(settle([action({ state: 'x' }), action()]).unstated).toEqual([]);
+    });
+
     it('follows its item by text; a changed or new item has none', () => {
         const s = settle([action({ text: 'One' }), action({ text: 'Two' }), action({ text: 'Three' })]);
         const [, two, three] = s.json.actions;

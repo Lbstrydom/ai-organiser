@@ -13,7 +13,11 @@ export type WholeReadingFailure = 'too-long' | 'cut-off' | 'unreadable' | 'provi
 
 export interface ModelRoom { windowTokens: number; maxOutputTokens: number }
 
-/** The size of the model in use, or null when the plugin does not know it: then nothing is read whole. */
+/**
+ * The size of the model in use, as far as the plugin's table knows it. Null for a local model and for a provider without an entry: then
+ * nothing is read whole. A name the table does not know (an Azure deployment with a name of its own) gets the smaller window of its
+ * provider. That is an estimate, not the deployment's real limit: when it is wrong the provider refuses, and the caller goes its other way.
+ */
 export function modelRoom(provider: string, model?: string): ModelRoom | null {
     const windowTokens = knownInputTokens(provider, model);
     return windowTokens === null ? null : { windowTokens, maxOutputTokens: getModelOutputLimit(provider, model) };
@@ -111,8 +115,18 @@ async function within<T>(work: (signal: AbortSignal) => Promise<T>, ms: number, 
     }
 }
 
+/** What went wrong, as a kind of error and an HTTP status, without its text. */
+function causeOf(e: unknown): string {
+    const status = (e instanceof Error ? e.message : String(e)).match(/\b[45]\d\d\b/)?.[0];
+    return `${e instanceof Error ? e.name : 'error'}${status ? ` ${status}` : ''}`;
+}
+
 export async function readWhole<T>(r: WholeReading<T>): Promise<Result<T>> {
-    const fail = (why: WholeReadingFailure): Result<never> => err(why);
+    /** Never a message of the provider or the reader: it may repeat what was said in the meeting. */
+    const fail = (why: WholeReadingFailure, maxTokens?: number, cause?: string): Result<never> => {
+        logger.debug('WholeReading', `${r.label}: ${why}${maxTokens === undefined ? '' : `, room ${maxTokens}`}${cause ? `, ${cause}` : ''}`);
+        return err(why);
+    };
     const room = fitsWhole(r, r.model);
     if (!room) return fail('too-long');
     const end = Date.now() + r.budgetMs;
@@ -125,18 +139,18 @@ export async function readWhole<T>(r: WholeReading<T>): Promise<Result<T>> {
                 maxTokens, timeoutMs, signal, stablePrefix: r.system, label: r.label,
                 ...(r.thinking === 'adaptive' ? { enableThinking: true } : { disableThinking: true }),
             }), timeoutMs, r.signal);
-        } catch {
-            return fail(r.signal?.aborted ? 'cancelled' : 'provider');
+        } catch (e) {
+            return fail(r.signal?.aborted ? 'cancelled' : 'provider', maxTokens, causeOf(e));
         }
-        if (reply === 'timeout' || reply === 'cancelled') return fail(reply);
+        if (reply === 'timeout' || reply === 'cancelled') return fail(reply, maxTokens);
         // An answer that came in as the person cancelled is not used either.
-        if (r.signal?.aborted) return fail('cancelled');
+        if (r.signal?.aborted) return fail('cancelled', maxTokens);
         const { done } = reply;
         if (done.truncated) continue;
-        if (!done.success || !done.content) return fail(Date.now() >= end ? 'timeout' : 'provider');
+        if (!done.success || !done.content) return fail(Date.now() >= end ? 'timeout' : 'provider', maxTokens, done.error === undefined ? 'empty answer' : causeOf(done.error));
         let decoded: Decoded<T>;
-        try { decoded = r.decode(done.content); } catch { decoded = 'unreadable'; }
-        if (decoded === 'unreadable') return fail('unreadable');
+        try { decoded = r.decode(done.content); } catch (e) { return fail('unreadable', maxTokens, causeOf(e)); }
+        if (decoded === 'unreadable') return fail('unreadable', maxTokens, `${done.content.length} characters`);
         if (decoded !== 'cut-off') return ok(decoded.value);
     }
     return fail('cut-off');

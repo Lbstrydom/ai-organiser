@@ -41,6 +41,8 @@ export interface SettledMinutes {
     apart: { small: SetApart[]; proposed: SetApart[]; dropped: SetApart[] };
     /** Action ids whose words were not found */
     unproven: string[];
+    /** Ids of actions and decisions that are listed although the answer did not say a state we know: listed is not agreed */
+    unstated: string[];
     purpose?: string;
     subjects: MeetingSubject[];
     counts: { read: number; main: number; small: number; proposed: number; dropped: number; joined: number; unproven: number; unusable: number };
@@ -172,7 +174,7 @@ function placesIn(ix: Index, pieces: readonly string[], from: number, to: number
     return out;
 }
 
-interface Proof { quote: string; at: string; line: number; speaker?: string; /** the whole sentences the words stand in */ context: string }
+interface Proof { quote: string; at: string; line: number; speaker?: string; /** the whole sentences the words stand in; empty when more than one person speaks in them, for then they are nobody's promise */ context: string }
 
 const STAMP = /\[?\b(?:\d+:)?\d{1,2}:\d{2}\b\]?/g;
 
@@ -209,9 +211,10 @@ function prove(ix: Index, rawQuote: unknown, times: unknown): Proof | null {
     };
     const quote = hit.spans.map(([s, e]) => ix.raw.slice(ix.folded.from[s], rawEnd(e)).replace(/\s+/g, ' ')).join(' … ').slice(0, MAX_QUOTE);
     const line = ix.lines[hit.line];
+    const oneVoice = ix.lines.slice(hit.line, at(ix.start, hit.end - 1) + 1).every((l) => l.speaker === line.speaker);
     return {
         quote, at: formatClock(line.at), line: hit.line, ...(line.speaker ? { speaker: line.speaker } : {}),
-        context: sentences(ix.raw, ix.folded.from[hit.start], rawEnd(hit.end), ix.rawStart[hit.line]),
+        context: !oneVoice ? '' : sentences(ix.raw, ix.folded.from[hit.start], rawEnd(hit.end), ix.rawStart[hit.line]),
     };
 }
 
@@ -330,7 +333,42 @@ function readSubjects(v: unknown): { purpose?: string; subjects: MeetingSubject[
 export const isSmall = (a: Record<string, unknown>): boolean =>
     a.weight === 'small' && (a.serves === '' || (Array.isArray(a.serves) && a.serves.length === 0));
 
-const stateOf = (v: unknown): string => str(v).toLowerCase();
+type ItemState = ActionState | 'proposed' | 'withdrawn';
+/** Which state stands when the same item, from the same words, came back with two: taken back wins, a mere idea loses. */
+const STRENGTH: Record<ItemState, number> = { proposed: 0, agreed: 1, waiting: 2, withdrawn: 3 };
+/** A missing or unknown state is null. The item is then listed like an agreed one and named in `unstated`: one too many is seen and struck out, a missed one is not seen. */
+const stateOf = (v: unknown): ItemState | null => {
+    const s = str(v).toLowerCase();
+    return Object.prototype.hasOwnProperty.call(STRENGTH, s) ? s as ItemState : null;
+};
+
+interface Candidate { item: Record<string, unknown>; text: string; owner: string; state: ItemState; stated: boolean; proof: Proof | null }
+
+/** The usable items of a list with their proof. The same words for the same owner from the same line are one, whatever order they came in. */
+function candidates(ix: Index, v: unknown, counts: SettledMinutes['counts']): Candidate[] {
+    const out: Candidate[] = [];
+    const byTwin = new Map<string, number>();
+    for (const item of list(v)) {
+        const text = isObj(item) ? str(item.text) : '';
+        if (!isObj(item) || text === '') { counts.unusable++; continue; }
+        const state = stateOf(item.state);
+        const next: Candidate = { item, text, owner: str(item.owner), state: state ?? 'agreed', stated: state !== null, proof: prove(ix, item.quote, item.source_timecodes) };
+        const twin = next.proof ? `${key(text)}|${key(next.owner || 'TBC')}|${next.proof.line}` : null;
+        const was = twin === null ? undefined : byTwin.get(twin);
+        if (was === undefined) {
+            if (twin !== null) byTwin.set(twin, out.length);
+            out.push(next);
+            continue;
+        }
+        counts.joined++;
+        const there = out[was];
+        const stronger = STRENGTH[next.state] - STRENGTH[there.state];
+        if (stronger > 0 || (stronger === 0 && isSmall(there.item) && !isSmall(item))) out[was] = next;
+        // Said once is said.
+        if (stronger === 0 && (next.stated || there.stated)) out[was] = { ...out[was], stated: true };
+    }
+    return out;
+}
 
 /** `raw` is the model's answer as read. Never throws; what is not usable is left out or repaired, and counted. */
 export function settleEvidence(raw: unknown, lines: readonly TranscriptLine[], opts: EvidenceOptions = {}): SettledMinutes {
@@ -340,26 +378,14 @@ export function settleEvidence(raw: unknown, lines: readonly TranscriptLine[], o
     const { purpose, subjects } = readSubjects(o.understanding);
     const people = [...new Set([...(opts.participants ?? []), ...lines.map((l) => nameOf(l.speaker))].map((p) => p.trim()).filter((p) => p !== ''))];
     const out: SettledMinutes = {
-        json, evidence: {}, decisionTimes: {}, apart: { small: [], proposed: [], dropped: [] }, unproven: [], ...(purpose ? { purpose } : {}), subjects,
-        counts: { read: 0, main: 0, small: 0, proposed: 0, dropped: 0, joined: 0, unproven: 0, unusable: 0 },
+        json, evidence: {}, decisionTimes: {}, apart: { small: [], proposed: [], dropped: [] }, unproven: [], unstated: [], ...(purpose ? { purpose } : {}), subjects,
+        counts: { read: list(o.actions).length, main: 0, small: 0, proposed: 0, dropped: 0, joined: 0, unproven: 0, unusable: 0 },
     };
     const aside = (where: SetApart[], text: string, owner: string, proof: Proof | null): void => {
         where.push({ text, ...(owner && !/^tbc$/i.test(owner) ? { owner } : {}), ...(proof ? { at: proof.at } : {}) });
     };
 
-    const seen = new Set<string>();
-    for (const a of list(o.actions)) {
-        out.counts.read++;
-        const text = isObj(a) ? str(a.text) : '';
-        if (!isObj(a) || text === '') { out.counts.unusable++; continue; }
-        const owner = str(a.owner) || 'TBC';
-        const proof = prove(ix, a.quote, a.source_timecodes);
-        const state = stateOf(a.state);
-        if (proof) {
-            const twin = `${key(text)}|${key(owner)}|${proof.line}`;
-            if (seen.has(twin)) { out.counts.joined++; continue; }
-            seen.add(twin);
-        }
+    for (const { item: a, text, owner, state, stated, proof } of candidates(ix, o.actions, out.counts)) {
         if (state === 'proposed' || state === 'withdrawn') {
             aside(state === 'proposed' ? out.apart.proposed : out.apart.dropped, text, owner, proof);
             continue;
@@ -367,7 +393,7 @@ export function settleEvidence(raw: unknown, lines: readonly TranscriptLine[], o
         if (isSmall(a)) { aside(out.apart.small, text, owner, proof); continue; }
         const id = `A${json.actions.length + 1}`;
         const action: Action = {
-            id, agenda_item_ref: agendaRef(a.agenda_item_ref), text, owner, due_date: str(a.due_date) || 'TBC', status: str(a.status) || 'new',
+            id, agenda_item_ref: agendaRef(a.agenda_item_ref), text, owner: owner || 'TBC', due_date: str(a.due_date) || 'TBC', status: str(a.status) || 'new',
             confidence: confidence(a.confidence), source_timecodes: proof ? [proof.at] : [],
         };
         json.actions.push(action);
@@ -375,20 +401,16 @@ export function settleEvidence(raw: unknown, lines: readonly TranscriptLine[], o
         const result = str(a.result);
         const confirmed = proof?.speaker !== undefined && (opts.confirmedSpeakers?.has(proof.speaker) ?? false);
         out.evidence[id] = {
-            state: state === 'waiting' ? 'waiting' : 'agreed',
+            state,
             ownerGround: proof && state !== 'waiting' ? ownerGround(proof.context, owner, proof.speaker, confirmed, people) : 'unclear',
             ...(proof ? { quote: proof.quote, at: proof.at, ...(proof.speaker ? { speaker: proof.speaker, speakerConfirmed: confirmed } : {}) } : {}),
             ...(subject ? { subject } : {}), ...(result ? { result } : {}),
         };
         if (!proof) out.unproven.push(id);
+        if (!stated) out.unstated.push(id);
     }
 
-    for (const d of list(o.decisions)) {
-        const text = isObj(d) ? str(d.text) : '';
-        if (!isObj(d) || text === '') { out.counts.unusable++; continue; }
-        const proof = prove(ix, d.quote, d.source_timecodes);
-        const state = stateOf(d.state);
-        const owner = str(d.owner);
+    for (const { item: d, text, owner, state, stated, proof } of candidates(ix, o.decisions, out.counts)) {
         if (state === 'proposed' || state === 'withdrawn') { aside(state === 'proposed' ? out.apart.proposed : out.apart.dropped, text, owner, proof); continue; }
         const id = `D${json.decisions.length + 1}`;
         const decision: Decision = {
@@ -397,6 +419,7 @@ export function settleEvidence(raw: unknown, lines: readonly TranscriptLine[], o
         };
         json.decisions.push(decision);
         if (proof) out.decisionTimes[id] = proof.at;
+        if (!stated) out.unstated.push(id);
     }
 
     const { apart, counts } = out;
@@ -410,29 +433,44 @@ export function settleEvidence(raw: unknown, lines: readonly TranscriptLine[], o
  */
 export function rejoinEvidence(json: MinutesJSON, settled: SettledMinutes): SettledMinutes {
     /** The item it was: same text and owner, else same text when only one had it */
-    const before = <T extends { id: string; text: string; owner?: string }>(all: readonly T[], x: T): T | undefined => {
-        const alike = all.filter((b) => key(b.text) === key(x.text));
-        return alike.find((b) => (b.owner ?? '') === (x.owner ?? '')) ?? (alike.length === 1 ? alike[0] : undefined);
+    const finder = <T extends { text: string; owner?: string }>(all: readonly T[]): ((x: T) => T | undefined) => {
+        const byText = new Map<string, T[]>();
+        for (const b of all) {
+            const k = key(b.text);
+            const there = byText.get(k);
+            if (there) there.push(b); else byText.set(k, [b]);
+        }
+        return (x) => {
+            const alike = byText.get(key(x.text)) ?? [];
+            return alike.find((b) => (b.owner ?? '') === (x.owner ?? '')) ?? (alike.length === 1 ? alike[0] : undefined);
+        };
     };
+    const actionBefore = finder(settled.json.actions);
+    const decisionBefore = finder(settled.json.decisions);
     const evidence: Record<string, ActionEvidence> = {};
     const decisionTimes: Record<string, string> = {};
     const unproven: string[] = [];
+    const unstated: string[] = [];
+    // A new or changed item has no state from the reading either.
+    const noteState = (id: string, was: { id: string } | undefined): void => { if (!was || settled.unstated.includes(was.id)) unstated.push(id); };
     const nextActions = json.actions.map((a) => {
-        const was = before(settled.json.actions, a);
+        const was = actionBefore(a);
         const e: ActionEvidence = (was && settled.evidence[was.id]) ?? { state: 'agreed', ownerGround: 'unclear' };
         // Another owner than the words were weighed for: the words stay, the ground does not.
         evidence[a.id] = was && was.owner !== a.owner ? { ...e, ownerGround: 'unclear' } : e;
         if (e.at === undefined) unproven.push(a.id);
+        noteState(a.id, was);
         return { ...a, source_timecodes: e.at !== undefined ? [e.at] : [] };
     });
     const nextDecisions = json.decisions.map((d) => {
-        const was = before(settled.json.decisions, d);
+        const was = decisionBefore(d);
         const time = was ? settled.decisionTimes[was.id] : undefined;
         if (time !== undefined) decisionTimes[d.id] = time;
+        noteState(d.id, was);
         return { ...d, source_timecodes: time !== undefined ? [time] : [] };
     });
     return {
-        ...settled, json: { ...json, actions: nextActions, decisions: nextDecisions }, evidence, decisionTimes, unproven,
+        ...settled, json: { ...json, actions: nextActions, decisions: nextDecisions }, evidence, decisionTimes, unproven, unstated,
         counts: { ...settled.counts, main: nextActions.length, unproven: unproven.length },
     };
 }
