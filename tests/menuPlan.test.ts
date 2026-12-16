@@ -145,7 +145,7 @@ describe('order and limits', () => {
             expect(plan.groups.map((g) => g.id)).toEqual(order);
             for (const g of plan.groups) {
                 const listed = ids([...g.onItem, ...g.anywhere]);
-                expect(listed.length).toBeLessThanOrEqual(MENU_GROUP_MAX);
+                expect(listed.length).toBeLessThanOrEqual(MENU_GROUP_MAX[g.id]);
                 expect(new Set(listed).size).toBe(listed.length);
             }
             const shape = (x: MenuPlan) => [ids(x.top), x.groups.map((g) => [g.id, ids(g.onItem), ids(g.anywhere)])];

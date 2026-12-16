@@ -230,6 +230,10 @@ export function registerPlaudImportCommands(plugin: AIOrganiserPlugin): void {
             return true;
         },
     });
+    addMenuProvider(plugin, (target) => {
+        const meeting = recordedMeeting(plugin, target.kind === 'file' || target.kind === 'editor' ? target.file : null);
+        return meeting === null ? [] : [{ id: 'add-call-transcript', title: actionName(plugin.t, 'add-call-transcript'), icon: 'captions', priority: 'cursor' as const, run: () => openMeetingNames(plugin, meeting, true) }];
+    });
     plugin.addCommand({
         id: 'name-meeting-speakers',
         name: actionName(plugin.t, 'name-meeting-speakers'),

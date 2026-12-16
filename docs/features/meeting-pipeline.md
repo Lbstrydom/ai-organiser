@@ -167,7 +167,7 @@ Invariants:
   "no such note" and the import goes on.
 - **Off is byte-identical**: the parser's options, the port `sameCall` and the window's panel are all absent.
 
-Limits: the right-click menu has no item of its own (the meetings group is full); **Name meeting speakers** opens the same window. Text
+Limits: text
 copied from Teams has only what the page had loaded: the window says which part is missing. The comparison takes about 0.1 s for four
 hours and never holds the window longer than about 20 ms.
 

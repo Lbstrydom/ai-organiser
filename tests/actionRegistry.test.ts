@@ -182,7 +182,7 @@ describe('the right-click menu: every action says where it goes', () => {
         for (const { id } of MENU_GROUPS) {
             const names = inGroup(id).map((d) => actionName(en, d.id));
             expect(names.length, id).toBeGreaterThan(0);
-            expect(names.length, id).toBeLessThanOrEqual(MENU_GROUP_MAX);
+            expect(names.length, id).toBeLessThanOrEqual(MENU_GROUP_MAX[id]);
             expect(new Set(names).size, id).toBe(names.length);
         }
     });

@@ -5,6 +5,7 @@ import { EditorView } from '@codemirror/view';
 import { editorInfoField, editorLivePreviewField } from 'obsidian';
 import { registerPlaudImportCommands } from '../src/commands/plaudImportCommands';
 import { menuProviders } from '../src/ui/pluginMenu';
+import { DEFAULT_SETTINGS } from '../src/core/settings';
 import { en } from '../src/i18n/en';
 import { meetingActionsButtonExtension, meetingActionsButtonPostProcessor, reviewButtonLine, type ActionsButtonDeps } from '../src/ui/meetingActionsButton';
 
@@ -67,9 +68,9 @@ describe('the button in Live Preview', () => {
 });
 
 describe('the right-click items of a meeting note', () => {
-    const items = (fm: Record<string, unknown>, kind: 'file' | 'editor' = 'file', runtime: unknown = { names: { wanted: () => false } }): string[] => {
+    const items = (fm: Record<string, unknown>, kind: 'file' | 'editor' = 'file', runtime: unknown = { names: { wanted: () => false } }, settings: Record<string, unknown> = {}): string[] => {
         const file = { path: 'Inbox/M.md', extension: 'md' };
-        const plugin = { t: en, settings: {}, plaudImport: runtime, addCommand: () => {}, app: { metadataCache: { getFileCache: () => ({ frontmatter: fm }) } } };
+        const plugin = { t: en, settings, plaudImport: runtime, addCommand: () => {}, app: { metadataCache: { getFileCache: () => ({ frontmatter: fm }) } } };
         registerPlaudImportCommands(plugin as never);
         return menuProviders(plugin).flatMap((p) => p({ kind, file, editor: {}, selection: '' } as never)).map((c) => c.id);
     };
@@ -85,6 +86,17 @@ describe('the right-click items of a meeting note', () => {
         for (const kind of ['file', 'editor'] as const) expect(items(meeting, kind, { names })).toEqual(['review-meeting-actions', 'copy-meeting-actions', 'export-meeting-docx', 'regenerate-meeting-summary', 'name-meeting-speakers']);
         expect(items({ ...meeting, 'aio-note-type': 'voice' }, 'file', { names })).not.toContain('name-meeting-speakers');
         expect(items(meeting)).not.toContain('name-meeting-speakers');
+    });
+    it('a call transcript is offered for a recorded meeting, and only while its setting is on', () => {
+        const names = { wanted: () => false, meetingOf: () => id };
+        const meeting = { 'aio-meeting-id': id, 'aio-note-type': 'meeting', source: 'plaud' };
+        const on = { ...DEFAULT_SETTINGS, meetingAddTranscript: true, featureFlags: { ...DEFAULT_SETTINGS.featureFlags, 'plaud-import': true } };
+        for (const kind of ['file', 'editor'] as const) {
+            expect(items(meeting, kind, { names }, on)).toContain('add-call-transcript');
+            expect(items(meeting, kind, { names }, { ...on, meetingAddTranscript: false })).not.toContain('add-call-transcript');
+        }
+        expect(items({ ...meeting, 'aio-note-type': 'voice' }, 'file', { names }, on)).not.toContain('add-call-transcript');
+        expect(items({ ...meeting, source: 'teams' }, 'file', { names }, on)).not.toContain('add-call-transcript');
     });
     it('are absent without a valid meeting id, and the review is absent where it cannot run', () => {
         expect(items({ 'aio-note-type': 'meeting' })).not.toContain('review-meeting-actions');
