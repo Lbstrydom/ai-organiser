@@ -28,6 +28,17 @@ describe('a transcript copied from the Teams page', () => {
         // Speech that ends in a time stays speech.
         expect(read('Berg, Anna 0:03\nThe train leaves\nStockholm 10:30\nand then we eat.\n\nEk, Carl 0:09\nFine.')).toEqual([{ at: 3, speaker: 'Berg, Anna', text: 'The train leaves Stockholm 10:30 and then we eat.' }, { at: 9, speaker: 'Ek, Carl', text: 'Fine.' }]);
     });
+    it('keeps speech that ends in a time and stands alone as speech, when the time does not fit between the turns around it', () => {
+        const line = (who: string, at: string, says: string): string => `${who} ${at}\n${says}\n\n`;
+        const around = (middle: string): string => line('Berg, Anna', '0:03', 'We leave from') + middle + line('Ek, Carl', '0:09', 'Fine.') + line('Berg, Anna', '0:12', 'Good.') + line('Ek, Carl', '0:15', 'Yes.');
+        const speakers = (text: string): unknown => { const r = parseMeetingTranscript(text, 'text', PASTE); return r.ok ? r.value.lines.map((l) => l.speaker) : r.error; };
+        expect(speakers(around(line('Stockholm', '10:30', 'and then we eat.')))).toEqual(['Berg, Anna', 'Ek, Carl', 'Berg, Anna', 'Ek, Carl']);
+        // Someone who speaks once is still a speaker.
+        expect(speakers(around(line('Lind, Eva', '0:06', 'Me too.')))).toEqual(['Berg, Anna', 'Lind, Eva', 'Ek, Carl', 'Berg, Anna', 'Ek, Carl']);
+        // Nobody twice: in order it is read, out of order it is not guessed.
+        expect(speakers(line('Berg, Anna', '0:03', 'One.') + line('Ek, Carl', '0:09', 'Two.'))).toEqual(['Berg, Anna', 'Ek, Carl']);
+        expect(parseMeetingTranscript(line('Berg, Anna', '0:03', 'We leave from') + line('Stockholm', '10:30', 'then we eat.') + line('Ek, Carl', '0:09', 'Fine.'), 'text', PASTE).ok).toBe(false);
+    });
     it('keeps every cue of a file apart when asked to', () => {
         const vtt = 'WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n<v Anna Berg>One.</v>\n\n00:00:03.000 --> 00:00:04.000\n<v Anna Berg>Two.</v>\n';
         const r = parseMeetingTranscript(vtt, 'vtt', PASTE);

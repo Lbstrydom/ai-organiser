@@ -334,20 +334,32 @@ const ONE_SPACE_HEADER = /^(.{1,80}?) ((?:\d{1,2}:)?\d{1,2}:\d{2})$/;
 
 /**
  * Text saved from the Teams page: `Berg, Anna 0:03`, with one space, above the words. Speech can end in a time too (`Stockholm 10:30`),
- * so such a line starts a turn only under an empty line or with a name that has others, and has words under it. Null when it is not
- * this form.
+ * so such a line starts a turn only with words under it and a name that has others, or under an empty line with a time that fits
+ * between the turns around it. Null when it is not this form.
  */
 export function widenHeaders(text: string): string | null {
     const lines = normalise(text).split('\n').map((l) => l.trim());
     if (lines.some((l) => teamsHeader(l) !== null)) return null;
     const found = lines.flatMap((l, index) => {
         const m = ONE_SPACE_HEADER.exec(l);
-        return m && clockSeconds(m[2]) !== null && teamsName(m[1]) ? [{ index, name: m[1], clock: m[2] }] : [];
+        const at = m ? clockSeconds(m[2]) : null;
+        return m && at !== null && teamsName(m[1]) && (lines[index + 1] ?? '') !== '' ? [{ index, name: m[1], clock: m[2], at }] : [];
     });
     const counts = new Map<string, number>();
     for (const h of found) counts.set(h.name, (counts.get(h.name) ?? 0) + 1);
-    const starts = found.filter((h) => (lines[h.index + 1] ?? '') !== '' && ((lines[h.index - 1] ?? '') === '' || counts.get(h.name)! > 1));
-    if (starts.length < 2) return null;
+    const again = (h: { name: string }): boolean => counts.get(h.name)! > 1;
+    const turns = found.filter((h) => again(h) || (lines[h.index - 1] ?? '') === '');
+    // The time of the next turn whose name has others, for each candidate
+    const next: number[] = [];
+    for (let i = turns.length - 1, at = Infinity; i >= 0; i--) { next[i] = at; if (again(turns[i])) at = turns[i].at; }
+    let before = 0;
+    const starts = turns.filter((h, i) => {
+        const fits = again(h) || (h.at >= before && h.at <= next[i]);
+        if (fits) before = h.at;
+        return fits;
+    });
+    // With no name twice there is nothing to check a time against: one out of order leaves the form unclear.
+    if (starts.length < 2 || (starts.length < turns.length && !turns.some(again))) return null;
     for (const h of starts) lines[h.index] = `${h.name}\t${h.clock}`;
     return lines.join('\n');
 }

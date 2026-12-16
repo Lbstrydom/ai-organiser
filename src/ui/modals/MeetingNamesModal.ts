@@ -674,14 +674,17 @@ export class MeetingNamesModal extends Modal {
         const lines = v.actions && 'parsed' in v.actions ? v.actions.parsed.lines : [];
         const moves = this.names.planActions(v, this.chosenNames(), this.choices())?.moves ?? [];
         const lineOf = new Map(lines.map((l) => [l.blockId, l]));
+        const moving = new Set(moves.map((m) => lineOf.get(m.id)?.line));
+        const under = new Map<number, string[]>();
+        for (const m of moves) { const u = lineOf.get(m.id)?.under; if (u !== undefined) under.set(u, [...(under.get(u) ?? []), m.id]); }
         for (const m of moves) {
             const line = lineOf.get(m.id);
-            if (!line || (line.under !== undefined && moves.some((o) => lineOf.get(o.id)?.line === line.under))) continue;
+            if (!line || (line.under !== undefined && moving.has(line.under))) continue;
             const label = el.createDiv().createEl('label', { cls: 'ai-organiser-names-slot is-long' });
             const box = label.createEl('input', { type: 'checkbox', attr: { 'data-control': `move-${m.id}` } });
             box.checked = !this.staying.has(m.id);
             box.disabled = v.readOnly;
-            const together = [m.id, ...moves.filter((o) => lineOf.get(o.id)?.under === line.line).map((o) => o.id)];
+            const together = [m.id, ...(under.get(line.line) ?? [])];
             this.parts.push(listen(box, 'change', () => { for (const id of together) if (box.checked) this.staying.delete(id); else this.staying.add(id); this.render(); }));
             label.createSpan({ text: this.plugin.t.callTranscript.move.replace(/\{(\w+)\}/g, (all, k: string) => ({ to: m.to, from: m.from, action: line.text })[k] ?? all) });
         }
