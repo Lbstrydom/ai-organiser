@@ -36,6 +36,7 @@ const ALMOST_A_MINUTE = 45;
 
 export class AddedTranscriptPanel {
     private readonly shown = new Set<string>();
+    private readonly touched = new WeakSet<FixChoice>();
 
     constructor(private readonly t: Translations['callTranscript'], private readonly act: PanelActions) {}
 
@@ -143,7 +144,7 @@ export class AddedTranscriptPanel {
         if (e.fixes.length > 0) {
             el.createEl('h4', { text: this.say(t.fixes, { platform }) });
             el.createEl('p', { cls: 'setting-item-description', text: this.say(t.fixesSay, { platform }) });
-            e.fixes.forEach((f, i) => this.drawFix(el, parts, e.fixes, f, i));
+            this.drawFixes(el, parts, e.fixes);
             if (s.remember) this.drawRemember(el, parts, s.remember);
         }
         if (e.missing.length > 0) {
@@ -169,11 +170,25 @@ export class AddedTranscriptPanel {
             if (x.state === 'other') box.createEl('p', { cls: 'setting-item-description', text: this.say(t.alwaysOther, { from: x.from, also: x.also ?? '' }) });
         }
     }
+    /** Likely ones and what is ticked; the rest behind a button. Nothing is left out. */
+    private drawFixes(el: HTMLElement, parts: Array<() => void>, all: FixChoice[]): void {
+        const open = this.shown.has('fixes');
+        const rows = all.map((f, i) => ({ f, i })).sort((a, b) => Number(b.f.likely) - Number(a.f.likely) || a.i - b.i);
+        // Unticked again, it stays where the person sees it.
+        const always = (f: FixChoice): boolean => f.likely || f.on || this.touched.has(f);
+        const list = el.createDiv();
+        for (const { f, i } of rows) if (always(f)) this.drawFix(list, parts, all, f, i);
+        const less = rows.filter(({ f }) => !always(f));
+        if (less.length === 0) return;
+        this.button(el, parts, open ? this.t.hideLess : this.t.lessCertain.replace('{count}', String(less.length)), 'call-less-certain', () => { if (open) this.shown.delete('fixes'); else this.shown.add('fixes'); this.act.redraw(); }).setAttribute('aria-expanded', String(open));
+        if (open) for (const { f, i } of less) this.drawFix(el, parts, all, f, i);
+    }
     private drawFix(el: HTMLElement, parts: Array<() => void>, all: FixChoice[], f: FixChoice, i: number): void {
         const row = this.tick(el.createDiv(), parts, `call-fix-${i}`, f.on, `${f.fix.from} → ${f.fix.to}`, (on) => {
             // Two spellings for the same words: the last one ticked is meant.
             if (on) for (const o of all) if (o !== f && sameWords(o.fix, f.fix)) o.on = false;
             f.on = on;
+            this.touched.add(f);
         });
         const where = [...(f.places > 1 ? [plural(this.t.places, f.places)] : []), ...(f.quote !== '' ? [`${formatClock(f.at)} “${f.quote}”`] : [])].join(', ');
         if (where !== '') row.createSpan({ cls: 'ai-organiser-text-muted', text: where });

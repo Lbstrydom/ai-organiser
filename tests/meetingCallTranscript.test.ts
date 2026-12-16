@@ -20,7 +20,7 @@ vi.mock('../src/services/meetingPipeline/meetingEgress', async (orig) => {
 import { en } from '../src/i18n/en';
 import { installObsidianDomShims } from './helpers/obsidianDom';
 import { addedFile, all, closeAll, confirm, entry, importer, meetings, note, paste, press, run, settle, start, text, tick, ticks, top, vtt, windows } from './helpers/callWindow';
-import { PEOPLE, call, hear, named, ours, random } from './helpers/inventedCalls';
+import { PEOPLE, call, hear, named, ours, random, spelled, withTerms, type Term } from './helpers/inventedCalls';
 import { computer, copy, model, resetModel, rest, seedMeeting } from './helpers/meetingNamesWorld';
 
 installObsidianDomShims();
@@ -298,5 +298,54 @@ describe('no second note by accident', () => {
             expect(made.ok).toBe(true);
             expect(meetings(w)).toHaveLength(2);
         }
+    });
+});
+
+describe('what is written differently', () => {
+    const TERMS: Term[] = [
+        { right: 'Orinko', wrong: ['Orenko', 'Orinca'], times: 12 }, // misheard in two ways
+        { right: 'Marieke', wrong: ['Marika'], times: 5 }, // kept
+        { right: 'Velden', wrong: ['Felden'], times: 5 }, // a term of the glossary
+        { right: 'Hoppela', wrong: ['Hopeler'], times: 5 }, // in the corrections list
+        { right: 'Anna', wrong: ['Enna'], times: 5 }, // speaks in the call
+        { right: 'Tomsk', wrong: ['Tomsky'], times: 5 }, // nothing says so
+        { right: 'Grafton', wrong: ['Grifton'], times: 5 },
+    ];
+    const said = withTerms(call(random(31), 20, 4), TERMS);
+    const mine = spelled(hear(random(32), said, { wrong: 0.04, name: ours }), TERMS, 'wrong');
+    const theirs = vtt(spelled(hear(random(33), said, { wrong: 0.03, name: named }), TERMS, 'right'));
+    const rows = (): string[] => Array.from(top().querySelectorAll('label')).filter((l) => l.querySelector('[data-control^="call-fix-"]')).map((l) => l.querySelector('span')!.textContent ?? '');
+    const LIKELY = ['Enna → Anna', 'Felden → Velden', 'Hopeler → Hoppela', 'Marika → Marieke', 'Orenko → Orinko', 'Orinca → Orinko'];
+
+    it('shows first what is known or was misheard in two ways; the rest is one click away; nothing is ticked', async () => {
+        const c = importer({ azureSpeechGlossary: ['Velden terminal'], meetingTranscriptCorrections: ['Hoppela'] });
+        await seedMeeting(c, 1, mine);
+        const w = await start(c);
+        await w.r.names.start();
+        await w.r.names.store.update((x) => ({ people: { 'aaaaaaaa-1111-4111-8111-111111111111': { name: 'Marieke Vos', aliases: [], n: x.maxN + 1 } } }));
+        await run(w, 'add-call-transcript', entry(w).notePath);
+        await paste(w, theirs);
+        expect(rows().sort()).toEqual(LIKELY);
+        expect(ticks().filter((b) => b.checked)).toEqual([]);
+        const more = top().querySelector<HTMLButtonElement>('[data-control="call-less-certain"]')!;
+        expect(more.textContent).toMatch(/^Show \d+ less certain$/);
+        await press(w, 'call-less-certain');
+        expect(rows().slice(0, 6).sort()).toEqual(LIKELY);
+        expect(rows()).toContain('Tomsky → Tomsk');
+        // A ticked one stays in sight when the rest is folded again, also when it is unticked.
+        const odd = Array.from(top().querySelectorAll('label')).find((l) => l.textContent?.startsWith('Tomsky'))!.querySelector('input')!.dataset.control!;
+        await tick(w, odd);
+        await press(w, 'call-less-certain');
+        expect(rows()).toContain('Tomsky → Tomsk');
+        await tick(w, odd);
+        expect(rows()).toContain('Tomsky → Tomsk');
+    });
+    it('knows less without the people, the glossary and the list', async () => {
+        const c = importer();
+        await seedMeeting(c, 1, mine);
+        const w = await start(c);
+        await run(w, 'add-call-transcript', entry(w).notePath);
+        await paste(w, theirs);
+        expect(rows().sort()).toEqual(['Enna → Anna', 'Orenko → Orinko', 'Orinca → Orinko']);
     });
 });

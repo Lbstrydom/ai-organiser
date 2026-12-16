@@ -64,7 +64,7 @@ const SAID = withTerms(call(random(21), 20, 3), TERMS);
 const OURS = spelled(hear(random(22), SAID, { wrong: 0.06, name: ours }), TERMS, 'wrong');
 const TEAMS = vtt(spelled(hear(random(23), SAID, { wrong: 0.04, name: named }), TERMS, 'right'));
 /** The check box of a spelling, by its words */
-const box = (from: string): string => { const l = Array.from(top().querySelectorAll('label')).find((x) => x.textContent?.startsWith(`${from} →`)); return l!.querySelector('input')!.dataset.control!; };
+const box = (from: string): string => { const less = top().querySelector<HTMLButtonElement>('[data-control="call-less-certain"][aria-expanded="false"]'); less?.click(); const l = Array.from(top().querySelectorAll('label')).find((x) => x.textContent?.startsWith(`${from} →`)); return l!.querySelector('input')!.dataset.control!; };
 async function opened(over: object = {}): Promise<World> {
     const c = importer(over);
     await seedMeeting(c, 1, OURS);

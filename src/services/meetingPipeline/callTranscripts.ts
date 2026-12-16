@@ -31,6 +31,8 @@ export interface CallPorts extends SourcePorts {
     transcriptOf(meetingId: string): Promise<Result<{ notePath: string; transcriptPath: string; lines: TranscriptLine[] }>>;
     readAdded(m: { meetingId: string; transcriptPath: string }): Promise<Result<AddedFile | null>>;
     corrections(): CorrectionRule[];
+    /** Names of kept people, and terms the person listed */
+    knownTerms(): string[];
     /** The keep-out rules for the note with this text in it */
     textAllowed(notePath: string, text: string): boolean;
     sha(text: string): Promise<string>;
@@ -141,7 +143,7 @@ export class CallTranscripts {
         const { notePath, lines } = ours.value;
         for (const s of sources) if (!this.p.textAllowed(notePath, `${s.label}\n${renderLines(s.lines).join('\n')}`)) return err('plaud-process-kept-out');
         const side = { transcriptSha256: await this.p.sha(transcriptText(lines)), lines: correctLines(lines, this.p.corrections()) };
-        const done = await workOut(side, sources, ticks, pacer(signal));
+        const done = await workOut(side, sources, ticks, pacer(signal), this.p.knownTerms());
         if (!done.ok) return err(done.error);
         if (onlyFound) {
             done.value.fixes = done.value.fixes.filter((f) => f.places > 0);

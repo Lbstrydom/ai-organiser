@@ -5354,6 +5354,8 @@ export const en: Translations = {
         samePersonSays: "{from} is in your people, but was not at this meeting. As one person, the name is {into}.",
         onePerson: "Yes, one person",
         twoPeople: "No, two people",
+        lessCertain: "Show {count} less certain",
+        hideLess: "Hide the less certain ones",
         places: "{count} place[s]",
         missing: "Not in your recording",
         lines: "{count} line[s]",

@@ -647,10 +647,12 @@ export class MeetingNamesService {
         return [...c.people.values()].filter((p) => !there.has(p.id)).flatMap((from) => { const into = was.find((p) => nearlySame(from.name, p.name)); return into ? [{ from, into }] : []; }).slice(0, MAX_DOUBLES);
     }
 
+    keptNames(): string[] { return [...this.store.get().people.values()].map((p) => p.name); }
+
     /** What the spellings ticked for one meeting can add to the corrections list. `there`: names of who was at it. */
     rememberable(fixes: readonly SpellingFix[], always: ReadonlySet<string>, there: readonly string[]): ReturnType<typeof rememberedLines> {
         const { meetingMyNames, meetingTranscriptCorrections } = this.plugin.settings;
-        return rememberedLines(fixes, always, [...there, ...meetingMyNames, ...[...this.store.get().people.values()].map((p) => p.name)], meetingTranscriptCorrections ?? []);
+        return rememberedLines(fixes, always, [...there, ...meetingMyNames, ...this.keptNames()], meetingTranscriptCorrections ?? []);
     }
     /** Keep them for the next meetings. The list in the settings is the only place that says what is remembered. */
     async remember(fixes: readonly SpellingFix[], always: ReadonlySet<string>, there: readonly string[]): Promise<Result<void>> {

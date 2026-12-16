@@ -4831,6 +4831,8 @@ export interface Translations {
         alsoSpoke: string;
         fixes: string;
         fixesSay: string;
+        lessCertain: string;
+        hideLess: string;
         remember: string;
         rememberSays: string;
         wordsNotSent: string;
