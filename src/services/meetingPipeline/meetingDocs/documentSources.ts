@@ -138,7 +138,8 @@ export interface SourceFile {
 }
 
 export class DocumentSources {
-    private hung = 0;
+    /** Disk reads started and not yet ended, a cancelled one that hangs included. */
+    private reading = 0;
 
     constructor(private readonly vault: VaultPort, private readonly disk: () => DiskPort | null, private readonly policy: () => SweepPolicy) {}
 
@@ -173,8 +174,10 @@ export class DocumentSources {
         if (!disk) return err('meeting-docs-unreadable');
         const name = path.split(/[\\/]/).pop() ?? path;
         if (POINTER_EXTENSIONS.includes(extensionOf(name))) return err('meeting-docs-pointer-file');
-        if (this.hung >= MAX_HUNG_READS) return err('meeting-docs-unreadable');
-        const work = this.readOutside(disk, path, name, signal);
+        if (this.reading >= MAX_HUNG_READS) return err('meeting-docs-unreadable');
+        this.reading++;
+        // A read that hangs in the system cannot be stopped, so its place is given back only when it really ends.
+        const work = this.readOutside(disk, path, name, signal).finally(() => { this.reading--; });
         let stopped: (() => void) | undefined;
         const aborted = new Promise<null>((resolve) => {
             const listener = (): void => resolve(null);
@@ -183,11 +186,8 @@ export class DocumentSources {
         });
         const got = await Promise.race([work, aborted]);
         stopped?.();
-        if (got !== null) return got;
-        // A read that hangs in the system cannot be stopped: it is left behind, counted until it ends, and its result ignored.
-        this.hung++;
-        void work.finally(() => { this.hung--; });
-        return err('meeting-docs-cancelled');
+        // A cancelled read is left behind and its result ignored.
+        return got ?? err('meeting-docs-cancelled');
     }
 
     private async readOutside(disk: DiskPort, path: string, name: string, signal: AbortSignal): Promise<Result<SourceFile>> {
