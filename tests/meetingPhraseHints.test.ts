@@ -89,6 +89,10 @@ describe('what is sent', () => {
         expect(buildStandardPhrases(long)).toEqual({ phrases: long, left: 0 });
         expect(buildStandardPhrases([...long, 'q'])).toEqual({ phrases: long, left: 1 });
     });
+    it('a name that comes again later keeps its first place', () => {
+        const many = ['Alice', ...Array.from({ length: 500 }, (_, i) => `T${i}`), 'ALICE'];
+        expect(buildStandardPhrases(many)).toEqual({ phrases: many.slice(0, 500), left: 1 });
+    });
     it('cleans, and keeps the first of a repeat', () => {
         expect(buildStandardPhrases(['  Anna‑Lena (Berg)  ', "O'Neil", '***', '', 'orinko', 'Orinko', 'Zoë', 7 as never]).phrases).toEqual(['Anna Lena Berg', "O'Neil", 'orinko', 'Zoë']);
         expect(resolveSpeechModelRequest({ ...ON, azureSpeechModel: 'default', azureSpeechGlossary: ['y'.repeat(61)] })).toEqual({ phrases: ['Louis'], left: 1 });

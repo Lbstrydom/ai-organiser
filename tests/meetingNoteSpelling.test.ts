@@ -118,6 +118,8 @@ describe('the words of a note', () => {
     it('leaves other words exactly as they are, also with letters written in two signs', () => {
         const two = 'Rene\u0301 and Zoe\u0308';
         expect(inMinutes(`${two} met Orenko, ${two}`, RULES)).toBe(`${two} met Orinko, ${two}`);
+        const han = '\u1100\u1161\u11a8 \uac00\u11a8';
+        expect(inMinutes(`${han} Orenko ${han}`, RULES)).toBe(`${han} Orinko ${han}`);
         expect(inMinutes(`${two} left`, [{ from: 'Ren\u00e9', to: 'Renate' }])).toBe('Renate and Zoe\u0308 left');
     });
     it('finds the open actions that still have a spelling', () => {

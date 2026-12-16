@@ -5000,6 +5000,8 @@ export interface Translations {
         /** {action} */
         whoseAction: string;
         actionsMove: string;
+        actionsDoubt: string;
+        actionsStayed: string;
         actionsKept: string;
         whoWasThereSays: string;
         presentUnused: string;

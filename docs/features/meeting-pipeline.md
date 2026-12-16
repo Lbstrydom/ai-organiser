@@ -199,6 +199,14 @@ it finishes without a list), and `split.hintsRefused` keeps a refusal, saved bef
 `aio-transcript-hints` and, when they apply, `-hints-parts` (`3/5`) and `-hints-left`; the names window shows it in one line. Other
 providers than Azure Speech say nothing. With both off the file is byte-identical.
 
+## Whose action it is when a speaker gets another name
+
+`planActions` moves an open action with the speaker label its owner came from. The owner may also come from what was said, so a move is
+in doubt (`ActionMove.doubt`) when somebody else says the owner's name in the meeting (`said`; a name of five letters or more may be
+spelled a little differently), or when the heading is an earlier name of that speaker and not the last one (`back`: put back by the
+person, or left there). A move in doubt is never made by itself: Regenerate leaves the action and says how many stayed, the names
+window lists it unticked. A heading or speaker the person chooses there is never in doubt.
+
 ## Known limits (recorded debt)
 
 - The decisions log is a single device-scoped file replayed over the stored ledger; **segment rotation, verified checkpoints and compaction** from the design are not built yet, nor is cross-device `meeting-actions-ledger-conflict` detection beyond the data-key basis check.

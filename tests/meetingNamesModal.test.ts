@@ -604,6 +604,31 @@ describe('a finished note', () => {
         expect(note(c, 1)).not.toContain('### Anna Berg');
     });
 
+    it('an action whose owner may be right stays until it is ticked', async () => {
+        const { c, r } = await finish();
+        const v = await r.names.open(idOf(1));
+        if (!v.ok) throw new Error(v.error);
+        await r.names.answer(idOf(1), 'named', { present: [], labels: [{ label: 'Speaker 1', person: { name: 'Bo Lund' } }, { label: 'Speaker 2', person: { name: 'Anna Berg' } }] }, v.value.basis);
+        await rest(r);
+        const w = await show(c, r, idOf(1));
+        speaker(w, 'Speaker 2');
+        type(w, 'Carl Holm');
+        key(filter(w), 'Enter');
+        const box = (): HTMLInputElement => w.contentEl.querySelector<HTMLInputElement>('[data-control^="move-"]')!;
+        expect(text(w)).toContain(en.meetingNames.actionsDoubt);
+        expect(text(w)).toContain('To Carl Holm, from Anna Berg: Send the figures');
+        expect(box().checked).toBe(false);
+        expect(text(w)).not.toContain('to the right person.');
+        box().checked = true;
+        box().dispatchEvent(new Event('change'));
+        expect(box().checked).toBe(true);
+        expect(text(w)).toContain('1 action moves to the right person.');
+        button(w, 'Confirm').click();
+        await settle(r);
+        await settle(r);
+        expect(heading(note(c, 1), 'Carl Holm')).toContain('Send the figures');
+    });
+
     it('with call transcripts on, names each action that moves, and leaves one where it is when told', async () => {
         const { c, r } = await finish({ meetingAddTranscript: true });
         const v = await r.names.open(idOf(1));

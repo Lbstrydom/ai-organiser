@@ -64,7 +64,9 @@ export const PHRASE_RULES = 1;
 /** The first ones stay: letters, digits, spaces, hyphens and apostrophes only, no repeats, whole phrases. `left`: those that did not fit. Pure. */
 export function buildStandardPhrases(terms: readonly string[]): { phrases: string[]; left: number } {
     const clean = terms.map((t) => (typeof t === 'string' ? t.normalize('NFC').replace(/[^\p{L}\p{M}\p{N}'’ -]+/gu, ' ').replace(/ +/g, ' ').trim() : '')).filter((t) => /[\p{L}\p{N}]/u.test(t));
-    const all = [...new Map(clean.map((t) => [t.toLowerCase(), t] as const).reverse()).values()].reverse();
+    const seen = new Map<string, string>();
+    for (const t of clean) if (!seen.has(t.toLowerCase())) seen.set(t.toLowerCase(), t);
+    const all = [...seen.values()];
     const phrases: string[] = [];
     let chars = 0;
     for (const t of all) {

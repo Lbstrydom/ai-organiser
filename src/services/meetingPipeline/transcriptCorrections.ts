@@ -153,7 +153,7 @@ function places(text: string): (i: number) => number {
     if (nfc === text) return (i) => i;
     const map: number[] = [];
     let from = 0;
-    for (const m of text.matchAll(/[^\p{M}]\p{M}*|\p{M}+/gu)) { for (let k = m[0].normalize('NFC').length; k > 0; k--) map.push(m.index); from = m.index + m[0].length; }
+    for (const m of text.matchAll(/(?:[\u1100-\u115F]|[\uAC00-\uD7A3])[\u1160-\u11FF]+\p{M}*|[^\p{M}]\p{M}*|\p{M}+/gu)) { for (let k = m[0].normalize('NFC').length; k > 0; k--) map.push(m.index); from = m.index + m[0].length; }
     map.push(from);
     return (i) => map[Math.min(i, map.length - 1)];
 }

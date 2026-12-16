@@ -80,7 +80,7 @@ export async function regenerateMeetingSummary(plugin: AIOrganiserPlugin, clicke
         if (meeting !== null) openMeetingNames(plugin, meeting);
         return;
     }
-    new Notice(plural(plugin.t.meetingPipeline.regenerateDone, res.value.newActions), 8000);
+    new Notice([plural(plugin.t.meetingPipeline.regenerateDone, res.value.newActions), ...(res.value.stayed ? [plural(plugin.t.meetingNames.actionsStayed, res.value.stayed)] : [])].join(' '), 8000);
 }
 
 /** Copy the active meeting note's actions, grouped by person, as rich text plus plain text. Reads the editor (unsaved edits included); writes nothing. */

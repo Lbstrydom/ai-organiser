@@ -30,7 +30,7 @@ import {
     answerPatch, answerState, keptPerson, matchSuggestion, meaning, mergePatch, missingAnswers, nameNow, orderPeople, presentNow, removePatch, renamePatch, sameNameKey,
     type CombinedPeople, type PeoplePatch, type Person,
 } from './meetingPeople';
-import { fileUnder, planActions, type ActionChoices, type ActionPlan, type FiledNames, type KnownActions, type RelabelRequest, type SpeakerNames } from './relabelActions';
+import { fileUnder, planActions, saidIn, type ActionChoices, type ActionPlan, type FiledNames, type KnownActions, type RelabelRequest, type SpeakerNames } from './relabelActions';
 import { createMeetingPeopleStore, watchPeopleFiles, type MeetingPeopleStore, type PeopleHealth } from './meetingPeopleStore';
 import { applyAnswer, labelsWith, needsNames, pickQuotes, speakersKey, speakersOfActions, speakersToName, type AppliedNames, type NamedLines, type Quote } from './namesForMeeting';
 import { LIMITS, type Answer, type AnswerKind, type AnswerLabel, type MeetingId, type OpenWaiting, type PersonId, type PersonRecord, type WaitingRecord } from './peopleFile';
@@ -120,7 +120,8 @@ export interface NamesDeps {
 /** `decidedLeft`: actions that were decided on and keep a wrong word. `left`: why every action stays as it is. */
 export interface Corrected { words: number; decidedLeft: number; left?: string }
 /** `left`: why no action moved */
-export interface Rewritten { newActions: number; left?: string }
+/** `stayed`: actions that were not moved because whoever has them may be right */
+export interface Rewritten { newActions: number; left?: string; stayed?: number }
 
 interface Receipt { v: 1; meetingId: MeetingId; writeId: string; answers: string[]; actionIds: string[]; speakersOf: Record<string, string[]>; filed?: FiledNames }
 interface NoteInfo { path: string; folder: string; title: string; recorded: string; finished: boolean }
@@ -403,9 +404,9 @@ export class MeetingNamesService {
     }
 
     /** What is known about whose action is whose in a finished note. */
-    knownActions(meetingId: MeetingId): { speakersOf: Record<string, string[]>; filed: FiledNames } {
+    knownActions(meetingId: MeetingId, lines: readonly TranscriptLine[] = []): { speakersOf: Record<string, string[]>; filed: FiledNames; said: NonNullable<KnownActions['said']> } {
         const w = this.store.get().written.get(meetingId);
-        return { speakersOf: w?.speakersOf ?? {}, filed: w?.filed ?? [] };
+        return { speakersOf: w?.speakersOf ?? {}, filed: w?.filed ?? [], said: saidIn(lines) };
     }
 
     /** Before only the actions move: whose they are, and the names they are filed under from now on. True whether or not the note changes. */
@@ -737,7 +738,7 @@ export class MeetingNamesService {
         const generic = speakersToName(lines);
         const source = await this.d.readText(transcriptPath);
         const finished = note?.finished === true || entry?.stage === 'written';
-        const actions = finished && entry && text.ok && text.value !== null ? await this.actionsOf(meetingId, text.value) : null;
+        const actions = finished && entry && text.ok && text.value !== null ? await this.actionsOf(meetingId, text.value, lines) : null;
         return ok({
             meetingId, transcriptPath, speakers: generic.map((label) => this.speakerView(c, label, lines, isOpen(w) && w.speakersSha256 === speakersSha256 ? w : null)),
             title: note?.title ?? path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/i, ''),
@@ -756,11 +757,11 @@ export class MeetingNamesService {
         });
     }
 
-    private async actionsOf(meetingId: MeetingId, text: string): Promise<NamesView['actions']> {
+    private async actionsOf(meetingId: MeetingId, text: string, lines: readonly TranscriptLine[]): Promise<NamesView['actions']> {
         const parsed = parseMeetingActions(text, this.plugin.settings.meetingMyNames, false);
         if (parsed.lines.length === 0) return null;
         const decided = await this.d.decided(meetingId);
-        return decided.ok ? { parsed, known: this.knownActions(meetingId), decided: decided.value } : { left: decided.error };
+        return decided.ok ? { parsed, known: this.knownActions(meetingId, lines), decided: decided.value } : { left: decided.error };
     }
 
     /** At most this many folders are shown at once. */

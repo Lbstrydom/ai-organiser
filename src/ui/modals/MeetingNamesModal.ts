@@ -8,7 +8,7 @@ import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { logger } from '../../utils/logger';
 import { plural } from '../../utils/plural';
 import { MeetingNamesService, type AnswerValue, type AnswerView, type Corrected, type NamesRow, type NamesView, type NextStep } from '../../services/meetingPipeline/people/meetingNamesService';
-import type { ActionPlan, RelabelRequest, SpeakerNames } from '../../services/meetingPipeline/people/relabelActions';
+import type { ActionMove, ActionPlan, RelabelRequest, SpeakerNames } from '../../services/meetingPipeline/people/relabelActions';
 import { ACTIONS_CHANGED } from '../../services/meetingPipeline/meetingActionsService';
 import { sameNameKey } from '../../services/meetingPipeline/people/meetingPeople';
 import type { MeetingId } from '../../services/meetingPipeline/people/peopleFile';
@@ -59,6 +59,8 @@ export class MeetingNamesModal extends Modal {
     private actionOf = new Map<string, string>();
     /** Actions the person leaves with who has them now */
     private staying = new Set<string>();
+    /** Actions the person gives to the new person although whoever has them now may be right */
+    private taken = new Set<string>();
 
     /** What the transcript of the call itself says, and what was ticked of it */
     private added: AddedState | null = null;
@@ -314,6 +316,7 @@ export class MeetingNamesModal extends Modal {
         this.headings = new Map();
         this.actionOf = new Map();
         this.staying = new Set();
+        this.taken = new Set();
         this.remember = false;
         this.always = new Set();
         this.people.clearFilter();
@@ -459,9 +462,9 @@ export class MeetingNamesModal extends Modal {
     /** What moves, without what the person left where it is. An action under another one goes where that one goes. */
     private planned(v: NamesView, names: SpeakerNames, choices: ReturnType<MeetingNamesModal['choices']>): ActionPlan | null {
         const plan = this.names.planActions(v, names, choices);
-        if (!plan || this.staying.size === 0) return plan;
-        return { ...plan, moves: plan.moves.filter((m) => !this.staying.has(m.id)) };
+        return plan && { ...plan, moves: plan.moves.filter((m) => this.goes(m)) };
     }
+    private goes(m: ActionMove): boolean { return m.doubt ? this.taken.has(m.id) : !this.staying.has(m.id); }
     private choices(): { headings: Map<string, string>; actions: Map<string, string> } { return { headings: this.headings, actions: this.actionOf }; }
 
     /** The summary of a finished note made again in the background, with the actions that were shown as moving. */
@@ -759,7 +762,8 @@ export class MeetingNamesModal extends Modal {
         if (!v.actions) return;
         if ('left' in v.actions) { el.createEl('p', { cls: 'setting-item-description', text: `${t.actionsLeft} ${this.say(v.actions.left)}` }); return; }
         const plan = this.planned(v, this.chosenNames(), this.choices());
-        if (!plan || plan.moves.length + this.staying.size + plan.kept + plan.headings.length + plan.unclear.length === 0) return;
+        const open = (this.names.planActions(v, this.chosenNames(), this.choices())?.moves ?? []).filter((m) => m.doubt || this.canAdd());
+        if (!plan || plan.moves.length + open.length + plan.kept + plan.headings.length + plan.unclear.length === 0) return;
         el.createEl('h4', { text: this.plugin.t.meetingPipeline.wordActions });
         const name = (label: string): string => { const c = this.slots.get(label); return c ? `${label}: ${c.name}` : label; };
         const ask = (text: string, control: string, labels: string[], now: string, set: (label: string) => void): void => {
@@ -775,14 +779,14 @@ export class MeetingNamesModal extends Modal {
         plan.headings.forEach((h, i) => ask(plural(t.belongsTo, h.count).replace('{name}', () => h.heading), `heading-${i}`, v.speakers.map((s) => s.label), h.label, (l) => { this.headings.set(sameNameKey(h.heading), l); }));
         plan.unclear.forEach((a) => ask(t.whoseAction.replace('{action}', () => a.text), `action-${a.id}`, a.labels, a.label, (l) => { this.actionOf.set(a.id, l); }));
         if (plan.moves.length > 0) el.createEl('p', { cls: 'setting-item-description', text: plural(t.actionsMove, plan.moves.length) });
-        if (this.canAdd()) this.drawMoves(el, v);
+        if (open.some((m) => m.doubt)) el.createEl('p', { cls: 'setting-item-description', text: t.actionsDoubt });
+        if (open.length > 0) this.drawMoves(el, v, open);
         if (plan.kept > 0) el.createEl('p', { cls: 'setting-item-description', text: plural(t.actionsKept, plan.kept) });
     }
 
     /** Each action that changes hands, so one that was the named person's own can stay with them */
-    private drawMoves(el: HTMLElement, v: NamesView): void {
+    private drawMoves(el: HTMLElement, v: NamesView, moves: readonly ActionMove[]): void {
         const lines = v.actions && 'parsed' in v.actions ? v.actions.parsed.lines : [];
-        const moves = this.names.planActions(v, this.chosenNames(), this.choices())?.moves ?? [];
         const lineOf = new Map(lines.map((l) => [l.blockId, l]));
         const moving = new Set(moves.map((m) => lineOf.get(m.id)?.line));
         const under = new Map<number, string[]>();
@@ -792,10 +796,10 @@ export class MeetingNamesModal extends Modal {
             if (!line || (line.under !== undefined && moving.has(line.under))) continue;
             const label = el.createDiv().createEl('label', { cls: 'ai-organiser-names-slot is-long' });
             const box = label.createEl('input', { type: 'checkbox', attr: { 'data-control': `move-${m.id}` } });
-            box.checked = !this.staying.has(m.id);
+            box.checked = this.goes(m);
             box.disabled = v.readOnly;
             const together = [m.id, ...(under.get(line.line) ?? [])];
-            this.parts.push(listen(box, 'change', () => { for (const id of together) if (box.checked) this.staying.delete(id); else this.staying.add(id); this.render(); }));
+            this.parts.push(listen(box, 'change', () => { for (const id of together) { if (box.checked) { this.taken.add(id); this.staying.delete(id); } else { this.taken.delete(id); this.staying.add(id); } } this.render(); }));
             label.createSpan({ text: this.plugin.t.callTranscript.move.replace(/\{(\w+)\}/g, (all, k: string) => ({ to: m.to, from: m.from, action: line.text })[k] ?? all) });
         }
     }

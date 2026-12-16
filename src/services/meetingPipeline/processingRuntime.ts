@@ -642,7 +642,7 @@ export class ProcessingRuntime {
         const existing = new Set(text.value.split(/\r?\n/).filter((l) => /^\s*- \[[ xX]\]/.test(l)).map((l) => normText(l.replace(/^\s*- \[[ xX]\]\s*/, '').replace(/\s*\[(?:due|at):: [^\]]*\]/g, '').replace(/\s*\^aio-\w+\s*$/, ''))));
         const newActions = made.value.actions.filter((a) => !existing.has(normText(a.text))).length;
         if (names && answer) {
-            const done = await this.regenerateNamed(names, answer, entry.meetingId, { notePath, baseline: text.value, writeId: opts.writeId, rendered, newActions, request, addedCounts, fixes: added && added.sha256 === used ? wholeFixes(added.value) : [] });
+            const done = await this.regenerateNamed(names, answer, entry.meetingId, { notePath, baseline: text.value, writeId: opts.writeId, rendered, newActions, heard: parsed.lines, request, addedCounts, fixes: added && added.sha256 === used ? wholeFixes(added.value) : [] });
             if (done.ok && used !== undefined) await this.noteMade(entry, used, answer);
             this.unwritten = !done.ok && done.error === ACTIONS_CHANGED && sameText !== null ? { key: sameText, content: made.value, until: Date.now() + UNWRITTEN_MS } : null;
             return done;
@@ -756,7 +756,7 @@ export class ProcessingRuntime {
 
     /** The note change of a Regenerate made with the person's answer: only while that answer counts, and noted once it has landed. */
     private async regenerateNamed(
-        names: MeetingNamesService, answer: NamedLines, meetingId: string, w: { notePath: string; baseline: string; writeId: string; rendered: string; newActions: number; request?: RelabelRequest; addedCounts(): string | null; fixes: readonly CorrectionRule[] },
+        names: MeetingNamesService, answer: NamedLines, meetingId: string, w: { notePath: string; baseline: string; writeId: string; rendered: string; newActions: number; heard: readonly TranscriptLine[]; request?: RelabelRequest; addedCounts(): string | null; fixes: readonly CorrectionRule[] },
     ): Promise<Result<Rewritten>> {
         await names.refresh();
         const changed = names.answerCounts(meetingId, answer);
@@ -774,13 +774,14 @@ export class ProcessingRuntime {
      * actions, checked against the note and the decisions at the moment of writing. `left`: why no action moved.
      */
     private writeNamed(
-        names: MeetingNamesService, answer: NamedLines, meetingId: string, w: { notePath: string; baseline: string; rendered?: string; request?: RelabelRequest; addedCounts?(): string | null; fixes?: readonly CorrectionRule[] },
-    ): Promise<Result<{ left?: string }>> {
+        names: MeetingNamesService, answer: NamedLines, meetingId: string, w: { notePath: string; baseline: string; rendered?: string; heard?: readonly TranscriptLine[]; request?: RelabelRequest; addedCounts?(): string | null; fixes?: readonly CorrectionRule[] },
+    ): Promise<Result<{ left?: string; stayed?: number }>> {
         const mine = this.plugin.settings.meetingMyNames;
-        const known = names.knownActions(meetingId);
+        const known = names.knownActions(meetingId, w.heard);
         return this.deps.actions().relabel(meetingId, async (decided) => {
-            if (!decided.ok && w.rendered === undefined) return { moved: 'no', result: ok({ left: decided.error }) };
+            if (!decided.ok && w.rendered === undefined) return { moved: 'no', result: ok<{ left?: string; stayed?: number }>({ left: decided.error }) };
             let found = false;
+            let stayed = 0;
             const edited = await applyNoteEdit(this.plugin, {
                 kind: 'composite', filePath: w.notePath, baseline: w.baseline,
                 recompute: (current) => {
@@ -790,7 +791,10 @@ export class ProcessingRuntime {
                     if (next === null) return err('plaud-process-note-changed');
                     if (!decided.ok) return ok({ content: next });
                     const parsed = parseMeetingActions(next, mine, false);
-                    const moves = w.request ? movesStillRight(parsed, w.request, answer.labels, mine, decided.value()) : planActions(parsed, known, answer.labels, mine, decided.value()).moves;
+                    const all = w.request ? movesStillRight(parsed, w.request, answer.labels, mine, decided.value()) : planActions(parsed, known, answer.labels, mine, decided.value()).moves;
+                    // Nobody was asked: an action whose present owner may be right stays.
+                    const moves = w.request ? all : all?.filter((m) => !m.doubt) ?? null;
+                    stayed = (all?.length ?? 0) - (moves?.length ?? 0);
                     const content = moves === null ? null : moveActions(next, new Map(moves.map((m) => [m.id, m.to])), mine[0]);
                     // Nobody was shown anything: the summary does not fail over actions that cannot move.
                     if (content === null && w.request) return err(ACTIONS_CHANGED);
@@ -802,7 +806,7 @@ export class ProcessingRuntime {
                 // With reviewed edits off there is nothing to show, and the result of the write is needed here.
             }, this.plugin.settings.enableReviewedEdits ? {} : { review: false });
             const moved = !found || (!edited.ok && edited.error === 'rejected') ? 'no' : edited.ok ? 'yes' : 'maybe';
-            return { moved, result: edited.ok ? ok(decided.ok ? {} : { left: decided.error }) : err(edited.error) };
+            return { moved, result: edited.ok ? ok(decided.ok ? (stayed > 0 ? { stayed } : {}) : { left: decided.error }) : err(edited.error) };
         });
     }
 

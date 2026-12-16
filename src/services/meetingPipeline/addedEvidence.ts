@@ -87,10 +87,12 @@ export function nearlySame(a: string, b: string): boolean {
 /** Marks the spellings that are probably right: a name or term that is known, or one that was misheard in two ways. Numbers never are. */
 function markLikely(rows: FixChoice[], known: readonly string[]): void {
     const ways = new Map<string, Set<string>>();
-    const key = (s: string): string => ` ${s.normalize('NFC').toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter((w) => w !== '').join(' ')} `;
-    const all = known.map(key).join('|');
+    const words = (s: string): string[] => s.normalize('NFC').toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter((w) => w !== '');
+    const key = (s: string): string => words(s).join(' ');
+    // Every run of words in a known name, so "Orinko" and "Orinko Systems" are both found.
+    const all = new Set(known.flatMap((k) => { const w = words(k).slice(0, 12); return w.flatMap((_x, i) => w.slice(i).map((_y, n) => w.slice(i, i + n + 1).join(' '))); }));
     for (const { fix, kind } of rows) if (kind === 'name') (ways.get(key(fix.to)) ?? ways.set(key(fix.to), new Set()).get(key(fix.to))!).add(key(fix.from));
-    for (const r of rows) r.likely = r.kind === 'name' && ((key(r.fix.to).trim() !== '' && all.includes(key(r.fix.to))) || ways.get(key(r.fix.to))!.size > 1);
+    for (const r of rows) r.likely = r.kind === 'name' && (all.has(key(r.fix.to)) || ways.get(key(r.fix.to))!.size > 1);
 }
 
 /**

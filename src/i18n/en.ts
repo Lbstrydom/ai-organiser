@@ -5526,6 +5526,8 @@ export const en: Translations = {
         leaveAsIs: "Leave as it is",
         whoseAction: "Whose action is “{action}”?",
         actionsMove: "{count} action[s] move[s|] to the right person.",
+        actionsDoubt: "Not ticked: the name was said in the meeting, or the action was put back or left there. Tick what belongs to the new person.",
+        actionsStayed: "{count} action[s] stay[s|] with who [has it|has them] now, because that may be right. Open the names to change that.",
         actionsKept: "{count} action[s] stay[s|] where [it is|they are]: already decided, or without an id.",
         whoWasThereSays: "Their names help the transcription to spell them. You say who said what after it.",
         presentUnused: "Plaud already had a transcript, so who was there was not used for this note.",
