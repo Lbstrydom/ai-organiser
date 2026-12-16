@@ -84,7 +84,7 @@ describe('guards before reading', () => {
             stop.abort();
             expect(await pending).toMatchObject({ ok: false, error: 'meeting-docs-cancelled' });
         }
-        expect(await s.fromDisk(file, signal())).toMatchObject({ ok: false, error: 'meeting-docs-unreadable' });
+        expect(await s.fromDisk(file, signal())).toMatchObject({ ok: false, error: 'meeting-docs-folder-stuck' });
         expect(read).toHaveBeenCalledTimes(2);
         expect((await s.fromVault('Open/a.pptx')).ok).toBe(true);
     });

@@ -334,6 +334,7 @@ export const GUIDANCE_CODES = [
     'meeting-docs-too-large',
     'meeting-docs-too-much',
     'meeting-docs-unreadable',
+    'meeting-docs-folder-stuck',
     'meeting-docs-kept-out',
     'meeting-docs-recipient-changed',
     'meeting-docs-pictures-failed',

@@ -17,6 +17,8 @@ import { listen } from '../utils/domUtils';
 import { openVaultFilePicker, tryNativeFilePicker } from '../utils/filePickers';
 
 export const SLOW_FILE_MS = 60_000;
+/** Off until the picture reading check of the plan (section 9) has been run with a live provider: a wrong number must not arrive by default. */
+export const READ_PICTURES_BY_DEFAULT = false;
 const EXTENSIONS = ['pptx', 'docx', 'pdf', 'gslides', 'gdoc', 'ppt', 'doc'];
 
 type Pick = { vaultPath: string } | { diskPath: string };
@@ -27,6 +29,8 @@ interface Row {
     pictures: boolean;
     replace: boolean;
     picked?: PickedDocument;
+    /** The last good reading, kept on screen (and its ticks with the focus) while the file is read again. */
+    shown?: PickedDocument;
     error?: string;
 }
 type Phase = 'opening' | 'choose' | 'pictures' | 'comparing' | 'pictures-failed' | 'find-failed' | 'found' | 'done';
@@ -40,6 +44,8 @@ export class MeetingDocumentsModal extends Modal {
     private error: string | null = null;
     private reading: AbortController | null = null;
     private slow = false;
+    private slowTimer: number | null = null;
+    private removing = false;
     private readingRow: Row | null = null;
     private running: AbortController | null = null;
     private run: ComparisonRun | null = null;
@@ -72,6 +78,7 @@ export class MeetingDocumentsModal extends Modal {
 
     onClose(): void {
         this.closed = true;
+        this.stopSlowTimer();
         this.reading?.abort();
         this.running?.abort();
         this.service.drop();
@@ -93,7 +100,7 @@ export class MeetingDocumentsModal extends Modal {
     private addPick(pick: Pick, name: string): void {
         const key = 'vaultPath' in pick ? pick.vaultPath : pick.diskPath;
         if (this.rows.some((r) => ('vaultPath' in r.pick ? r.pick.vaultPath : r.pick.diskPath) === key)) return;
-        const row: Row = { pick, name, options: { notes: false, hidden: false }, pictures: true, replace: true };
+        const row: Row = { pick, name, options: { notes: false, hidden: false }, pictures: READ_PICTURES_BY_DEFAULT, replace: true };
         this.rows.push(row);
         // One file at a time: a later choice waits its turn instead of stopping the one being read.
         if (this.reading) this.render(); else void this.readRow(row);
@@ -109,22 +116,28 @@ export class MeetingDocumentsModal extends Modal {
         row.error = undefined;
         this.error = null;
         this.render();
-        const timer = window.setTimeout(() => { this.slow = true; this.render(); }, SLOW_FILE_MS);
+        this.stopSlowTimer();
+        this.slowTimer = window.setTimeout(() => { if (this.reading === stop) { this.slow = true; this.render(); } }, SLOW_FILE_MS);
         const read = await this.service.read(row.pick, { ...row.options, signal: stop.signal });
-        window.clearTimeout(timer);
         // A later read took over, or the window is gone.
         if (this.closed || this.reading !== stop) return;
+        this.stopSlowTimer();
         this.reading = null;
         this.slow = false;
-        if (read.ok) row.picked = read.value; else row.error = read.error;
+        if (read.ok) { row.picked = read.value; row.shown = read.value; } else row.error = read.error;
         this.render();
         const waiting = this.rows.find((r) => !r.picked && !r.error);
         if (waiting) void this.readRow(waiting);
     }
 
+    private stopSlowTimer(): void {
+        if (this.slowTimer !== null) window.clearTimeout(this.slowTimer);
+        this.slowTimer = null;
+    }
+
     private remove(row: Row): void {
         this.rows = this.rows.filter((r) => r !== row);
-        if (this.reading && this.readingRow === row) { this.reading.abort(); this.reading = null; this.slow = false; }
+        if (this.reading && this.readingRow === row) { this.stopSlowTimer(); this.reading.abort(); this.reading = null; this.slow = false; }
         this.render();
         const waiting = this.rows.find((r) => !r.picked && !r.error);
         if (waiting && !this.reading) void this.readRow(waiting);
@@ -161,9 +174,14 @@ export class MeetingDocumentsModal extends Modal {
     }
 
     private async removeSource(id: string): Promise<void> {
+        if (this.removing) return;
+        this.removing = true;
+        this.render();
         const removed = await this.service.remove(this.notePath, id);
         if (this.closed) return;
         await this.load();
+        this.removing = false;
+        this.render();
         if (!removed.ok) { this.error = removed.error; this.render(); }
     }
 
@@ -276,8 +294,21 @@ export class MeetingDocumentsModal extends Modal {
         else if (this.phase === 'found') this.drawFound(this.body);
         else if (this.phase === 'done') this.drawDone(this.body);
         else this.drawWorking(this.body);
-        this.live.setText(this.phase === 'pictures' ? this.t.readingPictures : this.phase === 'comparing' ? this.t.comparing : this.reading ? this.t.reading : '');
-        if (focused !== null) this.body.querySelector<HTMLElement>(`[data-ctl="${CSS.escape(focused)}"]`)?.focus();
+        this.live.setText(this.status());
+        if (focused === null) return;
+        // The control may be gone (a new step, a removed line): focus stays in the window, on its main button.
+        const same = this.body.querySelector<HTMLElement>(`[data-ctl="${CSS.escape(focused)}"]`);
+        (same ?? this.body.querySelector<HTMLElement>('button.mod-cta:not([disabled])') ?? this.body.querySelector<HTMLElement>('button:not([disabled])'))?.focus();
+    }
+
+    /** What a screen reader hears about the step. */
+    private status(): string {
+        const counted = ` ${this.progress.done} / ${this.progress.total}`;
+        if (this.phase === 'pictures') return this.t.readingPictures + counted;
+        if (this.phase === 'comparing') return this.t.comparing + counted;
+        if (this.phase === 'found') return this.links.length === 0 ? this.t.noLinks : plural(this.t.linksFound, this.links.length);
+        if (this.phase === 'done') return plural(this.t.added, this.added);
+        return this.reading ? this.t.reading : '';
     }
 
     private button(row: HTMLElement, text: string, control: string, onClick: () => void, cta = false): HTMLButtonElement {
@@ -302,10 +333,14 @@ export class MeetingDocumentsModal extends Modal {
         if (!opened) { this.button(el.createDiv({ cls: 'ai-organiser-meeting-docs-buttons' }), t.close, 'close', () => this.close()); return; }
         if (opened.sources.length > 0) {
             el.createEl('h4', { text: t.inNote });
-            for (const [i, s] of opened.sources.entries()) {
+            for (const s of opened.sources) {
                 const row = el.createDiv({ cls: 'ai-organiser-meeting-docs-line' });
                 row.createSpan({ text: s.changed ? `${s.name} (${t.changedByYou})` : s.name });
-                this.button(row, t.remove, `remove-source-${i}`, () => { void this.removeSource(s.id); }).setAttribute('aria-label', `${t.remove} ${s.name}`);
+                // A part changed by hand is the person's: no Remove, and why is said.
+                if (s.changed) { row.createSpan({ cls: 'setting-item-description', text: t.changedNoRemove }); continue; }
+                const b = this.button(row, t.remove, `remove-source-${s.id}`, () => { void this.removeSource(s.id); });
+                b.setAttribute('aria-label', `${t.remove} ${s.name}`);
+                b.disabled = this.removing;
             }
         }
         this.drawSuggestions(el, opened);
@@ -313,7 +348,9 @@ export class MeetingDocumentsModal extends Modal {
         this.button(pickers, t.chooseFile, 'choose-file', () => { void this.chooseFromDisk(); });
         this.button(pickers, t.chooseVault, 'choose-vault', () => this.chooseFromVault());
         this.drawGoogle(el);
-        for (const [i, row] of this.rows.entries()) this.drawRow(el, opened, row, i);
+        if (this.rows.length === 0) el.createEl('p', { cls: 'setting-item-description', text: t.emptyHint });
+        if (opened.keepOutWords && this.rows.some((x) => x.pictures)) el.createEl('p', { cls: 'ai-organiser-plaud-warning', text: t.keepOutPictures });
+        for (const row of this.rows) this.drawRow(el, opened, row);
         if (this.slow) {
             const slow = el.createDiv({ cls: 'ai-organiser-meeting-docs-line' });
             slow.createSpan({ cls: 'ai-organiser-plaud-warning', text: t.slowFile, attr: { role: 'alert' } });
@@ -326,9 +363,9 @@ export class MeetingDocumentsModal extends Modal {
         const fresh = opened.suggestions.filter((s) => !this.rows.some((r) => 'vaultPath' in r.pick && r.pick.vaultPath === s.path));
         if (fresh.length === 0) return;
         el.createEl('h4', { text: this.t.suggestions });
-        for (const [i, s] of fresh.entries()) {
+        for (const s of fresh) {
             const when = new Date(s.mtime).toLocaleDateString();
-            this.checkbox(el.createDiv(), `${s.name} (${when})`, `suggest-${i}`, false, () => this.addPick({ vaultPath: s.path }, s.name));
+            this.checkbox(el.createDiv(), `${s.name} (${when})`, `suggest-${s.path}`, false, () => this.addPick({ vaultPath: s.path }, s.name));
         }
     }
 
@@ -337,13 +374,17 @@ export class MeetingDocumentsModal extends Modal {
         const row = el.createDiv({ cls: 'ai-organiser-meeting-docs-line' });
         const input = row.createEl('input', { attr: { type: 'url', 'data-ctl': 'google-link', 'aria-label': t.googleLink, placeholder: t.googleLink } });
         input.value = this.link;
+        const bad = el.createEl('p', { cls: 'setting-item-description' });
+        const sayBad = (): void => bad.setText(this.link.trim() !== '' && this.google === null ? this.say('meeting-docs-bad-link') : '');
+        sayBad();
+        el.createEl('p', { cls: 'setting-item-description', text: t.sharePointHint });
         this.parts.push(listen(input, 'input', () => {
             this.link = input.value;
             const parsed = parseGoogleLink(input.value);
             // Drawn again only when the answer changes, so typing is not interrupted.
             if ((parsed === null) !== (this.google === null) || parsed?.downloadUrl !== this.google?.downloadUrl) { this.google = parsed; this.render(); }
+            else sayBad();
         }));
-        if (this.link.trim() !== '' && this.google === null) el.createEl('p', { cls: 'setting-item-description', text: this.say('meeting-docs-bad-link') });
         const google = this.google;
         if (!google) return;
         const buttons = el.createDiv({ cls: 'ai-organiser-meeting-docs-buttons' });
@@ -352,27 +393,36 @@ export class MeetingDocumentsModal extends Modal {
         el.createEl('p', { cls: 'setting-item-description', text: t.downloadByMenu });
     }
 
-    private drawRow(el: HTMLElement, opened: Opened, row: Row, i: number): void {
+    private drawRow(el: HTMLElement, opened: Opened, row: Row): void {
         const t = this.t;
         const box = el.createDiv({ cls: 'ai-organiser-meeting-docs-file' });
         const head = box.createDiv({ cls: 'ai-organiser-meeting-docs-line' });
         head.createEl('strong', { text: row.name });
-        this.button(head, t.remove, `remove-${i}`, () => this.remove(row)).setAttribute('aria-label', `${t.remove} ${row.name}`);
+        const key = 'vaultPath' in row.pick ? row.pick.vaultPath : row.pick.diskPath;
+        this.button(head, t.remove, `remove-${key}`, () => this.remove(row)).setAttribute('aria-label', `${t.remove} ${row.name}`);
         if (row.error) { box.createEl('p', { cls: 'ai-organiser-plaud-error', text: `${row.name}: ${this.say(row.error)}`, attr: { role: 'alert' } }); return; }
-        const picked = row.picked;
-        if (!picked) { box.createEl('p', { cls: 'ai-organiser-text-muted', text: t.reading }); return; }
+        const picked = row.picked ?? row.shown;
+        if (!row.picked) box.createEl('p', { cls: 'ai-organiser-text-muted', text: t.reading });
+        if (!picked) return;
         const d = picked.doc;
         const counts = d.counts;
-        const facts = [`${d.places.length} ${placeWord(d.kind, d.unnamedSections).toLowerCase()}`];
+        const word = placeWord(d.kind, d.unnamedSections);
+        const counted = { Slide: t.slideCount, Page: t.pageCount, Section: t.sectionCount, Part: t.partCount }[word] ?? t.partCount;
+        const facts = [plural(counted, d.places.length)];
+        if (counts.charts > 0) facts.push(plural(t.chartCount, counts.charts));
         if (counts.hidden > 0) facts.push(plural(t.hiddenCount, counts.hidden));
         if (counts.unread > 0) facts.push(plural(t.notReadCount, counts.unread));
         box.createEl('p', { cls: 'setting-item-description', text: facts.join(' · ') });
         const options = box.createDiv({ cls: 'ai-organiser-meeting-docs-line' });
-        if (d.pictures.length > 0 && opened.pictures) this.checkbox(options, plural(t.readPictures, d.pictures.length), `pictures-${i}`, row.pictures, (on) => { row.pictures = on; this.render(); });
-        if (d.hasNotes || row.options.notes) this.checkbox(options, t.speakerNotes, `notes-${i}`, row.options.notes, (on) => { row.options.notes = on; void this.readRow(row); });
-        if (counts.hidden > 0) this.checkbox(options, t.hiddenSlides, `hidden-${i}`, row.options.hidden, (on) => { row.options.hidden = on; void this.readRow(row); });
+        if (d.pictures.length > 0) {
+            const tick = this.checkbox(options, plural(t.readPictures, d.pictures.length), `pictures-${key}`, opened.pictures && row.pictures, (on) => { row.pictures = on; this.render(); });
+            if (!opened.pictures) { tick.disabled = true; box.createEl('p', { cls: 'setting-item-description', text: t.noPictureReading }); }
+        }
+        if (d.kind === 'pdf') box.createEl('p', { cls: 'setting-item-description', text: t.pdfOrder });
+        if (d.hasNotes || row.options.notes) this.checkbox(options, t.speakerNotes, `notes-${key}`, row.options.notes, (on) => { row.options.notes = on; void this.readRow(row); });
+        if (counts.hidden > 0) this.checkbox(options, t.hiddenSlides, `hidden-${key}`, row.options.hidden, (on) => { row.options.hidden = on; void this.readRow(row); });
         if (opened.sources.some((s) => s.name === row.name && s.id !== picked.hash.slice(0, 12))) {
-            this.checkbox(options, t.replaceEarlier, `replace-${i}`, row.replace, (on) => { row.replace = on; });
+            this.checkbox(options, t.replaceEarlier, `replace-${key}`, row.replace, (on) => { row.replace = on; });
         }
     }
 
@@ -390,14 +440,14 @@ export class MeetingDocumentsModal extends Modal {
             const places = preview.files.reduce((n, f) => n + f.compared, 0);
             const pictures = preview.files.reduce((n, f) => n + f.pictures, 0);
             const text = t.sends
-                .replace('{places}', String(places)).replace('{pictures}', String(pictures))
+                .replace('{places}', plural(t.placeTotal, places)).replace('{pictures}', plural(t.pictureCount, pictures))
                 .replace('{times}', String(preview.transcriptSends)).replace('{requests}', String(preview.requests));
             el.insertBefore(el.createEl('p', { text }), buttons);
         }
         const recipient = preview?.recipient ?? opened.recipient;
         const who = [recipient.provider, recipient.deployment].filter((x) => x !== '').join(' · ');
         const send = this.button(buttons, t.sendTo.replace('{recipient}', who), 'send', () => this.send(), true);
-        send.disabled = preview === null;
+        send.disabled = preview === null || this.removing;
         this.button(buttons, t.cancel, 'close', () => this.close());
     }
 
@@ -435,7 +485,8 @@ export class MeetingDocumentsModal extends Modal {
         for (const link of this.links) {
             const card = el.createDiv({ cls: 'ai-organiser-meeting-docs-file' });
             const where = `${link.name} · ${placeWord(link.kind, link.unnamedSections)} ${link.place}${link.title ? ` · ${link.title}` : ''}`;
-            this.checkbox(card, where, `link-${link.id}`, !this.unticked.has(link.id), (on) => {
+            const name = `${where}${link.hidden ? ` (${t.hiddenMark})` : ''} · ${formatClock(link.said.at)}`;
+            this.checkbox(card, name, `link-${link.id}`, !this.unticked.has(link.id), (on) => {
                 if (on) this.unticked.delete(link.id); else this.unticked.add(link.id);
                 this.render();
             });

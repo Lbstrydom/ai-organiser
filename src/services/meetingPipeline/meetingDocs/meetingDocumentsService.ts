@@ -67,6 +67,8 @@ export interface Opened {
     suggestions: SuggestionCandidate[];
     /** The provider can read pictures. */
     pictures: boolean;
+    /** Keep-out words are set, which a picture cannot be checked against before it is sent. */
+    keepOutWords: boolean;
 }
 export interface PickedDocument {
     /** The whole sha256 of the file. */
@@ -165,6 +167,7 @@ export class MeetingDocumentsService {
                 passages: passagesOf(note.value.lines).length,
                 suggestions: recorded === null ? [] : suggestDocuments(files.filter((f) => pathExclusion(f.path, this.d.policy()) === null), recorded, claimed),
                 pictures: this.d.canReadImages(),
+                keepOutWords: this.d.policy().excludedTerms.length > 0,
             });
         });
     }

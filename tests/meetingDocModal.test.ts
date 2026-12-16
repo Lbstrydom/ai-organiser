@@ -47,6 +47,7 @@ async function open() {
     await flush();
     button(en.meetingDocs.chooseFile).click();
     await flush();
+    checkbox(/^Read pictures/).click();
     return { w, modal };
 }
 
@@ -59,7 +60,7 @@ describe('the documents window', () => {
         const send = button(/^Send to claude/);
         expect(send.disabled).toBe(false);
         expect(text()).toContain('the transcript');
-        expect(text()).toContain('1 slides or pages, 1 pictures');
+        expect(text()).toContain('1 slide or page, 1 picture,');
         expect([w.state.pictures, w.state.texts.length]).toEqual([0, 0]);
     });
 
@@ -101,6 +102,22 @@ describe('the documents window', () => {
         button(en.meetingDocs.withoutPictures).click();
         await flush();
         expect(button('Add to note')).toBeTruthy();
+    });
+
+    it('leaves picture reading unticked until the person ticks it', async () => {
+        const { w } = await open();
+        checkbox(/^Read pictures/).click();
+        expect(checkbox(/^Read pictures/).checked).toBe(false);
+        expect(text()).toContain('1 slide or page, 0 pictures');
+        expect(w.state.pictures).toBe(0);
+    });
+
+    it('says at once that a link is not one it can use', async () => {
+        await open();
+        const input = document.body.querySelector('input[type=url]') as HTMLInputElement;
+        input.value = 'https://example.sharepoint.com/x';
+        input.dispatchEvent(new Event('input'));
+        expect(text()).toContain(en.guidance?.['meeting-docs-bad-link']?.message ?? 'link');
     });
 
     it('leads from a Google link to a file', async () => {

@@ -174,7 +174,7 @@ export class DocumentSources {
         if (!disk) return err('meeting-docs-unreadable');
         const name = path.split(/[\\/]/).pop() ?? path;
         if (POINTER_EXTENSIONS.includes(extensionOf(name))) return err('meeting-docs-pointer-file');
-        if (this.reading >= MAX_HUNG_READS) return err('meeting-docs-unreadable');
+        if (this.reading >= MAX_HUNG_READS) return err('meeting-docs-folder-stuck');
         this.reading++;
         // A read that hangs in the system cannot be stopped, so its place is given back only when it really ends.
         const work = this.readOutside(disk, path, name, signal).finally(() => { this.reading--; });
