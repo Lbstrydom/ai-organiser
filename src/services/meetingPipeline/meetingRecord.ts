@@ -127,7 +127,13 @@ export async function clearOldWork(p: Omit<RecordPorts, 'sha'>, noteState: (meet
     try { names = await p.files.list(); } catch (e) { p.log(`Old meeting records could not be listed (${kindOf(e)})`); return; }
     for (const name of names) {
         try {
-            if (name.endsWith(ASIDE) && OWN.test(name.slice(0, -ASIDE.length))) { await p.files.remove(name); continue; }
+            const target = name.slice(0, -ASIDE.length);
+            if (name.endsWith(ASIDE) && OWN.test(target)) {
+                // A stop just before the rename: the new file is whole and the old one is gone, so the last step is made up for.
+                if (!names.includes(target) && parseObject(await p.files.read(name))) await p.files.rename(name, target);
+                else await p.files.remove(name);
+                continue;
+            }
             const own = OWN.exec(name);
             if (!own) continue;
             const r = parseObject(await p.files.read(name));

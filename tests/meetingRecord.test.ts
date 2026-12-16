@@ -114,6 +114,18 @@ describe('letting go', () => {
         await look(d, 'there');
         expect([...d.at.keys()]).toEqual(['other.new']);
     });
+
+    it('a stop just before the rename is made up for, half a file is not', async () => {
+        const whole = disk({ 'm1.written.json.new': '{"v":1,"lines":[]}' });
+        await look(whole, 'there');
+        expect([...whole.at]).toEqual([['m1.written.json', '{"v":1,"lines":[]}']]);
+        const half = disk({ 'm1.written.json.new': '{"v":1,"li' });
+        await look(half, 'there');
+        expect(half.at.size).toBe(0);
+        const both = disk({ 'm1.written.json.new': '{"v":1,"lines":["new"]}', 'm1.written.json': '{"v":1,"lines":[]}' });
+        await look(both, 'there');
+        expect([...both.at]).toEqual([['m1.written.json', '{"v":1,"lines":[]}']]);
+    });
 });
 
 describe('the lines as written', () => {

@@ -225,6 +225,27 @@ describe('the record of a meeting', () => {
         expect(own(c, 'written')).toEqual(kept);
     });
 
+    it('Regenerate leaves actions that were moved and deleted as they are', async () => {
+        const c = make();
+        await seedMeeting(c, 1, LINES);
+        const r = await run(c);
+        const path = c.journal().rec1.notePath;
+        const lines = note(c).split('\n');
+        const tasks = lines.filter((l) => l.startsWith('- [ ]'));
+        expect(tasks.length).toBeGreaterThan(1);
+        const rest = lines.filter((l) => !tasks.includes(l));
+        rest.splice(rest.indexOf('## Actions') + 1, 0, '', '### Somebody else', tasks[0]);
+        const mine = rest.join('\n');
+        c.files.set(path, mine);
+        const kept = own(c, 'written');
+        expect((await r.regenerate(path)).ok).toBe(true);
+        r.stop();
+        const section = (t: string): string => t.slice(t.indexOf('## Actions'), t.indexOf('<!-- aio:meeting-minutes'));
+        expect(section(note(c))).toBe(section(mine));
+        expect(note(c).match(/\^aio-/g)).toHaveLength(1);
+        expect(own(c, 'written')).toEqual(kept);
+    });
+
     it('no log line holds words of the meeting', async () => {
         const said: string[] = [];
         for (const level of ['debug', 'warn', 'error'] as const) vi.spyOn(logger, level).mockImplementation((...a: unknown[]) => { said.push(a.map((x) => (x instanceof Error ? x.message : JSON.stringify(x))).join(' ')); });
