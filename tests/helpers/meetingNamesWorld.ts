@@ -94,6 +94,8 @@ export interface Computer {
     /** Every path written, in order */
     writes: string[];
     failWrites: { when: ((path: string) => boolean) | null };
+    /** The plugin's own files, by path */
+    hidden: Map<string, string>;
     /** Tell the vault listeners about a file that arrived or changed outside the plugin */
     fire(event: 'create' | 'modify' | 'delete' | 'rename', path: string, old?: string): void;
     tick(path: string): void;
@@ -162,6 +164,7 @@ export function computer(name: string, over: Partial<AIOrganiserSettings> = {}, 
             write: async (p: string, t: string) => { if (failWrites.when?.(p)) throw new Error('disk full'); hidden.set(p, t); writes.push(p); },
             append: async (p: string, t: string) => { hidden.set(p, (hidden.get(p) ?? '') + t); },
             remove: async (p: string) => { hidden.delete(p); },
+            rename: async (a: string, b: string) => { const t = hidden.get(a); if (t === undefined || hidden.has(b)) throw new Error('cannot rename'); hidden.delete(a); hidden.set(b, t); },
             list: async (d: string) => ({ files: [...hidden.keys()].filter((p) => folderOf(p) === d), folders: [] }),
         },
         createFolder: (p: string) => { folders.add(p); return Promise.resolve(); },
@@ -186,7 +189,7 @@ export function computer(name: string, over: Partial<AIOrganiserSettings> = {}, 
         settings, registerInterval: vi.fn(), registerEvent: vi.fn(), registerDomEvent: vi.fn(), register: vi.fn(), manifest: { dir: '.obsidian/plugins/x' }, foregroundGate: { isActive: () => false },
         computerNameForTests: name,
         app: {
-            vault, workspace: { iterateAllLeaves: () => undefined, getLeavesOfType: () => [], getActiveViewOfType: () => null, getActiveFile: () => null, on: () => ({}), offref: () => undefined },
+            vault, workspace: { layoutReady: true, iterateAllLeaves: () => undefined, getLeavesOfType: () => [], getActiveViewOfType: () => null, getActiveFile: () => null, on: () => ({}), offref: () => undefined },
             fileManager: {
                 renameFile: async (f: TFile, to: string) => { const t = files.get(f.path)!; files.delete(f.path); files.set(to, t); tick(to); writes.push(to); },
                 trashFile: async (f: TFile) => { if (failWrites.when?.(f.path)) throw new Error('in use'); files.delete(f.path); },
@@ -201,7 +204,7 @@ export function computer(name: string, over: Partial<AIOrganiserSettings> = {}, 
         t: getTranslations('en'),
     } as unknown as AIOrganiserPlugin;
     return {
-        name, files, unreadable, local, storage, settings, plugin, writes, failWrites, tick,
+        name, files, unreadable, local, storage, settings, plugin, writes, failWrites, hidden, tick,
         data: () => data, setData: (d) => { data = structuredClone(d); },
         journal: () => (data['plaud-processing'] as ProcessingJournal | undefined)?.entries ?? {},
         fire: (event, path, old) => {

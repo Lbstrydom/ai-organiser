@@ -6,6 +6,7 @@
  * with no owner groups. The two owned blocks may be regenerated; everything between `## Actions` and the next owned marker is the
  * person's once written.
  */
+import type { ActionEvidence } from '../minutes/minutesEvidence';
 import type { AppliedNames } from './people/namesForMeeting';
 import { SECTION_ORDER, type Figure, type GlanceSection, type GlanceV2 } from './glanceSections';
 
@@ -26,6 +27,8 @@ export interface MeetingAction {
     due?: string;
     /** mm:ss (or h:mm:ss) in the recording */
     at?: string;
+    /** The words behind it, for a meeting that was read in one call. Never in the note. */
+    evidence?: ActionEvidence;
 }
 
 export interface KeyFact { text: string; at: string }
@@ -123,7 +126,7 @@ export function ownerHeading(owner: string, myNames: readonly string[]): string 
     return clean;
 }
 
-function actionLine(a: MeetingAction, id: string): string {
+export function actionLine(a: MeetingAction, id: string): string {
     const due = validDue(a.due);
     const at = a.at && /^(?:\d+:)?\d{1,2}:\d{2}$/.test(a.at) ? a.at : undefined;
     return `- [ ] ${plainLine(a.text)}${due ? ` [due:: ${due}]` : ''}${at ? ` [at:: ${at}]` : ''} ^aio-${id}`;

@@ -297,6 +297,21 @@ GTD schema injected conditionally via `getStyleSystemPrompt({ useGTD: true })`. 
 - Passes `IntermediateMergeContext` (chunkCount, participants) to intermediate merge prompts
 - Accepts `dictionaryContent` and `contextDocuments` for enhanced accuracy
 
+### Reading a whole meeting in one call
+
+`MinutesContentHooks.whole` asks for it; only the [meeting pipeline](meeting-pipeline.md#reading-the-whole-meeting-at-once-default-off) does, and
+without it every request and result is as before (`tests/minutesOffPath.test.ts` pins the bytes; recapture it only on a base without this feature).
+- `minutes/wholeReading.ts` owns the fit (the whole request counts; local and unknown models do not take part), the room for the answer, one
+  more try when it is cut off, the time limit and cancel. It reports a failure by kind, never with text.
+- `minutes/minutesEvidence.ts` (pure) looks up the quote of every action and decision in the transcript and takes time and speaker from the line
+  it is found on, not from the model. An action whose words are not found stays, without a time. Found words prove that they were said, **not**
+  that the owner or the state is right.
+- `evidence` and `meaning` are options of `getStyleSystemPrompt`: the owner is who took it on, never the most senior person; there is no limit
+  on the number of actions; small tasks that serve no subject of the meeting are kept apart.
+- The speaker attribution step is skipped for such a meeting: it would put back times that were not found.
+
+### More core components
+
 **Dictionary Service** (`src/services/dictionaryService.ts`):
 - CRUD operations for terminology dictionaries stored as markdown
 - `addEntries()`: Merge with case-insensitive deduplication

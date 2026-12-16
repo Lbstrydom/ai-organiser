@@ -6,6 +6,9 @@ import { err, ok, type Result } from '../core/result';
 import { assertWritable } from '../core/protectedPaths';
 import type { MultiSegmentInput } from './minutes/minutesTypes';
 import { runMultiSegmentExtraction } from './minutes/multiSegmentMinutes';
+import { decodeMinutes, modelRoom, readWhole } from './minutes/wholeReading';
+import { rejoinEvidence, settleEvidence, withDecisionTimes, type SettledMinutes } from './minutes/minutesEvidence';
+import type { TranscriptLine } from './meetingPipeline/transcriptFile';
 import {
     Action,
     Decision,
@@ -201,11 +204,41 @@ const CONTEXT_EXTRACTION_OPTIONS: SummarizeOptions = {
     timeoutMs: 90_000,
 };
 
+/** The pipeline has no reference document, and `guided` shows text of the model's own that no check can reach. */
+const wholeStyle = (style: MinutesStyle): MinutesStyle => (style === 'guided' ? 'standard' : style);
+
+/** Both tries of reading a meeting in one call: what one such call may take today (`SINGLE_CALL_OPTIONS`). */
+const WHOLE_READING_MS = 600_000;
+/** The whole of the minutes when a meeting is read in one call, the way back included */
+const WHOLE_MINUTES_MS = 1_200_000;
+
+/** Read the whole meeting in one call and look up the words behind every action. When that fails or does not fit, today's way runs. */
+export interface WholeMinutesRequest {
+    /** The lines the transcript text was made from: quotes are looked up in these */
+    lines: readonly TranscriptLine[];
+    /** Labels whose name a person confirmed or a meeting platform supplied */
+    confirmedSpeakers?: ReadonlySet<string>;
+    /** Ask what the meeting was about and keep small follow-ups apart */
+    meaning: boolean;
+    thinking: 'low' | 'adaptive';
+    signal?: AbortSignal;
+    /** Where the answer is kept once it is checked, so a new try with the same input does not ask again. Neither call throws. */
+    record?: WholeRecord;
+}
+
+/** `input`: everything the model was given and what the check was told. */
+export interface WholeRecord {
+    take(input: string): Promise<SettledMinutes | null>;
+    keep(input: string, settled: SettledMinutes): Promise<void>;
+}
+
 /** What the generation core needs from its caller: where progress messages go. The foreground path shows them; a background one logs. */
 export interface MinutesContentHooks {
     notify: (message: string, durationMs?: number) => void;
     /** The caller already pre-processed (and saved) the transcript: this is the clean text, so it is not pre-processed again. */
     preprocessedTranscript?: string;
+    /** Absent: the minutes are made as they always were */
+    whole?: WholeMinutesRequest;
 }
 
 /** The generated minutes, before anything is written. */
@@ -215,12 +248,16 @@ export interface MinutesContent {
     markdown: string;
     /** The transcript text the minutes were generated from (pre-processed, and speaker-labelled when that ran) */
     transcriptText: string;
+    /** Only when the meeting was read in one call: the words behind each action, and what was set apart. `settled.json` is `json`. */
+    settled?: SettledMinutes;
 }
 
 export class MinutesService {
     private plugin: AIOrganiserPlugin;
     /** Where progress messages go while a generation runs (set per call; one service instance runs one generation at a time) */
     private notify: (message: string, durationMs?: number) => void = (m, ms) => { new Notice(m, ms); };
+    /** Set only on the view that makes one meeting that asked to be read whole: no call runs past `end` or a cancel. Never on the service itself. */
+    private bounds: { end: number; signal?: AbortSignal } | null = null;
 
     constructor(plugin: AIOrganiserPlugin) {
         this.plugin = plugin;
@@ -312,7 +349,18 @@ export class MinutesService {
      * `notify` that logs, so no notice appears for work the person did not start.
      */
     async generateMinutesContent(input: MinutesGenerationInput, hooks: MinutesContentHooks): Promise<MinutesContent> {
-        this.notify = hooks.notify;
+        if (!hooks.whole) {
+            this.notify = hooks.notify;
+            return this.makeMinutesContent(input, hooks);
+        }
+        // A view of this service with an end time and a cancel of its own, so two meetings made at once never share them.
+        const own = Object.create(this) as MinutesService;
+        own.notify = hooks.notify;
+        own.bounds = { end: Date.now() + WHOLE_MINUTES_MS, ...(hooks.whole.signal ? { signal: hooks.whole.signal } : {}) };
+        return own.makeMinutesContent(input, hooks);
+    }
+
+    private async makeMinutesContent(input: MinutesGenerationInput, hooks: MinutesContentHooks): Promise<MinutesContent> {
         let transcriptText = hooks.preprocessedTranscript ?? this.preprocessTranscriptText(input, hooks.notify);
         let parsed: ParsedMinutes;
         // Phase 4 TRA: LLM speaker-labelling pre-pass (before chunking/generation)
@@ -339,7 +387,7 @@ export class MinutesService {
         }
 
         const outputLanguage = this.getOutputLanguage(input.languageOverride);
-        const minutesStyle: MinutesStyle = input.minutesStyle || this.plugin.settings.minutesStyle || 'standard';
+        let minutesStyle: MinutesStyle = input.minutesStyle || this.plugin.settings.minutesStyle || 'standard';
         const useGTD = input.useGTD ?? false;
 
         // If a raw style reference is provided, distill it into a concise style guide
@@ -358,7 +406,11 @@ export class MinutesService {
             contextSummary = await this.extractContextSummary(input.contextDocuments);
         }
 
-        if (this.needsChunking(input.transcript)) {
+        let settled = hooks.whole ? await this.readWholeMeeting(input, hooks.whole, outputLanguage, minutesStyle, useGTD, styleGuide, contextSummary) : null;
+        if (settled) {
+            parsed = { json: settled.json, markdown: '', markdownExternal: null };
+            minutesStyle = wholeStyle(minutesStyle);
+        } else if (this.needsChunking(input.transcript)) {
             parsed = await this.generateMinutesChunked(input, outputLanguage, minutesStyle, useGTD, styleGuide, contextSummary);
         } else {
             // Split into cacheable stable header (style/format/dictionary/context
@@ -422,7 +474,8 @@ export class MinutesService {
         // when both `labelledTranscript` and `speakerMapping` are available.
         // Without them, the post-pass is a structured no-op + warning rather
         // than a silent skip (R1 H3).
-        const attributionWarnings = this.applySpeakerAttribution(parsed.json, input);
+        // A meeting read whole has its owners weighed against the words already; this step would put back times that were not found.
+        const attributionWarnings = settled ? [] : this.applySpeakerAttribution(parsed.json, input);
         // Propagate the confirmation status into MinutesJSON.metadata so the
         // renderer can surface speakers_verified + speaker_detection_status
         // in the output frontmatter (Gemini G4; R3 M3 single-source rule).
@@ -444,6 +497,7 @@ export class MinutesService {
                     useGTD: input.useGTD,
                     participants: this.parseParticipants(input.participantsRaw).map(p => p.name)
                 };
+                this.stopIfCancelled();
                 const auditResult = await auditMinutesWithLLM(
                     parsed.json,
                     transcriptText,
@@ -466,12 +520,19 @@ export class MinutesService {
             parsed.json.metadata.style = minutesStyle;
         }
 
+        if (settled) {
+            settled = rejoinEvidence(parsed.json, settled);
+            parsed.json = settled.json;
+        }
+
         // Always render from our deterministic renderer for consistent, concise output.
         // LLM markdown is unreliable (verbose, unstructured) — only used for the external
         // (sanitized) version in dual output mode, never for the primary minutes.
         // Strip confidence annotations before validation — Phase 3 TRA.
         const llmMarkdown = stripConfidenceAnnotations(parsed.markdown.trim());
-        const renderedMarkdown = renderMinutesFromJson(parsed.json, minutesStyle, input.metadata.obsidianTasksFormat, llmMarkdown);
+        this.stopIfCancelled();
+        const shown = settled ? withDecisionTimes(parsed.json, settled.decisionTimes) : parsed.json;
+        const renderedMarkdown = renderMinutesFromJson(shown, minutesStyle, input.metadata.obsidianTasksFormat, llmMarkdown);
         const baseMarkdown = renderedMarkdown;
 
         const markdown = buildMinutesMarkdown(baseMarkdown, parsed.markdownExternal, {
@@ -481,7 +542,84 @@ export class MinutesService {
 
         logger.debug('Minutes', `Minutes markdown built: ${markdown.length} chars, source: rendered`);
 
-        return { json: parsed.json, markdown, transcriptText };
+        return { json: parsed.json, markdown, transcriptText, ...(settled ? { settled } : {}) };
+    }
+
+    /** The whole meeting in one call, checked against its words. Null: today's way runs. Throws only when the person cancelled. */
+    private async readWholeMeeting(
+        input: MinutesGenerationInput,
+        whole: WholeMinutesRequest,
+        outputLanguage: string,
+        minutesStyle: MinutesStyle,
+        useGTD: boolean,
+        styleGuide?: string,
+        contextSummary?: string
+    ): Promise<SettledMinutes | null> {
+        const { serviceType, cloudServiceType, cloudModel } = this.plugin.settings;
+        const people = this.parseParticipants(input.participantsRaw);
+        const transcriptChars = typeof input.transcript === 'string' ? input.transcript.length : input.transcript.reduce((n, s) => n + s.text.length, 0);
+        const system = getStyleSystemPrompt({
+            minutesStyle: wholeStyle(minutesStyle),
+            outputLanguage,
+            useGTD,
+            styleReference: styleGuide,
+            meetingContext: input.metadata.meetingContext,
+            outputAudience: input.metadata.outputAudience,
+            dictionaryContent: input.dictionaryContent,
+            contextSummary,
+            customInstructions: input.customInstructions,
+            evidence: true,
+            ...(whole.meaning ? { meaning: true as const } : {}),
+        });
+        const user = buildMinutesUserPrompt(input.metadata, people, input.participantsRaw, input.transcript, contextSummary, input.dictionaryContent);
+        const recordInput = JSON.stringify([system, user, serviceType, cloudServiceType, cloudModel, whole.thinking, [...(whole.confirmedSpeakers ?? [])].sort(), whole.lines]);
+        const kept = whole.record ? await whole.record.take(recordInput) : null;
+        this.stopIfCancelled();
+        if (kept) return kept;
+        const read = await readWhole({
+            system,
+            user,
+            transcriptChars,
+            model: serviceType === 'cloud' ? modelRoom(cloudServiceType, cloudModel) : null,
+            call: (prompt, options) => withBusyIndicator(this.plugin, () => summarizeText(pluginContext(this.plugin), prompt, options)),
+            decode: decodeMinutes,
+            thinking: whole.thinking,
+            label: 'minutes-whole',
+            budgetMs: Math.min(WHOLE_READING_MS, (this.bounds?.end ?? Infinity) - Date.now()),
+            ...(whole.signal ? { signal: whole.signal } : {}),
+        });
+        if (!read.ok) {
+            if (read.error === 'cancelled') throw this.cancelled();
+            logger.warn('Minutes', `The meeting was not read in one call (${read.error}); it is read in parts as before`);
+            return null;
+        }
+        const settled = settleEvidence(read.value, whole.lines, {
+            participants: people.map((p) => p.name),
+            ...(whole.confirmedSpeakers ? { confirmedSpeakers: whole.confirmedSpeakers } : {}),
+        });
+        logger.debug('Minutes', 'Whole reading', settled.counts);
+        this.stopIfCancelled();
+        await whole.record?.keep(recordInput, settled);
+        return settled;
+    }
+
+    private cancelled(): Error {
+        return new Error(this.plugin.t.minutes?.cancelled || 'Minutes generation cancelled.');
+    }
+
+    /** After a cancel nothing more is asked and nothing is returned to be stored. */
+    private stopIfCancelled(): void {
+        if (this.bounds?.signal?.aborted) throw this.cancelled();
+    }
+
+    /** The options of one call, kept inside the end time and the cancel of a meeting that asked to be read whole; else untouched. */
+    private bounded(options?: SummarizeOptions): SummarizeOptions | undefined {
+        if (!this.bounds) return options;
+        this.stopIfCancelled();
+        const { end, signal } = this.bounds;
+        const left = end - Date.now();
+        if (left <= 0) throw new Error('Minutes generation ran out of time.');
+        return { ...options, timeoutMs: Math.min(options?.timeoutMs ?? left, left), ...(signal ? { signal } : {}) };
     }
 
     /** Normalise and validate the transcript text (notices through `notify`). */
@@ -1084,7 +1222,7 @@ export class MinutesService {
     private async callLLM(prompt: string, options?: SummarizeOptions): Promise<string> {
         const startTime = Date.now();
         logger.debug('Minutes', `LLM call — maxTokens: ${options?.maxTokens ?? 'default'}, thinking: ${options?.disableThinking ? 'off' : 'on'}, prompt: ${prompt.length} chars`);
-        const response = await withBusyIndicator(this.plugin, () => summarizeText(pluginContext(this.plugin), prompt, options));
+        const response = await withBusyIndicator(this.plugin, () => summarizeText(pluginContext(this.plugin), prompt, this.bounded(options)));
         logger.debug('Minutes', `LLM response — ${Date.now() - startTime}ms, content: ${response.content?.length ?? 0} chars, success: ${response.success}`);
         if (!response.success || !response.content) {
             throw new Error(response.error || 'Failed to generate minutes');
@@ -1112,7 +1250,7 @@ export class MinutesService {
 
             const startTime = Date.now();
             const retryOptions = { ...options, maxTokens: currentBudget };
-            const retry = await withBusyIndicator(this.plugin, () => summarizeText(pluginContext(this.plugin), prompt, retryOptions));
+            const retry = await withBusyIndicator(this.plugin, () => summarizeText(pluginContext(this.plugin), prompt, this.bounded(retryOptions)));
 
             logger.debug('Minutes', `Truncation retry ${attempt} — ${Date.now() - startTime}ms, maxTokens: ${currentBudget}, success: ${retry.success}, content: ${retry.content?.length ?? 0} chars`);
 
