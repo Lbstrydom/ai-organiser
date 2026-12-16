@@ -82,14 +82,25 @@ describe('guards before reading', () => {
         }
         expect(await hung.fromVault('Open/a.pptx')).toMatchObject({ ok: false, error: 'meeting-docs-folder-stuck' });
         // The same file picked through the system dialog waits for the same places.
-        const viaDialog = new DocumentSources({ basePath: () => vault, size: () => 4, read: () => new Promise<ArrayBuffer>(() => {}) }, () => disk, () => policy);
+        let started = 0;
+        const viaDialog = new DocumentSources({ basePath: () => vault, size: () => 4, read: () => { started++; return new Promise<ArrayBuffer>(() => {}); } }, () => disk, () => policy);
         for (let i = 0; i < 2; i++) {
             const stop = new AbortController();
             const pending = viaDialog.fromVault('Open/a.pptx', stop.signal);
+            // Only a read that has started can hang.
+            await vi.waitFor(() => expect(started).toBe(i + 1));
             stop.abort();
             await pending;
         }
         expect(await viaDialog.fromDisk(path.join(vault, 'Open', 'a.pptx'), signal())).toMatchObject({ ok: false, error: 'meeting-docs-folder-stuck' });
+        // Cancelled during the checks before the read: no read is started.
+        const early = new AbortController();
+        const fresh = new DocumentSources({ basePath: () => vault, size: () => 4, read: async () => { started++; return new ArrayBuffer(4); } }, () => disk, () => policy);
+        const none = fresh.fromVault('Open/a.pptx', early.signal);
+        early.abort();
+        await none;
+        await new Promise((r) => setTimeout(r, 30));
+        expect(started).toBe(2);
         const grown = new DocumentSources({ basePath: () => null, size: () => 4, read: async () => new ArrayBuffer(MAX_DOCUMENT_BYTES + 1) }, () => null, () => policy);
         expect(await grown.fromVault('Open/a.pptx')).toMatchObject({ ok: false, error: 'meeting-docs-too-large' });
     });
