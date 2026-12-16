@@ -192,6 +192,36 @@ describe('a finished meeting', () => {
         expect(note(w)).toContain('Keep this.');
         expect(meetings(w)).toHaveLength(1);
     });
+    it('replaces names that stood at other speakers, in one step and only when asked', async () => {
+        const c = importer();
+        await seedMeeting(c, 1, OURS);
+        const w = await start(c);
+        const slots = (): string[] => [...top().querySelectorAll<HTMLElement>('[data-slot]')].map((x) => x.textContent ?? '');
+        await run(w, 'name-meeting-speakers', entry(w).notePath);
+        const labels = [...top().querySelectorAll<HTMLElement>('[data-slot]')].map((x) => x.dataset.slot!);
+        const right = labels.map((l) => PEOPLE[[0, 1, 2].find((who) => ours(who) === l)!]);
+        // The first two the wrong way round, one of them by the first name only.
+        const first = right[0].split(' ')[0];
+        const wrong = [right[1], first, right[2]];
+        for (const name of wrong) {
+            const field = top().querySelector<HTMLInputElement>('input[type="text"], input[type="search"]')!;
+            field.value = name;
+            field.dispatchEvent(new Event('input'));
+            await press(w, new RegExp(`Add.*${name}`));
+        }
+        expect(slots()).toEqual(wrong);
+        await confirm(w);
+        for (const el of windows()) el.remove();
+        await run(w, 'add-call-transcript', entry(w).notePath);
+        await paste(w, TEAMS);
+        expect(slots()).toEqual(wrong);
+        expect(text()).toContain(`${labels[0]}: ${first}, not ${right[1]}`);
+        expect(all().map((x) => x.dataset.control)).not.toContain('use-suggested');
+        await press(w, 'call-replace-all');
+        // The person who was named by a first name stays that person.
+        expect(slots()).toEqual([first, right[1], right[2]]);
+        expect(all().map((x) => x.dataset.control)).not.toContain('call-replace-all');
+    });
     it('opens with what was ticked; adding the same text again changes nothing; Remove takes it all away', async () => {
         const c = importer();
         await seedMeeting(c, 1, OURS);

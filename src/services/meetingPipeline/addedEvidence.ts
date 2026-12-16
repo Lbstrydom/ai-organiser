@@ -5,7 +5,7 @@
  */
 import { Result, err, ok } from '../../core/result';
 import { asStored, displayName, usableFix, type AddedSource, type AddedTranscript } from './addedTranscript';
-import { differences, holes, missingLines, splitSpeaker, type FixRow, type Hole, type MissingGroup, type SplitLine } from './transcriptDiff';
+import { differences, holes, likeness, missingLines, splitSpeaker, type FixRow, type Hole, type MissingGroup, type SplitLine } from './transcriptDiff';
 import { MATCH, judgeSpeakers, matchCall, spoken, type Compared, type Pace, type Spoken, type Verdict } from './transcriptMatch';
 import type { TranscriptPlatform } from './meetingTranscriptParse';
 import type { TranscriptLine } from './transcriptFile';
@@ -59,6 +59,20 @@ function allSeen(before: readonly string[], now: readonly string[]): boolean {
 }
 const lineKeys = (lines: readonly TranscriptLine[]): string[] => asStored(lines).map((l) => JSON.stringify([l.at, l.speaker ?? null, l.text]));
 const splitKeys = (lines: readonly SplitLine[]): string[] => lines.map((s) => JSON.stringify([s.in.at, s.in.nth ?? 1, s.speaker]));
+
+const wordsOf = (name: string): string[] => name.toLowerCase().split(/[\s,]+/).filter((w) => w !== '');
+/**
+ * Who of the people that were named for this meeting is meant by a full name of the call (`Jan Ek`): the one who was named by a part of
+ * it (`Jan`), when nobody else in the call has that part and nobody else was named by one.
+ */
+export function namedByPart(full: string, there: readonly string[], inCall: readonly string[]): string | undefined {
+    const parts = new Set(wordsOf(full));
+    const own = [...new Set(there)].filter((n) => wordsOf(n).length === 1 && parts.has(wordsOf(n)[0]));
+    return own.length === 1 && inCall.filter((n) => wordsOf(n).includes(wordsOf(own[0])[0])).length === 1 ? own[0] : undefined;
+}
+const SAME_NAME = 0.75;
+/** Both names have a word that is the same, or nearly: `Marike` and `Marieke Vos` */
+export const maybeSame = (a: string, b: string): boolean => wordsOf(a).some((x) => wordsOf(b).some((y) => likeness(x, y) >= SAME_NAME));
 
 /**
  * Compare every transcript with the recording. `ticks`: what was wanted before, as it was stored or as the window has it. A transcript of

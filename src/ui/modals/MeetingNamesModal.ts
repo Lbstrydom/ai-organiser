@@ -22,6 +22,7 @@ import { openMeetingDocuments } from './MeetingDocumentsModal';
 import { addCallTranscriptOn, meetingDocumentsOn } from '../../services/plaudImport/plaudGate';
 import type { Result } from '../../core/result';
 import { AddedTranscriptPanel, type PanelState } from '../components/AddedTranscriptPanel';
+import { maybeSame, namedByPart } from '../../services/meetingPipeline/addedEvidence';
 import { ADD_CANCELLED, type SourcePick } from '../../services/meetingPipeline/addedSources';
 import { NAMES_NOT_STORED } from '../../services/meetingPipeline/addedTranscriptStore';
 import { madeFromTranscript } from '../../services/meetingPipeline/callPorts';
@@ -73,6 +74,7 @@ export class MeetingNamesModal extends Modal {
             remove: (key) => { void this.compare((id, calls, signal) => (this.added ? calls.remove(id, key, this.added, signal) : calls.open(id, signal))); },
             use: (label, name) => { this.selected = label; this.pick(this.known(name)); },
             useAll: () => this.useAllClear(),
+            replaceAll: () => this.replaceNames(),
             pick: (name) => this.pick(this.known(name)),
             openNote: (path) => { void this.app.workspace.openLinkText(path, '', 'window'); },
             redraw: () => this.render(),
@@ -197,7 +199,40 @@ export class MeetingNamesModal extends Modal {
         });
     }
 
-    private known(name: string): Choice { const p = this.names.knownAs(name); return p ? chosen(p) : typed(name); }
+    /** A person by the name in the call: who is kept under it, or who was named for this meeting by a part of it */
+    private known(name: string): Choice {
+        const p = this.names.knownAs(name);
+        if (p) return chosen(p);
+        const there = [...(this.view?.current?.present ?? []), ...(this.view?.current?.labels ?? []).flatMap((l) => (l.personId === undefined ? [] : [{ id: l.personId, name: l.name }]))];
+        const e = this.added?.evidence;
+        const part = e && namedByPart(name, there.map((x) => x.name), [...new Set([...e.speakers.flatMap((h) => h.names), ...e.alsoSpoke])]);
+        const one = there.find((x) => x.name === part);
+        return one ? chosen(one) : typed(name);
+    }
+    /** Speakers whose name is another one than the call's own transcript clearly gives them */
+    private otherNames(): Array<{ label: string; was: string; now: Choice }> {
+        return [...this.clearNames()].flatMap(([label, name]) => {
+            const was = this.slots.get(label);
+            const now = this.known(name);
+            return !was || was.key === now.key || sameNameKey(was.name) === sameNameKey(now.name) ? [] : [{ label, was: was.name, now }];
+        });
+    }
+    /** Every clear name, also where another one stood. Who stood there was in the meeting all the same, unless it is the same name spelled another way. */
+    private replaceNames(): void {
+        const before = [...this.slots.values()];
+        const clear = [...this.clearNames()].map(([label, name]) => [label, this.known(name)] as const);
+        for (const [label, c] of clear) { this.slots.set(label, c); this.people.keep(c); }
+        const placed = new Set(clear.map(([, c]) => c.key));
+        // A speaker who is several people, named as somebody whose own place is now known.
+        for (const h of this.added?.evidence.speakers ?? []) {
+            const c = this.slots.get(h.label);
+            if (h.verdict === 'mixed' && c && placed.has(c.key) && !h.names.some((n) => this.known(n).key === c.key)) this.slots.delete(h.label);
+        }
+        for (const c of before) if (!this.isPresent(c.key) && !clear.some(([, now]) => maybeSame(now.name, c.name))) this.ticked.set(c.key, c);
+        this.selected = this.nextEmpty();
+        this.live.setText([...this.slots].map(([label, c]) => `${label}: ${c.name}`).join('. '));
+        this.render();
+    }
     /** Only speakers that have no name yet. */
     private useAllClear(): void {
         for (const [label, name] of this.clearNames()) {
@@ -210,7 +245,7 @@ export class MeetingNamesModal extends Modal {
         this.live.setText([...this.slots].map(([label, c]) => `${label}: ${c.name}`).join('. '));
         this.render();
     }
-    private panelState(v: NamesView): PanelState { return { added: this.added, comparing: this.comparing !== null, error: this.addedError, here: v.here, finished: v.finished, slots: this.slots }; }
+    private panelState(v: NamesView): PanelState { return { added: this.added, comparing: this.comparing !== null, error: this.addedError, here: v.here, finished: v.finished, slots: this.slots, others: this.otherNames().map(({ label, was, now }) => ({ label, was, now: now.name })) }; }
     /** Our label with the one name the call's own transcript gives it */
     private clearNames(): Map<string, string> { return new Map((this.added?.evidence.speakers ?? []).flatMap((h) => (h.verdict === 'clear' && h.names[0] !== undefined ? [[h.label, h.names[0]] as const] : []))); }
     /** What the model guessed counts only where the call's own transcript has nothing to say. */
@@ -638,7 +673,9 @@ export class MeetingNamesModal extends Modal {
         // With the call's own transcript, a name the person chose stays.
         if (matched.size > 0) for (const [label, c] of this.slots) matched.set(label, c.name);
         const suggested = v.speakers.flatMap((s) => { const name = matched.get(s.label) ?? (this.guessCounts(s.label) ? s.suggested?.name : undefined); return name === undefined ? [] : [{ label: s.label, name }]; });
-        if (suggested.length > 0) {
+        // Names that all stand above already are confirmed, not suggested.
+        const given = matched.size > 0 && suggested.every((s) => this.slots.has(s.label));
+        if (suggested.length > 0 && !given) {
             choice(t.useSuggested, 'use-suggested', `${suggested.map((s) => `${s.label}: ${s.name}`).join(', ')}. ${t.suggestedSays}`, () => { void this.answer('suggested', { present: [], labels: suggested.map((s) => ({ label: s.label, person: { name: s.name } })) }); });
         } else if (v.canSuggest) {
             choice(t.askSuggest, 'suggest', t.askSuggestSays, () => { void this.act(async () => {

@@ -4793,6 +4793,9 @@ export interface Translations {
         use: string;
         useFor: string;
         useAll: string;
+        others: string;
+        otherName: string;
+        replaceAll: string;
         and: string;
         paste: string;
         pasteSays: string;

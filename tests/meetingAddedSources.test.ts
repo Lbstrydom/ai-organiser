@@ -4,7 +4,7 @@ import { Document, Packer, Paragraph } from 'docx';
 import JSZip from 'jszip';
 import { err, ok } from '../src/core/result';
 import { ADD_CANCELLED, WORD_LIMITS, checkWordFile, readSource, type SourcePorts } from '../src/services/meetingPipeline/addedSources';
-import { MAX_ADDED_CHARS, MAX_SOURCES, nothingAdded, sameWords, toStore, workOut, type CallSource } from '../src/services/meetingPipeline/addedEvidence';
+import { MAX_ADDED_CHARS, MAX_SOURCES, maybeSame, namedByPart, nothingAdded, sameWords, toStore, workOut, type CallSource } from '../src/services/meetingPipeline/addedEvidence';
 import { transcriptKey } from '../src/services/meetingPipeline/transcriptImport';
 import { transcriptText } from '../src/services/meetingPipeline/transcriptSourceText';
 import { renderTranscriptFile } from '../src/services/meetingPipeline/transcriptFile';
@@ -123,5 +123,16 @@ describe('what an added transcript shows', () => {
     it('knows two spellings for the same words', () => {
         expect(sameWords({ from: 'Orenko', to: 'A' }, { from: 'orenko', to: 'B' })).toBe(true);
         expect(sameWords({ from: '50', to: '15', in: { at: 1 } }, { from: '50', to: '60', in: { at: 2 } })).toBe(false);
+    });
+});
+
+describe('who is meant by a full name', () => {
+    it('is the one person named by a part of it, and nobody when that is not sure', () => {
+        expect(namedByPart('Jan Ek', ['Jan', 'Mia'], ['Jan Ek', 'Mia Lund'])).toBe('Jan');
+        expect(namedByPart('Jan Ek', ['Jan'], ['Jan Ek', 'Jan Holm'])).toBeUndefined();
+        expect(namedByPart('Jan Ek', ['Jan', 'Ek'], ['Jan Ek'])).toBeUndefined();
+        expect(namedByPart('Jan Ek', ['Jan Holm', 'Jana'], ['Jan Ek'])).toBeUndefined();
+        expect(maybeSame('Marike', 'Marieke Vos')).toBe(true);
+        expect(maybeSame('Jenni', 'Jens Berg')).toBe(false);
     });
 });

@@ -15,13 +15,15 @@ export interface PanelActions {
     remove(key: string): void;
     use(label: string, name: string): void;
     useAll(): void;
+    /** The clear names, also where a speaker has another one */
+    replaceAll(): void;
     /** Someone who spoke there */
     pick(name: string): void;
     openNote(path: string): void;
     redraw(): void;
 }
 /** `here`: this computer writes the note, so spellings and lines can be chosen */
-export interface PanelState { added: AddedState | null; comparing: boolean; error: string | null; here: boolean; finished: boolean; slots: ReadonlyMap<string, { name: string }> }
+export interface PanelState { added: AddedState | null; comparing: boolean; error: string | null; here: boolean; finished: boolean; slots: ReadonlyMap<string, { name: string }>; others: ReadonlyArray<{ label: string; was: string; now: string }> }
 
 const LINES_SHOWN = 200;
 const ALMOST_A_MINUTE = 45;
@@ -90,6 +92,11 @@ export class AddedTranscriptPanel {
             this.button(row, parts, t.useAll, 'call-use-all', () => this.act.useAll());
             row.createSpan({ cls: 'setting-item-description', text: clear.map((h) => `${h.label}: ${h.names[0]}`).join(', ') });
         }
+        if (s.others.length === 0) return;
+        box.createEl('p', { cls: 'ai-organiser-plaud-warning', text: this.say(plural(t.others, s.others.length), { platform }) });
+        const list = box.createEl('ul');
+        for (const o of s.others) list.createEl('li', { text: this.say(t.otherName, { label: o.label, was: o.was, now: o.now }) });
+        this.button(box, parts, this.say(t.replaceAll, { platform }), 'call-replace-all', () => this.act.replaceAll());
     }
 
     /** Under a speaker: who that is in the added transcript. */
