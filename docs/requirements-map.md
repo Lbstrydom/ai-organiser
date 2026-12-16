@@ -1,6 +1,6 @@
 # Requirements Map — ai-organiser
 
-_Generated from `.requirements/ledger.json` — 530 requirement(s) across 16 file(s). Do not hand-edit; regenerate with `node scripts/requirements.mjs render`._
+_Generated from `.requirements/ledger.json` — 530 requirement(s) across 16 file(s). Do not hand-edit; regenerate with `node scripts/.claude-skills/requirements.mjs render`._
 
 ## At a glance
 
