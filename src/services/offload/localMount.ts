@@ -136,14 +136,28 @@ export interface CopyResult {
     reused: boolean;
 }
 
+type BigStats = import('fs').BigIntStats;
+const sameIdentity = (a: BigStats, b: BigStats): boolean => a.dev === b.dev && a.ino === b.ino;
+
+/**
+ * Remove a copy this module made, only if the path certainly still names that file: a copy left behind is better than someone else's
+ * file removed. A file system without file ids (0) is told apart by the creation time. Node has no delete that checks the
+ * identity in the same step, so a replacement in the instant between the two calls below is not caught.
+ */
+async function removeOwn(deps: NodeDeps, dest: string, made: BigStats | null): Promise<void> {
+    const there = await deps.fs.promises.lstat(dest, { bigint: true }).catch(() => null);
+    if (!there || !made || !sameIdentity(there, made) || (there.ino === 0n && there.birthtimeNs !== made.birthtimeNs)) return;
+    await deps.fs.promises.unlink(dest).catch(() => undefined);
+}
+
 /** Copy `src` to a NEW file `dest`. Fails if `dest` exists. Hash is computed while copying. */
-async function copyExclusive(deps: NodeDeps, src: string, dest: string, options: StreamOptions): Promise<Result<{ sha256: string; size: number }>> {
+async function copyExclusive(deps: NodeDeps, src: string, dest: string, options: StreamOptions): Promise<Result<{ sha256: string; size: number; made: BigStats | null }>> {
     if (options.signal?.aborted) return err('cancelled');
     const hash = deps.crypto.createHash('sha256');
     let size = 0;
     let created = false;
     /** Identity of the file this call created, so cleanup never removes something else at the same path */
-    let ownIno: number | bigint | null = null;
+    let own: Promise<BigStats | null> = Promise.resolve(null);
     let out: ReturnType<typeof deps.fs.createWriteStream> | null = null;
     try {
         out = deps.fs.createWriteStream(dest, { flags: 'wx' });
@@ -154,7 +168,7 @@ async function copyExclusive(deps: NodeDeps, src: string, dest: string, options:
             options.signal?.addEventListener('abort', onAbort, { once: true });
             target.on('open', (fd: number) => {
                 created = true;
-                deps.fs.fstat(fd, (e, st) => { if (!e) ownIno = st.ino; });
+                own = new Promise((done) => { deps.fs.fstat(fd, { bigint: true }, (e, st) => done(e ? null : st)); });
             });
             input.on('data', (chunk: string | Buffer) => {
                 hash.update(chunk);
@@ -170,28 +184,29 @@ async function copyExclusive(deps: NodeDeps, src: string, dest: string, options:
             target.on('finish', () => { options.signal?.removeEventListener('abort', onAbort); resolve(); });
             input.pipe(target);
         });
-        return ok({ sha256: hash.digest('hex'), size });
+        return ok({ sha256: hash.digest('hex'), size, made: await own });
     } catch (e) {
         // Wait for the destination to settle, then remove only a file this call created, never one that was already there.
         if (out && !out.closed) {
             const stream = out;
             await new Promise<void>((resolve) => { const t = window.setTimeout(resolve, 2000); stream.once('close', () => { window.clearTimeout(t); resolve(); }); stream.destroy(); });
         }
-        if (created) {
-            // Only if the path still names the file we made (when the identity is known).
-            const st = await deps.fs.promises.lstat(dest).catch(() => null);
-            if (st && (ownIno === null || st.ino === ownIno || st.ino === 0)) await deps.fs.promises.unlink(dest).catch(() => undefined);
-        }
+        if (created) await removeOwn(deps, dest, await own);
         if (options.signal?.aborted) return err('cancelled');
         return err((e as NodeJS.ErrnoException).code === 'EEXIST' ? 'dest-exists' : 'copy-failed');
     }
 }
 
-/** True when both paths name the same file (same device and inode), or either cannot be told apart safely. */
+/**
+ * True when both paths name the same file (same device and inode), or either cannot be told apart safely. The ids are read as bigint:
+ * a Windows file id does not fit a number, and two different files whose ids round to the same number were taken for one.
+ */
 async function isSameFile(deps: NodeDeps, a: string, b: string): Promise<boolean> {
     try {
-        const [x, y] = await Promise.all([deps.fs.promises.stat(a), deps.fs.promises.stat(b)]);
-        return x.dev === y.dev && x.ino === y.ino && x.ino !== 0;
+        const [x, y] = await Promise.all([deps.fs.promises.stat(a, { bigint: true }), deps.fs.promises.stat(b, { bigint: true })]);
+        if (!sameIdentity(x, y)) return false;
+        // Without file ids (0), the same size and times count as the same file: a refused move is better than trashing the only copy.
+        return x.ino !== 0n || (x.size === y.size && x.mtimeNs === y.mtimeNs && x.birthtimeNs === y.birthtimeNs);
     } catch {
         return true; // fail closed: if identity cannot be established, do not treat the file as an independent copy
     }
@@ -238,12 +253,12 @@ export async function placeFile(
         }
         // The source must not have changed while it was being read, and the copy must match it.
         if (copied.value.sha256 !== expected.sha256 || copied.value.size !== expected.size) {
-            await deps.fs.promises.unlink(dest.value).catch(() => undefined);
+            await removeOwn(deps, dest.value, copied.value.made);
             return err('file-changed');
         }
         const verify = await hashStream(deps, dest.value, options);
         if (!verify.ok || verify.value.sha256 !== expected.sha256) {
-            await deps.fs.promises.unlink(dest.value).catch(() => undefined);
+            await removeOwn(deps, dest.value, copied.value.made);
             return err('copy-failed');
         }
         return ok({ destPath: dest.value, destName: name, sha256: expected.sha256, size: expected.size, reused: false });

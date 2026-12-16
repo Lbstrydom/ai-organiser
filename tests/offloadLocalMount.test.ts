@@ -144,6 +144,21 @@ describe('placeFile', () => {
 		expect(fs.readFileSync(path.join(root, name)).equals(data)).toBe(true);
 	});
 
+	it('tells two files apart whose Windows file ids round to the same number', async () => {
+		const root = fs.realpathSync(mount);
+		fs.writeFileSync(path.join(root, 'Big.pdf'), 'someone else\'s file');
+		const id = 36591746981205976n;
+		expect(Number(id)).toBe(Number(id + 1n));
+		const stat = async (p: string, opts?: { bigint?: boolean }) => {
+			const s = await fs.promises.stat(p, { bigint: true });
+			const ino = p === src ? id : id + 1n;
+			return opts?.bigint ? Object.assign(s, { ino }) : Object.assign(await fs.promises.stat(p), { ino: Number(ino) });
+		};
+		const close = { ...deps, fs: { ...fs, promises: { ...fs.promises, stat } } } as unknown as NodeDeps;
+		const res = await placeFile(close, root, src, 'Big.pdf', expectedOf(data));
+		expect(res).toMatchObject({ ok: true, value: { destName: collisionName('Big.pdf', sha(data)), reused: false } });
+	});
+
 	it('stops with a conflict when even the suffixed name holds something else', async () => {
 		const root = fs.realpathSync(mount);
 		fs.writeFileSync(path.join(root, 'Big.pdf'), 'one');
@@ -178,6 +193,46 @@ describe('placeFile', () => {
 		const second = await placeFile(deps, root, gone, 'Keep.pdf', { sha256: sha('x'), size: 1 });
 		expect(second.ok).toBe(false);
 		expect(fs.readFileSync(path.join(root, 'Keep.pdf'), 'utf8')).toBe('mine');
+	});
+
+	it('without file ids, still does not count the source as its own copy, and still reuses a real copy', async () => {
+		const stat = async (p: string, opts?: { bigint: true }) => (opts ? Object.assign(await fs.promises.stat(p, opts), { ino: 0n }) : fs.promises.stat(p));
+		const noIds = { ...deps, fs: { ...fs, promises: { ...fs.promises, stat } } } as unknown as NodeDeps;
+		expect(await placeFile(noIds, fs.realpathSync(vault), src, 'Big.pdf', expectedOf(data))).toEqual({ ok: false, error: 'dest-conflict' });
+		const root = fs.realpathSync(mount);
+		fs.writeFileSync(path.join(root, 'Big.pdf'), data);
+		fs.utimesSync(path.join(root, 'Big.pdf'), new Date(1000), new Date(1000));
+		expect(await placeFile(noIds, root, src, 'Big.pdf', expectedOf(data))).toMatchObject({ ok: true, value: { reused: true } });
+	});
+
+	describe('a copy stopped halfway removes the partial file only when it is certainly its own', () => {
+		type Ids = { made?: object | null; there?: object };
+		const stopHalfway = async ({ made = {}, there = {} }: Ids) => {
+			const root = fs.realpathSync(mount);
+			const ctl = new AbortController();
+			const fstat = (fd: number, opts: { bigint: true }, cb: (e: Error | null, s?: fs.BigIntStats) => void) => fs.fstat(fd, opts, (e, s) => (made === null ? cb(new Error('no id')) : cb(e, Object.assign(s, made))));
+			const lstat = async (p: string, opts?: { bigint: true }) => (opts ? Object.assign(await fs.promises.lstat(p, opts), there) : fs.promises.lstat(p));
+			const faked = { ...deps, fs: { ...fs, fstat, promises: { ...fs.promises, lstat } } } as unknown as NodeDeps;
+			const res = await placeFile(faked, root, src, 'Big.pdf', expectedOf(data), { signal: ctl.signal, onProgress: () => ctl.abort() });
+			expect(res).toEqual({ ok: false, error: 'cancelled' });
+			return fs.readdirSync(root);
+		};
+
+		it('removes its own', async () => { expect(await stopHalfway({})).toEqual([]); });
+		it('keeps a file whose id is another one', async () => { expect(await stopHalfway({ there: { ino: 5n } })).toEqual(['Big.pdf']); });
+		it('keeps the file when the id of the one it made is not known', async () => { expect(await stopHalfway({ made: null })).toEqual(['Big.pdf']); });
+		it('without file ids, goes by the creation time', async () => {
+			expect(await stopHalfway({ made: { ino: 0n, birthtimeNs: 7n }, there: { ino: 0n, birthtimeNs: 7n } })).toEqual([]);
+			expect(await stopHalfway({ made: { ino: 0n, birthtimeNs: 7n }, there: { ino: 0n, birthtimeNs: 8n } })).toEqual(['Big.pdf']);
+		});
+	});
+
+	it('keeps a file that took the place of a copy which then failed its check', async () => {
+		const root = fs.realpathSync(mount);
+		const lstat = async (p: string, opts?: { bigint: true }) => (opts ? Object.assign(await fs.promises.lstat(p, opts), { ino: 5n }) : fs.promises.lstat(p));
+		const replaced = { ...deps, fs: { ...fs, promises: { ...fs.promises, lstat } } } as unknown as NodeDeps;
+		expect(await placeFile(replaced, root, src, 'Big.pdf', { sha256: sha('different'), size: data.length })).toEqual({ ok: false, error: 'file-changed' });
+		expect(fs.readdirSync(root)).toEqual(['Big.pdf']);
 	});
 
 	it('refuses an unsafe name before writing anything', async () => {
