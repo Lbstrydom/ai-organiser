@@ -1310,7 +1310,8 @@ export class ProcessingRuntime {
                         ...(records ? {
                             whole: {
                                 lines: ls, confirmedSpeakers: confirmedSpeakers(ls, { answered: answered !== undefined, platform: entry.source !== undefined }), meaning: true, thinking: 'low' as const, signal: sig,
-                                record: { take: (input) => records.take(entry.meetingId, input), keep: (input, found) => records.keep(entry.meetingId, input, found) },
+                                // Regenerate always reads anew, whatever is on file
+                                record: { take: (input) => (again ? Promise.resolve(null) : records.take(entry.meetingId, input)), keep: (input, found) => records.keep(entry.meetingId, input, found) },
                             },
                         } : {}),
                     });

@@ -211,6 +211,8 @@ describe('the record of a meeting', () => {
         const mine = note(c).replace('Call the neighbour', 'Call the neighbour on Monday');
         c.files.set(path, mine);
         const kept = own(c, 'written');
+        // Even a record that could not be closed does not stand in for the new reading
+        c.hidden.set(RECORD, JSON.stringify({ ...own(c, 'record'), state: 'open' }));
         ai.calls = [];
         const done = await r.regenerate(path);
         r.stop();

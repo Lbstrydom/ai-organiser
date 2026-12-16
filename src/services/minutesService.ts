@@ -572,7 +572,7 @@ export class MinutesService {
             ...(whole.meaning ? { meaning: true as const } : {}),
         });
         const user = buildMinutesUserPrompt(input.metadata, people, input.participantsRaw, input.transcript, contextSummary, input.dictionaryContent);
-        const recordInput = JSON.stringify([system, user, serviceType, cloudServiceType, cloudModel, whole.thinking, [...(whole.confirmedSpeakers ?? [])].sort()]);
+        const recordInput = JSON.stringify([system, user, serviceType, cloudServiceType, cloudModel, whole.thinking, [...(whole.confirmedSpeakers ?? [])].sort(), whole.lines]);
         const kept = whole.record ? await whole.record.take(recordInput) : null;
         this.stopIfCancelled();
         if (kept) return kept;
@@ -585,7 +585,7 @@ export class MinutesService {
             decode: decodeMinutes,
             thinking: whole.thinking,
             label: 'minutes-whole',
-            budgetMs: WHOLE_READING_MS,
+            budgetMs: Math.min(WHOLE_READING_MS, (this.bounds?.end ?? Infinity) - Date.now()),
             ...(whole.signal ? { signal: whole.signal } : {}),
         });
         if (!read.ok) {

@@ -32,7 +32,7 @@ export function evidenceOf(a: MeetingAction): ActionEvidence | null {
 
 /** The lines of `## Actions` that read exactly as these actions were written. A line the person changed already is not among them. */
 export function linesAsWritten(note: string, actions: readonly MeetingAction[], myNames: readonly string[]): WrittenLine[] {
-    const left = writtenActions(actions).map((a) => ({ a, person: ownerHeading(a.owner, myNames) }));
+    const left = writtenActions(actions).map((a) => ({ a, person: ownerHeading(a.owner, myNames), line: actionLine(a, '') }));
     const out: WrittenLine[] = [];
     let inside = false;
     let person = '';
@@ -43,7 +43,8 @@ export function linesAsWritten(note: string, actions: readonly MeetingAction[], 
         if (line.startsWith('### ')) { person = line.slice(4).trim(); continue; }
         const id = /\s\^aio-([a-z0-9]{6})$/.exec(line)?.[1];
         if (!id) continue;
-        const i = left.findIndex((x) => x.person === person && actionLine(x.a, id) === line);
+        const bare = line.slice(0, -id.length);
+        const i = left.findIndex((x) => x.person === person && x.line === bare);
         const evidence = i < 0 ? null : evidenceOf(left[i].a);
         if (!evidence) continue;
         const [{ a }] = left.splice(i, 1);

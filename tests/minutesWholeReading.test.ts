@@ -28,9 +28,12 @@ describe('does it fit', () => {
     });
 
     it('every part of the request counts, to the token', () => {
-        const need = 500 + 100 + 32_768 + 2_000;
+        const need = 500 + 100 + 16_384 + 2_000;
         const at = (windowTokens: number) => fitsWhole({ system: 'a'.repeat(200), user: 'a'.repeat(1_000), transcriptChars: 1_000 }, { windowTokens, maxOutputTokens: 64_000 });
-        expect(at(need)).not.toBeNull();
+        expect(at(need)).toEqual({ first: 16_384 });
+        expect(at(need + 16_384)).toEqual({ first: 16_384, second: 32_768 });
+        expect(at(need + 10_000)).toEqual({ first: 16_384, second: 26_384 });
+        expect(at(need + 1_000)).toEqual({ first: 16_384 });
         expect(at(need - 1)).toBeNull();
     });
 
@@ -286,6 +289,25 @@ describe('the minutes service', () => {
         await expect(second.service.generateMinutesContent(input(), hooks(whole({ signal: b.signal })))).rejects.toThrow(/cancelled/);
         expect(second.calls).toHaveLength(2);
         expect(second.calls[1].options.signal).toBe(b.signal);
+    });
+
+    it('the record stands for the lines too, not only for the text the model saw', async () => {
+        const inputs: string[] = [];
+        const record = { take: async (i: string) => { inputs.push(i); return null; }, keep: async () => undefined };
+        const { service } = make(() => ({ success: true, content: WHOLE }));
+        for (const lines of [LINES, LINES, LINES.map((l) => ({ ...l, at: l.at + 1 }))]) await service.generateMinutesContent(input(), hooks(whole({ lines, record })));
+        expect(inputs[0]).toBe(inputs[1]);
+        expect(inputs[2]).not.toBe(inputs[0]);
+    });
+
+    it('no reading starts after the end time of the whole job', async () => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        try {
+            const { calls, service } = make(() => ({ success: true, content: WHOLE }));
+            const record = { take: async () => { vi.setSystemTime(Date.now() + 86_400_000); return null; }, keep: async () => undefined };
+            await service.generateMinutesContent(input(), hooks(whole({ record }))).catch(() => undefined);
+            expect(calls.filter((c) => reading(c.options))).toHaveLength(0);
+        } finally { vi.useRealTimers(); }
     });
 
     it('two meetings at once keep their own cancel and end time', async () => {

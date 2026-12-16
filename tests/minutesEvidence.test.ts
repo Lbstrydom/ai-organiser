@@ -200,6 +200,14 @@ describe('who the words speak for', () => {
         expect(settle([action({ quote: "I'll paint the long fence on Monday morning" })], lines).evidence.A1.ownerGround).toBe('promised');
     });
 
+    it('a promise about one task does not make the speaker the owner of another', () => {
+        const said = (text: string, quote: string) => settle([action({ quote })], [{ at: 1, speaker: 'Ben', text }]).evidence.A1.ownerGround;
+        expect(said('I will reserve the room and Anna will send the report.', 'Anna will send the report')).toBe('unclear');
+        expect(said('I will reserve the room and Dora will send the report.', 'Dora will send the report')).toBe('unclear');
+        expect(said("I'll reserve the room and you will send the report.", 'send the report')).toBe('unclear');
+        expect(said('I will reserve the room and Anna will send the report.', 'I will reserve the room')).toBe('promised');
+    });
+
     it('a first name is enough only when one person has it', () => {
         expect(ground("I'll order it.", 'Ben', 'Ben Vale', true, ['Ben Vale', 'Anna'])).toBe('promised');
         expect(ground("I'll order it.", 'Ben', 'Ben Vale', true, ['Ben Vale', 'Ben Moor'])).toBe('unclear');
@@ -208,6 +216,43 @@ describe('who the words speak for', () => {
 
     it('odd names do not break it', () => {
         expect(ground('A+ (x), can you go?', 'A+ (x)', 'Anna', true, ['A+ (x)'])).toBe('asked');
+    });
+});
+
+describe('items and words that repeat', () => {
+    const CHANGED = [{ at: 1, speaker: 'Ben', text: 'Forget sending the report on Monday; I will send the report on Friday.' }];
+    const old = action({ text: 'Send the report', state: 'withdrawn', due_date: '2026-03-02', quote: 'Forget sending the report on Monday', source_timecodes: ['00:01'] });
+    const now = action({ text: 'Send the report', due_date: '2026-03-06', quote: 'I will send the report on Friday', source_timecodes: ['00:01'] });
+    it.each([['the old one first', [old, now]], ['the new one first', [now, old]]])('taken back and promised anew in one line are two: %s', (_n, items) => {
+        for (const list of [items, items.map((i) => ({ ...i, due_date: 'TBC' }))]) {
+            const s = settle(list, CHANGED);
+            expect(s.json.actions.map((a) => a.text)).toEqual(['Send the report']);
+            expect(s.evidence.A1.quote).toBe('I will send the report on Friday');
+            expect(s.apart.dropped).toHaveLength(1);
+        }
+    });
+
+    it('one task promised for two dates in one sentence is two', () => {
+        const quote = 'I will send the report on Monday and again on Friday';
+        const twice = (a: string, b: string) => settle([a, b].map((due_date) => action({ text: 'Send the report', due_date, quote, source_timecodes: ['00:01'] })), [{ at: 1, speaker: 'Ben', text: `${quote}.` }]).json.actions.map((x) => x.due_date);
+        expect(twice('2026-03-02', '2026-03-06')).toEqual(['2026-03-02', '2026-03-06']);
+        expect(twice('2026-03-02', 'TBC')).toHaveLength(1);
+    });
+
+    it('the nearest place is found however often the words were said', () => {
+        const many = Array.from({ length: 400 }, (_, i) => ({ at: i, speaker: 'Anna', text: 'We start on Monday with the fence.' }));
+        const lines = [...many, { at: 700, speaker: 'Ben', text: 'We start on Monday with the fence.' }, { at: 9_000, speaker: 'Carla', text: 'Nothing.' }];
+        expect(settle([action({ quote: 'start on Monday with the fence', source_timecodes: ['10:00'] })], lines).evidence.A1).toMatchObject({ at: '11:40', speaker: 'Ben' });
+    });
+
+    it('two items that read the same keep their own words, and get none when one of them is gone', () => {
+        const quote = 'We start on Monday with the fence';
+        const s = settle([action({ text: 'Fence', quote, source_timecodes: ['03:20'] }), action({ text: 'Fence', quote, source_timecodes: ['15:00'] })]);
+        expect(s.json.actions).toHaveLength(2);
+        const both = rejoinEvidence({ ...s.json, actions: s.json.actions.map((a, i) => ({ ...a, id: `A${i + 1}` })) }, s);
+        expect([both.evidence.A1.at, both.evidence.A2.at]).toEqual(['03:20', '15:00']);
+        const one = rejoinEvidence({ ...s.json, actions: [{ ...s.json.actions[1], id: 'A1' }] }, s);
+        expect(one.evidence.A1.at).toBeUndefined();
     });
 });
 

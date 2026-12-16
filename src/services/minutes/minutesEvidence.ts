@@ -57,7 +57,8 @@ export interface EvidenceOptions {
 
 const MAX_QUOTE = 300;
 const MAX_PIECES = 3;
-const MAX_PLACES = 50;
+/** Places looked at for one quote. Words that occur more often than this prove nothing. */
+const MAX_TRIES = 20_000;
 const MAX_LINES = 4;
 const WINDOW_S = 60;
 const MIN_WORDS = 4;
@@ -147,15 +148,17 @@ function wholeWords(text: string, start: number, end: number): boolean {
 
 interface Place { start: number; end: number; line: number; spans: Array<[number, number]> }
 
-function placesIn(ix: Index, pieces: readonly string[], from: number, to: number): Place[] {
+/** The place with the smallest `distance`, the first of equals. A search that cannot be finished finds nothing. */
+function nearestPlace(ix: Index, pieces: readonly string[], from: number, to: number, distance: (line: number) => number): Place | null {
     const { text } = ix.folded;
-    const out: Place[] = [];
+    let best: Place | null = null;
     let tries = 0;
-    for (let p = text.indexOf(pieces[0], from); p >= 0 && p < to && out.length < MAX_PLACES && tries < MAX_PLACES * 4; p = text.indexOf(pieces[0], p + 1)) {
-        tries++;
+    for (let p = text.indexOf(pieces[0], from); p >= 0 && p < to; p = text.indexOf(pieces[0], p + 1)) {
+        if (++tries > MAX_TRIES) return null;
         let end = p + pieces[0].length;
         if (!wholeWords(text, p, end)) continue;
         const line = at(ix.start, p);
+        if (best && distance(line) >= distance(best.line)) continue;
         const limit = line + MAX_LINES < ix.start.length ? ix.start[line + MAX_LINES] : text.length;
         const spans: Array<[number, number]> = [[p, end]];
         let found = end <= limit;
@@ -169,12 +172,12 @@ function placesIn(ix: Index, pieces: readonly string[], from: number, to: number
             spans.push([end + q, end + q + piece.length]);
             end += q + piece.length;
         }
-        if (found) out.push({ start: p, end, line, spans });
+        if (found) best = { start: p, end, line, spans };
     }
-    return out;
+    return best;
 }
 
-interface Proof { quote: string; at: string; line: number; speaker?: string; /** the whole sentences the words stand in; empty when more than one person speaks in them, for then they are nobody's promise */ context: string }
+interface Proof { quote: string; at: string; line: number; /** where the words stand */ from: number; to: number; speaker?: string; /** the whole sentences the words stand in; empty when more than one person speaks in them, for then they are nobody's promise */ context: string }
 
 const STAMP = /\[?\b(?:\d+:)?\d{1,2}:\d{2}\b\]?/g;
 
@@ -191,18 +194,17 @@ function prove(ix: Index, rawQuote: unknown, times: unknown): Proof | null {
 
     const stated = list(typeof times === 'string' ? [times] : times)
         .map((t) => (typeof t === 'string' ? parseClock((t.match(STAMP)?.[0] ?? '').replace(/[[\]]/g, '')) : null)).find((t) => t !== null) ?? null;
-    const distance = (p: Place): number => (stated === null ? 0 : Math.abs(ix.lines[p.line].at - stated));
-    const nearest = (all: Place[]): Place | undefined => all.reduce<Place | undefined>((best, p) => (best === undefined || distance(p) < distance(best) ? p : best), undefined);
+    const distance = (line: number): number => (stated === null ? 0 : Math.abs(ix.lines[line].at - stated));
 
-    let hit: Place | undefined;
+    let hit: Place | null = null;
     if (stated !== null) {
         const near = ix.lines.map((l, i) => (Math.abs(l.at - stated) <= WINDOW_S ? i : -1)).filter((i) => i >= 0);
         if (near.length > 0) {
             const last = near[near.length - 1] + 1;
-            hit = nearest(placesIn(ix, pieces, ix.start[near[0]], last < ix.start.length ? ix.start[last] : ix.folded.text.length));
+            hit = nearestPlace(ix, pieces, ix.start[near[0]], last < ix.start.length ? ix.start[last] : ix.folded.text.length, distance);
         }
     }
-    hit ??= nearest(placesIn(ix, pieces, 0, ix.folded.text.length));
+    hit ??= nearestPlace(ix, pieces, 0, ix.folded.text.length, distance);
     if (!hit) return null;
 
     const rawEnd = (foldedEnd: number): number => {
@@ -213,7 +215,7 @@ function prove(ix: Index, rawQuote: unknown, times: unknown): Proof | null {
     const line = ix.lines[hit.line];
     const oneVoice = ix.lines.slice(hit.line, at(ix.start, hit.end - 1) + 1).every((l) => l.speaker === line.speaker);
     return {
-        quote, at: formatClock(line.at), line: hit.line, ...(line.speaker ? { speaker: line.speaker } : {}),
+        quote, at: formatClock(line.at), line: hit.line, from: hit.start, to: hit.end, ...(line.speaker ? { speaker: line.speaker } : {}),
         context: !oneVoice ? '' : sentences(ix.raw, ix.folded.from[hit.start], rawEnd(hit.end), ix.rawStart[hit.line]),
     };
 }
@@ -256,12 +258,20 @@ const TOLD = /\b(?:said|says|say|told|tells|asked|asks|thought|promised|wrote)\b
 // English only. Other languages simply never match, so they stay `unclear` until they have rules of their own.
 const PROMISE = /\bI(?:['’]ll| will| shall|['’]m going to| am going to)\s+(?!(?:see|think|say|admit|try to remember)\b)(?!be\b(?!\s+\w+ing\b))\w+/i;
 
+/** Somebody else who will do something in the same words: then the promise may be about another task. A name nobody listed counts too. */
+const OTHERS_WILL = /\b(?:you|he|she|they|we|somebody|someone)(?:['’]ll| will| shall|['’]re going to| are going to|['’]s going to| is going to)\b/i;
+const othersWill = (words: string, who: string, people: readonly string[]): boolean => OTHERS_WILL.test(words)
+    || [...words.matchAll(/(?<![\p{L}\p{N}])(\p{Lu}[\p{L}-]+)(?:['’]ll| will| shall)(?![\p{L}\p{N}])/gu)].some((m) => first(m[1]) !== first(who))
+    || people.some((p) => !same(p, who, people) && first(p) !== '' && new RegExp(`(?<![\\p{L}\\p{N}])(?:${escape(p)}|${escape(p.trim().split(/\s+/)[0])})(?:['’]ll| will| shall| can| should| must|['’]s going to| is going to)(?![\\p{L}\\p{N}])`, 'iu').test(words));
+
 /** Who the proven words speak for. Worked out here, not by the model; only the positive rules count, everything else is `unclear`. */
-export function ownerGround(context: string, owner: string, speaker: string | undefined, confirmed: boolean, people: readonly string[]): OwnerGround {
+export function ownerGround(context: string, owner: string, speaker: string | undefined, confirmed: boolean, people: readonly string[], quote = ''): OwnerGround {
     const who = owner.trim();
     if (who === '' || /^(?:tbc|tbd|unassigned|unknown)$/i.test(who) || DOUBT.test(context) || TOLD.test(context)) return 'unclear';
     const by = nameOf(speaker);
-    if (confirmed && by !== '' && same(by, who, people) && PROMISE.test(context)) return 'promised';
+    // The promise in the very words, else the one in the sentences around them
+    const words = context !== '' && PROMISE.test(quote) ? quote : context;
+    if (confirmed && by !== '' && same(by, who, people) && PROMISE.test(words) && !othersWill(words, who, people)) return 'promised';
 
     if (by !== '' && same(by, who, people)) return 'unclear';
     const name = `(?:${[...new Set([who, who.split(/\s+/)[0]])].map(escape).join('|')})`;
@@ -344,19 +354,28 @@ const stateOf = (v: unknown): ItemState | null => {
 
 interface Candidate { item: Record<string, unknown>; text: string; owner: string; state: ItemState; stated: boolean; proof: Proof | null }
 
+const dueOf = (item: Record<string, unknown>): string => { const d = str(item.due_date); return /^tbc$/i.test(d) ? '' : d; };
+/** Two items of one wording, owner and line are still two when they have other dates, or other states from other words ("not Monday; I'll send it Friday"). */
+function sameItem(a: Candidate, b: Candidate): boolean {
+    const [x, y] = [dueOf(a.item), dueOf(b.item)];
+    if (x !== '' && y !== '' && x !== y) return false;
+    return a.state === b.state || !a.proof || !b.proof || (a.proof.from < b.proof.to && b.proof.from < a.proof.to);
+}
+
 /** The usable items of a list with their proof. The same words for the same owner from the same line are one, whatever order they came in. */
 function candidates(ix: Index, v: unknown, counts: SettledMinutes['counts']): Candidate[] {
     const out: Candidate[] = [];
-    const byTwin = new Map<string, number>();
+    const byTwin = new Map<string, number[]>();
     for (const item of list(v)) {
         const text = isObj(item) ? str(item.text) : '';
         if (!isObj(item) || text === '') { counts.unusable++; continue; }
         const state = stateOf(item.state);
         const next: Candidate = { item, text, owner: str(item.owner), state: state ?? 'agreed', stated: state !== null, proof: prove(ix, item.quote, item.source_timecodes) };
         const twin = next.proof ? `${key(text)}|${key(next.owner || 'TBC')}|${next.proof.line}` : null;
-        const was = twin === null ? undefined : byTwin.get(twin);
+        const alike = twin === null ? [] : byTwin.get(twin) ?? [];
+        const was = alike.find((i) => sameItem(out[i], next));
         if (was === undefined) {
-            if (twin !== null) byTwin.set(twin, out.length);
+            if (twin !== null) byTwin.set(twin, [...alike, out.length]);
             out.push(next);
             continue;
         }
@@ -402,7 +421,7 @@ export function settleEvidence(raw: unknown, lines: readonly TranscriptLine[], o
         const confirmed = proof?.speaker !== undefined && (opts.confirmedSpeakers?.has(proof.speaker) ?? false);
         out.evidence[id] = {
             state,
-            ownerGround: proof && state !== 'waiting' ? ownerGround(proof.context, owner, proof.speaker, confirmed, people) : 'unclear',
+            ownerGround: proof && state !== 'waiting' ? ownerGround(proof.context, owner, proof.speaker, confirmed, people, proof.quote) : 'unclear',
             ...(proof ? { quote: proof.quote, at: proof.at, ...(proof.speaker ? { speaker: proof.speaker, speakerConfirmed: confirmed } : {}) } : {}),
             ...(subject ? { subject } : {}), ...(result ? { result } : {}),
         };
@@ -428,25 +447,36 @@ export function settleEvidence(raw: unknown, lines: readonly TranscriptLine[], o
 }
 
 /**
+ * Which item each one was: same text and owner, else same text when only one is left on both sides. Items that read the same are told apart
+ * by their order, and only while there are as many as before; otherwise nobody can say which one is gone, and none of them is matched.
+ */
+function matchItems<T extends { text: string; owner?: string }>(before: readonly T[], after: readonly T[]): Map<T, T> {
+    const out = new Map<T, T>();
+    const group = (all: readonly T[], k: (x: T) => string): Map<string, T[]> => {
+        const m = new Map<string, T[]>();
+        for (const x of all) { const there = m.get(k(x)); if (there) there.push(x); else m.set(k(x), [x]); }
+        return m;
+    };
+    const pair = (k: (x: T) => string, b: readonly T[], a: readonly T[]): void => {
+        const was = group(b, k);
+        for (const [name, items] of group(a, k)) { const old = was.get(name); if (old?.length === items.length) items.forEach((x, i) => out.set(x, old[i])); }
+    };
+    const full = (x: T): string => JSON.stringify([key(x.text), x.owner ?? '']);
+    pair(full, before, after);
+    const used = new Set(out.values());
+    const names = new Set(before.map(full));
+    const single = (all: readonly T[]): T[] => [...group(all, (x) => key(x.text)).values()].filter((l) => l.length === 1).flat();
+    pair((x) => key(x.text), single(before.filter((b) => !used.has(b))), single(after.filter((x) => !out.has(x) && !names.has(full(x)))));
+    return out;
+}
+
+/**
  * Evidence again beside the items it belongs to, after a step that may have removed, changed or renumbered them (the optional audit).
  * An item keeps its evidence only while its text is the same; anything else has none, and its time goes too.
  */
 export function rejoinEvidence(json: MinutesJSON, settled: SettledMinutes): SettledMinutes {
-    /** The item it was: same text and owner, else same text when only one had it */
-    const finder = <T extends { text: string; owner?: string }>(all: readonly T[]): ((x: T) => T | undefined) => {
-        const byText = new Map<string, T[]>();
-        for (const b of all) {
-            const k = key(b.text);
-            const there = byText.get(k);
-            if (there) there.push(b); else byText.set(k, [b]);
-        }
-        return (x) => {
-            const alike = byText.get(key(x.text)) ?? [];
-            return alike.find((b) => (b.owner ?? '') === (x.owner ?? '')) ?? (alike.length === 1 ? alike[0] : undefined);
-        };
-    };
-    const actionBefore = finder(settled.json.actions);
-    const decisionBefore = finder(settled.json.decisions);
+    const actionBefore = matchItems(settled.json.actions, json.actions);
+    const decisionBefore = matchItems(settled.json.decisions, json.decisions);
     const evidence: Record<string, ActionEvidence> = {};
     const decisionTimes: Record<string, string> = {};
     const unproven: string[] = [];
@@ -454,7 +484,7 @@ export function rejoinEvidence(json: MinutesJSON, settled: SettledMinutes): Sett
     // A new or changed item has no state from the reading either.
     const noteState = (id: string, was: { id: string } | undefined): void => { if (!was || settled.unstated.includes(was.id)) unstated.push(id); };
     const nextActions = json.actions.map((a) => {
-        const was = actionBefore(a);
+        const was = actionBefore.get(a);
         const e: ActionEvidence = (was && settled.evidence[was.id]) ?? { state: 'agreed', ownerGround: 'unclear' };
         // Another owner than the words were weighed for: the words stay, the ground does not.
         evidence[a.id] = was && was.owner !== a.owner ? { ...e, ownerGround: 'unclear' } : e;
@@ -463,7 +493,7 @@ export function rejoinEvidence(json: MinutesJSON, settled: SettledMinutes): Sett
         return { ...a, source_timecodes: e.at !== undefined ? [e.at] : [] };
     });
     const nextDecisions = json.decisions.map((d) => {
-        const was = decisionBefore(d);
+        const was = decisionBefore.get(d);
         const time = was ? settled.decisionTimes[was.id] : undefined;
         if (time !== undefined) decisionTimes[d.id] = time;
         noteState(d.id, was);
