@@ -18,7 +18,8 @@ export const MAX_ACTIONS = 200;
 const MAX_CELL = 300;
 const OVERLAP = 5;
 const MAX_TASKS_PER_REQUEST = 100;
-const MAX_PLACES = 4;
+/** Passages one answer may name for a task. More: the task is a question, never settled on a part of them. */
+export const MAX_PLACES = 8;
 const MAX_PAIRS = 3;
 export const MAX_EVENTS = 6;
 const MAX_WORDS_CHARS = 200;
@@ -28,7 +29,7 @@ const MAX_ITEMS_PER_REQUEST = 10;
 const AROUND = 3;
 const MAX_RIVALS = 4;
 /** Tokens kept free for an answer, per thing asked for. */
-const ROOM = { find: 45, findLeast: 1_500, pair: 40, check: 700, checkAction: 160, least: 500 };
+const ROOM = { find: 65, findLeast: 1_500, pair: 40, check: 700, checkAction: 160, least: 500 };
 
 export const CHANGE_KINDS = ['done', 'started', 'date', 'owner', 'blocked', 'dropped'] as const;
 export type ChangeKind = (typeof CHANGE_KINDS)[number];
@@ -63,11 +64,12 @@ const fieldText = (f: TaskRow['owners'] | TaskRow['due'] | TaskRow['state']): st
 export function renderTask(r: TaskRow): string {
     const some = ([['for', fieldText(r.owners)], ['due', fieldText(r.due)], ['state', fieldText(r.state)], ['in', r.bucket], ['labels', r.labels], ['notes', r.notes]] as const)
         .filter(([, v]) => v !== '').map(([k, v]) => `${k}: ${short(v)}`);
-    return [`${r.key} ${short(r.name)}`, ...some].join(' | ');
+    // The name is what tells tasks apart: never shortened.
+    return [`${r.key} ${escapeData(r.name)}`, ...some].join(' | ');
 }
-const renderName = (r: TaskRow): string => `${r.key} ${short(r.name)}${r.bucket === '' ? '' : ` | in: ${short(r.bucket)}`}`;
+const renderName = (r: TaskRow): string => `${r.key} ${escapeData(r.name)}${r.bucket === '' ? '' : ` | in: ${short(r.bucket)}`}`;
 const renderSpoken = (p: Spoken): string => `${p.id} [${formatClock(p.at)}] ${p.who === '' ? '' : `${escapeData(p.who)}: `}${escapeData(p.text)}`;
-const renderAction = (a: NoteAction): string => `${a.id} ${short(a.text)}${a.owner === '' ? '' : ` | for: ${short(a.owner)}`}${a.due === undefined ? '' : ` | due: ${a.due}`}`;
+const renderAction = (a: NoteAction): string => `${a.id} ${escapeData(a.text)}${a.owner === '' ? '' : ` | for: ${short(a.owner)}`}${a.due === undefined ? '' : ` | due: ${a.due}`}`;
 
 export interface TaskItem { id: string; row: TaskRow; rivals: readonly TaskRow[]; passages: readonly Spoken[]; /** Where the first reading found it: marked for the second, without saying for which task. */ places: ReadonlySet<number> }
 export interface ActionItem { id: string; action: NoteAction; rows: readonly TaskRow[] }
@@ -172,9 +174,9 @@ export function checksExpected(lists: readonly ListInput[], limits: Limits): num
 
 // ---- what was found --------------------------------------------------------------------------------------------------------------
 
-export interface Find { places: Spoken[]; kinds: ReadonlySet<ChangeKind> }
+export interface Find { places: Spoken[]; kinds: ReadonlySet<ChangeKind>; /** Spoken about in more places than were named. */ over?: boolean }
 export interface Finds { tasks: Map<string, Find>; pairs: Map<string, string[]> }
-export type FindAnswer = { tasks: Array<{ key: string; places: Spoken[]; kinds: ChangeKind[] }> } | { pairs: Array<{ action: string; keys: string[] }> };
+export type FindAnswer = { tasks: Array<{ key: string; places: Spoken[]; kinds: ChangeKind[]; over?: boolean }> } | { pairs: Array<{ action: string; keys: string[] }> };
 
 const listOf = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 const FAILED = 'meeting-tasks-failed';
@@ -197,39 +199,49 @@ export function parseFind(content: string, r: Extract<TaskRequest, { kind: 'find
     if (json.more === true) return err(CUT_OFF);
     const passages = new Map(r.passages.map((p) => [p.id, p]));
     return ok({ tasks: json.tasks.flatMap((e) => {
-        const { k, t, c } = (e ?? {}) as { k?: unknown; t?: unknown; c?: unknown };
-        const places = [...new Set(listOf(t))].flatMap((x) => { const p = typeof x === 'string' ? passages.get(x) : undefined; return p ? [p] : []; }).slice(0, MAX_PLACES);
-        return typeof k === 'string' && keys.has(k) && places.length > 0 ? [{ key: k, places, kinds: listOf(c).filter(isKind) }] : [];
+        const { k, t, c, m } = (e ?? {}) as { k?: unknown; t?: unknown; c?: unknown; m?: unknown };
+        const named = [...new Set(listOf(t))].flatMap((x) => { const p = typeof x === 'string' ? passages.get(x) : undefined; return p ? [p] : []; });
+        const places = named.slice(0, MAX_PLACES);
+        return typeof k === 'string' && keys.has(k) && places.length > 0 ? [{ key: k, places, kinds: listOf(c).filter(isKind), over: m === true || named.length > MAX_PLACES }] : [];
     }) });
 }
 
 export function joinFinds(answers: readonly FindAnswer[]): Finds {
-    const tasks = new Map<string, { places: Map<number, Spoken>; kinds: Set<ChangeKind> }>();
+    const tasks = new Map<string, { places: Map<number, Spoken>; kinds: Set<ChangeKind>; over: boolean }>();
     const pairs = new Map<string, string[]>();
     for (const a of answers) {
         if ('tasks' in a) for (const f of a.tasks) {
-            const at = tasks.get(f.key) ?? { places: new Map<number, Spoken>(), kinds: new Set<ChangeKind>() };
+            const at = tasks.get(f.key) ?? { places: new Map<number, Spoken>(), kinds: new Set<ChangeKind>(), over: false };
             f.places.forEach((p) => at.places.set(p.ix, p));
             f.kinds.forEach((k) => at.kinds.add(k));
+            at.over ||= f.over === true;
             tasks.set(f.key, at);
         } else for (const p of a.pairs) pairs.set(p.action, [...new Set([...(pairs.get(p.action) ?? []), ...p.keys])]);
     }
-    return { pairs, tasks: new Map([...tasks].map(([k, f]) => [k, { kinds: f.kinds, places: [...f.places.values()].sort((a, b) => a.ix - b.ix) }])) };
+    return { pairs, tasks: new Map([...tasks].map(([k, f]) => [k, { kinds: f.kinds, ...(f.over ? { over: true } : {}), places: [...f.places.values()].sort((a, b) => a.ix - b.ix) }])) };
 }
 
 // ---- checking --------------------------------------------------------------------------------------------------------------------
 
 export const nameKey = (s: string): string => s.toLowerCase().normalize('NFKC').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-const wordsOf = (s: string): Set<string> => new Set(nameKey(s).split(' ').filter((w) => w.length > 3 || /\d/.test(w)));
+/** Worked out once per row: a long list is gone through for every task that was found. */
+const names = new WeakMap<TaskRow, { key: string; words: Set<string> }>();
+function nameOf(r: TaskRow): { key: string; words: Set<string> } {
+    let n = names.get(r);
+    if (!n) { const key = nameKey(r.name); n = { key, words: new Set(key.split(' ').filter((w) => w.length > 3 || /\d/.test(w))) }; names.set(r, n); }
+    return n;
+}
 
 /** The tasks one could be mistaken for: the same words in the name, or found at the same place. */
 export function rivalsOf(row: TaskRow, rows: readonly TaskRow[], finds: Finds): TaskRow[] {
-    const own = wordsOf(row.name);
+    const own = nameOf(row);
     const places = new Set(finds.tasks.get(row.key)?.places.map((p) => p.ix) ?? []);
     const scored = rows.filter((r) => r.key !== row.key).map((r) => {
-        const shared = [...wordsOf(r.name)].filter((w) => own.has(w)).length;
+        const other = nameOf(r);
+        let shared = 0;
+        for (const w of other.words) if (own.words.has(w)) shared++;
         const together = (finds.tasks.get(r.key)?.places ?? []).some((p) => places.has(p.ix));
-        return { r, score: (nameKey(r.name) === nameKey(row.name) ? 100 : 0) + shared * 2 + (together ? 3 : 0) };
+        return { r, score: (other.key === own.key ? 100 : 0) + shared * 2 + (together ? 3 : 0) };
     }).filter((s) => s.score > 0);
     return scored.sort((a, b) => b.score - a.score || num(a.r.key) - num(b.r.key)).slice(0, MAX_RIVALS).map((s) => s.r);
 }
@@ -260,7 +272,7 @@ export function planChecks(list: number, input: ListInput, finds: Finds, talk: r
     for (const row of input.open) {
         const find = finds.tasks.get(row.key);
         if (!find) continue;
-        const pieces = placesInPieces(find.places, talk);
+        const pieces = find.over ? null : placesInPieces(find.places, talk);
         if (!pieces) { tooMany.add(row.key); continue; }
         const rivals = rivalsOf(row, input.all, finds);
         const places = new Set(find.places.map((p) => p.ix));
@@ -298,6 +310,8 @@ export function parseCheck(content: string, r: Extract<TaskRequest, { kind: 'che
     if (!json || !Array.isArray(json.items)) return err(FAILED);
     const byId = new Map(json.items.map((e) => [((e ?? {}) as { id?: unknown }).id, (e ?? {}) as Record<string, unknown>]));
     if (r.items.some((i) => !byId.has(i.id))) return err(CUT_OFF);
+    // Without its events an answer would read as "nothing was said that changes it".
+    if (r.kind === 'check' && r.items.some((i) => !Array.isArray(byId.get(i.id)?.events))) return err(FAILED);
     const known = (rows: readonly TaskRow[], v: unknown): string => { const k = text(v); return k === 'none' || rows.some((x) => x.key === k) ? k : 'unsure'; };
     if (r.kind === 'check-actions') {
         return ok({ actions: r.items.map((i): ActionCheck => {

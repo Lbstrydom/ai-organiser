@@ -49,6 +49,7 @@ describe('a clear change', () => {
         expect(same(PLAN(), 'owner', 'yes, I will still do it', 'Ben')).toBe('same');
         expect(same(PLAN({ state: 'in-progress' }), 'started', 'we have begun with it already')).toBe('same');
         expect(same(PLAN({ labels: 'Blocked' }), 'blocked', 'it still cannot go on now')).toBe('same');
+        for (const row of [PLAN({ bucket: 'Block 2' }), PLAN({ labels: 'Unblocked' }), PLAN({ labels: 'not blocked' })]) expect(same(row, 'blocked', 'it still cannot go on now')).toBe('change');
     });
 });
 
@@ -79,6 +80,10 @@ describe('a question, never a change', () => {
         expect(mine('Speaker 2').questions).toEqual(['owner']);
         expect(one(PLAN({ owners: ['Anna Example', 'Anna Other'] }), 'Anna takes the training plan over', { kind: 'owner', value: 'Anna' }, {}, 'Ben').questions).toEqual(['owner']);
         expect(one(PLAN({ owners: ['Anna Example', 'Anna Other'] }), 'Anna takes the training plan over', { kind: 'owner', value: 'Anna Other' }, {}, 'Ben').questions).toEqual(['owner']);
+        // A surname that nobody said is not written down.
+        const charlie = (words: string) => settle([PLAN()], talk(['Anna', words]), [{ kind: 'owner', value: 'Charlie Brown' }]).changes.map((c) => c.owner);
+        expect(charlie('Charlie takes the training plan over')).toEqual(['Charlie']);
+        expect(charlie('Charlie Brown takes the training plan over')).toEqual(['Charlie Brown']);
         expect(one(PLAN(), 'someone should take that one over', { kind: 'owner', value: 'Clara' }).questions).toEqual(['owner']);
     });
     it('two tasks with one name, an uncertain task, too many places', () => {
@@ -102,6 +107,13 @@ describe('several things said about one task', () => {
         expect(r.changes).toMatchObject([{ day: { d: 5 }, before: '2027-02-03' }]);
     });
     it('a proposal after something settled makes both a question', () => expect(short(run({ kind: 'date', value: '2027-02-03', at: 1 }, { kind: 'date', how: 'proposed', value: '2027-02-09', at: 5 }))).toEqual({ group: 'question', changes: [], questions: ['proposed', 'proposed'] }));
+    it('a proposal taken back leaves what was agreed before it', () => {
+        const day = (how: How, value: string, at: number): Ev => ({ kind: 'date', how, value, at });
+        const r = run(day('agreed', '2027-02-03', 1), day('proposed', '2027-02-09', 5), { kind: 'date', how: 'taken back', at: 5 });
+        expect(r).toMatchObject({ group: 'change', changes: [{ day: { d: 3 } }], questions: [] });
+        // Unless the words name what was agreed.
+        expect(short(run(day('agreed', '2027-02-03', 1), day('proposed', '2027-02-09', 5), day('taken back', '2027-02-03', 5))).changes).toEqual([]);
+    });
     it('dropped stands above what was said before, and not above what comes after', () => {
         expect(short(run({ kind: 'owner', value: 'Clara' }, { kind: 'dropped', at: 4 }))).toEqual({ group: 'change', changes: ['dropped'], questions: [] });
         expect(short(run({ kind: 'dropped', at: 4 }, { kind: 'date', how: 'proposed', value: '2027-02-09', at: 5 })).changes).toEqual([]);

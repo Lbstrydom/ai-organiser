@@ -28,7 +28,7 @@ import {
 import type { PictureData, Place, ReadDocument, ReadOptions, SheetFacts } from './documentTypes';
 import { parseMeetingActions } from '../meetingActions';
 import { plainLine } from '../meetingNoteFormat';
-import { addTaskPart, findTaskBlock, removeTaskPart, renderTaskPart, type TaskPart, type Tool } from './taskBlock';
+import { addTaskPart, findTaskBlock, mayHaveMore, removeTaskPart, renderTaskPart, type TaskPart, type Tool } from './taskBlock';
 import { CUT_OFF, MAX_REQUESTS_EVER, spokenPassages, type NoteAction, type Spoken } from './taskCompare';
 import { eligible, guessColumns, isDone, looksLikePlanner, rowsFromSheet, wordsOfRow, type ListChoice, type ListColumns, type TaskList, type TaskRow } from './taskList';
 import { planLists, TaskListRun, type ListPlan, type ListRequest, type ListSource } from './taskListRun';
@@ -68,7 +68,7 @@ export interface DocumentsPorts {
     taskLists?(): boolean;
     /** The day of the meeting, YYYY-MM-DD; null when it is not known for certain. */
     meetingDay?(notePath: string): string | null;
-    /** The transcript with the speaker names the person confirmed; null when there is no such answer. */
+    /** The transcript with the speaker names the person confirmed, the person's corrections already applied; null when there is no such answer. */
     namedLines?(meetingId: string, raw: readonly TranscriptLine[]): Promise<readonly TranscriptLine[] | null>;
 }
 
@@ -277,10 +277,11 @@ export class MeetingDocumentsService {
         if (!list.ok) return list;
         const rows = list.value.rows.filter((r) => !this.rowKeptOut(picked, place)(r));
         const open = rows.filter((r) => options.completed || !isDone(r));
-        const names = [...new Set(rows.map((r) => r.bucket))];
+        const buckets = new Map(rows.map((r) => [r.bucket, 0]));
+        for (const r of open) buckets.set(r.bucket, (buckets.get(r.bucket) ?? 0) + 1);
         return ok({
             tool: looksLikePlanner(place.sheet.headings) ? 'planner' : null, headings: place.sheet.headings, list: list.value, tasks: rows.length, completed: rows.filter(isDone).length,
-            buckets: names.map((name) => ({ name, open: open.filter((r) => r.bucket === name).length })), noState: open.filter((r) => r.state.form !== 'value').length,
+            buckets: [...buckets].map(([name, n]) => ({ name, open: n })), noState: open.filter((r) => r.state.form !== 'value').length,
         });
     }
 
@@ -491,7 +492,7 @@ export class MeetingDocumentsService {
             if (state.value.at === 'approve') return ok(state.value);
             lists.found = state.value.results.map((result, i) => {
                 const rows = lists.work.rows[i];
-                return { name: lists.files[i].picked.name, tool: lists.files[i].tool, picture: lists.work.pictureOf(i), partial: rows !== null && (rows.list.partial || rows.eligible.keptOut > 0), all: rows?.eligible.all.length ?? 0, result };
+                return { name: lists.files[i].picked.name, tool: lists.files[i].tool, picture: lists.work.pictureOf(i), partial: rows !== null && mayHaveMore({ picture: !lists.files[i].place, hiddenRows: rows.list.hiddenRows, keptOut: rows.eligible.keptOut, unnamed: rows.list.unnamed }), all: rows?.eligible.all.length ?? 0, result };
             });
             return ok({ at: 'ready', lists: lists.found });
         });
@@ -511,8 +512,10 @@ export class MeetingDocumentsService {
         const f = lists.files[i];
         const shown = (t: TaskResult): boolean => t.group === 'not-found' || t.group === 'not-sure';
         const tasks = found.result.tasks.map((t) => withAnswers(t, decision.answers.get(t.row.key) ?? new Map<number, Answer>()));
-        const now = new Map(actionsOf(note).map((a) => [a.blockId, a.text]));
-        const same = found.result.actions.filter((a) => now.get(a.action.blockId) === a.action.text);
+        // Everything of an action that was compared, not only its words.
+        const compared = (a: NoteAction): string => JSON.stringify([a.text, a.owner, a.due ?? '']);
+        const now = new Map(actionsOf(note).map((a) => [a.blockId, compared(a)]));
+        const same = found.result.actions.filter((a) => now.get(a.action.blockId) === compared(a.action));
         const ticked = tasks.filter((t) => shown(t) || !decision.left.has(`t:${t.row.key}`));
         const actions = same.filter((a: ActionResult) => !decision.left.has(`a:${a.action.id}`));
         if (!ticked.some((t) => !shown(t)) && actions.length === 0 && decision.left.size > 0) return null;

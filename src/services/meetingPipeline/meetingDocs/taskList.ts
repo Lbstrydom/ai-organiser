@@ -95,9 +95,10 @@ const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.str
 /** Two rows with one task id are one task; a field in which they differ cannot be relied on. */
 function joinById(rows: TaskRow[]): TaskRow[] {
     const out: TaskRow[] = [];
+    const byId = new Map<string, TaskRow>();
     for (const row of rows) {
-        const first = row.taskId === undefined ? undefined : out.find((r) => r.taskId === row.taskId);
-        if (!first) { out.push(row); continue; }
+        const first = row.taskId === undefined ? undefined : byId.get(row.taskId);
+        if (!first) { out.push(row); if (row.taskId !== undefined) byId.set(row.taskId, row); continue; }
         const differ = <T>(a: Field<T>, b: Field<T>): Field<T> => (same(a, b) ? a : { form: 'unclear', text: [a, b].map((x) => ('text' in x ? x.text : '-')).join(' / ') });
         if (first.name !== row.name) first.name = `${first.name} / ${row.name}`;
         first.owners = differ(first.owners, row.owners);
@@ -131,29 +132,30 @@ export function rowsFromSheet(place: Place, columns: ListColumns): Result<TaskLi
         raw.push({ at, name: name.text.trim() });
     }
     const dueCells = raw.map((r) => r.at(columns.due));
-    const texts = dueCells.map((c) => (c && c.date === undefined && !c.unread ? c.text : ''));
+    const texts = dueCells.map((c) => (c && c.date === undefined && !c.unread ? c.text.trim() : ''));
     const written = texts.filter((t) => t !== '');
     const { dates, twoWays } = readDates(written);
     let nth = 0;
     const dues = dueCells.map((c, i): Field<Day> => {
         const date = texts[i] === '' ? null : dates[nth++];
         if (!has(columns.due)) return { form: 'not-shown' };
-        if (!c) return { form: 'empty' };
+        if (!c || (!c.unread && c.date === undefined && c.text.trim() === '')) return { form: 'empty' };
         if (c.unread) return { form: 'unclear', text: c.text };
         if (c.date !== undefined) return dateField(c.text, readDates([c.date]).dates[0]);
         return dateField(c.text, date ?? 'unclear');
     });
     const field = <T>(cell: RowCell | undefined, heading: string | undefined, read: (text: string) => T | null): Field<T> => {
         if (!has(heading)) return { form: 'not-shown' };
-        if (!cell) return { form: 'empty' };
+        if (!cell || (!cell.unread && cell.text.trim() === '')) return { form: 'empty' };
         return cell.unread ? { form: 'unclear', text: cell.text } : named(cell.text, read(cell.text));
     };
+    const idOf = (cell: RowCell | undefined): string => (cell && !cell.unread ? cell.text.trim() : '');
     const rows = raw.map((r, i): TaskRow => ({
         key: '', name: r.name, from: 'excel', due: dues[i],
         owners: field(r.at(columns.who), columns.who, (t) => splitNames(t)),
         state: field(r.at(columns.state), columns.state, readState),
         bucket: r.at(bucket)?.text ?? '', labels: r.at(labels)?.text ?? '', notes: (r.at(notes)?.text ?? '').slice(0, MAX_LIST_NOTES),
-        ...(r.at(id) ? { taskId: r.at(id)?.text } : {}),
+        ...(idOf(r.at(id)) === '' ? {} : { taskId: idOf(r.at(id)) }),
     }));
     if (rows.length === 0) return err('meeting-tasks-no-tasks');
     return ok({ rows: keyed(joinById(rows)), twoWays, unnamed, partial: facts.hiddenRows > 0, hiddenRows: facts.hiddenRows, hiddenColumns: facts.hiddenColumns });
@@ -170,7 +172,7 @@ const UNREADABLE = '[unreadable]';
 export const PICTURE_FIELDS = ['who', 'due', 'state', 'list'] as const;
 
 /** The answer for a screenshot of a list. `null`: not usable; `more`: the picture has tasks that were not read. */
-export function rowsFromPicture(json: unknown, id: string, truncated: boolean): Result<TaskList> {
+export function rowsFromPicture(json: unknown, id: string, truncated: boolean, pieces = 1): Result<TaskList> {
     const answer = (json ?? {}) as { p?: unknown; shows?: unknown; rows?: unknown; complete?: unknown };
     if (truncated) return err('meeting-tasks-picture-more');
     if (answer.p !== id || !Array.isArray(answer.rows) || !Array.isArray(answer.shows)) return err('meeting-docs-pictures-failed');
@@ -201,8 +203,8 @@ export function rowsFromPicture(json: unknown, id: string, truncated: boolean): 
             state: field('state', e.state, readState),
             bucket: e.list.includes(UNREADABLE) ? '' : e.list, labels: '', notes: '',
         };
-        // The same row in two pieces of the screenshot.
-        if (!rows.some((r) => same(r, row))) rows.push(row);
+        // Pieces of one screenshot overlap, so an equal row is the same task. In a single picture two equal rows are two tasks.
+        if (pieces === 1 || !rows.some((r) => same(r, row))) rows.push(row);
     }
     if (rows.length === 0) return err('meeting-tasks-no-tasks');
     return ok({ rows: keyed(rows), twoWays, unnamed, partial: true, hiddenRows: 0, hiddenColumns: 0 });

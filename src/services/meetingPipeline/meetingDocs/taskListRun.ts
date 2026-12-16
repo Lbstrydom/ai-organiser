@@ -150,7 +150,7 @@ export class TaskListRun {
                 maxTokens: Math.min(PICTURE_ANSWER_TOKENS, this.d.limits.outputLimit),
             }, signal);
             if (!answer.ok && answer.error !== CUT_OFF) return answer;
-            const read = rowsFromPicture(answer.ok ? answerJson(answer.value) : null, PICTURE_ID, !answer.ok);
+            const read = rowsFromPicture(answer.ok ? answerJson(answer.value) : null, PICTURE_ID, !answer.ok, images.length);
             // An answer that cannot be read at all is asked for again; a picture with more tasks than were read is not.
             if (!read.ok) return read.error === 'meeting-docs-pictures-failed' ? err(FAILED) : read;
             this.rows[i] = { list: read.value, eligible: eligible(read.value.rows, source.choice, source.keptOut) };

@@ -33,7 +33,7 @@ A team went through a shared task list in a meeting. Find the tasks of the list 
 <requirements>
 - Look at every task of the list. Name a task only when the talk is about that very piece of work, not merely about the same subject, person or word.
 - When two tasks are alike, name only the one the talk is about; when you cannot tell which, name both.
-- "t": up to 4 passage numbers where it is spoken about, the most telling ones, always with the last one that changes something.
+- "t": the numbers of the passages where it is spoken about, at most 8: every one in which something about it is said, agreed, changed or taken back, however far apart they are. Add "m":true to a task that has more such passages than you could name.
 - "c": what the talk changes about the task, if anything: "done" (it is finished), "started" (work on it has begun), "date" (another due date), "owner" (someone else does it), "blocked" (it cannot go on), "dropped" (it is no longer wanted). Also when it is only proposed, asked or taken back. [] when it was only mentioned.
 - Set "more" to true when tasks did not fit into the answer.
 ${LIST}

@@ -100,11 +100,15 @@ function ownerProven(name: string, event: SpokenEvent, talk: readonly Spoken[], 
     if (!self && people.filter((p) => first(p) === first(name)).length > 1 && !near.some((p) => spaced(p.text).includes(spaced(name)) && key.includes(' '))) return null;
     if (person !== null) return person;
     // Someone neither the list nor the talk knows by name: certain only when the first name means nobody else.
-    return people.some((p) => first(p) === first(name)) ? null : name;
+    if (people.some((p) => first(p) === first(name))) return null;
+    // Only the part of the name that was spoken: a surname nobody said is not written down.
+    return near.some((p) => spaced(p.text).includes(spaced(name))) ? name : name.trim().split(/\s+/)[0];
 }
 
 // ---- one task --------------------------------------------------------------------------------------------------------------------
 
+/** The list says it already: whole words, so that "Block 2" and "Unblocked" are something else. */
+const IS_BLOCKED = /(?<!\p{L}|\bnot |\bno longer )(?:blocked|on hold)(?!\p{L})/iu;
 type FieldName = 'state' | 'date' | 'owner' | 'blocked' | 'dropped';
 const fieldOf = (kind: ChangeKind): FieldName => (kind === 'done' || kind === 'started' ? 'state' : kind);
 
@@ -114,7 +118,13 @@ export function settleField(events: readonly SpokenEvent[]): { settled?: SpokenE
     let open: SpokenEvent | undefined;
     for (const e of events) {
         if (e.how === 'agreed') { agreed.push(e); open = undefined; }
-        else if (e.how === 'taken back') { agreed.pop(); open = undefined; }
+        else if (e.how === 'taken back') {
+            // What was only proposed is withdrawn first: the agreement before it still holds. Unless the words name the agreement.
+            const last = agreed[agreed.length - 1];
+            const meansAgreed = last !== undefined && e.value !== '' && nameKey(e.value) === nameKey(last.value) && nameKey(e.value) !== nameKey(open?.value ?? '');
+            if (!open || meansAgreed) agreed.pop();
+            open = undefined;
+        }
         else open = e;
     }
     const settled = agreed[agreed.length - 1];
@@ -144,7 +154,7 @@ function judge(row: TaskRow, e: SpokenEvent, find: Find, c: Context, others: rea
     if (e.kind === 'done') return isDone(row) ? null : settled({}, stateShown);
     if (e.kind === 'started') return state.form === 'value' && state.value === 'in-progress' ? null : isDone(row) ? ask('proposed') : settled({}, stateShown);
     if (e.kind === 'dropped') return isDone(row) ? ask('proposed') : settled({}, true);
-    if (e.kind === 'blocked') return /block|on hold|waiting/i.test(`${row.labels} ${row.bucket} ${'text' in state ? state.text : ''}`) ? null : settled({}, true);
+    if (e.kind === 'blocked') return IS_BLOCKED.test(`${row.labels} ; ${row.bucket} ; ${'text' in state ? state.text : ''}`) ? null : settled({}, true);
     if (e.kind === 'date') {
         const claimed = claimedDay(e.value);
         // "The third is fine" settles a day that was named in figures just before: the words that name it count as well.

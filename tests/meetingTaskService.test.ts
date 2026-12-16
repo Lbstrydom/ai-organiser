@@ -206,6 +206,18 @@ describe('a shared task list: the note', () => {
         expect(w.note()).toContain('Due date: 2027-01-31 (confirmed by you)');
     });
 
+    it('leaves out an action that went to somebody else meanwhile', async () => {
+        const w = await listWorld();
+        const { run } = await start(w);
+        await ready(w, run);
+        const moved = before.replace(/- \[ \] Draft the training plan[^\n]*\n/, '');
+        const line = /- \[ \] Draft the training plan[^\n]*/.exec(before)?.[0] ?? '';
+        w.state.files.set(NOTE, `${moved.trimEnd()}\n\n### Somebody else\n${line}\n`);
+        expect((await w.service.add(run, [], {}, [all()])).ok).toBe(true);
+        expect(w.note()).not.toContain('Already in Planner (');
+        expect(w.note()).toMatch(/1 action/);
+    });
+
     it('leaves out an action that was edited meanwhile', async () => {
         const w = await listWorld();
         const { run } = await start(w);

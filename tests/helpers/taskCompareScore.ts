@@ -55,11 +55,16 @@ export interface Score {
 }
 const two = (n: number): string => String(n).padStart(2, '0');
 const stated = (c: Change): string => (c.kind === 'date' ? `date ${c.day?.y}-${two(c.day?.m ?? 0)}-${two(c.day?.d ?? 0)}` : c.kind === 'owner' ? `owner ${c.owner ?? ''}` : c.kind);
-const equal = (a: string, b: string): boolean => a === b || (a.startsWith('owner ') && b.startsWith('owner ') && nameKey(b.slice(6)).split(' ')[0] === nameKey(a.slice(6)).split(' ')[0]);
+/** A first name alone is enough when only one person of the meeting has it. */
+function equalIn(people: readonly string[]): (said: string, right: string) => boolean {
+    const who = (v: string): string => { const key = nameKey(v.slice(6)); const fits = people.filter((p) => p === key || p.split(' ')[0] === key); return fits.length === 1 ? fits[0] : key; };
+    return (a, b) => a === b || (a.startsWith('owner ') && b.startsWith('owner ') && who(a) === who(b));
+}
 const seen = (t: TaskResult): boolean => t.group === 'change' || t.group === 'question' || t.group === 'same';
 
 export function score(m: MadeMeeting, result: ListResult): Score {
     const truth = truthOf(m);
+    const equal = equalIn([...new Set([...cellsOf(m).map((c) => nameKey(c.who)), ...talkOf(m).map((l) => nameKey(l.speaker ?? ''))])].filter((p) => p !== ''));
     const s: Score = { tasks: result.tasks.length, shown: 0, realChanges: 0, mentions: truth.size, right: 0, wrongChange: [], wrongMatch: [], missedChange: [], missedMention: [], questions: [], wrongInList: [], missedInList: [] };
     const met = new Set<string>();
     for (const t of result.tasks) {
@@ -80,6 +85,10 @@ export function score(m: MadeMeeting, result: ListResult): Score {
     // A task that was not read from a picture is missed as well.
     for (const [name, real] of truth) if (!met.has(name)) { s.missedMention.push(`${name} (not read)`); s.realChanges += real.changes.length; s.missedChange.push(...real.changes.map((r) => `${name}: ${r} (not read)`)); }
     const should = new Map(actionsOf(m).map((a) => [a.action.id, a.task]));
+    for (const [id, right] of should) {
+        const given = result.actions.filter((a) => a.action.id === id).length;
+        if (given !== 1) (right === null ? s.wrongInList : s.missedInList).push(`${id} is there ${given} times`);
+    }
     for (const a of result.actions) {
         const right = should.get(a.action.id) ?? null;
         if (a.is === 'in-list' && nameKey(a.row.name) !== right) s.wrongInList.push(`${a.action.text} = ${a.row.name}`);

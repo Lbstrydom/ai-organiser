@@ -79,6 +79,25 @@ describe('what was found', () => {
         expect(parseFind('{"tasks":[],"more":true}', request)).toEqual({ ok: false, error: CUT_OFF });
         expect(parseFind('sorry', request)).toEqual({ ok: false, error: 'meeting-tasks-failed' });
     });
+    it('says when a task was spoken about in more places than were named, and then settles nothing', () => {
+        const long = speech(60);
+        const req = { kind: 'find', list: 0, rows: all, passages: long } as const;
+        const t = (n: number): string => JSON.stringify(Array.from({ length: n }, (_, i) => `T${i + 1}`));
+        const over = (answer: string): unknown => { const got = parseFind(answer, req); return got.ok && 'tasks' in got.value ? got.value.tasks[0].over : got; };
+        expect(over(`{"tasks":[{"k":"K1","t":${t(8)},"c":["date"]}]}`)).toBe(false);
+        expect(over(`{"tasks":[{"k":"K1","t":${t(9)},"c":["date"]}]}`)).toBe(true);
+        expect(over('{"tasks":[{"k":"K1","t":["T1"],"c":["date"],"m":true}]}')).toBe(true);
+        const joined = joinFinds([{ tasks: [{ key: 'K1', places: [long[0]], kinds: ['date'], over: true }] }, { tasks: [{ key: 'K1', places: [long[9]], kinds: ['date'], over: false }] }]);
+        const plan = planChecks(0, { open: [all[0]], all, actions: [] }, joined, long, BIG);
+        expect(plan.ok && [plan.value.requests.length, [...plan.value.tooMany]]).toEqual([0, ['K1']]);
+    });
+    it('sends names and actions whole, so that two with the same beginning stay apart', () => {
+        const name = `${'a long beginning '.repeat(25)}for the north`;
+        const rows = [task(1, name)];
+        const plan = planFinds([{ open: rows, all: rows, actions: [action(1, name)] }], speech(1), BIG);
+        for (const r of plan.ok ? plan.value : []) expect(promptOf(r)).toContain('for the north');
+        expect(plan.ok && plan.value.length).toBe(2);
+    });
     it('joins the stretches in order of time', () => {
         const joined = joinFinds([{ tasks: [{ key: 'K1', places: [spoken[1]], kinds: ['done'] }] }, { tasks: [{ key: 'K1', places: [spoken[0], spoken[1]], kinds: ['date'] }] }, { pairs: [{ action: 'A1', keys: ['K1'] }] }, { pairs: [{ action: 'A1', keys: ['K2', 'K1'] }] }]);
         expect(joined.tasks.get('K1')?.places.map((p) => p.ix)).toEqual([0, 1]);
@@ -136,6 +155,7 @@ describe('checking', () => {
     });
     it('needs an answer for every item, and an unknown event is said', () => {
         expect(parseCheck('{"items":[]}', request)).toEqual({ ok: false, error: CUT_OFF });
+        expect(parseCheck('{"items":[{"id":"C1","task":"K1"}]}', request)).toEqual({ ok: false, error: 'meeting-tasks-failed' });
         const got = parseCheck('{"items":[{"id":"C1","task":"K9","events":[{"kind":"date","how":"agreed","value":"","t":"T7","words":"x"}]}]}', request);
         expect(got).toMatchObject({ ok: true, value: { tasks: [{ key: 'K1', task: 'unsure', events: [], more: true }] } });
     });

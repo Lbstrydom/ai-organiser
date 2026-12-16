@@ -49,7 +49,7 @@ describe('what the block says', () => {
         expect(text).toContain('**Not on the shared list yet (1)**');
         expect(text).toContain('Nothing was changed in the shared list.');
     });
-    it.each([['picture', { picture: true }], ['hidden rows', { hiddenRows: 3 }], ['keep-out words', { keptOut: 1 }]])('does not say "not yet" when there may be more: %s', (_n, more) => {
+    it.each([['picture', { picture: true }], ['hidden rows', { hiddenRows: 3 }], ['keep-out words', { keptOut: 1 }], ['rows without a name', { unnamed: 1 }]])('does not say "not yet" when there may be more: %s', (_n, more) => {
         const text = part({ coverage: { ...coverage, ...more } });
         expect(text).toContain('**Not found among the tasks compared (1)**');
         expect(text).not.toContain('Not in Planner yet');

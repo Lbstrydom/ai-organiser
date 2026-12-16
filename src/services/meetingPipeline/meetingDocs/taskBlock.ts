@@ -101,7 +101,7 @@ export interface TaskPart {
 
 const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 /** The file does not hold everything, so "not yet on the list" cannot be said. */
-export const mayHaveMore = (c: TaskCoverage): boolean => c.picture || c.hiddenRows > 0 || c.keptOut > 0;
+export const mayHaveMore = (c: Pick<TaskCoverage, 'picture' | 'hiddenRows' | 'keptOut' | 'unnamed'>): boolean => c.picture || c.hiddenRows > 0 || c.keptOut > 0 || c.unnamed > 0;
 
 export function taskCoverageLine(tool: Tool, c: TaskCoverage): string {
     const out = [`Compared on ${c.on} with ${count(c.compared, 'task', 'tasks')}${c.sheet === undefined ? '' : ` of the sheet "${harmless(c.sheet)}"`}.`];
