@@ -669,7 +669,10 @@ export class MeetingNamesService {
     }
     /** Keep them for the next meetings. The list in the settings is the only place that says what is remembered. */
     remember(fixes: readonly SpellingFix[], always: ReadonlySet<string>, there: readonly string[]): Promise<Result<void>> {
-        const run = this.remembering.then(() => this.rememberNow(fixes, always, there));
+        const run = this.remembering.then(() => this.rememberNow(fixes, always, there)).catch((e: unknown): Result<void> => {
+            logger.warn('MeetingPipeline', 'The spellings could not be remembered', e);
+            return err('unknown');
+        });
         this.remembering = run;
         return run;
     }

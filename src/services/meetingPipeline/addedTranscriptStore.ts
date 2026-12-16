@@ -4,7 +4,7 @@
  * note is written; when the answer is not stored the file is put back. Every effect is a port.
  */
 import { Result, err, ok } from '../../core/result';
-import { addedPath, addedText, applyAdded, parseAdded, renderAdded, transcriptText, withoutApplied, type AddedTranscript } from './addedTranscript';
+import { addedPath, addedText, applyAdded, parseAdded, renderAdded, transcriptText, withApplied, withoutApplied, type AddedTranscript } from './addedTranscript';
 import type { Applied } from './confirmPlan';
 import type { TranscriptLine } from './transcriptFile';
 import { logger } from '../../utils/logger';
@@ -95,10 +95,8 @@ export class AddedTranscriptStore {
         const file = await this.read(m);
         if (!file.ok) return err(file.error);
         if (file.value?.sha256 !== used) return err(ADDED_CHANGED);
-        const text = renderAdded({ ...file.value.value, applied });
-        // A file that was put in another form by hand stays as it is.
-        if (text === file.value.text) return ok(undefined);
-        return withoutApplied(text) === withoutApplied(file.value.text) ? this.p.change(file.value.path, file.value.text, text) : err(ADDED_CHANGED);
+        const text = withApplied(file.value.text, applied);
+        return text === file.value.text ? ok(undefined) : this.p.change(file.value.path, file.value.text, text);
     }
     /** Whether a text made with `used` (undefined: without a file) is still the right one. Asked in the same step as the write. */
     counts(meetingId: string, used: string | undefined): boolean {

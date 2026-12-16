@@ -18,12 +18,12 @@ vi.mock('../src/services/meetingPipeline/meetingEgress', async (orig) => {
 });
 
 import { en } from '../src/i18n/en';
-import { parseAdded, renderAdded, withoutApplied, type AddedTranscript } from '../src/services/meetingPipeline/addedTranscript';
+import { parseAdded, renderAdded, withApplied, withoutApplied, type AddedTranscript } from '../src/services/meetingPipeline/addedTranscript';
 import { planConfirm, type Applied } from '../src/services/meetingPipeline/confirmPlan';
 import { SPELLING_REFUSED, correctNoteText, openActionsWith } from '../src/services/meetingPipeline/noteSpelling';
 import { parseMeetingActions } from '../src/services/meetingPipeline/meetingActions';
 import { GLANCE_CLOSE, GLANCE_OPEN, MINUTES_CLOSE, MINUTES_OPEN } from '../src/services/meetingPipeline/meetingNoteFormat';
-import { corrector } from '../src/services/meetingPipeline/transcriptCorrections';
+import { corrector, correctLines, correctText } from '../src/services/meetingPipeline/transcriptCorrections';
 import { installObsidianDomShims } from './helpers/obsidianDom';
 import { addedFile, closeAll, confirm, entry, importer, note, paste, press, run, settle, start, text, tick, top, vtt, windows, type World } from './helpers/callWindow';
 import { call, hear, named, ours, random, spelled, withTerms, type Term } from './helpers/inventedCalls';
@@ -110,6 +110,12 @@ describe('the words of a note', () => {
         expect(inMinutes('30 people at 10:30 on 2026-11-30 for 30.5 or 4,30 euro, so 30.', [{ from: '30', to: '45' }])).toBe('45 people at 10:30 on 2026-11-30 for 30.5 or 4,30 euro, so 45.');
         expect(inMinutes('At 10:30, not 11:30.', [{ from: '10:30', to: '10:45' }])).toBe('At 10:45, not 11:30.');
     });
+    it('the transcript gets the same words as the note', () => {
+        const rules = [{ from: '30', to: '45' }, ...RULES];
+        const line = 'Rene\u0301: 30 at 10:30, Orenko';
+        expect(correctText(line, rules)).toBe('Rene\u0301: 45 at 10:30, Orinko');
+        expect(correctLines([{ at: 0, text: line }], rules)[0].text).toBe(correctText(line, rules));
+    });
     it('leaves code in two backticks and the other kinds of links', () => {
         const line = 'Orenko ``a `Orenko` b`` [Orenko][] [plan][Orenko] end';
         expect(inMinutes(line, RULES)).toBe(line.replace('Orenko', 'Orinko'));
@@ -158,6 +164,7 @@ describe('what Confirm has to do', () => {
         expect(what(A, more('Tom Stam', 'Tom Sjtam'))).toBe('overlap');
         expect(what(A, { ...A, fixes: [{ from: 'Orenko', to: 'Oranko' }] })).toBe('taken-away');
         const none = { ...A, fixes: [] };
+        expect(what(none, { ...A, fixes: [{ from: 'Orenko', to: 'Orinko' }, { from: 'orenko', to: 'Oranko' }] })).toBe('overlap');
         expect(what(none, { ...A, fixes: [{ from: 'Anna', to: 'Hanna' }, { from: 'Hanna', to: 'Johanna' }] })).toBe('overlap');
         expect(what(none, { ...A, fixes: [{ from: 'Orenko', to: 'Orinko' }, { from: 'Orinca', to: 'Orinko' }] })).toBe('correct');
     });
@@ -178,6 +185,14 @@ describe('what the note was made with, in the file', () => {
         expect(withoutApplied(plain)).toBe(plain);
         const r = parseAdded(full);
         expect(r?.applied).toEqual(applied);
+    });
+    it('is put into a file that was written in another form, and nothing else in it changes', () => {
+        const other = renderAdded({ ...added, applied: undefined }).replace(/\n/g, '\r\n').replace(/^(aio-added-for: )(.*?)\r$/m, '$1"$2"\r');
+        const text = withApplied(other, applied);
+        expect(parseAdded(text)).toEqual({ ...parseAdded(other), applied });
+        expect(withoutApplied(text)).toBe(other);
+        expect(withApplied(text, applied)).toBe(text);
+        expect(/[^\r]\n/.test(text)).toBe(false);
     });
     it('is not known when it was changed by hand, and the file still counts', () => {
         for (const bad of ['x', `${'b'.repeat(64)} ${'c'.repeat(64)} %E0%A4%A`, `${'b'.repeat(64)} ${'c'.repeat(64)} {}`]) {
@@ -323,6 +338,18 @@ describe('in the window', () => {
         say(null);
         await settle(w);
         expect(button().disabled).toBe(false);
+        plan.mockRestore();
+    });
+    it('when it could not be told before, Confirm says it first and writes nothing', async () => {
+        const w = await ready();
+        const plan = vi.spyOn(w.r.names, 'planOf').mockRejectedValue(new Error('broken'));
+        await tick(w, box('Hopeler'));
+        plan.mockResolvedValue({ do: 'rewrite', reason: 'names', gone: [] });
+        const before = note(w);
+        await confirm(w);
+        expect(note(w)).toBe(before);
+        expect(made()).toBe(2);
+        expect(text()).toContain(t.why.names);
         plan.mockRestore();
     });
     it('a spelling taken away is written again, and the window names the actions that keep it', async () => {

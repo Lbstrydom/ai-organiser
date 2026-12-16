@@ -44,7 +44,9 @@ export function planConfirm(applied: Applied | undefined, next: Applied, namesSt
     const used = new Set(applied.fixes.flatMap(words));
     const twice = (f: CorrectionRule): boolean => { const w = words(f); return new Set(w).size < w.length; };
     // One that makes a word another one corrects: doing it again after an interruption would not give the same.
-    const wrong = new Set(fixes.flatMap((f) => words({ from: f.from, to: '' })));
+    const wrongs = fixes.flatMap((f) => [...new Set(words({ from: f.from, to: '' }))]);
+    const wrong = new Set(wrongs);
     const chained = (f: CorrectionRule): boolean => words({ from: '', to: f.to }).some((w) => wrong.has(w));
-    return fixes.some((f) => twice(f) || chained(f) || words(f).some((w) => used.has(w))) ? rewrite('overlap') : { do: 'correct', fixes };
+    // Two that correct the same word: which one wins depends on their order.
+    return wrong.size < wrongs.length || fixes.some((f) => twice(f) || chained(f) || words(f).some((w) => used.has(w))) ? rewrite('overlap') : { do: 'correct', fixes };
 }

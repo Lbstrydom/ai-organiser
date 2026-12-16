@@ -404,10 +404,12 @@ export class MeetingNamesModal extends Modal {
             // Skip says nothing about what was added, so it leaves it as it was.
             const change = this.added && v.here && kind !== 'labels' ? this.plugin.plaudImport?.calls.change(v.meetingId, this.added) : undefined;
             // What the window says is what happens: a summary that nobody expects is not made.
-            const said = kind === 'named' && !again && change ? this.ahead : null;
-            if (said && said.do !== 'rewrite') {
+            let said = kind === 'named' && !again && change ? this.ahead : null;
+            if (kind === 'named' && !again && change && said?.do !== 'rewrite') {
+                // Also when it could not be told before: then the window says it now, and the person confirms that.
                 const now = await this.planNow();
                 if (now?.do === 'rewrite') { this.ahead = now; this.problem = PLAN_CHANGED; return; }
+                said ??= now;
             }
             const r = await this.names.answer(v.meetingId, kind, value, v.basis, change);
             // Only after the answer is safe, and nothing waits for it: what is not remembered is offered again next time.

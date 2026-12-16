@@ -121,11 +121,10 @@ function compile(rules: readonly CorrectionRule[]): Compiled | null {
 
 /** The text with every rule applied in one pass. */
 export function correctText(text: string, rules: readonly CorrectionRule[]): string {
-    const c = compile(rules);
-    return c ? applyCompiled(text, c) : text;
+    return corrector(rules)?.(text).text ?? text;
 }
 
-/** One text after the other with every rule, and how many words were changed. */
+/** One text after the other with every rule, and how many words were changed. What no rule matches stays as it is, byte for byte. */
 export type Corrector = (text: string) => { text: string; count: number };
 export function corrector(rules: readonly CorrectionRule[]): Corrector | null {
     const c = compile(rules);
@@ -139,7 +138,7 @@ export function corrector(rules: readonly CorrectionRule[]): Corrector | null {
             const to = c.to[m.slice(1).findIndex((g) => g !== undefined)];
             const end = m.index + m[0].length;
             // "30" in "10:30" or "2026-11-30" is not the number that was meant.
-            if (to === undefined || to === m[0] || (/^\d/.test(m[0]) && /\d[:.,/-]$/.test(nfc.slice(0, m.index))) || (/\d$/.test(m[0]) && /^[:.,/-]\d/.test(nfc.slice(end, end + 2)))) continue;
+            if (to === undefined || to === m[0] || (/^\d/.test(m[0]) && /\d[:.,/-]$/.test(nfc.slice(Math.max(0, m.index - 2), m.index))) || (/\d$/.test(m[0]) && /^[:.,/-]\d/.test(nfc.slice(end, end + 2)))) continue;
             out += text.slice(done, at(m.index)) + to;
             done = at(end);
             count++;
@@ -158,27 +157,17 @@ function places(text: string): (i: number) => number {
     return (i) => map[Math.min(i, map.length - 1)];
 }
 
-function applyCompiled(text: string, c: Compiled): string {
-    const composed = text.normalize('NFC');
-    const out = composed.replace(c.re, (match: string, ...args: unknown[]) => {
-        const group = args.slice(0, c.to.length).findIndex((g) => g !== undefined);
-        return group >= 0 ? c.to[group] : match;
-    });
-    // Nothing replaced: the text goes back exactly as it came, decomposed letters included.
-    return out === composed ? text : out;
-}
-
 /**
  * The lines with the corrections applied to what was said. Speaker labels are left as they are (a name a Teams file gives is the
  * person's own spelling). With no rule, or nothing to change, the same array comes back, so the off path is the path it always was.
  */
 export function correctLines(lines: TranscriptLine[], rules: readonly CorrectionRule[]): TranscriptLine[] {
-    const c = compile(rules);
-    if (!c) return lines;
+    const fix = corrector(rules);
+    if (!fix) return lines;
     let changed = false;
     const out = lines.map((l) => {
-        const text = applyCompiled(l.text, c);
-        if (text === l.text) return l;
+        const { text, count } = fix(l.text);
+        if (count === 0) return l;
         changed = true;
         return { ...l, text };
     });
