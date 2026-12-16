@@ -140,6 +140,29 @@ describe('one run', () => {
         expect(await w.service.find(run, signal(), () => {})).toMatchObject({ ok: false, error: 'meeting-docs-run-ended' });
     });
 
+    it('writes nothing for a run that ends while the note is read, and keeps nothing of an earlier meeting', async () => {
+        const w = await world();
+        const { run } = await full(w);
+        const before = w.state.files.get(NOTE);
+        const pending = w.service.add(run, [0]);
+        w.service.drop();
+        expect(await pending).toMatchObject({ ok: false, error: 'meeting-docs-run-ended' });
+        expect(w.state.files.get(NOTE)).toBe(before);
+        const { chosen } = await w.start(false);
+        expect((await w.service.open('Meetings/other.md')).ok).toBe(false);
+        expect(w.service.confirm(chosen)).toMatchObject({ ok: false, error: 'meeting-docs-run-ended' });
+    });
+
+    it('sends no picture after Cancel', async () => {
+        const w = await world();
+        const { run } = await w.start();
+        const stop = new AbortController();
+        const pending = w.service.readPictures(run, stop.signal, () => {});
+        stop.abort();
+        expect(await pending).toMatchObject({ ok: false, error: 'meeting-docs-cancelled' });
+        expect(w.state.pictures).toBe(0);
+    });
+
     it('sends only the missing request again after a failure, and keeps the run when the write fails', async () => {
         const w = await world();
         const { run } = await w.start(false);

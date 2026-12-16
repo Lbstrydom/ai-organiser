@@ -4,6 +4,7 @@
  * go out; only the last step writes. Nothing here rejects past its `Result`.
  */
 import { err, ok, type Result } from '../../../core/result';
+import { logger } from '../../../utils/logger';
 import { isInsideOrEqual, normalisePath } from '../../../core/protectedPaths';
 import { pathExclusion } from '../../captureInbox/capturePolicy';
 import { exclusionReason, type SweepPolicy } from '../../inboxSweep/sweepGuard';
@@ -112,7 +113,8 @@ interface RunFile extends Chosen {
     doc: ReadDocument;
     prepared: Map<string, PreparedPicture>;
     texts: Map<string, PictureText>;
-    unreadPictures: number;
+    /** Ids of pictures that were not read; a set, so a repeated attempt counts none twice. */
+    unread: Set<string>;
 }
 interface Run {
     handle: ComparisonRun;
@@ -135,6 +137,7 @@ const hex12 = (s: string): string => s.slice(0, 12);
 export class MeetingDocumentsService {
     private note: Note | null = null;
     private run: Run | null = null;
+    private opening = 0;
 
     constructor(private readonly d: DocumentsPorts) {}
 
@@ -146,8 +149,12 @@ export class MeetingDocumentsService {
     async open(notePath: string): Promise<Result<Opened>> {
         return guard(async () => {
             this.drop();
+            // Nothing of an earlier meeting stays usable, also when this one cannot be opened; the latest opening wins.
+            this.note = null;
+            const opening = ++this.opening;
             const note = await this.readNote(notePath);
             if (!note.ok) return note;
+            if (opening !== this.opening) return err('meeting-docs-run-ended');
             this.note = note.value;
             const block = findBlock(note.value.text.split(/\r?\n/));
             const { files, claimed } = this.d.inboxFiles();
@@ -192,7 +199,7 @@ export class MeetingDocumentsService {
             const use = c.pictures && vision;
             const full = c.picked.doc;
             const doc: ReadDocument = use ? full : { ...full, pictures: [], places: full.places.map((p) => ({ ...p, parts: p.parts.filter((x) => x.picture === undefined) })) };
-            return { ...c, pictures: use, doc, prepared: new Map(), texts: new Map(), unreadPictures: use ? 0 : full.pictures.length };
+            return { ...c, pictures: use, doc, prepared: new Map(), texts: new Map(), unread: new Set(use ? [] : full.pictures.map((p) => p.id)) };
         });
         if (files.some((f) => !f.doc.places.some((p) => p.parts.length > 0))) return err('meeting-docs-no-text');
         const passages = passagesOf(note.lines);
@@ -276,11 +283,12 @@ export class MeetingDocumentsService {
                 const prepared: PreparedPicture[] = [];
                 for (const [i, picture] of batch.pictures.entries()) {
                     const ready = await preparePicture(picture, `P${i + 1}`, this.d.pictures);
-                    if (ready) { prepared.push(ready); file.prepared.set(picture.id, ready); } else file.unreadPictures++;
+                    if (ready) { prepared.push(ready); file.prepared.set(picture.id, ready); } else file.unread.add(picture.id);
                 }
                 if (prepared.length > 0) {
                     const may = await this.maySend(run);
                     if (!may.ok) return may;
+                    if (signal.aborted) return err('meeting-docs-cancelled');
                     const answer = await this.d.askPictures(pictureRequest(prepared), maxTokens);
                     if (this.live(handle) !== run || signal.aborted) return err('meeting-docs-cancelled');
                     if (!answer.success && !answer.truncated) return err('meeting-docs-pictures-failed');
@@ -289,8 +297,8 @@ export class MeetingDocumentsService {
                     for (const [i, picture] of batch.pictures.entries()) {
                         const text = parsed.value.texts.get(`P${i + 1}`);
                         if (text) file.texts.set(picture.id, text);
+                        else file.unread.add(picture.id);
                     }
-                    file.unreadPictures += parsed.value.missing.length;
                 }
                 run.picturesDone++;
                 onProgress({ done: run.picturesDone, total: run.handle.preview.requests });
@@ -298,7 +306,7 @@ export class MeetingDocumentsService {
             // What the pictures say may hold a keep-out word: then nothing of it goes further.
             const may = await this.maySend(run);
             if (!may.ok) return may;
-            return ok({ read: run.files.reduce((n, f) => n + f.texts.size, 0), failed: run.files.reduce((n, f) => n + (f.pictures ? f.unreadPictures : 0), 0) });
+            return ok({ read: run.files.reduce((n, f) => n + f.texts.size, 0), failed: run.files.reduce((n, f) => n + (f.pictures ? f.unread.size : 0), 0) });
         });
     }
 
@@ -306,7 +314,7 @@ export class MeetingDocumentsService {
     skipPictures(handle: ComparisonRun): Result<void> {
         const run = this.live(handle);
         if (!run) return err('meeting-docs-run-ended');
-        for (const batch of run.pictureBatches.slice(run.picturesDone)) run.files[batch.file].unreadPictures += batch.pictures.length;
+        for (const batch of run.pictureBatches.slice(run.picturesDone)) for (const p of batch.pictures) run.files[batch.file].unread.add(p.id);
         run.picturesDone = run.pictureBatches.length;
         return ok(undefined);
     }
@@ -322,6 +330,7 @@ export class MeetingDocumentsService {
                 if (signal.aborted) return err('meeting-docs-cancelled');
                 const may = await this.maySend(run);
                 if (!may.ok) return may;
+                if (signal.aborted) return err('meeting-docs-cancelled');
                 const file = run.files[request.file];
                 const answer = await this.d.askText(linkPrompt(request, file.doc, file.texts), LINK_ANSWER_TOKENS, signal);
                 if (this.live(handle) !== run || signal.aborted) return err('meeting-docs-cancelled');
@@ -384,7 +393,7 @@ export class MeetingDocumentsService {
             ...(doc.unnamedSections ? { unnamedSections: true as const } : {}),
             coverage: {
                 on: this.d.today(), compared: run.plan.compared[file], total: doc.counts.total, picturesRead: f.texts.size,
-                notRead: doc.counts.unread + f.unreadPictures,
+                notRead: doc.counts.unread + f.unread.size,
                 hiddenLeftOut: picked.options.hidden ? 0 : doc.counts.hidden, notesLeftOut: doc.hasNotes && !picked.options.notes,
             },
         };
@@ -411,6 +420,8 @@ export class MeetingDocumentsService {
                 return own.length === 0 ? [] : [{ part: this.partFor(run, file, own), replaceId: replace[file] }];
             });
             const apply = (current: string): Result<string> => {
+                // Cancel, closing or a new press may have come while the note was read.
+                if (this.run !== run) return err('meeting-docs-run-ended');
                 if (isMeetingNote(current)?.meetingId !== run.meetingId) return err('meeting-docs-not-meeting');
                 let text = current;
                 for (const { part, replaceId } of parts) {
@@ -423,7 +434,7 @@ export class MeetingDocumentsService {
             const written = await this.writeNote(run.notePath, note.value.text, apply);
             if (!written.ok) return written;
             run.used = true;
-            this.drop();
+            if (this.run === run) this.drop();
             return ok({ added: chosen.length });
         });
     }
@@ -472,7 +483,9 @@ export class MeetingDocumentsService {
 async function guard<T>(work: () => Promise<Result<T>>): Promise<Result<T>> {
     try {
         return await work();
-    } catch {
+    } catch (error) {
+        // The message only: no document or transcript text.
+        logger.warn('MeetingDocs', `Unexpected failure: ${error instanceof Error ? error.message : 'unknown'}`);
         return err('meeting-docs-unreadable');
     }
 }

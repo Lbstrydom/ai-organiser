@@ -73,6 +73,10 @@ describe('the documents block', () => {
         const edited = one.replace('Start 2027', 'Start 2028');
         expect(addPart(edited, renderPart(part(A, 'z')), A)).toMatchObject({ ok: false, error: 'meeting-docs-block-changed' });
         expect(removePart(edited, A)).toMatchObject({ ok: false, error: 'meeting-docs-block-changed' });
+        const above = one.replace('### plan', 'My remark above the name.\n### plan');
+        expect(removePart(above, A)).toMatchObject({ ok: false, error: 'meeting-docs-block-changed' });
+        const odd = add(note, part(B, 'x', { link: 'Docs/a\n<!-- aio:meeting-docs -->.pptx' }));
+        expect(findBlock(odd.split('\n'))).toMatchObject({ state: 'ok' });
         const own = one.replace(DOCS_CLOSE, `My own remark.\n${DOCS_CLOSE}`);
         const removed = removePart(own, A);
         if (!removed.ok) throw new Error(removed.error);

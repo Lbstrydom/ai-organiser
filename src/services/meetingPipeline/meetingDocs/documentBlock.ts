@@ -110,7 +110,8 @@ export function checksum(text: string): string {
 
 const heading = (p: DocPart): string => {
     const name = harmless(p.name);
-    return p.link !== undefined && !/[[\]|#^]/.test(p.link) ? `### [[${p.link}|${p.name.replace(/[[\]|#^]/g, ' ')}]]` : `### ${name}`;
+    // A path that could break out of the link (or the line) is only named.
+    return p.link !== undefined && !/[[\]|#^\r\n<>]/.test(p.link) ? `### [[${p.link}|${p.name.replace(/[[\]|#^\r\n<>%]/g, ' ')}]]` : `### ${name}`;
 };
 
 export function renderPart(p: DocPart): string {
@@ -176,7 +177,7 @@ export function findBlock(lines: readonly string[]): FoundBlock {
             const head = inside.findIndex((l) => l.startsWith('### '));
             const name = head < 0 ? '' : inside[head].slice(4).trim().replace(/^\[\[(?:[^\]|]*\|)?([^\]]*)\]\]$/, '$1').replace(/\\(.)/g, '$1').replace(/\u200b/g, '');
             if (parts.some((p) => p.id === id)) return { state: 'broken' };
-            parts.push({ id, talk, sum, start: open.at, end: i, name, changed: checksum(inside.slice(head + 1).join('\n')) !== sum });
+            parts.push({ id, talk, sum, start: open.at, end: i, name, changed: checksum(inside.filter((_, k) => k !== head).join('\n')) !== sum });
             open = null;
         }
     }

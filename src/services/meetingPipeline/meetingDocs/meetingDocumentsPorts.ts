@@ -1,7 +1,7 @@
 /** The plugin behind {@link MeetingDocumentsService}: one service per plugin, so there is never more than one run. */
 import { loadPdfJs, TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../../../main';
-import { ok } from '../../../core/result';
+import { err, ok } from '../../../core/result';
 import { assertWritable } from '../../../core/protectedPaths';
 import { sha256Hex } from '../../attachmentDuplicateService';
 import { sweepPolicy } from '../../inboxSweep/sweepCommit';
@@ -49,7 +49,11 @@ export function documentsPorts(plugin: AIOrganiserPlugin): DocumentsPorts {
         : ['local', plugin.settings.localModel]);
     const readText: DocumentsPorts['readText'] = async (path) => {
         const file = fileAt(path);
-        return ok(file ? await app.vault.cachedRead(file) : null);
+        try {
+            return ok(file ? await app.vault.cachedRead(file) : null);
+        } catch {
+            return err('meeting-docs-unreadable');
+        }
     };
 
     return {
