@@ -15,7 +15,7 @@ import { isMeetingNote } from '../meetingClaim';
 import { parseTranscriptFile, type TranscriptLine } from '../transcriptFile';
 import { correctLines, parseCorrections } from '../transcriptCorrections';
 import {
-    addPart, findBlock, removePart, renderPart, type DocPart, type Extract, type ExtractLine, type FoundPart,
+    addPart, findBlock, removePart, renderPart, type DocPart, type Extract, type ExtractLine, type FoundPart, type SheetCoverage,
 } from './documentBlock';
 import { documentKindOf, readDocument, type ReaderPorts } from './documentReader';
 import { suggestDocuments, type DocumentSources, type SourceFile, type SuggestionCandidate } from './documentSources';
@@ -23,9 +23,9 @@ import {
     parsePictureAnswer, pictureBudget, pictureRequest, preparePicture, type PictureImage, type PicturePreparePort, type PictureText, type PreparedPicture,
 } from './documentPictures';
 import {
-    combineLinks, LINK_ANSWER_TOKENS, linkPrompt, parseLinkAnswer, passagesOf, planRequests, renderPlace, type Link, type LinkPlan, type Passage,
+    combineLinks, LINK_ANSWER_TOKENS, linkPrompt, parseLinkAnswer, passagesOf, planRequests, renderPlace, ROW_LINK_ANSWER_TOKENS, type Link, type LinkPlan, type Passage,
 } from './documentLinks';
-import type { PictureData, ReadDocument, ReadOptions } from './documentTypes';
+import type { PictureData, ReadDocument, ReadOptions, SheetFacts } from './documentTypes';
 
 export interface DocumentsPorts {
     /** The setting and the feature, on a desktop computer. */
@@ -78,10 +78,15 @@ export interface PickedDocument {
     doc: ReadDocument;
     options: { notes: boolean; hidden: boolean };
 }
-export interface Chosen { picked: PickedDocument; pictures: boolean }
+export interface Chosen {
+    picked: PickedDocument;
+    pictures: boolean;
+    /** Numbers of the sheets the person unticked. */
+    skipSheets?: readonly number[];
+}
 export interface Preview {
     recipient: Recipient;
-    files: Array<{ name: string; places: number; compared: number; pictures: number }>;
+    files: Array<{ name: string; places: number; compared: number; pictures: number; rows: number; keptOut: number }>;
     /** All requests of the run, and how often the transcript goes out. */
     requests: number;
     transcriptSends: number;
@@ -107,6 +112,7 @@ export interface FoundLink {
     place: number;
     title: string;
     hidden?: true;
+    row?: number;
     lines: FoundLine[];
     said: { at: number; text: string };
 }
@@ -125,6 +131,9 @@ interface RunFile extends Chosen {
     texts: Map<string, PictureText>;
     /** Ids of pictures that were not read; a set, so a repeated attempt counts none twice. */
     unread: Set<string>;
+    /** Spreadsheet rows taken out for a keep-out word, and sheets the person unticked. */
+    keptOut: number;
+    sheetsNotChosen: number;
 }
 interface Run {
     handle: ComparisonRun;
@@ -213,9 +222,15 @@ export class MeetingDocumentsService {
             const use = c.picked.doc.kind === 'image' || (c.pictures && vision);
             const full = c.picked.doc;
             const doc: ReadDocument = use ? full : { ...full, pictures: [], places: full.places.map((p) => ({ ...p, parts: p.parts.filter((x) => x.picture === undefined) })) };
-            return { ...c, pictures: use, doc, prepared: new Map(), texts: new Map(), unread: new Set(use ? [] : full.pictures.map((p) => p.id)) };
+            const rows = doc.kind === 'xlsx' ? this.allowedRows(c, doc, note) : { doc, keptOut: 0, sheetsNotChosen: 0 };
+            return { ...c, ...rows, pictures: use, prepared: new Map(), texts: new Map(), unread: new Set(use ? [] : full.pictures.map((p) => p.id)) };
         });
-        if (files.some((f) => !f.doc.places.some((p) => p.parts.length > 0))) return err('meeting-docs-no-text');
+        const nothing = files.find((f) => !f.doc.places.some((p) => p.parts.length > 0));
+        if (nothing) {
+            if (nothing.doc.kind !== 'xlsx') return err('meeting-docs-no-text');
+            if (nothing.keptOut > 0) return err('meeting-docs-kept-out');
+            return err(nothing.sheetsNotChosen > 0 ? 'meeting-docs-no-sheet' : 'meeting-docs-no-text');
+        }
         const passages = passagesOf(note.lines);
         const { perRequest } = pictureBudget(this.d.outputLimit());
         const plan = planRequests({ passages, files: files.map((f) => f.doc), providerChars: this.d.providerChars(), picturesPerRequest: perRequest });
@@ -227,11 +242,25 @@ export class MeetingDocumentsService {
         const recipient = this.d.recipient();
         const preview: Preview = {
             recipient,
-            files: files.map((f, i) => ({ name: f.picked.name, places: f.doc.counts.total, compared: plan.value.compared[i], pictures: f.doc.pictures.length })),
+            files: files.map((f, i) => ({ name: f.picked.name, places: f.doc.counts.total, compared: plan.value.compared[i], pictures: f.doc.pictures.length, rows: rowsOf(f.doc), keptOut: f.keptOut })),
             requests: batches.length + plan.value.requests.length,
             transcriptSends: plan.value.requests.length,
         };
         return ok({ preview, files, plan: plan.value, passages, batches, recipient });
+    }
+
+    /** A spreadsheet as it is sent: the ticked sheets, without the rows in which a keep-out word stands. */
+    private allowedRows(c: Chosen, doc: ReadDocument, note: Note): { doc: ReadDocument; keptOut: number; sheetsNotChosen: number } {
+        const skip = new Set(c.skipSheets ?? []);
+        const policy = this.d.policy();
+        const path = c.picked.vaultPath ?? note.path;
+        let keptOut = 0;
+        const places = doc.places.filter((p) => !skip.has(p.n)).map((p) => {
+            const parts = p.parts.filter((row) => exclusionReason(path, `\n${p.title}\n${row.text}`, policy) === null);
+            keptOut += p.parts.length - parts.length;
+            return { ...p, parts };
+        }).filter((p) => p.parts.length > 0);
+        return { doc: { ...doc, places }, keptOut, sheetsNotChosen: doc.places.filter((p) => skip.has(p.n)).length };
     }
 
     /** The press: from here on this run, and no other, may send. */
@@ -349,7 +378,7 @@ export class MeetingDocumentsService {
                 const file = run.files[request.file];
                 // Nothing to compare (a screenshot without readable text): the transcript is not sent for it.
                 if (file.doc.kind === 'image' && file.texts.size === 0) { run.answers.set(i, []); continue; }
-                const answer = await this.d.askText(linkPrompt(request, file.doc, file.texts), LINK_ANSWER_TOKENS, signal);
+                const answer = await this.d.askText(linkPrompt(request, file.doc, file.texts), request.parts ? Math.min(ROW_LINK_ANSWER_TOKENS, this.d.outputLimit()) : LINK_ANSWER_TOKENS, signal);
                 if (this.live(handle) !== run || signal.aborted) return err('meeting-docs-cancelled');
                 // A cut-off list of links may look valid and still be missing some.
                 if (!answer.success || answer.truncated) return err('meeting-docs-find-failed');
@@ -368,7 +397,7 @@ export class MeetingDocumentsService {
         const out: FoundLink[] = [];
         for (const [file, f] of run.files.entries()) {
             const answers = run.plan.requests.flatMap((r, i) => (r.file === file ? [run.answers.get(i) ?? []] : []));
-            for (const link of combineLinks(answers)) {
+            for (const link of combineLinks(answers, f.doc.kind === 'xlsx')) {
                 const place = f.doc.places[link.place];
                 const lines: FoundLine[] = link.parts.flatMap((ix): FoundLine[] => {
                     const part = place.parts[ix];
@@ -383,6 +412,7 @@ export class MeetingDocumentsService {
                 out.push({
                     id: out.length, file, name: f.picked.name, kind: f.doc.kind, place: place.n, title: place.title, lines,
                     said: { at: link.passage.at, text: link.passage.text },
+                    ...(place.parts[link.parts[0]].row !== undefined ? { row: place.parts[link.parts[0]].row } : {}),
                     ...(f.doc.unnamedSections ? { unnamedSections: true as const } : {}),
                     ...(place.hidden ? { hidden: true as const } : {}),
                 });
@@ -396,9 +426,9 @@ export class MeetingDocumentsService {
         const doc = f.doc;
         const extracts: Extract[] = [];
         for (const link of links) {
-            let extract = extracts.find((x) => x.place === link.place);
+            let extract = extracts.find((x) => x.place === link.place && x.row === link.row);
             if (!extract) {
-                extract = { place: link.place, title: link.title, lines: [], said: [], ...(link.hidden ? { hidden: true as const } : {}) };
+                extract = { place: link.place, title: link.title, lines: [], said: [], ...(link.hidden ? { hidden: true as const } : {}), ...(link.row !== undefined ? { row: link.row } : {}) };
                 extracts.push(extract);
             }
             for (const line of link.lines) {
@@ -408,7 +438,7 @@ export class MeetingDocumentsService {
             }
             extract.said.push(link.said);
         }
-        extracts.sort((a, b) => a.place - b.place);
+        extracts.sort((a, b) => a.place - b.place || (a.row ?? 0) - (b.row ?? 0));
         const picked = f.picked;
         return {
             id: hex12(picked.hash), talk: run.talk, kind: doc.kind, name: picked.name, extracts,
@@ -418,6 +448,7 @@ export class MeetingDocumentsService {
                 on: this.d.today(), compared: run.plan.compared[file], total: doc.counts.total, picturesRead: f.texts.size,
                 notRead: doc.counts.unread + f.unread.size,
                 hiddenLeftOut: picked.options.hidden ? 0 : doc.counts.hidden, notesLeftOut: doc.hasNotes && !picked.options.notes,
+                ...(doc.kind === 'xlsx' ? { sheets: sheetCoverageOf(f) } : {}),
             },
         };
     }
@@ -501,6 +532,19 @@ export class MeetingDocumentsService {
         const talk = hex12(await this.d.sha256(new TextEncoder().encode(JSON.stringify(passagesOf(lines).map((p) => [p.at, p.text])))));
         return ok({ path, text: text.value, meetingId: identity.meetingId, transcript, lines, talk });
     }
+}
+
+const rowsOf = (doc: ReadDocument): number => (doc.kind === 'xlsx' ? doc.places.reduce((n, p) => n + p.parts.length, 0) : 0);
+
+function sheetCoverageOf(f: RunFile): SheetCoverage {
+    // From the file as it was read, not from what is sent: a sheet whose rows were all taken out keeps its omissions.
+    const skip = new Set(f.skipSheets ?? []);
+    const sum = (of: (s: SheetFacts) => number): number => f.picked.doc.places.reduce((n, p) => n + (p.sheet && !skip.has(p.n) ? of(p.sheet) : 0), 0);
+    return {
+        rows: rowsOf(f.doc), rowsNotRead: sum((s) => s.rowsNotRead), columnsNotRead: sum((s) => s.columnsNotRead), sheetsNotRead: f.doc.counts.sheetsNotRead ?? 0,
+        unreadCells: sum((s) => s.unreadCells), shortenedCells: sum((s) => s.shortenedCells), mergesNotRead: sum((s) => s.mergesNotRead), hiddenSheets: f.doc.counts.hidden,
+        hiddenRows: sum((s) => s.hiddenRows), hiddenColumns: sum((s) => s.hiddenColumns), sheetsNotChosen: f.sheetsNotChosen, keptOut: f.keptOut,
+    };
 }
 
 async function guard<T>(work: () => Promise<Result<T>>): Promise<Result<T>> {

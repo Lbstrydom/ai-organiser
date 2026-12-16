@@ -12,6 +12,7 @@ import { chartText } from './ooxmlCharts';
 import { MAX_PICTURE_PIXELS, pictureSize } from './documentPictures';
 import { PICTURE_EXTENSIONS } from './documentSources';
 import { planPieces } from './picturePieces';
+import { readWorkbook } from './sheetReader';
 import { choosePictures, MAX_PICTURES_PER_RUN, MIN_DOC_HEIGHT_PX, MIN_DOC_WIDTH_PX, type PictureCandidate } from './pictureChoice';
 
 export const MAX_PLACES = 500;
@@ -36,7 +37,7 @@ export interface ReaderPorts {
 export function documentKindOf(name: string): DocumentKind | null {
     const ext = name.split('.').pop()?.toLowerCase();
     if (ext !== undefined && PICTURE_EXTENSIONS.includes(ext)) return 'image';
-    return ext === 'pptx' || ext === 'docx' || ext === 'pdf' ? ext : null;
+    return ext === 'pptx' || ext === 'docx' || ext === 'pdf' || ext === 'xlsx' ? ext : null;
 }
 
 /** The format the bytes are in, whatever the file is called. */
@@ -64,11 +65,12 @@ function readPicture(bytes: Uint8Array): Result<ReadDocument> {
 
 export async function readDocument(name: string, bytes: Uint8Array, options: ReadOptions, ports: ReaderPorts): Promise<Result<ReadDocument>> {
     const ext = name.split('.').pop()?.toLowerCase();
-    if (ext === 'ppt' || ext === 'doc' || isOldOffice(bytes)) return err('meeting-docs-protected-file');
+    if (ext === 'ppt' || ext === 'doc' || ext === 'xls' || isOldOffice(bytes)) return err('meeting-docs-protected-file');
     const kind = documentKindOf(name);
     if (!kind) return err('meeting-docs-unreadable');
     if (bytes.length > (ports.zipLimits ?? ZIP_LIMITS).maxFileBytes) return err('meeting-docs-too-large');
     if (kind === 'image') return readPicture(bytes);
+    if (kind === 'xlsx') return readWorkbook(bytes, options.signal, ports.zipLimits ?? ZIP_LIMITS);
     try {
         const read = kind === 'pdf' ? await readPdf(bytes, options, ports) : await readOffice(kind, bytes, options, ports);
         if (!read.ok) return read;
