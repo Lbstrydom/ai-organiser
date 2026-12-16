@@ -46,6 +46,7 @@ export class MeetingDocumentsModal extends Modal {
     private slow = false;
     private slowTimer: number | null = null;
     private removing = false;
+    private adding = false;
     private readingRow: Row | null = null;
     private running: AbortController | null = null;
     private run: ComparisonRun | null = null;
@@ -262,7 +263,7 @@ export class MeetingDocumentsModal extends Modal {
     private async add(): Promise<void> {
         const run = this.run;
         const opened = this.opened;
-        if (!run || !opened) return;
+        if (!run || !opened || this.adding) return;
         const chosen = this.links.filter((l) => !this.unticked.has(l.id)).map((l) => l.id);
         const ready = this.rows.filter((r) => r.picked);
         const replace: Record<number, string> = {};
@@ -270,8 +271,12 @@ export class MeetingDocumentsModal extends Modal {
             const old = opened.sources.find((s) => s.name === row.name && s.id !== row.picked?.hash.slice(0, 12));
             if (old && row.replace) replace[i] = old.id;
         }
+        // While the note is being written there is nothing to cancel or press again.
+        this.adding = true;
+        this.render();
         const added = await this.service.add(run, chosen, replace);
-        if (this.closed) return;
+        this.adding = false;
+        if (this.closed || this.run !== run) return;
         if (!added.ok) { this.error = added.error; this.render(); return; }
         this.added = added.value.added;
         this.run = null;
@@ -503,9 +508,9 @@ export class MeetingDocumentsModal extends Modal {
             card.createDiv({ cls: 'ai-organiser-text-muted', text: `${t.possiblyMeant.replace('{time}', formatClock(link.said.at))}: "${link.said.text}"` });
         }
         const buttons = el.createDiv({ cls: 'ai-organiser-meeting-docs-buttons' });
-        const add = this.button(buttons, t.addToNote, 'add', () => { add.disabled = true; void this.add(); }, true);
-        add.disabled = this.unticked.size === this.links.length;
-        this.button(buttons, t.cancel, 'cancel', () => this.cancel());
+        const add = this.button(buttons, t.addToNote, 'add', () => { void this.add(); }, true);
+        add.disabled = this.adding || this.unticked.size === this.links.length;
+        this.button(buttons, t.cancel, 'cancel', () => this.cancel()).disabled = this.adding;
     }
 
     private drawDone(el: HTMLElement): void {

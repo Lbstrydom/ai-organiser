@@ -36,7 +36,8 @@ export class QuickCommandsSettingsSection extends BaseSettingSection {
         const ids = this.plugin.settings.pickerPinnedCommandIds ?? [];
 
         const allLeaves = this.collectAllLeaves();
-        const leafById = new Map(allLeaves.map(l => [l.id, l]));
+        // A pinned action whose own setting is now off still gets its row, so it can be removed; it is not offered for adding.
+        const leafById = new Map(this.collectAllLeaves({ meetingDocuments: true }).map(l => [l.id, l]));
 
         // Render current pinned commands
         if (ids.length === 0) {
@@ -102,12 +103,12 @@ export class QuickCommandsSettingsSection extends BaseSettingSection {
     /** Build the full leaf list from buildCommandCategories using empty
      *  Pinned override so we get every command exactly once (deduped
      *  by command.id since cross-listings reference the same object). */
-    private collectAllLeaves(): PickerCommand[] {
+    private collectAllLeaves(settings: { meetingDocuments?: boolean } = this.plugin.settings): PickerCommand[] {
         const cats = buildCommandCategories(
             this.plugin.t,
             () => { /* no-op — settings UI doesn't execute */ },
             DEFAULT_PINNED,
-            { settings: this.plugin.settings },
+            { settings },
         );
         const seen = new Set<string>();
         const out: PickerCommand[] = [];
