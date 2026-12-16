@@ -388,13 +388,16 @@ export function readCellSheets(bytes: Uint8Array): CellSheet[] | null {
             if (cell) put(at.r, at.c, cell);
         }
         // Only down to the last row that has something of its own: a merge far past it is nothing anyone sees.
-        const lastRow = Math.max(-1, ...rows.keys());
+        let lastRow = -1;
+        for (const r of rows.keys()) if (r > lastRow) lastRow = r;
         let carried = 0;
         let mergesNotRead = 0;
         for (const merge of sheet['!merges'] ?? []) {
             const first = sheet[XLSX.utils.encode_cell(merge.s)] as XLSX.CellObject | undefined;
             const cell = first ? cellOf(first, date1904) : null;
             if (!cell) continue;
+            // A value of a hidden row stays hidden, also where the merge reaches into visible rows; that it is missing is said.
+            if (hiddenRow(merge.s.r) || hiddenCol(merge.s.c)) { if (merge.e.r > merge.s.r) mergesNotRead++; continue; }
             const end = Math.min(merge.e.r, lastRow);
             const count = Math.max(0, end - merge.s.r);
             if (carried + count > MAX_MERGED_VALUES) { mergesNotRead++; continue; }

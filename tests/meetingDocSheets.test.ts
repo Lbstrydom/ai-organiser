@@ -69,6 +69,15 @@ describe('reading a workbook', () => {
         ]);
     });
 
+    it('does not carry a value of a hidden row into a visible one, and says so', async () => {
+        const sheet = aoa([['Project', 'Task'], ['Confidential', 'a'], [null, 'b']]);
+        sheet['!merges'] = [{ s: { r: 1, c: 0 }, e: { r: 2, c: 0 } }];
+        sheet['!rows'] = [{}, { hidden: true }];
+        const doc = await ok(book([['S', sheet]]));
+        expect(doc.places[0].parts.map((p) => p.text)).toEqual(['Task: b']);
+        expect(doc.places[0].sheet).toMatchObject({ mergesNotRead: 1, complete: false });
+    });
+
     it('says how many rows, columns and sheets it did not read', async () => {
         const wide = Array.from({ length: MAX_COLS + 2 }, (_, i) => `h${i}`);
         const long = aoa([wide, ...Array.from({ length: MAX_SHEET_ROWS + 3 }, () => wide.map(() => 'v'))]);

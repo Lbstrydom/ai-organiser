@@ -26,7 +26,7 @@ const columnName = (col: number): string => (col < 26 ? '' : columnName(Math.flo
  */
 export function headingRow(rows: CellSheet['rows']): number {
     const head = rows.slice(0, HEADING_SEARCH_ROWS);
-    const widest = Math.max(0, ...head.map((r) => r.cells.size));
+    const widest = head.reduce((n, r) => Math.max(n, r.cells.size), 0);
     if (widest < 2) return -1;
     return head.findIndex((r) => r.cells.size >= Math.max(2, Math.ceil(widest * HEADING_SHARE))
         && [...r.cells.values()].every((c) => c.date === undefined && !c.number && !c.unread));
@@ -36,7 +36,10 @@ function readSheet(sheet: CellSheet, n: number): Place {
     const at = headingRow(sheet.rows);
     const headings = at < 0 ? new Map<number, SheetCell>() : sheet.rows[at].cells;
     const body = sheet.rows.slice(at + 1);
-    const used = [...new Set([...headings.keys(), ...body.flatMap((r) => [...r.cells.keys()])])].sort((a, b) => a - b);
+    // One at a time: a sheet can be wider or longer than a list of arguments may be.
+    const seen = new Set<number>(headings.keys());
+    for (const row of body) for (const col of row.cells.keys()) seen.add(col);
+    const used = [...seen].sort((a, b) => a - b);
     const columns = used.slice(0, MAX_COLS);
     let longHeadings = 0;
     // Once per column: a heading is repeated in every row.
@@ -81,8 +84,10 @@ export async function readWorkbook(bytes: Uint8Array, signal?: AbortSignal, limi
         const entry = await zip.value.bytes(name, limits.maxTotalBytes);
         if (!entry.ok) return err(entry.error);
     }
-    let sheets: CellSheet[] | null;
-    try { sheets = readCellSheets(bytes); } catch { return err('meeting-docs-unreadable'); }
+    try { return placesOf(readCellSheets(bytes)); } catch { return err('meeting-docs-unreadable'); }
+}
+
+function placesOf(sheets: CellSheet[] | null): Result<ReadDocument> {
     if (!sheets) return err('meeting-docs-unreadable');
     const visible = sheets.map((sheet, i) => ({ sheet, n: i + 1 })).filter((s) => !s.sheet.hidden);
     // Every visible sheet stays, also one with nothing to send: what was not read of it is still said.
