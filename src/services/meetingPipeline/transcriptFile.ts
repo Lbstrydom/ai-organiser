@@ -46,13 +46,24 @@ export interface TranscriptMeta {
     counts: string;
 }
 
+/** One text line per transcript line; a line without words gives none. */
+export const renderLines = (lines: readonly TranscriptLine[]): string[] => lines
+    .map((l) => ({ ...l, text: oneLine(l.text) }))
+    .filter((l) => l.text !== '')
+    .map((l) => { const label = speakerLabel(l.speaker); return `[${formatClock(l.at)}] ${label}${label === '' ? escapeLead(l.text) : l.text}`; });
+
+/** Null when it is not a line `renderLines` wrote. */
+export function readLine(raw: string): TranscriptLine | null {
+    const m = /^\[((?:\d+:)?\d{1,2}:\d{2})\] (.*)$/.exec(raw);
+    const at = m ? parseClock(m[1]) : null;
+    if (!m || at === null) return null;
+    const sp = /^\*\*([^*:]{1,60}):\*\* (.*)$/.exec(m[2]);
+    return sp ? { at, speaker: sp[1], text: sp[2] } : { at, text: unescapeLead(m[2]) };
+}
+
 /** `source` is set only when the words are not from the person's own transcription provider. */
 export function renderTranscriptFile(meetingId: string, opId: string, lines: readonly TranscriptLine[], meta?: TranscriptMeta, source?: 'plaud'): string {
-    const body = lines
-        .map((l) => ({ ...l, text: oneLine(l.text) }))
-        .filter((l) => l.text !== '')
-        .map((l) => { const label = speakerLabel(l.speaker); return `[${formatClock(l.at)}] ${label}${label === '' ? escapeLead(l.text) : l.text}`; })
-        .join('\n');
+    const body = renderLines(lines).join('\n');
     const extra = meta ? `aio-transcript-parts: ${meta.parts}\naio-transcript-stitch: "${oneLine(meta.stitch).replace(/["\\]/g, '')}"\naio-transcript-stitch-counts: "${oneLine(meta.counts).replace(/["\\]/g, '')}"\n` : '';
     const origin = source ? `aio-transcript-source: ${source}\n` : '';
     return `---\naio-transcript-of: ${meetingId}\naio-transcript-op: ${opId}\n${origin}${extra}---\n\n${body}\n`;
@@ -68,12 +79,9 @@ export function parseTranscriptFile(text: string): ParsedTranscript | null {
     const lines: TranscriptLine[] = [];
     for (const raw of text.slice(fm[0].length).split(/\r?\n/)) {
         if (raw.trim() === '') continue;
-        const m = /^\[((?:\d+:)?\d{1,2}:\d{2})\] (.*)$/.exec(raw);
-        if (!m) return null;
-        const at = parseClock(m[1]);
-        if (at === null) return null;
-        const sp = /^\*\*([^*:]{1,60}):\*\* (.*)$/.exec(m[2]);
-        lines.push(sp ? { at, speaker: sp[1], text: sp[2] } : { at, text: unescapeLead(m[2]) });
+        const line = readLine(raw);
+        if (!line) return null;
+        lines.push(line);
     }
     return { meetingId, opId, lines };
 }

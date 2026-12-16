@@ -1,0 +1,136 @@
+{
+ "teams vtt, merged turns": {
+  "ok": true,
+  "value": {
+   "lines": [
+    {
+     "at": 0,
+     "speaker": "Anna Berg",
+     "text": "One. Two & three."
+    },
+    {
+     "at": 8,
+     "speaker": "Carl Ek",
+     "text": "Four !\\[x](y)."
+    }
+   ],
+   "platform": "teams",
+   "format": "vtt"
+  }
+ },
+ "zoom vtt": {
+  "ok": true,
+  "value": {
+   "lines": [
+    {
+     "at": 0,
+     "speaker": "Anna Berg",
+     "text": "One. Two."
+    },
+    {
+     "at": 8,
+     "speaker": "Carl Ek",
+     "text": "Three."
+    }
+   ],
+   "platform": "zoom",
+   "format": "vtt"
+  }
+ },
+ "vtt without names": {
+  "ok": true,
+  "value": {
+   "lines": [
+    {
+     "at": 0,
+     "text": "One."
+    },
+    {
+     "at": 4,
+     "text": "Two."
+    }
+   ],
+   "platform": "transcript",
+   "format": "vtt"
+  }
+ },
+ "teams docx": {
+  "ok": true,
+  "value": {
+   "lines": [
+    {
+     "at": 3,
+     "speaker": "Anna Berg",
+     "text": "One. Two."
+    },
+    {
+     "at": 62,
+     "speaker": "Carl Ek",
+     "text": "Three."
+    }
+   ],
+   "platform": "teams",
+   "format": "docx"
+  }
+ },
+ "meet": {
+  "ok": true,
+  "value": {
+   "lines": [
+    {
+     "at": 0,
+     "speaker": "Anna Berg",
+     "text": "One."
+    },
+    {
+     "at": 0,
+     "speaker": "Carl Ek",
+     "text": "Two."
+    },
+    {
+     "at": 300,
+     "speaker": "Anna Berg",
+     "text": "Three."
+    }
+   ],
+   "platform": "meet",
+   "format": "docx"
+  }
+ },
+ "name and time on lines of their own is refused": {
+  "ok": false,
+  "error": "meeting-transcript-empty"
+ },
+ "notes are refused": {
+  "ok": false,
+  "error": "meeting-transcript-unreadable"
+ },
+ "empty": {
+  "ok": false,
+  "error": "meeting-transcript-empty"
+ },
+ "a long turn is cut": {
+  "ok": true,
+  "value": {
+   "lines": [
+    {
+     "at": 0,
+     "speaker": "Anna Berg",
+     "text": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word"
+    },
+    {
+     "at": 16,
+     "speaker": "Anna Berg",
+     "text": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word"
+    },
+    {
+     "at": 32,
+     "speaker": "Anna Berg",
+     "text": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word"
+    }
+   ],
+   "platform": "teams",
+   "format": "vtt"
+  }
+ }
+}

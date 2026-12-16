@@ -189,6 +189,7 @@ export function computer(name: string, over: Partial<AIOrganiserSettings> = {}, 
             vault, workspace: { iterateAllLeaves: () => undefined, getLeavesOfType: () => [], getActiveViewOfType: () => null, getActiveFile: () => null, on: () => ({}), offref: () => undefined },
             fileManager: {
                 renameFile: async (f: TFile, to: string) => { const t = files.get(f.path)!; files.delete(f.path); files.set(to, t); tick(to); writes.push(to); },
+                trashFile: async (f: TFile) => { if (failWrites.when?.(f.path)) throw new Error('in use'); files.delete(f.path); },
             },
             metadataCache: { resolvedLinks: {}, on, offref: vault.offref, getFirstLinkpathDest: (l: string) => { const p = [...files.keys()].find((f) => f === l || f.endsWith(`/${l}`)); return p ? fileAt(p) : null; }, getCache: cacheOf, getFileCache: (f: TFile) => cacheOf(f.path) },
             loadLocalStorage: (k: string) => { if (storage.broken) throw new Error('no storage'); const v = local.get(k); return v === undefined ? null : structuredClone(v); },

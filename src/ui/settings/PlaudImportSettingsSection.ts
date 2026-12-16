@@ -156,6 +156,15 @@ export class PlaudImportSettingsSection extends BaseSettingSection {
                         s.meetingDocuments = value;
                         await this.plugin.saveSettings();
                     }));
+            new Setting(el)
+                .setName(this.plugin.t.callTranscript.settingName)
+                .setDesc(this.plugin.t.callTranscript.settingDesc)
+                .addToggle((toggle) => toggle
+                    .setValue(s.meetingAddTranscript)
+                    .onChange(async (value) => {
+                        s.meetingAddTranscript = value;
+                        await this.plugin.saveSettings();
+                    }));
         }
 
         new Setting(el)
