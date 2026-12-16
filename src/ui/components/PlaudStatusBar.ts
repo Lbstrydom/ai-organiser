@@ -2,17 +2,19 @@
  * "N new Plaud recordings" in the status bar. Desktop only, hidden at zero and while the feature is off. A click opens the recordings
  * list. It follows the runtime's sticky check status; it never starts work itself.
  */
-import { Platform, debounce } from 'obsidian';
+import { Notice, Platform, debounce } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { plural } from '../../utils/plural';
 import { plaudImportActive } from '../../services/plaudImport/plaudGate';
 import { meetingIdentityOf } from '../../services/meetingPipeline/meetingClaim';
+import { isUnderWay } from '../../services/meetingPipeline/processingJournal';
 
 export class PlaudStatusBar {
     private el: HTMLElement | null = null;
     private review: HTMLElement | null = null;
     private names: HTMLElement | null = null;
+    private underWay = new Set<string>();
     private readonly refreshReview = debounce(() => this.updateReview(), 1500, true);
     private unsubscribe: (() => void) | null = null;
 
@@ -32,7 +34,8 @@ export class PlaudStatusBar {
         el.addEventListener('click', activate);
         el.addEventListener('keydown', (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activate(); } });
         this.el = el;
-        this.unsubscribe = runtime.subscribe(() => { this.update(); this.updateNames(); this.refreshReview(); });
+        this.unsubscribe = runtime.subscribe(() => { this.followProcessing(); this.update(); this.updateNames(); this.refreshReview(); });
+        this.followProcessing();
         this.update();
         // The unreviewed-actions badge reads only the metadata cache (no note is opened); it follows cache changes, debounced.
         const rv = this.plugin.addStatusBarItem();
@@ -97,6 +100,23 @@ export class PlaudStatusBar {
         el.show();
     }
 
+    /** Says once when a recording this session saw under way is finished or has failed: the window may be closed by then. */
+    private followProcessing(): void {
+        const proc = this.plugin.plaudImport?.processing;
+        if (!proc) return;
+        const t = this.plugin.t.meetingPipeline;
+        const entries = proc.entries();
+        // A written note that is still getting its final name is not announced yet: the message must carry the name the person will find.
+        const going = entries.filter((e) => isUnderWay(e) || (e.renameIntent !== undefined && this.underWay.has(e.plaudId)));
+        const still = new Set(going.map((e) => e.plaudId));
+        for (const e of entries) {
+            if (!this.underWay.has(e.plaudId) || still.has(e.plaudId) || (e.stage !== 'written' && e.stage !== 'failed')) continue;
+            const name = e.notePath.slice(e.notePath.lastIndexOf('/') + 1).replace(/\.md$/i, '');
+            new Notice((e.stage === 'written' ? t.processingReady : t.processingNotDone).replace('{name}', () => name), 8000);
+        }
+        this.underWay = still;
+    }
+
     private update(): void {
         const el = this.el;
         const runtime = this.plugin.plaudImport;
@@ -110,6 +130,11 @@ export class PlaudStatusBar {
             return;
         }
         el.setAttribute('aria-label', this.plugin.t.meetingPipeline.statusNewTooltip);
+        if (this.underWay.size > 0 && runtime.processing.enabled() && !runtime.processing.pausedCode) {
+            el.setText(plural(this.plugin.t.meetingPipeline.statusProcessing, this.underWay.size));
+            el.show();
+            return;
+        }
         const count = runtime.checkStatus().newCount ?? 0;
         if (count <= 0 || !this.plugin.settings.plaudAutoCheck) { el.hide(); return; }
         el.setText(plural(this.plugin.t.meetingPipeline.statusNewRecordings, count));

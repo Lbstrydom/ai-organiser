@@ -3,8 +3,10 @@
 import { describe, it, expect, vi } from 'vitest';
 
 const platform = vi.hoisted(() => ({ isMobile: false }));
+const notices = vi.hoisted(() => [] as string[]);
 vi.mock('obsidian', () => ({
     Platform: platform,
+    Notice: class { constructor(t: string) { notices.push(t); } },
     debounce: (fn: () => void) => fn,
     setIcon: vi.fn(),
 }));
@@ -99,5 +101,45 @@ describe('the "waiting for names" item', () => {
     it('is not shown with nothing to do, and not even made when names were never used', () => {
         expect(bar({ waiting: 0, toCheck: 0 }).items[2]?.hidden ?? true).toBe(true);
         expect(bar({ waiting: 3, toCheck: 0 }, { started: false }).items).toHaveLength(2);
+    });
+});
+
+describe('recordings being processed', () => {
+    const entry = (plaudId: string, stage: string, over: Record<string, unknown> = {}) => ({ plaudId, stage, attempts: 0, notePath: `Inbox/${plaudId}.md`, ...over });
+    const follow = (first: unknown[]) => {
+        notices.length = 0;
+        const items: ReturnType<typeof item>[] = [];
+        let entries = first;
+        let emit = (): void => undefined;
+        const plugin = {
+            t: getTranslations('en'),
+            settings: { ...DEFAULT_SETTINGS, featureFlags: { 'plaud-import': true } },
+            plaudImport: { subscribe: (f: () => void) => { emit = f; return () => undefined; }, checkStatus: () => ({ newCount: 0 }), processing: { entries: () => entries, enabled: () => true, pausedCode: null } },
+            addStatusBarItem: () => { const i = item(); items.push(i); return i; },
+            registerEvent: vi.fn(),
+            app: { vault: { getMarkdownFiles: () => [] }, metadataCache: { on: vi.fn(), getFileCache: () => null } },
+        };
+        new PlaudStatusBar(plugin as never, () => undefined).mount();
+        return { el: items[0], to: (next: unknown[]) => { entries = next; emit(); } };
+    };
+
+    it('counts them while they run, then says once that the note is ready, under its final name', () => {
+        const b = follow([entry('a', 'transcribing'), entry('done', 'written')]);
+        expect([b.el.hidden, b.el.text]).toEqual([false, 'Processing 1 recording']);
+        b.to([entry('a', 'written', { renameIntent: {} })]);
+        expect(notices).toEqual([]);
+        b.to([entry('a', 'written', { notePath: 'Inbox/Budget.md' })]);
+        b.to([entry('a', 'written', { notePath: 'Inbox/Budget.md' })]);
+        expect(notices).toEqual(['Note ready: Budget']);
+        expect(b.el.hidden).toBe(true);
+    });
+
+    it('says a failure only when there are no automatic attempts left, and is quiet about what waits for the person', () => {
+        const b = follow([entry('a', 'generating'), entry('b', 'transcribing')]);
+        b.to([entry('a', 'failed', { attempts: 1 }), entry('b', 'kept-out', { code: 'meeting-names-waiting' })]);
+        expect(notices).toEqual([]);
+        b.to([entry('a', 'failed', { attempts: 3 })]);
+        expect(notices).toHaveLength(1);
+        expect(notices[0]).toContain('a could not be processed');
     });
 });

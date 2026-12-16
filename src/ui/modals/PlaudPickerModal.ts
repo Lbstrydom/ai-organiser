@@ -3,7 +3,7 @@
  * takes one or every ticked row off the list for good and changes nothing in Plaud (Show ignored brings it back), Link to note opens a chooser and then the usual review of the one change to the
  * note. The window holds no sequencing: it asks the service and draws the per-recording outcomes it gets back.
  */
-import { App, ButtonComponent, Modal, Notice } from 'obsidian';
+import { App, ButtonComponent, Modal, Notice, TFile } from 'obsidian';
 import { focusFallbackId } from './plaudFocus';
 import type AIOrganiserPlugin from '../../main';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
@@ -11,11 +11,13 @@ import type { PlaudRuntime } from '../../services/plaudImport/plaudRuntime';
 import type { HandledRow, HiddenRow, ImportOutcome, ListResult } from '../../services/plaudImport/plaudService';
 import { guessRecordingKind, type ImportKind, type PlaudRecording, type RecordingKind } from '../../services/plaudImport/plaudTypes';
 import type { PendingImport, PendingLink } from '../../services/plaudImport/plaudLedger';
-import { isWaitingForNames } from '../../services/meetingPipeline/processingJournal';
+import { isUnderWay, isWaitingForNames, type JournalEntry } from '../../services/meetingPipeline/processingJournal';
 import { openMeetingNames } from './MeetingNamesModal';
 import { MeetingPresentModal } from './MeetingPresentModal';
 import type { Choice } from '../components/PeopleChips';
+import { isAudioTarget } from '../../services/plaudImport/plaudBlock';
 import { listen } from '../utils/domUtils';
+import { openExistingNote } from '../utils/openExistingNote';
 import { PlaudLinkChooserModal } from './PlaudLinkChooserModal';
 import { PlaudAutoProcessConsentModal } from './PlaudAutoProcessConsentModal';
 
@@ -50,6 +52,8 @@ export class PlaudPickerModal extends Modal {
     private cleanups: Array<() => void> = [];
     /** Of the recordings under way, which are drawn again at every step */
     private processingCleanups: Array<() => void> = [];
+    /** Draws the state of each imported row again, in place, at every step of its processing */
+    private rowStates: Array<() => void> = [];
     private live: HTMLElement | null = null;
     private closed = false;
     private statusEl: HTMLElement | null = null;
@@ -80,6 +84,7 @@ export class PlaudPickerModal extends Modal {
     private dispose(): void {
         for (const c of [...this.cleanups, ...this.processingCleanups.splice(0)]) c();
         this.cleanups = [];
+        this.rowStates = [];
     }
 
     private async load(): Promise<void> {
@@ -198,9 +203,9 @@ export class PlaudPickerModal extends Modal {
         if (o?.kind === 'note') text.createDiv({ cls: 'setting-item-description', text: o.text });
         if (o && (o.kind === 'imported' || o.kind === 'linked')) {
             const done = text.createDiv({ cls: 'setting-item-description' });
-            done.createSpan({ text: `${o.kind === 'imported' ? t.rowImported : t.rowLinked} · ` });
-            const link = done.createEl('a', { text: t.openNote, attr: { href: '#', 'data-plaud-id': id, 'data-control': 'open' } });
-            this.cleanups.push(listen(link, 'click', (e) => { e.preventDefault(); void this.app.workspace.openLinkText(o.path, '', false); }));
+            const fill = (): void => this.fillRowState(done, id, o.kind === 'linked', o.path);
+            this.rowStates.push(fill);
+            fill();
             if (o.kind === 'imported' && o.say) text.createDiv({ cls: 'setting-item-description', text: o.say });
             if (o.notice) text.createDiv({ cls: 'ai-organiser-plaud-warning', text: formatGuidance(describeError(this.plugin.t, o.notice)) });
         }
@@ -258,6 +263,50 @@ export class PlaudPickerModal extends Modal {
         for (const c of this.processingCleanups.splice(0)) c();
         this.processingEl.empty();
         this.fillProcessing(this.processingEl);
+        for (const fill of this.rowStates) fill();
+    }
+
+    private journalEntry(id: string): JournalEntry | undefined {
+        return this.runtime.processing.entries().find((e) => e.plaudId === id);
+    }
+
+    /** What an imported recording is doing now. The note is offered only when there is something in it to read. */
+    private fillRowState(el: HTMLElement, id: string, linked: boolean, path: string): void {
+        const t = this.plugin.t.plaudImport;
+        const entry = linked ? undefined : this.journalEntry(id);
+        const focused = el.ownerDocument.activeElement !== null && el.contains(el.ownerDocument.activeElement);
+        el.empty();
+        const finished = !entry || entry.stage === 'written' || entry.stage === 'released';
+        if (!finished) { el.setText(this.stageText(entry)); return; }
+        el.createSpan({ text: `${linked ? t.rowLinked : entry?.stage === 'written' ? t.rowReady : t.rowImported} · ` });
+        const link = el.createEl('a', { text: t.openNote, attr: { href: '#', 'data-plaud-id': id, 'data-control': 'open' } });
+        // The element goes with its row, so its listener needs no cleanup of its own.
+        link.addEventListener('click', (e) => { e.preventDefault(); this.openNote(id, path); });
+        if (focused) link.focus();
+        if (entry) el.createSpan({ text: ` · ${this.audioText(entry.audioPath)}` });
+    }
+
+    /** Whether the recording itself is in the vault now, so the person can judge whether Plaud still needs to keep it. Looked up, never assumed. */
+    private audioText(path: string | undefined): string {
+        const t = this.plugin.t.plaudImport;
+        if (!path) return t.audioNone;
+        const file = this.app.vault.getAbstractFileByPath(path);
+        return file instanceof TFile && file.stat.size > 0 ? t.audioSaved : t.audioMissing;
+    }
+
+    /** The note's path now: the journal follows the rename that comes with the summary, a path remembered by this window does not. */
+    private openNote(id: string, path: string): void {
+        void openExistingNote(this.app, this.journalEntry(id)?.notePath ?? path, this.plugin.t.plaudImport.noteMoved);
+    }
+
+    private stageText(e: JournalEntry): string {
+        const mp = this.plugin.t.meetingPipeline;
+        if (isWaitingForNames(e)) return this.plugin.t.meetingNames.states.waiting;
+        const stageLabel: Record<string, string> = {
+            importing: mp.processingStageImporting, queued: mp.processingStageQueued, transcribing: mp.processingStageTranscribing, transcribed: mp.processingStageTranscribed,
+            generating: mp.processingStageGenerating, generated: mp.processingStageGenerated, writing: mp.processingStageWriting, 'kept-out': mp.processingStageKeptOut,
+        };
+        return e.stage === 'failed' ? mp.processingStageFailed.replace('{stage}', stageLabel[e.failedStage ?? 'queued'] ?? '') : stageLabel[e.stage] ?? e.stage;
     }
 
     /** Meetings that wait for names, or whose names need a look: above the others, with their own button. */
@@ -277,20 +326,18 @@ export class PlaudPickerModal extends Modal {
             const path = r.notePath;
             if (path === null) continue;
             const link = actions.createEl('a', { text: this.plugin.t.meetingPipeline.processingOpenNote, attr: { href: '#' } });
-            this.processingCleanups.push(listen(link, 'click', (ev) => { ev.preventDefault(); void this.app.workspace.openLinkText(path, '', false); }));
+            this.processingCleanups.push(listen(link, 'click', (ev) => { ev.preventDefault(); this.openNote('', path); }));
         }
     }
 
     private fillProcessing(el: HTMLElement): void {
         this.fillNames(el);
         const proc = this.runtime.processing;
+        const working = this.rows.some((r) => r.busy === 'importing') || (proc.enabled() && !proc.pausedCode && proc.entries().some(isUnderWay));
+        if (working) el.createEl('p', { cls: 'setting-item-description', text: this.plugin.t.meetingPipeline.processingCanClose });
         const entries = proc.entries().filter((e) => e.stage !== 'written' && e.stage !== 'released' && !isWaitingForNames(e)).sort((a, b) => b.at.localeCompare(a.at));
         if (entries.length === 0) return;
         const mp = this.plugin.t.meetingPipeline;
-        const stageLabel: Record<string, string> = {
-            importing: mp.processingStageImporting, queued: mp.processingStageQueued, transcribing: mp.processingStageTranscribing, transcribed: mp.processingStageTranscribed,
-            generating: mp.processingStageGenerating, generated: mp.processingStageGenerated, writing: mp.processingStageWriting, 'kept-out': mp.processingStageKeptOut,
-        };
         el.createEl('h4', { text: mp.processingHeading.replace('{count}', String(entries.length)) });
         if (!proc.enabled()) el.createEl('p', { cls: 'ai-organiser-plaud-warning', text: mp.processingAutoOff });
         if (proc.pausedCode) {
@@ -303,9 +350,7 @@ export class PlaudPickerModal extends Modal {
             const text = li.createDiv({ cls: 'ai-organiser-plaud-text' });
             text.createEl('span', { text: e.notePath.slice(e.notePath.lastIndexOf('/') + 1).replace(/\.md$/i, '') });
             const line = text.createDiv({ cls: 'setting-item-description' });
-            line.setText(e.stage === 'failed'
-                ? mp.processingStageFailed.replace('{stage}', stageLabel[e.failedStage ?? 'queued'] ?? '')
-                : stageLabel[e.stage] ?? e.stage);
+            line.setText(this.stageText(e));
             if (e.stage === 'failed' && e.code) text.createDiv({ cls: 'ai-organiser-plaud-error', text: formatGuidance(describeError(this.plugin.t, e.code)) });
             const actions = li.createDiv({ cls: 'ai-organiser-plaud-row-actions' });
             if (e.stage === 'failed' || e.stage === 'kept-out') {
@@ -321,7 +366,7 @@ export class PlaudPickerModal extends Modal {
                 this.button(actions, mp.processingHandOff, () => { void proc.handToCaptureInbox(e.plaudId).then((r) => { if (!r.ok) new Notice(formatGuidance(describeError(this.plugin.t, r.error)), 8000); this.render(); }); }, 'hand-off', false, e.plaudId);
             }
             const link = actions.createEl('a', { text: mp.processingOpenNote, attr: { href: '#' } });
-            this.processingCleanups.push(listen(link, 'click', (ev) => { ev.preventDefault(); void this.app.workspace.openLinkText(e.notePath, '', false); }));
+            this.processingCleanups.push(listen(link, 'click', (ev) => { ev.preventDefault(); this.openNote(e.plaudId, e.notePath); }));
         }
     }
 
@@ -331,18 +376,19 @@ export class PlaudPickerModal extends Modal {
         const mp = this.plugin.t.meetingPipeline;
         const details = el.createEl('details', { cls: 'ai-organiser-plaud-handled' });
         details.createEl('summary', { text: mp.handledHeading.replace('{count}', String(handled.length)) });
+        details.createEl('p', { cls: 'setting-item-description', text: this.plugin.t.plaudImport.audioLine });
         const ul = details.createEl('ul', { cls: 'ai-organiser-plaud-list' });
         for (const h of handled) {
             const li = ul.createEl('li', { cls: 'ai-organiser-plaud-row ai-organiser-plaud-row-handled' });
             const text = li.createDiv({ cls: 'ai-organiser-plaud-text' });
             text.createEl('span', { text: h.entry.title });
             const line = text.createDiv({ cls: 'setting-item-description' });
-            line.createSpan({ text: `${h.entry.recorded} · ${h.entry.duration} · ${h.entry.state === 'linked' ? mp.handledLinked : mp.handledImported}` });
+            line.createSpan({ text: `${h.entry.recorded} · ${h.entry.duration} · ${h.entry.state === 'linked' ? mp.handledLinked : mp.handledImported} · ${this.audioText(h.entry.audio ?? (h.entry.sidecar && isAudioTarget(h.entry.sidecar) ? h.entry.sidecar : undefined))}` });
             const path = h.entry.path;
             if (path) {
                 line.createSpan({ text: ' · ' });
                 const link = line.createEl('a', { text: this.plugin.t.plaudImport.openNote, attr: { href: '#' } });
-                this.cleanups.push(listen(link, 'click', (e) => { e.preventDefault(); void this.app.workspace.openLinkText(path, '', false); }));
+                this.cleanups.push(listen(link, 'click', (e) => { e.preventDefault(); this.openNote(h.id, path); }));
             }
         }
     }
@@ -471,7 +517,10 @@ export class PlaudPickerModal extends Modal {
 
     private async hideRows(rows: readonly Row[]): Promise<void> {
         if (this.busy || rows.length === 0) return;
+        // Nothing else can start on these rows while the record is written.
+        this.setBusy(true);
         const res = await this.runtime.service.declineMany(rows.map((r) => r.rec));
+        this.setBusy(false);
         if (!res.ok) { new Notice(formatGuidance(describeError(this.plugin.t, res.error)), 8000); return; }
         this.rows = this.rows.filter((r) => !rows.includes(r));
         await this.load();

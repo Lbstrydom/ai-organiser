@@ -218,6 +218,11 @@ describe('hide and unhide', () => {
         rig.cli.recordings = [];
         l = await list();
         expect(l.hidden).toHaveLength(1);
+        // One incomplete answer from Plaud must not bring an ignored recording back as new.
+        rig.cli.recordings = [REC_C];
+        l = await list();
+        expect(l.rows).toHaveLength(0);
+        expect(l.hidden).toHaveLength(1);
         await svc.restore(REC_C.id);
         rig.cli.recordings = [REC_C];
         l = await list();

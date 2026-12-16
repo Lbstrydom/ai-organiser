@@ -4746,6 +4746,12 @@ export interface Translations {
         tryAgain: string;
         rowImported: string;
         rowLinked: string;
+        rowReady: string;
+        audioSaved: string;
+        audioMissing: string;
+        audioNone: string;
+        audioLine: string;
+        noteMoved: string;
         openNote: string;
         importing: string;
         linking: string;
@@ -4943,6 +4949,9 @@ export interface Translations {
         handledImported: string;
         handledLinked: string;
         processingHeading: string;
+        processingCanClose: string;
+        processingReady: string;
+        processingNotDone: string;
         processingPaused: string;
         processingRetry: string;
         processingRestart: string;
