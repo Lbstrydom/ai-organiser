@@ -19,7 +19,7 @@ vi.mock('obsidian', async (orig) => {
 
 import { en } from '../src/i18n/en';
 import { withoutDocuments } from '../src/services/meetingPipeline/meetingDocs/documentBlock';
-import { MAX_SCREENSHOT_CHARS } from '../src/services/meetingPipeline/meetingDocs/documentPictures';
+import { CUT_MARK, MAX_SCREENSHOT_CHARS, parsePictureAnswer } from '../src/services/meetingPipeline/meetingDocs/documentPictures';
 import { documentKindOf, readDocument, type ReaderPorts } from '../src/services/meetingPipeline/meetingDocs/documentReader';
 import { DocumentSources, suggestDocuments } from '../src/services/meetingPipeline/meetingDocs/documentSources';
 import { KEY_WIDTH, MAX_PIECES, MIN_PICTURE_SCALE, PIECE_HEIGHT, PIECE_WIDTH, planPieces } from '../src/services/meetingPipeline/meetingDocs/picturePieces';
@@ -37,7 +37,7 @@ function png(width = 1600, height = 900, mark = 0): Uint8Array {
     view.setUint32(20, height);
     return bytes;
 }
-const reply = (text: string): string => JSON.stringify({ pictures: [{ p: 'P1', text }] });
+const reply = (text: string, complete = true): string => JSON.stringify({ pictures: [{ p: 'P1', text, complete }] });
 const BOARD = 'Task | Owner | Due | State\nOrder paint | Alex Example | 3 May | Late\nBook room | [unreadable] | 9 May | Done';
 const options = { notes: false, hidden: false };
 
@@ -145,7 +145,17 @@ describe('a run over screenshots', () => {
         const found = await w.service.find(run, signal(), () => {});
         const text = found.ok ? found.value.links[0].lines[0].text : '';
         expect(text.length).toBeLessThanOrEqual(MAX_SCREENSHOT_CHARS);
-        expect(text).toContain('did not fit');
+        expect(text).toContain(CUT_MARK);
+    });
+
+    it('marks a text the model says is not whole, and one from a cut-off answer', () => {
+        const cut = (content: string, truncated: boolean): string | undefined => {
+            const parsed = parsePictureAnswer(content, ['P1'], truncated, MAX_SCREENSHOT_CHARS);
+            return parsed.ok ? parsed.value.texts.get('P1')?.text : undefined;
+        };
+        expect(cut(reply('a | b'), false)).toBe('a | b');
+        expect(cut(reply('a | b', false), false)).toContain(CUT_MARK);
+        expect(cut('{"pictures":[{"p":"P1","text":"a | b","complete":true},{"p":', true)).toContain(CUT_MARK);
     });
 
     it('stops on a keep-out word read from the picture', async () => {
@@ -212,6 +222,25 @@ describe('pasting in the window', () => {
         expect(w.state.pictures).toBe(0);
         modal.close();
         expect(paste(['image/png']).defaultPrevented).toBe(false);
+    });
+
+    it('keeps the order of two pastes when the first is read more slowly', async () => {
+        const w = await world();
+        new MeetingDocumentsModal({} as never, { t: en } as never, w.service, NOTE).open();
+        await flush();
+        const slow = (ms: number): void => {
+            const event = new Event('paste', { cancelable: true });
+            const file = { type: 'image/png', arrayBuffer: () => new Promise((r) => setTimeout(() => r(png(1600, 900, ms).buffer), ms)) };
+            Object.defineProperty(event, 'clipboardData', { value: { items: [{ kind: 'file', type: 'image/png', getAsFile: () => file }] } });
+            document.dispatchEvent(event);
+        };
+        slow(30);
+        slow(0);
+        await new Promise((r) => setTimeout(r, 80));
+        await flush();
+        const names = Array.from(document.body.querySelectorAll('strong')).map((e) => e.textContent ?? '');
+        expect(names).toHaveLength(2);
+        expect(names[1]).toContain('(2)');
     });
 
     it('says what to do with a pasted format it cannot take', async () => {

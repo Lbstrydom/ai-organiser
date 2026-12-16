@@ -65,7 +65,9 @@ export class MeetingDocumentsModal extends Modal {
     private compared: number[] = [];
     private added = 0;
     private noText: string[] = [];
+    /** Pasted pictures named and not yet read; they are read one paste after another, so they keep their order. */
     private readonly pasting = new Set<string>();
+    private pasteQueue: Promise<void> = Promise.resolve();
     private link = '';
     private google: GoogleDocument | null = null;
     private closed = false;
@@ -84,13 +86,13 @@ export class MeetingDocumentsModal extends Modal {
         this.setTitle(this.t.title);
         this.live = this.contentEl.createDiv({ cls: 'ai-organiser-plaud-status', attr: { 'aria-live': 'polite', role: 'status' } });
         this.body = this.contentEl.createDiv();
-        this.cleanups.push(listen(this.modalEl.ownerDocument, 'paste', (e) => { void this.paste(e); }));
+        this.cleanups.push(listen(this.modalEl.ownerDocument, 'paste', (e) => { this.paste(e); }));
         this.render();
         void this.load();
     }
 
     /** Ctrl+V with pictures on the clipboard; text is left to the field it is pasted into. */
-    private async paste(event: ClipboardEvent): Promise<void> {
+    private paste(event: ClipboardEvent): void {
         if (this.closed || this.phase !== 'choose' || !this.opened) return;
         const files = Array.from(event.clipboardData?.items ?? [])
             .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
@@ -108,13 +110,17 @@ export class MeetingDocumentsModal extends Modal {
             return { file, name };
         });
         if (named.some((n) => n === null)) { this.error = 'meeting-docs-picture-unreadable'; this.render(); }
-        for (const one of named) {
-            if (!one) continue;
-            let bytes: Uint8Array;
-            try { bytes = new Uint8Array(await one.file.arrayBuffer()); } catch { bytes = new Uint8Array(0); }
-            if (this.closed) return;
-            this.addPick({ pasted: { name: one.name, bytes } }, one.name);
-        }
+        this.render();
+        this.pasteQueue = this.pasteQueue.then(async () => {
+            for (const one of named) {
+                if (!one) continue;
+                let bytes: Uint8Array;
+                try { bytes = new Uint8Array(await one.file.arrayBuffer()); } catch { bytes = new Uint8Array(0); }
+                if (this.closed) return;
+                this.pasting.delete(one.name);
+                this.addPick({ pasted: { name: one.name, bytes } }, one.name);
+            }
+        });
     }
 
     onClose(): void {
@@ -505,7 +511,7 @@ export class MeetingDocumentsModal extends Modal {
         const recipient = preview?.recipient ?? opened.recipient;
         const who = [recipient.provider, recipient.deployment].filter((x) => x !== '').join(' · ');
         const send = this.button(buttons, t.sendTo.replace('{recipient}', who), 'send', () => this.send(), true);
-        send.disabled = preview === null || this.removing;
+        send.disabled = preview === null || this.removing || this.pasting.size > 0;
         this.button(buttons, t.cancel, 'close', () => this.close());
     }
 

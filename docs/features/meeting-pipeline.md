@@ -139,7 +139,8 @@ Invariants:
   link nothing of it is written.
 - **Small text stays readable** (`meetingDocs/picturePieces.ts`): a screenshot is made at most a quarter smaller; what still does
   not fit goes as up to 8 overlapping pieces, further columns starting with the left edge again. More is refused as too large.
-  Text over 5000 characters is cut and says so.
+  A text that is not whole (over 4500 characters, the model says it left something out, or its answer was cut off)
+  says so.
 - **A pasted screenshot is held in memory only**, like a file outside the vault it is never written; the note names it by date
   and time without a link.
 

@@ -15,8 +15,8 @@ export const MAX_PICTURES_PER_REQUEST = 3;
 export const MAX_PICTURE_CHARS = 1_500;
 export const PICTURE_ANSWER_TOKENS = 6_000;
 /** A screenshot that is the whole document: a task board or a table has far more text than a picture on a slide. */
-export const MAX_SCREENSHOT_CHARS = 5_000;
-const CUT_MARK = '\n[the rest of the picture did not fit]';
+export const MAX_SCREENSHOT_CHARS = 4_500;
+export const CUT_MARK = '\n[not all of the text of the picture is here]';
 
 export interface PictureImage { base64: string; mediaType: string }
 export interface PreparedPicture extends PictureImage {
@@ -139,7 +139,7 @@ export function answerJson(content: string): unknown {
 /** The complete `{"p":…,"text":…}` entries of an answer that was cut off. */
 function completeEntries(content: string): unknown[] {
     const out: unknown[] = [];
-    for (const m of content.matchAll(/\{\s*"p"\s*:\s*"[^"\\]{1,12}"\s*,\s*"text"\s*:\s*"(?:[^"\\]|\\.)*"\s*\}/g)) {
+    for (const m of content.matchAll(/\{\s*"p"\s*:\s*"[^"\\]{1,12}"\s*,\s*"text"\s*:\s*"(?:[^"\\]|\\.)*"(?:\s*,\s*"complete"\s*:\s*(?:true|false))?\s*\}/g)) {
         try { out.push(JSON.parse(m[0])); } catch { /* not a whole entry */ }
     }
     return out;
@@ -159,13 +159,15 @@ export function parsePictureAnswer(content: string, asked: readonly string[], tr
     if (!list) return err('meeting-docs-pictures-failed');
     const texts = new Map<string, PictureText>();
     for (const entry of list) {
-        const { p, text } = (entry ?? {}) as { p?: unknown; text?: unknown };
+        const { p, text, complete } = (entry ?? {}) as { p?: unknown; text?: unknown; complete?: unknown };
         if (typeof p !== 'string' || typeof text !== 'string' || !asked.includes(p) || texts.has(p)) continue;
         const clean = cleanText(text);
         if (clean === '') continue;
-        const shortened = clean.length > maxChars;
+        // A screenshot is whole only when the model says so and its answer was not cut off.
+        const screenshot = maxChars > MAX_PICTURE_CHARS;
+        const shortened = clean.length > maxChars || (screenshot && (truncated || complete !== true));
         // A cut screenshot says so in its own text: a missing task must not look like there was none.
-        const kept = !shortened ? clean : maxChars > MAX_PICTURE_CHARS ? clean.slice(0, maxChars - CUT_MARK.length) + CUT_MARK : clean.slice(0, maxChars);
+        const kept = shortened && screenshot ? clean.slice(0, maxChars - CUT_MARK.length) + CUT_MARK : clean.slice(0, maxChars);
         texts.set(p, { text: kept, shortened });
     }
     return ok({ texts, missing: asked.filter((id) => !texts.has(id)), cutOff: truncated });

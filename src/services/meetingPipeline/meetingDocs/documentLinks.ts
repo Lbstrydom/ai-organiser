@@ -6,7 +6,7 @@
 import { err, ok, type Result } from '../../../core/result';
 import { buildLinkPrompt } from '../../prompts/meetingDocumentPrompts';
 import type { TranscriptLine } from '../transcriptFile';
-import { answerJson, MAX_PICTURE_CHARS, MAX_SCREENSHOT_CHARS, type PictureText } from './documentPictures';
+import { answerJson, CUT_MARK, MAX_PICTURE_CHARS, MAX_SCREENSHOT_CHARS, type PictureText } from './documentPictures';
 import type { Part, Place, ReadDocument } from './documentTypes';
 
 export const MAX_REQUEST_CHARS = 60_000;
@@ -60,10 +60,22 @@ export type Pictures = ReadonlyMap<string, PictureText> | 'reserve';
 function partText(part: Part, pictures: Pictures, max: number): string {
     if (part.picture === undefined) return escapeData(part.text);
     if (pictures === 'reserve') return 'x'.repeat(max);
-    return escapeData(pictures.get(part.picture)?.text ?? '').slice(0, max);
+    return fitted(pictures.get(part.picture)?.text ?? '', max);
 }
 
-const pictureChars = (document: ReadDocument): number => (document.kind === 'image' ? MAX_SCREENSHOT_CHARS : MAX_PICTURE_CHARS);
+/** The text as data within `max` characters; what does not fit goes as whole lines, and says so. */
+function fitted(text: string, max: number): string {
+    const whole = escapeData(text);
+    if (whole.length <= max) return whole;
+    if (max <= MAX_PICTURE_CHARS) return whole.slice(0, max);
+    const lines = text.split('\n');
+    while (lines.length > 1 && escapeData(lines.join('\n') + CUT_MARK).length > max) lines.pop();
+    return escapeData(lines.join('\n') + CUT_MARK).slice(0, max);
+}
+
+/** Room for a whole screenshot as it stands in a request, where a line break takes three characters. */
+const SCREENSHOT_PROMPT_CHARS = Math.round(MAX_SCREENSHOT_CHARS * 1.2);
+const pictureChars = (document: ReadDocument): number => (document.kind === 'image' ? SCREENSHOT_PROMPT_CHARS : MAX_PICTURE_CHARS);
 
 export function renderPlace(place: Place, pictures: Pictures, max = MAX_PICTURE_CHARS): string {
     return place.parts.flatMap((p, i) => { const t = partText(p, pictures, max); return t === '' ? [] : [`${partId(place, i)} ${t}`]; }).join('\n');
