@@ -150,10 +150,11 @@ export function mergeActions(first: readonly MeetingAction[], second: readonly M
 // ---- one bounded call, with the halving retry --------------------------------------------------------------------------------
 
 /**
- * Fit a transcript into the input budget without losing its ends: a long line is cut to a quarter of the budget, then the opening and
+ * A transcript that fits is given back as it is. One that does not is cut without losing its ends: a long line is cut to a quarter of the budget, then the opening and
  * the closing lines are kept (60 / 40) and the middle is dropped. Timestamps stay on every line that is kept, so grounding still holds.
  */
 export function fitToBudget(lines: readonly TranscriptLine[], budgetChars: number): TranscriptLine[] {
+    if (linesToPrompt(lines).length <= budgetChars) return [...lines];
     const cap = Math.max(200, Math.floor(budgetChars / 4));
     const clipped = lines.map((l) => (l.text.length > cap ? { ...l, text: `${l.text.slice(0, cap)}...` } : l));
     if (linesToPrompt(clipped).length <= budgetChars) return clipped;
@@ -174,8 +175,9 @@ async function boundedCall<T>(
     build: (transcript: string) => string, outChars: number, parse: (text: string) => T | null,
 ): Promise<Result<T>> {
     const kept = fitToBudget(lines, budgetChars);
-    if (kept.length < lines.length) p.log(`${lines.length - kept.length} of ${lines.length} transcript lines did not fit one call and were left out of the summary`);
     const text = linesToPrompt(kept);
+    const left = linesToPrompt(lines).length - text.length;
+    if (left > 0) p.log(`${left} characters of the transcript did not fit one call and were left out of the summary`);
     const reply = await p.callLlm(build(text), tokensFor(outChars), signal);
     if (!reply.ok) return err(reply.error);
     // A cut-off answer is never kept as if it were whole: retrying on half the transcript would silently drop the other half.

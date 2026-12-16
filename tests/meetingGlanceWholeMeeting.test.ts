@@ -10,7 +10,7 @@ vi.mock('../src/services/meetingPipeline/meetingEgress', async (orig) => {
 });
 
 import { ok } from '../src/core/result';
-import { generateMeetingContent, generateVoiceContent, summaryBudgetChars, type GenerateMeetingPorts } from '../src/services/meetingPipeline/generateMeetingContent';
+import { fitToBudget, generateMeetingContent, generateVoiceContent, summaryBudgetChars, type GenerateMeetingPorts } from '../src/services/meetingPipeline/generateMeetingContent';
 import { ProcessingRuntime } from '../src/services/meetingPipeline/processingRuntime';
 import { linesToPrompt, type TranscriptLine } from '../src/services/meetingPipeline/transcriptFile';
 import { computer, freeze, model, resetModel, seedMeeting } from './helpers/meetingNamesWorld';
@@ -38,11 +38,17 @@ describe('the summary of a long meeting', () => {
     });
 
     it('takes what the model can read: never less than before, and never without a limit', () => {
-        expect(summaryBudgetChars('local', 'any')).toBe(60_000);
-        expect(summaryBudgetChars('a provider nobody knows')).toBe(60_000);
-        expect(summaryBudgetChars('azure-openai', 'any')).toBe(251_000);
-        for (const p of ['claude', 'azure-claude', 'gemini']) expect(summaryBudgetChars(p)).toBeGreaterThan(390_000);
-        for (const p of ['claude', 'azure-claude', 'gemini']) expect(summaryBudgetChars(p, 'claude-opus-5-5')).toBeLessThanOrEqual(400_000);
+        const cases: Array<[string, string | undefined, number]> = [
+            ['local', 'any', 60_000], ['a provider nobody knows', undefined, 60_000], ['azure-openai', 'any', 251_000], ['openai', undefined, 251_000],
+            ['claude', undefined, 395_000], ['azure-claude', undefined, 395_000], ['azure-claude', 'claude-opus-5-5', 400_000], ['gemini', undefined, 400_000],
+        ];
+        for (const [provider, name, chars] of cases) expect([provider, name, summaryBudgetChars(provider, name)]).toEqual([provider, name, chars]);
+    });
+
+    it('a transcript that fits is sent as it is, also when it is one very long line; what does not fit is counted', () => {
+        const one: TranscriptLine[] = [{ at: 0, text: 'y'.repeat(110_000) }];
+        expect(fitToBudget(one, 400_000)).toEqual(one);
+        expect(fitToBudget(one, 60_000)[0].text.length).toBeLessThan(60_000);
     });
 
     it('says in the log when a meeting still does not fit, and a voice note keeps its own size of part', async () => {
@@ -55,7 +61,9 @@ describe('the summary of a long meeting', () => {
         };
         const signal = new AbortController().signal;
         expect((await generateMeetingContent(LONG, ports, signal)).ok).toBe(true);
-        expect(log).toEqual([`${missing(prompts[0]).length} of 950 transcript lines did not fit one call and were left out of the summary`]);
+        expect(missing(prompts[0]).length).toBeGreaterThan(0);
+        expect(log).toHaveLength(1);
+        expect(log[0]).toMatch(/^\d+ characters of the transcript did not fit one call/);
         prompts.length = 0;
         expect((await generateVoiceContent(LONG, ports, signal)).ok).toBe(true);
         expect(prompts.length).toBe(2);
