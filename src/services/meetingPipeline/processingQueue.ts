@@ -172,6 +172,8 @@ export class MeetingProcessingQueue {
             this.running.delete(start.plaudId);
             if (this.running.size === 0) { const waiting = this.idle.splice(0); for (const r of waiting) r(); }
             this.pump();
+            // The last record was saved while this worker still ran: whoever waits for its end (the "Note ready" message) hears it now.
+            this.p.onChange();
         }
     }
 

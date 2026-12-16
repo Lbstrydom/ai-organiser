@@ -50,6 +50,15 @@ describe('processing queue', () => {
         expect(h.journal.current.entries.a.stage).toBe('written');
     });
 
+    it('says so once more when the worker of a finished recording has ended', async () => {
+        const seen: string[] = [];
+        const h = harness([entry('a')], { onChange: () => { seen.push(`${h.journal.current.entries.a.stage} ${h.queue.isRunning('a')}`); } });
+        h.queue.pump();
+        await h.queue.whenIdle();
+        await new Promise((r) => setTimeout(r, 0));
+        expect(seen.at(-1)).toBe('written false');
+    });
+
     it('a second large recording waits for the slot instead of being relaunched in a loop', async () => {
         let release: () => void = () => undefined;
         const gate = new Promise<void>((r) => { release = r; });
