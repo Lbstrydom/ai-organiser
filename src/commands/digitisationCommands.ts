@@ -29,6 +29,28 @@ export function registerDigitisationCommands(plugin: AIOrganiserPlugin) {
     });
 }
 
+/** The lines (0-based) of the note in `view` that embed `image`. */
+export function linesEmbedding(plugin: AIOrganiserPlugin, view: MarkdownView, image: TFile): number[] {
+    return detectEmbeddedContent(plugin.app, view.editor.getValue(), view.file || undefined).items
+        .filter((item) => item.type === 'image' && item.resolvedFile?.path === image.path)
+        .map((item) => item.lineNumber - 1);
+}
+
+/**
+ * Digitise the image that was right-clicked in the note: that one, whatever else the note embeds. The result is inserted at the
+ * cursor, and a right-click on a picture does not always move it, so it goes to the end of the picture's line first.
+ */
+export async function digitiseClickedImage(plugin: AIOrganiserPlugin, view: MarkdownView, image: TFile): Promise<void> {
+    const { editor } = view;
+    const lines = linesEmbedding(plugin, view, image);
+    const at = editor.getCursor().line;
+    if (lines.length > 0) {
+        const line = lines.reduce((best, l) => (Math.abs(l - at) < Math.abs(best - at) ? l : best));
+        editor.setCursor({ line, ch: editor.getLine(line).length });
+    }
+    await digitiseImageCommand(plugin, new VisionService(plugin), editor, view, image);
+}
+
 /**
  * Main digitise command handler — supports batch processing of multiple images
  */
@@ -36,7 +58,8 @@ async function digitiseImageCommand(
     plugin: AIOrganiserPlugin,
     visionService: VisionService,
     editor: Editor,
-    view: MarkdownView
+    view: MarkdownView,
+    clicked?: TFile
 ) {
     // Check if provider supports vision
     const canDigitise = visionService.canDigitise();
@@ -49,7 +72,7 @@ async function digitiseImageCommand(
     // there's nothing to digitise (persona round 7 error-audit P2: Maya was
     // shown a privacy dialog on an empty note, only to be told "no image
     // found" after approving).
-    const imageFiles = await findTargetImages(plugin, visionService, editor, view);
+    const imageFiles = clicked ? [clicked] : await findTargetImages(plugin, visionService, editor, view);
     if (imageFiles.length === 0) {
         new Notice(plugin.t.digitisation?.noImageFound || 'No image found to digitise');
         return;

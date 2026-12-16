@@ -3,6 +3,7 @@ import type AIOrganiserPlugin from '../main';
 import { logger } from '../utils/logger';
 import { getLanguageNameForPrompt } from './languages';
 import { err, ok, type Result } from '../core/result';
+import { assertWritable } from '../core/protectedPaths';
 import type { MultiSegmentInput } from './minutes/minutesTypes';
 import { runMultiSegmentExtraction } from './minutes/multiSegmentMinutes';
 import {
@@ -53,6 +54,9 @@ import { validateMinutesJSON } from './validators/minutesValidator';
 import { auditMinutesWithLLM } from './validators/minutesAuditor';
 import { getAuditProviderConfig } from './apiKeyHelpers';
 import { labelSpeakers } from './speakerLabellingService';
+
+/** The guidance code when the minutes would land in a protected folder; `generateMinutes` throws it, before anything is written or sent. */
+export const MINUTES_FOLDER_PROTECTED = 'minutes-folder-protected';
 
 export interface MinutesGenerationInput {
     metadata: MeetingMetadata;
@@ -229,6 +233,7 @@ export class MinutesService {
         // Create per-meeting subfolder and save transcript FIRST (before LLM calls)
         // so the transcript is never lost even if generation fails
         const meetingFolder = `${input.outputFolder}/${datePart} ${safeTitle}`;
+        if (!assertWritable(this.plugin.settings, 'create', meetingFolder).ok) throw new Error(MINUTES_FOLDER_PROTECTED);
         await ensureFolderExists(this.plugin.app.vault, meetingFolder);
 
         let transcriptText = typeof input.transcript === 'string'
@@ -1170,6 +1175,12 @@ export class MinutesService {
         input: MultiSegmentInput & { outputFolder: string },
         opts: { signal?: AbortSignal; onProgress?: (current: number, total: number, name: string) => void } = {},
     ): Promise<Result<MinutesGenerationResult>> {
+        const datePart = input.metadata.date || new Date().toISOString().slice(0, 10);
+        const safeTitle = sanitizeFileName(input.metadata.title || 'Meeting Minutes');
+        const meetingFolder = `${input.outputFolder}/${datePart} ${safeTitle}`;
+        // Before the paid calls, whose result could not be saved; and again before writing, as the setting can change meanwhile.
+        const writable = (): boolean => assertWritable(this.plugin.settings, 'create', meetingFolder).ok;
+        if (!writable()) return err(MINUTES_FOLDER_PROTECTED);
         const extraction = await runMultiSegmentExtraction(this.plugin, input, opts);
         if (!extraction.ok) return err(extraction.error);
         if (extraction.value.cancelled) return err('cancelled');
@@ -1189,9 +1200,7 @@ export class MinutesService {
             actions: consolidated.actions || [],
         });
 
-        const datePart = input.metadata.date || new Date().toISOString().slice(0, 10);
-        const safeTitle = sanitizeFileName(input.metadata.title || 'Meeting Minutes');
-        const meetingFolder = `${input.outputFolder}/${datePart} ${safeTitle}`;
+        if (!writable()) return err(MINUTES_FOLDER_PROTECTED);
         await ensureFolderExists(this.plugin.app.vault, meetingFolder);
 
         const frontmatter = buildMinutesFrontmatter({

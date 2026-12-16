@@ -102,7 +102,7 @@ const MANIFEST: Record<string, Entry> = {
 	'src/services/kindle/kindleSyncService.ts': { count: 2, cls: 'output-root', reason: 'highlight notes under the Kindle output folder' },
 	'src/services/mermaidExportService.ts': { count: 6, cls: 'output-root', reason: 'diagram exports under the export output folder' },
 	'src/services/mermaidTemplateService.ts': { count: 3, cls: 'output-root', reason: 'diagram templates under the plugin folder' },
-	'src/services/minutesService.ts': { count: 3, cls: 'output-root', reason: 'minutes under the minutes output folder' },
+	'src/services/minutesService.ts': { count: 3, cls: 'guarded', exempt: 1, reason: 'both generators call assertWritable on the meeting folder the person picked before anything is written; the exempt create is further below that same check' },
 	'src/services/newsletter/catchUp/catchUpEpisode.ts': { count: 2, cls: 'output-root', reason: 'catch-up episode notes and owned audio under the newsletter output folder; each create and trash asserts containment in that root first' },
 	'src/services/newsletter/newsletterAudioService.ts': { count: 3, cls: 'output-root', reason: 'brief audio under the newsletter output folder' },
 	'src/services/newsletter/newsletterService.ts': { count: 7, cls: 'output-root', reason: 'newsletter notes under the newsletter output folder' },
@@ -115,7 +115,7 @@ const MANIFEST: Record<string, Entry> = {
 	'src/services/webReaderService.ts': { count: 1, cls: 'output-root', reason: 'article lists under the web reader output folder' },
 	'src/ui/modals/AudioRecorderModal.ts': { count: 3, cls: 'output-root', reason: 'recordings under the recordings folder' },
 	'src/ui/modals/DashboardCreationModal.ts': { count: 1, cls: 'output-root', reason: 'dashboard folder under the output root' },
-	'src/ui/modals/MinutesCreationModal.ts': { count: 1, cls: 'output-root', reason: 'transcript note under the minutes output folder' },
+	'src/ui/modals/MinutesCreationModal.ts': { count: 1, cls: 'guarded', reason: 'the transcript note calls assertWritable on the meeting folder the person picked' },
 	'src/ui/modals/TranscribeOnlyModal.ts': { count: 1, cls: 'output-root', reason: 'transcript note under the transcript output folder' },
 	'src/utils/minutesUtils.ts': { count: 1, cls: 'output-root', reason: 'ensureFolderExists creates the output folder it was asked for' },
 

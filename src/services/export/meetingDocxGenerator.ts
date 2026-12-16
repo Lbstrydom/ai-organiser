@@ -63,11 +63,12 @@ export function columnWidths(rows: readonly Run[][][], total: number, charWidth:
     if (n === 0) return [];
     const cols = Array.from({ length: n }, (_, c) => rows.map((r) => textOf(r[c] ?? [])));
     const PADDING = 260;
+    const longest = (texts: readonly string[], least: number): number => texts.reduce((most, x) => Math.max(most, x.length), least);
     const cap = Math.floor(total / n);
     // Never narrower than the longest word (up to an even share), so words are not broken; a short cell (a date, a name) stays on one line.
-    const least = cols.map((texts) => Math.min(cap, PADDING + Math.ceil(charWidth * Math.max(3, ...texts.flatMap((x) => (x.length <= 14 ? [x.length] : x.split(/\s+/).map((w) => w.length)))))));
+    const least = cols.map((texts) => Math.min(cap, PADDING + Math.ceil(charWidth * longest(texts.flatMap((x) => (x.length <= 14 ? [x] : x.split(/\s+/))), 3))));
     // What one line of the longest cell would take, beyond that minimum.
-    const wants = cols.map((texts, c) => Math.max(0, PADDING + charWidth * Math.min(200, Math.max(0, ...texts.map((x) => x.length))) - least[c]));
+    const wants = cols.map((texts, c) => Math.max(0, PADDING + charWidth * Math.min(200, longest(texts, 0)) - least[c]));
     const spare = total - least.reduce((x, y) => x + y, 0);
     const wanted = wants.reduce((x, y) => x + y, 0);
     const widths = least.map((w, c) => w + Math.floor(spare * (wanted > 0 ? wants[c] / wanted : 1 / n)));

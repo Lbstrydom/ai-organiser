@@ -1,5 +1,7 @@
 import { App, DropdownComponent, Modal, Notice, Platform, Setting, setIcon, setTooltip, TFile, normalizePath } from 'obsidian';
 import { logger } from '../../utils/logger';
+import { describeError, formatGuidance, isGuidanceCode, type GuidanceCode } from '../../core/friendlyErrors';
+import { assertWritable } from '../../core/protectedPaths';
 import type AIOrganiserPlugin from '../../main';
 import { MinutesService } from '../../services/minutesService';
 import { COMMON_LANGUAGES, getLanguageDisplayName } from '../../services/languages';
@@ -1017,6 +1019,8 @@ export class MinutesCreationModal extends Modal {
                     overlay.remove();
                     if (msResult.error === 'cancelled') {
                         new Notice(this.plugin.t.minutes?.cancelled || 'Minutes generation cancelled.', 3000);
+                    } else if (isGuidanceCode(msResult.error)) {
+                        this.sayGuidance(msResult.error);
                     } else {
                         new Notice(`${this.plugin.t.minutes?.errorParsing || 'Failed to generate minutes'}: ${msResult.error}`, 5000);
                     }
@@ -1078,6 +1082,8 @@ export class MinutesCreationModal extends Modal {
             const isCancelled = abortController.signal.aborted;
             if (isCancelled) {
                 new Notice(this.plugin.t.minutes?.cancelled || 'Minutes generation cancelled.', 3000);
+            } else if (error instanceof Error && isGuidanceCode(error.message)) {
+                this.sayGuidance(error.message);
             } else {
                 logger.error('Minutes', 'Minutes generation error:', error);
                 const message = error instanceof Error ? error.message : 'Failed to generate minutes';
@@ -2198,8 +2204,9 @@ export class MinutesCreationModal extends Modal {
                 this.state.savedTranscriptPath = savedPath;
             }
 
-            // Post-transcription cleanup: offer keep / compress / delete
-            if (file) {
+            // Post-transcription cleanup: offer keep / compress / delete. Only once the transcript is in the vault: until then the
+            // recording is the only lasting copy, and the storage setting may delete it without asking.
+            if (file && savedPath) {
                 const { offerPostTranscriptionCleanup } = await import('../../services/audioCleanupService');
                 await offerPostTranscriptionCleanup(this.plugin, { file, transcriptionResult: result });
             }
@@ -2286,7 +2293,7 @@ export class MinutesCreationModal extends Modal {
      * Creates the meeting subfolder and saves the transcript file.
      * When audioFile is provided, adds audio_source frontmatter for reliable
      * auto-loading on subsequent modal opens (links transcript ↔ audio file).
-     * Returns the saved path so it can be stored for persistent linking.
+     * Returns the saved path so it can be stored for persistent linking, or null when nothing was saved (the person has been told).
      */
     private async saveTranscriptToDisk(transcript: string, audioFile?: TFile): Promise<string | null> {
         try {
@@ -2317,6 +2324,10 @@ export class MinutesCreationModal extends Modal {
                 content = `---\n${fmLines.join('\n')}\n---\n\n${transcript}`;
             }
 
+            if (!assertWritable(this.plugin.settings, 'create', meetingFolder).ok) {
+                this.sayGuidance('minutes-folder-protected');
+                return null;
+            }
             await ensureFolderExists(this.app.vault, meetingFolder);
             const transcriptPath = await getAvailableFilePath(
                 this.app.vault, meetingFolder, `${datePart} ${safeTitle} — Transcript.md`
@@ -2330,8 +2341,13 @@ export class MinutesCreationModal extends Modal {
         } catch (error) {
             // Don't block the transcription flow — log and continue
             logger.error('Minutes', 'Failed to save transcript to disk:', error);
+            this.sayGuidance('transcript-not-saved');
             return null;
         }
+    }
+
+    private sayGuidance(code: GuidanceCode): void {
+        new Notice(formatGuidance(describeError(this.plugin.t, code)), 10000);
     }
 
     /** Get transcription language code (undefined for auto-detect) */
