@@ -37,7 +37,7 @@ import { renderNoteBody, validDue, withoutMinutesTitle, type MeetingAction, type
 import { isGlanceV2 } from './glanceSections';
 import { ADDED_PROPERTY, transcriptText as ownText, type AddedTranscript } from './addedTranscript';
 import { namesText, planConfirm, restText, wholeFixes, type Applied, type ConfirmPlan } from './confirmPlan';
-import { correctActions, correctNoteText, type NoteCorrection } from './noteSpelling';
+import { correctActions, correctNoteText, openActionsWith, type NoteCorrection } from './noteSpelling';
 import { AddedTranscriptStore } from './addedTranscriptStore';
 import { renameAfterWrite, settleRenameIntent, type RenamePorts } from './meetingNoteRename';
 import { knownPeopleRemember, nameSpeakersInLines, namedParticipants, namingHints, transcriptPeople } from './speakerLabels';
@@ -643,7 +643,7 @@ export class ProcessingRuntime {
         const newActions = made.value.actions.filter((a) => !existing.has(normText(a.text))).length;
         if (names && answer) {
             const done = await this.regenerateNamed(names, answer, entry.meetingId, { notePath, baseline: text.value, writeId: opts.writeId, rendered, newActions, heard: parsed.lines, request, addedCounts, fixes: added && added.sha256 === used ? wholeFixes(added.value) : [] });
-            if (done.ok && used !== undefined) await this.noteMade(entry, used, answer);
+            if (done.ok && used !== undefined) await this.noteMade(entry, used, answer, done.value.left === undefined ? undefined : text.value);
             this.unwritten = !done.ok && done.error === ACTIONS_CHANGED && sameText !== null ? { key: sameText, content: made.value, until: Date.now() + UNWRITTEN_MS } : null;
             return done;
         }
@@ -678,12 +678,18 @@ export class ProcessingRuntime {
         return done.value.left === undefined ? ok(undefined) : err(done.value.left);
     }
 
-    /** Say in the added file what the note was made with. Not being able to costs a summary later and nothing else. */
-    private async noteMade(entry: JournalEntry, used: string, answer: Pick<NamedLines, 'labels' | 'present'>): Promise<void> {
+    /**
+     * Say in the added file what the note was made with. Not being able to costs a summary later and nothing else. `untouched`: the note,
+     * when its actions could not be corrected: spellings that are still wrong in them are not counted as done, so Confirm offers them again.
+     */
+    private async noteMade(entry: JournalEntry, used: string, answer: Pick<NamedLines, 'labels' | 'present'>, untouched?: string): Promise<void> {
         if (!entry.transcriptPath) return;
         const meeting = { meetingId: entry.meetingId, transcriptPath: entry.transcriptPath };
         const file = await this.added.read(meeting);
-        const done = file.ok && file.value ? await this.added.noteMade(meeting, used, await this.madeWith(file.value.value, answer)) : err('unknown');
+        const made = file.ok && file.value ? await this.madeWith(file.value.value, answer) : null;
+        const actions = untouched === undefined ? null : parseMeetingActions(untouched, this.plugin.settings.meetingMyNames, false);
+        if (made && actions) made.fixes = made.fixes.filter((f) => openActionsWith(actions, new Set(), f.from) === 0);
+        const done = made ? await this.added.noteMade(meeting, used, made) : err('unknown');
         if (!done.ok) logger.debug('MeetingPipeline', `It could not be noted what a note was made with (${done.error})`);
     }
     private async madeWith(added: AddedTranscript, answer: Pick<NamedLines, 'labels' | 'present'>): Promise<Applied> {
@@ -745,7 +751,7 @@ export class ProcessingRuntime {
             }, this.plugin.settings.enableReviewedEdits ? {} : { review: false });
             const touched = done.ok && done.value.actions > 0 && (edited.ok || edited.error !== 'rejected');
             if (!edited.ok || !done.ok) return { moved: touched ? 'maybe' : 'no', result: err(!edited.ok ? edited.error : 'unknown') };
-            await this.noteMade(entry, used, answer);
+            await this.noteMade(entry, used, answer, decided.ok ? undefined : text.value);
             const { words, decidedLeft } = done.value;
             return { moved: touched ? 'yes' : 'no', result: ok({ words, decidedLeft, ...(decided.ok ? {} : { left: decided.error }) }) };
         }).catch((e: unknown) => {

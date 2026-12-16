@@ -273,6 +273,22 @@ describe('in the window', () => {
         expect(note(w)).toContain('Call Hoppela');
         expect(made()).toBe(2);
     });
+    it('actions that could not be corrected are offered again when they can be', async () => {
+        const w = await ready();
+        const mine = w.c.settings.meetingActionsDeviceId;
+        w.c.settings.meetingActionsDeviceId = 'someone-else';
+        await tick(w, box('Hopeler'));
+        await confirm(w);
+        expect(note(w)).toContain('Call Hopeler');
+        w.c.settings.meetingActionsDeviceId = mine;
+        await reopen(w);
+        expect(text()).toContain(t.willCorrect);
+        await confirm(w);
+        expect(note(w)).not.toContain('Hopeler');
+        expect(made()).toBe(2);
+        await reopen(w);
+        expect(text()).toContain(t.willNothing);
+    });
     it('a note in a protected folder stays as it is, and the ticks stay', async () => {
         const w = await ready();
         await tick(w, box('Hopeler'));
