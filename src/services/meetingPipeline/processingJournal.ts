@@ -280,6 +280,10 @@ export function reconcileImports(journal: ProcessingJournal, plaud: { entries: R
     return { journal: next, queued, dropped };
 }
 
+/** A meeting held until the person says who was there. It is `kept-out` with this code, so an older version leaves it alone as well. */
+export const NAMES_WAITING = 'meeting-names-waiting';
+export const isWaitingForNames = (e: JournalEntry): boolean => e.stage === 'kept-out' && e.code === NAMES_WAITING;
+
 /** A failed entry that still has automatic attempts left (the queue retries these on its own). */
 export const hasAutoAttempts = (e: JournalEntry): boolean => e.stage === 'failed' && e.attempts < MAX_AUTO_ATTEMPTS;
 

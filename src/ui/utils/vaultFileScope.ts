@@ -12,6 +12,7 @@
  */
 
 import { type App, type TFile } from 'obsidian';
+import { notPeopleFile } from '../../core/peopleFiles';
 
 export type VaultFileScope = 'active-note' | 'all-vault';
 
@@ -34,7 +35,7 @@ export function getScopedFiles(
     scope: VaultFileScope,
     roleFilter: (f: TFile) => boolean,
 ): ScopedFileResult {
-    const allVaultFiles = app.vault.getFiles().filter(roleFilter);
+    const allVaultFiles = app.vault.getFiles().filter(notPeopleFile).filter(roleFilter);
 
     if (!sourceFile) {
         return {
@@ -91,7 +92,7 @@ function collectFilesReferencedInNote(
         const file = app.metadataCache.getFirstLinkpathDest(cleanLink, sourceFile.path);
         if (!file) continue;
         if (seenPaths.has(file.path)) continue;
-        if (!roleFilter(file)) continue;
+        if (!notPeopleFile(file) || !roleFilter(file)) continue;
         seenPaths.add(file.path);
         resolved.push(file);
     }

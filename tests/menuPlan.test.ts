@@ -54,6 +54,15 @@ describe('what was clicked is what runs', () => {
         expect(review.run).toHaveBeenCalled();
         expect(runs.command).not.toHaveBeenCalled();
     });
+    it('an action that needs its provider\'s binding is never run as a command, even on the open note', () => {
+        const base = { facts: ['meeting', 'note'] as MenuFact[], isOpenFile: true };
+        expect(ids(all(planMenu(ports(base).p)))).not.toContain('name-meeting-speakers');
+        const name = offer('name-meeting-speakers');
+        const { p, runs } = ports({ ...base, contributions: [name] });
+        void group(planMenu(p), 'write')!.onItem.find((a) => a.id === 'name-meeting-speakers')!.run();
+        expect(name.run).toHaveBeenCalled();
+        expect(runs.open).not.toHaveBeenCalled();
+    });
     it('the open note clicked: note actions run on it', () => {
         const { p, runs } = ports({ facts: ['note'], isOpenFile: true });
         const plan = planMenu(p);

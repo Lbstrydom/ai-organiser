@@ -4,6 +4,7 @@ import { ConfirmationModal } from '../ui/modals/ConfirmationModal';
 import { TAG_RANGE, TAG_PREDEFINED_RANGE, TAG_GENERATE_RANGE } from './constants';
 import { logger } from './logger';
 import { assertWritableActive } from '../core/protectedPaths';
+import { notPeopleFile } from '../core/peopleFiles';
 
 // Re-export constants for backward compatibility
 export { TAG_RANGE, TAG_PREDEFINED_RANGE, TAG_GENERATE_RANGE };
@@ -716,7 +717,7 @@ export class TagUtils {
         const markdownFiles: TFile[] = [];
         
         for (const child of folder.children) {
-            if (child instanceof TFile && child.extension === 'md') {
+            if (child instanceof TFile && child.extension === 'md' && notPeopleFile(child)) {
                 markdownFiles.push(child);
             } else if (child instanceof TFolder) {
                 // Recursively get files from subfolders
@@ -746,7 +747,7 @@ export class TagUtils {
             allFiles = this.getMarkdownFilesFromFolder(folder);
         } else {
             // Get all markdown files from the vault
-            allFiles = app.vault.getMarkdownFiles();
+            allFiles = app.vault.getMarkdownFiles().filter(notPeopleFile);
         }
         
         // Filter out excluded files

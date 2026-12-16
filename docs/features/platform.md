@@ -329,6 +329,8 @@ picker** command and its hotkey, and everything on mobile, open the picker.
 - **How a clicked file reaches an action** (`src/ui/menuPlan.ts`, pure): the provider's own
   binding, else the file handler in `ACTION_TARGET_HANDLERS`, else, only when the clicked file is
   the open one, the command itself. To offer an action on files that are not open, add a binding.
+  `boundOnly` keeps an action to the first of these, for a command that by itself may open something
+  else (**Name meeting speakers** opens the waiting meetings first).
 - **Which files an action fits** is `on`, a list of facts (`meeting`, `audio`, `handback`, …)
   computed in `menuFactsOf` (`src/ui/menuPorts.ts`) with the same tests the commands use.
 - **An action that cannot run now is hidden**, not greyed out: feature off, wrong platform,

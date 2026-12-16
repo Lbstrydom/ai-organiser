@@ -54,6 +54,13 @@ export interface NamingPorts {
 const GENERIC = /^(?:speaker|participant|guest|voice)\s*\d+$/i;
 export const isGenericSpeaker = (speaker: string): boolean => GENERIC.test(speaker.trim());
 
+/** The lines in the shape the suggester reads. */
+export const labelledTranscript = (lines: readonly TranscriptLine[]): LabelledTimedTranscript => ({
+    text: lines.map((l) => l.text).join('\n'),
+    segments: lines.map((l, i) => ({ startMs: l.at * 1000, endMs: (lines[i + 1]?.at ?? l.at + 1) * 1000, text: l.text, ...(l.speaker ? { speaker: l.speaker } : {}) })),
+    timestampSource: 'whisper-verbose-json', languageCode: 'und', speakers: [...new Set(lines.map((l) => l.speaker).filter((s): s is string => !!s))],
+});
+
 /**
  * Name the `Speaker N` labels of a transcript. Nothing is sent while the setting is off, with fewer than two labels, when every label
  * is already a person's name (a Teams, Zoom or Meet transcript, or a recording whose speakers were named at the source), or when the
@@ -66,12 +73,7 @@ export async function nameSpeakersInLines(lines: TranscriptLine[], p: NamingPort
         if (speakers.length < 2 || !speakers.some(isGenericSpeaker)) return lines;
         const allowed = await p.egressAllowed();
         if (!allowed.ok || p.aborted()) return lines;
-        const labelled: LabelledTimedTranscript = {
-            text: lines.map((l) => l.text).join('\n'),
-            segments: lines.map((l, i) => ({ startMs: l.at * 1000, endMs: (lines[i + 1]?.at ?? l.at + 1) * 1000, text: l.text, ...(l.speaker ? { speaker: l.speaker } : {}) })),
-            timestampSource: 'whisper-verbose-json', languageCode: 'und', speakers,
-        };
-        const found = await p.suggest(labelled);
+        const found = await p.suggest(labelledTranscript(lines));
         if (!found.ok) { p.log(`no speaker names (${found.error})`); return lines; }
         // Only `Speaker N` labels are ever renamed (and remembered), whatever the suggester returns.
         const suggested = found.value.filter((n) => isGenericSpeaker(n.label));

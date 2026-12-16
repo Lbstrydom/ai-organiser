@@ -67,6 +67,10 @@ export interface WriterPorts {
     /** One composite edit, no review (the person's consent is the gate). The recompute sees the live text. */
     editNote(path: string, baseline: string, recompute: (current: string) => Result<string>): Promise<Result<void>>;
     notePathAllowed(path: string): boolean;
+    /** For content made with the person's answer: null while that answer still counts, else the code. Asked right before the note changes. */
+    answerCounts?(): string | null;
+    /** Keeps what the write will need afterwards (which speaker each action came from) and gives the action ids; before the note changes */
+    receipt?(writeId: string): Promise<Result<readonly string[]>>;
     saveEntry(entry: JournalEntry): Promise<Result<void>>;
     uuid(): string;
     now(): Date;
@@ -84,16 +88,25 @@ export async function writeMeetingNote(entry: JournalEntry, content: NoteContent
     const text = await p.readText(entry.notePath);
     if (!text.ok) return err(text.error);
     if (text.value === null) return err('plaud-process-note-changed');
-    const opts: RenderOptions = { ...base, writeId };
+    let opts: RenderOptions = { ...base, writeId };
 
     let refusal: string | null = null;
     const first = planWrite(text.value, entry, content, opts);
     if (first.kind === 'refuse') return err(first.code);
     if (first.kind !== 'already') {
+        const changed = p.answerCounts?.() ?? null;
+        if (changed !== null) return err(changed);
+        if (p.receipt) {
+            const ids = await p.receipt(writeId);
+            if (!ids.ok) return err(ids.error);
+            opts = { ...opts, actionIds: ids.value };
+        }
         const edited = await p.editNote(entry.notePath, text.value, (current) => {
             const plan = planWrite(current, entry, content, opts);
             if (plan.kind === 'refuse') { refusal = plan.code; return err(plan.code); }
             if (plan.kind === 'already') return ok(current);
+            const late = p.answerCounts?.() ?? null;
+            if (late !== null) { refusal = late; return err(late); }
             return ok(plan.text);
         });
         if (!edited.ok) return err(refusal ?? edited.error);

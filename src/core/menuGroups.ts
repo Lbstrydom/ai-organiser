@@ -50,6 +50,11 @@ export interface ActionMenu {
     readonly scope: MenuScope;
     /** The action works on a clicked file with ANY of these facts. Required for `item`. */
     readonly on?: readonly MenuFact[];
+    /**
+     * Offered only where the feature's own provider bound it to the clicked thing. For a command
+     * that, run by itself, may open something else than the note that is open.
+     */
+    readonly boundOnly?: true;
 }
 
 /** An action that is only in "Search all actions…", said explicitly. */

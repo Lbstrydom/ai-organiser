@@ -12,6 +12,7 @@ import type AIOrganiserPlugin from '../main';
 import { actionName } from '../core/actionRegistry';
 import { describeError, formatGuidance } from '../core/friendlyErrors';
 import { openSettingsSection } from '../utils/noticeUtils';
+import { openMeetingNames } from '../ui/modals/MeetingNamesModal';
 import { PlaudPickerModal } from '../ui/modals/PlaudPickerModal';
 import { MeetingTranscriptChooserModal } from '../ui/modals/MeetingTranscriptChooserModal';
 import { TRANSCRIPT_EXTENSIONS } from '../services/meetingPipeline/meetingTranscriptParse';
@@ -41,13 +42,33 @@ export async function checkPlaudRecordings(plugin: AIOrganiserPlugin): Promise<v
     new Notice(plural(plugin.t.meetingPipeline.statusNewRecordings, res.value), 6000);
 }
 
+const NAMES_CODES: readonly string[] = ['meeting-names-answer-changed', 'meeting-names-answer-missing', 'meeting-names-transcript-changed'];
+
+/** "Ask who was there" is on, a meeting still waits, or people were named before: only then is there a command and a menu item. */
+const namesOn = (plugin: AIOrganiserPlugin): boolean => plugin.plaudImport?.names.wanted() === true;
+
+/** Name the speakers of `file`; without one: of the waiting meetings, or of the open meeting note when nothing waits. */
+export function nameMeetingSpeakers(plugin: AIOrganiserPlugin, file?: TFile): void {
+    const names = plugin.plaudImport?.names;
+    if (!names) { new Notice(formatGuidance(describeError(plugin.t, Platform.isMobile ? 'plaud-desktop-only' : 'plaud-needs-reload')), 9000); return; }
+    const { waiting, toCheck } = names.counts();
+    const target = file ?? (waiting + toCheck === 0 ? plugin.app.workspace.getActiveFile() : null);
+    openMeetingNames(plugin, target ? names.meetingOf(target.path) : null);
+}
+
 /** Rewrite the summary and minutes blocks of the open meeting note from its transcript (reviewed; the person's Actions are kept). */
 export async function regenerateMeetingSummary(plugin: AIOrganiserPlugin, clicked?: TFile): Promise<void> {
     const file = clicked ?? plugin.app.workspace.getActiveFile();
     const runtime = plugin.plaudImport;
     if (!file || !runtime) { new Notice(plugin.t.meetingPipeline.regenerateNotMeeting, 6000); return; }
     const res = await runtime.processing.regenerate(file.path);
-    if (!res.ok) { new Notice(formatGuidance(describeError(plugin.t, res.error)), 9000); return; }
+    if (!res.ok) {
+        new Notice(formatGuidance(describeError(plugin.t, res.error)), 9000);
+        // Two answers, or an answer for other speakers: the window is where that is settled.
+        const meeting = NAMES_CODES.includes(res.error) ? runtime.names.meetingOf(file.path) : null;
+        if (meeting !== null) openMeetingNames(plugin, meeting);
+        return;
+    }
     new Notice(plural(plugin.t.meetingPipeline.regenerateDone, res.value.newActions), 8000);
 }
 
@@ -121,6 +142,23 @@ export function registerPlaudImportCommands(plugin: AIOrganiserPlugin): void {
             { id: 'export-meeting-docx', title: actionName(plugin.t, 'export-meeting-docx'), icon: 'file-output', priority: 'cursor' as const, run: () => exportMeetingToWord(plugin, file) },
             ...(plugin.plaudImport ? [{ id: 'regenerate-meeting-summary', title: actionName(plugin.t, 'regenerate-meeting-summary'), icon: 'refresh-ccw', priority: 'cursor' as const, run: () => regenerateMeetingSummary(plugin, file) }] : []),
         ];
+    });
+    plugin.addCommand({
+        id: 'name-meeting-speakers',
+        name: actionName(plugin.t, 'name-meeting-speakers'),
+        icon: 'users',
+        checkCallback: (checking) => {
+            if (!namesOn(plugin)) return false;
+            if (!checking) nameMeetingSpeakers(plugin);
+            return true;
+        },
+    });
+    addMenuProvider(plugin, (target) => {
+        const file = target.kind === 'file' || target.kind === 'editor' ? target.file : null;
+        if (file?.extension !== 'md' || !namesOn(plugin)) return [];
+        const fm = plugin.app.metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
+        if (fm?.['aio-note-type'] !== 'meeting' || plugin.plaudImport?.names.meetingOf(file.path) == null) return [];
+        return [{ id: 'name-meeting-speakers', title: actionName(plugin.t, 'name-meeting-speakers'), icon: 'users', priority: 'cursor' as const, run: () => nameMeetingSpeakers(plugin, file) }];
     });
     plugin.addCommand({
         id: 'review-meeting-actions',

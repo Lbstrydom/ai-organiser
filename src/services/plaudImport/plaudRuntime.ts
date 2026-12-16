@@ -31,6 +31,8 @@ import { INBOX_LOOK_MS } from '../meetingPipeline/meetingInboxScan';
 import { IntervalJob, type JobClock } from '../upkeep/intervalJob';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { plural } from '../../utils/plural';
+import { MeetingNamesService } from '../meetingPipeline/people/meetingNamesService';
+import { noticeWithAction } from '../../utils/noticeUtils';
 import { MeetingActionsService } from '../meetingPipeline/meetingActionsService';
 
 export type Ownership = 'this' | 'other' | 'none';
@@ -63,6 +65,10 @@ export class PlaudRuntime {
     readonly processing: ProcessingRuntime;
     /** Review meeting actions: the decisions ledger and the send through the sweep outbox. Idle until the window opens. */
     readonly actions: MeetingActionsService;
+    /** Who was there: the meetings that wait for it, the answers and the people. Runs on every computer, also where nothing is imported. */
+    readonly names: MeetingNamesService;
+    /** Opens the naming window (set by the surface that has one). */
+    openNames: (() => void) | null = null;
 
     constructor(private readonly plugin: AIOrganiserPlugin) {
         this.store = new PlaudLedgerStore(plugin);
@@ -72,7 +78,28 @@ export class PlaudRuntime {
         });
         this.setup = createPlaudSetup(() => nodeCliDeps(), this.supervisor, { nodePath: () => plugin.settings.plaudNodePath, cliEntry: () => plugin.settings.plaudCliEntry }, this.cli);
         this.actions = new MeetingActionsService(plugin);
+        this.names = new MeetingNamesService(plugin, {
+            journalReady: () => this.processing.isStarted(),
+            entries: () => this.processing.entries(),
+            owns: () => !this.stopped && plaudImportActive(plugin.settings) && this.ownership() === 'this',
+            processingOn: () => this.processing.enabled(),
+            release: (id) => this.processing.release(id),
+            dropHeld: (id) => this.processing.dropHeld(id),
+            regenerate: (path) => this.processing.regenerate(path),
+            readText: (path) => this.processing.readText(path),
+            allowed: (path, text) => this.processing.readAllowed(path, text),
+            egressAllowed: () => this.processing.llmAllowed(),
+            recordedOf: (e) => this.processing.recordedOf(e),
+            importFolder: () => plugin.settings.plaudImportFolder,
+            emit: () => this.emit(),
+            tellWaiting: (n) => {
+                if (n === 0) return;
+                const t = plugin.t.meetingPipeline;
+                noticeWithAction(plural(t.namesWaiting, n), t.namesOpen, () => this.openNames?.());
+            },
+        });
         this.processing = new ProcessingRuntime(plugin, {
+            names: () => this.names,
             plaudLedger: () => this.store.get(),
             sidecarFolder: () => plaudSidecarFolder(plugin.settings),
             importFolder: () => plugin.settings.plaudImportFolder,
@@ -84,7 +111,7 @@ export class PlaudRuntime {
                     ? `${first.path.slice(first.path.lastIndexOf('/') + 1)}: ${formatGuidance(describeError(plugin.t, first.code))}`
                     : plural(plugin.t.meetingPipeline.inboxRefusedMany, refused.length), 10000);
             },
-            emit: () => this.emit(),
+            emit: () => { this.names.journalChanged(); this.emit(); },
             plaudTranscript: async (id, signal) => {
                 const r = await this.cli.transcript(id, signal);
                 return r.ok ? ok(r.value.lines) : err(r.error);
@@ -239,10 +266,13 @@ export class PlaudRuntime {
     start(): void {
         if (this.stopped || !plaudImportActive(this.plugin.settings)) return;
         void this.ensureLoaded().then(async (r) => {
-            if (!r.ok || this.ownership() !== 'this') return;
-            await this.startPipeline();
-            this.syncScheduler();
-            this.syncInbox();
+            if (r.ok && this.ownership() === 'this') {
+                await this.startPipeline();
+                this.syncScheduler();
+                this.syncInbox();
+            }
+            // Also where nothing is imported: meetings can be named on every computer.
+            await this.names.start();
         });
     }
 
@@ -340,6 +370,7 @@ export class PlaudRuntime {
         this.stopped = true;
         this.scheduler.stop();
         this.syncInbox();
+        this.names.stop();
         this.processing.stop();
         this.service.abort();
         this.supervisor.killAll();
@@ -390,6 +421,7 @@ export class PlaudRuntime {
     afterSave(): void {
         this.syncScheduler();
         this.syncInbox();
+        void this.names.start();
         this.emit();
     }
 

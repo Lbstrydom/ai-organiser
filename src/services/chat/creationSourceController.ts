@@ -33,6 +33,7 @@ import {
 import { allocateBudget } from './presentationSourceBudget';
 import type { Result } from '../../core/result';
 import { ok, err } from '../../core/result';
+import { notPeopleFile } from '../../core/peopleFiles';
 
 /** Reason discriminator for subscribe listeners (audit Gemini-r5-G4 +
  *  r7-G3). The panel uses this to decide between full rebuild and
@@ -394,7 +395,7 @@ function collectFolderMdPaths(folder: { children: unknown[] }): string[] {
     const paths: string[] = [];
     const walk = (f: { children: unknown[] }): void => {
         for (const child of f.children) {
-            if (isTFile(child)) paths.push(child.path);
+            if (isTFile(child)) { if (notPeopleFile(child)) paths.push(child.path); }
             else if (child && typeof child === 'object' && 'children' in child) {
                 walk(child as { children: unknown[] });
             }

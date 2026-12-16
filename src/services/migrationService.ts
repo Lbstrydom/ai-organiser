@@ -16,6 +16,7 @@ import {
 } from '../utils/frontmatterUtils';
 import type AIOrganiserPlugin from '../main';
 import { logger } from '../utils/logger';
+import { notPeopleFile } from '../core/peopleFiles';
 
 export interface MigrationOptions {
     /** Whether to overwrite existing AI Organiser metadata properties */
@@ -75,7 +76,7 @@ export class MigrationService {
     public analyzeMigrationScope(folder?: TFolder): MigrationScope {
         const files = folder 
             ? this.getMarkdownFilesInFolder(folder)
-            : this.app.vault.getMarkdownFiles();
+            : this.app.vault.getMarkdownFiles().filter(notPeopleFile);
         
         let needsMigration = 0;
         let alreadyMigrated = 0;
@@ -189,7 +190,7 @@ export class MigrationService {
         options: MigrationOptions,
         progressCallback?: (current: number, total: number, fileName: string) => void
     ): Promise<MigrationResult> {
-        const files = this.app.vault.getMarkdownFiles();
+        const files = this.app.vault.getMarkdownFiles().filter(notPeopleFile);
         
         // Filter out excluded folders
         const filteredFiles = files.filter(file => {
@@ -330,7 +331,7 @@ export class MigrationService {
         const files: TFile[] = [];
         
         for (const child of folder.children) {
-            if (child instanceof TFile && child.extension === 'md') {
+            if (child instanceof TFile && child.extension === 'md' && notPeopleFile(child)) {
                 files.push(child);
             } else if (child instanceof TFolder) {
                 files.push(...this.getMarkdownFilesInFolder(child));

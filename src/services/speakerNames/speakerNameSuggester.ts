@@ -208,14 +208,15 @@ export function groundSuggestions(
 export async function suggestSpeakerNames(
     plugin: AIOrganiserPlugin,
     labelled: LabelledTimedTranscript,
-    participants: string[]
+    participants: string[],
+    signal?: AbortSignal
 ): Promise<Result<SpeakerNameSuggestion[]>> {
     try {
         if (labelled.speakers.length < 2) return ok([]);
         const utterances = selectPromptUtterances(labelled, participants);
         if (utterances.length === 0) return ok([]);
         const prompt = buildSpeakerNamePrompt(utterances, labelled.speakers, participants);
-        const options = suggestionOptions(labelled.speakers.length);
+        const options = { ...suggestionOptions(labelled.speakers.length), ...(signal ? { signal } : {}) };
         const response = await withBusyIndicator(plugin, () =>
             summarizeText(pluginContext(plugin), prompt, options)
         );

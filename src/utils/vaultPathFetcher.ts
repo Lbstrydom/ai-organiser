@@ -1,4 +1,5 @@
 import { App, TFolder } from 'obsidian';
+import { notPeopleFile } from '../core/peopleFiles';
 
 export interface VaultItem {
     path: string;
@@ -35,7 +36,7 @@ function collectAllPaths(app: App, result: VaultItem[]): void {
     // Get root folder contents
     
     // Process root folder contents
-    const files = app.vault.getFiles();
+    const files = app.vault.getFiles().filter(notPeopleFile);
     const folders = getAllFolders(app);
     
     // Add all folders to the result

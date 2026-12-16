@@ -18,6 +18,7 @@
 
 import { setIcon, setTooltip } from 'obsidian';
 import { listen } from '../utils/domUtils';
+import { playSample, renderSampleButton, sampleUrl } from './playSample';
 import type {
     DetectedSpeaker,
     SpeakerMapping,
@@ -66,7 +67,6 @@ export interface SpeakerReviewHandle {
     destroy(): void;
 }
 
-const PREVIEW_DURATION_SECONDS = 5;
 
 /**
  * Render the panel into `container`. Returns a handle the host pushes into
@@ -368,40 +368,15 @@ function renderPreviewControl(
         return;
     }
 
-    const btn = container.createEl('button', {
-        cls: 'ai-organiser-speaker-review-play',
-        attr: {
-            'data-testid': 'speaker-play-preview',
-            'aria-label': `${tMin.speakerPlayPreview || 'Play sample'} ${speaker.label}`,
-        },
-    });
-    const icon = btn.createSpan();
-    setIcon(icon, 'play');
-    setTooltip(btn, tMin.speakerPlayPreview || 'Play sample');
-
-    // One <audio> element per row; reused across clicks (avoids leaking many
-    // <audio> nodes). HTML5 time-fragment URI gives a 5-second window.
-    const audio = container.createEl('audio', {
-        cls: 'ai-organiser-speaker-review-audio',
-        attr: { preload: 'none' },
-    });
-    const startSec = (speaker.firstUtteranceStartMs / 1000).toFixed(2);
-    const endSec = ((speaker.firstUtteranceStartMs + PREVIEW_DURATION_SECONDS * 1000) / 1000).toFixed(2);
-    audio.src = `${options.preview.url}#t=${startSec},${endSec}`;
-
-    cleanups.push(
-        listen(btn, 'click', () => {
-            // Reset to the fragment start each click so repeated taps replay
-            // the same 5-second slice.
-            try {
-                audio.currentTime = Number(startSec);
-                void audio.play();
-            } catch {
-                /* Silently ignore — browser may block autoplay; user can use
-                   native audio controls if available. */
-            }
-        })
-    );
+    // One <audio> element per row; reused across clicks (avoids leaking many <audio> nodes).
+    const startMs = speaker.firstUtteranceStartMs;
+    const play: { audio: HTMLAudioElement | null } = { audio: null };
+    cleanups.push(renderSampleButton(container, {
+        tooltip: tMin.speakerPlayPreview || 'Play sample', speaker: speaker.label,
+        onPlay: () => { if (play.audio) playSample(play.audio, startMs); },
+    }));
+    play.audio = container.createEl('audio', { cls: 'ai-organiser-speaker-review-audio', attr: { preload: 'none' } });
+    play.audio.src = sampleUrl(options.preview.url, startMs);
 }
 
 function renderPendingActions(

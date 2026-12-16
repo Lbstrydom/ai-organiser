@@ -242,18 +242,18 @@ describe('Command Picker — five-section layout', () => {
     });
 
     describe('counts', () => {
-        it('total picker rows = 105 (102 unique + 3 Pinned cross-listings)', () => {
+        it('total picker rows = 106 (103 unique + 3 Pinned cross-listings)', () => {
             const cats = buildCommandCategories(mockTranslations, mockExecuteCommand);
             const leafCount = cats.reduce((sum, cat) => sum + countLeafCommands(cat.commands), 0);
-            expect(leafCount).toBe(105);
+            expect(leafCount).toBe(106);
         });
-        it('unique command IDs = 102', () => {
+        it('unique command IDs = 103', () => {
             const cats = buildCommandCategories(mockTranslations, mockExecuteCommand);
             const leaves = cats.flatMap(c => collectLeafCommands(c.commands));
             const uniqueIds = new Set(leaves.map(l => l.id));
-            expect(uniqueIds.size).toBe(102);
+            expect(uniqueIds.size).toBe(103);
         });
-        it('alphabetised ai-organiser:* callbacks (102 unique)', () => {
+        it('alphabetised ai-organiser:* callbacks (103 unique)', () => {
             const cats = buildCommandCategories(mockTranslations, mockExecuteCommand);
             const leaves = cats.flatMap(c => collectLeafCommands(c.commands));
             mockExecuteCommand.mockClear();
@@ -309,6 +309,7 @@ describe('Command Picker — five-section layout', () => {
                 'ai-organiser:make-google-task',
                 'ai-organiser:manage-index',
                 'ai-organiser:move-ai-status-marks',
+                'ai-organiser:name-meeting-speakers',
                 'ai-organiser:narrate-note',
                 'ai-organiser:new-sketch',
                 'ai-organiser:newsletter-audio',
@@ -368,7 +369,7 @@ describe('Command Picker — five-section layout', () => {
                 'ai-organiser:web-reader',
                 'ai-organiser:write-agent-instructions',
             ]);
-            expect(unique.size).toBe(102);
+            expect(unique.size).toBe(103);
         });
     });
 });

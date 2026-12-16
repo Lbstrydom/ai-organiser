@@ -11,6 +11,8 @@ import type { PlaudRuntime } from '../../services/plaudImport/plaudRuntime';
 import type { HandledRow, HiddenRow, ImportOutcome, ListResult } from '../../services/plaudImport/plaudService';
 import { guessRecordingKind, type ImportKind, type PlaudRecording, type RecordingKind } from '../../services/plaudImport/plaudTypes';
 import type { PendingImport, PendingLink } from '../../services/plaudImport/plaudLedger';
+import { isWaitingForNames } from '../../services/meetingPipeline/processingJournal';
+import { openMeetingNames } from './MeetingNamesModal';
 import { listen } from '../utils/domUtils';
 import { PlaudLinkChooserModal } from './PlaudLinkChooserModal';
 import { PlaudAutoProcessConsentModal } from './PlaudAutoProcessConsentModal';
@@ -42,6 +44,8 @@ export class PlaudPickerModal extends Modal {
     private shown = PAGE;
     private busy = false;
     private cleanups: Array<() => void> = [];
+    /** Of the recordings under way, which are drawn again at every step */
+    private processingCleanups: Array<() => void> = [];
     private live: HTMLElement | null = null;
     private closed = false;
     private statusEl: HTMLElement | null = null;
@@ -70,7 +74,7 @@ export class PlaudPickerModal extends Modal {
     }
 
     private dispose(): void {
-        for (const c of this.cleanups) c();
+        for (const c of [...this.cleanups, ...this.processingCleanups.splice(0)]) c();
         this.cleanups = [];
     }
 
@@ -223,13 +227,36 @@ export class PlaudPickerModal extends Modal {
     /** Background stage changes update the processing rows in place, without redrawing the list the person is choosing from. */
     private redrawProcessing(): void {
         if (this.closed || !this.processingEl) return;
+        for (const c of this.processingCleanups.splice(0)) c();
         this.processingEl.empty();
         this.fillProcessing(this.processingEl);
     }
 
+    /** Meetings that wait for names, or whose names need a look: above the others, with their own button. */
+    private fillNames(el: HTMLElement): void {
+        const rows = this.runtime.names.isStarted() ? this.runtime.names.list() : [];
+        if (rows.length === 0) return;
+        const t = this.plugin.t.meetingNames;
+        el.createEl('h4', { text: t.groupHeading.replace('{count}', String(rows.length)) });
+        const ul = el.createEl('ul', { cls: 'ai-organiser-plaud-list' });
+        for (const r of rows) {
+            const li = ul.createEl('li', { cls: 'ai-organiser-plaud-row' });
+            const text = li.createDiv({ cls: 'ai-organiser-plaud-text' });
+            text.createEl('span', { text: r.title });
+            text.createDiv({ cls: 'setting-item-description', text: [r.recorded, t.states[r.state]].filter((x) => x !== '').join(' · ') });
+            const actions = li.createDiv({ cls: 'ai-organiser-plaud-row-actions' });
+            if (r.state !== 'no-transcript') this.button(actions, t.nameThem, () => { openMeetingNames(this.plugin, r.meetingId); }, 'name', false, r.meetingId, `${t.nameThem}: ${r.title}`);
+            const path = r.notePath;
+            if (path === null) continue;
+            const link = actions.createEl('a', { text: this.plugin.t.meetingPipeline.processingOpenNote, attr: { href: '#' } });
+            this.processingCleanups.push(listen(link, 'click', (ev) => { ev.preventDefault(); void this.app.workspace.openLinkText(path, '', false); }));
+        }
+    }
+
     private fillProcessing(el: HTMLElement): void {
+        this.fillNames(el);
         const proc = this.runtime.processing;
-        const entries = proc.entries().filter((e) => e.stage !== 'written' && e.stage !== 'released').sort((a, b) => b.at.localeCompare(a.at));
+        const entries = proc.entries().filter((e) => e.stage !== 'written' && e.stage !== 'released' && !isWaitingForNames(e)).sort((a, b) => b.at.localeCompare(a.at));
         if (entries.length === 0) return;
         const mp = this.plugin.t.meetingPipeline;
         const stageLabel: Record<string, string> = {
@@ -266,7 +293,7 @@ export class PlaudPickerModal extends Modal {
                 this.button(actions, mp.processingHandOff, () => { void proc.handToCaptureInbox(e.plaudId).then((r) => { if (!r.ok) new Notice(formatGuidance(describeError(this.plugin.t, r.error)), 8000); this.render(); }); }, 'hand-off', false, e.plaudId);
             }
             const link = actions.createEl('a', { text: mp.processingOpenNote, attr: { href: '#' } });
-            this.cleanups.push(listen(link, 'click', (ev) => { ev.preventDefault(); void this.app.workspace.openLinkText(e.notePath, '', false); }));
+            this.processingCleanups.push(listen(link, 'click', (ev) => { ev.preventDefault(); void this.app.workspace.openLinkText(e.notePath, '', false); }));
         }
     }
 

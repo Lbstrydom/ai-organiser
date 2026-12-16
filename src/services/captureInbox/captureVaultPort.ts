@@ -14,6 +14,7 @@ import { sha256Hex } from '../attachmentDuplicateService';
 import { classifyByExtension, extensionOf, isKnownUnsupportedMedia } from './mediaSignature';
 import { CAPTURE_FILE_MISSING, CAPTURE_READ_FAILED, type CaptureVaultPort, type ResolvedAttachments, type VaultFileInfo } from './captureScanner';
 import type { ProcessorPort } from './captureProcessor';
+import { notPeopleFile } from '../../core/peopleFiles';
 
 // Every class is bounded and stops at a newline: an unclosed bracket costs a short scan, never the rest of the note.
 const WIKI = /!?\[\[([^\]\n]{1,300})\]\]/g;
@@ -85,7 +86,7 @@ export function createVaultPort(app: App): CaptureVaultPort & ProcessorPort {
 
     return {
         listFiles(): VaultFileInfo[] {
-            return app.vault.getFiles().map((f) => ({ path: f.path, extension: f.extension, ctime: f.stat.ctime, mtime: f.stat.mtime, size: f.stat.size }));
+            return app.vault.getFiles().filter(notPeopleFile).map((f) => ({ path: f.path, extension: f.extension, ctime: f.stat.ctime, mtime: f.stat.mtime, size: f.stat.size }));
         },
         async readText(path: string): Promise<Result<string>> {
             const file = app.vault.getAbstractFileByPath(path);
@@ -110,6 +111,7 @@ export function createVaultPort(app: App): CaptureVaultPort & ProcessorPort {
             for (const target of new Set(targets)) {
                 const dest = app.metadataCache.getFirstLinkpathDest(target, notePath);
                 if (dest) {
+                    if (!notPeopleFile(dest)) continue;
                     if (!resolved.includes(dest.path)) resolved.push(dest.path);
                 } else if (looksLikeMedia(target) && extensionOf(target) !== '') {
                     unresolvedMedia.push(target);

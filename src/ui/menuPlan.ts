@@ -83,6 +83,7 @@ export function resolveAction(def: ActionDef, menu: ActionMenu, ports: MenuPorts
 
     const contributed = ports.contributions.find((c) => c.id === def.id);
     if (contributed) return as(contributed.run, true);
+    if (menu.boundOnly) return null;
 
     const single = ports.kind === 'file' || ports.kind === 'editor';
     const onOpen = (): Resolved | null => (single && ports.isOpenFile && ports.commandReady(def.id) ? as(() => ports.runOnOpen(def.id), true) : null);

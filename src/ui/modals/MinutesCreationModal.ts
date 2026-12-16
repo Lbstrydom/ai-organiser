@@ -61,6 +61,7 @@ import { validateTranscriptCompleteness } from '../../services/transcriptQuality
 import { sanitizeTranscriptPaste } from '../../utils/transcriptSanitizer';
 import { listen } from '../utils/domUtils';
 import { transcriptionUnavailableMessage } from '../../services/azure/resolveAzureCapability';
+import { notPeopleFile } from '../../core/peopleFiles';
 
 // ContextDocument interface removed - using DocumentItem from DocumentHandlingController
 
@@ -2792,7 +2793,7 @@ export class MinutesCreationModal extends Modal {
         // In-note files first, full vault still searchable. The picker's
         // ScopedFilePickerHeader gives the user an explicit toggle too.
         const all = this.app.vault.getFiles()
-            .filter(roleFilter)
+            .filter((f) => notPeopleFile(f) && roleFilter(f))
             .sort((a, b) => b.stat.mtime - a.stat.mtime);
         const inNote = getScopedFiles(this.app, this.sourceFileAtOpen, 'active-note', roleFilter);
         const inNotePaths = inNote.scope === 'active-note' ? new Set(inNote.files.map((f) => f.path)) : new Set<string>();
@@ -2948,7 +2949,7 @@ export class MinutesCreationModal extends Modal {
      */
     private buildVaultPickerItems(roleFilter: (f: TFile) => boolean): DocumentItem[] {
         const all = this.app.vault.getFiles()
-            .filter(roleFilter)
+            .filter((f) => notPeopleFile(f) && roleFilter(f))
             .sort((a, b) => b.stat.mtime - a.stat.mtime);
         return all.map((f) => ({
             id: f.path,

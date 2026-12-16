@@ -31,15 +31,17 @@ import type { ImportClaim, ImportHooks } from '../plaudImport/plaudService';
 import type { PlaudLedger } from '../plaudImport/plaudLedger';
 import { egressMismatch, resolveMeetingEgress } from './meetingEgress';
 import { generateMeetingContent, generateVoiceContent, normText, type GenerateMeetingPorts, type LlmReply } from './generateMeetingContent';
-import { MEETING_CSS_CLASS, replaceOwnedBlocks, writeMeetingNote } from './meetingNoteWriter';
+import { MEETING_CSS_CLASS, replaceOwnedBlocks, writeMeetingNote, type WriterPorts } from './meetingNoteWriter';
 import { isMeetingNote } from './meetingClaim';
 import { renderNoteBody, validDue, withoutMinutesTitle, type MeetingAction, type NoteContent } from './meetingNoteFormat';
 import { isGlanceV2 } from './glanceSections';
 import { renameAfterWrite, settleRenameIntent, type RenamePorts } from './meetingNoteRename';
 import { knownPeopleRemember, nameSpeakersInLines, namedParticipants, namingHints, transcriptPeople } from './speakerLabels';
 import { saveSettingsData } from '../../core/pluginDataStore';
-import { PROCESSING_CONCURRENCY, MeetingProcessingQueue, type QueuePorts } from './processingQueue';
-import { advance, reconcileImports, reconcileOnStart, type JournalEntry } from './processingJournal';
+import { PROCESSING_CONCURRENCY, MeetingProcessingQueue, type NamesDecision, type QueuePorts } from './processingQueue';
+import type { MeetingNamesService } from './people/meetingNamesService';
+import { participantsWith, type NamedLines } from './people/namesForMeeting';
+import { advance, isWaitingForNames, reconcileImports, reconcileOnStart, type JournalEntry } from './processingJournal';
 import { claimInboxRecording, settleInboxClaims, type InboxFile } from './inboxRecording';
 import { MeetingInboxScanner, entriesByAudioPath, importedTranscript, isInboxMaterial, takenAsIs, type InboxRefusal, type InboxScanPorts, type LinkingNote } from './meetingInboxScan';
 import { checkMeetingInbox } from './meetingInboxGate';
@@ -76,6 +78,8 @@ export interface ProcessingDeps {
     inboxRefused?(refused: InboxRefusal[]): void;
     /** The segment lines of Plaud's own transcript of a recording */
     plaudTranscript?(plaudId: string, signal: AbortSignal): Promise<Result<string[]>>;
+    /** "Ask who was there" */
+    names?(): MeetingNamesService;
 }
 
 const bytesOf = (b: Uint8Array): ArrayBuffer => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
@@ -232,6 +236,28 @@ export class ProcessingRuntime {
     stop(): void { this.queue.stop(); }
     retry(plaudId: string): Promise<Result<void>> { return this.queue.retry(plaudId); }
     restartTranscription(plaudId: string): Promise<Result<void>> { return this.queue.restartTranscription(plaudId); }
+    /** A held meeting was answered */
+    release(plaudId: string): Promise<Result<void>> { return this.queue.release(plaudId); }
+    /** A held meeting whose note is gone: nothing is left to write to, so it is let go like a recording handed elsewhere. */
+    async dropHeld(plaudId: string): Promise<Result<void>> {
+        const e = this.store.get().entries[plaudId];
+        if (!e || !isWaitingForNames(e) || (await this.vault.exists(e.notePath))) return err('plaud-process-note-changed');
+        return this.transcribePorts().saveEntry(advance(e, 'released', new Date()));
+    }
+    readText(path: string): Promise<Result<string | null>> { return this.vault.readText(path); }
+    /** The keep-out rules: for a file, and for a meeting's text. */
+    readAllowed(path: string, text?: string): boolean {
+        return pathExclusion(normalisePath(path), sweepPolicy(this.plugin)) === null && (text === undefined || exclusionReason(path, text, meetingGuardPolicy(this.plugin)) === null);
+    }
+    llmAllowed(): Promise<Result<void>> { return this.checkEgress('llm'); }
+    /** The day a meeting was recorded (YYYY-MM-DD). */
+    recordedOf(entry: JournalEntry): string {
+        const day = (entry.source ?? entry.inbox)?.recorded ?? this.deps.plaudLedger().entries[entry.plaudId]?.recorded ?? /^\d{4}-\d{2}-\d{2}/.exec(baseName(entry.notePath))?.[0] ?? '';
+        if (/^\d{4}-\d{2}-\d{2}$/.test(day)) return day;
+        // The day here, not in Greenwich
+        const d = new Date(entry.at);
+        return Number.isNaN(d.getTime()) ? entry.at.slice(0, 10) : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
     whenIdle(): Promise<void> { return this.queue.whenIdle(); }
 
     /** The handshake the importer calls (null while processing is off, so an import is then byte-identical to before). */
@@ -499,19 +525,47 @@ export class ProcessingRuntime {
         if (!parsed) return err('plaud-process-transcribe-failed');
         if (exclusionReason(notePath, parsed.lines.map((l) => l.text).join('\n'), meetingGuardPolicy(this.plugin)) !== null) return err('plaud-process-kept-out');
         const signal = new AbortController().signal;
-        const named = await this.nameSpeakers(parsed.lines, signal);
-        const made = await this.generate(entry, named, signal, new MinutesService(this.plugin));
+        const names = this.deps.names?.();
+        const decided = names ? await names.decideAgain(entry, parsed.lines) : ok<Exclude<NamesDecision, { do: 'wait' }>>({ do: 'auto' });
+        if (!decided.ok) return err(decided.error);
+        const answer = decided.value.do === 'go' ? decided.value.named : null;
+        const named = answer ? answer.lines : await this.nameSpeakers(parsed.lines, signal);
+        const made = await this.generate(entry, named, signal, new MinutesService(this.plugin), answer?.present);
         if (!made.ok) return err(made.error);
         // Only the owned blocks are replaced below: the title, the file name and the transcript link stay as they are.
         const opts = { writeId: crypto.randomUUID(), myNames: this.plugin.settings.meetingMyNames };
         const rendered = renderNoteBody(made.value, opts);
         const existing = new Set(text.value.split(/\r?\n/).filter((l) => /^\s*- \[[ xX]\]/.test(l)).map((l) => normText(l.replace(/^\s*- \[[ xX]\]\s*/, '').replace(/\s*\[(?:due|at):: [^\]]*\]/g, '').replace(/\s*\^aio-\w+\s*$/, ''))));
         const newActions = made.value.actions.filter((a) => !existing.has(normText(a.text))).length;
+        if (names && answer) return this.regenerateNamed(names, answer, entry.meetingId, { notePath, baseline: text.value, writeId: opts.writeId, rendered, newActions });
         const edited = await applyNoteEdit(this.plugin, {
             kind: 'composite', filePath: notePath, baseline: text.value,
             recompute: (current) => { const next = replaceOwnedBlocks(current, rendered); return next === null ? err('plaud-process-note-changed') : ok({ content: next }); },
         });
         return edited.ok ? ok({ newActions }) : err(edited.error);
+    }
+
+    /** The note change of a Regenerate made with the person's answer: only while that answer counts, and noted once it has landed. */
+    private async regenerateNamed(
+        names: MeetingNamesService, answer: NamedLines, meetingId: string, w: { notePath: string; baseline: string; writeId: string; rendered: string; newActions: number },
+    ): Promise<Result<{ newActions: number }>> {
+        await names.refresh();
+        const changed = names.answerCounts(meetingId, answer);
+        if (changed !== null) return err(changed);
+        const kept = await names.keepReceiptAgain(meetingId, w.writeId, answer);
+        if (!kept.ok) return err(kept.error);
+        const edited = await applyNoteEdit(this.plugin, {
+            kind: 'composite', filePath: w.notePath, baseline: w.baseline,
+            recompute: (current) => {
+                const late = names.answerCounts(meetingId, answer);
+                if (late !== null) return err(late);
+                const next = replaceOwnedBlocks(current, w.rendered);
+                return next === null ? err('plaud-process-note-changed') : ok({ content: next });
+            },
+            // With reviewed edits off there is nothing to show, and the result of the write is needed here.
+        }, this.plugin.settings.enableReviewedEdits ? {} : { review: false });
+        await names.writeEnded(meetingId, w.writeId, edited.ok ? 'written' : edited.error === 'rejected' ? 'rejected' : 'failed');
+        return edited.ok ? ok({ newActions: w.newActions }) : err(edited.error);
     }
 
     // ---- ports -------------------------------------------------------------------------------------------------------------
@@ -765,6 +819,7 @@ export class ProcessingRuntime {
             transcribe: (entry, signal) => (entry.source ? Promise.resolve(err('meeting-transcript-import-interrupted')) : transcribeRecording(entry, tp(), signal)),
             transcriptAllowed: (entry, text) => exclusionReason(entry.notePath, text, meetingGuardPolicy(plugin)) === null,
             nameSpeakers: (lines, signal) => this.nameSpeakers(lines, signal),
+            ...(this.deps.names ? { names: (entry, lines) => this.deps.names!().decide(entry, lines), held: (entry) => this.deps.names!().holdStarted(entry) } : {}),
             discardParts: Platform.isMobile ? undefined : (entry) => this.longPorts().discardParts(entry),
             egressAllowed: () => this.checkEgress('llm'),
             readTranscript: async (entry) => {
@@ -777,7 +832,7 @@ export class ProcessingRuntime {
                 return parsed ? ok(parsed.lines) : err('plaud-process-note-changed');
             },
             // A fresh service per run: its notification hook is per-instance state, so overlapping jobs never share it.
-            generate: (entry, lines, signal) => this.generate(entry, lines, signal, new MinutesService(plugin)),
+            generate: (entry, lines, signal, present) => this.generate(entry, lines, signal, new MinutesService(plugin), present),
             saveContent: async (entry, content) => {
                 try {
                     const dir = `${plugin.manifest.dir ?? ''}/plaud-processing`;
@@ -827,7 +882,23 @@ export class ProcessingRuntime {
         };
     }
 
-    private writeNote(entry: JournalEntry, content: NoteContent): Promise<Result<JournalEntry>> {
+    /** The names part of a write: only content made with the person's answer has one. */
+    private async writeNote(entry: JournalEntry, content: NoteContent): Promise<Result<JournalEntry>> {
+        const names = this.deps.names?.();
+        const used = content.kind === 'meeting' ? content.names : undefined;
+        if (!names || content.kind !== 'meeting' || !used) return this.writeContent(entry, content, {});
+        await names.refresh();
+        let writeId: string | null = null;
+        const written = await this.writeContent(entry, content, {
+            answerCounts: () => names.answerCounts(entry.meetingId, used),
+            receipt: (id) => { writeId = id; return names.keepReceipt(entry.meetingId, id, content, used); },
+        });
+        const id = written.ok ? written.value.writeId ?? writeId : writeId;
+        if (id !== null && id !== undefined) await names.writeEnded(entry.meetingId, id, written.ok ? 'written' : 'failed');
+        return written;
+    }
+
+    private writeContent(entry: JournalEntry, content: NoteContent, names: Pick<WriterPorts, 'answerCounts' | 'receipt'>): Promise<Result<JournalEntry>> {
         const plugin = this.plugin;
         const tp = (): TranscribePorts => this.transcribePorts();
         // The heading the importer wrote, from its own record: only that heading may be replaced by the generated title.
@@ -842,6 +913,7 @@ export class ProcessingRuntime {
             saveEntry: (e) => tp().saveEntry(e),
             uuid: () => crypto.randomUUID(),
             now: () => new Date(),
+            ...names,
         }, {
             myNames: plugin.settings.meetingMyNames,
             ...(entry.transcriptPath ? { transcriptPath: entry.transcriptPath } : {}),
@@ -866,11 +938,12 @@ export class ProcessingRuntime {
             suggest: (labelled) => suggestSpeakerNames(plugin, labelled, namingHints(plugin.settings.meetingMyNames, plugin.settings.meetingKnownPeople)),
             aborted: () => signal.aborted,
             log: (m) => logger.debug('MeetingPipeline', m),
-            remember: this.rememberPeople,
+            // While the person is asked who was there, a guessed name joins no list.
+            ...(this.deps.names?.().on() ? {} : { remember: this.rememberPeople }),
         });
     }
 
-    private async generate(entry: JournalEntry, lines: TranscriptLine[], signal: AbortSignal, minutes: MinutesService): Promise<Result<NoteContent>> {
+    private async generate(entry: JournalEntry, lines: TranscriptLine[], signal: AbortSignal, minutes: MinutesService, present: readonly string[] = []): Promise<Result<NoteContent>> {
         const plugin = this.plugin;
         const language = getLanguageNameForPrompt(plugin.settings.summaryLanguage) || 'American English';
         const ports: GenerateMeetingPorts = {
@@ -891,7 +964,7 @@ export class ProcessingRuntime {
                             meetingContext: 'internal', outputAudience: 'internal', confidentialityLevel: 'internal', chair: '', location: '',
                             agenda: [], dualOutput: false, obsidianTasksFormat: false, minuteTaker: '',
                         },
-                        participantsRaw: namedParticipants(ls), transcript: text, outputFolder: '',
+                        participantsRaw: present.length > 0 ? participantsWith(ls, present) : namedParticipants(ls), transcript: text, outputFolder: '',
                     }, { notify: (m) => logger.debug('MeetingPipeline', m) });
                     const actions: MeetingAction[] = (content.json.actions ?? []).map((a) => {
                         const due = validDue(a.due_date);

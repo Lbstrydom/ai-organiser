@@ -21,6 +21,7 @@ import {
     VIDEO_EXTENSIONS,
     ALL_DOCUMENT_EXTENSIONS,
 } from '../core/constants';
+import { notPeopleFile } from '../core/peopleFiles';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -821,7 +822,7 @@ export function getCanvasFilesInFolder(folder: TFolder): TFile[] {
 export function getMarkdownFilesInFolder(app: App, folder: TFolder): TFile[] {
     const files: TFile[] = [];
     for (const child of folder.children) {
-        if (child instanceof TFile && child.extension === 'md') {
+        if (child instanceof TFile && child.extension === 'md' && notPeopleFile(child)) {
             files.push(child);
         } else if (child instanceof TFolder) {
             files.push(...getMarkdownFilesInFolder(app, child));

@@ -5,6 +5,7 @@
  */
 
 import { IVectorStore, VectorDocument, SearchResult, IndexMetadata, FileChangeTracker, INDEX_SCHEMA_VERSION } from './types';
+import { isPeopleFile } from '../../core/peopleFiles';
 import { cosineSimilarity } from './vectorMath';
 import { logger } from '../../utils/logger';
 import { SimpleFileChangeTracker } from './fileChangeTracker';
@@ -58,6 +59,8 @@ export class SimpleVectorStore implements IVectorStore {
         const results: Array<{ id: string; score: number }> = [];
 
         for (const [id, embedding] of this.embeddings.entries()) {
+            // Also when an older build indexed it: the people named in meetings are never a search result.
+            if (isPeopleFile(this.documents.get(id)?.filePath ?? '')) continue;
             // Skip docs that don't pass filter before computing similarity
             if (filter) {
                 const doc = this.documents.get(id);

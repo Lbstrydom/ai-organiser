@@ -3,7 +3,7 @@
  * its own copy of anyone's state. One adapter per owner; an adapter that fails shows its group as "could not load" while the
  * others render. Pure except for the adapters the caller supplies.
  *
- * Groups in this version: captures to review, AI hand-backs, and items the export is holding. (Filing, agendas and
+ * Groups in this version: meetings that wait for names, captures to review, AI hand-backs, and items the export is holding. (Filing, agendas and
  * script-update holds beyond the export's own are not owned by anything yet.)
  */
 import type { Result } from '../../core/result';
@@ -11,10 +11,11 @@ import { logger } from '../../utils/logger';
 import type { CaptureJournal } from '../captureInbox/captureTypes';
 import { buildQueue } from '../captureInbox/captureQueueModel';
 import type { HandbackRecord } from '../aiWorkspaces/handbackJournal';
+import type { NamesRow, NamesState } from '../meetingPipeline/people/meetingNamesService';
 import type { ApprovalRecord } from '../inboxSweep/sweepLedger';
 
-export type ProcessGroup = 'captures' | 'handbacks' | 'held';
-export const PROCESS_GROUPS: readonly ProcessGroup[] = ['captures', 'handbacks', 'held'];
+export type ProcessGroup = 'names' | 'captures' | 'handbacks' | 'held';
+export const PROCESS_GROUPS: readonly ProcessGroup[] = ['names', 'captures', 'handbacks', 'held'];
 
 export type ProcessAction = 'review' | 'retry' | 'open';
 
@@ -22,7 +23,8 @@ export type ProcessAction = 'review' | 'retry' | 'open';
 export type ProcessRoute =
     | { type: 'command'; id: string }
     | { type: 'handback'; path: string }
-    | { type: 'open-note'; path: string };
+    | { type: 'open-note'; path: string }
+    | { type: 'names'; meetingId: string };
 
 export interface ProcessItem {
     /** Stable across reads: the owner's own id */
@@ -77,6 +79,18 @@ export function captureItems(journal: CaptureJournal, now: number, stabilityMs: 
             actions: r.retriable ? ['retry', 'open'] : ['review'],
             route: { type: 'command', id: 'review-captures' },
         }));
+}
+
+/** Meetings that wait for names, or whose names need a look. `states`: the text of each state. */
+export function namesItems(rows: readonly NamesRow[], states: Readonly<Record<NamesState, string>>): ProcessItem[] {
+    return rows.map((r): ProcessItem => ({
+        sourceId: r.meetingId,
+        group: 'names',
+        title: r.title,
+        detail: [r.recorded, states[r.state]].filter((x) => x !== '').join(' · '),
+        actions: r.state === 'no-transcript' ? [] : ['review'],
+        route: { type: 'names', meetingId: r.meetingId },
+    }));
 }
 
 const base = (path: string): string => path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/i, '');

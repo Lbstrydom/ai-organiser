@@ -6,6 +6,7 @@
  * with no owner groups. The two owned blocks may be regenerated; everything between `## Actions` and the next owned marker is the
  * person's once written.
  */
+import type { AppliedNames } from './people/namesForMeeting';
 import { SECTION_ORDER, type Figure, type GlanceSection, type GlanceV2 } from './glanceSections';
 
 export const GLANCE_OPEN = '<!-- aio:meeting-glance';
@@ -38,7 +39,7 @@ export interface Glance {
 
 /** `title` is the short generated title (no date); absent in content generated before titles existed. */
 /** `glance` is the classic shape (no `schemaVersion`) or the sections shape (`schemaVersion: 2`); each renders by its own version. */
-export interface MeetingContent { kind: 'meeting'; glance: Glance | GlanceV2; actions: MeetingAction[]; minutes: string; title?: string }
+export interface MeetingContent { kind: 'meeting'; glance: Glance | GlanceV2; actions: MeetingAction[]; minutes: string; title?: string; /** Only when the person said who was there */ names?: AppliedNames }
 export interface VoiceContent { kind: 'voice'; summary: string; ideas: string[]; actions: MeetingAction[]; title?: string }
 export type NoteContent = MeetingContent | VoiceContent;
 
@@ -47,6 +48,8 @@ export interface RenderOptions {
     myNames: readonly string[];
     /** Random source for block ids, 6 base36 characters; injectable for tests */
     newId?: () => string;
+    /** The block ids of the actions, drawn before the write; one per action that has text */
+    actionIds?: readonly string[];
     /** The vault path of the meeting's transcript file: rendered as one link line above the sections */
     transcriptPath?: string;
     /** The heading texts the importer may have written; the generated title replaces only a heading that still reads exactly one */
@@ -137,10 +140,15 @@ function idsFor(count: number, taken: Set<string>, newId: () => string): string[
     return out;
 }
 
+/** The actions that get a line: those with text. */
+export const writtenActions = (actions: readonly MeetingAction[]): MeetingAction[] => actions.filter((a) => plainLine(a.text) !== '');
+/** Block ids for the lines of a note that is about to be written. */
+export const drawActionIds = (count: number): string[] => idsFor(count, new Set(), randomId);
+
 export function renderActions(actions: readonly MeetingAction[], opts: RenderOptions & { grouped: boolean }, taken: Set<string> = new Set()): string {
     const newId = opts.newId ?? randomId;
-    const ids = idsFor(actions.length, taken, newId);
-    const clean = actions.filter((a) => plainLine(a.text) !== '');
+    const clean = writtenActions(actions);
+    const ids = opts.actionIds?.length === clean.length ? opts.actionIds : idsFor(actions.length, taken, newId);
     if (clean.length === 0) return `${ACTIONS_HEADING}\n\n${ACTIONS_GUIDANCE}\n`;
     const out: string[] = [ACTIONS_HEADING, '', ACTIONS_GUIDANCE, ''];
     if (!opts.grouped) {

@@ -7,6 +7,7 @@
 import { App, TFolder, TFile } from 'obsidian';
 import { logger } from '../utils/logger';
 import { LLMService } from './types';
+import { notPeopleFile } from '../core/peopleFiles';
 
 export interface FolderAnalysis {
     paraAreas: string[];      // Top-level PARA folders (Projects, Areas, Resources, Archive)
@@ -119,7 +120,7 @@ export class TaxonomySuggestionService {
             // Get markdown files in this folder (not recursive)
             const mdFiles = folder.children
                 .filter((child): child is TFile =>
-                    child instanceof TFile && child.extension === 'md'
+                    child instanceof TFile && child.extension === 'md' && notPeopleFile(child)
                 )
                 .slice(0, maxPerFolder);
 

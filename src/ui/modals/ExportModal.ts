@@ -5,6 +5,7 @@ import type { ExportFormat } from '../../services/export/exportService';
 import { getExportOutputFullPath } from '../../core/settings';
 import { resolveNoteExportTheme } from '../utils/noteExportTheme';
 import { FolderScopePickerModal } from './FolderScopePickerModal';
+import { notPeopleFile } from '../../core/peopleFiles';
 
 export class ExportModal extends Modal {
     private plugin: AIOrganiserPlugin;
@@ -17,13 +18,13 @@ export class ExportModal extends Modal {
     constructor(app: App, plugin: AIOrganiserPlugin, initialNotes: TFile[]) {
         super(app);
         this.plugin = plugin;
-        this.notes = initialNotes;
+        this.notes = initialNotes.filter(notPeopleFile);
         // Default to the source note's parent folder so a meeting note in
         // `0 Inbox/Meetings/2026-05-22 Board Meeting/` exports alongside the
         // transcripts + minutes that already live there (user workflow:
         // one folder per meeting). Falls back to the global export folder
         // when the note is at vault root or no notes are selected yet.
-        const sourceFolder = initialNotes[0]?.parent?.path;
+        const sourceFolder = this.notes[0]?.parent?.path;
         this.outputFolder = (sourceFolder && sourceFolder !== '/')
             ? sourceFolder
             : getExportOutputFullPath(plugin.settings);
@@ -153,7 +154,7 @@ export class ExportModal extends Modal {
             }
 
             getItems(): TFile[] {
-                return this.app.vault.getMarkdownFiles();
+                return this.app.vault.getMarkdownFiles().filter(notPeopleFile);
             }
 
             getItemText(item: TFile): string {

@@ -24,6 +24,7 @@ import type {
 } from './presentationTypes';
 import type { Result } from '../../core/result';
 import { ok, err } from '../../core/result';
+import { notPeopleFile } from '../../core/peopleFiles';
 
 // The resolver reads FULL source content; the single, model-aware truncation
 // point is `allocateBudget` (presentationSourceBudget.ts) at submit time, so
@@ -103,7 +104,7 @@ export class PresentationSourceService {
     /** Pure detection — returns SelectedSource for active md file, or null. */
     detectActiveNote(): SelectedSource | null {
         const file = this.app.workspace.getActiveFile();
-        if (!file || file.extension !== 'md') return null;
+        if (!file || file.extension !== 'md' || !notPeopleFile(file)) return null;
         return { kind: 'note', ref: file.path, autoDetected: true };
     }
 
@@ -195,7 +196,7 @@ export class PresentationSourceService {
         mtimeByPath: Map<string, number>,
     ): Promise<void> {
         const abs = this.app.vault.getAbstractFileByPath(src.ref);
-        if (!(abs instanceof TFile)) {
+        if (!(abs instanceof TFile) || !notPeopleFile(abs)) {
             failures.push({ selected: src, code: 'note-not-found' });
             return;
         }
@@ -239,7 +240,7 @@ export class PresentationSourceService {
         const mdFiles: TFile[] = [];
         const collect = (folder: TFolder): void => {
             for (const child of folder.children) {
-                if (child instanceof TFile && child.extension === 'md') mdFiles.push(child);
+                if (child instanceof TFile && child.extension === 'md' && notPeopleFile(child)) mdFiles.push(child);
                 else if (child instanceof TFolder) collect(child);
             }
         };

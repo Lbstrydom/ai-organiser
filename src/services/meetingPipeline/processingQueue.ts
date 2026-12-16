@@ -5,7 +5,8 @@
  */
 import { Result, err, ok } from '../../core/result';
 import { refineRecordingKind } from '../plaudImport/plaudTypes';
-import { advance, hasAutoAttempts, resumeStage, type JournalEntry, type ProcessingJournal, type Stage } from './processingJournal';
+import { NAMES_WAITING, advance, hasAutoAttempts, isWaitingForNames, resumeStage, type JournalEntry, type ProcessingJournal, type Stage } from './processingJournal';
+import type { NamedLines } from './people/namesForMeeting';
 import { distinctSpeakers, type TranscriptLine } from './transcriptFile';
 import type { NoteContent } from './meetingNoteFormat';
 import type { Transcribed } from './transcribeRecording';
@@ -13,6 +14,11 @@ import type { Transcribed } from './transcribeRecording';
 export const PROCESSING_CONCURRENCY = 2;
 /** Codes that pause the whole queue instead of failing one entry (the person must act first). */
 export const PAUSING_CODES: readonly string[] = ['plaud-process-consent-stale', 'plaud-process-consent-needed'];
+
+/** What to do about names before a summary: the automatic path, wait for the person, or go with their answer. */
+export type NamesDecision = { do: 'auto' } | { do: 'wait' } | { do: 'go'; named: NamedLines };
+/** The write found that the answer it was made with is no longer the one that counts. */
+export const ANSWER_CHANGED = 'meeting-names-answer-changed';
 
 export interface QueuePorts {
     journal: { get(): ProcessingJournal; save(next: ProcessingJournal): Promise<Result<void>> };
@@ -24,9 +30,14 @@ export interface QueuePorts {
     transcriptAllowed(entry: JournalEntry, text: string): boolean;
     /** Grounded speaker names applied to `Speaker N` labels; fails open (returns the lines unchanged) */
     nameSpeakers(lines: TranscriptLine[], signal: AbortSignal): Promise<TranscriptLine[]>;
+    /** Asked before `nameSpeakers`, makes no provider call. Absent: always the automatic path. */
+    names?(entry: JournalEntry, lines: TranscriptLine[], signal: AbortSignal): Promise<NamesDecision>;
+    /** A meeting is now held (already saved) */
+    held?(entry: JournalEntry, lines: TranscriptLine[]): void;
     /** The consent check immediately before a generation call */
     egressAllowed(kind: 'llm'): Promise<Result<void>>;
-    generate(entry: JournalEntry, lines: TranscriptLine[], signal: AbortSignal): Promise<Result<NoteContent>>;
+    /** `present`: people who were there, for the participants */
+    generate(entry: JournalEntry, lines: TranscriptLine[], signal: AbortSignal, present?: readonly string[]): Promise<Result<NoteContent>>;
     /** The generated content, kept outside the vault so a failed note write does not repeat the paid call */
     saveContent(entry: JournalEntry, content: NoteContent): Promise<Result<string>>;
     loadContent(entry: JournalEntry): Promise<Result<NoteContent | null>>;
@@ -78,8 +89,19 @@ export class MeetingProcessingQueue {
     async retry(plaudId: string): Promise<Result<void>> {
         const e = this.p.journal.get().entries[plaudId];
         // A kept-out recording may be tried again too: the person may have changed the keep-out rules since.
-        if (!e || (e.stage !== 'failed' && e.stage !== 'kept-out')) return err('plaud-process-note-changed');
+        // A meeting that waits for names goes on only with an answer (`release`).
+        if (!e || (e.stage !== 'failed' && e.stage !== 'kept-out') || isWaitingForNames(e)) return err('plaud-process-note-changed');
         const r = await this.commit(advance(e, resumeStage(e), this.p.now(), { attempts: 0 }));
+        if (!r.ok) return err(r.error);
+        this.pump();
+        return ok(undefined);
+    }
+
+    /** A meeting that waited for names goes on: back to its transcript, where `names` decides again. Nothing else about it changes. */
+    async release(plaudId: string): Promise<Result<void>> {
+        const e = this.p.journal.get().entries[plaudId];
+        if (!e || !isWaitingForNames(e)) return err('plaud-process-note-changed');
+        const r = await this.commit(advance(e, 'transcribed', this.p.now()));
         if (!r.ok) return err(r.error);
         this.pump();
         return ok(undefined);
@@ -209,21 +231,32 @@ export class MeetingProcessingQueue {
             const kind = refineRecordingKind(entry.kind, entry.kindSource, distinctSpeakers(lines).length, duration);
             if (kind !== entry.kind) { entry = { ...entry, kind }; if (!(await this.step(entry))) return; }
 
-            const named = await this.p.nameSpeakers(lines, signal);
+            const decided: NamesDecision = this.p.names ? await this.p.names(entry, lines, signal) : { do: 'auto' };
+            if (this.halted(signal)) return;
+            if (decided.do === 'wait') {
+                // Held before anything else happens, and without using up an attempt.
+                const held: JournalEntry = { ...advance(entry, 'kept-out', this.p.now()), code: NAMES_WAITING };
+                if (await this.step(held)) this.p.held?.(held, lines);
+                return;
+            }
+            const answer = decided.do === 'go' ? decided.named : null;
+            const named = answer ? answer.lines : await this.p.nameSpeakers(lines, signal);
             if (this.halted(signal)) return;
 
             const allowed = await this.p.egressAllowed('llm');
             if (!allowed.ok) { await this.fail(entry, 'generating', allowed.error); return; }
             entry = advance(entry, 'generating', this.p.now());
             if (!(await this.step(entry))) return;
-            const made = await this.p.generate(entry, named, signal);
+            const made = await (answer ? this.p.generate(entry, named, signal, answer.present) : this.p.generate(entry, named, signal));
             if (this.halted(signal)) return;
             if (!made.ok) { await this.fail(entry, 'generating', made.error); return; }
-            const stored = await this.p.saveContent(entry, made.value);
+            // Which answer it was made with goes along, so the write can see that the answer still counts.
+            const result: NoteContent = answer && made.value.kind === 'meeting' ? { ...made.value, names: { answers: answer.answers, labels: answer.labels, speakersSha256: answer.speakersSha256 } } : made.value;
+            const stored = await this.p.saveContent(entry, result);
             if (!stored.ok) { await this.fail(entry, 'generating', stored.error); return; }
             entry = advance(entry, 'generated', this.p.now(), { contentSha256: stored.value });
             if (!(await this.step(entry))) return;
-            content = made.value;
+            content = result;
         }
 
         // ---- write ----
@@ -241,6 +274,12 @@ export class MeetingProcessingQueue {
             }
             if (this.halted(signal)) return;
             const written = await this.p.write(entry, content);
+            if (!written.ok && written.error === ANSWER_CHANGED) {
+                // Nothing was written. Back to the transcript: `names` goes on with the new answer, or holds the meeting again.
+                const at = this.p.journal.get().entries[entry.plaudId] ?? entry;
+                await this.step(advance(at, 'transcribed', this.p.now(), { contentSha256: undefined, writeId: undefined }));
+                return;
+            }
             if (!written.ok) { await this.fail(entry, 'writing', written.error); return; }
             await this.step(written.value);
         }

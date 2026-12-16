@@ -13,6 +13,7 @@ import voyWasm from 'voy-search/voy_search_bg.wasm';
 // @ts-expect-error - JS glue module without its own .d.ts
 import * as voyBg from 'voy-search/voy_search_bg.js';
 import { App } from 'obsidian';
+import { isPeopleFile } from '../../core/peopleFiles';
 import { IVectorStore, VectorDocument, SearchResult, IndexMetadata, FileChangeTracker, INDEX_SCHEMA_VERSION } from './types';
 import { cosineSimilarity } from './vectorMath';
 import { logger } from '../../utils/logger';
@@ -181,7 +182,8 @@ export class VoyVectorStore implements IVectorStore {
             let results: SearchResult[] = [];
             for (const voyResult of voyResults.neighbors) {
                 const doc = this.documents.get(voyResult.id);
-                if (doc) {
+                // Also when an older build indexed it: the people named in meetings are never a search result.
+                if (doc && !isPeopleFile(doc.filePath)) {
                     const score = doc.embedding?.length
                         ? cosineSimilarity(queryVector, doc.embedding)
                         : 0.5;

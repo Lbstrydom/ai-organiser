@@ -28,6 +28,7 @@ import {
     type RawLink,
     type RawRecord,
 } from './agentIndexProjection';
+import { isPeopleFile } from '../../core/peopleFiles';
 
 // ─── Scope ───────────────────────────────────────────────────────────────────
 
@@ -58,7 +59,7 @@ export function scopeConfigFromSettings(s: Pick<AIOrganiserPlugin['settings'], '
 /** True when a note belongs in the index: inside an include folder (or any folder when none is set) and outside every exclude and protected folder. */
 export function isInIndexScope(path: string, config: IndexScopeConfig): boolean {
     const norm = normalisePath(path);
-    if (norm === '' || norm.startsWith('.')) return false; // hidden / system folders
+    if (norm === '' || norm.startsWith('.') || isPeopleFile(norm)) return false; // hidden / system folders, and the people named in meetings
     if (config.excludeFolders.some((f) => normalisePath(f) !== '' && isInsideOrEqual(norm, f))) return false;
     if ((config.protectedFolders ?? []).some((f) => normalisePath(f) !== '' && isInsideOrEqual(norm, f))) return false;
     const includes = config.includeFolders.filter((f) => normalisePath(f) !== '');
@@ -398,6 +399,21 @@ export function buildAgentIndex(plugin: AIOrganiserPlugin, options: { signal?: A
             return err('write-failed');
         }
     });
+}
+
+/** An index an older version made may list people files: then it is made again without them. Nothing happens otherwise. */
+export async function dropPeopleFromAgentIndex(plugin: AIOrganiserPlugin): Promise<void> {
+    try {
+        const planned = planOutput(plugin.settings.agentIndexOutputPath, plugin.settings.protectedFolders);
+        const { adapter } = plugin.app.vault;
+        if (!planned.ok || !(await adapter.exists(planned.value.path))) return;
+        const text = await adapter.read(planned.value.path);
+        if (!/aio-people-[0-9a-f]{12}/i.test(text) || !isSignedFor(text.split('\n', 1)[0], planned.value.path)) return;
+        const made = await buildAgentIndex(plugin);
+        if (!made.ok) logger.warn('AgentIndex', `The index could not be made again without the people files (${made.error})`);
+    } catch (e) {
+        logger.warn('AgentIndex', 'The index could not be checked for people files', e);
+    }
 }
 
 export interface CheckReport {

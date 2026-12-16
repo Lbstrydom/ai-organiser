@@ -101,6 +101,8 @@ function nonEmpty(list) { return list.filter(function (f) { return normalisePath
 function scopeAllows(p, scope) {
   const norm = normalisePath(p);
   if (norm === '' || norm.charAt(0) === '.') return false;
+  // The people named in meetings (the plugin's own data) are never a note. Mirrors isPeopleFile in the plugin.
+  if (/^aio-people-[0-9a-f]{12}(?![0-9a-f]).*\.md$/i.test(norm.slice(norm.lastIndexOf('/') + 1))) return false;
   const excludes = nonEmpty(scope.excludeFolders.concat(scope.protectedFolders));
   if (excludes.some(function (f) { return insideOrEqual(norm, f); })) return false;
   const includes = nonEmpty(scope.includeFolders);

@@ -16,6 +16,7 @@ import { applyNoteEdit } from '../services/noteEdit/applyNoteEdit';
 import { ok } from '../core/result';
 import { assertWritableActive } from '../core/protectedPaths';
 import { summarizeText, pluginContext } from '../services/llmFacade';
+import { notPeopleFile } from '../core/peopleFiles';
 
 /** Over-fetch multiplier to compensate for dedup (multiple chunks per file). */
 const SEARCH_OVERFETCH_MULTIPLIER = 5;
@@ -542,7 +543,7 @@ class ExportSearchResultsModal extends Modal {
                         .setButtonText(t.chooseNote)
                         .onClick(() => {
                             // Simple file suggester
-                            const files = this.app.vault.getMarkdownFiles();
+                            const files = this.app.vault.getMarkdownFiles().filter(notPeopleFile);
                             // names used implicitly by file search below
                             
                             // Create a minimal suggester using Setting
