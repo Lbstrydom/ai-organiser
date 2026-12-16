@@ -136,8 +136,8 @@ describe('naming', () => {
         expect(slot(w, 'Speaker 1')).toBe('No name yet');
         button(w, 'Confirm').click();
         await settle(r);
-        // Cleared from the speaker, still there
-        expect(r.names.people(null).map((p) => p.name).sort()).toEqual(['Carl Dahl', 'Zed Old']);
+        // Cleared from the only speaker they had: not there, and nobody to keep
+        expect(r.names.people(null).map((p) => p.name)).toEqual(['Zed Old']);
         expect(note(c, 1)).not.toContain('### Carl Dahl');
     });
 
@@ -176,6 +176,98 @@ describe('naming', () => {
         button(w, 'Confirm').click();
         await settle(r);
         expect(model.calls.minutes[0].participants).toContain('Dora Falk');
+    });
+});
+
+describe('a person who loses their speaker', () => {
+    const START = ['Anna Berg', 'Gus Holm'];
+    const select = (w: MeetingNamesModal, speaker: string): void => { w.contentEl.querySelector(`[data-control="speaker-${speaker}"]`)!.dispatchEvent(new Event('change')); };
+    const add = (w: MeetingNamesModal, name: string): void => { type(w, name); key(filter(w), 'Enter'); };
+    const clear = (w: MeetingNamesModal, speaker: string): void => w.contentEl.querySelector<HTMLButtonElement>(`[data-control="clear-${speaker}"]`)!.click();
+    const pressed = (w: MeetingNamesModal, name: string): string | null => button(w, name).getAttribute('aria-pressed');
+    const said = (w: MeetingNamesModal): string => w.contentEl.querySelector('[aria-live]')!.textContent ?? '';
+    const confirm = async (w: MeetingNamesModal, r: PlaudRuntime): Promise<string[]> => {
+        button(w, 'Confirm').click();
+        await settle(r);
+        await settle(r);
+        const v = await r.names.open(idOf(1));
+        if (!v.ok) throw new Error(v.error);
+        return v.value.current!.present.map((p) => p.name).sort();
+    };
+    /** A finished note with Anna and Gus as its speakers, opened again */
+    const finished = async (one = START[0], two = START[1], present: string[] = []): Promise<{ c: Computer; r: PlaudRuntime; w: MeetingNamesModal }> => {
+        const c = importer();
+        await seedMeeting(c, 1);
+        const r = await go(c);
+        const v = await r.names.open(idOf(1));
+        if (!v.ok) throw new Error(v.error);
+        const labels = [one, two].map((name, i) => ({ label: `Speaker ${i + 1}`, person: { name } }));
+        expect((await r.names.answer(idOf(1), 'named', { labels, present: present.map((name) => ({ name })) }, v.value.basis)).ok).toBe(true);
+        await rest(r);
+        return { c, r, w: await show(c, r, idOf(1)) };
+    };
+
+    it('by Clear: not there any more, in the window, aloud and in the rewritten note', async () => {
+        const { c, r, w } = await finished();
+        clear(w, 'Speaker 1');
+        expect([pressed(w, 'Anna Berg'), said(w)]).toEqual(['false', `Anna Berg: ${en.meetingNames.notPresent}`]);
+        clear(w, 'Speaker 2');
+        select(w, 'Speaker 1');
+        add(w, 'Di Falk');
+        add(w, 'Fay Lund');
+        expect(await confirm(w, r)).toEqual(['Di Falk', 'Fay Lund']);
+        expect(model.calls.minutes.slice(-1)[0].participants).not.toMatch(/Anna|Gus/);
+        expect(note(c, 1)).not.toMatch(/Anna|Gus/);
+    });
+
+    it('by someone else in their place: not there any more, and both are said', async () => {
+        const { r, w } = await finished();
+        select(w, 'Speaker 1');
+        add(w, 'Di Falk');
+        expect([pressed(w, 'Anna Berg'), said(w)]).toEqual(['false', `Speaker 1: Di Falk. Anna Berg: ${en.meetingNames.notPresent}`]);
+        expect(await confirm(w, r)).toEqual(['Di Falk', 'Gus Holm']);
+    });
+
+    it('by a second click on them: not there any more', async () => {
+        const { r, w } = await finished();
+        select(w, 'Speaker 1');
+        button(w, 'Anna Berg').click();
+        expect([slot(w, 'Speaker 1'), pressed(w, 'Anna Berg'), said(w)]).toEqual(['No name yet', 'false', `Anna Berg: ${en.meetingNames.notPresent}`]);
+        expect(await confirm(w, r)).toEqual(['Gus Holm']);
+    });
+
+    it('with another speaker left they stay, until the last one goes', async () => {
+        const { r, w } = await finished('Anna Berg', 'Anna Berg');
+        clear(w, 'Speaker 1');
+        expect([pressed(w, 'Anna Berg'), said(w)]).toEqual(['true', `Anna Berg: ${en.meetingNames.present}`]);
+        clear(w, 'Speaker 2');
+        expect(pressed(w, 'Anna Berg')).toBe('false');
+        add(w, 'Anna Berg');
+        expect(await confirm(w, r)).toEqual(['Anna Berg']);
+    });
+
+    it('ticked under "Also there" by the person they stay, also when it was said in an earlier answer', async () => {
+        const { r, w } = await finished(START[0], START[1], ['Dora Falk']);
+        clear(w, 'Speaker 1');
+        select(w, 'none');
+        button(w, 'Anna Berg').click();
+        select(w, 'Speaker 1');
+        button(w, 'Anna Berg').click();
+        select(w, 'Speaker 2');
+        button(w, 'Dora Falk').click();
+        clear(w, 'Speaker 1');
+        clear(w, 'Speaker 2');
+        expect([pressed(w, 'Anna Berg'), pressed(w, 'Dora Falk'), pressed(w, 'Gus Holm')]).toEqual(['true', 'true', 'false']);
+        expect(said(w)).toBe(`Dora Falk: ${en.meetingNames.present}`);
+        expect(await confirm(w, r)).toEqual(['Anna Berg', 'Dora Falk']);
+    });
+
+    it('a click under "Also there" on someone with a speaker takes both away', async () => {
+        const { r, w } = await finished();
+        select(w, 'none');
+        button(w, 'Anna Berg').click();
+        expect([slot(w, 'Speaker 1'), pressed(w, 'Anna Berg')]).toEqual(['No name yet', 'false']);
+        expect(await confirm(w, r)).toEqual(['Gus Holm']);
     });
 });
 

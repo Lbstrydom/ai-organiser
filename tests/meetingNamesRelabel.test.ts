@@ -159,6 +159,32 @@ describe('a finished note with other names', () => {
         expect(under(note(c), 'Anna Holm')).toHaveLength(3);
     });
 
+    it('two answers to a finished note: choosing the one it was not written with rewrites it and moves its actions', async () => {
+        const { c, r } = await finished('names');
+        const b = computer('bravo', { meetingNamesFirst: true, plaudImportDeviceId: c.settings.plaudImportDeviceId });
+        await copy(c, b, null, () => true);
+        const rb = await go(b);
+        // Both change it without having seen the other: here one speaker, there the other.
+        const seen = (await open(rb)).basis;
+        expect((await r.names.answer(idOf(1), 'named', named('Bo Lund', 'Anna Berg'), (await open(r)).basis)).ok).toBe(true);
+        expect((await r.names.answer(idOf(1), 'labels', named(), (await open(r)).basis)).ok).toBe(true);
+        expect((await rb.names.answer(idOf(1), 'named', named('Bo Lund', 'Anna Holm'), seen)).ok).toBe(true);
+        const was = note(c);
+        await copy(b, c, r);
+        expect(note(c)).toBe(was);
+        const v = await open(r);
+        const other = v.differing.find((d) => d.labels.some((l) => l.name === 'Anna Holm'))!;
+        expect(v.differing).toHaveLength(2);
+        const plan = r.names.planActions(v, other.labels, noChoices)!;
+        expect(await r.names.useAnswer(idOf(1), other.id, v.basis)).toEqual({ ok: true, value: { next: 'rewrite-offered' } });
+        expect((await r.names.rewrite(idOf(1), { moves: plan.moves, learned: plan.learned })).ok).toBe(true);
+        await rest(r);
+        expect(note(c)).toContain('Present: Bo Lund, Anna Holm');
+        expect(under(note(c), 'Anna Holm')).toEqual(['Send the figures', 'Order the lunch', 'Call the hotel']);
+        expect(under(note(c), 'Anna Berg')).toEqual([]);
+        expect(r.names.list()).toEqual([]);
+    });
+
     it('with the review on another computer the summary changes and no heading does', async () => {
         const { c, r } = await finished('names');
         c.settings.meetingActionsDeviceId = 'someone-else';

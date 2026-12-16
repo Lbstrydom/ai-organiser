@@ -37,6 +37,7 @@ export class MeetingNamesModal extends Modal {
 
     // What the person has chosen for the meeting that is shown
     private slots = new Map<string, Choice>();
+    /** Only those the person said were there without a speaker; whoever has a speaker is present for as long as they have one (`present`) */
     private ticked = new Map<string, Choice>();
     private selected: string | null = null;
     private folder: string | null = null;
@@ -52,7 +53,7 @@ export class MeetingNamesModal extends Modal {
 
     constructor(app: App, private readonly plugin: AIOrganiserPlugin, private readonly names: MeetingNamesService, private readonly only: MeetingId | null = null) {
         super(app);
-        this.people = new PeopleChips(names, plugin.t.meetingNames, (k) => this.ticked.has(k), (c) => this.pick(c));
+        this.people = new PeopleChips(names, plugin.t.meetingNames, (k) => this.isPresent(k), (c) => this.pick(c));
     }
 
     private get t(): AIOrganiserPlugin['t']['meetingNames'] { return this.plugin.t.meetingNames; }
@@ -113,10 +114,10 @@ export class MeetingNamesModal extends Modal {
     /** The same meeting again. With other speakers the names no longer belong to the labels; who was there still holds. */
     private take(v: NamesView): void {
         if (this.view === null || v.basis.speakersSha256 === this.view.basis.speakersSha256) { this.view = v; return; }
-        const there = [...this.ticked.values()];
+        const there = this.present();
         this.begin(v);
         for (const c of there) this.ticked.set(c.key, c);
-        this.people.sort(this.folder, [...this.ticked.values()]);
+        this.people.sort(this.folder, this.present());
         this.problem = 'meeting-names-transcript-changed';
     }
 
@@ -135,9 +136,10 @@ export class MeetingNamesModal extends Modal {
             if (l.personId === undefined) continue;
             const c = chosen({ id: l.personId, name: l.name });
             this.slots.set(l.label, c);
-            this.ticked.set(c.key, c);
+            // A saved answer lists its speakers as present too. That is not the person saying so apart from the speaker.
+            this.ticked.delete(c.key);
         }
-        this.people.sort(v.folder, [...this.ticked.values()]);
+        this.people.sort(v.folder, this.present());
         this.selected = this.nextEmpty();
         const file = v.audioPath === null ? null : this.app.vault.getAbstractFileByPath(v.audioPath);
         this.audioUrl = file instanceof TFile ? this.app.vault.getResourcePath(file) : null;
@@ -234,7 +236,7 @@ export class MeetingNamesModal extends Modal {
     }
 
     private confirm(): void {
-        void this.answer('named', { present: [...this.ticked.values()].map((c) => c.ref), labels: [...this.slots].map(([label, c]) => ({ label, person: c.ref })) });
+        void this.answer('named', { present: this.present().map((c) => c.ref), labels: [...this.slots].map(([label, c]) => ({ label, person: c.ref })) });
     }
 
     private async skipAll(): Promise<void> {
@@ -249,22 +251,36 @@ export class MeetingNamesModal extends Modal {
         });
     }
 
-    /** A click on a person: that speaker, and present. Without a chosen speaker: only present. */
+    /** Everyone who was there, each once: who has a speaker, and who was ticked without one. */
+    private present(): Choice[] { return [...new Map([...this.slots.values(), ...this.ticked.values()].map((c) => [c.key, c])).values()]; }
+    private isPresent(key: string): boolean { return this.ticked.has(key) || [...this.slots.values()].some((c) => c.key === key); }
+    private sayPresent(c: Choice): string { return `${c.name}: ${this.isPresent(c.key) ? this.t.present : this.t.notPresent}`; }
+
+    private clear(label: string): void {
+        const was = this.slots.get(label);
+        this.slots.delete(label);
+        this.selected = label;
+        if (was) this.live.setText(this.sayPresent(was));
+        this.render();
+    }
+
+    /** A click on a person: that speaker, and so present. Without a chosen speaker: only present. */
     private pick({ key, name, ref }: Choice): void {
         const c: Choice = { key, name, ref };
         const label = this.selected;
+        const was = label === null ? undefined : this.slots.get(label);
         if (label !== null) {
-            if (this.slots.get(label)?.key === c.key) { this.slots.delete(label); } else {
+            if (was?.key === c.key) { this.slots.delete(label); } else {
                 this.slots.set(label, c);
-                this.ticked.set(c.key, c);
                 this.selected = this.nextEmpty();
             }
-        } else if (this.ticked.has(c.key)) {
+        } else if (this.isPresent(c.key)) {
             this.ticked.delete(c.key);
             for (const [l, s] of [...this.slots]) if (s.key === c.key) this.slots.delete(l);
         } else this.ticked.set(c.key, c);
         this.people.keep(c);
-        this.live.setText(label !== null && this.slots.has(label) ? `${label}: ${c.name}` : `${c.name}: ${this.ticked.has(c.key) ? this.t.present : this.t.notPresent}`);
+        if (label === null || !this.slots.has(label)) this.live.setText(this.sayPresent(c));
+        else this.live.setText([`${label}: ${c.name}`, ...(was ? [this.sayPresent(was)] : [])].join('. '));
         this.render();
     }
 
@@ -369,7 +385,7 @@ export class MeetingNamesModal extends Modal {
         const t = this.t;
         const row = el.createDiv({ cls: 'ai-organiser-names-folders', attr: { role: 'group', 'aria-label': t.whichMeeting } });
         row.createSpan({ cls: 'setting-item-description', text: t.whichMeeting });
-        const choose = (f: string | null): void => { this.folder = this.folder === f ? null : f; this.people.sort(this.folder, [...this.ticked.values()]); this.render(); };
+        const choose = (f: string | null): void => { this.folder = this.folder === f ? null : f; this.people.sort(this.folder, this.present()); this.render(); };
         const first = v.folders.slice(0, MeetingNamesService.foldersShown);
         const name = (f: string): string => f.slice(f.lastIndexOf('/') + 1) || '/';
         first.forEach((f, i) => {
@@ -404,7 +420,7 @@ export class MeetingNamesModal extends Modal {
             const slot = this.slots.get(s.label);
             const label = radio(line, s.label, s.label);
             label.createSpan({ cls: slot ? 'ai-organiser-names-filled' : 'ai-organiser-text-muted', text: slot?.name ?? t.noName, attr: { 'data-slot': s.label } });
-            if (slot) this.button(line, t.clear, `clear-${s.label}`, () => { this.slots.delete(s.label); this.selected = s.label; this.render(); }).setAttribute('aria-label', `${t.clear} ${s.label}`);
+            if (slot) this.button(line, t.clear, `clear-${s.label}`, () => this.clear(s.label)).setAttribute('aria-label', `${t.clear} ${s.label}`);
             const url = this.audioUrl;
             const start = s.quotes[0]?.at;
             if (url !== null && start !== undefined) {
