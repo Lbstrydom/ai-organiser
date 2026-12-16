@@ -144,6 +144,21 @@ describe('placeFile', () => {
 		expect(fs.readFileSync(path.join(root, name)).equals(data)).toBe(true);
 	});
 
+	it('tells two files apart whose Windows file ids round to the same number', async () => {
+		const root = fs.realpathSync(mount);
+		fs.writeFileSync(path.join(root, 'Big.pdf'), 'someone else\'s file');
+		const id = 36591746981205976n;
+		expect(Number(id)).toBe(Number(id + 1n));
+		const stat = async (p: string, opts?: { bigint?: boolean }) => {
+			const s = await fs.promises.stat(p, { bigint: true });
+			const ino = p === src ? id : id + 1n;
+			return opts?.bigint ? Object.assign(s, { ino }) : Object.assign(await fs.promises.stat(p), { ino: Number(ino) });
+		};
+		const close = { ...deps, fs: { ...fs, promises: { ...fs.promises, stat } } } as unknown as NodeDeps;
+		const res = await placeFile(close, root, src, 'Big.pdf', expectedOf(data));
+		expect(res).toMatchObject({ ok: true, value: { destName: collisionName('Big.pdf', sha(data)), reused: false } });
+	});
+
 	it('stops with a conflict when even the suffixed name holds something else', async () => {
 		const root = fs.realpathSync(mount);
 		fs.writeFileSync(path.join(root, 'Big.pdf'), 'one');
