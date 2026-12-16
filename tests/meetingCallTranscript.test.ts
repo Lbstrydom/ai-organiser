@@ -296,7 +296,8 @@ describe('where it is not offered', () => {
         const w = await start(c);
         const made = await w.r.processing.importTranscript({ path: 'Exports/planning.vtt', basename: 'planning', extension: 'vtt', mtime: Date.parse('2026-12-02T12:00:00Z') });
         await settle(w);
-        expect(made.ok && await run(w, 'add-call-transcript', made.value.notePath)).toBe(false);
+        if (!made.ok) throw new Error(made.error);
+        expect(await run(w, 'add-call-transcript', made.value.notePath)).toBe(false);
     });
 });
 
