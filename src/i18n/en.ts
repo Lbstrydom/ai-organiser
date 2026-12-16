@@ -5238,6 +5238,7 @@ export const en: Translations = {
         windowCut: "Plaud lists at most 365 days.",
         showHidden: "Show ignored",
         loading: "Looking for recordings…",
+        loadingWaits: "Waiting for another Plaud check or import to finish. The list opens by itself.",
         empty: "No new meetings since {date}.",
         importN: "Import {count}",
         close: "Close",

@@ -22,6 +22,8 @@ import { PlaudLinkChooserModal } from './PlaudLinkChooserModal';
 import { PlaudAutoProcessConsentModal } from './PlaudAutoProcessConsentModal';
 
 const PAGE = 100;
+/** How often the window asks again while another Plaud operation runs (the check at start, an import from a closed window) */
+const BUSY_RETRY_MS = 1000;
 
 type Outcome = { kind: 'imported' | 'linked'; path: string; notice?: string; say?: string } | { kind: 'error'; code: string } | { kind: 'note'; text: string };
 
@@ -39,7 +41,7 @@ interface Row {
 }
 
 type View =
-    | { status: 'loading' }
+    | { status: 'loading'; waiting?: boolean }
     | { status: 'error'; code: string }
     | { status: 'ready'; list: ListResult };
 
@@ -93,7 +95,13 @@ export class PlaudPickerModal extends Modal {
         const ready = await this.runtime.prepare();
         if (this.closed) return;
         if (!ready.ok) { this.view = { status: 'error', code: ready.error }; this.render(); return; }
-        const listed = await this.runtime.service.listNew();
+        let listed = await this.runtime.service.listNew();
+        // Not an error for the person: the other operation ends by itself, so the window waits for it. Closing the window stops the wait.
+        while (!listed.ok && listed.error === 'plaud-busy' && !this.closed) {
+            if (this.view.status !== 'loading' || !this.view.waiting) { this.view = { status: 'loading', waiting: true }; this.render(); }
+            await new Promise((resolve) => window.setTimeout(resolve, BUSY_RETRY_MS));
+            if (!this.closed) listed = await this.runtime.service.listNew();
+        }
         if (this.closed) return;
         if (!listed.ok) { this.view = { status: 'error', code: listed.error }; this.render(); return; }
         const kept = new Map(this.rows.filter((r) => r.outcome !== null).map((r) => [r.rec.id, r]));
@@ -117,7 +125,7 @@ export class PlaudPickerModal extends Modal {
         this.live = el.createDiv({ cls: 'ai-organiser-plaud-status', attr: { 'aria-live': 'polite', role: 'status' } });
 
         if (this.view.status === 'loading') {
-            el.createEl('p', { text: t.loading });
+            el.createEl('p', { text: this.view.waiting ? t.loadingWaits : t.loading });
         } else if (this.view.status === 'error') {
             el.createEl('p', { cls: 'ai-organiser-plaud-error', text: formatGuidance(describeError(this.plugin.t, this.view.code)) });
             const row = el.createDiv({ cls: 'ai-organiser-plaud-actions' });
