@@ -31,6 +31,14 @@ describe('the record', () => {
         expect(await r.take('m1', 'input')).toBeNull();
     });
 
+    it.each([['no actions', { json: { decisions: [] } }], ['no lists', { apart: {} }], ['odd evidence', { evidence: { A1: 'yes' } }], ['odd actions', { json: { actions: ['x'], decisions: [] } }]])('one of another shape counts as none, also with the right checksum: %s', async (_n, part) => {
+        const d = disk();
+        const r = new MeetingRecords(d.ports);
+        await r.keep('m1', 'input', { ...SETTLED, ...part } as unknown as typeof SETTLED);
+        expect(d.at.size).toBe(1);
+        expect(await r.take('m1', 'input')).toBeNull();
+    });
+
     it('one that cannot be closed is removed, so that it never stands in for a new reading', async () => {
         const d = disk();
         const r = new MeetingRecords(d.ports);

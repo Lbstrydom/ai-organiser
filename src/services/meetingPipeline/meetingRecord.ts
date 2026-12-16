@@ -59,6 +59,14 @@ export function parseObject(text: string | null): Record<string, unknown> | null
 /** What went wrong, without its message: one could repeat what was read. */
 export const kindOf = (e: unknown): string => (e instanceof Error ? e.name : 'unknown');
 
+/** What the note is made from is there. The rest is covered by version and checksum. */
+function usable(v: unknown): v is SettledMinutes {
+    if (!isObj(v) || !isObj(v.json) || !isObj(v.evidence) || !isObj(v.apart)) return false;
+    const { json, apart } = v;
+    return Object.values(v.evidence).every(isObj) && [json.actions, json.decisions, apart.small, apart.proposed, apart.dropped].every((l) => Array.isArray(l) && l.every(isObj))
+        && [v.unproven, v.unstated, v.subjects].every(Array.isArray);
+}
+
 const recordName = (meetingId: string): string => `${meetingId}.record.json`;
 
 export interface RecordPorts {
@@ -75,10 +83,10 @@ export class MeetingRecords {
     async take(meetingId: string, input: string): Promise<SettledMinutes | null> {
         try {
             const r = parseObject(await this.p.files.read(recordName(meetingId)));
-            if (!r || r.v !== RECORD_VERSION || r.state !== 'open' || r.input !== (await this.p.sha(input)) || !isObj(r.settled)) return null;
+            if (!r || r.v !== RECORD_VERSION || r.state !== 'open' || r.input !== (await this.p.sha(input)) || !usable(r.settled)) return null;
             // Exactly what was written here, or nothing
             if (r.sha256 !== (await this.p.sha(JSON.stringify(r.settled)))) return null;
-            return r.settled as unknown as SettledMinutes;
+            return r.settled;
         } catch (e) { this.p.log(`The meeting record could not be read (${kindOf(e)})`); return null; }
     }
 
