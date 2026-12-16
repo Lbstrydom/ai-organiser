@@ -26,6 +26,8 @@ import { normaliseAutoFetchMins } from '../../core/intervalOptions';
 import { createPlaudAudioPort } from './plaudAudioDownload';
 import { normaliseImportAs } from './plaudTypes';
 import { createPlaudVaultPort } from './plaudWriter';
+import { CallTranscripts } from '../meetingPipeline/callTranscripts';
+import { callPorts } from '../meetingPipeline/callPorts';
 import { ProcessingRuntime } from '../meetingPipeline/processingRuntime';
 import { INBOX_LOOK_MS } from '../meetingPipeline/meetingInboxScan';
 import { IntervalJob, type JobClock } from '../upkeep/intervalJob';
@@ -67,6 +69,8 @@ export class PlaudRuntime {
     readonly actions: MeetingActionsService;
     /** Who was there: the meetings that wait for it, the answers and the people. Runs on every computer, also where nothing is imported. */
     readonly names: MeetingNamesService;
+    /** Adding the transcript of the call itself to a recording's note. Does nothing until the person adds one or opens such a note. */
+    readonly calls: CallTranscripts;
     /** Opens the naming window (set by the surface that has one). */
     openNames: (() => void) | null = null;
 
@@ -88,6 +92,8 @@ export class PlaudRuntime {
             regenerate: (path, request) => this.processing.regenerate(path, request),
             moveActions: (path, request) => this.processing.moveActions(path, request),
             decided: (id) => this.actions.decided(id),
+            added: () => this.processing.added,
+            retry: (id) => this.processing.retry(id),
             readText: (path) => this.processing.readText(path),
             allowed: (path, text) => this.processing.readAllowed(path, text),
             egressAllowed: () => this.processing.llmAllowed(),
@@ -100,8 +106,10 @@ export class PlaudRuntime {
                 noticeWithAction(plural(t.namesWaiting, n), t.namesOpen, () => this.openNames?.());
             },
         });
+        this.calls = new CallTranscripts(callPorts(plugin, () => this));
         this.processing = new ProcessingRuntime(plugin, {
             names: () => this.names,
+            sameCall: (transcript) => this.calls.sameCall(transcript),
             actions: () => this.actions,
             plaudLedger: () => this.store.get(),
             sidecarFolder: () => plaudSidecarFolder(plugin.settings),
@@ -111,7 +119,7 @@ export class PlaudRuntime {
             inboxRefused: (refused) => {
                 const first = refused[0];
                 new Notice(refused.length === 1
-                    ? `${first.path.slice(first.path.lastIndexOf('/') + 1)}: ${formatGuidance(describeError(plugin.t, first.code))}`
+                    ? `${first.path.slice(first.path.lastIndexOf('/') + 1)}: ${first.note === undefined ? '' : `${plugin.t.callTranscript.belongsTo.replace('{name}', () => first.note ?? '')} `}${formatGuidance(describeError(plugin.t, first.code))}`
                     : plural(plugin.t.meetingPipeline.inboxRefusedMany, refused.length), 10000);
             },
             emit: () => { this.names.journalChanged(); this.emit(); },

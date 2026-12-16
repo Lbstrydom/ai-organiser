@@ -72,6 +72,7 @@ const slot = (w: MeetingNamesModal, label: string): string => w.contentEl.queryS
 const filter = (w: MeetingNamesModal): HTMLInputElement => w.contentEl.querySelector('input[type="text"]')!;
 const type = (w: MeetingNamesModal, value: string): void => { const f = filter(w); f.value = value; f.dispatchEvent(new Event('input')); };
 const key = (el: HTMLElement, k: string): void => { el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })); };
+const speaker = (w: MeetingNamesModal, name: string): void => { w.contentEl.querySelector(`[data-control="speaker-${name}"]`)!.dispatchEvent(new Event('change')); };
 const note = (c: Computer, n: number): string => c.files.get(c.journal()[`rec${n}`].notePath)!;
 const know = async (r: PlaudRuntime, n: number, names: string[]): Promise<void> => {
     const v = await r.names.open(idOf(n));
@@ -84,7 +85,7 @@ beforeEach(() => { resetModel(); });
 afterEach(() => { for (const w of windows.splice(0)) w.close(); for (const r of running.splice(0)) r.stop(); vi.restoreAllMocks(); });
 
 describe('naming', () => {
-    it('one click per speaker, then the next meeting; the first note has the names', async () => {
+    it('a speaker, then a person, then the next meeting; the first note has the names', async () => {
         const c = importer();
         await seedMeeting(c, 3);
         const r = await go(c);
@@ -96,7 +97,10 @@ describe('naming', () => {
         const w = await show(c, again);
         expect(w.contentEl.querySelector('h3')?.textContent).toBe('Names: 1 of 2');
         expect(document.activeElement).toBe(filter(w));
+        speaker(w, 'Speaker 1');
+        expect(text(w)).toContain('A click on a person names Speaker 1.');
         button(w, 'Anna Berg').click();
+        speaker(w, 'Speaker 2');
         button(w, 'Bo Lund').click();
         expect([slot(w, 'Speaker 1'), slot(w, 'Speaker 2')]).toEqual(['Anna Berg', 'Bo Lund']);
         expect([button(w, 'Anna Berg'), button(w, 'Bo Lund')].map((b) => b.getAttribute('aria-pressed'))).toEqual(['true', 'true']);
@@ -124,10 +128,12 @@ describe('naming', () => {
         const r = await go(c);
         const w = await show(c, r);
         expect(text(w)).toContain('Seen before');
+        speaker(w, 'Speaker 1');
         type(w, 'Carl Dahl');
         button(w, /^Add .Carl Dahl.$/).click();
         expect(slot(w, 'Speaker 1')).toBe('Carl Dahl');
         expect(button(w, 'Carl Dahl').getAttribute('aria-pressed')).toBe('true');
+        speaker(w, 'Speaker 2');
         type(w, 'zed');
         key(filter(w), 'Enter');
         expect(slot(w, 'Speaker 2')).toBe('Zed Old');
@@ -148,6 +154,7 @@ describe('naming', () => {
         const r = await go(c);
         await know(r, 1, ['Anna Berg', 'Bo Lund']);
         const w = await show(c, r);
+        speaker(w, 'Speaker 1');
         key(filter(w), 'ArrowDown');
         expect(document.activeElement?.textContent).toBe('Anna Berg');
         key(document.activeElement as HTMLElement, 'ArrowRight');
@@ -160,6 +167,23 @@ describe('naming', () => {
         key(document.activeElement as HTMLElement, 'ArrowLeft');
         key(document.activeElement as HTMLElement, 'ArrowLeft');
         expect(document.activeElement).toBe(filter(w));
+    });
+
+    it('clicking who was there names no speaker, in whatever order', async () => {
+        const c = importer();
+        await seedMeeting(c, 1);
+        const r = await go(c);
+        const w = await show(c, r);
+        expect(text(w)).toContain('A click on a person says they were there.');
+        for (const name of ['Dora Falk', 'Gus Holm']) { type(w, name); key(filter(w), 'Enter'); }
+        expect([slot(w, 'Speaker 1'), slot(w, 'Speaker 2')]).toEqual(['No name yet', 'No name yet']);
+        // After a speaker was named, the next click is about nobody's voice again.
+        speaker(w, 'Speaker 2');
+        button(w, 'Gus Holm').click();
+        type(w, 'Eva Lind');
+        key(filter(w), 'Enter');
+        expect([slot(w, 'Speaker 1'), slot(w, 'Speaker 2')]).toEqual(['No name yet', 'Gus Holm']);
+        expect(['Dora Falk', 'Gus Holm', 'Eva Lind'].map((n) => button(w, n).getAttribute('aria-pressed'))).toEqual(['true', 'true', 'true']);
     });
 
     it('with "Also there" chosen a click only says that the person was there', async () => {
@@ -356,6 +380,7 @@ describe('what the window leaves alone and what it says', () => {
         await seedMeeting(c, 1);
         const r = await go(c);
         const w = await show(c, r);
+        speaker(w, 'Speaker 1');
         type(w, 'Anna Berg');
         key(filter(w), 'Enter');
         c.failWrites.when = () => true;
@@ -391,6 +416,7 @@ describe('what the window leaves alone and what it says', () => {
         await know(ra, 1, ['Anna Berg']);
         const w = await show(b, rb);
         expect(text(w)).toContain('written on the computer that imports your recordings');
+        speaker(w, 'Speaker 1');
         type(w, 'Anna Holm');
         key(filter(w), 'Enter');
         // The other answer arrives while the window is open: the choice stays, both are shown after Confirm
@@ -467,6 +493,7 @@ describe('found by the code audit', () => {
         await seedMeeting(c, 1);
         const r = await go(c);
         const w = await show(c, r);
+        speaker(w, 'Speaker 1');
         type(w, 'Anna Berg');
         key(filter(w), 'Enter');
         expect(slot(w, 'Speaker 1')).toBe('Anna Berg');
@@ -488,6 +515,7 @@ describe('found by the code audit', () => {
         const r = await go(c);
         await know(r, 1, Array.from({ length: 45 }, (_, i) => `An Person ${i}`));
         const w = await show(c, r);
+        speaker(w, 'Speaker 1');
         type(w, 'An');
         button(w, /^Add .An.$/).click();
         expect(slot(w, 'Speaker 1')).toBe('An');
@@ -576,6 +604,33 @@ describe('a finished note', () => {
         expect(note(c, 1)).not.toContain('### Anna Berg');
     });
 
+    it('with call transcripts on, names each action that moves, and leaves one where it is when told', async () => {
+        const { c, r } = await finish({ meetingAddTranscript: true });
+        const v = await r.names.open(idOf(1));
+        if (!v.ok) throw new Error(v.error);
+        await r.names.answer(idOf(1), 'named', { present: [], labels: [{ label: 'Speaker 1', person: { name: 'Bo Lund' } }, { label: 'Speaker 2', person: { name: 'Anna Berg' } }] }, v.value.basis);
+        await rest(r);
+        const w = await show(c, r, idOf(1));
+        w.contentEl.querySelector<HTMLInputElement>('[data-control="speaker-Speaker 2"]')!.dispatchEvent(new Event('change'));
+        type(w, 'Anna Holm');
+        key(filter(w), 'Enter');
+        expect(text(w)).toContain('To Anna Holm, from Anna Berg: Send the figures');
+        const box = (): HTMLInputElement => w.contentEl.querySelector<HTMLInputElement>('[data-control^="move-"]')!;
+        expect(box().checked).toBe(true);
+        box().checked = false;
+        box().dispatchEvent(new Event('change'));
+        expect(text(w)).not.toContain('to the right person');
+        expect(box().checked).toBe(false);
+        button(w, 'Confirm').click();
+        await settle(r);
+        await settle(r);
+        expect(heading(note(c, 1), 'Anna Berg')).toContain('Send the figures');
+        // Opened again, it is still left there until the person says otherwise.
+        const again = await show(c, r, idOf(1));
+        const now = again.contentEl.querySelector<HTMLInputElement>('[data-control^="move-"]')!;
+        expect(now.checked).toBe(false);
+    });
+
     it('asks whose an unknown heading is, with Leave as it is as the answer until the person chooses', async () => {
         const { c, r } = await finish({ meetingNamesFirst: false, meetingNameSpeakers: true });
         // The automatic path found no names here: the person puts one action under a heading of their own.
@@ -586,7 +641,7 @@ describe('a finished note', () => {
         expect(text(w)).toContain('“Kenneth” (2 actions) belongs to');
         const choice = w.contentEl.querySelector<HTMLSelectElement>('[data-control="heading-0"]')!;
         expect([choice.value, ...Array.from(choice.options).map((o) => o.textContent)]).toEqual(['', 'Leave as it is', 'Speaker 1', 'Speaker 2']);
-        for (const n of ['Bo Lund', 'Anna Holm']) { type(w, n); key(filter(w), 'Enter'); }
+        for (const [i, n] of ['Bo Lund', 'Anna Holm'].entries()) { speaker(w, `Speaker ${i + 1}`); type(w, n); key(filter(w), 'Enter'); }
         select(w, 'heading-0', 'Speaker 2');
         expect(text(w)).toContain('2 actions move to the right person.');
         button(w, 'Confirm').click();

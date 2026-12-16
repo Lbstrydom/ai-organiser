@@ -18,7 +18,7 @@ import {
 } from './commandPickerViewModel';
 import { checkLeaf, buildContext, legacyHomeAliases, type RequirementContext } from './pickerRequirements';
 import type { FeatureId } from '../../core/features';
-import { ACTIONS, ACTION_BY_ID, DEFAULT_PINNED, type ActionDef, type RequirementKind } from '../../core/actionRegistry';
+import { ACTIONS, ACTION_BY_ID, DEFAULT_PINNED, type ActionDef, type OwnSettings, type RequirementKind } from '../../core/actionRegistry';
 import { actionFeatureOn } from '../../core/actionAvailability';
 import { WORKFLOW_STAGES, type WorkflowStage } from '../../core/workflowStages';
 import { isFeatureEnabled } from '../../services/featureService';
@@ -821,7 +821,7 @@ export interface PickerBuildOptions {
 	/** Feature predicate. Omitted = every feature on (no "Available to turn on" block). */
 	isEnabled?: (feature: FeatureId) => boolean;
 	/** For actions behind their own setting. Omitted = every action is listed. */
-	settings?: { readonly meetingDocuments?: boolean };
+	settings?: OwnSettings;
 	/** Called instead of running the command when an off action is chosen. */
 	onActivate?: (actionId: string) => void;
 	/** The guided jobs; choosing one calls `onJob`. Omitted = no Jobs section. */

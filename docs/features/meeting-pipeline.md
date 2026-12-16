@@ -30,7 +30,7 @@ Builds on [Import Plaud meetings](plaud-import.md). Everything here is **default
 
 A meeting held on Teams, Zoom or Meet has the platform's own transcript, with real speaker names. **Make a meeting note from a transcript** (command, or right-click a `.vtt`, `.docx` or `.txt` file in the vault) makes the same note a Plaud recording gets: title, glance, minutes, owner-grouped Actions, transcript link, rename. Default off: its own setting `meetingTranscriptImport`, and it needs automatic processing with its consent and this computer importing (`transcriptImportOn`). Off, there is no command and no menu item, and no entry is recorded.
 
-- **Parse at import, fail closed** (`meetingTranscriptParse.ts`, pure). WebVTT: a Teams `<v Name>` voice tag, or a Zoom `Name: ` prefix, taken only when most cues carry one. Plain text (a `.docx` read by officeparser in `transcriptSourceText.ts`, or a `.txt`): Teams `Name   0:03` headers (one line; a name and clock on separate lines is not guessed at, as it reads the same as a Meet title above its first stamp), or Meet `Name: text` lines under `00:05:00` stamps. A document's heading lines and the "started/stopped transcription" notices are left out; consecutive turns of one speaker are merged. Anything else is `meeting-transcript-unreadable`, no spoken line is `meeting-transcript-empty`, and owned-block markers, Templater tags or inline script refuse the whole file (judged before VTT tags are stripped). Nothing is written on a refusal.
+- **Parse at import, fail closed** (`meetingTranscriptParse.ts`, pure). WebVTT: a Teams `<v Name>` voice tag, or a Zoom `Name: ` prefix, taken only when most cues carry one. Plain text (a `.docx` read by officeparser in `transcriptSourceText.ts`, or a `.txt`): Teams `Name   0:03` headers (one line; a name and clock on separate lines is not guessed at, as it reads the same as a Meet title above its first stamp; only while `meetingAddTranscript` is on is a refused text tried again as text of the Teams page, with the name and clock on lines of their own or one space apart), or Meet `Name: text` lines under `00:05:00` stamps. A document's heading lines and the "started/stopped transcription" notices are left out; consecutive turns of one speaker are merged. Anything else is `meeting-transcript-unreadable`, no spoken line is `meeting-transcript-empty`, and owned-block markers, Templater tags or inline script refuse the whole file (judged before VTT tags are stripped). Nothing is written on a refusal.
 - **One journal** (`transcriptImport.ts`). The key is `tx_` plus the first 32 hex characters of the source's sha256, so the same export is refused (`meeting-transcript-already-imported`) unless its entry is settled and the person deleted its note. The entry carries `source: { kind: 'transcript', platform, format, title, recorded }` (absent on every Plaud entry, so their stored bytes are unchanged); `audioPath`/`audioSha256` hold the source file's path and hash. Write order: entry `importing` with the transcript intent → transcript file (outside the inbox) → claimed note (`aio-meeting-id`, `aio-note-type: meeting`, `source: teams|zoom|meet|transcript`, `recorded`, a heading) → entry `transcribed`. The queue then guards, checks `checkEgress('llm')`, generates, writes and renames as for a recording. **No speech provider is ever asked**: the runtime's transcribe port refuses a transcript entry (`meeting-transcript-import-interrupted`).
 - **Guards first.** The note path (`notePathAllowed`: protected folders and keep-out rules) and the sweep guard on the parsed text are checked before anything is written (`plaud-process-kept-out`). Both files are created through the Plaud vault port, which calls `assertWritable`.
 - **Crash settle** (`reconcileTranscriptImports`, at start). If the claimed note and its own transcript file are both present, the entry is `transcribed`. If there is no note, the entry is dropped; a transcript file left behind claims nothing. Anything else is `failed`, with no automatic retries, for the person to check. `reconcileImports` (Plaud) skips transcript entries.
@@ -94,6 +94,7 @@ One synced vault folder (`meetingInboxFolder`, default `Meeting inbox`). A phone
 - **Correcting and sending cannot overlap.** The note is written inside `MeetingActionsService.relabel`, in the same one-at-a-time lock as every send, dismissal and opening of the review. What may move is checked in the edit's `recompute`, against the note and the decisions as they are then. If an action that was shown as moving was decided on or changed, nothing is written (`meeting-names-actions-changed`) and the generated text is kept for the next try, so no model is asked twice. A review window opened before the move is refused and reads the actions again (`relabels`, in memory). Where the actions are reviewed on another computer, or the decisions cannot be read, the summary is written and no heading changes. When no computer reviews actions yet, the one that moves them becomes the reviewer.
 - **Who was there, before the import:** a ticked meeting in the recordings list has an optional **Who was there?** (`MeetingPresentModal`). It is saved as a `planned` answer with the new `meetingId`. It ticks the people in the naming window and helps the spelling; it is no answer, so the meeting still waits. If it cannot be saved, the import goes on. In the automatic mode a recording that Plaud already transcribed has no place for it; its row says so (`presentUnused`).
 - **Spelling help** (`phraseNamesWith`): while the setting is on, the people who were there, then up to 100 kept people **sorted by name** (so a request does not show whom you meet most), then the list from point 6, without repeats, at most 250. It is worked out once per recording. A split recording stores the **ids** of those people in its snapshot (`phrasePeople`; the journal is in the settings file, where no names of kept people belong) and uses them for every part; if someone on it is removed or renamed, the list from point 6 changes or the setting is turned off, the remaining parts are refused as for any changed setting. With the setting off the list is as before.
+- **A click on a person never picks a speaker by itself.** No speaker is chosen when the window opens or after a name is given: a click then only says the person was there. Choosing the next speaker by itself made "who was there" clicks name the speakers in click order.
 - **Surfaces:** `MeetingNamesModal.ts` (one window for all), the status bar item, the top of the recordings list, the first group of the process view, the `name-meeting-speakers` command and right-click item, and the People list in the settings (`meetingPeopleList.ts`). They hold no rules: everything goes through `MeetingNamesService`.
 
 ### Long recordings (split, transcribe in parts, stitch)
@@ -135,6 +136,41 @@ Invariants:
 
 Limits: Excel, SharePoint web links and adding from a phone are not supported. Obsidian's hotkey list still shows the command's name
 while the setting is off.
+
+### The call's own transcript, added to a recording (2026-12-16)
+
+Setting `meetingAddTranscript`, default off, desktop only. A recording knows `Speaker 1`; the Teams, Zoom or Meet transcript of the same
+call knows names. **Add a call transcript to this meeting** (command, or **Add** in the names window) takes pasted text, a file, or a
+meeting note that was made from such a transcript. The person picks what is used; the note is then written or rewritten as always.
+
+| File (`meetingPipeline/`) | Does |
+|---|---|
+| `transcriptMatch.ts` | Finds where the two say the same; whether it is one call; who is who. Pure, no model |
+| `transcriptDiff.ts` | Names and numbers written differently, lines the recording lacks, two people under one speaker |
+| `addedEvidence.ts` | All of it for the window, from up to 5 transcripts, with what is ticked |
+| `addedSources.ts`, `callTranscripts.ts`, `callPorts.ts` | Reading a source with limits; open, add, remove, "is there a note of this call" |
+| `addedTranscript.ts`, `addedTranscriptStore.ts` | The file that is kept, and what a summary is made from |
+| `ui/components/AddedTranscriptPanel.ts`, `ui/modals/AddTranscriptModal.ts`, `SameCallModal.ts` | The windows |
+
+Invariants:
+
+- **The recording's transcript file is never changed.** What was added is in `<transcript name> (added).md` beside it, written and used
+  only by the computer that imports. It is read whole or refused whole, and only for the very words it was compared with
+  (`aio-added-for`); otherwise the summary stops with a code instead of leaving it out silently.
+- **File and answer are stored together** (`AddedTranscriptStore.change`): an answer that fails puts the file back, and no summary
+  starts and no note is written in between (`counts`, asked in the same step as the write).
+- **Nothing is ticked or filled in by itself.** Only a *clear* match can be used with a click; one name on several speakers, or several
+  names on one, is said and left to the person.
+- **Another call is refused**, by the number of separate minutes that match, not by the number of matches.
+- **Comparing is local.** What was ticked goes to the model with the transcript at the next summary, after the keep-out rules saw it.
+- **No second note by accident.** With the setting on, a transcript about to become a note is compared with recordings of the same day
+  or one day apart (at most 20). The person is asked; the meeting inbox folder leaves the file and names the note. Any error there means
+  "no such note" and the import goes on.
+- **Off is byte-identical**: the parser's options, the port `sameCall` and the window's panel are all absent.
+
+Limits: text
+copied from Teams has only what the page had loaded: the window says which part is missing. The comparison takes about 0.1 s for four
+hours and never holds the window longer than about 20 ms.
 
 ## Known limits (recorded debt)
 

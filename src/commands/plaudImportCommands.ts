@@ -14,7 +14,13 @@ import { describeError, formatGuidance } from '../core/friendlyErrors';
 import { openSettingsSection } from '../utils/noticeUtils';
 import { openMeetingNames } from '../ui/modals/MeetingNamesModal';
 import { openMeetingDocuments } from '../ui/modals/MeetingDocumentsModal';
-import { meetingDocumentsOn } from '../services/plaudImport/plaudGate';
+import { addCallTranscriptOn, meetingDocumentsOn } from '../services/plaudImport/plaudGate';
+import { AddTranscriptModal } from '../ui/modals/AddTranscriptModal';
+import { SameCallModal } from '../ui/modals/SameCallModal';
+import type { SourcePick } from '../services/meetingPipeline/addedSources';
+import type { SameCall } from '../services/meetingPipeline/callTranscripts';
+import { madeFromTranscript } from '../services/meetingPipeline/callPorts';
+import type { TranscriptFileInfo } from '../services/meetingPipeline/transcriptImport';
 import { PlaudPickerModal } from '../ui/modals/PlaudPickerModal';
 import { MeetingTranscriptChooserModal } from '../ui/modals/MeetingTranscriptChooserModal';
 import { TRANSCRIPT_EXTENSIONS } from '../services/meetingPipeline/meetingTranscriptParse';
@@ -44,10 +50,13 @@ export async function checkPlaudRecordings(plugin: AIOrganiserPlugin): Promise<v
     new Notice(plural(plugin.t.meetingPipeline.statusNewRecordings, res.value), 6000);
 }
 
-const NAMES_CODES: readonly string[] = ['meeting-names-answer-changed', 'meeting-names-answer-missing', 'meeting-names-transcript-changed'];
+const NAMES_CODES: readonly string[] = ['meeting-transcript-added-stale', 'meeting-names-answer-changed', 'meeting-names-answer-missing', 'meeting-names-transcript-changed'];
 
-/** "Ask who was there" is on, a meeting still waits, or people were named before: only then is there a command and a menu item. */
-const namesOn = (plugin: AIOrganiserPlugin): boolean => plugin.plaudImport?.names.wanted() === true;
+/**
+ * "Ask who was there" is on, a meeting still waits, or people were named before: only then is there a command and a menu item. Also while
+ * the transcript of a call can be added: that is done in the same window, and the right-click menu has no room for an item of its own.
+ */
+const namesOn = (plugin: AIOrganiserPlugin): boolean => !!plugin.plaudImport && (plugin.plaudImport.names.wanted() || addCallTranscriptOn(plugin.settings));
 
 /** Name the speakers of `file`; without one: of the waiting meetings, or of the open meeting note when nothing waits. */
 export function nameMeetingSpeakers(plugin: AIOrganiserPlugin, file?: TFile): void {
@@ -97,10 +106,54 @@ const transcriptImportOn = (plugin: AIOrganiserPlugin): boolean => plugin.plaudI
 export async function importMeetingTranscriptFile(plugin: AIOrganiserPlugin, file: TFile): Promise<void> {
     const runtime = plugin.plaudImport;
     if (!runtime) { new Notice(formatGuidance(describeError(plugin.t, Platform.isMobile ? 'plaud-desktop-only' : 'plaud-needs-reload')), 9000); return; }
-    const res = await runtime.processing.importTranscript({ path: file.path, basename: file.basename, extension: file.extension, mtime: file.stat.mtime, size: file.stat.size });
-    if (!res.ok) { new Notice(formatGuidance(describeError(plugin.t, res.error)), 9000); return; }
+    const code = await makeNoteOf(plugin, infoOf(file), { vaultPath: file.path });
+    if (code !== null) new Notice(formatGuidance(describeError(plugin.t, code)), 9000);
+}
+
+const infoOf = (file: TFile): TranscriptFileInfo => ({ path: file.path, basename: file.basename, extension: file.extension, mtime: file.stat.mtime, size: file.stat.size });
+
+/** Null when the note was made and opened, or the person is asked because the call already has one; else the code of what stood in the way. */
+async function makeNoteOf(plugin: AIOrganiserPlugin, info: TranscriptFileInfo, pick: SourcePick, how: { separate?: boolean; signal?: AbortSignal } = {}): Promise<string | null> {
+    const runtime = plugin.plaudImport;
+    if (!runtime) return 'plaud-needs-reload';
+    const found: SameCall[] = [];
+    const res = await runtime.processing.importTranscript(info, { ...how, found: (s) => { found.push(s); } });
+    if (!res.ok) {
+        const same = found[0];
+        if (!same || same.code !== res.error) return res.error;
+        if (how.signal?.aborted) return null;
+        new SameCallModal(plugin.app, plugin, same, {
+            add: () => openMeetingNames(plugin, same.meetingId, pick),
+            separate: () => { void makeNoteOf(plugin, info, pick, { separate: true }).then((code) => { if (code !== null) new Notice(formatGuidance(describeError(plugin.t, code)), 9000); }); },
+        }).open();
+        return null;
+    }
     new Notice(plural(plugin.t.meetingPipeline.transcriptImportDone, res.value.lines), 6000);
     await plugin.app.workspace.openLinkText(res.value.notePath, '', false);
+    return null;
+}
+
+/** With pasting, while adding a transcript to a recording is on; else the list of files, as it always was. */
+function chooseForNewNote(plugin: AIOrganiserPlugin): void {
+    if (!addCallTranscriptOn(plugin.settings)) { new MeetingTranscriptChooserModal(plugin.app, plugin, (file) => { void importMeetingTranscriptFile(plugin, file); }).open(); return; }
+    const now = new Date();
+    new AddTranscriptModal(plugin.app, plugin, {
+        title: actionName(plugin.t, 'import-meeting-transcript'),
+        candidates: [],
+        newNote: { day: `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}` },
+        run: (pick, about, signal) => {
+            if ('paste' in pick) return makeNoteOf(plugin, { path: '', basename: '', extension: 'txt', mtime: now.getTime(), pasted: { bytes: new TextEncoder().encode(pick.paste), title: about.title, recorded: about.day } }, pick, { signal });
+            const file = 'vaultPath' in pick ? plugin.app.vault.getFileByPath(pick.vaultPath) : null;
+            return file ? makeNoteOf(plugin, infoOf(file), pick, { signal }) : Promise.resolve('meeting-transcript-file-gone');
+        },
+    }).open();
+}
+
+/** The meeting whose note can take the transcript of the call itself: recorded, and not made from such a transcript. */
+function recordedMeeting(plugin: AIOrganiserPlugin, file: TFile | null): string | null {
+    if (file?.extension !== 'md' || !addCallTranscriptOn(plugin.settings)) return null;
+    const fm = plugin.app.metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
+    return fm?.['aio-note-type'] !== 'meeting' || madeFromTranscript(fm) ? null : plugin.plaudImport?.names.meetingOf(file.path) ?? null;
 }
 
 /** Open the window that reviews the actions of every meeting and voice note; with `notePath`, at that note's meeting. */
@@ -167,6 +220,21 @@ export function registerPlaudImportCommands(plugin: AIOrganiserPlugin): void {
         return [{ id: 'add-meeting-documents', title: actionName(plugin.t, 'add-meeting-documents'), icon: 'paperclip', priority: 'cursor' as const, run: () => openMeetingDocuments(plugin, file.path) }];
     });
     plugin.addCommand({
+        id: 'add-call-transcript',
+        name: actionName(plugin.t, 'add-call-transcript'),
+        icon: 'captions',
+        checkCallback: (checking) => {
+            const meeting = recordedMeeting(plugin, plugin.app.workspace.getActiveFile());
+            if (meeting === null) return false;
+            if (!checking) openMeetingNames(plugin, meeting, true);
+            return true;
+        },
+    });
+    addMenuProvider(plugin, (target) => {
+        const meeting = recordedMeeting(plugin, target.kind === 'file' || target.kind === 'editor' ? target.file : null);
+        return meeting === null ? [] : [{ id: 'add-call-transcript', title: actionName(plugin.t, 'add-call-transcript'), icon: 'captions', priority: 'cursor' as const, run: () => openMeetingNames(plugin, meeting, true) }];
+    });
+    plugin.addCommand({
         id: 'name-meeting-speakers',
         name: actionName(plugin.t, 'name-meeting-speakers'),
         icon: 'users',
@@ -218,7 +286,7 @@ export function registerPlaudImportCommands(plugin: AIOrganiserPlugin): void {
         icon: 'file-text',
         checkCallback: (checking) => {
             if (!transcriptImportOn(plugin)) return false;
-            if (!checking) new MeetingTranscriptChooserModal(plugin.app, plugin, (file) => { void importMeetingTranscriptFile(plugin, file); }).open();
+            if (!checking) chooseForNewNote(plugin);
             return true;
         },
     });

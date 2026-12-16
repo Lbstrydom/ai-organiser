@@ -57,7 +57,8 @@ export interface InboxScanPorts {
 /** A note that links to a file in the folder */
 export interface LinkingNote { path: string; meetingId?: string }
 
-export interface InboxRefusal { path: string; code: string }
+/** `note`: the meeting note the file belongs to, when there is one */
+export interface InboxRefusal { path: string; code: string; note?: string }
 
 interface Judged { size: number; mtime: number; code?: string; retryAt?: number }
 
@@ -86,7 +87,7 @@ export function entriesByAudioPath(journal: ProcessingJournal): Map<string, Jour
 /** Refusals that only a change of the file (or of the settings) can lift. Anything else is tried again later. */
 const FINAL = new Set([
     'meeting-inbox-kept-out', 'meeting-inbox-too-large', 'meeting-inbox-unreadable', 'meeting-inbox-name',
-    'meeting-transcript-unreadable', 'meeting-transcript-empty', 'meeting-transcript-too-large',
+    'meeting-transcript-unreadable', 'meeting-transcript-empty', 'meeting-transcript-too-large', 'meeting-transcript-same-call',
 ]);
 
 /** Nothing for the person to do: shown in the settings, not announced. */
@@ -189,7 +190,7 @@ export class MeetingInboxScanner {
             if (!isTranscript(f) && !matchesSignature(f.extension, bytes.value)) return 'meeting-inbox-unreadable';
             const done = isTranscript(f) ? await p.importTranscript(f, still) : await p.claimRecording(f, sha, still);
             if (!done.ok) {
-                if (done.error === 'meeting-transcript-already-imported') return null;
+                if (done.error === 'meeting-transcript-already-imported' || done.error === 'meeting-transcript-already-added') return null;
                 if (done.error === 'meeting-transcript-off') return INBOX_NOT_NOW;
                 return done.error === 'plaud-process-kept-out' ? 'meeting-inbox-kept-out' : done.error;
             }

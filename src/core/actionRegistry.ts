@@ -34,6 +34,9 @@ export type ActionDescKey = keyof Translations['modals']['commandPicker']['descr
 /** daily = ordinary work; setup = a "Set up …" flow; tool = plumbing and index tooling. */
 export type ActionKind = 'daily' | 'setup' | 'tool';
 
+/** The settings that show an action of their own (`shownWhen`) */
+export interface OwnSettings { readonly meetingDocuments?: boolean; readonly meetingAddTranscript?: boolean }
+
 interface ActionBase {
     /** The command id without the `ai-organiser:` prefix. */
     readonly id: string;
@@ -65,7 +68,7 @@ interface ActionBase {
     /** Search-dedup chip for a default Pinned cross-listing. */
     readonly canonicalCategoryId?: 'pinned';
     /** For an action behind its own setting: while this is false it is listed nowhere. Absent = always listed. */
-    readonly shownWhen?: (settings: { readonly meetingDocuments?: boolean }) => boolean;
+    readonly shownWhen?: (settings: OwnSettings) => boolean;
 }
 
 /**
@@ -127,6 +130,7 @@ export const ACTIONS: readonly ActionDef[] = Object.freeze([
     { id: 'export-meeting-docx', feature: 'plaud-import', stage: 'capture', kind: 'daily', menu: { group: 'export', scope: 'item', on: ['meeting'] }, labelKey: 'exportMeetingDocx', descKey: 'exportMeetingDocx', descFallback: 'Save this meeting or voice note as a Word file to send: summary, actions and detailed minutes', icon: 'file-output', requires: 'active-note', synonyms: ['meeting', 'word', 'docx', 'export', 'minutes', 'share'], contexts: ['markdown'] },
     { id: 'regenerate-meeting-summary', feature: 'plaud-import', stage: 'capture', kind: 'daily', menu: { group: 'meetings', scope: 'item', on: ['meeting'] }, labelKey: 'regenerateMeetingSummary', descKey: 'regenerateMeetingSummary', descFallback: 'Rewrite the At a glance and Detailed minutes sections of this meeting note from its transcript', icon: 'refresh-ccw', requires: 'active-note', synonyms: ['meeting', 'regenerate', 'summary', 'minutes', 'glance'], contexts: ['markdown'], platform: 'desktop' },
     { id: 'add-meeting-documents', feature: 'plaud-import', stage: 'capture', kind: 'daily', menu: { group: 'meetings', scope: 'item', on: ['meeting'], boundOnly: true }, labelKey: 'addMeetingDocuments', descKey: 'addMeetingDocuments', descFallback: 'Add slides or documents to a meeting note: you choose which extracts go in', icon: 'paperclip', requires: 'active-note', synonyms: ['meeting', 'slides', 'document', 'powerpoint', 'word', 'pdf', 'context', 'attach'], platform: 'desktop', shownWhen: (s) => s.meetingDocuments === true },
+    { id: 'add-call-transcript', feature: 'plaud-import', stage: 'capture', kind: 'daily', menu: { group: 'meetings', scope: 'item', on: ['meeting'], boundOnly: true }, labelKey: 'addCallTranscript', descKey: 'addCallTranscript', descFallback: 'Use the Teams, Zoom or Meet transcript of the same call for names, spellings and missing parts', icon: 'captions', requires: 'active-note', synonyms: ['meeting', 'teams', 'zoom', 'meet', 'transcript', 'paste', 'names', 'speakers', 'call'], platform: 'desktop', shownWhen: (s) => s.meetingAddTranscript === true },
     { id: 'open-plaud-import-settings', feature: 'plaud-import', stage: 'capture', kind: 'setup', labelKey: 'openPlaudImportSettings', descKey: 'openPlaudImportSettings', descFallback: 'Set the import folder and where the Plaud command-line tool is', icon: 'settings', requires: 'none', synonyms: ['plaud', 'import', 'settings', 'folder'] },
     { id: 'open-claude-import-settings', feature: 'claude-import', stage: 'capture', kind: 'setup', labelKey: 'openClaudeImportSettings', descKey: 'openClaudeImportSettings', descFallback: 'Choose the Drive folder to import from and where the notes go', icon: 'settings', requires: 'none', synonyms: ['claude', 'import', 'settings', 'drive', 'folder'] },
     { id: 'review-ai-handback', feature: 'ai-workspaces', stage: 'create', kind: 'daily', menu: { group: 'tasks', scope: 'item', on: ['handback'] }, labelKey: 'reviewAiHandback', descKey: 'reviewAiHandback', descFallback: 'Review what an AI app handed back in this note', icon: 'inbox', requires: 'active-note', synonyms: ['ai', 'workspace', 'handback', 'hand-back', 'review'], alsoRequiresFeatures: ['capture-inbox'], contexts: ['inbox'] },
