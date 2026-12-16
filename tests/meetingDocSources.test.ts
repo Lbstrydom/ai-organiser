@@ -54,6 +54,12 @@ describe('guards before reading', () => {
         if (process.platform === 'win32') expect(await refuses(path.join(vault.toUpperCase(), 'PRIVATE', 'a.pptx'))).toBe('meeting-docs-kept-out');
     });
 
+    it('follows a link inside the vault to where the file really is, through both ways in', async () => {
+        symlinkSync(path.join(vault, 'Private'), path.join(vault, 'Open', 'alias'), 'junction');
+        expect(await sources().fromVault('Open/alias/a.pptx')).toMatchObject({ ok: false, error: 'meeting-docs-kept-out' });
+        expect(await refuses(path.join(vault, 'Open', 'alias', 'a.pptx'))).toBe('meeting-docs-kept-out');
+    });
+
     it('treats a vault file as one, and a folder with a similar name as outside', async () => {
         expect(await sources().fromDisk(path.join(vault, 'Open', 'a.pptx'), signal())).toMatchObject({ ok: true, value: { vaultPath: 'Open/a.pptx' } });
         const similar = await sources().fromDisk(path.join(root, 'Vault-old', 'a.pptx'), signal());

@@ -144,6 +144,16 @@ export class DocumentSources {
 
     async fromVault(path: string): Promise<Result<SourceFile>> {
         if (pathExclusion(path, this.policy()) !== null) return err('meeting-docs-kept-out');
+        const disk = this.disk();
+        const base = this.vault.basePath();
+        if (disk && base !== null) {
+            try {
+                const real = await disk.realpath(disk.join(base, path));
+                if (await this.realPathKeptOut(disk, base, real)) return err('meeting-docs-kept-out');
+            } catch {
+                return err('meeting-docs-unreadable');
+            }
+        }
         const size = this.vault.size(path);
         if (size === null) return err('meeting-docs-unreadable');
         const name = path.split('/').pop() ?? path;
@@ -185,10 +195,9 @@ export class DocumentSources {
             const real = await disk.realpath(path);
             const base = this.vault.basePath();
             if (base !== null) {
-                const realBase = await disk.realpath(base);
-                const inVault = inside(disk, base, path) ?? inside(disk, realBase, real);
+                if (await this.realPathKeptOut(disk, base, real)) return err('meeting-docs-kept-out');
+                const inVault = inside(disk, base, path) ?? inside(disk, await disk.realpath(base), real);
                 if (inVault !== null) return await this.fromVault(inVault);
-                if (await this.inKeptOutFolder(disk, base, real)) return err('meeting-docs-kept-out');
             }
             if (await disk.size(real) > MAX_DOCUMENT_BYTES) return err('meeting-docs-too-large');
             const bytes = await disk.read(real, () => signal.aborted);
@@ -199,9 +208,11 @@ export class DocumentSources {
         }
     }
 
-    /** A protected or kept-out folder of the vault that is itself a link to somewhere else. */
-    private async inKeptOutFolder(disk: DiskPort, base: string, real: string): Promise<boolean> {
+    /** Where the file really is: inside a kept-out folder of the vault, also one that is itself a link to somewhere else. */
+    private async realPathKeptOut(disk: DiskPort, base: string, real: string): Promise<boolean> {
         const policy = this.policy();
+        const own = inside(disk, await disk.realpath(base), real);
+        if (own !== null && pathExclusion(own, policy) !== null) return true;
         const folders = [...resolveProtectedFolders(policy.protectedFolders), ...policy.excludedFolders];
         for (const folder of folders.filter((f) => f.trim() !== '')) {
             let resolved: string;

@@ -7,7 +7,7 @@ import { err, ok, type Result } from '../../../core/result';
 import type { PdfHandle } from '../../pdf/pdfPageRenderer';
 import { BoundedZip, isOldOffice, ZIP_LIMITS, type ZipLimits } from './boundedZip';
 import type { DocumentKind, Part, PartKind, PictureData, Place, ReadCounts, ReadDocument, ReadOptions } from './documentTypes';
-import { child, children, cleanText, find, findOne, paragraphs, parseXml, relations, relsPathOf, targetPath, type Relation, type XmlParse } from './ooxml';
+import { child, children, cleanText, find, findOne, nameOf, paragraphs, parseXml, relAttr, relations, relsPathOf, targetPath, type Relation, type XmlParse } from './ooxml';
 import { chartText } from './ooxmlCharts';
 import { choosePictures, MAX_PICTURES_PER_RUN, MIN_DOC_HEIGHT_PX, MIN_DOC_WIDTH_PX, type PictureCandidate } from './pictureChoice';
 
@@ -204,7 +204,7 @@ async function readSlides(pkg: Package, options: ReadOptions): Promise<Result<Re
     let hasNotes = false;
     for (const [i, id] of ids.entries()) {
         if (options.signal?.aborted) return err('meeting-docs-cancelled');
-        const path = targetPath(PRESENTATION, rels.value.get(id.getAttribute('r:id') ?? ''));
+        const path = targetPath(PRESENTATION, rels.value.get(relAttr(id, 'id')));
         const slide = path === null ? ok<Element | null>(null) : await part(pkg, path);
         if (!slide.ok) return err(slide.error);
         if (path === null || slide.value === null) return err('meeting-docs-unreadable');
@@ -241,9 +241,10 @@ async function readShapes(pkg: Package, path: string, rels: Map<string, Relation
     const queue: Element[] = children(tree);
     while (queue.length > 0) {
         const el = queue.shift() as Element;
-        if (el.nodeName === 'p:grpSp') queue.unshift(...children(el));
-        else if (el.nodeName === 'mc:AlternateContent') { const c = child(el, 'mc:Choice'); if (c) queue.unshift(...children(c)); }
-        else if (el.nodeName === 'p:sp') {
+        const name = nameOf(el);
+        if (name === 'p:grpSp') queue.unshift(...children(el));
+        else if (name === 'mc:AlternateContent') { const c = child(el, 'mc:Choice'); if (c) queue.unshift(...children(c)); }
+        else if (name === 'p:sp') {
             const type = findOne(el, 'p:ph')?.getAttribute('type') ?? '';
             const body = child(el, 'p:txBody');
             if (!body || SKIP_PLACEHOLDERS.has(type)) continue;
@@ -252,7 +253,7 @@ async function readShapes(pkg: Package, path: string, rels: Map<string, Relation
             const isTitle = (type === 'title' || type === 'ctrTitle') && place.title === '';
             if (isTitle) place.title = text.replace(/\n/g, ' ');
             place.parts.push({ kind: 'text', text, ...(isTitle ? { isTitle: true as const } : {}) });
-        } else if (el.nodeName === 'p:graphicFrame') {
+        } else if (name === 'p:graphicFrame') {
             for (const table of find(el, 'a:tbl')) {
                 for (const row of find(table, 'a:tr')) {
                     const cells = find(row, 'a:tc').map((c) => paragraphs(c, 'a:p').join(' '));
@@ -260,20 +261,20 @@ async function readShapes(pkg: Package, path: string, rels: Map<string, Relation
                 }
             }
             for (const c of find(el, 'c:chart')) {
-                const r = await readChart(pkg, targetPath(path, rels.get(c.getAttribute('r:id') ?? '')), place, draft);
+                const r = await readChart(pkg, targetPath(path, rels.get(relAttr(c, 'id'))), place, draft);
                 if (!r.ok) return r;
             }
             // Charts of the newer kinds are stored in another way and are not read.
             draft.counts.unread += find(el, 'cx:chart').length;
             for (const d of find(el, 'dgm:relIds')) {
-                const r = await readDiagram(pkg, targetPath(path, rels.get(d.getAttribute('r:dm') ?? '')), place, draft);
+                const r = await readDiagram(pkg, targetPath(path, rels.get(relAttr(d, 'dm'))), place, draft);
                 if (!r.ok) return r;
             }
-        } else if (el.nodeName === 'p:pic') {
+        } else if (name === 'p:pic') {
             // A video or sound has a poster picture; it is not content.
             if (find(el, ['a:videoFile', 'a:audioFile']).length > 0) continue;
             const blip = findOne(el, 'a:blip');
-            const source = targetPath(path, rels.get(blip?.getAttribute('r:embed') ?? ''));
+            const source = targetPath(path, rels.get(blip ? relAttr(blip, 'embed') : ''));
             if (source === null || !pkg.zip.has(source)) continue;
             const xfrm = findOne(el, 'a:xfrm');
             const ext = xfrm ? child(xfrm, 'a:ext') : undefined;
@@ -287,6 +288,8 @@ async function readShapes(pkg: Package, path: string, rels: Map<string, Relation
 // ---- Word -------------------------------------------------------------------------------------------------------------------
 
 const DOCUMENT = 'word/document.xml';
+/** Tracked deletions and the old place of moved text. */
+const REMOVED = ['w:del', 'w:moveFrom'];
 
 /** Whether a paragraph style is a heading: it, or a style it is based on, has an outline level or a heading's name. */
 export function headingStyles(styles: Element | null): (id: string) => boolean {
@@ -329,8 +332,8 @@ async function readWord(pkg: Package, options: ReadOptions): Promise<Result<Read
     const isHeading = headingStyles(styles.value);
 
     // Content controls and tracked insertions wrap ordinary blocks.
-    const blocks: WordBlock[] = find(body, ['w:p', 'w:tbl']).map((el) => {
-        if (el.nodeName !== 'w:p') return { el, heading: null };
+    const blocks: WordBlock[] = find(body, ['w:p', 'w:tbl'], REMOVED).map((el) => {
+        if (nameOf(el) !== 'w:p') return { el, heading: null };
         const props = child(el, 'w:pPr');
         const own = props ? child(props, 'w:outlineLvl') : undefined;
         const style = (props ? child(props, 'w:pStyle')?.getAttribute('w:val') : null) ?? '';
@@ -351,24 +354,22 @@ async function readWord(pkg: Package, options: ReadOptions): Promise<Result<Read
     };
     for (const block of blocks) {
         if (options.signal?.aborted) return err('meeting-docs-cancelled');
+        if (block.heading !== null) place = open(block.heading);
+        else if (!place || (!headed && chars >= SECTION_CHARS)) place = open('');
+        const before = place.parts.length;
         if (block.heading !== null) {
-            place = open(block.heading);
             place.parts.push({ kind: 'text', text: block.heading, isTitle: true });
-        } else {
-            if (!place || (!headed && chars >= SECTION_CHARS)) place = open('');
-            const before = place.parts.length;
-            if (block.el.nodeName === 'w:tbl') {
-                for (const row of find(block.el, 'w:tr', ['w:del'])) {
-                    const cells = find(row, 'w:tc').map((c) => paragraphs(c, 'w:p').join(' '));
-                    if (cells.some((c) => c !== '')) add(place, 'table', cells.join(' | '));
-                }
-            } else {
-                add(place, 'text', wordText(block.el));
+        } else if (nameOf(block.el) === 'w:tbl') {
+            for (const row of find(block.el, 'w:tr', REMOVED)) {
+                const cells = find(row, 'w:tc', REMOVED).map((c) => paragraphs(c, 'w:p').join(' '));
+                if (cells.some((c) => c !== '')) add(place, 'table', cells.join(' | '));
             }
-            const extra = await readDrawings(pkg, rels.value, block.el, place, draft);
-            if (!extra.ok) return err(extra.error);
-            chars += place.parts.slice(before).reduce((n, p) => n + p.text.length, 0);
+        } else {
+            add(place, 'text', wordText(block.el));
         }
+        const extra = await readDrawings(pkg, rels.value, block.el, place, draft);
+        if (!extra.ok) return err(extra.error);
+        chars += place.parts.slice(before).reduce((n, p) => n + p.text.length, 0);
         if (draft.places.length > MAX_PLACES) return err('meeting-docs-too-large');
     }
     draft.counts.total = draft.places.length;
@@ -384,9 +385,10 @@ async function readWord(pkg: Package, options: ReadOptions): Promise<Result<Read
 function wordText(p: Element): string {
     let line = '';
     for (const el of find(p, ['w:t', 'w:tab', 'w:br', 'w:cr', 'w:p'], ['w:del', 'w:moveFrom'])) {
-        if (el.nodeName === 'w:t') line += el.textContent ?? '';
-        else if (el.nodeName === 'w:tab') line += ' ';
-        else if (el.nodeName === 'w:p') line += `\n${wordText(el)}\n`;
+        const name = nameOf(el);
+        if (name === 'w:t') line += el.textContent ?? '';
+        else if (name === 'w:tab') line += ' ';
+        else if (name === 'w:p') line += `\n${wordText(el)}\n`;
         else line += '\n';
     }
     return cleanText(line);
@@ -395,18 +397,18 @@ function wordText(p: Element): string {
 async function readDrawings(pkg: Package, rels: Map<string, Relation>, block: Element, place: Place, draft: Draft): Promise<Result<void>> {
     for (const d of find(block, 'w:drawing', ['w:del', 'w:moveFrom'])) {
         for (const c of find(d, 'c:chart')) {
-            const r = await readChart(pkg, targetPath(DOCUMENT, rels.get(c.getAttribute('r:id') ?? '')), place, draft);
+            const r = await readChart(pkg, targetPath(DOCUMENT, rels.get(relAttr(c, 'id'))), place, draft);
             if (!r.ok) return r;
         }
         draft.counts.unread += find(d, 'cx:chart').length;
         for (const dgm of find(d, 'dgm:relIds')) {
-            const r = await readDiagram(pkg, targetPath(DOCUMENT, rels.get(dgm.getAttribute('r:dm') ?? '')), place, draft);
+            const r = await readDiagram(pkg, targetPath(DOCUMENT, rels.get(relAttr(dgm, 'dm'))), place, draft);
             if (!r.ok) return r;
         }
         const extent = findOne(d, 'wp:extent');
         const large = Number(extent?.getAttribute('cx')) / EMU_PER_PX >= MIN_DOC_WIDTH_PX && Number(extent?.getAttribute('cy')) / EMU_PER_PX >= MIN_DOC_HEIGHT_PX;
         for (const blip of find(d, 'a:blip')) {
-            const source = targetPath(DOCUMENT, rels.get(blip.getAttribute('r:embed') ?? ''));
+            const source = targetPath(DOCUMENT, rels.get(relAttr(blip, 'embed')));
             if (source !== null && pkg.zip.has(source)) addPicture(draft, place, source, large ? 1 : 0);
         }
     }
@@ -432,21 +434,27 @@ function fromDataUrl(url: string): Uint8Array | null {
 
 async function readPdf(bytes: Uint8Array, options: ReadOptions, ports: ReaderPorts): Promise<Result<ReadDocument>> {
     const limits = ports.pdfLimits ?? PDF_LIMITS;
+    const started = Date.now();
+    const left = (): number => limits.fileMs - (Date.now() - started);
     // pdf.js takes the buffer over, so it gets its own copy.
-    const opened = await ports.openPdf(bytes.slice());
+    const opening = ports.openPdf(bytes.slice());
+    const opened = await within(opening, limits.fileMs);
+    if (opened === null) {
+        // A document that opens after all is closed at once.
+        void opening.then((late) => { if (late.ok) late.value.dispose(); }, () => {});
+        return err('meeting-docs-unreadable');
+    }
     if (!opened.ok) return err(opened.error === 'encrypted' ? 'meeting-docs-protected-file' : 'meeting-docs-unreadable');
     const pdf = opened.value;
     try {
         if (pdf.numPages > MAX_PLACES) return err('meeting-docs-too-large');
         const draft: Draft = { places: [], candidates: [], counts: emptyCounts() };
         draft.counts.total = pdf.numPages;
-        const started = Date.now();
         let chars = 0;
         const texts: number[] = [];
         for (let n = 1; n <= pdf.numPages; n++) {
             if (options.signal?.aborted) return err('meeting-docs-cancelled');
-            const left = limits.fileMs - (Date.now() - started);
-            const lines = left > 0 && chars < limits.maxChars ? await within(pdf.getPageLines(n), Math.min(limits.pageMs, left)) : null;
+            const lines = left() > 0 && chars < limits.maxChars ? await within(pdf.getPageLines(n), Math.min(limits.pageMs, left())) : null;
             const place: Place = { n, title: '', parts: [] };
             draft.places.push(place);
             if (lines === null) { draft.counts.unread++; continue; }
@@ -455,8 +463,7 @@ async function readPdf(bytes: Uint8Array, options: ReadOptions, ports: ReaderPor
             texts[n] = text.length;
             add(place, 'text', text);
         }
-        const left = limits.fileMs - (Date.now() - started);
-        const figures = left > 0 ? await within(pdf.detectFigurePages(MAX_PICTURES_PER_RUN * 2), left) : null;
+        const figures = left() > 0 ? await within(pdf.detectFigurePages(MAX_PICTURES_PER_RUN * 2), left()) : null;
         const wanted = new Set((figures?.pages ?? []).map((p) => p.page));
         for (const [i, place] of draft.places.entries()) {
             const scan = texts[place.n] !== undefined && texts[place.n] < limits.scanTextChars;
@@ -466,7 +473,7 @@ async function readPdf(bytes: Uint8Array, options: ReadOptions, ports: ReaderPor
             draft.candidates.push({ source: `page-${place.n}`, place: place.n, ext: 'jpg', share: 1, textChars: 0, part, order: i });
         }
         const pictures = await takePictures(draft, async (c) => {
-            const drawn = await within(pdf.renderPageImage(c.place), limits.pageMs);
+            const drawn = left() > 0 ? await within(pdf.renderPageImage(c.place), Math.min(limits.pageMs, left())) : null;
             return drawn?.ok ? fromDataUrl(drawn.value) : null;
         }, options.signal);
         return ok(finish('pdf', draft, pictures, false));

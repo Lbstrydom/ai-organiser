@@ -7,11 +7,11 @@ import { child, cleanText, find, findOne, paragraphs } from './ooxml';
 export const MAX_SERIES = 12;
 export const MAX_POINTS = 60;
 
-interface Points { values: Map<number, string>; format: string }
+interface Points { values: Map<number, string>; format: string; numeric: boolean }
 
 function points(node: Element | undefined): Points {
     const values = new Map<number, string>();
-    if (!node) return { values, format: '' };
+    if (!node) return { values, format: '', numeric: false };
     // With several label levels the parts of one point are joined, outermost last.
     for (const pt of find(node, 'c:pt')) {
         const idx = Number(pt.getAttribute('idx') ?? '0');
@@ -20,7 +20,8 @@ function points(node: Element | undefined): Points {
         const had = values.get(idx);
         values.set(idx, had === undefined ? v : `${had} ${v}`);
     }
-    return { values, format: findOne(node, 'c:formatCode')?.textContent ?? '' };
+    // Text labels (`00123`, `1e3`) are names and stay as they are; only a number source is formatted.
+    return { values, format: findOne(node, 'c:formatCode')?.textContent ?? '', numeric: findOne(node, 'c:numRef') !== undefined || findOne(node, 'c:numLit') !== undefined };
 }
 
 const tidy = (n: number): string => String(Number(n.toPrecision(12)));
@@ -28,10 +29,13 @@ const tidy = (n: number): string => String(Number(n.toPrecision(12)));
 function shown(raw: string, format: string): string {
     const n = Number(raw);
     if (raw.trim() === '' || !Number.isFinite(n)) return raw;
-    return format.replace(/"[^"]*"/g, '').includes('%') ? `${tidy(n * 100)}%` : tidy(n);
+    return activeFormat(format).includes('%') ? `${tidy(n * 100)}%` : tidy(n);
 }
 
-const isDateFormat = (format: string): boolean => /[dy]|mmm/i.test(format.replace(/\[[^\]]*\]|"[^"]*"/g, ''));
+/** The first section of a number format without what it only prints: quoted text, escaped characters, padding, conditions. */
+const activeFormat = (format: string): string => format.replace(/"[^"]*"|\\.|[_*].|\[[^\]]*\]/g, '').split(';')[0];
+
+const isDateFormat = (format: string): boolean => /[dy]|mmm/i.test(activeFormat(format));
 
 /** A date label only when the chart says which calendar start it uses; otherwise there is no label. */
 function dateLabel(raw: string, date1904: string | null): string | null {
@@ -59,7 +63,7 @@ export function chartText(root: Element): string | null {
         const order = [...val.values.keys()].sort((a, b) => a - b);
         const items = order.slice(0, MAX_POINTS).map((idx) => {
             const raw = cat.values.get(idx);
-            const label = raw === undefined ? null : isDateFormat(cat.format) ? dateLabel(raw, date1904) : shown(raw, cat.format);
+            const label = raw === undefined ? null : !cat.numeric ? raw : isDateFormat(cat.format) ? dateLabel(raw, date1904) : shown(raw, cat.format);
             const value = shown(val.values.get(idx) ?? '', val.format);
             return label === null ? value : `${label} ${value}`;
         });

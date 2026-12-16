@@ -30,6 +30,15 @@ export const ZIP_LIMITS: ZipLimits = { maxFileBytes: 100 * MB, maxEntries: 20_00
 const OLD_OFFICE = [0xd0, 0xcf, 0x11, 0xe0];
 export const isOldOffice = (b: Uint8Array): boolean => OLD_OFFICE.every((v, i) => b[i] === v);
 
+/** Central directory records, counted before the library turns each into an object; the file's own count is not trusted. */
+function moreRecordsThan(bytes: Uint8Array, max: number): boolean {
+    let found = 0;
+    for (let at = bytes.indexOf(0x50); at >= 0 && at + 3 < bytes.length; at = bytes.indexOf(0x50, at + 1)) {
+        if (bytes[at + 1] === 0x4b && bytes[at + 2] === 0x01 && bytes[at + 3] === 0x02 && ++found > max) return true;
+    }
+    return false;
+}
+
 export class BoundedZip {
     private used = 0;
 
@@ -38,9 +47,9 @@ export class BoundedZip {
     static async open(bytes: Uint8Array, limits: ZipLimits = ZIP_LIMITS, signal?: AbortSignal): Promise<Result<BoundedZip>> {
         if (bytes.length > limits.maxFileBytes) return err('meeting-docs-too-large');
         if (isOldOffice(bytes)) return err('meeting-docs-protected-file');
+        if (moreRecordsThan(bytes, limits.maxEntries)) return err('meeting-docs-too-large');
         let zip: JSZip;
         try { zip = await JSZip.loadAsync(bytes); } catch { return err('meeting-docs-unreadable'); }
-        if (Object.keys(zip.files).length > limits.maxEntries) return err('meeting-docs-too-large');
         return ok(new BoundedZip(zip, limits, signal));
     }
 

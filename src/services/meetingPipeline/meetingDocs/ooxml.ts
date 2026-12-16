@@ -17,13 +17,42 @@ export function parseXml(parse: XmlParse, xml: string): Result<Element> {
     }
 }
 
+const ML = 'http://schemas.openxmlformats.org';
+const STRICT = 'http://purl.oclc.org/ooxml';
+const MS = 'http://schemas.microsoft.com/office';
+const PREFIX = new Map<string, string>([
+    ...([['presentationml', 'p'], ['wordprocessingml', 'w']] as const).flatMap(([n, p]): Array<[string, string]> => [[`${ML}/${n}/2006/main`, p], [`${STRICT}/${n}/main`, p]]),
+    ...([['main', 'a'], ['chart', 'c'], ['diagram', 'dgm'], ['wordprocessingDrawing', 'wp']] as const).flatMap(([n, p]): Array<[string, string]> => [[`${ML}/drawingml/2006/${n}`, p], [`${STRICT}/drawingml/${n}`, p]]),
+    [`${ML}/markup-compatibility/2006`, 'mc'],
+    [`${MS}/drawing/2014/chartex`, 'cx'],
+    [`${ML}/package/2006/relationships`, ''],
+]);
+const RELATION_NAMESPACES = [`${ML}/officeDocument/2006/relationships`, `${STRICT}/officeDocument/relationships`];
+
+/** The element's name with the usual prefix of its namespace: a file may call a namespace anything it likes. */
+export function nameOf(el: Element): string {
+    const prefix = PREFIX.get(el.namespaceURI ?? '');
+    if (prefix === undefined) return el.nodeName;
+    const local = el.localName ?? el.nodeName;
+    return prefix === '' ? local : `${prefix}:${local}`;
+}
+
+/** A relationship attribute (`r:id`, `r:embed`, `r:dm`), whatever the file calls that namespace. */
+export function relAttr(el: Element, name: string): string {
+    for (const ns of RELATION_NAMESPACES) {
+        const value = el.getAttributeNS(ns, name);
+        if (value) return value;
+    }
+    return el.getAttribute(`r:${name}`) ?? '';
+}
+
 export function children(node: Node): Element[] {
     const out: Element[] = [];
     for (let c = node.firstChild; c; c = c.nextSibling) if (c.nodeType === 1) out.push(c as Element);
     return out;
 }
 
-export const child = (node: Node, name: string): Element | undefined => children(node).find((c) => c.nodeName === name);
+export const child = (node: Node, name: string): Element | undefined => children(node).find((c) => nameOf(c) === name);
 
 /**
  * Descendants with one of `names`, in document order. A match is not searched further. The second copy Office keeps for old
@@ -35,8 +64,9 @@ export function find(node: Node, names: string | readonly string[], skip: readon
     const stack: Element[] = children(node).reverse();
     while (stack.length > 0) {
         const el = stack.pop() as Element;
-        if (el.nodeName === 'mc:Fallback' || skip.includes(el.nodeName)) continue;
-        if (wanted.includes(el.nodeName)) { out.push(el); continue; }
+        const name = nameOf(el);
+        if (name === 'mc:Fallback' || skip.includes(name)) continue;
+        if (wanted.includes(name)) { out.push(el); continue; }
         const kids = children(el);
         for (let i = kids.length - 1; i >= 0; i--) stack.push(kids[i]);
     }
@@ -54,12 +84,13 @@ export function paragraphs(node: Node, p: 'a:p' | 'w:p'): string[] {
     const names = word ? ['w:t', 'w:tab', 'w:br', 'w:cr'] : ['a:t', 'a:br', 'a:fld'];
     const skip = word ? ['w:del', 'w:moveFrom'] : [];
     const out: string[] = [];
-    for (const para of find(node, p)) {
+    for (const para of find(node, p, skip)) {
         let line = '';
         for (const el of find(para, names, skip)) {
-            if (el.nodeName === 'a:t' || el.nodeName === 'w:t') line += el.textContent ?? '';
-            else if (el.nodeName === 'w:tab') line += ' ';
-            else if (el.nodeName === 'a:fld') { if (!SKIP_FIELD.test(el.getAttribute('type') ?? '')) line += find(el, 'a:t').map((t) => t.textContent ?? '').join(''); }
+            const name = nameOf(el);
+            if (name === 'a:t' || name === 'w:t') line += el.textContent ?? '';
+            else if (name === 'w:tab') line += ' ';
+            else if (name === 'a:fld') { if (!SKIP_FIELD.test(el.getAttribute('type') ?? '')) line += find(el, 'a:t').map((t) => t.textContent ?? '').join(''); }
             else line += '\n';
         }
         const clean = cleanText(line);

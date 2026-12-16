@@ -203,3 +203,47 @@ describe('text', () => {
         expect(parts[0].endsWith('end.')).toBe(true);
     });
 });
+
+describe('audit fixes', () => {
+    it('reads the same words whatever the file calls its namespaces', async () => {
+        const bytes = await sample();
+        const renamed = await rezip(bytes, async (z) => {
+            for (const name of ['ppt/presentation.xml', 'ppt/slides/slide1.xml', 'ppt/slides/slide3.xml']) {
+                z.file(name, (await read(z, name)).replace(/<(\/?)p:/g, '<$1x:').replace(/xmlns:p=/g, 'xmlns:x=').replace(/<(\/?)a:/g, '<$1y:').replace(/xmlns:a=/g, 'xmlns:y=').replace(/(\s)r:/g, '$1z:').replace(/xmlns:r=/g, 'xmlns:z='));
+            }
+            const rels = 'ppt/slides/_rels/slide3.xml.rels';
+            z.file(rels, (await read(z, rels)).replace(/<(\/?)Relationship/g, '<$1q:Relationship').replace(/xmlns=/, 'xmlns:q='));
+        });
+        expect(textOf(await open('a.pptx', renamed))).toBe(textOf(await open('a.pptx', bytes)));
+    });
+
+    it('counts archive records before unpacking', async () => {
+        const many = await archive(Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`f${i}`, 'x'])));
+        expect(await refused('a.pptx', many, { zipLimits: { ...ZIP_LIMITS, maxEntries: 20 } })).toBe('meeting-docs-too-large');
+    });
+
+    it('keeps text labels and reads an escaped percent sign as text', () => {
+        const root = parsed(parseXml, '<c:s xmlns:c="c"><c:ser><c:cat><c:strRef><c:pt idx="0"><c:v>00123</c:v></c:pt></c:strRef></c:cat><c:val><c:numRef><c:formatCode>0\\%</c:formatCode><c:pt idx="0"><c:v>42</c:v></c:pt></c:numRef></c:val></c:ser></c:s>');
+        expect(root.ok && chartText(root.value)).toBe('Series 1: 00123 42.');
+    });
+
+    it('leaves moved-away Word paragraphs out and sees pictures in headings', async () => {
+        const bytes = await word([new Paragraph({ text: 'Budget', heading: HeadingLevel.HEADING_1 }), new Paragraph('Kept text.')]);
+        const changed = await rezip(bytes, async (z) => {
+            const xml = await read(z, 'word/document.xml');
+            z.file('word/document.xml', xml.replace('<w:sectPr', '<w:moveFrom w:id="9"><w:p><w:r><w:t>Withdrawn budget</w:t></w:r></w:p></w:moveFrom><w:sectPr'));
+        });
+        expect(textOf(await open('a.docx', changed))).not.toContain('Withdrawn');
+    });
+
+    it('gives a PDF one time budget, the opening included', async () => {
+        const log = { disposed: 0 };
+        const r = await readDocument('a.pdf', new Uint8Array([37]), PLAIN, readerPorts({
+            openPdf: () => new Promise((resolve) => { setTimeout(() => resolve(ok(fakePdf([{ lines: 'x' }], log))), 40); }),
+            pdfLimits: { maxChars: 100, pageMs: 10, fileMs: 10, scanTextChars: 40 },
+        }));
+        expect(r.ok ? '' : r.error).toBe('meeting-docs-unreadable');
+        await new Promise((done) => setTimeout(done, 60));
+        expect(log.disposed).toBe(1);
+    });
+});
