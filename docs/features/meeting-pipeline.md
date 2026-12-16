@@ -136,6 +136,41 @@ Invariants:
 Limits: Excel, SharePoint web links and adding from a phone are not supported. Obsidian's hotkey list still shows the command's name
 while the setting is off.
 
+### The call's own transcript, added to a recording (2026-12-16)
+
+Setting `meetingAddTranscript`, default off, desktop only. A recording knows `Speaker 1`; the Teams, Zoom or Meet transcript of the same
+call knows names. **Add a call transcript to this meeting** (command, or **Add** in the names window) takes pasted text, a file, or a
+meeting note that was made from such a transcript. The person picks what is used; the note is then written or rewritten as always.
+
+| File (`meetingPipeline/`) | Does |
+|---|---|
+| `transcriptMatch.ts` | Finds where the two say the same; whether it is one call; who is who. Pure, no model |
+| `transcriptDiff.ts` | Names and numbers written differently, lines the recording lacks, two people under one speaker |
+| `addedEvidence.ts` | All of it for the window, from up to 5 transcripts, with what is ticked |
+| `addedSources.ts`, `callTranscripts.ts`, `callPorts.ts` | Reading a source with limits; open, add, remove, "is there a note of this call" |
+| `addedTranscript.ts`, `addedTranscriptStore.ts` | The file that is kept, and what a summary is made from |
+| `ui/components/AddedTranscriptPanel.ts`, `ui/modals/AddTranscriptModal.ts`, `SameCallModal.ts` | The windows |
+
+Invariants:
+
+- **The recording's transcript file is never changed.** What was added is in `<transcript name> (added).md` beside it, written and used
+  only by the computer that imports. It is read whole or refused whole, and only for the very words it was compared with
+  (`aio-added-for`); otherwise the summary stops with a code instead of leaving it out silently.
+- **File and answer are stored together** (`AddedTranscriptStore.change`): an answer that fails puts the file back, and no summary
+  starts and no note is written in between (`counts`, asked in the same step as the write).
+- **Nothing is ticked or filled in by itself.** Only a *clear* match can be used with a click; one name on several speakers, or several
+  names on one, is said and left to the person.
+- **Another call is refused**, by the number of separate minutes that match, not by the number of matches.
+- **Comparing is local.** What was ticked goes to the model with the transcript at the next summary, after the keep-out rules saw it.
+- **No second note by accident.** With the setting on, a transcript about to become a note is compared with recordings of the same day
+  or one day apart (at most 20). The person is asked; the meeting inbox folder leaves the file and names the note. Any error there means
+  "no such note" and the import goes on.
+- **Off is byte-identical**: the parser's options, the port `sameCall` and the window's panel are all absent.
+
+Limits: the right-click menu has no item of its own (the meetings group is full); **Name meeting speakers** opens the same window. Text
+copied from Teams has only what the page had loaded: the window says which part is missing. The comparison takes about 0.1 s for four
+hours and never holds the window longer than about 20 ms.
+
 ## Known limits (recorded debt)
 
 - The decisions log is a single device-scoped file replayed over the stored ledger; **segment rotation, verified checkpoints and compaction** from the design are not built yet, nor is cross-device `meeting-actions-ledger-conflict` detection beyond the data-key basis check.

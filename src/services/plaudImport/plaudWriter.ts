@@ -34,7 +34,7 @@ export interface PlaudVaultPort {
     createAudio(path: string, bytes: Uint8Array): Promise<Result<void>>;
     /** A file's bytes; `ok(null)` only when it is confirmed not there; an error when it exists but cannot be read */
     readAudio(path: string): Promise<Result<Uint8Array | null>>;
-    /** Send a file to the trash. Only called for a file this run created */
+    /** Send a file to the trash. Only called for a file this run created, or for the `(added)` file of a meeting when the person removed all of it */
     trashFile(path: string): Promise<Result<void>>;
     /** Rename a note (links to it follow). `exists` when anything is at the target; both paths are checked against protected folders */
     renameNote(from: string, to: string): Promise<Result<void>>;

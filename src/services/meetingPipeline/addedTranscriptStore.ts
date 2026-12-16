@@ -9,6 +9,8 @@ import type { TranscriptLine } from './transcriptFile';
 
 export const ADDED_UNREADABLE = 'meeting-transcript-added-unreadable';
 export const ADDED_STALE = 'meeting-transcript-added-stale';
+/** The file could not be put back: what was ticked is kept, the names are not */
+export const NAMES_NOT_STORED = 'meeting-transcript-names-not-stored';
 export const ADDED_CHANGED = 'meeting-names-transcript-changed';
 
 export interface AddedPorts {
@@ -87,16 +89,16 @@ export class AddedTranscriptStore {
 
     /**
      * Store `next` (null: nothing is added any more) and then run `then`; when that fails the file is put back. `opened`: the text the
-     * person was looking at, null when there was no file.
+     * person was looking at, null when there was no file. `changed`: what a summary is made from is not the same any more.
      */
-    async change<T>(m: Meeting, opened: string | null, next: AddedTranscript | null, then: () => Promise<Result<T>>): Promise<Result<T>> {
+    async change<T>(m: Meeting, opened: string | null, next: AddedTranscript | null, then: () => Promise<Result<T>>): Promise<Result<{ changed: boolean; value: T }>> {
         await this.settled(m.meetingId);
         const run = this.changeOnce(m, opened, next, then);
         this.changing.set(m.meetingId, run);
         try { return await run; } finally { this.changing.delete(m.meetingId); }
     }
 
-    private async changeOnce<T>(m: Meeting, opened: string | null, next: AddedTranscript | null, then: () => Promise<Result<T>>): Promise<Result<T>> {
+    private async changeOnce<T>(m: Meeting, opened: string | null, next: AddedTranscript | null, then: () => Promise<Result<T>>): Promise<Result<{ changed: boolean; value: T }>> {
         const now = await this.read(m);
         if (!now.ok) return err(now.error);
         if ((now.value?.text ?? null) !== opened) return err(ADDED_CHANGED);
@@ -114,6 +116,7 @@ export class AddedTranscriptStore {
         const back = done.ok ? null : await put(text, opened);
         const kept = back !== null && !back.ok ? text : done.ok ? text : opened;
         this.last.set(m.meetingId, kept === null ? undefined : await this.p.sha(kept));
-        return back !== null && !back.ok ? err('meeting-transcript-names-not-stored') : done;
+        if (back !== null && !back.ok) return err(NAMES_NOT_STORED);
+        return done.ok ? ok({ changed: text !== opened, value: done.value }) : err(done.error);
     }
 }

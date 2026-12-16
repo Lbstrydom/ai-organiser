@@ -19,7 +19,14 @@ import { noticeWithAction } from '../../utils/noticeUtils';
 import { playSample, renderSampleButton, sampleUrl } from '../components/playSample';
 import { confirmWithModal } from './ConfirmationModal';
 import { openMeetingDocuments } from './MeetingDocumentsModal';
-import { meetingDocumentsOn } from '../../services/plaudImport/plaudGate';
+import { addCallTranscriptOn, meetingDocumentsOn } from '../../services/plaudImport/plaudGate';
+import type { Result } from '../../core/result';
+import { AddedTranscriptPanel, type PanelState } from '../components/AddedTranscriptPanel';
+import { ADD_CANCELLED, type SourcePick } from '../../services/meetingPipeline/addedSources';
+import { NAMES_NOT_STORED } from '../../services/meetingPipeline/addedTranscriptStore';
+import { madeFromTranscript } from '../../services/meetingPipeline/callPorts';
+import type { AddedState, CallTranscripts } from '../../services/meetingPipeline/callTranscripts';
+import { AddTranscriptModal } from './AddTranscriptModal';
 
 /** The rows this window can do something with; the others only say what they wait for. */
 const ACTIONABLE: ReadonlySet<NamesRow['state']> = new Set(['waiting', 'answer-missing', 'two-answers', 'without-names', 'rewrite', 'note-missing']);
@@ -48,13 +55,28 @@ export class MeetingNamesModal extends Modal {
     private headings = new Map<string, string>();
     private actionOf = new Map<string, string>();
 
+    /** What the transcript of the call itself says, and what was ticked of it */
+    private added: AddedState | null = null;
+    private addedError: string | null = null;
+    private comparing: AbortController | null = null;
+    private readonly panel: AddedTranscriptPanel;
+
     private body!: HTMLElement;
     private live!: HTMLElement;
     private audio!: HTMLAudioElement;
     private audioUrl: string | null = null;
 
-    constructor(app: App, private readonly plugin: AIOrganiserPlugin, private readonly names: MeetingNamesService, private readonly only: MeetingId | null = null) {
+    constructor(app: App, private readonly plugin: AIOrganiserPlugin, private readonly names: MeetingNamesService, private readonly only: MeetingId | null = null, private addFirst: boolean | SourcePick = false) {
         super(app);
+        this.panel = new AddedTranscriptPanel(plugin.t.callTranscript, {
+            add: () => this.chooseTranscript(),
+            remove: (key) => { void this.compare((id, calls, signal) => (this.added ? calls.remove(id, key, this.added, signal) : calls.open(id, signal))); },
+            use: (label, name) => { this.selected = label; this.pick(this.known(name)); },
+            useAll: () => this.useAllClear(),
+            pick: (name) => this.pick(this.known(name)),
+            openNote: (path) => { void this.app.workspace.openLinkText(path, '', 'window'); },
+            redraw: () => this.render(),
+        });
         this.people = new PeopleChips(names, plugin.t.meetingNames, (k) => this.isPresent(k), (c) => this.pick(c));
     }
 
@@ -75,6 +97,7 @@ export class MeetingNamesModal extends Modal {
 
     onClose(): void {
         this.closed = true;
+        this.comparing?.abort();
         if (this.reload !== null) window.clearTimeout(this.reload);
         this.audio.pause();
         for (const c of [...this.parts.splice(0), ...this.cleanups.splice(0)]) c();
@@ -88,6 +111,10 @@ export class MeetingNamesModal extends Modal {
         this.view = null;
         this.error = null;
         this.problem = null;
+        this.comparing?.abort();
+        this.comparing = null;
+        this.added = null;
+        this.addedError = null;
         this.audio.pause();
         this.audioUrl = null;
         if (this.at >= this.queue.length) { this.render(); return; }
@@ -98,7 +125,92 @@ export class MeetingNamesModal extends Modal {
         if (r) this.begin(r);
         this.render();
         if (r) this.people.focus();
+        if (!r || !this.canAdd()) return;
+        await this.compare((id, calls, signal) => calls.open(id, signal));
+        const first = this.addFirst;
+        if (this.closed || this.addedError !== null) return;
+        // Chosen before the window opened: a failure is shown here.
+        if (typeof first === 'object') { const before = this.added; await this.compare((id, calls, signal) => calls.add(id, first, before, signal)); } else if (first && this.added === null) this.chooseTranscript();
+        this.addFirst = false;
     }
+
+    // ---- the transcript of the call itself -----------------------------------------------------------------------------------------
+
+    /** While the setting is on, for a note that was not itself made from such a transcript. */
+    private canAdd(): boolean {
+        const path = addCallTranscriptOn(this.plugin.settings) ? this.names.notePathOf(this.queue[this.at]) : null;
+        const file = path === null ? null : this.app.vault.getAbstractFileByPath(path);
+        return file instanceof TFile && !madeFromTranscript(this.app.metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined);
+    }
+
+    /** Work on what was added. Later work, another meeting or closing the window makes the result void. Gives the code of a failure. */
+    private async compare(work: (id: MeetingId, calls: CallTranscripts, signal: AbortSignal) => Promise<Result<AddedState | null>>): Promise<string | null> {
+        const calls = this.plugin.plaudImport?.calls;
+        if (!calls) return 'plaud-needs-reload';
+        this.comparing?.abort();
+        const stop = new AbortController();
+        this.comparing = stop;
+        if (!this.busy) this.render();
+        const r = await work(this.queue[this.at], calls, stop.signal);
+        if (this.closed || this.comparing !== stop) return ADD_CANCELLED;
+        this.comparing = null;
+        this.addedError = r.ok ? null : r.error;
+        if (r.ok) this.added = r.value;
+        if (this.view && !this.busy) this.render();
+        return r.ok ? null : r.error;
+    }
+
+    private chooseTranscript(): void {
+        const calls = this.plugin.plaudImport?.calls;
+        const v = this.view;
+        if (!calls || !v) return;
+        const first = this.addFirst === true;
+        new AddTranscriptModal(this.app, this.plugin, {
+            title: this.plugin.t.callTranscript.title,
+            candidates: calls.candidates(v.meetingId, v.recorded),
+            run: async (pick, _about, signal) => {
+                const before = this.added;
+                const code = await this.compare((id, c, stopped) => {
+                    const both = new AbortController();
+                    for (const s of [signal, stopped]) { if (s.aborted) both.abort(); s.addEventListener('abort', () => both.abort(), { once: true }); }
+                    return c.add(id, pick, before, both.signal);
+                });
+                // The reason is shown where the person chooses; what was there before stays.
+                if (code !== null) { this.addedError = null; if (!this.closed && this.view && !this.busy) this.render(); }
+                return code;
+            },
+            // Opened only to add one, and nothing was added: there is nothing to see here.
+            closed: (done) => { if (first && !done && !this.closed) this.close(); },
+        }).open();
+    }
+
+    /** The recording's transcript or the file is another one than was compared: compare again, as it is now. */
+    private async compareAgain(): Promise<void> {
+        const before = this.added;
+        if (!before) return;
+        await this.compare(async (id, calls, signal) => {
+            const now = await calls.open(id, signal);
+            if (!now.ok || (now.value?.opened ?? null) !== before.opened) return now;
+            return calls.again(id, before, signal);
+        });
+    }
+
+    private known(name: string): Choice { const p = this.names.knownAs(name); return p ? chosen(p) : typed(name); }
+    /** Only speakers that have no name yet. */
+    private useAllClear(): void {
+        for (const h of this.added?.evidence.speakers ?? []) {
+            if (h.verdict !== 'clear' || this.slots.has(h.label) || h.names[0] === undefined) continue;
+            const c = this.known(h.names[0]);
+            this.slots.set(h.label, c);
+            this.people.keep(c);
+        }
+        this.selected = this.nextEmpty();
+        this.live.setText([...this.slots].map(([label, c]) => `${label}: ${c.name}`).join('. '));
+        this.render();
+    }
+    private panelState(v: NamesView): PanelState { return { added: this.added, comparing: this.comparing !== null, error: this.addedError, here: v.here, finished: v.finished, slots: this.slots }; }
+    /** What the model guessed counts only where the call's own transcript has nothing to say. */
+    private guessCounts(label: string): boolean { const h = this.added?.evidence.speakers.find((x) => x.label === label); return h === undefined || h.verdict === 'little'; }
 
     /** `first`: there is nothing to show yet, so a failure is what the window shows. Later, what is there stays. */
     private async load(first = false): Promise<NamesView | null> {
@@ -121,6 +233,7 @@ export class MeetingNamesModal extends Modal {
         for (const c of there) this.ticked.set(c.key, c);
         this.people.sort(this.folder, this.present());
         this.problem = 'meeting-names-transcript-changed';
+        void this.compareAgain();
     }
 
     /** Start with what was answered before; nothing else is filled in. */
@@ -194,24 +307,27 @@ export class MeetingNamesModal extends Modal {
         if (!v) return;
         await this.act(async () => {
             const names = kind === 'suggested' ? value.labels.map((l) => ({ label: l.label, name: 'name' in l.person ? l.person.name : l.label })) : kind === 'named' ? this.chosenNames() : [];
-            const r = await this.names.answer(v.meetingId, kind, value, v.basis);
-            await this.after(r.ok ? { ok: true, next: r.value.next } : { ok: false, code: r.error }, v, names);
+            // Skip says nothing about what was added, so it leaves it as it was.
+            const change = this.added && kind !== 'labels' ? this.plugin.plaudImport?.calls.change(v.meetingId, this.added) : undefined;
+            const r = await this.names.answer(v.meetingId, kind, value, v.basis, change);
+            await this.after(r.ok ? { ok: true, ...r.value } : { ok: false, code: r.error }, v, names);
         });
     }
 
-    private async after(r: { ok: true; next: NextStep } | { ok: false; code: string }, v: NamesView, names: SpeakerNames): Promise<void> {
+    private async after(r: { ok: true; next: NextStep; summaryToo?: true } | { ok: false; code: string }, v: NamesView, names: SpeakerNames): Promise<void> {
         if (!r.ok) {
             // The choices stay. Other speakers, or an answer from elsewhere: look again and show it.
             if (r.code === 'meeting-names-transcript-changed' || r.code === 'meeting-names-answer-changed') {
                 const now = await this.load();
                 if (now) this.take(now);
             }
+            if (r.code === 'meeting-names-transcript-changed' || r.code === NAMES_NOT_STORED) await this.compareAgain();
             this.problem = r.code;
             return;
         }
         this.done++;
         const plan = this.names.planActions(v, names, this.choices());
-        if (r.next === 'rewrite-offered') this.rewrite(v.meetingId, plan);
+        if (r.next === 'rewrite-offered') this.rewrite(v.meetingId, plan, false, r.summaryToo === true);
         // The same names, but actions that still stand under another one: only those are moved.
         else if (r.next === 'done' && plan && (plan.moves.length > 0 || (plan.learned.length > 0 && this.headings.size + this.actionOf.size > 0))) this.rewrite(v.meetingId, plan, true);
         this.view = null;
@@ -222,11 +338,11 @@ export class MeetingNamesModal extends Modal {
     private choices(): { headings: Map<string, string>; actions: Map<string, string> } { return { headings: this.headings, actions: this.actionOf }; }
 
     /** The summary of a finished note made again in the background, with the actions that were shown as moving. */
-    private rewrite(id: MeetingId, plan: ActionPlan | null, onlyActions = false): void {
+    private rewrite(id: MeetingId, plan: ActionPlan | null, onlyActions = false, summaryToo = false): void {
         const { plugin, names, t } = this;
         const request: RelabelRequest | undefined = plan ? { moves: plan.moves, learned: plan.learned } : undefined;
         if (!onlyActions) new Notice(t.rewriting, 6000);
-        void names.rewrite(id, request).then((r) => {
+        void names.rewrite(id, request, summaryToo).then((r) => {
             if (!r.ok) {
                 const text = formatGuidance(describeError(plugin.t, r.error));
                 if (r.error === ACTIONS_CHANGED) noticeWithAction(text, plugin.t.meetingPipeline.namesOpen, () => openMeetingNames(plugin, id)); else new Notice(text, 9000);
@@ -348,9 +464,13 @@ export class MeetingNamesModal extends Modal {
         if (this.problem !== null) el.createEl('p', { cls: 'ai-organiser-plaud-error', text: this.say(this.problem), attr: { role: 'alert' } });
         if (v.missing) el.createEl('p', { cls: 'ai-organiser-plaud-warning', text: this.say('meeting-names-answer-missing') });
         if (v.differing.length > 0) this.drawDiffering(el, v);
+        const panel = this.canAdd() ? this.panelState(v) : null;
+        if (panel) this.panel.drawTop(el, this.parts, panel, (code) => this.say(code));
         this.drawFolders(el, v);
-        this.drawSpeakers(el, v);
+        this.drawSpeakers(el, v, panel);
+        if (panel) this.panel.drawChoices(el, this.parts, panel);
         el.createEl('h4', { text: v.speakers.length > 0 ? t.peopleHeading : t.whoWasThere });
+        if (panel) this.panel.drawAlsoSpoke(el, this.parts, panel, (name) => this.isPresent(this.known(name).key));
         this.people.draw(el, this.parts);
         this.drawActions(el, v);
         this.drawDocuments(el);
@@ -414,7 +534,7 @@ export class MeetingNamesModal extends Modal {
         this.parts.push(listen(select, 'change', () => { this.folder = null; choose(select.value === '' ? null : select.value); }));
     }
 
-    private drawSpeakers(el: HTMLElement, v: NamesView): void {
+    private drawSpeakers(el: HTMLElement, v: NamesView, panel: PanelState | null): void {
         const t = this.t;
         if (v.speakers.length === 0) return;
         const list = el.createDiv({ attr: { role: 'radiogroup', 'aria-label': t.speakersHeading } });
@@ -439,7 +559,8 @@ export class MeetingNamesModal extends Modal {
                 this.parts.push(renderSampleButton(line, { tooltip: this.plugin.t.minutes.speakerPlayPreview, speaker: s.label, onPlay: () => { this.audio.src = sampleUrl(url, start * 1000); playSample(this.audio, start * 1000); } }));
             }
             for (const q of s.quotes) this.drawQuote(row, v, q.at, q.text);
-            if (s.suggested && !slot) {
+            if (panel) { this.panel.drawSpeaker(row, this.parts, panel, s.label, (name) => this.known(name).key === slot?.key || sameNameKey(name) === sameNameKey(slot?.name ?? '')); this.panel.drawSplit(row, this.parts, panel, s.label); }
+            if (s.suggested && !slot && this.guessCounts(s.label)) {
                 const { name, quote, personId } = s.suggested;
                 const hint = row.createDiv({ cls: 'ai-organiser-names-suggested' });
                 hint.createSpan({ text: t.suggested.replace('{name}', () => name) });
@@ -509,7 +630,8 @@ export class MeetingNamesModal extends Modal {
         };
         choice(t.skip, 'skip', v.speakers.length > 0 ? t.skipSays.replace('{labels}', v.speakers.map((s) => s.label).join(', ')) : t.skipNoLabels, () => { void this.answer('labels', { present: [], labels: [] }); });
         // Exactly the names listed here when it is pressed.
-        const suggested = v.speakers.flatMap((s) => (s.suggested ? [{ label: s.label, name: s.suggested.name }] : []));
+        const matched = new Map(this.added?.evidence.speakers.flatMap((h) => (h.verdict === 'clear' && h.names[0] !== undefined ? [[h.label, h.names[0]] as const] : [])));
+        const suggested = v.speakers.flatMap((s) => { const name = matched.get(s.label) ?? (this.guessCounts(s.label) ? s.suggested?.name : undefined); return name === undefined ? [] : [{ label: s.label, name }]; });
         if (suggested.length > 0) {
             choice(t.useSuggested, 'use-suggested', `${suggested.map((s) => `${s.label}: ${s.name}`).join(', ')}. ${t.suggestedSays}`, () => { void this.answer('suggested', { present: [], labels: suggested.map((s) => ({ label: s.label, person: { name: s.name } })) }); });
         } else if (v.canSuggest) {
@@ -530,7 +652,7 @@ export class MeetingNamesModal extends Modal {
 }
 
 /** Used by the surfaces that only need a button to open it. */
-export function openMeetingNames(plugin: AIOrganiserPlugin, meetingId: MeetingId | null = null): void {
+export function openMeetingNames(plugin: AIOrganiserPlugin, meetingId: MeetingId | null = null, addFirst: boolean | SourcePick = false): void {
     const names = plugin.plaudImport?.names;
-    if (names) new MeetingNamesModal(plugin.app, plugin, names, meetingId).open();
+    if (names) new MeetingNamesModal(plugin.app, plugin, names, meetingId, addFirst).open();
 }

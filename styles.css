@@ -10822,6 +10822,10 @@
 .ai-organiser-names-answer { border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); padding: var(--size-4-2); overflow-wrap: anywhere; }
 .ai-organiser-names-answer button { margin-top: var(--size-4-2); }
 .ai-organiser-names-differs { font-weight: var(--font-semibold); }
+.ai-organiser-names-added { border-bottom: 1px solid var(--background-modifier-border); padding-bottom: var(--size-4-2); margin-bottom: var(--size-4-2); overflow-wrap: anywhere; }
+.ai-organiser-names-added .ai-organiser-names-line { margin-block: var(--size-2-2); }
+.ai-organiser-names-lines { max-height: 30vh; overflow-y: auto; overflow-wrap: anywhere; padding: var(--size-4-2); margin-block: var(--size-2-2); background-color: var(--background-secondary); font-size: var(--font-smaller); }
+.ai-organiser-names-paste { width: 100%; resize: vertical; }
 .ai-organiser-people-list { max-height: 40vh; overflow-y: auto; }
 
 /* ── Processing consent ────────────────────────────────────────────────────────────── */

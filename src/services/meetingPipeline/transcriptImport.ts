@@ -28,7 +28,12 @@ export interface TranscriptFileInfo {
     mtime: number;
     /** The file's size from its stat, when known: a file over the cap is refused before it is read. */
     size?: number;
+    /** Copied from the call instead of exported: there is no file. An empty title or date is worked out as for a file. */
+    pasted?: { bytes: Uint8Array; title: string; recorded: string };
 }
+
+/** A transcript that is about to become a note, for {@link TranscriptImportPorts.sameCall} */
+export interface NewTranscript { key: string; text: string; format: TranscriptFormat; recorded: string }
 
 export interface TranscriptImportPorts {
     /** The setting is on and the pipeline may run (automatic processing, its consent, this computer imports) */
@@ -53,6 +58,10 @@ export interface TranscriptImportPorts {
     readText(path: string): Promise<Result<string | null>>;
     uuid(): string;
     now(): Date;
+    /** The code when this call already has a note: these bytes were added to one, or a recording of it is there. Absent = not asked. */
+    sameCall?(transcript: NewTranscript): Promise<string | null>;
+    /** The person closed the window: nothing is claimed any more. What was claimed is finished. */
+    cancelled?(): boolean;
 }
 
 export interface TranscriptImported {
@@ -147,31 +156,37 @@ export function importMeetingTranscript(file: TranscriptFileInfo, p: TranscriptI
 async function importOne(file: TranscriptFileInfo, p: TranscriptImportPorts): Promise<Result<TranscriptImported>> {
     if (!p.enabled()) return err('meeting-transcript-off');
     if (!p.journal.isLoaded()) return err('plaud-process-journal-corrupt');
-    const format = formatOfExtension(file.extension);
+    const { pasted } = file;
+    const format = pasted ? 'text' : formatOfExtension(file.extension);
     if (!format) return err('meeting-transcript-unreadable');
     // Judged by path before a byte is read: a transcript in a kept-out folder never reaches the parser, the vault or a model.
-    if (!p.sourceAllowed(file.path)) return err('plaud-process-kept-out');
+    if (!pasted && !p.sourceAllowed(file.path)) return err('plaud-process-kept-out');
     if (file.size !== undefined && file.size > TRANSCRIPT_MAX_BYTES) return err('meeting-transcript-too-large');
 
-    const bytes = await p.readSource(file.path);
+    const bytes = pasted ? ok(pasted.bytes) : await p.readSource(file.path);
     if (!bytes.ok) return err(bytes.error);
     if (bytes.value.byteLength > TRANSCRIPT_MAX_BYTES) return err('meeting-transcript-too-large');
     const sha = await p.sha256(bytes.value);
     const key = transcriptKey(sha);
     if (!(await replaceable(p.journal.get().entries[key], p))) return err('meeting-transcript-already-imported');
 
-    const text = await p.sourceText(bytes.value, format);
+    const text = pasted ? ok(new TextDecoder().decode(pasted.bytes)) : await p.sourceText(bytes.value, format);
     if (!text.ok) return err(text.error);
-    const parsed = parseMeetingTranscript(text.value, format);
+    const parsed = parseMeetingTranscript(text.value, format, pasted ? { split: true } : {});
     if (!parsed.ok) return err(parsed.error);
 
-    const { title, recorded } = titleAndDate(file.basename, text.value, file.mtime, parsed.value.platform);
+    const found = titleAndDate(file.basename, text.value, file.mtime, parsed.value.platform);
+    const title = pasted?.title || found.title;
+    const recorded = pasted && /^20\d\d-\d\d-\d\d$/.test(pasted.recorded) ? pasted.recorded : found.recorded;
     const source: TranscriptSource = { kind: 'transcript', platform: parsed.value.platform, format, title, recorded };
     const tail = key.slice(-6);
     const notePath = await uniquePath(p.importFolder(), `${recorded} ${fileTitle(title)}`, tail, (x) => p.exists(x));
     if (!notePath) return err('meeting-transcript-name-taken');
     // Nothing is written for a transcript the keep-out rules would hold back: the same checks the queue makes, made first.
     if (!p.notePathAllowed(notePath) || !p.textAllowed(notePath, guardTextOf(parsed.value))) return err('plaud-process-kept-out');
+
+    const same = await p.sameCall?.({ key, text: text.value, format, recorded });
+    if (same) return err(same);
 
     const meetingId = p.uuid();
     const opId = p.uuid();
@@ -184,7 +199,7 @@ async function importOne(file: TranscriptFileInfo, p: TranscriptImportPorts): Pr
 
     const now = p.now();
     const claim: JournalEntry = {
-        plaudId: key, meetingId, kind: 'meeting', kindSource: 'chosen', notePath, audioPath: file.path, audioSha256: sha,
+        plaudId: key, meetingId, kind: 'meeting', kindSource: 'chosen', notePath, audioPath: pasted ? transcriptPath : file.path, audioSha256: sha,
         stage: 'importing', attempts: 0, at: now.toISOString(), transcriptIntent: { path: transcriptPath, opId }, source,
     };
     // Checked again: a second import of the same bytes may have started meanwhile. The check reads a note, so the record is taken after
@@ -196,6 +211,7 @@ async function importOne(file: TranscriptFileInfo, p: TranscriptImportPorts): Pr
     if (live?.meetingId !== judged?.meetingId || live?.stage !== judged?.stage) return err('meeting-transcript-already-imported');
     // Turned off (or, for the meeting inbox, its settings changed) while the file was read: nothing is claimed, and nothing was written yet.
     if (!p.enabled()) return err('meeting-transcript-off');
+    if (p.cancelled?.()) return err('cancelled');
     j.entries[key] = claim;
     const claimed = await p.journal.save(j);
     if (!claimed.ok) return err(claimed.error);

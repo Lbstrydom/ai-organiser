@@ -311,6 +311,32 @@ describe('importMeetingTranscript', () => {
     });
 });
 
+describe('a pasted transcript', () => {
+    const pasted = (over: Partial<NonNullable<TranscriptFileInfo['pasted']>> = {}): TranscriptFileInfo => ({ path: '', basename: '', extension: 'txt', mtime: new Date(2026, 11, 16, 12).getTime(), pasted: { bytes: enc(TEAMS_VTT), title: 'Weekly planning', recorded: '2026-12-10', ...over } });
+    it('becomes a note with the title and date given, and no file is read', async () => {
+        const w = world({ readSource: () => { throw new Error('there is no file'); }, sourceAllowed: () => { throw new Error('there is no file'); } });
+        const r = await importMeetingTranscript(pasted(), w.ports);
+        expect(r.ok && r.value.notePath).toBe('0 Inbox/2026-12-10 Weekly planning.md');
+        const entry = Object.values(w.journal.current.entries)[0];
+        expect(entry.audioPath).toBe(entry.transcriptPath);
+        expect(entry.stage).toBe('transcribed');
+    });
+    it('gets a title and a date of its own when none is given', async () => {
+        const r = await importMeetingTranscript(pasted({ title: '', recorded: '' }), world().ports);
+        expect(r.ok && r.value.notePath).toBe('0 Inbox/2026-12-16 Teams meeting.md');
+    });
+    it('writes nothing when the call already has a note, or when the window was closed', async () => {
+        const asked: string[] = [];
+        const same: Partial<TranscriptImportPorts> = { sameCall: (n) => { asked.push(`${n.key.slice(0, 3)} ${n.recorded}`); return Promise.resolve('meeting-transcript-same-call'); } };
+        for (const [over, code] of [[same, 'meeting-transcript-same-call'], [{ cancelled: () => true }, 'cancelled']] as const) {
+            const w = world(over);
+            expect(await importMeetingTranscript(pasted(), w.ports)).toEqual({ ok: false, error: code });
+            expect([w.created, w.journal.saves]).toEqual([[], 0]);
+        }
+        expect(asked).toEqual(['tx_ 2026-12-10']);
+    });
+});
+
 describe('reconcileTranscriptImports', () => {
     async function interrupted(): Promise<{ w: World; key: string; e: JournalEntry }> {
         const w = world();

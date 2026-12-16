@@ -61,11 +61,21 @@ import type { StitchSegment } from './speakerStitch';
 import { distinctSpeakers, formatClock, parseTranscriptFile, type TranscriptLine } from './transcriptFile';
 import { plaudTranscriptSource } from './plaudTranscript';
 import { correctLines, parseCorrections } from './transcriptCorrections';
-import { importMeetingTranscript, reconcileTranscriptImports, type TranscriptFileInfo, type TranscriptImported, type TranscriptImportPorts } from './transcriptImport';
+import { importMeetingTranscript, reconcileTranscriptImports, type TranscriptFileInfo, type TranscriptImported, type NewTranscript, type TranscriptImportPorts } from './transcriptImport';
+import { addCallTranscriptOn } from '../plaudImport/plaudGate';
+import type { SameCall } from './callTranscripts';
 import { transcriptText } from './transcriptSourceText';
 import { checkImportFolder, meetingDocumentsOn } from '../plaudImport/plaudGate';
 
 void PROCESSING_CONCURRENCY;
+
+/** How one chosen transcript is imported */
+export interface ImportHow {
+    /** The person wants a note of its own, whatever is there */
+    separate?: boolean;
+    found?(same: SameCall): void;
+    signal?: AbortSignal;
+}
 
 export interface ProcessingDeps {
     /** The importer's ledger (for settling `importing` claims at start) */
@@ -86,6 +96,8 @@ export interface ProcessingDeps {
     plaudTranscript?(plaudId: string, signal: AbortSignal): Promise<Result<string[]>>;
     /** "Ask who was there" */
     names?(): MeetingNamesService;
+    /** The note this call already has. Asked only while adding a transcript to a recording is on. */
+    sameCall?: (transcript: NewTranscript) => Promise<SameCall | null>;
     /** Whoever decides on actions: a note's action headings change only inside its lock */
     actions(): MeetingActionsService;
 }
@@ -372,16 +384,18 @@ export class ProcessingRuntime {
      * Make a meeting note from a transcript Teams, Zoom or Meet exported (see `transcriptImport.ts`). Off, it writes nothing and records
      * nothing.
      */
-    async importTranscript(file: TranscriptFileInfo): Promise<Result<TranscriptImported>> {
-        return this.importTranscriptWhile(file, () => this.transcriptImportOn());
+    async importTranscript(file: TranscriptFileInfo, how: ImportHow = {}): Promise<Result<TranscriptImported>> {
+        return this.importTranscriptWhile(file, () => this.transcriptImportOn(), how);
     }
 
     /** `on` is the permission this import runs under: the transcript setting for a chosen file, the meeting inbox for a file found there. */
-    private async importTranscriptWhile(file: TranscriptFileInfo, on: () => boolean): Promise<Result<TranscriptImported>> {
+    private async importTranscriptWhile(file: TranscriptFileInfo, on: () => boolean, how: ImportHow = {}): Promise<Result<TranscriptImported>> {
         if (!on()) return err('meeting-transcript-off');
         const folder = checkImportFolder(this.deps.importFolder?.() ?? '', (path) => isProtectedPath(this.plugin.settings, path), this.plugin.app.vault.configDir);
         if (!folder.ok) return err(folder.error);
-        const done = await importMeetingTranscript(file, { ...this.transcriptImportPorts(), enabled: on, importFolder: () => folder.value });
+        const done = await importMeetingTranscript(file, { ...this.transcriptImportPorts(), enabled: on, importFolder: () => folder.value, ...this.sameCallPort(how),
+            ...(how.signal ? { cancelled: () => how.signal?.aborted === true } : {}),
+        });
         this.deps.emit();
         if (done.ok) {
             // The transcript names its people: they join the known-people hints, exactly as names the speaker step finds do (and only
@@ -393,6 +407,18 @@ export class ProcessingRuntime {
             this.pump();
         }
         return done;
+    }
+
+    private sameCallPort(how: ImportHow): Pick<TranscriptImportPorts, 'sameCall'> {
+        const ask = this.deps.sameCall;
+        if (!ask || how.separate || !addCallTranscriptOn(this.plugin.settings)) return {};
+        return {
+            sameCall: async (transcript) => {
+                const same = await ask(transcript);
+                if (same) how.found?.(same);
+                return same?.code ?? null;
+            },
+        };
     }
 
     /** The meeting inbox folder is wanted (its own setting, default off) and the pipeline may run. Independent of the transcript setting. */
@@ -428,6 +454,9 @@ export class ProcessingRuntime {
         return this.inboxFiles(folder).filter((f) => isInboxMaterial(f) && !takenAsIs(taken, f) && !importedTranscript(taken, f)).length;
     }
 
+    /** Files in the folder whose call already has a note, with that note's name */
+    private readonly belongsTo = new Map<string, string>();
+
     private inboxFiles(folder: string): InboxFile[] {
         return this.plugin.app.vault.getFiles().filter((f) => isInsideOrEqual(f.path, folder))
             .map((f) => ({ path: f.path, basename: f.basename, extension: f.extension, size: f.stat.size, mtime: f.stat.mtime }));
@@ -443,7 +472,7 @@ export class ProcessingRuntime {
                 const notes = importFolder();
                 if (!folder.ok || !notes.ok) return null;
                 // Everything that decides what is taken and where it goes. The providers are checked before every request, by the queue.
-                return { folder: folder.value, key: JSON.stringify([folder.value, notes.value, this.deps.sidecarFolder(), sweepPolicy(this.plugin)]) };
+                return { folder: folder.value, key: JSON.stringify([folder.value, notes.value, this.deps.sidecarFolder(), sweepPolicy(this.plugin), addCallTranscriptOn(this.plugin.settings)]) };
             },
             listFiles: (folder) => this.inboxFiles(folder),
             stat: (path) => { const f = app.vault.getAbstractFileByPath(path); return f instanceof TFile ? { size: f.stat.size, mtime: f.stat.mtime } : null; },
@@ -481,10 +510,13 @@ export class ProcessingRuntime {
                 if (claimed.ok && claimed.value) this.pump();
                 return claimed;
             },
-            importTranscript: (file, still) => this.importTranscriptWhile(file, still),
+            importTranscript: (file, still) => {
+                this.belongsTo.delete(file.path);
+                return this.importTranscriptWhile(file, still, { found: (same) => this.belongsTo.set(file.path, same.name) });
+            },
             now: () => Date.now(),
             onStarted: (file, notePath) => this.deps.inboxStarted?.(file, notePath),
-            onRefused: (refused) => { this.deps.inboxRefused?.(refused); this.deps.emit(); },
+            onRefused: (refused) => { this.deps.inboxRefused?.(refused.map((r) => { const note = this.belongsTo.get(r.path); return note === undefined ? r : { ...r, note }; })); this.deps.emit(); },
         };
     }
 

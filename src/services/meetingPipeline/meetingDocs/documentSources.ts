@@ -141,7 +141,7 @@ export class DocumentSources {
     /** Reads started and not yet ended, a cancelled one that hangs included; vault and outside counted apart. */
     private readonly reading = { vault: 0, disk: 0 };
 
-    constructor(private readonly vault: VaultPort, private readonly disk: () => DiskPort | null, private readonly policy: () => SweepPolicy) {}
+    constructor(private readonly vault: VaultPort, private readonly disk: () => DiskPort | null, private readonly policy: () => SweepPolicy, private readonly maxBytes = MAX_DOCUMENT_BYTES) {}
 
     async fromVault(path: string, signal: AbortSignal = new AbortController().signal): Promise<Result<SourceFile>> {
         return this.bounded('vault', signal, () => this.readVault(path, signal));
@@ -185,13 +185,13 @@ export class DocumentSources {
         if (size === null) return err('meeting-docs-unreadable');
         const name = path.split('/').pop() ?? path;
         if (POINTER_EXTENSIONS.includes(extensionOf(name))) return err('meeting-docs-pointer-file');
-        if (size > MAX_DOCUMENT_BYTES) return err('meeting-docs-too-large');
+        if (size > this.maxBytes) return err('meeting-docs-too-large');
         try {
             // Cancelled while the checks ran: the read, which could hang, is not started.
             if (signal.aborted) return err('meeting-docs-cancelled');
             const bytes = new Uint8Array(await this.vault.read(path));
             // The listed size can be behind what is on disk (a file still syncing), so what was read is checked too.
-            if (bytes.length > MAX_DOCUMENT_BYTES) return err('meeting-docs-too-large');
+            if (bytes.length > this.maxBytes) return err('meeting-docs-too-large');
             if (bytes.length === 0) return err('meeting-docs-unreadable');
             return ok({ name, vaultPath: path, bytes });
         } catch {
@@ -217,7 +217,7 @@ export class DocumentSources {
                 const inVault = inside(disk, base, path) ?? inside(disk, await disk.realpath(base), real);
                 if (inVault !== null) return await this.bounded('vault', signal, () => this.readVault(inVault, signal));
             }
-            if (await disk.size(real) > MAX_DOCUMENT_BYTES) return err('meeting-docs-too-large');
+            if (await disk.size(real) > this.maxBytes) return err('meeting-docs-too-large');
             const bytes = await disk.read(real, () => signal.aborted);
             if (bytes.length === 0) return err('meeting-docs-unreadable');
             return ok({ name, bytes });

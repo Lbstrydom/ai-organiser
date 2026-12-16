@@ -54,6 +54,7 @@ export class BoundedZip {
     }
 
     has(name: string): boolean { return this.zip.files[name] !== undefined; }
+    names(): string[] { return Object.keys(this.zip.files); }
 
     /** Null when the archive has no such entry. */
     async bytes(name: string, cap: number): Promise<Result<Uint8Array | null>> {

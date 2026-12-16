@@ -26,6 +26,11 @@ export function meetingDocumentsOn(settings: FlagSettings & Pick<AIOrganiserSett
     return !Platform.isMobile && plaudImportActive(settings) && settings.meetingDocuments;
 }
 
+/** Adding the Teams, Zoom or Meet transcript of a call to its recording's note is on here: the feature, a desktop computer and its own setting. */
+export function addCallTranscriptOn(settings: FlagSettings & Pick<AIOrganiserSettings, 'meetingAddTranscript'>): boolean {
+    return !Platform.isMobile && plaudImportActive(settings) && settings.meetingAddTranscript;
+}
+
 /**
  * The scheduled check may run: the feature is on, the setting is on (its default) AND the connection has proved itself once. A fresh
  * install that never set Plaud up therefore never ticks, and a feature that is off ticks never.
