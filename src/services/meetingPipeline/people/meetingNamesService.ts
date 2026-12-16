@@ -528,6 +528,11 @@ export class MeetingNamesService {
     }
 
     /** The meeting a note is about, when its speakers can be named here. */
+    /** Where the note of a meeting is now, or null. */
+    notePathOf(meetingId: MeetingId | undefined): string | null {
+        return meetingId === undefined ? null : this.notePath(meetingId);
+    }
+
     meetingOf(notePath: string): MeetingId | null {
         for (const [id, n] of this.vaultIndex().notes) if (n.path === notePath) return this.transcriptPath(id) === null ? null : id;
         return null;

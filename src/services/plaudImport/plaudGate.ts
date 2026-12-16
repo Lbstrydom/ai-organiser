@@ -21,6 +21,11 @@ export function meetingNamesActive(settings: FlagSettings & Pick<AIOrganiserSett
     return !Platform.isMobile && plaudImportActive(settings) && settings.meetingNamesFirst;
 }
 
+/** Slides and documents as meeting context is on here: the feature, a desktop computer and its own setting. */
+export function meetingDocumentsOn(settings: FlagSettings & Pick<AIOrganiserSettings, 'meetingDocuments'>): boolean {
+    return !Platform.isMobile && plaudImportActive(settings) && settings.meetingDocuments;
+}
+
 /**
  * The scheduled check may run: the feature is on, the setting is on (its default) AND the connection has proved itself once. A fresh
  * install that never set Plaud up therefore never ticks, and a feature that is off ticks never.

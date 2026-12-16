@@ -61,7 +61,7 @@ describe('Command Picker — five-section layout', () => {
         const setup = cats.find(c => c.id === 'setup')!;
 
         it('All actions holds every daily action, Setup and tools every setup and tool action', () => {
-            expect(all.commands.map(c => c.id).sort()).toEqual(ACTIONS.filter(a => a.kind === 'daily').map(a => a.id).sort());
+            expect(all.commands.map(c => c.id).sort()).toEqual(ACTIONS.filter(a => a.kind === 'daily' && !a.shownWhen).map(a => a.id).sort());
             expect(setup.commands.map(c => c.id).sort()).toEqual(ACTIONS.filter(a => a.kind !== 'daily').map(a => a.id).sort());
         });
 

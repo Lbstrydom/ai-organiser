@@ -1,0 +1,107 @@
+// @vitest-environment happy-dom
+import { describe, expect, it } from 'vitest';
+import { ok } from '../src/core/result';
+import { NOTE, TALK, signal, talk, world } from './helpers/meetingDocWorld';
+
+const full = async (w: Awaited<ReturnType<typeof world>>) => {
+    const { run, chosen } = await w.start();
+    expect((await w.service.readPictures(run, signal(), () => {})).ok).toBe(true);
+    const found = await w.service.find(run, signal(), () => {});
+    if (!found.ok) throw new Error(found.error);
+    return { run, chosen, links: found.value.links };
+};
+
+describe('one run', () => {
+    it('shows what it will send, sends that, and writes only the ticked links', async () => {
+        const w = await world();
+        const before = w.state.files.get(NOTE);
+        const { run, links } = await full(w);
+        expect(run.preview).toMatchObject({ requests: 2, transcriptSends: 1, files: [{ name: 'plan.pptx', places: 1, compared: 1, pictures: 1 }] });
+        expect([w.state.pictures, w.state.texts.length]).toEqual([1, 1]);
+        expect(links).toHaveLength(1);
+        expect(w.state.files.get(NOTE)).toBe(before);
+        expect(await w.service.add(run, [0])).toEqual(ok({ added: 1 }));
+        const note = w.state.files.get(NOTE) ?? '';
+        expect(note).toContain('[[Docs/plan.pptx|plan.pptx]]');
+        expect(note).toContain('> On the slide: Start in 2027');
+        expect(note).toContain('1 picture was read by AI.');
+        expect(await w.service.add(run, [0])).toMatchObject({ ok: false, error: 'meeting-docs-run-ended' });
+        const opened = await w.service.open(NOTE);
+        expect(opened.ok && opened.value.sources).toMatchObject([{ name: 'plan.pptx', changed: false }]);
+        expect((await w.service.remove(NOTE, opened.ok ? opened.value.sources[0].id : '')).ok).toBe(true);
+        expect(w.state.files.get(NOTE)).toBe(before);
+    });
+
+    it('sends nothing for a run that was dropped, replaced or made up', async () => {
+        const w = await world();
+        const first = (await w.start()).run;
+        const second = (await w.start()).run;
+        for (const run of [first, { preview: second.preview }]) {
+            expect(await w.service.readPictures(run, signal(), () => {})).toMatchObject({ ok: false, error: 'meeting-docs-run-ended' });
+            expect(await w.service.find(run, signal(), () => {})).toMatchObject({ ok: false, error: 'meeting-docs-run-ended' });
+        }
+        w.service.drop();
+        expect((await w.service.find(second, signal(), () => {})).ok).toBe(false);
+        expect([w.state.pictures, w.state.texts.length]).toEqual([0, 0]);
+    });
+
+    const changes: Array<[string, (w: Awaited<ReturnType<typeof world>>) => void, string]> = [
+        ['the provider', (w) => { w.state.provider = 'openai'; }, 'meeting-docs-recipient-changed'],
+        ['the setting', (w) => { w.state.enabled = false; }, 'meeting-docs-run-ended'],
+        ['the stored consent', (w) => { w.state.stale = true; }, 'plaud-process-consent-stale'],
+        ['a protected folder', (w) => { w.state.protectedFolders = ['Docs']; }, 'meeting-docs-kept-out'],
+        ['a keep-out word in the document', (w) => { w.state.terms = ['2027']; }, 'meeting-docs-kept-out'],
+        ['a keep-out word in a picture', (w) => { w.state.terms = ['MEUR']; }, 'meeting-docs-kept-out'],
+        ['the transcript', (w) => { w.state.files.set(TALK, talk('a different thing was said here today')); }, 'meeting-docs-transcript-changed'],
+        ['the corrections list', (w) => { w.state.corrections = ['rollout => roll-out']; }, 'meeting-docs-transcript-changed'],
+        ['the meeting id', (w) => { w.state.files.set(NOTE, '# gone'); }, 'meeting-docs-not-meeting'],
+    ];
+    it.each(changes)('stops before the next request when %s changes', async (_name, change, code) => {
+        const w = await world();
+        const { run } = await w.start();
+        expect((await w.service.readPictures(run, signal(), () => {})).ok).toBe(true);
+        change(w);
+        expect(await w.service.find(run, signal(), () => {})).toMatchObject({ ok: false, error: code });
+        expect(w.state.texts).toHaveLength(0);
+        expect(await w.service.find(run, signal(), () => {})).toMatchObject({ ok: false, error: 'meeting-docs-run-ended' });
+    });
+
+    it('writes nothing for a run that ends while the note is read, and keeps nothing of an earlier meeting', async () => {
+        const w = await world();
+        const { run } = await full(w);
+        const before = w.state.files.get(NOTE);
+        const pending = w.service.add(run, [0]);
+        w.service.drop();
+        expect(await pending).toMatchObject({ ok: false, error: 'meeting-docs-run-ended' });
+        expect(w.state.files.get(NOTE)).toBe(before);
+        const { chosen } = await w.start(false);
+        expect((await w.service.open('Meetings/other.md')).ok).toBe(false);
+        expect(w.service.confirm(chosen)).toMatchObject({ ok: false, error: 'meeting-docs-run-ended' });
+    });
+
+    it('sends no picture after Cancel', async () => {
+        const w = await world();
+        const { run } = await w.start();
+        const stop = new AbortController();
+        const pending = w.service.readPictures(run, stop.signal, () => {});
+        stop.abort();
+        expect(await pending).toMatchObject({ ok: false, error: 'meeting-docs-cancelled' });
+        expect(w.state.pictures).toBe(0);
+    });
+
+    it('sends only the missing request again after a failure, and keeps the run when the write fails', async () => {
+        const w = await world();
+        const { run } = await w.start(false);
+        w.state.failNext = true;
+        expect(await w.service.find(run, signal(), () => {})).toMatchObject({ ok: false, error: 'meeting-docs-find-failed' });
+        const found = await w.service.find(run, signal(), () => {});
+        expect(found.ok && found.value.links).toHaveLength(1);
+        expect(w.state.texts).toHaveLength(2);
+        expect(await w.service.add(run, [7])).toMatchObject({ ok: false, error: 'meeting-docs-run-ended' });
+        w.state.failEdit = true;
+        expect(await w.service.add(run, [0])).toMatchObject({ ok: false, error: 'write-failed' });
+        w.state.failEdit = false;
+        expect((await w.service.add(run, [0])).ok).toBe(true);
+        expect(w.state.pictures).toBe(0);
+    });
+});

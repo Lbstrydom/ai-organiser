@@ -7,6 +7,7 @@
  * 3. The five commands that had different names on different surfaces now share one.
  * 4. The right-click "Tag selected" item works on a real multi-selection.
  */
+import { ACTION_BY_ID } from '../src/core/actionRegistry';
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { TFile, TFolder } from 'obsidian';
@@ -77,7 +78,8 @@ describe('Phase 1 oracle: the picker tree is the 2b29b6b tree plus the declared 
 describe('desktop-only leaves', () => {
     it('are the canvas boards, the OneDrive commands, Resume offload, the live pack refresh and Import from Claude, Import Plaud meetings, Make a meeting note from a transcript and Name meeting speakers', () => {
         const flagged = current.filter((r) => r.platform === 'desktop').map((r) => r.id).sort();
-        expect(flagged).toEqual([...DESKTOP_ONLY_LEAVES].sort());
+        // An action behind its own setting is not listed while that is off.
+        expect(flagged).toEqual([...DESKTOP_ONLY_LEAVES].filter((id) => !ACTION_BY_ID.get(id)?.shownWhen).sort());
         expect(flagged).toHaveLength(13);
     });
 });

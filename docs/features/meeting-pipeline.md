@@ -109,6 +109,29 @@ One synced vault folder (`meetingInboxFolder`, default `Meeting inbox`). A phone
 - **Nothing is cut so that it reads as whole.** The prompt asks for shorter headings and figure values (`SECTIONS_ASKS`) than the stored bounds allow. Longer text ends at its last whole sentence or with an ellipsis; a figure value stops at its first clause or the figure is dropped.
 - **Detailed minutes** lose the title they were generated with (the imported file's name, `withoutMinutesTitle`) and header fields that are only `TBC` (`defuseMinutes`).
 
+### Slides and documents as meeting context (2026-12-16)
+
+Setting `meetingDocuments`, default off, desktop only. **Add documents to this meeting** (command, right-click on a meeting note, or
+"Documents: Add" in the names window) takes PowerPoint, Word and PDF files, or a downloaded Google Slides or Docs file, and puts
+into the note only the extracts that were spoken about and that the person ticked. Code: `meetingPipeline/meetingDocs/`,
+window `ui/modals/MeetingDocumentsModal.ts`.
+
+Invariants:
+
+- **The summary never sees a document.** The comparison sends document text and transcript passages and gets back pairs of ids only;
+  the note's extract lines are copied from the file, never written by the model.
+- **Nothing is sent before Send**, the window names the recipient, and a changed recipient, transcript or privacy rule drops the run.
+  Keep-out words, protected and excluded folders are checked on file paths, text and text read from pictures.
+- **Text read from a picture is labelled as such** and shown beside the picture before it can be added.
+- **The documents block is owned** (`aio-docs` markers with a checksum per part). A broken or hand-edited block is never
+  overwritten. Regenerating the summary sets the block aside and puts it back; with the setting off the writer is byte-identical.
+- **Off means absent**: no command, menu item, picker row or names-window row (`shownWhen` on the action;
+  `tests/meetingDocOffSurfaces.test.ts`, `tests/meetingDocOffPath.test.ts`).
+- A Google link is only turned into a download address the person opens; the plugin fetches nothing from it.
+
+Limits: Excel, SharePoint web links and adding from a phone are not supported. Obsidian's hotkey list still shows the command's name
+while the setting is off.
+
 ## Known limits (recorded debt)
 
 - The decisions log is a single device-scoped file replayed over the stored ledger; **segment rotation, verified checkpoints and compaction** from the design are not built yet, nor is cross-device `meeting-actions-ledger-conflict` detection beyond the data-key basis check.

@@ -11,6 +11,7 @@ import {
     GLANCE_OPEN, GLANCE_CLOSE, VOICE_OPEN, VOICE_CLOSE, MINUTES_OPEN, MINUTES_CLOSE, ACTIONS_HEADING, lintMeetingNote, renderNoteBody, withMeetingFrontmatter,
     type NoteContent, type RenderOptions,
 } from './meetingNoteFormat';
+import { putDocuments, takeDocuments } from './meetingDocs/documentBlock';
 
 export const MEETING_CSS_CLASS = 'ai-organiser-meeting';
 
@@ -30,8 +31,10 @@ export function isUntouchedImport(body: string): boolean {
     return lines.length > 0 && lines.every((l) => /^#\s+\S/.test(l) || /^!\[\[[^\]]+\]\]$/.test(l));
 }
 
-export function planWrite(current: string, entry: Pick<JournalEntry, 'meetingId' | 'kind'>, content: NoteContent, opts: RenderOptions): WritePlan {
-    const { fm, body } = frontmatterOf(current);
+export function planWrite(current: string, entry: Pick<JournalEntry, 'meetingId' | 'kind'>, content: NoteContent, opts: WriteOptions): WritePlan {
+    const { fm, body: whole } = frontmatterOf(current);
+    // With documents on, a block added before the summary was written is set aside: the note is judged without it and gets it back.
+    const { rest: body, block } = opts.documents ? takeDocuments(whole) : { rest: whole, block: '' };
     const id = /^["']?aio-meeting-id["']?[ \t]*:[ \t]*["']?([^\s"']+)["']?[ \t]*$/m.exec(fm)?.[1];
     // Identity first: a marker in a note that now belongs to another meeting proves nothing about this write.
     if (id !== entry.meetingId) return { kind: 'refuse', code: 'plaud-process-note-changed' };
@@ -54,13 +57,16 @@ export function planWrite(current: string, entry: Pick<JournalEntry, 'meetingId'
             titled = true;
             return `# ${content.title}`;
         });
-        const head = withMeetingFrontmatter(current.slice(0, current.length - body.length), adds, MEETING_CSS_CLASS);
-        return { kind: 'write', text: `${head}\n${kept.join('\n\n')}\n\n${rendered}` };
+        const head = withMeetingFrontmatter(current.slice(0, current.length - whole.length), adds, MEETING_CSS_CLASS);
+        return { kind: 'write', text: putDocuments(`${head}\n${kept.join('\n\n')}\n\n${rendered}`, block) };
     }
     // The person has edited the note: their text stays, the rendered sections are inserted after it.
-    const head = withMeetingFrontmatter(current.slice(0, current.length - body.length), adds, MEETING_CSS_CLASS);
-    return { kind: 'write', text: `${head}${body.replace(/\s+$/, '')}\n\n${rendered}` };
+    const head = withMeetingFrontmatter(current.slice(0, current.length - whole.length), adds, MEETING_CSS_CLASS);
+    return { kind: 'write', text: putDocuments(`${head}${body.replace(/\s+$/, '')}\n\n${rendered}`, block) };
 }
+
+/** `documents`: meeting documents are on here, so a documents block in the note is not the person's own text. */
+export type WriteOptions = RenderOptions & { documents?: boolean };
 
 export interface WriterPorts {
     readText(path: string): Promise<Result<string | null>>;
@@ -76,7 +82,7 @@ export interface WriterPorts {
     now(): Date;
 }
 
-export async function writeMeetingNote(entry: JournalEntry, content: NoteContent, p: WriterPorts, base: Omit<RenderOptions, 'writeId'>): Promise<Result<JournalEntry>> {
+export async function writeMeetingNote(entry: JournalEntry, content: NoteContent, p: WriterPorts, base: Omit<WriteOptions, 'writeId'>): Promise<Result<JournalEntry>> {
     if (!p.notePathAllowed(entry.notePath)) return err('plaud-process-kept-out');
     const writeId = entry.writeId ?? p.uuid();
     // The write id is persisted before the edit, so a crash after the edit is recognised by its marker.
@@ -88,7 +94,7 @@ export async function writeMeetingNote(entry: JournalEntry, content: NoteContent
     const text = await p.readText(entry.notePath);
     if (!text.ok) return err(text.error);
     if (text.value === null) return err('plaud-process-note-changed');
-    let opts: RenderOptions = { ...base, writeId };
+    let opts: WriteOptions = { ...base, writeId };
 
     let refusal: string | null = null;
     const first = planWrite(text.value, entry, content, opts);

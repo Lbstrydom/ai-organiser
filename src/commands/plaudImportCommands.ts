@@ -13,6 +13,8 @@ import { actionName } from '../core/actionRegistry';
 import { describeError, formatGuidance } from '../core/friendlyErrors';
 import { openSettingsSection } from '../utils/noticeUtils';
 import { openMeetingNames } from '../ui/modals/MeetingNamesModal';
+import { openMeetingDocuments } from '../ui/modals/MeetingDocumentsModal';
+import { meetingDocumentsOn } from '../services/plaudImport/plaudGate';
 import { PlaudPickerModal } from '../ui/modals/PlaudPickerModal';
 import { MeetingTranscriptChooserModal } from '../ui/modals/MeetingTranscriptChooserModal';
 import { TRANSCRIPT_EXTENSIONS } from '../services/meetingPipeline/meetingTranscriptParse';
@@ -142,6 +144,27 @@ export function registerPlaudImportCommands(plugin: AIOrganiserPlugin): void {
             { id: 'export-meeting-docx', title: actionName(plugin.t, 'export-meeting-docx'), icon: 'file-output', priority: 'cursor' as const, run: () => exportMeetingToWord(plugin, file) },
             ...(plugin.plaudImport ? [{ id: 'regenerate-meeting-summary', title: actionName(plugin.t, 'regenerate-meeting-summary'), icon: 'refresh-ccw', priority: 'cursor' as const, run: () => regenerateMeetingSummary(plugin, file) }] : []),
         ];
+    });
+    // Only while its setting is on: off, there is no command and no menu item.
+    plugin.addCommand({
+        id: 'add-meeting-documents',
+        name: actionName(plugin.t, 'add-meeting-documents'),
+        icon: 'paperclip',
+        checkCallback: (checking) => {
+            const file = plugin.app.workspace.getActiveFile();
+            if (!meetingDocumentsOn(plugin.settings) || !file) return false;
+            const fm = plugin.app.metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
+            if (!fm || meetingIdentityOf(fm) === null) return false;
+            if (!checking) openMeetingDocuments(plugin, file.path);
+            return true;
+        },
+    });
+    addMenuProvider(plugin, (target) => {
+        const file = target.kind === 'file' || target.kind === 'editor' ? target.file : null;
+        if (file?.extension !== 'md' || !meetingDocumentsOn(plugin.settings)) return [];
+        const fm = plugin.app.metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
+        if (!fm || meetingIdentityOf(fm) === null) return [];
+        return [{ id: 'add-meeting-documents', title: actionName(plugin.t, 'add-meeting-documents'), icon: 'paperclip', priority: 'cursor' as const, run: () => openMeetingDocuments(plugin, file.path) }];
     });
     plugin.addCommand({
         id: 'name-meeting-speakers',

@@ -1,0 +1,238 @@
+/**
+ * Which passage of the talk goes with which part of a document (pure). All requests are planned before the person is asked, so
+ * the number shown is the number sent. The model answers only with numbers; anything else it says is not read, and the words
+ * in the note are copied from the transcript and the document by code.
+ */
+import { err, ok, type Result } from '../../../core/result';
+import { buildLinkPrompt } from '../../prompts/meetingDocumentPrompts';
+import type { TranscriptLine } from '../transcriptFile';
+import { answerJson, MAX_PICTURE_CHARS, type PictureText } from './documentPictures';
+import type { Part, Place, ReadDocument } from './documentTypes';
+
+export const MAX_REQUEST_CHARS = 60_000;
+export const MIN_REQUEST_CHARS = 12_000;
+export const MAX_LINK_REQUESTS_PER_FILE = 16;
+export const MAX_REQUESTS_PER_RUN = 24;
+export const LINK_ANSWER_TOKENS = 2_000;
+export const MAX_LINKS_PER_REQUEST = 4;
+export const MAX_LINKS_PER_FILE = 8;
+export const MAX_PASSAGE_CHARS = 300;
+const MAX_PARTS_PER_LINK = 3;
+const MAX_LINKS_PER_PLACE = 2;
+const MIN_PASSAGE_WORDS = 4;
+
+export interface Passage {
+    /** `T12` */
+    id: string;
+    /** seconds from the start */
+    at: number;
+    text: string;
+}
+
+/** One passage per line of the transcript, long lines cut at sentence ends. Speaker names are not part of a passage. */
+export function passagesOf(lines: readonly TranscriptLine[]): Passage[] {
+    const out: Passage[] = [];
+    for (const line of lines) {
+        let rest = line.text.trim();
+        while (rest !== '') {
+            let cut = rest.length;
+            if (rest.length > MAX_PASSAGE_CHARS) {
+                const head = rest.slice(0, MAX_PASSAGE_CHARS + 1);
+                const sentence = /^[\s\S]*[.!?。！？](?=\s)/.exec(head)?.[0].length ?? 0;
+                const space = head.lastIndexOf(' ');
+                cut = sentence > MAX_PASSAGE_CHARS / 3 ? sentence : space > MAX_PASSAGE_CHARS / 3 ? space : MAX_PASSAGE_CHARS;
+            }
+            out.push({ id: `T${out.length + 1}`, at: line.at, text: rest.slice(0, cut).trim() });
+            rest = rest.slice(cut).trim();
+        }
+    }
+    return out;
+}
+
+/** Text as it stands in the request: one line, and unable to close a tag. */
+const escapeData = (s: string): string => s.replace(/\n+/g, ' / ').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+export const partId = (place: Place, ix: number): string => `D${place.n}.${ix + 1}`;
+
+export type Pictures = ReadonlyMap<string, PictureText> | 'reserve';
+
+/** The text of a part in a request: '' when it has none. A picture's place is reserved before it is read. */
+function partText(part: Part, pictures: Pictures): string {
+    if (part.picture === undefined) return escapeData(part.text);
+    if (pictures === 'reserve') return 'x'.repeat(MAX_PICTURE_CHARS);
+    return escapeData(pictures.get(part.picture)?.text ?? '').slice(0, MAX_PICTURE_CHARS);
+}
+
+export function renderPlace(place: Place, pictures: Pictures): string {
+    return place.parts.flatMap((p, i) => { const t = partText(p, pictures); return t === '' ? [] : [`${partId(place, i)} ${t}`]; }).join('\n');
+}
+
+const renderPassage = (p: Passage): string => `${p.id} ${escapeData(p.text)}`;
+
+export interface LinkRequest {
+    file: number;
+    passages: Passage[];
+    /** Indices into the file's places, in order. */
+    places: number[];
+}
+
+export interface LinkPlan {
+    requests: LinkRequest[];
+    /** Per file, the places that are in at least one request. */
+    compared: number[];
+    pictureRequests: number;
+    /** All requests of the run. */
+    total: number;
+}
+
+export type PlanOutcome = { ok: true; value: LinkPlan } | { ok: false; error: string; file: number };
+
+export interface PlanInput {
+    passages: readonly Passage[];
+    files: readonly ReadDocument[];
+    /** What the provider takes per request. */
+    providerChars: number;
+    picturesPerRequest: number;
+}
+
+export function planRequests(input: PlanInput): PlanOutcome {
+    const limit = Math.min(MAX_REQUEST_CHARS, input.providerChars);
+    if (limit < MIN_REQUEST_CHARS || input.passages.length === 0) return { ok: false, error: 'meeting-docs-too-much', file: 0 };
+    const body = limit - buildLinkPrompt('', '').length;
+    const talkRoom = Math.floor(body / 2);
+    const docRoom = body - talkRoom;
+
+    const chunks: Passage[][] = [];
+    let used = 0;
+    for (const p of input.passages) {
+        const size = renderPassage(p).length + 1;
+        if (chunks.length === 0 || used + size > talkRoom) { chunks.push([]); used = 0; }
+        chunks[chunks.length - 1].push(p);
+        used += size;
+    }
+
+    const pictureCount = input.files.reduce((n, f) => n + f.pictures.length, 0);
+    const pictureRequests = Math.ceil(pictureCount / Math.max(1, input.picturesPerRequest));
+    const requests: LinkRequest[] = [];
+    const compared: number[] = [];
+    for (const [file, document] of input.files.entries()) {
+        if (chunks.length > MAX_LINK_REQUESTS_PER_FILE || pictureRequests + requests.length + chunks.length > MAX_REQUESTS_PER_RUN) {
+            return { ok: false, error: 'meeting-docs-too-much', file };
+        }
+        const seen = new Set<number>();
+        for (const passages of chunks) {
+            const places = choosePlaces(document, passages, docRoom);
+            if (places.length === 0) return { ok: false, error: 'meeting-docs-too-much', file };
+            places.forEach((i) => seen.add(i));
+            requests.push({ file, passages, places });
+        }
+        compared.push(seen.size);
+    }
+    return { ok: true, value: { requests, compared, pictureRequests, total: pictureRequests + requests.length } };
+}
+
+const wordsOf = (s: string): Set<string> => new Set(s.toLowerCase().match(/\p{N}+(?:[.,]\p{N}+)*|\p{L}{3,}/gu) ?? []);
+
+/** The whole file when it fits; else the places closest to this part of the talk by the words and numbers they share. */
+function choosePlaces(document: ReadDocument, passages: readonly Passage[], room: number): number[] {
+    const sizes = document.places.map((p) => renderPlace(p, 'reserve').length);
+    const all = sizes.flatMap((size, i) => (size > 0 ? [i] : []));
+    if (all.reduce((n, i) => n + sizes[i] + 1, 0) <= room) return all;
+
+    const chosen = new Set<number>();
+    let left = room;
+    const take = (i: number, budget: { left: number }): void => {
+        if (!chosen.has(i) && sizes[i] + 1 <= budget.left) { chosen.add(i); budget.left -= sizes[i] + 1; }
+    };
+    const evenly = (from: readonly number[], budget: { left: number }): void => {
+        if (from.length === 0) return;
+        const average = from.reduce((n, i) => n + sizes[i] + 1, 0) / from.length;
+        const count = Math.min(from.length, Math.max(1, Math.floor(budget.left / average)));
+        for (let k = 0; k < count; k++) take(from[Math.floor((k * from.length) / count)], budget);
+    };
+
+    const textless = all.filter((i) => document.places[i].parts.every((p) => p.picture !== undefined));
+    const forPictures = { left: textless.length === all.length ? left : Math.floor(left / 4) };
+    const before = forPictures.left;
+    evenly(textless, forPictures);
+    left -= before - forPictures.left;
+
+    const talk = wordsOf(passages.map((p) => p.text).join(' '));
+    const scored = all.filter((i) => !textless.includes(i)).map((i) => {
+        let score = 0;
+        for (const w of wordsOf(document.places[i].parts.map((p) => p.text).join(' '))) if (talk.has(w)) score++;
+        return { i, score };
+    });
+    const budget = { left };
+    if (scored.every((s) => s.score === 0)) evenly(scored.map((s) => s.i), budget);
+    else for (const s of [...scored].sort((a, b) => b.score - a.score || a.i - b.i)) take(s.i, budget);
+    return [...chosen].sort((a, b) => a - b);
+}
+
+export function linkPrompt(request: LinkRequest, document: ReadDocument, pictures: Pictures): string {
+    return buildLinkPrompt(
+        request.passages.map(renderPassage).join('\n'),
+        request.places.map((i) => renderPlace(document.places[i], pictures)).filter((t) => t !== '').join('\n'),
+    );
+}
+
+export interface Link {
+    file: number;
+    passage: Passage;
+    /** Index into the file's places. */
+    place: number;
+    /** Indices into the place's parts. */
+    parts: number[];
+}
+
+const enoughWords = (text: string): boolean => text.split(/\s+/).length >= MIN_PASSAGE_WORDS || /[\u3040-\u9fff]{6,}/.test(text);
+
+/** The links of one answer that hold. An answer without a `links` list is a failed request. */
+export function parseLinkAnswer(content: string, request: LinkRequest, document: ReadDocument, pictures: ReadonlyMap<string, PictureText>): Result<Link[]> {
+    const json = answerJson(content) as { links?: unknown } | null;
+    if (!json || !Array.isArray(json.links)) return err('meeting-docs-find-failed');
+    const passages = new Map(request.passages.map((p) => [p.id, p]));
+    const parts = new Map<string, { place: number; part: number }>();
+    for (const i of request.places) {
+        document.places[i].parts.forEach((p, ix) => { if (partText(p, pictures) !== '') parts.set(partId(document.places[i], ix), { place: i, part: ix }); });
+    }
+    const out: Link[] = [];
+    for (const entry of json.links) {
+        if (out.length >= MAX_LINKS_PER_REQUEST) break;
+        const { t, d } = (entry ?? {}) as { t?: unknown; d?: unknown };
+        const passage = typeof t === 'string' ? passages.get(t) : undefined;
+        if (!passage || !enoughWords(passage.text) || !Array.isArray(d)) continue;
+        const ids = [...new Set(d)];
+        if (ids.length < 1 || ids.length > MAX_PARTS_PER_LINK) continue;
+        const found = ids.map((id) => (typeof id === 'string' ? parts.get(id) : undefined));
+        if (found.some((f) => f === undefined)) continue;
+        const places = new Set(found.map((f) => f?.place));
+        if (places.size !== 1) continue;
+        const place = found[0]!.place;
+        const chosen = found.map((f) => f!.part).sort((a, b) => a - b);
+        const all = document.places[place].parts;
+        if (chosen.every((i) => all[i].isTitle) && all.some((p) => !p.isTitle && partText(p, pictures) !== '')) continue;
+        out.push({ file: request.file, passage, place, parts: chosen });
+    }
+    return ok(out);
+}
+
+/** At most {@link MAX_LINKS_PER_FILE} of one file, taken in turn from the parts of the talk, shown by time. */
+export function combineLinks(perRequest: readonly (readonly Link[])[]): Link[] {
+    const out: Link[] = [];
+    const places = new Map<number, number>();
+    const seen = new Set<string>();
+    const longest = Math.max(0, ...perRequest.map((l) => l.length));
+    for (let turn = 0; turn < longest; turn++) {
+        for (const links of perRequest) {
+            const link = links[turn];
+            if (!link || out.length >= MAX_LINKS_PER_FILE) continue;
+            const key = `${link.passage.id} ${link.place}`;
+            if (seen.has(key) || (places.get(link.place) ?? 0) >= MAX_LINKS_PER_PLACE) continue;
+            seen.add(key);
+            places.set(link.place, (places.get(link.place) ?? 0) + 1);
+            out.push(link);
+        }
+    }
+    return out.sort((a, b) => a.passage.at - b.passage.at || a.place - b.place);
+}
