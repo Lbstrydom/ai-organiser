@@ -199,7 +199,9 @@ async function copyExclusive(deps: NodeDeps, src: string, dest: string, options:
 async function isSameFile(deps: NodeDeps, a: string, b: string): Promise<boolean> {
     try {
         const [x, y] = await Promise.all([deps.fs.promises.stat(a, { bigint: true }), deps.fs.promises.stat(b, { bigint: true })]);
-        return sameIdentity(x, y) && x.ino !== 0n;
+        if (!sameIdentity(x, y)) return false;
+        // Without file ids (0), the same size and times count as the same file: a refused move is better than trashing the only copy.
+        return x.ino !== 0n || (x.size === y.size && x.mtimeNs === y.mtimeNs && x.birthtimeNs === y.birthtimeNs);
     } catch {
         return true; // fail closed: if identity cannot be established, do not treat the file as an independent copy
     }

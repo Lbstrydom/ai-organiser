@@ -195,6 +195,16 @@ describe('placeFile', () => {
 		expect(fs.readFileSync(path.join(root, 'Keep.pdf'), 'utf8')).toBe('mine');
 	});
 
+	it('without file ids, still does not count the source as its own copy, and still reuses a real copy', async () => {
+		const stat = async (p: string, opts?: { bigint: true }) => (opts ? Object.assign(await fs.promises.stat(p, opts), { ino: 0n }) : fs.promises.stat(p));
+		const noIds = { ...deps, fs: { ...fs, promises: { ...fs.promises, stat } } } as unknown as NodeDeps;
+		expect(await placeFile(noIds, fs.realpathSync(vault), src, 'Big.pdf', expectedOf(data))).toEqual({ ok: false, error: 'dest-conflict' });
+		const root = fs.realpathSync(mount);
+		fs.writeFileSync(path.join(root, 'Big.pdf'), data);
+		fs.utimesSync(path.join(root, 'Big.pdf'), new Date(1000), new Date(1000));
+		expect(await placeFile(noIds, root, src, 'Big.pdf', expectedOf(data))).toMatchObject({ ok: true, value: { reused: true } });
+	});
+
 	describe('a copy stopped halfway removes the partial file only when it is certainly its own', () => {
 		type Ids = { made?: object | null; there?: object };
 		const stopHalfway = async ({ made = {}, there = {} }: Ids) => {
