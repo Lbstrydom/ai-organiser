@@ -304,8 +304,9 @@ describe('the minutes service', () => {
         vi.useFakeTimers({ toFake: ['Date'] });
         try {
             const { calls, service } = make(() => ({ success: true, content: WHOLE }));
-            const record = { take: async () => { vi.setSystemTime(Date.now() + 86_400_000); return null; }, keep: async () => undefined };
-            await service.generateMinutesContent(input(), hooks(whole({ record }))).catch(() => undefined);
+            const take = vi.fn(async () => { vi.setSystemTime(Date.now() + 86_400_000); return null; });
+            await expect(service.generateMinutesContent(input(), hooks(whole({ record: { take, keep: async () => undefined } })))).rejects.toThrow(/ran out of time/);
+            expect(take).toHaveBeenCalledTimes(1);
             expect(calls.filter((c) => reading(c.options))).toHaveLength(0);
         } finally { vi.useRealTimers(); }
     });

@@ -63,7 +63,7 @@ export const kindOf = (e: unknown): string => (e instanceof Error ? e.name : 'un
 function usable(v: unknown): v is SettledMinutes {
     if (!isObj(v) || !isObj(v.json) || !isObj(v.evidence) || !isObj(v.apart)) return false;
     const { json, apart } = v;
-    return Object.values(v.evidence).every(isObj) && [json.actions, json.decisions, apart.small, apart.proposed, apart.dropped].every((l) => Array.isArray(l) && l.every(isObj))
+    return Object.values(v.evidence).every(isObj) && [json.actions, json.decisions, apart.small, apart.proposed, apart.dropped].every((l) => Array.isArray(l) && l.every((x) => isObj(x) && typeof x.text === 'string'))
         && [v.unproven, v.unstated, v.subjects].every(Array.isArray);
 }
 
