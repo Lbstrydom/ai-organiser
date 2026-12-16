@@ -52,14 +52,13 @@ export const sameWords = (a: FixRow['fix'], b: FixRow['fix']): boolean => a.from
 const charsOf = (sources: readonly AddedSource[]): number => sources.reduce((n, s) => n + s.lines.reduce((m, l) => m + l.text.length + (l.speaker?.length ?? 0), 0), 0);
 
 /** A tick counts for the lines that were shown with it: with a new line among them the person is asked again. */
-const seenBefore = (before: readonly TranscriptLine[], now: readonly TranscriptLine[]): boolean => {
-    const seen = new Set(asStored(before).map((l) => l.text));
-    return asStored(now).every((l) => seen.has(l.text));
-};
-const sameSplit = (before: readonly SplitLine[], now: readonly SplitLine[]): boolean => {
-    const seen = new Set(before.map((s) => JSON.stringify([s.in.at, s.in.nth ?? 1, s.speaker])));
-    return before.length > 0 && now.every((s) => seen.has(JSON.stringify([s.in.at, s.in.nth ?? 1, s.speaker])));
-};
+function allSeen(before: readonly string[], now: readonly string[]): boolean {
+    const left = new Map<string, number>();
+    for (const x of before) left.set(x, (left.get(x) ?? 0) + 1);
+    return now.every((x) => { const n = left.get(x) ?? 0; left.set(x, n - 1); return n > 0; });
+}
+const lineKeys = (lines: readonly TranscriptLine[]): string[] => asStored(lines).map((l) => JSON.stringify([l.at, l.speaker ?? null, l.text]));
+const splitKeys = (lines: readonly SplitLine[]): string[] => lines.map((s) => JSON.stringify([s.in.at, s.in.nth ?? 1, s.speaker]));
 
 /**
  * Compare every transcript with the recording. `ticks`: what was wanted before, as it was stored or as the window has it. A transcript of
@@ -107,14 +106,14 @@ export async function workOut(ours: OurSide, given: readonly CallSource[], ticks
         if (row) row.on = true; else fixes.push({ fix: f, kind: /\d/.test(f.from) ? 'number' : 'name', places: 0, at: f.in?.at ?? 0, quote: '', on: true });
     }
     const lost = await missingLines(mine, files, pace);
-    const missing: MissingChoice[] = lost.groups.map((g) => ({ ...g, lines: asStored(named(g.lines)), who: people(g.lines), on: (ticks?.lines ?? []).some((l) => l.where === g.where && seenBefore(l.lines, g.lines)) }));
+    const missing: MissingChoice[] = lost.groups.map((g) => ({ ...g, lines: asStored(named(g.lines)), who: people(g.lines), on: (ticks?.lines ?? []).some((l) => l.where === g.where && allSeen(lineKeys(l.lines), lineKeys(named(g.lines)))) }));
     for (const l of ticks?.lines ?? []) if (!missing.some((m) => m.where === l.where)) missing.push({ where: l.where, lines: l.lines, seconds: 0, who: [...new Set(l.lines.flatMap((x) => x.speaker ?? []))], on: true });
     const splits: SplitChoice[] = judged.filter((j) => j.verdict === 'mixed').flatMap((j) => {
         const lines = splitSpeaker(mine, files, j.label, (l) => shown(l) !== null);
         const by = new Map<string, number>();
         for (const l of lines) by.set(shown(l.speaker)!, (by.get(shown(l.speaker)!) ?? 0) + 1);
         // All of it to one person says nothing that naming the speaker does not say.
-        return by.size < 2 ? [] : [{ label: j.label, lines: lines.map((l) => ({ ...l, speaker: whose(l.speaker)! })), counts: [...by].map(([name, n]) => ({ name, lines: n })), on: sameSplit((ticks?.splits ?? []).filter((s) => s.label === j.label), lines.map((l) => ({ ...l, speaker: whose(l.speaker)! }))) }];
+        return by.size < 2 ? [] : [{ label: j.label, lines: lines.map((l) => ({ ...l, speaker: whose(l.speaker)! })), counts: [...by].map(([name, n]) => ({ name, lines: n })), on: allSeen(splitKeys((ticks?.splits ?? []).filter((s) => s.label === j.label)), splitKeys(lines.map((l) => ({ ...l, speaker: whose(l.speaker)! })))) }];
     });
 
     const said = new Map<string, number>();
