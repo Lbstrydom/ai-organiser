@@ -597,6 +597,10 @@ describe('a finished note', () => {
         await settle(r);
         await settle(r);
         expect(heading(note(c, 1), 'Anna Berg')).toContain('Send the figures');
+        // Opened again, it is still left there until the person says otherwise.
+        const again = await show(c, r, idOf(1));
+        const now = again.contentEl.querySelector<HTMLInputElement>('[data-control^="move-"]')!;
+        expect(now.checked).toBe(false);
     });
 
     it('asks whose an unknown heading is, with Leave as it is as the answer until the person chooses', async () => {

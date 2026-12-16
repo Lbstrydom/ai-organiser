@@ -296,6 +296,8 @@ export class MeetingNamesModal extends Modal {
             // A saved answer lists its speakers as present too. That is not the person saying so apart from the speaker.
             this.ticked.delete(c.key);
         }
+        // An action that did not follow these names before was left where it is: moving it now has to be chosen.
+        if (this.canAdd()) this.staying = new Set(this.names.planActions(v, v.current?.labels ?? [], this.choices())?.moves.map((m) => m.id) ?? []);
         this.people.sort(v.folder, this.present());
         this.selected = this.nextEmpty();
         const file = v.audioPath === null ? null : this.app.vault.getAbstractFileByPath(v.audioPath);
@@ -389,8 +391,10 @@ export class MeetingNamesModal extends Modal {
     private rewrite(id: MeetingId, plan: ActionPlan | null, onlyActions = false, summaryToo = false): void {
         const { plugin, names, t } = this;
         const request: RelabelRequest | undefined = plan ? { moves: plan.moves, learned: plan.learned } : undefined;
-        if (!onlyActions) new Notice(t.rewriting, 6000);
-        void names.rewrite(id, request, summaryToo).then((r) => {
+        // It takes minutes: with call transcripts on, the message stays until the note is written.
+        const stays = addCallTranscriptOn(plugin.settings);
+        const notice = onlyActions ? null : new Notice(stays ? plugin.t.callTranscript.rewriting : t.rewriting, stays ? 0 : 6000);
+        void names.rewrite(id, request, summaryToo).finally(() => { if (stays) notice?.hide(); }).then((r) => {
             if (!r.ok) {
                 const text = formatGuidance(describeError(plugin.t, r.error));
                 if (r.error === ACTIONS_CHANGED) noticeWithAction(text, plugin.t.meetingPipeline.namesOpen, () => openMeetingNames(plugin, id)); else new Notice(text, 9000);
@@ -674,7 +678,7 @@ export class MeetingNamesModal extends Modal {
         for (const m of moves) {
             const line = lineOf.get(m.id);
             if (!line || (line.under !== undefined && moves.some((o) => lineOf.get(o.id)?.line === line.under))) continue;
-            const label = el.createDiv().createEl('label', { cls: 'ai-organiser-names-slot' });
+            const label = el.createDiv().createEl('label', { cls: 'ai-organiser-names-slot is-long' });
             const box = label.createEl('input', { type: 'checkbox', attr: { 'data-control': `move-${m.id}` } });
             box.checked = !this.staying.has(m.id);
             box.disabled = v.readOnly;

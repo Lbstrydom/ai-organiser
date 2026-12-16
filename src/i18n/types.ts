@@ -4797,6 +4797,7 @@ export interface Translations {
         otherName: string;
         replaceAll: string;
         move: string;
+        rewriting: string;
         and: string;
         paste: string;
         pasteSays: string;

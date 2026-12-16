@@ -10808,6 +10808,8 @@
 .ai-organiser-names-speaker { padding: var(--size-4-2); border-inline-start: var(--size-2-1) solid var(--background-modifier-border); margin-block: var(--size-2-2); }
 .ai-organiser-names-speaker.is-selected { border-inline-start-color: var(--interactive-accent); background-color: var(--background-secondary); }
 .ai-organiser-names-slot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--size-4-2); min-width: 0; cursor: pointer; }
+.ai-organiser-names-slot.is-long { flex-wrap: nowrap; align-items: baseline; }
+.ai-organiser-names-slot.is-long > input { flex-shrink: 0; }
 .ai-organiser-names-filled { font-weight: var(--font-semibold); overflow-wrap: anywhere; }
 .ai-organiser-names-quote { color: var(--text-muted); font-size: var(--font-smaller); overflow-wrap: anywhere; margin-top: var(--size-2-1); }
 .ai-organiser-names-suggested { margin-top: var(--size-2-2); overflow-wrap: anywhere; }

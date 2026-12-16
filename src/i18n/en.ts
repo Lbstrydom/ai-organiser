@@ -5307,6 +5307,7 @@ export const en: Translations = {
         otherName: "{label}: {now}, not {was}",
         replaceAll: "Use the names from {platform}",
         move: "To {to}, from {from}: {action}",
+        rewriting: "The note is being written again. This can take a few minutes. You can go on working.",
         and: "and",
         paste: "Paste the transcript",
         pasteSays: "Copy the text of the transcript in Teams, Zoom or Meet and paste it here.",
