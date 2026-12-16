@@ -58,6 +58,8 @@ export interface TranscriptImportPorts {
     readText(path: string): Promise<Result<string | null>>;
     uuid(): string;
     now(): Date;
+    /** A file with the text of the Teams page is read as pasted text is: only while call transcripts are on */
+    pageText?: boolean;
     /** The code when this call already has a note: these bytes were added to one, or a recording of it is there. Absent = not asked. */
     sameCall?(transcript: NewTranscript): Promise<string | null>;
     /** The person closed the window: nothing is claimed any more. What was claimed is finished. */
@@ -173,7 +175,8 @@ async function importOne(file: TranscriptFileInfo, p: TranscriptImportPorts): Pr
 
     const text = pasted ? ok(new TextDecoder().decode(pasted.bytes)) : await p.sourceText(bytes.value, format);
     if (!text.ok) return err(text.error);
-    const parsed = parseMeetingTranscript(text.value, format, pasted ? { split: true } : {});
+    const strict = parseMeetingTranscript(text.value, format, pasted ? { split: true } : {});
+    const parsed = strict.ok || !p.pageText ? strict : parseMeetingTranscript(text.value, format, { split: true });
     if (!parsed.ok) return err(parsed.error);
 
     const found = titleAndDate(file.basename, text.value, file.mtime, parsed.value.platform);

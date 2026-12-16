@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { err } from '../src/core/result';
 import { joinSplitHeaders, parseMeetingTranscript } from '../src/services/meetingPipeline/meetingTranscriptParse';
 
 const PASTE = { merge: false, split: true } as const;
@@ -19,6 +20,13 @@ describe('a transcript copied from the Teams page', () => {
     });
     it('is no other text: a Meet text, a list of times, one name only', () => {
         for (const text of ['Kickoff - Transcript\n00:00:00\nAnna Berg: One.\nCarl Ek: Two.\n00:05:00\nAnna Berg: Three.\n', '10:00\nCoffee\n11:00\nLunch\n12:00\nTalk\n', 'Berg, Anna\n0:03\nHello.\n', 'Just words.\nAnd more.', '']) expect(joinSplitHeaders(text)).toBeNull();
+    });
+    it('is read when one space stands between the name and the time, under a heading of its own', () => {
+        const saved = 'Weekly meeting - transcript\nDate: Wednesday, 9:00 AM - 10:00 AM (ran to 1:15:40)\n\nEk, Carl started transcription\n\nBerg, Anna 0:03\nShall we start?\n\nEk, Carl 0:09\nYes, let us\nbegin now.\n\nBerg, Anna 1:15:38\nThat was all.\n\nEk, Carl stopped transcription\n';
+        expect(read(saved)).toEqual(lines);
+        expect(parseMeetingTranscript(saved, 'text')).toEqual(err('meeting-transcript-unreadable'));
+        // Speech that ends in a time stays speech.
+        expect(read('Berg, Anna 0:03\nThe train leaves\nStockholm 10:30\nand then we eat.\n\nEk, Carl 0:09\nFine.')).toEqual([{ at: 3, speaker: 'Berg, Anna', text: 'The train leaves Stockholm 10:30 and then we eat.' }, { at: 9, speaker: 'Ek, Carl', text: 'Fine.' }]);
     });
     it('keeps every cue of a file apart when asked to', () => {
         const vtt = 'WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n<v Anna Berg>One.</v>\n\n00:00:03.000 --> 00:00:04.000\n<v Anna Berg>Two.</v>\n';

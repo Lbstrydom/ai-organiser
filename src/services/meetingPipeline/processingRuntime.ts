@@ -399,6 +399,7 @@ export class ProcessingRuntime {
         const folder = checkImportFolder(this.deps.importFolder?.() ?? '', (path) => isProtectedPath(this.plugin.settings, path), this.plugin.app.vault.configDir);
         if (!folder.ok) return err(folder.error);
         const done = await importMeetingTranscript(file, { ...this.transcriptImportPorts(), enabled: on, importFolder: () => folder.value, ...this.sameCallPort(how),
+            ...(addCallTranscriptOn(this.plugin.settings) ? { pageText: true } : {}),
             ...(how.signal ? { cancelled: () => how.signal?.aborted === true } : {}),
         });
         this.deps.emit();

@@ -78,6 +78,17 @@ function world(over: Partial<TranscriptImportPorts> = {}): World {
 const SOURCE: TranscriptFileInfo = { path: 'Downloads/Weekly sync-20241210_100000-Meeting Recording.vtt', basename: 'Weekly sync-20241210_100000-Meeting Recording', extension: 'vtt', mtime: Date.parse('2026-12-01T12:00:00Z') };
 
 describe('importMeetingTranscript', () => {
+    it('reads a file with the text of the Teams page, and refuses it as before while call transcripts are off', async () => {
+        const text = 'Weekly sync - transcript\n\nBerg, Anna 0:03\nShall we start?\n\nEk, Carl 0:09\nYes, let us begin.\n\nBerg, Anna 0:20\nGood.\n';
+        const file = { ...SOURCE, path: 'Downloads/a.txt', basename: 'Weekly sync 2026-12-01', extension: 'txt' };
+        const off = world();
+        off.files.set(file.path, text);
+        expect(await importMeetingTranscript(file, off.ports)).toEqual(err('meeting-transcript-unreadable'));
+        const on = world({ pageText: true });
+        on.files.set(file.path, text);
+        const r = await importMeetingTranscript(file, on.ports);
+        expect(r.ok && r.value.speakers).toEqual(['Berg, Anna', 'Ek, Carl']);
+    });
     it('writes the transcript file and a claimed note, and leaves an entry at transcribed (the queue never transcribes it)', async () => {
         const w = world();
         w.files.set(SOURCE.path, TEAMS_VTT);

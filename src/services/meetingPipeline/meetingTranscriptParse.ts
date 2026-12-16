@@ -45,7 +45,7 @@ const CLOCK = /^(?:(\d+):)?(\d{1,2}):(\d{2})$/;
 export interface ReadOptions {
     /** false: every cue keeps its own time, instead of joining the turns of one speaker */
     merge?: boolean;
-    /** Also read text copied from the Teams page, which has the name, the time and the words on lines of their own */
+    /** Also read the other forms of a Teams page's text: the name and the time on lines of their own, or with one space between them */
     split?: boolean;
 }
 
@@ -330,13 +330,35 @@ export function joinSplitHeaders(text: string): string | null {
     return headers >= 2 && headers >= times * SPLIT_SHARE ? out.join('\n') : null;
 }
 
+const ONE_SPACE_HEADER = /^(.{1,80}?) ((?:\d{1,2}:)?\d{1,2}:\d{2})$/;
+
+/**
+ * Text saved from the Teams page: `Berg, Anna 0:03`, with one space, above the words. Speech can end in a time too (`Stockholm 10:30`),
+ * so such a line starts a turn only under an empty line or with a name that has others, and has words under it. Null when it is not
+ * this form.
+ */
+export function widenHeaders(text: string): string | null {
+    const lines = normalise(text).split('\n').map((l) => l.trim());
+    if (lines.some((l) => teamsHeader(l) !== null)) return null;
+    const found = lines.flatMap((l, index) => {
+        const m = ONE_SPACE_HEADER.exec(l);
+        return m && clockSeconds(m[2]) !== null && teamsName(m[1]) ? [{ index, name: m[1], clock: m[2] }] : [];
+    });
+    const counts = new Map<string, number>();
+    for (const h of found) counts.set(h.name, (counts.get(h.name) ?? 0) + 1);
+    const starts = found.filter((h) => (lines[h.index + 1] ?? '') !== '' && ((lines[h.index - 1] ?? '') === '' || counts.get(h.name)! > 1));
+    if (starts.length < 2) return null;
+    for (const h of starts) lines[h.index] = `${h.name}\t${h.clock}`;
+    return lines.join('\n');
+}
+
 /** The one entry point: VTT by its header (whatever the extension), otherwise the plain forms. `format` says how the text was obtained. */
 export function parseMeetingTranscript(text: string, format: TranscriptFormat, opts: ReadOptions = {}): Result<ParsedMeetingTranscript> {
     const body = normalise(text);
     if (body.trim() === '') return err('meeting-transcript-empty');
     if (/^\s*WEBVTT\b/.test(body)) return parseVtt(body.trimStart(), opts);
     if (format === 'vtt') return err('meeting-transcript-unreadable');
-    return parsePlainTranscript((opts.split ? joinSplitHeaders(body) : null) ?? body, format, opts);
+    return parsePlainTranscript((opts.split ? joinSplitHeaders(body) ?? widenHeaders(body) : null) ?? body, format, opts);
 }
 
 /** The extensions a transcript export may have. */
