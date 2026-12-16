@@ -11,7 +11,7 @@ import type { SweepPolicy } from '../../inboxSweep/sweepGuard';
 
 export const MAX_DOCUMENT_BYTES = 100 * 1024 * 1024;
 export const PICTURE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp'];
-export const DOCUMENT_EXTENSIONS = ['pptx', 'docx', 'pdf', ...PICTURE_EXTENSIONS];
+export const DOCUMENT_EXTENSIONS = ['pptx', 'docx', 'pdf', 'xlsx', ...PICTURE_EXTENSIONS];
 export const POINTER_EXTENSIONS = ['gslides', 'gdoc'];
 /** Obsidian shares four file-reading slots with everything else, so at most this many reads may be left hanging. */
 export const MAX_HUNG_READS = 2;

@@ -1,5 +1,5 @@
 /** A document as the meeting sees it: numbered places (slides, pages, sections) made of parts. */
-export type DocumentKind = 'pptx' | 'docx' | 'pdf' | 'image';
+export type DocumentKind = 'pptx' | 'docx' | 'pdf' | 'image' | 'xlsx';
 export type PartKind = 'text' | 'table' | 'chart' | 'diagram' | 'notes' | 'picture';
 
 export interface Part {
@@ -8,11 +8,41 @@ export interface Part {
     text: string;
     /** The id of the picture this part's text is read from. */
     picture?: string;
+    /** A spreadsheet row: its number in the sheet and its values under their headings. */
+    row?: number;
+    cells?: RowCell[];
     /** The slide's or section's own title. */
     isTitle?: true;
 }
 
+export interface RowCell {
+    heading: string;
+    /** As the sheet shows it. */
+    text: string;
+    /** YYYY-MM-DD, when the cell holds a real date. */
+    date?: string;
+    unread?: true;
+}
+
+/** What of a sheet was read. */
+export interface SheetFacts {
+    /** Every column that was read, also one that is empty in a row. */
+    headings: string[];
+    /** Every visible row and column, with every value, was read. Hidden ones are left out on purpose and counted apart. */
+    complete: boolean;
+    rows: number;
+    rowsNotRead: number;
+    columnsNotRead: number;
+    /** Lines above the heading row: a title, the plan's name. Not sent. */
+    linesAbove: number;
+    hiddenRows: number;
+    hiddenColumns: number;
+    unreadCells: number;
+    shortenedCells: number;
+}
+
 export interface Place {
+    sheet?: SheetFacts;
     /** A slide or page number as the program shows it, or the number of a section. */
     n: number;
     /** '' when the place has no title */
@@ -44,6 +74,8 @@ export interface ReadCounts {
     diagrams: number;
     /** pictures, charts or pages that could not be read or did not fit */
     unread: number;
+    /** Spreadsheets: visible sheets over the limit. */
+    sheetsNotRead?: number;
 }
 
 export interface ReadDocument {

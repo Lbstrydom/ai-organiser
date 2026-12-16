@@ -114,7 +114,7 @@ One synced vault folder (`meetingInboxFolder`, default `Meeting inbox`). A phone
 
 Setting `meetingDocuments`, default off, desktop only. **Add documents to this meeting** (command, right-click on a meeting note, or
 "Documents: Add" in the names window) takes PowerPoint, Word and PDF files, a downloaded Google Slides or Docs file, or pictures
-(PNG, JPEG, WebP, and a screenshot pasted with Ctrl+V), and puts
+(PNG, JPEG, WebP, and a screenshot pasted with Ctrl+V), or Excel workbooks (`.xlsx`), and puts
 into the note only the extracts that were spoken about and that the person ticked. Code: `meetingPipeline/meetingDocs/`,
 window `ui/modals/MeetingDocumentsModal.ts`.
 
@@ -144,7 +144,15 @@ Invariants:
 - **A pasted screenshot is held in memory only**, like a file outside the vault it is never written; the note names it by date
   and time without a link.
 
-Limits: Excel, SharePoint web links, Microsoft Planner itself, HEIC and GIF pictures and adding from a phone are not supported;
+- **A spreadsheet** (`meetingDocs/sheetReader.ts`, cells from `spreadsheetService.readCellSheets`; this replaces plan decision D12
+  for `.xlsx` only): a visible sheet is a place, a row is a part and its own tick, written as `heading: value` as the sheet shows it
+  (a system short date is written year first). `Part.cells` keeps the values under their headings, a real date as `YYYY-MM-DD`;
+  `Place.sheet.complete` says whether every visible row and column was read. Hidden sheets, rows and columns are left out and
+  counted. Limits (1000 rows and 50 columns a sheet, 10 sheets, 500 characters a cell) are said, never cut silently; lines above
+  the heading row are not sent. **Every read row is compared** (pieces of rows times parts of the talk; too many is refused). A row
+  with a keep-out word is taken out before anything is sent and counted.
+
+Limits: `.xls`, `.xlsm`, `.csv`, SharePoint web links, Microsoft Planner itself, HEIC and GIF pictures and adding from a phone are not supported;
 tasks on a board are not matched with what was said. A pasted screenshot cannot be opened again from the note. Obsidian's hotkey list still shows the command's name
 while the setting is off.
 

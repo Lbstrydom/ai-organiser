@@ -37,6 +37,8 @@ export interface Extract {
     place: number;
     title: string;
     hidden?: true;
+    /** A spreadsheet row. */
+    row?: number;
     lines: ExtractLine[];
     said: Array<{ at: number; text: string }>;
 }
@@ -48,6 +50,21 @@ export interface Coverage {
     notRead: number;
     hiddenLeftOut: number;
     notesLeftOut: boolean;
+    sheets?: SheetCoverage;
+}
+/** A spreadsheet: what was compared and what was not. */
+export interface SheetCoverage {
+    rows: number;
+    rowsNotRead: number;
+    columnsNotRead: number;
+    sheetsNotRead: number;
+    unreadCells: number;
+    shortenedCells: number;
+    hiddenSheets: number;
+    hiddenRows: number;
+    hiddenColumns: number;
+    sheetsNotChosen: number;
+    keptOut: number;
 }
 export interface DocPart {
     id: string;
@@ -61,8 +78,9 @@ export interface DocPart {
     extracts: Extract[];
 }
 
-const PLACE: Record<DocumentKind, string> = { pptx: 'Slide', docx: 'Section', pdf: 'Page', image: 'Picture' };
-const PLACES: Record<DocumentKind, string> = { pptx: 'slides', docx: 'sections', pdf: 'pages', image: 'pictures' };
+const PLACE: Record<DocumentKind, string> = { pptx: 'Slide', docx: 'Section', pdf: 'Page', image: 'Picture', xlsx: 'Sheet' };
+const PLACES: Record<DocumentKind, string> = { pptx: 'slides', docx: 'sections', pdf: 'pages', image: 'pictures', xlsx: 'sheets' };
+const IN_SHEET = 'In the sheet';
 const FROM_PICTURE = 'Read by AI from the picture';
 const LABEL: Record<DocumentKind, Record<PartKind, string>> = {
     pptx: {
@@ -77,6 +95,7 @@ const LABEL: Record<DocumentKind, Record<PartKind, string>> = {
         text: 'On the page', table: 'In a table on the page', chart: 'In a chart on the page', diagram: 'In a diagram on the page',
         picture: 'Read by AI from a picture of the page', notes: 'In the notes (may not have been shown)',
     },
+    xlsx: { text: IN_SHEET, table: IN_SHEET, chart: IN_SHEET, diagram: IN_SHEET, picture: IN_SHEET, notes: IN_SHEET },
     image: { text: FROM_PICTURE, table: FROM_PICTURE, chart: FROM_PICTURE, diagram: FROM_PICTURE, picture: FROM_PICTURE, notes: FROM_PICTURE },
 };
 
@@ -87,6 +106,7 @@ const count = (n: number, one: string, many: string): string => `${n} ${n === 1 
 
 export function coverageLine(kind: DocumentKind, c: Coverage): string {
     const places = PLACES[kind];
+    if (c.sheets) return sheetCoverage(c.on, c.compared, c.sheets);
     if (kind === 'image') return `Read by AI from the picture and compared with the talk on ${c.on}.`;
     const out = [c.compared < c.total - c.hiddenLeftOut
         ? `Compared on ${c.on} with ${c.compared} of ${c.total} ${places}, those closest to the talk.`
@@ -94,6 +114,18 @@ export function coverageLine(kind: DocumentKind, c: Coverage): string {
     if (c.picturesRead > 0) out.push(`${count(c.picturesRead, 'picture was', 'pictures were')} read by AI.`);
     if (c.notRead > 0) out.push(`Not read: ${count(c.notRead, 'picture or chart', 'pictures or charts')}.`);
     const left = [...(c.hiddenLeftOut > 0 ? [count(c.hiddenLeftOut, `hidden ${places.slice(0, -1)}`, `hidden ${places}`)] : []), ...(c.notesLeftOut ? ['speaker notes'] : [])];
+    if (left.length > 0) out.push(`Left out: ${left.join(', ')}.`);
+    return out.join(' ');
+}
+
+function sheetCoverage(on: string, sheets: number, s: SheetCoverage): string {
+    const some = (list: Array<[number, string, string]>): string[] => list.filter(([n]) => n > 0).map(([n, one, many]) => count(n, one, many));
+    const notRead = some([[s.rowsNotRead, 'row', 'rows'], [s.columnsNotRead, 'column', 'columns'], [s.sheetsNotRead, 'sheet', 'sheets'], [s.unreadCells, 'formula without a value', 'formulas without a value']]);
+    const left = some([[s.hiddenSheets, 'hidden sheet', 'hidden sheets'], [s.hiddenRows, 'hidden row', 'hidden rows'], [s.hiddenColumns, 'hidden column', 'hidden columns'],
+        [s.sheetsNotChosen, 'sheet not chosen', 'sheets not chosen'], [s.keptOut, 'row with a keep-out word', 'rows with a keep-out word']]);
+    const out = [`Compared on ${on} with ${count(s.rows, 'row', 'rows')} of ${count(sheets, 'sheet', 'sheets')}.`];
+    if (s.shortenedCells > 0) out.push(`${count(s.shortenedCells, 'long cell was', 'long cells were')} shortened.`);
+    if (notRead.length > 0) out.push(`Not read: ${notRead.join(', ')}.`);
     if (left.length > 0) out.push(`Left out: ${left.join(', ')}.`);
     return out.join(' ');
 }
@@ -120,7 +152,7 @@ const heading = (p: DocPart): string => {
 export function renderPart(p: DocPart): string {
     const body = [coverageLine(p.kind, p.coverage)];
     for (const x of p.extracts) {
-        const where = `${placeWord(p.kind, p.unnamedSections)} ${x.place}${x.hidden ? ' (hidden)' : ''}${x.title ? ` · ${harmless(x.title)}` : ''}`;
+        const where = `${placeWord(p.kind, p.unnamedSections)} ${x.place}${x.hidden ? ' (hidden)' : ''}${x.title ? ` · ${harmless(x.title)}` : ''}${x.row !== undefined ? ` · Row ${x.row}` : ''}`;
         body.push('', `> [!aio-document] ${where}`);
         for (const l of x.lines) {
             // A screenshot's rows stay rows: one task, one line.

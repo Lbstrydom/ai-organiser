@@ -17,6 +17,9 @@ export const LINK_ANSWER_TOKENS = 2_000;
 export const MAX_LINKS_PER_REQUEST = 4;
 export const MAX_LINKS_PER_FILE = 8;
 export const MAX_PASSAGE_CHARS = 300;
+/** A spreadsheet's rows are each their own thing: all that were spoken about are offered. */
+export const MAX_ROW_LINKS_PER_REQUEST = 60;
+export const ROW_LINK_ANSWER_TOKENS = 3_000;
 const MAX_PARTS_PER_LINK = 3;
 const MAX_LINKS_PER_PLACE = 2;
 const MIN_PASSAGE_WORDS = 4;
@@ -77,8 +80,9 @@ function fitted(text: string, max: number): string {
 const SCREENSHOT_PROMPT_CHARS = Math.round(MAX_SCREENSHOT_CHARS * 1.2);
 const pictureChars = (document: ReadDocument): number => (document.kind === 'image' ? SCREENSHOT_PROMPT_CHARS : MAX_PICTURE_CHARS);
 
-export function renderPlace(place: Place, pictures: Pictures, max = MAX_PICTURE_CHARS): string {
-    return place.parts.flatMap((p, i) => { const t = partText(p, pictures, max); return t === '' ? [] : [`${partId(place, i)} ${t}`]; }).join('\n');
+export function renderPlace(place: Place, pictures: Pictures, max = MAX_PICTURE_CHARS, only?: readonly number[]): string {
+    const asked = only ? new Set(only) : null;
+    return place.parts.flatMap((p, i) => { const t = asked && !asked.has(i) ? '' : partText(p, pictures, max); return t === '' ? [] : [`${partId(place, i)} ${t}`]; }).join('\n');
 }
 
 const renderPassage = (p: Passage): string => `${p.id} ${escapeData(p.text)}`;
@@ -88,6 +92,8 @@ export interface LinkRequest {
     passages: Passage[];
     /** Indices into the file's places, in order. */
     places: number[];
+    /** A spreadsheet: the rows of its one place that are in this request. */
+    parts?: number[];
 }
 
 export interface LinkPlan {
@@ -134,6 +140,20 @@ export function planRequests(input: PlanInput): PlanOutcome {
             return { ok: false, error: 'meeting-docs-too-much', file };
         }
         const seen = new Set<number>();
+        // A spreadsheet is compared whole: its rows go in as many pieces as they need, each with every part of the talk.
+        if (document.kind === 'xlsx') {
+            const pieces = rowPieces(document, docRoom);
+            const count = pieces.length * chunks.length;
+            if (count === 0 || count > MAX_LINK_REQUESTS_PER_FILE || pictureRequests + requests.length + count > MAX_REQUESTS_PER_RUN) {
+                return { ok: false, error: 'meeting-docs-too-much', file };
+            }
+            for (const piece of pieces) {
+                seen.add(piece.place);
+                for (const passages of chunks) requests.push({ file, passages, places: [piece.place], parts: piece.parts });
+            }
+            compared.push(seen.size);
+            continue;
+        }
         for (const passages of chunks) {
             const places = choosePlaces(document, passages, docRoom);
             if (places.length === 0) return { ok: false, error: 'meeting-docs-too-much', file };
@@ -143,6 +163,22 @@ export function planRequests(input: PlanInput): PlanOutcome {
         compared.push(seen.size);
     }
     return { ok: true, value: { requests, compared, pictureRequests, total: pictureRequests + requests.length } };
+}
+
+/** The rows of every sheet, cut where a request is full; empty when one row does not fit. */
+function rowPieces(document: ReadDocument, room: number): Array<{ place: number; parts: number[] }> {
+    const out: Array<{ place: number; parts: number[] }> = [];
+    for (const [place, sheet] of document.places.entries()) {
+        let used = room;
+        for (const ix of sheet.parts.keys()) {
+            const size = renderPlace(sheet, 'reserve', MAX_PICTURE_CHARS, [ix]).length + 1;
+            if (size > room) return [];
+            if (used + size > room) { out.push({ place, parts: [] }); used = 0; }
+            out[out.length - 1].parts.push(ix);
+            used += size;
+        }
+    }
+    return out;
 }
 
 const wordsOf = (s: string): Set<string> => new Set(s.toLowerCase().match(/\p{N}+(?:[.,]\p{N}+)*|\p{L}{3,}/gu) ?? []);
@@ -186,7 +222,8 @@ function choosePlaces(document: ReadDocument, passages: readonly Passage[], room
 export function linkPrompt(request: LinkRequest, document: ReadDocument, pictures: Pictures): string {
     return buildLinkPrompt(
         request.passages.map(renderPassage).join('\n'),
-        request.places.map((i) => renderPlace(document.places[i], pictures, pictureChars(document))).filter((t) => t !== '').join('\n'),
+        request.places.map((i) => renderPlace(document.places[i], pictures, pictureChars(document), request.parts)).filter((t) => t !== '').join('\n'),
+        request.parts ? MAX_ROW_LINKS_PER_REQUEST : undefined,
     );
 }
 
@@ -208,11 +245,12 @@ export function parseLinkAnswer(content: string, request: LinkRequest, document:
     const passages = new Map(request.passages.map((p) => [p.id, p]));
     const parts = new Map<string, { place: number; part: number }>();
     for (const i of request.places) {
-        document.places[i].parts.forEach((p, ix) => { if (partText(p, pictures, pictureChars(document)) !== '') parts.set(partId(document.places[i], ix), { place: i, part: ix }); });
+        const asked = request.parts ? new Set(request.parts) : null;
+        document.places[i].parts.forEach((p, ix) => { if ((!asked || asked.has(ix)) && partText(p, pictures, pictureChars(document)) !== '') parts.set(partId(document.places[i], ix), { place: i, part: ix }); });
     }
     const out: Link[] = [];
     for (const entry of json.links) {
-        if (out.length >= MAX_LINKS_PER_REQUEST) break;
+        if (out.length >= (request.parts ? MAX_ROW_LINKS_PER_REQUEST : MAX_LINKS_PER_REQUEST)) break;
         const { t, d } = (entry ?? {}) as { t?: unknown; d?: unknown };
         const passage = typeof t === 'string' ? passages.get(t) : undefined;
         if (!passage || !enoughWords(passage.text) || !Array.isArray(d)) continue;
@@ -232,7 +270,19 @@ export function parseLinkAnswer(content: string, request: LinkRequest, document:
 }
 
 /** At most {@link MAX_LINKS_PER_FILE} of one file, taken in turn from the parts of the talk, shown by time. */
-export function combineLinks(perRequest: readonly (readonly Link[])[]): Link[] {
+export function combineLinks(perRequest: readonly (readonly Link[])[], rows = false): Link[] {
+    // A spreadsheet: one link per row, however often it was named, in the sheet's order.
+    if (rows) {
+        const byRow = new Map<string, Link>();
+        for (const link of perRequest.flat()) {
+            for (const part of link.parts) {
+                const key = `${link.place} ${part}`;
+                const first = byRow.get(key);
+                if (!first || link.passage.at < first.passage.at) byRow.set(key, { ...link, parts: [part] });
+            }
+        }
+        return [...byRow.values()].sort((a, b) => a.place - b.place || a.parts[0] - b.parts[0]);
+    }
     const out: Link[] = [];
     const places = new Map<number, number>();
     const seen = new Set<string>();
