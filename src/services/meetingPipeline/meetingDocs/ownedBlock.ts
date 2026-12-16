@@ -27,9 +27,9 @@ export function harmless(text: string): string {
         .replace(/[\\`*_[\]<>#^$%~=|!]/g, '\\$&')
         .replace(/::/g, ':\\:')
         // Web and mail addresses stay readable and are no longer clickable.
-        .replace(/:\/\//g, ':​//')
-        .replace(/@/g, '​@​')
-        .replace(/\bwww\./gi, (m) => `${m.slice(0, 3)}​.`);
+        .replace(/:\/\//g, ':\u200b//')
+        .replace(/@/g, '\u200b@\u200b')
+        .replace(/\bwww\./gi, (m) => `${m.slice(0, 3)}\u200b.`);
 }
 
 /** A checksum of a part's text below its heading, the same whatever the line ends. */
@@ -96,7 +96,7 @@ export function findOwned(kind: BlockKind, lines: readonly string[]): FoundBlock
             const [, id, talk, sum] = open.match;
             const inside = lines.slice(open.at + 1, i);
             const head = inside.findIndex((l) => l.startsWith('### '));
-            const name = head < 0 ? '' : inside[head].slice(4).trim().replace(/^\[\[(?:[^\]|]*\|)?([^\]]*)\]\]$/, '$1').replace(/\\(.)/g, '$1').replace(/​/g, '');
+            const name = head < 0 ? '' : inside[head].slice(4).trim().replace(/^\[\[(?:[^\]|]*\|)?([^\]]*)\]\]$/, '$1').replace(/\\(.)/g, '$1').replace(/\u200b/g, '');
             if (parts.some((p) => p.id === id)) return { state: 'broken' };
             parts.push({ id, talk, sum, start: open.at, end: i, name, changed: checksum(inside.filter((_, k) => k !== head).join('\n')) !== sum });
             open = null;
