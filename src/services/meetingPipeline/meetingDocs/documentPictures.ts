@@ -51,6 +51,17 @@ export function pictureSize(bytes: Uint8Array): { width: number; height: number 
     return null;
 }
 
+/** CSS pixels per unit of an SVG length. A unit not listed (percent, em) makes the size unknown. */
+const SVG_UNITS: Readonly<Record<string, number>> = { '': 1, px: 1, pt: 4 / 3, pc: 16, mm: 96 / 25.4, cm: 96 / 2.54, in: 96, q: 96 / 101.6 };
+
+/** The root's width or height in pixels; `fallback` when it states none; 0 when what it states cannot be measured. */
+function svgLength(root: string, name: string, fallback: number): number {
+    const stated = new RegExp(`\\s${name}\\s*=\\s*["']([^"']*)["']`).exec(root)?.[1];
+    if (stated === undefined) return fallback;
+    const m = /^\s*(\d*\.?\d+(?:e[+-]?\d+)?)\s*([a-z%]*)\s*$/i.exec(stated);
+    return m ? Number(m[1]) * (SVG_UNITS[m[2].toLowerCase()] ?? 0) : 0;
+}
+
 /** An SVG is drawn only when it has no script and points at nothing outside itself, and is not absurdly large. */
 export function safeSvg(bytes: Uint8Array): boolean {
     const text = new TextDecoder().decode(bytes);
@@ -58,10 +69,9 @@ export function safeSvg(bytes: Uint8Array): boolean {
     if (/(?:href|src)\s*=\s*["'](?!#|data:image\/)/i.test(text) || /url\(\s*["']?(?!#|data:image\/)/i.test(text)) return false;
     const root = /<svg\b[^>]*>/i.exec(text)?.[0];
     if (!root) return false;
-    const num = (name: string): number => Number.parseFloat(new RegExp(`\\s${name}\\s*=\\s*["']\\s*([0-9.]+)`).exec(root)?.[1] ?? '0');
     const box = /viewBox\s*=\s*["']\s*[-0-9.]+[\s,]+[-0-9.]+[\s,]+([0-9.]+)[\s,]+([0-9.]+)/.exec(root);
-    const width = num('width') || Number(box?.[1] ?? 0);
-    const height = num('height') || Number(box?.[2] ?? 0);
+    const width = svgLength(root, 'width', Number(box?.[1] ?? 0));
+    const height = svgLength(root, 'height', Number(box?.[2] ?? 0));
     return width > 0 && height > 0 && width * height <= MAX_PICTURE_PIXELS;
 }
 

@@ -38,7 +38,7 @@ describe('preparing', () => {
     it('draws an SVG only when it is self-contained', () => {
         const svg = (inner: string, attrs = 'width="10" height="10"'): Uint8Array => new TextEncoder().encode(`<svg ${attrs}>${inner}</svg>`);
         expect(safeSvg(svg('<rect/><use href="#a"/>'))).toBe(true);
-        for (const bad of [svg('<script>x</script>'), svg('<image href="https://example.invalid/a.png"/>'), svg('<rect onload="x"/>'), svg('<style>a{fill:url(http://x)}</style>'), svg('', 'width="100000" height="100000"')]) {
+        for (const bad of [svg('<script>x</script>'), svg('<image href="https://example.invalid/a.png"/>'), svg('<rect onload="x"/>'), svg('<style>a{fill:url(http://x)}</style>'), svg('', 'width="100000" height="100000"'), svg('', 'width="1000in" height="1000in"'), svg('', 'width="1e9" height="1e9"'), svg('', 'width="100%" height="100%"')]) {
             expect(safeSvg(bad)).toBe(false);
         }
     });
