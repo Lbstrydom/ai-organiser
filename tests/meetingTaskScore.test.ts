@@ -26,7 +26,7 @@ const at = (r: ListResult, name: string): TaskResult => { const t = r.tasks.find
 
 describe('counting a comparison', () => {
     it('finds nothing wrong with the right answer', () => {
-        expect(score(m, perfect())).toMatchObject({ right: 5, realChanges: 5, mentions: 7, shown: 7, wrongChange: [], wrongMatch: [], missedChange: [], missedMention: [], missedQuestion: [], questions: [], wrongInList: [], missedInList: [] });
+        expect(score(m, perfect())).toMatchObject({ right: 5, realChanges: 5, mentions: 7, shown: 7, wrongChange: [], wrongMatch: [], missedChange: [], missedMention: [], missedQuestion: [], questions: [], wrongInList: [], missedInList: [], miscounted: [] });
     });
 
     it('finds every planted error', () => {
@@ -51,6 +51,15 @@ describe('counting a comparison', () => {
         expect(score(m, r).missedQuestion).toHaveLength(1);
         Object.assign(t, { group: 'same', questions: [] });
         expect(score(m, r).missedQuestion).toHaveLength(1);
+    });
+
+    it('says when a task is not there, or there twice', () => {
+        const r = perfect();
+        const silent = r.tasks.find((t) => t.group === 'not-found');
+        const asked = r.tasks.find((t) => t.group === 'question');
+        const without = { ...r, tasks: r.tasks.filter((t) => t !== silent && t !== asked) };
+        expect(score(m, without)).toMatchObject({ miscounted: { length: 2 }, missedQuestion: { length: 1 } });
+        expect(score(m, { ...r, tasks: [...r.tasks, r.tasks[0]] }).miscounted).toHaveLength(1);
     });
 
     it('misses no action that is not there, and knows two people with one first name apart', () => {

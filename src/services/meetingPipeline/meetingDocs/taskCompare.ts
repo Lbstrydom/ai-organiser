@@ -192,6 +192,7 @@ export function unsettledAnswer(r: TaskRequest): CheckAnswer | null {
 export function parseFind(content: string, r: Extract<TaskRequest, { kind: 'find' | 'pairs' }>): Result<FindAnswer> {
     const json = answerJson(content) as { tasks?: unknown; actions?: unknown; more?: unknown } | null;
     const keys = new Set(r.rows.map((x) => x.key));
+    if (json?.more === true) return err(CUT_OFF);
     if (r.kind === 'pairs') {
         if (!json || !Array.isArray(json.actions)) return err(FAILED);
         const known = new Set(r.actions.map((a) => a.id));
@@ -202,7 +203,6 @@ export function parseFind(content: string, r: Extract<TaskRequest, { kind: 'find
         }) });
     }
     if (!json || !Array.isArray(json.tasks)) return err(FAILED);
-    if (json.more === true) return err(CUT_OFF);
     const passages = new Map(r.passages.map((p) => [p.id, p]));
     return ok({ tasks: json.tasks.flatMap((e) => {
         const { k, t, c, m } = (e ?? {}) as { k?: unknown; t?: unknown; c?: unknown; m?: unknown };

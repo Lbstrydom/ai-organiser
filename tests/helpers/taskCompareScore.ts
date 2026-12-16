@@ -85,7 +85,13 @@ export function score(m: MadeMeeting, result: ListResult): Score {
         }
     }
     // A task that was not read from a picture is missed as well.
-    for (const [name, real] of truth) if (!met.has(name)) { s.missedMention.push(`${name} (not read)`); s.realChanges += real.changes.length; s.missedChange.push(...real.changes.map((r) => `${name}: ${r} (not read)`)); }
+    for (const [name, real] of truth) if (!met.has(name)) { s.missedQuestion.push(...real.open.map((r) => `${name}: ${r} (not read)`)); s.missedMention.push(`${name} (not read)`); s.realChanges += real.changes.length; s.missedChange.push(...real.changes.map((r) => `${name}: ${r} (not read)`)); }
+    // Every open task of the list is there once, also the ones nobody spoke about.
+    const open = cellsOf(m).filter((c) => c.state !== 'd').map((c) => nameKey(c.name));
+    for (const name of new Set([...open, ...result.tasks.map((t) => nameKey(t.row.name))])) {
+        const given = result.tasks.filter((t) => nameKey(t.row.name) === name).length;
+        if (given !== 1 || !open.includes(name)) s.miscounted.push(`${name} is there ${given} times`);
+    }
     const should = new Map(actionsOf(m).map((a) => [a.action.id, a.task]));
     for (const id of should.keys()) {
         const given = result.actions.filter((a) => a.action.id === id).length;

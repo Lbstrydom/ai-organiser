@@ -77,6 +77,7 @@ describe('what was found', () => {
     });
     it('does not take a shortened answer for a whole one', () => {
         expect(parseFind('{"tasks":[],"more":true}', request)).toEqual({ ok: false, error: CUT_OFF });
+        expect(parseFind('{"actions":[{"a":"A1","k":["K1"]}],"more":true}', { kind: 'pairs', list: 0, rows: all, actions: [action(1, 'x')] })).toEqual({ ok: false, error: CUT_OFF });
         expect(parseFind('sorry', request)).toEqual({ ok: false, error: 'meeting-tasks-failed' });
     });
     it('says when a task was spoken about in more places than were named, and then settles nothing', () => {
