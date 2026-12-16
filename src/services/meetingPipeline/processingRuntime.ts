@@ -166,6 +166,11 @@ export class ProcessingRuntime {
         return s.plaudAutoProcess && s.plaudAutoProcessConsent !== null && this.deps.ownsImport();
     }
 
+    /** True until this recording's worker has ended, the renaming of its note included. */
+    isWorkingOn(plaudId: string): boolean {
+        return this.queue.isRunning(plaudId);
+    }
+
     entries(): JournalEntry[] {
         return Object.values(this.store.get().entries);
     }

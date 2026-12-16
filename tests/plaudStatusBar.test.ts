@@ -110,23 +110,27 @@ describe('recordings being processed', () => {
         notices.length = 0;
         const items: ReturnType<typeof item>[] = [];
         let entries = first;
+        let working: string[] = [];
         let emit = (): void => undefined;
         const plugin = {
             t: getTranslations('en'),
             settings: { ...DEFAULT_SETTINGS, featureFlags: { 'plaud-import': true } },
-            plaudImport: { subscribe: (f: () => void) => { emit = f; return () => undefined; }, checkStatus: () => ({ newCount: 0 }), processing: { entries: () => entries, enabled: () => true, pausedCode: null } },
+            plaudImport: { subscribe: (f: () => void) => { emit = f; return () => undefined; }, checkStatus: () => ({ newCount: 0 }), processing: { entries: () => entries, isWorkingOn: (id: string) => working.includes(id), enabled: () => true, pausedCode: null } },
             addStatusBarItem: () => { const i = item(); items.push(i); return i; },
             registerEvent: vi.fn(),
             app: { vault: { getMarkdownFiles: () => [] }, metadataCache: { on: vi.fn(), getFileCache: () => null } },
         };
         new PlaudStatusBar(plugin as never, () => undefined).mount();
-        return { el: items[0], to: (next: unknown[]) => { entries = next; emit(); } };
+        return { el: items[0], to: (next: unknown[], stillWorking: string[] = []) => { entries = next; working = stillWorking; emit(); } };
     };
 
     it('counts them while they run, then says once that the note is ready, under its final name', () => {
         const b = follow([entry('a', 'transcribing'), entry('done', 'written')]);
         expect([b.el.hidden, b.el.text]).toEqual([false, 'Processing 1 recording']);
-        b.to([entry('a', 'written', { renameIntent: {} })]);
+        // Saved as written, before the rename is even planned
+        b.to([entry('a', 'written')], ['a']);
+        expect(notices).toEqual([]);
+        b.to([entry('a', 'written', { renameIntent: {} })], ['a']);
         expect(notices).toEqual([]);
         b.to([entry('a', 'written', { notePath: 'Inbox/Budget.md' })]);
         b.to([entry('a', 'written', { notePath: 'Inbox/Budget.md' })]);

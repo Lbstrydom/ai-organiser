@@ -106,8 +106,9 @@ export class PlaudStatusBar {
         if (!proc) return;
         const t = this.plugin.t.meetingPipeline;
         const entries = proc.entries();
-        // A written note that is still getting its final name is not announced yet: the message must carry the name the person will find.
-        const going = entries.filter((e) => isUnderWay(e) || (e.renameIntent !== undefined && this.underWay.has(e.plaudId)));
+        // A written note gets its final name just after it is saved as written, so it is announced only when its worker has ended: the
+        // message must carry the name the person will find.
+        const going = entries.filter((e) => isUnderWay(e) || (this.underWay.has(e.plaudId) && e.stage === 'written' && (e.renameIntent !== undefined || proc.isWorkingOn(e.plaudId))));
         const still = new Set(going.map((e) => e.plaudId));
         for (const e of entries) {
             if (!this.underWay.has(e.plaudId) || still.has(e.plaudId) || (e.stage !== 'written' && e.stage !== 'failed')) continue;
