@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { ok } from '../src/core/result';
 import { generateMeetingContent, type GenerateMeetingPorts } from '../src/services/meetingPipeline/generateMeetingContent';
 import { SECTIONS_OUT_CHARS, isGlanceV2, isSafeText, type GlanceV2 } from '../src/services/meetingPipeline/glanceSections';
-import { groundValue, parseSections, quantitiesIn, safeText, speakerName } from '../src/services/meetingPipeline/glanceSectionsParse';
+import { groundValue, parseSections, quantitiesIn, safeText } from '../src/services/meetingPipeline/glanceSectionsParse';
 import { lintMeetingNote, renderGlance, renderNoteBody, type MeetingContent } from '../src/services/meetingPipeline/meetingNoteFormat';
 import { replaceOwnedBlocks } from '../src/services/meetingPipeline/meetingNoteWriter';
 import { parseMeetingActions } from '../src/services/meetingPipeline/meetingActions';
@@ -56,7 +56,7 @@ describe('parsing and order', () => {
         expect(r.title).toBe('Gabon power delivery review');
         expect(r.glance.subtitle).toBe(full.subtitle);
         expect(r.glance.sections.map((s) => s.kind)).toEqual(['decision', 'risk', 'figures', 'options', 'sequence']);
-        expect(r.dropped).toBeGreaterThanOrEqual(2); // context and quote cut by the five-section cap
+        expect(r.dropped).toBeGreaterThanOrEqual(2); // the quote is never kept; context is cut by the five-section cap
         expect(isGlanceV2(r.glance)).toBe(true);
     });
     it('tags come only from the closed list; case is normalised and an unknown tag is dropped with the section kept', () => {
@@ -86,9 +86,7 @@ describe('parsing and order', () => {
         const r = parse({ subtitle: 'Only a subtitle', sections: [] });
         expect(r.glance).toEqual({ schemaVersion: 2, subtitle: 'Only a subtitle', sections: [] });
     });
-    it('one quote at most; the total visible text stays within the budget', () => {
-        const q = { kind: 'quote', at: '06:40', text: 'could no longer deliver the plant physically' };
-        expect(parse({ sections: [q, q] }).glance.sections).toHaveLength(1);
+    it('the total visible text stays within the budget', () => {
         const long = 'word '.repeat(60).trim();
         const r = parse({ subtitle: 'x', sections: Array.from({ length: 5 }, () => ({ kind: 'decision', heading: 'H', at: '10:00', points: [long, long, long, long] })) });
         expect(r.glance.sections.length).toBeLessThan(5);
@@ -164,17 +162,15 @@ describe('grounding', () => {
         expect(r.glance.subtitle).toBeUndefined();
         expect(r.glance.sections).toEqual([{ kind: 'decision', heading: 'Bridge', at: '10:00', points: ['Ask the lenders'] }]);
     });
-    it('a quote keeps the transcript line\'s own words and its speaker; the model\'s speaker is never used', () => {
-        const r = parse({ sections: [{ kind: 'quote', at: '06:30', text: '“Could no longer deliver the plant physically”', speaker: 'Trevor' }] });
-        expect(r.glance.sections[0]).toEqual({ kind: 'quote', at: '06:40', text: lines[3].text, speaker: 'Randa' });
-        expect(speakerName('Speaker 2')).toBe('Speaker 2');
-        expect(speakerName(undefined)).toBeUndefined();
-        expect(parseSections(reply({ sections: [{ kind: 'quote', at: '06:40', text: 'never said in this meeting at all' }] }), lines)).toBeNull();
-        expect(parseSections(reply({ sections: [{ kind: 'quote', at: '00:10', text: 'could no longer deliver the plant' }] }), lines)).toBeNull();
+    it('a quote is never kept, also when the transcript has its exact words', () => {
+        const q = { kind: 'quote', at: '06:40', text: lines[3].text };
+        const r = parse({ subtitle: 'Sponsors weigh the delivery date.', sections: [q, full.sections[6]] });
+        expect(r.glance.sections.map((s) => s.kind)).toEqual(['decision']);
+        expect(r.dropped).toBe(1);
+        expect(parseSections(reply({ sections: [q] }), lines)).toBeNull();
     });
-    it('a quote line that is not safe as written is dropped, never altered', () => {
-        const unsafe: TranscriptLine[] = [{ at: 5, speaker: 'Speaker 1', text: 'see ![[secret note]] for the plan we agreed' }];
-        expect(parseSections(reply({ sections: [{ kind: 'quote', at: '00:05', text: 'for the plan we agreed' }] }), unsafe)).toBeNull();
+    it('the prompt does not ask for a quote', () => {
+        expect(buildMeetingSectionsPrompt('', 'English')).not.toMatch(/"quote"/);
     });
 });
 
@@ -306,9 +302,10 @@ describe('rendering', () => {
             '<!-- /aio:meeting-glance -->', '',
         ].join('\n'));
     });
-    it('a quote renders the transcript words and the speaker', () => {
-        const r = parse({ sections: [{ kind: 'quote', at: '06:40', text: 'could no longer deliver the plant physically' }] });
-        expect(renderGlance(r.glance, 'w')).toContain(`> [!aio-quote] In their words\n> "${lines[3].text}"\n> — Randa (06:40)\n`);
+    it('a quote that an older note already stores still validates and renders', () => {
+        const stored: GlanceV2 = { schemaVersion: 2, sections: [{ kind: 'quote', at: '06:40', text: lines[3].text, speaker: 'Randa' }] };
+        expect(isGlanceV2(stored)).toBe(true);
+        expect(renderGlance(stored, 'w')).toContain(`> [!aio-quote] In their words\n> "${lines[3].text}"\n> — Randa (06:40)\n`);
     });
     it('the whole note lints clean, and the actions parser sees only the Actions section', () => {
         const md = body();
