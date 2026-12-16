@@ -140,7 +140,7 @@ describe('the words of a note', () => {
             const took = Array.from({ length: 50 }, () => { const at = performance.now(); expect(correctNoteText(text, r, none).ok).toBe(true); return performance.now() - at; });
             return Math.round(took.sort((a, b) => a - b)[47]);
         };
-        console.info(`note correction, 95 of 100 within: ${p95(15_000, 10)} ms (15,000 characters, 10 rules), ${p95(500_000, 200)} ms (500,000 characters, 200 rules)`);
+        console.info(`note correction, 48 of 50 runs within: ${p95(15_000, 10)} ms (15,000 characters, 10 rules), ${p95(500_000, 200)} ms (500,000 characters, 200 rules)`);
     });
 });
 

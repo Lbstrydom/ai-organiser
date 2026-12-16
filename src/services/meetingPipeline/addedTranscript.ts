@@ -72,13 +72,13 @@ function readApplied(value: string | undefined): Applied | undefined {
         return pairs ? { namesSha256: m[1], restSha256: m[2], fixes: pairs.map(([from, to]) => ({ from, to })) } : undefined;
     } catch { return undefined; }
 }
-/** The file without it: what a summary is made from does not change when only this does. */
 /** The same file with only that property set. Everything else stays as it is written, also when the file was put in another form. */
 export function withApplied(text: string, applied: Applied): string {
     const bare = withoutApplied(text);
     const head = /^---(\r?\n)(?:(?!---).*\r?\n)*(?=---)/.exec(bare);
     return head ? `${head[0]}${appliedLine(applied).trimEnd()}${head[1]}${bare.slice(head[0].length)}` : text;
 }
+/** The file without it: what a summary is made from does not change when only this does. */
 export const withoutApplied = (text: string): string => text.replace(new RegExp(`^(---\\r?\\n(?:(?!---).*\\r?\\n)*?)${APPLIED}:.*\\r?\\n`), '$1');
 
 export function renderAdded(a: AddedTranscript): string {
