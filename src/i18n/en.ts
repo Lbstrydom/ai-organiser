@@ -5253,7 +5253,7 @@ export const en: Translations = {
         audioMissing: "Audio not found in your vault",
         audioNone: "No audio in your vault",
         audioLine: "AI Organiser never deletes anything in Plaud. Before you delete a recording there yourself, check that it says the audio is saved in your vault.",
-        noteMoved: "That note is no longer there. It may have been renamed, moved or deleted.",
+        noteMoved: "That note could not be opened. It may have been renamed, moved or deleted: search for its title in your vault.",
         openNote: "Open",
         importing: "Importing…",
         linking: "Linking…",
