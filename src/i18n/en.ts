@@ -5747,7 +5747,7 @@ export const en: Translations = {
         inboxRefusedMany: "{count} file[s] in the meeting inbox could not be used. The Plaud import settings say why.",
         transcriptImportDone: "Meeting note created from the transcript ({count} line[s]). The summary and actions follow shortly.",
         summaryStyleName: "Meeting summary layout",
-        summaryStyleDesc: "How the summary at the top of a new meeting note is laid out. The topic-card layout picks the few sections that fit each meeting (decisions, risks, key figures, options, steps, a quote), each with a short tag; every figure and quote is checked against the transcript. Applies to notes processed or regenerated from now on; existing notes keep their layout.",
+        summaryStyleDesc: "How the summary at the top of a new meeting note is laid out. The topic-card layout picks the few sections that fit each meeting (decisions, risks, key figures, options, steps), each with a short tag; every figure is checked against the transcript. Applies to notes processed or regenerated from now on; existing notes keep their layout.",
         summaryStyleClassic: "Classic (purpose, issue, facts, options, next steps)",
         summaryStyleSections: "Topic cards",
         nameSpeakersDesc: "Before the minutes are written, put names on the speaker labels from what people say (\"I'm Kenneth\", \"thanks, Priya\"). A name is used only when the transcript backs it up. It uses the same AI provider you approved for the meeting notes.",

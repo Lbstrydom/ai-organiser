@@ -1,14 +1,14 @@
 /**
  * The "sections" summary (glance v2): from the model's reply to a stored `GlanceV2`. Pure.
  *
- * Schemas degrade, they do not hard-fail: an unknown kind, an ungrounded figure or quote, an unsafe or empty string, or a list below its
+ * Schemas degrade, they do not hard-fail: an unknown kind, an ungrounded figure, an unsafe or empty string, or a list below its
  * minimum drops that item or section and is counted. Grounding:
  *  - every section carries a time that is within 60 s of a transcript line;
  *  - any number in model prose (subtitle, heading, text, point, option, step) must be a number the transcript contains, else that field
  *    is dropped (never just the digit: removing it could change the meaning);
  *  - a figure is grounded as a whole quantity (number plus its unit or currency) said within 60 s of the figure's time;
- *  - a quote must be contained in one transcript line within 30 s; the stored words are that line's own, and the speaker is that line's
- *    label (the name part of a named label), never the model's.
+ * A quote is never made: without its context and the reply it got, a reader who was not there cannot use it. Notes that already store one
+ * keep showing it (`isGlanceV2` and the renderer still accept the kind).
  * The code, not the model, orders the sections. Input is capped before any grounding so a long reply costs bounded work.
  */
 import { tryExtractJson } from '../../utils/responseParser';
@@ -24,8 +24,6 @@ const MAX_REPLY_CHARS = 60_000;
 const MAX_CANDIDATE_SECTIONS = 10;
 const SECTION_WINDOW_S = 60;
 const FIGURE_WINDOW_S = 60;
-const QUOTE_WINDOW_S = 30;
-const MIN_QUOTE_CHARS = 12;
 
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
 const asList = (v: unknown, cap: number): unknown[] => (Array.isArray(v) ? v.slice(0, cap) : []);
@@ -171,33 +169,6 @@ function groundedAt(raw: unknown, ix: Index, window: number): { at: string; sec:
     return { at: formatClock(sec), sec };
 }
 
-// ---- quotes -----------------------------------------------------------------------------------------------------------------
-
-const normQuote = (s: string): string => s.toLowerCase().replace(/[“”"'‘’]/g, '').replace(/\s+/g, ' ').replace(/[\s.,;:!?…-]+$/, '').trim();
-const NAMED_LABEL = /^(.+?) \((?:speaker|participant|guest|voice)\s*\d+\)$/i;
-
-/** The speaker as the note shows them: the name of a named label (`Randa (Speaker 2)` → `Randa`), else the label itself. */
-export function speakerName(label: string | undefined): string | undefined {
-    if (!label) return undefined;
-    const name = (NAMED_LABEL.exec(label)?.[1] ?? label).trim();
-    return name.length <= B.speaker && isSafeText(name) ? name : undefined;
-}
-
-/** The quote as the transcript has it: the containing line's own words and label, or null when no line within 30 s contains it. */
-export function groundQuote(text: unknown, at: unknown, ix: Index): Extract<GlanceSection, { kind: 'quote' }> | null {
-    if (typeof text !== 'string') return null;
-    const want = normQuote(text);
-    const when = groundedAt(at, ix, QUOTE_WINDOW_S);
-    if (want.length < MIN_QUOTE_CHARS || !when) return null;
-    const line = near(ix, when.sec, QUOTE_WINDOW_S).find((l) => normQuote(l.text).includes(want));
-    if (!line) return null;
-    const words = line.text.trim();
-    // The words stay verbatim: a line that is too long or not safe as written is dropped, never altered.
-    if (words.length > B.quote || !isSafeText(words)) return null;
-    const speaker = speakerName(line.speaker);
-    return { kind: 'quote', at: formatClock(line.at), text: words, ...(speaker ? { speaker } : {}) };
-}
-
 // ---- sections ---------------------------------------------------------------------------------------------------------------
 
 const tagOf = (raw: unknown): GlanceTag | undefined => {
@@ -253,11 +224,7 @@ const kept = <T>(xs: (T | null)[]): T[] => xs.filter((x): x is T => x !== null);
 function parseSection(raw: unknown, ix: Index, c: Counter): GlanceSection | null {
     if (!isObj(raw) || typeof raw.kind !== 'string' || !SECTION_ORDER.includes(raw.kind as SectionKind)) { c.dropped++; return null; }
     const kind = raw.kind as SectionKind;
-    if (kind === 'quote') {
-        const q = groundQuote(raw.text, raw.at, ix);
-        if (!q) c.dropped++;
-        return q;
-    }
+    if (kind === 'quote') { c.dropped++; return null; }
     const when = groundedAt(raw.at, ix, SECTION_WINDOW_S);
     const heading = prose(raw.heading, B.heading, ix, true);
     if (!when || heading === '') { c.dropped++; return null; }
@@ -296,14 +263,12 @@ function parseSection(raw: unknown, ix: Index, c: Counter): GlanceSection | null
     return section;
 }
 
-/** Sections in the fixed kind order (stable within a kind), one quote, at most five, within the visible budget. */
+/** Sections in the fixed kind order (stable within a kind), at most five, within the visible budget. */
 export function arrangeSections(sections: readonly GlanceSection[], subtitleChars: number, c: Counter): GlanceSection[] {
     const rank = (s: GlanceSection): number => SECTION_ORDER.indexOf(s.kind);
     const ordered = sections.map((s, i) => ({ s, i })).sort((a, b) => rank(a.s) - rank(b.s) || a.i - b.i).map((x) => x.s);
     const out: GlanceSection[] = [];
-    let quotes = 0;
     for (const s of ordered) {
-        if (s.kind === 'quote' && quotes++ > 0) { c.dropped++; continue; }
         if (out.length >= B.sections) { c.dropped++; continue; }
         out.push(s);
     }

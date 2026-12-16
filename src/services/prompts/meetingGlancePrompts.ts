@@ -63,10 +63,8 @@ capture what this meeting was about.
   - "sequence": stages of a process or plan in order. "steps": 2 to ${b.steps.max} items {"title", "detail"}. Stages, not tasks: no
     owners and no deadlines (those belong to the actions list).
   - "context": background needed to understand the meeting. "text": at most ${b.text} characters.
-  - "quote": at most one, only when someone said something that captures the meeting. "text": the words exactly as in one transcript
-    line. Do not give a speaker; it is taken from the transcript.
 - Every section has "at" = the [mm:ss] time in the transcript where it is discussed.
-- Every section except "quote" has a "heading" (at most ${SECTIONS_ASKS.heading} characters) that names the specific topic, such as "Engine
+- Every section has a "heading" (at most ${SECTIONS_ASKS.heading} characters) that names the specific topic, such as "Engine
   delivery moves to 2030", and may have one "tag" from exactly this list: ${GLANCE_TAGS.join(', ')}. Use no other tag.
 - Plain text only: no markdown, no links, no lists inside strings.
 </requirements>
@@ -76,8 +74,7 @@ Return only JSON:
 {"title": "", "subtitle": "", "sections": [
   {"kind": "risk", "heading": "", "tag": "Schedule risk", "at": "mm:ss", "text": ""},
   {"kind": "figures", "heading": "", "at": "mm:ss", "figures": [{"label": "", "value": "", "at": "mm:ss"}, {"label": "", "from": "", "to": "", "at": "mm:ss"}]},
-  {"kind": "options", "heading": "", "at": "mm:ss", "options": [{"name": "", "pros": [], "cons": []}]},
-  {"kind": "quote", "at": "mm:ss", "text": ""}
+  {"kind": "options", "heading": "", "at": "mm:ss", "options": [{"name": "", "pros": [], "cons": []}]}
 ]}
 </output_format>
 
