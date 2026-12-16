@@ -5740,6 +5740,8 @@ export const en: Translations = {
         waitingListDesc: "Where actions you track as waiting for land. Automatic uses the same list as your own actions.",
         listAutomatic: "Automatic",
         claimedLabel: "Yours now",
+        inPlanner: "Already in Planner: {task}",
+        inSharedList: "Already on the shared list: {task}",
         waitingLabel: "Waiting for",
         listMain: "Main list",
         noteLinkName: "Link back to the note in each task",

@@ -68,7 +68,7 @@ import { importMeetingTranscript, reconcileTranscriptImports, type TranscriptFil
 import { addCallTranscriptOn } from '../plaudImport/plaudGate';
 import type { SameCall } from './callTranscripts';
 import { transcriptText } from './transcriptSourceText';
-import { checkImportFolder, meetingDocumentsOn } from '../plaudImport/plaudGate';
+import { checkImportFolder, meetingDocumentsOn, meetingTaskListOn } from '../plaudImport/plaudGate';
 
 void PROCESSING_CONCURRENCY;
 
@@ -1206,7 +1206,7 @@ export class ProcessingRuntime {
             ...names,
         }, {
             myNames: plugin.settings.meetingMyNames,
-            ...(meetingDocumentsOn(plugin.settings) ? { documents: true } : {}),
+            ...(meetingDocumentsOn(plugin.settings) ? { documents: true } : {}), ...(meetingTaskListOn(plugin.settings) ? { taskLists: true } : {}),
             ...(entry.transcriptPath ? { transcriptPath: entry.transcriptPath } : {}),
             // Today's rendering and the one before 2026-12-14, so a recording imported earlier is still retitled.
             ...(importedTitle !== undefined ? { importedHeadings: [displayTitle(importedTitle), displayTitle(importedTitle, true)] } : {}),

@@ -26,6 +26,11 @@ export function meetingDocumentsOn(settings: FlagSettings & Pick<AIOrganiserSett
     return !Platform.isMobile && plaudImportActive(settings) && settings.meetingDocuments;
 }
 
+/** Comparing a team's shared task list with a meeting is on here: part of meeting documents, with its own setting. */
+export function meetingTaskListOn(settings: FlagSettings & Pick<AIOrganiserSettings, 'meetingDocuments' | 'meetingTaskList'>): boolean {
+    return meetingDocumentsOn(settings) && settings.meetingTaskList === true;
+}
+
 /** Adding the Teams, Zoom or Meet transcript of a call to its recording's note is on here: the feature, a desktop computer and its own setting. */
 export function addCallTranscriptOn(settings: FlagSettings & Pick<AIOrganiserSettings, 'meetingAddTranscript'>): boolean {
     return !Platform.isMobile && plaudImportActive(settings) && settings.meetingAddTranscript;

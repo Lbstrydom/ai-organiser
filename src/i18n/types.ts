@@ -5225,6 +5225,8 @@ export interface Translations {
         waitingListDesc: string;
         listAutomatic: string;
         claimedLabel: string;
+        inPlanner: string;
+        inSharedList: string;
         waitingLabel: string;
         listMain: string;
         noteLinkName: string;
