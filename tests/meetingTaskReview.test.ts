@@ -23,6 +23,8 @@ import { addTaskPart, inListActions, renderTaskPart, type Tool } from '../src/se
 import { parseMeetingActions } from '../src/services/meetingPipeline/meetingActions';
 import { emptyLedger } from '../src/services/meetingPipeline/meetingActionsLedger';
 import type { Selection } from '../src/services/meetingPipeline/meetingActionsService';
+import { parseMeetingDocument } from '../src/services/meetingPipeline/meetingDocument';
+import { buildTeamCopy } from '../src/services/meetingPipeline/teamCopy';
 import { buildReviewModel, type ReviewModel } from '../src/services/meetingPipeline/reviewModel';
 import { MeetingActionsReviewModal } from '../src/ui/modals/MeetingActionsReviewModal';
 import { installObsidianDomShims } from './helpers/obsidianDom';
@@ -93,5 +95,14 @@ describe('actions that are on a shared list', () => {
         expect(await label(listed(2).replace('- [ ] Draft the training plan', '- [ ] Draft the big training plan'))).toEqual([undefined, 'Task 2', undefined]);
         expect(await label(listed(2).replace('Compared on', 'Looked at on'))).toEqual([undefined, undefined, undefined]);
         expect(await label(listed(2), false)).toEqual([undefined, undefined, undefined]);
+    });
+});
+
+describe('what leaves the note', () => {
+    it('Copy for the team is the same with the block, and Word names it as left out', () => {
+        expect(buildTeamCopy(listed(2), ['Louis'], false)).toEqual(buildTeamCopy(NOTE, ['Louis'], false));
+        const word = (note: string) => { const r = parseMeetingDocument(note, { kind: 'meeting', basename: 'Plan', myNames: ['Louis'] }); if (!r.ok) throw new Error(r.error); return r.value; };
+        expect(word(listed(2)).sections).toEqual(word(NOTE).sections);
+        expect(word(listed(2)).leftOut).toContainEqual({ where: 'section', heading: 'Shared task list compared with the meeting' });
     });
 });
