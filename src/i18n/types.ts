@@ -4736,6 +4736,7 @@ export interface Translations {
         windowCut: string;
         showHidden: string;
         loading: string;
+        loadingWaits: string;
         empty: string;
         importN: string;
         close: string;

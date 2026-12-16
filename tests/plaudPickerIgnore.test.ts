@@ -26,7 +26,7 @@ vi.mock('obsidian', async (orig) => {
 });
 
 import { en } from '../src/i18n/en';
-import { ok } from '../src/core/result';
+import { err, ok } from '../src/core/result';
 import { Notice, TFile } from 'obsidian';
 import { PlaudPickerModal } from '../src/ui/modals/PlaudPickerModal';
 import { installObsidianDomShims } from './helpers/obsidianDom';
@@ -35,7 +35,7 @@ const flush = async (): Promise<void> => { for (let i = 0; i < 10; i++) await ne
 const control = (name: string): HTMLButtonElement[] => Array.from(document.body.querySelectorAll<HTMLButtonElement>(`button[data-control="${name}"]`));
 const recs = ['a', 'b', 'c'].map((id) => ({ id, title: `Recording ${id}`, recorded: '2026-12-14', duration: '17s' }));
 
-interface Over { entries?: Array<Record<string, unknown>>; handled?: unknown[]; files?: Record<string, number>; decline?: Promise<void> }
+interface Over { entries?: Array<Record<string, unknown>>; handled?: unknown[]; files?: Record<string, number>; decline?: Promise<void>; busy?: number }
 async function open(over: Over = {}) {
     const ignored = new Set<string>();
     const entries = over.entries ?? [];
@@ -44,8 +44,9 @@ async function open(over: Over = {}) {
     const openLinkText = vi.fn();
     const file = (path: string, size: number): TFile => Object.assign(Object.create(TFile.prototype) as TFile, { path, stat: { size, mtime: 0, ctime: 0 } });
     const app = { vault: { getAbstractFileByPath: (p: string) => (over.files && p in over.files ? file(p, over.files[p]) : null) }, workspace: { openLinkText, getLeaf: () => ({ openFile }) } };
+    let busy = over.busy ?? 0;
     const service = {
-        listNew: vi.fn(async () => ok({ rows: recs.filter((r) => !ignored.has(r.id)), hidden: recs.filter((r) => ignored.has(r.id)).map((r) => ({ id: r.id, entry: { ...r, state: 'declined', at: '' } })), handled: over.handled ?? [], check: [], duplicates: [], since: '2026-12-01', cut: false })),
+        listNew: vi.fn(async () => busy-- > 0 ? err('plaud-busy') : ok({ rows: recs.filter((r) => !ignored.has(r.id)), hidden: recs.filter((r) => ignored.has(r.id)).map((r) => ({ id: r.id, entry: { ...r, state: 'declined', at: '' } })), handled: over.handled ?? [], check: [], duplicates: [], since: '2026-12-01', cut: false })),
         declineMany: vi.fn(async (list: Array<{ id: string }>) => { await over.decline; for (const r of list) ignored.add(r.id); return ok({ items: [] }); }),
         importMany: vi.fn(async (list: Array<{ id: string }>) => ok({ items: list.map((r) => ({ id: r.id, status: 'imported', path: 'Inbox/old.md' })) })),
     };
@@ -53,9 +54,10 @@ async function open(over: Over = {}) {
         service, subscribe: (f: () => void) => { emit = f; return () => undefined; }, prepare: async () => ok(undefined), recordNew: vi.fn(), checkStatus: () => ({ state: 'idle', code: null, at: null }),
         processingOn: () => false, processing: { entries: () => entries, enabled: () => true, pausedCode: null }, names: { isStarted: () => false, on: () => false, list: () => [] },
     };
-    new PlaudPickerModal(app as never, { t: en, settings: {} } as never, runtime as never).open();
+    const modal = new PlaudPickerModal(app as never, { t: en, settings: {} } as never, runtime as never);
+    modal.open();
     await flush();
-    return { ...service, entries, openFile, openLinkText, emit: () => emit() };
+    return { ...service, modal, entries, openFile, openLinkText, emit: () => emit() };
 }
 
 beforeEach(() => { installObsidianDomShims(); });
@@ -135,4 +137,18 @@ it('never creates a note that is gone, and says for each recording whether its a
     expect(w.openFile).not.toHaveBeenCalled();
     expect(w.openLinkText).not.toHaveBeenCalled();
     expect(Notice).toBeDefined();
+});
+
+it('waits for a check that is already running, then opens the list by itself; closing stops the wait', async () => {
+    const w = await open({ busy: 2 });
+    expect(text()).toContain('The list opens by itself');
+    expect(control('again')).toHaveLength(0);
+    await vi.waitFor(() => { expect(control('import')).toHaveLength(1); }, { timeout: 5000 });
+    expect(w.listNew).toHaveBeenCalledTimes(3);
+
+    const other = await open({ busy: 99 });
+    other.modal.onClose();
+    const asked = other.listNew.mock.calls.length;
+    await new Promise((r) => setTimeout(r, 1300));
+    expect(other.listNew).toHaveBeenCalledTimes(asked);
 });
