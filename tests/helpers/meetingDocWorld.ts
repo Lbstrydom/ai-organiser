@@ -14,7 +14,7 @@ export const noteText = `---\naio-meeting-id: ${ID}\naio-note-type: meeting\n---
 export const talk = (words = 'we should take the phased rollout option today'): string =>
     renderTranscriptFile(ID, 'op1', [{ at: 760, text: words }]);
 
-export async function world() {
+export async function world(extra: Partial<DocumentsPorts> = {}) {
     const png = new Uint8Array(Buffer.from(PNG_1PX, 'base64'));
     new DataView(png.buffer).setUint32(16, 800);
     new DataView(png.buffer).setUint32(20, 600);
@@ -66,6 +66,7 @@ export async function world() {
         },
         sha256: async (b) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', b.slice().buffer))].map((x) => x.toString(16).padStart(2, '0')).join(''),
         today: () => '2026-12-16',
+        ...extra,
     };
     const service = new MeetingDocumentsService(ports);
     const start = async (pictures = true) => {

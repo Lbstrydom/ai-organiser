@@ -10843,6 +10843,7 @@
 .ai-organiser-meeting-date,
 .ai-organiser-meeting-count,
 .ai-organiser-meeting-state { color: var(--text-muted); font-weight: var(--font-normal); }
+.ai-organiser-meeting-in-list { color: var(--text-muted); overflow-wrap: anywhere; }
 .ai-organiser-meeting-rows { list-style: none; margin: var(--size-4-2) 0 0; padding: 0; }
 .ai-organiser-meeting-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--size-4-2); padding-block: var(--size-2-2); }
 .ai-organiser-meeting-text { flex: 1 1 14em; min-width: 0; overflow-wrap: anywhere; }
@@ -10883,6 +10884,11 @@
 .ai-organiser-meeting-docs-check { display: flex; align-items: flex-start; gap: var(--size-4-2); min-width: 0; overflow-wrap: anywhere; }
 .ai-organiser-meeting-docs-file { padding: var(--size-4-2); border-inline-start: var(--size-2-1) solid var(--background-modifier-border); margin-block: var(--size-4-2); min-width: 0; }
 .ai-organiser-meeting-docs-text { overflow-wrap: anywhere; white-space: pre-line; margin-block: var(--size-2-1); }
+.ai-organiser-task-list-choice { display: flex; flex-direction: column; gap: var(--size-2-1); min-width: 0; font-size: var(--font-ui-smaller); }
+.ai-organiser-task-list-choice select { max-width: 16em; }
+.ai-organiser-task-list-group { margin-block: var(--size-4-3); }
+.ai-organiser-task-list-group h5 { margin-block: var(--size-2-2); }
+.ai-organiser-task-list-question { font-style: italic; overflow-wrap: anywhere; }
 .ai-organiser-meeting-docs-picture { display: block; max-width: 100%; max-height: 30vh; }
 /* A screenshot is shown at its own size in a box that scrolls, so its small text can be checked. */
 .ai-organiser-meeting-docs-screenshot { max-height: 45vh; overflow: auto; }

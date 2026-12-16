@@ -9,7 +9,7 @@ import { ImageProcessorService } from '../../imageProcessorService';
 import { isMultimodalService, pluginContext, sendMultimodal, summarizeText } from '../../llmFacade';
 import { applyNoteEdit } from '../../noteEdit/applyNoteEdit';
 import { loadPdfBytes } from '../../pdf/pdfPageRenderer';
-import { meetingDocumentsOn } from '../../plaudImport/plaudGate';
+import { meetingDocumentsOn, meetingTaskListOn } from '../../plaudImport/plaudGate';
 import { getMaxContentCharsForModel, getModelOutputLimit } from '../../tokenLimits';
 import { describeLlm, egressMismatch, resolveMeetingEgress } from '../meetingEgress';
 import { meetingGuardPolicy } from '../meetingPolicy';
@@ -57,8 +57,27 @@ export function documentsPorts(plugin: AIOrganiserPlugin): DocumentsPorts {
         }
     };
 
+    /** The day of the recording as the journal or the note states it, or null. */
+    const dayOf = (file: TFile): string | null => {
+        const fm = frontmatter(file);
+        const entry = entryOf(typeof fm?.['aio-meeting-id'] === 'string' ? fm['aio-meeting-id'].toLowerCase() : '');
+        const stated = typeof fm?.recorded === 'string' ? fm.recorded.slice(0, 10) : /^\d{4}-\d{2}-\d{2}/.exec(file.basename)?.[0];
+        return (entry ? plugin.plaudImport?.processing.recordedOf(entry) : stated) ?? null;
+    };
+
     return {
         enabled: () => meetingDocumentsOn(plugin.settings),
+        taskLists: () => meetingTaskListOn(plugin.settings),
+        meetingDay: (notePath) => {
+            const file = fileAt(notePath);
+            const day = file ? dayOf(file) : null;
+            return day !== null && /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : null;
+        },
+        namedLines: async (meetingId, raw) => {
+            const entry = entryOf(meetingId);
+            const named = entry ? await plugin.plaudImport?.names.decideAgain(entry, raw) : undefined;
+            return named?.ok && named.value.do === 'go' ? named.value.named.lines : null;
+        },
         readText,
         transcriptPaths: (meetingId) => app.vault.getMarkdownFiles().filter((f) => {
             const of = frontmatter(f)?.['aio-transcript-of'];
@@ -68,11 +87,7 @@ export function documentsPorts(plugin: AIOrganiserPlugin): DocumentsPorts {
         recordedMs: (notePath) => {
             const file = fileAt(notePath);
             if (!file) return null;
-            const fm = frontmatter(file);
-            const id = typeof fm?.['aio-meeting-id'] === 'string' ? fm['aio-meeting-id'].toLowerCase() : '';
-            const entry = entryOf(id);
-            const stated = typeof fm?.recorded === 'string' ? fm.recorded.slice(0, 10) : /^\d{4}-\d{2}-\d{2}/.exec(file.basename)?.[0];
-            const day = entry ? plugin.plaudImport?.processing.recordedOf(entry) : stated;
+            const day = dayOf(file);
             const at = day ? Date.parse(`${day}T12:00:00`) : Number.NaN;
             return Number.isNaN(at) ? file.stat.ctime : at;
         },

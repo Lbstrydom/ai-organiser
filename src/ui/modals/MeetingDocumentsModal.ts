@@ -7,15 +7,17 @@ import type AIOrganiserPlugin from '../../main';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { plural } from '../../utils/plural';
 import { lineLabel, placeWord } from '../../services/meetingPipeline/meetingDocs/documentBlock';
+import { MAX_REQUESTS_PER_RUN } from '../../services/meetingPipeline/meetingDocs/documentLinks';
 import { parseGoogleLink, PICTURE_EXTENSIONS, type GoogleDocument } from '../../services/meetingPipeline/meetingDocs/documentSources';
 import type {
-    Chosen, ComparisonRun, DocumentPick, FoundLink, MeetingDocumentsService, Opened, PickedDocument, Preview,
+    Chosen, ComparisonRun, DocumentPick, FoundLink, ListOptions, MeetingDocumentsService, Opened, PickedDocument, Preview,
 } from '../../services/meetingPipeline/meetingDocs/meetingDocumentsService';
 import { meetingDocuments } from '../../services/meetingPipeline/meetingDocs/meetingDocumentsPorts';
 import { formatClock } from '../../services/meetingPipeline/transcriptFile';
 import { listen } from '../utils/domUtils';
 import { logger } from '../../utils/logger';
 import { openVaultFilePicker, tryNativeFilePicker } from '../utils/filePickers';
+import { drawListOptions, drawListResult, ListChoices, type PanelTools } from '../components/TaskListPanel';
 
 export const SLOW_FILE_MS = 60_000;
 const EXTENSIONS = ['pptx', 'docx', 'pdf', 'xlsx', 'gslides', 'gdoc', 'ppt', 'doc', ...PICTURE_EXTENSIONS];
@@ -40,12 +42,14 @@ interface Row {
     replace: boolean;
     /** Sheets of a spreadsheet the person unticked. */
     skipSheets: Set<number>;
+    /** Set once the file was read and shared task lists are on. */
+    list?: { on: boolean; options: ListOptions };
     picked?: PickedDocument;
     /** The last good reading, kept on screen (and its ticks with the focus) while the file is read again. */
     shown?: PickedDocument;
     error?: string;
 }
-type Phase = 'opening' | 'choose' | 'pictures' | 'comparing' | 'pictures-failed' | 'find-failed' | 'found' | 'done';
+type Phase = 'opening' | 'choose' | 'pictures' | 'comparing' | 'pictures-failed' | 'find-failed' | 'lists' | 'lists-approve' | 'lists-failed' | 'found' | 'done';
 
 export class MeetingDocumentsModal extends Modal {
     private readonly cleanups: Array<() => void> = [];
@@ -67,6 +71,10 @@ export class MeetingDocumentsModal extends Modal {
     private unticked = new Set<number>();
     private compared: number[] = [];
     private added = 0;
+    private lists: ListChoices[] = [];
+    private listsAdded = 0;
+    /** Requests a press would send now: the ones that are missing. */
+    private more = { found: 0, extra: 0 };
     private noText: string[] = [];
     /** Pasted pictures named and not yet read; they are read one paste after another, so they keep their order. */
     private readonly pasting = new Set<string>();
@@ -181,6 +189,10 @@ export class MeetingDocumentsModal extends Modal {
         this.reading = null;
         this.slow = false;
         if (read.ok) { row.picked = read.value; row.shown = read.value; } else row.error = read.error;
+        if (read.ok && this.opened?.lists && (read.value.doc.kind === 'xlsx' || read.value.doc.kind === 'image') && !row.list) {
+            const list = this.service.suggestList(read.value);
+            if (list) row.list = { on: list.planner, options: list.options };
+        }
         this.render();
         const waiting = this.rows.find((r) => !r.picked && !r.error);
         if (waiting) void this.readRow(waiting);
@@ -237,11 +249,11 @@ export class MeetingDocumentsModal extends Modal {
         });
     }
 
-    private async removeSource(id: string): Promise<void> {
+    private async removeSource(id: string, list = false): Promise<void> {
         if (this.removing) return;
         this.removing = true;
         this.render();
-        const removed = await this.service.remove(this.notePath, id);
+        const removed = await this.service.remove(this.notePath, id, list);
         if (this.closed) return;
         await this.load();
         this.removing = false;
@@ -252,8 +264,11 @@ export class MeetingDocumentsModal extends Modal {
     // ---- sending -----------------------------------------------------------------------------------------------------------------
 
     private chosen(): Chosen[] {
-        return this.rows.flatMap((r) => (r.picked ? [{ picked: r.picked, pictures: r.pictures, skipSheets: [...r.skipSheets] }] : []));
+        return this.rows.flatMap((r) => (r.picked ? [{ picked: r.picked, pictures: r.pictures, skipSheets: [...r.skipSheets], ...(r.list?.on ? { list: r.list.options } : {}) }] : []));
     }
+
+    /** Files that are compared as documents: the numbers of the run's files count only these. */
+    private documents(): Chosen[] { return this.chosen().filter((c) => !c.list); }
 
     private send(): void {
         const run = this.service.confirm(this.chosen());
@@ -261,7 +276,12 @@ export class MeetingDocumentsModal extends Modal {
         this.run = run.value;
         this.error = null;
         this.progress = { done: 0, total: run.value.preview.requests };
-        void this.readPictures();
+        this.links = [];
+        this.noText = [];
+        this.unticked = new Set();
+        this.lists = [];
+        // Only shared task lists: there is no document to read or compare.
+        if (run.value.preview.files.length === 0) void this.compareLists(); else void this.readPictures();
     }
 
     private async readPictures(): Promise<void> {
@@ -298,6 +318,31 @@ export class MeetingDocumentsModal extends Modal {
         this.compared = found.value.compared;
         this.unticked = new Set();
         this.error = null;
+        if (run.preview.lists) { await this.compareLists(); return; }
+        this.phase = 'found';
+        this.render();
+    }
+
+    /** `approve`: the person pressed for the requests that are still missing. */
+    private async compareLists(approve = false): Promise<void> {
+        const run = this.run;
+        if (!run) return;
+        this.phase = 'lists';
+        this.error = null;
+        const { first, checks } = run.preview.lists ?? { first: 0, checks: 0 };
+        if (!approve) this.progress = { done: 0, total: first + checks };
+        this.render();
+        const stop = new AbortController();
+        this.running = stop;
+        const state = await this.service.compareLists(run, stop.signal, (p) => this.show(p), approve);
+        if (this.closed || this.running !== stop) return;
+        if (!state.ok) {
+            this.more = { found: 0, extra: this.service.listRequestsLeft(run) };
+            this.fail(state.error === 'meeting-tasks-failed' ? 'lists-failed' : 'choose', state.error);
+            return;
+        }
+        if (state.value.at === 'approve') { this.more = state.value; this.phase = 'lists-approve'; this.render(); return; }
+        this.lists = state.value.lists.map((l) => new ListChoices(l));
         this.phase = 'found';
         this.render();
     }
@@ -329,7 +374,11 @@ export class MeetingDocumentsModal extends Modal {
         const opened = this.opened;
         if (!run || !opened || this.adding) return;
         const chosen = this.links.filter((l) => !this.unticked.has(l.id)).map((l) => l.id);
-        const ready = this.rows.filter((r) => r.picked);
+        const ready = this.rows.filter((r) => r.picked && !r.list?.on);
+        const lists = this.rows.filter((r) => r.picked && r.list?.on).map((row, i) => {
+            const old = opened.lists?.sources.find((s) => s.name === row.name && s.id !== row.picked?.hash.slice(0, 12));
+            return { ...(this.lists[i]?.decision ?? { left: new Set<string>(), answers: new Map<string, never>() }), ...(old && row.replace ? { replaceId: old.id } : {}) };
+        });
         const replace: Record<number, string> = {};
         for (const [i, row] of ready.entries()) {
             const old = opened.sources.find((s) => s.name === row.name && s.id !== row.picked?.hash.slice(0, 12));
@@ -338,11 +387,12 @@ export class MeetingDocumentsModal extends Modal {
         // While the note is being written there is nothing to cancel or press again.
         this.adding = true;
         this.render();
-        const added = await this.service.add(run, chosen, replace);
+        const added = await (lists.length > 0 ? this.service.add(run, chosen, replace, lists) : this.service.add(run, chosen, replace));
         this.adding = false;
         if (this.closed || this.run !== run) return;
         if (!added.ok) { this.error = added.error; this.render(); return; }
         this.added = added.value.added;
+        this.listsAdded = added.value.lists ?? 0;
         this.run = null;
         this.error = null;
         this.phase = 'done';
@@ -375,9 +425,29 @@ export class MeetingDocumentsModal extends Modal {
         const counted = ` ${this.progress.done} / ${this.progress.total}`;
         if (this.phase === 'pictures') return this.t.readingPictures + counted;
         if (this.phase === 'comparing') return this.t.comparing + counted;
-        if (this.phase === 'found') return this.links.length === 0 ? this.t.noLinks : plural(this.t.linksFound, this.links.length);
-        if (this.phase === 'done') return plural(this.t.added, this.added);
+        if (this.phase === 'lists') return this.t.tasks.comparing + counted;
+        if (this.phase === 'lists-approve') return plural(this.t.tasks.approve, this.more.extra);
+        if (this.phase === 'found') return [...(this.hasDocuments() ? [this.links.length === 0 ? this.t.noLinks : plural(this.t.linksFound, this.links.length)] : []), ...this.listCounts()].join(' ');
+        if (this.phase === 'done') return this.doneText();
         return this.reading ? this.t.reading : '';
+    }
+
+    private hasDocuments(): boolean { return (this.run?.preview.files.length ?? 0) > 0; }
+    private listCounts(): string[] {
+        if (this.lists.length === 0) return [];
+        const sum = (of: 'changes' | 'questions'): number => this.lists.reduce((n, l) => n + l.counts()[of], 0);
+        return [plural(this.t.tasks.changesFound, sum('changes')), plural(this.t.tasks.questionsFound, sum('questions'))];
+    }
+    private doneText(): string {
+        return [...(this.added > 0 || this.listsAdded === 0 ? [plural(this.t.added, this.added)] : []), ...(this.listsAdded > 0 ? [this.t.tasks.added] : [])].join(' ');
+    }
+    private get tools(): PanelTools {
+        return {
+            t: this.t, say: (code) => this.say(code), redraw: () => this.render(),
+            checkbox: (el, label, control, checked, change) => this.checkbox(el, label, control, checked, change),
+            button: (el, text, control, onClick) => this.button(el, text, control, onClick),
+            on: (el, event, handler) => { this.parts.push(listen(el, event, handler)); },
+        };
     }
 
     private button(row: HTMLElement, text: string, control: string, onClick: () => void, cta = false): HTMLButtonElement {
@@ -400,14 +470,16 @@ export class MeetingDocumentsModal extends Modal {
         const t = this.t;
         const opened = this.opened;
         if (!opened) { this.button(el.createDiv({ cls: 'ai-organiser-meeting-docs-buttons' }), t.close, 'close', () => this.close()); return; }
-        if (opened.sources.length > 0) {
+        const inNote = [...opened.sources.map((s) => ({ ...s, list: false, older: false })), ...(opened.lists?.sources ?? []).map((s) => ({ ...s, list: true }))];
+        if (inNote.length > 0) {
             el.createEl('h4', { text: t.inNote });
-            for (const s of opened.sources) {
+            for (const s of inNote) {
                 const row = el.createDiv({ cls: 'ai-organiser-meeting-docs-line' });
                 row.createSpan({ text: s.changed ? `${s.name} (${t.changedByYou})` : s.name });
+                if (s.older) row.createSpan({ cls: 'setting-item-description', text: t.tasks.olderTalk });
                 // A part changed by hand is the person's: no Remove, and why is said.
                 if (s.changed) { row.createSpan({ cls: 'setting-item-description', text: t.changedNoRemove }); continue; }
-                const b = this.button(row, t.remove, `remove-source-${s.id}`, () => { void this.removeSource(s.id); });
+                const b = this.button(row, t.remove, `remove-source-${s.list ? 'list-' : ''}${s.id}`, () => { void this.removeSource(s.id, s.list); });
                 b.setAttribute('aria-label', `${t.remove} ${s.name}`);
                 b.disabled = this.removing;
             }
@@ -475,6 +547,7 @@ export class MeetingDocumentsModal extends Modal {
         if (!picked) return;
         const d = picked.doc;
         const counts = d.counts;
+        if (this.drawAsList(box, opened, row, picked, key)) return;
         if (d.kind === 'xlsx') { this.drawSheets(box, opened, row, picked, key); return; }
         const word = placeWord(d.kind, d.unnamedSections);
         const counted = { Sheet: t.sheetCount, Picture: t.pictureCount, Slide: t.slideCount, Page: t.pageCount, Section: t.sectionCount, Part: t.partCount }[word] ?? t.partCount;
@@ -497,8 +570,27 @@ export class MeetingDocumentsModal extends Modal {
         this.drawReplace(options, opened, row, picked, key);
     }
 
+    /** The tick that makes a file a shared task list, and its options; false: it is drawn as a document. */
+    private drawAsList(box: HTMLElement, opened: Opened, row: Row, picked: PickedDocument, key: string): boolean {
+        const list = row.list;
+        if (!list || !opened.lists) return false;
+        this.checkbox(box, this.t.tasks.isList, `list-${key}`, list.on, (on) => { list.on = on; this.render(); });
+        if (!list.on) return false;
+        if (picked.doc.kind === 'image') {
+            if (!opened.pictures) box.createEl('p', { cls: 'ai-organiser-plaud-warning', text: this.say('meeting-docs-picture-needs-vision') });
+            if ('pasted' in row.pick) box.createEl('p', { cls: 'setting-item-description', text: this.t.pastedNotSaved });
+            drawListOptions(box, this.tools, picked, list.options, null, key, false);
+        } else {
+            const facts = this.service.listFacts(picked, list.options);
+            const preview = this.reading ? null : this.service.preview(this.chosen());
+            drawListOptions(box, this.tools, picked, list.options, facts.ok ? facts.value : { error: facts.error }, key, preview !== null && !preview.ok && preview.error.startsWith('meeting-tasks-too'));
+        }
+        this.drawReplace(box, opened, row, picked, key);
+        return true;
+    }
+
     private drawReplace(el: HTMLElement, opened: Opened, row: Row, picked: PickedDocument, key: string): void {
-        if (opened.sources.some((s) => s.name === row.name && s.id !== picked.hash.slice(0, 12))) {
+        if ((row.list?.on ? opened.lists?.sources ?? [] : opened.sources).some((s) => s.name === row.name && s.id !== picked.hash.slice(0, 12))) {
             this.checkbox(el, this.t.replaceEarlier, `replace-${key}`, row.replace, (on) => { row.replace = on; });
         }
     }
@@ -543,7 +635,7 @@ export class MeetingDocumentsModal extends Modal {
             else el.insertBefore(el.createEl('p', { cls: 'ai-organiser-plaud-error', text: this.say(got.error), attr: { role: 'alert' } }), buttons);
         }
         if (preview) {
-            const pages = this.chosen().map((c, i) => (c.picked.doc.kind === 'image' || c.picked.doc.kind === 'xlsx' ? 0 : preview?.files[i]?.compared ?? 0));
+            const pages = this.documents().map((c, i) => (c.picked.doc.kind === 'image' || c.picked.doc.kind === 'xlsx' ? 0 : preview?.files[i]?.compared ?? 0));
             const places = pages.reduce((n, p) => n + p, 0);
             const pictures = preview.files.reduce((n, f) => n + f.pictures, 0);
             const rows = preview.files.reduce((n, f) => n + f.rows, 0);
@@ -554,7 +646,8 @@ export class MeetingDocumentsModal extends Modal {
                 .replace('{rows}', plural(t.rowCount, rows))
                 .replace('{times}', String(preview.transcriptSends)).replace('{requests}', String(preview.requests));
             const also = rows > 0 && template !== t.sendsRows ? ` ${t.alsoRows.replace('{rows}', plural(t.rowCount, rows))}` : '';
-            el.insertBefore(el.createEl('p', { text: text + also }), buttons);
+            if (preview.files.length > 0) el.insertBefore(el.createEl('p', { text: text + also }), buttons);
+            for (const line of listLines(t, preview)) el.insertBefore(el.createEl('p', { text: line }), buttons);
             if (keptOut > 0) el.insertBefore(el.createEl('p', { cls: 'ai-organiser-plaud-warning', text: plural(t.rowsKeptOut, keptOut) }), buttons);
         }
         const recipient = preview?.recipient ?? opened.recipient;
@@ -566,9 +659,9 @@ export class MeetingDocumentsModal extends Modal {
 
     private drawWorking(el: HTMLElement): void {
         const t = this.t;
-        const failed = this.phase === 'pictures-failed' || this.phase === 'find-failed';
+        const failed = this.phase === 'pictures-failed' || this.phase === 'find-failed' || this.phase === 'lists-failed' || this.phase === 'lists-approve';
         if (!failed) {
-            el.createEl('p', { text: `${this.phase === 'pictures' ? t.readingPictures : t.comparing} ${this.progress.done} / ${this.progress.total}` });
+            el.createEl('p', { text: `${this.phase === 'pictures' ? t.readingPictures : this.phase === 'lists' ? t.tasks.comparing : t.comparing} ${this.progress.done} / ${this.progress.total}` });
         }
         const buttons = el.createDiv({ cls: 'ai-organiser-meeting-docs-buttons' });
         if (this.phase === 'pictures-failed') {
@@ -581,6 +674,12 @@ export class MeetingDocumentsModal extends Modal {
                 if (skipped.ok) void this.compare(); else this.fail('choose', skipped.error);
             });
         }
+        if (this.phase === 'lists-approve') {
+            if (this.more.found > 0) el.insertBefore(el.createEl('p', { text: plural(t.tasks.foundSoFar, this.more.found) }), buttons);
+            el.insertBefore(el.createEl('p', { text: plural(t.tasks.approve, this.more.extra) }), buttons);
+        }
+        // The number stands on the button: it is what this press sends.
+        if (this.phase === 'lists-approve' || this.phase === 'lists-failed') this.button(buttons, plural(t.tasks.goOn, Math.min(this.more.extra, MAX_REQUESTS_PER_RUN)), 'again', () => { void this.compareLists(true); }, true);
         if (this.phase === 'find-failed') this.button(buttons, t.tryAgain, 'again', () => { this.error = null; void this.compare(); }, true);
         this.button(buttons, t.cancel, 'cancel', () => this.cancel());
     }
@@ -590,14 +689,14 @@ export class MeetingDocumentsModal extends Modal {
         const run = this.run;
         if (run) {
             for (const [i, file] of run.preview.files.entries()) {
-                const kind = this.chosen()[i]?.picked.doc.kind;
+                const kind = this.documents()[i]?.picked.doc.kind;
                 if (kind === 'image' || kind === 'xlsx') continue;
                 const text = t.comparedLine.replace('{name}', () => file.name).replace('{compared}', String(this.compared[i])).replace('{total}', String(file.places));
                 el.createEl('p', { cls: 'setting-item-description', text });
             }
         }
         for (const name of this.noText) el.createEl('p', { cls: 'ai-organiser-plaud-warning', text: `${name}: ${this.say('meeting-docs-picture-empty')}`, attr: { role: 'alert' } });
-        if (this.links.length === 0) el.createEl('p', { text: t.noLinks });
+        if (this.links.length === 0 && this.hasDocuments()) el.createEl('p', { text: t.noLinks });
         for (const link of this.links) {
             const card = el.createDiv({ cls: 'ai-organiser-meeting-docs-file' });
             const where = `${link.name} · ${placeWord(link.kind, link.unnamedSections)} ${link.place}${link.title ? ` · ${link.title}` : ''}${link.row !== undefined ? ` · ${t.rowMark.replace('{row}', String(link.row))}` : ''}`;
@@ -621,16 +720,31 @@ export class MeetingDocumentsModal extends Modal {
             }
             card.createDiv({ cls: 'ai-organiser-text-muted', text: `${t.possiblyMeant.replace('{time}', formatClock(link.said.at))}: "${link.said.text}"` });
         }
+        for (const [i, list] of this.lists.entries()) drawListResult(el, this.tools, list, String(i));
         const buttons = el.createDiv({ cls: 'ai-organiser-meeting-docs-buttons' });
         const add = this.button(buttons, t.addToNote, 'add', () => { void this.add(); }, true);
-        add.disabled = this.adding || this.unticked.size === this.links.length;
+        add.disabled = this.adding || (this.unticked.size === this.links.length && !this.lists.some((l) => l.adds));
         this.button(buttons, t.cancel, 'cancel', () => this.cancel()).disabled = this.adding;
     }
 
     private drawDone(el: HTMLElement): void {
-        el.createEl('p', { text: plural(this.t.added, this.added) });
+        el.createEl('p', { text: this.doneText() });
         this.button(el.createDiv({ cls: 'ai-organiser-meeting-docs-buttons' }), this.t.close, 'close', () => this.close(), true);
     }
+}
+
+/** What leaves the computer for the shared task lists of a press. */
+function listLines(t: AIOrganiserPlugin['t']['meetingDocs'], preview: Preview): string[] {
+    const lists = preview.lists;
+    if (!lists) return [];
+    const read = lists.files.filter((f) => !f.picture);
+    const sum = (of: 'compared' | 'all' | 'keptOut'): number => read.reduce((n, f) => n + f[of], 0);
+    const fill = (text: string): string => text.replace('{tasks}', plural(t.tasks.taskCount, sum('compared'))).replace('{all}', plural(t.tasks.taskCount, sum('all')))
+        .replace('{actions}', plural(t.tasks.actionCount, lists.actions)).replace('{times}', String(lists.talkSends));
+    return [
+        ...(read.length > 0 ? [fill(sum('compared') > 0 ? t.tasks.sends : t.tasks.sendsNames)] : []), ...(read.length < lists.files.length ? [fill(t.tasks.sendsPicture)] : []),
+        t.tasks.requests.replace('{first}', String(lists.first)).replace('{checks}', String(lists.checks)), ...(sum('keptOut') > 0 ? [plural(t.tasks.keptOut, sum('keptOut'))] : []),
+    ];
 }
 
 /** The one way in: the command, the right-click item and the names window. */
