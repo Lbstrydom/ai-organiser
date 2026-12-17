@@ -294,6 +294,7 @@ model or the call fails, today's way runs.
 - **How long they are kept** (`clearOldWork`, at each start, also with the setting off): a record 30 days after it was used; both until the
   note has been gone for 30 days. The note is found by its meeting id, so moving it changes nothing, and nothing goes while the vault is loading.
 - **Short answers** ("I will.", under four words) prove an action only as one person's whole sentence within five seconds of the stated time. Where several people say it there, only the one at the very second counts, else none, and the action stays marked to check.
+- **A person named for a task owns it** (`settleOwner`), also when they were not in the meeting: "Maria will prepare the slides" comes before the owner in the answer, and no speaker takes their place. The name stays as it was said. Only asked or quoted ("we should ask Maria") gives no task; two people with that name leave the owner open. Those, and an answer that named someone else, are in `ownerOpen` and under "Check these". The rule reads English; in other languages the prompt asks for the same and the answer stands.
 
 ## Known limits (recorded debt)
 

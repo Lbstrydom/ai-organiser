@@ -45,6 +45,8 @@ export interface SettledMinutes {
     unproven: string[];
     /** Ids of actions and decisions that are listed although the answer did not say clearly that they were agreed: listed is not agreed */
     unstated: string[];
+    /** Ids of actions of which it is not clear who does them */
+    ownerOpen: string[];
     purpose?: string;
     subjects: MeetingSubject[];
     counts: { read: number; main: number; small: number; proposed: number; dropped: number; joined: number; unproven: number; unusable: number };
@@ -328,6 +330,93 @@ export function ownerGround(context: string, owner: string, speaker: string | un
     return 'unclear';
 }
 
+// ---- a person named for the task -------------------------------------------------------------------------------------------------
+
+/** Capitalised within a sentence, but no person */
+const NO_PERSON = /^(?:mon|tues|wednes|thurs|fri|satur|sun)day$|^(?:january|february|march|april|may|june|july|august|september|october|november|december)$/i;
+const CAPITAL = String.raw`\p{Lu}[\p{L}\p{M}-]+`;
+const WILL = String.raw`(?:['’]ll|\s+will|\s+shall|['’]s\s+going\s+to|\s+is\s+going\s+to)`;
+/** "Maria will prepare": something to do, not a state or a guess */
+const NAMED_WILL = new RegExp(`(?<![\\p{L}\\p{N}'’-])(${CAPITAL}(?:[ ]${CAPITAL}){0,3})${WILL}\\s+(?!(?:be\\b(?!\\s+\\w+ing\\b)|(?:have|need|know|see|want|like|get|think|come|love|agree|stay|remain|become|probably|likely|hopefully)\\b))\\p{Ll}`, 'gu');
+/** Before the name: someone else with them, a condition, an opinion, or an article, which no person has */
+const NOT_PLAIN = /\b(?:the|an?|our|your|their|his|her|my|and|or|if|when|whether|until|unless|before|after|once|while|what|which|who|how|why|where|think|thought|hope|guess|believe|suppose|assume)\s+$/i;
+/** Someone else does something in the same sentences; "and we'll go through it" is everybody. */
+const ALSO_WILL = /\b(?:I|you|he|she|they|somebody|someone)(?:['’]ll| will| shall|['’]m going to| am going to|['’]re going to| are going to|['’]s going to| is going to)\b/i;
+
+interface Heard { people: readonly string[]; raw: string; isName: (word: string) => boolean }
+
+/** A word is a name when the talk has it with a capital inside a sentence and never without one. */
+function heard(ix: Index, people: readonly string[]): Heard {
+    const inside = new Set((ix.raw.match(new RegExp(`(?<=[\\p{L}\\p{N},;][ ])${CAPITAL}`, 'gu')) ?? []).map(key));
+    const small = new Set((ix.raw.match(/(?<![\p{L}\p{N}'’-])\p{Ll}[\p{L}\p{M}-]+/gu) ?? []).map(key));
+    const known = new Set(people.flatMap((p) => key(p).split(' ')));
+    return { people, raw: ` ${ix.folded.text} `, isName: (w) => /^\p{Lu}/u.test(w) && !NO_PERSON.test(w) && (known.has(key(w)) || (inside.has(key(w)) && !small.has(key(w)))) };
+}
+
+/** The person a spoken name means: someone of the meeting, or the name as it was said. Null when it can be more than one. */
+function personOf(name: string, h: Heard, ix: Index): string | null {
+    const whole = h.people.filter((p) => key(p) === key(name));
+    if (whole.length > 0 && key(name).includes(' ')) return whole[0];
+    const alike = h.people.filter((p) => first(p) === first(name));
+    if (key(name).includes(' ')) return alike.length === 1 && !key(alike[0]).includes(' ') ? alike[0] : name;
+    const after = [...ix.raw.matchAll(new RegExp(`(?<![\\p{L}\\p{N}])${escape(name)}[ ](${CAPITAL})`, 'giu'))].map((m) => m[1]).filter(h.isName).map((s) => `${key(name)} ${key(s)}`);
+    if (new Set([...alike.map(key).filter((p) => p.includes(' ')), ...after]).size > 1) return null;
+    return alike[0] ?? name;
+}
+
+/** The one name that the words give the task to ("Maria will prepare the slides"); '' when they do not say it plainly. English only. */
+function namedFor(words: string, h: Heard): string {
+    if (DOUBT.test(words) || TOLD.test(words) || ALSO_WILL.test(words) || words.includes('?')) return '';
+    const names: string[] = [];
+    for (const m of words.matchAll(NAMED_WILL)) {
+        // "On Monday Maria will": only the name counts
+        const said = m[1].split(' ');
+        let from = said.length;
+        while (from > 0 && h.isName(said[from - 1])) from--;
+        if (from === said.length) return '';
+        const before = `${words.slice(0, m.index)}${said.slice(0, from).map((w) => `${w} `).join('')}`;
+        if (NOT_PLAIN.test(before)) return '';
+        names.push(said.slice(from).join(' '));
+    }
+    return new Set(names.map(key)).size === 1 ? names[0] : '';
+}
+
+const SEVERAL = /[,/&+]|\s(?:and|or)\s/i;
+/** The name is only asked, told or quoted: "we should ask Maria", "Maria said". That gives them no task. */
+const mentioned = (words: string, name: string): boolean => {
+    const n = `${escape(first(name))}(?![\\p{L}\\p{N}])`;
+    return new RegExp(`(?<![\\p{L}\\p{N}])(?:(?:ask|asked|asking|tell|told|call|contact|inform|remind|email|(?:check|checked|talk|talked|speak|spoke|discuss|discussed) (?:with|to)) ${n}|${n} (?:said|says|told|asked|thinks|thought|mentioned|wrote))`, 'iu').test(words);
+};
+
+/**
+ * Who does it. The person the words name comes before the answer's owner, also when they were not there; a surname nobody said is left
+ * out. `open`: it is not clear who is meant, or the words and the answer name different people, so the note says to check it.
+ */
+function settleOwner(given: string, proof: Proof | null, waiting: boolean, h: Heard, ix: Index): { owner: string; open: boolean; named: boolean } {
+    const as = (owner: string, open = false, named = false): { owner: string; open: boolean; named: boolean } => ({ owner, open, named });
+    const asked = nameOf(given);
+    const said = proof ? namedFor(proof.context, h) : '';
+    if (said !== '') {
+        const person = personOf(said, h, ix);
+        if (person === null) return as('', true);
+        if (!isNobody(given) && ` ${key(asked)} `.includes(` ${first(said)} `)) {
+            // The answer may know the surname from elsewhere in the talk, or name two people who do it together.
+            const keep = !SEVERAL.test(given) && same(asked, person, h.people) ? h.people.some((p) => key(p) === key(asked)) || h.raw.includes(` ${key(asked)} `) : true;
+            return as(keep ? given : person, false, true);
+        }
+        return as(person, !isNobody(given), true);
+    }
+    // Someone of the meeting, several people or a department: that is the answer's to say.
+    const words = asked.split(/\s+/);
+    if (isNobody(given) || h.people.some((p) => key(p) === key(asked)) || !words.every((w) => /^\p{Lu}[\p{L}\p{M}.'’-]*$/u.test(w))) return as(given);
+    const speaker = nameOf(proof?.speaker);
+    if (speaker !== '' && first(speaker) === first(asked)) return as(given);
+    if (proof && !waiting && mentioned(key(proof.context), asked)) return as('', true);
+    if (!h.isName(words[0])) return as(given);
+    if (words.length === 1) { const person = personOf(asked, h, ix); return person === null ? as('', true) : as(given); }
+    return as(h.raw.includes(` ${key(asked)} `) || !h.raw.includes(` ${key(words[0])} `) || h.people.some((p) => first(p) === first(asked)) ? given : words[0]);
+}
+
 // ---- settling ------------------------------------------------------------------------------------------------------------------
 
 const confidence = (v: unknown): 'high' | 'medium' | 'low' => (v === 'high' || v === 'low' ? v : 'medium');
@@ -398,7 +487,7 @@ const stateOf = (v: unknown): ItemState | null => {
     return Object.prototype.hasOwnProperty.call(STRENGTH, s) ? s as ItemState : null;
 };
 
-interface Candidate { item: Record<string, unknown>; text: string; owner: string; /** a day, or '' */ due: string; state: ItemState; stated: boolean; small: boolean; proof: Proof | null }
+interface Candidate { item: Record<string, unknown>; text: string; owner: string; /** a day, or '' */ due: string; state: ItemState; stated: boolean; small: boolean; proof: Proof | null; ownerOpen: boolean }
 
 const DAY = /(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)/g;
 /**
@@ -421,21 +510,25 @@ function sameItem(a: Candidate, b: Candidate): boolean {
 }
 
 /** The usable items of a list with their proof. The same words for the same owner from the same line are one, whatever order they came in. */
-function candidates(ix: Index, v: unknown, counts: SettledMinutes['counts'], o: { decisions?: true; myNames?: readonly string[] } = {}): Candidate[] {
+function candidates(ix: Index, v: unknown, counts: SettledMinutes['counts'], o: { decisions?: true; myNames?: readonly string[]; people?: readonly string[] } = {}): Candidate[] {
     const out: Candidate[] = [];
     const byTwin = new Map<string, number[]>();
+    const names = o.decisions ? null : heard(ix, o.people ?? []);
     for (const item of list(v)) {
         const said = isObj(item) ? str(item.text) : '';
         if (!isObj(item) || said === '') { counts.unusable++; continue; }
         const given = stateOf(item.state);
         // A decision that nobody owns is no state of a decision.
-        const state = o.decisions && given === 'unowned' ? null : given;
+        let state = o.decisions && given === 'unowned' ? null : given;
         const due = dueOf(item);
         const text = o.decisions ? said : withWords(said, due.words);
-        const owner = state === 'unowned' ? '' : str(item.owner);
+        const proof = prove(ix, item.quote, item.source_timecodes);
+        const who = names ? settleOwner(state === 'unowned' ? '' : str(item.owner), proof, state === 'waiting', names, ix) : { owner: str(item.owner), open: false, named: false };
+        if (who.named && state === 'unowned') state = 'agreed';
+        const owner = who.owner;
         const next: Candidate = {
             item, text, owner, due: due.day, state: state ?? 'agreed', stated: state !== null, small: isSmall(item, owner, due.day || due.words, o.myNames),
-            proof: prove(ix, item.quote, item.source_timecodes),
+            proof, ownerOpen: who.open,
         };
         const twin = next.proof ? `${key(text)}|${key(next.owner || 'TBC')}|${next.proof.line}` : null;
         const alike = twin === null ? [] : byTwin.get(twin) ?? [];
@@ -463,14 +556,14 @@ export function settleEvidence(raw: unknown, lines: readonly TranscriptLine[], o
     const { purpose, subjects } = readSubjects(o.understanding);
     const people = [...new Set([...(opts.participants ?? []), ...lines.map((l) => nameOf(l.speaker))].map((p) => p.trim()).filter((p) => p !== ''))];
     const out: SettledMinutes = {
-        json, evidence: {}, decisionTimes: {}, apart: { small: [], proposed: [], dropped: [], open: [], later: [] }, unproven: [], unstated: [], ...(purpose ? { purpose } : {}), subjects,
+        json, evidence: {}, decisionTimes: {}, apart: { small: [], proposed: [], dropped: [], open: [], later: [] }, unproven: [], unstated: [], ownerOpen: [], ...(purpose ? { purpose } : {}), subjects,
         counts: { read: list(o.actions).length, main: 0, small: 0, proposed: 0, dropped: 0, joined: 0, unproven: 0, unusable: 0 },
     };
     const aside = (where: SetApart[], text: string, owner: string, proof: Proof | null): void => {
         where.push({ text, ...(owner && !/^tbc$/i.test(owner) ? { owner } : {}), ...(proof ? { at: proof.at } : {}) });
     };
 
-    for (const { item: a, text, owner, due, state, stated, small, proof } of candidates(ix, o.actions, out.counts, { myNames: opts.myNames ?? [] })) {
+    for (const { item: a, text, owner, due, state, stated, small, proof, ownerOpen } of candidates(ix, o.actions, out.counts, { myNames: opts.myNames ?? [], people })) {
         const confirmed = proof?.speaker !== undefined && (opts.confirmedSpeakers?.has(proof.speaker) ?? false);
         const ground = proof ? ownerGround(proof.context, owner, proof.speaker, confirmed, people, proof.quote) : 'unclear';
         // Called an idea, but the owner's own words promise it: it stays, and is named as not clearly agreed.
@@ -496,6 +589,7 @@ export function settleEvidence(raw: unknown, lines: readonly TranscriptLine[], o
         };
         if (!proof) out.unproven.push(id);
         if (!stated || promisedIdea) out.unstated.push(id);
+        if (ownerOpen) out.ownerOpen.push(id);
     }
 
     for (const { item: d, text, owner, state, stated, proof } of candidates(ix, o.decisions, out.counts, { decisions: true })) {
@@ -553,6 +647,7 @@ export function rejoinEvidence(json: MinutesJSON, settled: SettledMinutes): Sett
     const decisionTimes: Record<string, string> = {};
     const unproven: string[] = [];
     const unstated: string[] = [];
+    const ownerOpen: string[] = [];
     // A new or changed item has no state from the reading either.
     const noteState = (id: string, was: { id: string } | undefined): void => { if (!was || settled.unstated.includes(was.id)) unstated.push(id); };
     const nextActions = json.actions.map((a) => {
@@ -562,6 +657,7 @@ export function rejoinEvidence(json: MinutesJSON, settled: SettledMinutes): Sett
         evidence[a.id] = was && was.owner !== a.owner ? { ...e, ownerGround: 'unclear' } : e;
         if (e.at === undefined) unproven.push(a.id);
         noteState(a.id, was);
+        if (was && was.owner === a.owner && settled.ownerOpen.includes(was.id)) ownerOpen.push(a.id);
         return { ...a, source_timecodes: e.at !== undefined ? [e.at] : [] };
     });
     const nextDecisions = json.decisions.map((d) => {
@@ -572,7 +668,7 @@ export function rejoinEvidence(json: MinutesJSON, settled: SettledMinutes): Sett
         return { ...d, source_timecodes: time !== undefined ? [time] : [] };
     });
     return {
-        ...settled, json: { ...json, actions: nextActions, decisions: nextDecisions }, evidence, decisionTimes, unproven, unstated,
+        ...settled, json: { ...json, actions: nextActions, decisions: nextDecisions }, evidence, decisionTimes, unproven, unstated, ownerOpen,
         counts: { ...settled.counts, main: nextActions.length, unproven: unproven.length },
     };
 }

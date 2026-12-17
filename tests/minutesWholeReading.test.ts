@@ -178,6 +178,7 @@ describe('the prompt', () => {
         const p = prompt({ minutesStyle, evidence: true });
         expect(p).not.toMatch(/most senior operational|Maximum 1[05] rows|Cap decisions at|explicitly assigned actions/);
         expect(p).toMatch(/Never choose an owner by seniority/);
+        expect(p).toMatch(/also when they are not in the meeting/);
         expect(p).toMatch(/<<< DEADLINE INFERENCE >>>/);
         expect(p).not.toMatch(/"serves"|understanding/);
         const s = schema(p) as { actions: object[]; decisions: object[] };

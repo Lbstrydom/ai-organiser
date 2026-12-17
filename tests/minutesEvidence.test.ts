@@ -360,6 +360,92 @@ describe('who the words speak for', () => {
     });
 });
 
+describe('a person named for the task', () => {
+    /** The owner, and whether it is marked to check, for words said by `speaker` */
+    const who = (text: string, owner: string, o: { speaker?: string; more?: string[]; people?: string[]; quote?: string; state?: string } = {}) => {
+        const lines = [{ at: 10, speaker: o.speaker ?? 'Speaker 3', text }, ...(o.more ?? ['Right now, Viktor is busy with the pond.']).map((t, i) => ({ at: 20 + i, speaker: 'Speaker 3', text: t }))];
+        const s = settleEvidence(answer({ actions: [action({ text: 'Draw the plan', owner, quote: o.quote ?? text, source_timecodes: ['00:10'], state: o.state ?? 'agreed' })] }), lines, { participants: o.people ?? ['Anna', 'Ben'] });
+        return [s.json.actions[0]?.owner, s.ownerOpen.length > 0 ? 'check' : 'sure'];
+    };
+    const SAID = "Viktor will draw the plan and we'll go through.";
+
+    it.each(['TBC', '', 'Speaker 3', 'Viktor'])('is the owner though not in the meeting, whatever the answer said: %s', (owner) => {
+        expect(who(SAID, owner)).toEqual(['Viktor', 'sure']);
+    });
+
+    it.each(['So Viktor will draw the plan.', 'Viktor is going to draw the plan.', "Viktor'll draw the plan.", 'On Monday Viktor will draw the plan.'])('also as: %s', (text) => {
+        expect(who(text, 'TBC')).toEqual(['Viktor', 'sure']);
+    });
+
+    it('work that the answer calls nobody\'s is theirs when the words say so', () => {
+        expect(who(SAID, 'TBC', { state: 'unowned' })).toEqual(['Viktor', 'sure']);
+        expect(who('The plan must be drawn, we will see who does it.', 'Viktor', { state: 'unowned' })).toEqual(['TBC', 'sure']);
+    });
+
+    it('is written as it was said, without a surname nobody said', () => {
+        expect(who(SAID, 'Viktor Lund')).toEqual(['Viktor', 'sure']);
+        expect(who('Viktor Lund will draw the plan.', 'TBC')).toEqual(['Viktor Lund', 'sure']);
+        expect(who('The plan comes from Viktor before the summer.', 'Viktor Lund')).toEqual(['Viktor', 'sure']);
+    });
+
+    it('is someone of the meeting when only one has that name', () => {
+        expect(who(SAID, 'TBC', { people: ['Anna', 'Viktor Lund'] })).toEqual(['Viktor Lund', 'sure']);
+        expect(who(SAID, 'Viktor Lund', { people: ['Anna', 'Viktor Lund'] })).toEqual(['Viktor Lund', 'sure']);
+    });
+
+    it('two people with that name: nobody, and marked to check', () => {
+        expect(who(SAID, 'Viktor', { people: ['Viktor Berg', 'Viktor Lund'] })).toEqual(['TBC', 'check']);
+        expect(who(SAID, 'TBC', { more: ['I met Viktor Lund there.', 'And Viktor Berg was late.'] })).toEqual(['TBC', 'check']);
+        expect(who(SAID, 'TBC', { people: ['Viktor Berg'], more: ['I met Viktor Lund there.'] })).toEqual(['TBC', 'check']);
+        // The whole name says which one.
+        expect(who('Viktor Berg will draw the plan.', 'TBC', { people: ['Viktor Berg', 'Viktor Lund'] })).toEqual(['Viktor Berg', 'sure']);
+    });
+
+    it('stands against another person in the answer, and is marked to check', () => {
+        expect(who(SAID, 'Anna')).toEqual(['Viktor', 'check']);
+        expect(who(SAID, 'Viktor and Anna')).toEqual(['Viktor and Anna', 'sure']);
+    });
+
+    it.each([
+        'We should ask Viktor about the plan.', "I'll ask Viktor to draw the plan.", 'Viktor said that the plan is nearly ready.', 'Let us check with Viktor how the plan looks.',
+    ])('someone only mentioned does not get the task: %s', (text) => {
+        expect(who(text, 'Viktor')).toEqual(['TBC', 'check']);
+        expect(who(text, 'TBC')).toEqual(['TBC', 'sure']);
+        expect(who(text, 'Anna')).toEqual(['Anna', 'sure']);
+    });
+
+    it.each([
+        'Viktor will not draw the plan.', 'Maybe Viktor will draw the plan.', 'If Viktor will draw the plan, good.', 'I hope Viktor will draw the plan.', 'Viktor will draw the plan?',
+        'Anna told me Viktor will draw the plan.', 'Viktor will be happy with the plan.', "Viktor will send the map and I'll draw the plan.", 'Viktor will dig and Olga will draw the plan.',
+        'When Viktor will draw the plan is open.', 'Viktor and Olga will draw the plan.', 'Viktor will probably draw the plan.',
+    ])('no clear words, so the answer stands: %s', (text) => {
+        const more = ['Right now, Viktor is busy.', 'And there, Olga is too.'];
+        expect(who(text, 'TBC', { more })).toEqual(['TBC', 'sure']);
+        expect(who(text, 'Anna', { more })).toEqual(['Anna', 'sure']);
+    });
+
+    it.each(['Monday will show the plan.', 'Prices will rise again.', 'The Board will draw the plan.', 'Nobody will draw the plan.'])('a word that is no name is nobody: %s', (text) => {
+        expect(who(text, 'TBC', { more: ['We saw, Monday was bad and the prices went up, as the Board knows.'] })).toEqual(['TBC', 'sure']);
+    });
+
+    it('waiting for someone keeps them as the owner', () => {
+        expect(who('We wait until we hear from Viktor, I asked Viktor for the plan.', 'Viktor', { state: 'waiting' })).toEqual(['Viktor', 'sure']);
+    });
+
+    it('another language is left as the answer has it', () => {
+        expect(who('Viktor zeichnet den Plan bis Freitag.', 'Viktor')).toEqual(['Viktor', 'sure']);
+        expect(who('Viktor zeichnet den Plan bis Freitag.', 'TBC')).toEqual(['TBC', 'sure']);
+    });
+
+    it('the mark follows its action through the audit, until somebody else is the owner', () => {
+        const s = settleEvidence(answer({ actions: [action(), action({ text: 'Draw', owner: 'Anna', quote: SAID, source_timecodes: ['00:10'] })] }), [...LINES, { at: 2000, speaker: 'Anna', text: SAID }, { at: 2010, speaker: 'Anna', text: 'Now, Viktor is busy.' }]);
+        expect(s.ownerOpen).toEqual(['A2']);
+        const [, two] = s.json.actions;
+        expect(rejoinEvidence({ ...s.json, actions: [{ ...two, id: 'A1' }] }, s).ownerOpen).toEqual(['A1']);
+        expect(rejoinEvidence({ ...s.json, actions: [{ ...two, id: 'A1', owner: 'Ben' }] }, s).ownerOpen).toEqual([]);
+    });
+});
+
 describe('items and words that repeat', () => {
     const CHANGED = [{ at: 1, speaker: 'Ben', text: 'Forget sending the report on Monday; I will send the report on Friday.' }];
     const old = action({ text: 'Send the report', state: 'withdrawn', due_date: '2026-03-02', quote: 'Forget sending the report on Monday', source_timecodes: ['00:01'] });

@@ -770,7 +770,7 @@ export class MeetingDocumentsService {
 }
 
 /** The open actions of a note that can be named in it: those with an id of their own. */
-function actionsOf(note: string): NoteAction[] {
+export function actionsOf(note: string): NoteAction[] {
     const { lines, duplicateIds } = parseMeetingActions(note, [], isMeetingNote(note)?.kind === 'voice');
     return lines.flatMap((l) => (l.blockId === undefined || l.ticked || duplicateIds.has(l.blockId) ? [] : [{ blockId: l.blockId, text: l.text, owner: l.ownerKind === 'other' ? plainLine(l.heading).trim() : '', ...(l.due ? { due: l.due } : {}) }]))
         .map((a, i) => ({ id: `A${i + 1}`, ...a }));
