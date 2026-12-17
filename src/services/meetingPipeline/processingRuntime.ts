@@ -62,6 +62,8 @@ import { checkSplitCapability, cutPart, disposeSplit, prepareSplit, probeAudioDu
 import type { PartResult } from './longRecording';
 import type { StitchSegment } from './speakerStitch';
 import { apartSections } from './apartSections';
+import { leanMinutes, type LeanMinutes } from './leanMinutes';
+import type { SettledMinutes } from '../minutes/minutesEvidence';
 import { MeetingRecords, clearOldWork, workFiles, type NoteState, type RecordPorts } from './meetingRecord';
 import { keepWrittenLines, linesAsWritten } from './writtenActions';
 import { distinctSpeakers, formatClock, parseTranscriptFile, type TranscriptLine } from './transcriptFile';
@@ -1292,7 +1294,7 @@ export class ProcessingRuntime {
                 const r = await summarizeText(pluginContext(plugin), prompt, { maxTokens, disableThinking: true, signal: sig, timeoutMs: 120_000 });
                 return r.success && r.content ? ok({ text: r.content, truncated: r.truncated === true }) : err('plaud-process-generate-failed');
             },
-            minutes: async (ls: readonly TranscriptLine[], sig: AbortSignal): Promise<Result<{ actions: MeetingAction[]; markdown: string }>> => {
+            minutes: async (ls: readonly TranscriptLine[], sig: AbortSignal): Promise<Result<{ actions: MeetingAction[]; markdown: string; lean?: LeanMinutes }>> => {
                 try {
                     // The day it was RECORDED: relative words in the talk ("by Friday") and the minutes header are about that day, not today.
                     const date = this.recordedOf(entry);
@@ -1324,8 +1326,14 @@ export class ProcessingRuntime {
                         const evidence = settled?.evidence[a.id];
                         return { text: a.text, owner: a.owner ?? '', ...(due ? { due } : {}), ...(at ? { at } : {}), ...(evidence ? { evidence } : {}) };
                     });
+                    const asApart = (s: SettledMinutes, appendix: boolean): string => apartSections(s, { myNames: plugin.settings.meetingMyNames, again, appendix });
+                    // The standard style is our own layout. The others are a style the person chose, so they keep theirs.
+                    if (settled && content.json.metadata?.style === 'standard') {
+                        const lean = leanMinutes(settled, asApart(settled, true));
+                        return ok({ actions, markdown: lean.render(new Set()), lean });
+                    }
                     const markdown = withoutMinutesTitle(content.markdown, [title, content.json.metadata?.title, 'Meeting Minutes']);
-                    const apart = settled ? apartSections(settled, { myNames: plugin.settings.meetingMyNames, again, appendix: content.json.metadata?.style === 'detailed' }) : '';
+                    const apart = settled ? asApart(settled, content.json.metadata?.style === 'detailed') : '';
                     return ok({ actions, markdown: apart === '' ? markdown : `${markdown.trimEnd()}\n\n${apart}` });
                 } catch (e) {
                     logger.warn('MeetingPipeline', 'Minutes generation failed', e);
@@ -1372,7 +1380,7 @@ export function isNoteContent(v: unknown): v is NoteContent {
     const actionsOk = Array.isArray(o.actions) && o.actions.every((a) => isObj(a) && typeof a.text === 'string' && typeof a.owner === 'string' && (a.due === undefined || typeof a.due === 'string') && (a.at === undefined || typeof a.at === 'string'));
     const optText = (x: unknown): boolean => x === undefined || typeof x === 'string';
     // `title` arrived later: a sidecar written before it has none and is still rendered.
-    if (!optText(o.title) || !optText(o.added)) return false;
+    if (!optText(o.title) || !optText(o.added) || !(o.lean === undefined || o.lean === true)) return false;
     if (o.kind === 'meeting') {
         const g = o.glance;
         // A sections glance is checked by its own canonical validator; anything else must be the classic shape, checked as before.

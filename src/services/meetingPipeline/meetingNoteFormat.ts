@@ -42,7 +42,7 @@ export interface Glance {
 
 /** `title` is the short generated title (no date); absent in content generated before titles existed. */
 /** `glance` is the classic shape (no `schemaVersion`) or the sections shape (`schemaVersion: 2`); each renders by its own version. */
-export interface MeetingContent { kind: 'meeting'; glance: Glance | GlanceV2; actions: MeetingAction[]; minutes: string; title?: string; /** Only when the person said who was there */ names?: AppliedNames; /** Hash of the file with what was added from the transcript of the call itself; absent without one */ added?: string }
+export interface MeetingContent { kind: 'meeting'; glance: Glance | GlanceV2; actions: MeetingAction[]; minutes: string; title?: string; /** Written without the line that explains the actions: the note does not talk about itself */ lean?: true; /** Only when the person said who was there */ names?: AppliedNames; /** Hash of the file with what was added from the transcript of the call itself; absent without one */ added?: string }
 export interface VoiceContent { kind: 'voice'; summary: string; ideas: string[]; actions: MeetingAction[]; title?: string }
 export type NoteContent = MeetingContent | VoiceContent;
 
@@ -174,12 +174,12 @@ export const writtenActions = (actions: readonly MeetingAction[]): MeetingAction
 /** Block ids for the lines of a note that is about to be written. */
 export const drawActionIds = (count: number): string[] => idsFor(count, new Set(), randomId);
 
-export function renderActions(actions: readonly MeetingAction[], opts: RenderOptions & { grouped: boolean }, taken: Set<string> = new Set()): string {
+export function renderActions(actions: readonly MeetingAction[], opts: RenderOptions & { grouped: boolean; lean?: boolean }, taken: Set<string> = new Set()): string {
     const newId = opts.newId ?? randomId;
     const clean = writtenActions(actions);
     const ids = opts.actionIds?.length === clean.length ? opts.actionIds : idsFor(actions.length, taken, newId);
-    if (clean.length === 0) return `${ACTIONS_HEADING}\n\n${ACTIONS_GUIDANCE}\n`;
-    const out: string[] = [ACTIONS_HEADING, '', ACTIONS_GUIDANCE, ''];
+    if (clean.length === 0) return opts.lean ? `${ACTIONS_HEADING}\n` : `${ACTIONS_HEADING}\n\n${ACTIONS_GUIDANCE}\n`;
+    const out: string[] = opts.lean ? [ACTIONS_HEADING, ''] : [ACTIONS_HEADING, '', ACTIONS_GUIDANCE, ''];
     if (!opts.grouped) {
         clean.forEach((a, i) => out.push(actionLine(a, ids[i])));
         return `${out.join('\n')}\n`;
@@ -287,7 +287,7 @@ export function defuseMinutes(markdown: string): string {
 }
 
 export function renderMeetingBody(c: MeetingContent, opts: RenderOptions): string {
-    const actions = renderActions(c.actions, { ...opts, grouped: true });
+    const actions = renderActions(c.actions, { ...opts, grouped: true, lean: c.lean === true });
     const minutes = `${MINUTES_OPEN}\n## Detailed minutes\n\n${defuseMinutes(c.minutes)}\n${MINUTES_CLOSE}\n`;
     return `${renderGlance(c.glance, opts.writeId)}\n${actions}\n${minutes}`;
 }

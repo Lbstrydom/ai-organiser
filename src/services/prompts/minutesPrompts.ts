@@ -243,7 +243,9 @@ The transcript is the whole meeting. People leave a subject and come back to it,
 - One action is one entry, however often it was mentioned.
 - List every agreed action and every decision. There is no maximum.
 - Every promise someone makes about their own next step is an action, also a small one said in passing or half way through a long answer ("I'll check who has access", "I'll try that button", "I'll ask finance").
-- Keep the names. When an action is to ask, contact, inform or hand over to a person, its text names that person as they were called, not only their role: "Ask Maria Berg, the system administrator, to ...".
+- A promise to stop, pause, wait with or not do something ("I'll stop changing it on Friday") is an action like any other, also when the others agreed to it.
+- One matter has one place. What is an action is not a decision as well, and what is an action or a decision is not told again as a notable point, a risk, an open question or a deferred item.
+- Keep the names. When an action is to ask, contact, inform or hand over to a person, its text names that person as they were called, not only their role: "Ask Maria Berg, the system administrator, to ...". When the meeting was not sure who it is, or named someone else for it later, name everyone who was mentioned for it and say that it is not certain.
 - Work that the meeting said must be done but that nobody took on ("this must be repaired, we will see who does it") is an action too: owner "TBC", state "unowned". It is not an open question.
 - open_questions: only what the meeting itself asked or left undecided and that still has no answer at the end, written as a question. Never a missing owner or date of an action, and nothing about these minutes themselves. Give quote and source_timecodes as below.
 

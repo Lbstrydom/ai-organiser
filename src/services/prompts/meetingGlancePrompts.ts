@@ -1,5 +1,7 @@
 import { GLANCE_TAGS, SECTIONS_ASKS, SECTIONS_BOUNDS } from '../meetingPipeline/glanceSections';
 import { stampsFor } from '../meetingPipeline/transcriptFile';
+import type { MinutesItem } from '../meetingPipeline/leanMinutes';
+
 /**
  * The "At a glance" prompt: a short, bounded extraction over a timestamped transcript. The bounds are stated here and enforced again
  * by the parser, so a model that ignores them cannot grow the note. Numbers and times must come from the transcript; the code drops
@@ -36,11 +38,23 @@ ${text}
 </transcript>`;
 }
 
+/** Only with the items of the minutes: each matter is told in one place of the note. */
+const ONE_HOME = `
+- <items> lists what the rest of the note holds: actions (A), decisions (D), risks (R), open questions (Q), things put off (P) and points
+  of the talk (N). They were checked, so never contradict them.
+- The reader reads your summary first and the items below it. Tell each matter once, in the one section where it belongs: not in the
+  subtitle and again in a section, and not in two sections.
+- The actions stand right below your summary with their owners and dates. Do not repeat them; name one only when the meeting turned on it.
+- "options" is only for alternatives that were still open at the end. What was settled is a decision.
+- Give every section "covers": the ids of the items that this section tells in full, with every name, number, condition and limit in
+  them. Those items are left out below. An item you only touch on is not covered. Use [] when there is none.`;
+
 /**
  * The "sections" prompt (glance v2): the model picks the few sections that fit this meeting, from a fixed set of kinds and tags. The
  * bounds and the tag list come from the stored contract, and the parser enforces them again; the code, not the model, orders sections.
+ * `items`: what the minutes below the summary hold. The summary then agrees with them and says which it tells in full, so the note does not tell them twice.
  */
-export function buildMeetingSectionsPrompt(transcript: string, language: string): string {
+export function buildMeetingSectionsPrompt(transcript: string, language: string, items: readonly MinutesItem[] = []): string {
     const b = SECTIONS_BOUNDS;
     const { text, stamp, rule } = stampsFor(transcript);
     return `<task>
@@ -69,7 +83,7 @@ capture what this meeting was about.
 - Every section has "at" = the [${stamp}] time in the transcript where it is discussed.
 - Every section has a "heading" (at most ${SECTIONS_ASKS.heading} characters) that names the specific topic, such as "Engine
   delivery moves to 2030", and may have one "tag" from exactly this list: ${GLANCE_TAGS.join(', ')}. Use no other tag.
-- Plain text only: no markdown, no links, no lists inside strings.${rule}
+- Plain text only: no markdown, no links, no lists inside strings.${rule}${items.length > 0 ? ONE_HOME : ''}
 </requirements>
 
 <output_format>
@@ -83,5 +97,5 @@ Return only JSON:
 
 <transcript>
 ${text}
-</transcript>`;
+</transcript>${items.length > 0 ? `\n\n<items>\n${items.map((i) => `${i.id}: ${i.text}`).join('\n')}\n</items>` : ''}`;
 }
