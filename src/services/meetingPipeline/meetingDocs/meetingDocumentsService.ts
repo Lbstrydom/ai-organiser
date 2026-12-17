@@ -15,7 +15,7 @@ import { isMeetingNote } from '../meetingClaim';
 import { parseTranscriptFile, type TranscriptLine } from '../transcriptFile';
 import { correctLines, parseCorrections } from '../transcriptCorrections';
 import {
-    addPart, findBlock, removePart, renderPart, type DocPart, type Extract, type ExtractLine, type FoundPart, type SheetCoverage,
+    addPart, findBlock, removePart, renderPart, type DocPart, type Extract, type ExtractLine, type FoundPart, type Coverage, type SheetCoverage,
 } from './documentBlock';
 import { documentKindOf, readDocument, type ReaderPorts } from './documentReader';
 import { suggestDocuments, type DocumentSources, type SourceFile, type SuggestionCandidate } from './documentSources';
@@ -668,7 +668,7 @@ export class MeetingDocumentsService {
         return {
             id: hex12(picked.hash), talk: run.talk, kind: doc.kind, name: picked.name, extracts: [], agenda,
             ...(picked.vaultPath !== undefined ? { link: picked.vaultPath } : {}),
-            coverage: { compared: doc.places.length, total: doc.counts.total, notRead: doc.counts.unread, hiddenLeftOut: picked.options.hidden ? 0 : doc.counts.hidden },
+            coverage: coverageOf(run.files[file], doc.places.length),
         };
     }
 
@@ -695,12 +695,7 @@ export class MeetingDocumentsService {
             id: hex12(picked.hash), talk: run.talk, kind: doc.kind, name: picked.name, extracts,
             ...(picked.vaultPath !== undefined ? { link: picked.vaultPath } : {}),
             ...(doc.unnamedSections ? { unnamedSections: true as const } : {}),
-            coverage: {
-                compared: run.plan.compared[file], total: doc.counts.total,
-                notRead: doc.counts.unread + f.unread.size,
-                hiddenLeftOut: picked.options.hidden ? 0 : doc.counts.hidden,
-                ...(doc.kind === 'xlsx' ? { sheets: sheetCoverageOf(f) } : {}),
-            },
+            coverage: coverageOf(f, run.plan.compared[file]),
         };
     }
 
@@ -837,6 +832,15 @@ function planFiles(input: { passages: readonly Passage[]; files: readonly RunFil
 }
 
 const rowsOf = (doc: ReadDocument): number => (doc.kind === 'xlsx' ? doc.places.reduce((n, p) => n + p.parts.length, 0) : 0);
+
+/** The same for extracts and an agenda: a picture that was not sent was not read. */
+function coverageOf(f: RunFile, compared: number): Coverage {
+    const { counts, kind } = f.doc;
+    return {
+        compared, total: counts.total, notRead: counts.unread + f.unread.size, hiddenLeftOut: f.picked.options.hidden ? 0 : counts.hidden,
+        ...(kind === 'xlsx' ? { sheets: sheetCoverageOf(f) } : {}),
+    };
+}
 
 function sheetCoverageOf(f: RunFile): SheetCoverage {
     // From the file as it was read, not from what is sent: a sheet whose rows were all taken out keeps what was not read of it.

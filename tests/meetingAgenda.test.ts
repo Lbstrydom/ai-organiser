@@ -76,6 +76,7 @@ describe('an agenda against the talk', () => {
         expect(await w.service.add(run.value, [], {}, [], [0])).toEqual(ok({ added: 0 }));
         const note = w.state.files.get(NOTE) ?? '';
         expect(note).toMatch(/\*\*Settled\*\*\n\n- Phased rollout option \(\d\d:\d\d\)\n\n\*\*Not discussed\*\*\n\n- Start in 2027\n/);
+        expect(note).toContain('Not read: 1 picture or chart.');
         expect(note).not.toMatch(/Compared|compared|Read by AI/);
         const opened = await w.service.open(NOTE);
         expect(opened.ok && opened.value.sources).toMatchObject([{ name: 'agenda.pptx', changed: false }]);
