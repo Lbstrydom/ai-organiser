@@ -30,6 +30,19 @@ describe('an agenda against the talk', () => {
         expect(r.ok && r.value.points.map((p) => [p.words, p.state])).toEqual([['Confirm who signs off', 'settled'], ['Decide who may start the nightly job.', 'unsure']]);
     });
 
+    it('an answer without a usable point shows every item as not clear', () => {
+        for (const points of [[], [{ words: 'Buy new laptops', state: 'settled', t: 'T1' }]]) {
+            const r = parseAgendaAnswer(answer(points), TALK, DOC);
+            expect(r.ok && r.value.points.map((p) => p.state)).toEqual(['unsure', 'unsure']);
+        }
+    });
+
+    it('the same words twice in the agenda stay two points, each with its own state', () => {
+        const doc = { ...DOC, places: [{ n: 1, title: '', parts: [{ kind: 'text' as const, text: '• Confirm the date.\n• Confirm the date.' }] }] };
+        const r = parseAgendaAnswer(answer([{ words: 'Confirm the date', state: 'settled', t: 'T1' }, { words: 'Confirm the date', state: 'not discussed' }]), TALK, doc);
+        expect(r.ok && r.value.points.map((p) => p.state)).toEqual(['settled', 'not-discussed']);
+    });
+
     it('never joins two points, and shows the signs as the agenda has them', () => {
         const doc = { ...DOC, kind: 'docx' as const, places: [{ n: 1, title: 'Agenda', parts: [{ kind: 'text' as const, text: 'Approve budget\nReview hiring\nMove the margin from -5 to +5' }] }] };
         const r = parseAgendaAnswer(answer([

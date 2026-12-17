@@ -78,8 +78,8 @@ export interface DocPart {
 export const AGENDA_STATES: Readonly<Record<AgendaState, string>> = { settled: 'Settled', 'taken-on': 'Someone will do it', open: 'Still open', 'not-discussed': 'Not discussed', unsure: 'Not clear' };
 
 /** Plain notes: the points under what became of them, with the time to find it back. The words behind each are shown in the window before it is added. */
-function agendaLines(agenda: NonNullable<DocPart['agenda']>): string[] {
-    const out: string[] = [];
+function agendaLines(agenda: NonNullable<DocPart['agenda']>, notRead: number): string[] {
+    const out: string[] = notRead > 0 ? [`Not read: ${count(notRead, 'picture or chart', 'pictures or charts')}.`] : [];
     for (const state of Object.keys(AGENDA_STATES) as AgendaState[]) {
         const points = agenda.points.filter((p) => p.state === state);
         if (points.length === 0) continue;
@@ -151,7 +151,7 @@ function extractLines(p: DocPart): string[] {
 
 export function renderPart(p: DocPart): string {
     const covered = p.agenda ? '' : coverageLine(p.kind, p.coverage);
-    const body = p.agenda ? agendaLines(p.agenda) : [...(covered === '' ? [] : [covered]), ...extractLines(p)];
+    const body = p.agenda ? agendaLines(p.agenda, p.coverage.notRead) : [...(covered === '' ? [] : [covered]), ...extractLines(p)];
     const below = body.join('\n').replace(/^\n+/, '');
     return [`<!-- aio:meeting-doc v=1 id=${p.id} talk=${p.talk} sum=${checksum(below)} -->`, partHeading(p.name, p.link), '', below, PART_CLOSE].join('\n');
 }

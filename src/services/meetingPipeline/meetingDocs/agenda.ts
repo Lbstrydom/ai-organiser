@@ -54,16 +54,19 @@ export function parseAgendaAnswer(content: string, passages: readonly Passage[],
     const items = listItems(agendaText(document), document.kind === 'pdf').map((item) => ({ ...item, ...wordsOf(item.text) }));
     const byId = new Map(passages.map((p) => [p.id, p]));
     const found: Array<{ item: number; at: number; end: number; point: AgendaPoint }> = [];
+    const taken = new Map<number, Array<{ at: number; end: number }>>();
     let leftOut = 0;
     for (const entry of json.points) {
         const { words, state, t } = (entry ?? {}) as { words?: unknown; state?: unknown; t?: unknown };
         const asked = typeof words === 'string' ? wordsOf(withoutMark(words)).words : [];
-        const item = asked.length < MIN_WORDS ? -1 : items.findIndex((x) => placeOf(x.words, asked) >= 0);
+        const places = asked.length < MIN_WORDS ? [] : items.flatMap((x, i) => { const p = placeOf(x.words, asked); return p < 0 ? [] : [{ item: i, at: p, end: p + asked.length }]; });
         // Words the agenda does not have would put a point into the note that nobody wrote.
-        if (item < 0) { leftOut++; continue; }
-        const at = placeOf(items[item].words, asked);
-        const end = at + asked.length;
-        if (found.some((f) => f.item === item && at < f.end && f.at < end)) continue;
+        if (places.length === 0) { leftOut++; continue; }
+        // The same words twice in the agenda are two points: the answer goes in the agenda's order, so the next one belongs to the next place.
+        const free = places.find((p) => !(taken.get(p.item) ?? []).some((f) => p.at < f.end && f.at < p.end));
+        if (!free) continue;
+        const { item, at, end } = free;
+        taken.set(item, [...(taken.get(item) ?? []), free]);
         let is = typeof state === 'string' ? STATES.get(state.toLowerCase().trim()) ?? 'unsure' : 'unsure';
         const passage = typeof t === 'string' ? byId.get(t) : undefined;
         // A state that says it was talked about cannot be checked without its place in the talk, so it is not stated.
@@ -71,14 +74,12 @@ export function parseAgendaAnswer(content: string, passages: readonly Passage[],
         if (talked && !passage) is = 'unsure';
         found.push({ item, at, end, point: { words: short(ownText(items[item], at, end)), state: is, ...(talked && passage ? { said: { at: passage.at, text: passage.text } } : {}) } });
     }
-    if (found.length > 0) {
-        items.forEach((item, i) => {
-            // A marked line above a list of another kind is the heading of that list.
-            const heading = items[i + 1] !== undefined && items[i + 1].mark !== null && items[i + 1].mark !== item.mark;
-            if (item.mark === null || heading || found.some((f) => f.item === i) || item.words.length < MIN_WORDS) return;
-            found.push({ item: i, at: 0, end: item.words.length, point: { words: short(item.text), state: 'unsure' } });
-        });
-    }
+    items.forEach((item, i) => {
+        // A marked line above a list of another kind is the heading of that list.
+        const heading = items[i + 1] !== undefined && items[i + 1].mark !== null && items[i + 1].mark !== item.mark;
+        if (item.mark === null || heading || taken.has(i) || item.words.length < MIN_WORDS) return;
+        found.push({ item: i, at: 0, end: item.words.length, point: { words: short(item.text), state: 'unsure' } });
+    });
     return ok({ points: found.sort((a, b) => a.item - b.item || a.at - b.at).map((f) => f.point), leftOut });
 }
 
