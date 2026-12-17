@@ -366,7 +366,7 @@ function personOf(name: string, h: Heard): string | null {
     if (key(name).includes(' ')) return h.people.find((p) => key(p) === key(name)) ?? name;
     const alike = h.people.filter((p) => first(p) === first(name));
     // A person without a surname in the list may be the one whose surname was said; two entries in the list are two people.
-    if (new Set(alike.map(key)).size > 1 || new Set([...alike.map(key).filter((p) => p.includes(' ')), ...h.wholeNames(key(name))]).size > 1) return null;
+    if (new Set(alike.map(key)).size > 1 || new Set([...alike.map(key).filter((p) => p.includes(' ')), ...h.wholeNames(key(name)).filter((n) => !alike.some((p) => key(p).startsWith(`${n} `)))]).size > 1) return null;
     return alike[0] ?? name;
 }
 

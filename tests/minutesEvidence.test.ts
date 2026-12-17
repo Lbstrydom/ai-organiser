@@ -391,6 +391,7 @@ describe('a person named for the task', () => {
     it('is someone of the meeting when only one has that name', () => {
         expect(who(SAID, 'TBC', { people: ['Anna', 'Viktor Lund'] })).toEqual(['Viktor Lund', 'sure']);
         for (const owner of ['Viktor Lund', 'Viktor']) expect(who(SAID, owner, { people: ['Anna', 'Viktor Lund'] })).toEqual(['Viktor Lund', 'sure']);
+        expect(who(SAID, 'TBC', { people: ['Viktor Garcia Lund'], more: ['Yes, Viktor Garcia Lund is busy.'] })).toEqual(['Viktor Garcia Lund', 'sure']);
         // A label of the transcript stays with the name.
         expect(who(SAID, 'Viktor (Speaker 4)', { people: ['Anna', 'Viktor (Speaker 4)'] })).toEqual(['Viktor (Speaker 4)', 'sure']);
     });
