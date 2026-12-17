@@ -202,6 +202,20 @@ describe('a shared task list: the note', () => {
         expect(w.note().trim()).toBe(before.trim());
     });
 
+    it('an action that is a step of a task goes in with what is ticked, and makes no block alone', async () => {
+        const w = await listWorld();
+        w.control.say = (kind, prompt) => (kind === 'check-actions' ? { success: true, content: answer(kind, prompt).replace(/same work/g, 'part of') } : undefined);
+        const { run } = await start(w);
+        const { tasks, actions } = (await ready(w, run)).lists[0].result;
+        expect(actions[0].is).toBe('partly');
+        const left = new Set([...tasks.map((t) => `t:${t.row.key}`), ...actions.map((a) => `a:${a.action.id}`)]);
+        await w.service.add(run, [], {}, [{ left, answers: new Map() }]);
+        expect(w.note()).toBe(before);
+        left.delete('t:K1');
+        expect((await w.service.add(run, [], {}, [{ left, answers: new Map() }])).ok).toBe(true);
+        expect(w.note()).toContain('> - [[#^aio-aaaaaa|Draft the training plan]]: Training plan');
+    });
+
     it('leaves out what was not ticked, and names what is open and what was taken out', async () => {
         const w = await listWorld();
         const { run } = await start(w);
