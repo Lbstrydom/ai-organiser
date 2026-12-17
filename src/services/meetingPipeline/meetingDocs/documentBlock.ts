@@ -3,21 +3,24 @@
  * text is made harmless, a part the person changed by hand is never replaced or removed, and nothing outside the block is rewritten.
  */
 import type { Result } from '../../../core/result';
+import { MINUTES_CLOSE } from '../meetingNoteFormat';
 import { formatClock } from '../transcriptFile';
 import type { AgendaPoint, AgendaState } from './agenda';
 import type { DocumentKind, PartKind } from './documentTypes';
+import { listItems } from './listItems';
 import { addOwnedPart, checksum, findOwned, harmless, partHeading, putOwned, removeOwnedPart, takeOwned, type BlockKind, type FoundBlock } from './ownedBlock';
 
 export { checksum, harmless, type FoundBlock, type FoundPart } from './ownedBlock';
 
 export const DOCS_OPEN = '<!-- aio:meeting-docs -->';
 export const DOCS_CLOSE = '<!-- /aio:meeting-docs -->';
-export const DOCS_HEADING = '## From the documents';
-export const DOCS_SENTENCE = 'Text copied from files. It was not necessarily said in the meeting.';
+export const DOCS_HEADING = '## Documents';
+export const DOCS_SENTENCE = 'Files that belong to this meeting. What they say was not necessarily said.';
 const PART_CLOSE = '<!-- /aio:meeting-doc -->';
 export const DOCS_BLOCK: BlockKind = {
     open: DOCS_OPEN, close: DOCS_CLOSE, heading: DOCS_HEADING, sentence: DOCS_SENTENCE, partPrefix: '<!-- aio:meeting-doc ', partClose: PART_CLOSE,
     partOpen: /^<!-- aio:meeting-doc v=1 id=([0-9a-f]{12}) talk=([0-9a-f]{12}) sum=([0-9a-f]{12}) -->$/, changed: 'meeting-docs-block-changed',
+    earlier: [['## From the documents', 'Text copied from files. It was not necessarily said in the meeting.']], below: MINUTES_CLOSE,
 };
 
 const cells = (row: string): string => row.split(' | ').map(harmless).join(' | ');
@@ -73,17 +76,15 @@ export interface DocPart {
     agenda?: { points: AgendaPoint[]; leftOut: number };
 }
 export const AGENDA_STATES: Readonly<Record<AgendaState, string>> = { settled: 'Settled', 'taken-on': 'Someone will do it', open: 'Still open', 'not-discussed': 'Not discussed', unsure: 'Not clear' };
-const AGENDA_QUOTE = 160;
-const short = (s: string): string => (s.length <= AGENDA_QUOTE ? s : `${s.slice(0, AGENDA_QUOTE).replace(/\s+\S*$/, '')}…`);
 
-function agendaLines(on: string, agenda: NonNullable<DocPart['agenda']>): string[] {
-    const out = [`Agenda compared with the talk on ${on}. Read by AI: check it against the agenda.`];
-    if (agenda.leftOut > 0) out.push(`${count(agenda.leftOut, 'point was', 'points were')} left out because the words were not those of the agenda.`);
+/** Plain notes: the points under what became of them, with the time to find it back. The words behind each are shown in the window before it is added. */
+function agendaLines(agenda: NonNullable<DocPart['agenda']>): string[] {
+    const out: string[] = [];
     for (const state of Object.keys(AGENDA_STATES) as AgendaState[]) {
         const points = agenda.points.filter((p) => p.state === state);
         if (points.length === 0) continue;
-        out.push('', `> [!aio-document] ${AGENDA_STATES[state]} (${points.length})`);
-        for (const p of points) out.push(`> - ${harmless(p.words)}${p.said ? ` (at ${formatClock(p.said.at)}: "${harmless(short(p.said.text))}")` : ''}`);
+        out.push(...(out.length > 0 ? [''] : []), `**${AGENDA_STATES[state]}**`, '');
+        for (const p of points) out.push(`- ${harmless(p.words)}${p.said ? ` (${formatClock(p.said.at)})` : ''}`);
     }
     return out;
 }
@@ -114,45 +115,44 @@ export const lineLabel = (kind: DocumentKind, part: PartKind): string => LABEL[k
 
 const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
+/** Only what a reader must know: that words were read from a picture, and that something was not read. Empty when all is well. */
 export function coverageLine(kind: DocumentKind, c: Coverage): string {
-    const places = PLACES[kind];
-    if (c.sheets) return sheetCoverage(c.on, c.compared, c.sheets);
-    if (kind === 'image') return `Read by AI from the picture and compared with the talk on ${c.on}.`;
-    const out = [c.compared < c.total - c.hiddenLeftOut
-        ? `Compared on ${c.on} with ${c.compared} of ${c.total} ${places}, those closest to the talk.`
-        : `Compared on ${c.on} with ${c.compared} of ${c.total} ${places}.`];
-    if (c.picturesRead > 0) out.push(`${count(c.picturesRead, 'picture was', 'pictures were')} read by AI.`);
-    if (c.notRead > 0) out.push(`Not read: ${count(c.notRead, 'picture or chart', 'pictures or charts')}.`);
-    const left = [...(c.hiddenLeftOut > 0 ? [count(c.hiddenLeftOut, `hidden ${places.slice(0, -1)}`, `hidden ${places}`)] : []), ...(c.notesLeftOut ? ['speaker notes'] : [])];
-    if (left.length > 0) out.push(`Left out: ${left.join(', ')}.`);
+    const some = (list: Array<[number, string, string]>): string[] => list.filter(([n]) => n > 0).map(([n, one, many]) => count(n, one, many));
+    const s = c.sheets;
+    const notRead = some([[c.notRead, 'picture or chart', 'pictures or charts'], ...(s ? [[s.rowsNotRead, 'row', 'rows'], [s.columnsNotRead, 'column', 'columns'], [s.sheetsNotRead, 'sheet', 'sheets'],
+        [s.unreadCells, 'formula without a value', 'formulas without a value'], [s.mergesNotRead, 'merged value', 'merged values']] as Array<[number, string, string]> : [])]);
+    const out: string[] = [];
+    if (kind === 'image') out.push('Read by AI from the picture.');
+    if (!s && kind !== 'image' && c.compared < c.total - c.hiddenLeftOut) out.push(`Only the ${c.compared} of ${c.total} ${PLACES[kind]} closest to the talk were compared.`);
+    if (notRead.length > 0) out.push(`Not read: ${notRead.join(', ')}.`);
+    if (s && s.shortenedCells > 0) out.push(`${count(s.shortenedCells, 'long cell was', 'long cells were')} shortened.`);
     return out.join(' ');
 }
 
-function sheetCoverage(on: string, sheets: number, s: SheetCoverage): string {
-    const some = (list: Array<[number, string, string]>): string[] => list.filter(([n]) => n > 0).map(([n, one, many]) => count(n, one, many));
-    const notRead = some([[s.rowsNotRead, 'row', 'rows'], [s.columnsNotRead, 'column', 'columns'], [s.sheetsNotRead, 'sheet', 'sheets'], [s.unreadCells, 'formula without a value', 'formulas without a value'], [s.mergesNotRead, 'merged value', 'merged values']]);
-    const left = some([[s.hiddenSheets, 'hidden sheet', 'hidden sheets'], [s.hiddenRows, 'hidden row', 'hidden rows'], [s.hiddenColumns, 'hidden column', 'hidden columns'],
-        [s.sheetsNotChosen, 'sheet not chosen', 'sheets not chosen'], [s.keptOut, 'row with a keep-out word', 'rows with a keep-out word']]);
-    const out = [`Compared on ${on} with ${count(s.rows, 'row', 'rows')} of ${count(sheets, 'sheet', 'sheets')}.`];
-    if (s.shortenedCells > 0) out.push(`${count(s.shortenedCells, 'long cell was', 'long cells were')} shortened.`);
-    if (notRead.length > 0) out.push(`Not read: ${notRead.join(', ')}.`);
-    if (left.length > 0) out.push(`Left out: ${left.join(', ')}.`);
-    return out.join(' ');
+/** What the reader must know about where a line comes from; the document's own text needs no word. */
+const ORIGIN: Partial<Record<PartKind, string>> = { picture: 'read by AI from a picture', notes: 'speaker notes, may not have been shown' };
+
+/** Plain notes: what the document says under its place, with the time to find the talk back. The words behind each are shown in the window before it is added. */
+function extractLines(p: DocPart): string[] {
+    const out: string[] = [];
+    for (const x of p.extracts) {
+        const where = `${placeWord(p.kind, p.unnamedSections)} ${x.place}${x.hidden ? ' (hidden)' : ''}${x.title ? ` · ${harmless(x.title)}` : ''}${x.row !== undefined ? ` · Row ${x.row}` : ''}`;
+        const times = [...new Set(x.said.map((s) => formatClock(s.at)))];
+        out.push('', `**${where}**${times.length > 0 ? ` (${times.join(', ')})` : ''}`, '');
+        for (const l of x.lines) {
+            const origin = p.kind === 'image' ? undefined : ORIGIN[l.kind];
+            const rows = l.kind === 'table' || l.kind === 'picture' || p.kind === 'image' ? l.text.split('\n').filter((r) => r.trim() !== '').map(cells)
+                : listItems(l.text, p.kind === 'pdf').map((i) => harmless(i.text));
+            out.push(...rows.map((r) => `- ${r}${origin ? ` (${origin})` : ''}`));
+        }
+    }
+    return out;
 }
 
 export function renderPart(p: DocPart): string {
-    const body = p.agenda ? agendaLines(p.coverage.on, p.agenda) : [coverageLine(p.kind, p.coverage)];
-    for (const x of p.extracts) {
-        const where = `${placeWord(p.kind, p.unnamedSections)} ${x.place}${x.hidden ? ' (hidden)' : ''}${x.title ? ` · ${harmless(x.title)}` : ''}${x.row !== undefined ? ` · Row ${x.row}` : ''}`;
-        body.push('', `> [!aio-document] ${where}`);
-        for (const l of x.lines) {
-            // A screenshot's rows stay rows: one task, one line.
-            if (p.kind === 'image') body.push(`> ${lineLabel(p.kind, l.kind)}:`, ...l.text.split('\n').filter((r) => r.trim() !== '').map((r) => `> - ${cells(r)}`));
-            else body.push(`> ${lineLabel(p.kind, l.kind)}: ${l.kind === 'table' ? l.text.split('\n').map(cells).join(' / ') : harmless(l.text)}`);
-        }
-        for (const s of x.said) body.push(`> Possibly meant at ${formatClock(s.at)}: "${harmless(s.text)}"`);
-    }
-    const below = body.join('\n');
+    const covered = p.agenda ? '' : coverageLine(p.kind, p.coverage);
+    const body = p.agenda ? agendaLines(p.agenda) : [...(covered === '' ? [] : [covered]), ...extractLines(p)];
+    const below = body.join('\n').replace(/^\n+/, '');
     return [`<!-- aio:meeting-doc v=1 id=${p.id} talk=${p.talk} sum=${checksum(below)} -->`, partHeading(p.name, p.link), '', below, PART_CLOSE].join('\n');
 }
 

@@ -9,24 +9,41 @@ const TALK = [{ id: 'T1', at: 65, text: 'Maren will sign off the release, agreed
 const answer = (points: unknown[]): string => JSON.stringify({ points });
 
 describe('an agenda against the talk', () => {
-    it('keeps only words the agenda has, and states nothing without a place in the talk', () => {
+    it('keeps only words the agenda has, in its own order, and states nothing without a place in the talk', () => {
         const r = parseAgendaAnswer(answer([
-            { words: 'Confirm who signs off the release', state: 'settled', t: 'T1' },
-            { words: 'Decide who may start the nightly job', state: 'open', t: 'T9' },
+            { words: 'Decide who may start the nightly job', state: 'taken on', t: 'T9' },
+            { words: 'confirm who signs off the release', state: 'taken on', t: 'T1' },
+            { words: 'who signs off the release', state: 'settled', t: 'T1' },
             { words: 'Buy new laptops for everyone', state: 'settled', t: 'T1' },
-            { words: 'who signs off the release', state: 'taken on', t: 'T1' },
-            { words: 'may start the nightly job', state: 'taken on', t: '' },
             { words: 'Release scope', state: 'not discussed', t: '' },
-            { words: 'release scope', state: 'settled', t: 'T1' },
         ]), TALK, DOC);
         expect(r).toEqual(ok({ leftOut: 1, points: [
-            { words: 'Confirm who signs off the release', state: 'settled', said: { at: 65, text: TALK[0].text } },
-            { words: 'Decide who may start the nightly job', state: 'unsure' },
-            { words: 'who signs off the release', state: 'taken-on', said: { at: 65, text: TALK[0].text } },
-            { words: 'may start the nightly job', state: 'unsure' },
             { words: 'Release scope', state: 'not-discussed' },
+            { words: 'Confirm who signs off the release.', state: 'taken-on', said: { at: 65, text: TALK[0].text } },
+            { words: 'Decide who may start the nightly job.', state: 'unsure' },
         ] }));
         expect(parseAgendaAnswer('no json', TALK, DOC)).toEqual({ ok: false, error: 'meeting-docs-find-failed' });
+    });
+
+    it('an item of the list that the answer passed over is shown as not clear; a heading is not', () => {
+        const r = parseAgendaAnswer(answer([{ words: 'Confirm who signs off', state: 'settled', t: 'T1' }]), TALK, DOC);
+        expect(r.ok && r.value.points.map((p) => [p.words, p.state])).toEqual([['Confirm who signs off', 'settled'], ['Decide who may start the nightly job.', 'unsure']]);
+    });
+
+    it('never joins two points, and shows the signs as the agenda has them', () => {
+        const doc = { ...DOC, kind: 'docx' as const, places: [{ n: 1, title: 'Agenda', parts: [{ kind: 'text' as const, text: 'Approve budget\nReview hiring\nMove the margin from -5 to +5' }] }] };
+        const r = parseAgendaAnswer(answer([
+            { words: 'budget review', state: 'settled', t: 'T1' },
+            { words: 'Move the margin from +5 to -5', state: 'constructor', t: 'T1' },
+        ]), TALK, doc);
+        expect(r).toEqual(ok({ leftOut: 1, points: [{ words: 'Move the margin from -5 to +5', state: 'unsure' }] }));
+    });
+
+    it('joins a sentence that the page of a PDF broke, not a heading after a short line', () => {
+        const text = '• Name the people who will check the criteria and those who will\nAPPROVE them, per area.\n• Pick a date\nPlatform team\n• Plan the move';
+        const doc = { ...DOC, places: [{ n: 1, title: '', parts: [{ kind: 'text' as const, text }] }] };
+        const r = parseAgendaAnswer(answer([{ words: 'those who will APPROVE them', state: 'settled', t: 'T1' }]), TALK, doc);
+        expect(r.ok && r.value.points.map((p) => p.words)).toEqual(['those who will APPROVE them', 'Pick a date', 'Plan the move']);
     });
 
     it('asks once with the whole talk, copies no extracts, and writes the points by state', async () => {
@@ -43,9 +60,8 @@ describe('an agenda against the talk', () => {
         expect([w.state.texts.length, w.state.pictures]).toEqual([1, 0]);
         expect(await w.service.add(run.value, [], {}, [], [0])).toEqual(ok({ added: 0 }));
         const note = w.state.files.get(NOTE) ?? '';
-        expect(note).toContain('[!aio-document] Settled (1)');
-        expect(note).toContain('> - Phased rollout option (at ');
-        expect(note).toContain('[!aio-document] Not discussed (1)\n> - Start in 2027');
+        expect(note).toMatch(/\*\*Settled\*\*\n\n- Phased rollout option \(\d\d:\d\d\)\n\n\*\*Not discussed\*\*\n\n- Start in 2027\n/);
+        expect(note).not.toMatch(/Compared|compared|Read by AI/);
         const opened = await w.service.open(NOTE);
         expect(opened.ok && opened.value.sources).toMatchObject([{ name: 'agenda.pptx', changed: false }]);
     });

@@ -79,7 +79,8 @@ An agenda was written for a meeting. Say for each point of it what happened in t
 </task>
 
 <requirements>
-- Go through the agenda in its order. A point is something that asks for work, a decision or a discussion. A heading, the purpose text and the columns of an empty table are not points.
+- Go through the agenda in its order, from the first line to the last, and give every point. A point is something that asks for work, a decision or a discussion: in a list, each item is one. A heading, the purpose text and the columns of an empty table are not points.
+- Leave no point out: not one that was not discussed, not one for another team, and not one that is there for information.
 - "words": words of the point, copied exactly as they stand next to each other in the agenda, 3 to 25 words. Never translate or reword them.
 - "state" is one of these. Read the whole point: when one part of it is still to be done or decided, it is not settled.
   - "settled": the meeting decided it, or said that it is already done. Nothing of the point is left to do.

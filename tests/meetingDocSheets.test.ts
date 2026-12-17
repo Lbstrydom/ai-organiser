@@ -170,15 +170,15 @@ describe('a run over a workbook', () => {
         expect(found.value.links.map((l) => l.row)).toEqual([2, 3]);
         expect((await w.service.add(confirmed.value, [1])).ok).toBe(true);
         const note = w.state.files.get(NOTE)!;
-        expect(note).toContain('> [!aio-document] Sheet 1 · Tasks · Row 3');
+        expect(note).toContain('**Sheet 1 · Tasks · Row 3** (');
         expect(note).not.toContain('phased rollout; Owner');
         expect(note).not.toContain('[[link]]');
         expect(note).toContain('\\=HYPERLINK("x") \\[\\[link\\]\\] \\!\\[\\[embed\\]\\]');
-        expect(note).toContain('with 3 rows of 1 sheet. Left out: 1 sheet not chosen.');
+        expect(note).not.toMatch(/Left out|Compared/);
         expect(withoutDocuments(note)).toBe(before);
     });
 
-    it('offers more than sixty rows of one request, and keeps the omissions of a sheet taken out whole', async () => {
+    it('offers more than sixty rows of one request, and never names a row taken out for a keep-out word', async () => {
         const w = await world();
         const hidden = aoa([['Task', 'Owner'], ['pay salaries', 'Kim'], ['gone', 'x']]);
         hidden['!rows'] = [{}, {}, { hidden: true }];
@@ -194,7 +194,7 @@ describe('a run over a workbook', () => {
         const found = await w.service.find(confirmed.value, signal(), () => {});
         expect(found.ok && found.value.links).toHaveLength(140);
         await w.service.add(confirmed.value, [0]);
-        expect(w.state.files.get(NOTE)).toContain('Left out: 1 hidden row, 1 row with a keep-out word.');
+        expect(w.state.files.get(NOTE)).not.toMatch(/salaries|gone/);
     });
 
     it('takes a row with a keep-out word out before anything is sent', async () => {

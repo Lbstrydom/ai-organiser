@@ -282,7 +282,7 @@ describe('a shared task list: the note', () => {
         await ready(w, run.value);
         expect((await w.service.add(run.value, found.value.links.map((l) => l.id), {}, [all()])).ok).toBe(true);
         expect(w.note()).toContain('<!-- aio:meeting-docs -->');
-        expect(w.note().indexOf('<!-- aio:meeting-docs -->')).toBeLessThan(w.note().indexOf('<!-- aio:meeting-tasks -->'));
+        expect(w.note()).toContain('<!-- aio:meeting-tasks -->');
     });
 
     it('a picture: reads the list first, and calls it the shared list', async () => {

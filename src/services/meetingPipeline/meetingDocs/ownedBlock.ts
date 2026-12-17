@@ -17,8 +17,10 @@ export interface BlockKind {
     partClose: string;
     /** The code for a block or part that no longer is as the plugin wrote it. */
     changed: string;
-    /** The block this one stands behind when the note has it. */
-    after?: BlockKind;
+    /** Heading and sentence of earlier versions, so a block written by one is still known as the plugin's. */
+    earlier?: ReadonlyArray<readonly [string, string]>;
+    /** The line this block stands behind, else at the end of the note: the notes come first, then what belongs to them. */
+    below?: string;
 }
 
 /** One line of plain text: nothing in it can start a link, embed, tag, comment, HTML, formula, block id or inline field. */
@@ -109,13 +111,13 @@ export function findOwned(kind: BlockKind, lines: readonly string[]): FoundBlock
 const eolOf = (text: string): string => (text.includes('\r\n') ? '\r\n' : '\n');
 export const linesOf = (text: string): string[] => text.split(/\r?\n/);
 
-/** `block` set into `lines` with one empty line around it: after the block it belongs behind, after "At a glance", else before the actions, else at the end. */
+/** `block` set into `lines` with one empty line around it: behind the line it belongs to, or after "At a glance", else before the actions, else at the end. */
 function insertBlock(kind: BlockKind, lines: string[], block: readonly string[]): string[] {
     const plain = plainLines(lines);
-    const behind = kind.after ? findOwned(kind.after, lines) : { state: 'none' as const };
+    const below = kind.below === undefined ? undefined : plain.find(([, l]) => l === kind.below);
     const close = plain.find(([, l]) => l === GLANCE_CLOSE || l === VOICE_CLOSE);
     const actions = plain.find(([, l]) => l.trim() === ACTIONS_HEADING);
-    const at = behind.state === 'ok' ? behind.end + 1 : close ? close[0] + 1 : actions ? actions[0] : lines.length;
+    const at = below ? below[0] + 1 : kind.below !== undefined ? lines.length : close ? close[0] + 1 : actions ? actions[0] : lines.length;
     const before = lines.slice(0, at);
     const after = lines.slice(at);
     while (before.length > 0 && before[before.length - 1].trim() === '') before.pop();
@@ -156,7 +158,7 @@ export function addOwnedPart(kind: BlockKind, note: string, part: string, id: st
     if (old.some((p) => p.changed)) return err(kind.changed);
     if (old.length === 0) {
         lines.splice(block.end, 0, ...(lines[block.end - 1]?.trim() === kind.partClose ? [''] : []), ...fresh);
-        return ok(lines.join(eolOf(note)));
+        return ok(renewed(kind, lines).join(eolOf(note)));
     }
     const [first, ...others] = old;
     const kept = lines.slice(first.start, first.end).find((l) => l.startsWith('### '));
@@ -166,7 +168,19 @@ export function addOwnedPart(kind: BlockKind, note: string, part: string, id: st
     for (const p of [...others, first].sort((a, b) => b.start - a.start)) {
         out = p === first ? [...out.slice(0, p.start), ...fresh, ...out.slice(p.end + 1)] : dropPart(out, p);
     }
-    return ok(out.join(eolOf(note)));
+    return ok(renewed(kind, out).join(eolOf(note)));
+}
+
+/** A block that still has the fixed lines of an earlier version gets today's, and today's place. */
+function renewed(kind: BlockKind, lines: string[]): string[] {
+    const block = findOwned(kind, lines);
+    if (block.state !== 'ok') return lines;
+    const old = kind.earlier?.find(([heading, sentence]) => lines[block.start + 1]?.trim() === heading && lines[block.start + 3]?.trim() === sentence);
+    if (!old) return lines;
+    const own = [...lines.slice(block.start, block.end + 1)];
+    own[1] = kind.heading;
+    own[3] = kind.sentence;
+    return insertBlock(kind, cut(lines, block.start, block.end), own);
 }
 
 /** The note without one file's part; with the last one the whole block goes, unless the person added something of their own in it. */
@@ -178,7 +192,8 @@ export function removeOwnedPart(kind: BlockKind, note: string, id: string): Resu
     if (!part || part.changed) return err(kind.changed);
     if (block.parts.length > 1) return ok(dropPart(lines, part).join(eolOf(note)));
     const around = [...lines.slice(block.start + 1, part.start), ...lines.slice(part.end + 1, block.end)].map((l) => l.trim()).filter((l) => l !== '');
-    if (around.length === 2 && around[0] === kind.heading && around[1] === kind.sentence) return ok(cut(lines, block.start, block.end).join(eolOf(note)));
+    const ours = [[kind.heading, kind.sentence], ...(kind.earlier ?? [])];
+    if (around.length === 2 && ours.some(([heading, sentence]) => around[0] === heading && around[1] === sentence)) return ok(cut(lines, block.start, block.end).join(eolOf(note)));
     // Their text is in the block: only our part and the two outer markers go.
     const drop = new Set([block.start, block.end]);
     for (let i = part.start; i <= part.end; i++) drop.add(i);

@@ -126,6 +126,9 @@ Invariants:
 - **Nothing is sent before Send**, the window names the recipient, and a changed recipient, transcript or privacy rule drops the run.
   Keep-out words, protected and excluded folders are checked on file paths, text and text read from pictures.
 - **Text read from a picture is labelled as such** and shown beside the picture before it can be added.
+- **The documents part reads as notes** ("Documents", behind the detailed minutes, at the end of a note without them): per place the document's
+  own lines as a list, and the times in the talk. How the comparison was made is not written; only that words were read from a picture,
+  and what was not read. The passages themselves are shown in the window. A block of an earlier version gets today's heading and place when a file is added or compared again.
 - **The documents block is owned** (`aio-docs` markers with a checksum per part). A broken or hand-edited block is never
   overwritten. Regenerating the summary sets the block aside and puts it back; with the setting off the writer is byte-identical.
 - **Read pictures starts ticked**: the plan's picture test passed with azure-claude, claude-sonnet-5-5 (no wrong number, 2026-12-16).

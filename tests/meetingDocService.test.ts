@@ -23,8 +23,8 @@ describe('one run', () => {
         expect(await w.service.add(run, [0])).toEqual(ok({ added: 1 }));
         const note = w.state.files.get(NOTE) ?? '';
         expect(note).toContain('[[Docs/plan.pptx|plan.pptx]]');
-        expect(note).toContain('> On the slide: Start in 2027');
-        expect(note).toContain('1 picture was read by AI.');
+        expect(note).toContain('\n- Start in 2027');
+        expect(note).not.toMatch(/Compared|Possibly/);
         expect(await w.service.add(run, [0])).toMatchObject({ ok: false, error: 'meeting-docs-run-ended' });
         const opened = await w.service.open(NOTE);
         expect(opened.ok && opened.value.sources).toMatchObject([{ name: 'plan.pptx', changed: false }]);
