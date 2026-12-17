@@ -8,8 +8,11 @@ import { ownerHeading, plainLine } from './meetingNoteFormat';
 // Under a heading of its own: text that follows the minutes' action list would be dropped with it.
 const AGAIN = '### From the new reading\nThe actions above were not changed, so some may appear twice.';
 
-/** `again`: the note exists already and keeps its action lines, so nothing is said about actions it may not have. */
-export function apartSections(settled: SettledMinutes, o: { myNames: readonly string[]; again: boolean }): string {
+/**
+ * `again`: the note exists already and keeps its action lines, so nothing is said about actions it may not have. `appendix`: the minutes
+ * above end with the open questions and what was put off (the detailed style), so they are not listed twice.
+ */
+export function apartSections(settled: SettledMinutes, o: { myNames: readonly string[]; again: boolean; appendix?: boolean }): string {
     const { apart, json } = settled;
     const line = (text: string, owner?: string, at?: string): string => {
         const person = owner ? ownerHeading(owner, o.myNames) : 'Unassigned';
@@ -17,6 +20,7 @@ export function apartSections(settled: SettledMinutes, o: { myNames: readonly st
     };
     const items = (list: readonly SetApart[]): string[] => list.filter((x) => plainLine(x.text) !== '').map((x) => line(x.text, x.owner, x.at));
     const lists: Array<[string, string[]]> = [
+        ...(o.appendix ? [] : [['### Open questions', items(apart.open)], ['### Put off to later', items(apart.later)]] as Array<[string, string[]]>),
         ['### Smaller follow-ups', items(apart.small)],
         ['### Proposed, not agreed', items(apart.proposed)],
         ['### Dropped during the meeting', items(apart.dropped)],

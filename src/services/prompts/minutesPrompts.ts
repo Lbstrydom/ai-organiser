@@ -199,6 +199,26 @@ function withoutLimits(core: string): string {
         .replace('- Cap decisions at 10 and actions at 15; consolidate where possible.\n', '');
 }
 
+const EVIDENCE_DEADLINE = `<<< DEADLINE INFERENCE >>>
+
+due_date is one day, written as YYYY-MM-DD, or "TBC". Never a weekday or other words.
+- When a time was said ("on Wednesday", "the day after tomorrow", "in two weeks"), look the day up in the calendar below the transcript. This holds for every action, small ones too, also when another person named the day and the owner agreed.
+- A weekday is the first such day after the meeting. For a period ("next month", "before the end of the quarter") take its last day.
+- "TBC" only when no time was said, or when it cannot be put on a day ("when it suits"); then keep those words in text.
+
+`;
+
+/** For the whole reading: a model is bad at working out which date "Saturday" is, so it can look it up. '' without a usable date. */
+export function meetingCalendar(date: string): string {
+    const start = /^\d{4}-\d{2}-\d{2}$/.test(date) ? Date.parse(`${date}T00:00:00Z`) : NaN;
+    if (Number.isNaN(start)) return '';
+    const day = (n: number): string => {
+        const d = new Date(start + n * 86_400_000);
+        return `${['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][d.getUTCDay()]} ${d.toISOString().slice(0, 10)}`;
+    };
+    return `\n\n<<< CALENDAR >>>\n\nThe meeting was on ${day(0)}. The days after it:\n${Array.from({ length: 35 }, (_, i) => day(i + 1)).join('\n')}`;
+}
+
 const EVIDENCE_OWNER = `<<< OWNER INFERENCE >>>
 
 The owner is the person who will do it: who took it on, or who was asked and did not refuse.
@@ -211,12 +231,14 @@ The transcript is the whole meeting. People leave a subject and come back to it,
 - What was said later counts over what was said earlier: a changed owner, date or decision is recorded in its final form only.
 - One action is one entry, however often it was mentioned.
 - List every agreed action and every decision. There is no maximum.
+- Work that the meeting said must be done but that nobody took on ("this must be repaired, we will see who does it") is an action too: owner "TBC", state "unowned". It is not an open question.
+- open_questions: only what the meeting itself asked or left undecided and that still has no answer at the end, written as a question. Never a missing owner or date of an action, and nothing about these minutes themselves. Give quote and source_timecodes as below.
 
 For every action and every decision give:
 - quote: 6 to 30 words copied exactly from the transcript, in its own language, without the time stamp and the speaker's name. For an action, the words in which someone takes it on or is asked to do it. Never translate, correct or shorten them.
 - source_timecodes: the time stamp of the line the quote is from, for example ["12:34"].
 - said_by: the speaker of that line, as the transcript writes it.
-- state: for an action "agreed", "proposed" (an idea nobody took on), "waiting" (it depends on someone else doing it first) or "withdrawn" (taken back later in the meeting). For a decision "agreed", "proposed" or "withdrawn".`;
+- state: for an action "agreed", "unowned" (it must be done, but nobody took it on), "proposed" (only an idea or a wish: nobody said that it must be done), "waiting" (it depends on someone else doing it first) or "withdrawn" (taken back later in the meeting). For a decision "agreed", "proposed" or "withdrawn".`;
 
 const MEANING_SECTION = `<<< WHAT THE MEETING WAS ABOUT >>>
 
@@ -356,17 +378,17 @@ Language: ${outputLanguage}.`;
 /** The schema with the fields the evidence needs; with meaning, `understanding` comes first and `actions` last. */
 function evidenceSchema(schema: string, meaning: boolean): string {
     const fields = '      "source_timecodes": [],\n      "quote": "",\n      "said_by": "",\n      "state": "agreed | proposed | withdrawn"\n';
-    const more = '      "source_timecodes": [],\n      "quote": "",\n      "said_by": "",\n      "state": "agreed | proposed | waiting | withdrawn"' + (meaning ? ',\n      "serves": "S1",\n      "result": "",\n      "weight": "main | small"' : '') + '\n';
+    const more = '      "source_timecodes": [],\n      "quote": "",\n      "said_by": "",\n      "state": "agreed | unowned | proposed | waiting | withdrawn"' + (meaning ? ',\n      "serves": "S1",\n      "result": "",\n      "weight": "main | small"' : '') + '\n';
     const plain = '      "source_timecodes": []\n';
     const at = schema.indexOf('  "actions": [');
     const end = schema.indexOf('  "risks": [');
     const actions = schema.slice(at, end).replace(plain, more);
+    const after = schema.slice(end).replace('{ "id": "Q1", "text": "", "owner": "TBC", "confidence": "high | medium | low" }', '{ "id": "Q1", "text": "", "quote": "", "source_timecodes": [], "confidence": "high | medium | low" }');
     const before = schema.slice(0, at).replace(plain, fields);
-    if (!meaning) return `${before}${actions}${schema.slice(end)}`;
+    if (!meaning) return `${before}${actions}${after}`;
     const open = before.indexOf('{\n');
     const understanding = '  "understanding": {\n    "purpose": "",\n    "subjects": [{ "id": "S1", "title": "", "kind": "decision | problem | goal", "ended": "" }]\n  },\n';
-    const rest = schema.slice(end);
-    return `${before.slice(0, open + 2)}${understanding}${before.slice(open + 2)}${rest.slice(0, rest.lastIndexOf('\n}'))},\n${actions.trimEnd().replace(/,$/, '')}\n}`;
+    return `${before.slice(0, open + 2)}${understanding}${before.slice(open + 2)}${after.slice(0, after.lastIndexOf('\n}'))},\n${actions.trimEnd().replace(/,$/, '')}\n}`;
 }
 
 function buildSharedPromptSuffix(options: MinutesStylePromptOptions): string {
@@ -458,10 +480,10 @@ external
     const accuracySection = `<<< ACCURACY RULES >>>
 
 - Never invent owners, dates, numbers, or decisions.
-- If unclear or missing, mark as "TBC" and add to open_questions.
+- If unclear or missing, mark as "TBC"${options.evidence ? '' : ' and add to open_questions'}.
 - If ambiguous but important, set confidence: "low" and include source_timecodes.
 - Keep names consistent with the participant list or participant list text.
-- verbatim_quote: Only populate when the transcript contains a clearly stated resolution text (e.g., chair reads a resolution aloud). Otherwise leave blank and add an open question: "Confirm resolution wording for [topic]".
+- verbatim_quote: Only populate when the transcript contains a clearly stated resolution text (e.g., chair reads a resolution aloud). Otherwise leave blank${options.evidence ? '' : ' and add an open question: "Confirm resolution wording for [topic]"'}.
 - Never output confidence annotations, pipeline metadata, or status tags in rendered text. Confidence values exist in JSON for auditing only.`;
 
     // Deadline + owner inference
@@ -474,7 +496,7 @@ Only use TBC when absolutely no temporal reference exists.
 
 Assign the person explicitly asked or who volunteered.
 If no individual was named, default to the most senior operational person present and note "(owner not explicitly assigned)" in the action text.`;
-    const inferenceSection = options.evidence ? `${inferenceStandard.slice(0, inferenceStandard.indexOf('<<< OWNER INFERENCE'))}${EVIDENCE_OWNER}` : inferenceStandard;
+    const inferenceSection = options.evidence ? `${EVIDENCE_DEADLINE}${EVIDENCE_OWNER}` : inferenceStandard;
 
     // Terminology dictionary
     const dictionarySection = `<<< TERMINOLOGY DICTIONARY >>>
@@ -621,7 +643,7 @@ MinutesJSON (valid JSON, no markdown fences, must be first in response):
 4. Every decision references an agenda item or is flagged "no agenda ref".
 5. No invented names, numbers, or dates.
 6. Confidence is set for every item.
-7. open_questions includes anything marked TBC.
+7. ${options.evidence ? 'Every due_date is YYYY-MM-DD or TBC, and TBC only when no time was said' : 'open_questions includes anything marked TBC'}.
 8. verbatim_quote is empty unless resolution was explicitly read aloud.${gtdSelfCheck}${customInstructionsCheck}${guidedStyleCheck}${evidenceCheck}`;
 
     // Custom instructions from user — elevated to a CRITICAL block at the
@@ -649,8 +671,8 @@ the instruction.`
     // Edge cases
     const edgeCasesSection = `<<< EDGE CASES >>>
 
-- No clear decision reached: Add to open_questions with text "Decision pending: [topic]".
-- Item explicitly deferred: Add to deferred_items with reason.
+- No clear decision reached: Add to open_questions${options.evidence ? '' : ' with text "Decision pending: [topic]"'}.
+- Item explicitly deferred: Add to deferred_items with reason${options.evidence ? ', and then not to open_questions as well' : ''}.
 - Heated discussion, no resolution: Summarize positions neutrally in notable_points. Do not fabricate consensus.
 - Missing agenda: Set agenda to [] and agenda_item_ref to null throughout.`;
 

@@ -1309,7 +1309,7 @@ export class ProcessingRuntime {
                         notify: (m) => logger.debug('MeetingPipeline', m),
                         ...(records ? {
                             whole: {
-                                lines: ls, confirmedSpeakers: confirmedSpeakers(ls, { answered: answered !== undefined, platform: entry.source !== undefined }), meaning: true, thinking: 'low' as const, signal: sig,
+                                lines: ls, confirmedSpeakers: confirmedSpeakers(ls, { answered: answered !== undefined, platform: entry.source !== undefined }), myNames: plugin.settings.meetingMyNames, meaning: true, thinking: 'low' as const, signal: sig,
                                 // Regenerate always reads anew, whatever is on file
                                 record: { take: (input) => (again ? Promise.resolve(null) : records.take(entry.meetingId, input)), keep: (input, found) => records.keep(entry.meetingId, input, found) },
                             },
@@ -1323,7 +1323,7 @@ export class ProcessingRuntime {
                         return { text: a.text, owner: a.owner ?? '', ...(due ? { due } : {}), ...(at ? { at } : {}), ...(evidence ? { evidence } : {}) };
                     });
                     const markdown = withoutMinutesTitle(content.markdown, [title, content.json.metadata?.title, 'Meeting Minutes']);
-                    const apart = settled ? apartSections(settled, { myNames: plugin.settings.meetingMyNames, again }) : '';
+                    const apart = settled ? apartSections(settled, { myNames: plugin.settings.meetingMyNames, again, appendix: content.json.metadata?.style === 'detailed' }) : '';
                     return ok({ actions, markdown: apart === '' ? markdown : `${markdown.trimEnd()}\n\n${apart}` });
                 } catch (e) {
                     logger.warn('MeetingPipeline', 'Minutes generation failed', e);
