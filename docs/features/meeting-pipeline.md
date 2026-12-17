@@ -299,6 +299,9 @@ model or the call fails, today's way runs.
   writes the right day with a wrong year. A day more than half a year before the meeting moves to the year in which it falls within half a
   year after it; without such a year it is not used, and a whole reading keeps the words in the text. A day shortly before the meeting
   and a year ahead stay: both can be meant.
+- **The model thinks before it answers** (`thinking: 'adaptive'`, `readWhole`). Without it, promises made in half a sentence are passed over, however
+  the prompt asks for them: on a real call of an hour, 13 actions became 19 or 20, in about 100 seconds instead of 25. It is one try, for at most half the time. Some
+  gateways end a request after a few minutes (Azure App Service: 230 seconds), so when it fails for any reason the meeting is read again without.
 - **What was set apart** stands below the minutes as plain lines (`apartSections.ts`): open questions, what was put off, smaller follow-ups, proposed, dropped, and "Check
   these" for words that were not found and for items without a clear yes. They have no checkbox and no id, so nothing tracks or sends them.
   After Regenerate the action lines stay as they are, so the lists say that they come from a new reading, and "Check these" is left out.

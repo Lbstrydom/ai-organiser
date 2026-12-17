@@ -15,6 +15,55 @@ import { App } from './mocks/obsidian';
 
 const MODEL = { windowTokens: 200_000, maxOutputTokens: 64_000 };
 
+describe('thinking first', () => {
+    const good = JSON.stringify({ a: 1 });
+    const run = async (answers: Array<Awaited<ReturnType<WholeCall>> | Error>, over: Partial<WholeReading<Record<string, unknown>>> = {}) => {
+        const asked: Array<{ maxTokens: number; think: boolean; low: boolean; timeoutMs: number }> = [];
+        const call: WholeCall = (_p, o) => {
+            asked.push({ maxTokens: o.maxTokens, think: o.enableThinking === true, low: o.disableThinking === true, timeoutMs: o.timeoutMs });
+            const a = answers[asked.length - 1];
+            return a instanceof Error ? Promise.reject(a) : Promise.resolve(a);
+        };
+        const result = await readWhole({ system: 'sys', user: 'usr', transcriptChars: 1_000, model: MODEL, call, decode: decodeWholeJson, thinking: 'adaptive', label: 'test', budgetMs: 10_000, ...over });
+        return { result, asked };
+    };
+
+    it('gets extra room and half the time, and is asked once when it works', async () => {
+        const { result, asked } = await run([{ success: true, content: good }]);
+        expect(result).toEqual({ ok: true, value: { a: 1 } });
+        expect(asked).toHaveLength(1);
+        expect(asked[0]).toMatchObject({ maxTokens: 32_384, think: true, low: false });
+        expect(asked[0].timeoutMs).toBeLessThanOrEqual(5_000);
+    });
+
+    it.each([
+        ['a gateway that gave up', { success: false, error: 'API error: 500' }],
+        ['an answer cut off', { success: true, content: '{"a":', truncated: true }],
+        ['an unreadable answer', { success: true, content: 'sorry' }],
+        ['a thrown error', new Error('net::ERR')],
+    ])('%s: the meeting is read without thinking, as before', async (_name, first) => {
+        const { result, asked } = await run([first, { success: true, content: good }]);
+        expect(result).toEqual({ ok: true, value: { a: 1 } });
+        expect(asked.map((a) => [a.maxTokens, a.think, a.low])).toEqual([[32_384, true, false], [16_384, false, true]]);
+    });
+
+    it('runs out of its half of the time, and the other half is used', async () => {
+        let n = 0;
+        const call: WholeCall = () => (n++ === 0 ? new Promise(() => undefined) : Promise.resolve({ success: true, content: good }));
+        const { result } = await run([], { call, budgetMs: 80 });
+        expect(result).toEqual({ ok: true, value: { a: 1 } });
+        expect(n).toBe(2);
+    });
+
+    it('a model with little room still gets its try, and a cancel ends it all', async () => {
+        const small = await run([{ success: true, content: good }], { model: { windowTokens: 200_000, maxOutputTokens: 16_384 } });
+        expect(small.asked[0].maxTokens).toBe(16_384);
+        const stop = new AbortController();
+        const call: WholeCall = () => { stop.abort(); return Promise.reject(new Error('aborted')); };
+        expect((await run([], { call, signal: stop.signal })).result).toEqual({ ok: false, error: 'cancelled' });
+    });
+});
+
 describe('does it fit', () => {
     const fits = (chars: number, model = MODEL, system = '') => fitsWhole({ system, user: 'a'.repeat(chars), transcriptChars: chars }, model);
 

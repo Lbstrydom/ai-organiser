@@ -203,7 +203,7 @@ const EVIDENCE_DEADLINE = `<<< DEADLINE INFERENCE >>>
 
 due_date is one day, written as YYYY-MM-DD, or "TBC". Never a weekday or other words.
 - When a time was said ("on Wednesday", "the day after tomorrow", "in two weeks"), look the day up in the calendar below the transcript. This holds for every action, small ones too, also when another person named the day and the owner agreed.
-- A weekday is the first such day after the meeting. For a period ("next month", "before the end of the quarter") take its last day. A week ends on its Friday: "this week" and "next week" are the days the calendar names for them.
+- A weekday is the first such day after the meeting. For a period ("next month", "before the end of the quarter", "between the two holidays") take its last day, also when only the work was put in that period. The last day of "this week" or "next week" is its Friday; "the beginning of" a month ends on its 7th day and "the middle of" it on its 20th.
 - "TBC" only when no time was said, or when it cannot be put on a day ("when it suits"); then keep those words in text.
 - No calendar below the transcript: the day of the meeting is not known. Then only a date that was said in full is a date; for "Saturday" or "tomorrow" write "TBC", keep the words in text, and never guess a date.
 
@@ -258,6 +258,7 @@ Then look at every commitment in the transcript and ask two things: which subjec
 - result: what will exist or be settled, in a few words.
 - text: that result as one sentence with a verb, not just the activity ("Send the revised offer so the customer can decide", not "Look at the offer").
 - Steps by the same person towards one result are ONE action. Two people are two actions.
+- No promise is lost: it is part of an action that gets the same result, and then the text of that action says it, or it is an action of its own.
 - weight: "main" when it serves a subject and has a result. "small" for housekeeping of the meeting itself (sharing a link, sending the slides, booking the next call) and for what serves no subject.
 A commitment made in half a sentence that serves a subject is "main". The number of actions is not a goal, in either direction. Do not bend a task to fit a subject.
 Write actions last, after everything else.`;

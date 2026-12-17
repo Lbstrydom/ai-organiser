@@ -1309,7 +1309,9 @@ export class ProcessingRuntime {
                         notify: (m) => logger.debug('MeetingPipeline', m),
                         ...(records ? {
                             whole: {
-                                lines: ls, confirmedSpeakers: confirmedSpeakers(ls, { answered: answered !== undefined, platform: entry.source !== undefined }), myNames: plugin.settings.meetingMyNames, meaning: true, thinking: 'low' as const, signal: sig,
+                                lines: ls, confirmedSpeakers: confirmedSpeakers(ls, { answered: answered !== undefined, platform: entry.source !== undefined }), myNames: plugin.settings.meetingMyNames, meaning: true,
+                                // Without it the model passes over what was promised in half a sentence, however the prompt asks for it
+                                thinking: 'adaptive' as const, signal: sig,
                                 // Regenerate always reads anew, whatever is on file
                                 record: { take: (input) => (again ? Promise.resolve(null) : records.take(entry.meetingId, input)), keep: (input, found) => records.keep(entry.meetingId, input, found) },
                             },
