@@ -75,9 +75,11 @@ export function parseAgendaAnswer(content: string, passages: readonly Passage[],
         if (talked && !passage) is = 'unsure';
         found.push({ item, at, end, point: { words: short(ownText(items[item], at, end)), state: is, ...(talked && passage ? { said: { at: passage.at, text: passage.text } } : {}) } });
     }
+    // The list that starts first is the outer one: a line of it right above an item of the other kind is a heading ("1. Budget" above bullets).
+    const outer = items.find((x) => x.mark !== null)?.mark;
     items.forEach((item, i) => {
-        // A marked line above a list of another kind is the heading of that list.
-        const heading = items[i + 1] !== undefined && items[i + 1].mark !== null && items[i + 1].mark !== item.mark;
+        const next = items[i + 1]?.mark ?? null;
+        const heading = item.mark === outer && next !== null && next !== outer;
         if (item.mark === null || heading || taken.has(i) || item.words.length === 0) return;
         found.push({ item: i, at: 0, end: item.words.length, point: { words: short(item.text), state: 'unsure' } });
     });

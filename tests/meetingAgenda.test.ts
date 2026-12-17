@@ -44,6 +44,12 @@ describe('an agenda against the talk', () => {
         expect(r).toMatchObject(ok({ leftOut: 1, points: [{ words: 'Budget', state: 'settled' }, { words: 'Hiring', state: 'unsure' }, { words: 'Sign the release', state: 'unsure' }] }));
     });
 
+    it('only the line above an inner list is a heading, not its last item', () => {
+        const doc = { ...DOC, places: [{ n: 1, title: '', parts: [{ kind: 'text' as const, text: '1. Finance\n• Approve budget\n2. Staffing\n• Confirm hiring' }] }] };
+        const r = parseAgendaAnswer(answer([]), TALK, doc);
+        expect(r.ok && r.value.points.map((p) => p.words)).toEqual(['Approve budget', 'Confirm hiring']);
+    });
+
     it('the same words twice in the agenda stay two points, each with its own state', () => {
         const doc = { ...DOC, places: [{ n: 1, title: '', parts: [{ kind: 'text' as const, text: '• Confirm the date.\n• Confirm the date.' }] }] };
         const r = parseAgendaAnswer(answer([{ words: 'Confirm the date', state: 'settled', t: 'T1' }, { words: 'Confirm the date', state: 'not discussed' }]), TALK, doc);
