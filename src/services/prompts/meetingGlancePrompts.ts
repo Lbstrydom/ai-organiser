@@ -41,13 +41,30 @@ ${text}
 /** Only with the items of the minutes: each matter is told in one place of the note. */
 const ONE_HOME = `
 - <items> lists what the rest of the note holds: actions (A), decisions (D), risks (R), open questions (Q), things put off (P) and points
-  of the talk (N). They were checked, so never contradict them.
-- The reader reads your summary first and the items below it. Tell each matter once, in the one section where it belongs: not in the
-  subtitle and again in a section, and not in two sections.
-- The actions stand right below your summary with their owners and dates. Do not repeat them; name one only when the meeting turned on it.
+  of the talk (N). They were checked, so never contradict them. The reader reads your summary first and the items below it, and each
+  matter stands in the note once.
+- So do not write a decision, a risk or a context in your own words: give the ids of the items, and the note shows their text there
+  instead of below. "decision": "points" is 1 to 4 ids of decisions, the ones that matter most first. "risk": "items" is 1 or 2 ids of
+  risks, open questions or things put off, about one matter, and no "text". "context": "items" is 1 or 2 ids of points of the talk, and
+  no "text". You still write the "heading", and it fits exactly those items.
+- "figures", "options" and "sequence" are in your own words, with "covers": the ids of the items that this section tells in full, with
+  every name, number and condition in them, or [].
+- The actions stand right below your summary with their owners and dates. Do not repeat them.
 - "options" is only for alternatives that were still open at the end. What was settled is a decision.
-- Give every section "covers": the ids of the items that this section tells in full, with every name, number, condition and limit in
-  them. Those items are left out below. An item you only touch on is not covered. Use [] when there is none.`;
+- The "subtitle" says in one sentence how the meeting came out, not what was talked about. Do not repeat it in a heading.`;
+/** The shape of the answer, with and without the items of the minutes. */
+const FORMAT = (stamp: string, withItems: boolean): string => {
+    const figures = `{"kind": "figures", "heading": "", "at": "${stamp}", "figures": [{"label": "", "value": "", "at": "${stamp}"}, {"label": "", "from": "", "to": "", "at": "${stamp}"}]`;
+    const options = `{"kind": "options", "heading": "", "at": "${stamp}", "options": [{"name": "", "pros": [], "cons": []}]`;
+    return withItems
+        ? `  {"kind": "decision", "heading": "", "tag": "Decision", "at": "${stamp}", "points": ["D2", "D1"]},
+  {"kind": "risk", "heading": "", "tag": "Schedule risk", "at": "${stamp}", "items": ["R1"]},
+  ${figures}, "covers": []},
+  ${options}, "covers": ["N3"]}`
+        : `  {"kind": "risk", "heading": "", "tag": "Schedule risk", "at": "${stamp}", "text": ""},
+  ${figures}},
+  ${options}}`;
+};
 
 /**
  * The "sections" prompt (glance v2): the model picks the few sections that fit this meeting, from a fixed set of kinds and tags. The
@@ -69,7 +86,7 @@ capture what this meeting was about.
 - "subtitle": one sentence on what was discussed and what changed (at most ${SECTIONS_ASKS.subtitle} characters).
 - "sections": 2 to ${b.sections} sections, choosing only the kinds that fit this meeting. Each kind at most once, except where two
   separate topics truly need it. Leave a kind out rather than pad it. Kinds:
-  - "decision": what was decided. "points": 1 to ${b.points.max} short points (each at most ${b.points.chars} characters). Only decisions
+  - "decision": what was decided. "points": 1 to ${b.points.max} short points (each at most ${SECTIONS_ASKS.point} characters). Only decisions
     actually reached, not proposals.
   - "risk": the main problem, blocker or risk discussed. "text": at most ${b.text} characters.
   - "figures": key numbers. "figures": 1 to ${b.figures.max} items, each {"label": what it measures (at most ${b.figures.label}
@@ -89,9 +106,7 @@ capture what this meeting was about.
 <output_format>
 Return only JSON:
 {"title": "", "subtitle": "", "sections": [
-  {"kind": "risk", "heading": "", "tag": "Schedule risk", "at": "${stamp}", "text": ""},
-  {"kind": "figures", "heading": "", "at": "${stamp}", "figures": [{"label": "", "value": "", "at": "${stamp}"}, {"label": "", "from": "", "to": "", "at": "${stamp}"}]},
-  {"kind": "options", "heading": "", "at": "${stamp}", "options": [{"name": "", "pros": [], "cons": []}]}
+${FORMAT(stamp, items.length > 0)}
 ]}
 </output_format>
 

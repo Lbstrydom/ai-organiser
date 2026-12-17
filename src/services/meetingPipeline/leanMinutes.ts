@@ -14,7 +14,7 @@ import type { GlanceV2 } from './glanceSections';
 import { plainLine, validDue } from './meetingNoteFormat';
 
 /** One thing the minutes hold, with the id the summary prompt uses for it. */
-export interface MinutesItem { id: string; kind: 'action' | 'decision' | 'risk' | 'question' | 'later' | 'point'; text: string }
+export interface MinutesItem { id: string; kind: 'action' | 'decision' | 'risk' | 'question' | 'later' | 'point'; text: string; /** when it was said */ at?: string }
 
 /** The minutes before they are written: the summary is made in between, so nothing has to stand in both. */
 export interface LeanMinutes {
@@ -26,7 +26,7 @@ export interface LeanMinutes {
 const NEXT_MEETING = /next\s+meeting/i;
 const given = (s: string | undefined): string => { const t = plainLine(s ?? ''); return /^(?:tbc|tbd|n\/a|none|unknown|-|–|—)?$/i.test(t) ? '' : t; };
 
-/** Who was there, and what else of the header the meeting itself gave. The note has the day and the title already. */
+/** Who was there. The note has the day and the title already, and who chaired is a guess. */
 function header(json: MinutesJSON): string {
     const person = (p: MinutesJSON['participants'][number]): string => {
         const extras = [given(p.role), given(p.organisation)].filter((x) => x !== '');
@@ -34,10 +34,7 @@ function header(json: MinutesJSON): string {
     };
     const there = json.participants.filter((p) => p.attendance !== 'apologies').map(person);
     const away = json.participants.filter((p) => p.attendance === 'apologies').map((p) => plainLine(p.name));
-    const m = json.metadata;
-    return [
-        ['Attendees', there.join(', ')], ['Apologies', away.join(', ')], ['Chair', given(m.chair)], ['Location', given(m.location)],
-    ].filter(([, v]) => v !== '').map(([k, v]) => `**${k}:** ${v}`).join('\n\n');
+    return [['Attendees', there.join(', ')], ['Apologies', away.join(', ')]].filter(([, v]) => v !== '').map(([k, v]) => `**${k}:** ${v}`).join('\n\n');
 }
 
 /** The points of the talk, under the subjects of the agenda when there are at least two. */
@@ -60,27 +57,38 @@ export function leanMinutes(settled: SettledMinutes, rest: string): LeanMinutes 
     const list = (from: readonly SetApart[], letter: string): Array<SetApart & { id: string }> => from.map((x, i) => ({ ...x, id: `${letter}${i + 1}` })).filter((x) => plainLine(x.text) !== '');
     const open = list(apart.open, 'Q');
     const later = list(apart.later, 'P');
-    const item = (kind: MinutesItem['kind']) => (x: { id: string; text: string }): MinutesItem => ({ id: x.id, kind, text: plainLine(x.text) });
+    const item = (kind: MinutesItem['kind']) => (x: { id: string; text: string; at?: string }): MinutesItem => ({ id: x.id, kind, text: plainLine(x.text), ...(x.at ? { at: x.at } : {}) });
+    const decisions = json.decisions.map((d) => {
+        const due = validDue(d.due_date);
+        const text = plainLine(d.text);
+        // "on 7 January" has its day in words already
+        const told = !due || new RegExp(`(?:^|\\D)0?${Number(due.slice(8))}(?!\\d)`).test(text);
+        return { id: d.id, text: told ? text : `${text.replace(/[.\s]+$/, '')}, by ${due}.`, at: decisionTimes[d.id] };
+    });
+    // The minutes may hold one matter as a risk and as a point: the first of these lists that tells it keeps it.
+    const all = [
+        ...json.actions.map(item('action')), ...decisions.map(item('decision')), ...later.map(item('later')),
+        ...open.map(item('question')), ...points.map(item('point')), ...risks.map(item('risk')),
+    ];
+    const twice = new Set<string>();
+    for (const [i, x] of all.entries()) {
+        if (x.kind !== 'action' && x.kind !== 'decision' && all.slice(0, i).some((y) => y.kind !== x.kind && !twice.has(y.id) && saidInFull(x.text, y.text, NEARLY_ALL))) twice.add(x.id);
+    }
     return {
-        items: [
-            ...json.actions.map(item('action')), ...json.decisions.map(item('decision')), ...risks.map(item('risk')),
-            ...open.map(item('question')), ...later.map(item('later')), ...points.map(item('point')),
-        ],
-        render(said) {
+        items: all.filter((x) => !twice.has(x.id)),
+        render(above) {
+            const said = new Set([...above, ...twice]);
             /** A list under its heading; `Other …` when the summary above has some of them, so nobody takes it for all there were. */
             const section = <T extends { id: string }>(name: string, all: readonly T[], show: (x: T) => string): string => {
                 const left = all.filter((x) => !said.has(x.id));
                 if (left.length === 0) return '';
-                return [`### ${left.length < all.length ? `Other ${name.toLowerCase()}` : name}`, ...left.map(show)].join('\n');
+                return [`### ${all.some((x) => above.has(x.id)) ? `Other ${name.toLowerCase()}` : name}`, ...left.map(show)].join('\n');
             };
             const next = points.find((p) => NEXT_MEETING.test(p.text));
             const talk = discussion(points.filter((p) => p !== next && !said.has(p.id)), json.agenda);
             return [
                 header(json),
-                section('Decisions', json.decisions, (d) => {
-                    const due = validDue(d.due_date);
-                    return timed(due && !d.text.includes(due) ? `${plainLine(d.text).replace(/[.\s]+$/, '')}, by ${due}.` : d.text, decisionTimes[d.id]);
-                }),
+                section('Decisions', decisions, (d) => timed(d.text, d.at)),
                 section('Open questions', open, (q) => timed(q.text, q.at)),
                 section('Put off to later', later, (d) => timed(d.text, d.at)),
                 section('Risks', risks, (r) => timed(r.text)),
@@ -111,17 +119,19 @@ const numbers = (s: string): string[] => s.match(/\d+(?:[.,:]\d+)*/g) ?? [];
 /** A word with a capital inside a sentence: a person, a product, a place */
 const namesIn = (s: string): string[] => [...s.matchAll(/(?<=[\p{L}\p{N},;:)] )\p{Lu}[\p{L}\p{M}\p{N}-]+/gu)].map((m) => m[0].toLowerCase());
 const ENOUGH = 0.6;
+/** Between two lines of the minutes, which nobody claimed to be the same */
+const NEARLY_ALL = 0.75;
 
 /**
  * Whether `above` tells what `item` says: every number and every name in it, and most of its longer words. A summary in other words may
  * fail this; the item is then told twice, which costs a line. Text without words to compare (a script without spaces) never passes.
  */
-export function saidInFull(item: string, above: string): boolean {
+export function saidInFull(item: string, above: string, enough = ENOUGH): boolean {
     const words = stems(item);
     if (words.length < 2) return false;
     const there = new Set(stems(above));
     const low = above.toLowerCase();
     const figures = new Set(numbers(above));
     return numbers(item).every((n) => figures.has(n)) && namesIn(item).every((n) => low.includes(n))
-        && words.filter((w) => there.has(w)).length >= words.length * ENOUGH;
+        && words.filter((w) => there.has(w)).length >= words.length * enough;
 }

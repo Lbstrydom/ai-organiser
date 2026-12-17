@@ -88,6 +88,57 @@ describe('a matter has one home', () => {
     });
 });
 
+describe('the summary shows the items themselves', () => {
+    const lean = leanMinutes(settled(), '');
+    const parse = (sections: object[]) => parseSections(JSON.stringify({ title: 'Pump', subtitle: 'The pump was chosen.', sections }), LINES, lean.items)!;
+    it('puts the decisions there in their own words, with their time, and keeps a few together', () => {
+        const r = parse([{ kind: 'decision', heading: 'Pump', at: '00:40', points: ['D1'] }]);
+        expect(r.glance.sections[0]).toMatchObject({ points: ['The Nordic pump is bought for 4200 euros. (00:40)', 'The fence stays green, by 2027-01-15.'] });
+        expect([...r.said]).toEqual(['D1', 'D2']);
+        expect(lean.render(r.said)).not.toContain('ecisions');
+    });
+    it('puts a risk and a question about one matter in one section', () => {
+        const r = parse([{ kind: 'risk', heading: 'Open', at: '01:40', items: ['Q1', 'R1'] }]);
+        expect(r.glance.sections[0]).toMatchObject({ text: 'Who pays for the garden fence? (01:40) The leaking pump may flood the cellar again.' });
+    });
+    it('takes the time of the item when the section has none', () => {
+        expect(parse([{ kind: 'risk', heading: 'Open', items: ['Q1'] }]).glance.sections[0]).toMatchObject({ at: '01:40' });
+    });
+    it('shows an item once, only where it belongs, and never an id', () => {
+        const r = parse([
+            { kind: 'risk', heading: 'Open', at: '01:40', items: ['Q1'] }, { kind: 'risk', heading: 'Again', at: '01:40', items: ['Q1', 'D1', 'A1'] },
+            { kind: 'decision', heading: 'None', at: '00:40', points: ['D9', 'R1'] },
+        ]);
+        expect(r.glance.sections).toHaveLength(1);
+        expect([...r.said]).toEqual(['Q1']);
+    });
+    it('leaves an item that is too long below, whole', () => {
+        const long = leanMinutes(settled({ risks: [{ text: `The pump ${'may break down again and '.repeat(15)}stop.` }] }), '');
+        const r = parseSections(JSON.stringify({ title: 'P', subtitle: 'S', sections: [{ kind: 'risk', heading: 'Pump', at: '00:10', items: ['R1'] }] }), LINES, long.items)!;
+        expect(r.said.size).toBe(0);
+        expect(long.render(r.said)).toContain('stop.');
+    });
+    it('accepts a number the minutes write in digits and the talk had in words', () => {
+        const items = [{ id: 'N1', kind: 'point' as const, text: 'It costs 42,000.' }];
+        const reply = JSON.stringify({ title: 'P', subtitle: 'The offer of 42,000 was taken.', sections: [] });
+        expect(parseSections(reply, LINES, items)?.glance.subtitle).toBe('The offer of 42,000 was taken.');
+        expect(parseSections(reply, LINES)).toBeNull();
+    });
+});
+
+describe('the minutes hold a matter once', () => {
+    it('drops a risk that a point already tells, and an item keeps its first home', () => {
+        const lean = leanMinutes(settled({
+            notable_points: [{ text: 'The third truck waits for a part from Italy, expected in January; a rented truck covers the deliveries.' }],
+            risks: [{ text: 'The third truck waits for a part from Italy in January.' }, { text: 'Two drivers are ill.' }],
+        }), '');
+        expect(lean.items.map((i) => i.id)).not.toContain('R1');
+        const text = lean.render(none);
+        expect(text.match(/Italy/g)).toHaveLength(1);
+        expect(text).toContain('### Risks\n- Two drivers are ill.');
+    });
+});
+
 describe('saidInFull', () => {
     it('wants every number and name, and most of the words', () => {
         expect(saidInFull('The offer of Nordglas is 42,000 euros.', 'Nordglas was chosen; their offer is 42,000 euros.')).toBe(true);

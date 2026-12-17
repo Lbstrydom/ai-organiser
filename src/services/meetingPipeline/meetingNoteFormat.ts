@@ -221,11 +221,14 @@ const figureLine = (f: Figure): string => (f.value !== undefined
     ? `- **${f.value}** · ${f.label} (${f.at})`
     : `- ${f.from} → **${f.to}** · ${f.label} (${f.at})`);
 
+/** A point that ends with its own time needs no time for the whole section. */
+const TIMED = /\((?:\d+:)?\d{1,2}:\d{2}\)$/;
+
 /** One section as a callout. Every string was made safe and grounded by the parser and re-checked by the stored validator. */
 function renderSection(s: GlanceSection): string {
     switch (s.kind) {
         case 'quote': return callout('aio-quote', 'In their words', [`"${s.text}"`, `— ${s.speaker ? `${s.speaker} ` : ''}(${s.at})`]);
-        case 'decision': return callout('aio-decision', titled(s.heading, s.tag), [...s.points.map((p) => `- ${p}`), '', `(${s.at})`]);
+        case 'decision': return callout('aio-decision', titled(s.heading, s.tag), [...s.points.map((p) => `- ${p}`), ...(s.points.every((p) => TIMED.test(p)) ? [] : ['', `(${s.at})`])]);
         case 'risk': return callout('aio-risk', titled(s.heading, s.tag), [`${s.text} (${s.at})`]);
         case 'context': return callout('aio-context', titled(s.heading, s.tag), [`${s.text} (${s.at})`]);
         case 'figures': return callout('aio-figures', titled(s.heading, s.tag), s.figures.map(figureLine));

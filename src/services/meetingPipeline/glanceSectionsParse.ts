@@ -137,7 +137,8 @@ export function quantitiesIn(t: string): Quantity[] {
 
 /** Transcript indexes, built once per parse. */
 interface Index { lines: readonly TranscriptLine[]; numbers: Set<string> }
-const buildIndex = (lines: readonly TranscriptLine[]): Index => ({ lines, numbers: new Set(lines.flatMap((l) => numbersIn(l.text))) });
+/** `items`: the checked minutes write "42,000" where the talk had "forty-two thousand"; the note shows those numbers anyway. */
+const buildIndex = (lines: readonly TranscriptLine[], items: readonly MinutesItem[]): Index => ({ lines, numbers: new Set([...lines, ...items].flatMap((l) => numbersIn(l.text))) });
 const near = (ix: Index, at: number, window: number): TranscriptLine[] => ix.lines.filter((l) => Math.abs(l.at - at) <= window);
 
 /** Every number in the text is one the transcript contains. */
@@ -200,6 +201,8 @@ const tagOf = (raw: unknown): GlanceTag | undefined => {
 };
 
 interface Counter { dropped: number }
+/** An id where words should be is never shown to a reader. */
+const ITEM_ID = /^[A-Z]\d+$/;
 
 function parseFigure(raw: unknown, sectionSec: number, ix: Index, c: Counter): Figure | null {
     if (!isObj(raw)) { c.dropped++; return null; }
@@ -250,11 +253,41 @@ function parseStep(raw: unknown, ix: Index, c: Counter): GlanceStep | null {
 
 const kept = <T>(xs: (T | null)[]): T[] => xs.filter((x): x is T => x !== null);
 
-function parseSection(raw: unknown, ix: Index, c: Counter): GlanceSection | null {
+/** Which items a section may show instead of words of its own */
+const PLACED: Partial<Record<SectionKind, readonly MinutesItem['kind'][]>> = { decision: ['decision'], risk: ['risk', 'question', 'later'], context: ['point'] };
+
+/** The items a section names by id, as they will be shown: whole, or not at all. `used` items stand in an earlier section. */
+function placedItems(raw: Record<string, unknown>, kind: SectionKind, items: readonly MinutesItem[], used: ReadonlySet<string>): Array<{ id: string; text: string; at?: string }> {
+    const kinds = PLACED[kind];
+    if (!kinds || items.length === 0) return [];
+    const max = kind === 'decision' ? B.points.max : 2;
+    const ids = asList(kind === 'decision' ? raw.points : raw.items, max * 2).filter((id) => typeof id === 'string').map((id) => id.trim());
+    const wanted = [...new Set(ids)].map((id) => items.find((i) => i.id === id)).filter((i) => i !== undefined).filter((i) => kinds.includes(i.kind));
+    if (wanted.length === 0) return [];
+    // A few decisions stand together: one left over below would be overlooked.
+    const all = items.filter((i) => i.kind === 'decision');
+    const named = kind === 'decision' && all.length <= max ? [...new Set([...wanted, ...all])] : wanted;
+    const limit = kind === 'decision' ? B.points.chars : B.text;
+    const out: Array<{ id: string; text: string; at?: string }> = [];
+    let length = 0;
+    for (const i of named) {
+        if (used.has(i.id) || out.length >= max) continue;
+        const shown = `${i.text}${i.at ? ` (${i.at})` : ''}`;
+        length = kind === 'decision' ? shown.length : length + (length > 0 ? 1 : 0) + shown.length;
+        if (length > limit || safeText(shown, limit) !== shown) { if (kind !== 'decision') break; continue; }
+        out.push({ id: i.id, text: shown, ...(i.at ? { at: i.at } : {}) });
+    }
+    return out;
+}
+
+interface Placing { items: readonly MinutesItem[]; /** the items each section shows */ of: Map<GlanceSection, string[]> }
+
+function parseSection(raw: unknown, ix: Index, c: Counter, placing: Placing): GlanceSection | null {
     if (!isObj(raw) || typeof raw.kind !== 'string' || !SECTION_ORDER.includes(raw.kind as SectionKind)) { c.dropped++; return null; }
     const kind = raw.kind as SectionKind;
     if (kind === 'quote') { c.dropped++; return null; }
-    const stated = secondsOf(raw.at);
+    const placed = placedItems(raw, kind, placing.items, new Set([...placing.of.values()].flat()));
+    const stated = secondsOf(raw.at) ?? secondsOf(placed.find((p) => p.at)?.at);
     const sec = stated === null ? null : hourOfSection(stated, raw, ix);
     const when = sec === null || near(ix, sec, SECTION_WINDOW_S).length === 0 ? null : { at: formatClock(sec), sec };
     const heading = prose(raw.heading, B.heading, ix, true);
@@ -265,12 +298,13 @@ function parseSection(raw: unknown, ix: Index, c: Counter): GlanceSection | null
     let section: GlanceSection | null = null;
     switch (kind) {
         case 'decision': {
-            const points = asList(raw.points, B.points.max * 2).map((p) => prose(p, B.points.chars, ix)).filter((p) => p !== '').slice(0, B.points.max);
+            const points = placed.length > 0 ? placed.map((p) => p.text)
+                : asList(raw.points, B.points.max * 2).filter((p) => placing.items.length === 0 || typeof p !== 'string' || !ITEM_ID.test(p.trim())).map((p) => prose(p, B.points.chars, ix)).filter((p) => p !== '').slice(0, B.points.max);
             if (points.length >= B.points.min) section = { kind, ...head, points };
             break;
         }
         case 'risk': case 'context': {
-            const text = prose(raw.text, B.text, ix);
+            const text = placed.length > 0 ? placed.map((p) => p.text).join(' ') : prose(raw.text, B.text, ix);
             if (text !== '') section = { kind, ...head, text };
             break;
         }
@@ -291,6 +325,7 @@ function parseSection(raw: unknown, ix: Index, c: Counter): GlanceSection | null
         }
     }
     if (!section) c.dropped++;
+    else if (placed.length > 0) placing.of.set(section, placed.map((p) => p.id));
     return section;
 }
 
@@ -315,10 +350,11 @@ export function arrangeSections(sections: readonly GlanceSection[], subtitleChar
 export function parseSections(text: string, lines: readonly TranscriptLine[], items: readonly MinutesItem[] = []): { glance: GlanceV2; dropped: number; title?: string; said: ReadonlySet<string> } | null {
     const raw = tryExtractJson(text.slice(0, MAX_REPLY_CHARS));
     if (!isObj(raw)) return null;
-    const ix = buildIndex(lines);
+    const ix = buildIndex(lines, items);
     const c: Counter = { dropped: 0 };
     const subtitle = prose(raw.subtitle, B.subtitle, ix);
-    const parsed = kept(asList(raw.sections, MAX_CANDIDATE_SECTIONS).map((s) => parseSection(s, ix, c)));
+    const placing: Placing = { items, of: new Map() };
+    const parsed = kept(asList(raw.sections, MAX_CANDIDATE_SECTIONS).map((s) => parseSection(s, ix, c, placing)));
     if (Array.isArray(raw.sections) && raw.sections.length > MAX_CANDIDATE_SECTIONS) c.dropped += raw.sections.length - MAX_CANDIDATE_SECTIONS;
     const sections = arrangeSections(parsed, subtitle.length, c);
     if (sections.length === 0 && subtitle === '') return null;
@@ -329,6 +365,10 @@ export function parseSections(text: string, lines: readonly TranscriptLine[], it
     const title = cleanTitle(raw.title, B.title);
     const claimed = new Set(asList(raw.sections, MAX_CANDIDATE_SECTIONS).flatMap((s) => (isObj(s) ? asList(s.covers, items.length) : [])).filter((id) => typeof id === 'string').map((id) => id.trim()));
     const above = claimed.size > 0 ? glanceText(glance) : '';
-    const said = new Set(items.filter((i) => i.kind !== 'action' && claimed.has(i.id) && saidInFull(i.text, above)).map((i) => i.id));
+    // Shown by a section that was kept, or told in its own words: the first is certain, the second is checked.
+    const said = new Set([
+        ...sections.flatMap((s) => placing.of.get(s) ?? []),
+        ...items.filter((i) => i.kind !== 'action' && claimed.has(i.id) && saidInFull(i.text, above)).map((i) => i.id),
+    ]);
     return { glance, dropped: c.dropped, said, ...(title ? { title } : {}) };
 }
