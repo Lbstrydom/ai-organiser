@@ -50,7 +50,9 @@ export type TaskGroup = 'change' | 'question' | 'same' | 'not-sure' | 'not-found
 export interface TaskResult { row: TaskRow; group: TaskGroup; changes: Change[]; questions: Question[]; /** Where it was spoken about. */ at: number[] }
 export type ActionResult =
     | { action: NoteAction; is: 'in-list'; row: TaskRow }
-    | { action: NoteAction; is: 'question'; rows: TaskRow[]; partly?: true }
+    | { action: NoteAction; is: 'question'; rows: TaskRow[] }
+    /** A step of a task, or the same subject: nothing the person has to decide. */
+    | { action: NoteAction; is: 'partly'; row: TaskRow }
     | { action: NoteAction; is: 'not-in-list'; completed?: TaskRow };
 export interface ListResult { tasks: TaskResult[]; actions: ActionResult[] }
 
@@ -183,9 +185,10 @@ function settleTask(row: TaskRow, find: Find | undefined, checks: readonly TaskC
     if (!find) return { ...none, group: 'not-found', at: [] };
     const at = find.places.map((p) => p.at);
     const unsettled = (reason: Reason, tasks?: string[]): TaskResult => ({ ...none, at, group: 'question', questions: [{ reason, said: saidAt(find.places[find.places.length - 1]), ...(tasks ? { tasks } : {}) }] });
-    if (tooMany || checks.some((x) => x.more)) return unsettled('many-places');
+    // Something about it was not read: what was found is shown, and only the person makes a change of it.
+    const unread = tooMany || checks.some((x) => x.more);
     const here = checks.filter((x) => x.task === row.key);
-    if (here.length === 0) return checks.some((x) => x.task === 'unsure') ? unsettled('which-task') : { ...none, group: 'not-sure', at };
+    if (here.length === 0) return unread ? unsettled('many-places') : checks.some((x) => x.task === 'unsure') ? unsettled('which-task') : { ...none, group: 'not-sure', at };
     const twins = (names.get(nameKey(row.name)) ?? []).filter((r) => r.key !== row.key);
     const events = here.flatMap((x) => x.events).filter((e, i, all) => all.findIndex((o) => o.place.ix === e.place.ix && o.kind === e.kind && o.how === e.how && o.value === e.value) === i)
         .map((e, i) => ({ e, i })).sort((a, b) => a.e.place.ix - b.e.place.ix || a.i - b.i).map((x) => x.e);
@@ -211,6 +214,10 @@ function settleTask(row: TaskRow, find: Find | undefined, checks: readonly TaskC
             else if (one) changes.push({ ...one.change, ...(before && o === outcome ? { before: valueText(before) } : {}) });
         }
     }
+    if (unread) {
+        const open = [...changes.map((x) => asQuestion(x, 'many-places').question), ...questions];
+        return open.length > 0 ? { row, at, changes: [], questions: open, group: 'question' } : unsettled('many-places');
+    }
     return { row, at, changes, questions, group: changes.length > 0 ? 'change' : questions.length > 0 ? 'question' : 'same' };
 }
 
@@ -224,10 +231,10 @@ function settleAction(action: NoteAction, found: readonly string[], check: Actio
     if (rows.length === 0 || !check || check.task === 'none') return { action, is: 'not-in-list' };
     const row = byKey.get(check.task);
     if (!row) return { action, is: 'question', rows };
-    if (check.is !== 'same work') return { action, is: 'question', rows: [row], partly: true };
     const proven = standsIn(check.inAction, action.text, 1) && standsIn(check.inTask, `${row.name} ${row.notes}`, 1);
     const twins = names.get(nameKey(row.name)) ?? [];
     if (!proven || !found.includes(row.key) || twins.length > 1) return { action, is: 'question', rows: twins.length > 1 ? twins : [row] };
+    if (check.is !== 'same work') return { action, is: 'partly', row };
     return isDone(row) ? { action, is: 'not-in-list', completed: row } : { action, is: 'in-list', row };
 }
 

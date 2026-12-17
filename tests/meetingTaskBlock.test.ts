@@ -22,10 +22,11 @@ const tasks: TaskResult[] = [
 const actions: ActionResult[] = [
     { action: action(1, 'Draft the training plan'), is: 'in-list', row: task(6, 'Training plan | v2 --> 50%') },
     { action: action(2, 'Ask the printer for a quote', 'Clara'), is: 'not-in-list' },
-    { action: action(3, 'Plan the fair'), is: 'question', rows: [task(7, 'Fair')], partly: true },
+    { action: action(3, 'Plan the fair'), is: 'partly', row: task(7, 'Fair') },
 ];
 const coverage = { on: '2027-01-12', compared: 5, all: 7, sheet: 'Tasks', picture: false, completed: 2, keptOut: 0, otherBuckets: 0, hiddenRows: 0, unnamed: 0, noState: 0, twoWays: false };
-const part = (x: Partial<TaskPart> = {}): string => renderTaskPart({ id: A, talk: B, name: 'Team plan.xlsx', tool: 'planner', coverage, tasks, actions, leftOut: 0, changedMeanwhile: 0, noActions: false, ...x });
+const NO_ROWS = { tasks: [], actions: [] };
+const part = (x: Partial<TaskPart> = {}): string => renderTaskPart({ id: A, talk: B, name: 'Team plan.xlsx', tool: 'planner', coverage, tasks, actions, undecided: NO_ROWS, leftOut: NO_ROWS, changedMeanwhile: 0, noActions: false, ...x });
 const doc = renderPart({ id: A, talk: B, kind: 'pptx', name: 'plan.pptx', coverage: { on: '2027-01-12', compared: 1, total: 1, picturesRead: 0, notRead: 0, hiddenLeftOut: 0, notesLeftOut: false }, extracts: [] });
 const NOTE = '---\naio-meeting-id: x\n---\n# Plan\n\n<!-- aio:meeting-glance write=w1 -->\n## At a glance\n<!-- /aio:meeting-glance -->\n\n## Actions\n\n### Louis\n- [ ] Draft the training plan ^aio-aaaaa1\n- [x] Ask ^aio-aaaaa2\n\n## Minutes\nText\n';
 const good = (r: { ok: true; value: string } | { ok: false; error: string }): string => { if (!r.ok) throw new Error(r.error); return r.value; };
@@ -41,6 +42,15 @@ describe('what the block says', () => {
         expect(text).toContain('Nothing was changed in Planner.');
         for (const t of tasks) expect(text.split(t.row.name)).toHaveLength(2);
         expect(text).not.toMatch(/\[[ x]\]|\^aio-\w{6}\s*$/m);
+    });
+    it('names what is still to decide, and folds what needs no decision', () => {
+        const text = part({ undecided: { tasks: [tasks[1]], actions: [actions[1]] }, leftOut: { tasks: [tasks[0]], actions: [] } });
+        expect(text).toContain('**Still to decide (2)**: Website texts; [[#^aio-aaaaa2|Ask the printer for a quote]]');
+        expect(text).toContain('**Left out by you (1)**: Supplier price list');
+        expect(part()).not.toMatch(/Still to decide|Left out by you/);
+        expect(text).toContain('> [!aio-tasks]- Only partly the same work as a task of the list: 1 action\n');
+        expect(text).toContain('> - [[#^aio-aaaaa3|Plan the fair]]: Fair');
+        expect(text).not.toContain('Please check: actions of this note');
     });
     it('never says Planner for another list', () => {
         const text = part({ tool: null });
@@ -74,8 +84,8 @@ describe('the block in the note', () => {
         expect(inside(one.slice(one.indexOf(TASKS_CLOSE)))).toBe(inside(note));
         const two = good(addTaskPart(one, part({ id: 'cccccccccccc', name: 'Other.xlsx', tool: null }), 'cccccccccccc'));
         expect(two.split(TASKS_OPEN)).toHaveLength(2);
-        const again = good(addTaskPart(two, part({ leftOut: 3 }), A));
-        expect(again).toContain('3 rows were left out by you.');
+        const again = good(addTaskPart(two, part({ leftOut: { tasks: [tasks[0]], actions: [] }, undecided: { tasks: [tasks[1]], actions: [actions[1]] } }), A));
+        expect(again).toContain('**Left out by you (1)**: Supplier price list');
         expect(good(removeTaskPart(good(removeTaskPart(again, A)), 'cccccccccccc'))).toBe(note);
     });
     it('stands behind the documents, whichever came first, and the documents keep their bytes', () => {

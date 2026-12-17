@@ -40,6 +40,10 @@ export const NOTHING_TO_CHANGE = 'Spoken about, nothing to change';
 export const NOT_SURE = 'Not sure whether these came up';
 export const NOT_FOUND = 'Not found in the talk';
 export const NOT_AMONG = 'Not found among the tasks compared';
+export const PARTLY = 'Only partly the same work as a task of the list';
+export const PARTLY_SAYS = 'A step of that task, or about the same subject. Nothing to decide.';
+export const UNDECIDED = 'Still to decide';
+export const LEFT_OUT = 'Left out by you';
 
 const WHAT: Record<Change['kind'], string> = {
     done: 'Mark as completed', started: 'Set to in progress', date: 'New due date', owner: 'Assign to someone else', blocked: 'Note that it is blocked', dropped: 'Close or delete it',
@@ -51,8 +55,9 @@ export const changeText = (c: Change): string => `${what(c)}${c.before ? ` (befo
 export function questionText(q: Question): string {
     if (q.reason === 'two-tasks') return `Which task is meant? Also in the list: ${(q.tasks ?? []).join('; ')}`;
     if (q.reason === 'which-task') return 'It is not certain that this task is meant.';
-    if (q.reason === 'many-places' || !q.kind) return 'Spoken about in many places. Please read them there.';
+    if (!q.kind) return 'Spoken about in many places. Please read them there.';
     const change = what({ ...q, kind: q.kind });
+    if (q.reason === 'many-places') return `${change}? It was spoken about in many places, and not all of them were compared.`;
     if (q.reason === 'date') return `New due date${q.day ? `, perhaps ${dayText(q.day)}` : ''}?`;
     if (q.reason === 'owner') return `Assign to someone else${q.owner ? `, perhaps ${q.owner}` : ''}?`;
     if (q.reason === 'proposed') return `${change}? It was only proposed.`;
@@ -62,8 +67,7 @@ export function questionText(q: Question): string {
     return `${change}? It is not certain.`;
 }
 export const saidText = (s: Said): string => `${formatClock(s.at)}${s.who === '' ? '' : ` ${s.who}`}: "${s.text}"`;
-export const actionQuestionText = (a: Extract<ActionResult, { is: 'question' }>): string => (a.partly
-    ? `only partly the same work as: ${a.rows.map((r) => r.name).join('; ')}` : `perhaps the same work as: ${a.rows.map((r) => r.name).join('; ')}`);
+export const actionQuestionText = (a: Extract<ActionResult, { is: 'question' }>): string => `perhaps the same work as: ${a.rows.map((r) => r.name).join('; ')}`;
 
 // ---- one part ----------------------------------------------------------------------------------------------------------------------
 
@@ -83,6 +87,7 @@ export interface TaskCoverage {
     noState: number;
     twoWays: boolean;
 }
+export interface Rows { tasks: readonly TaskResult[]; actions: readonly ActionResult[] }
 export interface TaskPart {
     id: string;
     talk: string;
@@ -92,8 +97,10 @@ export interface TaskPart {
     coverage: TaskCoverage;
     tasks: readonly TaskResult[];
     actions: readonly ActionResult[];
-    /** Rows the person did not tick, and actions that were edited while the window was open. */
-    leftOut: number;
+    /** What the person did not answer, and what they took the tick from: both are named, so nothing disappears from the note. */
+    undecided: Rows;
+    leftOut: Rows;
+    /** Actions that were edited while the window was open. */
     changedMeanwhile: number;
     /** The note had no actions to compare with. */
     noActions: boolean;
@@ -149,15 +156,17 @@ export function renderTaskPart(p: TaskPart): string {
     const listed = p.actions.filter((a): a is Extract<ActionResult, { is: 'in-list' }> => a.is === 'in-list');
     if (listed.length > 0) body.push('', `**${words.already} (${listed.length})**`, '', ...listed.map((a) => `- ${actionLink(a)} = ${harmless(a.row.name)}`));
     if (p.noActions) body.push('', 'The note had no actions to compare with the list. After the summary, the list can be compared once more.');
+    const partly = p.actions.filter((a): a is Extract<ActionResult, { is: 'partly' }> => a.is === 'partly');
+    if (partly.length > 0) body.push('', `> [!aio-tasks]- ${PARTLY}: ${count(partly.length, 'action', 'actions')}`, `> ${PARTLY_SAYS}`, '>', ...partly.map((a) => `> - ${actionLink(a)}: ${harmless(a.row.name)}`));
     const unsure = of('not-sure');
     if (unsure.length > 0) body.push('', `**${NOT_SURE} (${unsure.length})**: ${unsure.map((t) => harmless(t.row.name)).join('; ')}`);
     const absent = of('not-found');
     if (absent.length > 0) body.push('', `> [!aio-tasks]- ${NOT_FOUND}: ${count(absent.length, 'task', 'tasks')}`, ...absent.map((t) => `> - ${harmless(t.row.name)}`));
-    const notes = [
-        ...(p.leftOut > 0 ? [`${count(p.leftOut, 'row was', 'rows were')} left out by you.`] : []),
-        ...(p.changedMeanwhile > 0 ? [`${count(p.changedMeanwhile, 'action', 'actions')} changed meanwhile and ${p.changedMeanwhile === 1 ? 'was' : 'were'} not compared.`] : []),
-    ];
-    if (notes.length > 0) body.push('', notes.join(' '));
+    for (const [title, rows] of [[UNDECIDED, p.undecided], [LEFT_OUT, p.leftOut]] as const) {
+        const names = [...rows.tasks.map((t) => harmless(t.row.name)), ...rows.actions.map(actionLink)];
+        if (names.length > 0) body.push('', `**${title} (${names.length})**: ${names.join('; ')}`);
+    }
+    if (p.changedMeanwhile > 0) body.push('', `${count(p.changedMeanwhile, 'action', 'actions')} changed meanwhile and ${p.changedMeanwhile === 1 ? 'was' : 'were'} not compared.`);
     // A lone half of a character pair cannot be encoded.
     if (listed.length > 0) body.push('', `<!-- aio:in-list v=1 tool=${p.tool ?? 'none'} ${listed.map((a) => `${a.action.blockId}:${inListKey(a.action.text)}:${encodeURIComponent(a.row.name.slice(0, MAX_NAME).replace(/[\ud800-\udfff]/gu, ''))}`).join(' ')} -->`);
     const below = body.join('\n');

@@ -58,7 +58,7 @@ export function planLists(input: Pick<RunInput, 'lists' | 'actions' | 'talk' | '
     if (!finds.ok) return finds;
     const first = finds.value.length + input.lists.filter((l) => !l.list).length;
     if (used + first > MAX_REQUESTS_PER_RUN) return err('meeting-tasks-too-many');
-    return ok({ first, checks: Math.min(checksExpected(inputs, input.limits), MAX_REQUESTS_PER_RUN - used - first), talkSends: finds.value.filter((r) => r.kind === 'find').length });
+    return ok({ first, checks: Math.min(checksExpected(inputs, input.talk, input.limits), MAX_REQUESTS_PER_RUN - used - first), talkSends: finds.value.filter((r) => r.kind === 'find').length });
 }
 
 interface Step<A> { request: TaskRequest; answer?: A }

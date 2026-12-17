@@ -176,8 +176,15 @@ Invariants:
   copied words stand in the passage, and the day or person stands in those words. Anything else is a question, which starts unticked
   and becomes a change only with the person's answer, marked "(confirmed by you)". The second reading sees which passages were found
   (marked `>`) but not for which task.
+- **What was not read in full is never stated.** An answer names at most 24 places of a task (`MAX_PLACES`) and a check takes four pieces
+  of talk; of more, the last ones are read, because a thing is settled late. What is found then is a question with its date or owner
+  (reason `many-places`), which the person can accept.
+- **Only what needs a decision is counted as "to check".** An action that is a step of a task or about the same subject (`partly`) is
+  folded, has no tick and goes into the note with whatever is ticked. It passes the same proof as "the same work", else it is a question. What the person left unanswered is named there under "Still to decide", what they
+  took the tick from under "Left out by you".
 - **A field is a value, empty, not shown or unclear** (`taskList.ts`). A field the source does not show gives questions, never changes.
-- **One press approves at most 24 requests**, documents included; more need another press, and 48 is the end of a run. A failed or
+- **One press approves at most 24 requests**, documents included; more need another press, and 48 is the end of a run. The number shown before Send (`checksExpected`)
+  covers a meeting in which every task came up, so an ordinary one needs no second press. A failed or
   cut-off answer is never a short result: **Try again** sends only what is missing, a cut-off request as two halves.
 - **The state is worked out again before every request and inside the edit**: recipient, consent, keep-out rules, talk and speaker
   names. A change ends the run. An action edited meanwhile is only left out, and counted.
@@ -191,8 +198,9 @@ seen**. When they differ, the person chooses the columns, and the note says "the
 
 Measured on invented meetings (`tests/fixtures/taskCompare/`, count in `tests/helpers/taskCompareScore.ts`) with azure-claude,
 claude-sonnet-5-5 (2026-12-17, eight open and four locked meetings, each twice): no wrong change, no wrong task and no missed change. What
-became a question instead were states that the picture did not show, and two actions worded "Take over … from …". In an earlier
-run of the same wording one loose date was once shown as only spoken about. The meetings are tidy and made up, and one model was used: this does not prove that it never errs. A change to the prompts needs a new run. Once a result of the locked
+became a question instead were states that the picture did not show, and two actions worded "Take over … from …". After
+the wording for many places changed, all twelve were run three times again as lists of rows, not pictures (2026-12-17): no wrong change, one change of owner that stood once only under "Not sure whether these came up", and no run
+needed a second approval. In an earlier run one loose date was once shown as only spoken about. The meetings are tidy and made up, and one model was used: this does not prove that it never errs. A change to the prompts needs a new run. Once a result of the locked
 meetings (m09 to m12) has led to a change, they are no longer locked, and new ones are needed.
 
 Limits: English Planner headings only (others by choice of columns), no `.csv`; a board picture that shows people as round pictures has

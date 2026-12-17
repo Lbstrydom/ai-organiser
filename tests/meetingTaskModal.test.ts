@@ -24,6 +24,8 @@ import { MeetingDocumentsModal } from '../src/ui/modals/MeetingDocumentsModal';
 import { NOTE } from './helpers/meetingDocWorld';
 import { installObsidianDomShims } from './helpers/obsidianDom';
 import { before, listWorld, PLAN, ROWS, type ListWorld } from './helpers/taskListWorld';
+import { action, task } from './helpers/taskListRows';
+import { ListChoices } from '../src/ui/components/TaskListPanel';
 
 const t = en.meetingDocs.tasks;
 const flush = async (): Promise<void> => { for (let i = 0; i < 60; i++) await new Promise((r) => setTimeout(r, 0)); };
@@ -93,6 +95,18 @@ describe('the window with a shared task list', () => {
         expect(w.note()).not.toContain('| Supplier price list |');
         expect(text()).toContain(t.added);
         expect(w.note().slice(w.note().indexOf('## Actions'))).toBe(before.slice(before.indexOf('## Actions')));
+    });
+
+    it('what needs no decision has no tick, is not counted, and does not stand for a tick', () => {
+        const row = (n: number, group: 'change' | 'not-found') => ({ row: task(n, `Work ${n}`), group, changes: [], questions: [], at: [] });
+        const partly = { action: action(1, 'Call the printer'), is: 'partly' as const, row: task(3, 'Flyers') };
+        const choices = (tasks: Array<ReturnType<typeof row>>) => new ListChoices({ name: 'x', tool: 'planner', picture: [], partial: false, all: 3, result: { tasks, actions: [partly] } });
+        const some = choices([row(1, 'change'), row(2, 'not-found')]);
+        expect([some.counts(), some.adds]).toEqual([{ changes: 1, questions: 0 }, true]);
+        some.left.add('t:K1');
+        expect(some.adds).toBe(false);
+        // With nothing to tick, the person can still put it into the note.
+        expect(choices([row(2, 'not-found')]).adds).toBe(true);
     });
 
     it('turns a loose date into a change only with the date the person gives, and back', async () => {

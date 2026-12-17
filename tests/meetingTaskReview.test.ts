@@ -38,7 +38,7 @@ const coverage = { on: '2027-01-12', compared: 1, all: 3, picture: false, comple
 /** The note with a block that has the first `n` actions on the list. */
 function listed(n: number, tool: Tool = 'planner'): string {
     const part = renderTaskPart({
-        id: 'aaaaaaaaaaaa', talk: 'bbbbbbbbbbbb', name: 'Team plan.xlsx', tool, coverage, tasks: [], leftOut: 0, changedMeanwhile: 0, noActions: false,
+        id: 'aaaaaaaaaaaa', talk: 'bbbbbbbbbbbb', name: 'Team plan.xlsx', tool, coverage, tasks: [], undecided: { tasks: [], actions: [] }, leftOut: { tasks: [], actions: [] }, changedMeanwhile: 0, noActions: false,
         actions: ids.slice(0, n).map((blockId, i) => ({ action: { id: `A${i + 1}`, blockId, text: texts[i], owner: '' }, is: 'in-list', row: task(i + 1, `Task ${i + 1}`) })),
     });
     const r = addTaskPart(NOTE, part, 'aaaaaaaaaaaa');

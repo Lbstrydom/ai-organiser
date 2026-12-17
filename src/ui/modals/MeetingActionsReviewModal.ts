@@ -12,6 +12,7 @@ import { logger } from '../../utils/logger';
 import { runSendApproved } from '../../commands/inboxSweepCommands';
 import { ACTIONS_CHANGED, type MeetingActionsService, type Selection } from '../../services/meetingPipeline/meetingActionsService';
 import type { ReviewMeeting, ReviewModel, ReviewRow, RowState } from '../../services/meetingPipeline/reviewModel';
+import { plainLine } from '../../services/meetingPipeline/meetingNoteFormat';
 import type { ActionKind } from '../../services/meetingPipeline/meetingActionsLedger';
 
 export class MeetingActionsReviewModal extends Modal {
@@ -126,7 +127,10 @@ export class MeetingActionsReviewModal extends Modal {
         }
         const text = li.createSpan({ cls: 'ai-organiser-meeting-text', text: row.line.text });
         if (row.line.due) li.createSpan({ cls: 'ai-organiser-meeting-due', text: ` (${row.line.due})` });
-        const label = this.stateLabel(row.state);
+        // Whose it is stays to be read when it is tracked or was sent.
+        const owner = row.ownerKind === 'other' ? plainLine(row.line.heading).trim() : '';
+        if (owner !== '') li.createSpan({ cls: 'ai-organiser-meeting-state', text: ` · ${t.forOwner.replace('{name}', () => owner)}` });
+        const label = row.state === 'other-person' && owner !== '' ? '' : this.stateLabel(row.state);
         if (label !== '') li.createSpan({ cls: 'ai-organiser-meeting-state', text: ` · ${label}` });
         if (row.inList) li.createSpan({ cls: 'ai-organiser-meeting-in-list', text: ` · ${(row.inList.tool === 'planner' ? t.inPlanner : t.inSharedList).replace('{task}', () => row.inList?.task ?? '')}` });
         if (row.code) li.createDiv({ cls: 'ai-organiser-meeting-error', text: formatGuidance(describeError(this.plugin.t, row.code)) });

@@ -6,7 +6,7 @@ import type { Translations } from '../../i18n/types';
 import { plural } from '../../utils/plural';
 import type { FoundList, ListDecision, ListFacts, ListOptions, PickedDocument } from '../../services/meetingPipeline/meetingDocs/meetingDocumentsService';
 import {
-    actionQuestionText, changeText, NOT_AMONG, NOT_FOUND, NOT_SURE, NOTHING_TO_CHANGE, phrasesOf, PLEASE_CHECK, questionText, saidText,
+    actionQuestionText, changeText, NOT_AMONG, NOT_FOUND, NOT_SURE, NOTHING_TO_CHANGE, PARTLY, PARTLY_SAYS, phrasesOf, PLEASE_CHECK, questionText, saidText,
 } from '../../services/meetingPipeline/meetingDocs/taskBlock';
 import { COLUMN_KEYS, listSays, usableHeadings } from '../../services/meetingPipeline/meetingDocs/taskList';
 import { withAnswers, type ActionResult, type Answer, type TaskResult } from '../../services/meetingPipeline/meetingDocs/taskVerdict';
@@ -99,6 +99,7 @@ export class ListChoices {
     readonly answers = new Map<string, Map<number, Answer>>();
     readonly drafts = new Map<string, string>();
     notFoundOpen = false;
+    partlyOpen = false;
 
     /** Questions start unticked: a doubtful find goes into the note only when the person wants it there. */
     constructor(readonly list: FoundList) {
@@ -111,9 +112,9 @@ export class ListChoices {
         const groups = this.list.result.tasks.map((t) => this.settled(t).group);
         return { changes: groups.filter((g) => g === 'change').length, questions: groups.filter((g) => g === 'question').length + this.list.result.actions.filter((a) => a.is === 'question').length };
     }
-    /** Something is ticked, or there was nothing to tick and the list of what was not found can go in. */
+    /** Something is ticked, or there was nothing to tick and what needs no decision can go in. */
     get adds(): boolean {
-        const ids = [...this.list.result.tasks.filter((t) => t.group !== 'not-found' && t.group !== 'not-sure').map((t) => `t:${t.row.key}`), ...this.list.result.actions.map((a) => `a:${a.action.id}`)];
+        const ids = [...this.list.result.tasks.filter((t) => t.group !== 'not-found' && t.group !== 'not-sure').map((t) => `t:${t.row.key}`), ...this.list.result.actions.filter((a) => a.is !== 'partly').map((a) => `a:${a.action.id}`)];
         return ids.length === 0 || ids.some((id) => !this.left.has(id));
     }
     answer(key: string, question: number, a: Answer): void {
@@ -178,15 +179,20 @@ export function drawListResult(el: HTMLElement, tools: PanelTools, choices: List
     if (list.result.actions.length === 0) box.createEl('p', { cls: 'setting-item-description', text: t.noActions });
     const unsure = of('not-sure');
     if (unsure.length > 0) box.createEl('p', { text: `${NOT_SURE}: ${unsure.map((x) => x.task.row.name).join('; ')}` });
-    const absent = of('not-found');
-    if (absent.length > 0) {
+    const folded = (title: string, control: string, open: 'notFoundOpen' | 'partlyOpen', rows: string[], says?: string): void => {
+        if (rows.length === 0) return;
         const details = box.createEl('details');
-        details.open = choices.notFoundOpen;
-        tools.on(details, 'toggle', () => { choices.notFoundOpen = details.open; });
-        details.createEl('summary', { text: `${NOT_FOUND}: ${plural(t.taskCount, absent.length)}`, attr: { 'data-ctl': `list-absent-${key}` } });
+        details.open = choices[open];
+        tools.on(details, 'toggle', () => { choices[open] = details.open; });
+        details.createEl('summary', { text: title, attr: { 'data-ctl': `${control}-${key}` } });
+        if (says !== undefined) details.createEl('p', { cls: 'setting-item-description', text: says });
         const names = details.createEl('ul');
-        for (const x of absent) names.createEl('li', { text: x.task.row.name });
-    }
+        for (const text of rows) names.createEl('li', { text });
+    };
+    const partly = list.result.actions.flatMap((a) => (a.is === 'partly' ? [`${a.action.text}: ${a.row.name}`] : []));
+    folded(`${PARTLY}: ${plural(t.actionCount, partly.length)}`, 'list-partly', 'partlyOpen', partly, PARTLY_SAYS);
+    const absent = of('not-found').map((x) => x.task.row.name);
+    folded(`${NOT_FOUND}: ${plural(t.taskCount, absent.length)}`, 'list-absent', 'notFoundOpen', absent);
 }
 
 function drawCard(card: HTMLElement, tools: PanelTools, choices: ListChoices, task: TaskResult, now: TaskResult, key: string, tick: (at: HTMLElement, id: string, label: string) => void): void {

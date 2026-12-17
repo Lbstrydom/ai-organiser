@@ -1,7 +1,7 @@
 /** The requests of the comparison: every open task meets every part of the talk, or nothing is sent; answers are numbers and copied words. */
 import { describe, expect, it } from 'vitest';
 import {
-    answerTokens, checksExpected, CUT_OFF, halves, joinFinds, parseCheck, parseFind, planChecks, planFinds, promptOf, rivalsOf, type Finds, type TaskRequest,
+    answerTokens, checksExpected, CUT_OFF, halves, joinFinds, MAX_PLACES, parseCheck, parseFind, planChecks, planFinds, promptOf, rivalsOf, type Finds, type TaskRequest,
 } from '../src/services/meetingPipeline/meetingDocs/taskCompare';
 import { action, talk, task } from './helpers/taskListRows';
 
@@ -58,10 +58,19 @@ describe('planning', () => {
         expect(prompt.split('</list>')).toHaveLength(2);
     });
 
-    it('expects checks for half of the tasks and all actions', () => {
-        const all = rows(40);
-        expect(checksExpected([{ open: all, all, actions: [action(1, 'x')] }], BIG)).toBe(3);
-        expect(checksExpected([{ open: [], all, actions: [] }], BIG)).toBe(0);
+    it('expects enough checks for an ordinary meeting in which everything came up', () => {
+        const all = rows(14);
+        const spoken = speech(14);
+        const actions = Array.from({ length: 16 }, (_, i) => action(i + 1, `Action ${i}`));
+        const shown = checksExpected([{ open: all, all, actions }], spoken, BIG);
+        // Every task at two places, every action like some task.
+        const plan = planChecks(0, { open: all, all, actions }, {
+            tasks: new Map(all.map((r, i) => [r.key, { kinds: new Set(), places: [spoken[i * 3], spoken[i * 3 + 20]] }])), pairs: new Map(actions.map((a) => [a.id, ['K1']])),
+        }, spoken, BIG);
+        expect(plan.ok && plan.value.requests.length).toBeLessThanOrEqual(shown);
+        // Not so many that the number says nothing.
+        expect(shown).toBeLessThanOrEqual(5);
+        expect(checksExpected([{ open: [], all, actions: [] }], spoken, BIG)).toBe(0);
     });
 });
 
@@ -80,17 +89,20 @@ describe('what was found', () => {
         expect(parseFind('{"actions":[{"a":"A1","k":["K1"]}],"more":true}', { kind: 'pairs', list: 0, rows: all, actions: [action(1, 'x')] })).toEqual({ ok: false, error: CUT_OFF });
         expect(parseFind('sorry', request)).toEqual({ ok: false, error: 'meeting-tasks-failed' });
     });
-    it('says when a task was spoken about in more places than were named, and then settles nothing', () => {
+    it('says when a task was spoken about in more places than were named, and then reads the last ones', () => {
         const long = speech(60);
         const req = { kind: 'find', list: 0, rows: all, passages: long } as const;
         const t = (n: number): string => JSON.stringify(Array.from({ length: n }, (_, i) => `T${i + 1}`));
         const over = (answer: string): unknown => { const got = parseFind(answer, req); return got.ok && 'tasks' in got.value ? got.value.tasks[0].over : got; };
-        expect(over(`{"tasks":[{"k":"K1","t":${t(8)},"c":["date"]}]}`)).toBe(false);
-        expect(over(`{"tasks":[{"k":"K1","t":${t(9)},"c":["date"]}]}`)).toBe(true);
+        expect(over(`{"tasks":[{"k":"K1","t":${t(MAX_PLACES)},"c":["date"]}]}`)).toBe(false);
+        expect(over(`{"tasks":[{"k":"K1","t":${t(MAX_PLACES + 2)},"c":["date"]}]}`)).toBe(true);
+        const cut = parseFind(`{"tasks":[{"k":"K1","t":${t(MAX_PLACES + 2)}}]}`, req);
+        expect(cut.ok && 'tasks' in cut.value && cut.value.tasks[0].places.map((p) => p.ix)).toEqual(Array.from({ length: MAX_PLACES }, (_, i) => i + 2));
+        expect(promptOf(req)).toContain(`at most ${MAX_PLACES}:`);
         expect(over('{"tasks":[{"k":"K1","t":["T1"],"c":["date"],"m":true}]}')).toBe(true);
         const joined = joinFinds([{ tasks: [{ key: 'K1', places: [long[0]], kinds: ['date'], over: true }] }, { tasks: [{ key: 'K1', places: [long[9]], kinds: ['date'], over: false }] }]);
         const plan = planChecks(0, { open: [all[0]], all, actions: [] }, joined, long, BIG);
-        expect(plan.ok && [plan.value.requests.length, [...plan.value.tooMany]]).toEqual([0, ['K1']]);
+        expect(plan.ok && [plan.value.requests.length, [...plan.value.tooMany]]).toEqual([1, ['K1']]);
     });
     it('keeps every task that was named for an action', () => {
         const five = rows(5);
@@ -126,7 +138,7 @@ describe('checking', () => {
         expect(promptOf(plan.value.requests[0])).not.toContain('K3');
     });
 
-    it('splits a task with many places and loses none, or says there are too many', () => {
+    it('splits a task with many places and loses none, or says there are too many and reads the last ones', () => {
         const spoken = speech(60);
         const many = Array.from({ length: 24 }, (_, i) => i * 10 + 3);
         const all = rows(1);
@@ -136,6 +148,8 @@ describe('checking', () => {
         expect(many.every((i) => seen.has(i))).toBe(true);
         const more = planChecks(0, { open: all, all, actions: [] }, finds(Array.from({ length: 60 }, (_, i) => i * 5), spoken), spoken, BIG);
         expect(more.ok && [...more.value.tooMany]).toEqual(['K1']);
+        const read = more.ok ? more.value.requests.flatMap((r) => (r.kind === 'check' ? r.items.flatMap((i) => i.passages.map((p) => p.ix)) : [])) : [];
+        expect([read.includes(295), read.includes(0)]).toEqual([true, false]);
     });
 
     it('stays within a small answer limit', () => {
@@ -166,6 +180,12 @@ describe('checking', () => {
         expect(parseCheck('{"items":[{"id":"C1","task":"K1"}]}', request)).toEqual({ ok: false, error: 'meeting-tasks-failed' });
         const got = parseCheck('{"items":[{"id":"C1","task":"K9","events":[{"kind":"date","how":"agreed","value":"","t":"T7","words":"x"}]}]}', request);
         expect(got).toMatchObject({ ok: true, value: { tasks: [{ key: 'K1', task: 'unsure', events: [], more: true }] } });
+    });
+    it('an action whose answer uses an unknown word is uncertain, not "partly"', () => {
+        const req = { kind: 'check-actions', list: 0, items: [{ id: 'C1', action: action(1, 'x'), rows: all }] } as const;
+        const got = (is: string): unknown => parseCheck(`{"items":[{"id":"C1","task":"K1","is":"${is}"}]}`, req);
+        expect(got('perhaps')).toMatchObject({ ok: true, value: { actions: [{ task: 'unsure' }] } });
+        expect(got('part of')).toMatchObject({ ok: true, value: { actions: [{ task: 'K1', is: 'part of' }] } });
     });
     it('cuts a request in two until one thing is left', () => {
         const long = speech(10);

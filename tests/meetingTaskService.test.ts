@@ -90,18 +90,20 @@ describe('a shared task list: the run', () => {
 
     it('never sends more than was approved, and asks again with the new number', async () => {
         // A small answer limit: few tasks per check, so more checks than were expected.
-        const w = await listWorld({ outputLimit: () => 2_000 }, Array.from({ length: 40 }, (_, i) => [`t${i}`, `Work ${i}`, 'One', 'Not started', '', '', '', '']));
+        const w = await listWorld({ outputLimit: () => 2_000 }, Array.from({ length: 60 }, (_, i) => [`t${i}`, `Work ${i}`, 'One', 'Not started', '', '', '', '']));
         w.control.say = (kind, prompt) => (kind === 'find' ? { success: true, content: JSON.stringify({ tasks: [...prompt.matchAll(/^(K\d+) Work/gm)].map(([, k]) => ({ k, t: ['T4'], c: [] })), more: false }) } : undefined);
         const { run } = await start(w);
         const lists = run.preview.lists;
         const state = await go(w, run);
         if (!state.ok || state.value.at !== 'approve' || !lists) throw new Error('expected a question');
         expect(w.asked).toHaveLength(lists.first);
-        expect(state.value).toMatchObject({ found: 40 });
+        expect(state.value).toMatchObject({ found: 60 });
         expect(state.value.extra).toBeGreaterThan(lists.checks);
         expect(w.service.listRequestsLeft(run)).toBe(state.value.extra);
         const sent = w.asked.length;
-        const next = await go(w, run, true);
+        let next = await go(w, run, true);
+        // One press covers 24 at most.
+        if (next.ok && next.value.at === 'approve') { expect(w.asked).toHaveLength(sent + 24); next = await go(w, run, true); }
         expect(next.ok && next.value.at).toBe('ready');
         expect(w.asked).toHaveLength(sent + state.value.extra);
     });
@@ -200,14 +202,29 @@ describe('a shared task list: the note', () => {
         expect(w.note().trim()).toBe(before.trim());
     });
 
-    it('leaves out what was not ticked and says how many', async () => {
+    it('an action that is a step of a task goes in with what is ticked, and makes no block alone', async () => {
+        const w = await listWorld();
+        w.control.say = (kind, prompt) => (kind === 'check-actions' ? { success: true, content: answer(kind, prompt).replace(/same work/g, 'part of') } : undefined);
+        const { run } = await start(w);
+        const { tasks, actions } = (await ready(w, run)).lists[0].result;
+        expect(actions[0].is).toBe('partly');
+        const left = new Set([...tasks.map((t) => `t:${t.row.key}`), ...actions.map((a) => `a:${a.action.id}`)]);
+        await w.service.add(run, [], {}, [{ left, answers: new Map() }]);
+        expect(w.note()).toBe(before);
+        left.delete('t:K1');
+        expect((await w.service.add(run, [], {}, [{ left, answers: new Map() }])).ok).toBe(true);
+        expect(w.note()).toContain('> - [[#^aio-aaaaaa|Draft the training plan]]: Training plan');
+    });
+
+    it('leaves out what was not ticked, and names what is open and what was taken out', async () => {
         const w = await listWorld();
         const { run } = await start(w);
         await ready(w, run);
         await w.service.add(run, [], {}, [{ left: new Set(['t:K2', 't:K3', 'a:A2']), answers: new Map() }]);
         expect(w.note()).toContain('**Change in Planner (1)**');
         expect(w.note()).not.toContain('| Training plan |');
-        expect(w.note()).toMatch(/3 rows/);
+        expect(w.note()).toContain('**Still to decide (1)**: Website texts');
+        expect(w.note()).toContain('**Left out by you (2)**: Training plan; [[#^aio-bbbbbb|Ask the printer for a quote]]');
     });
 
     it('writes an answered question as a change confirmed by the person', async () => {

@@ -150,8 +150,7 @@ export class MeetingNamesModal extends Modal {
         if (r) this.begin(r);
         this.render();
         const adds = r !== null && this.canAdd();
-        // What was found stands at the top: there the field with people further down must not scroll it away.
-        if (r && !adds) this.people.focus();
+        if (r) this.focusFirst(adds);
         if (!adds) return;
         await this.compare((id, calls, signal) => calls.open(id, signal));
         const first = this.addFirst;
@@ -159,6 +158,12 @@ export class MeetingNamesModal extends Modal {
         // Chosen before the window opened: a failure is shown here.
         if (typeof first === 'object') { const before = this.added; await this.compare((id, calls, signal) => calls.add(id, first, before, signal)); } else if (first && this.added === null) this.chooseTranscript();
         this.addFirst = false;
+    }
+
+    /** On the chosen speaker, whose words stand above the people. Without speakers the first thing to do is finding a person, unless what was found in an added transcript stands at the top. */
+    private focusFirst(adds: boolean): void {
+        const chosenSpeaker = this.body.querySelector<HTMLInputElement>('[role="radiogroup"] input:checked');
+        if (chosenSpeaker) chosenSpeaker.focus({ preventScroll: true }); else if (!adds) this.people.focus();
     }
 
     // ---- the transcript of the call itself -----------------------------------------------------------------------------------------
@@ -332,7 +337,8 @@ export class MeetingNamesModal extends Modal {
         // An action that did not follow these names before was left where it is: moving it now has to be chosen.
         if (this.canAdd()) this.staying = new Set(this.names.planActions(v, v.current?.labels ?? [], this.choices())?.moves.map((m) => m.id) ?? []);
         this.people.sort(v.folder, this.present());
-        this.selected = null;
+        // Opening says who is meant by a click; after a name nobody is chosen by itself (see pick).
+        this.selected = v.readOnly ? null : v.speakers.find((s) => !this.slots.has(s.label))?.label ?? null;
         const file = v.audioPath === null ? null : this.app.vault.getAbstractFileByPath(v.audioPath);
         this.audioUrl = file instanceof TFile ? this.app.vault.getResourcePath(file) : null;
     }
@@ -361,12 +367,14 @@ export class MeetingNamesModal extends Modal {
 
     // ---- what the person does ------------------------------------------------------------------------------------------------------
 
-    private async act(work: () => Promise<void>): Promise<void> {
+    /** `says`: what is going on, beside the button that was pressed, for work that takes more than a moment. */
+    private async act(work: () => Promise<void>, says?: { at: HTMLElement; text: string }): Promise<void> {
         if (this.busy || this.closed) return;
         this.busy = true;
         this.problem = null;
         this.body.setAttribute('aria-busy', 'true');
         for (const b of Array.from(this.body.querySelectorAll('button'))) b.disabled = true;
+        if (says) { says.at.setText(says.text); this.live.setText(says.text); }
         try { await work(); } catch (e) {
             logger.warn('MeetingPipeline', 'A naming step failed', e);
             this.problem = 'unknown';
@@ -829,10 +837,10 @@ export class MeetingNamesModal extends Modal {
         off(confirm);
         const says = el.createDiv({ attr: { id: `ai-organiser-names-ahead-${v.meetingId}` } });
         const more = el.createDiv({ cls: 'ai-organiser-names-choices' });
-        const choice = (text: string, control: string, says: string, run: () => void): void => {
+        const choice = (text: string, control: string, says: string, run: (says: HTMLElement) => void): void => {
             const line = more.createDiv({ cls: 'ai-organiser-names-line' });
-            off(this.button(line, text, control, run));
-            line.createSpan({ cls: 'setting-item-description', text: says });
+            off(this.button(line, text, control, () => run(beside)));
+            const beside = line.createSpan({ cls: 'setting-item-description', text: says });
         };
         const c = this.plugin.t.callTranscript;
         const again = more.createDiv({ cls: 'ai-organiser-names-line' });
@@ -858,12 +866,13 @@ export class MeetingNamesModal extends Modal {
         if (suggested.length > 0 && !given) {
             choice(t.useSuggested, 'use-suggested', `${suggested.map((s) => `${s.label}: ${s.name}`).join(', ')}. ${t.suggestedSays}`, () => { void this.answer('suggested', { present: [], labels: suggested.map((s) => ({ label: s.label, person: { name: s.name } })) }); });
         } else if (v.canSuggest) {
-            choice(t.askSuggest, 'suggest', t.askSuggestSays, () => { void this.act(async () => {
+            choice(t.askSuggest, 'suggest', t.askSuggestSays, (beside) => { void this.act(async () => {
                 const r = await this.names.suggest(v.meetingId);
                 const now = await this.load();
                 if (now) this.take(now);
                 if (!r.ok) this.problem = r.error;
-            }); });
+                this.live.setText('');
+            }, { at: beside, text: t.askSuggestWorking }); });
         }
         const waiting = this.only === null ? this.names.list().filter((r) => r.state === 'waiting').length : 0;
         if (waiting > 1) choice(t.skipAll, 'skip-all', plural(t.skipAllSays, waiting), () => { void this.skipAll(); });
