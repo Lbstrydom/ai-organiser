@@ -11,6 +11,7 @@ import { getMaxContentCharsForModel } from '../tokenLimits';
 import { GLANCE_BOUNDS, buildMeetingGlancePrompt, buildMeetingSectionsPrompt } from '../prompts/meetingGlancePrompts';
 import { SECTIONS_OUT_CHARS } from './glanceSections';
 import { parseSections } from './glanceSectionsParse';
+import type { LeanMinutes } from './leanMinutes';
 import { VOICE_BOUNDS, buildVoiceNotePrompt } from '../prompts/voiceNotePrompts';
 import type { Glance, KeyFact, MeetingAction, MeetingContent, VoiceContent } from './meetingNoteFormat';
 import { cleanTitle, validDue } from './meetingNoteFormat';
@@ -21,8 +22,8 @@ export interface LlmReply { text: string; truncated: boolean }
 export interface GenerateMeetingPorts {
     /** One model call; `err` is a transport or provider failure */
     callLlm(prompt: string, maxTokens: number, signal: AbortSignal): Promise<Result<LlmReply>>;
-    /** The minutes core over the whole transcript: JSON actions and the rendered minutes markdown */
-    minutes(lines: readonly TranscriptLine[], signal: AbortSignal): Promise<Result<{ actions: MeetingAction[]; markdown: string }>>;
+    /** The minutes core over the whole transcript: JSON actions and the rendered minutes markdown. `lean`: the parts, for minutes that leave out what the summary says */
+    minutes(lines: readonly TranscriptLine[], signal: AbortSignal): Promise<Result<{ actions: MeetingAction[]; markdown: string; lean?: LeanMinutes }>>;
     /** The deterministic spoken-task cues over the transcript text, merged into a voice note's actions */
     spokenTasks(text: string): string[];
     language: string;
@@ -192,12 +193,18 @@ export async function generateMeetingContent(lines: readonly TranscriptLine[], p
     const minutes = await p.minutes(lines, signal);
     if (!minutes.ok) return err(minutes.error);
     const budget = p.summaryBudgetChars ?? p.inputBudgetChars;
+    const { lean } = minutes.value;
+    const asLean = lean ? { lean: true as const } : {};
     if (p.summaryStyle === 'sections') {
-        const sections = await boundedCall(lines, budget, p, signal, (t) => buildMeetingSectionsPrompt(t, p.language), SECTIONS_OUT_CHARS, (text) => parseSections(text, lines));
+        // The items stand in the same prompt: they take room from the transcript, and never more than half. One that does not fit stays in the minutes.
+        let room = Math.floor(budget / 2);
+        const items = lean?.items.filter((i) => { room -= i.id.length + i.text.length + 3; return room >= 0; });
+        const left = items && items.length > 0 ? budget - items.reduce((n, i) => n + i.id.length + i.text.length + 3, 0) : budget;
+        const sections = await boundedCall(lines, left, p, signal, (t) => buildMeetingSectionsPrompt(t, p.language, items), SECTIONS_OUT_CHARS, (text) => parseSections(text, lines, items));
         if (!sections.ok) return err(sections.error);
         if (sections.value.dropped > 0) p.log(`${sections.value.dropped} summary item(s) dropped: not grounded in the transcript or not usable`);
         const t = sections.value.title;
-        return ok({ kind: 'meeting', glance: sections.value.glance, actions: minutes.value.actions, minutes: minutes.value.markdown, ...(t ? { title: t } : {}) });
+        return ok({ kind: 'meeting', glance: sections.value.glance, actions: minutes.value.actions, minutes: lean ? lean.render(sections.value.said) : minutes.value.markdown, ...asLean, ...(t ? { title: t } : {}) });
     }
     const b = GLANCE_BOUNDS;
     const outChars = b.title + b.purpose + b.coreIssue + b.keyFacts * b.keyFactChars + b.options * b.optionChars + b.nextSteps * b.nextStepChars;
@@ -205,7 +212,7 @@ export async function generateMeetingContent(lines: readonly TranscriptLine[], p
     if (!glance.ok) return err(glance.error);
     if (glance.value.dropped > 0) p.log(`${glance.value.dropped} key fact(s) dropped: not grounded in the transcript`);
     const title = glance.value.title;
-    return ok({ kind: 'meeting', glance: glance.value.glance, actions: minutes.value.actions, minutes: minutes.value.markdown, ...(title ? { title } : {}) });
+    return ok({ kind: 'meeting', glance: glance.value.glance, actions: minutes.value.actions, minutes: lean ? lean.render(new Set()) : minutes.value.markdown, ...asLean, ...(title ? { title } : {}) });
 }
 
 /** Lines split into parts that each fit one call (a part is never empty). */

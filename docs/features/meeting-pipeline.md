@@ -305,6 +305,19 @@ model or the call fails, today's way runs.
 - **The model thinks before it answers** (`thinking: 'adaptive'`, `readWhole`). Without it, promises made in half a sentence are passed over, however
   the prompt asks for them: on a real call of an hour, 13 actions became 19 or 20, in about 100 seconds instead of 25. It is one try, for at most half the time. Some
   gateways end a request after a few minutes (Azure App Service: 230 seconds), so when it fails for any reason the meeting is read again without.
+- **Each matter stands in the note once** (`leanMinutes.ts`; only a whole reading in the standard minutes style;
+  every other way of making a note is byte-identical). Four rules hold for every kind of meeting:
+  - *The summary shows the checked items, it does not retell them* (summary in sections; the classic summary claims nothing). The sections prompt gets the items of the minutes by id; a decision, risk or
+    context section answers with ids, and the code puts the checked text there, whole or not at all (`placedItems`). An item shown above is left out below, and what remains is headed "Other ...".
+  - *Nothing is dropped on a guess.* Left out below is only what stands elsewhere word for word: an item a section shows, or a line that another
+    list holds whole. Figures, options and steps are in the model's words, so their items stay below too. Comparing words was tried and taken
+    out: "must" and "must not" share every longer word. When in doubt a matter is told twice, never lost. A due day is added to a decision
+    unless its text names that day with its month (`saysDay`).
+  - *Only what the meeting gave.* No placeholder, empty column, day, chair or confidentiality line; a heading only with something under it.
+    That, not a template per kind of meeting, is how a status round stays short and a workshop keeps its options.
+  - *The note does not explain itself.* No line on how ticks work. `## Actions` always stands, because the review and its button look for it;
+    without actions it says "No actions."
+  Measured 2026-12-17 on seven invented meetings of different kinds and a real call, two readings each: 12 to 41 % fewer words, 48 of 48 expected actions, 34 of 34 days.
 - **What was set apart** stands below the minutes as plain lines (`apartSections.ts`): open questions, what was put off, smaller follow-ups, proposed, dropped, and "Check
   these" for words that were not found and for items without a clear yes. They have no checkbox and no id, so nothing tracks or sends them.
   After Regenerate the action lines stay as they are, so the lists say that they come from a new reading, and "Check these" is left out.
