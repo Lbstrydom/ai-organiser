@@ -117,7 +117,10 @@ const STEM = 5;
 const stems = (s: string): string[] => [...new Set((s.toLowerCase().match(/[\p{L}\p{M}]{4,}/gu) ?? []).map((w) => w.slice(0, STEM)))];
 const numbers = (s: string): string[] => s.match(/\d+(?:[.,:]\d+)*/g) ?? [];
 /** A word with a capital inside a sentence: a person, a product, a place */
-const namesIn = (s: string): string[] => [...s.matchAll(/(?<=[\p{L}\p{N},;:)] )\p{Lu}[\p{L}\p{M}\p{N}-]+/gu)].map((m) => m[0].toLowerCase());
+const namesIn = (s: string): string[] => {
+    const words = s.split(' ');
+    return words.flatMap((w, i) => (i > 0 && /[\p{L}\p{N},;:)]$/u.test(words[i - 1]) ? /^\p{Lu}[\p{L}\p{M}\p{N}-]+/u.exec(w)?.[0].toLowerCase() ?? [] : []));
+};
 const ENOUGH = 0.6;
 /** Between two lines of the minutes, which nobody claimed to be the same */
 const NEARLY_ALL = 0.75;

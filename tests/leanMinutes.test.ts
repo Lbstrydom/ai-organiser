@@ -4,7 +4,7 @@ import { parseSections } from '../src/services/meetingPipeline/glanceSectionsPar
 import { buildMeetingSectionsPrompt } from '../src/services/prompts/meetingGlancePrompts';
 import { settleEvidence } from '../src/services/minutes/minutesEvidence';
 import { generateMeetingContent } from '../src/services/meetingPipeline/generateMeetingContent';
-import { renderMeetingBody, lintMeetingNote } from '../src/services/meetingPipeline/meetingNoteFormat';
+import { renderActions, renderMeetingBody, lintMeetingNote } from '../src/services/meetingPipeline/meetingNoteFormat';
 import { ok } from '../src/core/result';
 
 const LINES = [
@@ -176,6 +176,9 @@ describe('the note', () => {
         spokenTasks: () => [], language: 'English', inputBudgetChars: 60_000, summaryStyle: 'sections' as const, log: () => undefined,
     });
     const opts = { writeId: 'w', myNames: ['Anna'], newId: () => 'abc123' };
+    it('says plainly that there are no actions', () => {
+        expect(renderActions([], { writeId: 'w', myNames: [], grouped: true, lean: true })).toBe('## Actions\n\nNo actions.\n');
+    });
     it('does not explain itself, and passes the check of the writer', async () => {
         const r = await generateMeetingContent(LINES, ports(leanMinutes(settled(), '')), new AbortController().signal);
         if (!r.ok) throw new Error(r.error);
