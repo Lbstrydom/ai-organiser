@@ -18,7 +18,7 @@ import {
 } from './glanceSections';
 import { cleanTitle, plainLine } from './meetingNoteFormat';
 import { formatClock, parseClock, type TranscriptLine } from './transcriptFile';
-import { glanceText, saidInFull, type MinutesItem } from './leanMinutes';
+import type { MinutesItem } from './leanMinutes';
 
 const B = SECTIONS_BOUNDS;
 const MAX_REPLY_CHARS = 60_000;
@@ -345,7 +345,7 @@ export function arrangeSections(sections: readonly GlanceSection[], subtitleChar
 
 /**
  * The reply parsed into a stored v2 glance, or null when the reply is not a JSON object or nothing usable is left (no section and no
- * subtitle). `dropped` counts every removal. `said`: the `items` the summary says in full, as it claims itself and as its own words show.
+ * subtitle). `dropped` counts every removal. `said`: the `items` that the summary shows.
  */
 export function parseSections(text: string, lines: readonly TranscriptLine[], items: readonly MinutesItem[] = []): { glance: GlanceV2; dropped: number; title?: string; said: ReadonlySet<string> } | null {
     const raw = tryExtractJson(text.slice(0, MAX_REPLY_CHARS));
@@ -363,12 +363,7 @@ export function parseSections(text: string, lines: readonly TranscriptLine[], it
     // reported as an unusable reply (the existing generation error) rather than hidden by silently dropping sections.
     if (!isGlanceV2(glance as unknown)) return null;
     const title = cleanTitle(raw.title, B.title);
-    const claimed = new Set(asList(raw.sections, MAX_CANDIDATE_SECTIONS).flatMap((s) => (isObj(s) ? asList(s.covers, items.length) : [])).filter((id) => typeof id === 'string').map((id) => id.trim()));
-    const above = claimed.size > 0 ? glanceText(glance) : '';
-    // Shown by a section that was kept, or told in its own words: the first is certain, the second is checked.
-    const said = new Set([
-        ...sections.flatMap((s) => placing.of.get(s) ?? []),
-        ...items.filter((i) => i.kind !== 'action' && claimed.has(i.id) && saidInFull(i.text, above)).map((i) => i.id),
-    ]);
+    // Only what a kept section shows. What figures, options or steps tell in their own words stays below as well.
+    const said = new Set(sections.flatMap((x) => placing.of.get(x) ?? []));
     return { glance, dropped: c.dropped, said, ...(title ? { title } : {}) };
 }

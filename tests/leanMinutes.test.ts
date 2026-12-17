@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { glanceText, leanMinutes, saidInFull } from '../src/services/meetingPipeline/leanMinutes';
+import { leanMinutes, saysDay } from '../src/services/meetingPipeline/leanMinutes';
 import { parseSections } from '../src/services/meetingPipeline/glanceSectionsParse';
 import { buildMeetingSectionsPrompt } from '../src/services/prompts/meetingGlancePrompts';
 import { settleEvidence } from '../src/services/minutes/minutesEvidence';
@@ -60,32 +60,19 @@ describe('the minutes show only what the meeting gave', () => {
 
 describe('a matter has one home', () => {
     const lean = leanMinutes(settled(), '### Smaller follow-ups\n- Ben: Share the photos');
-    const reply = (covers: unknown, text = 'The leaking pump may flood the cellar again; sixty bookings were lost since Friday.') => JSON.stringify({
-        title: 'Pump', subtitle: 'The pump was chosen.', sections: [
-            { kind: 'decision', heading: 'Nordic pump chosen', at: '00:40', points: ['The Nordic pump is bought for 4200 euros.'], covers: ['D1'] },
-            { kind: 'risk', heading: 'Leak', at: '00:10', text, covers },
-        ],
-    });
-    const said = (r: string) => [...parseSections(r, LINES, lean.items)!.said].sort();
+    const said = (sections: object[]) => parseSections(JSON.stringify({ title: 'Pump', subtitle: 'The pump was chosen.', sections }), LINES, lean.items)!.said;
 
-    it('leaves out what the summary says in full, and says that there was more', () => {
-        const s = parseSections(reply(['R1', 'N1']), LINES, lean.items)!;
-        const text = lean.render(s.said);
-        expect(text).toContain('### Other decisions\n- The fence stays green');
-        expect(text).not.toMatch(/Nordic|### Risks|Sixty/);
+    it('leaves out what the summary shows, and says that there was more', () => {
+        const text = lean.render(said([{ kind: 'risk', heading: 'Leak', at: '00:10', items: ['R1'] }, { kind: 'context', heading: 'Lost', at: '00:10', items: ['N1'] }]));
+        expect(text).not.toMatch(/### Risks|Sixty/);
+        expect(text).toContain('### Decisions\n- The Nordic pump');
         expect(text).toContain('### Smaller follow-ups');
     });
-    it('believes no claim: what the summary does not say stays', () => {
-        expect(said(reply(['R1', 'N1', 'Q1', 'D2', 'X9', 7]))).toEqual(['D1', 'N1', 'R1']);
-        expect(said(reply(['R1'], 'There is a problem.'))).toEqual(['D1']);
-        expect(said(reply('R1'))).toEqual(['D1']);
-    });
-    it('never leaves out an action', () => {
-        expect(said(reply(['A1'], 'Anna will stop using the old pump from tomorrow.'))).toEqual(['D1']);
+    it('keeps below what the summary tells in words of its own', () => {
+        expect([...said([{ kind: 'risk', heading: 'Leak', at: '00:10', text: 'The leaking pump may flood the cellar again.', covers: ['R1'] }])]).toEqual([]);
     });
     it('does not count a section that was not kept', () => {
-        const r = JSON.stringify({ title: 'P', subtitle: 'The pump was chosen.', sections: [{ kind: 'risk', heading: 'Leak', at: '59:00', text: 'The leaking pump may flood the cellar again.', covers: ['R1'] }] });
-        expect(said(r)).toEqual([]);
+        expect([...said([{ kind: 'risk', heading: 'Leak', at: '59:00', items: ['R1'] }])]).toEqual([]);
     });
 });
 
@@ -128,52 +115,49 @@ describe('the summary shows the items themselves', () => {
 });
 
 describe('the minutes hold a matter once', () => {
-    it('drops a risk that a point already tells, and an item keeps its first home', () => {
-        const lean = leanMinutes(settled({
-            notable_points: [{ text: 'The third truck waits for a part from Italy, expected in January; a rented truck covers the deliveries.' }],
-            risks: [{ text: 'The third truck waits for a part from Italy in January.' }, { text: 'Two drivers are ill.' }],
-        }), '');
-        expect(lean.items.map((i) => i.id)).not.toContain('R1');
-        const text = lean.render(none);
+    const render = (point: string, risk: string): string => leanMinutes(settled({ notable_points: [{ text: point }], risks: [{ text: risk }] }), '').render(none);
+    it('drops a line that another list holds word for word', () => {
+        const text = render('The truck waits for a part from Italy; a rented one covers the deliveries.', 'The truck waits for a part from Italy.');
         expect(text.match(/Italy/g)).toHaveLength(1);
-        expect(text).toContain('### Risks\n- Two drivers are ill.');
+        expect(text).toContain('a rented one covers');
+    });
+    it('never guesses: the opposite, a condition or other words stay', () => {
+        for (const risk of ['The pump must not run during winter maintenance.', 'The pump must run during winter maintenance if it freezes.', 'During winter maintenance the pump must run.']) {
+            expect(render('The pump must run during winter maintenance.', risk)).toContain(`### Risks\n- ${risk}`);
+        }
     });
 });
 
-describe('saidInFull', () => {
-    it('wants every number and name, and most of the words', () => {
-        expect(saidInFull('The offer of Nordglas is 42,000 euros.', 'Nordglas was chosen; their offer is 42,000 euros.')).toBe(true);
-        expect(saidInFull('The offer of Nordglas is 42,000 euros.', 'Nordglas was chosen; their offer is cheap in euros.')).toBe(false);
-        expect(saidInFull('The offer from Nordglas is the best.', 'The best offer was chosen.')).toBe(false);
-        expect(saidInFull('The boat needs paint before summer starts.', 'The boat is old.')).toBe(false);
+describe('a day a text names already', () => {
+    it('is a full date, with its month', () => {
+        for (const t of ['Ready on 7 January.', 'Ready by January 7th, 2027', 'Ready on 2027-01-07', 'Ready 07 Jan. at noon', 'Ready on the 7th of January']) expect(saysDay(t, '2027-01-07'), t).toBe(true);
     });
-    it('says no when there is nothing to compare', () => {
-        expect(saidInFull('会议决定购买新的水泵', '会议决定购买新的水泵')).toBe(false);
-        expect(saidInFull('', 'x')).toBe(false);
+    it('is no bare number, other month or other year', () => {
+        for (const t of ['Buy 7 pumps.', 'Not before 7 December', 'Ready on 17 January', 'Since 7 January 2026', 'Order 7 January-style lamps in 2027 for 7', '']) expect(saysDay(t, '2027-01-07'), t).toBe(t.includes('January-style'));
     });
-    it('reads what the reader sees, not the kinds and times', () => {
-        const t = glanceText({ schemaVersion: 2, subtitle: 'Sub', sections: [{ kind: 'risk', tag: 'Cost', heading: 'H', at: '00:10', text: 'T' }] });
-        expect(t).toBe('Sub \n H \n T');
+    it('so a quantity never hides when a decision is due', () => {
+        const text = leanMinutes(settled({ decisions: [{ text: 'Buy 15 pumps.', owner: 'Ben', due_date: '2027-01-15', state: 'agreed' }] }), '').render(none);
+        expect(text).toContain('- Buy 15 pumps, by 2027-01-15.');
     });
 });
 
 describe('the summary prompt', () => {
     it('is what it was without the items', () => {
         const before = buildMeetingSectionsPrompt('[00:10] a', 'English');
-        expect(before).not.toMatch(/covers|<items>/);
+        expect(before).not.toMatch(/<items>/);
         expect(buildMeetingSectionsPrompt('[00:10] a', 'English', [])).toBe(before);
     });
     it('gives the items after the transcript', () => {
         const p = buildMeetingSectionsPrompt('[00:10] a', 'English', leanMinutes(settled(), '').items);
         expect(p.indexOf('</transcript>')).toBeLessThan(p.indexOf('D1: The Nordic pump is bought for 4200 euros.'));
-        expect(p).toContain('"covers"');
+        expect(p).toContain('"items": ["R1"]');
     });
 });
 
 describe('the note', () => {
     const ports = (lean?: ReturnType<typeof leanMinutes>) => ({
         minutes: async () => ok({ actions: [{ text: 'Stop using the old pump.', owner: 'Anna' }], markdown: 'as before', ...(lean ? { lean } : {}) }),
-        callLlm: async () => ok({ text: JSON.stringify({ title: 'Pump', subtitle: 'The pump was chosen.', sections: [{ kind: 'decision', heading: 'Nordic pump', at: '00:40', points: ['The Nordic pump is bought for 4200 euros.'], covers: ['D1'] }] }), truncated: false }),
+        callLlm: async () => ok({ text: JSON.stringify({ title: 'Pump', subtitle: 'The pump was chosen.', sections: [{ kind: 'decision', heading: 'Nordic pump', at: '00:40', points: ['D1'] }] }), truncated: false }),
         spokenTasks: () => [], language: 'English', inputBudgetChars: 60_000, summaryStyle: 'sections' as const, log: () => undefined,
     });
     const opts = { writeId: 'w', myNames: ['Anna'], newId: () => 'abc123' };

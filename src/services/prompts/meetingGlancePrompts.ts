@@ -47,8 +47,8 @@ const ONE_HOME = `
   instead of below. "decision": "points" is 1 to 4 ids of decisions, the ones that matter most first. "risk": "items" is 1 or 2 ids of
   risks, open questions or things put off, about one matter, and no "text". "context": "items" is 1 or 2 ids of points of the talk, and
   no "text". You still write the "heading", and it fits exactly those items.
-- "figures", "options" and "sequence" are in your own words, with "covers": the ids of the items that this section tells in full, with
-  every name, number and condition in them, or [].
+- "figures", "options" and "sequence" are in your own words. Use one only when it shows something the plain items do not: numbers side by side,
+  a choice, or an order.
 - The actions stand right below your summary with their owners and dates. Do not repeat them.
 - "options" is only for alternatives that were still open at the end. What was settled is a decision.
 - The "subtitle" says in one sentence how the meeting came out, not what was talked about. Do not repeat it in a heading.`;
@@ -59,8 +59,8 @@ const FORMAT = (stamp: string, withItems: boolean): string => {
     return withItems
         ? `  {"kind": "decision", "heading": "", "tag": "Decision", "at": "${stamp}", "points": ["D2", "D1"]},
   {"kind": "risk", "heading": "", "tag": "Schedule risk", "at": "${stamp}", "items": ["R1"]},
-  ${figures}, "covers": []},
-  ${options}, "covers": ["N3"]}`
+  ${figures}},
+  ${options}}`
         : `  {"kind": "risk", "heading": "", "tag": "Schedule risk", "at": "${stamp}", "text": ""},
   ${figures}},
   ${options}}`;

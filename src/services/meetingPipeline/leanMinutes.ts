@@ -5,12 +5,11 @@
  * shown only when the meeting gave it (no TBC, no empty column, no date the note already carries); a heading exists only when there is
  * something under it. So the shape follows what the meeting was: a status round has no decisions, a workshop may be mostly open questions.
  *
- * What is left out is checked by `saidInFull`, not believed: a wrong claim costs a repeat, never something that was found. Actions are
- * never left out.
+ * Left out is only what stands above word for word: an item the summary shows, or a text that another line holds whole. Whether other words
+ * say the same is not guessed ("must" and "must not" share all their longer words), so a doubt costs a repeat, never something that was found.
  */
 import type { MinutesJSON } from '../prompts/minutesPrompts';
 import type { SettledMinutes, SetApart } from '../minutes/minutesEvidence';
-import type { GlanceV2 } from './glanceSections';
 import { plainLine, validDue } from './meetingNoteFormat';
 
 /** One thing the minutes hold, with the id the summary prompt uses for it. */
@@ -19,12 +18,30 @@ export interface MinutesItem { id: string; kind: 'action' | 'decision' | 'risk' 
 /** The minutes before they are written: the summary is made in between, so nothing has to stand in both. */
 export interface LeanMinutes {
     items: readonly MinutesItem[];
-    /** `said`: the ids of the items the summary says in full */
+    /** `said`: the ids of the items the summary shows */
     render(said: ReadonlySet<string>): string;
 }
 
 const NEXT_MEETING = /next\s+meeting/i;
 const given = (s: string | undefined): string => { const t = plainLine(s ?? ''); return /^(?:tbc|tbd|n\/a|none|unknown|-|–|—)?$/i.test(t) ? '' : t; };
+
+const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+
+/** Whether a text names this day: as a date, or in English words ("7 January", "Jan 7th, 2027"). In doubt no: then the day is added. */
+export function saysDay(text: string, day: string): boolean {
+    if (text.includes(day)) return true;
+    const [year, month, date] = day.split('-').map(Number);
+    const name = `${MONTHS[month - 1].slice(0, 3)}(?:${MONTHS[month - 1].slice(3)})?\\.?`;
+    const d = `0?${date}(?:st|nd|rd|th)?`;
+    const m = new RegExp(`(?:^|[^\\p{L}\\p{N}])(?:${d}(?: of)? ${name}|${name} ${d})(?![\\p{L}\\p{N}])(?:,? (\\d{4}))?`, 'iu').exec(text);
+    return m !== null && (m[1] === undefined || Number(m[1]) === year);
+}
+
+/** Whether one line holds another whole, word for word */
+function holds(line: string, part: string): boolean {
+    const words = (s: string): string => ` ${s.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim()} `;
+    return words(part).trim() !== '' && words(line).includes(words(part));
+}
 
 /** Who was there. The note has the day and the title already, and who chaired is a guess. */
 function header(json: MinutesJSON): string {
@@ -61,18 +78,17 @@ export function leanMinutes(settled: SettledMinutes, rest: string): LeanMinutes 
     const decisions = json.decisions.map((d) => {
         const due = validDue(d.due_date);
         const text = plainLine(d.text);
-        // "on 7 January" has its day in words already
-        const told = !due || new RegExp(`(?:^|\\D)0?${Number(due.slice(8))}(?!\\d)`).test(text);
-        return { id: d.id, text: told ? text : `${text.replace(/[.\s]+$/, '')}, by ${due}.`, at: decisionTimes[d.id] };
+        return { id: d.id, text: !due || saysDay(text, due) ? text : `${text.replace(/[.\s]+$/, '')}, by ${due}.`, at: decisionTimes[d.id] };
     });
-    // The minutes may hold one matter as a risk and as a point: the first of these lists that tells it keeps it.
+    // The minutes may hold one matter as a risk and as a point: the line that holds the other one whole stays.
     const all = [
         ...json.actions.map(item('action')), ...decisions.map(item('decision')), ...later.map(item('later')),
         ...open.map(item('question')), ...points.map(item('point')), ...risks.map(item('risk')),
     ];
     const twice = new Set<string>();
     for (const [i, x] of all.entries()) {
-        if (x.kind !== 'action' && x.kind !== 'decision' && all.slice(0, i).some((y) => y.kind !== x.kind && !twice.has(y.id) && saidInFull(x.text, y.text, NEARLY_ALL))) twice.add(x.id);
+        if (x.kind === 'action' || x.kind === 'decision') continue;
+        if (all.some((y, j) => j !== i && y.kind !== x.kind && !twice.has(y.id) && holds(y.text, x.text))) twice.add(x.id);
     }
     return {
         items: all.filter((x) => !twice.has(x.id)),
@@ -98,43 +114,4 @@ export function leanMinutes(settled: SettledMinutes, rest: string): LeanMinutes 
             ].filter((s) => s !== '').join('\n\n');
         },
     };
-}
-
-// ---- is it really said above? -----------------------------------------------------------------------------------------------------
-
-/** Everything the reader sees in the summary, as one text. */
-export function glanceText(g: GlanceV2): string {
-    const words = (v: unknown, k = ''): string[] => {
-        if (typeof v === 'string') return ['at', 'kind', 'tag'].includes(k) ? [] : [v];
-        if (Array.isArray(v)) return v.flatMap((x) => words(x));
-        return typeof v === 'object' && v !== null ? Object.entries(v).flatMap(([key, x]) => words(x, key)) : [];
-    };
-    return [g.subtitle ?? '', ...words(g.sections)].join(' \n ');
-}
-
-/** Long enough to mean something; the first letters, so "migrate" and "migration" are one word. */
-const STEM = 5;
-const stems = (s: string): string[] => [...new Set((s.toLowerCase().match(/[\p{L}\p{M}]{4,}/gu) ?? []).map((w) => w.slice(0, STEM)))];
-const numbers = (s: string): string[] => s.match(/\d+(?:[.,:]\d+)*/g) ?? [];
-/** A word with a capital inside a sentence: a person, a product, a place */
-const namesIn = (s: string): string[] => {
-    const words = s.split(' ');
-    return words.flatMap((w, i) => (i > 0 && /[\p{L}\p{N},;:)]$/u.test(words[i - 1]) ? /^\p{Lu}[\p{L}\p{M}\p{N}-]+/u.exec(w)?.[0].toLowerCase() ?? [] : []));
-};
-const ENOUGH = 0.6;
-/** Between two lines of the minutes, which nobody claimed to be the same */
-const NEARLY_ALL = 0.75;
-
-/**
- * Whether `above` tells what `item` says: every number and every name in it, and most of its longer words. A summary in other words may
- * fail this; the item is then told twice, which costs a line. Text without words to compare (a script without spaces) never passes.
- */
-export function saidInFull(item: string, above: string, enough = ENOUGH): boolean {
-    const words = stems(item);
-    if (words.length < 2) return false;
-    const there = new Set(stems(above));
-    const low = above.toLowerCase();
-    const figures = new Set(numbers(above));
-    return numbers(item).every((n) => figures.has(n)) && namesIn(item).every((n) => low.includes(n))
-        && words.filter((w) => there.has(w)).length >= words.length * enough;
 }
