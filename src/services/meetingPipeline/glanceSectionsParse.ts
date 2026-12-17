@@ -166,7 +166,7 @@ function secondsOf(raw: unknown): number | null {
     return typeof raw === 'string' ? parseClock(raw.trim().replace(/^\[|\]$/g, '')) : null;
 }
 
-/** The same minute in every later hour of the recording. Empty for a time that has its hour: only a lost one is looked for. */
+/** The same minute in every later hour, for a time in the first one. `0:50:39` counts too: a model wrote that for `1:50:39`. */
 function laterHours(sec: number, ix: Index): number[] {
     const out: number[] = [];
     if (sec < 3600) for (let t = sec + 3600; t <= (ix.lines[ix.lines.length - 1]?.at ?? 0) + SECTION_WINDOW_S; t += 3600) out.push(t);
