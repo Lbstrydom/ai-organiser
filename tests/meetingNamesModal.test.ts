@@ -387,6 +387,42 @@ describe('suggestions and skipping', () => {
         expect(model.calls.minutes[1].transcript).toContain('Speaker 1: Good morning');
     });
 
+    it('Use suggested names after a name was chosen fills in the rest, keeps the choice and waits for Confirm', async () => {
+        suggest();
+        const c = importer({ meetingNameSpeakers: true });
+        await seedMeeting(c, 1);
+        const r = await go(c);
+        await r.names.whenAsked();
+        const w = await show(c, r);
+        type(w, 'Maren Holm');
+        key(filter(w), 'Enter');
+        expect(slot(w, 'Speaker 1')).toBe('Maren Holm');
+        expect(text(w)).toContain('Speaker 2: Anna. Fills in the speakers without a name. Your own choices stay.');
+        expect(text(w)).not.toContain('Speaker 1: Kenneth, Speaker 2');
+        button(w, 'Use suggested names').click();
+        await settle(r);
+        expect([slot(w, 'Speaker 1'), slot(w, 'Speaker 2')]).toEqual(['Maren Holm', 'Anna']);
+        // Nothing is left to suggest.
+        expect(buttons(w).map((b) => b.textContent)).not.toContain('Use suggested names');
+        expect(buttons(w).map((b) => b.textContent)).not.toContain('Suggest names');
+        button(w, 'Confirm').click();
+        await settle(r);
+        expect(note(c, 1)).toContain('### Maren Holm');
+        expect(note(c, 1)).not.toContain('Kenneth');
+    });
+
+    it('a due day with a wrong year gets the year of the meeting in the note', async () => {
+        model.actions = (who) => [{ text: 'Send the figures', owner: who('00:08'), due_date: '2020-12-18' }, { text: 'Book the room', owner: who('00:08'), due_date: '2020-07-01' }];
+        const c = importer();
+        await seedMeeting(c, 1);
+        const r = await go(c);
+        const w = await show(c, r);
+        button(w, 'Skip').click();
+        await settle(r);
+        expect(note(c, 1)).toContain('Send the figures [due:: 2026-12-18]');
+        expect(note(c, 1)).toMatch(/Book the room \^aio/);
+    });
+
     it('Skip all asks, then keeps the numbers in all of them', async () => {
         const c = importer();
         for (const n of [1, 2, 3]) await seedMeeting(c, n);

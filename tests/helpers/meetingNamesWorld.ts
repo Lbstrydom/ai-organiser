@@ -34,7 +34,7 @@ export interface Model {
     /** Runs while the summary is being made */
     duringSummary: () => Promise<void>;
     /** What the minutes list, by the owner found at a time in the transcript; null: the two usual ones */
-    actions: ((owner: (clock: string) => string) => Array<{ text: string; owner: string }>) | null;
+    actions: ((owner: (clock: string) => string) => Array<{ text: string; owner: string; due_date?: string }>) | null;
 }
 export const model: Model = { calls: { prompts: [], suggestHints: [], minutes: [] }, suggest: async () => ok([]), duringSummary: async () => undefined, actions: null };
 export function resetModel(): void {
@@ -63,7 +63,7 @@ export const minutesMock = {
             model.calls.minutes.push({ participants: input.participantsRaw, transcript: input.transcript });
             const owner = (clock: string): string => new RegExp(`^\\[${clock}\\] (.+?): `, 'm').exec(input.transcript)?.[1] ?? '';
             return Promise.resolve({
-                json: { actions: model.actions ? model.actions(owner).map((a) => ({ ...a, due_date: '', source_timecodes: [] })) : [{ text: 'Send the new figures', owner: owner('00:08'), due_date: '2026-12-18', source_timecodes: ['00:08'] }, { text: 'Book the workshop room', owner: owner('01:30'), due_date: '', source_timecodes: ['01:30'] }] },
+                json: { actions: model.actions ? model.actions(owner).map((a) => ({ due_date: '', ...a, source_timecodes: [] })) : [{ text: 'Send the new figures', owner: owner('00:08'), due_date: '2026-12-18', source_timecodes: ['00:08'] }, { text: 'Book the workshop room', owner: owner('01:30'), due_date: '', source_timecodes: ['01:30'] }] },
                 markdown: `# Minutes\n\nPresent: ${input.participantsRaw.split('\n').join(', ')}\n`,
             });
         }

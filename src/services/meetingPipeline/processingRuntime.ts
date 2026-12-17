@@ -33,7 +33,7 @@ import { egressMismatch, resolveMeetingEgress } from './meetingEgress';
 import { generateMeetingContent, generateVoiceContent, normText, summaryBudgetChars, type GenerateMeetingPorts, type LlmReply } from './generateMeetingContent';
 import { MEETING_CSS_CLASS, replaceOwnedBlocks, writeMeetingNote, type WriterPorts } from './meetingNoteWriter';
 import { isMeetingNote } from './meetingClaim';
-import { renderNoteBody, validDue, withoutMinutesTitle, type MeetingAction, type NoteContent } from './meetingNoteFormat';
+import { dueFor, renderNoteBody, withoutMinutesTitle, type MeetingAction, type NoteContent } from './meetingNoteFormat';
 import { isGlanceV2 } from './glanceSections';
 import { ADDED_PROPERTY, transcriptText as ownText, type AddedTranscript } from './addedTranscript';
 import { namesText, planConfirm, restText, wholeFixes, type Applied, type ConfirmPlan } from './confirmPlan';
@@ -1317,7 +1317,7 @@ export class ProcessingRuntime {
                     });
                     const { settled } = content;
                     const actions: MeetingAction[] = (content.json.actions ?? []).map((a) => {
-                        const due = validDue(a.due_date);
+                        const due = dueFor(a.due_date, date);
                         const at = a.source_timecodes?.[0];
                         const evidence = settled?.evidence[a.id];
                         return { text: a.text, owner: a.owner ?? '', ...(due ? { due } : {}), ...(at ? { at } : {}), ...(evidence ? { evidence } : {}) };
@@ -1340,12 +1340,17 @@ export class ProcessingRuntime {
             // Chooses the layout of THIS generation only; stored content always renders by its own version.
             summaryStyle: plugin.settings.meetingSummaryStyle === 'sections' ? 'sections' : 'classic',
         };
-        if (entry.kind !== 'meeting') return generateVoiceContent(lines, ports, signal);
+        if (entry.kind !== 'meeting') {
+            const voice = await generateVoiceContent(lines, ports, signal);
+            return voice.ok ? ok({ ...voice.value, actions: voice.value.actions.map((a) => withDue(a, dueFor(a.due, this.recordedOf(entry)))) }) : voice;
+        }
         const made = await generateMeetingContent(lines, ports, signal);
         if (made.ok && records) await records.done(entry.meetingId);
         return made.ok && used !== undefined && made.value.kind === 'meeting' ? ok({ ...made.value, added: used }) : made;
     }
 }
+
+const withDue = ({ due: _, ...a }: MeetingAction, due: string | undefined): MeetingAction => (due === undefined ? a : { ...a, due });
 
 const usedOf = (c: NoteContent): string | undefined => (c.kind === 'meeting' ? c.added : undefined);
 

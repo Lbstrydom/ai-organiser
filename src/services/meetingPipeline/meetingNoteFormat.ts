@@ -105,6 +105,23 @@ export function validDue(due: string | undefined): string | undefined {
     return Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== due ? undefined : due;
 }
 
+const HALF_YEAR_MS = 183 * 86_400_000;
+/**
+ * The due day of something said on `meeting`. A model now and then writes the right day with a wrong year ("2020-12-19" in December 2026).
+ * A day more than half a year before the meeting is no due day: it gets the year in which it falls within half a year after the meeting,
+ * or, when there is none, it is not used. A day shortly before the meeting may have been meant (something that is late), and a later
+ * year too, so both stay.
+ */
+export function dueFor(due: string | undefined, meeting: string | undefined): string | undefined {
+    const day = validDue(due);
+    const met = validDue(meeting);
+    if (!day || !met) return day;
+    const from = Date.parse(met);
+    if (Date.parse(day) >= from - HALF_YEAR_MS) return day;
+    const year = Number(met.slice(0, 4));
+    return [year, year + 1].map((y) => validDue(`${y}${day.slice(4)}`)).find((d) => d !== undefined && d >= met && Date.parse(d) <= from + HALF_YEAR_MS);
+}
+
 /** A diarization label is not a person: "Speaker 2" is as good as no owner, and the reviewer can claim the line. */
 const UNASSIGNED = /^(?:|tbc|tbd|n\/a|none|unassigned|unknown|(?:speaker|participant|guest|voice)\s*\d+)$/i;
 

@@ -23,7 +23,7 @@ import { en } from '../src/i18n/en';
 import { MeetingDocumentsModal } from '../src/ui/modals/MeetingDocumentsModal';
 import { NOTE } from './helpers/meetingDocWorld';
 import { installObsidianDomShims } from './helpers/obsidianDom';
-import { before, listWorld, PLAN, ROWS, type ListWorld } from './helpers/taskListWorld';
+import { answer, before, listWorld, PLAN, ROWS, type ListWorld } from './helpers/taskListWorld';
 import { action, task } from './helpers/taskListRows';
 import { ListChoices } from '../src/ui/components/TaskListPanel';
 
@@ -107,6 +107,18 @@ describe('the window with a shared task list', () => {
         expect(some.adds).toBe(false);
         // With nothing to tick, the person can still put it into the note.
         expect(choices([row(2, 'not-found')]).adds).toBe(true);
+    });
+
+    it('the date it heard stands in the box, and only the button makes a change of it', async () => {
+        const w = await listWorld();
+        w.control.say = (kind, prompt) => (kind === 'check' ? { success: true, content: answer(kind, prompt).replace('"how":"agreed","value":"","t":"T3"', '"how":"agreed","value":"2027-01-31","t":"T3"') } : undefined);
+        await open(w);
+        await send();
+        expect(text()).toContain('New due date, perhaps 2027-01-31?');
+        expect(document.body.querySelector<HTMLInputElement>('input[type=date]')?.value).toBe('2027-01-31');
+        expect(groupOf('Website texts')).toBe('Please check (1)');
+        button(t.useDate).click();
+        expect(text()).toContain('Due date: 2027-01-31 (confirmed by you)');
     });
 
     it('turns a loose date into a change only with the date the person gives, and back', async () => {

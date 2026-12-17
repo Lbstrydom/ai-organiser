@@ -8,7 +8,7 @@
 import type { SettledMinutes } from '../minutes/minutesEvidence';
 
 /** Raise it when the same answer would be settled differently: a record of another version is not used. */
-const RECORD_VERSION = 4;
+const RECORD_VERSION = 5;
 const DAY_MS = 86_400_000;
 export const KEEP_DAYS = 30;
 

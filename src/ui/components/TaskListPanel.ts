@@ -8,6 +8,7 @@ import type { FoundList, ListDecision, ListFacts, ListOptions, PickedDocument } 
 import {
     actionQuestionText, changeText, NOT_AMONG, NOT_FOUND, NOT_SURE, NOTHING_TO_CHANGE, PARTLY, PARTLY_SAYS, phrasesOf, PLEASE_CHECK, questionText, saidText,
 } from '../../services/meetingPipeline/meetingDocs/taskBlock';
+import { dayText } from '../../services/meetingPipeline/meetingDocs/taskDates';
 import { COLUMN_KEYS, listSays, usableHeadings } from '../../services/meetingPipeline/meetingDocs/taskList';
 import { withAnswers, type ActionResult, type Answer, type TaskResult } from '../../services/meetingPipeline/meetingDocs/taskVerdict';
 import { formatClock } from '../../services/meetingPipeline/transcriptFile';
@@ -217,7 +218,8 @@ function drawCard(card: HTMLElement, tools: PanelTools, choices: ListChoices, ta
         if (q.can === 'confirm') { tools.button(line, t.yes, `list-yes-${ctl}`, () => give({ yes: true })).setAttribute('aria-label', `${t.yes}: ${row.name}`); continue; }
         const day = q.can === 'day';
         const input = line.createEl('input', { attr: { type: day ? 'date' : 'text', 'aria-label': `${day ? t.newDate : t.newOwner}: ${row.name}`, 'data-ctl': `list-value-${ctl}` } });
-        input.value = choices.drafts.get(ctl) ?? '';
+        // What was heard stands in the box; only the button makes a change of it.
+        input.value = choices.drafts.get(ctl) ?? (day ? (q.day?.y === undefined ? '' : dayText(q.day)) : q.owner ?? '');
         const use = tools.button(line, day ? t.useDate : t.useName, `list-use-${ctl}`, () => {
             const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(input.value);
             if (!day && input.value.trim() !== '') give({ owner: input.value.trim() });
