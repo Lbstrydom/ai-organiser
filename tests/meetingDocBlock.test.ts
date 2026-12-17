@@ -8,7 +8,7 @@ import { NOTES, ID, content, options } from './helpers/meetingDocOffCases';
 
 const part = (id: string, text = 'Start 2027', over: Partial<DocPart> = {}): DocPart => ({
     id, talk: 'aaaaaaaaaaaa', kind: 'pptx', name: `plan ${id.slice(0, 2)}.pptx`,
-    coverage: { on: '2026-12-16', compared: 3, total: 4, picturesRead: 0, notRead: 0, hiddenLeftOut: 1, notesLeftOut: true },
+    coverage: { compared: 3, total: 4, notRead: 0, hiddenLeftOut: 1 },
     extracts: [{ place: 2, title: 'Rollout', lines: [{ kind: 'text', text }], said: [{ at: 760, text: 'we take the second option' }] }],
     ...over,
 });
@@ -22,17 +22,33 @@ const add = (text: string, p: DocPart, replace?: string): string => {
 };
 
 describe('the documents block', () => {
-    it('stands after At a glance, before the actions, and passes the note check', () => {
+    it('stands at the end of the note, as plain notes, and passes the note check', () => {
         const got = add(note, part(A));
         expect(got.indexOf('<!-- /aio:meeting-glance -->')).toBeLessThan(got.indexOf(DOCS_OPEN));
-        expect(got.indexOf(DOCS_CLOSE)).toBeLessThan(got.indexOf('## Actions'));
-        expect(got).toContain('## From the documents\n\nText copied from files. It was not necessarily said in the meeting.');
-        expect(got).toContain('> [!aio-document] Slide 2 · Rollout\n> On the slide: Start 2027\n> Possibly meant at 12:40: "we take the second option"');
-        expect(got).toContain('Compared on 2026-12-16 with 3 of 4 slides. Left out: 1 hidden slide, speaker notes.');
+        expect(got.indexOf('## Actions')).toBeLessThan(got.indexOf(DOCS_OPEN));
+        expect(got).toContain('## Documents\n\nFiles that belong to this meeting. What they say was not necessarily said.');
+        expect(got).toContain('### plan aa.pptx\n\n**Slide 2 · Rollout** (12:40)\n\n- Start 2027\n<!--');
         expect(lintMeetingNote(got)).toEqual([]);
         expect(withoutDocuments(got)).toBe(note);
-        expect(coverageLine('pptx', { on: 'd', compared: 60, total: 180, picturesRead: 6, notRead: 1, hiddenLeftOut: 0, notesLeftOut: false }))
-            .toBe('Compared on d with 60 of 180 slides, those closest to the talk. 6 pictures were read by AI. Not read: 1 picture or chart.');
+    });
+
+    it('says only what a reader must know about the reading', () => {
+        const all = { compared: 3, total: 4, notRead: 0, hiddenLeftOut: 1 };
+        expect(coverageLine('pptx', all)).toBe('');
+        expect(coverageLine('pptx', { ...all, compared: 60, total: 180, notRead: 1 })).toBe('Only the 60 of 180 slides closest to the talk were compared. Not read: 1 picture or chart.');
+        expect(coverageLine('image', all)).toBe('Read by AI from the picture.');
+        const text = renderPart(part(A, '', { kind: 'pdf', extracts: [{ place: 1, title: '', said: [{ at: 60, text: 'x' }, { at: 60, text: 'y' }], lines: [
+            { kind: 'text', text: 'Access\n• All access is by group, and there are no named users or\nexceptions.\n2. Pick a date' }, { kind: 'picture', text: 'Total | 12' }, { kind: 'notes', text: 'Ask Pat' }] }] }));
+        expect(text).toContain('**Page 1** (01:00)\n\n- Access\n- All access is by group, and there are no named users or exceptions.\n- Pick a date\n- Total | 12 (read by AI from a picture)\n- Ask Pat (speaker notes, may not have been shown)\n');
+    });
+
+    it('brings a block of an earlier version to today\'s heading and place, with the parts it had', () => {
+        const now = add(note, part(A));
+        const block = takeDocuments(now).block.replace('## Documents', '## From the documents').replace('Files that belong to this meeting. What they say was not necessarily said.', 'Text copied from files. It was not necessarily said in the meeting.');
+        const earlier = note.replace('## Actions', () => `${block}\n\n## Actions`);
+        expect(removePart(earlier, A)).toMatchObject({ ok: true, value: note });
+        expect(add(earlier, part(A, 'Start 2028'))).toBe(add(note, part(A, 'Start 2028')));
+        expect(add(earlier, part(B))).toBe(add(now, part(B)));
     });
 
     it('makes hostile text harmless', () => {
@@ -81,7 +97,7 @@ describe('the documents block', () => {
         const removed = removePart(own, A);
         if (!removed.ok) throw new Error(removed.error);
         expect(removed.value).toContain('My own remark.');
-        expect(removed.value).toContain('## From the documents');
+        expect(removed.value).toContain('## Documents');
         expect(removed.value).not.toContain('<!-- aio:meeting-doc');
         for (const broken of [NOTES.broken, NOTES.doubled, one.replace('<!-- /aio:meeting-doc -->', '')]) {
             expect(addPart(broken, renderPart(part(B)), B).ok).toBe(false);
@@ -98,9 +114,9 @@ describe('a note without a summary yet, documents on', () => {
         return plan.text;
     };
 
-    it('gets title, glance, block, actions, minutes, once', () => {
+    it('gets title, glance, actions, minutes, block, once', () => {
         const got = run(add(NOTES.untouched, part(A)));
-        const order = ['# Regional plan', 'aio:meeting-glance', DOCS_OPEN, '## Actions', '## Minutes'].map((s) => got.indexOf(s));
+        const order = ['# Regional plan', 'aio:meeting-glance', '## Actions', '## Minutes', DOCS_OPEN].map((s) => got.indexOf(s));
         expect(order).toEqual([...order].sort((a, b) => a - b));
         expect(order.every((i) => i >= 0)).toBe(true);
         expect(got.split(DOCS_OPEN)).toHaveLength(2);

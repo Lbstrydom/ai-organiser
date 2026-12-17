@@ -15,6 +15,61 @@ import { App } from './mocks/obsidian';
 
 const MODEL = { windowTokens: 200_000, maxOutputTokens: 64_000 };
 
+describe('thinking first', () => {
+    const good = JSON.stringify({ a: 1 });
+    const run = async (answers: Array<Awaited<ReturnType<WholeCall>> | Error>, over: Partial<WholeReading<Record<string, unknown>>> = {}) => {
+        const asked: Array<{ maxTokens: number; think: boolean; low: boolean; timeoutMs: number }> = [];
+        const call: WholeCall = (_p, o) => {
+            asked.push({ maxTokens: o.maxTokens, think: o.enableThinking === true, low: o.disableThinking === true, timeoutMs: o.timeoutMs });
+            const a = answers[asked.length - 1];
+            return a instanceof Error ? Promise.reject(a) : Promise.resolve(a);
+        };
+        const result = await readWhole({ system: 'sys', user: 'usr', transcriptChars: 1_000, model: MODEL, call, decode: decodeWholeJson, thinking: 'adaptive', label: 'test', budgetMs: 10_000, ...over });
+        return { result, asked };
+    };
+
+    it('gets extra room and half the time, and is asked once when it works', async () => {
+        const { result, asked } = await run([{ success: true, content: good }]);
+        expect(result).toEqual({ ok: true, value: { a: 1 } });
+        expect(asked).toHaveLength(1);
+        expect(asked[0]).toMatchObject({ maxTokens: 32_384, think: true, low: false });
+        expect(asked[0].timeoutMs).toBeLessThanOrEqual(5_000);
+    });
+
+    it.each([
+        ['a gateway that gave up', { success: false, error: 'API error: 500' }],
+        ['an answer cut off', { success: true, content: '{"a":', truncated: true }],
+        ['an unreadable answer', { success: true, content: 'sorry' }],
+        ['a thrown error', new Error('net::ERR')],
+    ])('%s: the meeting is read without thinking, as before', async (_name, first) => {
+        const { result, asked } = await run([first, { success: true, content: good }]);
+        expect(result).toEqual({ ok: true, value: { a: 1 } });
+        expect(asked.map((a) => [a.maxTokens, a.think, a.low])).toEqual([[32_384, true, false], [16_384, false, true]]);
+    });
+
+    it('runs out of its half of the time, and the other half is used', async () => {
+        vi.useFakeTimers();
+        try {
+            let n = 0;
+            const call: WholeCall = () => (n++ === 0 ? new Promise(() => undefined) : Promise.resolve({ success: true, content: good }));
+            const p = run([], { call, budgetMs: 10_000 });
+            await vi.advanceTimersByTimeAsync(4_999);
+            expect(n).toBe(1);
+            await vi.advanceTimersByTimeAsync(2);
+            expect((await p).result).toEqual({ ok: true, value: { a: 1 } });
+            expect(n).toBe(2);
+        } finally { vi.useRealTimers(); }
+    });
+
+    it('a model with little room still gets its try, and a cancel ends it all', async () => {
+        const small = await run([{ success: true, content: good }], { model: { windowTokens: 200_000, maxOutputTokens: 16_384 } });
+        expect(small.asked[0].maxTokens).toBe(16_384);
+        const stop = new AbortController();
+        const call: WholeCall = () => { stop.abort(); return Promise.reject(new Error('aborted')); };
+        expect((await run([], { call, signal: stop.signal })).result).toEqual({ ok: false, error: 'cancelled' });
+    });
+});
+
 describe('does it fit', () => {
     const fits = (chars: number, model = MODEL, system = '') => fitsWhole({ system, user: 'a'.repeat(chars), transcriptChars: chars }, model);
 
@@ -196,9 +251,13 @@ describe('the prompt', () => {
 
     it('a calendar names the weekday of the meeting and of five weeks after it', () => {
         const c = meetingCalendar('2026-12-31');
-        expect(c).toContain('The meeting was on Thursday 2026-12-31. The days after it:\nFriday 2027-01-01\nSaturday 2027-01-02\n');
+        expect(c).toContain('The meeting was on Thursday 2026-12-31.\nThis week ends on Friday 2027-01-01. Next week is Monday 2027-01-04 to Friday 2027-01-08.\nThis month ends');
+        // At the weekend there is no "this week" left.
+        expect(meetingCalendar('2027-01-02')).not.toContain('This week');
         expect(c.endsWith('Thursday 2027-02-04')).toBe(true);
         expect(meetingCalendar('2028-02-29')).toContain('Tuesday 2028-02-29');
+        expect(meetingCalendar('2026-01-01')).toContain('This month ends on Saturday 2026-01-31, next month on Saturday 2026-02-28, this quarter on Tuesday 2026-03-31, next quarter on Tuesday 2026-06-30.');
+        expect(c).toContain('This month ends on Thursday 2026-12-31, next month on Sunday 2027-01-31, this quarter on Thursday 2026-12-31, next quarter on Wednesday 2027-03-31.');
         for (const none of ['', 'soon', '2026-13-45', '2026-02-30', '2027-02-29']) expect(meetingCalendar(none)).toBe('');
     });
 

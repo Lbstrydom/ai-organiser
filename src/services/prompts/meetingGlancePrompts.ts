@@ -52,7 +52,7 @@ capture what this meeting was about.
 - Write in ${language}.
 - Use only what the transcript says. Never invent a number, a date, a name, a unit, a role or a risk rating.
 - "title": 3 to 8 words saying what the meeting was about (at most ${b.title} characters). No date, no time, no quotation marks.
-- "subtitle": one sentence on what was discussed and what changed (at most ${b.subtitle} characters).
+- "subtitle": one sentence on what was discussed and what changed (at most ${SECTIONS_ASKS.subtitle} characters).
 - "sections": 2 to ${b.sections} sections, choosing only the kinds that fit this meeting. Each kind at most once, except where two
   separate topics truly need it. Leave a kind out rather than pad it. Kinds:
   - "decision": what was decided. "points": 1 to ${b.points.max} short points (each at most ${b.points.chars} characters). Only decisions

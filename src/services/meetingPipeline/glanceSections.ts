@@ -34,7 +34,7 @@ export interface GlanceV2 { schemaVersion: 2; subtitle?: string; sections: Glanc
 
 /** What is stored and shown at most. A heading and a figure value have room above what the prompt asks for (`SECTIONS_ASKS`), so one that runs a little long is kept whole. */
 export const SECTIONS_BOUNDS = {
-    title: 80, subtitle: 160, sections: 5, heading: 100, text: 300,
+    title: 80, subtitle: 300, sections: 5, heading: 100, text: 300,
     points: { min: 1, max: 4, chars: 200 },
     figures: { min: 1, max: 4, label: 60, value: 48 },
     options: { min: 2, max: 3, name: 60, prosCons: 3, chars: 120 },
@@ -45,7 +45,7 @@ export const SECTIONS_BOUNDS = {
 } as const;
 
 /** The lengths the prompt asks for where the stored bound is wider. */
-export const SECTIONS_ASKS = { heading: 60, figureValue: 24 } as const;
+export const SECTIONS_ASKS = { subtitle: 160, heading: 60, figureValue: 24 } as const;
 
 const B = SECTIONS_BOUNDS;
 /** The largest body one section can carry, in characters. */

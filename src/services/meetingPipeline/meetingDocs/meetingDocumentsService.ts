@@ -15,7 +15,7 @@ import { isMeetingNote } from '../meetingClaim';
 import { parseTranscriptFile, type TranscriptLine } from '../transcriptFile';
 import { correctLines, parseCorrections } from '../transcriptCorrections';
 import {
-    addPart, findBlock, removePart, renderPart, type DocPart, type Extract, type ExtractLine, type FoundPart, type SheetCoverage,
+    addPart, findBlock, removePart, renderPart, type DocPart, type Extract, type ExtractLine, type FoundPart, type Coverage, type SheetCoverage,
 } from './documentBlock';
 import { documentKindOf, readDocument, type ReaderPorts } from './documentReader';
 import { suggestDocuments, type DocumentSources, type SourceFile, type SuggestionCandidate } from './documentSources';
@@ -23,8 +23,10 @@ import {
     parsePictureAnswer, pictureBudget, pictureRequest, preparePicture, type PictureImage, type PicturePreparePort, type PictureText, type PreparedPicture,
 } from './documentPictures';
 import {
-    combineLinks, LINK_ANSWER_TOKENS, linkPrompt, parseLinkAnswer, passagesOf, planRequests, renderPlace, ROW_LINK_ANSWER_TOKENS, type Link, type LinkPlan, type Passage,
+    combineLinks, LINK_ANSWER_TOKENS, linkPrompt, MAX_REQUESTS_PER_RUN, parseLinkAnswer, passagesOf, planRequests, renderPlace, ROW_LINK_ANSWER_TOKENS, type Link, type LinkPlan, type Passage,
 } from './documentLinks';
+import { AGENDA_ANSWER_TOKENS, agendaData, agendaText, MAX_AGENDA_REQUEST_CHARS, parseAgendaAnswer, talkData, type AgendaPoint, type AgendaResult } from './agenda';
+import { buildAgendaPrompt } from '../../prompts/meetingDocumentPrompts';
 import type { PictureData, Place, ReadDocument, ReadOptions, SheetFacts } from './documentTypes';
 import { parseMeetingActions } from '../meetingActions';
 import { plainLine } from '../meetingNoteFormat';
@@ -100,6 +102,8 @@ export interface Chosen {
     skipSheets?: readonly number[];
     /** The person says it is a shared task list: it is compared task by task and not as a document. */
     list?: ListOptions;
+    /** The person says it is the meeting's agenda: its points are compared with the talk, no extracts are copied. */
+    agenda?: true;
 }
 export interface ListOptions extends ListChoice {
     /** The sheet with the list, by its number; without meaning for a picture. */
@@ -127,7 +131,7 @@ export interface FoundList { name: string; tool: Tool; picture: PictureImage[]; 
 export type ListsState = { at: 'approve'; found: number; extra: number } | { at: 'ready'; lists: FoundList[] };
 export interface Preview {
     recipient: Recipient;
-    files: Array<{ name: string; places: number; compared: number; pictures: number; rows: number; keptOut: number }>;
+    files: Array<{ name: string; places: number; compared: number; pictures: number; rows: number; keptOut: number; agenda?: true }>;
     /** All requests of the run, and how often the transcript goes out. */
     requests: number;
     transcriptSends: number;
@@ -164,6 +168,7 @@ export interface FoundLinks {
     compared: number[];
     /** Screenshots from which no text was read. */
     noText: string[];
+    agendas?: Array<{ file: number; name: string; points: AgendaPoint[]; leftOut: number }>;
 }
 
 interface Note { path: string; text: string; meetingId: string; transcript: string; lines: TranscriptLine[]; talk: string; lists?: { spoken: Spoken[]; talk: string; actions: NoteAction[] } }
@@ -191,6 +196,7 @@ interface Run {
     picturesDone: number;
     answers: Map<number, Link[]>;
     links: FoundLink[] | null;
+    agendas: Map<number, AgendaResult>;
     used: boolean;
     lists?: { work: TaskListRun; files: RunListFile[]; talk: string; found: FoundList[] | null };
 }
@@ -329,7 +335,7 @@ export class MeetingDocumentsService {
         if (chosen.length < all.length && !note.lists) return err('meeting-docs-run-ended');
         const files: RunFile[] = chosen.map((c) => {
             // A screenshot is nothing but its picture, so there is nothing to leave out.
-            const use = c.picked.doc.kind === 'image' || (c.pictures && vision);
+            const use = !c.agenda && (c.picked.doc.kind === 'image' || (c.pictures && vision));
             const full = c.picked.doc;
             const doc: ReadDocument = use ? full : { ...full, pictures: [], places: full.places.map((p) => ({ ...p, parts: p.parts.filter((x) => x.picture === undefined) })) };
             const rows = doc.kind === 'xlsx' ? this.allowedRows(c, doc, note) : { doc, keptOut: 0, sheetsNotChosen: 0 };
@@ -344,7 +350,7 @@ export class MeetingDocumentsService {
         const passages = passagesOf(note.lines);
         const { perRequest } = pictureBudget(this.d.outputLimit());
         const plan: ReturnType<typeof planRequests> = files.length === 0 ? { ok: true, value: { requests: [], compared: [], pictureRequests: 0, total: 0 } }
-            : planRequests({ passages, files: files.map((f) => f.doc), providerChars: this.d.providerChars(), picturesPerRequest: perRequest });
+            : planFiles({ passages, files, providerChars: this.d.providerChars(), picturesPerRequest: perRequest });
         if (!plan.ok) return err(plan.error);
         const batches: Run['pictureBatches'] = [];
         for (const [file, f] of files.entries()) {
@@ -353,9 +359,9 @@ export class MeetingDocumentsService {
         const recipient = this.d.recipient();
         const preview: Preview = {
             recipient,
-            files: files.map((f, i) => ({ name: f.picked.name, places: f.doc.counts.total, compared: plan.value.compared[i], pictures: f.doc.pictures.length, rows: rowsOf(f.doc), keptOut: f.keptOut })),
-            requests: batches.length + plan.value.requests.length,
-            transcriptSends: plan.value.requests.length,
+            files: files.map((f, i) => ({ name: f.picked.name, places: f.doc.counts.total, compared: plan.value.compared[i], pictures: f.doc.pictures.length, rows: rowsOf(f.doc), keptOut: f.keptOut, ...(f.agenda ? { agenda: true as const } : {}) })),
+            requests: batches.length + plan.value.requests.length + files.filter((f) => f.agenda).length,
+            transcriptSends: plan.value.requests.length + files.filter((f) => f.agenda).length,
         };
         if (chosen.length === all.length || !note.lists) return ok({ preview, files, plan: plan.value, passages, batches, recipient });
         const lists = this.listSources(all);
@@ -396,7 +402,7 @@ export class MeetingDocumentsService {
         const handle: ComparisonRun = { preview: built.value.preview };
         this.run = {
             handle, notePath: note.path, meetingId: note.meetingId, talk: note.talk, passages: built.value.passages, recipient: built.value.recipient,
-            plan: built.value.plan, files: built.value.files, pictureBatches: built.value.batches, picturesDone: 0, answers: new Map(), links: null, used: false,
+            plan: built.value.plan, files: built.value.files, pictureBatches: built.value.batches, picturesDone: 0, answers: new Map(), links: null, agendas: new Map(), used: false,
         };
         const { lists, preview } = built.value;
         if (lists && preview.lists && note.lists) {
@@ -608,9 +614,24 @@ export class MeetingDocumentsService {
                 run.answers.set(i, links.value);
                 onProgress({ done: run.pictureBatches.length + run.answers.size, total: run.handle.preview.requests });
             }
+            for (const [i, file] of run.files.entries()) {
+                if (!file.agenda || run.agendas.has(i)) continue;
+                if (signal.aborted) return err('meeting-docs-cancelled');
+                const may = await this.maySend(run);
+                if (!may.ok) return may;
+                if (signal.aborted) return err('meeting-docs-cancelled');
+                const answer = await this.d.askText(agendaPrompt(run.passages, file.doc), Math.min(AGENDA_ANSWER_TOKENS, this.d.outputLimit()), signal);
+                if (this.live(handle) !== run || signal.aborted) return err('meeting-docs-cancelled');
+                if (!answer.success || answer.truncated) return err('meeting-docs-find-failed');
+                const parsed = parseAgendaAnswer(answer.content ?? '', run.passages, file.doc);
+                if (!parsed.ok) return parsed;
+                run.agendas.set(i, parsed.value);
+                onProgress({ done: run.pictureBatches.length + run.answers.size + run.agendas.size, total: run.handle.preview.requests });
+            }
             run.links = this.foundLinks(run);
+            const agendas = [...run.agendas].map(([file, a]) => ({ file, name: run.files[file].picked.name, ...a }));
             const noText = run.files.filter((f) => f.doc.kind === 'image' && f.doc.places.every((p) => renderPlace(p, f.texts) === '')).map((f) => f.picked.name);
-            return ok({ links: run.links, compared: run.plan.compared, noText });
+            return ok({ links: run.links, compared: run.plan.compared, noText, ...(agendas.length > 0 ? { agendas } : {}) });
         });
     }
 
@@ -642,6 +663,15 @@ export class MeetingDocumentsService {
         return out;
     }
 
+    private agendaPart(run: Run, file: number, agenda: AgendaResult): DocPart {
+        const { picked, doc } = run.files[file];
+        return {
+            id: hex12(picked.hash), talk: run.talk, kind: doc.kind, name: picked.name, extracts: [], agenda,
+            ...(picked.vaultPath !== undefined ? { link: picked.vaultPath } : {}),
+            coverage: coverageOf(run.files[file], doc.places.length),
+        };
+    }
+
     private partFor(run: Run, file: number, links: readonly FoundLink[]): DocPart {
         const f = run.files[file];
         const doc = f.doc;
@@ -665,12 +695,7 @@ export class MeetingDocumentsService {
             id: hex12(picked.hash), talk: run.talk, kind: doc.kind, name: picked.name, extracts,
             ...(picked.vaultPath !== undefined ? { link: picked.vaultPath } : {}),
             ...(doc.unnamedSections ? { unnamedSections: true as const } : {}),
-            coverage: {
-                on: this.d.today(), compared: run.plan.compared[file], total: doc.counts.total, picturesRead: f.texts.size,
-                notRead: doc.counts.unread + f.unread.size,
-                hiddenLeftOut: picked.options.hidden ? 0 : doc.counts.hidden, notesLeftOut: doc.hasNotes && !picked.options.notes,
-                ...(doc.kind === 'xlsx' ? { sheets: sheetCoverageOf(f) } : {}),
-            },
+            coverage: coverageOf(f, run.plan.compared[file]),
         };
     }
 
@@ -678,10 +703,13 @@ export class MeetingDocumentsService {
      * Writes the ticked links, one part per file, in one edit. `replace` names, per file number, an earlier part to take the place of.
      * The run is used up only when the edit has succeeded. `lists`: per shared task list what the person decided; they go in with the same edit.
      */
-    async add(handle: ComparisonRun, chosen: readonly number[], replace: Readonly<Record<number, string>> = {}, lists: ReadonlyArray<ListDecision & { replaceId?: string }> = []): Promise<Result<{ added: number; lists?: number }>> {
+    async add(handle: ComparisonRun, chosen: readonly number[], replace: Readonly<Record<number, string>> = {}, lists: ReadonlyArray<ListDecision & { replaceId?: string }> = [],
+        /** Numbers of the files whose agenda check goes into the note. */
+        agendas: readonly number[] = []): Promise<Result<{ added: number; lists?: number }>> {
         return guard(async () => {
             const run = this.live(handle);
-            if (!run || (!run.links && run.files.length > 0) || (chosen.length === 0 && lists.length === 0)) return err('meeting-docs-run-ended');
+            if (!run || (!run.links && run.files.length > 0) || (chosen.length === 0 && lists.length === 0 && agendas.length === 0)) return err('meeting-docs-run-ended');
+            if (agendas.some((f) => !run.agendas.get(f)?.points.length)) return err('meeting-docs-run-ended');
             if (lists.length > 0 && (!run.lists?.found || lists.length !== run.lists.files.length)) return err('meeting-docs-run-ended');
             const links = chosen.map((id) => run.links?.[id]);
             if (links.some((l) => l === undefined) || new Set(chosen).size !== chosen.length) return err('meeting-docs-run-ended');
@@ -694,6 +722,8 @@ export class MeetingDocumentsService {
             if (lists.length > 0 && note.value.lists?.talk !== run.lists?.talk) return err(note.value.lists ? 'meeting-docs-transcript-changed' : 'meeting-docs-run-ended');
             let listsAdded = 0;
             const parts = run.files.flatMap((_, file) => {
+                const agenda = agendas.includes(file) ? run.agendas.get(file) : undefined;
+                if (agenda) return [{ part: this.agendaPart(run, file, agenda), replaceId: replace[file] }];
                 const own = (links as FoundLink[]).filter((l) => l.file === file);
                 return own.length === 0 ? [] : [{ part: this.partFor(run, file, own), replaceId: replace[file] }];
             });
@@ -780,16 +810,45 @@ export function actionsOf(note: string): NoteAction[] {
         .map((a, i) => ({ id: `A${i + 1}`, ...a }));
 }
 
+const agendaPrompt = (passages: readonly Passage[], doc: ReadDocument): string => buildAgendaPrompt(talkData(passages), agendaData(agendaText(doc)));
+
+/** The link requests of the documents, and one request for each agenda, which takes the whole talk. */
+function planFiles(input: { passages: readonly Passage[]; files: readonly RunFile[]; providerChars: number; picturesPerRequest: number }): ReturnType<typeof planRequests> {
+    const documents = input.files.map((f, i) => ({ f, i })).filter((x) => !x.f.agenda);
+    const agendas = input.files.map((f, i) => ({ f, i })).filter((x) => x.f.agenda);
+    const none = { ok: true as const, value: { requests: [], compared: [], pictureRequests: 0, total: 0 } };
+    const plan = documents.length === 0 ? none
+        : planRequests({ passages: input.passages, files: documents.map((x) => x.f.doc), providerChars: input.providerChars, picturesPerRequest: input.picturesPerRequest });
+    // `planRequests` counts the documents only; the caller counts all files.
+    if (!plan.ok) return { ...plan, file: documents[plan.file]?.i ?? plan.file };
+    if (agendas.length === 0) return plan;
+    const limit = Math.min(MAX_AGENDA_REQUEST_CHARS, input.providerChars);
+    const total = plan.value.total + agendas.length;
+    const tooLong = agendas.find((a) => agendaPrompt(input.passages, a.f.doc).length > limit);
+    if (tooLong || total > MAX_REQUESTS_PER_RUN || input.passages.length === 0) return { ok: false, error: 'meeting-docs-too-much', file: (tooLong ?? agendas[0]).i };
+    const compared = input.files.map(() => 0);
+    plan.value.compared.forEach((n, i) => { compared[documents[i].i] = n; });
+    return { ok: true, value: { requests: plan.value.requests.map((r) => ({ ...r, file: documents[r.file].i })), compared, pictureRequests: plan.value.pictureRequests, total } };
+}
+
 const rowsOf = (doc: ReadDocument): number => (doc.kind === 'xlsx' ? doc.places.reduce((n, p) => n + p.parts.length, 0) : 0);
 
+/** The same for extracts and an agenda: a picture that was not sent was not read. */
+function coverageOf(f: RunFile, compared: number): Coverage {
+    const { counts, kind } = f.doc;
+    return {
+        compared, total: counts.total, notRead: counts.unread + f.unread.size, hiddenLeftOut: f.picked.options.hidden ? 0 : counts.hidden,
+        ...(kind === 'xlsx' ? { sheets: sheetCoverageOf(f) } : {}),
+    };
+}
+
 function sheetCoverageOf(f: RunFile): SheetCoverage {
-    // From the file as it was read, not from what is sent: a sheet whose rows were all taken out keeps its omissions.
+    // From the file as it was read, not from what is sent: a sheet whose rows were all taken out keeps what was not read of it.
     const skip = new Set(f.skipSheets ?? []);
     const sum = (of: (s: SheetFacts) => number): number => f.picked.doc.places.reduce((n, p) => n + (p.sheet && !skip.has(p.n) ? of(p.sheet) : 0), 0);
     return {
-        rows: rowsOf(f.doc), rowsNotRead: sum((s) => s.rowsNotRead), columnsNotRead: sum((s) => s.columnsNotRead), sheetsNotRead: f.doc.counts.sheetsNotRead ?? 0,
-        unreadCells: sum((s) => s.unreadCells), shortenedCells: sum((s) => s.shortenedCells), mergesNotRead: sum((s) => s.mergesNotRead), hiddenSheets: f.doc.counts.hidden,
-        hiddenRows: sum((s) => s.hiddenRows), hiddenColumns: sum((s) => s.hiddenColumns), sheetsNotChosen: f.sheetsNotChosen, keptOut: f.keptOut,
+        rowsNotRead: sum((s) => s.rowsNotRead), columnsNotRead: sum((s) => s.columnsNotRead), sheetsNotRead: f.doc.counts.sheetsNotRead ?? 0,
+        unreadCells: sum((s) => s.unreadCells), shortenedCells: sum((s) => s.shortenedCells), mergesNotRead: sum((s) => s.mergesNotRead),
     };
 }
 

@@ -4930,6 +4930,11 @@ export interface Translations {
         placeTotal: string;
         pictureCount: string;
         linksFound: string;
+        isAgenda: string;
+        agendaCheck: string;
+        agendaNoPoints: string;
+        agendaLeftOut: string;
+        agendaAdded: string;
         changedNoRemove: string;
         emptyHint: string;
         pastedNotSaved: string;

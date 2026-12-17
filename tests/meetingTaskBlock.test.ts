@@ -27,7 +27,7 @@ const actions: ActionResult[] = [
 const coverage = { on: '2027-01-12', compared: 5, all: 7, sheet: 'Tasks', picture: false, completed: 2, keptOut: 0, otherBuckets: 0, hiddenRows: 0, unnamed: 0, noState: 0, twoWays: false };
 const NO_ROWS = { tasks: [], actions: [] };
 const part = (x: Partial<TaskPart> = {}): string => renderTaskPart({ id: A, talk: B, name: 'Team plan.xlsx', tool: 'planner', coverage, tasks, actions, undecided: NO_ROWS, leftOut: NO_ROWS, changedMeanwhile: 0, noActions: false, ...x });
-const doc = renderPart({ id: A, talk: B, kind: 'pptx', name: 'plan.pptx', coverage: { on: '2027-01-12', compared: 1, total: 1, picturesRead: 0, notRead: 0, hiddenLeftOut: 0, notesLeftOut: false }, extracts: [] });
+const doc = renderPart({ id: A, talk: B, kind: 'pptx', name: 'plan.pptx', coverage: { compared: 1, total: 1, notRead: 0, hiddenLeftOut: 0 }, extracts: [] });
 const NOTE = '---\naio-meeting-id: x\n---\n# Plan\n\n<!-- aio:meeting-glance write=w1 -->\n## At a glance\n<!-- /aio:meeting-glance -->\n\n## Actions\n\n### Louis\n- [ ] Draft the training plan ^aio-aaaaa1\n- [x] Ask ^aio-aaaaa2\n\n## Minutes\nText\n';
 const good = (r: { ok: true; value: string } | { ok: false; error: string }): string => { if (!r.ok) throw new Error(r.error); return r.value; };
 
@@ -88,9 +88,10 @@ describe('the block in the note', () => {
         expect(again).toContain('**Left out by you (1)**: Supplier price list');
         expect(good(removeTaskPart(good(removeTaskPart(again, A)), 'cccccccccccc'))).toBe(note);
     });
-    it('stands behind the documents, whichever came first, and the documents keep their bytes', () => {
+    it('stands before the actions and the documents behind them, whichever came first, and the documents keep their bytes', () => {
         const both = good(addTaskPart(good(addPart(NOTE, doc, A)), part(), A));
-        expect(both.indexOf(DOCS_CLOSE)).toBeLessThan(both.indexOf(TASKS_OPEN));
+        expect(both.indexOf(TASKS_OPEN)).toBeLessThan(both.indexOf('## Actions'));
+        expect(both.indexOf('## Actions')).toBeLessThan(both.indexOf(DOCS_CLOSE));
         expect(both.replace(/\n<!-- aio:meeting-tasks -->[\s\S]*<!-- \/aio:meeting-tasks -->\n/, '')).toBe(good(addPart(NOTE, doc, A)));
         expect(good(addPart(good(addTaskPart(NOTE, part(), A)), doc, A))).toBe(both);
         expect(good(removePart(both, A))).toBe(good(addTaskPart(NOTE, part(), A)));
@@ -112,10 +113,10 @@ describe('the block in the note', () => {
 describe('a summary written after the block was added', () => {
     const before = `---\naio-meeting-id: ${ID}\n---\n# 2026-01-01 09.00\n\n![[a.mp3]]\n`;
     const write = (note: string, on: object) => { const r = planWrite(note, { meetingId: ID, kind: 'meeting' }, content(), { ...options('w1'), ...on }); if (r.kind !== 'write') throw new Error(r.kind); return r.text; };
-    it('puts both blocks between "At a glance" and the actions, unchanged', () => {
+    it('puts the list before the actions and the documents behind the minutes, unchanged', () => {
         const note = good(addTaskPart(good(addPart(before, doc, A)), part(), A));
         const got = write(note, { documents: true, taskLists: true });
-        const order = ['![[a.mp3]]', '/aio:meeting-glance', 'aio:meeting-docs', TASKS_OPEN, '\n## Actions\n', '## Detailed minutes'].map((s) => got.indexOf(s));
+        const order = ['![[a.mp3]]', '/aio:meeting-glance', TASKS_OPEN, '\n## Actions\n', '## Detailed minutes', 'aio:meeting-docs'].map((s) => got.indexOf(s));
         expect(order).toEqual([...order].sort((a, b) => a - b));
         expect(order).not.toContain(-1);
         expect(got).toBe(good(addTaskPart(good(addPart(write(before, {}), doc, A)), part(), A)));

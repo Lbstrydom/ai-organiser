@@ -1,6 +1,7 @@
 /**
  * One call that reads a whole meeting: does it fit, how much room the answer gets, one more try when it was cut off, and one end time
- * for all tries. The caller brings the request, the model call and the way to read the answer, so other readings of a whole meeting
+ * for all tries. When the model is to think first, that is one try before these: thinking takes minutes, and some gateways stop a request
+ * after a few, so whatever goes wrong with it, the meeting is then read without. The caller brings the request, the model call and the way to read the answer, so other readings of a whole meeting
  * follow the same rules. It never falls back by itself and never repairs an answer that was cut off: the caller decides what to do then.
  */
 import { err, ok, type Result } from '../../core/result';
@@ -31,6 +32,8 @@ const ROOM_MIN = 16_384;
 const ROOM_MAX = 49_152;
 /** A second try with less extra room than this would only be cut off again */
 const MIN_MORE = 2_000;
+/** A model that thinks first does that out of the same room as the answer */
+const THINKING_ROOM = 16_000;
 
 /**
  * A cautious estimate, not a count (the plugin has no tokenizer for these models): letters of the Latin script, digits and spaces at two
@@ -87,7 +90,7 @@ export interface WholeReading<T> extends WholeRequest {
     model: ModelRoom | null;
     call: WholeCall;
     decode: (answer: string) => Decoded<T>;
-    /** `low` is how the minutes are made today; `adaptive` lets the model think, out of the same room */
+    /** `low` answers at once; `adaptive` first lets the model think, for at most half the time, and then goes on as `low` if that failed */
     thinking: 'low' | 'adaptive';
     label: string;
     /** For both tries together */
@@ -132,27 +135,50 @@ export async function readWhole<T>(r: WholeReading<T>): Promise<Result<T>> {
     const room = fitsWhole(r, r.model);
     if (!room) return fail('too-long');
     const end = Date.now() + r.budgetMs;
-    logger.debug('WholeReading', `${r.label}: about ${cautiousTokens(r.system) + cautiousTokens(r.user)} tokens in, room ${room.first}`);
-    for (const maxTokens of room.second === undefined ? [room.first] : [room.first, room.second]) {
-        const timeoutMs = end - Date.now();
+    const tokensIn = cautiousTokens(r.system) + cautiousTokens(r.user);
+    logger.debug('WholeReading', `${r.label}: about ${tokensIn} tokens in, room ${room.first}`);
+    const tries: Array<{ maxTokens: number; think?: true }> = [{ maxTokens: room.first }, ...(room.second === undefined ? [] : [{ maxTokens: room.second }])];
+    if (r.thinking === 'adaptive' && r.model) {
+        tries.unshift({ maxTokens: Math.min(room.first + THINKING_ROOM, r.model.maxOutputTokens, r.model.windowTokens - tokensIn - SPARE_TOKENS), think: true });
+    }
+    for (const { maxTokens, think } of tries) {
+        const left = end - Date.now();
+        const timeoutMs = think ? Math.floor(left / 2) : left;
         let reply: Raced<Awaited<ReturnType<WholeCall>>>;
         try {
             reply = await within((signal) => r.call(r.user, {
                 maxTokens, timeoutMs, signal, stablePrefix: r.system, label: r.label,
-                ...(r.thinking === 'adaptive' ? { enableThinking: true } : { disableThinking: true }),
+                ...(think ? { enableThinking: true } : { disableThinking: true }),
             }), timeoutMs, r.signal);
         } catch (e) {
-            return fail(r.signal?.aborted ? 'cancelled' : 'provider', maxTokens, causeOf(e));
+            const failed = fail(r.signal?.aborted ? 'cancelled' : 'provider', maxTokens, causeOf(e));
+            if (think && !r.signal?.aborted) continue;
+            return failed;
         }
+        if (reply === 'timeout' && think) { fail(reply, maxTokens); continue; }
         if (reply === 'timeout' || reply === 'cancelled') return fail(reply, maxTokens);
         // An answer that came in as the person cancelled is not used either.
         if (r.signal?.aborted) return fail('cancelled', maxTokens);
         const { done } = reply;
         if (done.truncated) continue;
-        if (!done.success || !done.content) return fail(Date.now() >= end ? 'timeout' : 'provider', maxTokens, done.error === undefined ? 'empty answer' : causeOf(done.error));
+        if (!done.success || !done.content) {
+            const failed = fail(Date.now() >= end ? 'timeout' : 'provider', maxTokens, done.error === undefined ? 'empty answer' : causeOf(done.error));
+            if (think) continue;
+            return failed;
+        }
         let decoded: Decoded<T>;
-        try { decoded = r.decode(done.content); } catch (e) { return fail('unreadable', maxTokens, causeOf(e)); }
-        if (decoded === 'unreadable') return fail('unreadable', maxTokens, `${done.content.length} characters`);
+        try {
+            decoded = r.decode(done.content);
+        } catch (e) {
+            const failed = fail('unreadable', maxTokens, causeOf(e));
+            if (think) continue;
+            return failed;
+        }
+        if (decoded === 'unreadable') {
+            const failed = fail('unreadable', maxTokens, `${done.content.length} characters`);
+            if (think) continue;
+            return failed;
+        }
         if (decoded !== 'cut-off') return ok(decoded.value);
     }
     return fail('cut-off');

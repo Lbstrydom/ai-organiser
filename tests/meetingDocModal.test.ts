@@ -79,8 +79,8 @@ describe('the documents window', () => {
         button('Add to note').click();
         await flush();
         const note = w.state.files.get(NOTE) ?? '';
-        expect(note).toContain('Read by AI from a picture on the slide: Total 4.2 MEUR');
-        expect(note).not.toContain('On the slide: Start in 2027');
+        expect(note).toContain('- Total 4.2 MEUR (read by AI from a picture)');
+        expect(note).not.toContain('- Start in 2027');
     });
 
     it('changes nothing when closed with the links shown', async () => {

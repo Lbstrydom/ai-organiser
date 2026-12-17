@@ -126,6 +126,9 @@ Invariants:
 - **Nothing is sent before Send**, the window names the recipient, and a changed recipient, transcript or privacy rule drops the run.
   Keep-out words, protected and excluded folders are checked on file paths, text and text read from pictures.
 - **Text read from a picture is labelled as such** and shown beside the picture before it can be added.
+- **The documents part reads as notes** ("Documents", behind the detailed minutes, at the end of a note without them): per place the document's
+  own lines as a list, and the times in the talk. How the comparison was made is not written; only that words were read from a picture,
+  and what was not read. The passages themselves are shown in the window. A block of an earlier version gets today's heading and place when a file is added or compared again.
 - **The documents block is owned** (`aio-docs` markers with a checksum per part). A broken or hand-edited block is never
   overwritten. Regenerating the summary sets the block aside and puts it back; with the setting off the writer is byte-identical.
 - **Read pictures starts ticked**: the plan's picture test passed with azure-claude, claude-sonnet-5-5 (no wrong number, 2026-12-16).
@@ -152,6 +155,10 @@ Invariants:
   counted. Limits (1000 rows and 50 columns a sheet, 10 sheets, 500 characters a cell) are said, never cut silently; lines above
   the heading row are not sent; the heading row is a guess (the first wide row of words), so the window shows the column names. **Every read row is compared** (pieces of rows times parts of the talk; too many is refused). A row
   with a keep-out word is taken out before anything is sent and counted.
+
+- **An agenda** (a tick, set by itself when the file name says agenda; not for spreadsheets and pictures): no extracts are copied.
+  One request with the whole talk asks per point "settled", "taken on" (someone does it afterwards), "open" or "not discussed" (`agenda.ts`). Code keeps only words that
+  stand in the agenda, and any of the first three without a passage is "Not clear". The check is one model reading, and says so.
 
 Limits: `.xls`, `.xlsm`, `.csv`, SharePoint web links, Microsoft Planner itself, HEIC and GIF pictures and adding from a phone are not supported;
 tasks on a board are matched with what was said only as a shared task list (below). A pasted screenshot cannot be opened again from the note. Obsidian's hotkey list still shows the command's name
@@ -295,6 +302,9 @@ model or the call fails, today's way runs.
   writes the right day with a wrong year. A day more than half a year before the meeting moves to the year in which it falls within half a
   year after it; without such a year it is not used, and a whole reading keeps the words in the text. A day shortly before the meeting
   and a year ahead stay: both can be meant.
+- **The model thinks before it answers** (`thinking: 'adaptive'`, `readWhole`). Without it, promises made in half a sentence are passed over, however
+  the prompt asks for them: on a real call of an hour, 13 actions became 19 or 20, in about 100 seconds instead of 25. It is one try, for at most half the time. Some
+  gateways end a request after a few minutes (Azure App Service: 230 seconds), so when it fails for any reason the meeting is read again without.
 - **What was set apart** stands below the minutes as plain lines (`apartSections.ts`): open questions, what was put off, smaller follow-ups, proposed, dropped, and "Check
   these" for words that were not found and for items without a clear yes. They have no checkbox and no id, so nothing tracks or sends them.
   After Regenerate the action lines stay as they are, so the lists say that they come from a new reading, and "Check these" is left out.

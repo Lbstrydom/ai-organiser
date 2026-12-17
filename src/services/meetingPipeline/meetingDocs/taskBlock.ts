@@ -4,7 +4,6 @@
  */
 import type { Result } from '../../../core/result';
 import { formatClock } from '../transcriptFile';
-import { DOCS_BLOCK } from './documentBlock';
 import { addOwnedPart, checksum, findOwned, harmless, linesOf, partHeading, putOwned, removeOwnedPart, takeOwned, type BlockKind, type FoundBlock } from './ownedBlock';
 import { dayText } from './taskDates';
 import { listSays } from './taskList';
@@ -19,7 +18,7 @@ const PART_CLOSE = '<!-- /aio:meeting-task-list -->';
 export const TASKS_BLOCK: BlockKind = {
     open: TASKS_OPEN, close: TASKS_CLOSE, heading: '## Shared task list compared with the meeting', sentence: 'The list is the state before the meeting.',
     partPrefix: '<!-- aio:meeting-task-list ', partClose: PART_CLOSE,
-    partOpen: /^<!-- aio:meeting-task-list v=1 id=([0-9a-f]{12}) talk=([0-9a-f]{12}) sum=([0-9a-f]{12}) -->$/, changed: 'meeting-tasks-block-changed', after: DOCS_BLOCK,
+    partOpen: /^<!-- aio:meeting-task-list v=1 id=([0-9a-f]{12}) talk=([0-9a-f]{12}) sum=([0-9a-f]{12}) -->$/, changed: 'meeting-tasks-block-changed',
 };
 export const findTaskBlock = (note: string): FoundBlock => findOwned(TASKS_BLOCK, linesOf(note));
 export const addTaskPart = (note: string, part: string, id: string, replaceId?: string): Result<string> => addOwnedPart(TASKS_BLOCK, note, part, id, replaceId);

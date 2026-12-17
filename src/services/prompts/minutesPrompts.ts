@@ -203,7 +203,7 @@ const EVIDENCE_DEADLINE = `<<< DEADLINE INFERENCE >>>
 
 due_date is one day, written as YYYY-MM-DD, or "TBC". Never a weekday or other words.
 - When a time was said ("on Wednesday", "the day after tomorrow", "in two weeks"), look the day up in the calendar below the transcript. This holds for every action, small ones too, also when another person named the day and the owner agreed.
-- A weekday is the first such day after the meeting. For a period ("next month", "before the end of the quarter") take its last day.
+- A weekday is the first such day after the meeting. For a period ("next month", "before the end of the quarter", "between the two holidays") take its last day, also when only the work was put in that period. The last day of "this week" or "next week" is its Friday; "the beginning of" a month ends on its 7th day and "the middle of" it on its 20th.
 - "TBC" only when no time was said, or when it cannot be put on a day ("when it suits"); then keep those words in text.
 - No calendar below the transcript: the day of the meeting is not known. Then only a date that was said in full is a date; for "Saturday" or "tomorrow" write "TBC", keep the words in text, and never guess a date.
 
@@ -218,7 +218,14 @@ export function meetingCalendar(date: string): string {
         const d = new Date(start + n * 86_400_000);
         return `${['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][d.getUTCDay()]} ${d.toISOString().slice(0, 10)}`;
     };
-    return `\n\n<<< CALENDAR >>>\n\nThe meeting was on ${day(0)}. The days after it:\n${Array.from({ length: 35 }, (_, i) => day(i + 1)).join('\n')}`;
+    // Days to the Friday of the meeting's own week; after that Friday there is no "this week" left to name
+    const friday = 5 - new Date(start).getUTCDay();
+    const weeks = friday >= 0 && friday < 5 ? `\nThis week ends on ${day(friday)}. Next week is ${day(friday + 3)} to ${day(friday + 7)}.` : '';
+    // The days below stop before the end of a next month or a quarter, so those ends are given
+    const [year, month] = [new Date(start).getUTCFullYear(), new Date(start).getUTCMonth()];
+    const lastOf = (m: number): string => day((Date.UTC(year, m + 1, 0) - start) / 86_400_000);
+    const ends = `\nThis month ends on ${lastOf(month)}, next month on ${lastOf(month + 1)}, this quarter on ${lastOf(month - (month % 3) + 2)}, next quarter on ${lastOf(month - (month % 3) + 5)}.`;
+    return `\n\n<<< CALENDAR >>>\n\nThe meeting was on ${day(0)}.${weeks}${ends} The days after it:\n${Array.from({ length: 35 }, (_, i) => day(i + 1)).join('\n')}`;
 }
 
 const EVIDENCE_OWNER = `<<< OWNER INFERENCE >>>
@@ -235,6 +242,8 @@ The transcript is the whole meeting. People leave a subject and come back to it,
 - What was said later counts over what was said earlier: a changed owner, date or decision is recorded in its final form only.
 - One action is one entry, however often it was mentioned.
 - List every agreed action and every decision. There is no maximum.
+- Every promise someone makes about their own next step is an action, also a small one said in passing or half way through a long answer ("I'll check who has access", "I'll try that button", "I'll ask finance").
+- Keep the names. When an action is to ask, contact, inform or hand over to a person, its text names that person as they were called, not only their role: "Ask Maria Berg, the system administrator, to ...".
 - Work that the meeting said must be done but that nobody took on ("this must be repaired, we will see who does it") is an action too: owner "TBC", state "unowned". It is not an open question.
 - open_questions: only what the meeting itself asked or left undecided and that still has no answer at the end, written as a question. Never a missing owner or date of an action, and nothing about these minutes themselves. Give quote and source_timecodes as below.
 
@@ -253,6 +262,7 @@ Then look at every commitment in the transcript and ask two things: which subjec
 - result: what will exist or be settled, in a few words.
 - text: that result as one sentence with a verb, not just the activity ("Send the revised offer so the customer can decide", not "Look at the offer").
 - Steps by the same person towards one result are ONE action. Two people are two actions.
+- No promise is lost: it is part of an action that gets the same result, and then the text of that action says it, or it is an action of its own.
 - weight: "main" when it serves a subject and has a result. "small" for housekeeping of the meeting itself (sharing a link, sending the slides, booking the next call) and for what serves no subject.
 A commitment made in half a sentence that serves a subject is "main". The number of actions is not a goal, in either direction. Do not bend a task to fit a subject.
 Write actions last, after everything else.`;
