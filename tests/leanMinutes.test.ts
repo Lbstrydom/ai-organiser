@@ -7,6 +7,7 @@ import { generateMeetingContent } from '../src/services/meetingPipeline/generate
 import { renderActions, renderMeetingBody, lintMeetingNote } from '../src/services/meetingPipeline/meetingNoteFormat';
 import { parseMeetingDocument } from '../src/services/meetingPipeline/meetingDocument';
 import { ok } from '../src/core/result';
+import { getStyleSystemPrompt } from '../src/services/prompts/minutesPrompts';
 
 const LINES = [
     { at: 10, speaker: 'Anna', text: 'The pump is leaking since Friday, we lost sixty bookings.' },
@@ -188,5 +189,17 @@ describe('the note', () => {
         if (!r.ok) throw new Error(r.error);
         expect(r.value).not.toHaveProperty('lean');
         expect(renderMeetingBody(r.value, opts)).toMatch(/Ticks mark done[\s\S]*as before/);
+    });
+});
+
+describe('the answer format of a whole reading', () => {
+    it.each([false, true])('is one valid object with the actions last (GTD %s)', (useGTD) => {
+        const s = getStyleSystemPrompt({ minutesStyle: 'standard', outputLanguage: 'English', evidence: true, meaning: true, useGTD } as never);
+        const from = s.lastIndexOf('{', s.indexOf('"understanding": {') - 1);
+        let depth = 0, to = from;
+        for (; to < s.length; to++) { if (s[to] === '{') depth++; if (s[to] === '}' && --depth === 0) break; }
+        // `true | false | null` describes a value, it is none
+        const keys = Object.keys(JSON.parse(s.slice(from, to + 1).replace(/: \w+( \| \w+)+/g, ': null')) as object);
+        expect([keys[0], keys[keys.length - 1]]).toEqual(['understanding', 'actions']);
     });
 });
