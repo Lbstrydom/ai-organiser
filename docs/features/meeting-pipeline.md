@@ -107,6 +107,7 @@ One synced vault folder (`meetingInboxFolder`, default `Meeting inbox`). A phone
 
 - **Classic is frozen.** Its prompt and rendering are pinned byte for byte to a golden file (`tests/meetingGlanceClassic.test.ts`); the sections path is a separate prompt and renderer, never a fallback that fakes a v1 glance.
 - **Sections are grounded or dropped** (`glanceSectionsParse.ts`): every section time must be within 60 s of a transcript line; a number in prose that the transcript never contains drops that field; a figure grounds as a whole quantity (signed number, scale word, unit or currency) said within 60 s of its own time (inherited from the section only when it gives none). A quote card is never made any more (2026-12-16: without its context nobody who was not there could use it); a stored one still validates and renders. Every string is made safe (no line breaks, owned markers, block ids, structure, embeds, links, HTML, bold runs) and `isGlanceV2` re-checks a stored file without changing it; a file that fails is regenerated.
+- **Times past the first hour.** A model drops the hour when `50:39` and `1:50:39` stand in one text. `stampsFor` (`transcriptFile.ts`) gives every line its hour once a recording passes one hour (glance, voice note and whole reading; shorter ones keep the same bytes). A section still given under one hour moves to the same minute of a later hour only when at least two more of its shown words were said there; a figure only when exactly one later hour has the quantity.
 - **Nothing is cut so that it reads as whole.** The prompt asks for shorter headings and figure values (`SECTIONS_ASKS`) than the stored bounds allow. Longer text ends at its last whole sentence or with an ellipsis; a figure value stops at its first clause or the figure is dropped.
 - **Detailed minutes** lose the title they were generated with (the imported file's name, `withoutMinutesTitle`) and header fields that are only `TBC` (`defuseMinutes`).
 
@@ -292,6 +293,7 @@ model or the call fails, today's way runs.
   condition for the note. Both hold words of the meeting, so they never go into a log.
 - **How long they are kept** (`clearOldWork`, at each start, also with the setting off): a record 30 days after it was used; both until the
   note has been gone for 30 days. The note is found by its meeting id, so moving it changes nothing, and nothing goes while the vault is loading.
+- **Short answers** ("I will.", under four words) prove an action only as one person's whole sentence within five seconds of the stated time. Where several people say it there, only the one at the very second counts, else none, and the action stays marked to check.
 
 ## Known limits (recorded debt)
 

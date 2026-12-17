@@ -161,12 +161,33 @@ export function groundValue(value: string, window: readonly TranscriptLine[]): b
 
 // ---- times ------------------------------------------------------------------------------------------------------------------
 
-/** The canonical time of a reply's `at`, when a transcript line is within the window; else null. */
-function groundedAt(raw: unknown, ix: Index, window: number): { at: string; sec: number } | null {
-    if (typeof raw !== 'string') return null;
-    const sec = parseClock(raw.trim().replace(/^\[|\]$/g, ''));
-    if (sec === null || near(ix, sec, window).length === 0) return null;
-    return { at: formatClock(sec), sec };
+/** The time of a reply's `at` in seconds, or null when it is no time. Whether anything was said there is checked once the hour is known. */
+function secondsOf(raw: unknown): number | null {
+    return typeof raw === 'string' ? parseClock(raw.trim().replace(/^\[|\]$/g, '')) : null;
+}
+
+/** The same minute in every later hour, for a time in the first one. `0:50:39` counts too: a model wrote that for `1:50:39`. */
+function laterHours(sec: number, ix: Index): number[] {
+    const out: number[] = [];
+    if (sec < 3600) for (let t = sec + 3600; t <= (ix.lines[ix.lines.length - 1]?.at ?? 0) + SECTION_WINDOW_S; t += 3600) out.push(t);
+    return out;
+}
+
+const longWords = (s: string): string[] => s.toLowerCase().match(/[\p{L}\p{N}]{5,}/gu) ?? [];
+/** The fields of a section that the note shows */
+const SHOWN = new Set(['heading', 'text', 'points', 'options', 'name', 'pros', 'cons', 'steps', 'title', 'detail', 'figures', 'label']);
+/** The text of those fields, however deep */
+const textIn = (v: unknown): string[] => (typeof v === 'string' ? [v] : Array.isArray(v) ? v.flatMap(textIn) : isObj(v) ? Object.entries(v).flatMap(([k, x]) => (SHOWN.has(k) ? textIn(x) : [])) : []);
+
+/** Where a section was talked about: a model may write `50:39` for `1:50:39`. It moves only when at least two more of its words were said there. */
+function hourOfSection(sec: number, raw: unknown, ix: Index): number {
+    const later = laterHours(sec, ix);
+    if (later.length === 0) return sec;
+    const words = [...new Set(longWords(textIn(raw).join(' ')))];
+    const said = (t: number): number => { const heard = new Set(longWords(near(ix, t, SECTION_WINDOW_S).map((l) => l.text).join(' '))); return words.filter((w) => heard.has(w)).length; };
+    const here = said(sec);
+    const counts = later.map((t) => ({ t, n: said(t) })).sort((a, b) => b.n - a.n);
+    return counts[0].n >= here + 2 && counts[0].n > (counts[1]?.n ?? 0) ? counts[0].t : sec;
 }
 
 // ---- sections ---------------------------------------------------------------------------------------------------------------
@@ -184,19 +205,26 @@ function parseFigure(raw: unknown, sectionSec: number, ix: Index, c: Counter): F
     const label = prose(raw.label, B.figures.label, ix);
     // The section's time is inherited only when the figure gives none: a supplied time that is malformed or not near a transcript
     // line drops the figure, so its quantity is never grounded against a window the model did not point at.
-    const when = raw.at === undefined || raw.at === '' ? { sec: sectionSec } : groundedAt(raw.at, ix, FIGURE_WINDOW_S);
-    if (!when) { c.dropped++; return null; }
-    const sec = when.sec;
-    const window = near(ix, sec, FIGURE_WINDOW_S);
+    const stated = raw.at === undefined || raw.at === '' ? sectionSec : secondsOf(raw.at);
+    if (stated === null) { c.dropped++; return null; }
+    /** When these quantities were said: at the given time, or at the same minute of the only later hour that has them. */
+    const saidAt = (...values: string[]): number | null => {
+        const here = (t: number): boolean => { const window = near(ix, t, FIGURE_WINDOW_S); return values.every((x) => x !== '' && groundValue(x, window)); };
+        if (here(stated)) return stated;
+        const later = laterHours(stated, ix).filter(here);
+        return later.length === 1 ? later[0] : null;
+    };
     const v = (x: unknown): string => figureHead(safeText(x, B.text), B.figures.value);
     let fig: Figure | null = null;
     if (raw.from !== undefined || raw.to !== undefined) {
         const from = v(raw.from);
         const to = v(raw.to);
-        if (from && to && groundValue(from, window) && groundValue(to, window)) fig = { label, at: formatClock(sec), from, to };
+        const sec = saidAt(from, to);
+        if (sec !== null) fig = { label, at: formatClock(sec), from, to };
     } else {
         const value = v(raw.value);
-        if (value && groundValue(value, window)) fig = { label, at: formatClock(sec), value };
+        const sec = saidAt(value);
+        if (sec !== null) fig = { label, at: formatClock(sec), value };
     }
     if (!fig || label === '') { c.dropped++; return null; }
     return fig;
@@ -225,7 +253,9 @@ function parseSection(raw: unknown, ix: Index, c: Counter): GlanceSection | null
     if (!isObj(raw) || typeof raw.kind !== 'string' || !SECTION_ORDER.includes(raw.kind as SectionKind)) { c.dropped++; return null; }
     const kind = raw.kind as SectionKind;
     if (kind === 'quote') { c.dropped++; return null; }
-    const when = groundedAt(raw.at, ix, SECTION_WINDOW_S);
+    const stated = secondsOf(raw.at);
+    const sec = stated === null ? null : hourOfSection(stated, raw, ix);
+    const when = sec === null || near(ix, sec, SECTION_WINDOW_S).length === 0 ? null : { at: formatClock(sec), sec };
     const heading = prose(raw.heading, B.heading, ix, true);
     if (!when || heading === '') { c.dropped++; return null; }
     const tag = tagOf(raw.tag);

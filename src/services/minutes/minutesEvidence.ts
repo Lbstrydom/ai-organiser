@@ -66,6 +66,9 @@ const MAX_TRIES = 20_000;
 const MAX_LINES = 4;
 const WINDOW_S = 60;
 const MIN_WORDS = 4;
+/** Fewer words than that occur everywhere. They count only as a whole sentence this close to the stated time: "I will." */
+const SHORT_WINDOW_S = 5;
+const SENTENCE_END = /[.!?…。！？]$/;
 
 // ---- the transcript as one searchable text -------------------------------------------------------------------------------------
 
@@ -153,14 +156,14 @@ function wholeWords(text: string, start: number, end: number): boolean {
 interface Place { start: number; end: number; line: number; spans: Array<[number, number]> }
 
 /** The place with the smallest `distance`, the first of equals. A search that cannot be finished finds nothing. */
-function nearestPlace(ix: Index, pieces: readonly string[], from: number, to: number, distance: (line: number) => number): Place | null {
+function nearestPlace(ix: Index, pieces: readonly string[], from: number, to: number, distance: (line: number) => number, fits: (start: number, end: number) => boolean = () => true): Place | null {
     const { text } = ix.folded;
     let best: Place | null = null;
     let tries = 0;
     for (let p = text.indexOf(pieces[0], from); p >= 0 && p < to; p = text.indexOf(pieces[0], p + 1)) {
         if (++tries > MAX_TRIES) return null;
         let end = p + pieces[0].length;
-        if (!wholeWords(text, p, end)) continue;
+        if (!wholeWords(text, p, end) || !fits(p, end)) continue;
         const line = at(ix.start, p);
         if (best && distance(line) >= distance(best.line)) continue;
         const limit = line + MAX_LINES < ix.start.length ? ix.start[line + MAX_LINES] : text.length;
@@ -183,38 +186,71 @@ function nearestPlace(ix: Index, pieces: readonly string[], from: number, to: nu
 
 interface Proof { quote: string; at: string; line: number; /** where the words stand */ from: number; to: number; speaker?: string; /** the whole sentences the words stand in; empty when more than one person speaks in them, for then they are nobody's promise */ context: string }
 
-const STAMP = /\[?\b(?:\d+:)?\d{1,2}:\d{2}\b\]?/g;
+const STAMP = /\[?\b(?:\d+:\d{1,2}|\d{1,3}):\d{2}\b\]?/g;
+
+/** A stamp as seconds; a model also counts on in minutes (`104:36`). */
+function seconds(stamp: string): number | null {
+    const long = /^(\d{3}):(\d{2})$/.exec(stamp);
+    return long ? Number(long[1]) * 60 + Number(long[2]) : parseClock(stamp);
+}
 
 function prove(ix: Index, rawQuote: unknown, times: unknown): Proof | null {
     if (typeof rawQuote !== 'string' || ix.lines.length === 0) return null;
     // The model may copy a line with its stamp and speaker: those are not words anyone said.
-    let said = rawQuote.normalize('NFC').replace(/\[(?:\d+:)?\d{1,2}:\d{2}\]/g, ' ').replace(/\s+/g, ' ').trim();
+    let said = rawQuote.normalize('NFC').replace(/\[(?:\d+:\d{1,2}|\d{1,3}):\d{2}\]/g, ' ').replace(/\s+/g, ' ').trim();
     for (const label of ix.labels) said = said.split(`${label}: `).join(' ').trim();
     if (said === '' || said.length > MAX_QUOTE) return null;
     const pieces = said.split(/…|\.{3,}/).map((s) => fold(s).text).filter((s) => s !== '');
     if (pieces.length === 0 || pieces.length > MAX_PIECES) return null;
     const words = (s: string): number => s.split(' ').reduce((n, w) => n + (UNSPACED.test(w) ? w.length / 2 : 1), 0);
-    if (pieces.reduce((n, s) => n + words(s), 0) < MIN_WORDS || pieces.some((s) => words(s) < 2)) return null;
+    if (pieces.some((s) => words(s) < 2)) return null;
+    const short = pieces.reduce((n, s) => n + words(s), 0) < MIN_WORDS;
+    if (short && pieces.length > 1) return null;
 
     const stated = list(typeof times === 'string' ? [times] : times)
-        .map((t) => (typeof t === 'string' ? parseClock((t.match(STAMP)?.[0] ?? '').replace(/[[\]]/g, '')) : null)).find((t) => t !== null) ?? null;
+        .map((t) => (typeof t === 'string' ? seconds((t.match(STAMP)?.[0] ?? '').replace(/[[\]]/g, '')) : null)).find((t) => t !== null) ?? null;
     const distance = (line: number): number => (stated === null ? 0 : Math.abs(ix.lines[line].at - stated));
-
-    let hit: Place | null = null;
-    if (stated !== null) {
-        const near = ix.lines.map((l, i) => (Math.abs(l.at - stated) <= WINDOW_S ? i : -1)).filter((i) => i >= 0);
-        if (near.length > 0) {
-            const last = near[near.length - 1] + 1;
-            hit = nearestPlace(ix, pieces, ix.start[near[0]], last < ix.start.length ? ix.start[last] : ix.folded.text.length, distance);
-        }
-    }
-    hit ??= nearestPlace(ix, pieces, 0, ix.folded.text.length, distance);
-    if (!hit) return null;
 
     const rawEnd = (foldedEnd: number): number => {
         const p = ix.folded.from[foldedEnd - 1];
         return p + ((ix.raw.codePointAt(p) ?? 0) > 0xffff ? 2 : 1);
     };
+    const wholeSentence = (s: number, e: number): boolean => {
+        const [first, last] = [at(ix.start, s), at(ix.start, e - 1)];
+        if (ix.lines.slice(first, last + 1).some((l) => l.speaker !== ix.lines[first].speaker)) return false;
+        const before = ix.raw.slice(ix.rawStart[first], ix.folded.from[s]).trimEnd();
+        const after = /^[^\n]*/.exec(ix.raw.slice(rawEnd(e)))?.[0].trimStart() ?? '';
+        // Where a line ends without a full stop, the same person may go on in the next one: "I will / not take this on."
+        const runsOn = (i: number, j: number): boolean => ix.lines[i] !== undefined && ix.lines[j] !== undefined && ix.lines[i].speaker === ix.lines[j].speaker;
+        return (before === '' ? !runsOn(first - 1, first) || SENTENCE_END.test(ix.lines[first - 1].text.trimEnd()) : SENTENCE_END.test(before))
+            && (after === '' ? !runsOn(last, last + 1) : /^[.!?…。！？]/.test(after));
+    };
+    const endOf = (line: number): number => (line + 1 < ix.start.length ? ix.start[line + 1] : ix.folded.text.length);
+    const linesNear = (time: number, window: number): number[] => ix.lines.map((l, i) => (Math.abs(l.at - time) <= window ? i : -1)).filter((i) => i >= 0);
+    /** The quote in the lines around `time` */
+    const around = (time: number): Place | null => {
+        const near = linesNear(time, WINDOW_S);
+        if (near.length === 0) return null;
+        return nearestPlace(ix, pieces, ix.start[near[0]], endOf(near[near.length - 1]), distance);
+    };
+    /** Every line near `time` with the short answer as a sentence of its own. Twice in one line is one place: same person, same time. */
+    const answers = (time: number): Place[] => linesNear(time, SHORT_WINDOW_S).map((i) => nearestPlace(ix, pieces, ix.start[i], endOf(i), () => 0, wholeSentence)).filter((p) => p !== null);
+    /** "I will." may be said twice within seconds: then the one at the very time counts, and when that is not a single one, none does. */
+    const answerAt = (time: number): Place | null => {
+        let found = answers(time);
+        if (found.length > 1) found = found.filter((p) => Math.floor(ix.lines[p.line].at) === time);
+        else if (found.length === 0 && time < 3600) {
+            // A model leaves out the hour of a late time. Only when a single place in the later hours fits is it clear which one was meant.
+            for (let t = time + 3600; t <= ix.lines[ix.lines.length - 1].at + SHORT_WINDOW_S; t += 3600) found.push(...answers(t));
+        }
+        return found.length === 1 ? found[0] : null;
+    };
+
+    let hit: Place | null;
+    if (short) hit = stated === null ? null : answerAt(Math.floor(stated));
+    else hit = (stated === null ? null : around(stated)) ?? nearestPlace(ix, pieces, 0, ix.folded.text.length, distance);
+    if (!hit) return null;
+
     const quote = hit.spans.map(([s, e]) => ix.raw.slice(ix.folded.from[s], rawEnd(e)).replace(/\s+/g, ' ')).join(' … ').slice(0, MAX_QUOTE);
     const line = ix.lines[hit.line];
     const oneVoice = ix.lines.slice(hit.line, at(ix.start, hit.end - 1) + 1).every((l) => l.speaker === line.speaker);

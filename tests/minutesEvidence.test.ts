@@ -56,6 +56,87 @@ describe('finding the words', () => {
         expect(one({ quote: '会議までに見積もりを送ります' })).toMatchObject({ at: '18:20', quote: '会議までに見積もりを送ります' });
     });
 
+    describe('a short answer', () => {
+        const TALK: TranscriptLine[] = [
+            { at: 10, speaker: 'Anna', text: 'I will. No, wait.' },
+            { at: 6266, speaker: 'Ben', text: "But I'm pushing." },
+            { at: 6269, speaker: 'Ben', text: "I'm pushing." },
+            { at: 6270, speaker: 'Ben', text: 'Please send along the extra e-mail.' },
+            { at: 6276, speaker: 'Anna', text: 'I will.' },
+            { at: 6280, speaker: 'Anna', text: 'I will think about the rest' },
+            { at: 6300, speaker: 'Carla', text: 'Next board meeting' },
+        ];
+        const short = (quote: string, time?: string) => settle([action({ quote, source_timecodes: time === undefined ? [] : [time], owner: 'Anna' })], TALK).evidence.A1;
+
+        it('is found when it is a whole sentence at the stated time', () => {
+            expect(short('I will.', '1:44:36')).toEqual({ state: 'agreed', ownerGround: 'unclear', quote: 'I will', at: '1:44:36', speaker: 'Anna', speakerConfirmed: true });
+            expect(short('Next board meeting.', '1:45:00')).toMatchObject({ at: '1:45:00', speaker: 'Carla' });
+            // The nearest whole sentence, not the same words inside a longer one that stands nearer
+            expect(short("I'm pushing", '1:44:26').at).toBe('1:44:29');
+        });
+
+        it('is not found without a time, at another time, as part of a sentence or as one word', () => {
+            expect(short('I will.').quote).toBeUndefined();
+            expect(short('I will.', '1:50:00').quote).toBeUndefined();
+            expect(short('Please send along', '1:44:30').quote).toBeUndefined();
+            expect(short('wait', '00:10').quote).toBeUndefined();
+        });
+
+        it('a sentence that runs on into the next line is no short answer', () => {
+            const on = (lines: TranscriptLine[], quote = 'I will') => settle([action({ quote, source_timecodes: ['12:00'] })], lines).evidence.A1.quote;
+            const said = (speaker: string, text: string, at = 722): TranscriptLine => ({ at, speaker, text });
+            expect(on([said('Ben', 'I will', 720), said('Ben', 'not take this on.')])).toBeUndefined();
+            expect(on([said('Ben', 'Nobody thinks that', 718), said('Ben', 'I will.', 720)])).toBeUndefined();
+            expect(on([said('Ben', 'I will', 720), said('Anna', 'Thank you.')])).toBe('I will');
+            expect(on([said('Ben', 'I will.', 720), said('Ben', 'Not today, though.')])).toBe('I will');
+            expect(on([said('Ben', 'So be it.', 718), said('Ben', 'I will', 720)])).toBe('I will');
+        });
+
+        describe('said by more than one person', () => {
+            const said = (at: number, speaker: string, text = 'I will.'): TranscriptLine => ({ at, speaker, text });
+            const find = (lines: TranscriptLine[], time: string) => settle([action({ quote: 'I will.', source_timecodes: [time], owner: 'Anna' })], lines).evidence.A1;
+
+            it('the one at the very time counts, else neither', () => {
+                const both = [said(600, 'Anna'), said(603, 'Ben')];
+                expect(find(both, '10:00')).toMatchObject({ speaker: 'Anna', at: '10:00' });
+                expect(find(both, '10:03')).toMatchObject({ speaker: 'Ben', at: '10:03' });
+                expect(find(both, '10:01')).toEqual({ state: 'agreed', ownerGround: 'unclear' });
+                expect(find([said(600, 'Anna'), said(600, 'Ben')], '10:00').quote).toBeUndefined();
+            });
+
+            it('twice in one line is one place: the same person at the same time', () => {
+                expect(find([said(600, 'Anna', 'I will. I will.')], '10:00')).toMatchObject({ speaker: 'Anna', at: '10:00', quote: 'I will' });
+            });
+
+            it('far apart, each time finds its own', () => {
+                const far = [said(600, 'Anna'), said(900, 'Ben'), said(4500, 'Carla')];
+                expect(find(far, '15:00').speaker).toBe('Ben');
+                expect(find(far, '15:02').speaker).toBe('Ben');
+                expect(find(far, '1:15:00').speaker).toBe('Carla');
+            });
+
+            it('unclear in its own hour is not looked for in another', () => {
+                expect(find([said(600, 'Anna'), said(602, 'Ben'), said(4201, 'Carla')], '10:01').quote).toBeUndefined();
+            });
+
+            it('words of two people are nobody\'s answer; one person may run over two lines', () => {
+                expect(find([said(600, 'Anna', 'I'), said(601, 'Ben', 'will.')], '10:00').quote).toBeUndefined();
+                expect(find([said(600, 'Anna', 'I'), said(601, 'Anna', 'will.')], '10:00')).toMatchObject({ quote: 'I will', speaker: 'Anna' });
+            });
+        });
+
+        it('a time that lost its hour is found, when only one place fits', () => {
+            expect(short('I will.', '44:36').at).toBe('1:44:36');
+            const twice = [...TALK, { at: 3 * 3600 - 924, speaker: 'Anna', text: 'I will.' }];
+            expect(settle([action({ quote: 'I will.', source_timecodes: ['44:36'] })], twice).evidence.A1.quote).toBeUndefined();
+        });
+
+        it('a time in minutes only is understood', () => {
+            expect(short('I will.', '104:36').at).toBe('1:44:36');
+            expect(short('I will.', '[104:36]').at).toBe('1:44:36');
+        });
+    });
+
     it.each([
         ['invented', 'I will sell the whole garden tomorrow'], ['too short', 'the hedge plants'], ['half a word', 'rder the hedge plants from'],
         ['too long', 'order the hedge plants '.repeat(20)], ['not text', 42], ['absent', undefined], ['empty', ''], ['only dots', '… …'],

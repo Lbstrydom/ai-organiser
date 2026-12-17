@@ -7,6 +7,7 @@ import { assertWritable } from '../core/protectedPaths';
 import type { MultiSegmentInput } from './minutes/minutesTypes';
 import { runMultiSegmentExtraction } from './minutes/multiSegmentMinutes';
 import { decodeMinutes, modelRoom, readWhole } from './minutes/wholeReading';
+import { stampsFor } from './meetingPipeline/transcriptFile';
 import { rejoinEvidence, settleEvidence, withDecisionTimes, type SettledMinutes } from './minutes/minutesEvidence';
 import type { TranscriptLine } from './meetingPipeline/transcriptFile';
 import {
@@ -574,7 +575,8 @@ export class MinutesService {
             evidence: true,
             ...(whole.meaning ? { meaning: true as const } : {}),
         });
-        const user = buildMinutesUserPrompt(input.metadata, people, input.participantsRaw, input.transcript, contextSummary, input.dictionaryContent) + meetingCalendar(input.metadata.date);
+        const transcript = typeof input.transcript === 'string' ? stampsFor(input.transcript).text : input.transcript;
+        const user = buildMinutesUserPrompt(input.metadata, people, input.participantsRaw, transcript, contextSummary, input.dictionaryContent) + meetingCalendar(input.metadata.date);
         const recordInput = JSON.stringify([system, user, serviceType, cloudServiceType, cloudModel, whole.thinking, [...(whole.confirmedSpeakers ?? [])].sort(), whole.myNames ?? [], whole.lines]);
         const kept = whole.record ? await whole.record.take(recordInput) : null;
         this.stopIfCancelled();

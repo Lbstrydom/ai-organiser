@@ -28,6 +28,16 @@ export const formatClock = (sec: number): string => {
     return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
 };
 
+/**
+ * The transcript as a model should see it, how the prompt then writes a time, and a rule for it. Where `50:39` and `1:50:39` stand in one
+ * text, a model leaves out the hour: past one hour every line gets it. Within the hour nothing changes, and there is no rule.
+ */
+export function stampsFor(transcript: string): { text: string; stamp: string; rule: string } {
+    return /^\[\d+:\d{2}:\d{2}\]/m.test(transcript)
+        ? { text: transcript.replace(/^\[(\d{1,2}:\d{2})\]/gm, '[0:$1]'), stamp: 'h:mm:ss', rule: '\n- Copy every time exactly as it stands in the transcript. From the first hour on it starts with the hour, such as 1:05:09: never leave the hour out.' }
+        : { text: transcript, stamp: 'mm:ss', rule: '' };
+}
+
 /** `mm:ss` or `h:mm:ss` to seconds; null when it is neither. */
 export function parseClock(text: string): number | null {
     const m = /^(?:(\d+):)?(\d{1,2}):(\d{2})$/.exec(text.trim());

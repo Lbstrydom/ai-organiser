@@ -237,8 +237,8 @@ The transcript is the whole meeting. People leave a subject and come back to it,
 - open_questions: only what the meeting itself asked or left undecided and that still has no answer at the end, written as a question. Never a missing owner or date of an action, and nothing about these minutes themselves. Give quote and source_timecodes as below.
 
 For every action and every decision give:
-- quote: 6 to 30 words copied exactly from the transcript, in its own language, without the time stamp and the speaker's name. For an action, the words in which someone takes it on or is asked to do it. Never translate, correct or shorten them.
-- source_timecodes: the time stamp of the line the quote is from, for example ["12:34"].
+- quote: 6 to 30 words copied exactly from the transcript, in its own language, without the time stamp and the speaker's name. For an action, the words in which someone takes it on or is asked to do it. When that is only a short answer ("I will."): copy that whole sentence and give its own time. Never translate, correct or shorten them.
+- source_timecodes: the time stamp of the line the quote is from, copied whole, with its hour when it has one: ["12:34"] or ["1:12:34"].
 - said_by: the speaker of that line, as the transcript writes it.
 - state: for an action "agreed", "unowned" (it must be done, but nobody took it on), "proposed" (only an idea or a wish: nobody said that it must be done), "waiting" (it depends on someone else doing it first) or "withdrawn" (taken back later in the meeting). For a decision "agreed", "proposed" or "withdrawn".`;
 
