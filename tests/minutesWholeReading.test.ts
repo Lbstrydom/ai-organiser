@@ -184,6 +184,7 @@ describe('the prompt', () => {
         expect(Object.keys(s.actions[0])).toEqual(expect.arrayContaining(['source_timecodes', 'quote', 'said_by', 'state']));
         expect(Object.keys(s.decisions[0])).toEqual(expect.arrayContaining(['source_timecodes', 'quote', 'said_by', 'state']));
         expect(p).toMatch(/state "unowned"/);
+        expect(p).toMatch(/copied whole, with its hour when it has one/);
         expect(p).toMatch(/only a short answer \("I will\."\): copy that whole sentence and give its own time/);
         expect(p).toMatch(/No calendar below the transcript: .*never guess a date/);
         expect(p.match(/TBC only when no time was said[^\n.]*/g)).toEqual(['TBC only when no time was said, or when it cannot be put on a day (then its words are in text)']);
@@ -290,6 +291,16 @@ describe('the minutes service', () => {
             await service.generateMinutesContent(input(), hooks(whole()));
             expect(calls.some((c) => reading(c.options))).toBe(false);
         }
+    });
+
+    it('every time the one call reads has its hour; today\'s way gets the transcript as it is', async () => {
+        const transcript = '[00:10] Ben: The hedge.\n[1:06:40] Ben: The fence.';
+        const read = make((_p, o) => (reading(o) ? { success: false, error: '400' } : { success: true, content: PART }));
+        await read.service.generateMinutesContent(input({ transcript }), hooks(whole()));
+        expect(read.calls[0].prompt).toContain('[0:00:10] Ben: The hedge.\n[1:06:40] Ben: The fence.');
+        expect(read.calls.length).toBeGreaterThan(1);
+        expect(read.calls.slice(1).every((c) => !c.prompt.includes('[0:00:10]'))).toBe(true);
+        expect(read.calls.slice(1).some((c) => c.prompt.includes('[00:10] Ben: The hedge.'))).toBe(true);
     });
 
     it('a cancel stops it, also on the way back, and nothing more is asked', async () => {

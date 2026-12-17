@@ -68,6 +68,7 @@ const WINDOW_S = 60;
 const MIN_WORDS = 4;
 /** Fewer words than that occur everywhere. They count only as a whole sentence this close to the stated time: "I will." */
 const SHORT_WINDOW_S = 5;
+const SENTENCE_END = /[.!?…。！？]$/;
 
 // ---- the transcript as one searchable text -------------------------------------------------------------------------------------
 
@@ -215,20 +216,30 @@ function prove(ix: Index, rawQuote: unknown, times: unknown): Proof | null {
         return p + ((ix.raw.codePointAt(p) ?? 0) > 0xffff ? 2 : 1);
     };
     const wholeSentence = (s: number, e: number): boolean => {
-        const before = ix.raw.slice(ix.rawStart[at(ix.start, s)], ix.folded.from[s]).trimEnd();
+        const [first, last] = [at(ix.start, s), at(ix.start, e - 1)];
+        const before = ix.raw.slice(ix.rawStart[first], ix.folded.from[s]).trimEnd();
         const after = /^[^\n]*/.exec(ix.raw.slice(rawEnd(e)))?.[0].trimStart() ?? '';
-        return (before === '' || /[.!?]$/.test(before)) && (after === '' || /^[.!?]/.test(after));
+        // Where a line ends without a full stop, the same person may go on in the next one: "I will / not take this on."
+        const runsOn = (i: number, j: number): boolean => ix.lines[i] !== undefined && ix.lines[j] !== undefined && ix.lines[i].speaker === ix.lines[j].speaker;
+        return (before === '' ? !runsOn(first - 1, first) || SENTENCE_END.test(ix.lines[first - 1].text.trimEnd()) : SENTENCE_END.test(before))
+            && (after === '' ? !runsOn(last, last + 1) : /^[.!?…。！？]/.test(after));
+    };
+    /** The quote in the lines around `time` */
+    const around = (time: number, window: number): Place | null => {
+        const near = ix.lines.map((l, i) => (Math.abs(l.at - time) <= window ? i : -1)).filter((i) => i >= 0);
+        if (near.length === 0) return null;
+        const last = near[near.length - 1] + 1;
+        return nearestPlace(ix, pieces, ix.start[near[0]], last < ix.start.length ? ix.start[last] : ix.folded.text.length, (line) => Math.abs(ix.lines[line].at - time), short ? wholeSentence : undefined);
     };
 
-    let hit: Place | null = null;
-    if (stated !== null) {
-        const near = ix.lines.map((l, i) => (Math.abs(l.at - stated) <= (short ? SHORT_WINDOW_S : WINDOW_S) ? i : -1)).filter((i) => i >= 0);
-        if (near.length > 0) {
-            const last = near[near.length - 1] + 1;
-            hit = nearestPlace(ix, pieces, ix.start[near[0]], last < ix.start.length ? ix.start[last] : ix.folded.text.length, distance, short ? wholeSentence : undefined);
-        }
-    }
+    let hit = stated === null ? null : around(stated, short ? SHORT_WINDOW_S : WINDOW_S);
     if (!short) hit ??= nearestPlace(ix, pieces, 0, ix.folded.text.length, distance);
+    else if (!hit && stated !== null && stated < 3600) {
+        // A model leaves out the hour of a late time. Only when a single later hour fits is it clear which one was meant.
+        const later: Place[] = [];
+        for (let t = stated + 3600; t <= ix.lines[ix.lines.length - 1].at + SHORT_WINDOW_S; t += 3600) { const p = around(t, SHORT_WINDOW_S); if (p) later.push(p); }
+        if (later.length === 1) hit = later[0];
+    }
     if (!hit) return null;
 
     const quote = hit.spans.map(([s, e]) => ix.raw.slice(ix.folded.from[s], rawEnd(e)).replace(/\s+/g, ' ')).join(' … ').slice(0, MAX_QUOTE);

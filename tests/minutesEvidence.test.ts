@@ -82,6 +82,22 @@ describe('finding the words', () => {
             expect(short('wait', '00:10').quote).toBeUndefined();
         });
 
+        it('a sentence that runs on into the next line is no short answer', () => {
+            const on = (lines: TranscriptLine[], quote = 'I will') => settle([action({ quote, source_timecodes: ['12:00'] })], lines).evidence.A1.quote;
+            const said = (speaker: string, text: string, at = 722): TranscriptLine => ({ at, speaker, text });
+            expect(on([said('Ben', 'I will', 720), said('Ben', 'not take this on.')])).toBeUndefined();
+            expect(on([said('Ben', 'Nobody thinks that', 718), said('Ben', 'I will.', 720)])).toBeUndefined();
+            expect(on([said('Ben', 'I will', 720), said('Anna', 'Thank you.')])).toBe('I will');
+            expect(on([said('Ben', 'I will.', 720), said('Ben', 'Not today, though.')])).toBe('I will');
+            expect(on([said('Ben', 'So be it.', 718), said('Ben', 'I will', 720)])).toBe('I will');
+        });
+
+        it('a time that lost its hour is found, when only one place fits', () => {
+            expect(short('I will.', '44:36').at).toBe('1:44:36');
+            const twice = [...TALK, { at: 3 * 3600 - 924, speaker: 'Anna', text: 'I will.' }];
+            expect(settle([action({ quote: 'I will.', source_timecodes: ['44:36'] })], twice).evidence.A1.quote).toBeUndefined();
+        });
+
         it('a time in minutes only is understood', () => {
             expect(short('I will.', '104:36').at).toBe('1:44:36');
             expect(short('I will.', '[104:36]').at).toBe('1:44:36');
