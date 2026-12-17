@@ -80,12 +80,23 @@ describe('Azure-first layout', () => {
             `# ${az.groupConnection}`, az.apiKey, az.aiEndpoint, az.openAIEndpoint, az.testConfig, az.configTransfer,
             `# ${az.groupChat}`, az.mainProviderChoice, az.defaultModel, az.gptModel, az.chatDeployment,
             `# ${az.groupSearch}`, az.source, az.embeddingModel, az.embeddingsDeployment, caps.visualEmbeddings, caps.deploymentLabel,
-            `# ${az.groupTranscription}`, az.source, en.settings.azureSpeech.endpoint, az.whisperDeployment, en.diarization.providerLabel,
+            `# ${az.groupTranscription}`, az.source, en.settings.azureSpeech.endpoint, az.whisperDeployment, en.diarization.providerLabel, en.settings.azureSpeech.phraseHints,
             `# ${az.groupReadAloud}`, az.source, az.deployment, en.settings.azureSpeech.region, en.settings.azureSpeech.voice,
             `# ${az.groupWebSearch}`, az.source, az.deployment,
             en.commands.replaceModelName,
             `# ${az.advancedOneOverride}`, ...AZURE_ADVANCED_NAMES,
         ]);
+    });
+
+    it('shows the list of terms with "Send names and terms along", and only while it is on', async () => {
+        const speech = en.settings.azureSpeech;
+        const on = await outline('azure model-based (Claude main)', { azureSpeechPhraseHints: true });
+        expect(on.all.slice(on.all.indexOf(speech.phraseHints), on.all.indexOf(`# ${az.groupReadAloud}`))).toEqual([speech.phraseHints, speech.glossary]);
+        const off = await outline('azure model-based (Claude main)');
+        expect(off.all).toContain(speech.phraseHints);
+        expect(off.all).not.toContain(speech.glossary);
+        // Another model processes the sound elsewhere: that choice is not offered here.
+        for (const { all } of [on, off]) expect(all).not.toContain(speech.speechModel);
     });
 
     it('has one Advanced disclosure, closed, holding the routing and limit settings', async () => {
@@ -178,6 +189,7 @@ describe('Azure controls write the same settings as before', () => {
         [en.settings.azureSpeech.voice, 'en-GB-Voice', s => s.azureSpeechVoice],
         [en.settings.azureSpeech.maxSpeakers, 6, s => s.azureSpeechMaxSpeakers],
         [en.settings.azureSpeech.strictMode, true, s => s.azureSpeechRequired],
+        [en.settings.azureSpeech.phraseHints, true, s => s.azureSpeechPhraseHints],
         [en.settings.llm.debugMode, true, s => s.debugMode],
     ];
     for (const [name, value, read] of writes) {

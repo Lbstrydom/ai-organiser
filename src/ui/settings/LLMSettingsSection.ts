@@ -665,6 +665,7 @@ export class LLMSettingsSection extends BaseSettingSection {
         note = this.containerEl.createDiv({ cls: 'setting-item-description ai-organiser-azure-transcription-note' });
         void refresh();
         this.azureCapabilityRows()?.renderDiarization();
+        this.azureCapabilityRows()?.renderNamesAndTerms();
     }
 
     private renderAzureReadAloud(): void {
