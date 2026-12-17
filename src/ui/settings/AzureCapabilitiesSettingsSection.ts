@@ -45,6 +45,7 @@ export class AzureCapabilitiesSettingsSection extends BaseSettingSection {
         this.renderVoicePicker();
         this.renderMaxSpeakers();
         this.renderSpeechModel();
+        this.renderNamesAndTerms();
         this.renderStrictMode();
         this.renderDiarization();
     }
@@ -205,6 +206,12 @@ export class AzureCapabilitiesSettingsSection extends BaseSettingSection {
                     void this.plugin.saveSettings();
                     this.settingTab.display();
                 }));
+    }
+
+    /** The switch for names and terms, and the list of terms that goes with it. */
+    renderNamesAndTerms(): void {
+        const t = this.plugin.t.settings.azureSpeech;
+        const s = this.plugin.settings;
         if (s.azureSpeechModel !== 'mai-transcribe') {
             const kept = this.plugin.plaudImport?.names;
             const people = s.azureSpeechPhraseHints ? kept?.namesOf(kept.phrasePeople('') ?? []) ?? [] : [];
