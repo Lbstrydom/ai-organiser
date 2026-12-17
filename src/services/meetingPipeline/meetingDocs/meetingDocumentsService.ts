@@ -820,16 +820,17 @@ const agendaPrompt = (passages: readonly Passage[], doc: ReadDocument): string =
 /** The link requests of the documents, and one request for each agenda, which takes the whole talk. */
 function planFiles(input: { passages: readonly Passage[]; files: readonly RunFile[]; providerChars: number; picturesPerRequest: number }): ReturnType<typeof planRequests> {
     const documents = input.files.map((f, i) => ({ f, i })).filter((x) => !x.f.agenda);
-    const agendas = input.files.filter((f) => f.agenda);
+    const agendas = input.files.map((f, i) => ({ f, i })).filter((x) => x.f.agenda);
     const none = { ok: true as const, value: { requests: [], compared: [], pictureRequests: 0, total: 0 } };
     const plan = documents.length === 0 ? none
         : planRequests({ passages: input.passages, files: documents.map((x) => x.f.doc), providerChars: input.providerChars, picturesPerRequest: input.picturesPerRequest });
-    if (!plan.ok || agendas.length === 0) return plan;
+    // `planRequests` counts the documents only; the caller counts all files.
+    if (!plan.ok) return { ...plan, file: documents[plan.file]?.i ?? plan.file };
+    if (agendas.length === 0) return plan;
     const limit = Math.min(MAX_AGENDA_REQUEST_CHARS, input.providerChars);
     const total = plan.value.total + agendas.length;
-    if (total > MAX_REQUESTS_PER_RUN || input.passages.length === 0 || agendas.some((a) => agendaPrompt(input.passages, a.doc).length > limit)) {
-        return { ok: false, error: 'meeting-docs-too-much', file: 0 };
-    }
+    const tooLong = agendas.find((a) => agendaPrompt(input.passages, a.f.doc).length > limit);
+    if (tooLong || total > MAX_REQUESTS_PER_RUN || input.passages.length === 0) return { ok: false, error: 'meeting-docs-too-much', file: (tooLong ?? agendas[0]).i };
     const compared = input.files.map(() => 0);
     plan.value.compared.forEach((n, i) => { compared[documents[i].i] = n; });
     return { ok: true, value: { requests: plan.value.requests.map((r) => ({ ...r, file: documents[r.file].i })), compared, pictureRequests: plan.value.pictureRequests, total } };
