@@ -32,6 +32,23 @@ export function isUntouchedImport(body: string): boolean {
     return lines.length > 0 && lines.every((l) => /^#\s+\S/.test(l) || /^!\[\[[^\]]+\]\]$/.test(l));
 }
 
+/**
+ * The text without its fenced code blocks: a marker shown there is an example. A fence that is never closed counts as plain text, so a
+ * summary written below it is still found and is not written a second time.
+ */
+function outsideCode(text: string): string {
+    const out: string[] = [];
+    let fence: { ch: string; len: number; from: number } | null = null;
+    for (const line of text.split(/\r?\n/)) {
+        const f = /^\s{0,3}(`{3,}|~{3,})/.exec(line);
+        const closes = fence !== null && f !== null && f[1][0] === fence.ch && f[1].length >= fence.len && line.trim() === f[1];
+        if (fence !== null && closes) { out.length = fence.from; fence = null; continue; }
+        if (fence === null && f) fence = { ch: f[1][0], len: f[1].length, from: out.length };
+        out.push(line);
+    }
+    return out.join('\n');
+}
+
 export function planWrite(current: string, entry: Pick<JournalEntry, 'meetingId' | 'kind'>, content: NoteContent, opts: WriteOptions): WritePlan {
     const { fm, body: whole } = frontmatterOf(current);
     // With documents on, a block added before the summary was written is set aside: the note is judged without it and gets it back.
@@ -41,9 +58,10 @@ export function planWrite(current: string, entry: Pick<JournalEntry, 'meetingId'
     const id = /^["']?aio-meeting-id["']?[ \t]*:[ \t]*["']?([^\s"']+)["']?[ \t]*$/m.exec(fm)?.[1];
     // Identity first: a marker in a note that now belongs to another meeting proves nothing about this write.
     if (id !== entry.meetingId) return { kind: 'refuse', code: 'plaud-process-note-changed' };
-    // The marker must be this write's, inside the opening comment of an owned block (not anywhere in the person's text).
-    if (current.includes(`${GLANCE_OPEN} write=${opts.writeId} -->`) || current.includes(`${VOICE_OPEN} write=${opts.writeId} -->`)) return { kind: 'already' };
-    if (current.includes(GLANCE_OPEN) || current.includes(VOICE_OPEN)) return { kind: 'refuse', code: 'plaud-process-note-changed' };
+    // The marker must be this write's, inside the opening comment of an owned block (not an example in a code block of the person's text).
+    const plain = outsideCode(current);
+    if (plain.includes(`${GLANCE_OPEN} write=${opts.writeId} -->`) || plain.includes(`${VOICE_OPEN} write=${opts.writeId} -->`)) return { kind: 'already' };
+    if (plain.includes(GLANCE_OPEN) || plain.includes(VOICE_OPEN)) return { kind: 'refuse', code: 'plaud-process-note-changed' };
     if (body.split(/\r?\n/).some((l) => l.trim() === ACTIONS_HEADING)) return { kind: 'refuse', code: 'plaud-process-note-has-actions' };
 
     const rendered = renderNoteBody(content, opts);

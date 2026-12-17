@@ -122,7 +122,9 @@ export function getProviderLimits(provider: string): ProviderLimits {
 // older selected model (gpt-4o = 16384) would 400 on a request above its own limit —
 // so a per-model floor is applied wherever the output budget is sized/clamped.
 const MODEL_OUTPUT_OVERRIDES: ReadonlyArray<{ re: RegExp; max: number }> = [
-    { re: /gpt-4o|gpt-4-turbo|gpt-4-\d|gpt-4\b|gpt-3\.5/i, max: 16384 },
+    // GPT-4 Turbo (also under its dated preview names) and GPT-3.5 answer with at most 4096. First match wins.
+    { re: /gpt-4-turbo|gpt-4-(?:1106|0125|vision)|gpt-3\.?5/i, max: 4096 },
+    { re: /gpt-4o|gpt-4-\d|gpt-4\b/i, max: 16384 },
 ];
 
 /**
