@@ -8,7 +8,7 @@ import { NOTES, ID, content, options } from './helpers/meetingDocOffCases';
 
 const part = (id: string, text = 'Start 2027', over: Partial<DocPart> = {}): DocPart => ({
     id, talk: 'aaaaaaaaaaaa', kind: 'pptx', name: `plan ${id.slice(0, 2)}.pptx`,
-    coverage: { on: '2026-12-16', compared: 3, total: 4, picturesRead: 0, notRead: 0, hiddenLeftOut: 1, notesLeftOut: true },
+    coverage: { compared: 3, total: 4, notRead: 0, hiddenLeftOut: 1 },
     extracts: [{ place: 2, title: 'Rollout', lines: [{ kind: 'text', text }], said: [{ at: 760, text: 'we take the second option' }] }],
     ...over,
 });
@@ -33,7 +33,7 @@ describe('the documents block', () => {
     });
 
     it('says only what a reader must know about the reading', () => {
-        const all = { on: 'd', compared: 3, total: 4, picturesRead: 2, notRead: 0, hiddenLeftOut: 1, notesLeftOut: true };
+        const all = { compared: 3, total: 4, notRead: 0, hiddenLeftOut: 1 };
         expect(coverageLine('pptx', all)).toBe('');
         expect(coverageLine('pptx', { ...all, compared: 60, total: 180, notRead: 1 })).toBe('Only the 60 of 180 slides closest to the talk were compared. Not read: 1 picture or chart.');
         expect(coverageLine('image', all)).toBe('Read by AI from the picture.');

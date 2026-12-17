@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { ok } from '../src/core/result';
 import { parseAgendaAnswer } from '../src/services/meetingPipeline/meetingDocs/agenda';
+import { listItems } from '../src/services/meetingPipeline/meetingDocs/listItems';
 import { NOTE, signal, world } from './helpers/meetingDocWorld';
 
 const DOC = { kind: 'pdf' as const, places: [{ n: 1, title: '', parts: [{ kind: 'text' as const, text: '1. Release scope\n• Confirm who signs off\n  the release.\n• Decide who may start the nightly job.' }] }], pictures: [], counts: { total: 1, empty: 0, hidden: 0, shortened: 0, charts: 0, diagrams: 0, unread: 0 }, hasNotes: false };
@@ -57,6 +58,7 @@ describe('an agenda against the talk', () => {
         const doc = { ...DOC, places: [{ n: 1, title: '', parts: [{ kind: 'text' as const, text }] }] };
         const r = parseAgendaAnswer(answer([{ words: 'those who will APPROVE them', state: 'settled', t: 'T1' }]), TALK, doc);
         expect(r.ok && r.value.points.map((p) => p.words)).toEqual(['those who will APPROVE them', 'Pick a date', 'Plan the move']);
+        expect(listItems('• Pick a date\nPlatform team\n• Plan the move', true).map((i) => i.text)).toEqual(['Pick a date', 'Platform team', 'Plan the move']);
     });
 
     it('asks once with the whole talk, copies no extracts, and writes the points by state', async () => {

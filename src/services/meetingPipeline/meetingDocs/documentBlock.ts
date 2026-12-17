@@ -37,30 +37,22 @@ export interface Extract {
     lines: ExtractLine[];
     said: Array<{ at: number; text: string }>;
 }
+/** What was not read or compared, for a person who reads the note. What the person left out is shown in the window. */
 export interface Coverage {
-    on: string;
     compared: number;
     total: number;
-    picturesRead: number;
     notRead: number;
     hiddenLeftOut: number;
-    notesLeftOut: boolean;
     sheets?: SheetCoverage;
 }
 /** A spreadsheet: what was compared and what was not. */
 export interface SheetCoverage {
-    rows: number;
     rowsNotRead: number;
     columnsNotRead: number;
     sheetsNotRead: number;
     unreadCells: number;
     shortenedCells: number;
     mergesNotRead: number;
-    hiddenSheets: number;
-    hiddenRows: number;
-    hiddenColumns: number;
-    sheetsNotChosen: number;
-    keptOut: number;
 }
 export interface DocPart {
     id: string;

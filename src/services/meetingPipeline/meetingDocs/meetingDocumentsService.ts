@@ -668,7 +668,7 @@ export class MeetingDocumentsService {
         return {
             id: hex12(picked.hash), talk: run.talk, kind: doc.kind, name: picked.name, extracts: [], agenda,
             ...(picked.vaultPath !== undefined ? { link: picked.vaultPath } : {}),
-            coverage: { on: this.d.today(), compared: doc.places.length, total: doc.counts.total, picturesRead: 0, notRead: doc.counts.unread, hiddenLeftOut: 0, notesLeftOut: false },
+            coverage: { compared: doc.places.length, total: doc.counts.total, notRead: doc.counts.unread, hiddenLeftOut: picked.options.hidden ? 0 : doc.counts.hidden },
         };
     }
 
@@ -696,9 +696,9 @@ export class MeetingDocumentsService {
             ...(picked.vaultPath !== undefined ? { link: picked.vaultPath } : {}),
             ...(doc.unnamedSections ? { unnamedSections: true as const } : {}),
             coverage: {
-                on: this.d.today(), compared: run.plan.compared[file], total: doc.counts.total, picturesRead: f.texts.size,
+                compared: run.plan.compared[file], total: doc.counts.total,
                 notRead: doc.counts.unread + f.unread.size,
-                hiddenLeftOut: picked.options.hidden ? 0 : doc.counts.hidden, notesLeftOut: doc.hasNotes && !picked.options.notes,
+                hiddenLeftOut: picked.options.hidden ? 0 : doc.counts.hidden,
                 ...(doc.kind === 'xlsx' ? { sheets: sheetCoverageOf(f) } : {}),
             },
         };
@@ -839,13 +839,12 @@ function planFiles(input: { passages: readonly Passage[]; files: readonly RunFil
 const rowsOf = (doc: ReadDocument): number => (doc.kind === 'xlsx' ? doc.places.reduce((n, p) => n + p.parts.length, 0) : 0);
 
 function sheetCoverageOf(f: RunFile): SheetCoverage {
-    // From the file as it was read, not from what is sent: a sheet whose rows were all taken out keeps its omissions.
+    // From the file as it was read, not from what is sent: a sheet whose rows were all taken out keeps what was not read of it.
     const skip = new Set(f.skipSheets ?? []);
     const sum = (of: (s: SheetFacts) => number): number => f.picked.doc.places.reduce((n, p) => n + (p.sheet && !skip.has(p.n) ? of(p.sheet) : 0), 0);
     return {
-        rows: rowsOf(f.doc), rowsNotRead: sum((s) => s.rowsNotRead), columnsNotRead: sum((s) => s.columnsNotRead), sheetsNotRead: f.doc.counts.sheetsNotRead ?? 0,
-        unreadCells: sum((s) => s.unreadCells), shortenedCells: sum((s) => s.shortenedCells), mergesNotRead: sum((s) => s.mergesNotRead), hiddenSheets: f.doc.counts.hidden,
-        hiddenRows: sum((s) => s.hiddenRows), hiddenColumns: sum((s) => s.hiddenColumns), sheetsNotChosen: f.sheetsNotChosen, keptOut: f.keptOut,
+        rowsNotRead: sum((s) => s.rowsNotRead), columnsNotRead: sum((s) => s.columnsNotRead), sheetsNotRead: f.doc.counts.sheetsNotRead ?? 0,
+        unreadCells: sum((s) => s.unreadCells), shortenedCells: sum((s) => s.shortenedCells), mergesNotRead: sum((s) => s.mergesNotRead),
     };
 }
 
