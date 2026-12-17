@@ -97,6 +97,10 @@ describe('Azure-first layout', () => {
         expect(off.all).not.toContain(speech.glossary);
         // Another model processes the sound elsewhere: that choice is not offered here.
         for (const { all } of [on, off]) expect(all).not.toContain(speech.speechModel);
+        // Whoever has that model already can see it and go back.
+        const other = await outline('azure model-based (Claude main)', { azureSpeechModel: 'mai-transcribe' });
+        expect(other.all).toContain(speech.speechModel);
+        expect(other.all).not.toContain(speech.phraseHints);
     });
 
     it('has one Advanced disclosure, closed, holding the routing and limit settings', async () => {

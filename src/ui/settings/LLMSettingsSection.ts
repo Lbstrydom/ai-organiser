@@ -665,6 +665,8 @@ export class LLMSettingsSection extends BaseSettingSection {
         note = this.containerEl.createDiv({ cls: 'setting-item-description ai-organiser-azure-transcription-note' });
         void refresh();
         this.azureCapabilityRows()?.renderDiarization();
+        // The other speech model processes sound elsewhere, so it is not offered here; whoever has it can see it and go back.
+        if (this.plugin.settings.azureSpeechModel === 'mai-transcribe') this.azureCapabilityRows()?.renderSpeechModel();
         this.azureCapabilityRows()?.renderNamesAndTerms();
     }
 
