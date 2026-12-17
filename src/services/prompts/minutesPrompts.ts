@@ -211,7 +211,8 @@ due_date is one day, written as YYYY-MM-DD, or "TBC". Never a weekday or other w
 /** For the whole reading: a model is bad at working out which date "Saturday" is, so it can look it up. '' without a usable date. */
 export function meetingCalendar(date: string): string {
     const start = /^\d{4}-\d{2}-\d{2}$/.test(date) ? Date.parse(`${date}T00:00:00Z`) : NaN;
-    if (Number.isNaN(start)) return '';
+    // Date.parse makes 2 March of 30 February
+    if (Number.isNaN(start) || new Date(start).toISOString().slice(0, 10) !== date) return '';
     const day = (n: number): string => {
         const d = new Date(start + n * 86_400_000);
         return `${['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][d.getUTCDay()]} ${d.toISOString().slice(0, 10)}`;
@@ -643,7 +644,7 @@ MinutesJSON (valid JSON, no markdown fences, must be first in response):
 4. Every decision references an agenda item or is flagged "no agenda ref".
 5. No invented names, numbers, or dates.
 6. Confidence is set for every item.
-7. ${options.evidence ? 'Every due_date is YYYY-MM-DD or TBC, and TBC only when no time was said' : 'open_questions includes anything marked TBC'}.
+7. ${options.evidence ? 'Every due_date is YYYY-MM-DD or TBC, and TBC only when no time was said, or when it cannot be put on a day (then its words are in text)' : 'open_questions includes anything marked TBC'}.
 8. verbatim_quote is empty unless resolution was explicitly read aloud.${gtdSelfCheck}${customInstructionsCheck}${guidedStyleCheck}${evidenceCheck}`;
 
     // Custom instructions from user — elevated to a CRITICAL block at the

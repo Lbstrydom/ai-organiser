@@ -184,6 +184,7 @@ describe('the prompt', () => {
         expect(Object.keys(s.actions[0])).toEqual(expect.arrayContaining(['source_timecodes', 'quote', 'said_by', 'state']));
         expect(Object.keys(s.decisions[0])).toEqual(expect.arrayContaining(['source_timecodes', 'quote', 'said_by', 'state']));
         expect(p).toMatch(/state "unowned"/);
+        expect(p.match(/TBC only when no time was said[^\n.]*/g)).toEqual(['TBC only when no time was said, or when it cannot be put on a day (then its words are in text)']);
         expect(p).not.toMatch(/add to open_questions|includes anything marked TBC|Confirm resolution wording/);
         expect(Object.keys((s as unknown as { open_questions: object[] }).open_questions[0])).toEqual(expect.arrayContaining(['quote', 'source_timecodes']));
     });
@@ -192,7 +193,8 @@ describe('the prompt', () => {
         const c = meetingCalendar('2026-12-31');
         expect(c).toContain('The meeting was on Thursday 2026-12-31. The days after it:\nFriday 2027-01-01\nSaturday 2027-01-02\n');
         expect(c.endsWith('Thursday 2027-02-04')).toBe(true);
-        for (const none of ['', 'soon', '2026-13-45']) expect(meetingCalendar(none)).toBe('');
+        expect(meetingCalendar('2028-02-29')).toContain('Tuesday 2028-02-29');
+        for (const none of ['', 'soon', '2026-13-45', '2026-02-30', '2027-02-29']) expect(meetingCalendar(none)).toBe('');
     });
 
     it('with meaning: understanding first, actions last, everything else still there', () => {

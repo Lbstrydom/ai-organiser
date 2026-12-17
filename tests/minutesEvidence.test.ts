@@ -124,6 +124,8 @@ describe('where an item goes', () => {
         expect(mine({ owner: 'Ben (Speaker 2)' })).toBe(1);
         expect(mine({ owner: 'Ben' }, ['Ben Vos'])).toBe(1);
         expect(mine({ owner: 'Anna', due_date: '2026-03-21' })).toBe(1);
+        // A time that was said counts, also when it is no day we can store
+        for (const due_date of ['Saturday (date TBC)', '2026-03-20 or 2026-03-27', 'next week']) expect(mine({ owner: 'Anna', due_date }), due_date).toBe(1);
         for (const owner of ['TBC', '', 'Speaker 4']) expect(mine({ owner }), owner).toBe(1);
         // Somebody else's, without a day
         expect(mine({ owner: 'Anna' })).toBe(0);

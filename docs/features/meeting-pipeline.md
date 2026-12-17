@@ -279,7 +279,7 @@ model or the call fails, today's way runs.
 - **Whose name is sure** (`confirmedSpeakers`): the person's own answer, or the transcript of a meeting platform. A name a model suggested
   or a recorder brought along is not, so a promise by that speaker is no ground for the owner.
 - **What stays an action** (`isSmall`, `settleEvidence`): the model describes, the code decides. Apart goes only what it calls small, serves
-  nothing, has no day and belongs to a named other person. The person's own tasks (`meetingMyNames`), tasks with a day and work nobody took on
+  nothing, has no time and belongs to a named other person. The person's own tasks (`meetingMyNames`), tasks with a time and work nobody took on
   (state `unowned`, owner TBC) are always actions, and so is an idea that the owner's own words promise. A time that is no day goes behind the
   text, never lost. Measured 2026-12-17 on five invented meetings, three readings each: 114 of 114 expected actions, before 75.
 - **What was set apart** stands below the minutes as plain lines (`apartSections.ts`): open questions, what was put off, smaller follow-ups, proposed, dropped, and "Check

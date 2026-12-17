@@ -345,7 +345,8 @@ function readSubjects(v: unknown): { purpose?: string; subjects: MeetingSubject[
 
 /**
  * Where an action goes. The model's word alone never takes a commitment off the list: apart is only what it calls exactly `small`, what
- * serves nothing, has no day and belongs to a named other person. What I took on, what has a day and what nobody took on stay actions.
+ * serves nothing, has no time and belongs to a named other person. What I took on, what has a time (`due`: a day, or the words that were
+ * said) and what nobody took on stay actions.
  */
 export const isSmall = (a: Record<string, unknown>, owner: string, due: string, myNames: readonly string[] = []): boolean =>
     a.weight === 'small' && (a.serves === '' || (Array.isArray(a.serves) && a.serves.length === 0))
@@ -397,7 +398,7 @@ function candidates(ix: Index, v: unknown, counts: SettledMinutes['counts'], o: 
         const text = o.decisions ? said : withWords(said, due.words);
         const owner = state === 'unowned' ? '' : str(item.owner);
         const next: Candidate = {
-            item, text, owner, due: due.day, state: state ?? 'agreed', stated: state !== null, small: isSmall(item, owner, due.day, o.myNames),
+            item, text, owner, due: due.day, state: state ?? 'agreed', stated: state !== null, small: isSmall(item, owner, due.day || due.words, o.myNames),
             proof: prove(ix, item.quote, item.source_timecodes),
         };
         const twin = next.proof ? `${key(text)}|${key(next.owner || 'TBC')}|${next.proof.line}` : null;
