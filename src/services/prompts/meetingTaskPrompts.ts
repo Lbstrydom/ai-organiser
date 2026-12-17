@@ -25,7 +25,7 @@ JSON only: {"p":"${id}","shows":["..."],"rows":[{"task":"...","who":["..."],"due
 }
 
 /** Which tasks were spoken about, and where. */
-export function buildTaskFindPrompt(tasks: string, talk: string): string {
+export function buildTaskFindPrompt(tasks: string, talk: string, most: number): string {
     return `<task>
 A team went through a shared task list in a meeting. Find the tasks of the list that were spoken about in this part of the talk.
 </task>
@@ -33,7 +33,7 @@ A team went through a shared task list in a meeting. Find the tasks of the list 
 <requirements>
 - Look at every task of the list. Name a task only when the talk is about that very piece of work, not merely about the same subject, person or word.
 - When two tasks are alike, name only the one the talk is about; when you cannot tell which, name both.
-- "t": the numbers of the passages where it is spoken about, at most 8: every one in which something about it is said, agreed, changed or taken back, however far apart they are. Add "m":true to a task that has more such passages than you could name.
+- "t": the numbers of the passages where it is spoken about, at most ${most}: every one in which something about it is said, agreed, changed or taken back, however far apart they are. Of more, name the last ones and add "m":true to that task.
 - "c": what the talk changes about the task, if anything: "done" (it is finished), "started" (work on it has begun), "date" (another due date), "owner" (someone else does it), "blocked" (it cannot go on), "dropped" (it is no longer wanted). Also when it is only proposed, asked or taken back. [] when it was only mentioned.
 - Set "more" to true when tasks did not fit into the answer.
 ${LIST}
@@ -88,7 +88,7 @@ Each item below has tasks of a team's list and a piece of a meeting's talk. Say 
 
 <requirements>
 - "task": the number (K…) of the one task of the item that the marked passages are about; "none" when they are about other work; "unsure" when they could be about more than one of them. The passages without a mark only show what was said around them and are often about another task: that alone is no reason for "unsure".
-- "events": what was said that changes that task, in order of time, at most 6, also from passages without a mark when they concern that same task. [] when it was only mentioned or nothing about it changes. Leave out what concerns other tasks.
+- "events": what was said that changes that task, in order of time, at most 6 (of more, the last ones), also from passages without a mark when they concern that same task. [] when it was only mentioned or nothing about it changes. Leave out what concerns other tasks.
 - "kind": "done" (it is finished), "started" (work on it has begun), "date" (another due date), "owner" (someone else does it), "blocked" (it cannot go on), "dropped" (it is no longer wanted).
 - "how": "agreed" (said as a fact, or settled by those who decide), "proposed" (an idea, a wish, a guess, not settled), "asked" (a question or request without a clear yes), "taken back" (something said before no longer holds).
 - "value": for "date" the day as YYYY-MM-DD, or MM-DD when no year was said, or "" when no exact day was said; for "owner" the name of the person who does it now (for "I'll do it" the name of the speaker); otherwise "".

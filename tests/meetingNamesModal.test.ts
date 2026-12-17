@@ -96,8 +96,8 @@ describe('naming', () => {
         const again = await go(c);
         const w = await show(c, again);
         expect(w.contentEl.querySelector('h3')?.textContent).toBe('Names: 1 of 2');
-        expect(document.activeElement).toBe(filter(w));
-        speaker(w, 'Speaker 1');
+        // Opened at the first speaker without a name, already chosen.
+        expect((document.activeElement as HTMLElement).dataset.control).toBe('speaker-Speaker 1');
         expect(text(w)).toContain('A click on a person names Speaker 1.');
         button(w, 'Anna Berg').click();
         speaker(w, 'Speaker 2');
@@ -174,7 +174,7 @@ describe('naming', () => {
         await seedMeeting(c, 1);
         const r = await go(c);
         const w = await show(c, r);
-        expect(text(w)).toContain('A click on a person says they were there.');
+        speaker(w, 'none');
         for (const name of ['Dora Falk', 'Gus Holm']) { type(w, name); key(filter(w), 'Enter'); }
         expect([slot(w, 'Speaker 1'), slot(w, 'Speaker 2')]).toEqual(['No name yet', 'No name yet']);
         // After a speaker was named, the next click is about nobody's voice again.
@@ -308,6 +308,33 @@ describe('suggestions and skipping', () => {
         await settle(r);
         expect(seen.at(-1)).toContain('No names could be suggested.');
         shown.mockRestore();
+    });
+
+    it('says beside the button what is going on while names are looked up', async () => {
+        let done = (): void => undefined;
+        model.suggest = async () => { await new Promise<void>((res) => { done = res; }); return ok([]); };
+        const c = importer({ meetingNameSpeakers: true });
+        await seedMeeting(c, 1);
+        const r = await go(c);
+        const w = await show(c, r);
+        expect(text(w)).not.toContain('Reading the conversation…');
+        button(w, 'Suggest names').click();
+        expect(button(w, 'Suggest names').parentElement?.textContent).toContain('Reading the conversation…');
+        expect(w.contentEl.querySelector('[aria-live]')?.textContent).toBe('Reading the conversation…');
+        await vi.waitFor(() => { done(); expect(text(w)).not.toContain('Reading the conversation…'); });
+    });
+
+    it('opens at the first speaker who has no name yet', async () => {
+        const c = importer();
+        await seedMeeting(c, 1);
+        const r = await go(c);
+        const v = await r.names.open(idOf(1));
+        if (!v.ok) throw new Error(v.error);
+        expect((await r.names.answer(idOf(1), 'named', { present: [], labels: [{ label: 'Speaker 1', person: { name: 'Anna Berg' } }] }, v.value.basis)).ok).toBe(true);
+        await settle(r);
+        const w = await show(c, r, idOf(1));
+        expect(slot(w, 'Speaker 1')).toBe('Anna Berg');
+        expect(w.contentEl.querySelector<HTMLInputElement>('[data-control="speaker-Speaker 2"]')?.checked).toBe(true);
     });
 
     const suggest = (): void => { model.suggest = async () => ok([{ label: 'Speaker 1', name: 'Kenneth', basis: 'addressed', quote: 'Thank you Kenneth', atMs: 90_000 }, { label: 'Speaker 2', name: 'Anna', basis: 'addressed', quote: 'Thank you Anna', atMs: 95_000 }]); };

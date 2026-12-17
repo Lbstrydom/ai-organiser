@@ -18,8 +18,8 @@ export const MAX_ACTIONS = 200;
 const MAX_CELL = 300;
 const OVERLAP = 5;
 const MAX_TASKS_PER_REQUEST = 100;
-/** Passages one answer may name for a task. More: the task is a question, never settled on a part of them. */
-export const MAX_PLACES = 8;
+/** Passages one answer may name for a task. Of more, the last ones are read: there a thing is settled. What they show is then a question, never a change. */
+export const MAX_PLACES = 24;
 export const MAX_EVENTS = 6;
 const MAX_WORDS_CHARS = 200;
 const ITEM_TALK_CHARS = 8_000;
@@ -79,7 +79,7 @@ export type TaskRequest =
     | { kind: 'check-actions'; list: number; items: readonly ActionItem[] };
 
 export const promptOf = (r: TaskRequest): string => {
-    if (r.kind === 'find') return buildTaskFindPrompt(r.rows.map(renderTask).join('\n'), r.passages.map(renderSpoken).join('\n'));
+    if (r.kind === 'find') return buildTaskFindPrompt(r.rows.map(renderTask).join('\n'), r.passages.map(renderSpoken).join('\n'), MAX_PLACES);
     if (r.kind === 'pairs') return buildActionFindPrompt(r.actions.map(renderAction).join('\n'), r.rows.map(renderName).join('\n'));
     if (r.kind === 'check') return buildTaskCheckPrompt(r.items.map(renderItem).join('\n\n'));
     return buildActionCheckPrompt(r.items.map(renderActionItem).join('\n\n'));
@@ -144,7 +144,7 @@ export function planFinds(lists: readonly ListInput[], passages: readonly Spoken
         if (input.open.length > MAX_OPEN_TASKS || input.all.length > MAX_NAMES || input.actions.length > MAX_ACTIONS) return tooMuch;
         if (input.open.length > 0) {
             const most = Math.min(MAX_TASKS_PER_REQUEST, Math.floor(limits.outputLimit / ROOM.find));
-            const body = room(limits, buildTaskFindPrompt('', '').length, Math.max(ROOM.findLeast, Math.min(most, input.open.length) * ROOM.find));
+            const body = room(limits, buildTaskFindPrompt('', '', MAX_PLACES).length, Math.max(ROOM.findLeast, Math.min(most, input.open.length) * ROOM.find));
             const groups = pack(input.open, (r) => renderTask(r).length, Math.floor(body / 2), most);
             if (!groups) return tooMuch;
             for (const rows of groups) {
@@ -165,10 +165,21 @@ export function planFinds(lists: readonly ListInput[], passages: readonly Spoken
     return ok(out);
 }
 
-/** What the window shows before Send: at most this many requests more, for checking what was found. */
-export function checksExpected(lists: readonly ListInput[], limits: Limits): number {
+/**
+ * What the window shows before Send: at most this many requests more, for checking what was found. It covers a meeting in which every
+ * task and every action came up, with what is said around a place read twice: an ordinary meeting then needs no second approval.
+ * It is what one press allows, not a forecast of the worst case: when many tasks fill a long meeting each, the run asks again.
+ */
+export function checksExpected(lists: readonly ListInput[], talk: readonly Spoken[], limits: Limits): number {
     const each = (tokens: number): number => Math.max(1, Math.min(MAX_ITEMS_PER_REQUEST, Math.floor(limits.outputLimit / tokens)));
-    return lists.reduce((n, l) => n + (l.open.length > 0 ? Math.ceil(l.open.length / 2 / each(ROOM.check)) : 0) + (l.actions.length > 0 && l.all.length > 0 ? Math.ceil(l.actions.length / each(ROOM.checkAction)) : 0), 0);
+    const spoken = 2 * talk.reduce((n, p) => n + renderSpoken(p).length + 3, 0);
+    const most = each(ROOM.check);
+    const chars = Math.max(ITEM_TALK_CHARS, room(limits, buildTaskCheckPrompt('').length, Math.max(ROOM.least, most * ROOM.check)));
+    const tasks = (open: readonly TaskRow[]): number => Math.max(
+        Math.ceil((open.length + Math.floor(spoken / ITEM_TALK_CHARS)) / most),
+        Math.ceil((spoken + open.reduce((n, r) => n + renderTask(r).length * (1 + MAX_RIVALS), 0)) / chars),
+    );
+    return lists.reduce((n, l) => n + (l.open.length > 0 ? tasks(l.open) : 0) + (l.actions.length > 0 && l.all.length > 0 ? Math.ceil(l.actions.length / each(ROOM.checkAction)) : 0), 0);
 }
 
 // ---- what was found --------------------------------------------------------------------------------------------------------------
@@ -207,7 +218,7 @@ export function parseFind(content: string, r: Extract<TaskRequest, { kind: 'find
     return ok({ tasks: json.tasks.flatMap((e) => {
         const { k, t, c, m } = (e ?? {}) as { k?: unknown; t?: unknown; c?: unknown; m?: unknown };
         const named = [...new Set(listOf(t))].flatMap((x) => { const p = typeof x === 'string' ? passages.get(x) : undefined; return p ? [p] : []; });
-        const places = named.slice(0, MAX_PLACES);
+        const places = named.sort((a, b) => a.ix - b.ix).slice(-MAX_PLACES);
         return typeof k === 'string' && keys.has(k) && places.length > 0 ? [{ key: k, places, kinds: listOf(c).filter(isKind), over: m === true || named.length > MAX_PLACES }] : [];
     }) });
 }
@@ -252,8 +263,8 @@ export function rivalsOf(row: TaskRow, rows: readonly TaskRow[], finds: Finds): 
     return scored.sort((a, b) => b.score - a.score || num(a.r.key) - num(b.r.key)).slice(0, MAX_RIVALS).map((s) => s.r);
 }
 
-/** A task's places with what was said around them, in as many pieces as they need; null when there are too many. */
-function placesInPieces(places: readonly Spoken[], talk: readonly Spoken[]): Spoken[][] | null {
+/** A task's places with what was said around them, in as many pieces as they need. Of too many, the last ones. */
+function placesInPieces(places: readonly Spoken[], talk: readonly Spoken[]): { pieces: Spoken[][]; all: boolean } {
     const out: Spoken[][] = [];
     let used = 0;
     for (const place of places) {
@@ -265,10 +276,10 @@ function placesInPieces(places: readonly Spoken[], talk: readonly Spoken[]): Spo
         piece.push(...fresh);
         used += fresh.reduce((n, p) => n + renderSpoken(p).length + 3, 0);
     }
-    return out.length > MAX_ITEMS_PER_TASK ? null : out.map((p) => p.sort((a, b) => a.ix - b.ix));
+    return { pieces: out.slice(-MAX_ITEMS_PER_TASK).map((p) => p.sort((a, b) => a.ix - b.ix)), all: out.length <= MAX_ITEMS_PER_TASK };
 }
 
-export interface CheckPlan { requests: TaskRequest[]; /** Tasks spoken about in more places than can be checked. */ tooMany: Set<string> }
+export interface CheckPlan { requests: TaskRequest[]; /** Tasks spoken about in more places than are checked: what is found about them stays a question. */ tooMany: Set<string> }
 
 /** The second reading of one list. Items are numbered for the whole list, so an answer can only belong to one. */
 export function planChecks(list: number, input: ListInput, finds: Finds, talk: readonly Spoken[], limits: Limits): Result<CheckPlan> {
@@ -278,8 +289,8 @@ export function planChecks(list: number, input: ListInput, finds: Finds, talk: r
     for (const row of input.open) {
         const find = finds.tasks.get(row.key);
         if (!find) continue;
-        const pieces = find.over ? null : placesInPieces(find.places, talk);
-        if (!pieces) { tooMany.add(row.key); continue; }
+        const { pieces, all } = placesInPieces(find.places, talk);
+        if (find.over || !all) tooMany.add(row.key);
         const rivals = rivalsOf(row, input.all, finds);
         const places = new Set(find.places.map((p) => p.ix));
         for (const passages of pieces) items.push({ id: `C${items.length + 1}`, row, rivals, passages, places });
@@ -322,7 +333,9 @@ export function parseCheck(content: string, r: Extract<TaskRequest, { kind: 'che
     if (r.kind === 'check-actions') {
         return ok({ actions: r.items.map((i): ActionCheck => {
             const a = byId.get(i.id) ?? {};
-            return { action: i.action.id, task: known(i.rows, a.task), is: IS.includes(a.is) ? a.is as ActionCheck['is'] : 'related to', inAction: text(a.inAction), inTask: text(a.inTask) };
+            // Without a known word for how they belong together nothing is said about it.
+            const is = IS.includes(a.is) ? a.is as ActionCheck['is'] : null;
+            return { action: i.action.id, task: is === null ? 'unsure' : known(i.rows, a.task), is: is ?? 'related to', inAction: text(a.inAction), inTask: text(a.inTask) };
         }) });
     }
     return ok({ tasks: r.items.map((i): TaskCheck => {

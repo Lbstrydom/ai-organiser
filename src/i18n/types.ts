@@ -5046,6 +5046,7 @@ export interface Translations {
         suggestedSays: string;
         askSuggest: string;
         askSuggestSays: string;
+        askSuggestWorking: string;
         skipAll: string;
         skipAllSays: string;
         skipAllTitle: string;
@@ -5203,6 +5204,7 @@ export interface Translations {
         stateQuarantined: string;
         stateDone: string;
         stateOther: string;
+        forOwner: string;
         sendAsNew: string;
         dismissChange: string;
         notSentButton: string;

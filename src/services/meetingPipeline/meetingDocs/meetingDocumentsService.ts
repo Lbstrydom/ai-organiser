@@ -28,7 +28,7 @@ import {
 import type { PictureData, Place, ReadDocument, ReadOptions, SheetFacts } from './documentTypes';
 import { parseMeetingActions } from '../meetingActions';
 import { plainLine } from '../meetingNoteFormat';
-import { addTaskPart, findTaskBlock, mayHaveMore, removeTaskPart, renderTaskPart, type TaskPart, type Tool } from './taskBlock';
+import { addTaskPart, findTaskBlock, mayHaveMore, removeTaskPart, renderTaskPart, type Rows, type TaskPart, type Tool } from './taskBlock';
 import { CUT_OFF, MAX_REQUESTS_EVER, spokenPassages, type NoteAction, type Spoken } from './taskCompare';
 import { eligible, guessColumns, isDone, looksLikePlanner, rowsFromSheet, wordsOfRow, type ListChoice, type ListColumns, type TaskList, type TaskRow } from './taskList';
 import { planLists, TaskListRun, type ListPlan, type ListRequest, type ListSource } from './taskListRun';
@@ -516,14 +516,18 @@ export class MeetingDocumentsService {
         const compared = (a: NoteAction): string => JSON.stringify([a.text, a.owner, a.due ?? '']);
         const now = new Map(actionsOf(note).map((a) => [a.blockId, compared(a)]));
         const same = found.result.actions.filter((a) => now.get(a.action.blockId) === compared(a.action));
-        const ticked = tasks.filter((t) => shown(t) || !decision.left.has(`t:${t.row.key}`));
-        const actions = same.filter((a: ActionResult) => !decision.left.has(`a:${a.action.id}`));
-        if (!ticked.some((t) => !shown(t)) && actions.length === 0 && decision.left.size > 0) return null;
+        // What needs no decision has no tick and goes in with the rest; alone, like what was not found, it makes no block.
+        const takenTask = (t: TaskResult): boolean => shown(t) || !decision.left.has(`t:${t.row.key}`);
+        const takenAction = (a: ActionResult): boolean => a.is === 'partly' || !decision.left.has(`a:${a.action.id}`);
+        const ticked = tasks.filter(takenTask);
+        const actions = same.filter(takenAction);
+        if (!ticked.some((t) => !shown(t)) && !actions.some((a) => a.is !== 'partly') && decision.left.size > 0) return null;
+        const left = (open: boolean): Rows => ({ tasks: tasks.filter((t) => !takenTask(t) && (t.group === 'question') === open), actions: same.filter((a) => !takenAction(a) && (a.is === 'question') === open) });
         const { eligible: e, list } = rows;
         return {
             id: hex12(f.picked.hash), talk: lists.talk, name: f.picked.name, tool: f.tool, tasks: ticked, actions,
             ...(f.picked.vaultPath !== undefined ? { link: f.picked.vaultPath } : {}),
-            leftOut: tasks.length - ticked.length + same.length - actions.length, changedMeanwhile: found.result.actions.length - same.length, noActions: found.result.actions.length === 0,
+            undecided: left(true), leftOut: left(false), changedMeanwhile: found.result.actions.length - same.length, noActions: found.result.actions.length === 0,
             coverage: {
                 on: this.d.today(), compared: e.open.length, all: e.all.length, picture: !f.place, completed: e.completed, keptOut: e.keptOut, otherBuckets: e.otherBuckets, hiddenRows: list.hiddenRows, unnamed: list.unnamed,
                 noState: e.noState, twoWays: list.twoWays, ...(f.place && f.picked.doc.places.length > 1 ? { sheet: f.place.title } : {}),

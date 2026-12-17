@@ -7,13 +7,13 @@ import { action, talk, task } from './helpers/taskListRows';
 
 type Ev = { kind: ChangeKind; how?: How; value?: string; at?: number; words?: string };
 /** One task, what was said, and what the two readings made of it. */
-function settle(rows: TaskRow[], spoken: Spoken[], events: Ev[], more: { kinds?: ChangeKind[]; task?: string; day?: string | null; more?: boolean } = {}): TaskResult {
+function settle(rows: TaskRow[], spoken: Spoken[], events: Ev[], more: { kinds?: ChangeKind[]; task?: string; day?: string | null; more?: boolean; tooMany?: boolean } = {}): TaskResult {
     const finds: Finds = { pairs: new Map(), tasks: new Map([['K1', { kinds: new Set(more.kinds ?? events.map((e) => e.kind)), places: spoken }]]) };
     const check: TaskCheck = {
         item: 'C1', key: 'K1', task: more.task ?? 'K1', more: more.more ?? false,
         events: events.map((e) => ({ kind: e.kind, how: e.how ?? 'agreed', value: e.value ?? '', place: spoken[e.at ?? 0], words: e.words ?? spoken[e.at ?? 0].text })),
     };
-    return settleList({ open: rows, all: rows, actions: [] }, finds, new Set(), [check], [], { talk: spoken, meetingDay: more.day === undefined ? '2027-01-12' : more.day }).tasks[0];
+    return settleList({ open: rows, all: rows, actions: [] }, finds, new Set(more.tooMany ? ['K1'] : []), [check], [], { talk: spoken, meetingDay: more.day === undefined ? '2027-01-12' : more.day }).tasks[0];
 }
 const PLAN = (x = {}) => task(1, 'Training plan', { owners: ['Ben Example'], due: '2027-01-20', ...x });
 const short = (r: TaskResult) => ({ group: r.group, changes: r.changes.map((c) => c.kind), questions: r.questions.map((q) => q.reason) });
@@ -99,6 +99,24 @@ describe('a question, never a change', () => {
     });
 });
 
+describe('a task spoken about in more places than were read', () => {
+    const words = talk(['Anna', 'it must be out on 22 January'], ['Ben', 'and Clara takes the training plan over']);
+    const day: Ev = { kind: 'date', value: '2027-01-22' };
+    it.each([['places', { tooMany: true }], ['events', { more: true }]])('what was found is a question the person can answer, never a change (%s)', (_n, more) => {
+        const r = settle([PLAN()], words, [day, { kind: 'owner', value: 'Clara', at: 1 }], more);
+        expect(r).toMatchObject({ group: 'question', changes: [], questions: [{ kind: 'date', reason: 'many-places', can: 'confirm', day: { d: 22 } }, { kind: 'owner', reason: 'many-places', can: 'confirm', owner: 'Clara' }] });
+        const yes = withAnswers(r, new Map([[0, { yes: true }]]));
+        expect(yes).toMatchObject({ group: 'change', changes: [{ kind: 'date', day: { y: 2027, m: 1, d: 22 }, confirmed: true }], questions: [{ kind: 'owner' }] });
+    });
+    it('what is uncertain anyway keeps its own reason', () => expect(short(settle([PLAN()], words, [{ ...day, how: 'proposed' }], { tooMany: true })).questions).toEqual(['proposed']));
+    it('without anything found it says where to read, and is never "nothing to change"', () => {
+        const r = settle([PLAN()], words, [], { tooMany: true });
+        expect(short(r)).toEqual({ group: 'question', changes: [], questions: ['many-places'] });
+        expect(r.questions[0].can).toBeUndefined();
+        expect(short(settle([PLAN()], words, [], { tooMany: true, task: 'none' })).questions).toEqual(['many-places']);
+    });
+});
+
 describe('several things said about one task', () => {
     const lines = talk(['Anna', 'Clara takes the training plan over'], ['Ben', 'and it is due on 3 February'], ['Anna', 'no, it stays as it was'], ['Ben', 'it is due on 5 February then'], ['Anna', 'we do not need it any more'], ['Ben', 'shall we make it 9 February']);
     const run = (...events: Ev[]) => settle([PLAN()], lines, events);
@@ -129,7 +147,11 @@ describe('the note\'s actions', () => {
     const draft = action(1, 'Draft the training plan');
     it('is on the list only as the same work, said by both and shown in both texts', () => {
         expect(of(draft, ['K1'], {})).toMatchObject({ is: 'in-list', row: { key: 'K1' } });
-        expect(of(draft, ['K1'], { is: 'part of' })).toMatchObject({ is: 'question', partly: true });
+        expect(of(draft, ['K1'], { is: 'part of' })).toMatchObject({ is: 'partly', row: { key: 'K1' } });
+        // Only what both readings name, with words that are there.
+        expect(of(draft, ['K1'], { is: 'part of', task: 'K3', inTask: 'Labels' })).toMatchObject({ is: 'question' });
+        expect(of(draft, ['K1'], { is: 'related to', inTask: 'Plan of training' })).toMatchObject({ is: 'question', rows: [{ key: 'K1' }] });
+        expect(of(action(2, 'Print labels'), ['K3'], { is: 'part of', inTask: 'Labels' })).toMatchObject({ is: 'question', rows: [{ key: 'K3' }, { key: 'K4' }] });
         expect(of(draft, ['K1'], { task: 'unsure' })).toMatchObject({ is: 'question' });
         expect(of(draft, ['K1'], { task: 'K3', inTask: 'Labels' })).toMatchObject({ is: 'question' });
         expect(of(draft, ['K1'], { inTask: 'Plan of training' })).toMatchObject({ is: 'question' });
