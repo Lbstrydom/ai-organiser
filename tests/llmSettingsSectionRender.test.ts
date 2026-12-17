@@ -80,7 +80,7 @@ describe('Azure-first layout', () => {
             `# ${az.groupConnection}`, az.apiKey, az.aiEndpoint, az.openAIEndpoint, az.testConfig, az.configTransfer,
             `# ${az.groupChat}`, az.mainProviderChoice, az.defaultModel, az.gptModel, az.chatDeployment,
             `# ${az.groupSearch}`, az.source, az.embeddingModel, az.embeddingsDeployment, caps.visualEmbeddings, caps.deploymentLabel,
-            `# ${az.groupTranscription}`, az.source, en.settings.azureSpeech.endpoint, az.whisperDeployment, en.diarization.providerLabel, en.settings.azureSpeech.phraseHints,
+            `# ${az.groupTranscription}`, az.source, en.settings.azureSpeech.endpoint, az.whisperDeployment, en.diarization.providerLabel, en.settings.azureSpeech.speechModel, en.settings.azureSpeech.phraseHints,
             `# ${az.groupReadAloud}`, az.source, az.deployment, en.settings.azureSpeech.region, en.settings.azureSpeech.voice,
             `# ${az.groupWebSearch}`, az.source, az.deployment,
             en.commands.replaceModelName,
@@ -95,12 +95,17 @@ describe('Azure-first layout', () => {
         const off = await outline('azure model-based (Claude main)');
         expect(off.all).toContain(speech.phraseHints);
         expect(off.all).not.toContain(speech.glossary);
-        // Another model processes the sound elsewhere: that choice is not offered here.
-        for (const { all } of [on, off]) expect(all).not.toContain(speech.speechModel);
-        // Whoever has that model already can see it and go back.
+    });
+
+    it('offers the speech model once, and says where the other one processes sound', async () => {
+        const speech = en.settings.azureSpeech;
+        const { all } = await outline('azure model-based (Claude main)');
+        expect(all.filter((n) => n === speech.speechModel)).toHaveLength(1);
+        expect(recordedSettings.find((r) => r.name === speech.speechModel)!.desc).toBe(speech.speechModelDesc);
+        expect(speech.speechModelDesc).toMatch(/Sweden Central or the EU data zone/);
+        // The other model always gets the list of terms, so it has no switch for it.
         const other = await outline('azure model-based (Claude main)', { azureSpeechModel: 'mai-transcribe' });
-        expect(other.all).toContain(speech.speechModel);
-        expect(other.all).not.toContain(speech.phraseHints);
+        expect(other.all.slice(other.all.indexOf(speech.speechModel), other.all.indexOf(`# ${az.groupReadAloud}`))).toEqual([speech.speechModel, speech.glossary]);
     });
 
     it('has one Advanced disclosure, closed, holding the routing and limit settings', async () => {
@@ -193,6 +198,7 @@ describe('Azure controls write the same settings as before', () => {
         [en.settings.azureSpeech.voice, 'en-GB-Voice', s => s.azureSpeechVoice],
         [en.settings.azureSpeech.maxSpeakers, 6, s => s.azureSpeechMaxSpeakers],
         [en.settings.azureSpeech.strictMode, true, s => s.azureSpeechRequired],
+        [en.settings.azureSpeech.speechModel, 'mai-transcribe', s => s.azureSpeechModel],
         [en.settings.azureSpeech.phraseHints, true, s => s.azureSpeechPhraseHints],
         [en.settings.llm.debugMode, true, s => s.debugMode],
     ];
