@@ -174,6 +174,38 @@ describe('grounding', () => {
     });
 });
 
+describe('a time that lost its hour', () => {
+    const talk: TranscriptLine[] = [
+        { at: 600, speaker: 'Anna', text: 'The garden needs water, and the budget is 40 euros.' },
+        { at: 1200, speaker: 'Ben', text: 'We talk about birds and the old ladder.' },
+        { at: 4200, speaker: 'Anna', text: 'So the fence is painted green before the summer party.' },
+        { at: 4210, speaker: 'Ben', text: 'The paint costs 900 euros.' },
+        { at: 8410, speaker: 'Carla', text: 'The gate costs 75 euros.' },
+    ];
+    const at = (section: Record<string, unknown>, on = talk) => parseSections(reply({ title: 'Garden', subtitle: 'The garden.', sections: [section] }), on)?.glance.sections[0];
+    const fence = { kind: 'decision', heading: 'Green fence', at: '10:00', points: ['The fence is painted green before the summer'] };
+    const figure = (value: string, when: string) => ({ kind: 'figures', heading: 'Costs', at: '10:00', figures: [{ label: 'Cost', value, at: when }] });
+
+    it('a section stands where its words were said', () => {
+        expect(at(fence)?.at).toBe('1:10:00');
+        expect(at({ ...fence, at: '0:10:00' })?.at).toBe('1:10:00');
+    });
+
+    it('a section keeps its time when the words do not clearly point elsewhere', () => {
+        expect(at({ kind: 'context', heading: 'Garden', at: '10:00', text: 'The garden needs water.' })?.at).toBe('10:00');
+        expect(at({ kind: 'context', heading: 'Plans', at: '20:00', text: 'A fence.' })?.at).toBe('20:00');
+        expect(at({ ...fence, at: '1:10:00' })?.at).toBe('1:10:00');
+        expect(at(fence, talk.slice(0, 2))?.at).toBe('10:00');
+    });
+
+    it('a figure said an hour later is kept, with its real time, when only one hour fits', () => {
+        expect(at(figure('900 euros', '10:10'))).toMatchObject({ figures: [{ value: '900 euros', at: '1:10:10' }] });
+        expect(at(figure('40 euros', '10:10'))).toMatchObject({ figures: [{ value: '40 euros', at: '10:10' }] });
+        expect(at(figure('900 euros', '10:10'), [...talk, { at: 7810, speaker: 'Ben', text: 'Yes, 900 euros.' }])).toBeUndefined();
+        expect(at(figure('75 euros', '1:10:10'))).toBeUndefined();
+    });
+});
+
 describe('text that runs long', () => {
     it('a heading a little over the asked length is kept whole; a far longer one ends in an ellipsis at a word', () => {
         const heading = 'Competition squeezes mid-size plants and supply is tight until 2030';

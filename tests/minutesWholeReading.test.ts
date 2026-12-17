@@ -297,7 +297,7 @@ describe('the minutes service', () => {
         const transcript = '[00:10] Ben: The hedge.\n[1:06:40] Ben: The fence.';
         const read = make((_p, o) => (reading(o) ? { success: false, error: '400' } : { success: true, content: PART }));
         await read.service.generateMinutesContent(input({ transcript }), hooks(whole()));
-        expect(read.calls[0].prompt).toContain('[0:00:10] Ben: The hedge.\n[1:06:40] Ben: The fence.');
+        expect(read.calls[0].prompt).toContain('[0:00:10] Ben: The hedge.\\n[1:06:40] Ben: The fence.');
         expect(read.calls.length).toBeGreaterThan(1);
         expect(read.calls.slice(1).every((c) => !c.prompt.includes('[0:00:10]'))).toBe(true);
         expect(read.calls.slice(1).some((c) => c.prompt.includes('[00:10] Ben: The hedge.'))).toBe(true);

@@ -169,6 +169,28 @@ function groundedAt(raw: unknown, ix: Index, window: number): { at: string; sec:
     return { at: formatClock(sec), sec };
 }
 
+/** The same minute in every later hour of the recording. Empty for a time that has its hour: only a lost one is looked for. */
+function laterHours(sec: number, ix: Index): number[] {
+    const out: number[] = [];
+    if (sec < 3600) for (let t = sec + 3600; t <= (ix.lines[ix.lines.length - 1]?.at ?? 0) + SECTION_WINDOW_S; t += 3600) out.push(t);
+    return out;
+}
+
+const longWords = (s: string): string[] => s.toLowerCase().match(/[\p{L}\p{N}]{5,}/gu) ?? [];
+/** All the text in a section, however deep */
+const textIn = (v: unknown): string[] => (typeof v === 'string' ? [v] : Array.isArray(v) ? v.flatMap(textIn) : isObj(v) ? Object.entries(v).flatMap(([k, x]) => (k === 'at' || k === 'kind' || k === 'tag' ? [] : textIn(x))) : []);
+
+/** Where a section was talked about: a model may write `50:39` for `1:50:39`. It moves only when at least two more of its words were said there. */
+function hourOfSection(sec: number, raw: unknown, ix: Index): number {
+    const later = laterHours(sec, ix);
+    if (later.length === 0) return sec;
+    const words = [...new Set(longWords(textIn(raw).join(' ')))];
+    const said = (t: number): number => { const heard = new Set(longWords(near(ix, t, SECTION_WINDOW_S).map((l) => l.text).join(' '))); return words.filter((w) => heard.has(w)).length; };
+    const here = said(sec);
+    const counts = later.map((t) => ({ t, n: said(t) })).sort((a, b) => b.n - a.n);
+    return counts[0].n >= here + 2 && counts[0].n > (counts[1]?.n ?? 0) ? counts[0].t : sec;
+}
+
 // ---- sections ---------------------------------------------------------------------------------------------------------------
 
 const tagOf = (raw: unknown): GlanceTag | undefined => {
@@ -186,17 +208,24 @@ function parseFigure(raw: unknown, sectionSec: number, ix: Index, c: Counter): F
     // line drops the figure, so its quantity is never grounded against a window the model did not point at.
     const when = raw.at === undefined || raw.at === '' ? { sec: sectionSec } : groundedAt(raw.at, ix, FIGURE_WINDOW_S);
     if (!when) { c.dropped++; return null; }
-    const sec = when.sec;
-    const window = near(ix, sec, FIGURE_WINDOW_S);
+    /** When these quantities were said: at the given time, or at the same minute of the only later hour that has them. */
+    const saidAt = (...values: string[]): number | null => {
+        const here = (t: number): boolean => { const window = near(ix, t, FIGURE_WINDOW_S); return values.every((x) => x !== '' && groundValue(x, window)); };
+        if (here(when.sec)) return when.sec;
+        const later = laterHours(when.sec, ix).filter(here);
+        return later.length === 1 ? later[0] : null;
+    };
     const v = (x: unknown): string => figureHead(safeText(x, B.text), B.figures.value);
     let fig: Figure | null = null;
     if (raw.from !== undefined || raw.to !== undefined) {
         const from = v(raw.from);
         const to = v(raw.to);
-        if (from && to && groundValue(from, window) && groundValue(to, window)) fig = { label, at: formatClock(sec), from, to };
+        const sec = saidAt(from, to);
+        if (sec !== null) fig = { label, at: formatClock(sec), from, to };
     } else {
         const value = v(raw.value);
-        if (value && groundValue(value, window)) fig = { label, at: formatClock(sec), value };
+        const sec = saidAt(value);
+        if (sec !== null) fig = { label, at: formatClock(sec), value };
     }
     if (!fig || label === '') { c.dropped++; return null; }
     return fig;
@@ -225,7 +254,9 @@ function parseSection(raw: unknown, ix: Index, c: Counter): GlanceSection | null
     if (!isObj(raw) || typeof raw.kind !== 'string' || !SECTION_ORDER.includes(raw.kind as SectionKind)) { c.dropped++; return null; }
     const kind = raw.kind as SectionKind;
     if (kind === 'quote') { c.dropped++; return null; }
-    const when = groundedAt(raw.at, ix, SECTION_WINDOW_S);
+    const stated = groundedAt(raw.at, ix, SECTION_WINDOW_S);
+    const sec = stated ? hourOfSection(stated.sec, raw, ix) : 0;
+    const when = stated && { at: formatClock(sec), sec };
     const heading = prose(raw.heading, B.heading, ix, true);
     if (!when || heading === '') { c.dropped++; return null; }
     const tag = tagOf(raw.tag);
