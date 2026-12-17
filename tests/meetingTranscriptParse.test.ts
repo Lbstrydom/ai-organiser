@@ -270,6 +270,13 @@ describe('a copy with the time before the name', () => {
         ]);
     });
 
+    it('such lines inside a normal transcript stay speech', () => {
+        const r = parsePlainTranscript('Holm, Maren   0:03\nLook at this:\n[0:05] Berg, Anna\n[0:09] Berg, Anna\n\nBerg, Anna   0:20\nFine.\n', 'text');
+        expect(r.ok && r.value.platform).toBe('teams');
+        expect(r.ok && r.value.lines.map((l) => [l.at, l.speaker])).toEqual([[3, 'Holm, Maren'], [20, 'Berg, Anna']]);
+        expect(r.ok && r.value.lines[0].text).toContain('Look at this:');
+    });
+
     it('one such line is speech', () => {
         expect(parsePlainTranscript('Shopping list\n[0:05] Holm, Maren\nMilk\nEggs\n', 'text').ok).toBe(false);
     });

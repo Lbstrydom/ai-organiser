@@ -48,11 +48,17 @@ describe('thinking first', () => {
     });
 
     it('runs out of its half of the time, and the other half is used', async () => {
-        let n = 0;
-        const call: WholeCall = () => (n++ === 0 ? new Promise(() => undefined) : Promise.resolve({ success: true, content: good }));
-        const { result } = await run([], { call, budgetMs: 80 });
-        expect(result).toEqual({ ok: true, value: { a: 1 } });
-        expect(n).toBe(2);
+        vi.useFakeTimers();
+        try {
+            let n = 0;
+            const call: WholeCall = () => (n++ === 0 ? new Promise(() => undefined) : Promise.resolve({ success: true, content: good }));
+            const p = run([], { call, budgetMs: 10_000 });
+            await vi.advanceTimersByTimeAsync(4_999);
+            expect(n).toBe(1);
+            await vi.advanceTimersByTimeAsync(2);
+            expect((await p).result).toEqual({ ok: true, value: { a: 1 } });
+            expect(n).toBe(2);
+        } finally { vi.useRealTimers(); }
     });
 
     it('a model with little room still gets its try, and a cancel ends it all', async () => {
@@ -245,11 +251,13 @@ describe('the prompt', () => {
 
     it('a calendar names the weekday of the meeting and of five weeks after it', () => {
         const c = meetingCalendar('2026-12-31');
-        expect(c).toContain('The meeting was on Thursday 2026-12-31.\nThis week ends on Friday 2027-01-01. Next week is Monday 2027-01-04 to Friday 2027-01-08. The days after it:\nFriday 2027-01-01\nSaturday 2027-01-02\n');
+        expect(c).toContain('The meeting was on Thursday 2026-12-31.\nThis week ends on Friday 2027-01-01. Next week is Monday 2027-01-04 to Friday 2027-01-08.\nThis month ends');
         // At the weekend there is no "this week" left.
         expect(meetingCalendar('2027-01-02')).not.toContain('This week');
         expect(c.endsWith('Thursday 2027-02-04')).toBe(true);
         expect(meetingCalendar('2028-02-29')).toContain('Tuesday 2028-02-29');
+        expect(meetingCalendar('2026-01-01')).toContain('This month ends on Saturday 2026-01-31, next month on Saturday 2026-02-28, this quarter on Tuesday 2026-03-31, next quarter on Tuesday 2026-06-30.');
+        expect(c).toContain('This month ends on Thursday 2026-12-31, next month on Sunday 2027-01-31, this quarter on Thursday 2026-12-31, next quarter on Wednesday 2027-03-31.');
         for (const none of ['', 'soon', '2026-13-45', '2026-02-30', '2027-02-29']) expect(meetingCalendar(none)).toBe('');
     });
 

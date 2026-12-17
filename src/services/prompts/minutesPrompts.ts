@@ -221,7 +221,11 @@ export function meetingCalendar(date: string): string {
     // Days to the Friday of the meeting's own week; after that Friday there is no "this week" left to name
     const friday = 5 - new Date(start).getUTCDay();
     const weeks = friday >= 0 && friday < 5 ? `\nThis week ends on ${day(friday)}. Next week is ${day(friday + 3)} to ${day(friday + 7)}.` : '';
-    return `\n\n<<< CALENDAR >>>\n\nThe meeting was on ${day(0)}.${weeks} The days after it:\n${Array.from({ length: 35 }, (_, i) => day(i + 1)).join('\n')}`;
+    // The days below stop before the end of a next month or a quarter, so those ends are given
+    const [year, month] = [new Date(start).getUTCFullYear(), new Date(start).getUTCMonth()];
+    const lastOf = (m: number): string => day((Date.UTC(year, m + 1, 0) - start) / 86_400_000);
+    const ends = `\nThis month ends on ${lastOf(month)}, next month on ${lastOf(month + 1)}, this quarter on ${lastOf(month - (month % 3) + 2)}, next quarter on ${lastOf(month - (month % 3) + 5)}.`;
+    return `\n\n<<< CALENDAR >>>\n\nThe meeting was on ${day(0)}.${weeks}${ends} The days after it:\n${Array.from({ length: 35 }, (_, i) => day(i + 1)).join('\n')}`;
 }
 
 const EVIDENCE_OWNER = `<<< OWNER INFERENCE >>>

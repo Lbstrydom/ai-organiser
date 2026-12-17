@@ -23,6 +23,7 @@ export interface AgendaResult { points: AgendaPoint[]; leftOut: number }
 export const MAX_AGENDA_REQUEST_CHARS = 200_000;
 /** Also what bounds the number of points: a longer answer is cut off, and that is a failure the person sees. */
 export const AGENDA_ANSWER_TOKENS = 8_000;
+/** A single word counts only as a whole line ("Budget"); inside a longer line it says too little to be that point. */
 const MIN_WORDS = 2;
 const MAX_WORDS_CHARS = 300;
 
@@ -59,7 +60,7 @@ export function parseAgendaAnswer(content: string, passages: readonly Passage[],
     for (const entry of json.points) {
         const { words, state, t } = (entry ?? {}) as { words?: unknown; state?: unknown; t?: unknown };
         const asked = typeof words === 'string' ? wordsOf(withoutMark(words)).words : [];
-        const places = asked.length < MIN_WORDS ? [] : items.flatMap((x, i) => { const p = placeOf(x.words, asked); return p < 0 ? [] : [{ item: i, at: p, end: p + asked.length }]; });
+        const places = asked.length === 0 ? [] : items.flatMap((x, i) => { const p = placeOf(x.words, asked); return p < 0 || (asked.length < MIN_WORDS && x.words.length > asked.length) ? [] : [{ item: i, at: p, end: p + asked.length }]; });
         // Words the agenda does not have would put a point into the note that nobody wrote.
         if (places.length === 0) { leftOut++; continue; }
         // The same words twice in the agenda are two points: the answer goes in the agenda's order, so the next one belongs to the next place.
@@ -77,7 +78,7 @@ export function parseAgendaAnswer(content: string, passages: readonly Passage[],
     items.forEach((item, i) => {
         // A marked line above a list of another kind is the heading of that list.
         const heading = items[i + 1] !== undefined && items[i + 1].mark !== null && items[i + 1].mark !== item.mark;
-        if (item.mark === null || heading || taken.has(i) || item.words.length < MIN_WORDS) return;
+        if (item.mark === null || heading || taken.has(i) || item.words.length === 0) return;
         found.push({ item: i, at: 0, end: item.words.length, point: { words: short(item.text), state: 'unsure' } });
     });
     return ok({ points: found.sort((a, b) => a.item - b.item || a.at - b.at).map((f) => f.point), leftOut });

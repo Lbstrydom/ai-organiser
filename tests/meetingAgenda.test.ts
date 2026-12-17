@@ -38,6 +38,12 @@ describe('an agenda against the talk', () => {
         }
     });
 
+    it('points of one word are points, but one word out of a longer line is not', () => {
+        const doc = { ...DOC, places: [{ n: 1, title: '', parts: [{ kind: 'text' as const, text: '• Budget\n• Hiring\n• Sign the release' }] }] };
+        const r = parseAgendaAnswer(answer([{ words: 'Budget', state: 'settled', t: 'T1' }, { words: 'release', state: 'settled', t: 'T1' }]), TALK, doc);
+        expect(r).toMatchObject(ok({ leftOut: 1, points: [{ words: 'Budget', state: 'settled' }, { words: 'Hiring', state: 'unsure' }, { words: 'Sign the release', state: 'unsure' }] }));
+    });
+
     it('the same words twice in the agenda stay two points, each with its own state', () => {
         const doc = { ...DOC, places: [{ n: 1, title: '', parts: [{ kind: 'text' as const, text: '• Confirm the date.\n• Confirm the date.' }] }] };
         const r = parseAgendaAnswer(answer([{ words: 'Confirm the date', state: 'settled', t: 'T1' }, { words: 'Confirm the date', state: 'not discussed' }]), TALK, doc);
