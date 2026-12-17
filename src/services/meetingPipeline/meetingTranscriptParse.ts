@@ -178,6 +178,22 @@ function teamsHeader(line: string): { speaker: string; at: number } | null {
     return at === null || !teamsName(name) ? null : { speaker: name, at };
 }
 
+/** `[0:05] Berg, Anna`: the time first, as some copies of a Teams transcript have it. */
+const TIME_FIRST_HEADER = /^\[((?:\d{1,2}:)?\d{1,2}:\d{2})\]\s+(.{1,80})$/;
+
+/** Such lines turned into the headers the parser knows. A text that has those already, or only one such line, is left as it is. */
+function turnTimeFirst(lines: string[]): string[] {
+    if (lines.some((l) => teamsHeader(l) !== null)) return lines;
+    let found = 0;
+    const out = lines.map((l) => {
+        const m = TIME_FIRST_HEADER.exec(l);
+        if (!m || clockSeconds(m[1]) === null || !teamsName(m[2].trim())) return l;
+        found++;
+        return `${m[2].trim()}\t${m[1]}`;
+    });
+    return found >= 2 ? out : lines;
+}
+
 /** How far back a real header's clock may step and still start a turn. */
 const BACKSTEP_MAX_SECONDS = 60;
 
@@ -246,7 +262,7 @@ export function parsePlainTranscript(text: string, format: TranscriptFormat, opt
     const raw = normalise(text).split('\n').map((l) => l.trim()).filter((l) => l !== '');
     if (raw.length === 0) return err('meeting-transcript-empty');
     // A transcription notice is a whole line of its own; it is never part of a turn.
-    const all = raw.filter((l) => !SYSTEM.test(l));
+    const all = turnTimeFirst(raw.filter((l) => !SYSTEM.test(l)));
     if (all.length === 0) return err('meeting-transcript-empty');
     if (/^WEBVTT\b/.test(raw[0])) return parseVtt(text, opts);
 

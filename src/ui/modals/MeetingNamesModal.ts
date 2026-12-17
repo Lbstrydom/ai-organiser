@@ -257,7 +257,11 @@ export class MeetingNamesModal extends Modal {
             if (h.verdict === 'mixed' && c && placed.has(c.key) && !h.names.some((n) => this.known(n).key === c.key)) this.slots.delete(h.label);
         }
         for (const c of before) if (!this.isPresent(c.key) && !clear.some(([, now]) => maybeSame(now.name, c.name))) this.ticked.set(c.key, c);
-        this.selected = null;
+        this.showFilled();
+    }
+    /** After names were filled in at once: the next click on a person names a speaker that is still without one. */
+    private showFilled(): void {
+        this.selected = this.view?.readOnly ? null : this.view?.speakers.find((s) => !this.slots.has(s.label))?.label ?? null;
         this.live.setText([...this.slots].map(([label, c]) => `${label}: ${c.name}`).join('. '));
         this.render();
     }
@@ -270,9 +274,7 @@ export class MeetingNamesModal extends Modal {
             this.slots.set(label, c);
             this.people.keep(c);
         }
-        this.selected = null;
-        this.live.setText([...this.slots].map(([label, c]) => `${label}: ${c.name}`).join('. '));
-        this.render();
+        this.showFilled();
     }
     private panelState(v: NamesView): PanelState { return { added: this.added, comparing: this.comparing !== null, error: this.addedError, here: v.here, finished: v.finished, remember: this.rememberState(), slots: this.slots, others: this.otherNames().map(({ label, was, now }) => ({ label, was, now: now.name })) }; }
     /** The spellings ticked for the whole meeting, against the corrections list as it is now */

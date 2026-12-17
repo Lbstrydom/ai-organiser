@@ -256,3 +256,21 @@ describe('parsePlainTranscript', () => {
         expect(parseMeetingTranscript(MEET_TEXT, 'vtt')).toEqual({ ok: false, error: 'meeting-transcript-unreadable' });
     });
 });
+
+describe('a copy with the time before the name', () => {
+    const TEXT = 'Planning call\n\n[0:00] Berg, Anna started transcription\n\n[0:05] Holm, Maren\nShall we start?\n\n[1:02] Berg, Anna (External)\nYes.\nOne thing first.\n\n[1:10] Holm, Maren\nGo on.\n';
+
+    it('reads the turns with their names and times', () => {
+        const r = parsePlainTranscript(TEXT, 'text');
+        expect(r.ok && r.value.platform).toBe('teams');
+        expect(r.ok && r.value.lines).toEqual([
+            { at: 5, speaker: 'Holm, Maren', text: 'Shall we start?' },
+            { at: 62, speaker: 'Berg, Anna (External)', text: 'Yes. One thing first.' },
+            { at: 70, speaker: 'Holm, Maren', text: 'Go on.' },
+        ]);
+    });
+
+    it('one such line is speech', () => {
+        expect(parsePlainTranscript('Shopping list\n[0:05] Holm, Maren\nMilk\nEggs\n', 'text').ok).toBe(false);
+    });
+});

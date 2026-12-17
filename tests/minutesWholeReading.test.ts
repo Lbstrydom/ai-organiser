@@ -196,7 +196,9 @@ describe('the prompt', () => {
 
     it('a calendar names the weekday of the meeting and of five weeks after it', () => {
         const c = meetingCalendar('2026-12-31');
-        expect(c).toContain('The meeting was on Thursday 2026-12-31. The days after it:\nFriday 2027-01-01\nSaturday 2027-01-02\n');
+        expect(c).toContain('The meeting was on Thursday 2026-12-31.\nThis week ends on Friday 2027-01-01. Next week is Monday 2027-01-04 to Friday 2027-01-08. The days after it:\nFriday 2027-01-01\nSaturday 2027-01-02\n');
+        // At the weekend there is no "this week" left.
+        expect(meetingCalendar('2027-01-02')).not.toContain('This week');
         expect(c.endsWith('Thursday 2027-02-04')).toBe(true);
         expect(meetingCalendar('2028-02-29')).toContain('Tuesday 2028-02-29');
         for (const none of ['', 'soon', '2026-13-45', '2026-02-30', '2027-02-29']) expect(meetingCalendar(none)).toBe('');

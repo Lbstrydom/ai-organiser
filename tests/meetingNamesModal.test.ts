@@ -387,6 +387,18 @@ describe('suggestions and skipping', () => {
         expect(model.calls.minutes[1].transcript).toContain('Speaker 1: Good morning');
     });
 
+    it('after names are filled in at once, a speaker that is still without one is chosen for the next click', async () => {
+        const c = importer({ meetingNameSpeakers: true });
+        await seedMeeting(c, 1);
+        const r = await go(c);
+        const w = await show(c, r);
+        // What "Use all clear matches" does with the names of a call transcript that names one of the two speakers.
+        (w as unknown as { fillIn(n: Array<[string, string]>): void }).fillIn([['Speaker 1', 'Kenneth']]);
+        type(w, 'Maren Holm');
+        key(filter(w), 'Enter');
+        expect([slot(w, 'Speaker 1'), slot(w, 'Speaker 2')]).toEqual(['Kenneth', 'Maren Holm']);
+    });
+
     it('Use suggested names after a name was chosen fills in the rest, keeps the choice and waits for Confirm', async () => {
         suggest();
         const c = importer({ meetingNameSpeakers: true });
