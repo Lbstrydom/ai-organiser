@@ -224,7 +224,7 @@ export function meetingCalendar(date: string): string {
 const EVIDENCE_OWNER = `<<< OWNER INFERENCE >>>
 
 The owner is the person who will do it: who took it on, or who was asked and did not refuse.
-When someone says who will do it ("Maria will prepare the slides"), that person is the owner, also when they are not in the meeting and not among the participants. Never put the speaker who said it in their place. Write the name as it was said: no surname that was not said.
+When someone says who will do it ("Maria will prepare the slides"), that person is the owner, also when they are not in the meeting and not among the participants. Never put the speaker who said it in their place. Write the name as it was said. Only for someone among the participants may you write the fuller name from that list; never add a surname from a dictionary, a document or your own knowledge.
 A person who is only mentioned ("we should ask Maria", "Maria said") is not the owner. When two people have that name and it is not clear which one is meant, the owner is "TBC".
 If nobody was named or it is not clear, the owner is "TBC". Never choose an owner by seniority, by role or by who talks most.
 If someone says they are waiting for another person to do something, the owner is that other person and state is "waiting".`;
