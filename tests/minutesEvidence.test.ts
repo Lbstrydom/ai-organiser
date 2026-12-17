@@ -56,6 +56,38 @@ describe('finding the words', () => {
         expect(one({ quote: '会議までに見積もりを送ります' })).toMatchObject({ at: '18:20', quote: '会議までに見積もりを送ります' });
     });
 
+    describe('a short answer', () => {
+        const TALK: TranscriptLine[] = [
+            { at: 10, speaker: 'Anna', text: 'I will. No, wait.' },
+            { at: 6266, speaker: 'Ben', text: "But I'm pushing." },
+            { at: 6269, speaker: 'Ben', text: "I'm pushing." },
+            { at: 6270, speaker: 'Ben', text: 'Please send along the extra e-mail.' },
+            { at: 6276, speaker: 'Anna', text: 'I will.' },
+            { at: 6280, speaker: 'Anna', text: 'I will think about the rest' },
+            { at: 6300, speaker: 'Carla', text: 'Next board meeting' },
+        ];
+        const short = (quote: string, time?: string) => settle([action({ quote, source_timecodes: time === undefined ? [] : [time], owner: 'Anna' })], TALK).evidence.A1;
+
+        it('is found when it is a whole sentence at the stated time', () => {
+            expect(short('I will.', '1:44:36')).toEqual({ state: 'agreed', ownerGround: 'unclear', quote: 'I will', at: '1:44:36', speaker: 'Anna', speakerConfirmed: true });
+            expect(short('Next board meeting.', '1:45:00')).toMatchObject({ at: '1:45:00', speaker: 'Carla' });
+            // The nearest whole sentence, not the same words inside a longer one that stands nearer
+            expect(short("I'm pushing", '1:44:26').at).toBe('1:44:29');
+        });
+
+        it('is not found without a time, at another time, as part of a sentence or as one word', () => {
+            expect(short('I will.').quote).toBeUndefined();
+            expect(short('I will.', '1:50:00').quote).toBeUndefined();
+            expect(short('Please send along', '1:44:30').quote).toBeUndefined();
+            expect(short('wait', '00:10').quote).toBeUndefined();
+        });
+
+        it('a time in minutes only is understood', () => {
+            expect(short('I will.', '104:36').at).toBe('1:44:36');
+            expect(short('I will.', '[104:36]').at).toBe('1:44:36');
+        });
+    });
+
     it.each([
         ['invented', 'I will sell the whole garden tomorrow'], ['too short', 'the hedge plants'], ['half a word', 'rder the hedge plants from'],
         ['too long', 'order the hedge plants '.repeat(20)], ['not text', 42], ['absent', undefined], ['empty', ''], ['only dots', '… …'],

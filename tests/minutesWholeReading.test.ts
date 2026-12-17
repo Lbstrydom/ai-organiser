@@ -184,6 +184,7 @@ describe('the prompt', () => {
         expect(Object.keys(s.actions[0])).toEqual(expect.arrayContaining(['source_timecodes', 'quote', 'said_by', 'state']));
         expect(Object.keys(s.decisions[0])).toEqual(expect.arrayContaining(['source_timecodes', 'quote', 'said_by', 'state']));
         expect(p).toMatch(/state "unowned"/);
+        expect(p).toMatch(/only a short answer \("I will\."\): copy that whole sentence and give its own time/);
         expect(p).toMatch(/No calendar below the transcript: .*never guess a date/);
         expect(p.match(/TBC only when no time was said[^\n.]*/g)).toEqual(['TBC only when no time was said, or when it cannot be put on a day (then its words are in text)']);
         expect(p).not.toMatch(/add to open_questions|includes anything marked TBC|Confirm resolution wording/);
