@@ -43,6 +43,10 @@ describe('the minutes show only what the meeting gave', () => {
     it('keeps the next meeting apart from the points', () => {
         expect(text).toContain('### Discussion\n- Sixty bookings were lost since Friday.\n\n### Next meeting\nNext meeting is on Tuesday.');
     });
+    it('does not add to a name what the name says', () => {
+        const people = leanMinutes(settled({ participants: [{ name: 'Ben (External) Berg', organisation: 'External', role: 'Chair' }] }), '').render(none);
+        expect(people).toContain('**Attendees:** Ben (External) Berg (Chair)\n');
+    });
     it('has a heading only with something under it', () => {
         const small = leanMinutes(settled({ decisions: [], risks: [], notable_points: [], open_questions: [], participants: [] }), '').render(none);
         expect(small).toBe('');

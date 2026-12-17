@@ -318,7 +318,7 @@ model or the call fails, today's way runs.
     That, not a template per kind of meeting, is how a status round stays short and a workshop keeps its options.
   - *The note does not explain itself.* No line on how ticks work. `## Actions` always stands, because the review and its button look for it;
     without actions it says "No actions."
-  Measured 2026-12-17 on seven invented meetings of different kinds, two readings each: 14 to 38 % fewer words, 48 of 48 expected actions.
+  Measured 2026-12-17 on seven invented meetings of different kinds and a real call, two readings each: 12 to 41 % fewer words, 48 of 48 expected actions, 34 of 34 days.
 - **What was set apart** stands below the minutes as plain lines (`apartSections.ts`): open questions, what was put off, smaller follow-ups, proposed, dropped, and "Check
   these" for words that were not found and for items without a clear yes. They have no checkbox and no id, so nothing tracks or sends them.
   After Regenerate the action lines stay as they are, so the lists say that they come from a new reading, and "Check these" is left out.

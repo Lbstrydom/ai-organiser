@@ -46,8 +46,10 @@ function holds(line: string, part: string): boolean {
 /** Who was there. The note has the day and the title already, and who chaired is a guess. */
 function header(json: MinutesJSON): string {
     const person = (p: MinutesJSON['participants'][number]): string => {
-        const extras = [given(p.role), given(p.organisation)].filter((x) => x !== '');
-        return extras.length > 0 ? `${plainLine(p.name)} (${extras.join(', ')})` : plainLine(p.name);
+        const name = plainLine(p.name);
+        // A platform writes "Ben (External) Berg": what the name says already is not added
+        const extras = [given(p.role), given(p.organisation)].filter((x) => x !== '' && !holds(name, x));
+        return extras.length > 0 ? `${name} (${extras.join(', ')})` : name;
     };
     const there = json.participants.filter((p) => p.attendance !== 'apologies').map(person);
     const away = json.participants.filter((p) => p.attendance === 'apologies').map((p) => plainLine(p.name));
