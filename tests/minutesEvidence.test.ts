@@ -104,17 +104,77 @@ describe('where an item goes', () => {
         expect([s.evidence.A1.state, s.evidence.A2.state]).toEqual(['waiting', 'agreed']);
         expect(s.evidence.A1.ownerGround).toBe('unclear');
         expect(s.unstated).toEqual(['A2']);
-        expect(s.apart).toEqual({ small: [], proposed: [{ text: 'Idea', at: '01:05' }], dropped: [{ text: 'Off', owner: 'Ben', at: '01:05' }] });
+        expect(s.apart).toEqual({ small: [], proposed: [{ text: 'Idea', at: '01:05' }], dropped: [{ text: 'Off', owner: 'Ben', at: '01:05' }], open: [], later: [] });
     });
 
     it('small only when it says small and serves nothing', () => {
         for (const [a, small] of [
             [{ weight: 'small', serves: '' }, true], [{ weight: 'small', serves: [] }, true], [{ weight: 'small', serves: 'S1' }, false], [{ weight: 'small', serves: 'S77' }, false],
             [{ weight: 'small' }, false], [{ weight: 'small', serves: null }, false], [{ weight: 'Small ', serves: '' }, false], [{ serves: '' }, false], [{}, false],
-        ] as Array<[Record<string, unknown>, boolean]>) expect(isSmall(a), JSON.stringify(a)).toBe(small);
-        const s = settle([action({ text: 'Share the slides', weight: 'small', serves: '' }), action()]);
+        ] as Array<[Record<string, unknown>, boolean]>) expect(isSmall(a, 'Ben', ''), JSON.stringify(a)).toBe(small);
+        const s = settle([action({ text: 'Share the slides', weight: 'small', serves: '', due_date: 'TBC' }), action()]);
         expect(s.json.actions.map((a) => a.text)).toEqual(['Order the hedge plants']);
         expect(s.apart.small).toEqual([{ text: 'Share the slides', owner: 'Ben', at: '01:05' }]);
+    });
+
+    it('a promise with a day, my own task and work without a person stay actions, however small they are called', () => {
+        const small = { weight: 'small', serves: '', due_date: 'TBC' };
+        const mine = (over: Record<string, unknown>, myNames = ['Ben']) => settleEvidence(answer({ actions: [action({ ...small, ...over })] }), LINES, { participants: ['Anna', 'Ben', 'Carla'], myNames }).json.actions.length;
+        expect(mine({ owner: 'Ben' })).toBe(1);
+        expect(mine({ owner: 'Ben (Speaker 2)' })).toBe(1);
+        expect(mine({ owner: 'Ben' }, ['Ben Vos'])).toBe(1);
+        expect(mine({ owner: 'Anna', due_date: '2026-03-21' })).toBe(1);
+        // A time that was said counts, also when it is no day we can store
+        for (const due_date of ['Saturday (date TBC)', '2026-03-20 or 2026-03-27', 'next week']) expect(mine({ owner: 'Anna', due_date }), due_date).toBe(1);
+        for (const owner of ['TBC', '', 'Speaker 4']) expect(mine({ owner }), owner).toBe(1);
+        // Somebody else's, without a day
+        expect(mine({ owner: 'Anna' })).toBe(0);
+        expect(mine({ owner: 'Anna' }, [])).toBe(0);
+    });
+
+    it('what must be done and nobody took on is an action without an owner', () => {
+        const s = settle([action({ text: 'Repair the gate', state: 'unowned', owner: 'Anna', weight: 'small', serves: '', due_date: 'TBC' })]);
+        expect(s.json.actions).toMatchObject([{ text: 'Repair the gate', owner: 'TBC' }]);
+        // What is stored about it is a state that every reader knows
+        expect(s.evidence.A1).toMatchObject({ state: 'agreed', ownerGround: 'unclear' });
+        expect([s.unstated, s.apart.proposed]).toEqual([[], []]);
+        // The same words as an idea and as work to do: it is work to do. Taken on: it is agreed.
+        for (const [x, y, owner] of [['proposed', 'unowned', 'TBC'], ['unowned', 'withdrawn', null]] as const) {
+            const both = [action({ state: x, owner: '' }), action({ state: y, owner: '' })];
+            for (const list of [both, [...both].reverse()]) expect(settle(list).json.actions.map((a) => a.owner)).toEqual(owner === null ? [] : [owner]);
+        }
+        const d = settleEvidence(answer({ decisions: [{ text: 'Keep it', state: 'unowned' }] }), LINES);
+        expect([d.json.decisions.length, d.unstated]).toEqual([1, ['D1']]);
+    });
+
+    it('called an idea, but promised in the owner\'s own words: it stays and is named as not clearly agreed', () => {
+        const s = settle([action({ state: 'proposed' })]);
+        expect([s.json.actions.length, s.evidence.A1.state, s.evidence.A1.ownerGround, s.unstated]).toEqual([1, 'agreed', 'promised', ['A1']]);
+        // Not sure who spoke, or somebody else's words: an idea
+        expect(settle([action({ state: 'proposed' })], LINES, []).apart.proposed).toHaveLength(1);
+        expect(settle([action({ state: 'proposed', owner: 'Carla' })]).apart.proposed).toHaveLength(1);
+    });
+
+    it('a day in other words is found, and a time that is no day goes behind the text', () => {
+        const due = (due_date: unknown, text = 'Send the plan') => { const [a] = settle([action({ text, due_date })]).json.actions; return [a.due_date, a.text]; };
+        expect(due('2026-03-20')).toEqual(['2026-03-20', 'Send the plan']);
+        expect(due('2026-03-21 (Saturday)')).toEqual(['2026-03-21', 'Send the plan']);
+        expect(due('Saturday (date TBC)', 'Send the plan.')).toEqual(['TBC', 'Send the plan (Saturday)']);
+        expect(due('Saturday', 'Send the plan on Saturday')).toEqual(['TBC', 'Send the plan on Saturday']);
+        expect(due('2026-03-20 or 2026-03-27')).toEqual(['TBC', 'Send the plan (2026-03-20 or 2026-03-27)']);
+        expect(due('2026-02-31')).toEqual(['TBC', 'Send the plan (2026-02-31)']);
+        for (const none of ['TBC', 'tbd', '', undefined, null, 7, 'unknown', 'n/a', '(TBC)', '-']) expect(due(none), String(none)).toEqual(['TBC', 'Send the plan']);
+        // The same day written in two ways is no second action
+        expect(settle([action({ due_date: '2026-03-20' }), action({ due_date: '2026-03-20 (Friday)' })]).json.actions).toHaveLength(1);
+    });
+
+    it('open questions with their time, and what was put off', () => {
+        const s = settleEvidence(answer({
+            open_questions: [{ id: 'Q1', text: 'When do we paint?', quote: 'we paint it green before the summer', source_timecodes: ['01:00'] }, { text: 'Who knows?', quote: 'words nobody ever said here' }, { text: '' }, 'odd'],
+            deferred_items: [{ text: 'The pond.', reason: 'No money' }, { text: 'The shed' }],
+        }), LINES);
+        expect(s.apart.open).toEqual([{ text: 'When do we paint?', at: '03:24' }, { text: 'Who knows?' }]);
+        expect(s.apart.later).toEqual([{ text: 'The pond: No money' }, { text: 'The shed' }]);
     });
 
     it('the subject is kept only when the meeting has it', () => {
@@ -146,7 +206,7 @@ describe('where an item goes', () => {
     });
 
     it('the same action as small and as main is a main one, in either order', () => {
-        const small = action({ weight: 'small', serves: '' });
+        const small = action({ weight: 'small', serves: '', due_date: 'TBC' });
         for (const both of [[small, action()], [action(), small]]) expect(settle(both).counts).toMatchObject({ main: 1, small: 0, joined: 1 });
     });
 

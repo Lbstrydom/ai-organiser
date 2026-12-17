@@ -8,6 +8,7 @@
  * miss keeps the item, a quote may run over several lines, and the whole meeting is searched.
  */
 import type { Action, Decision, MinutesJSON } from '../prompts/minutesPrompts';
+import { isMyName, isNobody, validDue } from '../meetingPipeline/meetingNoteFormat';
 import { formatClock, parseClock, type TranscriptLine } from '../meetingPipeline/transcriptFile';
 
 export type ActionState = 'agreed' | 'waiting';
@@ -38,10 +39,11 @@ export interface SettledMinutes {
     evidence: Record<string, ActionEvidence>;
     /** The time of a decision whose words were found, by decision id */
     decisionTimes: Record<string, string>;
-    apart: { small: SetApart[]; proposed: SetApart[]; dropped: SetApart[] };
+    /** `open`: questions without an answer; `later`: what was put off */
+    apart: { small: SetApart[]; proposed: SetApart[]; dropped: SetApart[]; open: SetApart[]; later: SetApart[] };
     /** Action ids whose words were not found */
     unproven: string[];
-    /** Ids of actions and decisions that are listed although the answer did not say a state we know: listed is not agreed */
+    /** Ids of actions and decisions that are listed although the answer did not say clearly that they were agreed: listed is not agreed */
     unstated: string[];
     purpose?: string;
     subjects: MeetingSubject[];
@@ -53,6 +55,8 @@ export interface EvidenceOptions {
     confirmedSpeakers?: ReadonlySet<string>;
     /** Everyone who may be named, so a sentence that names two people is not taken as a request to one */
     participants?: readonly string[];
+    /** The names of the person whose notes these are: what they took on is always an action */
+    myNames?: readonly string[];
 }
 
 const MAX_QUOTE = 300;
@@ -339,38 +343,64 @@ function readSubjects(v: unknown): { purpose?: string; subjects: MeetingSubject[
     return { ...(purpose ? { purpose } : {}), subjects };
 }
 
-/** Where an action goes: apart only when the model says exactly `small` AND says it serves nothing. In any doubt it is a main action. */
-export const isSmall = (a: Record<string, unknown>): boolean =>
-    a.weight === 'small' && (a.serves === '' || (Array.isArray(a.serves) && a.serves.length === 0));
+/**
+ * Where an action goes. The model's word alone never takes a commitment off the list: apart is only what it calls exactly `small`, what
+ * serves nothing, has no time and belongs to a named other person. What I took on, what has a time (`due`: a day, or the words that were
+ * said) and what nobody took on stay actions.
+ */
+export const isSmall = (a: Record<string, unknown>, owner: string, due: string, myNames: readonly string[] = []): boolean =>
+    a.weight === 'small' && (a.serves === '' || (Array.isArray(a.serves) && a.serves.length === 0))
+    && due === '' && !isNobody(owner) && !isMyName(owner, myNames);
 
-type ItemState = ActionState | 'proposed' | 'withdrawn';
+/** `unowned`: the meeting said it must be done and nobody took it on. */
+type ItemState = ActionState | 'unowned' | 'proposed' | 'withdrawn';
 /** Which state stands when the same item, from the same words, came back with two: taken back wins, a mere idea loses. */
-const STRENGTH: Record<ItemState, number> = { proposed: 0, agreed: 1, waiting: 2, withdrawn: 3 };
+const STRENGTH: Record<ItemState, number> = { proposed: 0, unowned: 1, agreed: 2, waiting: 3, withdrawn: 4 };
 /** A missing or unknown state is null. The item is then listed like an agreed one and named in `unstated`: one too many is seen and struck out, a missed one is not seen. */
 const stateOf = (v: unknown): ItemState | null => {
     const s = str(v).toLowerCase();
     return Object.prototype.hasOwnProperty.call(STRENGTH, s) ? s as ItemState : null;
 };
 
-interface Candidate { item: Record<string, unknown>; text: string; owner: string; state: ItemState; stated: boolean; proof: Proof | null }
+interface Candidate { item: Record<string, unknown>; text: string; owner: string; /** a day, or '' */ due: string; state: ItemState; stated: boolean; small: boolean; proof: Proof | null }
 
-const dueOf = (item: Record<string, unknown>): string => { const d = str(item.due_date); return /^tbc$/i.test(d) ? '' : d; };
+const DAY = /(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)/g;
+/**
+ * The day of an action, also out of "2026-12-19 (Saturday)". A note can hold one day only, so a time that is none ("Friday", two days)
+ * gives `words`: they go behind the text, because a time that was said must not get lost in silence.
+ */
+function dueOf(item: Record<string, unknown>): { day: string; words: string } {
+    const said = str(item.due_date);
+    const days = [...new Set(said.match(DAY) ?? [])];
+    const day = days.length === 1 ? validDue(days[0]) ?? '' : '';
+    const words = day !== '' ? '' : said.replace(/\b(?:date|day)?\s*(?:tbc|tbd)\b/gi, '').replace(/\(\s*\)/g, '').trim();
+    return { day, words: /[\p{L}\p{N}]/u.test(words) && !/^(?:none|unknown|n\/a|null)$/i.test(words) ? words : '' };
+}
+const withWords = (text: string, words: string): string =>
+    (words === '' || ` ${key(text)} `.includes(` ${key(words)} `) ? text : `${text.replace(/[.\s]+$/, '')} (${words})`);
 /** Two items of one wording, owner and line are still two when they have other dates, or other states from other words ("not Monday; I'll send it Friday"). */
 function sameItem(a: Candidate, b: Candidate): boolean {
-    const [x, y] = [dueOf(a.item), dueOf(b.item)];
-    if (x !== '' && y !== '' && x !== y) return false;
+    if (a.due !== '' && b.due !== '' && a.due !== b.due) return false;
     return a.state === b.state || !a.proof || !b.proof || (a.proof.from < b.proof.to && b.proof.from < a.proof.to);
 }
 
 /** The usable items of a list with their proof. The same words for the same owner from the same line are one, whatever order they came in. */
-function candidates(ix: Index, v: unknown, counts: SettledMinutes['counts']): Candidate[] {
+function candidates(ix: Index, v: unknown, counts: SettledMinutes['counts'], o: { decisions?: true; myNames?: readonly string[] } = {}): Candidate[] {
     const out: Candidate[] = [];
     const byTwin = new Map<string, number[]>();
     for (const item of list(v)) {
-        const text = isObj(item) ? str(item.text) : '';
-        if (!isObj(item) || text === '') { counts.unusable++; continue; }
-        const state = stateOf(item.state);
-        const next: Candidate = { item, text, owner: str(item.owner), state: state ?? 'agreed', stated: state !== null, proof: prove(ix, item.quote, item.source_timecodes) };
+        const said = isObj(item) ? str(item.text) : '';
+        if (!isObj(item) || said === '') { counts.unusable++; continue; }
+        const given = stateOf(item.state);
+        // A decision that nobody owns is no state of a decision.
+        const state = o.decisions && given === 'unowned' ? null : given;
+        const due = dueOf(item);
+        const text = o.decisions ? said : withWords(said, due.words);
+        const owner = state === 'unowned' ? '' : str(item.owner);
+        const next: Candidate = {
+            item, text, owner, due: due.day, state: state ?? 'agreed', stated: state !== null, small: isSmall(item, owner, due.day || due.words, o.myNames),
+            proof: prove(ix, item.quote, item.source_timecodes),
+        };
         const twin = next.proof ? `${key(text)}|${key(next.owner || 'TBC')}|${next.proof.line}` : null;
         const alike = twin === null ? [] : byTwin.get(twin) ?? [];
         const was = alike.find((i) => sameItem(out[i], next));
@@ -382,7 +412,7 @@ function candidates(ix: Index, v: unknown, counts: SettledMinutes['counts']): Ca
         counts.joined++;
         const there = out[was];
         const stronger = STRENGTH[next.state] - STRENGTH[there.state];
-        if (stronger > 0 || (stronger === 0 && isSmall(there.item) && !isSmall(item))) out[was] = next;
+        if (stronger > 0 || (stronger === 0 && there.small && !next.small)) out[was] = next;
         // Said once is said.
         if (stronger === 0 && (next.stated || there.stated)) out[was] = { ...out[was], stated: true };
     }
@@ -397,39 +427,42 @@ export function settleEvidence(raw: unknown, lines: readonly TranscriptLine[], o
     const { purpose, subjects } = readSubjects(o.understanding);
     const people = [...new Set([...(opts.participants ?? []), ...lines.map((l) => nameOf(l.speaker))].map((p) => p.trim()).filter((p) => p !== ''))];
     const out: SettledMinutes = {
-        json, evidence: {}, decisionTimes: {}, apart: { small: [], proposed: [], dropped: [] }, unproven: [], unstated: [], ...(purpose ? { purpose } : {}), subjects,
+        json, evidence: {}, decisionTimes: {}, apart: { small: [], proposed: [], dropped: [], open: [], later: [] }, unproven: [], unstated: [], ...(purpose ? { purpose } : {}), subjects,
         counts: { read: list(o.actions).length, main: 0, small: 0, proposed: 0, dropped: 0, joined: 0, unproven: 0, unusable: 0 },
     };
     const aside = (where: SetApart[], text: string, owner: string, proof: Proof | null): void => {
         where.push({ text, ...(owner && !/^tbc$/i.test(owner) ? { owner } : {}), ...(proof ? { at: proof.at } : {}) });
     };
 
-    for (const { item: a, text, owner, state, stated, proof } of candidates(ix, o.actions, out.counts)) {
-        if (state === 'proposed' || state === 'withdrawn') {
+    for (const { item: a, text, owner, due, state, stated, small, proof } of candidates(ix, o.actions, out.counts, { myNames: opts.myNames ?? [] })) {
+        const confirmed = proof?.speaker !== undefined && (opts.confirmedSpeakers?.has(proof.speaker) ?? false);
+        const ground = proof ? ownerGround(proof.context, owner, proof.speaker, confirmed, people, proof.quote) : 'unclear';
+        // Called an idea, but the owner's own words promise it: it stays, and is named as not clearly agreed.
+        const promisedIdea = state === 'proposed' && ground === 'promised';
+        if (state === 'withdrawn' || (state === 'proposed' && !promisedIdea)) {
             aside(state === 'proposed' ? out.apart.proposed : out.apart.dropped, text, owner, proof);
             continue;
         }
-        if (isSmall(a)) { aside(out.apart.small, text, owner, proof); continue; }
+        if (small && !promisedIdea) { aside(out.apart.small, text, owner, proof); continue; }
         const id = `A${json.actions.length + 1}`;
         const action: Action = {
-            id, agenda_item_ref: agendaRef(a.agenda_item_ref), text, owner: owner || 'TBC', due_date: str(a.due_date) || 'TBC', status: str(a.status) || 'new',
+            id, agenda_item_ref: agendaRef(a.agenda_item_ref), text, owner: owner || 'TBC', due_date: due || 'TBC', status: str(a.status) || 'new',
             confidence: confidence(a.confidence), source_timecodes: proof ? [proof.at] : [],
         };
         json.actions.push(action);
         const subject = subjects.find((s) => s.id === str(a.serves) || (Array.isArray(a.serves) && str(a.serves[0]) === s.id))?.id;
         const result = str(a.result);
-        const confirmed = proof?.speaker !== undefined && (opts.confirmedSpeakers?.has(proof.speaker) ?? false);
         out.evidence[id] = {
-            state,
-            ownerGround: proof && state !== 'waiting' ? ownerGround(proof.context, owner, proof.speaker, confirmed, people, proof.quote) : 'unclear',
+            state: state === 'waiting' ? 'waiting' : 'agreed',
+            ownerGround: state === 'waiting' ? 'unclear' : ground,
             ...(proof ? { quote: proof.quote, at: proof.at, ...(proof.speaker ? { speaker: proof.speaker, speakerConfirmed: confirmed } : {}) } : {}),
             ...(subject ? { subject } : {}), ...(result ? { result } : {}),
         };
         if (!proof) out.unproven.push(id);
-        if (!stated) out.unstated.push(id);
+        if (!stated || promisedIdea) out.unstated.push(id);
     }
 
-    for (const { item: d, text, owner, state, stated, proof } of candidates(ix, o.decisions, out.counts)) {
+    for (const { item: d, text, owner, state, stated, proof } of candidates(ix, o.decisions, out.counts, { decisions: true })) {
         if (state === 'proposed' || state === 'withdrawn') { aside(state === 'proposed' ? out.apart.proposed : out.apart.dropped, text, owner, proof); continue; }
         const id = `D${json.decisions.length + 1}`;
         const decision: Decision = {
@@ -440,6 +473,9 @@ export function settleEvidence(raw: unknown, lines: readonly TranscriptLine[], o
         if (proof) out.decisionTimes[id] = proof.at;
         if (!stated) out.unstated.push(id);
     }
+
+    for (const q of json.open_questions) aside(out.apart.open, str(q.text), '', prove(ix, (q as unknown as Record<string, unknown>).quote, (q as unknown as Record<string, unknown>).source_timecodes));
+    for (const d of json.deferred_items) aside(out.apart.later, str(d.reason) ? `${str(d.text).replace(/[.\s]+$/, '')}: ${str(d.reason)}` : str(d.text), '', null);
 
     const { apart, counts } = out;
     Object.assign(counts, { main: json.actions.length, small: apart.small.length, proposed: apart.proposed.length, dropped: apart.dropped.length, unproven: out.unproven.length });

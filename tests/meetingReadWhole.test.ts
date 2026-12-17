@@ -36,6 +36,7 @@ const LINES: TranscriptLine[] = [
     { at: 90, speaker: 'Speaker 2', text: 'I can share the photos of last year with the group.' },
 ];
 const REST = { metadata: { title: 'Garden' }, participants: [], agenda: [], risks: [], notable_points: [{ id: 'N1', text: 'The nursery is open on Saturday' }], open_questions: [], deferred_items: [] };
+const ASKED = { open_questions: [{ id: 'Q1', text: 'Where is the party?', quote: 'the party is in the garden and not', source_timecodes: ['00:40'] }], deferred_items: [{ id: 'P1', text: 'The fence', reason: 'next month' }] };
 const FOUND = {
     understanding: { purpose: 'Plan the garden party', subjects: [{ id: 'S1', title: 'Hedge' }] }, ...REST,
     decisions: [{ text: 'The party is in the garden', quote: 'then the party is in the garden', source_timecodes: ['00:40'], state: 'agreed' }],
@@ -146,6 +147,37 @@ describe('a meeting read at once', () => {
         expect(note(c)).toContain("From today's way");
         expect(note(c)).not.toContain('Check these');
         expect([own(c, 'record'), own(c, 'written')]).toEqual([undefined, undefined]);
+    });
+});
+
+describe('nothing that was promised or asked is left out', () => {
+    const read = async (found: object, over: Partial<AIOrganiserSettings> = {}): Promise<string> => {
+        ai.answer = (p, o) => (isWhole(o) ? reply({ ...FOUND, ...found }) : usual(p, o));
+        const c = make(over);
+        await seedMeeting(c, 1, LINES);
+        (await run(c)).stop();
+        return note(c);
+    };
+
+    it('my own task stays an action with a checkbox, however small it is called', async () => {
+        const text = await read({}, { meetingMyNames: ['Anna'] });
+        expect(text).toMatch(/- \[ \] Share the photos \[at:: 01:30\] \^aio-\w{6}/);
+        expect(text).not.toContain('Smaller follow-ups');
+    });
+
+    it('the model gets a calendar of the days after the meeting', async () => {
+        await read({});
+        const { prompt } = ai.calls.find((x) => isWhole(x.options))!;
+        const [, day, date] = /The meeting was on (\w+) (\d{4}-\d{2}-\d{2})\./.exec(prompt)!;
+        expect(day).toBe(new Date(`${date}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' }));
+    });
+
+    it('shows the open questions and what was put off; the detailed style has them already', async () => {
+        const text = await read(ASKED);
+        expect(text).toContain('### Open questions\n- Where is the party? (00:40)\n\n### Put off to later\n- The fence: next month\n');
+        const detailed = await read(ASKED, { minutesStyle: 'detailed' });
+        expect(detailed).not.toContain('### Open questions');
+        expect(detailed.split('Where is the party?')).toHaveLength(2);
     });
 });
 

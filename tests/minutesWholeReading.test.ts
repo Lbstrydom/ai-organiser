@@ -8,7 +8,7 @@ vi.mock('obsidian', async () => {
 
 import { cautiousTokens, decodeMinutes, decodeWholeJson, fitsWhole, modelRoom, readWhole, type WholeCall, type WholeReading } from '../src/services/minutes/wholeReading';
 import { MinutesService, type MinutesGenerationInput, type WholeMinutesRequest } from '../src/services/minutesService';
-import { getStyleSystemPrompt } from '../src/services/prompts/minutesPrompts';
+import { getStyleSystemPrompt, meetingCalendar } from '../src/services/prompts/minutesPrompts';
 import { logger } from '../src/utils/logger';
 import { PROVIDER_LIMITS } from '../src/services/tokenLimits';
 import { App } from './mocks/obsidian';
@@ -183,6 +183,19 @@ describe('the prompt', () => {
         const s = schema(p) as { actions: object[]; decisions: object[] };
         expect(Object.keys(s.actions[0])).toEqual(expect.arrayContaining(['source_timecodes', 'quote', 'said_by', 'state']));
         expect(Object.keys(s.decisions[0])).toEqual(expect.arrayContaining(['source_timecodes', 'quote', 'said_by', 'state']));
+        expect(p).toMatch(/state "unowned"/);
+        expect(p).toMatch(/No calendar below the transcript: .*never guess a date/);
+        expect(p.match(/TBC only when no time was said[^\n.]*/g)).toEqual(['TBC only when no time was said, or when it cannot be put on a day (then its words are in text)']);
+        expect(p).not.toMatch(/add to open_questions|includes anything marked TBC|Confirm resolution wording/);
+        expect(Object.keys((s as unknown as { open_questions: object[] }).open_questions[0])).toEqual(expect.arrayContaining(['quote', 'source_timecodes']));
+    });
+
+    it('a calendar names the weekday of the meeting and of five weeks after it', () => {
+        const c = meetingCalendar('2026-12-31');
+        expect(c).toContain('The meeting was on Thursday 2026-12-31. The days after it:\nFriday 2027-01-01\nSaturday 2027-01-02\n');
+        expect(c.endsWith('Thursday 2027-02-04')).toBe(true);
+        expect(meetingCalendar('2028-02-29')).toContain('Tuesday 2028-02-29');
+        for (const none of ['', 'soon', '2026-13-45', '2026-02-30', '2027-02-29']) expect(meetingCalendar(none)).toBe('');
     });
 
     it('with meaning: understanding first, actions last, everything else still there', () => {

@@ -307,7 +307,8 @@ without it every request and result is as before (`tests/minutesOffPath.test.ts`
   it is found on, not from the model. An action whose words are not found stays, without a time. Found words prove that they were said, **not**
   that the owner or the state is right.
 - `evidence` and `meaning` are options of `getStyleSystemPrompt`: the owner is who took it on, never the most senior person; there is no limit
-  on the number of actions; small tasks that serve no subject of the meeting are kept apart.
+  on the number of actions; which small tasks are kept apart is decided in `minutesEvidence.ts`, not by the model. The request ends with a
+  calendar (`meetingCalendar`), because models work out weekdays badly.
 - The speaker attribution step is skipped for such a meeting: it would put back times that were not found.
 
 ### More core components

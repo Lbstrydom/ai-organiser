@@ -8,7 +8,7 @@
 import type { SettledMinutes } from '../minutes/minutesEvidence';
 
 /** Raise it when the same answer would be settled differently: a record of another version is not used. */
-const RECORD_VERSION = 1;
+const RECORD_VERSION = 2;
 const DAY_MS = 86_400_000;
 export const KEEP_DAYS = 30;
 
@@ -63,7 +63,7 @@ export const kindOf = (e: unknown): string => (e instanceof Error ? e.name : 'un
 function usable(v: unknown): v is SettledMinutes {
     if (!isObj(v) || !isObj(v.json) || !isObj(v.evidence) || !isObj(v.apart)) return false;
     const { json, apart } = v;
-    return Object.values(v.evidence).every(isObj) && [json.actions, json.decisions, apart.small, apart.proposed, apart.dropped].every((l) => Array.isArray(l) && l.every((x) => isObj(x) && typeof x.text === 'string'))
+    return Object.values(v.evidence).every(isObj) && [json.actions, json.decisions, apart.small, apart.proposed, apart.dropped, apart.open, apart.later].every((l) => Array.isArray(l) && l.every((x) => isObj(x) && typeof x.text === 'string'))
         && [v.unproven, v.unstated, v.subjects].every(Array.isArray);
 }
 

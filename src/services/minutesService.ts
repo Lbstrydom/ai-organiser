@@ -25,6 +25,7 @@ import {
     buildContextExtractionPrompt,
     buildIntermediateMergePrompt,
     buildMinutesUserPrompt,
+    meetingCalendar,
     buildStyleExtractionPrompt,
     getStyleSystemPrompt,
     buildStyleConsolidationPrompt,
@@ -218,6 +219,8 @@ export interface WholeMinutesRequest {
     lines: readonly TranscriptLine[];
     /** Labels whose name a person confirmed or a meeting platform supplied */
     confirmedSpeakers?: ReadonlySet<string>;
+    /** The names of the person whose notes these are: their own tasks are never set apart as small */
+    myNames?: readonly string[];
     /** Ask what the meeting was about and keep small follow-ups apart */
     meaning: boolean;
     thinking: 'low' | 'adaptive';
@@ -571,8 +574,8 @@ export class MinutesService {
             evidence: true,
             ...(whole.meaning ? { meaning: true as const } : {}),
         });
-        const user = buildMinutesUserPrompt(input.metadata, people, input.participantsRaw, input.transcript, contextSummary, input.dictionaryContent);
-        const recordInput = JSON.stringify([system, user, serviceType, cloudServiceType, cloudModel, whole.thinking, [...(whole.confirmedSpeakers ?? [])].sort(), whole.lines]);
+        const user = buildMinutesUserPrompt(input.metadata, people, input.participantsRaw, input.transcript, contextSummary, input.dictionaryContent) + meetingCalendar(input.metadata.date);
+        const recordInput = JSON.stringify([system, user, serviceType, cloudServiceType, cloudModel, whole.thinking, [...(whole.confirmedSpeakers ?? [])].sort(), whole.myNames ?? [], whole.lines]);
         const kept = whole.record ? await whole.record.take(recordInput) : null;
         this.stopIfCancelled();
         if (kept) return kept;
@@ -596,6 +599,7 @@ export class MinutesService {
         const settled = settleEvidence(read.value, whole.lines, {
             participants: people.map((p) => p.name),
             ...(whole.confirmedSpeakers ? { confirmedSpeakers: whole.confirmedSpeakers } : {}),
+            ...(whole.myNames ? { myNames: whole.myNames } : {}),
         });
         logger.debug('Minutes', 'Whole reading', settled.counts);
         this.stopIfCancelled();

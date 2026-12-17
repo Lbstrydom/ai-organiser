@@ -116,14 +116,23 @@ const NAMED_LABEL = /\s*\((?:speaker|participant|guest|voice)\s*\d+\)$/i;
  * speaker label ("Kenneth (Speaker 6)") files under the name.
  */
 export function ownerHeading(owner: string, myNames: readonly string[]): string {
-    const clean = plainLine(owner).replace(/^#+/, '').trim().replace(NAMED_LABEL, '').trim();
+    const clean = ownerName(owner);
     if (UNASSIGNED.test(clean)) return 'Unassigned';
-    const lower = clean.toLowerCase();
-    for (const mine of myNames) {
+    return isMyName(owner, myNames) ? myNames[0].trim() : clean;
+}
+
+const ownerName = (owner: string): string => plainLine(owner).replace(/^#+/, '').trim().replace(NAMED_LABEL, '').trim();
+
+/** No person: nobody, TBC, or a voice without a name */
+export const isNobody = (owner: string): boolean => UNASSIGNED.test(ownerName(owner));
+
+/** One of the person's own names, or the first name of one */
+export function isMyName(owner: string, myNames: readonly string[]): boolean {
+    const name = ownerName(owner).toLowerCase();
+    return !UNASSIGNED.test(name) && myNames.some((mine) => {
         const m = mine.trim().toLowerCase();
-        if (m !== '' && (lower === m || lower.split(/\s+/)[0] === m.split(/\s+/)[0])) return myNames[0].trim();
-    }
-    return clean;
+        return m !== '' && (name === m || name.split(/\s+/)[0] === m.split(/\s+/)[0]);
+    });
 }
 
 export function actionLine(a: MeetingAction, id: string): string {
