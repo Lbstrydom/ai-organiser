@@ -47,6 +47,12 @@ describe('people you meet', () => {
         expect(named[2].speaker).toBe('Thorsten (Speaker 2)');
         expect(p.remembered).toEqual([['Thorsten', 'Louis']]);
     });
+    it('a cancel while the names are looked up puts no name on a label and remembers nobody', async () => {
+        let cancelled = false;
+        const p = ports({ aborted: () => cancelled, suggest: async () => { cancelled = true; return ok([{ label: 'Speaker 2', name: 'Thorsten' }]); } });
+        expect(await nameSpeakersInLines(lines, p)).toBe(lines);
+        expect(p.remembered).toEqual([]);
+    });
     it('nothing is remembered when nothing was named, and a failing save never changes the lines', async () => {
         const none = ports({ suggest: async () => ok([]) });
         await nameSpeakersInLines(lines, none);

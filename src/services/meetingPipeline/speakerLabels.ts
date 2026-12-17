@@ -42,7 +42,7 @@ export interface NamingPorts {
     enabled(): boolean;
     /** The consent check for the LLM recipient, the same one generation passes */
     egressAllowed(): Promise<Result<void>>;
-    /** The grounded suggester (one LLM call) */
+    /** The grounded suggester (one LLM call); a cancel stops it */
     suggest(labelled: LabelledTimedTranscript): Promise<Result<SpeakerName[]>>;
     aborted(): boolean;
     log(message: string): void;
@@ -74,6 +74,8 @@ export async function nameSpeakersInLines(lines: TranscriptLine[], p: NamingPort
         const allowed = await p.egressAllowed();
         if (!allowed.ok || p.aborted()) return lines;
         const found = await p.suggest(labelledTranscript(lines));
+        // Cancelled while it was looked up: nobody is remembered from a run the person stopped.
+        if (p.aborted()) return lines;
         if (!found.ok) { p.log(`no speaker names (${found.error})`); return lines; }
         // Only `Speaker N` labels are ever renamed (and remembered), whatever the suggester returns.
         const suggested = found.value.filter((n) => isGenericSpeaker(n.label));

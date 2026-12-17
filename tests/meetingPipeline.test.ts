@@ -113,6 +113,29 @@ describe('note writer', () => {
         expect(planWrite(imported, { meetingId: 'other', kind: 'meeting' }, content, opts)).toEqual({ kind: 'refuse', code: 'plaud-process-note-changed' });
         expect(planWrite(`${imported}\n## Actions\n- [ ] mine\n`, { meetingId: ID, kind: 'meeting' }, content, opts)).toEqual({ kind: 'refuse', code: 'plaud-process-note-has-actions' });
     });
+    it('the plugin\'s own marker as an example in a code block is the person\'s text, not a summary that is there', () => {
+        for (const id of ['w1', 'other']) {
+            const note = `${imported}\nHow it looks:\n\n\`\`\`md\n<!-- aio:meeting-glance write=${id} -->\n<!-- aio:voice-summary write=${id} -->\n\`\`\`\n`;
+            const plan = planWrite(note, { meetingId: ID, kind: 'meeting' }, content, { ...opts, writeId: 'w1' });
+            if (plan.kind !== 'write') throw new Error(`${id}: ${JSON.stringify(plan)}`);
+            expect(plan.text).toContain(`<!-- aio:meeting-glance write=${id} -->\n<!-- aio:voice-summary`);
+            expect(planWrite(plan.text, { meetingId: ID, kind: 'meeting' }, content, { ...opts, writeId: 'w1' }).kind).toBe('already');
+        }
+    });
+    it.each([['a quote', '> '], ['a list item', '    ']])('the same in a code block inside %s', (_, lead) => {
+        for (const id of ['w1', 'other']) {
+            const note = `${imported}\n- Example:\n\n${['```md', `<!-- aio:meeting-glance write=${id} -->`, '```'].map((l) => lead + l).join('\n')}\n`;
+            const plan = planWrite(note, { meetingId: ID, kind: 'meeting' }, content, { ...opts, writeId: 'w1' });
+            if (plan.kind !== 'write') throw new Error(`${id}: ${JSON.stringify(plan)}`);
+            expect(planWrite(plan.text, { meetingId: ID, kind: 'meeting' }, content, { ...opts, writeId: 'w1' }).kind).toBe('already');
+            expect(planWrite(plan.text, { meetingId: ID, kind: 'meeting' }, content, { ...opts, writeId: 'w2' }).kind).toBe('refuse');
+        }
+    });
+    it('a code block the person never closed does not hide a summary that is there: it is not written twice', () => {
+        const plan = planWrite(`${imported}\n\`\`\`\nopen\n`, { meetingId: ID, kind: 'meeting' }, content, opts);
+        if (plan.kind !== 'write') throw new Error(plan.kind);
+        expect(planWrite(plan.text, { meetingId: ID, kind: 'meeting' }, content, opts).kind).toBe('already');
+    });
     it('regenerate replaces only the owned blocks', () => {
         const first = planWrite(imported, { meetingId: ID, kind: 'meeting' }, content, opts);
         const second = planWrite(imported, { meetingId: ID, kind: 'meeting' }, { ...content, glance: { ...content.glance, purpose: 'NEW PURPOSE' } }, { ...opts, writeId: 'w2' });

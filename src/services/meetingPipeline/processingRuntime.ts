@@ -1267,7 +1267,7 @@ export class ProcessingRuntime {
         return nameSpeakersInLines(lines, {
             enabled: () => plugin.settings.meetingNameSpeakers,
             egressAllowed: () => this.checkEgress('llm'),
-            suggest: (labelled) => suggestSpeakerNames(plugin, labelled, namingHints(plugin.settings.meetingMyNames, plugin.settings.meetingKnownPeople)),
+            suggest: (labelled) => suggestSpeakerNames(plugin, labelled, namingHints(plugin.settings.meetingMyNames, plugin.settings.meetingKnownPeople), signal),
             aborted: () => signal.aborted,
             log: (m) => logger.debug('MeetingPipeline', m),
             // While the person is asked who was there, a guessed name joins no list.
