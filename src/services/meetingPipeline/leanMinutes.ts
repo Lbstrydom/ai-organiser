@@ -59,11 +59,11 @@ function header(json: MinutesJSON): string {
 /** The points of the talk, under the subjects of the agenda when there are at least two. */
 function discussion(points: readonly MinutesJSON['notable_points'][number][], agenda: readonly string[]): string[] {
     const bullet = (p: { text: string }): string => `- ${plainLine(p.text)}`;
-    const of = (i: number): string[] => points.filter((p) => p.agenda_item_ref === i + 1).map(bullet);
-    const subjects = agenda.map((title, i) => ({ title: plainLine(title), lines: of(i) })).filter((s) => s.lines.length > 0);
+    const subjects = agenda.map((title, i) => ({ title: plainLine(title), its: points.filter((p) => p.agenda_item_ref === i + 1) })).filter((s) => s.its.length > 0);
     if (subjects.length < 2) return points.map(bullet);
-    const rest = points.filter((p) => typeof p.agenda_item_ref !== 'number' || p.agenda_item_ref < 1 || p.agenda_item_ref > agenda.length).map(bullet);
-    const parts = subjects.map((s) => [`**${s.title}**`, '', ...s.lines].join('\n'));
+    const placed = new Set(subjects.flatMap((s) => s.its));
+    const rest = points.filter((p) => !placed.has(p)).map(bullet);
+    const parts = subjects.map((s) => [`**${s.title}**`, '', ...s.its.map(bullet)].join('\n'));
     return [[...(rest.length > 0 ? [rest.join('\n')] : []), ...parts].join('\n\n')];
 }
 

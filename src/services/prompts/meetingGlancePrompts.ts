@@ -44,7 +44,8 @@ const ONE_HOME = `
   of the talk (N). They were checked, so never contradict them. The reader reads your summary first and the items below it, and each
   matter stands in the note once.
 - So do not write a decision, a risk or a context in your own words: give the ids of the items, and the note shows their text there
-  instead of below. "decision": "points" is 1 to 4 ids of decisions, the ones that matter most first. "risk": "items" is 1 or 2 ids of
+  instead of below. "decision": "points" is 1 to 4 ids of decisions, the ones that matter most first; when there are no more than 4 in all,
+  one section holds them all, and its heading fits them together. "risk": "items" is 1 or 2 ids of
   risks, open questions or things put off, about one matter, and no "text". "context": "items" is 1 or 2 ids of points of the talk, and
   no "text". You still write the "heading", and it fits exactly those items.
 - "figures", "options" and "sequence" are in your own words. Use one only when it shows something the plain items do not: numbers side by side,

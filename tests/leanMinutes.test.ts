@@ -57,6 +57,10 @@ describe('the minutes show only what the meeting gave', () => {
         const agenda = leanMinutes(settled({ agenda: ['Money', 'Garden'], notable_points: [{ text: 'Cash is low.', agenda_item_ref: 1 }, { text: 'Roses died.', agenda_item_ref: 2 }, { text: 'It rained.' }] }), '').render(none);
         expect(agenda).toContain('### Discussion\n- It rained.\n\n**Money**\n\n- Cash is low.\n\n**Garden**\n\n- Roses died.');
     });
+    it('keeps a point whose agenda number is no item of the agenda', () => {
+        const odd = leanMinutes(settled({ agenda: ['Money', 'Garden'], notable_points: [{ text: 'Cash is low.', agenda_item_ref: 1 }, { text: 'Roses died.', agenda_item_ref: 2 }, { text: 'It rained.', agenda_item_ref: 1.5 }, { text: 'It snowed.', agenda_item_ref: 9 }] }), '').render(none);
+        expect(odd).toContain('### Discussion\n- It rained.\n- It snowed.\n\n**Money**');
+    });
     it('shows every risk, however many there are', () => {
         const many = leanMinutes(settled({ risks: Array.from({ length: 9 }, (_, i) => ({ text: `Risk number ${i}` })) }), '').render(none);
         expect(many.match(/Risk number/g)).toHaveLength(9);
@@ -84,11 +88,11 @@ describe('a matter has one home', () => {
 describe('the summary shows the items themselves', () => {
     const lean = leanMinutes(settled(), '');
     const parse = (sections: object[]) => parseSections(JSON.stringify({ title: 'Pump', subtitle: 'The pump was chosen.', sections }), LINES, lean.items)!;
-    it('puts the decisions there in their own words, with their time, and keeps a few together', () => {
+    it('puts the decisions there in their own words, with their time, and only those it names', () => {
         const r = parse([{ kind: 'decision', heading: 'Pump', at: '00:40', points: ['D1'] }]);
-        expect(r.glance.sections[0]).toMatchObject({ points: ['The Nordic pump is bought for 4200 euros. (00:40)', 'The fence stays green, by 2027-01-15.'] });
-        expect([...r.said]).toEqual(['D1', 'D2']);
-        expect(lean.render(r.said)).not.toContain('ecisions');
+        expect(r.glance.sections[0]).toMatchObject({ points: ['The Nordic pump is bought for 4200 euros. (00:40)'] });
+        expect([...r.said]).toEqual(['D1']);
+        expect(lean.render(r.said)).toContain('### Other decisions\n- The fence stays green, by 2027-01-15.');
     });
     it('puts a risk and a question about one matter in one section', () => {
         const r = parse([{ kind: 'risk', heading: 'Open', at: '01:40', items: ['Q1', 'R1'] }]);
@@ -183,6 +187,19 @@ describe('the note', () => {
         expect(md).not.toContain('Ticks mark done');
         expect(md.match(/Nordic pump is bought/g)).toHaveLength(1);
         expect(lintMeetingNote(md)).toEqual([]);
+    });
+    it('the items take their room from the transcript, so the prompt stays in its budget', async () => {
+        const long = Array.from({ length: 400 }, (_, i) => ({ at: i * 10, speaker: 'Anna', text: `Sentence number ${i} about the old pump in the garden.` }));
+        const size = async (lean?: ReturnType<typeof leanMinutes>): Promise<number> => {
+            let sent = '';
+            const p = ports(lean);
+            await generateMeetingContent(long, { ...p, inputBudgetChars: 9_000, callLlm: async (text: string) => { sent = text; return p.callLlm(); } } as never, new AbortController().signal);
+            return /<transcript>([\s\S]*?)<\/transcript>/.exec(sent)![1].length;
+        };
+        const items = leanMinutes(settled({ notable_points: Array.from({ length: 30 }, (_, i) => ({ text: `Point ${i} of the talk, with a good many words in it.` })) }), '');
+        const [without, withItems] = [await size(), await size(items)];
+        expect(without - withItems).toBeGreaterThan(1_000);
+        expect(withItems).toBeGreaterThan(4_000);
     });
     it('is as before for minutes without parts', async () => {
         const r = await generateMeetingContent(LINES, ports(), new AbortController().signal);

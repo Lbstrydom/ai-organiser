@@ -264,13 +264,10 @@ function placedItems(raw: Record<string, unknown>, kind: SectionKind, items: rea
     const ids = asList(kind === 'decision' ? raw.points : raw.items, max * 2).filter((id) => typeof id === 'string').map((id) => id.trim());
     const wanted = [...new Set(ids)].map((id) => items.find((i) => i.id === id)).filter((i) => i !== undefined).filter((i) => kinds.includes(i.kind));
     if (wanted.length === 0) return [];
-    // A few decisions stand together: one left over below would be overlooked.
-    const all = items.filter((i) => i.kind === 'decision');
-    const named = kind === 'decision' && all.length <= max ? [...new Set([...wanted, ...all])] : wanted;
     const limit = kind === 'decision' ? B.points.chars : B.text;
     const out: Array<{ id: string; text: string; at?: string }> = [];
     let length = 0;
-    for (const i of named) {
+    for (const i of wanted) {
         if (used.has(i.id) || out.length >= max) continue;
         const shown = `${i.text}${i.at ? ` (${i.at})` : ''}`;
         length = kind === 'decision' ? shown.length : length + (length > 0 ? 1 : 0) + shown.length;

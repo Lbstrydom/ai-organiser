@@ -308,8 +308,7 @@ model or the call fails, today's way runs.
 - **Each matter stands in the note once** (`leanMinutes.ts`; only a whole reading in the standard minutes style;
   every other way of making a note is byte-identical). Four rules hold for every kind of meeting:
   - *The summary shows the checked items, it does not retell them* (summary in sections; the classic summary claims nothing). The sections prompt gets the items of the minutes by id; a decision, risk or
-    context section answers with ids, and the code puts the checked text there, whole or not at all (`placedItems`). Up to four decisions stay together.
-    An item shown above is left out below, and what remains is headed "Other ...".
+    context section answers with ids, and the code puts the checked text there, whole or not at all (`placedItems`). An item shown above is left out below, and what remains is headed "Other ...".
   - *Nothing is dropped on a guess.* Left out below is only what stands elsewhere word for word: an item a section shows, or a line that another
     list holds whole. Figures, options and steps are in the model's words, so their items stay below too. Comparing words was tried and taken
     out: "must" and "must not" share every longer word. When in doubt a matter is told twice, never lost. A due day is added to a decision
