@@ -37,18 +37,16 @@ export function saysDay(text: string, day: string): boolean {
     return m !== null && (m[1] === undefined || Number(m[1]) === year);
 }
 
-/** Whether one line holds another whole, word for word */
-function holds(line: string, part: string): boolean {
-    const words = (s: string): string => ` ${s.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim()} `;
-    return words(part).trim() !== '' && words(line).includes(words(part));
-}
+/** The words of a line, to see whether one line holds another whole */
+const wordsOf = (s: string): string => ` ${s.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim()} `;
+const holds = (line: string, part: string): boolean => part.trim() !== '' && line.includes(part);
 
 /** Who was there. The note has the day and the title already, and who chaired is a guess. */
 function header(json: MinutesJSON): string {
     const person = (p: MinutesJSON['participants'][number]): string => {
         const name = plainLine(p.name);
         // A platform writes "Ben (External) Berg": what the name says already is not added
-        const extras = [given(p.role), given(p.organisation)].filter((x) => x !== '' && !holds(name, x));
+        const extras = [given(p.role), given(p.organisation)].filter((x) => x !== '' && !holds(wordsOf(name), wordsOf(x)));
         return extras.length > 0 ? `${name} (${extras.join(', ')})` : name;
     };
     const there = json.participants.filter((p) => p.attendance !== 'apologies').map(person);
@@ -88,9 +86,10 @@ export function leanMinutes(settled: SettledMinutes, rest: string): LeanMinutes 
         ...open.map(item('question')), ...points.map(item('point')), ...risks.map(item('risk')),
     ];
     const twice = new Set<string>();
+    const words = all.map((x) => wordsOf(x.text));
     for (const [i, x] of all.entries()) {
         if (x.kind === 'action' || x.kind === 'decision') continue;
-        if (all.some((y, j) => j !== i && y.kind !== x.kind && !twice.has(y.id) && holds(y.text, x.text))) twice.add(x.id);
+        if (all.some((y, j) => j !== i && y.kind !== x.kind && !twice.has(y.id) && holds(words[j], words[i]))) twice.add(x.id);
     }
     return {
         items: all.filter((x) => !twice.has(x.id)),

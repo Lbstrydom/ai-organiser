@@ -4,7 +4,7 @@ import { parseSections } from '../src/services/meetingPipeline/glanceSectionsPar
 import { buildMeetingSectionsPrompt } from '../src/services/prompts/meetingGlancePrompts';
 import { settleEvidence } from '../src/services/minutes/minutesEvidence';
 import { generateMeetingContent } from '../src/services/meetingPipeline/generateMeetingContent';
-import { renderActions, renderMeetingBody, lintMeetingNote } from '../src/services/meetingPipeline/meetingNoteFormat';
+import { renderActions, renderMeetingBody, renderSectionsGlance, lintMeetingNote } from '../src/services/meetingPipeline/meetingNoteFormat';
 import { parseMeetingDocument } from '../src/services/meetingPipeline/meetingDocument';
 import { ok } from '../src/core/result';
 import { getStyleSystemPrompt } from '../src/services/prompts/minutesPrompts';
@@ -188,18 +188,28 @@ describe('the note', () => {
         expect(md.match(/Nordic pump is bought/g)).toHaveLength(1);
         expect(lintMeetingNote(md)).toEqual([]);
     });
-    it('the items take their room from the transcript, so the prompt stays in its budget', async () => {
+    it('the prompt stays in its budget, however many items there are', async () => {
         const long = Array.from({ length: 400 }, (_, i) => ({ at: i * 10, speaker: 'Anna', text: `Sentence number ${i} about the old pump in the garden.` }));
-        const size = async (lean?: ReturnType<typeof leanMinutes>): Promise<number> => {
+        const sizes = async (lean?: ReturnType<typeof leanMinutes>): Promise<number[]> => {
             let sent = '';
             const p = ports(lean);
-            await generateMeetingContent(long, { ...p, inputBudgetChars: 9_000, callLlm: async (text: string) => { sent = text; return p.callLlm(); } } as never, new AbortController().signal);
-            return /<transcript>([\s\S]*?)<\/transcript>/.exec(sent)![1].length;
+            const r = await generateMeetingContent(long, { ...p, inputBudgetChars: 9_000, callLlm: async (text: string) => { sent = text; return p.callLlm(); } } as never, new AbortController().signal);
+            if (lean && r.ok && r.value.kind === 'meeting') for (const i of lean.items) expect(renderMeetingBody(r.value, opts)).toContain(i.text);
+            return ['transcript', 'items'].map((t) => new RegExp(`<${t}>\\n([\\s\\S]*?)</${t}>`).exec(sent)?.[1].length ?? 0);
         };
-        const items = leanMinutes(settled({ notable_points: Array.from({ length: 30 }, (_, i) => ({ text: `Point ${i} of the talk, with a good many words in it.` })) }), '');
-        const [without, withItems] = [await size(), await size(items)];
-        expect(without - withItems).toBeGreaterThan(1_000);
-        expect(withItems).toBeGreaterThan(4_000);
+        for (const count of [30, 300]) {
+            const many = leanMinutes(settled({ notable_points: Array.from({ length: count }, (_, i) => ({ text: `Point ${i} of the talk, with a good many words in it.` })) }), '');
+            const [transcript, items] = await sizes(many);
+            expect(items).toBeGreaterThan(1_000);
+            expect(items).toBeLessThanOrEqual(4_600);
+            expect(transcript + items).toBeLessThanOrEqual(9_200);
+        }
+        expect((await sizes())[1]).toBe(0);
+    });
+    it('a time stands once', () => {
+        const glance = parseSections(JSON.stringify({ title: 'P', subtitle: 'S', sections: [{ kind: 'risk', heading: 'Open', at: '01:40', items: ['Q1'] }, { kind: 'context', heading: 'Lost', at: '00:10', items: ['N1'] }] }), LINES, leanMinutes(settled(), '').items)!.glance;
+        expect(renderSectionsGlance(glance, 'w', true)).toMatch(/fence\? \(01:40\)\n[\s\S]*since Friday\. \(00:10\)\n/);
+        expect(renderSectionsGlance(glance, 'w')).toContain('(01:40) (01:40)');
     });
     it('is as before for minutes without parts', async () => {
         const r = await generateMeetingContent(LINES, ports(), new AbortController().signal);

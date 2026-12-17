@@ -196,9 +196,11 @@ export async function generateMeetingContent(lines: readonly TranscriptLine[], p
     const { lean } = minutes.value;
     const asLean = lean ? { lean: true as const } : {};
     if (p.summaryStyle === 'sections') {
-        // The items stand in the same prompt: the transcript gives way, but never to less than half
-        const itemChars = (lean?.items ?? []).reduce((n, i) => n + i.id.length + i.text.length + 3, 0);
-        const sections = await boundedCall(lines, Math.max(Math.floor(budget / 2), budget - itemChars), p, signal, (t) => buildMeetingSectionsPrompt(t, p.language, lean?.items), SECTIONS_OUT_CHARS, (text) => parseSections(text, lines, lean?.items));
+        // The items stand in the same prompt: they take room from the transcript, and never more than half. One that does not fit stays in the minutes.
+        let room = Math.floor(budget / 2);
+        const items = lean?.items.filter((i) => { room -= i.id.length + i.text.length + 3; return room >= 0; });
+        const left = items && items.length > 0 ? budget - items.reduce((n, i) => n + i.id.length + i.text.length + 3, 0) : budget;
+        const sections = await boundedCall(lines, left, p, signal, (t) => buildMeetingSectionsPrompt(t, p.language, items), SECTIONS_OUT_CHARS, (text) => parseSections(text, lines, items));
         if (!sections.ok) return err(sections.error);
         if (sections.value.dropped > 0) p.log(`${sections.value.dropped} summary item(s) dropped: not grounded in the transcript or not usable`);
         const t = sections.value.title;

@@ -203,8 +203,8 @@ export function renderActions(actions: readonly MeetingAction[], opts: RenderOpt
 const callout = (type: string, title: string, lines: readonly string[]): string => `> [!${type}] ${title}\n${lines.map((l) => `> ${l}`).join('\n')}\n`;
 
 /** The glance block, rendered by the stored content's own version (a classic glance renders exactly as before sections existed). */
-export function renderGlance(g: Glance | GlanceV2, writeId: string): string {
-    return 'schemaVersion' in g && g.schemaVersion === 2 ? renderSectionsGlance(g, writeId) : renderClassicGlance(g as Glance, writeId);
+export function renderGlance(g: Glance | GlanceV2, writeId: string, lean = false): string {
+    return 'schemaVersion' in g && g.schemaVersion === 2 ? renderSectionsGlance(g, writeId, lean) : renderClassicGlance(g as Glance, writeId);
 }
 
 /** The classic glance. Frozen: its bytes are pinned by tests, so notes and stored content from before sections never change. */
@@ -223,16 +223,18 @@ const figureLine = (f: Figure): string => (f.value !== undefined
     ? `- **${f.value}** · ${f.label} (${f.at})`
     : `- ${f.from} → **${f.to}** · ${f.label} (${f.at})`);
 
-/** A point that ends with its own time needs no time for the whole section. */
+/** In a lean note an item brings its own time: where each text ends with one, the section's time is not added. */
 const TIMED = /\((?:\d+:)?\d{1,2}:\d{2}\)$/;
 
 /** One section as a callout. Every string was made safe and grounded by the parser and re-checked by the stored validator. */
-function renderSection(s: GlanceSection): string {
+function renderSection(s: GlanceSection, lean: boolean): string {
+    const timed = (...texts: string[]): boolean => lean && texts.every((t) => TIMED.test(t));
+    const at = (text: string): string => (timed(text) ? text : `${text} (${s.at})`);
     switch (s.kind) {
         case 'quote': return callout('aio-quote', 'In their words', [`"${s.text}"`, `— ${s.speaker ? `${s.speaker} ` : ''}(${s.at})`]);
-        case 'decision': return callout('aio-decision', titled(s.heading, s.tag), [...s.points.map((p) => `- ${p}`), ...(s.points.every((p) => TIMED.test(p)) ? [] : ['', `(${s.at})`])]);
-        case 'risk': return callout('aio-risk', titled(s.heading, s.tag), [`${s.text} (${s.at})`]);
-        case 'context': return callout('aio-context', titled(s.heading, s.tag), [`${s.text} (${s.at})`]);
+        case 'decision': return callout('aio-decision', titled(s.heading, s.tag), [...s.points.map((p) => `- ${p}`), ...(timed(...s.points) ? [] : ['', `(${s.at})`])]);
+        case 'risk': return callout('aio-risk', titled(s.heading, s.tag), [at(s.text)]);
+        case 'context': return callout('aio-context', titled(s.heading, s.tag), [at(s.text)]);
         case 'figures': return callout('aio-figures', titled(s.heading, s.tag), s.figures.map(figureLine));
         case 'sequence': return callout('aio-sequence', titled(s.heading, s.tag), [...s.steps.map((t, i) => `${i + 1}. **${t.title}**${t.detail ? ` — ${t.detail}` : ''}`), '', `(${s.at})`]);
         case 'options': {
@@ -243,9 +245,9 @@ function renderSection(s: GlanceSection): string {
 }
 
 /** The sections glance: the subtitle, then the sections in the fixed kind order (the stored order already is; sorted again here). */
-export function renderSectionsGlance(g: GlanceV2, writeId: string): string {
+export function renderSectionsGlance(g: GlanceV2, writeId: string, lean = false): string {
     const rank = (s: GlanceSection): number => SECTION_ORDER.indexOf(s.kind);
-    const sections = g.sections.map((s, i) => ({ s, i })).sort((a, b) => rank(a.s) - rank(b.s) || a.i - b.i).map((x) => renderSection(x.s));
+    const sections = g.sections.map((s, i) => ({ s, i })).sort((a, b) => rank(a.s) - rank(b.s) || a.i - b.i).map((x) => renderSection(x.s, lean));
     const lead = g.subtitle ? `${g.subtitle}\n\n` : '';
     return `${GLANCE_OPEN} write=${writeId} -->\n## At a glance\n\n${lead}${sections.join('\n')}${GLANCE_CLOSE}\n`;
 }
@@ -294,7 +296,7 @@ export function defuseMinutes(markdown: string): string {
 export function renderMeetingBody(c: MeetingContent, opts: RenderOptions): string {
     const actions = renderActions(c.actions, { ...opts, grouped: true, lean: c.lean === true });
     const minutes = `${MINUTES_OPEN}\n## Detailed minutes\n\n${defuseMinutes(c.minutes)}\n${MINUTES_CLOSE}\n`;
-    return `${renderGlance(c.glance, opts.writeId)}\n${actions}\n${minutes}`;
+    return `${renderGlance(c.glance, opts.writeId, c.lean === true)}\n${actions}\n${minutes}`;
 }
 
 export function renderVoiceBody(c: VoiceContent, opts: RenderOptions): string {
