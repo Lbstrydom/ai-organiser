@@ -205,6 +205,7 @@ due_date is one day, written as YYYY-MM-DD, or "TBC". Never a weekday or other w
 - When a time was said ("on Wednesday", "the day after tomorrow", "in two weeks"), look the day up in the calendar below the transcript. This holds for every action, small ones too, also when another person named the day and the owner agreed.
 - A weekday is the first such day after the meeting. For a period ("next month", "before the end of the quarter") take its last day.
 - "TBC" only when no time was said, or when it cannot be put on a day ("when it suits"); then keep those words in text.
+- No calendar below the transcript: the day of the meeting is not known. Then only a date that was said in full is a date; for "Saturday" or "tomorrow" write "TBC", keep the words in text, and never guess a date.
 
 `;
 
