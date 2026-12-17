@@ -217,6 +217,7 @@ function prove(ix: Index, rawQuote: unknown, times: unknown): Proof | null {
     };
     const wholeSentence = (s: number, e: number): boolean => {
         const [first, last] = [at(ix.start, s), at(ix.start, e - 1)];
+        if (ix.lines.slice(first, last + 1).some((l) => l.speaker !== ix.lines[first].speaker)) return false;
         const before = ix.raw.slice(ix.rawStart[first], ix.folded.from[s]).trimEnd();
         const after = /^[^\n]*/.exec(ix.raw.slice(rawEnd(e)))?.[0].trimStart() ?? '';
         // Where a line ends without a full stop, the same person may go on in the next one: "I will / not take this on."
@@ -224,22 +225,30 @@ function prove(ix: Index, rawQuote: unknown, times: unknown): Proof | null {
         return (before === '' ? !runsOn(first - 1, first) || SENTENCE_END.test(ix.lines[first - 1].text.trimEnd()) : SENTENCE_END.test(before))
             && (after === '' ? !runsOn(last, last + 1) : /^[.!?…。！？]/.test(after));
     };
+    const endOf = (line: number): number => (line + 1 < ix.start.length ? ix.start[line + 1] : ix.folded.text.length);
+    const linesNear = (time: number, window: number): number[] => ix.lines.map((l, i) => (Math.abs(l.at - time) <= window ? i : -1)).filter((i) => i >= 0);
     /** The quote in the lines around `time` */
-    const around = (time: number, window: number): Place | null => {
-        const near = ix.lines.map((l, i) => (Math.abs(l.at - time) <= window ? i : -1)).filter((i) => i >= 0);
+    const around = (time: number): Place | null => {
+        const near = linesNear(time, WINDOW_S);
         if (near.length === 0) return null;
-        const last = near[near.length - 1] + 1;
-        return nearestPlace(ix, pieces, ix.start[near[0]], last < ix.start.length ? ix.start[last] : ix.folded.text.length, (line) => Math.abs(ix.lines[line].at - time), short ? wholeSentence : undefined);
+        return nearestPlace(ix, pieces, ix.start[near[0]], endOf(near[near.length - 1]), distance);
+    };
+    /** Every line near `time` with the short answer as a sentence of its own */
+    const answers = (time: number): Place[] => linesNear(time, SHORT_WINDOW_S).map((i) => nearestPlace(ix, pieces, ix.start[i], endOf(i), () => 0, wholeSentence)).filter((p) => p !== null);
+    /** "I will." may be said twice within seconds: then the one at the very time counts, and when that is not a single one, none does. */
+    const answerAt = (time: number): Place | null => {
+        let found = answers(time);
+        if (found.length > 1) found = found.filter((p) => Math.floor(ix.lines[p.line].at) === time);
+        else if (found.length === 0 && time < 3600) {
+            // A model leaves out the hour of a late time. Only when a single place in the later hours fits is it clear which one was meant.
+            for (let t = time + 3600; t <= ix.lines[ix.lines.length - 1].at + SHORT_WINDOW_S; t += 3600) found.push(...answers(t));
+        }
+        return found.length === 1 ? found[0] : null;
     };
 
-    let hit = stated === null ? null : around(stated, short ? SHORT_WINDOW_S : WINDOW_S);
-    if (!short) hit ??= nearestPlace(ix, pieces, 0, ix.folded.text.length, distance);
-    else if (!hit && stated !== null && stated < 3600) {
-        // A model leaves out the hour of a late time. Only when a single later hour fits is it clear which one was meant.
-        const later: Place[] = [];
-        for (let t = stated + 3600; t <= ix.lines[ix.lines.length - 1].at + SHORT_WINDOW_S; t += 3600) { const p = around(t, SHORT_WINDOW_S); if (p) later.push(p); }
-        if (later.length === 1) hit = later[0];
-    }
+    let hit: Place | null;
+    if (short) hit = stated === null ? null : answerAt(Math.floor(stated));
+    else hit = (stated === null ? null : around(stated)) ?? nearestPlace(ix, pieces, 0, ix.folded.text.length, distance);
     if (!hit) return null;
 
     const quote = hit.spans.map(([s, e]) => ix.raw.slice(ix.folded.from[s], rawEnd(e)).replace(/\s+/g, ' ')).join(' … ').slice(0, MAX_QUOTE);

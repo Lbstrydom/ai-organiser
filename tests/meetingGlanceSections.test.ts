@@ -206,6 +206,22 @@ describe('a time that lost its hour', () => {
     });
 });
 
+describe('a time that lost its hour, in a minute where nobody spoke', () => {
+    const talk: TranscriptLine[] = [
+        { at: 1200, speaker: 'Ben', text: 'We talk about birds and the old ladder.' },
+        { at: 4200, speaker: 'Anna', text: 'So the fence is painted green before the summer party, for 900 euros.' },
+    ];
+    const at = (section: Record<string, unknown>) => parseSections(reply({ title: 'Garden', subtitle: 'The garden.', sections: [section] }), talk)?.glance.sections[0];
+
+    it('is corrected when the words or the amount say so, else the section goes', () => {
+        expect(at({ kind: 'decision', heading: 'Green fence', at: '10:00', points: ['The fence is painted green'] })?.at).toBe('1:10:00');
+        expect(at({ kind: 'decision', heading: 'A pond', at: '10:00', points: ['The pond is dug'] })).toBeUndefined();
+        expect(at({ kind: 'figures', heading: 'Costs', at: '20:00', figures: [{ label: 'Cost', value: '900 euros', at: '10:00' }] })).toMatchObject({ figures: [{ at: '1:10:00' }] });
+        expect(at({ kind: 'figures', heading: 'Costs', at: '20:00', figures: [{ label: 'Cost', value: '800 euros', at: '10:00' }] })).toBeUndefined();
+        expect(at({ kind: 'decision', heading: 'Green fence', at: 'soon', points: ['The fence is painted green'] })).toBeUndefined();
+    });
+});
+
 describe('text that runs long', () => {
     it('a heading a little over the asked length is kept whole; a far longer one ends in an ellipsis at a word', () => {
         const heading = 'Competition squeezes mid-size plants and supply is tight until 2030';

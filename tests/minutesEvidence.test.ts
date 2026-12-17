@@ -92,6 +92,35 @@ describe('finding the words', () => {
             expect(on([said('Ben', 'So be it.', 718), said('Ben', 'I will', 720)])).toBe('I will');
         });
 
+        describe('said by more than one person', () => {
+            const said = (at: number, speaker: string, text = 'I will.'): TranscriptLine => ({ at, speaker, text });
+            const find = (lines: TranscriptLine[], time: string) => settle([action({ quote: 'I will.', source_timecodes: [time], owner: 'Anna' })], lines).evidence.A1;
+
+            it('the one at the very time counts, else neither', () => {
+                const both = [said(600, 'Anna'), said(603, 'Ben')];
+                expect(find(both, '10:00')).toMatchObject({ speaker: 'Anna', at: '10:00' });
+                expect(find(both, '10:03')).toMatchObject({ speaker: 'Ben', at: '10:03' });
+                expect(find(both, '10:01')).toEqual({ state: 'agreed', ownerGround: 'unclear' });
+                expect(find([said(600, 'Anna'), said(600, 'Ben')], '10:00').quote).toBeUndefined();
+            });
+
+            it('far apart, each time finds its own', () => {
+                const far = [said(600, 'Anna'), said(900, 'Ben'), said(4500, 'Carla')];
+                expect(find(far, '15:00').speaker).toBe('Ben');
+                expect(find(far, '15:02').speaker).toBe('Ben');
+                expect(find(far, '1:15:00').speaker).toBe('Carla');
+            });
+
+            it('unclear in its own hour is not looked for in another', () => {
+                expect(find([said(600, 'Anna'), said(602, 'Ben'), said(4201, 'Carla')], '10:01').quote).toBeUndefined();
+            });
+
+            it('words of two people are nobody\'s answer; one person may run over two lines', () => {
+                expect(find([said(600, 'Anna', 'I'), said(601, 'Ben', 'will.')], '10:00').quote).toBeUndefined();
+                expect(find([said(600, 'Anna', 'I'), said(601, 'Anna', 'will.')], '10:00')).toMatchObject({ quote: 'I will', speaker: 'Anna' });
+            });
+        });
+
         it('a time that lost its hour is found, when only one place fits', () => {
             expect(short('I will.', '44:36').at).toBe('1:44:36');
             const twice = [...TALK, { at: 3 * 3600 - 924, speaker: 'Anna', text: 'I will.' }];
