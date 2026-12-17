@@ -233,7 +233,7 @@ function prove(ix: Index, rawQuote: unknown, times: unknown): Proof | null {
         if (near.length === 0) return null;
         return nearestPlace(ix, pieces, ix.start[near[0]], endOf(near[near.length - 1]), distance);
     };
-    /** Every line near `time` with the short answer as a sentence of its own */
+    /** Every line near `time` with the short answer as a sentence of its own. Twice in one line is one place: same person, same time. */
     const answers = (time: number): Place[] => linesNear(time, SHORT_WINDOW_S).map((i) => nearestPlace(ix, pieces, ix.start[i], endOf(i), () => 0, wholeSentence)).filter((p) => p !== null);
     /** "I will." may be said twice within seconds: then the one at the very time counts, and when that is not a single one, none does. */
     const answerAt = (time: number): Place | null => {

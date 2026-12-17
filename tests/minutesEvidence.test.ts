@@ -104,6 +104,10 @@ describe('finding the words', () => {
                 expect(find([said(600, 'Anna'), said(600, 'Ben')], '10:00').quote).toBeUndefined();
             });
 
+            it('twice in one line is one place: the same person at the same time', () => {
+                expect(find([said(600, 'Anna', 'I will. I will.')], '10:00')).toMatchObject({ speaker: 'Anna', at: '10:00', quote: 'I will' });
+            });
+
             it('far apart, each time finds its own', () => {
                 const far = [said(600, 'Anna'), said(900, 'Ben'), said(4500, 'Carla')];
                 expect(find(far, '15:00').speaker).toBe('Ben');

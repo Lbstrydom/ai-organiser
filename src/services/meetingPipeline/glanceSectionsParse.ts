@@ -174,8 +174,10 @@ function laterHours(sec: number, ix: Index): number[] {
 }
 
 const longWords = (s: string): string[] => s.toLowerCase().match(/[\p{L}\p{N}]{5,}/gu) ?? [];
-/** All the text in a section, however deep */
-const textIn = (v: unknown): string[] => (typeof v === 'string' ? [v] : Array.isArray(v) ? v.flatMap(textIn) : isObj(v) ? Object.entries(v).flatMap(([k, x]) => (k === 'at' || k === 'kind' || k === 'tag' ? [] : textIn(x))) : []);
+/** The fields of a section that the note shows */
+const SHOWN = new Set(['heading', 'text', 'points', 'options', 'name', 'pros', 'cons', 'steps', 'title', 'detail', 'figures', 'label']);
+/** The text of those fields, however deep */
+const textIn = (v: unknown): string[] => (typeof v === 'string' ? [v] : Array.isArray(v) ? v.flatMap(textIn) : isObj(v) ? Object.entries(v).flatMap(([k, x]) => (SHOWN.has(k) ? textIn(x) : [])) : []);
 
 /** Where a section was talked about: a model may write `50:39` for `1:50:39`. It moves only when at least two more of its words were said there. */
 function hourOfSection(sec: number, raw: unknown, ix: Index): number {

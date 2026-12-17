@@ -194,6 +194,8 @@ describe('a time that lost its hour', () => {
     it('a section keeps its time when the words do not clearly point elsewhere', () => {
         expect(at({ kind: 'context', heading: 'Garden', at: '10:00', text: 'The garden needs water.' })?.at).toBe('10:00');
         expect(at({ kind: 'context', heading: 'Plans', at: '20:00', text: 'A fence.' })?.at).toBe('20:00');
+        // Words that do not end up in the note have no say
+        expect(at({ kind: 'context', heading: 'Garden', at: '10:00', text: 'The garden needs water.', source_text: 'So the fence is painted green before the summer party.' })?.at).toBe('10:00');
         expect(at({ ...fence, at: '1:10:00' })?.at).toBe('1:10:00');
         expect(at(fence, talk.slice(0, 2))?.at).toBe('10:00');
     });
