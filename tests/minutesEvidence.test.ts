@@ -244,15 +244,16 @@ describe('where an item goes', () => {
         expect(due('Saturday', 'Send the plan on Saturday')).toEqual(['TBC', 'Send the plan on Saturday']);
         expect(due('2026-03-20 or 2026-03-27')).toEqual(['TBC', 'Send the plan (2026-03-20 or 2026-03-27)']);
         expect(due('2026-02-31')).toEqual(['TBC', 'Send the plan (2026-02-31)']);
-        const on = (due_date: unknown, day = '2026-12-17') => { const s = settleEvidence(answer({ actions: [action({ text: 'Send the plan', due_date })], decisions: [{ text: 'Keep it', state: 'agreed', due_date }] }), LINES, { day }).json; return [s.actions[0].due_date, s.actions[0].text, s.decisions[0].due_date]; };
+        const on = (due_date: unknown, day = '2026-12-17') => { const s = settleEvidence(answer({ actions: [action({ text: 'Send the plan', due_date })], decisions: [{ text: 'Keep it', state: 'agreed', due_date }] }), LINES, { day }).json; return [s.actions[0].due_date, s.actions[0].text, s.decisions[0].due_date, s.decisions[0].text]; };
         // The right day with a wrong year; also over the turn of the year.
-        expect(on('2020-12-19')).toEqual(['2026-12-19', 'Send the plan', '2026-12-19']);
+        expect(on('2020-12-19')).toEqual(['2026-12-19', 'Send the plan', '2026-12-19', 'Keep it']);
         expect(on('2020-12-17')[0]).toBe('2026-12-17');
         expect(on('2026-01-08')[0]).toBe('2027-01-08');
         // Late already, or years ahead: both can be meant.
         expect([on('2026-12-11')[0], on('2028-06-30')[0]]).toEqual(['2026-12-11', '2028-06-30']);
         // No such day near the meeting: not a due day, and the words are kept.
-        expect(on('2020-09-01')).toEqual(['TBC', 'Send the plan (2020-09-01)', '']);
+        expect(on('2020-09-01')).toEqual(['TBC', 'Send the plan (2020-09-01)', '', 'Keep it (2020-09-01)']);
+        expect(on('next week').slice(2)).toEqual(['next week', 'Keep it']);
         expect(on('2020-12-19', '')[0]).toBe('2020-12-19');
         for (const none of ['TBC', 'tbd', '', undefined, null, 7, 'unknown', 'n/a', '(TBC)', '-']) expect(due(none), String(none)).toEqual(['TBC', 'Send the plan']);
         // The same day written in two ways is no second action

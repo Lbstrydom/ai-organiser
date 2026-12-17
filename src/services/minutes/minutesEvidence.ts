@@ -595,8 +595,12 @@ export function settleEvidence(raw: unknown, lines: readonly TranscriptLine[], o
     for (const { item: d, text, owner, state, stated, proof } of candidates(ix, o.decisions, out.counts, { decisions: true, day: opts.day })) {
         if (state === 'proposed' || state === 'withdrawn') { aside(state === 'proposed' ? out.apart.proposed : out.apart.dropped, text, owner, proof); continue; }
         const id = `D${json.decisions.length + 1}`;
+        const said = str(d.due_date);
+        const day = dueFor(said, opts.day);
+        // A day that cannot be meant leaves the date, not the note.
+        const refused = day === undefined && validDue(said) !== undefined;
         const decision: Decision = {
-            id, agenda_item_ref: agendaRef(d.agenda_item_ref), text, owner, due_date: validDue(str(d.due_date)) ? dueFor(str(d.due_date), opts.day) ?? '' : str(d.due_date), verbatim_quote: str(d.verbatim_quote),
+            id, agenda_item_ref: agendaRef(d.agenda_item_ref), text: refused ? withWords(text, said) : text, owner, due_date: refused ? '' : day ?? said, verbatim_quote: str(d.verbatim_quote),
             confidence: confidence(d.confidence), source_timecodes: proof ? [proof.at] : [],
         };
         json.decisions.push(decision);
