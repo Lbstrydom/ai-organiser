@@ -390,20 +390,25 @@ describe('a person named for the task', () => {
 
     it('is someone of the meeting when only one has that name', () => {
         expect(who(SAID, 'TBC', { people: ['Anna', 'Viktor Lund'] })).toEqual(['Viktor Lund', 'sure']);
-        expect(who(SAID, 'Viktor Lund', { people: ['Anna', 'Viktor Lund'] })).toEqual(['Viktor Lund', 'sure']);
+        for (const owner of ['Viktor Lund', 'Viktor']) expect(who(SAID, owner, { people: ['Anna', 'Viktor Lund'] })).toEqual(['Viktor Lund', 'sure']);
+        // A label of the transcript stays with the name.
+        expect(who(SAID, 'Viktor (Speaker 4)', { people: ['Anna', 'Viktor (Speaker 4)'] })).toEqual(['Viktor (Speaker 4)', 'sure']);
     });
 
     it('two people with that name: nobody, and marked to check', () => {
         expect(who(SAID, 'Viktor', { people: ['Viktor Berg', 'Viktor Lund'] })).toEqual(['TBC', 'check']);
         expect(who(SAID, 'TBC', { more: ['I met Viktor Lund there.', 'And Viktor Berg was late.'] })).toEqual(['TBC', 'check']);
         expect(who(SAID, 'TBC', { people: ['Viktor Berg'], more: ['I met Viktor Lund there.'] })).toEqual(['TBC', 'check']);
+        for (const people of [['Viktor', 'Viktor Lund'], ['Viktor Lund', 'Viktor']]) expect(who(SAID, 'TBC', { people })).toEqual(['TBC', 'check']);
         // The whole name says which one.
         expect(who('Viktor Berg will draw the plan.', 'TBC', { people: ['Viktor Berg', 'Viktor Lund'] })).toEqual(['Viktor Berg', 'sure']);
     });
 
     it('stands against another person in the answer, and is marked to check', () => {
         expect(who(SAID, 'Anna')).toEqual(['Viktor', 'check']);
-        expect(who(SAID, 'Viktor and Anna')).toEqual(['Viktor and Anna', 'sure']);
+        expect(who(SAID, 'Viktor and Anna')).toEqual(['Viktor', 'check']);
+        expect(who(SAID, 'Anna, Viktor')).toEqual(['Viktor', 'check']);
+        expect(who('Viktor Berg will draw the plan.', 'Viktor Lund')).toEqual(['Viktor Berg', 'check']);
     });
 
     it.each([

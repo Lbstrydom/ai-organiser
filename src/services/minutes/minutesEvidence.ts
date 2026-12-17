@@ -346,7 +346,8 @@ const ALSO_WILL = /\b(?:I|you|he|she|they|somebody|someone)(?:['’]ll| will| sh
 interface Heard { people: readonly string[]; raw: string; isName: (word: string) => boolean }
 
 /** A word is a name when the talk has it with a capital inside a sentence and never without one. */
-function heard(ix: Index, people: readonly string[]): Heard {
+function heard(ix: Index, all: readonly string[]): Heard {
+    const people = all.map(nameOf).filter((p) => p !== '');
     const inside = new Set((ix.raw.match(new RegExp(`(?<=[\\p{L}\\p{N},;][ ])${CAPITAL}`, 'gu')) ?? []).map(key));
     const small = new Set((ix.raw.match(/(?<![\p{L}\p{N}'’-])\p{Ll}[\p{L}\p{M}-]+/gu) ?? []).map(key));
     const known = new Set(people.flatMap((p) => key(p).split(' ')));
@@ -360,7 +361,8 @@ function personOf(name: string, h: Heard, ix: Index): string | null {
     const alike = h.people.filter((p) => first(p) === first(name));
     if (key(name).includes(' ')) return alike.length === 1 && !key(alike[0]).includes(' ') ? alike[0] : name;
     const after = [...ix.raw.matchAll(new RegExp(`(?<![\\p{L}\\p{N}])${escape(name)}[ ](${CAPITAL})`, 'giu'))].map((m) => m[1]).filter(h.isName).map((s) => `${key(name)} ${key(s)}`);
-    if (new Set([...alike.map(key).filter((p) => p.includes(' ')), ...after]).size > 1) return null;
+    // A person without a surname in the list may be the one whose surname was said; two entries in the list are two people.
+    if (new Set(alike.map(key)).size > 1 || new Set([...alike.map(key).filter((p) => p.includes(' ')), ...after]).size > 1) return null;
     return alike[0] ?? name;
 }
 
@@ -399,12 +401,10 @@ function settleOwner(given: string, proof: Proof | null, waiting: boolean, h: He
     if (said !== '') {
         const person = personOf(said, h, ix);
         if (person === null) return as('', true);
-        if (!isNobody(given) && ` ${key(asked)} `.includes(` ${first(said)} `)) {
-            // The answer may know the surname from elsewhere in the talk, or name two people who do it together.
-            const keep = !SEVERAL.test(given) && same(asked, person, h.people) ? h.people.some((p) => key(p) === key(asked)) || h.raw.includes(` ${key(asked)} `) : true;
-            return as(keep ? given : person, false, true);
-        }
-        return as(person, !isNobody(given), true);
+        if (isNobody(given) || key(asked) === key(person)) return as(isNobody(given) ? person : given, false, true);
+        const agrees = !SEVERAL.test(asked) && first(asked) === first(person) && !(key(asked).includes(' ') && key(person).includes(' '));
+        // The answer may know the surname from elsewhere in the talk.
+        return as(agrees && key(asked).includes(' ') && h.raw.includes(` ${key(asked)} `) ? given : person, !agrees, true);
     }
     // Someone of the meeting, several people or a department: that is the answer's to say.
     const words = asked.split(/\s+/);
