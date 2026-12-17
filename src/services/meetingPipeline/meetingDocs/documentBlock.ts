@@ -4,6 +4,7 @@
  */
 import type { Result } from '../../../core/result';
 import { formatClock } from '../transcriptFile';
+import type { AgendaPoint, AgendaState } from './agenda';
 import type { DocumentKind, PartKind } from './documentTypes';
 import { addOwnedPart, checksum, findOwned, harmless, partHeading, putOwned, removeOwnedPart, takeOwned, type BlockKind, type FoundBlock } from './ownedBlock';
 
@@ -68,6 +69,23 @@ export interface DocPart {
     link?: string;
     coverage: Coverage;
     extracts: Extract[];
+    /** A meeting's agenda: its points instead of extracts. */
+    agenda?: { points: AgendaPoint[]; leftOut: number };
+}
+export const AGENDA_STATES: Readonly<Record<AgendaState, string>> = { settled: 'Settled', open: 'Still open', 'not-discussed': 'Not discussed', unsure: 'Not clear' };
+const AGENDA_QUOTE = 160;
+const short = (s: string): string => (s.length <= AGENDA_QUOTE ? s : `${s.slice(0, AGENDA_QUOTE).replace(/\s+\S*$/, '')}…`);
+
+function agendaLines(on: string, agenda: NonNullable<DocPart['agenda']>): string[] {
+    const out = [`Agenda compared with the talk on ${on}. Read by AI: check it against the agenda.`];
+    if (agenda.leftOut > 0) out.push(`${count(agenda.leftOut, 'point was', 'points were')} left out because the words were not those of the agenda.`);
+    for (const state of Object.keys(AGENDA_STATES) as AgendaState[]) {
+        const points = agenda.points.filter((p) => p.state === state);
+        if (points.length === 0) continue;
+        out.push('', `> [!aio-document] ${AGENDA_STATES[state]} (${points.length})`);
+        for (const p of points) out.push(`> - ${harmless(p.words)}${p.said ? ` (at ${formatClock(p.said.at)}: "${harmless(short(p.said.text))}")` : ''}`);
+    }
+    return out;
 }
 
 const PLACE: Record<DocumentKind, string> = { pptx: 'Slide', docx: 'Section', pdf: 'Page', image: 'Picture', xlsx: 'Sheet' };
@@ -123,7 +141,7 @@ function sheetCoverage(on: string, sheets: number, s: SheetCoverage): string {
 }
 
 export function renderPart(p: DocPart): string {
-    const body = [coverageLine(p.kind, p.coverage)];
+    const body = p.agenda ? agendaLines(p.coverage.on, p.agenda) : [coverageLine(p.kind, p.coverage)];
     for (const x of p.extracts) {
         const where = `${placeWord(p.kind, p.unnamedSections)} ${x.place}${x.hidden ? ' (hidden)' : ''}${x.title ? ` · ${harmless(x.title)}` : ''}${x.row !== undefined ? ` · Row ${x.row}` : ''}`;
         body.push('', `> [!aio-document] ${where}`);

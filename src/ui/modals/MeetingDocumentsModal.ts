@@ -6,11 +6,11 @@ import { App, Modal, TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { plural } from '../../utils/plural';
-import { lineLabel, placeWord } from '../../services/meetingPipeline/meetingDocs/documentBlock';
+import { AGENDA_STATES, lineLabel, placeWord } from '../../services/meetingPipeline/meetingDocs/documentBlock';
 import { MAX_REQUESTS_PER_RUN } from '../../services/meetingPipeline/meetingDocs/documentLinks';
 import { parseGoogleLink, PICTURE_EXTENSIONS, type GoogleDocument } from '../../services/meetingPipeline/meetingDocs/documentSources';
 import type {
-    Chosen, ComparisonRun, DocumentPick, FoundLink, ListOptions, MeetingDocumentsService, Opened, PickedDocument, Preview,
+    Chosen, ComparisonRun, DocumentPick, FoundLink, FoundLinks, ListOptions, MeetingDocumentsService, Opened, PickedDocument, Preview,
 } from '../../services/meetingPipeline/meetingDocs/meetingDocumentsService';
 import { meetingDocuments } from '../../services/meetingPipeline/meetingDocs/meetingDocumentsPorts';
 import { formatClock } from '../../services/meetingPipeline/transcriptFile';
@@ -48,6 +48,14 @@ interface Row {
     /** The last good reading, kept on screen (and its ticks with the focus) while the file is read again. */
     shown?: PickedDocument;
     error?: string;
+    /** The person's tick for "this is the agenda"; not set: the name decides. */
+    agenda?: boolean;
+}
+
+/** A document that is compared point by point with the talk. A spreadsheet, a picture and a shared task list are not. */
+function isAgenda(row: Row): boolean {
+    const kind = (row.picked ?? row.shown)?.doc.kind;
+    return kind !== undefined && kind !== 'xlsx' && kind !== 'image' && !row.list?.on && (row.agenda ?? /agenda/i.test(row.name));
 }
 type Phase = 'opening' | 'choose' | 'pictures' | 'comparing' | 'pictures-failed' | 'find-failed' | 'lists' | 'lists-approve' | 'lists-failed' | 'found' | 'done';
 
@@ -68,11 +76,14 @@ export class MeetingDocumentsModal extends Modal {
     private run: ComparisonRun | null = null;
     private progress = { done: 0, total: 0 };
     private links: FoundLink[] = [];
+    private agendas: NonNullable<FoundLinks['agendas']> = [];
+    private agendasOff = new Set<number>();
     private unticked = new Set<number>();
     private compared: number[] = [];
     private added = 0;
     private lists: ListChoices[] = [];
     private listsAdded = 0;
+    private agendaAdded = false;
     /** Requests a press would send now: the ones that are missing. */
     private more = { found: 0, extra: 0 };
     private noText: string[] = [];
@@ -264,7 +275,7 @@ export class MeetingDocumentsModal extends Modal {
     // ---- sending -----------------------------------------------------------------------------------------------------------------
 
     private chosen(): Chosen[] {
-        return this.rows.flatMap((r) => (r.picked ? [{ picked: r.picked, pictures: r.pictures, skipSheets: [...r.skipSheets], ...(r.list?.on ? { list: r.list.options } : {}) }] : []));
+        return this.rows.flatMap((r) => (r.picked ? [{ picked: r.picked, pictures: r.pictures, skipSheets: [...r.skipSheets], ...(r.list?.on ? { list: r.list.options } : {}), ...(isAgenda(r) ? { agenda: true as const } : {}) }] : []));
     }
 
     /** Files that are compared as documents: the numbers of the run's files count only these. */
@@ -277,6 +288,8 @@ export class MeetingDocumentsModal extends Modal {
         this.error = null;
         this.progress = { done: 0, total: run.value.preview.requests };
         this.links = [];
+        this.agendas = [];
+        this.agendasOff = new Set();
         this.noText = [];
         this.unticked = new Set();
         this.lists = [];
@@ -314,6 +327,7 @@ export class MeetingDocumentsModal extends Modal {
             return;
         }
         this.links = found.value.links;
+        this.agendas = found.value.agendas ?? [];
         this.noText = found.value.noText;
         this.compared = found.value.compared;
         this.unticked = new Set();
@@ -387,12 +401,15 @@ export class MeetingDocumentsModal extends Modal {
         // While the note is being written there is nothing to cancel or press again.
         this.adding = true;
         this.render();
-        const added = await (lists.length > 0 ? this.service.add(run, chosen, replace, lists) : this.service.add(run, chosen, replace));
+        const agendas = this.agendaFiles();
+        const added = await (agendas.length > 0 ? this.service.add(run, chosen, replace, lists, agendas)
+            : lists.length > 0 ? this.service.add(run, chosen, replace, lists) : this.service.add(run, chosen, replace));
         this.adding = false;
         if (this.closed || this.run !== run) return;
         if (!added.ok) { this.error = added.error; this.render(); return; }
         this.added = added.value.added;
         this.listsAdded = added.value.lists ?? 0;
+        this.agendaAdded = agendas.length > 0;
         this.run = null;
         this.error = null;
         this.phase = 'done';
@@ -432,14 +449,18 @@ export class MeetingDocumentsModal extends Modal {
         return this.reading ? this.t.reading : '';
     }
 
-    private hasDocuments(): boolean { return (this.run?.preview.files.length ?? 0) > 0; }
+    private hasDocuments(): boolean { return this.run?.preview.files.some((f) => !f.agenda) ?? false; }
+    private agendaFiles(): number[] { return this.agendas.filter((a) => a.points.length > 0 && !this.agendasOff.has(a.file)).map((a) => a.file); }
     private listCounts(): string[] {
         if (this.lists.length === 0) return [];
         const sum = (of: 'changes' | 'questions'): number => this.lists.reduce((n, l) => n + l.counts()[of], 0);
         return [plural(this.t.tasks.changesFound, sum('changes')), plural(this.t.tasks.questionsFound, sum('questions'))];
     }
     private doneText(): string {
-        return [...(this.added > 0 || this.listsAdded === 0 ? [plural(this.t.added, this.added)] : []), ...(this.listsAdded > 0 ? [this.t.tasks.added] : [])].join(' ');
+        return [
+            ...(this.added > 0 || (this.listsAdded === 0 && !this.agendaAdded) ? [plural(this.t.added, this.added)] : []),
+            ...(this.agendaAdded ? [this.t.agendaAdded] : []), ...(this.listsAdded > 0 ? [this.t.tasks.added] : []),
+        ].join(' ');
     }
     private get tools(): PanelTools {
         return {
@@ -548,6 +569,9 @@ export class MeetingDocumentsModal extends Modal {
         const d = picked.doc;
         const counts = d.counts;
         if (this.drawAsList(box, opened, row, picked, key)) return;
+        if (d.kind !== 'xlsx' && d.kind !== 'image') {
+            this.checkbox(box, t.isAgenda, `agenda-${key}`, isAgenda(row), (on) => { row.agenda = on; this.render(); });
+        }
         if (d.kind === 'xlsx') { this.drawSheets(box, opened, row, picked, key); return; }
         const word = placeWord(d.kind, d.unnamedSections);
         const counted = { Sheet: t.sheetCount, Picture: t.pictureCount, Slide: t.slideCount, Page: t.pageCount, Section: t.sectionCount, Part: t.partCount }[word] ?? t.partCount;
@@ -691,7 +715,7 @@ export class MeetingDocumentsModal extends Modal {
         if (run) {
             for (const [i, file] of run.preview.files.entries()) {
                 const kind = this.documents()[i]?.picked.doc.kind;
-                if (kind === 'image' || kind === 'xlsx') continue;
+                if (kind === 'image' || kind === 'xlsx' || file.agenda) continue;
                 const text = t.comparedLine.replace('{name}', () => file.name).replace('{compared}', String(this.compared[i])).replace('{total}', String(file.places));
                 el.createEl('p', { cls: 'setting-item-description', text });
             }
@@ -721,11 +745,31 @@ export class MeetingDocumentsModal extends Modal {
             }
             card.createDiv({ cls: 'ai-organiser-text-muted', text: `${t.possiblyMeant.replace('{time}', formatClock(link.said.at))}: "${link.said.text}"` });
         }
+        for (const agenda of this.agendas) this.drawAgenda(el, agenda);
         for (const [i, list] of this.lists.entries()) drawListResult(el, this.tools, list, String(i));
         const buttons = el.createDiv({ cls: 'ai-organiser-meeting-docs-buttons' });
         const add = this.button(buttons, t.addToNote, 'add', () => { void this.add(); }, true);
-        add.disabled = this.adding || (this.unticked.size === this.links.length && !this.lists.some((l) => l.adds));
+        add.disabled = this.adding || (this.unticked.size === this.links.length && this.agendaFiles().length === 0 && !this.lists.some((l) => l.adds));
         this.button(buttons, t.cancel, 'cancel', () => this.cancel()).disabled = this.adding;
+    }
+
+    private drawAgenda(el: HTMLElement, agenda: NonNullable<FoundLinks['agendas']>[number]): void {
+        const card = el.createDiv({ cls: 'ai-organiser-meeting-docs-file' });
+        if (agenda.points.length === 0) { card.createEl('p', { cls: 'ai-organiser-plaud-warning', text: `${agenda.name}: ${this.t.agendaNoPoints}` }); return; }
+        this.checkbox(card, `${this.t.agendaCheck} · ${agenda.name}`, `agenda-result-${agenda.file}`, !this.agendasOff.has(agenda.file), (on) => {
+            if (on) this.agendasOff.delete(agenda.file); else this.agendasOff.add(agenda.file);
+            this.render();
+        });
+        for (const state of Object.keys(AGENDA_STATES) as Array<keyof typeof AGENDA_STATES>) {
+            const points = agenda.points.filter((p) => p.state === state);
+            if (points.length === 0) continue;
+            card.createEl('strong', { text: `${AGENDA_STATES[state]} (${points.length})` });
+            for (const p of points) {
+                card.createDiv({ cls: 'ai-organiser-meeting-docs-text', text: p.words });
+                if (p.said) card.createDiv({ cls: 'ai-organiser-text-muted', text: `${formatClock(p.said.at)}: "${p.said.text}"` });
+            }
+        }
+        if (agenda.leftOut > 0) card.createEl('p', { cls: 'ai-organiser-plaud-warning', text: plural(this.t.agendaLeftOut, agenda.leftOut) });
     }
 
     private drawDone(el: HTMLElement): void {

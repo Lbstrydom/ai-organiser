@@ -153,6 +153,10 @@ Invariants:
   the heading row are not sent; the heading row is a guess (the first wide row of words), so the window shows the column names. **Every read row is compared** (pieces of rows times parts of the talk; too many is refused). A row
   with a keep-out word is taken out before anything is sent and counted.
 
+- **An agenda** (a tick, set by itself when the file name says agenda; not for spreadsheets and pictures): no extracts are copied.
+  One request with the whole talk asks per point "settled", "open" or "not discussed" (`agenda.ts`). Code keeps only words that
+  stand in the agenda, and a settled or open point without a passage is "Not clear". The check is one model reading, and says so.
+
 Limits: `.xls`, `.xlsm`, `.csv`, SharePoint web links, Microsoft Planner itself, HEIC and GIF pictures and adding from a phone are not supported;
 tasks on a board are matched with what was said only as a shared task list (below). A pasted screenshot cannot be opened again from the note. Obsidian's hotkey list still shows the command's name
 while the setting is off.
