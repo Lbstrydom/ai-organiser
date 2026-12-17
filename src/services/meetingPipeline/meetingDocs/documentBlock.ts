@@ -72,7 +72,7 @@ export interface DocPart {
     /** A meeting's agenda: its points instead of extracts. */
     agenda?: { points: AgendaPoint[]; leftOut: number };
 }
-export const AGENDA_STATES: Readonly<Record<AgendaState, string>> = { settled: 'Settled', open: 'Still open', 'not-discussed': 'Not discussed', unsure: 'Not clear' };
+export const AGENDA_STATES: Readonly<Record<AgendaState, string>> = { settled: 'Settled', 'taken-on': 'Someone will do it', open: 'Still open', 'not-discussed': 'Not discussed', unsure: 'Not clear' };
 const AGENDA_QUOTE = 160;
 const short = (s: string): string => (s.length <= AGENDA_QUOTE ? s : `${s.slice(0, AGENDA_QUOTE).replace(/\s+\S*$/, '')}…`);
 

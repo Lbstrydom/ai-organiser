@@ -584,7 +584,7 @@ export class MeetingDocumentsModal extends Modal {
         if ('pasted' in row.pick) box.createEl('p', { cls: 'setting-item-description', text: t.pastedNotSaved });
         if (d.kind === 'image') {
             if (!opened.pictures) box.createEl('p', { cls: 'ai-organiser-plaud-warning', text: this.say('meeting-docs-picture-needs-vision') });
-        } else if (d.pictures.length > 0) {
+        } else if (d.pictures.length > 0 && !isAgenda(row)) {
             const tick = this.checkbox(options, plural(t.readPictures, d.pictures.length), `pictures-${key}`, opened.pictures && row.pictures, (on) => { row.pictures = on; this.render(); });
             if (!opened.pictures) { tick.disabled = true; box.createEl('p', { cls: 'setting-item-description', text: t.noPictureReading }); }
         }

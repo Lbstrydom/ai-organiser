@@ -14,12 +14,16 @@ describe('an agenda against the talk', () => {
             { words: 'Confirm who signs off the release', state: 'settled', t: 'T1' },
             { words: 'Decide who may start the nightly job', state: 'open', t: 'T9' },
             { words: 'Buy new laptops for everyone', state: 'settled', t: 'T1' },
+            { words: 'who signs off the release', state: 'taken on', t: 'T1' },
+            { words: 'may start the nightly job', state: 'taken on', t: '' },
             { words: 'Release scope', state: 'not discussed', t: '' },
             { words: 'release scope', state: 'settled', t: 'T1' },
         ]), TALK, DOC);
         expect(r).toEqual(ok({ leftOut: 1, points: [
             { words: 'Confirm who signs off the release', state: 'settled', said: { at: 65, text: TALK[0].text } },
             { words: 'Decide who may start the nightly job', state: 'unsure' },
+            { words: 'who signs off the release', state: 'taken-on', said: { at: 65, text: TALK[0].text } },
+            { words: 'may start the nightly job', state: 'unsure' },
             { words: 'Release scope', state: 'not-discussed' },
         ] }));
         expect(parseAgendaAnswer('no json', TALK, DOC)).toEqual({ ok: false, error: 'meeting-docs-find-failed' });

@@ -7,12 +7,13 @@ import { answerJson } from './documentPictures';
 import { escapeData, type Passage } from './documentLinks';
 import type { ReadDocument } from './documentTypes';
 
-export type AgendaState = 'settled' | 'open' | 'not-discussed' | 'unsure';
+/** `taken-on`: agreed that someone does it after the meeting. Apart from `settled`, because a point is not finished by promising it. */
+export type AgendaState = 'settled' | 'taken-on' | 'open' | 'not-discussed' | 'unsure';
 export interface AgendaPoint {
     /** Copied from the agenda */
     words: string;
     state: AgendaState;
-    /** Where in the talk, for a settled or open point */
+    /** Where in the talk, for a point that was talked about */
     said?: { at: number; text: string };
 }
 export interface AgendaResult { points: AgendaPoint[]; leftOut: number }
@@ -31,7 +32,7 @@ export const talkData = (passages: readonly Passage[]): string => passages.map((
 export const agendaData = (text: string): string => text.split('\n').map(escapeData).join('\n');
 
 const plain = (s: string): string => ` ${s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
-const STATES: Readonly<Record<string, AgendaState>> = { settled: 'settled', open: 'open', 'not discussed': 'not-discussed' };
+const STATES: Readonly<Record<string, AgendaState>> = { settled: 'settled', 'taken on': 'taken-on', open: 'open', 'not discussed': 'not-discussed' };
 
 export function parseAgendaAnswer(content: string, passages: readonly Passage[], document: ReadDocument): Result<AgendaResult> {
     const json = answerJson(content) as { points?: unknown } | null;
@@ -51,9 +52,10 @@ export function parseAgendaAnswer(content: string, passages: readonly Passage[],
         seen.add(key);
         let at = typeof state === 'string' ? STATES[state.toLowerCase()] ?? 'unsure' : 'unsure';
         const passage = typeof t === 'string' ? byId.get(t) : undefined;
-        // "Settled" or "open" without a place in the talk cannot be checked, so it is not stated.
-        if ((at === 'settled' || at === 'open') && !passage) at = 'unsure';
-        points.push({ words: text, state: at, ...((at === 'settled' || at === 'open') && passage ? { said: { at: passage.at, text: passage.text } } : {}) });
+        // A state that says it was talked about cannot be checked without its place in the talk, so it is not stated.
+        const talked = at === 'settled' || at === 'taken-on' || at === 'open';
+        if (talked && !passage) at = 'unsure';
+        points.push({ words: text, state: at, ...(talked && passage ? { said: { at: passage.at, text: passage.text } } : {}) });
     }
     return ok({ points, leftOut });
 }
