@@ -122,6 +122,15 @@ describe('note writer', () => {
             expect(planWrite(plan.text, { meetingId: ID, kind: 'meeting' }, content, { ...opts, writeId: 'w1' }).kind).toBe('already');
         }
     });
+    it.each([['a quote', '> '], ['a list item', '    ']])('the same in a code block inside %s', (_, lead) => {
+        for (const id of ['w1', 'other']) {
+            const note = `${imported}\n- Example:\n\n${['```md', `<!-- aio:meeting-glance write=${id} -->`, '```'].map((l) => lead + l).join('\n')}\n`;
+            const plan = planWrite(note, { meetingId: ID, kind: 'meeting' }, content, { ...opts, writeId: 'w1' });
+            if (plan.kind !== 'write') throw new Error(`${id}: ${JSON.stringify(plan)}`);
+            expect(planWrite(plan.text, { meetingId: ID, kind: 'meeting' }, content, { ...opts, writeId: 'w1' }).kind).toBe('already');
+            expect(planWrite(plan.text, { meetingId: ID, kind: 'meeting' }, content, { ...opts, writeId: 'w2' }).kind).toBe('refuse');
+        }
+    });
     it('a code block the person never closed does not hide a summary that is there: it is not written twice', () => {
         const plan = planWrite(`${imported}\n\`\`\`\nopen\n`, { meetingId: ID, kind: 'meeting' }, content, opts);
         if (plan.kind !== 'write') throw new Error(plan.kind);

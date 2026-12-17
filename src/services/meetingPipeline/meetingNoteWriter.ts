@@ -33,10 +33,10 @@ export function isUntouchedImport(body: string): boolean {
 }
 
 /**
- * The text without its fenced code blocks: a marker shown there is an example. A fence that is never closed counts as plain text, so a
+ * The lines outside fenced code blocks: a marker shown there is an example. A fence that is never closed counts as plain text, so a
  * summary written below it is still found and is not written a second time.
  */
-function outsideCode(text: string): string {
+function linesOutsideCode(text: string): string[] {
     const out: string[] = [];
     let fence: { ch: string; len: number; from: number } | null = null;
     for (const line of text.split(/\r?\n/)) {
@@ -46,7 +46,7 @@ function outsideCode(text: string): string {
         if (fence === null && f) fence = { ch: f[1][0], len: f[1].length, from: out.length };
         out.push(line);
     }
-    return out.join('\n');
+    return out;
 }
 
 export function planWrite(current: string, entry: Pick<JournalEntry, 'meetingId' | 'kind'>, content: NoteContent, opts: WriteOptions): WritePlan {
@@ -59,9 +59,10 @@ export function planWrite(current: string, entry: Pick<JournalEntry, 'meetingId'
     // Identity first: a marker in a note that now belongs to another meeting proves nothing about this write.
     if (id !== entry.meetingId) return { kind: 'refuse', code: 'plaud-process-note-changed' };
     // The marker must be this write's, inside the opening comment of an owned block (not an example in a code block of the person's text).
-    const plain = outsideCode(current);
-    if (plain.includes(`${GLANCE_OPEN} write=${opts.writeId} -->`) || plain.includes(`${VOICE_OPEN} write=${opts.writeId} -->`)) return { kind: 'already' };
-    if (plain.includes(GLANCE_OPEN) || plain.includes(VOICE_OPEN)) return { kind: 'refuse', code: 'plaud-process-note-changed' };
+    // An owned marker starts its line, as `blockSpan` reads it, so one in a quote, a list or a sentence is the person's text too.
+    const opened = linesOutsideCode(current).filter((l) => l.startsWith(GLANCE_OPEN) || l.startsWith(VOICE_OPEN));
+    if (opened.some((l) => l.includes(` write=${opts.writeId} -->`))) return { kind: 'already' };
+    if (opened.length > 0) return { kind: 'refuse', code: 'plaud-process-note-changed' };
     if (body.split(/\r?\n/).some((l) => l.trim() === ACTIONS_HEADING)) return { kind: 'refuse', code: 'plaud-process-note-has-actions' };
 
     const rendered = renderNoteBody(content, opts);
