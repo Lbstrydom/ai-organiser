@@ -338,5 +338,6 @@ describe('the lists below the minutes', () => {
     it('names what was listed without a clear yes, actions and decisions', () => {
         const s = settle({ decisions: [{ text: 'The party is in the garden', quote: 'then the party is in the garden', state: 'odd' }], actions: [{ text: 'Order the hedge plants', owner: 'Anna', quote: "I'll order the hedge plants from the nursery" }] });
         expect(apartSections(s, { myNames: [], again: false })).toBe('### Check these\nIt is not clear whether these were agreed:\n\n- Anna: Order the hedge plants\n- The party is in the garden');
+        expect(apartSections({ ...s, unstated: [], ownerOpen: ['A1'] }, { myNames: [], again: false })).toBe('### Check these\nIt is not clear who does these:\n\n- Anna: Order the hedge plants');
     });
 });

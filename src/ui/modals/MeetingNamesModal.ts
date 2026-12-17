@@ -374,7 +374,10 @@ export class MeetingNamesModal extends Modal {
             this.busy = false;
             this.body.removeAttribute('aria-busy');
         }
-        if (!this.closed && this.view) this.render();
+        if (this.closed || !this.view) return;
+        this.render();
+        // Most buttons stand at the end of a long window, what went wrong at its start.
+        if (this.problem !== null) this.body.querySelector('[role="alert"]')?.scrollIntoView({ block: 'center' });
     }
 
     private chosenValue(): AnswerValue { return { present: this.present().map((c) => c.ref), labels: [...this.slots].map(([label, c]) => ({ label, person: c.ref })) }; }

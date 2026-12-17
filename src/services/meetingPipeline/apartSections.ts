@@ -37,12 +37,12 @@ export function apartSections(settled: SettledMinutes, o: { myNames: readonly st
     };
     const unproven = named(settled.unproven);
     const unstated = named(settled.unstated);
-    if (unproven.length + unstated.length > 0) {
-        parts.push(['### Check these',
-            ...(unproven.length > 0 ? ['The words behind these actions were not found in the transcript:', '', ...unproven] : []),
-            ...(unproven.length > 0 && unstated.length > 0 ? [''] : []),
-            ...(unstated.length > 0 ? ['It is not clear whether these were agreed:', '', ...unstated] : []),
-        ].join('\n'));
-    }
+    const checks: Array<[string, string[]]> = [
+        ['The words behind these actions were not found in the transcript:', unproven],
+        ['It is not clear whether these were agreed:', unstated],
+        ['It is not clear who does these:', named(settled.ownerOpen)],
+    ];
+    const asked = checks.filter(([, l]) => l.length > 0).map(([why, l]) => [why, '', ...l].join('\n'));
+    if (asked.length > 0) parts.push(`### Check these\n${asked.join('\n\n')}`);
     return parts.join('\n\n');
 }
