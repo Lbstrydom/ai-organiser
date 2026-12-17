@@ -5586,6 +5586,7 @@ export const en: Translations = {
         skipNoLabels: "The summary is made without knowing who was there.",
         useSuggested: "Use suggested names",
         suggestedSays: "They are not added to your people.",
+        suggestedFills: "Fills in the speakers without a name. Your own choices stay.",
         askSuggest: "Suggest names",
         askSuggestSays: "Reads the conversation with the AI provider you approved for meetings.",
         askSuggestWorking: "Reading the conversation…",

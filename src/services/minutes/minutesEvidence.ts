@@ -8,7 +8,7 @@
  * miss keeps the item, a quote may run over several lines, and the whole meeting is searched.
  */
 import type { Action, Decision, MinutesJSON } from '../prompts/minutesPrompts';
-import { isMyName, isNobody, validDue } from '../meetingPipeline/meetingNoteFormat';
+import { dueFor, isMyName, isNobody, validDue } from '../meetingPipeline/meetingNoteFormat';
 import { formatClock, parseClock, type TranscriptLine } from '../meetingPipeline/transcriptFile';
 
 export type ActionState = 'agreed' | 'waiting';
@@ -59,6 +59,8 @@ export interface EvidenceOptions {
     participants?: readonly string[];
     /** The names of the person whose notes these are: what they took on is always an action */
     myNames?: readonly string[];
+    /** The day of the meeting (YYYY-MM-DD): a due date with a wrong year is put right by it */
+    day?: string;
 }
 
 const MAX_QUOTE = 300;
@@ -492,10 +494,10 @@ const DAY = /(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)/g;
  * The day of an action, also out of "2026-12-19 (Saturday)". A note can hold one day only, so a time that is none ("Friday", two days)
  * gives `words`: they go behind the text, because a time that was said must not get lost in silence.
  */
-function dueOf(item: Record<string, unknown>): { day: string; words: string } {
+function dueOf(item: Record<string, unknown>, meeting?: string): { day: string; words: string } {
     const said = str(item.due_date);
     const days = [...new Set(said.match(DAY) ?? [])];
-    const day = days.length === 1 ? validDue(days[0]) ?? '' : '';
+    const day = days.length === 1 ? dueFor(days[0], meeting) ?? '' : '';
     const words = day !== '' ? '' : said.replace(/\b(?:date|day)?\s*(?:tbc|tbd)\b/gi, '').replace(/\(\s*\)/g, '').trim();
     return { day, words: /[\p{L}\p{N}]/u.test(words) && !/^(?:none|unknown|n\/a|null)$/i.test(words) ? words : '' };
 }
@@ -508,7 +510,7 @@ function sameItem(a: Candidate, b: Candidate): boolean {
 }
 
 /** The usable items of a list with their proof. The same words for the same owner from the same line are one, whatever order they came in. */
-function candidates(ix: Index, v: unknown, counts: SettledMinutes['counts'], o: { decisions?: true; myNames?: readonly string[]; people?: readonly string[] } = {}): Candidate[] {
+function candidates(ix: Index, v: unknown, counts: SettledMinutes['counts'], o: { decisions?: true; myNames?: readonly string[]; people?: readonly string[]; day?: string } = {}): Candidate[] {
     const out: Candidate[] = [];
     const byTwin = new Map<string, number[]>();
     const names = o.decisions ? null : heard(ix, o.people ?? []);
@@ -518,7 +520,7 @@ function candidates(ix: Index, v: unknown, counts: SettledMinutes['counts'], o: 
         const given = stateOf(item.state);
         // A decision that nobody owns is no state of a decision.
         let state = o.decisions && given === 'unowned' ? null : given;
-        const due = dueOf(item);
+        const due = dueOf(item, o.day);
         const text = o.decisions ? said : withWords(said, due.words);
         const proof = prove(ix, item.quote, item.source_timecodes);
         const who = names ? settleOwner(state === 'unowned' ? '' : str(item.owner), proof, names) : { owner: str(item.owner), open: false, named: false };
@@ -561,7 +563,7 @@ export function settleEvidence(raw: unknown, lines: readonly TranscriptLine[], o
         where.push({ text, ...(owner && !/^tbc$/i.test(owner) ? { owner } : {}), ...(proof ? { at: proof.at } : {}) });
     };
 
-    for (const { item: a, text, owner, due, state, stated, small, proof, ownerOpen } of candidates(ix, o.actions, out.counts, { myNames: opts.myNames ?? [], people })) {
+    for (const { item: a, text, owner, due, state, stated, small, proof, ownerOpen } of candidates(ix, o.actions, out.counts, { myNames: opts.myNames ?? [], people, day: opts.day })) {
         const confirmed = proof?.speaker !== undefined && (opts.confirmedSpeakers?.has(proof.speaker) ?? false);
         const ground = proof ? ownerGround(proof.context, owner, proof.speaker, confirmed, people, proof.quote) : 'unclear';
         // Called an idea, but the owner's own words promise it: it stays, and is named as not clearly agreed.
@@ -590,11 +592,11 @@ export function settleEvidence(raw: unknown, lines: readonly TranscriptLine[], o
         if (ownerOpen) out.ownerOpen.push(id);
     }
 
-    for (const { item: d, text, owner, state, stated, proof } of candidates(ix, o.decisions, out.counts, { decisions: true })) {
+    for (const { item: d, text, owner, state, stated, proof } of candidates(ix, o.decisions, out.counts, { decisions: true, day: opts.day })) {
         if (state === 'proposed' || state === 'withdrawn') { aside(state === 'proposed' ? out.apart.proposed : out.apart.dropped, text, owner, proof); continue; }
         const id = `D${json.decisions.length + 1}`;
         const decision: Decision = {
-            id, agenda_item_ref: agendaRef(d.agenda_item_ref), text, owner, due_date: str(d.due_date), verbatim_quote: str(d.verbatim_quote),
+            id, agenda_item_ref: agendaRef(d.agenda_item_ref), text, owner, due_date: validDue(str(d.due_date)) ? dueFor(str(d.due_date), opts.day) ?? '' : str(d.due_date), verbatim_quote: str(d.verbatim_quote),
             confidence: confidence(d.confidence), source_timecodes: proof ? [proof.at] : [],
         };
         json.decisions.push(decision);

@@ -262,8 +262,9 @@ export class MeetingNamesModal extends Modal {
         this.render();
     }
     /** Only speakers that have no name yet. */
-    private useAllClear(): void {
-        for (const [label, name] of this.clearNames()) {
+    private useAllClear(): void { this.fillIn(this.clearNames()); }
+    private fillIn(names: Iterable<readonly [string, string]>): void {
+        for (const [label, name] of names) {
             if (this.slots.has(label)) continue;
             const c = this.known(name);
             this.slots.set(label, c);
@@ -858,14 +859,13 @@ export class MeetingNamesModal extends Modal {
         choice(t.skip, 'skip', v.speakers.length > 0 ? t.skipSays.replace('{labels}', v.speakers.map((s) => s.label).join(', ')) : t.skipNoLabels, () => { void this.answer('labels', { present: [], labels: [] }); });
         // Exactly the names listed here when it is pressed.
         const matched = this.clearNames();
-        // With the call's own transcript, a name the person chose stays.
-        if (matched.size > 0) for (const [label, c] of this.slots) matched.set(label, c.name);
-        const suggested = v.speakers.flatMap((s) => { const name = matched.get(s.label) ?? (this.guessCounts(s.label) ? s.suggested?.name : undefined); return name === undefined ? [] : [{ label: s.label, name }]; });
-        // Names that all stand above already are confirmed, not suggested.
-        const given = matched.size > 0 && suggested.every((s) => this.slots.has(s.label));
-        if (suggested.length > 0 && !given) {
+        const suggested = v.speakers.filter((s) => !this.slots.has(s.label)).flatMap((s) => { const name = matched.get(s.label) ?? (this.guessCounts(s.label) ? s.suggested?.name : undefined); return name === undefined ? [] : [{ label: s.label, name }]; });
+        if (suggested.length > 0 && this.present().length > 0) {
+            // The person has answered in part: their choice stays, the rest is filled in, and Confirm is the answer.
+            choice(t.useSuggested, 'use-suggested', `${suggested.map((s) => `${s.label}: ${s.name}`).join(', ')}. ${t.suggestedFills}`, () => this.fillIn(suggested.map((s) => [s.label, s.name])));
+        } else if (suggested.length > 0) {
             choice(t.useSuggested, 'use-suggested', `${suggested.map((s) => `${s.label}: ${s.name}`).join(', ')}. ${t.suggestedSays}`, () => { void this.answer('suggested', { present: [], labels: suggested.map((s) => ({ label: s.label, person: { name: s.name } })) }); });
-        } else if (v.canSuggest) {
+        } else if (v.canSuggest && v.speakers.some((s) => !this.slots.has(s.label))) {
             choice(t.askSuggest, 'suggest', t.askSuggestSays, (beside) => { void this.act(async () => {
                 const r = await this.names.suggest(v.meetingId);
                 const now = await this.load();

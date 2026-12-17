@@ -602,6 +602,7 @@ export class MinutesService {
             participants: people.map((p) => p.name),
             ...(whole.confirmedSpeakers ? { confirmedSpeakers: whole.confirmedSpeakers } : {}),
             ...(whole.myNames ? { myNames: whole.myNames } : {}),
+            day: input.metadata.date,
         });
         logger.debug('Minutes', 'Whole reading', settled.counts);
         this.stopIfCancelled();

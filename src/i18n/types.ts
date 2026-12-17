@@ -5044,6 +5044,7 @@ export interface Translations {
         skipNoLabels: string;
         useSuggested: string;
         suggestedSays: string;
+        suggestedFills: string;
         askSuggest: string;
         askSuggestSays: string;
         askSuggestWorking: string;
