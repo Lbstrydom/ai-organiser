@@ -413,8 +413,9 @@ describe('a person named for the task', () => {
 
     it.each([
         'We should ask Viktor about the plan.', "I'll ask Viktor to draw the plan.", 'Viktor said that the plan is nearly ready.', 'Let us check with Viktor how the plan looks.',
-    ])('someone only mentioned does not get the task: %s', (text) => {
-        expect(who(text, 'Viktor')).toEqual(['TBC', 'check']);
+        'I asked Viktor to draw the plan, and Viktor said yes.',
+    ])('words that only mention someone never change the answer: %s', (text) => {
+        expect(who(text, 'Viktor')).toEqual(['Viktor', 'sure']);
         expect(who(text, 'TBC')).toEqual(['TBC', 'sure']);
         expect(who(text, 'Anna')).toEqual(['Anna', 'sure']);
     });
@@ -427,6 +428,15 @@ describe('a person named for the task', () => {
         const more = ['Right now, Viktor is busy.', 'And there, Olga is too.'];
         expect(who(text, 'TBC', { more })).toEqual(['TBC', 'sure']);
         expect(who(text, 'Anna', { more })).toEqual(['Anna', 'sure']);
+    });
+
+    it('a name that is also a month counts for someone of the meeting only', () => {
+        expect(who('May will draw the plan.', 'Ben', { people: ['May', 'Ben'] })).toEqual(['May', 'check']);
+        expect(who('May will show the plan.', 'Ben', { more: ['It was, May is warm.'] })).toEqual(['Ben', 'sure']);
+    });
+
+    it('a whole name that was said is kept, also when someone of the meeting has that first name', () => {
+        for (const owner of ['TBC', 'Viktor Lund', 'Viktor']) expect(who('Viktor Lund will draw the plan.', owner, { people: ['Anna', 'Viktor'], more: ['There, Viktor Lund is busy.'] })).toEqual(['Viktor Lund', 'sure']);
     });
 
     it.each(['Monday will show the plan.', 'Prices will rise again.', 'The Board will draw the plan.', 'Nobody will draw the plan.'])('a word that is no name is nobody: %s', (text) => {

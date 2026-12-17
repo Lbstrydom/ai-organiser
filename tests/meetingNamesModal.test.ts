@@ -296,6 +296,20 @@ describe('a person who loses their speaker', () => {
 });
 
 describe('suggestions and skipping', () => {
+    it('no names found: says so where the person is looking, not above the fold', async () => {
+        model.suggest = async () => ok([]);
+        const c = importer({ meetingNameSpeakers: true });
+        await seedMeeting(c, 1);
+        const r = await go(c);
+        const w = await show(c, r);
+        const seen: string[] = [];
+        const shown = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) { seen.push(this.textContent ?? ''); });
+        button(w, 'Suggest names').click();
+        await settle(r);
+        expect(seen.at(-1)).toContain('No names could be suggested.');
+        shown.mockRestore();
+    });
+
     const suggest = (): void => { model.suggest = async () => ok([{ label: 'Speaker 1', name: 'Kenneth', basis: 'addressed', quote: 'Thank you Kenneth', atMs: 90_000 }, { label: 'Speaker 2', name: 'Anna', basis: 'addressed', quote: 'Thank you Anna', atMs: 95_000 }]); };
 
     it('a suggestion is marked in words with its quote, its slot is empty, and Confirm does not take it', async () => {

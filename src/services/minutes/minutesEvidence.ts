@@ -343,7 +343,7 @@ const NOT_PLAIN = /\b(?:the|an?|our|your|their|his|her|my|and|or|if|when|whether
 /** Someone else does something in the same sentences; "and we'll go through it" is everybody. */
 const ALSO_WILL = /\b(?:I|you|he|she|they|somebody|someone)(?:['’]ll| will| shall|['’]m going to| am going to|['’]re going to| are going to|['’]s going to| is going to)\b/i;
 
-interface Heard { people: readonly string[]; raw: string; isName: (word: string) => boolean }
+interface Heard { people: readonly string[]; raw: string; isName: (word: string) => boolean; /** every whole name the talk has with this first name */ wholeNames: (first: string) => readonly string[] }
 
 /** A word is a name when the talk has it with a capital inside a sentence and never without one. */
 function heard(ix: Index, all: readonly string[]): Heard {
@@ -351,18 +351,22 @@ function heard(ix: Index, all: readonly string[]): Heard {
     const inside = new Set((ix.raw.match(new RegExp(`(?<=[\\p{L}\\p{N},;][ ])${CAPITAL}`, 'gu')) ?? []).map(key));
     const small = new Set((ix.raw.match(/(?<![\p{L}\p{N}'’-])\p{Ll}[\p{L}\p{M}-]+/gu) ?? []).map(key));
     const known = new Set(people.flatMap((p) => key(p).split(' ')));
-    return { people, raw: ` ${ix.folded.text} `, isName: (w) => /^\p{Lu}/u.test(w) && !NO_PERSON.test(w) && (known.has(key(w)) || (inside.has(key(w)) && !small.has(key(w)))) };
+    const isName = (w: string): boolean => /^\p{Lu}/u.test(w) && (known.has(key(w)) || (!NO_PERSON.test(w) && inside.has(key(w)) && !small.has(key(w))));
+    const whole = new Map<string, Set<string>>();
+    for (const m of ix.raw.matchAll(new RegExp(`(?<![\\p{L}\\p{N}])(${CAPITAL})(?=[ ](${CAPITAL}))`, 'gu'))) {
+        if (!isName(m[2])) continue;
+        const there = whole.get(key(m[1])) ?? new Set<string>();
+        whole.set(key(m[1]), there.add(`${key(m[1])} ${key(m[2])}`));
+    }
+    return { people, raw: ` ${ix.folded.text} `, isName, wholeNames: (name) => [...(whole.get(name) ?? [])] };
 }
 
 /** The person a spoken name means: someone of the meeting, or the name as it was said. Null when it can be more than one. */
-function personOf(name: string, h: Heard, ix: Index): string | null {
-    const whole = h.people.filter((p) => key(p) === key(name));
-    if (whole.length > 0 && key(name).includes(' ')) return whole[0];
+function personOf(name: string, h: Heard): string | null {
+    if (key(name).includes(' ')) return h.people.find((p) => key(p) === key(name)) ?? name;
     const alike = h.people.filter((p) => first(p) === first(name));
-    if (key(name).includes(' ')) return alike.length === 1 && !key(alike[0]).includes(' ') ? alike[0] : name;
-    const after = [...ix.raw.matchAll(new RegExp(`(?<![\\p{L}\\p{N}])${escape(name)}[ ](${CAPITAL})`, 'giu'))].map((m) => m[1]).filter(h.isName).map((s) => `${key(name)} ${key(s)}`);
     // A person without a surname in the list may be the one whose surname was said; two entries in the list are two people.
-    if (new Set(alike.map(key)).size > 1 || new Set([...alike.map(key).filter((p) => p.includes(' ')), ...after]).size > 1) return null;
+    if (new Set(alike.map(key)).size > 1 || new Set([...alike.map(key).filter((p) => p.includes(' ')), ...h.wholeNames(key(name))]).size > 1) return null;
     return alike[0] ?? name;
 }
 
@@ -384,22 +388,17 @@ function namedFor(words: string, h: Heard): string {
 }
 
 const SEVERAL = /[,/&+]|\s(?:and|or)\s/i;
-/** The name is only asked, told or quoted: "we should ask Maria", "Maria said". That gives them no task. */
-const mentioned = (words: string, name: string): boolean => {
-    const n = `${escape(first(name))}(?![\\p{L}\\p{N}])`;
-    return new RegExp(`(?<![\\p{L}\\p{N}])(?:(?:ask|asked|asking|tell|told|call|contact|inform|remind|email|(?:check|checked|talk|talked|speak|spoke|discuss|discussed) (?:with|to)) ${n}|${n} (?:said|says|told|asked|thinks|thought|mentioned|wrote))`, 'iu').test(words);
-};
-
 /**
  * Who does it. The person the words name comes before the answer's owner, also when they were not there; a surname nobody said is left
  * out. `open`: it is not clear who is meant, or the words and the answer name different people, so the note says to check it.
+ * Only plain words change the answer ("Maria will prepare"). Whether "I asked Maria" gives her the task depends on the rest of the talk, which the model read.
  */
-function settleOwner(given: string, proof: Proof | null, waiting: boolean, h: Heard, ix: Index): { owner: string; open: boolean; named: boolean } {
+function settleOwner(given: string, proof: Proof | null, h: Heard): { owner: string; open: boolean; named: boolean } {
     const as = (owner: string, open = false, named = false): { owner: string; open: boolean; named: boolean } => ({ owner, open, named });
     const asked = nameOf(given);
     const said = proof ? namedFor(proof.context, h) : '';
     if (said !== '') {
-        const person = personOf(said, h, ix);
+        const person = personOf(said, h);
         if (person === null) return as('', true);
         if (isNobody(given) || key(asked) === key(person)) return as(isNobody(given) ? person : given, false, true);
         const agrees = !SEVERAL.test(asked) && first(asked) === first(person) && !(key(asked).includes(' ') && key(person).includes(' '));
@@ -411,9 +410,8 @@ function settleOwner(given: string, proof: Proof | null, waiting: boolean, h: He
     if (isNobody(given) || h.people.some((p) => key(p) === key(asked)) || !words.every((w) => /^\p{Lu}[\p{L}\p{M}.'’-]*$/u.test(w))) return as(given);
     const speaker = nameOf(proof?.speaker);
     if (speaker !== '' && first(speaker) === first(asked)) return as(given);
-    if (proof && !waiting && mentioned(key(proof.context), asked)) return as('', true);
     if (!h.isName(words[0])) return as(given);
-    if (words.length === 1) { const person = personOf(asked, h, ix); return person === null ? as('', true) : as(given); }
+    if (words.length === 1) { const person = personOf(asked, h); return person === null ? as('', true) : as(given); }
     return as(h.raw.includes(` ${key(asked)} `) || !h.raw.includes(` ${key(words[0])} `) || h.people.some((p) => first(p) === first(asked)) ? given : words[0]);
 }
 
@@ -523,7 +521,7 @@ function candidates(ix: Index, v: unknown, counts: SettledMinutes['counts'], o: 
         const due = dueOf(item);
         const text = o.decisions ? said : withWords(said, due.words);
         const proof = prove(ix, item.quote, item.source_timecodes);
-        const who = names ? settleOwner(state === 'unowned' ? '' : str(item.owner), proof, state === 'waiting', names, ix) : { owner: str(item.owner), open: false, named: false };
+        const who = names ? settleOwner(state === 'unowned' ? '' : str(item.owner), proof, names) : { owner: str(item.owner), open: false, named: false };
         if (who.named && state === 'unowned') state = 'agreed';
         const owner = who.owner;
         const next: Candidate = {
