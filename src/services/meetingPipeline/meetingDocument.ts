@@ -4,7 +4,7 @@
  * document and listed in `leftOut`, never dropped silently.
  */
 import { err, ok, type Result } from '../../core/result';
-import { ACTIONS_GUIDANCE, ACTIONS_HEADING, GLANCE_CLOSE, GLANCE_OPEN, MINUTES_CLOSE, MINUTES_OPEN, VOICE_CLOSE, VOICE_OPEN } from './meetingNoteFormat';
+import { ACTIONS_GUIDANCE, ACTIONS_HEADING, NO_ACTIONS, GLANCE_CLOSE, GLANCE_OPEN, MINUTES_CLOSE, MINUTES_OPEN, VOICE_CLOSE, VOICE_OPEN } from './meetingNoteFormat';
 import { parseMeetingActions } from './meetingActions';
 
 export interface Run { text: string; bold?: boolean; italic?: boolean; strike?: boolean }
@@ -337,7 +337,7 @@ const hasText = (lines: readonly Line[]): boolean => lines.some((l) => {
     return !RULE.test(t) && !/^Transcript: \[\[[^\]]*\|Full transcript\]\]$/.test(t) && plainText(inlineRuns(t)).trim() !== '';
 });
 
-const isActionsText = (l: Line): boolean => !l.fenced && (l.text.trim() === '' || l.text.trim() === ACTIONS_GUIDANCE || /^###\s/.test(l.text) || /^\s*[-*+]\s+\[[ xX]\]\s/.test(l.text));
+const isActionsText = (l: Line): boolean => !l.fenced && (l.text.trim() === '' || [ACTIONS_GUIDANCE, NO_ACTIONS].includes(l.text.trim()) || /^###\s/.test(l.text) || /^\s*[-*+]\s+\[[ xX]\]\s/.test(l.text));
 
 const realDate = (s: string | undefined): string | undefined => {
     if (!s) return undefined;

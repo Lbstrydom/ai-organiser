@@ -305,9 +305,9 @@ model or the call fails, today's way runs.
 - **The model thinks before it answers** (`thinking: 'adaptive'`, `readWhole`). Without it, promises made in half a sentence are passed over, however
   the prompt asks for them: on a real call of an hour, 13 actions became 19 or 20, in about 100 seconds instead of 25. It is one try, for at most half the time. Some
   gateways end a request after a few minutes (Azure App Service: 230 seconds), so when it fails for any reason the meeting is read again without.
-- **Each matter stands in the note once** (`leanMinutes.ts`; only a whole reading in the standard minutes style, with the summary in sections;
+- **Each matter stands in the note once** (`leanMinutes.ts`; only a whole reading in the standard minutes style;
   every other way of making a note is byte-identical). Four rules hold for every kind of meeting:
-  - *The summary shows the checked items, it does not retell them.* The sections prompt gets the items of the minutes by id; a decision, risk or
+  - *The summary shows the checked items, it does not retell them* (summary in sections; the classic summary claims nothing). The sections prompt gets the items of the minutes by id; a decision, risk or
     context section answers with ids, and the code puts the checked text there, whole or not at all (`placedItems`). Up to four decisions stay together.
     An item shown above is left out below, and what remains is headed "Other ...".
   - *A claim is not believed.* Figures, options and steps are in the model's words, so it only claims which items they cover. An item is left out

@@ -95,6 +95,27 @@ describe('a meeting read at once', () => {
         expect(parseMeetingActions(text, ['Louis'], false).lines.map((l) => l.text)).toEqual(['Order the hedge plants', 'Call the neighbour']);
     });
 
+    it('a matter stands once, whichever summary; another minutes style keeps its own layout', async () => {
+        const sections = { title: 'Garden party', subtitle: 'The party is in the garden.', sections: [{ kind: 'decision', heading: 'Where', at: '00:40', points: ['D1'] }] };
+        ai.answer = (p, o) => (isWhole(o) || !isGlance(o) ? usual(p, o) : reply(sections));
+        const noted = async (over: Partial<AIOrganiserSettings>): Promise<string> => {
+            const c = make({ meetingSummaryStyle: 'sections', ...over });
+            await seedMeeting(c, 1, LINES);
+            (await run(c)).stop();
+            expect(c.journal().rec1.stage).toBe('written');
+            return note(c);
+        };
+        const text = await noted({});
+        expect(text).toContain('> - The party is in the garden (00:40)');
+        expect(text.match(/The party is in the garden \(/g)).toHaveLength(1);
+        expect(text).not.toMatch(/### Decisions|TBC|Confidentiality|Ticks mark done/);
+        expect(ai.calls.find((x) => isGlance(x.options))!.prompt).toContain('D1: The party is in the garden');
+        const brief = await noted({ minutesStyle: 'smart-brevity' });
+        expect(brief).toContain('Ticks mark done');
+        ai.answer = usual;
+        expect(await noted({ meetingSummaryStyle: 'classic' as never })).toContain('### Decisions\n- The party is in the garden (00:40)');
+    });
+
     it('keeps the words behind each action with the line as it was written, and closes the record', async () => {
         const c = make();
         await seedMeeting(c, 1, LINES);

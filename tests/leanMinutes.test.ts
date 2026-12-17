@@ -5,6 +5,7 @@ import { buildMeetingSectionsPrompt } from '../src/services/prompts/meetingGlanc
 import { settleEvidence } from '../src/services/minutes/minutesEvidence';
 import { generateMeetingContent } from '../src/services/meetingPipeline/generateMeetingContent';
 import { renderActions, renderMeetingBody, lintMeetingNote } from '../src/services/meetingPipeline/meetingNoteFormat';
+import { parseMeetingDocument } from '../src/services/meetingPipeline/meetingDocument';
 import { ok } from '../src/core/result';
 
 const LINES = [
@@ -178,6 +179,12 @@ describe('the note', () => {
     const opts = { writeId: 'w', myNames: ['Anna'], newId: () => 'abc123' };
     it('says plainly that there are no actions', () => {
         expect(renderActions([], { writeId: 'w', myNames: [], grouped: true, lean: true })).toBe('## Actions\n\nNo actions.\n');
+    });
+    it('"No actions." is no text of the person, so Word and Copy report nothing left out', () => {
+        const md = renderMeetingBody({ kind: 'meeting', lean: true, actions: [], minutes: 'One point.', glance: { schemaVersion: 2, subtitle: 'All well.', sections: [] } } as never, opts);
+        const doc = parseMeetingDocument(md, { kind: 'meeting', basename: 'n', myNames: [] });
+        if (!doc.ok) throw new Error(doc.error);
+        expect(doc.value.leftOut).toEqual([]);
     });
     it('does not explain itself, and passes the check of the writer', async () => {
         const r = await generateMeetingContent(LINES, ports(leanMinutes(settled(), '')), new AbortController().signal);

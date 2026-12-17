@@ -18,6 +18,8 @@ export const MINUTES_OPEN = '<!-- aio:meeting-minutes -->';
 export const MINUTES_CLOSE = '<!-- /aio:meeting-minutes -->';
 export const ACTIONS_HEADING = '## Actions';
 export const ACTIONS_GUIDANCE = 'Ticks mark done. Send from Review meeting actions.';
+/** Under the heading of a lean note without actions */
+export const NO_ACTIONS = 'No actions.';
 
 export interface MeetingAction {
     text: string;
@@ -178,7 +180,7 @@ export function renderActions(actions: readonly MeetingAction[], opts: RenderOpt
     const newId = opts.newId ?? randomId;
     const clean = writtenActions(actions);
     const ids = opts.actionIds?.length === clean.length ? opts.actionIds : idsFor(actions.length, taken, newId);
-    if (clean.length === 0) return opts.lean ? `${ACTIONS_HEADING}\n\nNo actions.\n` : `${ACTIONS_HEADING}\n\n${ACTIONS_GUIDANCE}\n`;
+    if (clean.length === 0) return opts.lean ? `${ACTIONS_HEADING}\n\n${NO_ACTIONS}\n` : `${ACTIONS_HEADING}\n\n${ACTIONS_GUIDANCE}\n`;
     const out: string[] = opts.lean ? [ACTIONS_HEADING, ''] : [ACTIONS_HEADING, '', ACTIONS_GUIDANCE, ''];
     if (!opts.grouped) {
         clean.forEach((a, i) => out.push(actionLine(a, ids[i])));
