@@ -7,7 +7,7 @@ import {
     agendaLine, agendaOutcomes, FUNCTION_ORDER, KIND_FUNCTION, meetingFunctionsOn, orderFunctions, shapeLine, type Entry, type EntryKind,
 } from '../src/services/meetingPipeline/meetingFunctions';
 import { agendaPathOf, withAgendaPath } from '../src/services/meetingPipeline/agendaLink';
-import { FUNCTIONS_SECTION, getStyleSystemPrompt, withFunctions } from '../src/services/prompts/minutesPrompts';
+import { FUNCTIONS_SECTION, getStyleSystemPrompt } from '../src/services/prompts/minutesPrompts';
 import { agendaPointsOf } from '../src/services/meetingPipeline/meetingDocs/agenda';
 import { createHash } from 'node:crypto';
 import type { ReadDocument } from '../src/services/meetingPipeline/meetingDocs/documentTypes';
@@ -170,12 +170,12 @@ describe('the prompt asks what the meeting did only when on', () => {
             expect(createHash('sha256').update(prompt).digest('hex').slice(0, 16)).toBe(hash);
         }
     });
-    it('asks every field in every style, or none of them with no section', () => {
+    it('asks every field in every style, in the schema itself', () => {
         for (const minutesStyle of ['smart-brevity', 'standard', 'detailed', 'guided'] as const) {
             const p = getStyleSystemPrompt({ ...base, minutesStyle, functions: true });
             for (const field of [FUNCTIONS_SECTION, '"made": "here | elsewhere"', '"function": "inform | consult"', '{ "id": "R1", "agenda_item_ref": null,', '{ "id": "Q1", "agenda_item_ref": null,']) expect(p).toContain(field);
         }
-        expect(withFunctions('no schema here')).toBeNull();
+        expect(getStyleSystemPrompt({ ...base, evidence: undefined, functions: true } as never)).not.toContain('WHAT THE MEETING DID');
     });
 });
 

@@ -403,14 +403,14 @@ Language: ${outputLanguage}.`;
 }
 
 /** The schema with the fields the evidence needs; with meaning, `understanding` comes first and `actions` last. */
-function evidenceSchema(schema: string, meaning: boolean): string {
+function evidenceSchema(schema: string, meaning: boolean, functions: boolean): string {
     const fields = '      "source_timecodes": [],\n      "quote": "",\n      "said_by": "",\n      "state": "agreed | proposed | withdrawn"\n';
     const more = '      "source_timecodes": [],\n      "quote": "",\n      "said_by": "",\n      "state": "agreed | unowned | proposed | waiting | withdrawn"' + (meaning ? ',\n      "serves": "S1",\n      "result": "",\n      "weight": "main | small"' : '') + '\n';
     const plain = '      "source_timecodes": []\n';
     const at = schema.indexOf('  "actions": [');
     const end = schema.indexOf('  "risks": [');
     const actions = schema.slice(at, end).replace(plain, more);
-    const after = schema.slice(end).replace('{ "id": "Q1", "text": "", "owner": "TBC", "confidence": "high | medium | low" }', '{ "id": "Q1", "text": "", "quote": "", "source_timecodes": [], "confidence": "high | medium | low" }');
+    const after = schema.slice(end).replace('{ "id": "Q1", "text": "", "owner": "TBC", "confidence": "high | medium | low" }', () => `{ "id": "Q1", ${functions ? '"agenda_item_ref": null, ' : ''}"text": "", "quote": "", "source_timecodes": [], "confidence": "high | medium | low" }`);
     const before = schema.slice(0, at).replace(plain, fields);
     if (!meaning) return `${before}${actions}${after}`;
     const open = before.indexOf('{\n');
@@ -418,21 +418,6 @@ function evidenceSchema(schema: string, meaning: boolean): string {
     return `${before.slice(0, open + 2)}${understanding}${before.slice(open + 2)}${after.slice(0, after.lastIndexOf('\n}'))},\n${actions.trimEnd().replace(/,$/, '')}\n}`;
 }
 
-/**
- * The schema with the fields of {@link FUNCTIONS_SECTION}; null when one replacement does not find its place, and then neither the fields
- * nor the section are asked (a warning says so): never instructions for fields the schema does not have.
- */
-export function withFunctions(schema: string): string | null {
-    const swaps: Array<[string, string]> = [
-        ['      "verbatim_quote": "",', '      "verbatim_quote": "",\n      "made": "here | elsewhere",'],
-        ['{ "id": "N1", "agenda_item_ref": null, "text": "",', '{ "id": "N1", "agenda_item_ref": null, "function": "inform | consult", "text": "",'],
-        ['{ "id": "R1", "text": "",', '{ "id": "R1", "agenda_item_ref": null, "text": "",'],
-        ['{ "id": "Q1", "text": "",', '{ "id": "Q1", "agenda_item_ref": null, "text": "",'],
-    ];
-    if (swaps.every(([from]) => schema.includes(from))) return swaps.reduce((s, [from, to]) => s.replace(from, () => to), schema);
-    logger.warn('Minutes', 'The minutes schema changed: the fields of what the meeting did are not asked');
-    return null;
-}
 
 function buildSharedPromptSuffix(options: MinutesStylePromptOptions): string {
     const { useGTD, dualOutput, styleReference, customInstructions } = options;
@@ -604,6 +589,8 @@ The JSON schema above is still required; apply the style when rendering markdown
 and when choosing phrasing for JSON text fields (actions, decisions, notable_points, etc.).` : '';
 
     // Output schema
+    // The fields of what the meeting did are part of the schema itself, only with the whole reading: off, the schema is byte for byte as before.
+    const fn = options.evidence === true && options.functions === true;
     const schemaStandard = `<<< OUTPUT SCHEMA >>>
 
 MinutesJSON (valid JSON, no markdown fences, must be first in response):
@@ -634,7 +621,7 @@ MinutesJSON (valid JSON, no markdown fences, must be first in response):
       "text": "",
       "owner": "",
       "due_date": "",
-      "verbatim_quote": "",
+      "verbatim_quote": "",${fn ? '\n      "made": "here | elsewhere",' : ''}
       "confidence": "high | medium | low",
       "source_timecodes": []
     }
@@ -652,10 +639,10 @@ MinutesJSON (valid JSON, no markdown fences, must be first in response):
     }
   ],
   "risks": [
-    { "id": "R1", "text": "", "impact": "", "mitigation": "", "owner": "TBC", "confidence": "high | medium | low" }
+    { "id": "R1", ${fn ? '"agenda_item_ref": null, ' : ''}"text": "", "impact": "", "mitigation": "", "owner": "TBC", "confidence": "high | medium | low" }
   ],
   "notable_points": [
-    { "id": "N1", "agenda_item_ref": null, "text": "", "confidence": "high | medium | low" }
+    { "id": "N1", "agenda_item_ref": null, ${fn ? '"function": "inform | consult", ' : ''}"text": "", "confidence": "high | medium | low" }
   ],
   "open_questions": [
     { "id": "Q1", "text": "", "owner": "TBC", "confidence": "high | medium | low" }
@@ -664,9 +651,7 @@ MinutesJSON (valid JSON, no markdown fences, must be first in response):
     { "id": "P1", "text": "", "reason": "" }
   ]${gtdSchemaFragment}
 }`;
-    const evidenceSchemaText = options.evidence ? evidenceSchema(schemaStandard, options.meaning === true) : schemaStandard;
-    const functionsSchema = options.evidence && options.functions ? withFunctions(evidenceSchemaText) : null;
-    const schemaSection = functionsSchema ?? evidenceSchemaText;
+    const schemaSection = options.evidence ? evidenceSchema(schemaStandard, options.meaning === true, fn) : schemaStandard;
 
     // Self-check
     const customInstructionsCheck = customInstructions && customInstructions.trim().length > 0
@@ -733,7 +718,7 @@ the instruction.`
         inferenceSection,
         options.evidence ? EVIDENCE_SECTION : '',
         options.evidence && options.meaning ? MEANING_SECTION : '',
-        functionsSchema !== null ? FUNCTIONS_SECTION : '',
+        fn ? FUNCTIONS_SECTION : '',
         dictionarySection,
         contextDocsSection,
         styleRefSection,
