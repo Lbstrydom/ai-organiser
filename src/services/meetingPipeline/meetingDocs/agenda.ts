@@ -33,11 +33,17 @@ export const agendaText = (document: ReadDocument): string =>
 /** The most points an agenda read with the meeting may have; a longer file is not an agenda of one meeting. */
 export const MAX_MEETING_AGENDA_POINTS = 40;
 
-/** The points of an agenda, in its order, for the meeting's own reading: one per line or list item. Too many or too long: an error, never cut. */
+/**
+ * The points of an agenda, in its order, for the meeting's own reading. An agenda that numbers its points: the numbered items, and
+ * not its title, its notes, the bullets under a point or a table of decisions to record. Otherwise one per line or list item. Too many
+ * or too long: an error, never cut.
+ */
 export function agendaPointsOf(document: ReadDocument): Result<string[]> {
     const text = agendaText(document);
     if (text.length > MAX_AGENDA_REQUEST_CHARS) return err('meeting-docs-too-much');
-    const points = listItems(text, document.kind === 'pdf').map((i) => i.text.trim()).filter((t) => t !== '');
+    const items = listItems(text, document.kind === 'pdf').filter((i) => i.text.trim() !== '');
+    const numbered = items.filter((i) => i.mark === 'number');
+    const points = (numbered.length >= 2 ? numbered : items).map((i) => i.text.trim());
     return points.length > MAX_MEETING_AGENDA_POINTS ? err('meeting-docs-too-much') : ok(points);
 }
 

@@ -4942,6 +4942,7 @@ export interface Translations {
         documentsNamed: string;
         documentsSave: string;
         documentsRemaking: string;
+        madeAfterNames: string;
         documentsRemade: string;
         readWithMeeting: string;
         changedNoRemove: string;

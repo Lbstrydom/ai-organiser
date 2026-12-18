@@ -210,12 +210,17 @@ describe('the agenda file named in the note', () => {
         const long = agendaPointsOf(doc(Array.from({ length: 60 }, (_, i) => `${i + 1}. Point ${i}`)));
         expect(long.ok).toBe(false);
     });
-    it('takes one point per line of the agenda, and refuses a file that is no agenda', () => {
-        const doc = (lines: string[]): ReadDocument => ({ kind: 'docx', places: [{ n: 1, title: 'Agenda', parts: lines.map((text) => ({ kind: 'text', text })) }] } as unknown as ReadDocument);
-        const points = agendaPointsOf(doc(['1. Budget', '2. Roles']));
-        expect(points.ok && points.value.length).toBeGreaterThanOrEqual(2);
-        const long = agendaPointsOf(doc(Array.from({ length: 60 }, (_, i) => `${i + 1}. Point ${i}`)));
-        expect(long.ok).toBe(false);
+    it('takes the numbered points of an agenda, not its notes, the bullets under a point or a table', () => {
+        const text = [
+            'Team meeting agenda', 'Purpose', 'Agree what is needed before the release. Other work is listed for awareness.',
+            '1. Release scope', '• Confirm which changes are needed.', '• Name who approves', 'them.', '2.', 'Access',
+            '• All access is by group.', '3. Support', '• Confirm who owns support.', 'Other team', '• Validate the workflow.',
+            ...Array.from({ length: 40 }, (_, i) => `Topic ${i}  Owner  TBD`),
+        ].join('\n');
+        const pdf = { kind: 'pdf', places: [{ n: 1, title: '', parts: [{ kind: 'text', text }] }] } as unknown as ReadDocument;
+        expect(agendaPointsOf(pdf)).toEqual({ ok: true, value: ['Release scope', 'Access', 'Support'] });
+        const plain = { kind: 'docx', places: [{ n: 1, title: 'Agenda', parts: [{ kind: 'text', text: '• Budget\n• Roles' }] }] } as unknown as ReadDocument;
+        expect(agendaPointsOf(plain)).toEqual({ ok: true, value: ['Agenda', 'Budget', 'Roles'] });
     });
 });
 
