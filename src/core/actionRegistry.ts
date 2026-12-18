@@ -215,6 +215,11 @@ export const HIDDEN_COMMANDS: Readonly<Record<string, string>> = Object.freeze({
     'highlight-purple': 'editor formatting colour variant',
 });
 
+/** Whether an action is listed with these settings: the one test the picker and feature activation share. Omitted settings count as off. */
+export function actionListed(def: Pick<ActionDef, 'shownWhen'>, settings: OwnSettings): boolean {
+    return !def.shownWhen || def.shownWhen(settings);
+}
+
 export const ACTION_BY_ID: ReadonlyMap<string, ActionDef> = new Map(ACTIONS.map((a) => [a.id, a]));
 
 /** The label of an action, the same string on every surface. Throws on an unknown id (a bug). */

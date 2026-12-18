@@ -219,15 +219,20 @@ export class NoteChangesService {
         return ok({ snapshot, checked });
     }
 
-    /** Whether the person's notes file of this meeting has entries: then the window offers the remake. Never throws; in doubt no. */
+    /**
+     * Whether the person's notes file of this meeting may have entries: then the window offers the remake. Never throws. A file that cannot
+     * be read counts as maybe (true, and logged): the offer stays, and the remake says what is wrong with the file.
+     */
     async hasNotes(notePath: string): Promise<boolean> {
         try {
             const meeting = this.p.meeting(notePath);
-            const read = meeting && this.p.notes.read ? await this.p.notes.read({ meetingId: meeting.meetingId, transcriptPath: meeting.transcriptPath }) : null;
-            return read !== null && read.ok && read.value !== null && read.value.value.entries.length > 0;
+            if (!meeting || !this.p.notes.read) return false;
+            const read = await this.p.notes.read({ meetingId: meeting.meetingId, transcriptPath: meeting.transcriptPath });
+            if (!read.ok) { logger.warn('MeetingPipeline', `Could not tell whether a meeting has notes (${read.error})`); return true; }
+            return read.value !== null && read.value.value.entries.length > 0;
         } catch (e) {
             logger.warn('MeetingPipeline', `Could not tell whether a meeting has notes: ${describe(e)}`);
-            return false;
+            return true;
         }
     }
 

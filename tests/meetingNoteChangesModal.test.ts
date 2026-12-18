@@ -21,6 +21,7 @@ import { en } from '../src/i18n/en';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
 import { ok, type Result } from '../src/core/result';
 import { registerPlaudImportCommands, remakeOfferFor } from '../src/commands/plaudImportCommands';
+import { logger } from '../src/utils/logger';
 import { ACTION_BY_ID } from '../src/core/actionRegistry';
 import { menuProviders } from '../src/ui/pluginMenu';
 import { buildCommandCategories, type PickerCommand } from '../src/ui/modals/CommandPickerModal';
@@ -431,6 +432,20 @@ describe('Update this meeting note: the remake in the same window', () => {
         expect(second.classList.contains('mod-cta')).toBe(false);
         second.click();
         expect(remake.run).toHaveBeenCalledTimes(1);
+    });
+
+    it('a notes lookup that fails is a maybe: the second button is offered, and the main button still remakes', async () => {
+        const remake = { run: vi.fn(), hasNotes: vi.fn(async (): Promise<boolean> => { throw new Error('disk'); }) };
+        const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+        await openWith(world({}), remake as never);
+        expect(button(t.remakeFromRecording).disabled).toBe(false);
+        type('something');
+        expect(hidden(button(t.remakeSummary))).toBe(false);
+        expect(warn).toHaveBeenCalled();
+        // The service says maybe too, when the file cannot be read
+        const w = world({});
+        const svc = new NoteChangesService({ ...(w.service as unknown as { p: NoteChangesPorts }).p, notes: { append: async () => ok({ added: 0, path: '' }), read: async () => ({ ok: false as const, error: 'meeting-notes-unreadable' }) } });
+        expect(await svc.hasNotes('M/board.md')).toBe(true);
     });
 
     it('after notes are saved the result offers the remake, and the button runs it; never on its own', async () => {

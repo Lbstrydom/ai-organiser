@@ -90,7 +90,8 @@ export class MeetingNoteChangesModal extends Modal {
         if (this.remake) {
             this.remakeButton = this.button(row, t.remakeSummary, () => this.runRemake());
             this.remakeButton.addClass('ai-organiser-hidden');
-            void this.remake.hasNotes().catch(() => false).then((there) => { if (there && !this.stop.signal.aborted) { this.notesThere = true; this.refreshWrite(); } });
+            // A lookup that fails may hide notes: the button is offered (the remake itself says when the notes cannot be read).
+            void this.remake.hasNotes().catch((e: unknown) => { logger.warn('MeetingPipeline', 'Could not tell whether the meeting has notes', e); return true; }).then((there) => { if (there && !this.stop.signal.aborted) { this.notesThere = true; this.refreshWrite(); } });
         }
         this.cancelButton = this.button(row, t.cancel, () => this.reading?.abort());
         this.cancelButton.addClass('ai-organiser-hidden');

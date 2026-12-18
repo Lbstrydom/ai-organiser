@@ -10,7 +10,7 @@
  *
  * Nothing here runs an action: after the reload the user is offered "Continue: <action>".
  */
-import { ACTION_BY_ID, ACTIONS, type ActionDef } from '../core/actionRegistry';
+import { ACTION_BY_ID, ACTIONS, actionListed, type ActionDef, type OwnSettings } from '../core/actionRegistry';
 import { FEATURE_BY_ID, type FeatureId } from '../core/features';
 import { err, ok, type Result } from '../core/result';
 import { RESUME_MAX_AGE_MS, type ResumeIntent } from '../core/resumeIntent';
@@ -39,12 +39,12 @@ function desktopOnlyFeature(feature: FeatureId): boolean {
     return own.length > 0 && own.every((a) => a.platform === 'desktop');
 }
 
-export function planActivation(flags: FeatureFlags, feature: FeatureId, isMobile: boolean): ActivationPlan {
+/** `settings`: the action settings as they are, which turning a feature on keeps: an action is added only as it will be listed then. */
+export function planActivation(flags: FeatureFlags, feature: FeatureId, isMobile: boolean, settings: OwnSettings = {}): ActivationPlan {
     const resolved = resolveEnable(flags, feature);
     const featureSet = new Set<FeatureId>([feature, ...resolved.also]);
     // An action behind its own setting is not added by turning its feature on.
-    // Its settings as they start out: all off, so an action shown only while one is off is added.
-    const adds = ACTIONS.filter((a) => featureSet.has(a.feature) && (!a.shownWhen || a.shownWhen({})));
+    const adds = ACTIONS.filter((a) => featureSet.has(a.feature) && actionListed(a, settings));
     const setup = ACTIONS.filter((a) => a.feature === feature && a.kind === 'setup');
     return {
         feature,
@@ -138,5 +138,6 @@ export function consumePendingResume(intent: ResumeIntent | undefined, ctx: Resu
 
 /** The label a feature is known by, for messages. */
 export function featureExists(id: string): id is FeatureId {
-    return id in FEATURE_BY_ID;
+    // Its own entries only: "toString" or "constructor" are no feature.
+    return Object.prototype.hasOwnProperty.call(FEATURE_BY_ID, id);
 }
