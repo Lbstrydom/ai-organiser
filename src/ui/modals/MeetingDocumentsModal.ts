@@ -32,19 +32,35 @@ const PASTED_TYPES: Readonly<Record<string, string>> = { 'image/png': 'png', 'im
 interface Incoming { type: string; read: () => Promise<Uint8Array> }
 const DATA_PICTURE = /<img\b[^>]*?\bsrc\s*=\s*["']data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=\s]+)["']/gi;
 
+/** At most this many pictures are taken from one copied text, and none larger than this (in its encoded form, about 30 MB). */
+export const MAX_PICTURES_IN_TEXT = 20;
+const MAX_PICTURE_CHARS = 40_000_000;
+
 /**
  * The pictures inside copied text (a chat, a page, a slide), when the copy carries them in itself. A picture that is only a web
- * address is not fetched: it may need a sign-in, and nothing is sent anywhere from a paste.
+ * address is not fetched: it may need a sign-in, and nothing is sent anywhere from a paste. Each is decoded only when its turn
+ * comes; one too large, or past the count, is not taken (`skipped` says how many).
  */
-export function picturesInHtml(html: string): Array<{ type: string; bytes: Uint8Array }> {
-    const found: Array<{ type: string; bytes: Uint8Array }> = [];
+export function picturesInHtml(html: string): { pictures: Incoming[]; skipped: number } {
+    const pictures: Incoming[] = [];
+    let skipped = 0;
     for (const m of html.matchAll(DATA_PICTURE)) {
-        try {
-            const raw = atob(m[2].replace(/\s+/g, ''));
-            found.push({ type: m[1].toLowerCase(), bytes: Uint8Array.from(raw, (c) => c.charCodeAt(0)) });
-        } catch { found.push({ type: m[1].toLowerCase(), bytes: new Uint8Array(0) }); }
+        const encoded = m[2];
+        if (pictures.length >= MAX_PICTURES_IN_TEXT || encoded.length > MAX_PICTURE_CHARS) { skipped++; continue; }
+        pictures.push({
+            type: m[1].toLowerCase(),
+            read: () => {
+                try { const raw = atob(encoded.replace(/\s+/g, '')); return Promise.resolve(Uint8Array.from(raw, (c) => c.charCodeAt(0))); } catch { return Promise.resolve(new Uint8Array(0)); }
+            },
+        });
     }
-    return found;
+    return { pictures, skipped };
+}
+
+/** Where typing goes: a paste there keeps its text, and only a picture alone is taken from it. */
+function isEditable(target: EventTarget | null): boolean {
+    const el = target as { tagName?: string; isContentEditable?: boolean } | null;
+    return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable === true);
 }
 
 /** `Screenshot 2026-12-16 14.32.05.png`, the local time of the paste. */
@@ -144,21 +160,23 @@ export class MeetingDocumentsModal extends Modal {
     }
 
     /**
-     * Ctrl+V with pictures on the clipboard: screenshots, or the pictures inside a copy of a chat, a page or a slide. Text is left to
-     * the field it is pasted into.
+     * Ctrl+V with pictures on the clipboard: screenshots, or the pictures inside a copy of a chat, a page or a slide. In a field you
+     * type in, a copy that also has text is left to the field, so its text is pasted as always.
      */
     private paste(event: ClipboardEvent): void {
         if (this.closed || this.phase !== 'choose' || !this.opened) return;
         const data = event.clipboardData;
+        if (isEditable(event.target) && (data?.getData('text/plain') ?? '').trim() !== '') return;
         const files: Incoming[] = Array.from(data?.items ?? [])
             .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
             .flatMap((item) => { const file = item.getAsFile(); return file ? [{ type: file.type, read: async () => new Uint8Array(await file.arrayBuffer()) }] : []; });
         // A copy that carries its pictures as files has them above; only without those are the ones inside its text taken.
-        const inText: Incoming[] = files.length > 0 ? [] : picturesInHtml(data?.getData('text/html') ?? '').map((p) => ({ type: p.type, read: () => Promise.resolve(p.bytes) }));
-        const all = [...files, ...inText];
-        if (all.length === 0) return;
+        const inText = files.length > 0 ? { pictures: [], skipped: 0 } : picturesInHtml(data?.getData('text/html') ?? '');
+        const all = [...files, ...inText.pictures];
+        if (all.length === 0 && inText.skipped === 0) return;
         event.preventDefault();
-        this.takePictures(all);
+        if (inText.skipped > 0) { this.error = 'meeting-docs-too-much'; this.render(); }
+        if (all.length > 0) this.takePictures(all);
     }
 
     /** Pictures dropped on the paste area, as if pasted. */
