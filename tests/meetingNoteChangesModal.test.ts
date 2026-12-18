@@ -300,6 +300,32 @@ describe('more than one reading holds (round 3: M2)', () => {
     });
 });
 
+describe('the final gate (modal)', () => {
+    it('saving a long dictation as notes keeps all of it, in notes that fit', async () => {
+        const w = world({ changes: [], notes: [] });
+        const said = Array.from({ length: 20 }, (_, i) => `Point ${i + 1}: the venue was too small for everyone who came.`).join(' ');
+        await open(w, said);
+        button(t.saveAsNote).click();
+        const areas = Array.from(group(t.notesGroup)!.querySelectorAll<HTMLTextAreaElement>('textarea'));
+        expect(areas.length).toBeGreaterThan(1);
+        expect(areas.every((a) => a.value.length <= 400)).toBe(true);
+        button(t.save).click();
+        await flush();
+        const saved = parseMyNotes(w.notesFile!)!.entries.map((e) => e.text);
+        expect(saved.join(' ').replace(/\s+/g, '')).toBe(said.replace(/\s+/g, ''));
+    });
+
+    it('a save that rejects says saving stopped, not that the note changed', async () => {
+        const w = world({ changes: [{ kind: 'done', action: 'aio-aaaaaa' }], notes: [] });
+        await open(w, 'done');
+        button(t.accept, cards(t.changesGroup)[0]).click();
+        vi.spyOn(w.service, 'save').mockRejectedValue(new Error('boom'));
+        button(t.save).click();
+        await flush();
+        expect(document.querySelector('[role=alert]')?.textContent).toContain(en.guidance['meeting-changes-save-failed'].message);
+    });
+});
+
 describe('the command and the menu item', () => {
     const ids = (commands: readonly PickerCommand[]): string[] => commands.flatMap((c) => [c.id, ...ids(c.subCommands ?? [])]);
     const on = { ...DEFAULT_SETTINGS, meetingReadWhole: true, meetingNoteChanges: true, featureFlags: { ...DEFAULT_SETTINGS.featureFlags, 'plaud-import': true } };

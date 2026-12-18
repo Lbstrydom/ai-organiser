@@ -38,6 +38,35 @@ export function noteText(raw: string): string {
     return plainLine(raw.replace(/\^n-[a-z0-9]+/g, ' ')).slice(0, NOTE_MAX).trim();
 }
 
+/**
+ * A long text as notes that each fit: split at paragraphs, then sentences, then words, and only a word longer than a note is cut. Nothing
+ * is dropped.
+ */
+export function splitNote(raw: string, max = NOTE_MAX): string[] {
+    const out: string[] = [];
+    /** Join units into notes of at most `max`; a unit longer than that goes to `finer` */
+    const pack = (units: readonly string[], finer: (unit: string) => void): void => {
+        let cur = '';
+        for (const u of units) {
+            if (u.length > max) { if (cur !== '') out.push(cur); cur = ''; finer(u); continue; }
+            const joined = cur === '' ? u : `${cur} ${u}`;
+            if (joined.length <= max) cur = joined;
+            else { out.push(cur); cur = u; }
+        }
+        if (cur !== '') out.push(cur);
+    };
+    const cut = (word: string): void => { for (let i = 0; i < word.length; i += max) out.push(word.slice(i, i + max)); };
+    const words = (text: string): void => pack(text.split(' ').filter((w) => w !== ''), cut);
+    const sentences = (text: string): void => pack((text.match(/[^.!?]+(?:[.!?]+|$)/g) ?? [text]).map((s) => s.trim()).filter((s) => s !== ''), words);
+    for (const para of raw.split(/\n\s*\n/)) {
+        const p = para.replace(/\s+/g, ' ').trim();
+        if (p === '') continue;
+        if (p.length <= max) out.push(p);
+        else sentences(p);
+    }
+    return out;
+}
+
 export function makeEntry(day: string, raw: string): MyNoteEntry | null {
     const text = noteText(raw);
     return text === '' ? null : { id: entryId(day, text), day, text };

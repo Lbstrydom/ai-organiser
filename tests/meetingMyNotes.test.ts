@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS, migrateOldSettings } from '../src/core/settings';
 import { ok, err, type Result } from '../src/core/result';
 import { noteChangesOn } from '../src/services/plaudImport/plaudGate';
-import { appendEntries, entryId, makeEntry, noteText, notesPath, parseMyNotes, renderMyNotes } from '../src/services/meetingPipeline/noteChanges/myNotes';
+import { appendEntries, entryId, splitNote, makeEntry, noteText, notesPath, parseMyNotes, renderMyNotes } from '../src/services/meetingPipeline/noteChanges/myNotes';
 import { MyNotesStore, NOTES_CHANGED, NOTES_UNREADABLE, NOTES_WRITE_FAILED, type MyNotesPorts } from '../src/services/meetingPipeline/noteChanges/myNotesStore';
 
 const ID = '11111111-2222-4333-8444-555555555555';
@@ -178,4 +178,23 @@ describe('a port that throws (M4, M12)', () => {
             expect(await w.store.append(meeting, [a])).toEqual(ok({ added: 1, path: PATH }));
         });
     }
+});
+
+describe('the final gate', () => {
+    it('a long text becomes notes that each fit, split at paragraphs, sentences and words, none dropped', () => {
+        const sentence = 'The venue was too small for the board and the guests. ';
+        const long = `${sentence.repeat(20)}\n\nShort paragraph.\n\n${'word '.repeat(150)}${'x'.repeat(900)}`;
+        const parts = splitNote(long);
+        expect(parts.every((p) => p.length > 0 && p.length <= 400)).toBe(true);
+        expect(parts.join(' ').replace(/\s+/g, '')).toBe(long.replace(/\s+/g, ''));
+        expect(parts).toContain('Short paragraph.');
+        expect(parts[0].endsWith('guests.')).toBe(true);
+        expect(parts.every((p) => makeEntry('2026-12-18', p)?.text === p)).toBe(true);
+    });
+
+    it('a write refused before its recompute (baseline-changed) is a changed file too', async () => {
+        const w = world({ [PATH]: renderMyNotes({ meetingId: ID, entries: [] }) });
+        (w.store as unknown as { p: MyNotesPorts }).p.change = async () => err('baseline-changed');
+        expect(await w.store.append(meeting, [makeEntry('2026-12-18', 'x')!])).toEqual(err(NOTES_CHANGED));
+    });
 });

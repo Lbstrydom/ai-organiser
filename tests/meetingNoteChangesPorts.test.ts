@@ -11,7 +11,7 @@ vi.mock('../src/services/llmFacade', () => ({
 import { err, ok } from '../src/core/result';
 import { noteChangesPorts } from '../src/services/meetingPipeline/noteChanges/noteChangesPorts';
 import { CHANGES_INCOMPLETE, CHANGES_READ_FAILED } from '../src/services/meetingPipeline/noteChanges/noteChangesService';
-import { CHANGES_MAX, FIELD_MAX, NOTES_MAX, OUTPUT_BUDGET } from '../src/services/meetingPipeline/noteChanges/readChanges';
+import { CHANGES_MAX, CHANGE_CHARS, CHARS_PER_TOKEN, JSON_CHARS, NOTES_MAX, NOTE_CHARS, OUTPUT_BUDGET, REPLY_MAX_CHARS, fitFor } from '../src/services/meetingPipeline/noteChanges/readChanges';
 
 const ports = noteChangesPorts({ settings: { meetingMyNames: [] } } as never, { processing: {}, names: {}, actions: {} } as never);
 const signal = new AbortController().signal;
@@ -20,8 +20,10 @@ describe('the model port (M3)', () => {
     it('asks with a budget sized to the bounded batch', async () => {
         await ports.ask('prompt', signal, OUTPUT_BUDGET);
         expect(calls[0].maxTokens).toBe(OUTPUT_BUDGET);
-        // Every change and every note at its longest fits, at three characters a token.
-        expect(OUTPUT_BUDGET * 3).toBeGreaterThan(CHANGES_MAX * FIELD_MAX * 2 + NOTES_MAX * FIELD_MAX);
+        // The budget is the longest reply the caps allow at two characters a token, and fitFor asks for exactly it when the model has room.
+        expect(OUTPUT_BUDGET).toBe(Math.ceil(REPLY_MAX_CHARS / CHARS_PER_TOKEN));
+        expect(REPLY_MAX_CHARS).toBe(CHANGES_MAX * CHANGE_CHARS + NOTES_MAX * NOTE_CHARS + JSON_CHARS);
+        expect(fitFor(OUTPUT_BUDGET)?.maxTokens).toBe(OUTPUT_BUDGET);
     });
 
     it('a reply cut off at the limit is incomplete, never a reading', async () => {

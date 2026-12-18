@@ -85,7 +85,8 @@ export class MyNotesStore {
         const check = parseMyNotes(next.text);
         if (check === null || next.added.some((e) => !check.entries.some((c) => c.id === e.id))) return err(NOTES_UNREADABLE);
         const written = now.value === null ? await this.p.create(path, next.text) : await this.p.change(path, now.value.text, next.text);
-        if (!written.ok) return err(written.error === 'exists' || written.error === 'stale' ? NOTES_CHANGED : written.error);
+        // The write seam may refuse a changed file before its recompute runs ('baseline-changed'): changed all the same.
+        if (!written.ok) return err(['exists', 'stale', 'baseline-changed'].includes(written.error) ? NOTES_CHANGED : written.error);
         return ok({ added: next.added.length, path });
     }
 }

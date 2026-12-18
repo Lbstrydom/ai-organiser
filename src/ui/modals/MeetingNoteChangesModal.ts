@@ -14,8 +14,9 @@ import { logger } from '../../utils/logger';
 import { plural } from '../../utils/plural';
 import { listen } from '../utils/domUtils';
 import { cardReady, type ActionCard, type ChangeCard, type NewCard } from '../../services/meetingPipeline/noteChanges/checkChanges';
-import { CHANGES_CANCELLED, STATUS_CHANGED, cardSent, committed, linesOf, type NoteChangesService, type Prepared, type ReadResult, type Step } from '../../services/meetingPipeline/noteChanges/noteChangesService';
+import { CHANGES_CANCELLED, CHANGES_SAVE_FAILED, STATUS_CHANGED, cardSent, committed, linesOf, type NoteChangesService, type Prepared, type ReadResult, type Step } from '../../services/meetingPipeline/noteChanges/noteChangesService';
 import type { DecisionReceipt } from '../../services/meetingPipeline/meetingActionsService';
+import { splitNote } from '../../services/meetingPipeline/noteChanges/myNotes';
 import { SAID_MAX, type End } from '../../services/meetingPipeline/noteChanges/readChanges';
 
 type Phase = 'write' | 'reading' | 'cards' | 'saving' | 'done';
@@ -168,9 +169,12 @@ export class MeetingNoteChangesModal extends Modal {
             this.cardsEl.createEl('p', { text: t.nothing });
             const row = this.cardsEl.createDiv({ cls: `${CLS}-buttons` });
             this.button(row, t.saveAsNote, () => {
-                const note = { text: this.box.value.trim() };
-                this.notes.push(note);
-                this.choices.set(note, 'accept');
+                // A note holds at most 400 characters: a longer text becomes several, split where it reads naturally, none dropped.
+                for (const text of splitNote(this.box.value)) {
+                    const note = { text };
+                    this.notes.push(note);
+                    this.choices.set(note, 'accept');
+                }
                 this.render();
             }, false, this.cardCleanups);
             return;
@@ -331,7 +335,7 @@ export class MeetingNoteChangesModal extends Modal {
         this.render();
         const r = await this.service.save(this.plan, this.done, this.written).catch((e: unknown) => {
             logger.error('MeetingPipeline', 'The changes could not be saved', e);
-            return { ok: false as const, error: 'meeting-changes-note-changed' };
+            return { ok: false as const, error: CHANGES_SAVE_FAILED };
         });
         if (this.stop.signal.aborted) return;
         this.status.setText('');

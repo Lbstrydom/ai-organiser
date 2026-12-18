@@ -5497,7 +5497,7 @@ export const en: Translations = {
         retry: "Try again",
         refreshed: "Some actions were sent or decided on meanwhile. Their cards say so now; accept them again to save.",
         settingName: "Tell a meeting note what changed",
-        settingDesc: "After a meeting, type or dictate what changed: who does an action, new dates, what is done or dropped, new actions, and what you remember. You accept each change before the note changes. Nothing is sent from here. It needs the option to read the whole meeting at once.",
+        settingDesc: "After a meeting, type or dictate what changed: who does an action, new dates, what is done or dropped, new actions, and what you remember. You accept each change before the note changes. Nothing is sent from here. It works only while the setting to read the whole meeting at once is turned on.",
     },
     meetingDocs: {
         title: "Add documents to this meeting",

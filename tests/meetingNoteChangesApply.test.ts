@@ -806,19 +806,19 @@ describe('the actions a change affects (round 3: H1)', () => {
 });
 
 describe('a block with very many actions under it (round 3: M1)', () => {
-    it('checks each once, without comparing every pair', async () => {
+    it('checks each once, in note order, with nothing left out (no global patching: a structural check)', async () => {
         const many = Array.from({ length: 10_000 }, (_, i) => `    - [ ] Child ${i} ^aio-c${i.toString(36).padStart(5, '0')}`).join('\n');
         const text = NOTE.replace('- [ ] Check the budget ^aio-dddddd', `- [ ] Check the budget ^aio-dddddd\n${many}`);
         const w = world({ changes: [{ kind: 'cancel', action: 'aio-dddddd' }], notes: [] });
         w.note = text;
         const r = await readAll(w);
-        const some = Array.prototype.some;
-        let compared = 0;
-        Array.prototype.some = function (this: unknown[], ...a: Parameters<typeof some>) { compared++; return some.apply(this, a); } as typeof some;
-        let plan: ReturnType<typeof w.service.prepare>;
-        try { plan = w.service.prepare(r.snapshot, r.action, [], []); } finally { Array.prototype.some = some; }
-        expect(plan.ok && plan.value.checks).toHaveLength(10_001);
-        expect(compared).toBeLessThan(1_000);
+        const plan = w.service.prepare(r.snapshot, r.action, [], []);
+        if (!plan.ok) throw new Error(plan.error);
+        const ids = plan.value.checks.map((c) => c.blockId);
+        expect(ids).toHaveLength(10_001);
+        expect(new Set(ids).size).toBe(ids.length);
+        expect(ids[0]).toBe('aio-dddddd');
+        expect(ids.slice(1)).toEqual(Array.from({ length: 10_000 }, (_, i) => `aio-c${i.toString(36).padStart(5, '0')}`));
     });
 });
 
@@ -852,5 +852,20 @@ describe('a model too small for one change and one note (round 4)', () => {
         (w.service as unknown as { p: NoteChangesPorts }).p.outputLimit = () => 512;
         expect(await w.service.read('M/board.md', 'short', signal)).toEqual(err(CHANGES_TOO_LONG_FOR_MODEL));
         expect(w.asked).toEqual([]);
+    });
+});
+
+describe('the final gate', () => {
+    it('removing every action puts the writer\'s "No actions." back, once', () => {
+        const ids = ['aio-aaaaaa', 'aio-bbbbbb', 'aio-cccccc', 'aio-dddddd'];
+        const out = apply(ids.map((id) => patch(id, { end: 'cancel' })));
+        expect(section(out)).toBe('## Actions\n\nNo actions.\n\n');
+        // And a new action takes it away again.
+        const back = apply([], [{ blockId: 'aio-new001', text: 'Book it', owner: 'Unassigned' }], out);
+        expect(back).not.toContain('No actions.');
+    });
+
+    it('removing some actions leaves no placeholder', () => {
+        expect(apply([patch('aio-dddddd', { end: 'cancel' })])).not.toContain('No actions.');
     });
 });

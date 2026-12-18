@@ -206,6 +206,16 @@ export function applyActionChanges(text: string, patches: readonly TargetPatch[]
         const left = all.filter((_, i) => !drop.has(i));
         // No two blank lines where a group went
         out = left.filter((l, i) => !(l.trim() === '' && i > 0 && left[i - 1].trim() === '' && i >= section.first - 1 && i < section.first - 1 + section.lines.length - drop.size)).join('\n');
+        out = withPlaceholder(out, myNames);
     }
     return ok(out);
+}
+
+/** A section left with no action and nothing else gets the writer's "No actions." back (the insert path takes it away again). */
+function withPlaceholder(text: string, myNames: readonly string[]): string {
+    const section = actionsSection(text);
+    if (!section || parseMeetingActions(text, myNames, false).lines.length > 0 || section.lines.some((l) => l.trim() !== '')) return text;
+    const eol = /\r\n/.test(text) ? '\r' : '';
+    const all = text.split('\n');
+    return [...all.slice(0, section.first - 1), eol, `${NO_ACTIONS}${eol}`, eol, ...all.slice(section.first - 1 + section.lines.length)].join('\n');
 }
