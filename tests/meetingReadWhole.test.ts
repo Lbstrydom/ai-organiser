@@ -310,6 +310,58 @@ describe('the record of a meeting', () => {
         r.stop();
     });
 
+    /** A runtime whose meeting has saved speaker names, as on a remake from the menu after the names were given. */
+    const startNamed = (c: Computer): ProcessingRuntime => {
+        const names = {
+            refresh: async () => undefined, answerCounts: () => null, keepReceiptAgain: async () => ok(undefined), writeEnded: async () => undefined, knownActions: () => ({ speakersOf: {}, filed: [] }),
+            decideAgain: async (_e: unknown, lines: TranscriptLine[]) => ok({ do: 'go', named: { lines: [...lines], answers: ['a1'], labels: [], present: ['Anna'] } }),
+        };
+        return new ProcessingRuntime(c.plugin, {
+            actions: () => ({ decided: async () => ({ ok: true, value: new Set<string>() }), relabel: async (_: string, edit: (d: unknown) => Promise<{ moved: string; result: unknown }>) => (await edit({ ok: true, value: () => new Set<string>() })).result }) as never, plaudLedger: () => ({ v: 1, entries: {}, pending: {} }) as never, sidecarFolder: () => 'AI-Organiser/Transcripts/Plaud', importFolder: () => '0 Inbox', ownsImport: () => true, emit: () => undefined,
+            names: () => names as never,
+        });
+    };
+
+    it('Regenerate with saved speaker names also gives an untouched note the new list, and keeps it on record', async () => {
+        const c = make();
+        await seedMeeting(c, 1, LINES);
+        (await run(c)).stop();
+        const r = startNamed(c);
+        await r.start(); await rest(r);
+        const path = c.journal().rec1.notePath;
+        const before = note(c);
+        const ids = (t: string): string[] => t.match(/\^aio-\w+/g) ?? [];
+        const actionsOf = (t: string): string => t.slice(t.indexOf('## Actions'), t.indexOf('<!-- aio:meeting-minutes'));
+        expect(actionsOf(before)).toContain('Order the hedge plants');
+        // The new reading words an action differently: the remade list is the new reading's, not the old one with new ids
+        ai.answer = (pr: string, o: any) => (isWhole(o) ? reply({ ...FOUND, actions: FOUND.actions.map((x) => (x.text === 'Order the hedge plants' ? { ...x, text: 'Buy the hedge plants' } : x)) }) : usual(pr, o));
+        const done = await r.regenerate(path);
+        expect(done.ok && done.value.newActions).toBe(0);
+        const after = note(c);
+        expect(after).not.toContain('From the new reading');
+        const section = actionsOf(after);
+        expect(section).toContain('Buy the hedge plants');
+        expect(section).not.toContain('Order the hedge plants');
+        expect(ids(section).some((id) => ids(actionsOf(before)).includes(id))).toBe(false);
+        expect((own(c, 'written') as { lines: Array<{ line: string }> }).lines.map((l) => l.line)).toEqual(section.split('\n').filter((l) => l.startsWith('- [ ] ')));
+        r.stop();
+    });
+
+    it('Regenerate with saved speaker names keeps a list the person ticked', async () => {
+        const c = make();
+        await seedMeeting(c, 1, LINES);
+        (await run(c)).stop();
+        const r = startNamed(c);
+        await r.start(); await rest(r);
+        const path = c.journal().rec1.notePath;
+        const ticked = note(c).replace('- [ ] ', '- [x] ');
+        c.files.set(path, ticked);
+        expect((await r.regenerate(path)).ok).toBe(true);
+        r.stop();
+        const section = (t: string): string => t.slice(t.indexOf('## Actions'), t.indexOf('<!-- aio:meeting-minutes'));
+        expect(section(note(c))).toBe(section(ticked));
+    });
+
     it('Regenerate keeps a list the person ticked, without the guidance line', async () => {
         const c = make();
         await seedMeeting(c, 1, LINES);
