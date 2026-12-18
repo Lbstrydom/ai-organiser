@@ -183,7 +183,7 @@ export class NoteChangesService {
         if (text.length > SAID_MAX) return err(CHANGES_TOO_LONG);
         // A model that cannot write the largest reply the caps allow takes less at once (the reply stays bounded by the same caps).
         const fit = fitFor(this.p.outputLimit());
-        if (text.length > fit.saidMax) return err(CHANGES_TOO_LONG_FOR_MODEL);
+        if (fit === null || text.length > fit.saidMax) return err(CHANGES_TOO_LONG_FOR_MODEL);
         const meeting = this.p.meeting(notePath);
         if (!meeting) return err(CHANGES_NOT_MEETING);
         const note = await this.p.readNote(notePath);

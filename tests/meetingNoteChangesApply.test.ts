@@ -9,7 +9,7 @@ import { CANNOT_MOVE, CHANGES_CONFLICT, NOTE_CHANGED, actionText, applyActionCha
 import { checkChanges, patchOf, type ActionCard, type NewCard } from '../src/services/meetingPipeline/noteChanges/checkChanges';
 import { CHANGES_NO_ID, CHANGES_SAVE_FAILED, CHANGES_TOO_LONG_FOR_MODEL, ID_ATTEMPTS, NoteChangesService, affectedActions, committed, patchEffect, type NoteChangesPorts, type Step } from '../src/services/meetingPipeline/noteChanges/noteChangesService';
 import { parseMyNotes } from '../src/services/meetingPipeline/noteChanges/myNotes';
-import { CHANGES_MAX, FIELD_MAX, NOTES_MAX, OUTPUT_BUDGET, REPLY_MAX_CHARS, buildChangesPrompt, fitFor, type RawChange } from '../src/services/meetingPipeline/noteChanges/readChanges';
+import { CHANGES_MAX, CHANGE_CHARS, FIELD_MAX, JSON_CHARS, MIN_BUDGET, NOTES_MAX, NOTE_CHARS, OUTPUT_BUDGET, REPLY_MAX_CHARS, buildChangesPrompt, fitFor, type RawChange } from '../src/services/meetingPipeline/noteChanges/readChanges';
 
 const MEETING = '11111111-2222-4333-8444-555555555555';
 const MY = ['Louis Strydom', 'Louis'];
@@ -757,8 +757,8 @@ describe('the output contract (round 2: M3)', () => {
 
     it('a model that cannot write that much takes less at once, and says so; the request asks for what it can write', async () => {
         expect(fitFor(OUTPUT_BUDGET + 1)).toEqual({ saidMax: 5000, maxTokens: OUTPUT_BUDGET, caps: { changes: CHANGES_MAX, notes: NOTES_MAX } });
-        const small = fitFor(Math.floor(OUTPUT_BUDGET / 2));
-        expect(small).toEqual({ saidMax: 2500, maxTokens: Math.floor(OUTPUT_BUDGET / 2), caps: { changes: 15, notes: 10 } });
+        const small = fitFor(Math.floor(OUTPUT_BUDGET / 2))!;
+        expect(small).toEqual({ saidMax: 2472, maxTokens: Math.floor(OUTPUT_BUDGET / 2), caps: { changes: 14, notes: 9 } });
         const w = world({ changes: [], notes: [] });
         const svc = w.service as unknown as { p: NoteChangesPorts };
         svc.p.outputLimit = () => Math.floor(OUTPUT_BUDGET / 2);
@@ -827,7 +827,7 @@ describe('the reply contract follows the model (round 3: M2)', () => {
         const w = world({ changes: Array.from({ length: 12 }, () => ({ kind: 'done', action: 'aio-cccccc' })), notes: [] });
         const svc = w.service as unknown as { p: NoteChangesPorts };
         svc.p.outputLimit = () => 4096;
-        const caps = fitFor(4096).caps;
+        const caps = fitFor(4096)!.caps;
         expect(caps.changes).toBeLessThan(CHANGES_MAX);
         // The largest reply these caps allow fits the model at two characters a token.
         expect(Math.ceil((caps.changes * (FIELD_MAX * 2 + 120) + caps.notes * (FIELD_MAX + 16) + 400) / 2)).toBeLessThanOrEqual(4096);
@@ -836,5 +836,21 @@ describe('the reply contract follows the model (round 3: M2)', () => {
         expect(w.asked[0]).toContain(`At most ${caps.changes} changes and ${caps.notes} notes`);
         expect(w.asked[0]).toContain('"more": true');
         expect(r.value.checked.more).toBe(true);
+    });
+});
+
+describe('a model too small for one change and one note (round 4)', () => {
+    it('refuses below the smallest budget, and every fit above it holds its own longest reply', async () => {
+        for (const limit of [128, 512, MIN_BUDGET - 1]) expect(fitFor(limit)).toBeNull();
+        for (let limit = MIN_BUDGET; limit < OUTPUT_BUDGET; limit += 97) {
+            const fit = fitFor(limit)!;
+            expect(fit.caps.changes).toBeGreaterThanOrEqual(1);
+            expect(fit.caps.notes).toBeGreaterThanOrEqual(1);
+            expect(Math.ceil((fit.caps.changes * CHANGE_CHARS + fit.caps.notes * NOTE_CHARS + JSON_CHARS) / 2)).toBeLessThanOrEqual(limit);
+        }
+        const w = world({ changes: [], notes: [] });
+        (w.service as unknown as { p: NoteChangesPorts }).p.outputLimit = () => 512;
+        expect(await w.service.read('M/board.md', 'short', signal)).toEqual(err(CHANGES_TOO_LONG_FOR_MODEL));
+        expect(w.asked).toEqual([]);
     });
 });

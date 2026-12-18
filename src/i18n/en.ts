@@ -4506,7 +4506,7 @@ export const en: Translations = {
         "meeting-changes-incomplete": { message: "The reply ran out of room before it was complete, so nothing was read from it.", nextStep: "Say fewer changes at once: read and save part of it, then the rest." },
         "meeting-changes-no-id": { message: "A new action could not be given its own reference.", nextStep: "Save again; if it happens again, add the action by hand." },
         "meeting-notes-write-failed": { message: "Your notes file could not be written.", nextStep: "Check that the transcript folder can be written to, then try again." },
-        "meeting-changes-too-long-for-model": { message: "The AI model in use can only write a short reply, so it takes less of what you said at once.", nextStep: "Say it in shorter parts: read and save the first, then the rest." },
+        "meeting-changes-too-long-for-model": { message: "The AI model in use writes replies too short for this, at least for this much at once.", nextStep: "Say it in shorter parts, or choose a model that writes longer replies in the AI settings." },
         "meeting-changes-save-failed": { message: "Saving stopped on something unexpected. What was already saved is kept.", nextStep: "Try again to finish the rest, or close and check the note." },
         "meeting-transcript-added-stale": { message: "The recording was transcribed again after the call transcript was added.", nextStep: "Open “Add a call transcript to this meeting” on the note and confirm what you want to use. It is there while its setting is on." },
         "meeting-transcript-already-added": { message: "This transcript was already added to a meeting note.", nextStep: "Open that meeting note; nothing more is needed." },

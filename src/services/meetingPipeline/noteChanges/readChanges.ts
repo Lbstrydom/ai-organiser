@@ -17,8 +17,14 @@ export const NOTES_MAX = 20;
 export const FIELD_MAX = 400;
 /** Characters per token for sizing a reply: deliberately low (JSON escapes, names and non-Latin text take more tokens than prose) */
 export const CHARS_PER_TOKEN = 2;
-/** The longest reply the caps allow, in characters: every change with every field at its longest (a new action: text, owner and day), every note at its longest, and the JSON around them */
-export const REPLY_MAX_CHARS = CHANGES_MAX * (FIELD_MAX * 2 + 120) + NOTES_MAX * (FIELD_MAX + 16) + 400;
+/** One change at its longest (a new action: text, owner and day), one note at its longest, and the JSON around them, in characters */
+export const CHANGE_CHARS = FIELD_MAX * 2 + 120;
+export const NOTE_CHARS = FIELD_MAX + 16;
+export const JSON_CHARS = 400;
+/** The longest reply the caps allow, in characters */
+export const REPLY_MAX_CHARS = CHANGES_MAX * CHANGE_CHARS + NOTES_MAX * NOTE_CHARS + JSON_CHARS;
+/** The smallest output budget a reading can work with: one change and one note at their longest */
+export const MIN_BUDGET = Math.ceil((CHANGE_CHARS + NOTE_CHARS + JSON_CHARS) / CHARS_PER_TOKEN);
 /**
  * The output budget of one reading, sized to the largest reply the caps allow, which the prompt states as its output contract. A reply
  * cut off at it is incomplete (never read as a short answer).
@@ -27,17 +33,24 @@ export const OUTPUT_BUDGET = Math.ceil(REPLY_MAX_CHARS / CHARS_PER_TOKEN);
 
 /**
  * What one reading may take and ask for with a model that writes at most `limit` tokens. When the whole budget fits, everything; when it
- * does not, what was said is capped in proportion (and the person is told), and the request asks for what the model can write.
+ * does not, the caps come from what is left once the JSON around them is counted, so the longest reply they allow still fits, and what was
+ * said is capped in proportion (the person is told). Null when not even one change and one note at their longest fit: that model cannot
+ * do this.
  */
-export function fitFor(limit: number): { saidMax: number; maxTokens: number; caps: Caps } {
+export function fitFor(limit: number): { saidMax: number; maxTokens: number; caps: Caps } | null {
     if (!Number.isFinite(limit) || limit >= OUTPUT_BUDGET) return { saidMax: SAID_MAX, maxTokens: OUTPUT_BUDGET, caps: { changes: CHANGES_MAX, notes: NOTES_MAX } };
-    const room = Math.max(1, Math.floor(limit));
-    // The reply contract shrinks with the room, so the largest reply this model may write still fits it; the rest is a later reading.
-    const share = room / OUTPUT_BUDGET;
-    return {
-        saidMax: Math.max(200, Math.floor(SAID_MAX * share)), maxTokens: room,
-        caps: { changes: Math.max(1, Math.floor(CHANGES_MAX * share)), notes: Math.max(1, Math.floor(NOTES_MAX * share)) },
-    };
+    const room = Math.floor(limit);
+    if (room < MIN_BUDGET) return null;
+    const chars = room * CHARS_PER_TOKEN - JSON_CHARS;
+    const share = chars / (REPLY_MAX_CHARS - JSON_CHARS);
+    const caps = { changes: Math.max(1, Math.floor(CHANGES_MAX * share)), notes: Math.max(1, Math.floor(NOTES_MAX * share)) };
+    // Rounding up to one of each may overshoot: take away from the larger share until the longest reply fits.
+    while (caps.changes * CHANGE_CHARS + caps.notes * NOTE_CHARS > chars) {
+        if (caps.notes > 1 && caps.notes * NOTE_CHARS >= caps.changes * CHANGE_CHARS) caps.notes--;
+        else if (caps.changes > 1) caps.changes--;
+        else caps.notes--;
+    }
+    return { saidMax: Math.max(200, Math.floor(SAID_MAX * share)), maxTokens: room, caps };
 }
 
 export type End = 'done' | 'cancel' | 'not-mine';
