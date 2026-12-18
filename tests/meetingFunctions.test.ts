@@ -218,11 +218,15 @@ describe('the agenda file named in the note', () => {
             ...Array.from({ length: 40 }, (_, i) => `Topic ${i}  Owner  TBD`),
         ].join('\n');
         const pdf = { kind: 'pdf', places: [{ n: 1, title: '', parts: [{ kind: 'text', text }] }] } as unknown as ReadDocument;
-        expect(agendaPointsOf(pdf)).toEqual({ ok: true, value: ['Release scope', 'Access', 'Support'] });
+        expect(agendaPointsOf(pdf)).toEqual({ ok: true, value: ['Release scope', 'Access', 'Support', 'Validate the workflow.'] });
         const docx = (text: string): ReadDocument => ({ kind: 'docx', places: [{ n: 1, title: 'Agenda', parts: [{ kind: 'text', text }] }] } as unknown as ReadDocument);
         expect(agendaPointsOf(docx('• Budget\n• Roles'))).toEqual({ ok: true, value: ['Agenda', 'Budget', 'Roles'] });
         expect(agendaPointsOf(docx('• Budget\n1. Revenue\n2. Costs\n• Hiring'))).toEqual({ ok: true, value: ['Budget', 'Hiring'] });
-        expect(agendaPointsOf(docx('Notes\n1. Release\n• Who signs off\n• When'))).toEqual({ ok: true, value: ['Release'] });
+        // Where the text does not show that a list is inside another, every item may be a point and is kept.
+        expect(agendaPointsOf(docx('1. Budget\n2. Roles\n• Any other business'))).toEqual({ ok: true, value: ['Budget', 'Roles', 'Any other business'] });
+        expect(agendaPointsOf(docx('Notes\n1. Release\n• Who signs off\n• When'))).toEqual({ ok: true, value: ['Release', 'Who signs off', 'When'] });
+        // Details under the last point, once the pattern is set; a list after a heading of its own is kept.
+        expect(agendaPointsOf(docx('1. A\n• a1\n2. B\n• b1\nOther team\n• Validate'))).toEqual({ ok: true, value: ['A', 'B', 'Validate'] });
     });
 });
 
