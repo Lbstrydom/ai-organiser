@@ -166,12 +166,14 @@ export class MeetingDocumentsModal extends Modal {
     private paste(event: ClipboardEvent): void {
         if (this.closed || this.phase !== 'choose' || !this.opened) return;
         const data = event.clipboardData;
-        if (isEditable(event.target) && (data?.getData('text/plain') ?? '').trim() !== '') return;
+        // Some clipboards (and older platforms) offer items without getData.
+        const textOf = (kind: string): string => (typeof data?.getData === 'function' ? data.getData(kind) : '');
+        if (isEditable(event.target) && textOf('text/plain').trim() !== '') return;
         const files: Incoming[] = Array.from(data?.items ?? [])
             .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
             .flatMap((item) => { const file = item.getAsFile(); return file ? [{ type: file.type, read: async () => new Uint8Array(await file.arrayBuffer()) }] : []; });
         // A copy that carries its pictures as files has them above; only without those are the ones inside its text taken.
-        const inText = files.length > 0 ? { pictures: [], skipped: 0 } : picturesInHtml(data?.getData('text/html') ?? '');
+        const inText = files.length > 0 ? { pictures: [], skipped: 0 } : picturesInHtml(textOf('text/html'));
         const all = [...files, ...inText.pictures];
         if (all.length === 0 && inText.skipped === 0) return;
         event.preventDefault();
@@ -657,7 +659,7 @@ export class MeetingDocumentsModal extends Modal {
         for (const [name, url] of this.thumbs) if (!pasted.some((p) => p.name === name)) { URL.revokeObjectURL(url); this.thumbs.delete(name); }
         const key = Platform.isMacOS ? 'Cmd+V' : 'Ctrl+V';
         const box = el.createDiv({ cls: 'ai-organiser-meeting-docs-paste', attr: { tabindex: '0', role: 'group', 'data-ctl': 'paste-area', 'aria-label': t.pasteHere } });
-        box.createEl('strong', { text: t.pasteHere });
+        box.createDiv({ cls: 'ai-organiser-meeting-docs-paste-title', text: t.pasteHere });
         box.createDiv({ cls: 'setting-item-description', text: (pasted.length === 0 ? t.pasteHow : t.pasteMore).replace('{key}', key) });
         if (pasted.length > 0 || this.pasting.size > 0) {
             const strip = box.createDiv({ cls: 'ai-organiser-meeting-docs-paste-strip' });

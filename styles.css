@@ -10900,3 +10900,4 @@
 .ai-organiser-meeting-docs-paste.is-dragging { background: var(--background-modifier-hover); border-color: var(--interactive-accent); }
 .ai-organiser-meeting-docs-paste-strip { display: flex; flex-wrap: wrap; align-items: center; gap: var(--size-4-2); margin-top: var(--size-4-2); }
 .ai-organiser-meeting-docs-paste-thumb { max-height: 64px; max-width: 120px; border-radius: var(--radius-s); border: 1px solid var(--background-modifier-border); }
+.ai-organiser-meeting-docs-paste-title { font-weight: var(--font-semibold); }
