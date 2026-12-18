@@ -4916,6 +4916,7 @@ export interface Translations {
         unknown: string;
         leftOut: string;
         dropped: string;
+        more: string;
         nothing: string;
         saveAsNote: string;
         noteLabel: string;

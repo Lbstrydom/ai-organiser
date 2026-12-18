@@ -5483,6 +5483,7 @@ export const en: Translations = {
         unknown: "{count} change[s] named an action that is not in this note and [was|were] left out.",
         leftOut: "{count} older action[s] did not fit in the request and could not be changed.",
         dropped: "{count} part[s] of the reading could not be used.",
+        more: "Not everything you said fit in one reading. Save these, then read your words again for the rest.",
         nothing: "Nothing to change. Save it as a note?",
         saveAsNote: "Save as a note",
         noteLabel: "Note to save",

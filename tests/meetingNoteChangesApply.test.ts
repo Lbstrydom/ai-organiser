@@ -7,7 +7,7 @@ import { buildReviewModel } from '../src/services/meetingPipeline/reviewModel';
 import { MeetingActionsService, STATUS_CHANGED, type DecisionReceipt, type LineStatus, type NoteDecision } from '../src/services/meetingPipeline/meetingActionsService';
 import { CANNOT_MOVE, CHANGES_CONFLICT, NOTE_CHANGED, actionText, applyActionChanges, ownerLabel, setDue, subtreeOf, type Expect, type TargetPatch } from '../src/services/meetingPipeline/noteChanges/applyActionChanges';
 import { checkChanges, patchOf, type ActionCard, type NewCard } from '../src/services/meetingPipeline/noteChanges/checkChanges';
-import { CHANGES_NO_ID, CHANGES_SAVE_FAILED, CHANGES_TOO_LONG_FOR_MODEL, ID_ATTEMPTS, NoteChangesService, committed, type NoteChangesPorts, type Step } from '../src/services/meetingPipeline/noteChanges/noteChangesService';
+import { CHANGES_NO_ID, CHANGES_SAVE_FAILED, CHANGES_TOO_LONG_FOR_MODEL, ID_ATTEMPTS, NoteChangesService, affectedActions, committed, patchEffect, type NoteChangesPorts, type Step } from '../src/services/meetingPipeline/noteChanges/noteChangesService';
 import { parseMyNotes } from '../src/services/meetingPipeline/noteChanges/myNotes';
 import { CHANGES_MAX, FIELD_MAX, NOTES_MAX, OUTPUT_BUDGET, REPLY_MAX_CHARS, buildChangesPrompt, fitFor, type RawChange } from '../src/services/meetingPipeline/noteChanges/readChanges';
 
@@ -484,7 +484,8 @@ describe('the operation (H2, H5, H7, M9, M13)', () => {
             const r = await readAll(w);
             const plan = w.service.prepare(r.snapshot, r.action, [], []);
             if (!plan.ok) throw new Error(plan.error);
-            expect(plan.value.checks.map((c) => c.blockId)).toEqual(['aio-aaaaaa']);
+            // An owner change moves what is indented under the line too, so that line is checked as well.
+            expect(plan.value.checks.map((c) => c.blockId)).toEqual(change.kind === 'owner' ? ['aio-aaaaaa', 'aio-aaaaab'] : ['aio-aaaaaa']);
             w.statuses.set('aio-aaaaaa', { rev: 1, state: 'queued', final: true, sent: true });
             expect(await w.service.save(plan.value)).toEqual(ok({ done: [], pending: ['decisions', 'note', 'notes'], code: STATUS_CHANGED, added: 0, written: [] }));
             expect(w.note).toBe(NOTE);
@@ -755,9 +756,9 @@ describe('the output contract (round 2: M3)', () => {
     });
 
     it('a model that cannot write that much takes less at once, and says so; the request asks for what it can write', async () => {
-        expect(fitFor(OUTPUT_BUDGET + 1)).toEqual({ saidMax: 5000, maxTokens: OUTPUT_BUDGET });
+        expect(fitFor(OUTPUT_BUDGET + 1)).toEqual({ saidMax: 5000, maxTokens: OUTPUT_BUDGET, caps: { changes: CHANGES_MAX, notes: NOTES_MAX } });
         const small = fitFor(Math.floor(OUTPUT_BUDGET / 2));
-        expect(small).toEqual({ saidMax: 2500, maxTokens: Math.floor(OUTPUT_BUDGET / 2) });
+        expect(small).toEqual({ saidMax: 2500, maxTokens: Math.floor(OUTPUT_BUDGET / 2), caps: { changes: 15, notes: 10 } });
         const w = world({ changes: [], notes: [] });
         const svc = w.service as unknown as { p: NoteChangesPorts };
         svc.p.outputLimit = () => Math.floor(OUTPUT_BUDGET / 2);
@@ -768,5 +769,72 @@ describe('the output contract (round 2: M3)', () => {
         svc.p.ask = async (p, s, max) => { asked = max; return ask(p, s, max); };
         expect((await w.service.read('M/board.md', 'x'.repeat(2000), signal)).ok).toBe(true);
         expect(asked).toBe(Math.floor(OUTPUT_BUDGET / 2));
+    });
+});
+
+// ---- audit round 3 ---------------------------------------------------------------------------------------------------------------
+
+describe('the actions a change affects (round 3: H1)', () => {
+    it('an owner move takes what is under the line: a child already sent makes the card warn', async () => {
+        const w = world({ changes: [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Kenneth' }], notes: [] }, { 'aio-aaaaab': { rev: 1, state: 'sent', final: true, sent: true } });
+        const r = await readAll(w);
+        expect(r.action[0].sent).toBe(true);
+        // A due change alone moves nothing: no warning for the child.
+        const due = world({ changes: [{ kind: 'due', action: 'aio-aaaaaa', due: '2027-01-05' }], notes: [] }, { 'aio-aaaaab': { rev: 1, state: 'sent', final: true, sent: true } });
+        expect((await readAll(due)).action[0].sent).toBe(false);
+    });
+
+    it('a child queued between reading and saving stops an owner move with nothing written', async () => {
+        const w = world({ changes: [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Kenneth' }], notes: [] });
+        const r = await readAll(w);
+        const plan = w.service.prepare(r.snapshot, r.action, [], []);
+        if (!plan.ok) throw new Error(plan.error);
+        w.statuses.set('aio-aaaaab', { rev: 1, state: 'queued', final: true, sent: true });
+        const out = await w.service.save(plan.value);
+        expect(out.ok && out.value.code).toBe(STATUS_CHANGED);
+        expect(w.note).toBe(NOTE);
+    });
+
+    it('one derivation: removal and a move take the block, a due or tick does not', () => {
+        const s = { text: NOTE, myNames: MY };
+        expect(affectedActions(s, 'aio-aaaaaa', { removes: true, moves: false })).toEqual(['aio-aaaaaa', 'aio-aaaaab']);
+        expect(affectedActions(s, 'aio-aaaaaa', { removes: false, moves: true })).toEqual(['aio-aaaaaa', 'aio-aaaaab']);
+        expect(affectedActions(s, 'aio-aaaaaa', { removes: false, moves: false })).toEqual(['aio-aaaaaa']);
+        expect(patchEffect(patch('aio-aaaaaa', { owner: 'Louis Strydom' }), MY)).toEqual({ removes: false, moves: false });
+        expect(patchEffect(patch('aio-aaaaaa', { owner: 'Kenneth Engblom' }), MY)).toEqual({ removes: false, moves: true });
+    });
+});
+
+describe('a block with very many actions under it (round 3: M1)', () => {
+    it('checks each once, without comparing every pair', async () => {
+        const many = Array.from({ length: 10_000 }, (_, i) => `    - [ ] Child ${i} ^aio-c${i.toString(36).padStart(5, '0')}`).join('\n');
+        const text = NOTE.replace('- [ ] Check the budget ^aio-dddddd', `- [ ] Check the budget ^aio-dddddd\n${many}`);
+        const w = world({ changes: [{ kind: 'cancel', action: 'aio-dddddd' }], notes: [] });
+        w.note = text;
+        const r = await readAll(w);
+        const some = Array.prototype.some;
+        let compared = 0;
+        Array.prototype.some = function (this: unknown[], ...a: Parameters<typeof some>) { compared++; return some.apply(this, a); } as typeof some;
+        let plan: ReturnType<typeof w.service.prepare>;
+        try { plan = w.service.prepare(r.snapshot, r.action, [], []); } finally { Array.prototype.some = some; }
+        expect(plan.ok && plan.value.checks).toHaveLength(10_001);
+        expect(compared).toBeLessThan(1_000);
+    });
+});
+
+describe('the reply contract follows the model (round 3: M2)', () => {
+    it('a short bulk instruction with a low-output model: smaller caps in the prompt and the decoder, and the card says more was said', async () => {
+        const w = world({ changes: Array.from({ length: 12 }, () => ({ kind: 'done', action: 'aio-cccccc' })), notes: [] });
+        const svc = w.service as unknown as { p: NoteChangesPorts };
+        svc.p.outputLimit = () => 4096;
+        const caps = fitFor(4096).caps;
+        expect(caps.changes).toBeLessThan(CHANGES_MAX);
+        // The largest reply these caps allow fits the model at two characters a token.
+        expect(Math.ceil((caps.changes * (FIELD_MAX * 2 + 120) + caps.notes * (FIELD_MAX + 16) + 400) / 2)).toBeLessThanOrEqual(4096);
+        const r = await w.service.read('M/board.md', 'give me all of Kenneth\'s actions', signal);
+        if (!r.ok) throw new Error(r.error);
+        expect(w.asked[0]).toContain(`At most ${caps.changes} changes and ${caps.notes} notes`);
+        expect(w.asked[0]).toContain('"more": true');
+        expect(r.value.checked.more).toBe(true);
     });
 });

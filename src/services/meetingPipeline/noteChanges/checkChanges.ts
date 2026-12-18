@@ -56,6 +56,8 @@ export interface Checked {
     unknown: number;
     /** Rows the model wrote that could not be used, and days that are no day */
     dropped: number;
+    /** More was said than this reading holds: read again for the rest */
+    more?: boolean;
 }
 
 const ME = /^(?:me|i|myself|mine|my own|me myself)$/i;
@@ -204,5 +206,5 @@ export function checkChanges(raw: DecodedChanges, ctx: CheckContext): Checked {
         if (l.ticked && card.ends.length === 1 && card.ends[0] === 'done') card.ends = [];
         if (card.owner || card.due !== undefined || card.ends.length > 0) cards.push(card);
     }
-    return { cards: [...cards, ...news], notes: raw.notes, unknown, dropped };
+    return { cards: [...cards, ...news], notes: raw.notes, unknown, dropped, ...(raw.more ? { more: true } : {}) };
 }

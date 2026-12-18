@@ -288,6 +288,18 @@ describe('a save that wrote part of its operation (M8, M14, L1)', () => {
     });
 });
 
+describe('more than one reading holds (round 3: M2)', () => {
+    it('the window says so beside the cards', async () => {
+        const w = world({ changes: [{ kind: 'done', action: 'aio-aaaaaa' }], notes: [], more: true });
+        await open(w, 'all of them');
+        expect(text()).toContain(t.more);
+        const none = world({ changes: [{ kind: 'done', action: 'aio-aaaaaa' }], notes: [] });
+        document.body.replaceChildren();
+        await open(none, 'one');
+        expect(text()).not.toContain(t.more);
+    });
+});
+
 describe('the command and the menu item', () => {
     const ids = (commands: readonly PickerCommand[]): string[] => commands.flatMap((c) => [c.id, ...ids(c.subCommands ?? [])]);
     const on = { ...DEFAULT_SETTINGS, meetingReadWhole: true, meetingNoteChanges: true, featureFlags: { ...DEFAULT_SETTINGS.featureFlags, 'plaud-import': true } };

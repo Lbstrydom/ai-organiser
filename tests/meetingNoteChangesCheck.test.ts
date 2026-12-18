@@ -77,7 +77,9 @@ describe('the decoder', () => {
         expect(d?.changes).toHaveLength(CHANGES_MAX);
         expect(d?.notes).toHaveLength(NOTES_MAX);
         expect(d?.notes[0]).toHaveLength(400);
-        expect(d?.dropped).toBe(15);
+        // Rows past the caps are not unusable: they say that more was said than one reading holds.
+        expect(d?.dropped).toBe(0);
+        expect(d?.more).toBe(true);
     });
 });
 

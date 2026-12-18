@@ -161,6 +161,7 @@ export class MeetingNoteChangesModal extends Modal {
         if (checked.unknown > 0) info.createEl('p', { text: plural(t.unknown, checked.unknown) });
         if (snapshot.leftOut > 0) info.createEl('p', { text: plural(t.leftOut, snapshot.leftOut) });
         if (checked.dropped > 0) info.createEl('p', { text: plural(t.dropped, checked.dropped) });
+        if (checked.more === true) info.createEl('p', { cls: `${CLS}-more`, text: t.more });
         if (this.message !== '') info.createEl('p', { text: this.message });
 
         if (this.cards.length === 0 && this.notes.length === 0) {

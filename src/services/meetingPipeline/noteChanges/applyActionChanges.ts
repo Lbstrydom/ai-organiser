@@ -189,7 +189,8 @@ export function applyActionChanges(text: string, patches: readonly TargetPatch[]
             const line = parsed.lines.find((l) => l.blockId === id);
             if (!line) continue;
             const at = line.line - section.first;
-            for (let k = at; k < blockEnd(section.lines, at); k++) drop.add(section.first - 1 + k);
+            const end = blockEnd(section.lines, at);
+            for (let k = at; k < end; k++) drop.add(section.first - 1 + k);
             emptied.add(line.heading);
         }
         // Headings whose group has nothing left once the lines go

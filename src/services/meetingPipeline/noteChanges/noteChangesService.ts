@@ -16,7 +16,8 @@ import { logger } from '../../../utils/logger';
 import { ownerKindOf, parseMeetingActions, type ActionLine } from '../meetingActions';
 import { isMeetingNote } from '../meetingClaim';
 import { STATUS_CHANGED, type DecisionReceipt, type LineCheck, type LineStatus, type NoteDecision } from '../meetingActionsService';
-import { NOTE_CHANGED, applyActionChanges, blockIdsUnder, patchedLine, subtreeOf, type NewAction, type TargetPatch } from './applyActionChanges';
+import { NOTE_CHANGED, applyActionChanges, blockIdsUnder, headingOf, patchedLine, subtreeOf, type NewAction, type Patch, type TargetPatch } from './applyActionChanges';
+import { ownerHeading } from '../meetingNoteFormat';
 import { cardReady, checkChanges, patchOf, type ActionCard, type Checked, type NewCard } from './checkChanges';
 import { makeEntry, type MyNoteEntry } from './myNotes';
 import type { MyNotesStore, NotesMeeting } from './myNotesStore';
@@ -115,10 +116,35 @@ export interface SaveOutcome {
     written: DecisionReceipt[];
 }
 
-/** The lines a card touches: its own, and for a card that may remove it, every action inside its block. */
-export function linesOf(s: Pick<Snapshot, 'text' | 'myNames'>, c: ActionCard): string[] {
-    return [c.blockId, ...(c.ends.includes('cancel') ? blockIdsUnder(s.text, c.blockId, s.myNames) : [])];
+/** What a change does to the block of its action: takes it away, or files it (with everything indented under it) under another owner */
+export interface BlockEffect { removes: boolean; moves: boolean }
+
+const sameKey = (a: string, b: string): boolean => a.trim().toLowerCase().replace(/\s+/g, ' ') === b.trim().toLowerCase().replace(/\s+/g, ' ');
+
+/** The effect of a prepared patch on its block */
+export function patchEffect(p: Patch & { expect: { heading: string } }, myNames: readonly string[]): BlockEffect {
+    if (p.end === 'cancel') return { removes: true, moves: false };
+    const to = headingOf(p, myNames);
+    return { removes: false, moves: to !== undefined && !sameKey(to, p.expect.heading) };
 }
+
+/** The effect a card may have before it is accepted: any end it may take, and any owner it names (chosen or not) */
+export function cardEffect(c: ActionCard, myNames: readonly string[]): BlockEffect {
+    const owner = c.owner?.chosen ?? c.owner?.typed;
+    const moves = (owner !== undefined && !sameKey(ownerHeading(owner, myNames), c.expect.heading)) || c.ends.includes('not-mine');
+    return { removes: c.ends.includes('cancel'), moves };
+}
+
+/**
+ * The one derivation of the actions a change affects: its own line, and every action inside its block when the change removes the block or
+ * moves it under another owner (those lines go, or change owner, with it). Used for the record checks, the sent warning and the refresh.
+ */
+export function affectedActions(s: Pick<Snapshot, 'text' | 'myNames'>, blockId: string, effect: BlockEffect): string[] {
+    return [blockId, ...(effect.removes || effect.moves ? blockIdsUnder(s.text, blockId, s.myNames) : [])];
+}
+
+/** The lines a card may touch */
+export const linesOf = (s: Pick<Snapshot, 'text' | 'myNames'>, c: ActionCard): string[] => affectedActions(s, c.blockId, cardEffect(c, s.myNames));
 
 /** Any line a card touches is sent (or on its way, or the record cannot say): its card warns that the Google task stays. */
 export function cardSent(s: Pick<Snapshot, 'text' | 'myNames' | 'statuses'>, c: ActionCard): boolean {
@@ -171,12 +197,12 @@ export class NoteChangesService {
         if (!statuses.ok) return err(statuses.error);
         const { shown, leftOut } = boundActions(lines);
         const people = this.p.people(meeting.meetingId);
-        const prompt = buildChangesPrompt({ said: text, meetingDay: meeting.day, actions: shown.map(promptAction), attendees: people.attendees, myNames, known: people.known });
+        const prompt = buildChangesPrompt({ said: text, meetingDay: meeting.day, actions: shown.map(promptAction), attendees: people.attendees, myNames, known: people.known, caps: fit.caps });
         if (signal.aborted) return err(CHANGES_CANCELLED);
         const reply = await this.p.ask(prompt, signal, fit.maxTokens);
         if (signal.aborted) return err(CHANGES_CANCELLED);
         if (!reply.ok) return err(reply.error);
-        const decoded = decodeChanges(reply.value);
+        const decoded = decodeChanges(reply.value, fit.caps);
         if (!decoded) return err(CHANGES_UNREADABLE);
         // Only the lines the model saw can be named: an id it was not given is unknown.
         const checked = checkChanges(decoded, {
@@ -238,11 +264,12 @@ export class NoteChangesService {
             const after = patchedLine(c.expect, patch, s.myNames) ?? c.expect;
             decisions.push({ blockId: c.blockId, decision, line: { ...after, ownerKind: ownerKindOf(after.heading, s.myNames, false) }, expect: { rev: status.rev, state: status.state } });
         }
-        // Every action inside a block that goes is affected too: one sent or decided on meanwhile stops the save. Each line once.
+        // Every action inside a block that goes or moves is affected too: one sent or decided on meanwhile stops the save. Each line once.
+        const checked = new Set(checks.map((c) => c.blockId));
         for (const p of patches) {
-            if (p.end !== 'cancel') continue;
-            for (const id of blockIdsUnder(s.text, p.blockId, s.myNames)) {
-                if (checks.some((c) => c.blockId === id)) continue;
+            for (const id of affectedActions(s, p.blockId, patchEffect(p, s.myNames)).slice(1)) {
+                if (checked.has(id)) continue;
+                checked.add(id);
                 const status = s.statuses.get(id) ?? { rev: 0, state: null, final: false, sent: true };
                 checks.push({ blockId: id, expect: { rev: status.rev, state: status.state, sent: status.sent } });
             }
