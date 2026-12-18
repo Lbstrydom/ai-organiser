@@ -1,0 +1,39 @@
+{
+  "id": "00000000-0000-4000-8000-0000000000a4",
+  "name": "rehearsal handover",
+  "title": "Handover of the app (rehearsal)",
+  "recorded": "2026-11-23",
+  "reader": ["Louis Strydom", "Louis"],
+  "lines": [
+    { "at": 30, "speaker": "Pirjo", "text": "We agreed the roles: Pirjo owns the backlog from Monday." },
+    { "at": 120, "speaker": "Louis", "text": "Finance already approved the hosting budget last week." },
+    { "at": 200, "speaker": "Pirjo", "text": "Snapshot runs are still failing at night." },
+    { "at": 260, "speaker": "Louis", "text": "Perhaps we move releases to Thursdays." },
+    { "at": 330, "speaker": "Pirjo", "text": "I will write the runbook for the deploys." },
+    { "at": 400, "speaker": "Louis", "text": "The app has about 300 daily users." },
+    { "at": 460, "speaker": "Pirjo", "text": "The next meeting is on 12 January." }
+  ],
+  "noted": [
+    { "text": "Pirjo confirmed the roles by mail", "day": "2026-11-24", "about": "D1" },
+    { "text": "Ask IT about the VPN", "day": "2026-11-24" }
+  ],
+  "raw": {
+    "metadata": { "title": "Handover of the app", "date": "2026-11-23" },
+    "participants": [{ "name": "Louis" }, { "name": "Pirjo" }],
+    "agenda": ["Roles and identity", "Budget", "Snapshot runs", "Release rhythm", "Runbook", "Complete end-to-end"],
+    "decisions": [
+      { "text": "Pirjo owns the backlog from Monday.", "quote": "We agreed the roles: Pirjo owns the backlog from Monday", "source_timecodes": ["00:30"], "state": "agreed", "made": "here", "agenda_item_ref": 1 },
+      { "text": "The hosting budget is approved.", "quote": "Finance already approved the hosting budget last week", "source_timecodes": ["02:00"], "state": "agreed", "made": "elsewhere", "agenda_item_ref": 2 }
+    ],
+    "actions": [
+      { "text": "Write the runbook for the deploys", "owner": "Pirjo", "quote": "I will write the runbook for the deploys", "source_timecodes": ["05:30"], "state": "agreed", "weight": "main", "agenda_item_ref": 5 }
+    ],
+    "risks": [{ "text": "Snapshot runs keep failing at night", "agenda_item_ref": 3 }],
+    "notable_points": [
+      { "text": "The app has about 300 daily users", "function": "inform" },
+      { "text": "The next meeting is on 12 January", "function": "inform" }
+    ],
+    "open_questions": [],
+    "deferred_items": [{ "text": "Move releases to Thursdays", "quote": "Perhaps we move releases to Thursdays", "source_timecodes": ["04:20"], "agenda_item_ref": 4 }]
+  }
+}

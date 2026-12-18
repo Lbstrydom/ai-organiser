@@ -120,8 +120,8 @@ export function notesAdded(settled: SettledMinutes): { item: (id: string, line: 
 }
 
 /** The words of a line, to see whether one line holds another whole */
-const wordsOf = (s: string): string => ` ${s.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim()} `;
-const holds = (line: string, part: string): boolean => part.trim() !== '' && line.includes(part);
+export const wordsOf = (s: string): string => ` ${s.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim()} `;
+export const holds = (line: string, part: string): boolean => part.trim() !== '' && line.includes(part);
 
 /** Who was there and who sent apologies, each as the header shows them. */
 export function whoWasThere(json: MinutesJSON): { attendees: string[]; apologies: string[] } {

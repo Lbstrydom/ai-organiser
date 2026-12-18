@@ -1,0 +1,20 @@
+{
+  "id": "00000000-0000-4000-8000-0000000000a3",
+  "name": "rehearsal legal",
+  "title": "Legal check-in (rehearsal)",
+  "recorded": "2026-11-22",
+  "reader": ["Louis Strydom", "Louis"],
+  "lines": [{ "at": 60, "speaker": "Counsel", "text": "We sign the framework agreement as it stands." }],
+  "sidecar": {
+    "kind": "meeting",
+    "glance": { "purpose": "Year-end legal check-in", "keyFacts": [], "options": [], "nextSteps": [] },
+    "actions": [
+      { "text": "Sign the framework agreement", "owner": "Louis", "due": "2026-11-29" },
+      { "text": "File the board minutes", "owner": "Counsel" },
+      { "text": "Renew the trademark in Kenya", "owner": "Counsel" },
+      { "text": "Archive the old contracts", "owner": "" },
+      { "text": "Send the signed copy to the partner", "owner": "Louis" }
+    ],
+    "minutes": "## Summary\n\nThe check-in went through open legal items before the year closes.\n\n## Decisions\n\n| Decision | Owner |\n|---|---|\n| The framework agreement is signed as it stands | Louis |\n"
+  }
+}
