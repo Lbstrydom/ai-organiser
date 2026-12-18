@@ -154,7 +154,9 @@ export function notesForReading(entries: readonly MyNoteEntry[], budget = NOTES_
         const size = e.text.length + e.day.length + 4;
         if (used + size > budget) {
             const room = budget - used - e.day.length - 4;
-            const part = room > 0 ? e.text.slice(0, room + 1).replace(/\s+\S*$/, '').trim() : '';
+            // At the last word that fits; a text without a space is cut at the room itself
+            const head = room > 0 ? e.text.slice(0, room + 1) : '';
+            const part = (/\s/.test(head) ? head.replace(/\s+\S*$/, '') : head.slice(0, room)).trim();
             if (part !== '') kept.push({ ...e, text: part });
             return { notes: kept.reverse(), left: part !== '' ? i : i + 1, cut: part !== '' };
         }

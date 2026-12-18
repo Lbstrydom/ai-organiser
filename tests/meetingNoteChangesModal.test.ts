@@ -328,6 +328,24 @@ describe('the final gate (modal)', () => {
 });
 
 describe('the persona run (window)', () => {
+    it('reading again over decided cards asks first; with nothing decided it reads at once', async () => {
+        const w = world({ changes: [{ kind: 'done', action: 'aio-aaaaaa' }], notes: ['One'] });
+        await open(w, 'done, and a memory');
+        button(t.read).click();
+        await flush();
+        expect(w.asked).toBe(2);
+        button(t.accept, cards(t.changesGroup)[0]).click();
+        button(t.read).click();
+        await flush();
+        expect(w.asked).toBe(2);
+        expect(text()).toContain(t.readAgainHint);
+        expect(cards(t.changesGroup)).toHaveLength(1);
+        button(t.readAgain).click();
+        await flush();
+        expect(w.asked).toBe(3);
+        expect(button(t.read).textContent).toBe(t.read);
+    });
+
     it('Save counts the cards not decided, and the result names the notes left out, once', async () => {
         const w = world({ changes: [{ kind: 'done', action: 'aio-aaaaaa' }], notes: ['One', 'Two', 'Three'] });
         await open(w, 'done, and three memories');

@@ -4892,6 +4892,8 @@ export interface Translations {
         hint: string;
         counter: string;
         read: string;
+        readAgain: string;
+        readAgainHint: string;
         reading: string;
         cancel: string;
         close: string;

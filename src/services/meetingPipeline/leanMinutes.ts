@@ -16,7 +16,11 @@ import { differences, pointerIndex, type ContextDocument } from './meetingDocs/d
 import type { TranscriptLine } from './transcriptFile';
 
 /** One thing the minutes hold, with the id the summary prompt uses for it. */
-export interface MinutesItem { id: string; kind: 'action' | 'decision' | 'risk' | 'question' | 'later' | 'point'; text: string; /** when it was said */ at?: string }
+export interface MinutesItem {
+    id: string; kind: 'action' | 'decision' | 'risk' | 'question' | 'later' | 'point'; text: string; /** when it was said */ at?: string;
+    /** Shown behind the line wherever it stands, never given to a model: " · added 18 Dec" for words found only in the person's notes */
+    mark?: string;
+}
 
 /** The minutes before they are written: the summary is made in between, so nothing has to stand in both. */
 export interface LeanMinutes {
@@ -141,7 +145,7 @@ export function leanMinutes(settled: SettledMinutes, rest: string, functions?: F
     });
     // The minutes may hold one matter as a risk and as a point: the line that holds the other one whole stays.
     const all = [
-        ...json.actions.map(item('action')), ...decisions.map(item('decision')), ...later.map(item('later')),
+        ...json.actions.map(item('action')), ...decisions.map(item('decision')).map((x) => (settled.added && Object.prototype.hasOwnProperty.call(settled.added, x.id) ? { ...x, mark: addedMark(settled.added[x.id]) } : x)), ...later.map(item('later')),
         ...open.map(item('question')), ...points.map(item('point')), ...risks.map(item('risk')),
     ];
     const twice = new Set<string>();

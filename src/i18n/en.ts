@@ -5460,6 +5460,8 @@ export const en: Translations = {
         hint: "Say what changed, what was missed, or what you remember. You can use voice typing.",
         counter: "{count} of {max} characters",
         read: "Read my words",
+        readAgain: "Read again and replace the cards",
+        readAgainHint: "Reading again replaces the cards below and what you chose on them. Select the button again to go on.",
         reading: "Reading…",
         cancel: "Cancel",
         close: "Close",

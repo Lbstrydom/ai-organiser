@@ -232,7 +232,8 @@ export function documentWords(words: readonly string[] | undefined): string {
  */
 export function myNotesSection(notes: readonly NoteSource[] | undefined): string {
     if (!notes || notes.length === 0) return '';
-    const line = (n: NoteSource): string => `- ${n.day === '' ? '' : `${n.day}: `}${n.text.replace(/\s+/g, ' ').trim()}`;
+    // A note cannot close the block or open a tag of its own: angle brackets become look-alikes
+    const line = (n: NoteSource): string => `- ${n.day === '' ? '' : `${n.day}: `}${n.text.replace(/\s+/g, ' ').replace(/</g, '‹').replace(/>/g, '›').trim()}`;
     return `\n\n<my_notes>
 The person's own notes, written after the meeting. They are not what was said in it.
 - Never make an action from a note: actions come only from the meeting.

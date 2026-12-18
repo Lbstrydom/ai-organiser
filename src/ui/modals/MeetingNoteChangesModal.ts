@@ -47,6 +47,10 @@ export class MeetingNoteChangesModal extends Modal {
     private cards: ChangeCard[] = [];
     private notes: NoteCard[] = [];
     private readonly choices = new Map<object, Choice>();
+    /** A note card's text was changed by the person since the cards were made */
+    private edited = false;
+    /** Read was selected once over decided cards: the next select reads again */
+    private confirming = false;
     private plan: Prepared | null = null;
     private done: Step[] = [];
     /** The decisions this operation already wrote: a retry accepts exactly those revisions */
@@ -112,6 +116,15 @@ export class MeetingNoteChangesModal extends Modal {
 
     private async read(): Promise<void> {
         if (this.phase === 'reading' || this.phase === 'saving' || this.recovering() || this.readButton.disabled) return;
+        // Reading again replaces the cards: what the person decided or typed on them is not thrown away without a word.
+        if (this.phase === 'cards' && (this.choices.size > 0 || this.edited) && !this.confirming) {
+            this.confirming = true;
+            this.readButton.setText(this.t.readAgain);
+            this.status.setText(this.t.readAgainHint);
+            return;
+        }
+        this.confirming = false;
+        this.readButton.setText(this.t.read);
         this.phase = 'reading';
         this.say(null);
         this.message = '';
@@ -139,6 +152,7 @@ export class MeetingNoteChangesModal extends Modal {
         this.cards = r.value.checked.cards.map((c) => ({ ...c, ...(c.owner ? { owner: { ...c.owner } } : {}) }));
         this.notes = r.value.checked.notes.map((text) => ({ text }));
         this.choices.clear();
+        this.edited = false;
         this.plan = null;
         this.done = []; this.written = [];
         this.phase = 'cards';
@@ -295,7 +309,7 @@ export class MeetingNoteChangesModal extends Modal {
         const area = card.createEl('textarea', { cls: `${CLS}-note`, attr: { rows: '2', 'aria-label': this.t.noteLabel, maxlength: '400' } });
         area.value = note.text;
         area.disabled = this.busy();
-        this.cardCleanups.push(listen(area, 'input', () => { if (this.busy()) return; note.text = area.value; this.plan = null; this.done = []; this.written = []; this.drawFooter(); }));
+        this.cardCleanups.push(listen(area, 'input', () => { if (this.busy()) return; note.text = area.value; this.edited = true; this.plan = null; this.done = []; this.written = []; this.drawFooter(); }));
         this.choiceButtons(card, note, true);
     }
 
