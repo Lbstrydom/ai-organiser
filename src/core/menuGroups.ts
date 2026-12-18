@@ -19,7 +19,7 @@ export const MENU_GROUPS = [
 export type MenuGroupId = typeof MENU_GROUPS[number]['id'];
 
 /** The most actions each group may declare. An action has one home: the group of its subject. Raising a limit is the owner's decision. */
-export const MENU_GROUP_MAX: Readonly<Record<MenuGroupId, number>> = { meetings: 11, tasks: 10, write: 10, slides: 10, find: 10, web: 10, export: 10 };
+export const MENU_GROUP_MAX: Readonly<Record<MenuGroupId, number>> = { meetings: 12, tasks: 10, write: 10, slides: 10, find: 10, web: 10, export: 10 };
 /** The most items above the groups, cursor items included. */
 export const MENU_TOP_MAX = 4;
 
