@@ -47,6 +47,7 @@ import type { Corrected, MeetingNamesService, Rewritten } from './people/meeting
 import { movesStillRight, planActions, type RelabelRequest } from './people/relabelActions';
 import { sameNameKey } from './people/meetingPeople';
 import { moveActions, parseMeetingActions } from './meetingActions';
+import { swapActions, untouchedActions, withoutGuidance } from './remakeActions';
 import { ACTIONS_CHANGED, type MeetingActionsService } from './meetingActionsService';
 import { participantsWith, type NamedLines } from './people/namesForMeeting';
 import { advance, isWaitingForNames, MAX_PHRASE_PEOPLE, reconcileImports, reconcileOnStart, type JournalEntry, type SplitSnapshot } from './processingJournal';
@@ -65,7 +66,7 @@ import { apartSections } from './apartSections';
 import { leanMinutes, type LeanMinutes } from './leanMinutes';
 import type { SettledMinutes } from '../minutes/minutesEvidence';
 import { MeetingRecords, clearOldWork, workFiles, type NoteState, type RecordPorts } from './meetingRecord';
-import { keepWrittenLines, linesAsWritten } from './writtenActions';
+import { keepWrittenLines, linesAsWritten, readWrittenLines } from './writtenActions';
 import { distinctSpeakers, formatClock, parseTranscriptFile, type TranscriptLine } from './transcriptFile';
 import { plaudTranscriptSource } from './plaudTranscript';
 import { correctLines, parseCorrections, type CorrectionRule } from './transcriptCorrections';
@@ -673,7 +674,11 @@ export class ProcessingRuntime {
         const sameText = answer && request ? await hashText(JSON.stringify([entry.meetingId, answer.lines, answer.present, answer.labels])) : null;
         const meeting = { meetingId: entry.meetingId, transcriptPath: entry.transcriptPath };
         await this.added.refresh(meeting);
-        const made = sameText !== null && this.unwritten?.key === sameText && Date.now() < this.unwritten.until && this.added.counts(entry.meetingId, usedOf(this.unwritten.content)) ? ok(this.unwritten.content) : await this.generate(entry, named, signal, new MinutesService(this.plugin), answer?.present, true);
+        // Actions nobody has touched are only the old reading's list: the remade note takes the new reading's list with its minutes.
+        const reviewed = (names && answer) || this.plugin.settings.meetingReadWhole !== true ? null : await this.deps.actions().decided(entry.meetingId);
+        const written = reviewed?.ok ? await readWrittenLines(this.recordPorts().files, entry.meetingId) : null;
+        const untouched = reviewed?.ok ? untouchedActions(text.value, this.plugin.settings.meetingMyNames, reviewed.value, written) : null;
+        const made = sameText !== null && this.unwritten?.key === sameText && Date.now() < this.unwritten.until && this.added.counts(entry.meetingId, usedOf(this.unwritten.content)) ? ok(this.unwritten.content) : await this.generate(entry, named, signal, new MinutesService(this.plugin), answer?.present, true, untouched === null);
         if (!made.ok) return err(made.error);
         const used = usedOf(made.value);
         const added = await this.added.refresh(meeting);
@@ -682,17 +687,43 @@ export class ProcessingRuntime {
         const opts = { writeId: crypto.randomUUID(), myNames: this.plugin.settings.meetingMyNames };
         const rendered = renderNoteBody(made.value, opts);
         const existing = new Set(text.value.split(/\r?\n/).filter((l) => /^\s*- \[[ xX]\]/.test(l)).map((l) => normText(l.replace(/^\s*- \[[ xX]\]\s*/, '').replace(/\s*\[(?:due|at):: [^\]]*\]/g, '').replace(/\s*\^aio-\w+\s*$/, ''))));
-        const newActions = made.value.actions.filter((a) => !existing.has(normText(a.text))).length;
+        const lean = made.value.kind === 'meeting' && made.value.lean === true;
+        const swap = lean && untouched !== null;
+        const newActions = swap ? 0 : made.value.actions.filter((a) => !existing.has(normText(a.text))).length;
         if (names && answer) {
             const done = await this.regenerateNamed(names, answer, entry.meetingId, { notePath, baseline: text.value, writeId: opts.writeId, rendered, newActions, heard: parsed.lines, request, addedCounts, fixes: added && added.sha256 === used ? wholeFixes(added.value) : [] });
             if (done.ok && used !== undefined) await this.noteMade(entry, used, answer, done.value.left === undefined ? undefined : text.value);
             this.unwritten = !done.ok && done.error === ACTIONS_CHANGED && sameText !== null ? { key: sameText, content: made.value, until: Date.now() + UNWRITTEN_MS } : null;
             return done;
         }
-        const edited = await applyNoteEdit(this.plugin, {
-            kind: 'composite', filePath: notePath, baseline: text.value,
-            recompute: (current) => { const late = addedCounts(); if (late !== null) return err(late); const next = replaceOwnedBlocks(current, rendered); return next === null ? err('plaud-process-note-changed') : ok({ content: next }); },
+        const myNames = this.plugin.settings.meetingMyNames;
+        let committed: string | null = null;
+        const baseline = text.value;
+        const write = (stillUntouched: (current: string) => boolean): Promise<Result<unknown>> => applyNoteEdit(this.plugin, {
+            kind: 'composite', filePath: notePath, baseline,
+            recompute: (current) => {
+                const late = addedCounts();
+                if (late !== null) return err(late);
+                // Everything that made the list untouched is checked again at the moment of writing, not only the section's words.
+                if (swap && !stillUntouched(current)) return err('plaud-process-note-changed');
+                const blocks = replaceOwnedBlocks(current, rendered);
+                const next = blocks === null ? null : swap ? swapActions(blocks, untouched, rendered) : lean ? withoutGuidance(blocks) : blocks;
+                committed = next;
+                return next === null ? err('plaud-process-note-changed') : ok({ content: next });
+            },
         });
+        // A swap runs inside the review's lock, so no decision is taken on these actions while they are replaced.
+        const edited = swap
+            ? await this.deps.actions().relabel(entry.meetingId, async (decided) => {
+                const r = await write((current) => decided.ok && untouchedActions(current, myNames, decided.value(), written) === untouched);
+                return { moved: r.ok ? 'maybe' as const : 'no' as const, result: r };
+            })
+            : await write(() => true);
+        if (edited.ok && swap && committed !== null) {
+            // The new lines are what the app wrote now: a later remake sees whether the person touched them. Without this record a
+            // later remake keeps the list, as before this rule.
+            await keepWrittenLines(this.recordPorts(), entry.meetingId, opts.writeId, linesAsWritten(committed, made.value.actions, myNames));
+        }
         return edited.ok ? ok({ newActions }) : err(edited.error);
     }
 
@@ -1277,8 +1308,11 @@ export class ProcessingRuntime {
         });
     }
 
-    /** `answered`: who was there, when the person said so. `again`: the note exists and keeps its actions. */
-    private async generate(entry: JournalEntry, named: TranscriptLine[], signal: AbortSignal, minutes: MinutesService, answered?: readonly string[], again = false): Promise<Result<NoteContent>> {
+    /**
+     * `answered`: who was there, when the person said so. `again`: the note exists. `keeps`: it keeps its actions; when not, a lean note
+     * takes the new list, so its minutes need no word about actions that may appear twice.
+     */
+    private async generate(entry: JournalEntry, named: TranscriptLine[], signal: AbortSignal, minutes: MinutesService, answered?: readonly string[], again = false, keeps = again): Promise<Result<NoteContent>> {
         const plugin = this.plugin;
         const { transcriptPath } = entry;
         const present = answered ?? [];
@@ -1326,10 +1360,10 @@ export class ProcessingRuntime {
                         const evidence = settled?.evidence[a.id];
                         return { text: a.text, owner: a.owner ?? '', ...(due ? { due } : {}), ...(at ? { at } : {}), ...(evidence ? { evidence } : {}) };
                     });
-                    const asApart = (s: SettledMinutes, appendix: boolean): string => apartSections(s, { myNames: plugin.settings.meetingMyNames, again, appendix });
+                    const asApart = (s: SettledMinutes, appendix: boolean, kept = again): string => apartSections(s, { myNames: plugin.settings.meetingMyNames, again: kept, appendix });
                     // The standard style is our own layout. The others are a style the person chose, so they keep theirs.
                     if (settled && content.json.metadata?.style === 'standard') {
-                        const lean = leanMinutes(settled, asApart(settled, true));
+                        const lean = leanMinutes(settled, asApart(settled, true, keeps));
                         return ok({ actions, markdown: lean.render(new Set()), lean });
                     }
                     const markdown = withoutMinutesTitle(content.markdown, [title, content.json.metadata?.title, 'Meeting Minutes']);

@@ -65,3 +65,13 @@ export async function keepWrittenLines(p: Omit<RecordPorts, 'sha'>, meetingId: s
         await writeWhole(p.files, writtenName(meetingId), JSON.stringify({ v: 1, meetingId, writeId, at: p.now().toISOString(), lines }));
     } catch (e) { p.log(`The written action lines could not be kept (${kindOf(e)})`); }
 }
+
+/** The kept lines (heading and exact line) of a meeting's last write; null when there is no usable record on this computer. */
+export async function readWrittenLines(files: RecordPorts['files'], meetingId: string): Promise<Array<{ person: string; line: string }> | null> {
+    try {
+        const r = parseObject(await files.read(writtenName(meetingId)));
+        if (!r || r.v !== 1 || !Array.isArray(r.lines)) return null;
+        const lines = r.lines.map((l: unknown) => (typeof l === 'object' && l !== null ? l as Record<string, unknown> : {}));
+        return lines.every((l) => typeof l.person === 'string' && typeof l.line === 'string') ? lines.map((l) => ({ person: l.person as string, line: l.line as string })) : null;
+    } catch { return null; }
+}
