@@ -3,7 +3,7 @@
  * rule; every rule is general (no meeting's own words).
  */
 import { describe, expect, it } from 'vitest';
-import { BRIEF_BOUNDS, buildBrief, isExecBrief, type BriefInput, type BriefReply, type Row } from '../src/services/meetingPipeline/execBrief';
+import { BRIEF_BOUNDS, buildBrief, figureSaid, isExecBrief, type BriefInput, type BriefReply, type Row } from '../src/services/meetingPipeline/execBrief';
 import { agendaSummary, renderBriefBody } from '../src/services/meetingPipeline/execBriefRender';
 import { clausePoint } from '../src/services/meetingPipeline/meetingFunctions';
 import type { Figure } from '../src/services/meetingPipeline/glanceSections';
@@ -183,5 +183,16 @@ describe('audit R1: a figure is said only with its subject, a bullet repeats onl
         const long = 'X'.repeat(90);
         expect(clausePoint(`${long} more`)).toBe(`${'X'.repeat(59)}…`);
         expect(clausePoint('Y'.repeat(70))).toBe('Y'.repeat(70));
+    });
+});
+
+describe('audit R2: a figure is said only by the same number about the same subject', () => {
+    it('18 is not said by 18.5, and 3% is not said by 0.3%', () => {
+        expect(figureSaid({ label: 'Revenue', values: ['18'] }, ['Revenue reached 18.5'])).toBe(false);
+        expect(figureSaid({ label: 'Cost increase', values: ['3%'] }, ['Cost increased by 0.3%'])).toBe(false);
+        expect(figureSaid({ label: 'Cost increase', values: ['3%'] }, ['Cost increased by 3%.'])).toBe(true);
+    });
+    it('a line that names the subject as its label still says the figure', () => {
+        expect(figureSaid({ label: 'Revenue', values: ['3%'] }, ['Revenue: 3%'])).toBe(true);
     });
 });
