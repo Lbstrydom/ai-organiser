@@ -767,10 +767,14 @@ async function stageB(o: RunOptions, meetings: readonly TrialMeeting[], notes: N
         }
         if (plan.kind === 'reuse') {
             const kept = o.fs.readBytes(plan.replyPath);
-            const body = kept === null ? null : (JSON.parse(kept.toString('utf8')) as { epoch?: string; note?: string; key?: unknown; text?: string });
+            // A kept reply that does not parse (cut off, overwritten) is a missing reply: a FAIL for this note, never a throw out of the run
+            type Kept = { epoch?: unknown; note?: unknown; key?: unknown; text?: unknown };
+            let parsed: unknown = null;
+            try { parsed = kept === null ? null : JSON.parse(kept.toString('utf8')); } catch { parsed = null; }
+            const body: Kept | null = isObj(parsed) ? parsed : null;
             const good = body !== null && typeof body.text === 'string' && body.epoch === EPOCH && body.note === m.id && JSON.stringify(body.key) === JSON.stringify(key) && sha256(body.text) === plan.replySha;
             if (!good) { n.stageB = { state: 'reply-missing-or-changed', attempt: plan.attempt }; continue; }
-            text = body.text!;
+            text = body.text as string;
             n.stageB = { state: 'reused', attempt: plan.attempt };
         } else {
             const base = { type: 'dispatch' as const, epoch: EPOCH, ...key, attempt: plan.attempt };

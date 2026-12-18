@@ -221,27 +221,53 @@ describe('H2: links are judged where they lead', () => {
         expect(reader.permit(settings)).toEqual({ ok: false, error: 'never-data-json' });
     });
 
-    it('on disk: a journal that is a symbolic link to a file in a vault is refused and the file is untouched', (ctx) => {
+    /** A link the system does not let this user make: only these mean "skip"; any other error is a real failure */
+    const NOT_PERMITTED = new Set(['EPERM', 'EACCES', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS']);
+    function onDisk(body: (base: string, vaultDir: string, root: string, w: OutputWriter) => void, ctx: { skip(): void }): void {
         const base = mkdtempSync(P.join(tmpdir(), 'exec-trial-link-'));
         try {
             const vaultDir = P.join(base, 'vault');
             const root = P.join(base, 'root');
             mkdirSync(vaultDir, { recursive: true });
             mkdirSync(root, { recursive: true });
-            const target = P.join(vaultDir, 'note.md');
-            writeFileSync(target, 'the note');
-            try { symlinkSync(target, P.join(root, 'journal.jsonl'), 'file'); } catch { ctx.skip(); return; }
-            const fs = diskFs();
-            const w = new OutputWriter(fs, root, { vault: vaultDir, sources: () => [] });
-            expect(() => w.journal({ x: 1 })).toThrow(/target-is-a-link/);
-            expect(readFileSync(target, 'utf8')).toBe('the note');
-            // A folder link (a junction needs no rights on Windows): out/ leading into the vault
-            symlinkSync(vaultDir, P.join(root, 'out'), 'junction');
-            expect(() => w.writeOut('x.md', 'x')).toThrow(/target-is-a-link/);
-            expect(existsSync(P.join(vaultDir, 'x.md'))).toBe(false);
+            writeFileSync(P.join(vaultDir, 'note.md'), 'the note');
+            const w = new OutputWriter(diskFs(), root, { vault: vaultDir, sources: () => [] });
+            try {
+                body(base, vaultDir, root, w);
+            } catch (e) {
+                const code = (e as { code?: unknown }).code;
+                if (typeof code === 'string' && NOT_PERMITTED.has(code) && (e as { syscall?: unknown }).syscall === 'symlink') { ctx.skip(); return; }
+                throw e;
+            }
         } finally {
             rmSync(base, { recursive: true, force: true });
         }
+    }
+    it('on disk: a journal that is a symbolic link to a file in a vault is refused and the file is untouched', (ctx) => {
+        onDisk((_base, vaultDir, root, w) => {
+            const target = P.join(vaultDir, 'note.md');
+            symlinkSync(target, P.join(root, 'journal.jsonl'), 'file');
+            expect(() => w.journal({ x: 1 })).toThrow(/target-is-a-link/);
+            expect(readFileSync(target, 'utf8')).toBe('the note');
+        }, ctx);
+    });
+    it('on disk: an out folder that is a junction (or folder link) into the vault is refused, nothing lands in the vault', (ctx) => {
+        onDisk((_base, vaultDir, root, w) => {
+            // A junction needs no special rights on Windows; elsewhere the type is ignored and a folder link is made
+            symlinkSync(vaultDir, P.join(root, 'out'), 'junction');
+            expect(() => w.writeOut('x.md', 'x')).toThrow(/target-is-a-link/);
+            expect(() => w.resetOut()).toThrow(/target-is-a-link/);
+            expect(existsSync(P.join(vaultDir, 'x.md'))).toBe(false);
+            expect(readFileSync(P.join(vaultDir, 'note.md'), 'utf8')).toBe('the note');
+        }, ctx);
+    });
+    it('only a symlink permission error skips: any other error fails the test', () => {
+        const ctx = { skipped: false, skip(): void { this.skipped = true; } };
+        expect(() => onDisk(() => { throw Object.assign(new Error('boom'), { code: 'ENOENT', syscall: 'symlink' }); }, ctx)).toThrow('boom');
+        expect(() => onDisk(() => { throw Object.assign(new Error('denied'), { code: 'EPERM', syscall: 'open' }); }, ctx)).toThrow('denied');
+        expect(ctx.skipped).toBe(false);
+        onDisk(() => { throw Object.assign(new Error('no rights'), { code: 'EPERM', syscall: 'symlink' }); }, ctx);
+        expect(ctx.skipped).toBe(true);
     });
 });
 
@@ -314,6 +340,14 @@ describe('Stage B with a fake provider: write-ahead, reuse, interruption and the
         expect(calls).toBe(5);
         expect(fourth.notes.find((n) => n.name === 'rehearsal legal')?.stageB?.state).toBe('reply-missing-or-changed');
         expect(fourth.status).toBe('FAIL');
+        // A kept reply cut off mid-file (truncated JSON): the same FAIL for this note, the run still ends with its report, nothing is sent
+        const keptReply = P.join(ROOT, 'journal-replies', `${dispatches[1].replyFile}.json`);
+        fs.writeText(keptReply, '{"epoch":"exec-brief-v1","note":"');
+        const fifth = await runTrial(stageB(fs, async () => { calls++; return { text: '{}' }; }, 6));
+        expect(calls).toBe(5);
+        expect(fifth.notes.find((n) => n.name === 'rehearsal legal')?.stageB?.state).toBe('reply-missing-or-changed');
+        expect(fifth.status).toBe('FAIL');
+        expect(text(fs, 'out/report.md')).toContain('# Exec layout trial: FAIL');
     });
 
     it('stops at an attempt that never finished, until the owner approves dispatching that note again; the stop is a FAIL with a report', async () => {
