@@ -189,7 +189,7 @@ const negationOf = (words: readonly string[]): string => words.filter((w) => NEG
 
 /**
  * A bullet that says what a shown line says: the same words in the same order (case, punctuation and a leading label such as "Risk:"
- * aside), or the one held whole and in order by the other, two words at least; and in either case the same negation words. Words in
+ * aside), or the bullet held whole and in order by the line, two words at least (a bullet that adds to the line says more, and stays); and in either case the same negation words. Words in
  * another order ("the seller pays the buyer") or a "not" the other has not, and it is a bullet of its own. A word with "un-" is another
  * word, so it never matches the word without it.
  */
@@ -197,9 +197,9 @@ export function repeatsLine(bullet: string, line: string): boolean {
     const a = sequenceOf(bullet);
     const b = sequenceOf(line);
     if (a.length === 0 || b.length === 0 || negationOf(a) !== negationOf(b)) return false;
-    const [short, long] = a.length <= b.length ? [a, b] : [b, a];
-    if (short.length === long.length) return short.join(' ') === long.join(' ');
-    return short.length >= 2 && ` ${long.join(' ')} `.includes(` ${short.join(' ')} `);
+    if (a.length > b.length) return false;
+    if (a.length === b.length) return a.join(' ') === b.join(' ');
+    return a.length >= 2 && ` ${b.join(' ')} `.includes(` ${a.join(' ')} `);
 }
 
 /** Hedges a figure's value may carry that the line it repeats need not: "about 3%" is said by "3%" */

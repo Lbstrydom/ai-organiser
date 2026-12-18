@@ -205,3 +205,11 @@ describe('audit R3: one shared word is not the same subject', () => {
         expect(figureSaid({ label: 'Cost increase', values: ['3%'] }, ['The cost increase is 3%'])).toBe(true);
     });
 });
+
+describe('final gate C1: a bullet that adds to a shown line says more', () => {
+    it('is kept; a bullet the line holds whole is still a repeat', async () => {
+        const { repeatsLine } = await import('../src/services/meetingPipeline/execBrief');
+        expect(repeatsLine('Hire two engineers in January, funded from the Q1 budget', 'Hire two engineers in January')).toBe(false);
+        expect(repeatsLine('Hire two engineers', 'Hire two engineers in January')).toBe(true);
+    });
+});
