@@ -318,6 +318,7 @@ export const GUIDANCE_CODES = [
     'meeting-changes-status-changed',
     'meeting-changes-not-ready',
     'meeting-notes-unreadable',
+    'meeting-notes-remake-unreadable',
     'meeting-notes-changed',
     'meeting-changes-conflict',
     'meeting-changes-incomplete',

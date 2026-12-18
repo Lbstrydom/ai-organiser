@@ -21,7 +21,7 @@ import { ok } from '../src/core/result';
 import type { AIOrganiserSettings } from '../src/core/settings';
 import { apartSections } from '../src/services/meetingPipeline/apartSections';
 import { leanMinutes } from '../src/services/meetingPipeline/leanMinutes';
-import { notesForReading, notesPath, renderMyNotes, type MyNoteEntry } from '../src/services/meetingPipeline/noteChanges/myNotes';
+import { notesForReading, notesPath, parseMyNotes, renderMyNotes, type MyNoteEntry } from '../src/services/meetingPipeline/noteChanges/myNotes';
 import { ProcessingRuntime } from '../src/services/meetingPipeline/processingRuntime';
 import type { TranscriptLine } from '../src/services/meetingPipeline/transcriptFile';
 import { rejoinEvidence, settleEvidence, type NoteSource } from '../src/services/minutes/minutesEvidence';
@@ -80,6 +80,26 @@ describe('settling with the notes (C1, C3, C4)', () => {
         expect(settled.noted!.map((n) => n.text)).not.toContain('Made up');
     });
 
+    it('a decision proposed or taken back only in the notes is a line of what was added, never a state of the meeting', () => {
+        const NOTE = { id: 'n-dddddd', day: '2026-12-20', text: 'Cancel the migration of the old garden shed this year.' };
+        for (const state of ['withdrawn', 'proposed']) {
+            const answer = { ...REST, actions: [], decisions: [{ id: 'D1', text: 'Cancel the shed migration', quote: 'Cancel the migration of the old garden shed', state }] };
+            const s = settleEvidence(answer, LINES, { notes: [NOTE] });
+            expect([...s.apart.dropped, ...s.apart.proposed]).toEqual([]);
+            expect(s.noted).toEqual([{ text: 'Cancel the shed migration', day: '2026-12-20' }]);
+            // Said in the meeting too: the meeting's own
+            const heard = settleEvidence(answer, [...LINES, { at: 60, speaker: 'Ben', text: 'Cancel the migration of the old garden shed this year.' }], { notes: [NOTE] });
+            expect([...heard.apart.dropped, ...heard.apart.proposed].map((x) => x.text)).toEqual(['Cancel the shed migration']);
+            expect(heard.noted).toEqual([]);
+        }
+    });
+
+    it('an added line whose words the meeting said is no addition of the person', () => {
+        const answer = { ...REST, actions: [], decisions: [], added: [{ text: 'The plants come this week', quote: 'order the hedge plants from the nursery this week' }] };
+        const both = [...NOTES, { id: 'n-eeeeee', day: '2026-12-21', text: "I'll order the hedge plants from the nursery this week." }];
+        expect(settleEvidence(answer, LINES, { notes: both }).noted).toEqual([]);
+    });
+
     it('without notes the settling is what it always was', () => {
         const plain = settleEvidence(ANSWER, LINES, {});
         expect(settleEvidence(ANSWER, LINES, { notes: [] })).toEqual(plain);
@@ -115,8 +135,11 @@ describe('the minutes show it', () => {
         expect(text).toContain('### Added after the meeting');
     });
 
-    it('a decision to check says it came from the notes', () => {
-        expect(apartSections({ ...settled, unstated: ['D2'] }, { myNames: [], again: false })).toContain('- The plant budget is two thousand euros · added by you');
+    it('an item to check says it came from the notes, action or decision alike; one from the transcript does not', () => {
+        const text = apartSections({ ...settled, unstated: ['D2'], ownerOpen: ['A1', 'A2'], added: { ...settled.added, A1: '2026-12-18' } }, { myNames: [], again: false });
+        expect(text).toContain('- The plant budget is two thousand euros · added by you');
+        expect(text).toContain('- Ben: Order the hedge plants · added 18 Dec');
+        expect(text).toMatch(/- Anna: Call the neighbour\n/);
     });
 
     it('a decision the summary shows hands its later lines to the section of their own', () => {
@@ -135,6 +158,15 @@ describe('the minutes show it', () => {
 });
 
 describe('reading the notes', () => {
+    it('a line the person wrote in the file is read whole, past 400 characters', () => {
+        const long = `${'The budget was discussed at length and many views were heard. '.repeat(8)}Correction: the budget is three thousand euros.`;
+        expect(long.length).toBeGreaterThan(450);
+        const file = `---\naio-notes-of: ${ID}\n---\n\n- 2026-12-18 · ${long}\n`;
+        const read = parseMyNotes(file)!.entries;
+        expect(read[0].text).toBe(long);
+        expect(myNotesSection(notesForReading(read).notes)).toContain('Correction: the budget is three thousand euros.');
+    });
+
     it('the newest that fit, in the order of the file; the number left out', () => {
         const entries: MyNoteEntry[] = Array.from({ length: 30 }, (_, i) => ({ id: `n-${i}`, day: '2026-12-18', text: `${i} `.repeat(150).trim() }));
         const { notes, left } = notesForReading(entries);
@@ -192,6 +224,23 @@ describe('the pipeline reads the notes only while Tell this note what changed is
         expect(on.system).not.toContain('my_notes');
         expect(on.note).toContain('### Added after the meeting');
         expect(on.note).not.toMatch(/- \[ \] Send the deck/);
+    });
+
+    it('a notes file that cannot be read stops the remake and leaves the note as it was', async () => {
+        const c = make({ meetingNoteChanges: true });
+        const entry = await seedMeeting(c, 1, LINES);
+        const r = start(c);
+        await r.start();
+        await rest(r);
+        const before = c.files.get(entry.notePath)!;
+        // Beside the transcript, but not a notes file: it cannot be told what it holds
+        c.files.set(notesPath(entry.transcriptPath!), 'Just some text without its properties.');
+        ai.calls = [];
+        const done = await r.regenerate(entry.notePath);
+        r.stop();
+        expect(done).toEqual({ ok: false, error: 'meeting-notes-remake-unreadable' });
+        expect(c.files.get(entry.notePath)).toBe(before);
+        expect(ai.calls.filter((x) => isWhole(x.options))).toHaveLength(0);
     });
 
     it('off, or on with no notes file: the reading is byte for byte what it was', async () => {

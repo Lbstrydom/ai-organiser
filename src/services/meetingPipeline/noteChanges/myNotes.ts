@@ -33,9 +33,14 @@ export function entryId(day: string, text: string): string {
     return `n-${h.toString(36).padStart(7, '0').slice(-6)}`;
 }
 
-/** One line that cannot open structure or forge an id: no newline, no list or heading marker, no block id, at most 400 characters. */
+/** One line that cannot open structure or forge an id: no newline, no list or heading marker, no block id. Never shortened. */
+function cleanLine(raw: string): string {
+    return plainLine(raw.replace(/\^n-[a-z0-9]+/g, ' ')).trim();
+}
+
+/** A new entry from a card: a clean line of at most 400 characters (`splitNote` makes long text fit first, so nothing is lost). */
 export function noteText(raw: string): string {
-    return plainLine(raw.replace(/\^n-[a-z0-9]+/g, ' ')).slice(0, NOTE_MAX).trim();
+    return cleanLine(raw).slice(0, NOTE_MAX).trim();
 }
 
 /**
@@ -82,7 +87,8 @@ function readEntry(raw: string): MyNoteEntry | null {
     if (id) body = ` ${body}`.replace(ID, '').trim();
     const dated = /^(\d{4}-\d{2}-\d{2})\s+·\s+(.*)$/.exec(body);
     const day = dated?.[1] ?? '';
-    const text = noteText(dated?.[2] ?? body);
+    // What the person wrote in the file is read whole: the 400 limit is for new cards, and the remake has its own budget.
+    const text = cleanLine(dated?.[2] ?? body);
     if (text === '') return null;
     return { id: id ?? entryId(day, text), day, text };
 }

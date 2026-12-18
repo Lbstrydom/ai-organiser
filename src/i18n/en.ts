@@ -4500,6 +4500,7 @@ export const en: Translations = {
         "meeting-changes-cannot-move": { message: "An action written under another one cannot move on its own.", nextStep: "Move the two together, or move the line out from under the other one in the note first." },
         "meeting-changes-status-changed": { message: "Some actions were sent or decided on meanwhile.", nextStep: "Their cards say so now. Accept them again, then save." },
         "meeting-changes-not-ready": { message: "A card still waits for your choice.", nextStep: "Choose who is meant, keep the name as typed, or skip that card, then save." },
+        "meeting-notes-remake-unreadable": { message: "Your notes for this meeting could not be read, so the note was left as it was.", nextStep: "Check the file beside the transcript whose name ends in “(my notes)”: keep one such file, then make the note again." },
         "meeting-notes-unreadable": { message: "Your notes file for this meeting is there twice, or the file beside the transcript is not one.", nextStep: "It lies beside the transcript and its name ends in “(my notes)”. Keep one file, then save again." },
         "meeting-notes-changed": { message: "Your notes file changed while it was being saved.", nextStep: "Try again: what you accepted is added to the file as it is now." },
         "meeting-changes-conflict": { message: "Two accepted changes cannot both happen: an action is removed while something written under it changes.", nextStep: "Skip one of the two cards, then save again." },
