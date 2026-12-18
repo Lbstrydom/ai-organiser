@@ -59,6 +59,8 @@ const KIND_STATUS: Readonly<Record<EntryKind, AgendaStatus>> = {
 };
 export const MAX_AGENDA_POINTS = 40;
 const POINT_CHARS = 60;
+/** How far one long first word of an agenda point may run past the limit before it is cut */
+const FIRST_WORD_OVER = 20;
 
 /** The seconds of a time the note writes ("12:40", "1:02:03"); null when it is not one. */
 export function secondsOf(at: string | undefined): number | null {
@@ -87,7 +89,8 @@ function shortPoint(point: string): string {
 
 /**
  * An agenda point as the brief names it: whole when it fits; else up to its first clause break ("; ", ": ", ". " or " - ") when that
- * leaves words within the limit; else at the last whole word within it. "…" only when words were left out, and never inside a word.
+ * leaves words within the limit; else at the last whole word within it. When the first word alone is longer than the limit, that word is
+ * kept whole while it is at most 20 characters over, else it is cut at the limit. "…" only when something was left out.
  */
 export function clausePoint(point: string, max = POINT_CHARS): string {
     const t = pointWords(point);
@@ -99,7 +102,11 @@ export function clausePoint(point: string, max = POINT_CHARS): string {
     if (clause !== '' && clause.length <= room) return `${clause}…`;
     const head = t.slice(0, room);
     const cut = /\s/.test(t[room]) ? head.length : head.lastIndexOf(' ');
-    return `${(cut > 0 ? head.slice(0, cut) : head).replace(/[\s,;:.!?-]+$/, '')}…`;
+    if (cut > 0) return `${head.slice(0, cut).replace(/[\s,;:.!?-]+$/, '')}…`;
+    // No whole word fits: the first word whole, up to 20 characters over the limit; past that, cut at the limit
+    const first = /^\S+/.exec(t)?.[0] ?? t;
+    if (first.length > max + FIRST_WORD_OVER) return `${t.slice(0, room)}…`;
+    return first.length === t.length ? t : `${first.replace(/[,;:.!?-]+$/, '')}…`;
 }
 
 /** One line; '' without an agenda. */

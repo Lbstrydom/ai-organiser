@@ -175,35 +175,63 @@ const wordsOf = (text: string): string[] =>
     plainLine(text).toLowerCase().replace(/^\s*[\p{L}][\p{L} ]{0,30}:\s+/u, '').split(/[^\p{L}\p{N}]+/u).filter((w) => w !== '');
 const lineWords = (l: Line): string[] => wordsOf(l.text);
 
-/** A bullet that says what a shown line says, nearly word for word: the same words, or all but a few of them */
-export function repeatsLine(bullet: string, line: string): boolean {
-    const a = wordsOf(bullet);
-    const b = wordsOf(line);
-    if (a.length === 0 || b.length === 0) return false;
-    if (a.join(' ') === b.join(' ')) return true;
-    const bs = new Set(b);
-    const shared = new Set(a.filter((w) => bs.has(w))).size;
-    return shared / Math.max(new Set(a).size, bs.size) >= 0.85;
-}
-
-/** Hedges a figure's value may carry that the line it repeats need not: "about 3%" is said by "3%" */
-const HEDGE = /^(?:about|around|roughly|approximately|approx\.?|nearly|almost|some|over|under|c\.|~)\s+/i;
-/** Whether a shown line already holds a figure's value, as whole words (18 is not in 180) */
-export function valueSaid(value: string, lines: readonly string[]): boolean {
-    const norm = (t: string): string => ` ${plainLine(t).toLowerCase().replace(/\*\*/g, '').replace(/\s+/g, ' ')} `;
-    const v = plainLine(value).toLowerCase().replace(/\s+/g, ' ').trim();
-    const bare = v.replace(HEDGE, '');
-    if (bare === '') return false;
-    const esc = (t: string): string => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const whole = new RegExp(`(?:^|[^\\p{L}\\p{N}])${esc(bare)}(?![\\p{L}\\p{N}])`, 'u');
-    return lines.some((l) => whole.test(norm(l)));
-}
-
 /** Words that say nothing of a matter: left out when a later note is matched to the item it answers */
 const COMMON = new Set(('the and for with that this from will would should could which what when where who whom whose how why are was were has have had '
     + 'not but our your their its into onto about than then them they there here been being only also just more most some any all can may might '
     + 'must shall does did done get got need needs still yet very much many each other such per via').split(' '));
 const matterWords = (text: string): Set<string> => new Set(wordsOf(text).filter((w) => w.length >= 3 && !COMMON.has(w)).map((w) => (w.length > 3 && w.endsWith('s') ? w.slice(0, -1) : w)));
+
+/** Words that turn a statement round: a bullet with another set of them says something else, whatever words it shares */
+const NEGATION: ReadonlySet<string> = new Set(['not', 'no', 'never', 'without', 'none', 'nor', 'cannot', 'nothing', 'nobody', 'neither']);
+/** Words in order as compared, "n't" read as "not" */
+const sequenceOf = (text: string): string[] => wordsOf(text.replace(/n['’]t\b/gi, ' not'));
+const negationOf = (words: readonly string[]): string => words.filter((w) => NEGATION.has(w)).sort().join(' ');
+
+/**
+ * A bullet that says what a shown line says: the same words in the same order (case, punctuation and a leading label such as "Risk:"
+ * aside), or the one held whole and in order by the other, two words at least; and in either case the same negation words. Words in
+ * another order ("the seller pays the buyer") or a "not" the other has not, and it is a bullet of its own. A word with "un-" is another
+ * word, so it never matches the word without it.
+ */
+export function repeatsLine(bullet: string, line: string): boolean {
+    const a = sequenceOf(bullet);
+    const b = sequenceOf(line);
+    if (a.length === 0 || b.length === 0 || negationOf(a) !== negationOf(b)) return false;
+    const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+    if (short.length === long.length) return short.join(' ') === long.join(' ');
+    return short.length >= 2 && ` ${long.join(' ')} `.includes(` ${short.join(' ')} `);
+}
+
+/** Hedges a figure's value may carry that the line it repeats need not: "about 3%" is said by "3%" */
+const HEDGE = /^(?:about|around|roughly|approximately|approx\.?|nearly|almost|some|over|under|c\.|~)\s+/i;
+/** A value as compared: lower case, one space, without a hedge; '' when nothing is left */
+const bareValue = (value: string): string => plainLine(value).toLowerCase().replace(/\s+/g, ' ').trim().replace(HEDGE, '');
+/** A line as searched for a value: lower case, no bold, one space, a space at each end */
+const searched = (t: string): string => ` ${plainLine(t).toLowerCase().replace(/\*\*/g, '').replace(/\s+/g, ' ')} `;
+/** Whether the line holds the value as whole words (18 is not in 180) */
+const holdsValue = (line: string, value: string): boolean => {
+    const esc = value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`(?:^|[^\\p{L}\\p{N}])${esc}(?![\\p{L}\\p{N}])`, 'u').test(searched(line));
+};
+/** The subject of a figure: the words of substance of its label, numbers left out */
+const subjectOf = (label: string): Set<string> => new Set([...matterWords(label)].filter((w) => !/\p{N}/u.test(w)));
+
+/** A figure as it is compared: its label and its values (the value, or both ends of a change) */
+export interface FigureSaid { label: string; values: readonly string[] }
+
+/**
+ * Whether a figure is already said: by one shown line that holds every value of it and, in the same line, a word of its subject; or by
+ * a figure kept before it with the same values and a label word in common. The same value about another subject ("Revenue increased by
+ * 3%" and "Cost increase: 3%") is a figure of its own.
+ */
+export function figureSaid(f: FigureSaid, lines: readonly string[], kept: readonly FigureSaid[] = []): boolean {
+    const values = f.values.map(bareValue);
+    const subject = subjectOf(f.label);
+    if (values.some((v) => v === '') || subject.size === 0) return false;
+    const shares = (words: ReadonlySet<string>): boolean => [...words].some((w) => subject.has(w));
+    if (lines.some((l) => values.every((v) => holdsValue(l, v)) && shares(matterWords(l)))) return true;
+    return kept.some((k) => k.values.map(bareValue).join('\n') === values.join('\n') && shares(subjectOf(k.label)));
+}
 
 /**
  * The one shown open question or risk a later note linked to nothing plainly answers: it shares at least two words of substance with
@@ -348,17 +376,19 @@ export function buildBrief(input: BriefInput, reply: BriefReply | null): Result<
     const openCount = open.filter((l) => l.id !== undefined).length;
     const bottom = bullets.length > 0 ? bullets : [{ text: codeBottomLine(decided.length, openCount), ids: [], by: 'code' as const }];
 
-    // The figures: inside Worth knowing's five, after its items, the rest in Also discussed; one whose value a shown line or another
-    // figure already holds is left out.
+    // The figures: inside Worth knowing's five, after its items, the rest in Also discussed; one a shown line already says with its
+    // subject, or another figure already gives, is left out.
     const saidLines = [
         ...bottom.map((b) => b.text), ...[...decided, ...open, ...worth, ...added].flatMap((l) => [l.text, ...(l.under ?? []).map((u) => u.text)]),
         ...aboutActions.map((a) => a.later.text),
     ];
     const figures: Line[] = [];
+    const keptFigures: FigureSaid[] = [];
     for (const f of reply?.figures ?? []) {
         if (figures.length >= BRIEF_BOUNDS.figures) { droppedBullets++; continue; }
-        const value = f.value !== undefined ? f.value : f.to;
-        if (valueSaid(value, [...saidLines, ...figures.map((l) => l.text)])) { droppedBullets++; continue; }
+        const said: FigureSaid = { label: f.label, values: f.value !== undefined ? [f.value] : [f.from, f.to] };
+        if (figureSaid(said, saidLines, keptFigures)) { droppedBullets++; continue; }
+        keptFigures.push(said);
         figures.push({ label: f.label, text: f.value !== undefined ? f.value : `${f.from} → ${f.to}` });
     }
     const room = Math.max(0, max - worth.length);

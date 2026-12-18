@@ -40,7 +40,7 @@ describe('rule 1: figures count inside Worth knowing, and a figure already said 
             { id: 'N1', kind: 'inform-point', text: 'The target stays 140 MW by 2030.' },
             { id: 'W1', kind: 'next', text: 'Next meeting on the 22nd' },
         ];
-        const b = brief(input(rows), reply({ worth: ['N1'], figures: [fig('Price rise', 'about 3%'), fig('Margin', '18%'), fig('Capacity', '140 MW by 2030'), fig('Next', 'the 22nd'), fig('Budget', '2 million')] }));
+        const b = brief(input(rows), reply({ worth: ['N1'], figures: [fig('Price rise', 'about 3%'), fig('Margin', '18%'), fig('Target', '140 MW by 2030'), fig('Next', 'the 22nd'), fig('Budget', '2 million')] }));
         const figures = [...b.sections.worth, ...b.detail.alsoDiscussed].filter((l) => l.id === undefined);
         expect(figures.map((l) => l.label)).toEqual(['Budget']);
     });
@@ -139,5 +139,49 @@ describe('rule 6: what was put off reads "X (reason)"', () => {
     it('without a reason the words stay as they are', () => {
         const b = brief(input([{ id: 'P1', kind: 'later', text: 'Pricing: phase two' }]), null);
         expect(b.sections.open[0].text).toBe('Pricing: phase two');
+    });
+});
+
+describe('audit R1: a figure is said only with its subject, a bullet repeats only in order and with the same negation', () => {
+    const change = (label: string, from: string, to: string): Figure => ({ label, from, to, at: '01:00' });
+    it('the same value about another subject is a figure of its own (H1)', () => {
+        const b = brief(input([{ id: 'D1', kind: 'decision', text: 'Revenue increased by 3%' }]), reply({ figures: [fig('Cost increase', '3%')] }));
+        expect(b.sections.worth.map((l) => l.label)).toEqual(['Cost increase']);
+    });
+    it('two figures with the same value and different labels both stand; the same value and label is one (H3)', () => {
+        const b = brief(input([]), reply({ figures: [fig('Cost increase', '3%'), fig('Revenue growth', '3%'), fig('Cost rise', '3%')] }));
+        expect(b.sections.worth.map((l) => l.label)).toEqual(['Cost increase', 'Revenue growth']);
+    });
+    it('a change is said only when the line holds both values and its subject (M2)', () => {
+        const rows: Row[] = [{ id: 'D1', kind: 'decision', text: 'The headcount goes to 40' }];
+        const b = brief(input(rows), reply({ figures: [change('Headcount', '32', '40'), change('Sites', '5', '7')] }));
+        expect(b.sections.worth.map((l) => l.label)).toEqual(['Headcount', 'Sites']);
+        const both = brief(input([{ id: 'D1', kind: 'decision', text: 'The headcount goes from 32 to 40' }]), reply({ figures: [change('Headcount', '32', '40')] }));
+        expect(both.sections.worth).toHaveLength(0);
+    });
+    const two: Row[] = [{ id: 'D1', kind: 'decision', text: 'The buyer pays the seller' }, { id: 'Q1', kind: 'question', text: 'Will the bank approve the loan?' }];
+    it('the same words in another order are no repeat (H2)', () => {
+        const b = brief(input(two), reply({ bullets: [{ kind: 'upshot', text: 'The seller pays the buyer', ids: ['D1'] }] }));
+        expect(b.bottom.map((x) => x.text)).toEqual(['The seller pays the buyer']);
+    });
+    it('a "not" the line does not have makes it no repeat (M3)', () => {
+        const b = brief(input(two), reply({ bullets: [{ kind: 'upshot', text: 'The buyer does not pay the seller', ids: ['D1'] }] }));
+        expect(b.bottom.map((x) => x.text)).toEqual(['The buyer does not pay the seller']);
+        const line = 'The buyer pays the seller in full by the end of March';
+        for (const said of ['The buyer pays the seller not in full by the end of March', 'The buyer never pays the seller in full by the end of March']) {
+            const neg = brief(input([{ id: 'D1', kind: 'decision', text: line }]), reply({ bullets: [{ kind: 'upshot', text: said, ids: ['D1'] }] }));
+            expect(neg.bottom[0].by).toBe('model');
+        }
+    });
+    it('a bullet held whole and in order by a shown line is a repeat', () => {
+        const b = brief(input(two), reply({ bullets: [{ kind: 'upshot', text: 'Buyer pays the seller.', ids: ['D1'] }] }));
+        expect(b.bottom[0].by).toBe('code');
+    });
+    it('a first word longer than the limit is kept whole up to 20 more characters, else cut hard (M1)', () => {
+        const word = 'Internationalisation'.repeat(3); // 60 characters
+        expect(clausePoint(`${word}x of everything`)).toBe(`${word}x…`);
+        const long = 'X'.repeat(90);
+        expect(clausePoint(`${long} more`)).toBe(`${'X'.repeat(59)}…`);
+        expect(clausePoint('Y'.repeat(70))).toBe('Y'.repeat(70));
     });
 });
