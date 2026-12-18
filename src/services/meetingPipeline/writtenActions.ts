@@ -4,7 +4,7 @@
  * call; nothing reads it yet.
  */
 import type { ActionEvidence } from '../minutes/minutesEvidence';
-import { actionsHeadingOf } from './meetingActions';
+import { actionsBounds, actionsHeadingOf } from './meetingActions';
 import { actionLine, ownerHeading, writtenActions, type MeetingAction } from './meetingNoteFormat';
 import { kindOf, parseObject, writeWhole, type RecordPorts } from './meetingRecord';
 
@@ -35,13 +35,13 @@ export function evidenceOf(a: MeetingAction): ActionEvidence | null {
 export function linesAsWritten(note: string, actions: readonly MeetingAction[], myNames: readonly string[]): WrittenLine[] {
     const left = writtenActions(actions).map((a) => ({ a, person: ownerHeading(a.owner, myNames), line: actionLine(a, '') }));
     const out: WrittenLine[] = [];
-    let inside = false;
     let person = '';
-    const heading = actionsHeadingOf(note);
-    for (const line of note.split(/\r?\n/)) {
-        if (line.trim() === heading) { inside = true; continue; }
-        if (!inside) continue;
-        if (/^##\s/.test(line) || line.startsWith('<!--')) break;
+    const lines = note.split(/\r?\n/);
+    const b = actionsBounds(lines, actionsHeadingOf(note));
+    if (!b) return out;
+    for (let k = b.start + 1; k < b.end; k++) {
+        const line = lines[k];
+        if (b.fenced[k]) continue;
         if (line.startsWith('### ')) { person = line.slice(4).trim(); continue; }
         const id = /\s\^aio-([a-z0-9]{6})$/.exec(line)?.[1];
         if (!id) continue;

@@ -4,27 +4,18 @@
  * instead: actions and minutes then come from one reading, so the minutes repeat none of them. Anything else keeps the section as it is.
  */
 import { ACTIONS_GUIDANCE, NO_ACTIONS } from './meetingNoteFormat';
-import { actionsHeadingOf, parseMeetingActions } from './meetingActions';
+import { actionsBounds, actionsHeadingOf, parseMeetingActions } from './meetingActions';
 
 interface Span { start: number; end: number }
 
 /** From the actions heading (the note's own, by default) to the next level-2 heading or owned marker, outside fenced code; null when the note has none. */
 function actionsSpan(text: string, heading: string = actionsHeadingOf(text)): Span | null {
+    // Split at \n so each line keeps its \r: the offsets are the note's own.
     const lines = text.split('\n');
-    let offset = 0;
-    let fence: string | null = null;
-    let start = -1;
-    for (const raw of lines) {
-        const line = raw.replace(/\r$/, '');
-        const f = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
-        if (f !== undefined && (fence === null || f.startsWith(fence))) fence = fence === null ? f : null;
-        else if (fence === null) {
-            if (start < 0 && line === heading) start = offset;
-            else if (start >= 0 && (/^## /.test(line) || /^<!-- \/?aio:/.test(line))) return { start, end: offset };
-        }
-        offset += raw.length + 1;
-    }
-    return start < 0 ? null : { start, end: text.length };
+    const b = actionsBounds(lines.map((l) => l.replace(/\r$/, '')), heading);
+    if (!b) return null;
+    const offset = (i: number): number => lines.slice(0, i).reduce((n, l) => n + l.length + 1, 0);
+    return { start: offset(b.start), end: b.end === lines.length ? text.length : offset(b.end) };
 }
 
 const sectionOf = (text: string, heading?: string): string | null => { const s = actionsSpan(text, heading); return s ? text.slice(s.start, s.end) : null; };

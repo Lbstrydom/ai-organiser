@@ -70,12 +70,15 @@ export async function renameTarget(notePath: string, title: string, taken: (path
 }
 
 /**
- * Rename a note this write just produced. Always returns an entry to continue with: the renamed one, or the original when anything
- * stood in the way. Never throws past its boundary.
+ * Rename a note this write just produced. Always returns an entry to continue with: the renamed one, the original when anything
+ * stood in the way before the intent was on record, or else the latest entry on record (the intent, which the next start settles
+ * against the vault). Once the file has moved, the entry names the new path. Never throws past its boundary.
  */
 export async function renameAfterWrite(
     entry: JournalEntry, title: string | undefined, writeId: string, p: RenamePorts, imported: ImportedName | undefined,
 ): Promise<JournalEntry> {
+    // The latest entry the journal has acknowledged, or the one the vault now matches: what a failure returns.
+    let durable = entry;
     try {
         if (!title || entry.renameIntent) return entry;
         const from = entry.notePath;
@@ -92,6 +95,7 @@ export async function renameAfterWrite(
         const intent: JournalEntry = { ...entry, renameIntent: { from, to } };
         const marked = await p.saveEntry(intent);
         if (!marked.ok) return entry;
+        durable = intent;
         const renamed = await p.rename(from, to);
         if (!renamed.ok) {
             p.log(`the note keeps its imported name (${renamed.error})`);
@@ -101,10 +105,12 @@ export async function renameAfterWrite(
             // Not saved: the intent stays, and the next start settles it against the vault (the note is still at `from`).
             return saved.ok ? back : intent;
         }
+        // The file is at `to` now: whatever happens to the record, the entry names it there and keeps the intent until it is recorded.
+        durable = { ...intent, notePath: to };
         return await commitRename(intent, from, to, p);
     } catch (e) {
-        p.log(`the rename was skipped (${e instanceof Error ? e.message : 'unknown'})`);
-        return entry;
+        p.log(`the rename was not finished (${e instanceof Error ? e.message : 'unknown'})`);
+        return durable;
     }
 }
 
@@ -115,7 +121,7 @@ async function commitRename(entry: JournalEntry, from: string, to: string, p: Re
     if (!saved.ok) {
         // The file moved but the record did not: the intent on record lets the next start finish it.
         p.log(`the rename of ${from} was not recorded (${saved.error})`);
-        return entry;
+        return { ...entry, notePath: to };
     }
     await followLedger(entry.plaudId, from, to, p);
     return done;

@@ -160,6 +160,27 @@ describe('every reader of the actions section reads a brief note as it reads the
     });
 });
 
+describe('every consumer finds the same actions section', () => {
+    const example = (t: string, h: string): string => t.replace('# Garden party\n', `# Garden party\n\n\`\`\`\n${h}\n- [ ] Example ^aio-eeeeee\n\`\`\`\n\n## Example\n\nText.\n`);
+    for (const [name, base, h] of [['brief', BRIEF, NEXT_STEPS_HEADING], ['classic', CLASSIC, ACTIONS_HEADING]] as const) {
+        for (const crlf of [false, true]) {
+            it(`skips a fenced example heading and takes a heading with trailing spaces (${name}${crlf ? ', CRLF' : ''})`, () => {
+                let t = example(base, h).replace(`\n${h}\n\n### Anna`, `\n${h}  \n\n### Anna`);
+                if (crlf) t = t.replace(/\n/g, '\r\n');
+                expect(strip(t).map((l) => l.blockId)).toEqual(['aio-faxkqv', 'aio-w1dcnx', 'aio-29kif6']);
+                const section = untouchedActions(t, ['Anna'], new Set(), WRITTEN);
+                expect(section?.startsWith(`${h}  `)).toBe(true);
+                expect(linesAsWritten(t, ACTIONS, ['Anna']).map((l) => l.id)).toEqual(['aio-faxkqv', 'aio-w1dcnx', 'aio-29kif6']);
+                const bare = t.slice(0, t.indexOf('<!-- aio:meeting-glance')) + t.slice(t.indexOf(`${h}  `));
+                const block = `${TASKS_BLOCK.open}\n${TASKS_BLOCK.heading}\n${TASKS_BLOCK.close}`;
+                const placed = putOwned(TASKS_BLOCK, bare.replace(/<!-- \/?aio:meeting-minutes -->/g, ''), block);
+                expect(placed.indexOf(TASKS_BLOCK.open)).toBeGreaterThan(placed.indexOf('## Example'));
+                expect(placed.indexOf(TASKS_BLOCK.open)).toBeLessThan(placed.indexOf(`${h}  `));
+            });
+        }
+    }
+});
+
 describe('a note without the property reads as before', () => {
     it('takes a person\'s own Next steps for plain text, and finds no actions under it', () => {
         const own = FM() + BODY(NEXT_STEPS_HEADING);
@@ -197,6 +218,27 @@ describe('writing and sending refuse a note that does not say its layout clearly
         expect(layoutGuard(BRIEF.replace('aio-layout: brief', 'aio-layout: classic'))).toEqual(refused);
         expect(layoutGuard(CLASSIC.replace('source: plaud', 'aio-layout: fancy'))).toEqual(refused);
         expect(actionsForWrite(BRIEF.replace('aio-layout: brief\n', ''), ['Anna'], false)).toEqual(refused);
+    });
+    it('reads the property as YAML: a comment or quotes around brief are still brief', () => {
+        for (const v of ['brief # executive layout', '"brief" # executive layout', "'brief'"]) {
+            const t = BRIEF.replace('aio-layout: brief', `aio-layout: ${v}`);
+            expect(layoutOf(t)).toBe('brief');
+            expect(layoutGuard(t)).toEqual({ ok: true, value: 'brief' });
+            expect(layoutOf(t.replace(/\n/g, '\r\n'))).toBe('brief');
+        }
+    });
+    it('refuses malformed frontmatter or a property given twice, and reads them as classic', () => {
+        const refused = { ok: false, error: 'meeting-note-layout-unclear' };
+        const broken = BRIEF.replace('aio-note-type: meeting', 'aio-note-type: "meeting');
+        const twice = [BRIEF.replace('aio-layout: brief', 'aio-layout: brief\naio-layout: classic'), BRIEF.replace('aio-layout: brief', 'aio-layout: classic\naio-layout: brief')];
+        for (const t of [broken, broken.replace(' layout=brief', ''), ...twice, ...twice.map((x) => x.replace(' layout=brief', ''))]) {
+            expect(layoutGuard(t)).toEqual(refused);
+            expect(layoutOf(t)).toBe('classic');
+        }
+        // Frontmatter that cannot be read and names no layout, with no brief marker: classic, as every note before the layout
+        const old = CLASSIC.replace('aio-note-type: meeting', 'aio-note-type: "meeting');
+        expect(layoutGuard(old)).toEqual({ ok: true, value: 'classic' });
+        expect(strip(old)).toEqual(strip(CLASSIC));
     });
     it('gives the parsed actions when the layout is clear', () => {
         const r = actionsForWrite(BRIEF, ['Anna'], false);
