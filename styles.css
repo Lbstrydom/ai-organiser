@@ -10893,3 +10893,11 @@
 /* A screenshot is shown at its own size in a box that scrolls, so its small text can be checked. */
 .ai-organiser-meeting-docs-screenshot { max-height: 45vh; overflow: auto; }
 .ai-organiser-meeting-docs-screenshot .ai-organiser-meeting-docs-picture { max-width: none; max-height: none; }
+
+/* Meeting documents: where a screenshot is pasted */
+.ai-organiser-meeting-docs-paste { border: 1px dashed var(--background-modifier-border-hover); border-radius: var(--radius-m); padding: var(--size-4-3); margin-block: var(--size-4-2); cursor: text; }
+.ai-organiser-meeting-docs-paste:focus-visible, .ai-organiser-meeting-docs-paste:focus { outline: 2px solid var(--interactive-accent); outline-offset: 2px; }
+.ai-organiser-meeting-docs-paste.is-dragging { background: var(--background-modifier-hover); border-color: var(--interactive-accent); }
+.ai-organiser-meeting-docs-paste-strip { display: flex; flex-wrap: wrap; align-items: center; gap: var(--size-4-2); margin-top: var(--size-4-2); }
+.ai-organiser-meeting-docs-paste-thumb { max-height: 64px; max-width: 120px; border-radius: var(--radius-s); border: 1px solid var(--background-modifier-border); }
+.ai-organiser-meeting-docs-paste-title { font-weight: var(--font-semibold); }

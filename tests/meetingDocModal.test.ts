@@ -122,6 +122,22 @@ describe('the documents window', () => {
         expect(text()).toContain(en.guidance?.['meeting-docs-bad-link']?.message ?? 'link');
     });
 
+    it('leaves a copy with text to the field it is pasted into, and takes its pictures elsewhere', async () => {
+        await open();
+        const png = btoa(String.fromCharCode(137, 80, 78, 71));
+        const paste = (target: Element): Event => {
+            const e = new Event('paste', { bubbles: true, cancelable: true });
+            const data: Record<string, string> = { 'text/plain': 'Chat text', 'text/html': `<p>Chat text</p><img src="data:image/png;base64,${png}">` };
+            Object.defineProperty(e, 'clipboardData', { value: { items: [], getData: (k: string) => data[k] ?? '' } });
+            target.dispatchEvent(e);
+            return e;
+        };
+        const input = document.body.querySelector('input[type=url]') as HTMLInputElement;
+        expect(paste(input).defaultPrevented).toBe(false);
+        const area = document.body.querySelector('[data-ctl="paste-area"]') as HTMLElement;
+        expect(paste(area).defaultPrevented).toBe(true);
+    });
+
     it('leads from a Google link to a file', async () => {
         await open();
         const input = document.body.querySelector('input[type=url]') as HTMLInputElement;
@@ -210,5 +226,21 @@ describe('a deck read with the meeting', () => {
         expect(regenerate).toHaveBeenCalledWith(NOTE);
         expect(text()).toContain(en.meetingDocs.documentsRemade);
         expect([w.state.pictures, w.state.texts.length]).toEqual([0, 0]);
+    });
+});
+
+describe('pictures inside a copied page', () => {
+    it('are taken from the copy itself, never fetched from an address', async () => {
+        const { picturesInHtml } = await import('../src/ui/modals/MeetingDocumentsModal');
+        const png = btoa(String.fromCharCode(137, 80, 78, 71));
+        const html = `<p>Chat</p><img alt="a" src="data:image/png;base64,${png}"><img src='https://teams.example/x.png'><IMG SRC="data:image/jpeg;base64,${png}">`;
+        const found = picturesInHtml(html);
+        expect(found.pictures.map((p) => p.type)).toEqual(['image/png', 'image/jpeg']);
+        expect([...await found.pictures[0].read()]).toEqual([137, 80, 78, 71]);
+        expect(picturesInHtml('<p>no pictures</p>')).toEqual({ pictures: [], skipped: 0 });
+        const many = picturesInHtml(Array.from({ length: 25 }, () => `<img src="data:image/png;base64,${png}">`).join(''));
+        expect([many.pictures.length, many.skipped]).toEqual([20, 5]);
+        const bad = picturesInHtml('<img src="data:image/png;base64,abc=d">');
+        await expect(bad.pictures[0].read()).rejects.toThrow(/decoded/);
     });
 });

@@ -2,7 +2,7 @@
  * "Add documents to this meeting": choose files, see what would be sent and to whom, press, tick the links found, add. It holds only
  * what is on screen; every rule, check and write is in `MeetingDocumentsService`. Closing the window drops the run.
  */
-import { App, Modal, TFile } from 'obsidian';
+import { App, Modal, Platform, TFile } from 'obsidian';
 import { NAMES_WAITING } from '../../services/meetingPipeline/processingJournal';
 import type AIOrganiserPlugin from '../../main';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
@@ -27,6 +27,41 @@ const EXTENSIONS = ['pptx', 'docx', 'pdf', 'xlsx', 'gslides', 'gdoc', 'ppt', 'do
 type Pick = DocumentPick;
 const keyOf = (pick: Pick): string => ('vaultPath' in pick ? pick.vaultPath : 'diskPath' in pick ? pick.diskPath : pick.pasted.name);
 const PASTED_TYPES: Readonly<Record<string, string>> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' };
+
+/** A picture from the clipboard or a drop, read when its turn comes. */
+interface Incoming { type: string; read: () => Promise<Uint8Array> }
+const DATA_PICTURE = /<img\b[^>]*?\bsrc\s*=\s*["']data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=\s]+)["']/gi;
+
+/** At most this many pictures are taken from one copied text, and none larger than this (in its encoded form, about 30 MB). */
+export const MAX_PICTURES_IN_TEXT = 20;
+const MAX_PICTURE_CHARS = 40_000_000;
+
+/**
+ * The pictures inside copied text (a chat, a page, a slide), when the copy carries them in itself. A picture that is only a web
+ * address is not fetched: it may need a sign-in, and nothing is sent anywhere from a paste. Each is decoded only when its turn
+ * comes; one too large, or past the count, is not taken (`skipped` says how many).
+ */
+export function picturesInHtml(html: string): { pictures: Incoming[]; skipped: number } {
+    const pictures: Incoming[] = [];
+    let skipped = 0;
+    for (const m of html.matchAll(DATA_PICTURE)) {
+        const encoded = m[2];
+        if (pictures.length >= MAX_PICTURES_IN_TEXT || encoded.length > MAX_PICTURE_CHARS) { skipped++; continue; }
+        pictures.push({
+            type: m[1].toLowerCase(),
+            read: () => {
+                try { const raw = atob(encoded.replace(/\s+/g, '')); return Promise.resolve(Uint8Array.from(raw, (c) => c.charCodeAt(0))); } catch { return Promise.reject(new Error('The picture in the copied text could not be decoded')); }
+            },
+        });
+    }
+    return { pictures, skipped };
+}
+
+/** Where typing goes: a paste there keeps its text, and only a picture alone is taken from it. */
+function isEditable(target: EventTarget | null): boolean {
+    const el = target as { tagName?: string; isContentEditable?: boolean } | null;
+    return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable === true);
+}
 
 /** `Screenshot 2026-12-16 14.32.05.png`, the local time of the paste. */
 export function pastedName(at: Date, ext: string, taken: ReadonlySet<string>): string {
@@ -99,6 +134,8 @@ export class MeetingDocumentsModal extends Modal {
     /** Pasted pictures named and not yet read; they are read one paste after another, so they keep their order. */
     private readonly pasting = new Set<string>();
     private pasteQueue: Promise<void> = Promise.resolve();
+    /** Small pictures of what was pasted, by name; let go when the picture is removed or the window closes. */
+    private readonly thumbs = new Map<string, string>();
     private link = '';
     private google: GoogleDocument | null = null;
     private closed = false;
@@ -122,14 +159,40 @@ export class MeetingDocumentsModal extends Modal {
         void this.load();
     }
 
-    /** Ctrl+V with pictures on the clipboard; text is left to the field it is pasted into. */
+    /**
+     * Ctrl+V with pictures on the clipboard: screenshots, or the pictures inside a copy of a chat, a page or a slide. In a field you
+     * type in, a copy that also has text is left to the field, so its text is pasted as always.
+     */
     private paste(event: ClipboardEvent): void {
         if (this.closed || this.phase !== 'choose' || !this.opened) return;
-        const files = Array.from(event.clipboardData?.items ?? [])
+        const data = event.clipboardData;
+        // Some clipboards (and older platforms) offer items without getData.
+        const textOf = (kind: string): string => (typeof data?.getData === 'function' ? data.getData(kind) : '');
+        if (isEditable(event.target) && textOf('text/plain').trim() !== '') return;
+        const files: Incoming[] = Array.from(data?.items ?? [])
             .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
-            .flatMap((item) => { const file = item.getAsFile(); return file ? [file] : []; });
-        if (files.length === 0) return;
+            .flatMap((item) => { const file = item.getAsFile(); return file ? [{ type: file.type, read: async () => new Uint8Array(await file.arrayBuffer()) }] : []; });
+        // A copy that carries its pictures as files has them above; only without those are the ones inside its text taken.
+        const inText = files.length > 0 ? { pictures: [], skipped: 0 } : picturesInHtml(textOf('text/html'));
+        const all = [...files, ...inText.pictures];
+        if (all.length === 0 && inText.skipped === 0) return;
         event.preventDefault();
+        if (inText.skipped > 0) { this.error = 'meeting-docs-too-much'; this.render(); }
+        if (all.length > 0) this.takePictures(all);
+    }
+
+    /** Pictures dropped on the paste area, as if pasted. */
+    private drop(event: DragEvent): void {
+        if (this.closed || this.phase !== 'choose' || !this.opened) return;
+        const files: Incoming[] = Array.from(event.dataTransfer?.files ?? [])
+            .filter((file) => file.type.startsWith('image/'))
+            .map((file) => ({ type: file.type, read: async () => new Uint8Array(await file.arrayBuffer()) }));
+        event.preventDefault();
+        if (files.length === 0) { this.error = 'meeting-docs-picture-unreadable'; this.render(); return; }
+        this.takePictures(files);
+    }
+
+    private takePictures(files: readonly Incoming[]): void {
         const at = new Date();
         // Named before anything is awaited, so two pastes in one second keep their order and their own names.
         const named = files.map((file) => {
@@ -145,10 +208,15 @@ export class MeetingDocumentsModal extends Modal {
         this.pasteQueue = this.pasteQueue.then(async () => {
             for (const one of named) {
                 if (!one) continue;
-                let bytes: Uint8Array;
-                try { bytes = new Uint8Array(await one.file.arrayBuffer()); } catch { bytes = new Uint8Array(0); }
+                let bytes: Uint8Array | null;
+                try { bytes = await one.file.read(); } catch (error: unknown) {
+                    logger.warn('MeetingDocs', `Picture not read: ${error instanceof Error ? error.message : 'unknown'}`);
+                    bytes = null;
+                }
                 if (this.closed) return;
                 this.pasting.delete(one.name);
+                // A picture that could not be read is said once and left out; the others still come.
+                if (bytes === null) { this.error = 'meeting-docs-picture-unreadable'; this.render(); continue; }
                 this.addPick({ pasted: { name: one.name, bytes } }, one.name);
             }
         }).catch((error: unknown) => {
@@ -162,6 +230,8 @@ export class MeetingDocumentsModal extends Modal {
 
     onClose(): void {
         this.closed = true;
+        for (const url of this.thumbs.values()) URL.revokeObjectURL(url);
+        this.thumbs.clear();
         this.stopSlowTimer();
         this.reading?.abort();
         this.running?.abort();
@@ -566,6 +636,7 @@ export class MeetingDocumentsModal extends Modal {
         const pickers = el.createDiv({ cls: 'ai-organiser-meeting-docs-buttons' });
         this.button(pickers, t.chooseFile, 'choose-file', () => { void this.chooseFromDisk(); });
         this.button(pickers, t.chooseVault, 'choose-vault', () => this.chooseFromVault());
+        this.drawPasteArea(el);
         this.drawGoogle(el);
         if (this.rows.length === 0) el.createEl('p', { cls: 'setting-item-description', text: t.emptyHint });
         if (opened.keepOutWords && this.rows.some((x) => x.pictures)) el.createEl('p', { cls: 'ai-organiser-plaud-warning', text: t.keepOutPictures });
@@ -576,6 +647,33 @@ export class MeetingDocumentsModal extends Modal {
             this.button(slow, t.tryAgain, 'slow-again', () => { const r = this.rows.find((x) => !x.picked && !x.error); if (r) void this.readRow(r); });
         }
         this.drawSend(el, opened);
+    }
+
+    /**
+     * Where a screenshot goes: a box that says so, takes the focus on a click, shows each pasted picture small, and says that
+     * pasting again adds another. A paste anywhere in the window still works.
+     */
+    private drawPasteArea(el: HTMLElement): void {
+        const t = this.t;
+        const pasted = this.rows.flatMap((r) => ('pasted' in r.pick ? [{ name: r.name, bytes: r.pick.pasted.bytes }] : []));
+        for (const [name, url] of this.thumbs) if (!pasted.some((p) => p.name === name)) { URL.revokeObjectURL(url); this.thumbs.delete(name); }
+        const key = Platform.isMacOS ? 'Cmd+V' : 'Ctrl+V';
+        const box = el.createDiv({ cls: 'ai-organiser-meeting-docs-paste', attr: { tabindex: '0', role: 'group', 'data-ctl': 'paste-area', 'aria-label': t.pasteHere } });
+        box.createDiv({ cls: 'ai-organiser-meeting-docs-paste-title', text: t.pasteHere });
+        box.createDiv({ cls: 'setting-item-description', text: (pasted.length === 0 ? t.pasteHow : t.pasteMore).replace('{key}', key) });
+        if (pasted.length > 0 || this.pasting.size > 0) {
+            const strip = box.createDiv({ cls: 'ai-organiser-meeting-docs-paste-strip' });
+            for (const p of pasted) {
+                let url = this.thumbs.get(p.name);
+                if (!url && p.bytes.length > 0) { url = URL.createObjectURL(new Blob([p.bytes as BlobPart])); this.thumbs.set(p.name, url); }
+                if (url) strip.createEl('img', { cls: 'ai-organiser-meeting-docs-paste-thumb', attr: { src: url, alt: p.name } });
+            }
+            if (this.pasting.size > 0) strip.createSpan({ cls: 'setting-item-description', text: t.pasteReading });
+        }
+        this.parts.push(listen(box, 'click', () => box.focus()));
+        this.parts.push(listen(box, 'dragover', (e) => { e.preventDefault(); box.addClass('is-dragging'); }));
+        this.parts.push(listen(box, 'dragleave', () => box.removeClass('is-dragging')));
+        this.parts.push(listen(box, 'drop', (e) => { box.removeClass('is-dragging'); this.drop(e); }));
     }
 
     private drawSuggestions(el: HTMLElement, opened: Opened): void {
