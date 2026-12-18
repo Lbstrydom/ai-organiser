@@ -21,7 +21,8 @@ export function isAgendaPath(path: string): boolean {
  * the `- item` lines of a block list, which may start in the first column). `value`: the text after the colon and those lines.
  */
 function propertyOf(fm: string, key: string): { start: number; end: number; first: string; rest: string[] } | null {
-    const lines = fm.split(/(?<=\n)/);
+    // Each line with its own line break, so the offsets add up to the text.
+    const lines = fm.match(/[^\n]*\n|[^\n]+$/g) ?? [];
     const keyLine = new RegExp(`^["']?${key}["']?[ \\t]*:(.*?)\\r?\\n?$`);
     let at = 0;
     for (let i = 0; i < lines.length; i++) {

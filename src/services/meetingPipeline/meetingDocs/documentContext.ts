@@ -29,7 +29,7 @@ const shown = (doc: ReadDocument): Place[] => doc.places.filter((p) => p.hidden 
 // ---- the words list ---------------------------------------------------------------------------------------------------------------
 
 const FIGURE = /(?:[$€£]\s?\d[\d,.]*(?:\s?(?:k|m|bn|million|billion))?|\d[\d,.]*\s?(?:%|percent|per cent|k€|m€|eur|usd|gbp|euros?|dollars?)|\d{1,2}\s(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*(?:\s\d{4})?)/gi;
-const NAME = /\b(?:[A-Z][\w&'’.-]*[\w&]|[A-Z]{2,})(?:[ \t]+(?:[A-Z][\w&'’.-]*[\w&]|[A-Z]{2,}|of|and|for|de|van|von)){0,3}(?<![ \t](?:of|and|for|de|van|von))\b/g;
+const NAME = /\b(?:[A-Z][\w&'’.-]*[\w&]|[A-Z]{2,})(?:[ \t]+(?:[A-Z][\w&'’.-]*[\w&]|[A-Z]{2,}|of|and|for|de|van|von)){0,3}\b/g;
 
 /**
  * Names, product terms and figures of the documents, in the order they first appear, without repeats. A capitalised word the documents
@@ -57,7 +57,8 @@ export function wordsOf(docs: readonly ContextDocument[]): string[] {
     for (const text of texts) {
         const found: Array<{ at: number; w: string }> = [];
         for (const m of text.matchAll(NAME)) {
-            const w = m[0];
+            // A name does not end in a joining word: "Bank of" is "Bank".
+            const w = m[0].replace(/(?:[ \t]+(?:of|and|for|de|van|von))+$/, '');
             const single = !/\s/.test(w);
             // One ordinary word in capitals (the start of a sentence, a title) is not a name.
             if (single && !/[A-Z]{2,}|\d|&|[a-z][A-Z]/.test(w) && (lower.has(w.toLowerCase()) || STOP.has(w.toLowerCase()) || w.length < 3 || !inside.has(w))) continue;
