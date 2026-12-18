@@ -18,6 +18,7 @@ import { CHANGES_CANCELLED, CHANGES_SAVE_FAILED, STATUS_CHANGED, cardSent, commi
 import type { DecisionReceipt } from '../../services/meetingPipeline/meetingActionsService';
 import { splitNote } from '../../services/meetingPipeline/noteChanges/myNotes';
 import { SAID_MAX, type End } from '../../services/meetingPipeline/noteChanges/readChanges';
+import { canRepairLayout, repairLayoutKey } from '../../services/meetingPipeline/layoutRepair';
 
 type Phase = 'write' | 'reading' | 'cards' | 'saving' | 'done';
 type Choice = 'accept' | 'skip';
@@ -47,6 +48,8 @@ export class MeetingNoteChangesModal extends Modal {
     private cancelButton!: HTMLButtonElement;
     private status!: HTMLElement;
     private problem!: HTMLElement;
+    /** Offered only while the note's layout is unclear and the note plainly is a brief one */
+    private repairButton!: HTMLButtonElement;
     private cardsEl!: HTMLElement;
     private footer!: HTMLElement;
     private result: ReadResult | null = null;
@@ -98,6 +101,8 @@ export class MeetingNoteChangesModal extends Modal {
         this.cancelButton.addClass('ai-organiser-hidden');
         this.status = el.createDiv({ cls: `${CLS}-status`, attr: { 'aria-live': 'polite', role: 'status' } });
         this.problem = el.createEl('p', { cls: 'ai-organiser-plaud-error ai-organiser-hidden', attr: { role: 'alert' } });
+        this.repairButton = this.button(el.createDiv({ cls: `${CLS}-buttons` }), t.repairLayout, () => void this.repair());
+        this.repairButton.addClass('ai-organiser-hidden');
         this.cardsEl = el.createDiv({ cls: `${CLS}-cards` });
         this.footer = el.createDiv({ cls: `${CLS}-buttons` });
         this.refreshWrite();
@@ -122,6 +127,21 @@ export class MeetingNoteChangesModal extends Modal {
     private say(code: string | null): void {
         this.problem.setText(code === null ? '' : formatGuidance(describeError(this.plugin.t, code)));
         this.problem.toggleClass('ai-organiser-hidden', code === null);
+        this.repairButton.addClass('ai-organiser-hidden');
+        if (code === 'meeting-note-layout-unclear') {
+            void canRepairLayout(this.plugin, this.notePath).then((can) => { if (can && !this.stop.signal.aborted) this.repairButton.removeClass('ai-organiser-hidden'); });
+        }
+    }
+
+    /** Put the layout property back on the note; nothing else changes. */
+    private async repair(): Promise<void> {
+        this.repairButton.disabled = true;
+        const done = await repairLayoutKey(this.plugin, this.notePath).catch((e: unknown) => { logger.warn('MeetingPipeline', 'Could not repair the layout', e); return { ok: false as const, error: 'meeting-note-layout-unclear' }; });
+        this.repairButton.disabled = false;
+        if (this.stop.signal.aborted) return;
+        if (!done.ok) { this.say(done.error); return; }
+        this.say(null);
+        this.status.setText(this.t.repaired);
     }
 
     private refreshWrite(): void {

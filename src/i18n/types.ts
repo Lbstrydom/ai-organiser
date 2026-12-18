@@ -4897,6 +4897,8 @@ export interface Translations {
         readAgain: string;
         remakeFromRecording: string;
         remakeSummary: string;
+        repairLayout: string;
+        repaired: string;
         remakeOffer: string;
         readAgainHint: string;
         reading: string;

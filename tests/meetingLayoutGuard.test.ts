@@ -1,10 +1,10 @@
 /**
  * The layout at every write (plan meeting-note-exec-layout, phase 5): the remake's plan and its refusals, the fixed-order conversion in
- * both directions, and the guard at the write and send boundaries.
+ * both directions, the guard at the write and send boundaries, and Repair.
  */
 import { describe, expect, it } from 'vitest';
 import { codeOnlyBrief, type BriefInput } from '../src/services/meetingPipeline/execBrief';
-import { actionsForWrite, layoutGuard, parseMeetingActions } from '../src/services/meetingPipeline/meetingActions';
+import { actionsForWrite, layoutGuard, parseMeetingActions, repairLayout } from '../src/services/meetingPipeline/meetingActions';
 import { renderNoteBody, withLayoutKey, type MeetingAction, type NoteContent } from '../src/services/meetingPipeline/meetingNoteFormat';
 import { planWrite, replaceOwnedBlocks } from '../src/services/meetingPipeline/meetingNoteWriter';
 import { finishLayout, planLayout } from '../src/services/meetingPipeline/remakeActions';
@@ -144,6 +144,30 @@ describe('the guard at every write and send', () => {
     it('action edits and spelling fixes leave such a note alone', () => {
         expect(applyActionChanges(lost(), [], [], ME)).toEqual({ ok: false, error: 'meeting-note-layout-unclear' });
         expect(correctActions(lost(), [{ from: 'plan', to: 'plan' }] as never, new Set())).toBeNull();
+    });
+});
+
+describe('Repair', () => {
+    it('puts the property back on a note that plainly is a brief note, and nothing else', () => {
+        const note = briefNote();
+        const lost = note.replace('aio-layout: brief\n', '');
+        const repaired = repairLayout(lost)!;
+        expect(repaired.split('\n').filter((l) => l !== 'aio-layout: brief')).toEqual(lost.split('\n'));
+        expect(repaired.slice(0, repaired.indexOf('\n---\n'))).toContain('aio-layout: brief');
+        expect(layoutGuard(repairLayout(lost)!)).toEqual({ ok: true, value: 'brief' });
+    });
+    it('does nothing when the note does not say so plainly', () => {
+        const lost = briefNote().replace('aio-layout: brief\n', '');
+        expect(repairLayout(briefNote())).toBeNull();
+        expect(repairLayout(classicNote())).toBeNull();
+        expect(repairLayout(`${lost}\n## Actions\n`)).toBeNull();
+        expect(repairLayout(lost.replace('## Next steps', '## Steps'))).toBeNull();
+        expect(repairLayout(briefNote().replace('aio-layout: brief', 'aio-layout: wide'))).toBeNull();
+    });
+    it('the property helper adds or removes one line of the frontmatter only', () => {
+        const note = classicNote();
+        expect(withLayoutKey(withLayoutKey(note, 'brief')!, 'classic')).toBe(note);
+        expect(withLayoutKey('no frontmatter', 'brief')).toBeNull();
     });
 });
 
