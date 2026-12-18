@@ -9,8 +9,11 @@ import { finalizeBrief, yourMove } from '../src/services/meetingPipeline/execBri
 import { layoutGuard, layoutOf, parseMeetingActions } from '../src/services/meetingPipeline/meetingActions';
 import { lintMeetingNote, renderNoteBody, type BriefMeetingContent } from '../src/services/meetingPipeline/meetingNoteFormat';
 import { planWrite } from '../src/services/meetingPipeline/meetingNoteWriter';
+import { finishLayout, planLayout } from '../src/services/meetingPipeline/remakeActions';
 
 const ID = 'meet-1';
+/** finalizeBrief's note, for a Bottom line it accepts */
+const fz = (note: string, names: readonly string[]): string => { const r = finalizeBrief(note, names); if (!r.ok) throw new Error(r.error); return r.value; };
 const rows: Row[] = [
     { id: 'D1', kind: 'decision', text: 'Ship the pilot in March', at: '04:10', agenda: 1 },
     { id: 'Q1', kind: 'question', text: 'Who signs off the budget', at: '09:30', agenda: 2 },
@@ -95,48 +98,59 @@ describe('Your move', () => {
         expect(yourMove(note, ['Louis'])).toBe('- Your move: 2 actions, the first due 19 Dec');
         const ticked = note.replace('- [ ] One', '- [x] One');
         expect(yourMove(ticked, ['Louis'])).toBe('- Your move: Two');
-        expect(finalizeBrief(ticked, ['Louis'])).toContain('- Your move: Two\n');
-        expect(finalizeBrief(ticked, ['Louis']).match(/Your move/g)).toHaveLength(1);
+        expect(fz(ticked, ['Louis'])).toContain('- Your move: Two\n');
+        expect(fz(ticked, ['Louis']).match(/Your move/g)).toHaveLength(1);
     });
     it('never changes a fenced example, and leaves a note without a whole glance block as it is', () => {
         const note = written();
         const fence = '\`\`\`md\n## Bottom line\n\n- Your move: example\n\`\`\`';
         // The only Bottom line is inside a fenced example: nothing changes
         const fencedOnly = note.replace(/## Bottom line\n\n[\s\S]*?\n(?=<!-- \/aio:meeting-glance)/, `${fence}\n`);
-        expect(finalizeBrief(fencedOnly, ['Louis'])).toBe(fencedOnly);
+        expect(fz(fencedOnly, ['Louis'])).toBe(fencedOnly);
         // A fenced example before the real one: the example stays as written, the real one gets the move
         const both = note.replace('## Bottom line', `${fence}\n\n## Bottom line`);
         const real = both.lastIndexOf('- Your move: ');
         const without = both.slice(0, real) + both.slice(both.indexOf('\n', real) + 1);
-        const done = finalizeBrief(without, ['Louis']);
+        const done = fz(without, ['Louis']);
         expect(done).toContain(fence);
         expect(done).toContain('- Your move: Draft the training plan\n');
         // No closing marker: nothing changes
         const open = note.replace('<!-- /aio:meeting-glance -->', '');
-        expect(finalizeBrief(open, ['Louis'])).toBe(open);
+        expect(fz(open, ['Louis'])).toBe(open);
     });
     it('is left out when the reader owns nothing, and never touches a classic note', () => {
         const note = written(content([{ text: 'Three', owner: 'Anna' }]));
         expect(note).not.toContain('Your move');
         const classic = `---\naio-meeting-id: x\n---\n<!-- aio:meeting-glance write=w -->\n## Bottom line\n\n- a\n<!-- /aio:meeting-glance -->\n\n## Actions\n\n### Louis\n- [ ] Mine ^aio-aaaaaa\n`;
-        expect(finalizeBrief(classic, ['Louis'])).toBe(classic);
+        expect(fz(classic, ['Louis'])).toBe(classic);
     });
 });
 
 describe('audit round 2: the Bottom line never passes three bullets', () => {
     it('lint and the validator refuse three bullets of its own, and finalizeBrief never writes a fourth', () => {
         expect(lintBrief('## Bottom line\n\n- a\n- b\n- c\n').map((p) => p.code)).toEqual(['bottom-bullets']);
+        expect(lintBrief('## Bottom line\n\n- one\n\n- two\n- three\n').map((p) => p.code)).toEqual(['bottom-bullets']);
         expect(lintBrief('## Bottom line\n\n- a\n- b\n- Your move: c\n')).toEqual([]);
         const three = [{ text: 'a', ids: [], by: 'code' as const }, { text: 'b', ids: [], by: 'code' as const }, { text: 'c', ids: [], by: 'code' as const }];
         expect(isExecBrief({ ...brief(), bottom: three })).toBe(false);
         const many: BriefMeetingContent = { ...content(), brief: { ...brief(), bottom: three } };
         expect(planWrite(fresh, { meetingId: ID, kind: 'meeting' }, many, { writeId: 'w1', myNames: ['Louis'] })).toEqual({ kind: 'refuse', code: 'plaud-process-render-invalid' });
-        // A note whose Bottom line already holds three bullets of its own: the reader owns an unticked action, still no fourth
-        const note = written().replace('- 1 decided · 1 still open\n', '- one\n- two\n- three\n');
-        const done = finalizeBrief(note, ['Louis']);
+        // A Bottom line with three bullets of its own, across a blank line, and an unticked action of the reader's: refused
+        const split = written().replace('- 1 decided · 1 still open\n', '- one\n\n- two\n- three\n');
+        expect(finalizeBrief(split, ['Louis'])).toEqual({ ok: false, error: 'plaud-process-render-invalid' });
+    });
+    it('a refused Bottom line stops the write and the remake: nothing is written', () => {
+        const three: BriefMeetingContent = { ...content(), brief: { ...brief(), bottom: [{ text: 'one', ids: [], by: 'code' }, { text: 'two', ids: [], by: 'code' }] } };
+        // The renderer gives two; a third inside the block (a hand edit) makes the remake refuse
+        const note = written(three).replace('- two\n', '- two\n\n- three\n');
+        const plan = planLayout(note, true);
+        expect(finishLayout(note, note, plan, true, ['Louis'])).toEqual({ ok: false, error: 'plaud-process-render-invalid' });
+    });
+    it('two bullets and blank lines after them, with an action of the reader\'s: exactly three', () => {
+        const note = written().replace('- 1 decided · 1 still open\n', '- one\n- two\n\n');
+        const done = fz(note, ['Louis']);
         const at = done.indexOf('## Bottom line');
-        const bottom = done.slice(at, done.indexOf('\n## ', at + 1));
-        expect(bottom).toContain('- three');
-        expect(bottom.split('\n').filter((l) => l.startsWith('- ')).length).toBeLessThanOrEqual(3);
+        const section = done.slice(at, done.indexOf('\n## ', at + 1)).split('\n');
+        expect(section.filter((l) => l.startsWith('- '))).toEqual(['- one', '- two', '- Your move: Draft the training plan']);
     });
 });

@@ -80,7 +80,11 @@ export function planWrite(current: string, entry: Pick<JournalEntry, 'meetingId'
     // The brief layout is bound to the note by its property, written together with its content (plan D5, D6).
     const adds: Record<string, string> = { 'aio-note-type': entry.kind, 'aio-actions': 'pending', ...(brief ? { [LAYOUT_KEY]: 'brief' } : {}) };
     // "Your move" is made from the action lines as written
-    const done = (text: string): string => (brief ? finalizeBrief(text, opts.myNames) : text);
+    const done = (text: string): WritePlan => {
+        if (!brief) return { kind: 'write', text };
+        const made = finalizeBrief(text, opts.myNames);
+        return made.ok ? { kind: 'write', text: made.value } : { kind: 'refuse', code: made.error };
+    };
     if (isUntouchedImport(body)) {
         // Keep the title and the audio embed, then the rendered sections. The importer's heading (a bare timestamp without a Plaud
         // subscription) gives way to the generated title, but only while it reads exactly as imported: a heading the person retyped stays.
@@ -92,11 +96,11 @@ export function planWrite(current: string, entry: Pick<JournalEntry, 'meetingId'
             return `# ${content.title}`;
         });
         const head = withMeetingFrontmatter(current.slice(0, current.length - whole.length), adds, MEETING_CSS_CLASS);
-        return { kind: 'write', text: done(withBlocks(`${head}\n${kept.join('\n\n')}\n\n${rendered}`)) };
+        return done(withBlocks(`${head}\n${kept.join('\n\n')}\n\n${rendered}`));
     }
     // The person has edited the note: their text stays, the rendered sections are inserted after it.
     const head = withMeetingFrontmatter(current.slice(0, current.length - whole.length), adds, MEETING_CSS_CLASS);
-    return { kind: 'write', text: done(withBlocks(`${head}${body.replace(/\s+$/, '')}\n\n${rendered}`)) };
+    return done(withBlocks(`${head}${body.replace(/\s+$/, '')}\n\n${rendered}`));
 }
 
 /** `documents`: meeting documents are on here, so a documents block in the note is not the person's own text. */

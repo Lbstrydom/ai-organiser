@@ -164,7 +164,11 @@ export function finishLayout(current: string, transformed: string, plan: LayoutP
         if (keyed === null) return changed;
         out = keyed;
     }
-    if (plan.target === 'brief') out = finalizeBrief(out, myNames);
+    if (plan.target === 'brief') {
+        const done = finalizeBrief(out, myNames);
+        if (!done.ok) return err(done.error);
+        out = done.value;
+    }
     const now = layoutGuard(out);
     if (!now.ok || now.value !== plan.target || actionSet(out, myNames) !== actionSet(transformed, myNames)) return changed;
     return ok(out);

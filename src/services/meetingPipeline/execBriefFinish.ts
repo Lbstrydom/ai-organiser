@@ -1,14 +1,15 @@
 /**
  * "Your move", the Bottom line's line for the reader, made at every write of a brief note from the action lines as they will stand. Pure.
  */
-import { BRIEF_HEADING } from './execBriefShape';
+import { err, ok, type Result } from '../../core/result';
+import { BOTTOM_OWN_MAX, BRIEF_HEADING, YOUR_MOVE_PREFIX, bottomCounts } from './execBriefShape';
 import { dayName } from './leanMinutes';
 import { layoutOf, parseMeetingActions } from './meetingActions';
 import { GLANCE_CLOSE, GLANCE_OPEN, fencedLines, plainLine } from './meetingNoteFormat';
 
 // ---- Your move -----------------------------------------------------------------------------------------------------------------
 
-const YOUR_MOVE = '- Your move: ';
+const YOUR_MOVE = YOUR_MOVE_PREFIX;
 const ONE_ACTION_CHARS = 120;
 
 /** The Bottom line's own line for the reader, from their unticked actions; null when they own none. */
@@ -23,32 +24,38 @@ export function yourMove(note: string, myNames: readonly string[]): string | nul
 }
 
 /**
- * The note with its Bottom line's "Your move" made from the action lines as they now stand (ticked lines are done and left out). Only
- * the glance block of a brief note changes; any other note is returned as it is.
+ * The note with its Bottom line's "Your move" made from the action lines as they now stand (ticked lines are done and left out): any
+ * old one goes, and the new one follows the section's last bullet of its own. Only the glance block of a brief note changes; any other
+ * note, or one without a whole glance block holding one Bottom line outside fenced code, is returned as it is.
+ * `plaud-process-render-invalid` when the Bottom line holds more than two bullets of its own (only a bug or an edit inside the owned
+ * block makes one): the write stops and nothing is written, rather than a Bottom line of more than three bullets.
  */
-export function finalizeBrief(note: string, myNames: readonly string[]): string {
-    if (layoutOf(note) !== 'brief') return note;
+export function finalizeBrief(note: string, myNames: readonly string[]): Result<string> {
+    if (layoutOf(note) !== 'brief') return ok(note);
     const eol = note.includes('\r\n') ? '\r\n' : '\n';
     const lines = note.split(/\r?\n/);
     const fenced = fencedLines(lines);
     const open = lines.findIndex((l, i) => !fenced[i] && l.startsWith(GLANCE_OPEN) && /\blayout=brief\b/.test(l));
-    if (open < 0) return note;
+    if (open < 0) return ok(note);
     const close = lines.findIndex((l, i) => i > open && !fenced[i] && l.trim() === GLANCE_CLOSE);
     // Only inside a whole glance block, and only lines outside fenced code: an example in a code block is the person's text
-    if (close < 0) return note;
+    if (close < 0) return ok(note);
     const inside = (i: number): boolean => i > open && i < close && !fenced[i];
     const heads = lines.flatMap((l, i) => (inside(i) && l.trim() === BRIEF_HEADING.bottom ? [i] : []));
-    if (heads.length !== 1) return note;
-    // The Bottom line's bullets: from the first line after the blank ones to the last bullet in a row, all inside the block
-    let from = heads[0] + 1;
-    while (inside(from) && lines[from].trim() === '') from++;
-    if (!inside(from)) return note;
-    let to = from;
-    while (inside(to) && lines[to].startsWith('- ')) to++;
-    const bullets = lines.slice(from, to).filter((l) => !l.startsWith(YOUR_MOVE));
-    // A Bottom line of more than two bullets of its own (not one this code writes) gets no move, and loses an old one: it never
-    // grows past three
-    const move = bullets.length > 2 ? null : yourMove(note, myNames);
-    const next = [...lines.slice(0, from), ...bullets, ...(move ? [move] : []), ...lines.slice(to)];
-    return next.join(eol);
+    if (heads.length !== 1) return ok(note);
+    // The whole section: up to the next heading, block marker or fence, or the block's end
+    const head = heads[0];
+    let end = head + 1;
+    while (inside(end) && !/^#{1,6} /.test(lines[end]) && !lines[end].startsWith('<!--')) end++;
+    const section = lines.slice(head + 1, end);
+    if (bottomCounts(section).own > BOTTOM_OWN_MAX) return err('plaud-process-render-invalid');
+    const kept = section.filter((l) => !l.startsWith(YOUR_MOVE_PREFIX));
+    const move = yourMove(note, myNames);
+    if (move) {
+        const last = kept.map((l, i) => (l.startsWith('- ') ? i : -1)).reduce((a, b) => Math.max(a, b), -1);
+        const firstText = kept.findIndex((l) => l.trim() !== '');
+        const at = last >= 0 ? last + 1 : firstText >= 0 ? firstText : kept.length;
+        kept.splice(at, 0, move);
+    }
+    return ok([...lines.slice(0, head + 1), ...kept, ...lines.slice(end)].join(eol));
 }

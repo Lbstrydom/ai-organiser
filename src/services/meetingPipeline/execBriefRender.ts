@@ -6,7 +6,7 @@
  * they will stand (`finalizeBrief` in `execBriefFinish.ts`), never stored. This module loads only types and the note format, which
  * imports it.
  */
-import { BRIEF_HEADING, DEFAULT_EMPHASIS, type ExecBriefV1, type Line, type SectionId } from './execBriefShape';
+import { BOTTOM_OWN_MAX, BRIEF_HEADING, DEFAULT_EMPHASIS, bottomCounts, type ExecBriefV1, type Line, type SectionId } from './execBriefShape';
 import {
     GLANCE_CLOSE, MINUTES_CLOSE, MINUTES_OPEN, fencedLines, glanceOpenLine, renderActions,
     type MeetingAction, type RenderOptions,
@@ -87,14 +87,17 @@ export function lintBrief(md: string): BriefProblem[] {
     const lines = md.split(/\r?\n/);
     const fenced = fencedLines(lines);
     const byHeading = new Map(Object.entries(BRIEF_HEADING).map(([id, h]) => [h, id as SectionId]));
-    let current: { id: SectionId; line: number; content: number; bullets: number; own: number } | null = null;
+    let current: { id: SectionId; line: number; content: number; body: string[] } | null = null;
     let rank = -1;
     let bottoms = 0;
     const end = (): void => {
         if (!current) return;
         if (current.content === 0) problems.push({ code: 'empty-section', line: current.line });
         // At most two bullets of its own, and the one "Your move" made at the write: never more than three
-        if (current.id === 'bottom' && (current.bullets < 1 || current.bullets > 3 || current.own > 2)) problems.push({ code: 'bottom-bullets', line: current.line });
+        if (current.id === 'bottom') {
+            const n = bottomCounts(current.body);
+            if (n.bullets < 1 || n.bullets > BOTTOM_OWN_MAX + 1 || n.own > BOTTOM_OWN_MAX) problems.push({ code: 'bottom-bullets', line: current.line });
+        }
         current = null;
     };
     lines.forEach((l, i) => {
@@ -110,12 +113,12 @@ export function lintBrief(md: string): BriefProblem[] {
             if (r <= rank) problems.push({ code: 'order', line: i + 1 });
             rank = r;
             if (id === 'bottom') bottoms++;
-            current = { id, line: i + 1, content: 0, bullets: 0, own: 0 };
+            current = { id, line: i + 1, content: 0, body: [] };
             return;
         }
         if (!current || l.trim() === '' || l.startsWith('<!--')) return;
         current.content++;
-        if (current.id === 'bottom' && l.startsWith('- ')) { current.bullets++; if (!l.startsWith('- Your move: ')) current.own++; }
+        current.body.push(l);
         if (TOP_TIMELESS.has(current.id) && TIME.test(l)) problems.push({ code: 'time-at-top', line: i + 1 });
     });
     end();
