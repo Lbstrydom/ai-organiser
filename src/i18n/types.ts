@@ -5334,6 +5334,10 @@ export interface Translations {
         nameSpeakersDesc: string;
         namesWaiting: string;
         namesOpen: string;
+        /** A brief note's Bottom line left as the person wrote it when actions changed */
+        bottomLineEdited: string;
+        /** A brief note's Bottom line left as it is because it could not be checked against the brief it was written with */
+        bottomLineUnchecked: string;
         knownPeopleName: string;
         knownPeopleDesc: string;
         correctionsName: string;

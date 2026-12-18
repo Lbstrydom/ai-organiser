@@ -446,7 +446,9 @@ export class MeetingNoteChangesModal extends Modal {
             const left = [changesLeft > 0 ? plural(t.changesLeft, changesLeft) : '', notesLeft > 0 ? plural(t.notesLeft, notesLeft) : ''].filter((x) => x !== '');
             if (this.plan.entries.length > 0) this.notesThere = true;
             const offer = this.remake && this.plan.entries.length > 0 ? [t.remakeOffer] : [];
-            this.message = [...(said.length > 0 ? said : [t.nothingSaved]), ...left, ...offer].join(' ');
+            const mp = this.plugin.t.meetingPipeline;
+            const bottom = out.bottomKept === 'edited' ? [mp.bottomLineEdited] : out.bottomKept === 'unchecked' ? [mp.bottomLineUnchecked] : [];
+            this.message = [...(said.length > 0 ? said : [t.nothingSaved]), ...left, ...bottom, ...offer].join(' ');
             this.status.setText(this.message);
             const path = out.notesPath;
             if (path !== undefined && this.plan.entries.length > 0) {

@@ -18,6 +18,7 @@ import { sendsHints, sendsWordList } from '../../azure/speechModel';
 import { nearlySame } from '../addedEvidence';
 import { namesText, planConfirm, restText, wholeFixes, type Applied, type ConfirmPlan } from '../confirmPlan';
 import type { AddedTranscriptStore } from '../addedTranscriptStore';
+import type { BottomKept } from '../execBriefFinish';
 import { actionsForWrite, type ParsedActions } from '../meetingActions';
 import { drawActionIds, writtenActions, type MeetingContent } from '../meetingNoteFormat';
 import { isWaitingForNames, MAX_PHRASE_PEOPLE, type JournalEntry } from '../processingJournal';
@@ -93,7 +94,7 @@ export interface NamesDeps {
     /** `request`: the actions to move with it; without one, those that are clear */
     regenerate(notePath: string, request?: RelabelRequest): Promise<Result<Rewritten>>;
     /** Only the actions, with the answer that counts */
-    moveActions(notePath: string, request: RelabelRequest): Promise<Result<void>>;
+    moveActions(notePath: string, request: RelabelRequest): Promise<Result<{ bottomKept?: BottomKept } | void>>;
     /** What the note of a meeting needs now, with what is stored */
     plan(meetingId: MeetingId): Promise<Result<ConfirmPlan>>;
     /** Correct words in a finished note, without a model */
@@ -121,7 +122,7 @@ export interface NamesDeps {
 export interface Corrected { words: number; decidedLeft: number; left?: string }
 /** `left`: why no action moved */
 /** `stayed`: actions that were not moved because whoever has them may be right */
-export interface Rewritten { newActions: number; left?: string; stayed?: number }
+export interface Rewritten { newActions: number; left?: string; stayed?: number; bottomKept?: BottomKept }
 
 interface Receipt { v: 1; meetingId: MeetingId; writeId: string; answers: string[]; actionIds: string[]; speakersOf: Record<string, string[]>; filed?: FiledNames }
 interface NoteInfo { path: string; folder: string; title: string; recorded: string; finished: boolean }
@@ -1012,7 +1013,7 @@ export class MeetingNamesService {
         // With the summary already made from this answer, only the actions are left to move: no model is asked.
         const onlyActions = !summaryToo && request !== undefined && !this.list().some((r) => r.meetingId === meetingId && r.state === 'rewrite');
         const moved = onlyActions ? await this.d.moveActions(path, request) : null;
-        const done: Result<Rewritten> = moved === null ? await this.d.regenerate(path, request) : moved.ok ? ok({ newActions: 0 }) : err(moved.error);
+        const done: Result<Rewritten> = moved === null ? await this.d.regenerate(path, request) : moved.ok ? ok({ newActions: 0, ...(moved.value?.bottomKept ? { bottomKept: moved.value.bottomKept } : {}) }) : err(moved.error);
         this.changed();
         return done;
     }

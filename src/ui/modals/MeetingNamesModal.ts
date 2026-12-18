@@ -497,6 +497,8 @@ export class MeetingNamesModal extends Modal {
                 return;
             }
             new Notice(onlyActions ? t.actionsMoved : t.rewritten, 9000);
+            const mp = plugin.t.meetingPipeline;
+            if (r.value.bottomKept) new Notice(r.value.bottomKept === 'edited' ? mp.bottomLineEdited : mp.bottomLineUnchecked, 9000);
             if (r.value.left !== undefined && request && request.moves.length > 0) new Notice(`${t.actionsLeft} ${formatGuidance(describeError(plugin.t, r.value.left))}`, 9000);
         });
     }

@@ -2,7 +2,7 @@
  * "Your move", the Bottom line's line for the reader, made at every write of a brief note from the action lines as they will stand. Pure.
  */
 import { err, ok, type Result } from '../../core/result';
-import { isExecBrief } from './execBrief';
+import { isExecBrief, type ExecBriefV1 } from './execBrief';
 import { BRIEF_HEADING, YOUR_MOVE_PREFIX } from './execBriefShape';
 import { dayName } from './leanMinutes';
 import { layoutOf, parseMeetingActions } from './meetingActions';
@@ -79,26 +79,53 @@ export function finalizeBrief(note: string, brief: unknown, myNames: readonly st
     return ok(rebuildBottom(note, at, brief.bottom.map((b) => b.text), myNames));
 }
 
+// ---- the stored brief ---------------------------------------------------------------------------------------------------------
+
 /**
- * The note's Bottom line rendered again, through the same `rebuildBottom`, for a write that moves or changes actions without remaking the
- * note (a names answer, the Update box). The brief's bullets are the ones the note's section holds as the write found it: its top-level
- * bullets outside fenced code, without "Your move". No stored brief is read, because a remake renders its brief into the note without
- * storing it, so the note is the only record of the brief that note was written with. A fenced line, a comment or a line placed there by
- * hand goes, as at every brief write. Not a brief note, or no brief glance block: returned as it is. `plaud-process-render-invalid`, and
- * nothing is written, when the block is not whole, holds other than one Bottom line, or that section holds no bullet of the brief.
+ * The briefs a meeting's notes were written with, newest first, one per brief write (a first write or a remake), keyed by the write id
+ * the glance marker carries. Kept in the plugin data folder beside the generated content; the note stays the source of truth: a brief
+ * is used only for the write whose id the note's glance block carries.
  */
-export function refreshYourMove(note: string, myNames: readonly string[]): Result<string> {
-    if (layoutOf(note) !== 'brief') return ok(note);
+export interface BriefStoreV1 { v: 1; meetingId: string; briefs: Array<{ writeId: string; brief: ExecBriefV1 }> }
+/** Writes kept: the newest, and two before it for a note that was not replaced after all */
+export const BRIEF_STORE_KEEP = 3;
+
+const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
+export function isBriefStore(v: unknown): v is BriefStoreV1 {
+    return isObj(v) && v.v === 1 && typeof v.meetingId === 'string' && Array.isArray(v.briefs)
+        && v.briefs.every((b) => isObj(b) && typeof b.writeId === 'string' && b.writeId !== '' && isExecBrief(b.brief));
+}
+/** The store with this write's brief first, any older entry of the same write replaced, and at most BRIEF_STORE_KEEP kept */
+export function withStoredBrief(store: unknown, meetingId: string, writeId: string, brief: ExecBriefV1): BriefStoreV1 {
+    const old = isBriefStore(store) && store.meetingId === meetingId ? store.briefs.filter((b) => b.writeId !== writeId) : [];
+    return { v: 1, meetingId, briefs: [{ writeId, brief }, ...old].slice(0, BRIEF_STORE_KEEP) };
+}
+
+/** Why the Bottom line was left as it is: the person changed it, or it could not be checked against the brief it was written with */
+export type BottomKept = 'edited' | 'unchecked';
+
+/**
+ * The note's Bottom line made again, through the same `rebuildBottom`, for a write that moves or changes actions without remaking the
+ * note (a names answer, the Update box). The bullets come from the stored brief of the write the glance block carries, never from the
+ * note's text. The section is rebuilt only while it is exactly what that brief rendered (the one "Your move" line aside, which is the
+ * app's own and is made again): anything else in it is the person's edit and is left as it is, like a touched action list, with
+ * `kept: 'edited'`. No stored brief for that write, an invalid one, or a block that is not whole: left as it is, `kept: 'unchecked'`.
+ * Never refuses: the action change itself is always written. Not a brief note, or no brief glance block: returned as it is.
+ */
+export function refreshYourMove(note: string, store: unknown, myNames: readonly string[]): { text: string; kept?: BottomKept } {
+    if (layoutOf(note) !== 'brief') return { text: note };
     const at = bottomSection(note);
-    if (at === 'none') return ok(note);
-    if (at === 'invalid') return err('plaud-process-render-invalid');
-    const fenced = fencedLines(at.lines);
-    const bullets: string[] = [];
-    for (let i = at.head + 1; i < at.end; i++) {
-        const l = at.lines[i];
-        if (fenced[i] || !l.startsWith('- ') || l.startsWith(YOUR_MOVE_PREFIX)) continue;
-        bullets.push(l.slice(2));
-    }
-    if (bullets.length === 0) return err('plaud-process-render-invalid');
-    return ok(rebuildBottom(note, at, bullets, myNames));
+    if (at === 'none') return { text: note };
+    if (at === 'invalid') return { text: note, kept: 'unchecked' };
+    const open = at.lines.find((l, i) => i < at.head && l.startsWith(GLANCE_OPEN) && /\blayout=brief\b/.test(l)) ?? '';
+    const writeId = /\bwrite=([^\s>]+)/.exec(open)?.[1];
+    const stored = writeId !== undefined && isBriefStore(store) ? store.briefs.find((b) => b.writeId === writeId) : undefined;
+    if (!stored) return { text: note, kept: 'unchecked' };
+    const bullets = stored.brief.bottom.map((b) => `- ${b.text}`);
+    // What that brief rendered, without "Your move" (which sits right after the bullets when there is one)
+    const expected = ['', ...bullets, ...(at.end < at.close ? [''] : [])];
+    const found = at.lines.slice(at.head + 1, at.end);
+    const mine = found.filter((l, i) => !(i === 1 + bullets.length && l.startsWith(YOUR_MOVE_PREFIX)));
+    if (mine.length !== expected.length || mine.some((l, i) => l !== expected[i])) return { text: note, kept: 'edited' };
+    return { text: rebuildBottom(note, at, stored.brief.bottom.map((b) => b.text), myNames) };
 }

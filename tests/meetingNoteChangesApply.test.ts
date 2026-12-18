@@ -9,6 +9,8 @@ import { CANNOT_MOVE, CHANGES_CONFLICT, NOTE_CHANGED, actionText, applyActionCha
 import { checkChanges, patchOf, type ActionCard, type NewCard } from '../src/services/meetingPipeline/noteChanges/checkChanges';
 import { CHANGES_NO_ID, CHANGES_SAVE_FAILED, CHANGES_TOO_LONG_FOR_MODEL, ID_ATTEMPTS, NoteChangesService, affectedActions, committed, patchEffect, type NoteChangesPorts, type Step } from '../src/services/meetingPipeline/noteChanges/noteChangesService';
 import { parseMyNotes } from '../src/services/meetingPipeline/noteChanges/myNotes';
+import { codeOnlyBrief } from '../src/services/meetingPipeline/execBrief';
+import { finalizeBrief, withStoredBrief } from '../src/services/meetingPipeline/execBriefFinish';
 import { CHANGES_MAX, CHANGE_CHARS, FIELD_MAX, JSON_CHARS, MIN_BUDGET, NOTES_MAX, NOTE_CHARS, OUTPUT_BUDGET, REPLY_MAX_CHARS, buildChangesPrompt, fitFor, type RawChange } from '../src/services/meetingPipeline/noteChanges/readChanges';
 
 const MEETING = '11111111-2222-4333-8444-555555555555';
@@ -203,6 +205,8 @@ interface World {
     guards: number;
     /** The fingerprint of each line's latest revision */
     prints: Map<string, string>;
+    /** The stored briefs the port returns */
+    store?: unknown;
 }
 
 function world(reply: object, statuses: Record<string, Partial<LineStatus>> = {}): World {
@@ -263,6 +267,7 @@ function world(reply: object, statuses: Record<string, Partial<LineStatus>> = {}
         today: () => '2026-12-18',
         outputLimit: () => 64_000,
         newId: (() => { let n = 0; return () => `new${String(++n).padStart(3, '0')}`; })(),
+        briefStore: async () => w.store ?? null,
     };
     w.service = new NoteChangesService(ports);
     return w;
@@ -870,32 +875,59 @@ describe('the final gate', () => {
     });
 });
 
-describe('a brief note: the Update box keeps "Your move" true (audit C r1 finding 2)', () => {
-    const BRIEF = NOTE
+describe('a brief note: the Update box makes "Your move" again from the stored brief (audit C r1 finding 2, r2)', () => {
+    const made = codeOnlyBrief({ rows: [{ id: 'D1', kind: 'decision', text: 'The bonus is paid' }], later: [], agenda: [], header: { attendees: [], apologies: [], documents: [] }, checks: '', shape: '', reader: [] });
+    if (!made.ok) throw new Error(made.error);
+    const brief = made.value;
+    const raw = NOTE
         .replace('aio-note-type: meeting\n', 'aio-note-type: meeting\naio-layout: brief\n')
-        .replace('## Actions\n', [
-            '<!-- aio:meeting-glance layout=brief write=w1 -->', '## Bottom line', '', '- 1 decided', '- Your move: 2 actions, the first due Sun 20 Dec', '',
-            '## Decided', '', '- The bonus is paid', '<!-- /aio:meeting-glance -->', '', '## Next steps', '',
-        ].join('\n'));
+        .replace('## Actions\n', ['<!-- aio:meeting-glance layout=brief write=w1 -->', '## Bottom line', '', '- placeholder', '', '## Decided', '', '- The bonus is paid', '<!-- /aio:meeting-glance -->', '', '## Next steps', ''].join('\n'));
+    const fin = finalizeBrief(raw, brief, MY);
+    if (!fin.ok) throw new Error(fin.error);
+    const BRIEF_NOTE = fin.value;
+    const store = withStoredBrief(null, MEETING, 'w1', brief);
     const bottomOf = (text: string): string => text.slice(text.indexOf('## Bottom line'), text.indexOf('## Decided'));
-    const briefPatch = (id: string, owner: string): TargetPatch => ({ blockId: id, owner, expect: expectOf(id, BRIEF) });
+    async function ownerChange(w: World): Promise<Awaited<ReturnType<NoteChangesService['save']>>> {
+        const r = await readAll(w, 'Kenneth owns the bonus proposal, not me');
+        const plan = w.service.prepare(r.snapshot, r.action, [], []);
+        if (!plan.ok) throw new Error(plan.error);
+        return w.service.save(plan.value);
+    }
 
-    it('an owner change away from the reader drops their Your move; the brief\'s own bullet stays', () => {
-        const out = applyActionChanges(BRIEF, [briefPatch('aio-aaaaaa', 'Kenneth Engblom')], [], MY);
-        if (!out.ok) throw new Error(out.error);
-        expect(bottomOf(out.value)).toBe('## Bottom line\n\n- 1 decided\n\n');
-        expect(lineOf(out.value, 'aio-aaaaaa').heading).toBe('Kenneth Engblom');
+    it('an owner change away from the reader drops their Your move; the stored brief\'s bullets stay', async () => {
+        expect(bottomOf(BRIEF_NOTE)).toMatch(/^- Your move: /m);
+        const w = world({ changes: [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Kenneth' }], notes: [] });
+        w.note = BRIEF_NOTE; w.store = store;
+        const saved = await ownerChange(w);
+        expect(saved).toEqual(ok({ done: ['decisions', 'note', 'notes'], pending: [], added: 0, written: [] }));
+        expect(lineOf(w.note, 'aio-aaaaaa').heading).toBe('Kenneth Engblom');
+        expect(bottomOf(w.note)).toBe(`## Bottom line\n\n${brief.bottom.map((b) => `- ${b.text}\n`).join('')}\n`);
     });
 
-    it('an action given to the reader brings Your move back, naming it', () => {
-        const none = applyActionChanges(BRIEF, [briefPatch('aio-aaaaaa', 'Kenneth Engblom')], [], MY);
-        if (!none.ok) throw new Error(none.error);
-        const back = applyActionChanges(none.value, [{ blockId: 'aio-cccccc', owner: 'Louis Strydom', expect: expectOf('aio-cccccc', none.value) }], [], MY);
-        expect(back.ok && bottomOf(back.value)).toBe('## Bottom line\n\n- 1 decided\n- Your move: Send the deck\n\n');
+    it('a Bottom line the person edited: the owner change is written, the Bottom line is left byte for byte, and the window is told', async () => {
+        const w = world({ changes: [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Kenneth' }], notes: [] });
+        w.note = BRIEF_NOTE.replace(/^(- Your move: .*)$/m, '$1\n- My own line <!-- keep -->'); w.store = store;
+        const before = bottomOf(w.note);
+        const saved = await ownerChange(w);
+        expect(saved.ok && saved.value.bottomKept).toBe('edited');
+        expect(saved.ok && saved.value.done).toEqual(['decisions', 'note', 'notes']);
+        expect(lineOf(w.note, 'aio-aaaaaa').heading).toBe('Kenneth Engblom');
+        expect(bottomOf(w.note)).toBe(before);
     });
 
-    it('a classic note is not touched outside its actions', () => {
-        const out = apply([patch('aio-aaaaaa', { owner: 'Kenneth Engblom' })]);
-        expect(out.slice(0, out.indexOf('## Actions'))).toBe(NOTE.slice(0, NOTE.indexOf('## Actions')));
+    it('no stored brief: the owner change is written, the Bottom line is left as it is, unchecked', async () => {
+        const w = world({ changes: [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Kenneth' }], notes: [] });
+        w.note = BRIEF_NOTE; w.store = null;
+        const saved = await ownerChange(w);
+        expect(saved.ok && saved.value.bottomKept).toBe('unchecked');
+        expect(lineOf(w.note, 'aio-aaaaaa').heading).toBe('Kenneth Engblom');
+        expect(bottomOf(w.note)).toBe(bottomOf(BRIEF_NOTE));
+    });
+
+    it('a classic note is not touched outside its actions, and says nothing about a Bottom line', async () => {
+        const w = world({ changes: [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Kenneth' }], notes: [] });
+        const saved = await ownerChange(w);
+        expect(saved.ok && saved.value.bottomKept).toBeUndefined();
+        expect(w.note.slice(0, w.note.indexOf('## Actions'))).toBe(NOTE.slice(0, NOTE.indexOf('## Actions')));
     });
 });

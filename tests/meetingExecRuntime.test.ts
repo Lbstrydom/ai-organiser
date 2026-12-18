@@ -198,57 +198,92 @@ describe('the stored content of a brief note', () => {
     });
 });
 
-describe('debt C3: actions moved without a remake', () => {
-    const bottom = (text: string): string => /## Bottom line\n([\s\S]*?)(?=\n## |<!-- \/aio:meeting-glance)/.exec(text)![1];
-    it('make "Your move" again from the lines as they now stand, and keep the rest of the Bottom line', async () => {
-        const { c, r, path } = await written();
-        const before = note(c);
-        expect(bottom(before)).toMatch(/^- Your move: /m);
+describe('debt C3 and audit C r2: "Your move" after actions change without a remake, from the stored brief', () => {
+    const bottom = (text: string): string => /## Bottom line\n([\s\S]*?)(?=\n## |<!-- \/aio:meeting-glance)/.exec(text.replace(/\r\n/g, '\n'))![1];
+    const STORE = '.obsidian/plugins/x/plaud-processing';
+    /** Every one of the reader's actions moved to Ben, through the very write a relabel without a remake makes */
+    async function moveAway(c: Computer, r: ProcessingRuntime, path: string, before: string): Promise<{ ok: boolean; value?: { bottomKept?: string } }> {
         const mine = parseMeetingActions(before, ['Anna'], false).lines.filter((l) => l.ownerKind === 'mine' && !l.ticked);
         expect(mine.length).toBeGreaterThan(0);
-        // Every one of the reader's actions moves to Ben, through the very write a relabel without a remake makes
         const names = { knownActions: () => ({}), answerCounts: () => null } as never;
         const answer = { labels: [{ label: 'Speaker 9', name: 'Ben' }], present: [] } as never;
         const request = { moves: mine.map((l) => ({ id: l.blockId!, label: 'Speaker 9', from: l.heading, to: 'Ben' })), learned: [] };
-        const done = await (r as unknown as { writeNamed(...a: unknown[]): Promise<{ ok: boolean }> }).writeNamed(names, answer, c.journal().rec1.meetingId, { notePath: path, baseline: before, request });
-        r.stop();
-        expect(done.ok).toBe(true);
-        const after = note(c);
-        expect(parseMeetingActions(after, ['Anna'], false).lines.filter((l) => l.ownerKind === 'mine')).toHaveLength(0);
-        // The reader owns nothing now: no "Your move" naming an action that moved away; the model's bullet stays
-        expect(bottom(after)).not.toMatch(/Your move/);
-        expect(bottom(after)).toContain('- The party is in the garden');
-        expect(bottom(after)).toBe(bottom(before).replace(/^- Your move: .*\n/m, ''));
-        // Made again with the reader's names: the line comes back; a note as it stands is left byte for byte
-        const back = refreshYourMove(after, ['Ben']);
-        expect(back.ok && bottom(back.value)).toMatch(/^- Your move: /m);
-        expect(refreshYourMove(before, ['Anna'])).toEqual({ ok: true, value: before });
-        expect(refreshYourMove(before.replace('<!-- /aio:meeting-glance -->', ''), ['Anna'])).toEqual({ ok: false, error: 'plaud-process-render-invalid' });
-    });
-    // Audit C r1 H1/M3: the refresh renders the section like every brief write; a fenced "Your move" is code, never the brief's line
-    for (const fence of ['```', '~~~']) {
-        it(`a ${fence} fenced "- Your move:" line is neither kept as the reader's line nor taken as a bullet of the brief`, async () => {
-            const { c, r } = await written();
-            r.stop();
-            const before = note(c).replace(/\r\n/g, '\n');
-            const fenced = before.replace(/^(- Your move: .*)$/m, `$1\n${fence}\n- Your move: Send the proposal\n- An example bullet\n${fence}`);
-            for (const names of [['Anna'], ['Nobody']]) {
-                const done = refreshYourMove(fenced, names);
-                const plain = refreshYourMove(before, names);
-                if (!done.ok || !plain.ok) throw new Error('render-invalid');
-                const b = bottom(done.value);
-                expect(b).not.toContain(fence);
-                expect(b).not.toContain('Send the proposal');
-                expect(b).not.toContain('An example bullet');
-                expect(b).toBe(bottom(plain.value));
-                expect((b.match(/^- Your move: /gm) ?? []).length).toBe(names[0] === 'Anna' ? 1 : 0);
-            }
-        });
+        return (r as unknown as { writeNamed(...a: unknown[]): Promise<{ ok: boolean; value?: { bottomKept?: string } }> }).writeNamed(names, answer, c.journal().rec1.meetingId, { notePath: path, baseline: before, request });
     }
-    it('a Bottom line left with no bullet of the brief is refused, not written', async () => {
+    const mineLeft = (text: string): number => parseMeetingActions(text, ['Anna'], false).lines.filter((l) => l.ownerKind === 'mine').length;
+
+    it('the first write keeps the brief it rendered, under the write id its glance block carries', async () => {
         const { c, r } = await written();
         r.stop();
-        const emptied = note(c).replace(/\r\n/g, '\n').replace(/(## Bottom line\n)[\s\S]*?(\n## )/, '$1\nHand-written words\n$2');
-        expect(refreshYourMove(emptied, ['Anna'])).toEqual({ ok: false, error: 'plaud-process-render-invalid' });
+        const store = await r.briefStore(c.journal().rec1.meetingId) as { briefs: Array<{ writeId: string; brief: { bottom: Array<{ text: string }> } }> };
+        const writeId = /aio:meeting-glance layout=brief write=(\S+)/.exec(note(c))![1];
+        expect(store.briefs.map((b) => b.writeId)).toEqual([writeId]);
+        expect(bottom(note(c))).toBe(`\n${store.briefs[0].brief.bottom.map((b) => `- ${b.text}\n`).join('')}${bottom(note(c)).match(/^- Your move: .*\n/m)![0]}`);
+    });
+
+    it('an untouched Bottom line is rendered again from the stored brief: no "Your move" naming an action that moved away', async () => {
+        const { c, r, path } = await written();
+        const before = note(c);
+        expect(bottom(before)).toMatch(/^- Your move: /m);
+        const done = await moveAway(c, r, path, before);
+        r.stop();
+        expect(done).toEqual({ ok: true, value: {} });
+        const after = note(c);
+        expect(mineLeft(after)).toBe(0);
+        expect(bottom(after)).toBe(bottom(before).replace(/^- Your move: .*\n/m, ''));
+    });
+
+    // The person's own words in the Bottom line, in any form: left exactly as written, the actions still move, and the window says so
+    for (const [what, edit] of [
+        ['a reworded bullet', (b: string) => b.replace('- The party is in the garden', '- The party is in the garden, weather allowing')],
+        ['a bullet wrapped in a comment', (b: string) => b.replace('- The party is in the garden', '<!-- - The party is in the garden -->')],
+        ['an inline comment', (b: string) => b.replace('- The party is in the garden', '- The party is in the garden <!-- check -->')],
+        ['a fence holding a "Your move" line', (b: string) => b.replace(/^(- Your move: .*)$/m, '$1\n```\n- Your move: Send the proposal\n```')],
+    ] as const) {
+        it(`${what}: a hand edit, left byte for byte, with the notice`, async () => {
+            const { c, r, path } = await written();
+            const edited = note(c).replace(/\r\n/g, '\n').replace(bottom(note(c)), (b) => edit(b));
+            expect(edited).not.toBe(note(c).replace(/\r\n/g, '\n'));
+            c.files.set(path, edited);
+            const done = await moveAway(c, r, path, edited);
+            r.stop();
+            expect(done).toEqual({ ok: true, value: { bottomKept: 'edited' } });
+            expect(mineLeft(note(c))).toBe(0);
+            expect(bottom(note(c))).toBe(bottom(edited));
+        });
+    }
+
+    it('a stored brief of another write (stale) or none at all: the Bottom line is left as it is, unchecked; the actions still move', async () => {
+        const { c, r, path } = await written();
+        const before = note(c);
+        const id = c.journal().rec1.meetingId;
+        const store = await r.briefStore(id) as { briefs: Array<{ writeId: string }> };
+        c.hidden.set(`${STORE}/${id}.briefs.json`, JSON.stringify({ ...store, briefs: store.briefs.map((b) => ({ ...b, writeId: 'another-write' })) }));
+        const stale = await moveAway(c, r, path, before);
+        expect(stale).toEqual({ ok: true, value: { bottomKept: 'unchecked' } });
+        expect(bottom(note(c))).toBe(bottom(before));
+        expect(mineLeft(note(c))).toBe(0);
+        // Pure: no store, an invalid one, and a block that is not whole
+        expect(refreshYourMove(before, null, ['Ben'])).toEqual({ text: before, kept: 'unchecked' });
+        expect(refreshYourMove(before, { v: 1, meetingId: id, briefs: [{ writeId: 'x', brief: { v: 9 } }] }, ['Ben'])).toEqual({ text: before, kept: 'unchecked' });
+        const broken = before.replace('<!-- /aio:meeting-glance -->', '');
+        expect(refreshYourMove(broken, store, ['Anna'])).toEqual({ text: broken, kept: 'unchecked' });
+        r.stop();
+    });
+
+    it('a remake renders the Bottom line from its own brief again, over a hand edit, and keeps that brief for the new write', async () => {
+        const { c, r, path } = await written();
+        const edited = note(c).replace(/\r\n/g, '\n').replace('- The party is in the garden\n', '- My own words\n');
+        c.files.set(path, edited);
+        const again = await r.regenerate(path);
+        r.stop();
+        expect(again.ok).toBe(true);
+        const remade = note(c);
+        expect(bottom(remade)).not.toContain('My own words');
+        const writeId = /aio:meeting-glance layout=brief write=(\S+)/.exec(remade)![1];
+        const store = await r.briefStore(c.journal().rec1.meetingId) as { briefs: Array<{ writeId: string; brief: { bottom: Array<{ text: string }> } }> };
+        expect(store.briefs[0].writeId).toBe(writeId);
+        expect(store.briefs).toHaveLength(2);
+        expect(bottom(remade).startsWith(`\n${store.briefs[0].brief.bottom.map((b) => `- ${b.text}\n`).join('')}`)).toBe(true);
     });
 });
