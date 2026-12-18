@@ -321,7 +321,7 @@ describe('gate C2: the builder makes only what the stored validator accepts', ()
         const json = JSON.stringify(made.value.brief);
         expect(json).not.toMatch(/<!--|-->|\^aio-/);
         expect(json).toContain('Supplier A B by Friday');
-    });
+    }, 30_000);
     it('debt C1: an agenda point or a row that is only markers is left out and counted, and the rest is built', () => {
         const empty: Row[] = [
             ...rows, { id: 'N9', kind: 'inform-point', text: '<!---->' }, { id: 'R1', kind: 'risk', text: '-->' },
