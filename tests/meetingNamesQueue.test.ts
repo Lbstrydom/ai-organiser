@@ -69,6 +69,16 @@ describe('the wait', () => {
         expect(note(c, 1)).not.toContain('At a glance');
     });
 
+    it('is not made by Regenerate either, and nothing is sent', async () => {
+        const c = importer();
+        await seedMeeting(c, 1);
+        const r = await go(c);
+        expect(stage(c, 1)).toBe(HELD);
+        expect(await r.processing.regenerate(c.journal().rec1.notePath)).toEqual({ ok: false, error: 'meeting-names-waiting' });
+        await rest(r);
+        expect(stage(c, 1)).toBe(HELD);
+        expect(model.calls).toEqual({ prompts: [], suggestHints: [], minutes: [] });
+    });
     it('blocks none of the others: named platforms, voice notes and later recordings go on', async () => {
         const c = importer();
         for (let n = 1; n <= 5; n++) await seedMeeting(c, n, n === 5 ? [...TWO_SPEAKERS, { at: 12_000, speaker: 'Speaker 1', text: 'Still here.' }] : TWO_SPEAKERS);

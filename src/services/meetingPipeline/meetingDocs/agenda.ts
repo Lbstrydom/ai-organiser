@@ -33,12 +33,42 @@ export const agendaText = (document: ReadDocument): string =>
 /** The most points an agenda read with the meeting may have; a longer file is not an agenda of one meeting. */
 export const MAX_MEETING_AGENDA_POINTS = 40;
 
-/** The points of an agenda, in its order, for the meeting's own reading: one per line or list item. Too many or too long: an error, never cut. */
+/**
+ * The points of an agenda, in its order, for the meeting's own reading. An agenda with lists: its list items, without its title, its
+ * notes, a table of decisions to record, or the items under a point (`detailOf`). An agenda without lists: one point per line.
+ * Too many or too long: an error, never cut.
+ */
 export function agendaPointsOf(document: ReadDocument): Result<string[]> {
     const text = agendaText(document);
     if (text.length > MAX_AGENDA_REQUEST_CHARS) return err('meeting-docs-too-much');
-    const points = listItems(text, document.kind === 'pdf').map((i) => i.text.trim()).filter((t) => t !== '');
+    const items = listItems(text, document.kind === 'pdf').filter((i) => i.text.trim() !== '');
+    const detail = detailOf(items);
+    const listed = items.some((x) => x.mark !== null);
+    const points = (listed ? items.filter((x, i) => x.mark !== null && !detail?.has(i)) : items).map((i) => i.text.trim());
     return points.length > MAX_MEETING_AGENDA_POINTS ? err('meeting-docs-too-much') : ok(points);
+}
+
+/**
+ * Which items are the details of a point: null when the agenda has no list inside a list. The text keeps no indentation, so a run of
+ * the other kind of mark counts as details only where the text shows it: right under an item of the outer kind (the kind that starts
+ * first), and ending at the next one, or after that pattern was already seen. Anything else may be a point of its own and is kept.
+ */
+function detailOf(items: readonly ListItem[]): Set<number> | null {
+    const outer = items.find((x) => x.mark !== null)?.mark;
+    if (outer === undefined || !items.some((x) => x.mark !== null && x.mark !== outer)) return null;
+    const detail = new Set<number>();
+    let seen = false;
+    for (let i = 0; i < items.length; i++) {
+        if (items[i].mark !== outer || items[i + 1]?.mark == null || items[i + 1].mark === outer) continue;
+        let end = i + 1;
+        while (items[end]?.mark != null && items[end].mark !== outer) end++;
+        if (items[end]?.mark === outer || seen) {
+            for (let k = i + 1; k < end; k++) detail.add(k);
+            seen = true;
+        }
+        i = end - 1;
+    }
+    return detail;
 }
 
 export const talkData = (passages: readonly Passage[]): string => passages.map((p) => `${p.id} ${escapeData(p.text)}`).join('\n');

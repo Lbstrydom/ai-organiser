@@ -54,7 +54,7 @@ import { moveActions, parseMeetingActions } from './meetingActions';
 import { swapActions, untouchedActions, withoutGuidance } from './remakeActions';
 import { ACTIONS_CHANGED, type MeetingActionsService } from './meetingActionsService';
 import { participantsWith, type NamedLines } from './people/namesForMeeting';
-import { advance, isWaitingForNames, MAX_PHRASE_PEOPLE, reconcileImports, reconcileOnStart, type JournalEntry, type SplitSnapshot } from './processingJournal';
+import { advance, isWaitingForNames, MAX_PHRASE_PEOPLE, NAMES_WAITING, reconcileImports, reconcileOnStart, type JournalEntry, type SplitSnapshot } from './processingJournal';
 import { claimInboxRecording, settleInboxClaims, type InboxFile } from './inboxRecording';
 import { MeetingInboxScanner, entriesByAudioPath, importedTranscript, isInboxMaterial, takenAsIs, type InboxRefusal, type InboxScanPorts, type LinkingNote } from './meetingInboxScan';
 import { checkMeetingInbox } from './meetingInboxGate';
@@ -668,6 +668,8 @@ export class ProcessingRuntime {
         if (!identity) return err('plaud-process-note-changed');
         const entry = this.entries().find((e) => e.meetingId === identity.meetingId);
         if (!entry || !entry.transcriptPath) return err('plaud-process-transcribe-failed');
+        // A meeting that waits for the names of its speakers is made when the person names them, and not before.
+        if (isWaitingForNames(entry)) return err(NAMES_WAITING);
         // The same gate the queue applies before it sends anything: a note moved into a protected or excluded place is not read out.
         if (!this.notePathAllowed(notePath) || !this.notePathAllowed(entry.transcriptPath)) return err('plaud-process-kept-out');
         const allowed = await this.checkEgress('llm');

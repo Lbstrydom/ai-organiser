@@ -3,6 +3,7 @@
  * what is on screen; every rule, check and write is in `MeetingDocumentsService`. Closing the window drops the run.
  */
 import { App, Modal, TFile } from 'obsidian';
+import { NAMES_WAITING } from '../../services/meetingPipeline/processingJournal';
 import type AIOrganiserPlugin from '../../main';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { plural } from '../../utils/plural';
@@ -91,7 +92,7 @@ export class MeetingDocumentsModal extends Modal {
     /** Saving the agenda or remaking the note: Send waits */
     private sending = false;
     /** The remake after the agenda was saved: running, done, or the code it failed with */
-    private remake: 'running' | 'done' | { failed: string } | null = null;
+    private remake: 'running' | 'done' | 'after-names' | { failed: string } | null = null;
     /** Requests a press would send now: the ones that are missing. */
     private more = { found: 0, extra: 0 };
     private noText: string[] = [];
@@ -346,7 +347,8 @@ export class MeetingDocumentsModal extends Modal {
         const made = await runtime.processing.regenerate(this.notePath);
         // The note was made, but its agenda gave no line: say why, not that the line was added.
         const problem = made.ok ? runtime.processing.agendaProblemOf(this.notePath) : null;
-        this.remake = !made.ok ? { failed: made.error } : problem ? { failed: problem } : 'done';
+        // The meeting waits for the names of its speakers: what was saved is used when they are named, so nothing is remade now.
+        this.remake = !made.ok ? (made.error === NAMES_WAITING ? 'after-names' : { failed: made.error }) : problem ? { failed: problem } : 'done';
         if (!this.closed) this.render();
     }
 
@@ -514,7 +516,7 @@ export class MeetingDocumentsModal extends Modal {
         return [
             ...(this.added > 0 || (this.listsAdded === 0 && !this.agendaAdded && !this.agendaNamed && !this.documentsNamed) ? [plural(this.t.added, this.added)] : []),
             ...(this.agendaAdded ? [this.t.agendaAdded] : []), ...(this.agendaNamed ? [this.t.agendaNamed] : []), ...(this.documentsNamed ? [this.t.documentsNamed] : []), ...(this.listsAdded > 0 ? [this.t.tasks.added] : []),
-            ...(this.remake === 'running' ? [this.documentsNamed ? this.t.documentsRemaking : this.t.agendaRemaking] : this.remake === 'done' ? [this.documentsNamed ? this.t.documentsRemade : this.t.agendaRemade] : this.remake ? [this.say(this.remake.failed)] : []),
+            ...(this.remake === 'running' ? [this.documentsNamed ? this.t.documentsRemaking : this.t.agendaRemaking] : this.remake === 'done' ? [this.documentsNamed ? this.t.documentsRemade : this.t.agendaRemade] : this.remake === 'after-names' ? [this.t.madeAfterNames] : this.remake ? [this.say(this.remake.failed)] : []),
         ].join(' ');
     }
     private get tools(): PanelTools {
