@@ -5,7 +5,7 @@
 import * as yaml from 'js-yaml';
 import { sha256Hex } from '../attachmentDuplicateService';
 import { err, ok, type Result } from '../../core/result';
-import { ACTIONS_HEADING, LAYOUT_KEY, NEXT_STEPS_HEADING, layoutEvidence, plainLine, type Layout } from './meetingNoteFormat';
+import { ACTIONS_HEADING, LAYOUT_KEY, NEXT_STEPS_HEADING, fencedLines, layoutEvidence, plainLine, type Layout } from './meetingNoteFormat';
 
 export type OwnerKind = 'mine' | 'other' | 'unassigned';
 
@@ -115,20 +115,6 @@ export function layoutGuard(text: string): Result<Layout> {
 export function actionsForWrite(text: string, myNames: readonly string[], voice: boolean): Result<ParsedActions> {
     const layout = layoutGuard(text);
     return layout.ok ? ok(parseMeetingActions(text, myNames, voice)) : err(layout.error);
-}
-
-/** Per line: inside fenced code. Fenced code is example text, not structure: it neither opens nor closes the section nor yields actions. */
-function fencedLines(all: readonly string[]): boolean[] {
-    const fenced: boolean[] = [];
-    let open: { ch: string; len: number } | null = null;
-    for (const l of all) {
-        const m = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(l);
-        // CommonMark: the info string of a backtick fence has no backtick; with one, the line is inline code
-        if (open === null) { fenced.push(false); if (m && !(m[1][0] === '`' && m[2].includes('`'))) open = { ch: m[1][0], len: m[1].length }; }
-        // CommonMark: a closing fence uses the same character, is at least as long as the opener, and carries nothing else.
-        else { fenced.push(true); if (m && m[1][0] === open.ch && m[1].length >= open.len && l.trim() === m[1]) open = null; }
-    }
-    return fenced;
 }
 
 /**

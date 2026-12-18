@@ -38,19 +38,30 @@ export const glanceMarkerHasWrite = (text: string, writeId: string): boolean =>
 const BRIEF_MARKER = /^<!-- aio:meeting-glance layout=brief write=\S+ -->\s*$/;
 
 /**
+ * Per line: inside fenced code. Fenced code is example text, not structure: it neither opens nor closes a section nor yields actions or
+ * markers. The one fence definition every reader of a meeting note's structure uses (CommonMark: up to three spaces of indent, three or
+ * more backticks or tildes; a backtick fence's info string has no backtick, so such a line is inline code; a closing fence uses the same
+ * character, is at least as long as the opener, and carries nothing else).
+ */
+export function fencedLines(all: readonly string[]): boolean[] {
+    const fenced: boolean[] = [];
+    let open: { ch: string; len: number } | null = null;
+    for (const l of all) {
+        const m = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(l);
+        if (open === null) { fenced.push(false); if (m && !(m[1][0] === '`' && m[2].includes('`'))) open = { ch: m[1][0], len: m[1].length }; }
+        else { fenced.push(true); if (m && m[1][0] === open.ch && m[1].length >= open.len && l.trim() === m[1]) open = null; }
+    }
+    return fenced;
+}
+
+/**
  * The layout the glance marker says the note was rendered in, outside fenced code. Evidence only, for refusing and telling: the note's
  * `aio-layout` property decides how a note is read, never this.
  */
 export function layoutEvidence(text: string): Layout {
-    let fence: { ch: string; len: number } | null = null;
-    for (const l of text.split(/\r?\n/)) {
-        const f = /^\s{0,3}(`{3,}|~{3,})/.exec(l);
-        if (fence === null) {
-            if (f) { fence = { ch: f[1][0], len: f[1].length }; continue; }
-            if (BRIEF_MARKER.test(l)) return 'brief';
-        } else if (f && f[1][0] === fence.ch && f[1].length >= fence.len && l.trim() === f[1]) fence = null;
-    }
-    return 'classic';
+    const lines = text.split(/\r?\n/);
+    const fenced = fencedLines(lines);
+    return lines.some((l, i) => !fenced[i] && BRIEF_MARKER.test(l)) ? 'brief' : 'classic';
 }
 export const ACTIONS_GUIDANCE = 'Ticks mark done. Send from Review meeting actions.';
 /** Under the heading of a lean note without actions */

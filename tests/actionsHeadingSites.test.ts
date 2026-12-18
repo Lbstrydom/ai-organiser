@@ -14,6 +14,11 @@ const SRC = join(ROOT, 'src');
 
 /** A code reference to an actions heading: either constant, or the heading written out in a string. */
 const HEADING_REF = /\bACTIONS_HEADING\b|\bNEXT_STEPS_HEADING\b|['"`]## (?:Actions|Next steps)\b/;
+/**
+ * The heading matched by a regex literal: `/^##\s+Actions$/m`, `/^#{2} Next\s+steps/`, `/^## (Decisions|Actions)/`. A slash, an optional
+ * anchor, two hashes (or `#{2}`), a space or a whitespace class, then Actions or Next steps before the literal ends.
+ */
+const HEADING_REGEX = /\/\^?(?:##|#\{2\})(?: |\\s|\[)[^/\n]*?(?:Actions|Next(?: |\\s[+*]?)steps)/;
 /** Doc and line comments say the heading's name; they are not code. */
 const COMMENT = /^\s*(?:\*|\/\/|\/\*)/;
 
@@ -22,7 +27,7 @@ const MANIFEST: Record<string, { lines: number; reason: string }> = {
     'src/services/meetingPipeline/meetingNoteFormat.ts': { lines: 4, reason: 'the definitions of both headings; renderActions and lintMeetingNote default to the classic heading when the caller names none' },
     'src/services/meetingPipeline/meetingActions.ts': { lines: 2, reason: 'the seam itself: actionsHeadingFor maps a layout to its heading' },
     'src/services/meetingPipeline/meetingDocument.ts': { lines: 4, reason: 'Word export: its section map and actions source move to the seam with the brief section map (plan phase 6); a classic note reads as before' },
-    'src/utils/minutesUtils.ts': { lines: 3, reason: 'the Minutes window\'s own markdown, not a meeting note: never read back as a note\'s actions section' },
+    'src/utils/minutesUtils.ts': { lines: 4, reason: 'the Minutes window\'s own markdown, not a meeting note: never read back as a note\'s actions section' },
 };
 
 function tsFiles(dir: string): string[] {
@@ -33,7 +38,7 @@ function tsFiles(dir: string): string[] {
 }
 
 function headingRefs(text: string): number {
-    return text.split(/\r?\n/).filter((l) => !COMMENT.test(l) && HEADING_REF.test(l)).length;
+    return text.split(/\r?\n/).filter((l) => !COMMENT.test(l) && (HEADING_REF.test(l) || HEADING_REGEX.test(l))).length;
 }
 
 describe('the actions heading is matched only through the layout seam', () => {
@@ -41,6 +46,11 @@ describe('the actions heading is matched only through the layout seam', () => {
         expect(headingRefs("if (l.trim() === '## Actions') return;")).toBe(1);
         expect(headingRefs('const h = `## Next steps`;')).toBe(1);
         expect(headingRefs('x === ACTIONS_HEADING')).toBe(1);
+        expect(headingRefs('if (/^##\\s+Actions$/m.test(note)) return;')).toBe(1);
+        expect(headingRefs('const r = /^#{2} Next\\s+steps/;')).toBe(1);
+        expect(headingRefs('const r = /^## (Decisions|Actions)/m;')).toBe(1);
+        expect(headingRefs('const r = /^## Next steps$/;')).toBe(1);
+        expect(headingRefs("const half = '/'; const a = 'Actions';")).toBe(0);
         expect(headingRefs(' * the `## Actions` section\n// ## Actions\nconst y = 1;')).toBe(0);
     });
 

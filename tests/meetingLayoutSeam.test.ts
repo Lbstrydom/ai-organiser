@@ -235,6 +235,13 @@ describe('writing and sending refuse a note that does not say its layout clearly
         expect(layoutGuard(CLASSIC.replace('source: plaud', 'aio-layout: fancy'))).toEqual(refused);
         expect(actionsForWrite(BRIEF.replace('aio-layout: brief\n', ''), ['Anna'], false)).toEqual(refused);
     });
+    it('sees the brief marker past a line of inline code that only looks like a fence (one fence rule with the actions reader)', () => {
+        const refused = { ok: false, error: 'meeting-note-layout-unclear' };
+        const inline = BRIEF.replace('aio-layout: brief\n', '').replace('# Garden party\n', '# Garden party\n\n```x```\n');
+        expect(layoutGuard(inline)).toEqual(refused);
+        // Tab-indented backticks are no fence either (CommonMark: up to three spaces)
+        expect(layoutGuard(BRIEF.replace('aio-layout: brief\n', '').replace('# Garden party\n', '# Garden party\n\n\t```\n'))).toEqual(refused);
+    });
     it('reads the property as YAML: a comment or quotes around brief are still brief', () => {
         for (const v of ['brief # executive layout', '"brief" # executive layout', "'brief'"]) {
             const t = BRIEF.replace('aio-layout: brief', `aio-layout: ${v}`);
@@ -263,5 +270,8 @@ describe('writing and sending refuse a note that does not say its layout clearly
     it('has guidance for the refusal', () => {
         expect(GUIDANCE_CODES).toContain('meeting-note-layout-unclear');
         expect(en.guidance['meeting-note-layout-unclear'].nextStep).toMatch(/^Nothing was changed\./);
+        // The one validated recovery is restoring the property (plan D6b), never renaming or removing anything
+        expect(en.guidance['meeting-note-layout-unclear'].nextStep).toContain('aio-layout: brief');
+        expect(en.guidance['meeting-note-layout-unclear'].nextStep).not.toMatch(/remove/i);
     });
 });

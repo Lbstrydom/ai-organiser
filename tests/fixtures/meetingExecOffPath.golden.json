@@ -66,7 +66,8 @@
    "lint": [],
    "guidanceKept": true,
    "swapSelf": "7135b181b97469738cdc65e9283aea5e561add3d5de52df661fb58f114b09d04",
-   "untouched": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+   "writtenLines": 3,
+   "untouched": "3892447d3f243180039ccd308e6a13708beb75f422030c9316e46f7db08e9e2d",
    "moved": "dbd21be7908f27c88cc0fe7228b406cda3da6485ee6865fa07d1ea641287dcfd",
    "written": [
     {
@@ -151,7 +152,8 @@
    "lint": [],
    "guidanceKept": true,
    "swapSelf": "70a4cfb81fd108b1b9e9ca1aff779a78c003512c6218ad7fc1a8ccbaa939a226",
-   "untouched": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+   "writtenLines": 3,
+   "untouched": "4dc613b0bd988f23413c930bd13b3cb9f406a462ef70d05f2d9ec03121d0422a",
    "moved": "559a86d9b12ab10dbed219696e942bd856a78d4f3eeebd87da145ea3169a9c64",
    "written": [
     {
@@ -236,6 +238,7 @@
    "lint": [],
    "guidanceKept": true,
    "swapSelf": "8938f2a87a68be3c0a0705a1d94aa45889010594179c1b5a51f9c9d516c4ee27",
+   "writtenLines": 3,
    "untouched": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
    "moved": "696e6f2be21ae953ff71198cc17b7c37c430cc3f8356025c7048709ca3fb7792",
    "written": [
@@ -321,7 +324,8 @@
    "lint": [],
    "guidanceKept": true,
    "swapSelf": "d29e58f32afc892f57d67cf5c97bda73b72401ff4599cd28adf88a81bd7c62ee",
-   "untouched": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+   "writtenLines": 3,
+   "untouched": "3892447d3f243180039ccd308e6a13708beb75f422030c9316e46f7db08e9e2d",
    "moved": "cde5ab41723343f551be0b5447ac410d16b4947560800c0161fea89b17745ef6",
    "written": [
     {
@@ -406,7 +410,8 @@
    "lint": [],
    "guidanceKept": true,
    "swapSelf": "6fc83220ed94023e15bdca047c49a206f719628e516390f3edc2a5b40ac7862e",
-   "untouched": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+   "writtenLines": 3,
+   "untouched": "4dc613b0bd988f23413c930bd13b3cb9f406a462ef70d05f2d9ec03121d0422a",
    "moved": "a6bfb9872c80ca8f404d55b5b514ea090f566c1f77f4491d9d7ab62815c9903f",
    "written": [
     {
@@ -491,6 +496,7 @@
    "lint": [],
    "guidanceKept": true,
    "swapSelf": "8c8562fef5581a0a9576b801c4f8ecc53efb93786c642b7adc7631625fbe6510",
+   "writtenLines": 3,
    "untouched": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
    "moved": "4fc3f63b23e1f18068b2fb8425847d9c97dc217b3ff95fb60159b2af594c54b6",
    "written": [
@@ -576,7 +582,8 @@
    "lint": [],
    "guidanceKept": true,
    "swapSelf": "8fa263f0cb8ba623fedf9a16b4b88cbb70bb07ad7a22d4a3255494ddbd8c7a04",
-   "untouched": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+   "writtenLines": 3,
+   "untouched": "3892447d3f243180039ccd308e6a13708beb75f422030c9316e46f7db08e9e2d",
    "moved": "b43c6b23a5915a12bcbb8f058f7d0301619f446bc5484592c57f8f237b32cf2e",
    "written": [
     {
@@ -661,7 +668,8 @@
    "lint": [],
    "guidanceKept": true,
    "swapSelf": "69747a25be77ff3cef9cc89412b9c998e58f2fa3bb6b10d9dfdeb343736d40ba",
-   "untouched": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+   "writtenLines": 3,
+   "untouched": "4dc613b0bd988f23413c930bd13b3cb9f406a462ef70d05f2d9ec03121d0422a",
    "moved": "810d5a32b5a23825f06546e064adb69f1b443210d23baa1468250850677eae80",
    "written": [
     {
@@ -746,6 +754,7 @@
    "lint": [],
    "guidanceKept": true,
    "swapSelf": "4136b866ca32973926f42cdb6016ab2e9242804b5fbcd858fc7aa557f8ce7996",
+   "writtenLines": 3,
    "untouched": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
    "moved": "309188f30764be9f502262381e8ff1a134a3db8337ec0f3fa06823e01707bf2c",
    "written": [
@@ -763,5 +772,6 @@
     }
    ]
   }
- }
+ },
+ "_base": "0babc4ee"
 }

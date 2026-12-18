@@ -2,8 +2,9 @@
 /**
  * The brief layout for meeting notes (`meetingExecLayout`) is opt-in. With it off, a meeting note, every request the pipeline makes for
  * it and every reading of its Actions section are what they were before the layout existed. The fixture was written by the code of
- * c05d54dc (fix/notes-remake-placement), before any change for the layout: `GOLDEN=write npx vitest run tests/meetingExecOffPath.test.ts`.
- * Capture again ONLY on a base without the layout's changes. The meeting is invented.
+ * 0babc4ee (main at 5cb63c17 plus this test), before any change for the layout, in a detached worktree of that commit with this file
+ * copied in: `GOLDEN=write GOLDEN_PRE_LAYOUT_BASE=<sha> npx vitest run tests/meetingExecOffPath.test.ts`. The write refuses a checkout
+ * that has the layout's code, so the oracle can never be re-recorded from the code it judges. The meeting is invented.
  */
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -36,9 +37,23 @@ import { computer, freeze, model, resetModel, seedMeeting, type Computer } from 
 
 const FIXTURE = resolve(__dirname, 'fixtures/meetingExecOffPath.golden.json');
 const recorded = (existsSync(FIXTURE) ? JSON.parse(readFileSync(FIXTURE, 'utf8')) : {}) as Record<string, unknown>;
-function golden(name: string, value: unknown): void {
+/** A source of the brief layout: present in every checkout that has the layout's code. */
+const LAYOUT_SOURCE = resolve(__dirname, '../src/services/meetingPipeline/meetingNoteFormat.ts');
+/**
+ * Whether this run may record the golden: only with `GOLDEN=write`, an explicit pre-layout base (`GOLDEN_PRE_LAYOUT_BASE=<sha>`, kept in
+ * the fixture), and a checkout without the layout's code. Anything else that asks to write throws.
+ */
+export function goldenWriteAllowed(env: Record<string, string | undefined>, source: string): string | null {
+    if (env.GOLDEN !== 'write') return null;
+    const base = env.GOLDEN_PRE_LAYOUT_BASE ?? '';
+    if (!/^[0-9a-f]{7,40}$/.test(base)) throw new Error('GOLDEN=write needs GOLDEN_PRE_LAYOUT_BASE=<the sha of the pre-layout commit checked out>');
+    if (source.includes('NEXT_STEPS_HEADING')) throw new Error('GOLDEN=write refused: this checkout has the brief layout; record only on a base without it');
+    return base;
+}
+const writeBase = goldenWriteAllowed(process.env, readFileSync(LAYOUT_SOURCE, 'utf8'));
+function golden(name: string, value: unknown, write = true): void {
     const now = JSON.parse(JSON.stringify(value)) as unknown;
-    if (process.env.GOLDEN === 'write') { recorded[name] = now; writeFileSync(FIXTURE, `${JSON.stringify(recorded, null, 1)}\n`); }
+    if (writeBase !== null && write) { recorded._base = writeBase; recorded[name] = now; writeFileSync(FIXTURE, `${JSON.stringify(recorded, null, 1)}\n`); }
     expect(now).toEqual(recorded[name]);
 }
 const hash = (s: string): string => createHash('sha256').update(s).digest('hex');
@@ -84,8 +99,15 @@ const requests = (): unknown[] => ai.calls.map(({ prompt, options }) => {
     return { prompt: hash(prompt), chars: prompt.length, prefix: hash(String(stablePrefix ?? '')), options: o };
 });
 
+/** The lines of the last write as the pipeline kept them (`<meeting>.written.json`): what the remake's untouched check compares with. */
+function writtenOf(c: Computer): Array<{ person: string; line: string }> {
+    const kept = [...c.hidden.entries()].filter(([p]) => p.endsWith('.written.json'));
+    expect(kept).toHaveLength(1);
+    return (JSON.parse(kept[0][1]) as { lines: Array<{ person: string; line: string }> }).lines.map((l) => ({ person: l.person, line: l.line }));
+}
+
 /** What each reader of the Actions heading makes of a note: the sites the layout's heading seam replaces. */
-function readings(text: string): unknown {
+function readings(text: string, written: Array<{ person: string; line: string }>): unknown {
     const section = actionsSection(text);
     const parsed = parseMeetingActions(text, ['Anna'], false);
     const owned = section === null ? null : text.slice(text.indexOf('## Actions'), text.indexOf('<!-- aio:meeting-minutes'));
@@ -98,7 +120,9 @@ function readings(text: string): unknown {
         lint: lintMeetingNote(text),
         guidanceKept: withoutGuidance(text) === text,
         swapSelf: owned === null ? null : hash(swapActions(text, owned, text) ?? 'null'),
-        untouched: hash(untouchedActions(text, ['Anna'], new Set(), parsed.lines.map((l) => ({ person: l.heading, line: '' }))) ?? 'null'),
+        // The real lines as written, so the untouched-or-kept decision of the remake is part of the oracle
+        writtenLines: written.length,
+        untouched: hash(untouchedActions(text, ['Anna'], new Set(), written) ?? 'null'),
         moved: firstId === undefined ? null : hash(moveActions(text, new Map([[firstId, 'Ben']]), 'Anna') ?? 'null'),
         written: linesAsWritten(text, [{ text: 'Order the hedge plants', owner: 'Anna', due: '2026-12-18', at: '00:20', evidence: { state: 'agreed', ownerGround: 'promised' } as never }], ['Anna']),
     };
@@ -112,14 +136,28 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
-const CASES: Array<[string, Partial<AIOrganiserSettings>]> = [
+/** name, settings, and the recorded case it must equal (a case with the layout wanted but a prerequisite off is never recorded itself) */
+const CASES: Array<[string, Partial<AIOrganiserSettings>, string?]> = [
     ['functions on, sections', { meetingSummaryStyle: 'sections', meetingNoteFunctions: true }],
     ['functions on, classic', { meetingSummaryStyle: 'classic', meetingNoteFunctions: true }],
     ['functions off, sections', { meetingSummaryStyle: 'sections', meetingNoteFunctions: false }],
+    ['layout on, functions off', { meetingSummaryStyle: 'sections', meetingNoteFunctions: false, meetingExecLayout: true } as Partial<AIOrganiserSettings>, 'functions off, sections'],
 ];
 
+describe('the golden is recorded only from code without the layout', () => {
+    it('refuses to write without an explicit pre-layout base, or from a checkout with the layout', () => {
+        expect(goldenWriteAllowed({}, '')).toBeNull();
+        expect(() => goldenWriteAllowed({ GOLDEN: 'write' }, '')).toThrow(/GOLDEN_PRE_LAYOUT_BASE/);
+        expect(() => goldenWriteAllowed({ GOLDEN: 'write', GOLDEN_PRE_LAYOUT_BASE: 'main' }, '')).toThrow(/GOLDEN_PRE_LAYOUT_BASE/);
+        expect(() => goldenWriteAllowed({ GOLDEN: 'write', GOLDEN_PRE_LAYOUT_BASE: '0babc4ee' }, readFileSync(LAYOUT_SOURCE, 'utf8'))).toThrow(/refused/);
+        expect(goldenWriteAllowed({ GOLDEN: 'write', GOLDEN_PRE_LAYOUT_BASE: '0babc4ee' }, 'export const ACTIONS_HEADING = 1;')).toBe('0babc4ee');
+        expect(recorded._base).toMatch(/^[0-9a-f]{7,40}$/);
+    });
+});
+
 describe('brief layout off: notes, requests and the Actions readers are as before', () => {
-    for (const [name, over] of CASES) {
+    for (const [name, over, as] of CASES) {
+        const key = as ?? name;
         it(`writes, remakes and reads a note as before: ${name}`, async () => {
             if (over.meetingSummaryStyle === 'classic') ai.answer = (_p, o) => (isWhole(o) ? reply(FOUND) : isGlance(o) ? reply(GLANCE) : reply(TODAY));
             const c = make(over);
@@ -130,14 +168,14 @@ describe('brief layout off: notes, requests and the Actions readers are as befor
             await r.start(); await rest(r);
             expect(c.journal().rec1.stage).toBe('written');
             const first = note(c);
-            golden(`${name}: first write`, { note: first, requests: requests(), readings: readings(first) });
+            golden(`${key}: first write`, { note: first, requests: requests(), readings: readings(first, writtenOf(c)) }, as === undefined);
 
             // A remake of the untouched note takes the new list
             ai.calls = [];
             const again = await r.regenerate(path);
             expect(again.ok).toBe(true);
             const remade = note(c);
-            golden(`${name}: remake untouched`, { note: remade, requests: requests(), readings: readings(remade) });
+            golden(`${key}: remake untouched`, { note: remade, requests: requests(), readings: readings(remade, writtenOf(c)) }, as === undefined);
 
             // A remake of a note the person changed keeps the section
             c.files.set(path, remade.replace('Call the neighbour', 'Call the neighbour on Monday'));
@@ -146,7 +184,7 @@ describe('brief layout off: notes, requests and the Actions readers are as befor
             r.stop();
             expect(kept.ok).toBe(true);
             const edited = note(c);
-            golden(`${name}: remake edited`, { note: edited, requests: requests(), readings: readings(edited) });
+            golden(`${key}: remake edited`, { note: edited, requests: requests(), readings: readings(edited, writtenOf(c)) }, as === undefined);
         });
     }
 });
