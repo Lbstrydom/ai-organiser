@@ -26,8 +26,12 @@ describe('only people at the meeting take on its actions', () => {
         const s = presentOwners(settled(names.map((n, i) => action(`A${i + 1}`, n, `Task ${i}.`))), PRESENT, []);
         expect(owners(s)).toEqual(['louis strydom', 'Louis S.', 'Kenneth']);
         expect(s.apart.told?.map((t) => t.owner)).toEqual(['Louis Botha', 'Chris van der Merwe', 'chris']);
-        const two = presentOwners(settled([action('A1', 'Anna', 'Book it.')]), ['Anna Berg', 'Anna Lind'], []);
-        expect(owners(two)).toEqual(['Anna']);
+        const two = presentOwners(settled([action('A1', 'Anna', 'Book it.'), action('A2', 'Anna Berg', 'Call.'), action('A3', 'Anna B.', 'Write.')]), ['Anna Bergman', 'Anna Lind'], []);
+        expect(owners(two)).toEqual(['Anna', 'Anna B.']);
+        expect(two.apart.told?.map((t) => t.owner)).toEqual(['Anna Berg']);
+        const alias = presentOwners(settled([action('A1', 'Louis Botha', 'Ship.'), action('A2', 'Kenneth Berg', 'Fly.')]), ['Louis Strydom', 'Kenneth'], ['Louis']);
+        expect(alias.apart.told?.map((t) => t.owner)).toEqual(['Louis Botha']);
+        expect(owners(alias)).toEqual(['Kenneth Berg']);
     });
     it('an action whose words were not found, or that was not clearly agreed, keeps its flags and stays', () => {
         const s = presentOwners(settled([action('A1', 'Chris', 'Add the link.'), action('A2', 'Chris', 'Fix it.')], { unproven: ['A1'], unstated: ['A2'] }), PRESENT, []);
@@ -37,11 +41,11 @@ describe('only people at the meeting take on its actions', () => {
     });
     it('an action nobody was named for goes to its confirmed speaker who was there, and only then', () => {
         const s = presentOwners(settled(
-            [action('A1', 'TBC', 'Do the segment research.'), action('A2', '', 'Help with the utilities list.'), action('A3', 'TBC', 'Book the room.'), action('A4', 'TBC', 'Call back.')],
-            { evidence: { A1: ev(), A2: ev('Louis Strydom', false), A3: ev('Speaker 3'), A4: ev('Louis') }, ownerOpen: ['A1'] },
+            [action('A1', 'TBC', 'Do the segment research.'), action('A2', '', 'Help with the utilities list.'), action('A3', 'TBC', 'Book the room.'), action('A4', 'TBC', 'Call back.'), action('A5', 'Kenneth', 'Draft it.')],
+            { evidence: { A1: ev(), A2: ev('Louis Strydom', false), A3: ev('Speaker 3'), A4: ev('Louis'), A5: ev() }, ownerOpen: ['A1', 'A5'] },
         ), PRESENT, ['Louis']);
-        expect(owners(s)).toEqual(['Louis Strydom', '', 'TBC', 'Louis']);
-        expect(s.ownerOpen).toEqual([]);
+        expect(owners(s)).toEqual(['Louis Strydom', '', 'TBC', 'Louis', 'Kenneth']);
+        expect(s.ownerOpen).toEqual(['A5']);
     });
     it('leaves a team or several people, and changes nothing when nobody said who was there', () => {
         const all = [action('A1', 'G&D team', 'Research segments.'), action('A2', 'Chris and Thorsten', 'Agree terms.'), action('A3', 'Chris', 'Add the link.')];
