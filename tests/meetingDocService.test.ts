@@ -164,3 +164,57 @@ describe('saving an agenda in place of an earlier check of it', () => {
         expect(w.state.files.get(NOTE)).toContain('aio-agenda: "[[Docs/plan.pptx]]"');
     });
 });
+
+describe('documents read with the meeting', () => {
+    const read = async (w: Awaited<ReturnType<typeof world>>, vaultPath = 'Docs/plan.pptx') => {
+        const picked = await w.service.read({ vaultPath }, { notes: false, hidden: false });
+        if (!picked.ok) throw new Error(picked.error);
+        return picked.value;
+    };
+    it('are named in the note, added to those named before, and nothing is sent', async () => {
+        const w = await world({ functions: () => true });
+        const deck = await read(w);
+        expect(w.service.contextDocument(deck)).toBe(true);
+        w.state.files.set(NOTE, (w.state.files.get(NOTE) ?? '').replace('---\n', '---\naio-documents: ["[[Docs/old.pdf]]"]\n'));
+        expect(await w.service.nameWithMeeting(NOTE, { documents: [{ picked: deck }] })).toEqual(ok(undefined));
+        expect(w.state.files.get(NOTE)).toContain('aio-documents: ["[[Docs/old.pdf]]", "[[Docs/plan.pptx]]"]');
+        expect(await w.service.nameWithMeeting(NOTE, { documents: [{ picked: deck }] })).toEqual(ok(undefined));
+        expect(w.state.files.get(NOTE)?.match(/Docs\/plan\.pptx/g)).toHaveLength(1);
+        expect([w.state.texts.length, w.state.pictures]).toEqual([0, 0]);
+    });
+    it('name the agenda and the documents in one edit, taking out an earlier check of the deck', async () => {
+        const w = await world({ functions: () => true });
+        const { run } = await full(w);
+        expect((await w.service.add(run, [0])).ok).toBe(true);
+        const opened = await w.service.open(NOTE);
+        const id = opened.ok ? opened.value.sources[0].id : '';
+        const deck = await read(w);
+        expect(await w.service.nameWithMeeting(NOTE, { agenda: { picked: deck }, documents: [{ picked: deck, replaceId: id }] })).toEqual(ok(undefined));
+        const note = w.state.files.get(NOTE) ?? '';
+        expect(note).toContain('aio-agenda: "[[Docs/plan.pptx]]"');
+        expect(note).toContain('aio-documents: ["[[Docs/plan.pptx]]"]');
+        expect(note).not.toContain('[[Docs/plan.pptx|plan.pptx]]');
+    });
+    it('refuse a file outside the vault, a protected folder and too many, leaving the note as it was', async () => {
+        const w = await world({ functions: () => true });
+        const before = w.state.files.get(NOTE);
+        const pasted = await w.service.read({ pasted: { name: 'deck.pptx', bytes: w.bytes } }, { notes: false, hidden: false });
+        if (!pasted.ok) throw new Error(pasted.error);
+        expect(await w.service.nameWithMeeting(NOTE, { documents: [{ picked: pasted.value }] })).toMatchObject({ ok: false, error: 'meeting-docs-agenda-not-in-vault' });
+        const deck = await read(w);
+        w.state.files.set(NOTE, (w.state.files.get(NOTE) ?? '').replace('---\n', `---\naio-documents: [${Array.from({ length: 6 }, (_, i) => `"[[d${i}.pdf]]"`).join(', ')}]\n`));
+        const six = w.state.files.get(NOTE);
+        expect(await w.service.nameWithMeeting(NOTE, { documents: [{ picked: deck }] })).toMatchObject({ ok: false, error: 'meeting-documents-too-many' });
+        expect(w.state.files.get(NOTE)).toBe(six);
+        w.state.files.set(NOTE, before ?? '');
+        w.state.protectedFolders = ['Docs'];
+        expect(await w.service.nameWithMeeting(NOTE, { documents: [{ picked: deck }] })).toMatchObject({ ok: false, error: 'meeting-docs-kept-out' });
+        expect(w.state.files.get(NOTE)).toBe(before);
+    });
+    it('are compared as before while the minutes by function are off', async () => {
+        const w = await world();
+        const deck = await read(w);
+        expect(w.service.contextDocument(deck)).toBe(false);
+        expect(await w.service.nameWithMeeting(NOTE, { documents: [{ picked: deck }] })).toMatchObject({ ok: false, error: 'meeting-docs-run-ended' });
+    });
+});

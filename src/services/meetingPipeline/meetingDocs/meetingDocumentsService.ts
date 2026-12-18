@@ -25,7 +25,7 @@ import {
 import {
     combineLinks, LINK_ANSWER_TOKENS, linkPrompt, MAX_REQUESTS_PER_RUN, parseLinkAnswer, passagesOf, planRequests, renderPlace, ROW_LINK_ANSWER_TOKENS, type Link, type LinkPlan, type Passage,
 } from './documentLinks';
-import { withAgendaPath } from '../agendaLink';
+import { documentPathsOf, MAX_MEETING_DOCUMENTS, withAgendaPath, withDocumentPaths } from '../agendaLink';
 import { AGENDA_ANSWER_TOKENS, agendaData, agendaText, MAX_AGENDA_REQUEST_CHARS, parseAgendaAnswer, talkData, type AgendaPoint, type AgendaResult } from './agenda';
 import { buildAgendaPrompt } from '../../prompts/meetingDocumentPrompts';
 import type { PictureData, Place, ReadDocument, ReadOptions, SheetFacts } from './documentTypes';
@@ -146,6 +146,9 @@ export interface ComparisonRun { readonly preview: Preview }
 export interface Progress { done: number; total: number }
 /** A pasted picture, held in memory. */
 export interface Pasted { name: string; bytes: Uint8Array }
+/** A file to name with the meeting, and the id of its earlier documents part, if there is one. */
+export interface Named { picked: PickedDocument; replaceId?: string }
+
 export type DocumentPick = { vaultPath: string } | { diskPath: string } | { pasted: Pasted };
 export interface PictureTexts {
     /** Per picture key `file:pictureId`. */
@@ -767,24 +770,56 @@ export class MeetingDocumentsService {
      * sent: the window then runs the remake, which reads the agenda with the meeting. The file must be in the vault, so every computer finds the same one.
      */
     async useAgenda(notePath: string, picked: PickedDocument, replaceId?: string): Promise<Result<void>> {
+        return this.nameWithMeeting(notePath, { agenda: { picked, ...(replaceId !== undefined ? { replaceId } : {}) }, documents: [] });
+    }
+
+    /** Whether a file is read with the meeting as context (a deck, a report) rather than compared here. */
+    contextDocument(picked: PickedDocument): boolean {
+        const kind = picked.doc.kind;
+        return this.agendaWithMeeting() && (kind === 'pptx' || kind === 'docx' || kind === 'pdf');
+    }
+
+    /**
+     * Names the agenda (`aio-agenda`) and the documents (`aio-documents`, added to those named before) in the note, in one edit, and takes
+     * out an earlier check of the same files. Nothing is sent: the window then runs the remake, which reads them with the meeting. Every file
+     * must be in the vault, so every computer finds the same one.
+     */
+    async nameWithMeeting(notePath: string, named: { agenda?: Named; documents: readonly Named[] }): Promise<Result<void>> {
         return guard(async () => {
             if (!this.d.enabled() || !this.agendaWithMeeting()) return err('meeting-docs-run-ended');
-            const path = picked.vaultPath;
-            if (path === undefined) return err('meeting-docs-agenda-not-in-vault');
-            if (pathExclusion(path, this.d.policy()) !== null) return err('meeting-docs-kept-out');
+            const all = [...(named.agenda ? [named.agenda] : []), ...named.documents];
+            if (all.length === 0) return ok(undefined);
+            for (const n of all) {
+                const path = n.picked.vaultPath;
+                if (path === undefined) return err('meeting-docs-agenda-not-in-vault');
+                if (pathExclusion(path, this.d.policy()) !== null) return err('meeting-docs-kept-out');
+            }
             const note = await this.d.readText(notePath);
             if (!note.ok || note.value === null || !isMeetingNote(note.value)) return err('meeting-docs-not-meeting');
             if (!this.d.writable(notePath)) return err('meeting-docs-kept-out');
             return this.writeNote(notePath, note.value, (current) => {
                 if (!isMeetingNote(current)) return err('meeting-docs-not-meeting');
-                const named = withAgendaPath(current, path);
-                if (named === null) return err('meeting-docs-agenda-not-in-vault');
-                if (replaceId === undefined) return ok(named);
-                // An earlier check of this file goes in the same edit. One the person changed stays, as a remove would leave it;
+                let next: string | null = current;
+                if (named.agenda?.picked.vaultPath !== undefined) next = withAgendaPath(next, named.agenda.picked.vaultPath);
+                const paths = named.documents.flatMap((n) => (n.picked.vaultPath === undefined ? [] : [n.picked.vaultPath]));
+                if (next !== null && paths.length > 0) {
+                    const before = documentPathsOf(next);
+                    const combined = [...before, ...paths.filter((p) => !before.includes(p))];
+                    if (combined.length > MAX_MEETING_DOCUMENTS) return err('meeting-documents-too-many');
+                    next = withDocumentPaths(next, combined);
+                }
+                if (next === null) return err('meeting-docs-agenda-not-in-vault');
+                // An earlier check of these files goes in the same edit. One the person changed stays, as a remove would leave it;
                 // a part that is there and unchanged but cannot be taken out stops the whole edit.
-                const block = findBlock(named.split(/\r?\n/));
-                const part = block.state === 'ok' ? block.parts.find((x) => x.id === replaceId) : undefined;
-                return part === undefined || part.changed ? ok(named) : removePart(named, replaceId);
+                for (const id of all.flatMap((n) => (n.replaceId === undefined ? [] : [n.replaceId]))) {
+                    const block = findBlock(next.split(/\r?\n/));
+                    const part = block.state === 'ok' ? block.parts.find((x) => x.id === id) : undefined;
+                    if (part === undefined || part.changed) continue;
+                    const removed = removePart(next, id);
+                    if (!removed.ok) return removed;
+                    next = removed.value;
+                }
+                return ok(next);
             });
         });
     }

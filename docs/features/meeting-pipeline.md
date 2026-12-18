@@ -350,6 +350,17 @@ model or the call fails, today's way runs.
   - *How it went* (`shapeLine`) names the parts of the meeting from the times of its items, for example "updates 0–15 min · decisions 15–45 min".
     It says nothing for a meeting under 15 minutes, with fewer than six timed items, or with a part where no one function has more than half.
     It never measures who spoke how long.
+  - *Documents read with the meeting* (`documentContext.ts`): with the setting on, a deck, report or PDF ticked in **Add documents to
+    this meeting** is not compared or copied. It is named in the note (`aio-documents`, a list of up to 6 vault links, beside `aio-agenda`) in one
+    `applyNoteEdit` write, which also takes out an unchanged earlier part of that file, and the window runs the remake. At every remake the files are
+    read as text (no pictures, no model call) and used three bounded ways, while the minutes still come only from the talk:
+    the names, terms and figures (`wordsOf`, at most 6,000 characters) go into the reading after the cached system prompt, only to spell
+    what was said (`documentWords`); a line of the minutes points to the slide or page its talk was about (`pointerIndex`: the line's words and
+    the talk around its time, weighted by how few places share them, named only with a clear margin), as `(12:40, slide 7)`; and where such a
+    line's percentage, amount or day differs from the only one of that kind on its slide, "Check these" lists it (`differences`: "Said 15%,
+    slide 7 shows 50%"). Names are not compared. The glance shows one `**Documents:**` line with links. A document that cannot be read is
+    left out with a notice (`meeting-documents-unreadable`); a seventh is refused (`meeting-documents-too-many`). Spreadsheets, pictures and
+    shared task lists keep their own flow.
 - **A person named for a task owns it** (`settleOwner`), also when they were not in the meeting: "Maria will prepare the slides" comes before the owner in the answer, and no speaker takes their place. The name stays as it was said. Code acts on plain words only and only in English; whether "I asked Maria" gives her the task is the model's to judge, because a word list took tasks away from people who had said yes. Two people with that name leave the owner open. Those, and an answer that named someone else, are in `ownerOpen` and under "Check these".
 
 ## Known limits (recorded debt)

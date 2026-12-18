@@ -4939,6 +4939,11 @@ export interface Translations {
         agendaSave: string;
         agendaRemaking: string;
         agendaRemade: string;
+        documentsNamed: string;
+        documentsSave: string;
+        documentsRemaking: string;
+        documentsRemade: string;
+        readWithMeeting: string;
         changedNoRemove: string;
         emptyHint: string;
         pastedNotSaved: string;

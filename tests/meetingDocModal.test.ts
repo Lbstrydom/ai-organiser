@@ -143,7 +143,7 @@ describe('an agenda read with the meeting', () => {
         picker.paths = ['C:\\invented\\agenda.pptx'];
         w.state.disk.set(picker.paths[0], w.bytes);
         let release: (v: unknown) => void = () => {};
-        const saved = vi.spyOn(w.service, 'useAgenda').mockImplementation(() => new Promise((r) => { release = r; }) as never);
+        const saved = vi.spyOn(w.service, 'nameWithMeeting').mockImplementation(() => new Promise((r) => { release = r; }) as never);
         const regenerate = vi.fn(async () => ({ ok: true, value: { newActions: 0 } }));
         const modal = new MeetingDocumentsModal({} as never, { t: en, plaudImport: { processing: { regenerate, agendaProblemOf: () => problem } } } as never, w.service, NOTE);
         modal.open();
@@ -172,7 +172,7 @@ describe('an agenda that gives no line', () => {
         const w = await world({ functions: () => true });
         picker.paths = ['C:\\invented\\agenda.pptx'];
         w.state.disk.set(picker.paths[0], w.bytes);
-        vi.spyOn(w.service, 'useAgenda').mockResolvedValue({ ok: true, value: undefined } as never);
+        vi.spyOn(w.service, 'nameWithMeeting').mockResolvedValue({ ok: true, value: undefined } as never);
         const regenerate = vi.fn(async () => ({ ok: true, value: { newActions: 0 } }));
         const modal = new MeetingDocumentsModal({} as never, { t: en, plaudImport: { processing: { regenerate, agendaProblemOf: () => 'meeting-agenda-too-long' } } } as never, w.service, NOTE);
         modal.open();
@@ -185,5 +185,30 @@ describe('an agenda that gives no line', () => {
         await flush();
         expect(text()).toContain('more than 40 points');
         expect(text()).not.toContain(en.meetingDocs.agendaRemade);
+    });
+});
+
+describe('a deck read with the meeting', () => {
+    it('is saved with the meeting, never compared or sent, and the note is made again', async () => {
+        const w = await world({ functions: () => true });
+        picker.paths = ['C:\\invented\\review deck.pptx'];
+        w.state.disk.set(picker.paths[0], w.bytes);
+        const saved = vi.spyOn(w.service, 'nameWithMeeting').mockResolvedValue({ ok: true, value: undefined } as never);
+        const regenerate = vi.fn(async () => ({ ok: true, value: { newActions: 0 } }));
+        const modal = new MeetingDocumentsModal({} as never, { t: en, plaudImport: { processing: { regenerate, agendaProblemOf: () => null } } } as never, w.service, NOTE);
+        modal.open();
+        await flush();
+        button(en.meetingDocs.chooseFile).click();
+        await flush();
+        expect(text()).toContain(en.meetingDocs.readWithMeeting);
+        button(en.meetingDocs.documentsSave).click();
+        await flush();
+        expect(saved).toHaveBeenCalledTimes(1);
+        const [, named] = saved.mock.calls[0] as unknown as [string, { agenda?: unknown; documents: unknown[] }];
+        expect(named.agenda).toBeUndefined();
+        expect(named.documents).toHaveLength(1);
+        expect(regenerate).toHaveBeenCalledWith(NOTE);
+        expect(text()).toContain(en.meetingDocs.documentsRemade);
+        expect([w.state.pictures, w.state.texts.length]).toEqual([0, 0]);
     });
 });
