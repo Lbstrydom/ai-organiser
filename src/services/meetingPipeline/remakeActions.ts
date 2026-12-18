@@ -3,13 +3,13 @@
  * ticked, edited, added, sent or held), they are still only the old reading's list, and a remade note takes the new reading's list
  * instead: actions and minutes then come from one reading, so the minutes repeat none of them. Anything else keeps the section as it is.
  */
-import { ACTIONS_GUIDANCE, ACTIONS_HEADING, NO_ACTIONS } from './meetingNoteFormat';
-import { parseMeetingActions } from './meetingActions';
+import { ACTIONS_GUIDANCE, NO_ACTIONS } from './meetingNoteFormat';
+import { actionsHeadingOf, parseMeetingActions } from './meetingActions';
 
 interface Span { start: number; end: number }
 
-/** From the Actions heading to the next level-2 heading or owned marker, outside fenced code; null when the note has none. */
-function actionsSpan(text: string): Span | null {
+/** From the actions heading (the note's own, by default) to the next level-2 heading or owned marker, outside fenced code; null when the note has none. */
+function actionsSpan(text: string, heading: string = actionsHeadingOf(text)): Span | null {
     const lines = text.split('\n');
     let offset = 0;
     let fence: string | null = null;
@@ -19,7 +19,7 @@ function actionsSpan(text: string): Span | null {
         const f = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
         if (f !== undefined && (fence === null || f.startsWith(fence))) fence = fence === null ? f : null;
         else if (fence === null) {
-            if (start < 0 && line === ACTIONS_HEADING) start = offset;
+            if (start < 0 && line === heading) start = offset;
             else if (start >= 0 && (/^## /.test(line) || /^<!-- \/?aio:/.test(line))) return { start, end: offset };
         }
         offset += raw.length + 1;
@@ -27,7 +27,7 @@ function actionsSpan(text: string): Span | null {
     return start < 0 ? null : { start, end: text.length };
 }
 
-const sectionOf = (text: string): string | null => { const s = actionsSpan(text); return s ? text.slice(s.start, s.end) : null; };
+const sectionOf = (text: string, heading?: string): string | null => { const s = actionsSpan(text, heading); return s ? text.slice(s.start, s.end) : null; };
 
 /**
  * The note's Actions section when it is still exactly the list the app last wrote and nobody acted on: the note says `aio-actions:
@@ -60,10 +60,13 @@ export function untouchedActions(note: string, myNames: readonly string[], decid
     return found.length === expected.length && found.every((x, i) => x === expected[i]) && parsed.lines.length === written.length ? section : null;
 }
 
-/** `current` with its Actions section, still `expected`, replaced by the one in `rendered`; null when either is missing or it changed. */
-export function swapActions(current: string, expected: string, rendered: string): string | null {
-    const old = actionsSpan(current);
-    const fresh = sectionOf(rendered);
+/**
+ * `current` with its Actions section, still `expected`, replaced by the one in `rendered`; null when either is missing or it changed.
+ * Both are found under `current`'s own actions heading: the rendered body has no frontmatter to say it.
+ */
+export function swapActions(current: string, expected: string, rendered: string, heading: string = actionsHeadingOf(current)): string | null {
+    const old = actionsSpan(current, heading);
+    const fresh = sectionOf(rendered, heading);
     if (!old || fresh === null || current.slice(old.start, old.end) !== expected) return null;
     // The fresh section ends where the rendered body's next block starts; the note's own spacing before its next block stays.
     const tail = /\n*$/.exec(current.slice(old.start, old.end))?.[0] ?? '';

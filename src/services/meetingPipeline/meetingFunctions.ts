@@ -32,6 +32,13 @@ export const meetingFunctionsOn = (s: { meetingReadWhole?: boolean; meetingNoteF
     s.meetingReadWhole === true && s.meetingNoteFunctions === true && (s.minutesStyle === undefined || s.minutesStyle === 'standard' || s.minutesStyle === 'guided');
 
 /**
+ * The brief layout is wanted for new notes: it needs the whole reading and the functions, and adds nothing to how the meeting is read.
+ * Only the preference: a note already written keeps the layout its own `aio-layout` property names.
+ */
+export const execLayoutOn = (s: { meetingReadWhole?: boolean; meetingNoteFunctions?: boolean; minutesStyle?: string; meetingExecLayout?: boolean }): boolean =>
+    meetingFunctionsOn(s) && s.meetingExecLayout === true;
+
+/**
  * The functions by how much the meeting did of each, largest first, ties in {@link FUNCTION_ORDER}. Main actions are not counted: the
  * Actions list is their home, and a meeting with many actions would otherwise always open its minutes with follow-up.
  */

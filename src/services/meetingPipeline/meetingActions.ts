@@ -3,7 +3,8 @@
  * delete lines, so this parses what is there and never trusts what the pipeline once wrote.
  */
 import { sha256Hex } from '../attachmentDuplicateService';
-import { ACTIONS_HEADING, plainLine } from './meetingNoteFormat';
+import { err, ok, type Result } from '../../core/result';
+import { ACTIONS_HEADING, LAYOUT_KEY, NEXT_STEPS_HEADING, layoutEvidence, plainLine, type Layout } from './meetingNoteFormat';
 
 export type OwnerKind = 'mine' | 'other' | 'unassigned';
 
@@ -51,7 +52,50 @@ export function ownerKindOf(heading: string, myNames: readonly string[], voice: 
     return 'other';
 }
 
-/** The section's text: from the Actions heading to the next level-2 heading or owned marker. Empty when the note has none. */
+// ---- the layout and its actions heading: the one place that decides which heading is the actions section ------------------------
+//
+// Every reader of the actions section asks here, so a brief note's `## Next steps` is read as its actions, and only in a note whose
+// opening frontmatter says `aio-layout: brief`. A note without that property (every note written before the brief layout) reads
+// exactly as before: a person's own `## Next steps` in it stays plain text.
+
+const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
+const LAYOUT_LINE = new RegExp(`^["']?${LAYOUT_KEY}["']?[ \\t]*:[ \\t]*(.*?)[ \\t]*$`, 'm');
+
+/** The raw `aio-layout` value of the opening frontmatter, unquoted; undefined when there is no such property (or no frontmatter). */
+function layoutValue(text: string): string | undefined {
+    const fm = FRONTMATTER.exec(text)?.[1];
+    const m = fm === undefined ? null : LAYOUT_LINE.exec(fm);
+    return m ? m[1].replace(/^(["'])(.*)\1$/, '$2') : undefined;
+}
+
+/** The layout the note's own property names: brief only for `aio-layout: brief`. Read-only; never refuses. */
+export const layoutOf = (text: string): Layout => (layoutValue(text) === 'brief' ? 'brief' : 'classic');
+
+/** The actions heading of a layout. */
+export const actionsHeadingFor = (layout: Layout): string => (layout === 'brief' ? NEXT_STEPS_HEADING : ACTIONS_HEADING);
+
+/** The heading of this note's actions section, from its layout property. Read-only; never refuses. */
+export const actionsHeadingOf = (text: string): string => actionsHeadingFor(layoutOf(text));
+
+/**
+ * The layout of a note that is about to be changed, or whose actions are about to be sent. Refused when the note does not say clearly
+ * which heading holds its actions: a glance marker of the brief layout without `aio-layout: brief` (the property was deleted, or the
+ * frontmatter cannot be read), or an `aio-layout` value this version does not know. Reading never refuses; writing and sending do.
+ */
+export function layoutGuard(text: string): Result<Layout> {
+    const value = layoutValue(text);
+    if (value === 'brief') return ok('brief');
+    if (value !== undefined && value !== 'classic') return err('meeting-note-layout-unclear');
+    return layoutEvidence(text) === 'brief' ? err('meeting-note-layout-unclear') : ok('classic');
+}
+
+/** The note's actions for a write or a send: {@link layoutGuard} first, then {@link parseMeetingActions}. */
+export function actionsForWrite(text: string, myNames: readonly string[], voice: boolean): Result<ParsedActions> {
+    const layout = layoutGuard(text);
+    return layout.ok ? ok(parseMeetingActions(text, myNames, voice)) : err(layout.error);
+}
+
+/** The section's text: from the actions heading to the next level-2 heading or owned marker. Empty when the note has none. */
 export function actionsSection(text: string): { lines: string[]; first: number; fenced: boolean[] } | null {
     const all = text.split(/\r?\n/);
     // Fenced code is example text, not structure: it neither opens or closes the section nor yields actions.
@@ -63,7 +107,8 @@ export function actionsSection(text: string): { lines: string[]; first: number; 
         // CommonMark: a closing fence uses the same character, is at least as long as the opener, and carries nothing else.
         else { fenced.push(true); if (m && m[1][0] === open.ch && m[1].length >= open.len && l.trim() === m[1]) open = null; }
     }
-    const start = all.findIndex((l, i) => !fenced[i] && l.trim() === ACTIONS_HEADING);
+    const heading = actionsHeadingOf(text);
+    const start = all.findIndex((l, i) => !fenced[i] && l.trim() === heading);
     if (start < 0) return null;
     let end = all.length;
     for (let i = start + 1; i < all.length; i++) {

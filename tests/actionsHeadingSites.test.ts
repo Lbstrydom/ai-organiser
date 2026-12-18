@@ -1,0 +1,55 @@
+/**
+ * Which heading holds a meeting note's actions is decided in one place: `actionsHeadingOf` / `actionsHeadingFor` in
+ * `src/services/meetingPipeline/meetingActions.ts`, from the note's `aio-layout` property. A reader that matches `## Actions` (or the
+ * brief layout's `## Next steps`) on its own would read a brief note as having no actions, silently. So every code reference to the
+ * actions headings under `src/` is in this manifest, with the reason it may stand outside the seam. A new one fails here until it goes
+ * through the seam or is added with a reason.
+ */
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join, relative, resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+const ROOT = resolve(__dirname, '..');
+const SRC = join(ROOT, 'src');
+
+/** A code reference to an actions heading: either constant, or the heading written out in a string. */
+const HEADING_REF = /\bACTIONS_HEADING\b|\bNEXT_STEPS_HEADING\b|['"`]## (?:Actions|Next steps)\b/;
+/** Doc and line comments say the heading's name; they are not code. */
+const COMMENT = /^\s*(?:\*|\/\/|\/\*)/;
+
+/** file (relative to the repo, forward slashes) -> number of lines that refer to an actions heading, and why they may */
+const MANIFEST: Record<string, { lines: number; reason: string }> = {
+    'src/services/meetingPipeline/meetingNoteFormat.ts': { lines: 4, reason: 'the definitions of both headings; renderActions and lintMeetingNote default to the classic heading when the caller names none' },
+    'src/services/meetingPipeline/meetingActions.ts': { lines: 2, reason: 'the seam itself: actionsHeadingFor maps a layout to its heading' },
+    'src/services/meetingPipeline/meetingDocument.ts': { lines: 4, reason: 'Word export: its section map and actions source move to the seam with the brief section map (plan phase 6); a classic note reads as before' },
+    'src/utils/minutesUtils.ts': { lines: 3, reason: 'the Minutes window\'s own markdown, not a meeting note: never read back as a note\'s actions section' },
+};
+
+function tsFiles(dir: string): string[] {
+    return readdirSync(dir).flatMap((name) => {
+        const p = join(dir, name);
+        return statSync(p).isDirectory() ? tsFiles(p) : p.endsWith('.ts') ? [p] : [];
+    });
+}
+
+function headingRefs(text: string): number {
+    return text.split(/\r?\n/).filter((l) => !COMMENT.test(l) && HEADING_REF.test(l)).length;
+}
+
+describe('the actions heading is matched only through the layout seam', () => {
+    it('finds a planted reference, and passes over comments (the instrument works)', () => {
+        expect(headingRefs("if (l.trim() === '## Actions') return;")).toBe(1);
+        expect(headingRefs('const h = `## Next steps`;')).toBe(1);
+        expect(headingRefs('x === ACTIONS_HEADING')).toBe(1);
+        expect(headingRefs(' * the `## Actions` section\n// ## Actions\nconst y = 1;')).toBe(0);
+    });
+
+    it('has exactly the references the manifest lists, file by file', () => {
+        const found: Record<string, number> = {};
+        for (const file of tsFiles(SRC)) {
+            const n = headingRefs(readFileSync(file, 'utf8'));
+            if (n > 0) found[relative(ROOT, file).replace(/\\/g, '/')] = n;
+        }
+        expect(found).toEqual(Object.fromEntries(Object.entries(MANIFEST).map(([f, m]) => [f, m.lines])));
+    });
+});

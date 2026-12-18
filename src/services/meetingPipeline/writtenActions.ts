@@ -4,7 +4,8 @@
  * call; nothing reads it yet.
  */
 import type { ActionEvidence } from '../minutes/minutesEvidence';
-import { ACTIONS_HEADING, actionLine, ownerHeading, writtenActions, type MeetingAction } from './meetingNoteFormat';
+import { actionsHeadingOf } from './meetingActions';
+import { actionLine, ownerHeading, writtenActions, type MeetingAction } from './meetingNoteFormat';
 import { kindOf, parseObject, writeWhole, type RecordPorts } from './meetingRecord';
 
 export interface WrittenLine {
@@ -30,14 +31,15 @@ export function evidenceOf(a: MeetingAction): ActionEvidence | null {
     return known && optional && (o.speakerConfirmed === undefined || typeof o.speakerConfirmed === 'boolean') ? a.evidence! : null;
 }
 
-/** The lines of `## Actions` that read exactly as these actions were written. A line the person changed already is not among them. */
+/** The lines of the actions section that read exactly as these actions were written. A line the person changed already is not among them. */
 export function linesAsWritten(note: string, actions: readonly MeetingAction[], myNames: readonly string[]): WrittenLine[] {
     const left = writtenActions(actions).map((a) => ({ a, person: ownerHeading(a.owner, myNames), line: actionLine(a, '') }));
     const out: WrittenLine[] = [];
     let inside = false;
     let person = '';
+    const heading = actionsHeadingOf(note);
     for (const line of note.split(/\r?\n/)) {
-        if (line.trim() === ACTIONS_HEADING) { inside = true; continue; }
+        if (line.trim() === heading) { inside = true; continue; }
         if (!inside) continue;
         if (/^##\s/.test(line) || line.startsWith('<!--')) break;
         if (line.startsWith('### ')) { person = line.slice(4).trim(); continue; }

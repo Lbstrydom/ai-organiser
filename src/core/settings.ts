@@ -561,6 +561,8 @@ export interface AIOrganiserSettings {
     meetingReadWhole: boolean;
     /** Meeting pipeline, with meetingReadWhole: the detailed minutes follow what the meeting did (decided, consulted, informed, follow-up), with an agenda line. Default off. */
     meetingNoteFunctions: boolean;
+    /** Meeting pipeline, with meetingNoteFunctions: a new meeting note is laid out for a quick read (Bottom line, Decided, Still open, Next steps). Default off; a note keeps its layout in its own `aio-layout` property. */
+    meetingExecLayout: boolean;
     /** Meeting actions: the Google Tasks list for sent actions ('' = the main list). */
     meetingActionsListId: string;
     /** Meeting actions: the Google Tasks list for waiting-for items ('' = the same list). */
@@ -1282,6 +1284,7 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     meetingSummaryStyle: 'classic',                    // New capability ships off: the sections layout is an explicit choice
     meetingReadWhole: false,
     meetingNoteFunctions: false,
+    meetingExecLayout: false,
     meetingActionsListId: '',
     meetingWaitingListId: '',
     meetingActionsNoteLink: true,
@@ -1818,6 +1821,7 @@ export function migrateOldSettings(oldSettings: Record<string, unknown> | null):
         if (o.meetingSummaryStyle !== 'sections') o.meetingSummaryStyle = 'classic';
         if (o.meetingReadWhole !== true) o.meetingReadWhole = false;
         if (o.meetingNoteFunctions !== true) o.meetingNoteFunctions = false;
+        if (o.meetingExecLayout !== true) o.meetingExecLayout = false;
         if (typeof o.meetingActionsListId !== 'string') o.meetingActionsListId = '';
         if (typeof o.meetingWaitingListId !== 'string') o.meetingWaitingListId = '';
         if (typeof o.meetingActionsNoteLink !== 'boolean') o.meetingActionsNoteLink = true;

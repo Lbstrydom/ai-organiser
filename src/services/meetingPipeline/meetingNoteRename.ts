@@ -10,7 +10,7 @@
 import type { Result } from '../../core/result';
 import { fileTitle } from '../plaudImport/plaudParse';
 import { isMeetingNote } from './meetingClaim';
-import { GLANCE_OPEN, VOICE_OPEN } from './meetingNoteFormat';
+import { VOICE_OPEN, glanceMarkerHasWrite } from './meetingNoteFormat';
 import type { JournalEntry } from './processingJournal';
 
 export interface RenamePorts {
@@ -85,7 +85,7 @@ export async function renameAfterWrite(
         if (!text.ok || text.value === null) return entry;
         // Only the note this write produced: same meeting, and its own marker (a later Regenerate or a retry of an old write is not it).
         if (isMeetingNote(text.value)?.meetingId !== entry.meetingId) return entry;
-        if (!text.value.includes(`${GLANCE_OPEN} write=${writeId} -->`) && !text.value.includes(`${VOICE_OPEN} write=${writeId} -->`)) return entry;
+        if (!glanceMarkerHasWrite(text.value, writeId) && !text.value.includes(`${VOICE_OPEN} write=${writeId} -->`)) return entry;
         const to = await renameTarget(from, title, (path) => p.exists(path));
         if (!to || !p.pathAllowed(to)) return entry;
 

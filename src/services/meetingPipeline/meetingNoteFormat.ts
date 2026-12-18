@@ -17,6 +17,41 @@ export const VOICE_CLOSE = '<!-- /aio:voice-summary -->';
 export const MINUTES_OPEN = '<!-- aio:meeting-minutes -->';
 export const MINUTES_CLOSE = '<!-- /aio:meeting-minutes -->';
 export const ACTIONS_HEADING = '## Actions';
+/** The actions heading of a note in the brief layout. Never read as the actions section without the note's `aio-layout: brief` property. */
+export const NEXT_STEPS_HEADING = '## Next steps';
+/** The frontmatter property that binds a note to its layout: `brief`, or absent for the classic layout. */
+export const LAYOUT_KEY = 'aio-layout';
+/** The layout a meeting note is written in. Every note written before the brief layout existed is classic. */
+export type Layout = 'classic' | 'brief';
+
+/**
+ * The opening line of the glance block of one write. A brief render names its layout BEFORE `write=`, so the line still starts with
+ * {@link GLANCE_OPEN} and still ends with ` write=<id> -->`, the two shapes every reader of the marker matches.
+ */
+export const glanceOpenLine = (writeId: string, layout: Layout = 'classic'): string =>
+    `${GLANCE_OPEN}${layout === 'brief' ? ' layout=brief' : ''} write=${writeId} -->`;
+
+/** The note carries the glance block of the write `writeId`, in either marker shape. */
+export const glanceMarkerHasWrite = (text: string, writeId: string): boolean =>
+    text.includes(glanceOpenLine(writeId)) || text.includes(glanceOpenLine(writeId, 'brief'));
+
+const BRIEF_MARKER = /^<!-- aio:meeting-glance layout=brief write=\S+ -->\s*$/;
+
+/**
+ * The layout the glance marker says the note was rendered in, outside fenced code. Evidence only, for refusing and telling: the note's
+ * `aio-layout` property decides how a note is read, never this.
+ */
+export function layoutEvidence(text: string): Layout {
+    let fence: { ch: string; len: number } | null = null;
+    for (const l of text.split(/\r?\n/)) {
+        const f = /^\s{0,3}(`{3,}|~{3,})/.exec(l);
+        if (fence === null) {
+            if (f) { fence = { ch: f[1][0], len: f[1].length }; continue; }
+            if (BRIEF_MARKER.test(l)) return 'brief';
+        } else if (f && f[1][0] === fence.ch && f[1].length >= fence.len && l.trim() === f[1]) fence = null;
+    }
+    return 'classic';
+}
 export const ACTIONS_GUIDANCE = 'Ticks mark done. Send from Review meeting actions.';
 /** Under the heading of a lean note without actions */
 export const NO_ACTIONS = 'No actions.';
@@ -176,12 +211,14 @@ export const writtenActions = (actions: readonly MeetingAction[]): MeetingAction
 /** Block ids for the lines of a note that is about to be written. */
 export const drawActionIds = (count: number): string[] => idsFor(count, new Set(), randomId);
 
-export function renderActions(actions: readonly MeetingAction[], opts: RenderOptions & { grouped: boolean; lean?: boolean }, taken: Set<string> = new Set()): string {
+/** `heading`: the layout's actions heading; the classic one when absent. */
+export function renderActions(actions: readonly MeetingAction[], opts: RenderOptions & { grouped: boolean; lean?: boolean; heading?: string }, taken: Set<string> = new Set()): string {
+    const heading = opts.heading ?? ACTIONS_HEADING;
     const newId = opts.newId ?? randomId;
     const clean = writtenActions(actions);
     const ids = opts.actionIds?.length === clean.length ? opts.actionIds : idsFor(actions.length, taken, newId);
-    if (clean.length === 0) return opts.lean ? `${ACTIONS_HEADING}\n\n${NO_ACTIONS}\n` : `${ACTIONS_HEADING}\n\n${ACTIONS_GUIDANCE}\n`;
-    const out: string[] = opts.lean ? [ACTIONS_HEADING, ''] : [ACTIONS_HEADING, '', ACTIONS_GUIDANCE, ''];
+    if (clean.length === 0) return opts.lean ? `${heading}\n\n${NO_ACTIONS}\n` : `${heading}\n\n${ACTIONS_GUIDANCE}\n`;
+    const out: string[] = opts.lean ? [heading, ''] : [heading, '', ACTIONS_GUIDANCE, ''];
     if (!opts.grouped) {
         clean.forEach((a, i) => out.push(actionLine(a, ids[i])));
         return `${out.join('\n')}\n`;
@@ -217,7 +254,7 @@ export function renderClassicGlance(g: Glance, writeId: string, outline: readonl
     if (g.nextSteps.length > 0) parts.push(callout('aio-next', 'Next steps', g.nextSteps.map((s) => `- ${plainLine(s)}`)));
     // The agenda and shape lines, when there are any, open the glance; without them the bytes are as they always were.
     const lead = outline.map(plainOutline).filter((l) => l !== '').map((l) => `${l}\n\n`).join('');
-    return `${GLANCE_OPEN} write=${writeId} -->\n## At a glance\n\n${lead}${parts.join('\n')}${GLANCE_CLOSE}\n`;
+    return `${glanceOpenLine(writeId)}\n## At a glance\n\n${lead}${parts.join('\n')}${GLANCE_CLOSE}\n`;
 }
 
 /** An outline line is made by code from checked items; a line break or a block marker in it would end the glance block. */
@@ -254,7 +291,7 @@ export function renderSectionsGlance(g: GlanceV2, writeId: string, lean = false,
     const rank = (s: GlanceSection): number => SECTION_ORDER.indexOf(s.kind);
     const sections = g.sections.map((s, i) => ({ s, i })).sort((a, b) => rank(a.s) - rank(b.s) || a.i - b.i).map((x) => renderSection(x.s, lean));
     const lead = [g.subtitle, ...outline.map(plainOutline)].filter((x): x is string => !!x).map((x) => `${x}\n\n`).join('');
-    return `${GLANCE_OPEN} write=${writeId} -->\n## At a glance\n\n${lead}${sections.join('\n')}${GLANCE_CLOSE}\n`;
+    return `${glanceOpenLine(writeId)}\n## At a glance\n\n${lead}${sections.join('\n')}${GLANCE_CLOSE}\n`;
 }
 
 /** The minutes without the title they open with, when it is one of `titles`: the note has its own. Any other opening heading stays. */
@@ -319,8 +356,8 @@ export const renderNoteBody = (c: NoteContent, opts: RenderOptions): string => {
 
 export interface LintProblem { code: 'checkbox-in-minutes' | 'action-id' | 'action-in-callout' | 'actions-position' | 'marker'; line: number }
 
-/** A render the writer must refuse: it would put an action somewhere the review does not read, or two actions under one id. */
-export function lintMeetingNote(md: string): LintProblem[] {
+/** A render the writer must refuse: it would put an action somewhere the review does not read, or two actions under one id. `heading`: the actions heading of the layout written. */
+export function lintMeetingNote(md: string, heading: string = ACTIONS_HEADING): LintProblem[] {
     const lines = md.split(/\r?\n/);
     const problems: LintProblem[] = [];
     const ids = new Set<string>();
@@ -331,7 +368,7 @@ export function lintMeetingNote(md: string): LintProblem[] {
     lines.forEach((l, i) => {
         if (l.startsWith(MINUTES_OPEN)) { inMinutes = true; minutesStart = i; }
         if (l.startsWith(MINUTES_CLOSE)) inMinutes = false;
-        if (l.trim() === ACTIONS_HEADING) { actionsSeen++; inActions = true; if (minutesStart >= 0 && i > minutesStart) problems.push({ code: 'actions-position', line: i + 1 }); }
+        if (l.trim() === heading) { actionsSeen++; inActions = true; if (minutesStart >= 0 && i > minutesStart) problems.push({ code: 'actions-position', line: i + 1 }); }
         else if (/^##\s/.test(l) || l.startsWith('<!--')) inActions = inActions && /^###/.test(l);
         const box = /^\s*(?:[-*+]|\d+[.)])\s+\[[ xX]?\]/.test(l);
         if (box && inMinutes) problems.push({ code: 'checkbox-in-minutes', line: i + 1 });

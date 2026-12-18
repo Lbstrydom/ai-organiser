@@ -5356,6 +5356,8 @@ export interface Translations {
         readWholeDesc: string;
         functionsName: string;
         functionsDesc: string;
+        execLayoutName: string;
+        execLayoutDesc: string;
         actionsListName: string;
         actionsListDesc: string;
         waitingListName: string;

@@ -8,9 +8,10 @@
 import { Result, err, ok } from '../../core/result';
 import { advance, type JournalEntry } from './processingJournal';
 import {
-    GLANCE_OPEN, GLANCE_CLOSE, VOICE_OPEN, VOICE_CLOSE, MINUTES_OPEN, MINUTES_CLOSE, ACTIONS_HEADING, lintMeetingNote, renderNoteBody, withMeetingFrontmatter,
+    GLANCE_OPEN, GLANCE_CLOSE, VOICE_OPEN, VOICE_CLOSE, MINUTES_OPEN, MINUTES_CLOSE, lintMeetingNote, renderNoteBody, withMeetingFrontmatter,
     type NoteContent, type RenderOptions,
 } from './meetingNoteFormat';
+import { actionsHeadingFor } from './meetingActions';
 import { putDocuments, takeDocuments } from './meetingDocs/documentBlock';
 import { putTaskLists, takeTaskLists } from './meetingDocs/taskBlock';
 
@@ -63,10 +64,12 @@ export function planWrite(current: string, entry: Pick<JournalEntry, 'meetingId'
     const opened = linesOutsideCode(current).filter((l) => l.startsWith(GLANCE_OPEN) || l.startsWith(VOICE_OPEN));
     if (opened.some((l) => l.includes(` write=${opts.writeId} -->`))) return { kind: 'already' };
     if (opened.length > 0) return { kind: 'refuse', code: 'plaud-process-note-changed' };
-    if (body.split(/\r?\n/).some((l) => l.trim() === ACTIONS_HEADING)) return { kind: 'refuse', code: 'plaud-process-note-has-actions' };
+    // The actions heading of the layout written: every note is written in the classic layout until brief content exists.
+    const heading = actionsHeadingFor('classic');
+    if (body.split(/\r?\n/).some((l) => l.trim() === heading)) return { kind: 'refuse', code: 'plaud-process-note-has-actions' };
 
     const rendered = renderNoteBody(content, opts);
-    if (lintMeetingNote(rendered).length > 0) return { kind: 'refuse', code: 'plaud-process-render-invalid' };
+    if (lintMeetingNote(rendered, heading).length > 0) return { kind: 'refuse', code: 'plaud-process-render-invalid' };
 
     const adds = { 'aio-note-type': entry.kind, 'aio-actions': 'pending' };
     if (isUntouchedImport(body)) {

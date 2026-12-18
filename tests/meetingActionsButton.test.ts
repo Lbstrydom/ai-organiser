@@ -40,6 +40,21 @@ describe('the button in Reading view', () => {
         expect(render(deps(), '## Actions\n- [ ] x').querySelector(CLS)).toBeNull();
         expect(render(deps(), NOTE, 'Decisions').querySelector(CLS)).toBeNull();
     });
+    it('goes on Next steps in a brief note, and only there', () => {
+        const brief = NOTE.replace('aio-actions: pending\n', 'aio-actions: pending\naio-layout: brief\n').replace('## Actions', '## Next steps');
+        const at = { text: brief, lineStart: 8, lineEnd: 8 };
+        const el = document.createElement('div');
+        el.innerHTML = '<h2>Next steps</h2>';
+        meetingActionsButtonPostProcessor(deps())(el, { sourcePath: 'Inbox/M.md', getSectionInfo: () => at } as never);
+        expect(el.querySelector(CLS)).not.toBeNull();
+        // The same heading in a note without the property is the person's own text
+        expect(render(deps(), NOTE.replace('## Actions', '## Next steps'), 'Next steps').querySelector(CLS)).toBeNull();
+        // And an Actions heading in a brief note is not its actions section
+        const other = document.createElement('div');
+        other.innerHTML = '<h2>Actions</h2>';
+        meetingActionsButtonPostProcessor(deps())(other, { sourcePath: 'Inbox/M.md', getSectionInfo: () => at } as never);
+        expect(other.querySelector(CLS)).toBeNull();
+    });
 });
 
 describe('the button in Live Preview', () => {
