@@ -11,7 +11,9 @@
 import type { MinutesJSON } from '../prompts/minutesPrompts';
 import type { SettledMinutes, SetApart } from '../minutes/minutesEvidence';
 import { ownerHeading, plainLine, validDue } from './meetingNoteFormat';
-import { agendaLine, agendaOutcomes, FUNCTION_HEADING, KIND_FUNCTION, orderFunctions, shapeLine, type Entry, type EntryKind } from './meetingFunctions';
+import { agendaLine, agendaOutcomes, FUNCTION_HEADING, KIND_FUNCTION, orderFunctions, secondsOf, shapeLine, type Entry, type EntryKind } from './meetingFunctions';
+import { differences, pointerIndex, type ContextDocument } from './meetingDocs/documentContext';
+import type { TranscriptLine } from './transcriptFile';
 
 /** One thing the minutes hold, with the id the summary prompt uses for it. */
 export interface MinutesItem { id: string; kind: 'action' | 'decision' | 'risk' | 'question' | 'later' | 'point'; text: string; /** when it was said */ at?: string }
@@ -26,7 +28,27 @@ export interface LeanMinutes {
 }
 
 /** The minutes by what the meeting did. `agenda`: the points of the agenda file, in its order; `endSeconds`: when the talk ended. */
-export interface FunctionsOptions { agenda: readonly string[]; endSeconds: number; /** So a small follow-up of the person reads as theirs, as in the lists it replaces */ myNames?: readonly string[] }
+export interface FunctionsOptions {
+    agenda: readonly string[];
+    endSeconds: number;
+    /** So a small follow-up of the person reads as theirs, as in the lists it replaces */
+    myNames?: readonly string[];
+    /** The agenda file, named in the note's own Documents line */
+    agendaPath?: string;
+    /** Documents read with the meeting as context: lines point to their slides, and figures that differ are listed to check */
+    documents?: { docs: readonly ContextDocument[]; lines: readonly TranscriptLine[] };
+}
+
+const CHECK_HEADING = '### Check these';
+const DIFFERS = 'These figures differ from the documents:';
+/** The group put at the end of "Check these", before any heading that follows it; the section is made when there is none. */
+export function underChecks(rest: string, group: string): string {
+    const at = rest.indexOf(CHECK_HEADING);
+    if (at < 0) return [rest, `${CHECK_HEADING}\n${group}`].filter((x) => x !== '').join('\n\n');
+    const next = rest.indexOf('\n\n### ', at + CHECK_HEADING.length);
+    return next < 0 ? `${rest}\n\n${group}` : `${rest.slice(0, next)}\n\n${group}${rest.slice(next)}`;
+}
+const linkTo = (path: string): string => `[[${path}|${path.slice(path.lastIndexOf('/') + 1).replace(/\.[^.]+$/, '')}]]`;
 
 const NEXT_MEETING = /next\s+meeting/i;
 const given = (s: string | undefined): string => { const t = plainLine(s ?? ''); return /^(?:tbc|tbd|n\/a|none|unknown|-|–|—)?$/i.test(t) ? '' : t; };
@@ -155,7 +177,14 @@ function byFunction(
     listed('small', 'S', apart.small);
     listed('proposed', 'O', apart.proposed);
     listed('dropped', 'W', apart.dropped);
-    const outline = [agendaLine(agendaOutcomes(o.agenda, rows)), shapeLine(rows, o.endSeconds)].filter((l) => l !== '');
+    const files = [...(o.agendaPath ? [o.agendaPath] : []), ...(o.documents?.docs.map((d) => d.path) ?? [])];
+    const documentsLine = files.length > 0 ? `**Documents:** ${[...new Set(files)].map(linkTo).join(' · ')}` : '';
+    const outline = [agendaLine(agendaOutcomes(o.agenda, rows)), shapeLine(rows, o.endSeconds), documentsLine].filter((l) => l !== '');
+    // Where each line's talk was about a slide, and the figures that differ from it: worked out once, from the documents and the talk only.
+    const index = o.documents && o.documents.docs.length > 0 ? pointerIndex(o.documents.docs, o.documents.lines) : null;
+    const pointers = new Map(rows.map((r) => [r, index?.pointer(r.text, secondsOf(r.at)) ?? null]));
+    const checks = [...new Set(rows.flatMap((r) => { const p = pointers.get(r); return p ? differences(r.text, p).map((d) => `- ${d}${r.at ? ` (${r.at})` : ''}`) : []; }))];
+    const withChecks = checks.length === 0 ? rest : underChecks(rest, `${DIFFERS}\n\n${checks.join('\n')}`);
     return {
         items,
         outline,
@@ -165,13 +194,14 @@ function byFunction(
             const line = (r: Row): string => {
                 const who = r.owner && r.kind === 'small' ? `${ownerHeading(r.owner, o.myNames ?? [])}: ` : '';
                 const label = LABEL[r.kind];
-                return `- ${label ? `${label}: ` : ''}${who}${plainLine(r.text)}${r.at ? ` (${r.at})` : ''}`;
+                const where = [r.at, pointers.get(r)?.label].filter((x): x is string => !!x).join(', ');
+                return `- ${label ? `${label}: ` : ''}${who}${plainLine(r.text)}${where ? ` (${where})` : ''}`;
             };
             const sections = orderFunctions(rows.filter((r) => !r.twice)).map((f) => {
                 const its = body.filter((r) => KIND_FUNCTION[r.kind] === f);
                 return its.length === 0 ? '' : [`### ${FUNCTION_HEADING[f]}`, ...its.map(line)].join('\n');
             });
-            return [header(json), ...sections, rest].filter((x) => x !== '').join('\n\n');
+            return [header(json), ...sections, withChecks].filter((x) => x !== '').join('\n\n');
         },
     };
 }

@@ -4,7 +4,9 @@
  * or its consent is missing; existing entries then simply wait where they are.
  */
 import { Platform, TFile } from 'obsidian';
-import { agendaPathOf } from './agendaLink';
+import { agendaPathOf, documentListOf } from './agendaLink';
+import { wordsOf, type ContextDocument } from './meetingDocs/documentContext';
+import type { ReadDocument } from './meetingDocs/documentTypes';
 import { meetingFunctionsOn } from './meetingFunctions';
 import type AIOrganiserPlugin from '../../main';
 import type { AIOrganiserSettings } from '../../core/settings';
@@ -113,12 +115,14 @@ export interface ProcessingDeps {
     actions(): MeetingActionsService;
     /** The points of an agenda file in the vault, in its order, bounded; err when it cannot be read. Only asked with the minutes by function on. */
     agendaPoints?(vaultPath: string, signal: AbortSignal): Promise<Result<string[]>>;
-    /** The agenda the note names gave no line: tell the person why. */
+    /** A document in the vault, read as text (no pictures), for the documents read with the meeting; err when it cannot be read. */
+    documentRead?(vaultPath: string, signal: AbortSignal): Promise<Result<ReadDocument>>;
+    /** The agenda or a document the note names gave nothing: tell the person why. */
     agendaProblem?(notePath: string, code: AgendaProblem): void;
 }
 
-/** Why an agenda gave no agenda line; each is a guidance code. */
-export type AgendaProblem = 'meeting-agenda-unreadable' | 'meeting-agenda-empty' | 'meeting-agenda-too-long';
+/** Why an agenda gave no agenda line, or a document named with the meeting could not be read; each is a guidance code. */
+export type AgendaProblem = 'meeting-agenda-unreadable' | 'meeting-agenda-empty' | 'meeting-agenda-too-long' | 'meeting-documents-unreadable' | 'meeting-documents-list-invalid' | 'meeting-docs-kept-out';
 
 const bytesOf = (b: Uint8Array): ArrayBuffer => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
 const hashBytes = (b: Uint8Array): Promise<string> => sha256Hex(bytesOf(b));
@@ -1327,21 +1331,47 @@ export class ProcessingRuntime {
      * The note's agenda (`aio-agenda`), as points; none when it names no file. A file that cannot be read, has no points or is too long gives
      * none either, the note is still made, and the person is told why (never cut silently).
      */
-    private async agendaOf(notePath: string, signal: AbortSignal): Promise<string[]> {
-        const note = await this.vault.readText(notePath);
-        const path = note.ok && note.value !== null ? agendaPathOf(note.value) : null;
-        this.agendaProblems.delete(notePath);
+    private async agendaOf(notePath: string, note: string | null, signal: AbortSignal): Promise<string[]> {
+        const path = note !== null ? agendaPathOf(note) : null;
         if (path === null || !this.deps.agendaPoints) return [];
         // A reader that throws is a file that cannot be read.
         const points: Result<string[]> = await this.deps.agendaPoints(path, signal).catch(() => err('meeting-agenda-unreadable'));
-        const problem: AgendaProblem | null = !points.ok ? (points.error === 'meeting-docs-too-much' ? 'meeting-agenda-too-long' : 'meeting-agenda-unreadable')
+        const problem: AgendaProblem | null = !points.ok ? (points.error === 'meeting-docs-too-much' ? 'meeting-agenda-too-long' : points.error === 'meeting-docs-kept-out' ? 'meeting-docs-kept-out' : 'meeting-agenda-unreadable')
             : points.value.length === 0 ? 'meeting-agenda-empty' : null;
         if (problem === null && points.ok) return points.value;
         // A cancelled run read nothing wrong: no problem is recorded and nobody is told.
         if (signal.aborted) return [];
         logger.warn('MeetingPipeline', 'The agenda named in the note gives no agenda line', problem);
-        if (problem) { this.agendaProblems.set(notePath, problem); this.deps.agendaProblem?.(notePath, problem); }
+        if (problem) this.tellProblem(notePath, problem);
         return [];
+    }
+
+    /** The first problem of a making is kept for the window; each is told once. */
+    private tellProblem(notePath: string, problem: AgendaProblem): void {
+        if (!this.agendaProblems.has(notePath)) this.agendaProblems.set(notePath, problem);
+        this.deps.agendaProblem?.(notePath, problem);
+    }
+
+    /**
+     * The documents the note names (`aio-documents`), read as text: context for spelling, pointers and the check of figures, never content.
+     * One that cannot be read is left out and the person is told; the note is still made.
+     */
+    private async documentsOf(notePath: string, note: string | null, signal: AbortSignal): Promise<ContextDocument[]> {
+        const read = this.deps.documentRead?.bind(this.deps);
+        if (note === null || !read) return [];
+        const list = documentListOf(note);
+        if (list === 'none') return [];
+        if (list === 'invalid') { this.tellProblem(notePath, 'meeting-documents-list-invalid'); return []; }
+        // At most six files, each read on its own: together, so a slow one does not hold up the others.
+        const docs = await Promise.all(list.map(async (path) => ({ path, doc: await read(path, signal).catch((): Result<ReadDocument> => err('meeting-documents-unreadable')) })));
+        if (signal.aborted) return [];
+        const failed = docs.flatMap((d) => (d.doc.ok ? [] : [d.doc.error]));
+        if (failed.length > 0) {
+            logger.warn('MeetingPipeline', 'A document named with the meeting was left out');
+            // A file now in a keep-out folder, or with a keep-out word, is kept out, and the person is told that rather than "could not be read".
+            this.tellProblem(notePath, failed.includes('meeting-docs-kept-out') ? 'meeting-docs-kept-out' : 'meeting-documents-unreadable');
+        }
+        return docs.flatMap((d) => (d.doc.ok ? [{ path: d.path, doc: d.doc.value }] : []));
     }
 
     /**
@@ -1354,8 +1384,15 @@ export class ProcessingRuntime {
         const present = answered ?? [];
         const records = plugin.settings.meetingReadWhole === true ? new MeetingRecords(this.recordPorts()) : null;
         const functions = records !== null && entry.kind === 'meeting' && meetingFunctionsOn(plugin.settings);
-        if (!functions) this.agendaProblems.delete(entry.notePath);
-        const agenda = functions ? await this.agendaOf(entry.notePath, signal) : [];
+        this.agendaProblems.delete(entry.notePath);
+        const noteNow = functions ? await this.vault.readText(entry.notePath) : null;
+        // A note that cannot be read is no note without an agenda: stop, as any other read failure does.
+        if (noteNow && !noteNow.ok) return err(noteNow.error);
+        const noteText = noteNow?.ok ? noteNow.value : null;
+        const agenda = functions ? await this.agendaOf(entry.notePath, noteText, signal) : [];
+        const agendaPath = functions && agenda.length > 0 && noteText !== null ? agendaPathOf(noteText) : null;
+        const documents = functions ? await this.documentsOf(entry.notePath, noteText, signal) : [];
+        const words = documents.length > 0 ? wordsOf(documents) : [];
         const added = entry.kind === 'meeting' && transcriptPath
             ? await this.added.apply({ meetingId: entry.meetingId, notePath: entry.notePath, transcriptPath }, named, async () => { const r = await this.vault.readText(transcriptPath); return r.ok && r.value !== null ? parseTranscriptFile(r.value)?.lines ?? null : null; })
             : ok<{ lines: TranscriptLine[]; used?: string }>({ lines: named });
@@ -1385,6 +1422,7 @@ export class ProcessingRuntime {
                         ...(records ? {
                             whole: {
                                 ...(functions ? { functions: true as const } : {}),
+                                ...(words.length > 0 ? { words } : {}),
                                 lines: ls, confirmedSpeakers: confirmedSpeakers(ls, { answered: answered !== undefined, platform: entry.source !== undefined }), myNames: plugin.settings.meetingMyNames, meaning: true,
                                 // Without it the model passes over what was promised in half a sentence, however the prompt asks for it
                                 thinking: 'adaptive' as const, signal: sig,
@@ -1403,7 +1441,7 @@ export class ProcessingRuntime {
                     const asApart = (s: SettledMinutes, appendix: boolean, kept = again): string => apartSections(s, { myNames: plugin.settings.meetingMyNames, again: kept, appendix, ...(functions ? { functions: true } : {}) });
                     // The standard style is our own layout. The others are a style the person chose, so they keep theirs.
                     if (settled && content.json.metadata?.style === 'standard') {
-                        const lean = leanMinutes(settled, asApart(settled, true, keeps), functions ? { agenda, endSeconds: ls.length > 0 ? ls[ls.length - 1].at : 0, myNames: plugin.settings.meetingMyNames } : undefined);
+                        const lean = leanMinutes(settled, asApart(settled, true, keeps), functions ? { agenda, endSeconds: ls.length > 0 ? ls[ls.length - 1].at : 0, myNames: plugin.settings.meetingMyNames, ...(agendaPath ? { agendaPath } : {}), ...(documents.length > 0 ? { documents: { docs: documents, lines: ls } } : {}) } : undefined);
                         return ok({ actions, markdown: lean.render(new Set()), lean });
                     }
                     const markdown = withoutMinutesTitle(content.markdown, [title, content.json.metadata?.title, 'Meeting Minutes']);

@@ -11,6 +11,7 @@ import { MAX_REQUESTS_PER_RUN } from '../../services/meetingPipeline/meetingDocs
 import { parseGoogleLink, PICTURE_EXTENSIONS, type GoogleDocument } from '../../services/meetingPipeline/meetingDocs/documentSources';
 import type {
     Chosen, ComparisonRun, DocumentPick, FoundLink, FoundLinks, ListOptions, MeetingDocumentsService, Opened, PickedDocument, Preview,
+    Named,
 } from '../../services/meetingPipeline/meetingDocs/meetingDocumentsService';
 import { meetingDocuments } from '../../services/meetingPipeline/meetingDocs/meetingDocumentsPorts';
 import { formatClock } from '../../services/meetingPipeline/transcriptFile';
@@ -86,6 +87,7 @@ export class MeetingDocumentsModal extends Modal {
     private agendaAdded = false;
     /** The agenda was named in the note; the remake then reads it with the meeting */
     private agendaNamed = false;
+    private documentsNamed = false;
     /** Saving the agenda or remaking the note: Send waits */
     private sending = false;
     /** The remake after the agenda was saved: running, done, or the code it failed with */
@@ -280,10 +282,15 @@ export class MeetingDocumentsModal extends Modal {
 
     // ---- sending -----------------------------------------------------------------------------------------------------------------
 
+    /** A deck or report read with the meeting as context: named in the note, never compared or copied here. */
+    private isContext(row: Row): boolean {
+        return row.picked !== undefined && !isAgenda(row) && !row.list?.on && this.service.contextDocument(row.picked);
+    }
+
     private chosen(): Chosen[] {
-        // An agenda read with the meeting is not compared here: it is named in the note and read at the next remake.
+        // An agenda or a document read with the meeting is not compared here: it is named in the note and read at the next remake.
         const asAgenda = (r: Row): boolean => isAgenda(r) && !this.service.agendaWithMeeting();
-        return this.rows.filter((r) => !(this.service.agendaWithMeeting() && isAgenda(r))).flatMap((r) => (r.picked ? [{ picked: r.picked, pictures: r.pictures, skipSheets: [...r.skipSheets], ...(r.list?.on ? { list: r.list.options } : {}), ...(asAgenda(r) ? { agenda: true as const } : {}) }] : []));
+        return this.rows.filter((r) => !(this.service.agendaWithMeeting() && isAgenda(r)) && !this.isContext(r)).flatMap((r) => (r.picked ? [{ picked: r.picked, pictures: r.pictures, skipSheets: [...r.skipSheets], ...(r.list?.on ? { list: r.list.options } : {}), ...(asAgenda(r) ? { agenda: true as const } : {}) }] : []));
     }
 
     /** Files that are compared as documents: the numbers of the run's files count only these. */
@@ -296,15 +303,23 @@ export class MeetingDocumentsModal extends Modal {
         void this.sendAll().finally(() => { this.sending = false; if (!this.closed) this.render(); });
     }
 
-    /** With the agenda read with the meeting: first the agenda is named in the note, then the rest is compared as before. */
+    /** With files read with the meeting: first the agenda and documents are named in the note, then the rest is compared as before. */
     private async sendAll(): Promise<void> {
         const agenda = this.service.agendaWithMeeting() ? this.rows.find((r) => r.picked && isAgenda(r)) : undefined;
-        if (agenda?.picked && this.opened) {
-            const old = this.opened.sources.find((s) => s.name === agenda.name);
-            const named = await this.service.useAgenda(this.notePath, agenda.picked, old?.id);
+        const context = this.rows.filter((r) => this.isContext(r));
+        if ((agenda?.picked || context.length > 0) && this.opened) {
+            const opened = this.opened;
+            const named = (r: Row): Named | null => {
+                if (!r.picked) return null;
+                const old = opened.sources.find((s) => s.name === r.name);
+                return { picked: r.picked, ...(old ? { replaceId: old.id } : {}) };
+            };
+            const agendaNamed = agenda ? named(agenda) : null;
+            const saved = await this.service.nameWithMeeting(this.notePath, { ...(agendaNamed ? { agenda: agendaNamed } : {}), documents: context.flatMap((r) => { const n = named(r); return n ? [n] : []; }) });
             if (this.closed) return;
-            if (!named.ok) { this.error = named.error; this.render(); return; }
-            this.agendaNamed = true;
+            if (!saved.ok) { this.error = saved.error; this.render(); return; }
+            this.agendaNamed = agendaNamed !== null;
+            this.documentsNamed = context.length > 0;
             if (this.chosen().length === 0) { this.error = null; this.phase = 'done'; this.render(); await this.remakeNote(); return; }
         }
         const run = this.service.confirm(this.chosen());
@@ -325,7 +340,7 @@ export class MeetingDocumentsModal extends Modal {
     /** After the agenda was saved: the note is made again, so the agenda line is in it. The person's actions are kept, as with Regenerate. */
     private async remakeNote(): Promise<void> {
         const runtime = this.plugin.plaudImport;
-        if (!this.agendaNamed || !runtime || this.remake === 'running') return;
+        if ((!this.agendaNamed && !this.documentsNamed) || !runtime || this.remake === 'running') return;
         this.remake = 'running';
         this.render();
         const made = await runtime.processing.regenerate(this.notePath);
@@ -497,9 +512,9 @@ export class MeetingDocumentsModal extends Modal {
     }
     private doneText(): string {
         return [
-            ...(this.added > 0 || (this.listsAdded === 0 && !this.agendaAdded && !this.agendaNamed) ? [plural(this.t.added, this.added)] : []),
-            ...(this.agendaAdded ? [this.t.agendaAdded] : []), ...(this.agendaNamed ? [this.t.agendaNamed] : []), ...(this.listsAdded > 0 ? [this.t.tasks.added] : []),
-            ...(this.remake === 'running' ? [this.t.agendaRemaking] : this.remake === 'done' ? [this.t.agendaRemade] : this.remake ? [this.say(this.remake.failed)] : []),
+            ...(this.added > 0 || (this.listsAdded === 0 && !this.agendaAdded && !this.agendaNamed && !this.documentsNamed) ? [plural(this.t.added, this.added)] : []),
+            ...(this.agendaAdded ? [this.t.agendaAdded] : []), ...(this.agendaNamed ? [this.t.agendaNamed] : []), ...(this.documentsNamed ? [this.t.documentsNamed] : []), ...(this.listsAdded > 0 ? [this.t.tasks.added] : []),
+            ...(this.remake === 'running' ? [this.documentsNamed ? this.t.documentsRemaking : this.t.agendaRemaking] : this.remake === 'done' ? [this.documentsNamed ? this.t.documentsRemade : this.t.agendaRemade] : this.remake ? [this.say(this.remake.failed)] : []),
         ].join(' ');
     }
     private get tools(): PanelTools {
@@ -624,6 +639,8 @@ export class MeetingDocumentsModal extends Modal {
         if ('pasted' in row.pick) box.createEl('p', { cls: 'setting-item-description', text: t.pastedNotSaved });
         if (d.kind === 'image') {
             if (!opened.pictures) box.createEl('p', { cls: 'ai-organiser-plaud-warning', text: this.say('meeting-docs-picture-needs-vision') });
+        } else if (this.isContext(row)) {
+            box.createEl('p', { cls: 'setting-item-description', text: t.readWithMeeting });
         } else if (d.pictures.length > 0 && !isAgenda(row)) {
             const tick = this.checkbox(options, plural(t.readPictures, d.pictures.length), `pictures-${key}`, opened.pictures && row.pictures, (on) => { row.pictures = on; this.render(); });
             if (!opened.pictures) { tick.disabled = true; box.createEl('p', { cls: 'setting-item-description', text: t.noPictureReading }); }
@@ -718,8 +735,9 @@ export class MeetingDocumentsModal extends Modal {
         const recipient = preview?.recipient ?? opened.recipient;
         const who = [recipient.provider, recipient.deployment].filter((x) => x !== '').join(' · ');
         // Only an agenda that is read with the meeting: nothing is sent now.
-        const agendaOnly = chosen.length === 0 && this.service.agendaWithMeeting() && this.rows.some((r) => r.picked && isAgenda(r));
-        const send = this.button(buttons, agendaOnly ? t.agendaSave : t.sendTo.replace('{recipient}', who), 'send', () => this.send(), true);
+        const hasContext = this.rows.some((r) => this.isContext(r));
+        const agendaOnly = chosen.length === 0 && this.service.agendaWithMeeting() && (hasContext || this.rows.some((r) => r.picked && isAgenda(r)));
+        const send = this.button(buttons, agendaOnly ? (hasContext ? t.documentsSave : t.agendaSave) : t.sendTo.replace('{recipient}', who), 'send', () => this.send(), true);
         send.disabled = (preview === null && !agendaOnly) || this.sending || this.removing || this.pasting.size > 0;
         this.button(buttons, t.cancel, 'close', () => this.close());
     }

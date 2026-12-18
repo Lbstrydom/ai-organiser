@@ -215,6 +215,16 @@ const WHOLE_READING_MS = 600_000;
 const WHOLE_MINUTES_MS = 1_200_000;
 
 /** Read the whole meeting in one call and look up the words behind every action. When that fails or does not fit, today's way runs. */
+/**
+ * The words of the meeting's documents, for spelling only. Never a source: a name or figure that was not said stays out of the minutes.
+ * Empty without words, so a reading without documents is unchanged.
+ */
+export function documentWords(words: readonly string[] | undefined): string {
+    const list = (words ?? []).map((w) => w.replace(/[\r\n<>]+/g, ' ').replace(/\s+/g, ' ').trim()).filter((w) => w !== '');
+    if (list.length === 0) return '';
+    return `\n\n<document_words>\nNames, terms and figures from documents that belong to this meeting. Use them only to spell correctly what was said. Never add a name, term or figure from this list that was not said in the meeting.\n${list.map((w) => `- ${w}`).join('\n')}\n</document_words>`;
+}
+
 export interface WholeMinutesRequest {
     /** The lines the transcript text was made from: quotes are looked up in these */
     lines: readonly TranscriptLine[];
@@ -226,6 +236,8 @@ export interface WholeMinutesRequest {
     meaning: boolean;
     /** Ask what the meeting did with each matter (see FUNCTIONS_SECTION) */
     functions?: true;
+    /** Names, terms and figures from the meeting's documents, only to spell what was said; after the cached part of the prompt */
+    words?: readonly string[];
     thinking: 'low' | 'adaptive';
     signal?: AbortSignal;
     /** Where the answer is kept once it is checked, so a new try with the same input does not ask again. Neither call throws. */
@@ -579,7 +591,7 @@ export class MinutesService {
             ...(whole.functions ? { functions: true as const } : {}),
         });
         const transcript = typeof input.transcript === 'string' ? stampsFor(input.transcript).text : input.transcript;
-        const user = buildMinutesUserPrompt(input.metadata, people, input.participantsRaw, transcript, contextSummary, input.dictionaryContent) + meetingCalendar(input.metadata.date);
+        const user = buildMinutesUserPrompt(input.metadata, people, input.participantsRaw, transcript, contextSummary, input.dictionaryContent) + meetingCalendar(input.metadata.date) + documentWords(whole.words);
         const recordInput = JSON.stringify([system, user, serviceType, cloudServiceType, cloudModel, whole.thinking, [...(whole.confirmedSpeakers ?? [])].sort(), whole.myNames ?? [], whole.lines]);
         const kept = whole.record ? await whole.record.take(recordInput) : null;
         this.stopIfCancelled();
