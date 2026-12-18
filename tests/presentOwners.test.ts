@@ -60,3 +60,16 @@ describe('only people at the meeting take on its actions', () => {
         expect(md.match(/CRM link/g)).toHaveLength(1);
     });
 });
+
+describe('the numbering of questions and what was put off', () => {
+    it('is the same in the summary and the body when an empty one comes first', () => {
+        const s = settled([]);
+        s.apart.open = [{ text: '' }, { text: 'Budget approved?', at: '01:00' }, { text: 'Who approves the release?', at: '02:00' }];
+        s.apart.later = [{ text: ' ' }, { text: 'Hiring plan.', at: '03:00' }];
+        const lean = leanMinutes(s, '', { agenda: [], endSeconds: 3600, myNames: [] });
+        const md = lean.render(new Set(['Q2', 'P2']));
+        expect(md).not.toMatch(/Budget approved/);
+        expect(md).not.toMatch(/Hiring plan/);
+        expect(md).toMatch(/Who approves the release\?/);
+    });
+});
