@@ -189,3 +189,21 @@ describe('round 4: the write renders the whole Bottom line from the brief', () =
         expect(finishLayout(note, note, plan, true, ['Louis'])).toEqual({ ok: false, error: 'plaud-process-render-invalid' });
     });
 });
+
+describe('the read-only consumers of a brief note (plan phase 6)', () => {
+    it('team copy and the review button read its actions under Next steps; a note without the property shows none', async () => {
+        const { buildTeamCopy } = await import('../src/services/meetingPipeline/teamCopy');
+        const { reviewButtonLine } = await import('../src/ui/meetingActionsButton');
+        const note = written();
+        const copy = buildTeamCopy(note, ['Louis'], false);
+        expect(copy.count).toBe(2);
+        expect(copy.plain).toBe('Louis\n- Draft the training plan (due 19 Dec)\n\nAnna\n- Send the price list');
+        expect(copy.plain).not.toMatch(/aio-|Your move|Bottom line/);
+        // The button needs a real meeting note: a meeting id
+        const real = note.replace(`aio-meeting-id: ${ID}`, 'aio-meeting-id: 00000000-0000-4000-8000-000000000001');
+        expect(reviewButtonLine(real)).toBe(real.split('\n').indexOf('## Next steps') + 1);
+        const lost = real.replace('aio-layout: brief\n', '');
+        expect(buildTeamCopy(lost, ['Louis'], false).count).toBe(0);
+        expect(reviewButtonLine(lost)).toBeNull();
+    });
+});

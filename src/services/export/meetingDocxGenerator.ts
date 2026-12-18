@@ -9,7 +9,8 @@ import { MAX_LIST_LEVEL, type Block, type DocumentAction, type MeetingDocument, 
 import { safeHex } from '../presentationIr/themeSafe';
 
 export interface MeetingDocxLabels {
-    sections: Record<TextSectionId | 'actions', string>;
+    /** `next`: the actions section of a brief note ("Next steps"), drawn like `actions` */
+    sections: Record<TextSectionId | 'actions' | 'next', string>;
     action: string; owner: string; due: string; status: string; done: string; open: string; unassigned: string;
     /** A `YYYY-MM-DD` as the reader should see it */
     formatDate: (iso: string, style: 'long' | 'short') => string;
@@ -203,7 +204,8 @@ async function build(doc: MeetingDocument, options: MeetingDocxOptions): Promise
     if (doc.date) children.push(new Paragraph({ children: [new TextRun({ text: labels.formatDate(doc.date, 'long'), color: GREY })], spacing: { after: 200 } }));
     const ordered = new Map<number, OrderedItem>();
     for (const s of doc.sections) {
-        children.push(new Paragraph({ children: [new TextRun(labels.sections[s.id])], heading: HeadingLevel.HEADING_1, keepNext: true, spacing: { before: 280, after: 120 } }));
+        const label = s.id === 'actions' && doc.layout === 'brief' ? labels.sections.next : labels.sections[s.id];
+        children.push(new Paragraph({ children: [new TextRun(label)], heading: HeadingLevel.HEADING_1, keepNext: true, spacing: { before: 280, after: 120 } }));
         if (s.id === 'actions') renderActions(s.actions, children);
         else { orderedLists(s.blocks, ordered); render(s.blocks, children, false); }
     }

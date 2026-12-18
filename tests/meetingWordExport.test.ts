@@ -25,7 +25,9 @@ import { en } from '../src/i18n/en';
 import type AIOrganiserPlugin from '../src/main';
 import { columnWidths, generateMeetingDocx, xmlSafe, type MeetingDocxLabels } from '../src/services/export/meetingDocxGenerator';
 import { inlineRuns, parseMeetingDocument, plainText, MAX_NOTE_CHARS, type MeetingDocument } from '../src/services/meetingPipeline/meetingDocument';
-import { renderNoteBody, ACTIONS_GUIDANCE, type NoteContent } from '../src/services/meetingPipeline/meetingNoteFormat';
+import { renderNoteBody, ACTIONS_GUIDANCE, type BriefMeetingContent, type NoteContent } from '../src/services/meetingPipeline/meetingNoteFormat';
+import { buildBrief, type BriefInput, type Row } from '../src/services/meetingPipeline/execBrief';
+import { planWrite } from '../src/services/meetingPipeline/meetingNoteWriter';
 
 const ID = '00000000-0000-4000-8000-000000000001';
 const front = (kind: 'meeting' | 'voice', recorded = '2026-12-10'): string => `---\naio-meeting-id: ${ID}\naio-note-type: ${kind}\nsource: plaud\nrecorded: ${recorded}\n---\n`;
@@ -62,7 +64,10 @@ const read = (text: string, kind: 'meeting' | 'voice' = 'meeting'): MeetingDocum
 };
 const t = en.meetingPipeline;
 const LABELS: MeetingDocxLabels = {
-    sections: { glance: t.wordGlance, actions: t.wordActions, minutes: t.wordMinutes, summary: t.wordSummary, ideas: t.wordIdeas },
+    sections: {
+        glance: t.wordGlance, actions: t.wordActions, minutes: t.wordMinutes, summary: t.wordSummary, ideas: t.wordIdeas,
+        bottom: t.wordBottomLine, decided: t.wordDecided, open: t.wordStillOpen, next: t.wordNextSteps, agenda: t.wordAgenda, worth: t.wordWorthKnowing, added: t.wordAddedSince,
+    },
     action: t.wordAction, owner: t.wordOwner, due: t.wordDue, status: t.wordStatus, done: t.wordDone, open: t.wordOpen, unassigned: t.wordUnassigned,
     formatDate: (iso) => `<${iso}>`,
 };
@@ -532,5 +537,69 @@ describe('the command', () => {
         await settle();
         expect(mockNotices[0]).toContain('could not be saved');
         expect(w.created).toHaveLength(1);
+    });
+});
+
+describe('a brief meeting note (plan meeting-note-exec-layout, phase 6)', () => {
+    const rows: Row[] = [
+        { id: 'D1', kind: 'decision', text: 'Ship the pilot in March', at: '04:10', agenda: 1 },
+        { id: 'Q1', kind: 'question', text: 'Who signs off the budget', at: '09:30', agenda: 2 },
+        { id: 'R1', kind: 'risk', text: 'The supplier may be late', at: '10:00' },
+        { id: 'N1', kind: 'inform-point', text: 'The plant runs at 18 MW', at: '12:00' },
+        { id: 'N2', kind: 'inform-point', text: 'The site visit was good', at: '13:00' },
+        { id: 'W1', kind: 'next', text: 'Next meeting on 12 Jan' },
+        { id: 'S1', kind: 'small', text: 'Book the room', owner: 'Ben', at: '20:00' },
+        { id: 'A1', kind: 'action', text: 'Send the revised numbers', owner: 'Louis' },
+    ];
+    const input: BriefInput = {
+        rows, later: [{ text: 'The board agreed too', day: '2026-12-18', about: 'D1' }, { text: 'Started on it', day: '2026-12-18', about: 'A1' }, { text: 'Call the vendor', day: '2026-12-18' }],
+        agenda: ['Pilot', 'Budget', 'Pricing'], header: { attendees: ['Louis Strydom', 'Anna'], apologies: [], documents: [] }, checks: '', shape: '', reader: ['Louis Strydom'],
+    };
+    const made = buildBrief(input, { bullets: [{ kind: 'upshot', text: 'The pilot ships in March', ids: ['D1'] }], worth: ['N1'], figures: [{ label: 'Output', value: '18 MW', at: '12:00' }], options: [], dropped: 0 });
+    if (!made.ok) throw new Error(made.error);
+    const content: BriefMeetingContent = { kind: 'meeting', layout: 'brief', brief: made.value.brief, actions: ACTIONS };
+    const plan = planWrite(`${front('meeting')}\n# Budget review\n\n![[Recordings/x.mp3]]\n`, { meetingId: ID, kind: 'meeting' }, content, { writeId: 'w1', myNames: ['Louis Strydom'] });
+    if (plan.kind !== 'write') throw new Error(JSON.stringify(plan));
+    const brief = plan.text;
+
+    it('keeps the note\'s own sections, in its order, with the actions under Next steps and nothing left out', async () => {
+        const doc = read(brief);
+        expect(doc.layout).toBe('brief');
+        expect(doc.sections.map((s) => s.id)).toEqual(['bottom', 'decided', 'open', 'actions', 'agenda', 'worth', 'added', 'minutes']);
+        expect(doc.leftOut).toEqual([]);
+        const actions = doc.sections.find((s) => s.id === 'actions');
+        expect(actions?.id === 'actions' && actions.actions.map((a) => [a.owner, plainText(a.runs)])).toEqual([['Louis Strydom', 'Send the revised numbers'], ['Anna', 'Check the tariff'], ['Unassigned', 'Book a room']]);
+        const seen = visible(await xmlOf(brief));
+        for (const s of [
+            'Bottom line', 'The pilot ships in March', 'Your move: Send the revised numbers', 'Decided', 'Ship the pilot in March', 'Added 18 Dec: The board agreed too',
+            'Still open', 'Risk: The supplier may be late', 'Next steps', 'Agenda', 'Agenda: 1 of 3 covered', 'Worth knowing', 'The plant runs at 18 MW', 'Output: 18 MW',
+            'Added since the meeting', 'Call the vendor', 'Started on it', 'Detailed minutes', 'Agenda by point', 'The site visit was good', 'Book the room',
+        ]) expect(seen).toContain(s);
+        for (const m of MARKUP) expect(seen).not.toMatch(m);
+        // The classic headings are not invented for a brief note, and no top section is drawn as a box
+        expect(seen).not.toMatch(/^At a glance$/m);
+        expect(seen).not.toMatch(/^Actions$/m);
+        for (const s of doc.sections) if (s.id !== 'actions') expect(s.blocks.some((b) => b.type === 'box')).toBe(false);
+    });
+
+    it('a classic note and a voice note read exactly as before (no layout on the document)', () => {
+        expect(read(note(CLASSIC)).layout).toBeUndefined();
+        expect(read(note(CLASSIC)).sections.map((s) => s.id)).toEqual(['glance', 'actions', 'minutes']);
+        expect(read(note(VOICE), 'voice').layout).toBeUndefined();
+    });
+
+    it('a brief note whose property was deleted shows what its property says: its brief sections are the person\'s, named as left out', () => {
+        const lost = brief.replace('aio-layout: brief\n', '');
+        const doc = read(lost);
+        expect(doc.layout).toBeUndefined();
+        expect(doc.sections.some((s) => s.id === 'actions')).toBe(false);
+        expect(doc.leftOut.map((l) => l.heading)).toEqual(expect.arrayContaining(['Bottom line', 'Next steps']));
+    });
+
+    it('a person\'s own Decided heading in a classic note is still the person\'s, not a brief section', () => {
+        const own = `${note(CLASSIC)}\n## Decided\n\nMy own list\n`;
+        const doc = read(own);
+        expect(doc.sections.map((s) => s.id)).toEqual(['glance', 'actions', 'minutes']);
+        expect(doc.leftOut).toContainEqual({ where: 'section', heading: 'Decided' });
     });
 });
