@@ -363,6 +363,26 @@ model or the call fails, today's way runs.
     shared task lists keep their own flow.
 - **A person named for a task owns it** (`settleOwner`), also when they were not in the meeting: "Maria will prepare the slides" comes before the owner in the answer, and no speaker takes their place. The name stays as it was said. Code acts on plain words only and only in English; whether "I asked Maria" gives her the task is the model's to judge, because a word list took tasks away from people who had said yes. Two people with that name leave the owner open. Those, and an answer that named someone else, are in `ownerOpen` and under "Check these".
 
+## Tell this meeting note what changed (default off)
+
+`meetingNoteChanges` (needs `meetingReadWhole`). One box on a meeting note: the person types or dictates what changed since the meeting. One
+model reading (`readChanges.ts`) proposes typed changes; code checks them (`checkChanges.ts`: owners against the people present and the
+note's headings, first names ambiguous unless unique, dates real) and the window shows one card per change, each accepted or skipped.
+
+- **Action changes** (owner, due, done, remove, not mine, new action) go through `applyActionChanges.ts` and one composite `applyNoteEdit`.
+  A card whose action (or any action inside its block) is already queued or sent to Google Tasks says so; **the box never changes a Google
+  task** — the person changes or closes it there.
+- **Everything else** is saved, after review, as dated entries (`- YYYY-MM-DD · text ^n-xxxxxx`) in a plain "My notes" file beside the
+  transcript (`myNotesStore.ts`). Only accepted results are kept, never the raw dictation. Notes never make actions.
+- **Save is one frozen operation** (`noteChangesService.prepare`): meeting id, a ledger check for every affected line (descendants of a
+  removed or moved block included), the full baseline of every removed block, and each new action's full post-state. The whole write set is
+  dry-run before any effect; `MeetingActionsService.withCheckedLines` re-checks under the actions lock, then decisions, the note edit and
+  the notes append run in that order. A stale note refuses with nothing written. After a partial save the window locks the cards and offers
+  only Try again (same operation, exact written revisions) or Close; this recovery state lives only while the window is open.
+- The reply budget is sized to the model's output limit (`fitFor`); caps shrink on small models and a model too small for one change and one
+  note refuses. A cut-off reply is an error, never a partial success.
+- Not yet: the next remake reading the notes file as a third source (plan Phase 5).
+
 ## Known limits (recorded debt)
 
 - The decisions log is a single device-scoped file replayed over the stored ledger; **segment rotation, verified checkpoints and compaction** from the design are not built yet, nor is cross-device `meeting-actions-ledger-conflict` detection beyond the data-key basis check.
