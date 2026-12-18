@@ -115,16 +115,17 @@ export class MeetingActionsService {
         const count = new Map<string, number>();
         for (const f of found) if (f.id) count.set(f.id, (count.get(f.id) ?? 0) + 1);
         const lists = meetingTaskListOn(this.plugin.settings);
-        // Rows to send come only from a note that says clearly which heading holds its actions: any other shows none, so none is sent.
-        const sendable = (f: { text: string; voice: boolean; file: TFile }): ParsedActions => {
+        // Rows to send come only from a note that says clearly which heading holds its actions. Any other is reported as blocked, with
+        // the reason, and has no rows: it is never mistaken for a note without actions.
+        const sendable = (f: { text: string; voice: boolean; file: TFile }): { parsed: ParsedActions; blocked?: string } => {
             const r = actionsForWrite(f.text, this.myNames(), f.voice);
-            if (r.ok) return r.value;
+            if (r.ok) return { parsed: r.value };
             logger.debug('MeetingPipeline', `The actions of ${f.file.path} are not offered (${r.error})`);
-            return { lines: [], duplicateIds: new Set() };
+            return { parsed: { lines: [], duplicateIds: new Set() }, blocked: r.error };
         };
         return found.map((f) => ({
             notePath: f.file.path, title: f.file.basename, recorded: f.recorded,
-            meetingId: f.id && count.get(f.id) === 1 ? f.id : null, voice: f.voice, parsed: sendable(f), actionsStatus: f.status,
+            meetingId: f.id && count.get(f.id) === 1 ? f.id : null, voice: f.voice, ...sendable(f), actionsStatus: f.status,
             ...(f.relabels === undefined ? {} : { relabels: f.relabels }),
             ...(lists ? { inLists: inListActions(f.text) } : {}),
         }));

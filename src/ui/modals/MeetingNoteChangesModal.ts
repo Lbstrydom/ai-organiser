@@ -18,7 +18,7 @@ import { CHANGES_CANCELLED, CHANGES_SAVE_FAILED, STATUS_CHANGED, cardSent, commi
 import type { DecisionReceipt } from '../../services/meetingPipeline/meetingActionsService';
 import { splitNote } from '../../services/meetingPipeline/noteChanges/myNotes';
 import { SAID_MAX, type End } from '../../services/meetingPipeline/noteChanges/readChanges';
-import { canRepairLayout, repairLayoutKey } from '../../services/meetingPipeline/layoutRepair';
+import { repairAvailability, repairLayoutKey } from '../../services/meetingPipeline/layoutRepair';
 
 type Phase = 'write' | 'reading' | 'cards' | 'saving' | 'done';
 type Choice = 'accept' | 'skip';
@@ -50,6 +50,10 @@ export class MeetingNoteChangesModal extends Modal {
     private problem!: HTMLElement;
     /** Offered only while the note's layout is unclear and the note plainly is a brief one */
     private repairButton!: HTMLButtonElement;
+    /** Raised by every say() and at close: an eligibility answer for an earlier message is ignored */
+    private repairAsk = 0;
+    /** The message shown now */
+    private shown: string | null = null;
     private cardsEl!: HTMLElement;
     private footer!: HTMLElement;
     private result: ReadResult | null = null;
@@ -110,6 +114,7 @@ export class MeetingNoteChangesModal extends Modal {
     }
 
     onClose(): void {
+        this.repairAsk++;
         this.reading?.abort();
         this.stop.abort();
         for (const c of this.footerCleanups.splice(0)) c();
@@ -128,9 +133,20 @@ export class MeetingNoteChangesModal extends Modal {
         this.problem.setText(code === null ? '' : formatGuidance(describeError(this.plugin.t, code)));
         this.problem.toggleClass('ai-organiser-hidden', code === null);
         this.repairButton.addClass('ai-organiser-hidden');
-        if (code === 'meeting-note-layout-unclear') {
-            void canRepairLayout(this.plugin, this.notePath).then((can) => { if (can && !this.stop.signal.aborted) this.repairButton.removeClass('ai-organiser-hidden'); });
-        }
+        this.shown = code;
+        const ask = ++this.repairAsk;
+        if (code === 'meeting-note-layout-unclear') void this.offerRepair(ask);
+    }
+
+    /** Shows Repair only while the message that asked is still the one shown, and the note can be repaired; a failure keeps it hidden. */
+    private async offerRepair(ask: number): Promise<void> {
+        const can = await repairAvailability(this.plugin, this.notePath).catch((e: unknown) => {
+            logger.warn('MeetingPipeline', 'Could not tell whether the note can be repaired', e);
+            return null;
+        });
+        if (ask !== this.repairAsk || this.stop.signal.aborted || this.shown !== 'meeting-note-layout-unclear') return;
+        if (can === null || !can.ok) { if (can && !can.ok) logger.debug('MeetingPipeline', `Repair is not offered (${can.error})`); return; }
+        if (can.value) this.repairButton.removeClass('ai-organiser-hidden');
     }
 
     /** Put the layout property back on the note; nothing else changes. */

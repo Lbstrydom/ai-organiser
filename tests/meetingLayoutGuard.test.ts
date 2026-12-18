@@ -9,7 +9,9 @@ import { renderNoteBody, withLayoutKey, type MeetingAction, type NoteContent } f
 import { planWrite, replaceOwnedBlocks } from '../src/services/meetingPipeline/meetingNoteWriter';
 import { finishLayout, planLayout } from '../src/services/meetingPipeline/remakeActions';
 import { applyActionChanges } from '../src/services/meetingPipeline/noteChanges/applyActionChanges';
-import { correctActions } from '../src/services/meetingPipeline/noteSpelling';
+import { correctActions, correctNoteText } from '../src/services/meetingPipeline/noteSpelling';
+import { buildReviewModel } from '../src/services/meetingPipeline/reviewModel';
+import { emptyLedger } from '../src/services/meetingPipeline/meetingActionsLedger';
 import { MeetingActionsService } from '../src/services/meetingPipeline/meetingActionsService';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
 
@@ -183,6 +185,61 @@ describe('the review of meeting actions', () => {
     };
     it('offers the actions of a brief note to send, and none of a note whose layout is unclear', async () => {
         expect((await scanOf(briefNote())).parsed.lines.map((l) => l.text)).toEqual(['Draft the training plan', 'Send the price list']);
-        expect((await scanOf(briefNote().replace('aio-layout: brief\n', ''))).parsed.lines).toEqual([]);
+        const blocked = await scanOf(briefNote().replace('aio-layout: brief\n', ''));
+        expect(blocked.parsed.lines).toEqual([]);
+        expect(blocked.blocked).toBe('meeting-note-layout-unclear');
+    });
+});
+
+describe('audit round 1: the property rewrite', () => {
+    const fm = (lines: string[]): string => `---\n${lines.join('\n')}\n---\n# Body\n`;
+    const props = (note: string): unknown => {
+        const m = /^---\n([\s\S]*?)\n?---/.exec(note)!;
+        return m[1];
+    };
+    it('removes a folded, literal or nested value whole, leaving every other property as it was', () => {
+        for (const value of [['aio-layout: >-', '  brief'], ['aio-layout: |', '  brief'], ['aio-layout:', '  nested: brief'], ['"aio-layout": brief'], ["'aio-layout': brief"]]) {
+            const note = fm(['title: Weekly', ...value, 'tags: [a]']);
+            const out = withLayoutKey(note, 'classic');
+            expect(out).toBe(fm(['title: Weekly', 'tags: [a]']));
+            const brief = withLayoutKey(note, 'brief');
+            expect(brief).toBe(fm(['title: Weekly', 'tags: [a]', 'aio-layout: brief']));
+        }
+    });
+    it('a folded value after a title never becomes part of the title', () => {
+        const out = withLayoutKey(fm(['title: Weekly', 'aio-layout: >-', '  brief']), 'brief')!;
+        expect(props(out)).toBe('title: Weekly\naio-layout: brief');
+    });
+    it('works on empty frontmatter, and refuses frontmatter that does not read', () => {
+        expect(withLayoutKey('---\n---\n# Body\n', 'brief')).toBe('---\naio-layout: brief\n---\n# Body\n');
+        expect(withLayoutKey('---\naio-layout: brief\n---\n# Body\n', 'classic')).toBe('---\n---\n# Body\n');
+        expect(withLayoutKey(fm(['title: [unclosed']), 'brief')).toBeNull();
+        expect(withLayoutKey(fm(['- a list']), 'brief')).toBeNull();
+        // The property in a form the line edit does not see (an explicit key) is refused, never left standing
+        expect(withLayoutKey(fm(['? aio-layout', ': brief']), 'classic')).toBeNull();
+        // A blank line inside the value goes with it; the next property stays whole
+        expect(withLayoutKey(fm(['title: Weekly', 'aio-layout: >-', '', '  brief', 'x: |', '  y']), 'classic')).toBe(fm(['title: Weekly', 'x: |', '  y']));
+    });
+});
+
+describe('audit round 1: spelling and the review', () => {
+    const lost = (): string => briefNote().replace('aio-layout: brief\n', '');
+    it('the note text is not corrected while its layout is unclear', () => {
+        expect(correctNoteText(lost(), [{ from: 'plan', to: 'plan' }] as never, new Set())).toEqual({ ok: false, error: 'meeting-note-layout-unclear' });
+        expect(correctNoteText(briefNote().replace('aio-layout: brief', 'aio-layout: [x'), [{ from: 'plan', to: 'plan' }] as never, new Set())).toEqual({ ok: false, error: 'meeting-note-layout-unclear' });
+    });
+    it('a note whose actions cannot be read is reported as blocked, with its reason, not as one without actions', async () => {
+        const file = { path: 'Meetings/n.md', basename: 'n', stat: { ctime: 0 } };
+        const plugin = {
+            settings: { ...DEFAULT_SETTINGS, featureFlags: { 'plaud-import': true }, meetingMyNames: ME },
+            app: { vault: { getMarkdownFiles: () => [file], cachedRead: async () => lost() }, metadataCache: { getFileCache: () => ({ frontmatter: { 'aio-meeting-id': ID } }) } },
+        };
+        const [scanned] = await new MeetingActionsService(plugin as never).scan();
+        expect(scanned.blocked).toBe('meeting-note-layout-unclear');
+        const model = await buildReviewModel([scanned], emptyLedger(), []);
+        expect(model.meetings).toHaveLength(1);
+        expect(model.meetings[0]).toMatchObject({ blocked: 'meeting-note-layout-unclear', rows: [], pending: 0 });
+        const fine = await buildReviewModel([{ ...scanned, blocked: undefined, parsed: parseMeetingActions(briefNote(), ME, false) }], emptyLedger(), []);
+        expect(fine.meetings[0].blocked).toBeUndefined();
     });
 });

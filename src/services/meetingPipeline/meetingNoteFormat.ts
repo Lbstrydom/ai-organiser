@@ -6,6 +6,7 @@
  * with no owner groups. The two owned blocks may be regenerated; everything between `## Actions` and the next owned marker is the
  * person's once written.
  */
+import * as yaml from 'js-yaml';
 import type { ActionEvidence } from '../minutes/minutesEvidence';
 import type { AppliedNames } from './people/namesForMeeting';
 import { SECTION_ORDER, type Figure, type GlanceSection, type GlanceV2 } from './glanceSections';
@@ -420,16 +421,45 @@ export function withMeetingFrontmatter(text: string, adds: Record<string, string
 }
 
 /**
- * The note with its opening frontmatter naming `layout`: `aio-layout: brief` set (added as the last property when absent), or the property
- * removed for the classic layout. Nothing else in the note changes; null when the note has no opening frontmatter to hold it.
+ * The note with its opening frontmatter naming `layout`: `aio-layout: brief` set (added as the last property), or the property removed
+ * for the classic layout. The whole property goes, its value's continuation lines included (a folded, literal or nested value), and every
+ * other property and the body stay byte for byte. The result is checked by reading both frontmatters as YAML: null, and nothing is
+ * written, when the frontmatter does not read, when the property is not a top-level key, or when any other property would read differently.
  */
 export function withLayoutKey(text: string, layout: Layout): string | null {
-    const m = /^---(\r?\n)([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text);
+    const m = /^---(\r?\n)(?:([\s\S]*?)\r?\n)?---(?:\r?\n|$)/.exec(text);
     if (!m) return null;
     const eol = m[1];
-    const props = m[2].split(/\r?\n/);
-    const kept = props.filter((l) => !/^["']?aio-layout["']?[ \t]*:/.test(l));
+    const fm = m[2] ?? '';
+    const before = readMapping(fm);
+    if (before === null) return null;
+    const props = fm === '' ? [] : fm.split(/\r?\n/);
+    const key = /^(["']?)aio-layout\1[ \t]*:/;
+    const kept: string[] = [];
+    for (let i = 0; i < props.length; i++) {
+        if (!key.test(props[i])) { kept.push(props[i]); continue; }
+        // Its value goes with it: every following line that is indented, or blank before an indented one
+        while (i + 1 < props.length && (/^[ \t]/.test(props[i + 1]) || (props[i + 1].trim() === '' && props.slice(i + 2).some((l) => l.trim() !== '') && /^[ \t]/.test(props.slice(i + 2).find((l) => l.trim() !== '')!)))) i++;
+    }
     const next = layout === 'brief' ? [...kept, `${LAYOUT_KEY}: brief`] : kept;
-    const start = 3 + eol.length;
-    return `${text.slice(0, start)}${next.join(eol)}${text.slice(start + m[2].length)}`;
+    const out = `---${eol}${next.length > 0 ? `${next.join(eol)}${eol}` : ''}---${text.slice(m[0].length - (m[0].endsWith('\n') ? (m[0].endsWith('\r\n') ? 2 : 1) : 0))}`;
+    const after = readMapping(next.join('\n'));
+    if (after === null) return null;
+    const { [LAYOUT_KEY]: was, ...others } = before;
+    const { [LAYOUT_KEY]: now, ...rest } = after;
+    void was;
+    if (JSON.stringify(others) !== JSON.stringify(rest)) return null;
+    if (layout === 'brief' ? now !== 'brief' : now !== undefined) return null;
+    return out;
+}
+
+/** The frontmatter as a mapping (empty: none), or null when it does not read as one */
+function readMapping(fm: string): Record<string, unknown> | null {
+    try {
+        const v: unknown = yaml.load(fm);
+        if (v === null || v === undefined) return {};
+        return typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+    } catch {
+        return null;
+    }
 }

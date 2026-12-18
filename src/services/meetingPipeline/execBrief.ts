@@ -15,9 +15,9 @@ import { isSafeText } from './glanceSections';
 import { dayName, documentsLine, minutesRows, whoWasThere, type FunctionRow } from './leanMinutes';
 import { agendaOutcomes, secondsOf, type AgendaStatus, type EntryKind } from './meetingFunctions';
 import { ownerHeading, plainLine } from './meetingNoteFormat';
-import { BRIEF_HEADING, DEFAULT_EMPHASIS, type BriefEmphasis, type ExecBriefV1, type Line, type SectionId } from './execBriefShape';
+import { BRIEF_HEADING, DEFAULT_EMPHASIS, WORTH_KNOWING_MAX, topIds, type BriefEmphasis, type ExecBriefV1, type Line, type SectionId } from './execBriefShape';
 
-export { BRIEF_HEADING, DEFAULT_EMPHASIS, type BriefEmphasis, type ExecBriefV1, type Line, type SectionId };
+export { BRIEF_HEADING, DEFAULT_EMPHASIS, WORTH_KNOWING_MAX, topIds, type BriefEmphasis, type ExecBriefV1, type Line, type SectionId };
 
 // ---- the vocabulary ------------------------------------------------------------------------------------------------------------
 
@@ -37,7 +37,7 @@ export const KIND_SECTION: Readonly<Record<EntryKind, SectionId>> = {
 
 /** The bounds of the reply and of the stored brief; the parser and the stored validator enforce them again. */
 export const BRIEF_BOUNDS = {
-    title: 80, bullets: 2, bulletChars: 160, bulletIds: 4, worth: DEFAULT_EMPHASIS.worthKnowingMax, figures: 4,
+    title: 80, bullets: 2, bulletChars: 160, bulletIds: 4, worth: WORTH_KNOWING_MAX, figures: 4,
     options: { min: 2, max: 3, name: 60, prosCons: 3, chars: 120 },
     /** The words of an action named in "Added …, on "…"" */
     actionRef: 60,
@@ -158,7 +158,7 @@ export function bulletPlaced(b: BriefBullet, shown: { decided: ReadonlySet<strin
  * The brief from the rows and the reply (`null`: no reply, the production fallback). `err('brief-coverage')` when a row would be lost or
  * shown twice: the caller then makes the brief without a reply.
  */
-export function buildBrief(input: BriefInput, reply: BriefReply | null, emphasis: BriefEmphasis = DEFAULT_EMPHASIS): Result<{ brief: ExecBriefV1; dropped: number }> {
+export function buildBrief(input: BriefInput, reply: BriefReply | null): Result<{ brief: ExecBriefV1; dropped: number }> {
     const reader = input.reader;
     const rows = input.rows.filter((r) => !r.twice);
     const home = (s: SectionId): Row[] => rows.filter((r) => KIND_SECTION[r.kind] === s);
@@ -181,7 +181,7 @@ export function buildBrief(input: BriefInput, reply: BriefReply | null, emphasis
     const pickedIds = [...new Set(reply?.worth ?? [])].filter((id) => points.some((p) => p.id === id));
     const picked = pickedIds.map((id) => points.find((p) => p.id === id)!);
     const priority = [...nexts.slice(0, 1), ...told, ...picked];
-    const max = Math.max(0, emphasis.worthKnowingMax);
+    const max = WORTH_KNOWING_MAX;
     const shownWorth = priority.slice(0, max);
     const overflow = [...priority.slice(max), ...nexts.slice(1), ...points.filter((p) => !pickedIds.includes(p.id))];
     const figures: Line[] = (reply?.figures ?? []).slice(0, BRIEF_BOUNDS.figures).map((f) => ({ label: f.label, text: f.value !== undefined ? f.value : `${f.from} → ${f.to}` }));
@@ -224,7 +224,7 @@ export function buildBrief(input: BriefInput, reply: BriefReply | null, emphasis
     const byPoint: Line[] = outcomes.map((o) => ({ label: o.point, text: STATUS_WORD[o.status], ...(o.at ? { at: o.at } : {}) }));
 
     // The Bottom line: the model's bullets that land in a shown section; without one, the code's counts.
-    const ids = (ls: readonly Line[]): Set<string> => new Set(ls.flatMap((l) => (l.id === undefined ? [] : [l.id])));
+    const ids = (ls: readonly Line[]): Set<string> => topIds({ decided: ls, open: [], worth: [] });
     const shown = { decided: ids(decided), open: ids(open), worth: ids(worth) };
     let droppedBullets = 0;
     const bullets: ExecBriefV1['bottom'] = [];
@@ -306,5 +306,8 @@ export function isExecBrief(v: unknown): v is ExecBriefV1 {
     // Owned-block markers in the free text would end a block early
     if (/<!--|-->/.test(d.checks) || /<!--|-->/.test(d.shape) || d.header.some((h) => /<!--|-->/.test(h as string))) return false;
     const placed = [s.decided, s.open, s.worth, d.alsoDiscussed, d.dropped, d.small].flat().flatMap((l) => (l.id === undefined ? [] : [l.id]));
-    return new Set(placed).size === placed.length;
+    if (new Set(placed).size !== placed.length) return false;
+    // A model bullet rests only on items shown at the top, as the builder requires (bulletPlaced)
+    const top = topIds({ decided: s.decided, open: s.open, worth: s.worth });
+    return (v.bottom as Array<{ ids: string[] }>).every((b) => b.ids.every((id) => top.has(id)));
 }

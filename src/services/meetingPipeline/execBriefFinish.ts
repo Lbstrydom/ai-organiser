@@ -34,13 +34,17 @@ export function finalizeBrief(note: string, myNames: readonly string[]): string 
     const open = lines.findIndex((l, i) => !fenced[i] && l.startsWith(GLANCE_OPEN) && /\blayout=brief\b/.test(l));
     if (open < 0) return note;
     const close = lines.findIndex((l, i) => i > open && !fenced[i] && l.trim() === GLANCE_CLOSE);
-    const head = lines.findIndex((l, i) => i > open && (close < 0 || i < close) && l.trim() === BRIEF_HEADING.bottom);
-    if (head < 0) return note;
-    // The Bottom line's bullets: from the first bullet after its heading to the last one before a blank line that ends them
-    let from = head + 1;
-    while (from < lines.length && lines[from].trim() === '') from++;
+    // Only inside a whole glance block, and only lines outside fenced code: an example in a code block is the person's text
+    if (close < 0) return note;
+    const inside = (i: number): boolean => i > open && i < close && !fenced[i];
+    const heads = lines.flatMap((l, i) => (inside(i) && l.trim() === BRIEF_HEADING.bottom ? [i] : []));
+    if (heads.length !== 1) return note;
+    // The Bottom line's bullets: from the first line after the blank ones to the last bullet in a row, all inside the block
+    let from = heads[0] + 1;
+    while (inside(from) && lines[from].trim() === '') from++;
+    if (!inside(from)) return note;
     let to = from;
-    while (to < lines.length && lines[to].startsWith('- ')) to++;
+    while (inside(to) && lines[to].startsWith('- ')) to++;
     const bullets = lines.slice(from, to).filter((l) => !l.startsWith(YOUR_MOVE));
     const move = yourMove(note, myNames);
     const next = [...lines.slice(0, from), ...bullets, ...(move ? [move] : []), ...lines.slice(to)];

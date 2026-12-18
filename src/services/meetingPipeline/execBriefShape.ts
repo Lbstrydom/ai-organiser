@@ -15,9 +15,19 @@ export const BRIEF_HEADING: Readonly<Record<SectionId, string>> = {
     agenda: '## Agenda', worth: '## Worth knowing', added: '## Added since the meeting', detail: '## Detailed minutes',
 };
 
-/** The seam for meeting-type emphasis: one default and no detection yet. */
-export interface BriefEmphasis { order: readonly SectionId[]; worthKnowingMax: number }
-export const DEFAULT_EMPHASIS: BriefEmphasis = { order: ['bottom', 'decided', 'open', 'next', 'agenda', 'worth', 'added', 'detail'], worthKnowingMax: 5 };
+/**
+ * The seam for meeting-type emphasis: one default and no detection yet. Only the order of the sections may differ by emphasis; the
+ * capacities are the stored format's (`WORTH_KNOWING_MAX`), so every brief the builder makes is one the stored validator accepts.
+ */
+export interface BriefEmphasis { order: readonly SectionId[] }
+export const DEFAULT_EMPHASIS: BriefEmphasis = { order: ['bottom', 'decided', 'open', 'next', 'agenda', 'worth', 'added', 'detail'] };
+/** The most lines of Worth knowing besides the figures, for every emphasis */
+export const WORTH_KNOWING_MAX = 5;
+
+/** The ids a model bullet of the Bottom line may rest on: those shown in Decided, Still open or Worth knowing */
+export function topIds(sections: { decided: readonly Line[]; open: readonly Line[]; worth: readonly Line[] }): Set<string> {
+    return new Set([...sections.decided, ...sections.open, ...sections.worth].flatMap((l) => (l.id === undefined ? [] : [l.id])));
+}
 
 /** One line of a section. `under`: the later notes about this item (or the options weighed, under their line). */
 export interface Line { id?: string; label?: string; text: string; at?: string; under?: Line[] }

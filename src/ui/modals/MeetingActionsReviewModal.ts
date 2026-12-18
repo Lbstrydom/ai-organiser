@@ -110,6 +110,8 @@ export class MeetingActionsReviewModal extends Modal {
             box.addEventListener('change', () => { for (const r of mine) { if (box.checked) this.ticked.add(r.key); else this.ticked.delete(r.key); } this.render(); });
             all.createSpan({ text: ` ${t.selectAllMine}` });
         }
+        // A note whose actions could not be read says why, and what to do, instead of showing no rows
+        if (m.blocked) details.createEl('p', { cls: 'ai-organiser-meeting-error', text: formatGuidance(describeError(this.plugin.t, m.blocked)) });
         const list = details.createEl('ul', { cls: 'ai-organiser-meeting-rows' });
         for (const row of m.rows) this.renderRow(list, m, row, canAct);
     }

@@ -96,6 +96,9 @@ export function correctActions(note: string, rules: readonly CorrectionRule[], d
 
 /** `decided` null: the decisions are not known here, so every action stays. */
 export function correctNoteText(note: string, rules: readonly CorrectionRule[], decided: ReadonlySet<string> | null): Result<NoteCorrection> {
+    // A note that does not say which heading holds its actions is not corrected at all
+    const layout = layoutGuard(note);
+    if (!layout.ok) return err(layout.error);
     const fix = corrector(rules);
     if (!fix) return ok({ text: note, words: 0, actions: 0, decidedLeft: 0 });
     let text = note;

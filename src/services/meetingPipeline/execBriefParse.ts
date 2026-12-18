@@ -79,9 +79,11 @@ const lineChars = (l: TranscriptLine): number => linesToPrompt([l]).length + 1;
  * the opening and the closing five minutes. Deterministic; a line is never cut into, only left out (a long one is shortened).
  */
 export function evidenceWindows(lines: readonly TranscriptLine[], rows: readonly Row[], budgetChars: number): { lines: TranscriptLine[]; windows: number; ends: number } {
+    if (budgetChars <= 0 || lines.length === 0) return { lines: [], windows: 0, ends: 0 };
     const short = lines.map((l) => (l.text.length > LINE_CHARS ? { ...l, text: `${l.text.slice(0, LINE_CHARS)}...` } : l));
-    const times = rows.flatMap((r) => { const s = secondsOf(r.at); return s === null ? [] : [s]; });
-    const near = short.map((l, i) => ({ l, i })).filter((x) => times.some((t) => Math.abs(x.l.at - t) <= WINDOW_S));
+    // The item times as sorted, merged windows; each line is looked up by binary search: O((L + R) log R), not L × R
+    const windowsOf = mergedWindows(rows.slice(0, MAX_TIMED_ROWS).flatMap((r) => { const s = secondsOf(r.at); return s === null ? [] : [s]; }));
+    const near = short.map((l, i) => ({ l, i })).filter((x) => inWindow(windowsOf, x.l.at));
     const kept = new Set<number>();
     let used = 0;
     let windows = 0;
@@ -101,6 +103,33 @@ export function evidenceWindows(lines: readonly TranscriptLine[], rows: readonly
         kept.add(x.i); used += n; ends++;
     }
     return { lines: [...kept].sort((a, b) => a - b).map((i) => short[i]), windows, ends };
+}
+
+/** At most this many item times open a window */
+const MAX_TIMED_ROWS = 500;
+
+/** [from, to] windows of ±60 s around the times, sorted and merged */
+function mergedWindows(times: number[]): Array<[number, number]> {
+    const out: Array<[number, number]> = [];
+    for (const t of [...times].sort((a, b) => a - b)) {
+        const last = out[out.length - 1];
+        if (last && t - WINDOW_S <= last[1]) last[1] = Math.max(last[1], t + WINDOW_S);
+        else out.push([t - WINDOW_S, t + WINDOW_S]);
+    }
+    return out;
+}
+
+/** Whether `at` falls in one of the sorted, disjoint windows */
+function inWindow(ws: ReadonlyArray<[number, number]>, at: number): boolean {
+    let lo = 0;
+    let hi = ws.length - 1;
+    while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        if (at < ws[mid][0]) hi = mid - 1;
+        else if (at > ws[mid][1]) lo = mid + 1;
+        else return true;
+    }
+    return false;
 }
 
 export type BriefRequest =
@@ -128,7 +157,16 @@ export function briefRequest(input: BriefInput, lines: readonly TranscriptLine[]
 
 const MAX_REPLY_CHARS = 60_000;
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
-const asList = (v: unknown, cap: number): unknown[] => (Array.isArray(v) ? v.slice(0, cap) : []);
+/**
+ * The first `cap` entries of a list the reply gave, for inspection; every entry past them, and a value that is no list, is counted as
+ * dropped, so the count covers everything the reply asked for and did not get.
+ */
+const bounded = (v: unknown, cap: number, c: Counter): unknown[] => {
+    if (v === undefined) return [];
+    if (!Array.isArray(v)) { c.dropped++; return []; }
+    if (v.length > cap) c.dropped += v.length - Math.max(0, cap);
+    return v.slice(0, Math.max(0, cap));
+};
 
 /**
  * Every number of a bullet is one its items say, or one the transcript says within 60 s of their times (the rule of the key facts).
@@ -152,7 +190,7 @@ export function parseBriefReply(text: string, lines: readonly TranscriptLine[], 
     const home = (id: string): string | undefined => { const r = byId.get(id); return r ? KIND_SECTION[r.kind] : undefined; };
 
     const bullets: BriefBullet[] = [];
-    for (const b of asList(raw.bullets, caps.bullets * 4)) {
+    for (const b of bounded(raw.bullets, caps.bullets * 4, c)) {
         const kind = isObj(b) ? b.kind : undefined;
         const said = isObj(b) ? safeText(b.text, B.bulletChars) : '';
         const ids = isObj(b) && Array.isArray(b.ids) ? [...new Set(b.ids.filter((x): x is string => typeof x === 'string').map((x) => x.trim()))] : [];
@@ -165,7 +203,7 @@ export function parseBriefReply(text: string, lines: readonly TranscriptLine[], 
     }
 
     const worth: string[] = [];
-    for (const id of asList(raw.worth, caps.worth * 4)) {
+    for (const id of bounded(raw.worth, caps.worth * 4, c)) {
         const r = typeof id === 'string' ? byId.get(id.trim()) : undefined;
         if (r && (r.kind === 'inform-point' || r.kind === 'consult-point') && !worth.includes(r.id) && worth.length < caps.worth) worth.push(r.id);
         else c.dropped++;
@@ -173,7 +211,7 @@ export function parseBriefReply(text: string, lines: readonly TranscriptLine[], 
 
     const ix = buildIndex(lines, rows.map((r): MinutesItem => ({ id: r.id, kind: 'point', text: r.text })));
     const figures: Figure[] = [];
-    for (const f of asList(raw.figures, caps.figures * 2 + 2)) {
+    for (const f of bounded(raw.figures, caps.figures * 2 + 2, c)) {
         // A figure says where it was said: one without a time is never grounded against a window the model did not point at.
         const fig = isObj(f) && typeof f.at === 'string' && f.at.trim() !== '' ? parseFigure(f, 0, ix, c) : (c.dropped++, null);
         if (fig && figures.length < caps.figures) figures.push(fig);
@@ -181,7 +219,7 @@ export function parseBriefReply(text: string, lines: readonly TranscriptLine[], 
     }
 
     let options: GlanceOption[] = [];
-    for (const o of asList(raw.options, B.options.max * 2)) {
+    for (const o of bounded(raw.options, B.options.max * 2, c)) {
         const opt = parseOption(o, ix, c);
         if (opt && options.length < caps.options) options.push(opt);
         else if (opt) c.dropped++;

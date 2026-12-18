@@ -12,7 +12,7 @@ import {
 import { MEETING_BRIEF_HEAD, buildMeetingBriefPrompt } from '../src/services/prompts/meetingBriefPrompts';
 import { agendaSummary } from '../src/services/meetingPipeline/execBriefRender';
 import type { TranscriptLine } from '../src/services/meetingPipeline/transcriptFile';
-import { generateMeetingContent, type GenerateMeetingPorts } from '../src/services/meetingPipeline/generateMeetingContent';
+import { generateBrief, generateMeetingContent, type GenerateMeetingPorts } from '../src/services/meetingPipeline/generateMeetingContent';
 import { err, ok } from '../src/core/result';
 
 const rows: Row[] = [
@@ -232,5 +232,71 @@ describe('the brief in the generation', () => {
             .toEqual({ ok: false, error: 'meeting-brief-input-missing' });
         const made = await generateMeetingContent(lines, ports({ calls: 0 }, '{"key_facts":[],"options":[],"next_steps":[]}', undefined, { briefFallback: true }), new AbortController().signal);
         expect(made.ok && made.value.layout).toBeUndefined();
+    });
+});
+
+describe('audit round 1', () => {
+    it('the stored validator refuses a Bottom line resting on an id not shown at the top', () => {
+        const made = buildBrief(input(), reply({ bullets: [{ kind: 'upshot', text: 'The pilot goes ahead', ids: ['D1'] }] }));
+        if (!made.ok) throw new Error(made.error);
+        const b = made.value.brief;
+        expect(isExecBrief(b)).toBe(true);
+        expect(isExecBrief({ ...b, bottom: [{ text: 'x', ids: ['D999'], by: 'model' }] })).toBe(false);
+        // N6 stands only in Also discussed
+        expect(b.detail.alsoDiscussed.some((l) => l.id === 'N6')).toBe(true);
+        expect(isExecBrief({ ...b, bottom: [{ text: 'x', ids: ['N6'], by: 'model' }] })).toBe(false);
+    });
+    it('every brief the builder makes is one the validator accepts, however many items there are', () => {
+        const many: Row[] = [
+            ...Array.from({ length: 30 }, (_, i): Row => ({ id: `N${i + 1}`, kind: 'inform-point', text: `Point ${i + 1}` })),
+            ...Array.from({ length: 8 }, (_, i): Row => ({ id: `T${i + 1}`, kind: 'told', text: `Told ${i + 1}`, owner: 'Anna' })),
+            ...Array.from({ length: 3 }, (_, i): Row => ({ id: `W${i + 1}`, kind: 'next', text: `Next ${i + 1}` })),
+        ];
+        const made = buildBrief(input({ rows: many }), reply({ worth: many.filter((r) => r.kind === 'inform-point').map((r) => r.id) }));
+        expect(made.ok && isExecBrief(made.value.brief)).toBe(true);
+    });
+    it('counts everything the reply gave past its caps, a zero cap included', () => {
+        const r = parseBriefReply(JSON.stringify({ worth: ['N1', 'N2', 'N3'], bullets: Array.from({ length: 10 }, () => ({ kind: 'upshot', text: 'x', ids: ['D1'] })), figures: 'none' }), [], rows, { bullets: 1, worth: 0, figures: 0, options: 0 });
+        // 3 worth past a zero cap; 10 bullets: 1 kept, 3 inspected and refused, 6 past the inspection bound; figures not a list
+        expect(r!.worth).toEqual([]);
+        expect(r!.bullets).toHaveLength(1);
+        expect(r!.dropped).toBe(3 + 9 + 1);
+    });
+    it('the windows stay cheap and bounded on a long meeting, and nothing is read with no room', () => {
+        const lines: TranscriptLine[] = Array.from({ length: 10_000 }, (_, i) => ({ at: i * 3, text: `l${i}` }));
+        const timed: Row[] = Array.from({ length: 1_000 }, (_, i) => ({ id: `N${i + 1}`, kind: 'inform-point', text: 'x', at: `${Math.floor((i * 7) / 60)}:${String((i * 7) % 60).padStart(2, '0')}` }));
+        const started = Date.now();
+        const w = evidenceWindows(lines, timed, 2_000);
+        expect(Date.now() - started).toBeLessThan(1_000);
+        expect(w.lines.map((l) => `[${l.at}] ${l.text}`).join('\n').length).toBeLessThanOrEqual(2_000);
+        expect(evidenceWindows(lines, timed, 0)).toEqual({ lines: [], windows: 0, ends: 0 });
+        // Sorted windows: a line between two windows is not taken
+        const two = evidenceWindows(lines, [{ id: 'A', kind: 'decision', text: 'x', at: '50:00' }, { id: 'B', kind: 'decision', text: 'x', at: '10:00' }], 100_000);
+        expect(two.lines.some((l) => l.at === 1800)).toBe(false);
+        expect(two.lines.some((l) => l.at === 600)).toBe(true);
+    });
+    it('a cancelled generation never returns a brief, on the call path or the code-only one', async () => {
+        const stop = new AbortController();
+        stop.abort();
+        const seen = { calls: 0 };
+        const base = (over: Partial<GenerateMeetingPorts>): GenerateMeetingPorts => ({
+            callLlm: async () => { seen.calls++; return ok({ text: '{}', truncated: false }); },
+            minutes: async () => ok({ actions: [], markdown: 'm', brief: input() }),
+            spokenTasks: () => [], language: 'English', inputBudgetChars: 50_000, log: () => undefined, layout: 'brief', ...over,
+        });
+        for (const over of [{}, { outputLimit: 10 }, { inputBudgetChars: 10 }] as Array<Partial<GenerateMeetingPorts>>) {
+            expect(await generateMeetingContent([], base(over), stop.signal)).toEqual({ ok: false, error: 'plaud-cancelled' });
+            expect(await generateBrief(input(), [], base(over), stop.signal)).toEqual({ ok: false, error: 'plaud-cancelled' });
+        }
+        expect(seen.calls).toBe(0);
+        // Cancelled while the minutes ran, with a request that makes no call
+        const during = new AbortController();
+        const made = await generateMeetingContent([], base({ outputLimit: 10, minutes: async () => { during.abort(); return ok({ actions: [], markdown: 'm', brief: input() }); } }), during.signal);
+        expect(made).toEqual({ ok: false, error: 'plaud-cancelled' });
+        // Cancelled while the minutes ran, with no brief input on a first write: not the classic note either
+        const first = new AbortController();
+        const classic = await generateMeetingContent([], base({ briefFallback: true, minutes: async () => { first.abort(); return ok({ actions: [], markdown: 'm' }); } }), first.signal);
+        expect(classic).toEqual({ ok: false, error: 'plaud-cancelled' });
+        expect(seen.calls).toBe(0);
     });
 });

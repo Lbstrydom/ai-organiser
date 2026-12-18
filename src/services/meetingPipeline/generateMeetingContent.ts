@@ -206,6 +206,8 @@ async function boundedCall<T>(
  * A call that cannot be made, fails, is cut off or gives nothing usable leaves the brief that code makes alone. Only a cancel stops it.
  */
 export async function generateBrief(input: BriefInput, lines: readonly TranscriptLine[], p: GenerateMeetingPorts, signal: AbortSignal): Promise<Result<{ brief: ExecBriefV1; title?: string }>> {
+    // A cancel stops every path, the code-only one included: a cancelled generation never returns a brief
+    if (signal.aborted) return err('plaud-cancelled');
     const fallback = (why: string): Result<{ brief: ExecBriefV1 }> => {
         p.log(`The brief was made without the model (${why})`);
         const made = codeOnlyBrief(input);
@@ -233,6 +235,7 @@ export async function generateMeetingContent(lines: readonly TranscriptLine[], p
     const minutes = await p.minutes(lines, signal);
     if (!minutes.ok) return err(minutes.error);
     if (p.layout === 'brief') {
+        if (signal.aborted) return err('plaud-cancelled');
         const input = minutes.value.brief;
         if (input) {
             const brief = await generateBrief(input, lines, p, signal);

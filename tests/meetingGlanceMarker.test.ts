@@ -79,7 +79,13 @@ describe('the glance marker in both shapes', () => {
         expect(old.spelled).toContain('The party is in the garden.');
         expect(old.replaced).toContain('> [!aio-purpose] Purpose');
         expect(Array.isArray(old.document) && old.document.map((x) => x.id)).toEqual(['glance', 'actions', 'minutes']);
-        expect(fresh).toEqual(old);
+        // Without aio-layout: brief a brief marker leaves the layout unclear, and the spelling fix (a write) refuses it; with the
+        // property it reads the same as the old shape
+        expect(fresh.spelled).toBe('meeting-note-layout-unclear');
+        const keyed = note(NEW).replace('aio-actions: pending\n', 'aio-actions: pending\naio-layout: brief\n');
+        const spelled = correctNoteText(keyed, [{ from: 'gardn', to: 'garden' }], null);
+        expect(spelled.ok && asOld(spelled.value.text, NEW).replace('aio-layout: brief\n', '')).toBe(old.spelled);
+        expect({ ...fresh, spelled: old.spelled }).toEqual(old);
     });
     it('is evidence of the brief layout only in the new shape, and only outside fenced code', () => {
         expect(layoutEvidence(note(OLD))).toBe('classic');

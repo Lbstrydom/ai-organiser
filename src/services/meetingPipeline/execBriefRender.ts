@@ -73,14 +73,14 @@ export function renderBriefBody(c: BriefContent, opts: RenderOptions & { actions
 
 // ---- the self-check ---------------------------------------------------------------------------------------------------------
 
-export interface BriefProblem { code: 'empty-section' | 'bottom-bullets' | 'heading' | 'order' | 'time-at-top' | 'callout' | 'tag'; line: number }
+export interface BriefProblem { code: 'empty-section' | 'bottom-bullets' | 'missing-bottom' | 'heading' | 'order' | 'time-at-top' | 'callout' | 'tag'; line: number }
 
 const TIME = /\((?:\d+:)?\d{1,2}:\d{2}\)/;
 const TOP_TIMELESS: ReadonlySet<SectionId> = new Set(['bottom', 'decided', 'open', 'worth']);
 
 /**
  * A rendered brief note the writer must refuse: a heading outside the vocabulary or out of order, a section with nothing under it, a
- * Bottom line of no or more than three bullets, a time at the top, a callout, or a tag behind a heading.
+ * Bottom line missing, given twice, or of no or more than three bullets, a time at the top, a callout, or a tag behind a heading.
  */
 export function lintBrief(md: string): BriefProblem[] {
     const problems: BriefProblem[] = [];
@@ -89,6 +89,7 @@ export function lintBrief(md: string): BriefProblem[] {
     const byHeading = new Map(Object.entries(BRIEF_HEADING).map(([id, h]) => [h, id as SectionId]));
     let current: { id: SectionId; line: number; content: number; bullets: number } | null = null;
     let rank = -1;
+    let bottoms = 0;
     const end = (): void => {
         if (!current) return;
         if (current.content === 0) problems.push({ code: 'empty-section', line: current.line });
@@ -107,6 +108,7 @@ export function lintBrief(md: string): BriefProblem[] {
             const r = DEFAULT_EMPHASIS.order.indexOf(id);
             if (r <= rank) problems.push({ code: 'order', line: i + 1 });
             rank = r;
+            if (id === 'bottom') bottoms++;
             current = { id, line: i + 1, content: 0, bullets: 0 };
             return;
         }
@@ -116,5 +118,7 @@ export function lintBrief(md: string): BriefProblem[] {
         if (TOP_TIMELESS.has(current.id) && TIME.test(l)) problems.push({ code: 'time-at-top', line: i + 1 });
     });
     end();
+    // The one section a brief always has: a missing Bottom line (an empty stored one renders none) is refused, not passed
+    if (bottoms !== 1) problems.push({ code: 'missing-bottom', line: 1 });
     return problems;
 }

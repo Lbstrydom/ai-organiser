@@ -49,7 +49,16 @@ describe('the brief body', () => {
     it('the self-check finds an empty section, a heading out of order and a time at the top', () => {
         expect(lintBrief('## Decided\n\n## Bottom line\n\n- x (01:00)\n').map((p) => p.code)).toEqual(['empty-section', 'order', 'time-at-top']);
         expect(lintBrief('## Bottom line\n\n- a\n- b\n- c\n- d\n').map((p) => p.code)).toEqual(['bottom-bullets']);
-        expect(lintBrief('## At a glance\n\n- a\n').map((p) => p.code)).toEqual(['heading']);
+        expect(lintBrief('## At a glance\n\n- a\n').map((p) => p.code)).toEqual(['heading', 'missing-bottom']);
+    });
+    it('refuses a brief without its Bottom line: an empty note, actions only, or an empty stored Bottom line', () => {
+        expect(lintBrief('').map((p) => p.code)).toEqual(['missing-bottom']);
+        expect(lintBrief('## Next steps\n\n- [ ] Send the report\n').map((p) => p.code)).toEqual(['missing-bottom']);
+        const empty: BriefMeetingContent = { ...content(), brief: { ...brief(), bottom: [] } };
+        expect(lintBrief(renderBriefBody(empty, { writeId: 'w1', myNames: ['Louis'] })).map((p) => p.code)).toContain('missing-bottom');
+        expect(planWrite(fresh, { meetingId: ID, kind: 'meeting' }, empty, { writeId: 'w1', myNames: ['Louis'] })).toEqual({ kind: 'refuse', code: 'plaud-process-render-invalid' });
+        // Optional sections may be left out
+        expect(lintBrief('## Bottom line\n\n- a\n\n## Next steps\n\n- [ ] b\n')).toEqual([]);
     });
 });
 
@@ -88,6 +97,23 @@ describe('Your move', () => {
         expect(yourMove(ticked, ['Louis'])).toBe('- Your move: Two');
         expect(finalizeBrief(ticked, ['Louis'])).toContain('- Your move: Two\n');
         expect(finalizeBrief(ticked, ['Louis']).match(/Your move/g)).toHaveLength(1);
+    });
+    it('never changes a fenced example, and leaves a note without a whole glance block as it is', () => {
+        const note = written();
+        const fence = '\`\`\`md\n## Bottom line\n\n- Your move: example\n\`\`\`';
+        // The only Bottom line is inside a fenced example: nothing changes
+        const fencedOnly = note.replace(/## Bottom line\n\n[\s\S]*?\n(?=<!-- \/aio:meeting-glance)/, `${fence}\n`);
+        expect(finalizeBrief(fencedOnly, ['Louis'])).toBe(fencedOnly);
+        // A fenced example before the real one: the example stays as written, the real one gets the move
+        const both = note.replace('## Bottom line', `${fence}\n\n## Bottom line`);
+        const real = both.lastIndexOf('- Your move: ');
+        const without = both.slice(0, real) + both.slice(both.indexOf('\n', real) + 1);
+        const done = finalizeBrief(without, ['Louis']);
+        expect(done).toContain(fence);
+        expect(done).toContain('- Your move: Draft the training plan\n');
+        // No closing marker: nothing changes
+        const open = note.replace('<!-- /aio:meeting-glance -->', '');
+        expect(finalizeBrief(open, ['Louis'])).toBe(open);
     });
     it('is left out when the reader owns nothing, and never touches a classic note', () => {
         const note = written(content([{ text: 'Three', owner: 'Anna' }]));
