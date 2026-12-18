@@ -50,7 +50,7 @@ export function picturesInHtml(html: string): { pictures: Incoming[]; skipped: n
         pictures.push({
             type: m[1].toLowerCase(),
             read: () => {
-                try { const raw = atob(encoded.replace(/\s+/g, '')); return Promise.resolve(Uint8Array.from(raw, (c) => c.charCodeAt(0))); } catch { return Promise.resolve(new Uint8Array(0)); }
+                try { const raw = atob(encoded.replace(/\s+/g, '')); return Promise.resolve(Uint8Array.from(raw, (c) => c.charCodeAt(0))); } catch { return Promise.reject(new Error('The picture in the copied text could not be decoded')); }
             },
         });
     }
@@ -206,10 +206,15 @@ export class MeetingDocumentsModal extends Modal {
         this.pasteQueue = this.pasteQueue.then(async () => {
             for (const one of named) {
                 if (!one) continue;
-                let bytes: Uint8Array;
-                try { bytes = await one.file.read(); } catch { bytes = new Uint8Array(0); }
+                let bytes: Uint8Array | null;
+                try { bytes = await one.file.read(); } catch (error: unknown) {
+                    logger.warn('MeetingDocs', `Picture not read: ${error instanceof Error ? error.message : 'unknown'}`);
+                    bytes = null;
+                }
                 if (this.closed) return;
                 this.pasting.delete(one.name);
+                // A picture that could not be read is said once and left out; the others still come.
+                if (bytes === null) { this.error = 'meeting-docs-picture-unreadable'; this.render(); continue; }
                 this.addPick({ pasted: { name: one.name, bytes } }, one.name);
             }
         }).catch((error: unknown) => {

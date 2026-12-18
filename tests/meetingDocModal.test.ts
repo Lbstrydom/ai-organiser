@@ -240,5 +240,7 @@ describe('pictures inside a copied page', () => {
         expect(picturesInHtml('<p>no pictures</p>')).toEqual({ pictures: [], skipped: 0 });
         const many = picturesInHtml(Array.from({ length: 25 }, () => `<img src="data:image/png;base64,${png}">`).join(''));
         expect([many.pictures.length, many.skipped]).toEqual([20, 5]);
+        const bad = picturesInHtml('<img src="data:image/png;base64,abc=d">');
+        await expect(bad.pictures[0].read()).rejects.toThrow(/decoded/);
     });
 });
