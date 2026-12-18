@@ -16,6 +16,8 @@ export interface ScannedMeeting {
     meetingId: string | null;
     voice: boolean;
     parsed: ParsedActions;
+    /** Why the note's actions could not be read for sending (a guidance code); its `parsed` is then empty and nothing is sendable */
+    blocked?: string;
     /** The note's `aio-actions` value: pending or reviewed */
     actionsStatus?: string;
     /** How often its actions were moved to other people while the plugin runs */
@@ -49,6 +51,8 @@ export interface ReviewMeeting {
     /** Rows the person still has to decide */
     pending: number;
     needsId: boolean;
+    /** Why none of its actions can be offered (a guidance code), shown in place of its rows */
+    blocked?: string;
     /** As it was when this was read: a decision made on an older reading is refused */
     relabels?: number;
 }
@@ -70,6 +74,10 @@ export async function buildReviewModel(meetings: readonly ScannedMeeting[], ledg
     const byExport = new Map(tasks.map((t) => [t.id, t]));
     const out: ReviewMeeting[] = [];
     for (const m of meetings) {
+        if (m.blocked !== undefined) {
+            out.push({ notePath: m.notePath, title: m.title, recorded: m.recorded, meetingId: m.meetingId, rows: [], pending: 0, needsId: false, blocked: m.blocked });
+            continue;
+        }
         const rows: ReviewRow[] = [];
         for (const line of m.parsed.lines) {
             if (m.meetingId === null || !line.blockId || m.parsed.duplicateIds.has(line.blockId)) {

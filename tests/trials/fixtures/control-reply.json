@@ -1,0 +1,11 @@
+{
+  "title": "Control meeting",
+  "bullets": [
+    { "kind": "upshot", "text": "The workshop room is booked", "ids": ["A3"] },
+    { "kind": "blocking", "text": "Sign-off waits 3 more weeks", "ids": ["Q1"] },
+    { "kind": "upshot", "text": "The pilot ships in March", "ids": ["D1"] }
+  ],
+  "worth": ["N2", "N3", "N4", "N5", "N6", "N7", "N8"],
+  "figures": [],
+  "options": []
+}

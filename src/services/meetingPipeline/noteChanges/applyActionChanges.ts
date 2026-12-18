@@ -9,7 +9,7 @@
  * due and at come only from trusted fields. The function is pure, so running it on the note as it is now checks the whole write set.
  */
 import { Result, err, ok } from '../../../core/result';
-import { actionsSection, blockEnd, moveActions, parseMeetingActions, type ActionLine } from '../meetingActions';
+import { actionsSection, blockEnd, layoutGuard, moveActions, parseMeetingActions, type ActionLine } from '../meetingActions';
 import { NO_ACTIONS, actionLine, ownerHeading, plainLine, validDue } from '../meetingNoteFormat';
 import type { End } from './readChanges';
 
@@ -102,6 +102,9 @@ export function blockIdsUnder(text: string, blockId: string, myNames: readonly s
 const childrenOf = (lines: readonly ActionLine[], line: number): string[] => lines.filter((l) => l.under === line && l.blockId !== undefined).map((l) => l.blockId!);
 
 export function applyActionChanges(text: string, patches: readonly TargetPatch[], news: readonly NewAction[], myNames: readonly string[]): Result<string> {
+    // Action edits are written only to a note that says clearly which heading holds its actions
+    const layout = layoutGuard(text);
+    if (!layout.ok) return err(layout.error);
     const mine = myNames[0]?.trim() ?? '';
     const first = parseMeetingActions(text, myNames, false);
     const section0 = actionsSection(text);

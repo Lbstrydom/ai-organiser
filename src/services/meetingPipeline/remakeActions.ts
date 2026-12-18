@@ -3,31 +3,24 @@
  * ticked, edited, added, sent or held), they are still only the old reading's list, and a remade note takes the new reading's list
  * instead: actions and minutes then come from one reading, so the minutes repeat none of them. Anything else keeps the section as it is.
  */
-import { ACTIONS_GUIDANCE, ACTIONS_HEADING, NO_ACTIONS } from './meetingNoteFormat';
-import { parseMeetingActions } from './meetingActions';
+import { err, ok, type Result } from '../../core/result';
+import { finalizeBrief } from './execBriefFinish';
+import { ACTIONS_GUIDANCE, GLANCE_CLOSE, MINUTES_OPEN, NO_ACTIONS, fencedLines, withLayoutKey, type Layout } from './meetingNoteFormat';
+import { actionsBounds, actionsHeadingFor, actionsHeadingOf, layoutGuard, layoutOf, parseMeetingActions } from './meetingActions';
 
 interface Span { start: number; end: number }
 
-/** From the Actions heading to the next level-2 heading or owned marker, outside fenced code; null when the note has none. */
-function actionsSpan(text: string): Span | null {
+/** From the actions heading (the note's own, by default) to the next level-2 heading or owned marker, outside fenced code; null when the note has none. */
+function actionsSpan(text: string, heading: string = actionsHeadingOf(text)): Span | null {
+    // Split at \n so each line keeps its \r: the offsets are the note's own.
     const lines = text.split('\n');
-    let offset = 0;
-    let fence: string | null = null;
-    let start = -1;
-    for (const raw of lines) {
-        const line = raw.replace(/\r$/, '');
-        const f = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
-        if (f !== undefined && (fence === null || f.startsWith(fence))) fence = fence === null ? f : null;
-        else if (fence === null) {
-            if (start < 0 && line === ACTIONS_HEADING) start = offset;
-            else if (start >= 0 && (/^## /.test(line) || /^<!-- \/?aio:/.test(line))) return { start, end: offset };
-        }
-        offset += raw.length + 1;
-    }
-    return start < 0 ? null : { start, end: text.length };
+    const b = actionsBounds(lines.map((l) => l.replace(/\r$/, '')), heading);
+    if (!b) return null;
+    const offset = (i: number): number => lines.slice(0, i).reduce((n, l) => n + l.length + 1, 0);
+    return { start: offset(b.start), end: b.end === lines.length ? text.length : offset(b.end) };
 }
 
-const sectionOf = (text: string): string | null => { const s = actionsSpan(text); return s ? text.slice(s.start, s.end) : null; };
+const sectionOf = (text: string, heading?: string): string | null => { const s = actionsSpan(text, heading); return s ? text.slice(s.start, s.end) : null; };
 
 /**
  * The note's Actions section when it is still exactly the list the app last wrote and nobody acted on: the note says `aio-actions:
@@ -60,10 +53,13 @@ export function untouchedActions(note: string, myNames: readonly string[], decid
     return found.length === expected.length && found.every((x, i) => x === expected[i]) && parsed.lines.length === written.length ? section : null;
 }
 
-/** `current` with its Actions section, still `expected`, replaced by the one in `rendered`; null when either is missing or it changed. */
-export function swapActions(current: string, expected: string, rendered: string): string | null {
-    const old = actionsSpan(current);
-    const fresh = sectionOf(rendered);
+/**
+ * `current` with its Actions section, still `expected`, replaced by the one in `rendered`; null when either is missing or it changed.
+ * Both are found under `current`'s own actions heading: the rendered body has no frontmatter to say it.
+ */
+export function swapActions(current: string, expected: string, rendered: string, heading: string = actionsHeadingOf(current)): string | null {
+    const old = actionsSpan(current, heading);
+    const fresh = sectionOf(rendered, heading);
     if (!old || fresh === null || current.slice(old.start, old.end) !== expected) return null;
     // The fresh section ends where the rendered body's next block starts; the note's own spacing before its next block stays.
     const tail = /\n*$/.exec(current.slice(old.start, old.end))?.[0] ?? '';
@@ -80,4 +76,97 @@ export function withoutGuidance(current: string): string {
     if (i >= lines.length || lines[i].replace(/\r$/, '') !== ACTIONS_GUIDANCE) return current;
     lines.splice(i, i + 1 < lines.length && lines[i + 1].replace(/\r$/, '').trim() === '' ? 2 : 1);
     return current.slice(0, s.start) + lines.join('\n') + current.slice(s.end);
+}
+
+// ---- the layout of a remake (plan D6) ------------------------------------------------------------------------------------------
+
+/** Why a remake keeps the note's layout although another one is wanted. */
+export type LayoutRefusal = 'heading-edited' | 'heading-twice' | 'layout-unknown';
+/**
+ * What a remake does with the note's layout, decided from the note as read before any model call: stay, or convert by renaming one
+ * heading line, found by its exact text and the block id of the first action under it (the anchor).
+ */
+export type LayoutPlan =
+    | { current: Layout; target: Layout; edit: null; refused?: undefined }
+    | { current: Layout; target: Layout; edit: { from: string; to: string; firstId: string | null }; refused?: undefined }
+    | { current: Layout; target: Layout; edit: null; refused: LayoutRefusal };
+
+/** The lines outside fenced code that read exactly `text` */
+function exactLines(lines: readonly string[], text: string): number[] {
+    const fenced = fencedLines(lines);
+    return lines.flatMap((l, i) => (!fenced[i] && l === text ? [i] : []));
+}
+
+/**
+ * The plan of a remake. `settingOn`: the brief layout is wanted for this note ({@link execLayoutOn}). The wanted layout is the target only
+ * when the conversion can be done safely: exactly one heading line of the note's own layout outside fenced code, and no line of the other
+ * one. Otherwise the note keeps its layout, and the plan says why. A note whose layout is unclear is refused outright.
+ */
+export function planLayout(note: string, settingOn: boolean): LayoutPlan {
+    const current = layoutOf(note);
+    if (!layoutGuard(note).ok) return { current, target: current, edit: null, refused: 'layout-unknown' };
+    const wanted: Layout = settingOn ? 'brief' : 'classic';
+    if (wanted === current) return { current, target: current, edit: null };
+    const from = actionsHeadingFor(current);
+    const to = actionsHeadingFor(wanted);
+    const lines = note.split(/\r?\n/);
+    const own = exactLines(lines, from);
+    if (own.length === 0) return { current, target: current, edit: null, refused: 'heading-edited' };
+    if (own.length > 1 || exactLines(lines, to).length > 0) return { current, target: current, edit: null, refused: 'heading-twice' };
+    const first = parseMeetingActions(note, [], false).lines[0];
+    return { current, target: wanted, edit: { from, to, firstId: first?.blockId ?? null } };
+}
+
+/** The same plan: the content was made for it, so a note that now plans otherwise is written by a new making, never by this one. */
+export const samePlan = (a: LayoutPlan, b: LayoutPlan): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/** A plan that changes nothing about the layout: today's remake, unchanged. */
+export const plainClassic = (p: LayoutPlan): boolean => p.current === 'classic' && p.target === 'classic' && p.edit === null;
+
+/** What decides an action set: each line's id, words, fields, tick, owner heading and whether it stands under another. */
+const actionSet = (note: string, myNames: readonly string[]): string =>
+    JSON.stringify(parseMeetingActions(note, myNames, false).lines.map((l) => [l.blockId ?? null, l.text, l.due ?? null, l.at ?? null, l.ticked, l.heading, l.under !== undefined]));
+
+/**
+ * The last steps of a remake, inside its one edit, after the owned blocks were replaced and the actions swapped or kept (`transformed`,
+ * from `current`), in the fixed order of plan D6:
+ *  - the plan made from `current` must still be `plan`, and the conversion's anchor must still stand in `current`;
+ *  - the heading line is renamed by the section's identity: the one line between the glance block and the minutes block that reads
+ *    `edit.from` (the swapped section keeps the line it replaced);
+ *  - the layout property is set or removed;
+ *  - a brief note's Bottom line is rendered again from `brief`, the brief being written, with "Your move" from the action lines as written
+ *    (no brief, or an invalid one: `plaud-process-render-invalid`);
+ *  - the action set read under the new heading must equal the one decided under the old.
+ * Any failure writes nothing (`plaud-process-note-changed`), and the existing retry makes the note anew.
+ */
+export function finishLayout(current: string, transformed: string, plan: LayoutPlan, settingOn: boolean, myNames: readonly string[], brief?: unknown): Result<string> {
+    const changed: Result<string> = err('plaud-process-note-changed');
+    if (!layoutGuard(current).ok || !samePlan(planLayout(current, settingOn), plan)) return changed;
+    let out = transformed;
+    if (plan.edit) {
+        const edit = plan.edit;
+        // The anchor, before anything was replaced: the one heading, and the first action under it
+        if (exactLines(current.split(/\r?\n/), edit.from).length !== 1) return changed;
+        if (edit.firstId !== null && parseMeetingActions(current, myNames, false).lines[0]?.blockId !== edit.firstId) return changed;
+        // Split at \n so each line keeps its \r: only the one line changes
+        const raw = out.split('\n');
+        const lines = raw.map((l) => l.replace(/\r$/, ''));
+        const fenced = fencedLines(lines);
+        const close = lines.findIndex((l, i) => !fenced[i] && l.trim() === GLANCE_CLOSE);
+        const open = lines.findIndex((l, i) => i > close && !fenced[i] && l.startsWith(MINUTES_OPEN));
+        if (close < 0 || open < 0) return changed;
+        const at = lines.flatMap((l, i) => (i > close && i < open && !fenced[i] && l === edit.from ? [i] : []));
+        if (at.length !== 1) return changed;
+        raw[at[0]] = `${edit.to}${raw[at[0]].endsWith('\r') ? '\r' : ''}`;
+        out = raw.join('\n');
+    }
+    if (plan.target !== plan.current) {
+        const keyed = withLayoutKey(out, plan.target);
+        if (keyed === null) return changed;
+        out = keyed;
+    }
+    const now = layoutGuard(out);
+    if (!now.ok || now.value !== plan.target || actionSet(out, myNames) !== actionSet(transformed, myNames)) return changed;
+    // Last, and only inside the glance block: the Bottom line, which holds no action line
+    return plan.target === 'brief' ? finalizeBrief(out, brief, myNames) : ok(out);
 }

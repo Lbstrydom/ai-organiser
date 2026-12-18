@@ -2,8 +2,10 @@
  * Reading a meeting or voice note's `## Actions` section (pure). The note's bytes are the truth: the person may tick, edit, move or
  * delete lines, so this parses what is there and never trusts what the pipeline once wrote.
  */
+import * as yaml from 'js-yaml';
 import { sha256Hex } from '../attachmentDuplicateService';
-import { ACTIONS_HEADING, plainLine } from './meetingNoteFormat';
+import { err, ok, type Result } from '../../core/result';
+import { ACTIONS_HEADING, LAYOUT_KEY, NEXT_STEPS_HEADING, fencedLines, layoutEvidence, plainLine, withLayoutKey, type Layout } from './meetingNoteFormat';
 
 export type OwnerKind = 'mine' | 'other' | 'unassigned';
 
@@ -51,25 +53,109 @@ export function ownerKindOf(heading: string, myNames: readonly string[], voice: 
     return 'other';
 }
 
-/** The section's text: from the Actions heading to the next level-2 heading or owned marker. Empty when the note has none. */
+// ---- the layout and its actions heading: the one place that decides which heading is the actions section ------------------------
+//
+// Every reader of the actions section asks here, so a brief note's `## Next steps` is read as its actions, and only in a note whose
+// opening frontmatter says `aio-layout: brief`. A note without that property (every note written before the brief layout) reads
+// exactly as before: a person's own `## Next steps` in it stays plain text.
+
+const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
+
+/** What the opening frontmatter says about the layout: nothing, a value, or something that cannot be read as one value. */
+type LayoutProperty = { kind: 'absent' } | { kind: 'value'; value: string } | { kind: 'unreadable' };
+
+/**
+ * The `aio-layout` property of the opening frontmatter, read as YAML (a comment or quotes around the value are ordinary YAML). Only
+ * frontmatter that mentions the key is parsed at all, so a note without it (every note before the brief layout) is read exactly as
+ * before, however its frontmatter is written. Frontmatter that mentions the key but does not parse, or gives it twice, is unreadable.
+ */
+function layoutProperty(text: string): LayoutProperty {
+    const fm = FRONTMATTER.exec(text)?.[1];
+    if (fm === undefined || !fm.includes(LAYOUT_KEY)) return { kind: 'absent' };
+    let parsed: unknown;
+    try {
+        // js-yaml refuses a key given twice in one mapping
+        parsed = yaml.load(fm);
+    } catch {
+        return { kind: 'unreadable' };
+    }
+    if (parsed === null || parsed === undefined) return { kind: 'absent' };
+    if (typeof parsed !== 'object' || Array.isArray(parsed)) return { kind: 'unreadable' };
+    if (!Object.prototype.hasOwnProperty.call(parsed, LAYOUT_KEY)) return { kind: 'absent' };
+    const v = (parsed as Record<string, unknown>)[LAYOUT_KEY];
+    return typeof v === 'string' ? { kind: 'value', value: v.trim() } : { kind: 'unreadable' };
+}
+
+/** The layout the note's own property names: brief only for `aio-layout: brief`. Read-only; never refuses. */
+export function layoutOf(text: string): Layout {
+    const p = layoutProperty(text);
+    return p.kind === 'value' && p.value === 'brief' ? 'brief' : 'classic';
+}
+
+/** The actions heading of a layout. */
+export const actionsHeadingFor = (layout: Layout): string => (layout === 'brief' ? NEXT_STEPS_HEADING : ACTIONS_HEADING);
+
+/** The heading of this note's actions section, from its layout property. Read-only; never refuses. */
+export const actionsHeadingOf = (text: string): string => actionsHeadingFor(layoutOf(text));
+
+/**
+ * The layout of a note that is about to be changed, or whose actions are about to be sent. Refused when the note does not say clearly
+ * which heading holds its actions: a glance marker of the brief layout without `aio-layout: brief` (the property was deleted, or the
+ * frontmatter cannot be read), frontmatter that names `aio-layout` but cannot be read or names it twice, or an `aio-layout` value this
+ * version does not know. Reading never refuses; writing and sending do.
+ */
+export function layoutGuard(text: string): Result<Layout> {
+    const p = layoutProperty(text);
+    if (p.kind === 'unreadable') return err('meeting-note-layout-unclear');
+    if (p.kind === 'value') return p.value === 'brief' ? ok('brief') : p.value === 'classic' && layoutEvidence(text) !== 'brief' ? ok('classic') : err('meeting-note-layout-unclear');
+    return layoutEvidence(text) === 'brief' ? err('meeting-note-layout-unclear') : ok('classic');
+}
+
+/**
+ * The note with `aio-layout: brief` put back (the Repair button), or null when the note does not say plainly that it is a brief note:
+ * only for a note whose property is absent, whose glance marker is the brief one, and which has exactly one actions heading outside
+ * fenced code, the brief one, under which the actions read with no block id twice. Anything else is the person's to sort out by hand.
+ */
+export function repairLayout(text: string): string | null {
+    if (layoutProperty(text).kind !== 'absent' || layoutEvidence(text) !== 'brief') return null;
+    const lines = text.split(/\r?\n/);
+    const fenced = fencedLines(lines);
+    const count = (h: string): number => lines.filter((l, i) => !fenced[i] && l.trim() === h).length;
+    if (count(actionsHeadingFor('brief')) !== 1 || count(actionsHeadingFor('classic')) !== 0) return null;
+    const out = withLayoutKey(text, 'brief');
+    // The actions under Next steps must read, with no block id given twice (plan D6b)
+    return out !== null && layoutGuard(out).ok && parseMeetingActions(out, [], false).duplicateIds.size === 0 ? out : null;
+}
+
+/** The note's actions for a write or a send: {@link layoutGuard} first, then {@link parseMeetingActions}. */
+export function actionsForWrite(text: string, myNames: readonly string[], voice: boolean): Result<ParsedActions> {
+    const layout = layoutGuard(text);
+    return layout.ok ? ok(parseMeetingActions(text, myNames, voice)) : err(layout.error);
+}
+
+/**
+ * Where the actions section stands in `lines` (the note split at line ends): the heading line (its text trimmed, outside fenced code)
+ * and the first line after the section (the next level-1 or level-2 heading or owned marker outside fenced code, or the end). The one
+ * definition every consumer of the section uses: parsing, the remake's span, the record of the lines as written and block placement.
+ * `heading`: the note's own actions heading, from its layout.
+ */
+export function actionsBounds(lines: readonly string[], heading: string): { start: number; end: number; fenced: boolean[] } | null {
+    const fenced = fencedLines(lines);
+    const start = lines.findIndex((l, i) => !fenced[i] && l.trim() === heading);
+    if (start < 0) return null;
+    let end = lines.length;
+    for (let i = start + 1; i < lines.length; i++) {
+        if (!fenced[i] && (/^ {0,3}#{1,2}(?:[ \t]|$)/.test(lines[i]) || /^<!--\s*\/?aio:/.test(lines[i].trim()))) { end = i; break; }
+    }
+    return { start, end, fenced };
+}
+
+/** The section's text: from the actions heading to the next level-2 heading or owned marker. Empty when the note has none. */
 export function actionsSection(text: string): { lines: string[]; first: number; fenced: boolean[] } | null {
     const all = text.split(/\r?\n/);
-    // Fenced code is example text, not structure: it neither opens or closes the section nor yields actions.
-    const fenced: boolean[] = [];
-    let open: { ch: string; len: number } | null = null;
-    for (const l of all) {
-        const m = /^\s{0,3}(`{3,}|~{3,})/.exec(l);
-        if (open === null) { fenced.push(false); if (m) open = { ch: m[1][0], len: m[1].length }; }
-        // CommonMark: a closing fence uses the same character, is at least as long as the opener, and carries nothing else.
-        else { fenced.push(true); if (m && m[1][0] === open.ch && m[1].length >= open.len && l.trim() === m[1]) open = null; }
-    }
-    const start = all.findIndex((l, i) => !fenced[i] && l.trim() === ACTIONS_HEADING);
-    if (start < 0) return null;
-    let end = all.length;
-    for (let i = start + 1; i < all.length; i++) {
-        if (!fenced[i] && (/^#{1,2}\s/.test(all[i]) || /^<!--\s*\/?aio:/.test(all[i].trim()))) { end = i; break; }
-    }
-    return { lines: all.slice(start + 1, end), first: start + 2, fenced: fenced.slice(start + 1, end) };
+    const b = actionsBounds(all, actionsHeadingOf(text));
+    if (!b) return null;
+    return { lines: all.slice(b.start + 1, b.end), first: b.start + 2, fenced: b.fenced.slice(b.start + 1, b.end) };
 }
 
 const indentOf = (l: string): number => /^\s*/.exec(l)![0].replace(/\t/g, '    ').length;

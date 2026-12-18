@@ -27,7 +27,9 @@ it('the validator, the note, the list of my actions, the task comparison and Wor
         kind: 'meeting', glance: { purpose: 'Plan', coreIssue: 'Pond', keyFacts: [], options: [], nextSteps: [] } as never, actions, minutes: '',
     }, { writeId: 'w1', myNames: ['Anna'], newId: () => 'abc123' })}`;
     expect(parseMeetingActions(note, ['Anna'], false).lines.map((l) => [l.heading, l.ownerKind])).toEqual([['Viktor', 'other']]);
-    const open = actionsOf(note);
+    const read = actionsOf(note);
+    if (!read.ok) throw new Error(read.error);
+    const open = read.value;
     expect(open.map((a) => a.owner)).toEqual(['Viktor']);
     expect(promptOf({ kind: 'pairs', actions: open, rows: [] } as never)).toContain('| for: Viktor');
     const doc = parseMeetingDocument(note, { kind: 'meeting', basename: 'Garden', myNames: ['Anna'] });

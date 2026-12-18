@@ -253,6 +253,16 @@ export class PlaudImportSettingsSection extends BaseSettingSection {
                     await this.plugin.saveSettings();
                 }));
 
+        new Setting(el)
+            .setName(mp.execLayoutName)
+            .setDesc(mp.execLayoutDesc)
+            .addToggle((toggle) => toggle
+                .setValue(s.meetingExecLayout)
+                .onChange(async (value) => {
+                    s.meetingExecLayout = value;
+                    await this.plugin.saveSettings();
+                }));
+
         const listOptions = (dd: { addOption(value: string, label: string): unknown }): void => {
             dd.addOption('', mp.listAutomatic);
             if (s.tasksListId !== '' && !s.tasksLists.some((l) => l.id === s.tasksListId)) dd.addOption(s.tasksListId, mp.listMain);

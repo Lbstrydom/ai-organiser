@@ -1,13 +1,15 @@
 /**
- * The "Review actions" button next to the `## Actions` heading of a meeting or voice note, in Reading view and Live Preview: the way from
- * the note to the window that sends actions to Google Tasks. Display only: the note's text is never touched.
+ * The "Review actions" button next to the actions heading of a meeting or voice note (`## Actions`, or `## Next steps` in a brief
+ * note), in Reading view and Live Preview: the way from the note to the window that sends actions to Google Tasks. Display only: the note's text is never touched.
  */
 import { RangeSetBuilder } from '@codemirror/state';
 import { Decoration, ViewPlugin, WidgetType, type DecorationSet, type EditorView, type ViewUpdate } from '@codemirror/view';
 import { editorInfoField, editorLivePreviewField, type MarkdownPostProcessorContext } from 'obsidian';
-import { actionsHeadingLine } from '../services/meetingPipeline/meetingActions';
+import { actionsHeadingFor, actionsHeadingLine, actionsHeadingOf } from '../services/meetingPipeline/meetingActions';
 import { isMeetingNote } from '../services/meetingPipeline/meetingClaim';
-import { ACTIONS_HEADING } from '../services/meetingPipeline/meetingNoteFormat';
+
+/** The heading texts that may hold a note's actions, one per layout. */
+const CANDIDATES: ReadonlySet<string> = new Set((['classic', 'brief'] as const).map((l) => actionsHeadingFor(l).replace(/^#+\s*/, '')));
 
 export interface ActionsButtonDeps {
     /** Off (feature off, or a device without the review) shows no button. */
@@ -42,12 +44,16 @@ export function reviewButtonLine(text: string): number | null {
 export function meetingActionsButtonPostProcessor(deps: ActionsButtonDeps) {
     return (el: HTMLElement, ctx: MarkdownPostProcessorContext): void => {
         if (!deps.active()) return;
-        const title = ACTIONS_HEADING.replace(/^#+\s*/, '');
-        const heading = Array.from(el.querySelectorAll('h2')).find((h) => h.textContent?.trim() === title);
-        if (!heading) return;
+        // Cheap first: only a section with a level-2 heading that could be an actions heading is read at all.
+        const h2s = Array.from(el.querySelectorAll('h2'));
+        if (!h2s.some((h) => CANDIDATES.has(h.textContent?.trim() ?? ''))) return;
         const info = ctx.getSectionInfo(el);
-        const line = info ? reviewButtonLine(info.text) : null;
-        if (!info || line === null || line - 1 < info.lineStart || line - 1 > info.lineEnd) return;
+        if (!info) return;
+        // The note's own layout says which of them holds its actions.
+        const title = actionsHeadingOf(info.text).replace(/^#+\s*/, '');
+        const heading = h2s.find((h) => h.textContent?.trim() === title);
+        const line = heading ? reviewButtonLine(info.text) : null;
+        if (!heading || line === null || line - 1 < info.lineStart || line - 1 > info.lineEnd) return;
         heading.appendChild(makeButton(el.ownerDocument, deps, () => ctx.sourcePath));
     };
 }

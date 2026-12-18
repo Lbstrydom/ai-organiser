@@ -1,0 +1,27 @@
+{
+  "id": "00000000-0000-4000-8000-0000000000a2",
+  "name": "rehearsal partner",
+  "title": "Partner discussion (rehearsal)",
+  "recorded": "2026-11-21",
+  "reader": ["Louis Strydom", "Louis"],
+  "lines": [
+    { "at": 190, "speaker": "Mark", "text": "We can ship 40 units a month." },
+    { "at": 460, "speaker": "Louis", "text": "Air freight doubles the unit cost." }
+  ],
+  "sidecar": {
+    "kind": "meeting",
+    "glance": {
+      "purpose": "Agree interim supply with the partner",
+      "coreIssue": "The main supplier cannot deliver before May",
+      "keyFacts": [{ "text": "The partner can ship 40 units a month", "at": "03:10" }, { "text": "Air freight doubles the unit cost", "at": "07:40" }],
+      "options": ["Ship by sea", "Air freight"],
+      "nextSteps": ["Decide on Friday"]
+    },
+    "actions": [
+      { "text": "Send the draft supply terms", "owner": "Louis" },
+      { "text": "Confirm the monthly volume", "owner": "Mark Jensen" },
+      { "text": "Check the customs paperwork", "owner": "" }
+    ],
+    "minutes": "## Summary\n\nThe partner offered interim supply while the main supplier recovers.\n\n## Decisions\n\n| Decision | Owner |\n|---|---|\n| Interim supply from the partner is pursued | Louis |\n\n## Opportunities and obstacles\n\n- Customs delays could cost two weeks\n- A longer deal could lower the price\n"
+  }
+}

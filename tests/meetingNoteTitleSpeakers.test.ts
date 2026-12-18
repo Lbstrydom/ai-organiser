@@ -220,6 +220,27 @@ describe('rename to the generated title', () => {
         expect(out).toEqual(entry());
         expect(w.files.has(NOTE)).toBe(true);
     });
+    it('a done record that cannot be saved after the file moved gives the new location, with the intent kept for the next start', async () => {
+        const to = '0 Inbox/2026-12-14 Budget review with finance.md';
+        for (const how of ['error', 'throw'] as const) {
+            w = new RenameWorld();
+            w.files.set(NOTE, writtenNote());
+            const save = w.saveEntry.bind(w);
+            w.saveEntry = async (e: JournalEntry) => {
+                if (e.renameIntent === undefined && e.notePath === to) { if (how === 'throw') throw new Error('disk'); return err('plaud-process-journal-unsaved'); }
+                return save(e);
+            };
+            const out = await renameAfterWrite(entry(), content.title, 'w1', w);
+            expect(w.files.has(to)).toBe(true);
+            expect(out.notePath).toBe(to);
+            expect(out.renameIntent).toEqual({ from: NOTE, to });
+        }
+    });
+    it('a rename port that throws after the intent was saved keeps the saved intent, never the bare entry', async () => {
+        w.rename = async () => { throw new Error('vault'); };
+        const out = await renameAfterWrite(entry(), content.title, 'w1', w);
+        expect(out.renameIntent).toEqual({ from: NOTE, to: '0 Inbox/2026-12-14 Budget review with finance.md' });
+    });
     it('a crash after the rename is settled from the vault on the next start', async () => {
         const to = '0 Inbox/2026-12-14 Budget review with finance.md';
         w.files.set(to, w.files.get(NOTE) ?? '');

@@ -47,6 +47,7 @@ export function noteChangesPorts(plugin: AIOrganiserPlugin, runtime: PlaudRuntim
         notes: processing.myNotes,
         today: () => localDay(new Date()),
         newId: randomId,
+        briefStore: (meetingId) => processing.briefStore(meetingId),
     };
 }
 

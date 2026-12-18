@@ -6,9 +6,12 @@
  * with no owner groups. The two owned blocks may be regenerated; everything between `## Actions` and the next owned marker is the
  * person's once written.
  */
+import * as yaml from 'js-yaml';
 import type { ActionEvidence } from '../minutes/minutesEvidence';
 import type { AppliedNames } from './people/namesForMeeting';
 import { SECTION_ORDER, type Figure, type GlanceSection, type GlanceV2 } from './glanceSections';
+import type { ExecBriefV1 } from './execBriefShape';
+import { renderBriefBody } from './execBriefRender';
 
 export const GLANCE_OPEN = '<!-- aio:meeting-glance';
 export const GLANCE_CLOSE = '<!-- /aio:meeting-glance -->';
@@ -17,6 +20,52 @@ export const VOICE_CLOSE = '<!-- /aio:voice-summary -->';
 export const MINUTES_OPEN = '<!-- aio:meeting-minutes -->';
 export const MINUTES_CLOSE = '<!-- /aio:meeting-minutes -->';
 export const ACTIONS_HEADING = '## Actions';
+/** The actions heading of a note in the brief layout. Never read as the actions section without the note's `aio-layout: brief` property. */
+export const NEXT_STEPS_HEADING = '## Next steps';
+/** The frontmatter property that binds a note to its layout: `brief`, or absent for the classic layout. */
+export const LAYOUT_KEY = 'aio-layout';
+/** The layout a meeting note is written in. Every note written before the brief layout existed is classic. */
+export type Layout = 'classic' | 'brief';
+
+/**
+ * The opening line of the glance block of one write. A brief render names its layout BEFORE `write=`, so the line still starts with
+ * {@link GLANCE_OPEN} and still ends with ` write=<id> -->`, the two shapes every reader of the marker matches.
+ */
+export const glanceOpenLine = (writeId: string, layout: Layout = 'classic'): string =>
+    `${GLANCE_OPEN}${layout === 'brief' ? ' layout=brief' : ''} write=${writeId} -->`;
+
+/** The note carries the glance block of the write `writeId`, in either marker shape. */
+export const glanceMarkerHasWrite = (text: string, writeId: string): boolean =>
+    text.includes(glanceOpenLine(writeId)) || text.includes(glanceOpenLine(writeId, 'brief'));
+
+const BRIEF_MARKER = /^<!-- aio:meeting-glance layout=brief write=\S+ -->\s*$/;
+
+/**
+ * Per line: inside fenced code. Fenced code is example text, not structure: it neither opens nor closes a section nor yields actions or
+ * markers. The one fence definition every reader of a meeting note's structure uses (CommonMark: up to three spaces of indent, three or
+ * more backticks or tildes; a backtick fence's info string has no backtick, so such a line is inline code; a closing fence uses the same
+ * character, is at least as long as the opener, and carries nothing else).
+ */
+export function fencedLines(all: readonly string[]): boolean[] {
+    const fenced: boolean[] = [];
+    let open: { ch: string; len: number } | null = null;
+    for (const l of all) {
+        const m = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(l);
+        if (open === null) { fenced.push(false); if (m && !(m[1][0] === '`' && m[2].includes('`'))) open = { ch: m[1][0], len: m[1].length }; }
+        else { fenced.push(true); if (m && m[1][0] === open.ch && m[1].length >= open.len && l.trim() === m[1]) open = null; }
+    }
+    return fenced;
+}
+
+/**
+ * The layout the glance marker says the note was rendered in, outside fenced code. Evidence only, for refusing and telling: the note's
+ * `aio-layout` property decides how a note is read, never this.
+ */
+export function layoutEvidence(text: string): Layout {
+    const lines = text.split(/\r?\n/);
+    const fenced = fencedLines(lines);
+    return lines.some((l, i) => !fenced[i] && BRIEF_MARKER.test(l)) ? 'brief' : 'classic';
+}
 export const ACTIONS_GUIDANCE = 'Ticks mark done. Send from Review meeting actions.';
 /** Under the heading of a lean note without actions */
 export const NO_ACTIONS = 'No actions.';
@@ -44,7 +93,10 @@ export interface Glance {
 
 /** `title` is the short generated title (no date); absent in content generated before titles existed. */
 /** `glance` is the classic shape (no `schemaVersion`) or the sections shape (`schemaVersion: 2`); each renders by its own version. */
-export interface MeetingContent { kind: 'meeting'; glance: Glance | GlanceV2; actions: MeetingAction[]; minutes: string; title?: string; /** Written without the line that explains the actions: the note does not talk about itself */ lean?: true; /** Only when the person said who was there */ names?: AppliedNames; /** Hash of the file with what was added from the transcript of the call itself; absent without one */ added?: string; /** Lines under the subtitle: the agenda line and how the meeting went. Absent: none */ outline?: string[] }
+export interface ClassicMeetingContent { kind: 'meeting'; layout?: undefined; glance: Glance | GlanceV2; actions: MeetingAction[]; minutes: string; title?: string; /** Written without the line that explains the actions: the note does not talk about itself */ lean?: true; /** Only when the person said who was there */ names?: AppliedNames; /** Hash of the file with what was added from the transcript of the call itself; absent without one */ added?: string; /** Lines under the subtitle: the agenda line and how the meeting went. Absent: none */ outline?: string[] }
+/** A meeting note in the brief layout: rendered from the stored brief alone (`execBriefRender.ts`). */
+export interface BriefMeetingContent { kind: 'meeting'; layout: 'brief'; brief: ExecBriefV1; actions: MeetingAction[]; title?: string; /** Only when the person said who was there */ names?: AppliedNames; /** As on the classic content */ added?: string }
+export type MeetingContent = ClassicMeetingContent | BriefMeetingContent;
 export interface VoiceContent { kind: 'voice'; summary: string; ideas: string[]; actions: MeetingAction[]; title?: string }
 export type NoteContent = MeetingContent | VoiceContent;
 
@@ -59,6 +111,8 @@ export interface RenderOptions {
     transcriptPath?: string;
     /** The heading texts the importer may have written; the generated title replaces only a heading that still reads exactly one */
     importedHeadings?: readonly string[];
+    /** Only for a remake that converts the layout: the actions heading the note has now, so the swap finds and keeps that line */
+    actionsHeading?: string;
 }
 
 const TITLE_MAX_WORDS = 12;
@@ -176,12 +230,14 @@ export const writtenActions = (actions: readonly MeetingAction[]): MeetingAction
 /** Block ids for the lines of a note that is about to be written. */
 export const drawActionIds = (count: number): string[] => idsFor(count, new Set(), randomId);
 
-export function renderActions(actions: readonly MeetingAction[], opts: RenderOptions & { grouped: boolean; lean?: boolean }, taken: Set<string> = new Set()): string {
+/** `heading`: the layout's actions heading; the classic one when absent. */
+export function renderActions(actions: readonly MeetingAction[], opts: RenderOptions & { grouped: boolean; lean?: boolean; heading?: string }, taken: Set<string> = new Set()): string {
+    const heading = opts.heading ?? ACTIONS_HEADING;
     const newId = opts.newId ?? randomId;
     const clean = writtenActions(actions);
     const ids = opts.actionIds?.length === clean.length ? opts.actionIds : idsFor(actions.length, taken, newId);
-    if (clean.length === 0) return opts.lean ? `${ACTIONS_HEADING}\n\n${NO_ACTIONS}\n` : `${ACTIONS_HEADING}\n\n${ACTIONS_GUIDANCE}\n`;
-    const out: string[] = opts.lean ? [ACTIONS_HEADING, ''] : [ACTIONS_HEADING, '', ACTIONS_GUIDANCE, ''];
+    if (clean.length === 0) return opts.lean ? `${heading}\n\n${NO_ACTIONS}\n` : `${heading}\n\n${ACTIONS_GUIDANCE}\n`;
+    const out: string[] = opts.lean ? [heading, ''] : [heading, '', ACTIONS_GUIDANCE, ''];
     if (!opts.grouped) {
         clean.forEach((a, i) => out.push(actionLine(a, ids[i])));
         return `${out.join('\n')}\n`;
@@ -217,7 +273,7 @@ export function renderClassicGlance(g: Glance, writeId: string, outline: readonl
     if (g.nextSteps.length > 0) parts.push(callout('aio-next', 'Next steps', g.nextSteps.map((s) => `- ${plainLine(s)}`)));
     // The agenda and shape lines, when there are any, open the glance; without them the bytes are as they always were.
     const lead = outline.map(plainOutline).filter((l) => l !== '').map((l) => `${l}\n\n`).join('');
-    return `${GLANCE_OPEN} write=${writeId} -->\n## At a glance\n\n${lead}${parts.join('\n')}${GLANCE_CLOSE}\n`;
+    return `${glanceOpenLine(writeId)}\n## At a glance\n\n${lead}${parts.join('\n')}${GLANCE_CLOSE}\n`;
 }
 
 /** An outline line is made by code from checked items; a line break or a block marker in it would end the glance block. */
@@ -254,7 +310,7 @@ export function renderSectionsGlance(g: GlanceV2, writeId: string, lean = false,
     const rank = (s: GlanceSection): number => SECTION_ORDER.indexOf(s.kind);
     const sections = g.sections.map((s, i) => ({ s, i })).sort((a, b) => rank(a.s) - rank(b.s) || a.i - b.i).map((x) => renderSection(x.s, lean));
     const lead = [g.subtitle, ...outline.map(plainOutline)].filter((x): x is string => !!x).map((x) => `${x}\n\n`).join('');
-    return `${GLANCE_OPEN} write=${writeId} -->\n## At a glance\n\n${lead}${sections.join('\n')}${GLANCE_CLOSE}\n`;
+    return `${glanceOpenLine(writeId)}\n## At a glance\n\n${lead}${sections.join('\n')}${GLANCE_CLOSE}\n`;
 }
 
 /** The minutes without the title they open with, when it is one of `titles`: the note has its own. Any other opening heading stays. */
@@ -298,8 +354,10 @@ export function defuseMinutes(markdown: string): string {
     return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
+/** A meeting note body, by the stored content's own layout. */
 export function renderMeetingBody(c: MeetingContent, opts: RenderOptions): string {
-    const actions = renderActions(c.actions, { ...opts, grouped: true, lean: c.lean === true });
+    if (c.layout === 'brief') return renderBriefBody(c, opts);
+    const actions = renderActions(c.actions, { ...opts, grouped: true, lean: c.lean === true, ...(opts.actionsHeading !== undefined ? { heading: opts.actionsHeading } : {}) });
     const minutes = `${MINUTES_OPEN}\n## Detailed minutes\n\n${defuseMinutes(c.minutes)}\n${MINUTES_CLOSE}\n`;
     return `${renderGlance(c.glance, opts.writeId, c.lean === true, c.outline ?? [])}\n${actions}\n${minutes}`;
 }
@@ -319,8 +377,8 @@ export const renderNoteBody = (c: NoteContent, opts: RenderOptions): string => {
 
 export interface LintProblem { code: 'checkbox-in-minutes' | 'action-id' | 'action-in-callout' | 'actions-position' | 'marker'; line: number }
 
-/** A render the writer must refuse: it would put an action somewhere the review does not read, or two actions under one id. */
-export function lintMeetingNote(md: string): LintProblem[] {
+/** A render the writer must refuse: it would put an action somewhere the review does not read, or two actions under one id. `heading`: the actions heading of the layout written. */
+export function lintMeetingNote(md: string, heading: string = ACTIONS_HEADING): LintProblem[] {
     const lines = md.split(/\r?\n/);
     const problems: LintProblem[] = [];
     const ids = new Set<string>();
@@ -331,7 +389,7 @@ export function lintMeetingNote(md: string): LintProblem[] {
     lines.forEach((l, i) => {
         if (l.startsWith(MINUTES_OPEN)) { inMinutes = true; minutesStart = i; }
         if (l.startsWith(MINUTES_CLOSE)) inMinutes = false;
-        if (l.trim() === ACTIONS_HEADING) { actionsSeen++; inActions = true; if (minutesStart >= 0 && i > minutesStart) problems.push({ code: 'actions-position', line: i + 1 }); }
+        if (l.trim() === heading) { actionsSeen++; inActions = true; if (minutesStart >= 0 && i > minutesStart) problems.push({ code: 'actions-position', line: i + 1 }); }
         else if (/^##\s/.test(l) || l.startsWith('<!--')) inActions = inActions && /^###/.test(l);
         const box = /^\s*(?:[-*+]|\d+[.)])\s+\[[ xX]?\]/.test(l);
         if (box && inMinutes) problems.push({ code: 'checkbox-in-minutes', line: i + 1 });
@@ -346,7 +404,10 @@ export function lintMeetingNote(md: string): LintProblem[] {
     return problems;
 }
 
-/** Add the meeting keys to a note's frontmatter (keeping everything already there); creates the block when there is none. */
+/**
+ * Add the meeting keys to a note's frontmatter (keeping everything already there); creates the block when there is none. Never the layout
+ * property: that is set or removed only by {@link withLayoutKey}, which reads the frontmatter as YAML.
+ */
 export function withMeetingFrontmatter(text: string, adds: Record<string, string>, cssClass: string): string {
     const m = /^---\r?\n([\s\S]*?)\r?\n---(\r?\n|$)/.exec(text);
     const lines = m ? m[1].split(/\r?\n/) : [];
@@ -357,4 +418,56 @@ export function withMeetingFrontmatter(text: string, adds: Record<string, string
     if (!lines.some((l) => /^cssclasses:/.test(l))) lines.push('cssclasses:', `  - ${cssClass}`);
     const block = `---\n${lines.join('\n')}\n---\n`;
     return m ? block + text.slice(m[0].length) : `${block}\n${text}`;
+}
+
+/**
+ * The note with its opening frontmatter naming `layout`: `aio-layout: brief` set (added as the last property), or the property removed
+ * for the classic layout. The whole property goes, its value's continuation lines included (a folded, literal or nested value), and every
+ * other property and the body stay byte for byte. The result is checked by reading both frontmatters as YAML: null, and nothing is
+ * written, when the frontmatter does not read, when the property is not a top-level key, or when any other property would read differently.
+ */
+export function withLayoutKey(text: string, layout: Layout): string | null {
+    const m = /^---(\r?\n)(?:([\s\S]*?)\r?\n)?---(?:\r?\n|$)/.exec(text);
+    if (!m) return null;
+    const eol = m[1];
+    const fm = m[2] ?? '';
+    const before = readMapping(fm);
+    if (before === null) return null;
+    const props = fm === '' ? [] : fm.split(/\r?\n/);
+    const key = /^(["']?)aio-layout\1[ \t]*:/;
+    const kept: string[] = [];
+    // One pass: a key line and its value's lines (every following indented line, and the blank lines between them) are skipped;
+    // blank lines after the value's last indented line stay
+    for (let i = 0; i < props.length; i++) {
+        if (!key.test(props[i])) { kept.push(props[i]); continue; }
+        let end = i;
+        for (let j = i + 1; j < props.length; j++) {
+            if (/^[ \t]/.test(props[j]) && props[j].trim() !== '') end = j;
+            else if (props[j].trim() !== '') break;
+        }
+        i = end;
+    }
+    const next = layout === 'brief' ? [...kept, `${LAYOUT_KEY}: brief`] : kept;
+    const out = `---${eol}${next.length > 0 ? `${next.join(eol)}${eol}` : ''}---${text.slice(m[0].length - (m[0].endsWith('\n') ? (m[0].endsWith('\r\n') ? 2 : 1) : 0))}`;
+    const after = readMapping(next.join('\n'));
+    if (after === null) return null;
+    const { [LAYOUT_KEY]: was, ...others } = before;
+    const { [LAYOUT_KEY]: now, ...rest } = after;
+    void was;
+    // A frontmatter whose aliases make a value refer to itself cannot be compared: it is refused, never thrown on
+    const same = ((): boolean | null => { try { return JSON.stringify(others) === JSON.stringify(rest); } catch { return null; } })();
+    if (same !== true) return null;
+    if (layout === 'brief' ? now !== 'brief' : now !== undefined) return null;
+    return out;
+}
+
+/** The frontmatter as a mapping (empty: none), or null when it does not read as one */
+function readMapping(fm: string): Record<string, unknown> | null {
+    try {
+        const v: unknown = yaml.load(fm);
+        if (v === null || v === undefined) return {};
+        return typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+    } catch {
+        return null;
+    }
 }

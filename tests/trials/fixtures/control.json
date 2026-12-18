@@ -1,0 +1,57 @@
+{
+  "id": "00000000-0000-4000-8000-0000000000c1",
+  "name": "control",
+  "title": "Control meeting",
+  "recorded": "2026-12-01",
+  "control": true,
+  "reader": ["Louis"],
+  "planted": {
+    "duplicate": "R1",
+    "numberBullet": "Sign-off waits 3 more weeks",
+    "unplacedBullet": "The workshop room is booked",
+    "worth": ["N2", "N3", "N4", "N5", "N6", "N7", "N8"],
+    "overflow": 2
+  },
+  "lines": [
+    { "at": 0, "speaker": "Louis", "text": "Welcome, today we cover the pilot, the budget and the supplier." },
+    { "at": 30, "speaker": "Anna", "text": "We decided to ship the pilot to Gabon in March." },
+    { "at": 60, "speaker": "Ben", "text": "Who signs off the budget is still open." },
+    { "at": 90, "speaker": "Anna", "text": "We heard the supplier may be late with the pumps in spring." },
+    { "at": 120, "speaker": "Ben", "text": "The plant ran at 18 megawatts last week." },
+    { "at": 150, "speaker": "Anna", "text": "The new control room opens in February." },
+    { "at": 180, "speaker": "Ben", "text": "Safety audits found no open findings this quarter." },
+    { "at": 210, "speaker": "Anna", "text": "The spare parts stock was counted in November." },
+    { "at": 240, "speaker": "Ben", "text": "Two new operators finished their training." },
+    { "at": 270, "speaker": "Anna", "text": "The customer visit went well." },
+    { "at": 300, "speaker": "Ben", "text": "The noise survey is complete." },
+    { "at": 330, "speaker": "Louis", "text": "I will send the slides to everyone today." },
+    { "at": 360, "speaker": "Anna", "text": "I will draft the training plan by Friday." },
+    { "at": 390, "speaker": "Ben", "text": "I can book the room for the workshop." }
+  ],
+  "raw": {
+    "metadata": { "title": "Control meeting", "date": "2026-12-01" },
+    "participants": [{ "name": "Louis" }, { "name": "Anna" }, { "name": "Ben" }],
+    "agenda": ["Pilot", "Budget", "Supplier"],
+    "decisions": [
+      { "text": "The pilot ships to Gabon in March.", "quote": "We decided to ship the pilot to Gabon in March", "source_timecodes": ["00:30"], "state": "agreed", "made": "here", "agenda_item_ref": 1 }
+    ],
+    "actions": [
+      { "text": "Send the slides to everyone", "owner": "Louis", "quote": "I will send the slides to everyone today", "source_timecodes": ["05:30"], "state": "agreed", "weight": "main" },
+      { "text": "Draft the training plan", "owner": "Anna", "due_date": "2026-12-04", "quote": "I will draft the training plan by Friday", "source_timecodes": ["06:00"], "state": "agreed", "weight": "main" },
+      { "text": "Book the room for the workshop", "owner": "Ben", "quote": "I can book the room for the workshop", "source_timecodes": ["06:30"], "state": "agreed", "weight": "small" }
+    ],
+    "risks": [{ "text": "The supplier may be late with the pumps", "agenda_item_ref": 3 }],
+    "notable_points": [
+      { "text": "We heard the supplier may be late with the pumps in spring", "function": "inform", "agenda_item_ref": 3 },
+      { "text": "The plant ran at 18 megawatts last week", "function": "inform" },
+      { "text": "The new control room opens in February", "function": "inform" },
+      { "text": "Safety audits found no open findings this quarter", "function": "inform" },
+      { "text": "The spare parts stock was counted in November", "function": "inform" },
+      { "text": "Two new operators finished their training", "function": "inform" },
+      { "text": "The customer visit went well", "function": "inform" },
+      { "text": "The noise survey is complete", "function": "inform" }
+    ],
+    "open_questions": [{ "text": "Who signs off the budget", "quote": "Who signs off the budget is still open", "source_timecodes": ["01:00"], "agenda_item_ref": 2 }],
+    "deferred_items": []
+  }
+}

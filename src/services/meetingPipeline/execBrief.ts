@@ -1,0 +1,342 @@
+/**
+ * The brief layout of a meeting note: what it holds and where each item has its home. Pure; no Obsidian import.
+ *
+ * The model fills sections and never names them. Every heading comes from {@link BRIEF_HEADING}, and every item gets its home from one
+ * exhaustive table, {@link KIND_SECTION}, so a new kind does not compile until it is placed. The one call of the brief returns ids and
+ * short bullets only ({@link BriefReply}); code checks every bullet and places every item. Without a reply (the call failed, or did not
+ * fit) the same code makes the brief from the items alone, so a note is always written.
+ *
+ * Each matter is shown once: every row has exactly one home, and {@link buildBrief} refuses a placement that loses or repeats one.
+ */
+import { err, ok, type Result } from '../../core/result';
+import type { NotedLater, SettledMinutes } from '../minutes/minutesEvidence';
+import type { Figure, GlanceOption } from './glanceSections';
+import { isSafeText } from './glanceSections';
+import { dayName, documentsLine, minutesRows, whoWasThere, type FunctionRow } from './leanMinutes';
+import { agendaOutcomes, secondsOf, type AgendaStatus, type EntryKind } from './meetingFunctions';
+import { ownerHeading, plainLine } from './meetingNoteFormat';
+import { BRIEF_HEADING, DEFAULT_EMPHASIS, WORTH_KNOWING_MAX, topIds, type BriefEmphasis, type ExecBriefV1, type Line, type SectionId } from './execBriefShape';
+
+export { BRIEF_HEADING, DEFAULT_EMPHASIS, WORTH_KNOWING_MAX, topIds, type BriefEmphasis, type ExecBriefV1, type Line, type SectionId };
+
+// ---- the vocabulary ------------------------------------------------------------------------------------------------------------
+
+
+/**
+ * The home of every kind of item. `worth`: Worth knowing while there is room (a capped section), else the detail's "Also discussed".
+ * `detail`: the detailed minutes, under the kind's own subheading.
+ */
+export const KIND_SECTION: Readonly<Record<EntryKind, SectionId>> = {
+    decision: 'decided', announced: 'decided',
+    question: 'open', risk: 'open', proposed: 'open', later: 'open',
+    action: 'next',
+    next: 'worth', told: 'worth', 'inform-point': 'worth', 'consult-point': 'worth',
+    small: 'detail', dropped: 'detail',
+};
+
+
+/** The bounds of the reply and of the stored brief; the parser and the stored validator enforce them again. */
+export const BRIEF_BOUNDS = {
+    title: 80, bullets: 2, bulletChars: 160, bulletIds: 4, worth: WORTH_KNOWING_MAX, figures: 4,
+    options: { min: 2, max: 3, name: 60, prosCons: 3, chars: 120 },
+    /** The words of an action named in "Added …, on "…"" */
+    actionRef: 60,
+    /** Characters of one line the brief stores; an item's own text is never cut */
+    line: 4000,
+} as const;
+
+/** The label of an item in its section: the type that tags and callout colours carried before. */
+const LABEL: Partial<Record<EntryKind, string>> = { announced: 'Already decided', risk: 'Risk', proposed: 'Not agreed', later: 'Put off', next: 'Next meeting' };
+
+/** The outcome of an agenda point as Detailed minutes write it. "No record" and "not covered" are never written. */
+const STATUS_WORD: Readonly<Record<AgendaStatus, string>> = { decided: 'decided', action: 'action', later: 'put off', open: 'open', discussed: 'discussed', none: 'not reached' };
+/** Only a decision or an action covers an agenda point: what was put off is still to cover. */
+const COVERS: ReadonlySet<AgendaStatus> = new Set(['decided', 'action']);
+
+// ---- the contract --------------------------------------------------------------------------------------------------------------
+
+/** One checked item. Ids are unique per reading (A1…, D1…, Q1…, P1…, N1…, R1…, S1…, O1…, W1…, T1…); text is one plain line, never empty. */
+export interface Row {
+    id: string; kind: EntryKind; text: string;
+    at?: string; agenda?: number; owner?: string;
+    /** Told whole by another row: rendered nowhere, counted for the agenda only */
+    twice?: true;
+    /** " · added 18 Dec" (words found only in the person's notes), shown behind the line wherever it stands */
+    mark?: string;
+}
+/** A later note of the person: `about` is any row id, actions included */
+export type Later = NotedLater;
+
+/** What the brief is made from: the checked reading, never the transcript. */
+export interface BriefInput {
+    /** Every row, actions included */
+    rows: readonly Row[];
+    /** The person's later notes, unfiltered */
+    later: readonly Later[];
+    /** The agenda points read for this meeting ([] = none) */
+    agenda: readonly string[];
+    header: { attendees: string[]; apologies: string[]; documents: string[] };
+    /** The "Check these" markdown the minutes already make, or '' */
+    checks: string;
+    /** How the meeting went, or '' */
+    shape: string;
+    /** The reader's names */
+    reader: readonly string[];
+}
+
+export interface BriefBullet { kind: 'upshot' | 'blocking'; text: string; ids: string[] }
+/** The provider's reply after the parser: only ids that exist in the rows; everything else dropped and counted. */
+export interface BriefReply {
+    title?: string;
+    bullets: BriefBullet[];
+    worth: string[];
+    figures: Figure[];
+    options: GlanceOption[];
+    dropped: number;
+}
+
+
+
+// ---- the input ---------------------------------------------------------------------------------------------------------------
+
+/** The brief's input from a checked reading and the parts its minutes made (`checks`, `shape`, `documents`). */
+export function briefInputOf(settled: SettledMinutes, parts: { checks: string; shape: string; documents: readonly string[] }, agenda: readonly string[], reader: readonly string[]): BriefInput {
+    const rows: Row[] = minutesRows(settled).map((r: FunctionRow & { id: string; mark?: string }) => ({
+        id: r.id, kind: r.kind, text: r.text,
+        ...(r.at ? { at: r.at } : {}), ...(r.agenda !== undefined ? { agenda: r.agenda } : {}), ...(r.owner ? { owner: r.owner } : {}),
+        ...(r.twice ? { twice: true as const } : {}), ...(r.mark ? { mark: r.mark } : {}),
+    }));
+    const who = whoWasThere(settled.json);
+    return {
+        rows, later: Array.isArray(settled.noted) ? [...settled.noted] : [], agenda: [...agenda],
+        header: { attendees: who.attendees, apologies: who.apologies, documents: [...parts.documents] },
+        checks: parts.checks, shape: parts.shape, reader: [...reader],
+    };
+}
+
+// ---- the decisions -------------------------------------------------------------------------------------------------------------
+
+const labelOf = (r: Row, reader: readonly string[]): string | undefined => {
+    if (r.kind === 'told') return r.owner ? `For ${ownerHeading(r.owner, reader)}` : undefined;
+    if (r.kind === 'small') { const who = r.owner ? ownerHeading(r.owner, reader) : 'Unassigned'; return who === 'Unassigned' ? undefined : who; }
+    return LABEL[r.kind];
+};
+
+/** The text without an owned-block marker, taken out until none is left (taking one out can join another) */
+const withoutMarkers = (text: string): string => {
+    let t = text;
+    for (let before = ''; before !== t;) { before = t; t = t.replace(/<!--|-->/g, ''); }
+    return t;
+};
+
+/**
+ * Words as the stored brief keeps them, under the rules its validator checks (`plain`): one trimmed line with no owned-block marker and
+ * no block id, at most `BRIEF_BOUNDS.line` characters. Markers are taken out until none is left (taking one out can join another), and
+ * a block id loses its caret, so the words still read.
+ */
+export function storable(text: string): string {
+    let t = plainLine(text);
+    for (let before = ''; before !== t;) { before = t; t = withoutMarkers(t).replace(/\^aio-/g, 'aio-'); }
+    t = t.replace(/\s+/g, ' ').trim();
+    return t.length <= BRIEF_BOUNDS.line ? t : shortText(t, BRIEF_BOUNDS.line);
+}
+
+const lineOf = (r: Row, reader: readonly string[]): Line => {
+    const label = labelOf(r, reader);
+    const kept = label === undefined ? '' : storable(label);
+    return { id: r.id, ...(kept !== '' ? { label: kept } : {}), text: storable(`${r.text}${r.mark ?? ''}`), ...(r.at ? { at: r.at } : {}) };
+};
+
+/** "Added 18 Dec", or "Added by you" for a note without a day */
+export const addedLabel = (day: string): string => (dayName(day) === '' ? 'Added by you' : `Added ${dayName(day)}`);
+
+/** At most `max` characters at a whole word, with "…" when cut */
+export function shortText(text: string, max: number): string {
+    const t = plainLine(text);
+    if (t.length <= max) return t;
+    const head = t.slice(0, max - 1);
+    const cut = head.lastIndexOf(' ');
+    return `${(cut > 0 ? head.slice(0, cut) : head).replace(/[\s.,;:!?-]+$/, '')}…`;
+}
+
+/** The counts line of the Bottom line: "3 decided · 2 still open", or "Nothing decided or left open" */
+export function codeBottomLine(decided: number, open: number): string {
+    if (decided === 0 && open === 0) return 'Nothing decided or left open';
+    return [decided > 0 ? `${decided} decided` : '', open > 0 ? `${open} still open` : ''].filter((x) => x !== '').join(' · ');
+}
+
+/**
+ * Whether a model bullet may stand: its ids all land in a section the note shows at the top (an upshot in Decided, Still open or Worth
+ * knowing; a blocking bullet in Still open only). Action ids never: the person may have changed the action since.
+ */
+export function bulletPlaced(b: BriefBullet, shown: { decided: ReadonlySet<string>; open: ReadonlySet<string>; worth: ReadonlySet<string> }): boolean {
+    if (b.ids.length === 0) return false;
+    return b.kind === 'blocking' ? b.ids.every((id) => shown.open.has(id)) : b.ids.every((id) => shown.decided.has(id) || shown.open.has(id) || shown.worth.has(id));
+}
+
+/**
+ * The brief from the rows and the reply (`null`: no reply, the production fallback). `err('brief-coverage')` when a row would be lost or
+ * shown twice: the caller then makes the brief without a reply.
+ *
+ * An item whose words are nothing once made storable (an agenda point or a row that is only owned-block markers) has nothing to show:
+ * it is left out and counted in `dropped`, and the rest of the brief is built. The Bottom line never depends on one: without a model
+ * bullet it is the code's counts line.
+ */
+export function buildBrief(input: BriefInput, reply: BriefReply | null): Result<{ brief: ExecBriefV1; dropped: number }> {
+    const reader = input.reader;
+    // Rows with no words to show are left out (actions stay: they are written as action lines, not from here)
+    const said = (r: Row): boolean => r.kind === 'action' || storable(r.text) !== '';
+    const rows = input.rows.filter((r) => !r.twice && said(r));
+    let emptied = input.rows.filter((r) => !r.twice && !said(r)).length;
+    const home = (s: SectionId): Row[] => rows.filter((r) => KIND_SECTION[r.kind] === s);
+    const decided = home('decided').map((r) => lineOf(r, reader));
+    const open = home('open').map((r) => lineOf(r, reader));
+    if (reply && reply.options.length >= BRIEF_BOUNDS.options.min) {
+        open.push({
+            label: 'Options weighed', text: '',
+            under: reply.options.map((o) => ({ label: o.name, text: [...o.pros.map((p) => `Pro: ${p}`), ...o.cons.map((c) => `Con: ${c}`)].join('; ') })),
+        });
+    }
+
+    // Worth knowing: one overflow policy for every kind it may hold. The next meeting (one), then what was said for others in time order,
+    // then the points the model picked in its order; the rest go to Also discussed in the same order, then the points nobody picked.
+    const worthRows = home('worth');
+    const nexts = worthRows.filter((r) => r.kind === 'next');
+    const told = worthRows.filter((r) => r.kind === 'told').map((r, i) => ({ r, i, s: secondsOf(r.at) }))
+        .sort((a, b) => (a.s ?? Infinity) - (b.s ?? Infinity) || a.i - b.i).map((x) => x.r);
+    const points = worthRows.filter((r) => r.kind === 'inform-point' || r.kind === 'consult-point');
+    const pickedIds = [...new Set(reply?.worth ?? [])].filter((id) => points.some((p) => p.id === id));
+    const picked = pickedIds.map((id) => points.find((p) => p.id === id)!);
+    const priority = [...nexts.slice(0, 1), ...told, ...picked];
+    const max = WORTH_KNOWING_MAX;
+    const shownWorth = priority.slice(0, max);
+    const overflow = [...priority.slice(max), ...nexts.slice(1), ...points.filter((p) => !pickedIds.includes(p.id))];
+    const figures: Line[] = (reply?.figures ?? []).slice(0, BRIEF_BOUNDS.figures).map((f) => ({ label: f.label, text: f.value !== undefined ? f.value : `${f.from} → ${f.to}` }));
+    const worth = [...shownWorth.map((r) => lineOf(r, reader)), ...figures];
+    const alsoDiscussed = overflow.map((r) => lineOf(r, reader));
+    const dropped = home('detail').filter((r) => r.kind === 'dropped').map((r) => lineOf(r, reader));
+    const small = home('detail').filter((r) => r.kind === 'small').map((r) => lineOf(r, reader));
+
+    // Each row in exactly one home: no row lost, none twice.
+    const placedLines = [...decided, ...open, ...worth, ...alsoDiscussed, ...dropped, ...small];
+    const placed = new Map<string, Line>();
+    for (const l of placedLines) {
+        if (l.id === undefined) continue;
+        if (placed.has(l.id)) return err('brief-coverage');
+        placed.set(l.id, l);
+    }
+    const actions = new Map(rows.filter((r) => r.kind === 'action').map((r) => [r.id, r]));
+    if (rows.some((r) => r.kind !== 'action' && !placed.has(r.id))) return err('brief-coverage');
+
+    // Later notes: under the item they are about, wherever it stands; about an action, named in Added since the meeting; else alone there.
+    const added: Line[] = [];
+    const aboutActions: ExecBriefV1['aboutActions'] = [];
+    for (const n of input.later) {
+        const said = storable(n.text);
+        if (said === '') continue;
+        const line: Line = { label: addedLabel(n.day), text: said };
+        const item = n.about === undefined ? undefined : placed.get(n.about);
+        const action = n.about === undefined ? undefined : actions.get(n.about);
+        if (item) (item.under ??= []).push(line);
+        else if (action && shortText(storable(action.text), BRIEF_BOUNDS.actionRef) !== '') aboutActions.push({ action: shortText(storable(action.text), BRIEF_BOUNDS.actionRef), later: line });
+        else added.push(line);
+    }
+
+    // The agenda: one line on top, each point's outcome in the detail. Twice-told rows count here too.
+    const allOutcomes = agendaOutcomes(input.agenda, input.rows);
+    const outcomes = allOutcomes.filter((o) => storable(o.point) !== '');
+    emptied += allOutcomes.length - outcomes.length;
+    const agenda = outcomes.length === 0 ? undefined : {
+        covered: outcomes.filter((o) => COVERS.has(o.status)).length, total: outcomes.length,
+        none: outcomes.filter((o) => !COVERS.has(o.status)).map((o) => storable(o.point)),
+    };
+    const byPoint: Line[] = outcomes.map((o) => ({ label: storable(o.point), text: STATUS_WORD[o.status], ...(o.at ? { at: o.at } : {}) }));
+
+    // The Bottom line: the model's bullets that land in a shown section; without one, the code's counts.
+    const ids = (ls: readonly Line[]): Set<string> => topIds({ decided: ls, open: [], worth: [] });
+    const shown = { decided: ids(decided), open: ids(open), worth: ids(worth) };
+    let droppedBullets = 0;
+    const bullets: ExecBriefV1['bottom'] = [];
+    for (const b of reply?.bullets ?? []) {
+        if (bullets.length >= BRIEF_BOUNDS.bullets || bullets.some((x) => x.text === b.text) || !bulletPlaced(b, shown)) { droppedBullets++; continue; }
+        bullets.push({ text: b.text, ids: [...b.ids], by: 'model' });
+    }
+    const openCount = open.filter((l) => l.id !== undefined).length;
+    const bottom = bullets.length > 0 ? bullets : [{ text: codeBottomLine(decided.length, openCount), ids: [], by: 'code' as const }];
+
+    const header = [
+        input.header.attendees.length > 0 ? `**Attendees:** ${input.header.attendees.join(', ')}` : '',
+        input.header.apologies.length > 0 ? `**Apologies:** ${input.header.apologies.join(', ')}` : '',
+        documentsLine(input.header.documents),
+    ].filter((l) => l !== '').map((l) => withoutMarkers(l.replace(/[\r\n]+/g, ' ')));
+    const brief: ExecBriefV1 = {
+        v: 1, bottom, sections: { decided, open, worth, added }, aboutActions,
+        ...(agenda ? { agenda } : {}),
+        detail: { header, byPoint, alsoDiscussed, dropped, small, checks: withoutMarkers(input.checks), shape: withoutMarkers(input.shape.replace(/[\r\n]+/g, ' ')) },
+        emphasis: 'default',
+    };
+    // The builder never makes what the stored validator would refuse on reuse
+    if (!isExecBrief(brief)) return err('brief-coverage');
+    return ok({ brief, dropped: droppedBullets + emptied });
+}
+
+/** The brief without a reply; never fails (the coverage of a brief without picks holds by construction, items with no words are left out, and the result is checked anyway). */
+export function codeOnlyBrief(input: BriefInput): Result<ExecBriefV1> {
+    const made = buildBrief(input, null);
+    return made.ok ? ok(made.value.brief) : err(made.error);
+}
+
+// ---- the stored validator ------------------------------------------------------------------------------------------------------
+
+const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
+/** Model words: one safe plain line (they could open structure otherwise) */
+const text = (x: unknown, max: number): boolean => typeof x === 'string' && x.length <= max && isSafeText(x);
+/** The reading's own words, made one plain line by plainLine: no line break, no owned-block marker, no block id */
+const plain = (x: unknown, max: number, empty = false): boolean => typeof x === 'string' && x.length <= max && (empty || x.trim() !== '') && x === x.trim() && !/[\r\n]|<!--|-->|\^aio-/.test(x);
+const CLOCK = /^(?:\d+:)?\d{1,2}:\d{2}$/;
+const ID = /^[A-Z]\d+$/;
+
+function isLine(x: unknown, depth = 0): x is Line {
+    if (!isObj(x)) return false;
+    if (Object.keys(x).some((k) => !['id', 'label', 'text', 'at', 'under'].includes(k))) return false;
+    if (x.id !== undefined && !(typeof x.id === 'string' && ID.test(x.id))) return false;
+    if (x.label !== undefined && !plain(x.label, BRIEF_BOUNDS.line)) return false;
+    if (!plain(x.text, BRIEF_BOUNDS.line, x.label !== undefined)) return false;
+    if (x.at !== undefined && !(typeof x.at === 'string' && CLOCK.test(x.at))) return false;
+    if (x.under !== undefined && !(depth === 0 && Array.isArray(x.under) && x.under.every((u) => isLine(u, 1)))) return false;
+    return true;
+}
+const lines = (x: unknown): x is Line[] => Array.isArray(x) && x.every((l) => isLine(l));
+
+/**
+ * The stored brief, checked against every bound: version 1 only; at most two model bullets, or the code line alone; at most five
+ * lines of Worth knowing besides the figures; no row id placed twice. Anything else is regenerated, never rendered.
+ */
+export function isExecBrief(v: unknown): v is ExecBriefV1 {
+    if (!isObj(v) || v.v !== 1 || v.emphasis !== 'default') return false;
+    if (!Array.isArray(v.bottom) || v.bottom.length === 0 || v.bottom.length > BRIEF_BOUNDS.bullets) return false;
+    for (const b of v.bottom) {
+        if (!isObj(b) || (b.by !== 'model' && b.by !== 'code') || !Array.isArray(b.ids) || !b.ids.every((id) => typeof id === 'string' && ID.test(id))) return false;
+        if (b.by === 'model' ? !text(b.text, BRIEF_BOUNDS.bulletChars) || b.ids.length === 0 || b.ids.length > BRIEF_BOUNDS.bulletIds : !plain(b.text, BRIEF_BOUNDS.bulletChars) || b.ids.length > 0) return false;
+    }
+    if (v.bottom.some((b) => (b as { by: string }).by === 'code') && v.bottom.length !== 1) return false;
+    const s = v.sections;
+    if (!isObj(s) || !lines(s.decided) || !lines(s.open) || !lines(s.worth) || !lines(s.added)) return false;
+    if (s.worth.filter((l) => l.id !== undefined).length > BRIEF_BOUNDS.worth) return false;
+    if (s.worth.filter((l) => l.id === undefined).length > BRIEF_BOUNDS.figures) return false;
+    if (!Array.isArray(v.aboutActions) || !v.aboutActions.every((a) => isObj(a) && plain(a.action, BRIEF_BOUNDS.actionRef) && isLine(a.later, 1))) return false;
+    if (v.agenda !== undefined) {
+        const a = v.agenda;
+        if (!isObj(a) || !Number.isInteger(a.covered) || !Number.isInteger(a.total) || (a.covered as number) < 0 || (a.total as number) < 1 || (a.covered as number) > (a.total as number)) return false;
+        if (!Array.isArray(a.none) || a.none.length !== (a.total as number) - (a.covered as number) || !a.none.every((p) => plain(p, BRIEF_BOUNDS.line))) return false;
+    }
+    const d = v.detail;
+    if (!isObj(d) || !Array.isArray(d.header) || !d.header.every((h) => typeof h === 'string' && !/[\r\n]/.test(h)) || !lines(d.byPoint) || !lines(d.alsoDiscussed) || !lines(d.dropped) || !lines(d.small) || typeof d.checks !== 'string' || typeof d.shape !== 'string' || /[\r\n]/.test(d.shape)) return false;
+    // Owned-block markers in the free text would end a block early
+    if (/<!--|-->/.test(d.checks) || /<!--|-->/.test(d.shape) || d.header.some((h) => /<!--|-->/.test(h as string))) return false;
+    const placed = [s.decided, s.open, s.worth, d.alsoDiscussed, d.dropped, d.small].flat().flatMap((l) => (l.id === undefined ? [] : [l.id]));
+    if (new Set(placed).size !== placed.length) return false;
+    // A model bullet rests only on items shown at the top, as the builder requires (bulletPlaced)
+    const top = topIds({ decided: s.decided, open: s.open, worth: s.worth });
+    return (v.bottom as Array<{ ids: string[] }>).every((b) => b.ids.every((id) => top.has(id)));
+}

@@ -322,3 +322,21 @@ describe('a shared task list and the own actions', () => {
     });
 
 });
+
+describe('gate C5: a note whose actions heading is unclear', () => {
+    const unclear = before.replace('aio-note-type: meeting\n', 'aio-note-type: meeting\naio-layout: wide\n');
+    it('is refused at opening with the layout guidance, not shown as a note with no actions', async () => {
+        const w = await listWorld();
+        w.state.files.set(NOTE, unclear);
+        expect(await w.service.open(NOTE)).toEqual({ ok: false, error: 'meeting-note-layout-unclear' });
+        expect(en.guidance['meeting-note-layout-unclear'].nextStep).toMatch(/Repair/);
+    });
+    it('is refused at the write, and the note stays as it is', async () => {
+        const w = await listWorld();
+        const { run } = await start(w);
+        await ready(w, run);
+        w.state.files.set(NOTE, unclear);
+        expect(await w.service.add(run, [], {}, [all()])).toEqual({ ok: false, error: 'meeting-note-layout-unclear' });
+        expect(w.note()).toBe(unclear);
+    });
+});

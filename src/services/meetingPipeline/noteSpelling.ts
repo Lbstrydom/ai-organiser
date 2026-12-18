@@ -4,7 +4,7 @@
  * are, and a part of a date, a time or an amount is never changed. A note whose structure would change is refused. Pure.
  */
 import { Result, err, ok } from '../../core/result';
-import { parseMeetingActions, type ActionLine, type ParsedActions } from './meetingActions';
+import { layoutGuard, parseMeetingActions, type ActionLine, type ParsedActions } from './meetingActions';
 import { GLANCE_CLOSE, GLANCE_OPEN, MINUTES_CLOSE, MINUTES_OPEN } from './meetingNoteFormat';
 import { blockSpan } from './meetingNoteWriter';
 import { corrector, type Corrector, type CorrectionRule } from './transcriptCorrections';
@@ -87,6 +87,7 @@ function sameStructure(before: string, after: string, decided: ReadonlySet<strin
 
 /** After a summary was written again: the open actions, which it does not touch. Null when that cannot be done safely. */
 export function correctActions(note: string, rules: readonly CorrectionRule[], decided: ReadonlySet<string>): NoteCorrection | null {
+    if (!layoutGuard(note).ok) return null;
     const fix = corrector(rules);
     if (!fix) return { text: note, words: 0, actions: 0, decidedLeft: 0 };
     const done = correctActionLines(note, fix, decided);
@@ -95,6 +96,9 @@ export function correctActions(note: string, rules: readonly CorrectionRule[], d
 
 /** `decided` null: the decisions are not known here, so every action stays. */
 export function correctNoteText(note: string, rules: readonly CorrectionRule[], decided: ReadonlySet<string> | null): Result<NoteCorrection> {
+    // A note that does not say which heading holds its actions is not corrected at all
+    const layout = layoutGuard(note);
+    if (!layout.ok) return err(layout.error);
     const fix = corrector(rules);
     if (!fix) return ok({ text: note, words: 0, actions: 0, decidedLeft: 0 });
     let text = note;

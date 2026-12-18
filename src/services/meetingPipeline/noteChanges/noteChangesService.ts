@@ -13,11 +13,12 @@
  */
 import { Result, err, ok } from '../../../core/result';
 import { logger } from '../../../utils/logger';
-import { ownerKindOf, parseMeetingActions, type ActionLine } from '../meetingActions';
+import { actionsForWrite, ownerKindOf, type ActionLine } from '../meetingActions';
 import { isMeetingNote } from '../meetingClaim';
 import { STATUS_CHANGED, type DecisionReceipt, type LineCheck, type LineStatus, type NoteDecision } from '../meetingActionsService';
 import { NOTE_CHANGED, applyActionChanges, blockIdsUnder, headingOf, patchedLine, subtreeOf, type NewAction, type Patch, type TargetPatch } from './applyActionChanges';
 import { ownerHeading } from '../meetingNoteFormat';
+import { refreshFromStore, type BottomKept, type ExecBriefStoreV1 } from '../execBriefFinish';
 import { cardReady, checkChanges, patchOf, type ActionCard, type Checked, type NewCard } from './checkChanges';
 import { makeEntry, type MyNoteEntry } from './myNotes';
 import type { MyNotesStore, NotesMeeting } from './myNotesStore';
@@ -71,6 +72,8 @@ export interface NoteChangesPorts {
     today(): string;
     /** Six base-36 characters; anything else is drawn again, at most ID_ATTEMPTS times for one id */
     newId(): string;
+    /** The briefs the meeting's brief notes were written with: `ok(null)` when there is none, `err` when it cannot be read or is invalid */
+    briefStore(meetingId: string): Promise<Result<ExecBriefStoreV1 | null>>;
 }
 
 /** What the cards were made from */
@@ -117,6 +120,8 @@ export interface SaveOutcome {
     notesPath?: string;
     /** The decisions this save wrote, exactly: a retry accepts a line's record only when it is still that revision */
     written: DecisionReceipt[];
+    /** A brief note whose Bottom line was left as it is, so "Your move" was not made again: the window says so */
+    bottomKept?: BottomKept;
 }
 
 /** What a change does to the block of its action: takes it away, or files it (with everything indented under it) under another owner */
@@ -195,7 +200,10 @@ export class NoteChangesService {
         const allowed = await this.p.llmAllowed();
         if (!allowed.ok) return err(allowed.error);
         const myNames = this.p.myNames();
-        const lines = parseMeetingActions(note.value, myNames, false).lines;
+        // The changes proposed are to actions written back: none is asked for a note whose actions heading is unclear
+        const read = actionsForWrite(note.value, myNames, false);
+        if (!read.ok) return err(read.error);
+        const lines = read.value.lines;
         const statuses = await this.p.statuses(meeting.meetingId, lines);
         if (!statuses.ok) return err(statuses.error);
         const { shown, leftOut } = boundActions(lines);
@@ -322,12 +330,16 @@ export class NoteChangesService {
 
     /**
      * Run the steps that are not done yet, in order. Each is safe to repeat. `written`: the decisions an earlier try of this same operation
-     * wrote. Never rejects: whatever stops it, the outcome keeps the steps that finished and says why it stopped.
+     * wrote. `kept`: the Bottom line notice of the earlier try's note step, carried with the steps record so a retry that no longer writes
+     * the note still returns it. Never rejects: whatever stops it, the outcome keeps the steps that finished and says why it stopped.
      */
-    async save(plan: Prepared, done: readonly Step[] = [], written: readonly DecisionReceipt[] = []): Promise<Result<SaveOutcome>> {
+    async save(plan: Prepared, done: readonly Step[] = [], written: readonly DecisionReceipt[] = [], kept?: BottomKept): Promise<Result<SaveOutcome>> {
         const finished: Step[] = [...done];
         const receipts: DecisionReceipt[] = [...written];
-        const stop = (code: string): Result<SaveOutcome> => ok({ done: [...finished], pending: STEPS.filter((x) => !finished.includes(x)), code, added: 0, written: [...receipts] });
+        // The note step's notice: from an earlier try when that try wrote the note, else from this one's write
+        let bottomKept: BottomKept | undefined = done.includes('note') ? kept : undefined;
+        const notice = (): { bottomKept?: BottomKept } => (bottomKept ? { bottomKept } : {});
+        const stop = (code: string): Result<SaveOutcome> => ok({ done: [...finished], pending: STEPS.filter((x) => !finished.includes(x)), code, added: 0, written: [...receipts], ...notice() });
         try {
             if (!finished.includes('note')) {
                 if (plan.patches.length === 0 && plan.news.length === 0) {
@@ -338,6 +350,8 @@ export class NoteChangesService {
                         const mine = receipts.find((r) => r.blockId === c.blockId);
                         return mine ? { ...c, written: { rev: mine.rev, fingerprint: mine.fingerprint } } : c;
                     });
+                    // The brief the note was written with, read before the lock: "Your move" is made again from it, never from the note's text
+                    const store = await this.p.briefStore(plan.meetingId);
                     const r = await this.p.guarded(plan.meetingId, checks, async (decide) => {
                         // The whole note write set, on the note as it is now, before the first write.
                         const now = await this.noteNow(plan);
@@ -352,7 +366,13 @@ export class NoteChangesService {
                         }
                         const w = await this.p.editNote(plan.snapshot.notePath, now.value, (current) => {
                             const same = this.sameMeeting(plan, current);
-                            return same.ok ? applyActionChanges(current, plan.patches, plan.news, plan.snapshot.myNames) : err(same.error);
+                            if (!same.ok) return err(same.error);
+                            const changed = applyActionChanges(current, plan.patches, plan.news, plan.snapshot.myNames);
+                            if (!changed.ok) return changed;
+                            // The action change is always written; a Bottom line the person edited is left as it is, and the window says so
+                            const bottom = refreshFromStore(changed.value, store, plan.snapshot.myNames);
+                            bottomKept = bottom.kept;
+                            return ok(bottom.text);
                         });
                         if (!w.ok) return err(w.error);
                         finished.push('note');
@@ -361,11 +381,11 @@ export class NoteChangesService {
                     if (!r.ok) return stop(r.error);
                 }
             }
-            if (plan.entries.length === 0) return ok({ done: [...STEPS], pending: [], added: 0, written: receipts });
+            if (plan.entries.length === 0) return ok({ done: [...STEPS], pending: [], added: 0, written: receipts, ...notice() });
             const m = plan.snapshot.meeting;
             const r = await this.p.notes.append({ meetingId: plan.meetingId, transcriptPath: m.transcriptPath }, plan.entries);
             if (!r.ok) return stop(r.error);
-            return ok({ done: [...STEPS], pending: [], added: r.value.added, notesPath: r.value.path, written: receipts });
+            return ok({ done: [...STEPS], pending: [], added: r.value.added, notesPath: r.value.path, written: receipts, ...notice() });
         } catch (e) {
             logger.warn('MeetingPipeline', `Saving the accepted changes stopped: ${describe(e)}`);
             return stop(CHANGES_SAVE_FAILED);

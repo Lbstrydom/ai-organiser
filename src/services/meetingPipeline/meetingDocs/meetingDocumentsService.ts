@@ -29,7 +29,7 @@ import { documentListOf, MAX_MEETING_DOCUMENTS, withAgendaPath, withDocumentPath
 import { AGENDA_ANSWER_TOKENS, agendaData, agendaText, MAX_AGENDA_REQUEST_CHARS, parseAgendaAnswer, talkData, type AgendaPoint, type AgendaResult } from './agenda';
 import { buildAgendaPrompt } from '../../prompts/meetingDocumentPrompts';
 import type { PictureData, Place, ReadDocument, ReadOptions, SheetFacts } from './documentTypes';
-import { parseMeetingActions } from '../meetingActions';
+import { actionsForWrite } from '../meetingActions';
 import { plainLine } from '../meetingNoteFormat';
 import { addTaskPart, findTaskBlock, mayHaveMore, removeTaskPart, renderTaskPart, type Rows, type TaskPart, type Tool } from './taskBlock';
 import { CUT_OFF, MAX_REQUESTS_EVER, spokenPassages, type NoteAction, type Spoken } from './taskCompare';
@@ -526,7 +526,9 @@ export class MeetingDocumentsService {
         const tasks = found.result.tasks.map((t) => withAnswers(t, decision.answers.get(t.row.key) ?? new Map<number, Answer>()));
         // Everything of an action that was compared, not only its words.
         const compared = (a: NoteAction): string => JSON.stringify([a.text, a.owner, a.due ?? '']);
-        const now = new Map(actionsOf(note).map((a) => [a.blockId, compared(a)]));
+        const read = actionsOf(note);
+        // The write refuses a note whose layout is unclear before any list is put in (see `apply`)
+        const now = new Map((read.ok ? read.value : []).map((a) => [a.blockId, compared(a)]));
         const same = found.result.actions.filter((a) => now.get(a.action.blockId) === compared(a.action));
         // What needs no decision has no tick and goes in with the rest; alone, like what was not found, it makes no block.
         const takenTask = (t: TaskResult): boolean => shown(t) || !decision.left.has(`t:${t.row.key}`);
@@ -744,6 +746,8 @@ export class MeetingDocumentsService {
                     text = next.value;
                 }
                 listsAdded = 0;
+                // Lists are compared with the note's actions: not into a note whose actions heading is unclear
+                if (lists.length > 0) { const read = actionsOf(current); if (!read.ok) return err(read.error); }
                 for (const [i, decision] of lists.entries()) {
                     const part = this.listPart(run, i, decision, current);
                     if (!part) continue;
@@ -886,15 +890,22 @@ export class MeetingDocumentsService {
         // Who spoke matters for a list: the names the person confirmed, else those of the transcript itself.
         const spoken = spokenPassages(await this.d.namedLines?.(identity.meetingId, parsed.lines) ?? lines);
         const said = hex12(await this.d.sha256(new TextEncoder().encode(JSON.stringify(spoken.map((p) => [p.at, p.who, p.text])))));
-        return ok({ ...note, lists: { spoken, talk: said, actions: actionsOf(text.value) } });
+        const actions = actionsOf(text.value);
+        if (!actions.ok) return err(actions.error);
+        return ok({ ...note, lists: { spoken, talk: said, actions: actions.value } });
     }
 }
 
-/** The open actions of a note that can be named in it: those with an id of their own. */
-export function actionsOf(note: string): NoteAction[] {
-    const { lines, duplicateIds } = parseMeetingActions(note, [], isMeetingNote(note)?.kind === 'voice');
-    return lines.flatMap((l) => (l.blockId === undefined || l.ticked || duplicateIds.has(l.blockId) ? [] : [{ blockId: l.blockId, text: l.text, owner: l.ownerKind === 'other' ? plainLine(l.heading).trim() : '', ...(l.due ? { due: l.due } : {}) }]))
-        .map((a, i) => ({ id: `A${i + 1}`, ...a }));
+/**
+ * The open actions of a note that can be named in it: those with an id of their own. `meeting-note-layout-unclear` for a note whose
+ * actions heading is unclear: its actions are named in a reply that may be written back, so the person is told why, never shown none.
+ */
+export function actionsOf(note: string): Result<NoteAction[]> {
+    const read = actionsForWrite(note, [], isMeetingNote(note)?.kind === 'voice');
+    if (!read.ok) return err(read.error);
+    const { lines, duplicateIds } = read.value;
+    return ok(lines.flatMap((l) => (l.blockId === undefined || l.ticked || duplicateIds.has(l.blockId) ? [] : [{ blockId: l.blockId, text: l.text, owner: l.ownerKind === 'other' ? plainLine(l.heading).trim() : '', ...(l.due ? { due: l.due } : {}) }]))
+        .map((a, i) => ({ id: `A${i + 1}`, ...a })));
 }
 
 const agendaPrompt = (passages: readonly Passage[], doc: ReadDocument): string => buildAgendaPrompt(talkData(passages), agendaData(agendaText(doc)));

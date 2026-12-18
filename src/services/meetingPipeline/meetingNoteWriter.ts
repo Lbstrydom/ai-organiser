@@ -8,9 +8,12 @@
 import { Result, err, ok } from '../../core/result';
 import { advance, type JournalEntry } from './processingJournal';
 import {
-    GLANCE_OPEN, GLANCE_CLOSE, VOICE_OPEN, VOICE_CLOSE, MINUTES_OPEN, MINUTES_CLOSE, ACTIONS_HEADING, lintMeetingNote, renderNoteBody, withMeetingFrontmatter,
+    GLANCE_OPEN, GLANCE_CLOSE, VOICE_OPEN, VOICE_CLOSE, MINUTES_OPEN, MINUTES_CLOSE, lintMeetingNote, renderNoteBody, withLayoutKey, withMeetingFrontmatter,
     type NoteContent, type RenderOptions,
 } from './meetingNoteFormat';
+import { actionsHeadingFor } from './meetingActions';
+import { finalizeBrief } from './execBriefFinish';
+import { lintBrief } from './execBriefRender';
 import { putDocuments, takeDocuments } from './meetingDocs/documentBlock';
 import { putTaskLists, takeTaskLists } from './meetingDocs/taskBlock';
 
@@ -63,12 +66,27 @@ export function planWrite(current: string, entry: Pick<JournalEntry, 'meetingId'
     const opened = linesOutsideCode(current).filter((l) => l.startsWith(GLANCE_OPEN) || l.startsWith(VOICE_OPEN));
     if (opened.some((l) => l.includes(` write=${opts.writeId} -->`))) return { kind: 'already' };
     if (opened.length > 0) return { kind: 'refuse', code: 'plaud-process-note-changed' };
-    if (body.split(/\r?\n/).some((l) => l.trim() === ACTIONS_HEADING)) return { kind: 'refuse', code: 'plaud-process-note-has-actions' };
+    // A note with an Actions section of the person's own is refused in either layout, as it always was.
+    if (body.split(/\r?\n/).some((l) => l.trim() === actionsHeadingFor('classic'))) return { kind: 'refuse', code: 'plaud-process-note-has-actions' };
+    // The actions heading of the layout written. A brief note is made only for a note without a Next steps heading of the person's own
+    // (plan D6 1a): one that appeared since is a changed note, made again.
+    const brief = content.kind === 'meeting' && content.layout === 'brief';
+    const heading = actionsHeadingFor(brief ? 'brief' : 'classic');
+    if (brief && linesOutsideCode(body).some((l) => l.trim() === heading)) return { kind: 'refuse', code: 'plaud-process-note-changed' };
 
     const rendered = renderNoteBody(content, opts);
-    if (lintMeetingNote(rendered).length > 0) return { kind: 'refuse', code: 'plaud-process-render-invalid' };
+    if (lintMeetingNote(rendered, heading).length > 0 || (brief && lintBrief(rendered).length > 0)) return { kind: 'refuse', code: 'plaud-process-render-invalid' };
 
-    const adds = { 'aio-note-type': entry.kind, 'aio-actions': 'pending' };
+    const adds: Record<string, string> = { 'aio-note-type': entry.kind, 'aio-actions': 'pending' };
+    // The brief layout is bound to the note by its property, written together with its content (plan D5, D6), through the one YAML-aware
+    // seam for that property; then "Your move" is made from the action lines as written
+    const done = (text: string): WritePlan => {
+        if (!brief) return { kind: 'write', text };
+        const keyed = withLayoutKey(text, 'brief');
+        if (keyed === null) return { kind: 'refuse', code: 'plaud-process-note-changed' };
+        const made = finalizeBrief(keyed, content.kind === 'meeting' && content.layout === 'brief' ? content.brief : null, opts.myNames);
+        return made.ok ? { kind: 'write', text: made.value } : { kind: 'refuse', code: made.error };
+    };
     if (isUntouchedImport(body)) {
         // Keep the title and the audio embed, then the rendered sections. The importer's heading (a bare timestamp without a Plaud
         // subscription) gives way to the generated title, but only while it reads exactly as imported: a heading the person retyped stays.
@@ -80,11 +98,11 @@ export function planWrite(current: string, entry: Pick<JournalEntry, 'meetingId'
             return `# ${content.title}`;
         });
         const head = withMeetingFrontmatter(current.slice(0, current.length - whole.length), adds, MEETING_CSS_CLASS);
-        return { kind: 'write', text: withBlocks(`${head}\n${kept.join('\n\n')}\n\n${rendered}`) };
+        return done(withBlocks(`${head}\n${kept.join('\n\n')}\n\n${rendered}`));
     }
     // The person has edited the note: their text stays, the rendered sections are inserted after it.
     const head = withMeetingFrontmatter(current.slice(0, current.length - whole.length), adds, MEETING_CSS_CLASS);
-    return { kind: 'write', text: withBlocks(`${head}${body.replace(/\s+$/, '')}\n\n${rendered}`) };
+    return done(withBlocks(`${head}${body.replace(/\s+$/, '')}\n\n${rendered}`));
 }
 
 /** `documents`: meeting documents are on here, so a documents block in the note is not the person's own text. */

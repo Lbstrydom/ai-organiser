@@ -1,0 +1,25 @@
+{
+  "id": "00000000-0000-4000-8000-0000000000a1",
+  "name": "rehearsal town hall",
+  "title": "Year-end town hall (rehearsal)",
+  "recorded": "2026-11-20",
+  "reader": ["Louis Strydom", "Louis"],
+  "lines": [
+    { "at": 0, "speaker": "CEO", "text": "Thank you all for a strong year." },
+    { "at": 120, "speaker": "CEO", "text": "Revenue grew in every region this year." },
+    { "at": 300, "speaker": "HR", "text": "Offices close from 23 December to 2 January." }
+  ],
+  "sidecar": {
+    "kind": "meeting",
+    "glance": {
+      "schemaVersion": 2,
+      "subtitle": "A strong year closes",
+      "sections": [
+        { "kind": "decision", "heading": "Holidays", "tag": "Decision", "at": "05:00", "points": ["Offices close over the holidays"] },
+        { "kind": "context", "heading": "Results", "tag": "Context", "at": "02:00", "text": "Revenue grew in every region this year" }
+      ]
+    },
+    "actions": [{ "text": "Submit holiday plans to HR", "owner": "" }],
+    "minutes": "## Summary\n\nThe CEO thanked everyone and shared the results of the year.\n\n## Decisions\n\n| Decision | Owner |\n|---|---|\n| Offices close from 23 December to 2 January | HR |\n| Bonuses are paid in January | Finance |\n\n## Opportunities and obstacles\n\n- Travel budget stays tight next year\n"
+  }
+}

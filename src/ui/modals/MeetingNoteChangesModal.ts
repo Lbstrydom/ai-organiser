@@ -16,8 +16,10 @@ import { listen } from '../utils/domUtils';
 import { cardReady, type ActionCard, type ChangeCard, type NewCard } from '../../services/meetingPipeline/noteChanges/checkChanges';
 import { CHANGES_CANCELLED, CHANGES_SAVE_FAILED, STATUS_CHANGED, cardSent, committed, linesOf, type NoteChangesService, type Prepared, type ReadResult, type Step } from '../../services/meetingPipeline/noteChanges/noteChangesService';
 import type { DecisionReceipt } from '../../services/meetingPipeline/meetingActionsService';
+import type { BottomKept } from '../../services/meetingPipeline/execBriefFinish';
 import { splitNote } from '../../services/meetingPipeline/noteChanges/myNotes';
 import { SAID_MAX, type End } from '../../services/meetingPipeline/noteChanges/readChanges';
+import { REPAIR_FAILED, repairAvailability, repairLayoutKey } from '../../services/meetingPipeline/layoutRepair';
 
 type Phase = 'write' | 'reading' | 'cards' | 'saving' | 'done';
 type Choice = 'accept' | 'skip';
@@ -47,6 +49,12 @@ export class MeetingNoteChangesModal extends Modal {
     private cancelButton!: HTMLButtonElement;
     private status!: HTMLElement;
     private problem!: HTMLElement;
+    /** Offered only while the note's layout is unclear and the note plainly is a brief one */
+    private repairButton!: HTMLButtonElement;
+    /** Raised by every say() and at close: an eligibility answer for an earlier message is ignored */
+    private repairAsk = 0;
+    /** The message shown now */
+    private shown: string | null = null;
     private cardsEl!: HTMLElement;
     private footer!: HTMLElement;
     private result: ReadResult | null = null;
@@ -61,6 +69,8 @@ export class MeetingNoteChangesModal extends Modal {
     private done: Step[] = [];
     /** The decisions this operation already wrote: a retry accepts exactly those revisions */
     private written: DecisionReceipt[] = [];
+    /** The Bottom line notice of the note step, carried with the steps record for a retry */
+    private bottomKept: BottomKept | undefined;
     private message = '';
 
     private remakeButton: HTMLButtonElement | null = null;
@@ -98,6 +108,8 @@ export class MeetingNoteChangesModal extends Modal {
         this.cancelButton.addClass('ai-organiser-hidden');
         this.status = el.createDiv({ cls: `${CLS}-status`, attr: { 'aria-live': 'polite', role: 'status' } });
         this.problem = el.createEl('p', { cls: 'ai-organiser-plaud-error ai-organiser-hidden', attr: { role: 'alert' } });
+        this.repairButton = this.button(el.createDiv({ cls: `${CLS}-buttons` }), t.repairLayout, () => void this.repair());
+        this.repairButton.addClass('ai-organiser-hidden');
         this.cardsEl = el.createDiv({ cls: `${CLS}-cards` });
         this.footer = el.createDiv({ cls: `${CLS}-buttons` });
         this.refreshWrite();
@@ -105,6 +117,7 @@ export class MeetingNoteChangesModal extends Modal {
     }
 
     onClose(): void {
+        this.repairAsk++;
         this.reading?.abort();
         this.stop.abort();
         for (const c of this.footerCleanups.splice(0)) c();
@@ -122,6 +135,32 @@ export class MeetingNoteChangesModal extends Modal {
     private say(code: string | null): void {
         this.problem.setText(code === null ? '' : formatGuidance(describeError(this.plugin.t, code)));
         this.problem.toggleClass('ai-organiser-hidden', code === null);
+        this.repairButton.addClass('ai-organiser-hidden');
+        this.shown = code;
+        const ask = ++this.repairAsk;
+        if (code === 'meeting-note-layout-unclear') void this.offerRepair(ask);
+    }
+
+    /** Shows Repair only while the message that asked is still the one shown, and the note can be repaired; a failure keeps it hidden. */
+    private async offerRepair(ask: number): Promise<void> {
+        const can = await repairAvailability(this.plugin, this.notePath).catch((e: unknown) => {
+            logger.warn('MeetingPipeline', 'Could not tell whether the note can be repaired', e);
+            return null;
+        });
+        if (ask !== this.repairAsk || this.stop.signal.aborted || this.shown !== 'meeting-note-layout-unclear') return;
+        if (can === null || !can.ok) { if (can && !can.ok) logger.debug('MeetingPipeline', `Repair is not offered (${can.error})`); return; }
+        if (can.value) this.repairButton.removeClass('ai-organiser-hidden');
+    }
+
+    /** Put the layout property back on the note; nothing else changes. */
+    private async repair(): Promise<void> {
+        this.repairButton.disabled = true;
+        const done = await repairLayoutKey(this.plugin, this.notePath).catch((e: unknown) => { logger.warn('MeetingPipeline', 'Could not repair the layout', e); return { ok: false as const, error: REPAIR_FAILED }; });
+        this.repairButton.disabled = false;
+        if (this.stop.signal.aborted) return;
+        if (!done.ok) { this.say(done.error); return; }
+        this.say(null);
+        this.status.setText(this.t.repaired);
     }
 
     private refreshWrite(): void {
@@ -190,7 +229,7 @@ export class MeetingNoteChangesModal extends Modal {
         this.choices.clear();
         this.edited = false;
         this.plan = null;
-        this.done = []; this.written = [];
+        this.done = []; this.written = []; this.bottomKept = undefined;
         this.phase = 'cards';
         this.refreshWrite();
         this.render();
@@ -258,7 +297,7 @@ export class MeetingNoteChangesModal extends Modal {
             if (this.recovering()) return;
             for (const c of list) if (!('kind' in c) || cardReady(c as ChangeCard)) this.choices.set(c, 'accept');
             this.plan = null;
-            this.done = []; this.written = [];
+            this.done = []; this.written = []; this.bottomKept = undefined;
             this.render();
         }, false, this.cardCleanups);
         b.disabled = this.busy();
@@ -305,7 +344,7 @@ export class MeetingNoteChangesModal extends Modal {
         if (this.recovering()) return;
         this.choices.set(item, choice);
         this.plan = null;
-        this.done = []; this.written = [];
+        this.done = []; this.written = []; this.bottomKept = undefined;
         this.render();
     }
 
@@ -345,7 +384,7 @@ export class MeetingNoteChangesModal extends Modal {
         const area = card.createEl('textarea', { cls: `${CLS}-note`, attr: { rows: '2', 'aria-label': this.t.noteLabel, maxlength: '400' } });
         area.value = note.text;
         area.disabled = this.busy();
-        this.cardCleanups.push(listen(area, 'input', () => { if (this.busy()) return; note.text = area.value; this.edited = true; this.plan = null; this.done = []; this.written = []; this.drawFooter(); }));
+        this.cardCleanups.push(listen(area, 'input', () => { if (this.busy()) return; note.text = area.value; this.edited = true; this.plan = null; this.done = []; this.written = []; this.bottomKept = undefined; this.drawFooter(); }));
         this.choiceButtons(card, note, true);
     }
 
@@ -385,13 +424,14 @@ export class MeetingNoteChangesModal extends Modal {
             this.plan = prepared.value;
             this.done = [];
             this.written = [];
+            this.bottomKept = undefined;
         }
         this.phase = 'saving';
         this.say(null);
         this.status.setText(t.saving);
         this.refreshWrite();
         this.render();
-        const r = await this.service.save(this.plan, this.done, this.written).catch((e: unknown) => {
+        const r = await this.service.save(this.plan, this.done, this.written, this.bottomKept).catch((e: unknown) => {
             logger.error('MeetingPipeline', 'The changes could not be saved', e);
             return { ok: false as const, error: CHANGES_SAVE_FAILED };
         });
@@ -401,6 +441,7 @@ export class MeetingNoteChangesModal extends Modal {
         const out = r.value;
         this.done = out.done;
         this.written = out.written;
+        this.bottomKept = out.bottomKept;
         if (out.pending.length === 0) {
             this.phase = 'done';
             const changes = this.plan.patches.length + this.plan.news.length;
@@ -410,7 +451,9 @@ export class MeetingNoteChangesModal extends Modal {
             const left = [changesLeft > 0 ? plural(t.changesLeft, changesLeft) : '', notesLeft > 0 ? plural(t.notesLeft, notesLeft) : ''].filter((x) => x !== '');
             if (this.plan.entries.length > 0) this.notesThere = true;
             const offer = this.remake && this.plan.entries.length > 0 ? [t.remakeOffer] : [];
-            this.message = [...(said.length > 0 ? said : [t.nothingSaved]), ...left, ...offer].join(' ');
+            const mp = this.plugin.t.meetingPipeline;
+            const bottom = out.bottomKept === 'edited' ? [mp.bottomLineEdited] : out.bottomKept === 'unchecked' ? [mp.bottomLineUnchecked] : [];
+            this.message = [...(said.length > 0 ? said : [t.nothingSaved]), ...left, ...bottom, ...offer].join(' ');
             this.status.setText(this.message);
             const path = out.notesPath;
             if (path !== undefined && this.plan.entries.length > 0) {
@@ -435,7 +478,7 @@ export class MeetingNoteChangesModal extends Modal {
         const fresh = await this.service.refresh(this.result.snapshot);
         if (this.stop.signal.aborted) return;
         this.plan = null;
-        this.done = []; this.written = [];
+        this.done = []; this.written = []; this.bottomKept = undefined;
         if (!fresh.ok) { this.say(fresh.error); this.render(); return; }
         const old = this.result.snapshot;
         this.result = { ...this.result, snapshot: fresh.value };
