@@ -219,8 +219,10 @@ describe('the agenda file named in the note', () => {
         ].join('\n');
         const pdf = { kind: 'pdf', places: [{ n: 1, title: '', parts: [{ kind: 'text', text }] }] } as unknown as ReadDocument;
         expect(agendaPointsOf(pdf)).toEqual({ ok: true, value: ['Release scope', 'Access', 'Support'] });
-        const plain = { kind: 'docx', places: [{ n: 1, title: 'Agenda', parts: [{ kind: 'text', text: '• Budget\n• Roles' }] }] } as unknown as ReadDocument;
-        expect(agendaPointsOf(plain)).toEqual({ ok: true, value: ['Agenda', 'Budget', 'Roles'] });
+        const docx = (text: string): ReadDocument => ({ kind: 'docx', places: [{ n: 1, title: 'Agenda', parts: [{ kind: 'text', text }] }] } as unknown as ReadDocument);
+        expect(agendaPointsOf(docx('• Budget\n• Roles'))).toEqual({ ok: true, value: ['Agenda', 'Budget', 'Roles'] });
+        expect(agendaPointsOf(docx('• Budget\n1. Revenue\n2. Costs\n• Hiring'))).toEqual({ ok: true, value: ['Budget', 'Hiring'] });
+        expect(agendaPointsOf(docx('Notes\n1. Release\n• Who signs off\n• When'))).toEqual({ ok: true, value: ['Release'] });
     });
 });
 
