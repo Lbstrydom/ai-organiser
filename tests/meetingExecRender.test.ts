@@ -13,7 +13,7 @@ import { finishLayout, planLayout } from '../src/services/meetingPipeline/remake
 
 const ID = 'meet-1';
 /** finalizeBrief's note, for a Bottom line it accepts */
-const fz = (note: string, names: readonly string[]): string => { const r = finalizeBrief(note, names); if (!r.ok) throw new Error(r.error); return r.value; };
+const fz = (note: string, names: readonly string[], b: unknown = brief()): string => { const r = finalizeBrief(note, b, names); if (!r.ok) throw new Error(r.error); return r.value; };
 const rows: Row[] = [
     { id: 'D1', kind: 'decision', text: 'Ship the pilot in March', at: '04:10', agenda: 1 },
     { id: 'Q1', kind: 'question', text: 'Who signs off the budget', at: '09:30', agenda: 2 },
@@ -101,12 +101,12 @@ describe('Your move', () => {
         expect(fz(ticked, ['Louis'])).toContain('- Your move: Two\n');
         expect(fz(ticked, ['Louis']).match(/Your move/g)).toHaveLength(1);
     });
-    it('never changes a fenced example, and leaves a note without a whole glance block as it is', () => {
+    it('never changes a fenced example, and refuses a brief block that is not whole or has no Bottom line of its own', () => {
         const note = written();
         const fence = '\`\`\`md\n## Bottom line\n\n- Your move: example\n\`\`\`';
-        // The only Bottom line is inside a fenced example: nothing changes
+        // The only Bottom line is inside a fenced example: refused, nothing written
         const fencedOnly = note.replace(/## Bottom line\n\n[\s\S]*?\n(?=<!-- \/aio:meeting-glance)/, `${fence}\n`);
-        expect(fz(fencedOnly, ['Louis'])).toBe(fencedOnly);
+        expect(finalizeBrief(fencedOnly, brief(), ['Louis'])).toEqual({ ok: false, error: 'plaud-process-render-invalid' });
         // A fenced example before the real one: the example stays as written, the real one gets the move
         const both = note.replace('## Bottom line', `${fence}\n\n## Bottom line`);
         const real = both.lastIndexOf('- Your move: ');
@@ -114,20 +114,29 @@ describe('Your move', () => {
         const done = fz(without, ['Louis']);
         expect(done).toContain(fence);
         expect(done).toContain('- Your move: Draft the training plan\n');
-        // No closing marker: nothing changes
+        // No closing marker: refused
         const open = note.replace('<!-- /aio:meeting-glance -->', '');
-        expect(fz(open, ['Louis'])).toBe(open);
+        expect(finalizeBrief(open, brief(), ['Louis'])).toEqual({ ok: false, error: 'plaud-process-render-invalid' });
     });
     it('is left out when the reader owns nothing, and never touches a classic note', () => {
         const note = written(content([{ text: 'Three', owner: 'Anna' }]));
         expect(note).not.toContain('Your move');
         const classic = `---\naio-meeting-id: x\n---\n<!-- aio:meeting-glance write=w -->\n## Bottom line\n\n- a\n<!-- /aio:meeting-glance -->\n\n## Actions\n\n### Louis\n- [ ] Mine ^aio-aaaaaa\n`;
-        expect(fz(classic, ['Louis'])).toBe(classic);
+        expect(fz(classic, ['Louis'], null)).toBe(classic);
     });
 });
 
-describe('audit round 2: the Bottom line never passes three bullets', () => {
-    it('lint and the validator refuse three bullets of its own, and finalizeBrief never writes a fourth', () => {
+describe('round 4: the write renders the whole Bottom line from the brief', () => {
+    const ownOf = (b: ExecBriefV1): string[] => b.bottom.map((x) => `- ${x.text}`);
+    /** The Bottom line section of a note: its heading up to the next heading or the glance block's end */
+    const bottomOf = (note: string): string[] => {
+        const lines = note.split('\n');
+        const at = lines.indexOf('## Bottom line');
+        const end = lines.findIndex((l, i) => i > at && (/^#{1,6} /.test(l) || l === '<!-- /aio:meeting-glance -->'));
+        return lines.slice(at + 1, end);
+    };
+    const own = '- 1 decided · 1 still open\n';
+    it('lint and the validator refuse three bullets of its own', () => {
         expect(lintBrief('## Bottom line\n\n- a\n- b\n- c\n').map((p) => p.code)).toEqual(['bottom-bullets']);
         expect(lintBrief('## Bottom line\n\n- one\n\n- two\n- three\n').map((p) => p.code)).toEqual(['bottom-bullets']);
         expect(lintBrief('## Bottom line\n\n- a\n- b\n- Your move: c\n')).toEqual([]);
@@ -135,22 +144,40 @@ describe('audit round 2: the Bottom line never passes three bullets', () => {
         expect(isExecBrief({ ...brief(), bottom: three })).toBe(false);
         const many: BriefMeetingContent = { ...content(), brief: { ...brief(), bottom: three } };
         expect(planWrite(fresh, { meetingId: ID, kind: 'meeting' }, many, { writeId: 'w1', myNames: ['Louis'] })).toEqual({ kind: 'refuse', code: 'plaud-process-render-invalid' });
-        // A Bottom line with three bullets of its own, across a blank line, and an unticked action of the reader's: refused
-        const split = written().replace('- 1 decided · 1 still open\n', '- one\n\n- two\n- three\n');
-        expect(finalizeBrief(split, ['Louis'])).toEqual({ ok: false, error: 'plaud-process-render-invalid' });
     });
-    it('a refused Bottom line stops the write and the remake: nothing is written', () => {
-        const three: BriefMeetingContent = { ...content(), brief: { ...brief(), bottom: [{ text: 'one', ids: [], by: 'code' }, { text: 'two', ids: [], by: 'code' }] } };
-        // The renderer gives two; a third inside the block (a hand edit) makes the remake refuse
-        const note = written(three).replace('- two\n', '- two\n\n- three\n');
+    it('a fence, an HTML comment or blank lines between bullets: exactly the brief\'s bullets and Your move', () => {
+        const note = written();
+        const expected = ['', ...ownOf(brief()), '- Your move: Draft the training plan', ''];
+        for (const odd of [
+            `- one\n\`\`\`\n- two\n\`\`\`\n- three\n`,
+            `- one\n\`\`\`\n## not a heading\n- two\n\`\`\`\n- three\n`,
+            '- one\n<!-- a comment -->\n- two\n- three\n',
+            '- one\n\n\n- two\n\n- three\n\n',
+        ]) {
+            const done = fz(note.replace(own, odd), ['Louis']);
+            expect(bottomOf(done)).toEqual(expected);
+            expect(lintBrief(done)).toEqual([]);
+        }
+        // The same section as the fresh write's: the render of the brief and the move, byte for byte
+        expect(fz(note.replace(own, '- one\n<!-- c -->\n- two\n'), ['Louis'])).toBe(note);
+    });
+    it('a hand-added third bullet inside the owned block is replaced, not kept', () => {
+        const two: BriefMeetingContent = { ...content(), brief: { ...brief(), bottom: [{ text: 'one', ids: ['D1'], by: 'model' }, { text: 'two', ids: ['Q1'], by: 'model' }] } };
+        expect(isExecBrief(two.brief)).toBe(true);
+        const note = written(two);
+        const hand = note.replace('- two\n', '- two\n\n- three by hand\n');
+        const done = fz(hand, ['Louis'], two.brief);
+        expect(done).toBe(note);
+        expect(done).not.toContain('three by hand');
+        // The remake too, from the brief it writes
+        const plan = planLayout(hand, true);
+        expect(finishLayout(hand, hand, plan, true, ['Louis'], two.brief)).toEqual({ ok: true, value: note });
+    });
+    it('no brief, or an invalid one: refused, nothing written', () => {
+        const note = written();
+        expect(finalizeBrief(note, undefined, ['Louis'])).toEqual({ ok: false, error: 'plaud-process-render-invalid' });
+        expect(finalizeBrief(note, { ...brief(), bottom: [] }, ['Louis'])).toEqual({ ok: false, error: 'plaud-process-render-invalid' });
         const plan = planLayout(note, true);
         expect(finishLayout(note, note, plan, true, ['Louis'])).toEqual({ ok: false, error: 'plaud-process-render-invalid' });
-    });
-    it('two bullets and blank lines after them, with an action of the reader\'s: exactly three', () => {
-        const note = written().replace('- 1 decided · 1 still open\n', '- one\n- two\n\n');
-        const done = fz(note, ['Louis']);
-        const at = done.indexOf('## Bottom line');
-        const section = done.slice(at, done.indexOf('\n## ', at + 1)).split('\n');
-        expect(section.filter((l) => l.startsWith('- '))).toEqual(['- one', '- two', '- Your move: Draft the training plan']);
     });
 });

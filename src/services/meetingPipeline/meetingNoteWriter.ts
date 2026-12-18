@@ -82,7 +82,7 @@ export function planWrite(current: string, entry: Pick<JournalEntry, 'meetingId'
     // "Your move" is made from the action lines as written
     const done = (text: string): WritePlan => {
         if (!brief) return { kind: 'write', text };
-        const made = finalizeBrief(text, opts.myNames);
+        const made = finalizeBrief(text, content.kind === 'meeting' && content.layout === 'brief' ? content.brief : null, opts.myNames);
         return made.ok ? { kind: 'write', text: made.value } : { kind: 'refuse', code: made.error };
     };
     if (isUntouchedImport(body)) {

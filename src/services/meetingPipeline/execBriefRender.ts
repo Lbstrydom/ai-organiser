@@ -6,7 +6,7 @@
  * they will stand (`finalizeBrief` in `execBriefFinish.ts`), never stored. This module loads only types and the note format, which
  * imports it.
  */
-import { BOTTOM_OWN_MAX, BRIEF_HEADING, DEFAULT_EMPHASIS, bottomCounts, type ExecBriefV1, type Line, type SectionId } from './execBriefShape';
+import { BOTTOM_OWN_MAX, BRIEF_HEADING, DEFAULT_EMPHASIS, YOUR_MOVE_PREFIX, type ExecBriefV1, type Line, type SectionId } from './execBriefShape';
 import {
     GLANCE_CLOSE, MINUTES_CLOSE, MINUTES_OPEN, fencedLines, glanceOpenLine, renderActions,
     type MeetingAction, type RenderOptions,
@@ -93,10 +93,11 @@ export function lintBrief(md: string): BriefProblem[] {
     const end = (): void => {
         if (!current) return;
         if (current.content === 0) problems.push({ code: 'empty-section', line: current.line });
-        // At most two bullets of its own, and the one "Your move" made at the write: never more than three
+        // A sanity check of the render: at most two bullets of its own, and the one "Your move" the write makes (it renders the whole section)
         if (current.id === 'bottom') {
-            const n = bottomCounts(current.body);
-            if (n.bullets < 1 || n.bullets > BOTTOM_OWN_MAX + 1 || n.own > BOTTOM_OWN_MAX) problems.push({ code: 'bottom-bullets', line: current.line });
+            const bullets = current.body.filter((l) => l.startsWith('- '));
+            const own = bullets.filter((l) => !l.startsWith(YOUR_MOVE_PREFIX)).length;
+            if (own < 1 || own > BOTTOM_OWN_MAX || bullets.length - own > 1) problems.push({ code: 'bottom-bullets', line: current.line });
         }
         current = null;
     };

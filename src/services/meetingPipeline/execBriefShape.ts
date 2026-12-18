@@ -50,11 +50,3 @@ export const YOUR_MOVE_PREFIX = '- Your move: ';
 /** The most bullets of the Bottom line's own, besides "Your move" */
 export const BOTTOM_OWN_MAX = 2;
 
-/**
- * The bullets of a Bottom line, counted over its whole section (every line up to the next heading or block marker, blank lines
- * included): all of them, and those of its own (not "Your move"). The one count the self-check and the write use.
- */
-export function bottomCounts(section: readonly string[]): { bullets: number; own: number } {
-    const bullets = section.filter((l) => l.startsWith('- '));
-    return { bullets: bullets.length, own: bullets.filter((l) => !l.startsWith(YOUR_MOVE_PREFIX)).length };
-}

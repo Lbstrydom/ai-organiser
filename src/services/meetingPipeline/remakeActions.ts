@@ -134,11 +134,12 @@ const actionSet = (note: string, myNames: readonly string[]): string =>
  *  - the heading line is renamed by the section's identity: the one line between the glance block and the minutes block that reads
  *    `edit.from` (the swapped section keeps the line it replaced);
  *  - the layout property is set or removed;
- *  - a brief note's "Your move" is made from the action lines as written;
+ *  - a brief note's Bottom line is rendered again from `brief`, the brief being written, with "Your move" from the action lines as written
+ *    (no brief, or an invalid one: `plaud-process-render-invalid`);
  *  - the action set read under the new heading must equal the one decided under the old.
  * Any failure writes nothing (`plaud-process-note-changed`), and the existing retry makes the note anew.
  */
-export function finishLayout(current: string, transformed: string, plan: LayoutPlan, settingOn: boolean, myNames: readonly string[]): Result<string> {
+export function finishLayout(current: string, transformed: string, plan: LayoutPlan, settingOn: boolean, myNames: readonly string[], brief?: unknown): Result<string> {
     const changed: Result<string> = err('plaud-process-note-changed');
     if (!layoutGuard(current).ok || !samePlan(planLayout(current, settingOn), plan)) return changed;
     let out = transformed;
@@ -164,12 +165,8 @@ export function finishLayout(current: string, transformed: string, plan: LayoutP
         if (keyed === null) return changed;
         out = keyed;
     }
-    if (plan.target === 'brief') {
-        const done = finalizeBrief(out, myNames);
-        if (!done.ok) return err(done.error);
-        out = done.value;
-    }
     const now = layoutGuard(out);
     if (!now.ok || now.value !== plan.target || actionSet(out, myNames) !== actionSet(transformed, myNames)) return changed;
-    return ok(out);
+    // Last, and only inside the glance block: the Bottom line, which holds no action line
+    return plan.target === 'brief' ? finalizeBrief(out, brief, myNames) : ok(out);
 }

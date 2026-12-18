@@ -23,6 +23,7 @@ const input: BriefInput = {
     header: { attendees: [], apologies: [], documents: [] }, checks: '', shape: '', reader: ME,
 };
 const briefOf = (): NoteContent => { const b = codeOnlyBrief(input); if (!b.ok) throw new Error(b.error); return { kind: 'meeting', layout: 'brief', brief: b.value, actions }; };
+const briefData = (): unknown => { const c = briefOf(); return c.kind === 'meeting' && c.layout === 'brief' ? c.brief : undefined; };
 const classicOf = (): NoteContent => ({ kind: 'meeting', glance: { keyFacts: [], options: [], nextSteps: [] }, actions, minutes: 'The minutes.', lean: true });
 const fresh = `---\naio-meeting-id: ${ID}\n---\n# Meeting\n`;
 const first = (c: NoteContent): string => {
@@ -41,7 +42,8 @@ function remake(current: string, settingOn: boolean, content: NoteContent): Retu
     const rendered = renderNoteBody(content, { writeId: 'w2', myNames: ME, ...(from ? { actionsHeading: from } : {}) });
     const blocks = replaceOwnedBlocks(current, rendered);
     if (blocks === null) throw new Error('no blocks');
-    return { ...finishLayout(current, blocks, plan, settingOn, ME), plan };
+    const brief = content.kind === 'meeting' && content.layout === 'brief' ? content.brief : undefined;
+    return { ...finishLayout(current, blocks, plan, settingOn, ME, brief), plan };
 }
 
 describe('the plan of a remake', () => {
@@ -96,14 +98,14 @@ describe('the conversion', () => {
         const moved = before.replace('## Actions', '## Our actions');
         const rendered = renderNoteBody(briefOf(), { writeId: 'w2', myNames: ME, actionsHeading: '## Actions' });
         const blocks = replaceOwnedBlocks(moved, rendered)!;
-        expect(finishLayout(moved, blocks, plan, true, ME)).toEqual({ ok: false, error: 'plaud-process-note-changed' });
+        expect(finishLayout(moved, blocks, plan, true, ME, briefData())).toEqual({ ok: false, error: 'plaud-process-note-changed' });
     });
     it('writes nothing when a heading of the other layout appeared after the plan was made', () => {
         const before = classicNote();
         const plan = planLayout(before, true);
         const now = `${before}\n## Next steps\n\n- [ ] My own list\n`;
         const blocks = replaceOwnedBlocks(now, renderNoteBody(briefOf(), { writeId: 'w2', myNames: ME, actionsHeading: '## Actions' }))!;
-        expect(finishLayout(now, blocks, plan, true, ME)).toEqual({ ok: false, error: 'plaud-process-note-changed' });
+        expect(finishLayout(now, blocks, plan, true, ME, briefData())).toEqual({ ok: false, error: 'plaud-process-note-changed' });
     });
     it('writes nothing when the actions read under the new heading are not the ones decided', () => {
         // A plan for a note with no actions, applied to one that has some: the anchor (no first action) does not hold
@@ -112,7 +114,7 @@ describe('the conversion', () => {
         const forged = plan.edit ? { ...plan, edit: { ...plan.edit, firstId: null } } : plan;
         const blocks = replaceOwnedBlocks(before, renderNoteBody(briefOf(), { writeId: 'w2', myNames: ME, actionsHeading: '## Actions' }))!;
         const lost = blocks.replace(/^- \[ \] Send the price list.*\n/m, '');
-        expect(finishLayout(before, lost, forged, true, ME).ok).toBe(false);
+        expect(finishLayout(before, lost, forged, true, ME, briefData()).ok).toBe(false);
     });
     it('writes nothing when the new heading would read other actions than the old one', () => {
         const before = classicNote();
@@ -120,7 +122,7 @@ describe('the conversion', () => {
         const blocks = replaceOwnedBlocks(before, renderNoteBody(briefOf(), { writeId: 'w2', myNames: ME, actionsHeading: '## Actions' }))!;
         // A line of the new heading above the section, inside the owned block: the renamed note would read its actions there
         const odd = blocks.replace('## Bottom line', '## Next steps');
-        expect(finishLayout(before, odd, plan, true, ME)).toEqual({ ok: false, error: 'plaud-process-note-changed' });
+        expect(finishLayout(before, odd, plan, true, ME, briefData())).toEqual({ ok: false, error: 'plaud-process-note-changed' });
     });
     it('writes nothing when the first action under the heading is another one', () => {
         const before = classicNote();
@@ -132,7 +134,7 @@ describe('the conversion', () => {
         [swapped[a], swapped[b]] = [lines[b], lines[a]];
         const now = swapped.join('\n');
         const blocks = replaceOwnedBlocks(now, renderNoteBody(briefOf(), { writeId: 'w2', myNames: ME, actionsHeading: '## Actions' }))!;
-        expect(finishLayout(now, blocks, plan, true, ME).ok).toBe(false);
+        expect(finishLayout(now, blocks, plan, true, ME, briefData()).ok).toBe(false);
     });
 });
 

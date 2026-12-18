@@ -2,14 +2,14 @@
  * "Your move", the Bottom line's line for the reader, made at every write of a brief note from the action lines as they will stand. Pure.
  */
 import { err, ok, type Result } from '../../core/result';
-import { BOTTOM_OWN_MAX, BRIEF_HEADING, YOUR_MOVE_PREFIX, bottomCounts } from './execBriefShape';
+import { isExecBrief } from './execBrief';
+import { BRIEF_HEADING, YOUR_MOVE_PREFIX } from './execBriefShape';
 import { dayName } from './leanMinutes';
 import { layoutOf, parseMeetingActions } from './meetingActions';
 import { GLANCE_CLOSE, GLANCE_OPEN, fencedLines, plainLine } from './meetingNoteFormat';
 
 // ---- Your move -----------------------------------------------------------------------------------------------------------------
 
-const YOUR_MOVE = YOUR_MOVE_PREFIX;
 const ONE_ACTION_CHARS = 120;
 
 /** The Bottom line's own line for the reader, from their unticked actions; null when they own none. */
@@ -17,45 +17,40 @@ export function yourMove(note: string, myNames: readonly string[]): string | nul
     const mine = parseMeetingActions(note, myNames, false).lines.filter((l) => l.ownerKind === 'mine' && !l.ticked);
     if (mine.length === 0) return null;
     const text = plainLine(mine[0].text);
-    if (mine.length === 1 && text !== '' && text.length <= ONE_ACTION_CHARS) return `${YOUR_MOVE}${text}`;
+    if (mine.length === 1 && text !== '' && text.length <= ONE_ACTION_CHARS) return `${YOUR_MOVE_PREFIX}${text}`;
     const due = mine.map((l) => l.due).filter((d): d is string => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)).sort()[0];
     const first = due !== undefined && dayName(due) !== '' ? `, the first due ${dayName(due)}` : '';
-    return `${YOUR_MOVE}${mine.length} ${mine.length === 1 ? 'action' : 'actions'}${first}`;
+    return `${YOUR_MOVE_PREFIX}${mine.length} ${mine.length === 1 ? 'action' : 'actions'}${first}`;
 }
 
 /**
- * The note with its Bottom line's "Your move" made from the action lines as they now stand (ticked lines are done and left out): any
- * old one goes, and the new one follows the section's last bullet of its own. Only the glance block of a brief note changes; any other
- * note, or one without a whole glance block holding one Bottom line outside fenced code, is returned as it is.
- * `plaud-process-render-invalid` when the Bottom line holds more than two bullets of its own (only a bug or an edit inside the owned
- * block makes one): the write stops and nothing is written, rather than a Bottom line of more than three bullets.
+ * The note with its Bottom line rendered again from the brief being written: the brief's own bullets and the one "Your move" made from
+ * the action lines as they now stand (ticked lines are done and left out). Nothing of the old section is read or kept: every line from
+ * the Bottom line heading up to the next heading outside fenced code, or the glance block's end, is replaced, fenced code and comments
+ * included, so no line placed there by hand or by a bug can survive into the section.
+ *
+ * A note that is not a brief note, or has no brief glance block, is returned as it is. `plaud-process-render-invalid`, and nothing is
+ * written, when the brief is missing or not a valid stored brief, or the block is not whole or holds other than one Bottom line.
  */
-export function finalizeBrief(note: string, myNames: readonly string[]): Result<string> {
+export function finalizeBrief(note: string, brief: unknown, myNames: readonly string[]): Result<string> {
     if (layoutOf(note) !== 'brief') return ok(note);
+    const invalid: Result<string> = err('plaud-process-render-invalid');
     const eol = note.includes('\r\n') ? '\r\n' : '\n';
     const lines = note.split(/\r?\n/);
     const fenced = fencedLines(lines);
     const open = lines.findIndex((l, i) => !fenced[i] && l.startsWith(GLANCE_OPEN) && /\blayout=brief\b/.test(l));
     if (open < 0) return ok(note);
+    if (!isExecBrief(brief)) return invalid;
     const close = lines.findIndex((l, i) => i > open && !fenced[i] && l.trim() === GLANCE_CLOSE);
-    // Only inside a whole glance block, and only lines outside fenced code: an example in a code block is the person's text
-    if (close < 0) return ok(note);
-    const inside = (i: number): boolean => i > open && i < close && !fenced[i];
-    const heads = lines.flatMap((l, i) => (inside(i) && l.trim() === BRIEF_HEADING.bottom ? [i] : []));
-    if (heads.length !== 1) return ok(note);
-    // The whole section: up to the next heading, block marker or fence, or the block's end
+    if (close < 0) return invalid;
+    const heads = lines.flatMap((l, i) => (i > open && i < close && !fenced[i] && l.trim() === BRIEF_HEADING.bottom ? [i] : []));
+    if (heads.length !== 1) return invalid;
     const head = heads[0];
+    // The section ends at the next heading outside fenced code, or the block's end; everything between goes
     let end = head + 1;
-    while (inside(end) && !/^#{1,6} /.test(lines[end]) && !lines[end].startsWith('<!--')) end++;
-    const section = lines.slice(head + 1, end);
-    if (bottomCounts(section).own > BOTTOM_OWN_MAX) return err('plaud-process-render-invalid');
-    const kept = section.filter((l) => !l.startsWith(YOUR_MOVE_PREFIX));
+    while (end < close && (fenced[end] || !/^#{1,6} /.test(lines[end]))) end++;
     const move = yourMove(note, myNames);
-    if (move) {
-        const last = kept.map((l, i) => (l.startsWith('- ') ? i : -1)).reduce((a, b) => Math.max(a, b), -1);
-        const firstText = kept.findIndex((l) => l.trim() !== '');
-        const at = last >= 0 ? last + 1 : firstText >= 0 ? firstText : kept.length;
-        kept.splice(at, 0, move);
-    }
-    return ok([...lines.slice(0, head + 1), ...kept, ...lines.slice(end)].join(eol));
+    // As the note format renders a section: a blank line, the bullets, and a blank line before a next section (none before the block's end)
+    const body = ['', ...brief.bottom.map((b) => `- ${b.text}`), ...(move ? [move] : []), ...(end < close ? [''] : [])];
+    return ok([...lines.slice(0, head + 1), ...body, ...lines.slice(end)].join(eol));
 }

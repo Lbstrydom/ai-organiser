@@ -35,7 +35,7 @@ import { parseDurationSec } from '../plaudImport/plaudTypes';
 import type { ImportClaim, ImportHooks } from '../plaudImport/plaudService';
 import type { PlaudLedger } from '../plaudImport/plaudLedger';
 import { egressMismatch, resolveMeetingEgress } from './meetingEgress';
-import { isExecBrief, briefInputOf, type BriefInput } from './execBrief';
+import { isExecBrief, briefInputOf, type BriefInput, type ExecBriefV1 } from './execBrief';
 import { generateMeetingContent, generateVoiceContent, normText, summaryBudgetChars, type GenerateMeetingPorts, type LlmReply } from './generateMeetingContent';
 import { MEETING_CSS_CLASS, replaceOwnedBlocks, writeMeetingNote, type WriterPorts } from './meetingNoteWriter';
 import { isMeetingNote } from './meetingClaim';
@@ -736,7 +736,7 @@ export class ProcessingRuntime {
         if (layoutOfContent(made.value) !== plan.target) return err('plaud-process-note-changed');
         // A conversion renders the actions under the heading the note has now: the swap finds and keeps that line, then it is renamed.
         const rendered = renderNoteBody(made.value, plan.edit ? { ...opts, actionsHeading: actionsHeadingFor(plan.current) } : opts);
-        const layout = { plan, settingOn };
+        const layout: RemakeLayout = { plan, settingOn, ...(made.value.kind === 'meeting' && made.value.layout === 'brief' ? { brief: made.value.brief } : {}) };
         const existing = new Set(text.value.split(/\r?\n/).filter((l) => /^\s*- \[[ xX]\]/.test(l)).map((l) => normText(l.replace(/^\s*- \[[ xX]\]\s*/, '').replace(/\s*\[(?:due|at):: [^\]]*\]/g, '').replace(/\s*\^aio-\w+\s*$/, ''))));
         // A brief note is always lean: its actions section never carries the guidance line
         const lean = made.value.kind === 'meeting' && (made.value.layout === 'brief' || made.value.lean === true);
@@ -1593,8 +1593,8 @@ function firstWriteLayout(s: Parameters<typeof execLayoutOn>[0], note: string | 
 
 const layoutOfContent = (c: NoteContent): Layout => (c.kind === 'meeting' && c.layout === 'brief' ? 'brief' : 'classic');
 
-/** The layout a remake was made for, and whether the brief layout is wanted (to plan again at the write). */
-interface RemakeLayout { plan: LayoutPlan; settingOn: boolean }
+/** The layout a remake was made for, whether the brief layout is wanted (to plan again at the write), and the brief made, for a brief note. */
+interface RemakeLayout { plan: LayoutPlan; settingOn: boolean; brief?: ExecBriefV1 }
 
 /**
  * The last steps of every remake's edit: the plan must still hold for the note as it is now (today's path for a note that stays classic),
@@ -1604,7 +1604,7 @@ function finishRemake(current: string, next: string, layout: RemakeLayout, myNam
     if (layout.plan.current === 'classic' && layout.plan.target === 'classic') {
         return samePlan(planLayout(current, layout.settingOn), layout.plan) ? ok(next) : err('plaud-process-note-changed');
     }
-    return finishLayout(current, next, layout.plan, layout.settingOn, myNames);
+    return finishLayout(current, next, layout.plan, layout.settingOn, myNames, layout.brief);
 }
 
 /** Not a method of the runtime class, so it stays testable through the deps. */
