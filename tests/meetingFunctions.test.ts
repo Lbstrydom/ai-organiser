@@ -220,7 +220,10 @@ describe('the agenda file named in the note', () => {
         const pdf = { kind: 'pdf', places: [{ n: 1, title: '', parts: [{ kind: 'text', text }] }] } as unknown as ReadDocument;
         expect(agendaPointsOf(pdf)).toEqual({ ok: true, value: ['Release scope', 'Access', 'Support', 'Validate the workflow.'] });
         const docx = (text: string): ReadDocument => ({ kind: 'docx', places: [{ n: 1, title: 'Agenda', parts: [{ kind: 'text', text }] }] } as unknown as ReadDocument);
-        expect(agendaPointsOf(docx('• Budget\n• Roles'))).toEqual({ ok: true, value: ['Agenda', 'Budget', 'Roles'] });
+        expect(agendaPointsOf(docx('• Budget\n• Roles'))).toEqual({ ok: true, value: ['Budget', 'Roles'] });
+        const table = Array.from({ length: 40 }, (_, i) => `Topic ${i}  Owner  TBD`).join('\n');
+        expect(agendaPointsOf(docx(`Purpose\nAgree the release.\n1. Budget\n2. Roles\n${table}`))).toEqual({ ok: true, value: ['Budget', 'Roles'] });
+        expect(agendaPointsOf(docx('Budget\nRoles'))).toEqual({ ok: true, value: ['Agenda', 'Budget', 'Roles'] });
         expect(agendaPointsOf(docx('• Budget\n1. Revenue\n2. Costs\n• Hiring'))).toEqual({ ok: true, value: ['Budget', 'Hiring'] });
         // Where the text does not show that a list is inside another, every item may be a point and is kept.
         expect(agendaPointsOf(docx('1. Budget\n2. Roles\n• Any other business'))).toEqual({ ok: true, value: ['Budget', 'Roles', 'Any other business'] });
