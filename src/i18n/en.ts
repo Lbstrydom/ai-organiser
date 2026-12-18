@@ -5457,7 +5457,7 @@ export const en: Translations = {
         where: { during: "While you recorded", before: "Before you recorded", after: "After you stopped" },
     },
     noteChanges: {
-        title: "Tell this meeting note what changed",
+        title: "Update this meeting note",
         label: "What changed",
         hint: "Say what changed, what was missed, or what you remember. You can use voice typing.",
         counter: "{count} of {max} characters",
