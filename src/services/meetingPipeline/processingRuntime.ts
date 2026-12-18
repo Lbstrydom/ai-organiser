@@ -36,6 +36,7 @@ import type { ImportClaim, ImportHooks } from '../plaudImport/plaudService';
 import type { PlaudLedger } from '../plaudImport/plaudLedger';
 import { egressMismatch, resolveMeetingEgress } from './meetingEgress';
 import { isExecBrief, briefInputOf, type BriefInput, type ExecBriefV1 } from './execBrief';
+import { refreshYourMove } from './execBriefFinish';
 import { generateMeetingContent, generateVoiceContent, normText, summaryBudgetChars, type GenerateMeetingPorts, type LlmReply } from './generateMeetingContent';
 import { MEETING_CSS_CLASS, replaceOwnedBlocks, writeMeetingNote, type WriterPorts } from './meetingNoteWriter';
 import { isMeetingNote } from './meetingClaim';
@@ -935,7 +936,8 @@ export class ProcessingRuntime {
                     // Moving actions or remaking: a note that does not say clearly which heading holds its actions is not changed.
                     if (!layoutGuard(current).ok) return err('meeting-note-layout-unclear');
                     const finish = (out: string): Result<{ content: string }> => {
-                        if (!w.layout) return ok({ content: out });
+                        // Actions moved without a remake: a brief note's "Your move" is made again from the lines as they now stand
+                        if (!w.layout) { const moved = refreshYourMove(out, mine); return moved.ok ? ok({ content: moved.value }) : err(moved.error); }
                         const done = finishRemake(current, out, w.layout, mine);
                         return done.ok ? ok({ content: done.value }) : err(done.error);
                     };

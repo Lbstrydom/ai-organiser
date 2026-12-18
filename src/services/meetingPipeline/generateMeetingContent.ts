@@ -225,7 +225,7 @@ export async function generateBrief(input: BriefInput, lines: readonly Transcrip
     const made = buildBrief(input, parsed);
     if (!made.ok) return fallback('an item would have been lost or shown twice');
     const dropped = parsed.dropped + made.value.dropped;
-    if (dropped > 0) p.log(`${dropped} brief item(s) dropped: not grounded, not placed or past their cap`);
+    if (dropped > 0) p.log(`${dropped} brief item(s) dropped: not grounded, not placed, past their cap or with no words`);
     return ok({ brief: made.value.brief, ...(parsed.title ? { title: parsed.title } : {}) });
 }
 

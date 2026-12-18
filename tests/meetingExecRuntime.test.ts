@@ -24,6 +24,7 @@ import { ok } from '../src/core/result';
 import type { AIOrganiserSettings } from '../src/core/settings';
 import { withAgendaPath } from '../src/services/meetingPipeline/agendaLink';
 import { layoutGuard, parseMeetingActions } from '../src/services/meetingPipeline/meetingActions';
+import { refreshYourMove } from '../src/services/meetingPipeline/execBriefFinish';
 import { ProcessingRuntime } from '../src/services/meetingPipeline/processingRuntime';
 import { MEETING_BRIEF_HEAD } from '../src/services/prompts/meetingBriefPrompts';
 import type { TranscriptLine } from '../src/services/meetingPipeline/transcriptFile';
@@ -194,5 +195,34 @@ describe('the stored content of a brief note', () => {
         expect(isNoteContent({ ...good, brief: { ...made.value, v: 2 } })).toBe(false);
         expect(isNoteContent({ ...good, minutes: 'm' })).toBe(false);
         expect(isNoteContent({ ...good, layout: 'wide' })).toBe(false);
+    });
+});
+
+describe('debt C3: actions moved without a remake', () => {
+    const bottom = (text: string): string => /## Bottom line\n([\s\S]*?)(?=\n## |<!-- \/aio:meeting-glance)/.exec(text)![1];
+    it('make "Your move" again from the lines as they now stand, and keep the rest of the Bottom line', async () => {
+        const { c, r, path } = await written();
+        const before = note(c);
+        expect(bottom(before)).toMatch(/^- Your move: /m);
+        const mine = parseMeetingActions(before, ['Anna'], false).lines.filter((l) => l.ownerKind === 'mine' && !l.ticked);
+        expect(mine.length).toBeGreaterThan(0);
+        // Every one of the reader's actions moves to Ben, through the very write a relabel without a remake makes
+        const names = { knownActions: () => ({}), answerCounts: () => null } as never;
+        const answer = { labels: [{ label: 'Speaker 9', name: 'Ben' }], present: [] } as never;
+        const request = { moves: mine.map((l) => ({ id: l.blockId!, label: 'Speaker 9', from: l.heading, to: 'Ben' })), learned: [] };
+        const done = await (r as unknown as { writeNamed(...a: unknown[]): Promise<{ ok: boolean }> }).writeNamed(names, answer, c.journal().rec1.meetingId, { notePath: path, baseline: before, request });
+        r.stop();
+        expect(done.ok).toBe(true);
+        const after = note(c);
+        expect(parseMeetingActions(after, ['Anna'], false).lines.filter((l) => l.ownerKind === 'mine')).toHaveLength(0);
+        // The reader owns nothing now: no "Your move" naming an action that moved away; the model's bullet stays
+        expect(bottom(after)).not.toMatch(/Your move/);
+        expect(bottom(after)).toContain('- The party is in the garden');
+        expect(bottom(after)).toBe(bottom(before).replace(/^- Your move: .*\n/m, ''));
+        // Made again with the reader's names: the line comes back; a note as it stands is left byte for byte
+        const back = refreshYourMove(after, ['Ben']);
+        expect(back.ok && bottom(back.value)).toMatch(/^- Your move: /m);
+        expect(refreshYourMove(before, ['Anna'])).toEqual({ ok: true, value: before });
+        expect(refreshYourMove(before.replace('<!-- /aio:meeting-glance -->', ''), ['Anna'])).toEqual({ ok: false, error: 'plaud-process-render-invalid' });
     });
 });

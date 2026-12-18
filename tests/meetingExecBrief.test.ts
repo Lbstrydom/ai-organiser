@@ -322,8 +322,28 @@ describe('gate C2: the builder makes only what the stored validator accepts', ()
         expect(json).not.toMatch(/<!--|-->|\^aio-/);
         expect(json).toContain('Supplier A B by Friday');
     });
-    it('refuses rather than return a brief its validator would refuse (a row whose words are only markers)', () => {
-        const empty: Row[] = [...rows, { id: 'N9', kind: 'inform-point', text: '<!---->' }];
-        expect(buildBrief(input({ rows: empty }), null)).toEqual({ ok: false, error: 'brief-coverage' });
+    it('debt C1: an agenda point or a row that is only markers is left out and counted, and the rest is built', () => {
+        const empty: Row[] = [
+            ...rows, { id: 'N9', kind: 'inform-point', text: '<!---->' }, { id: 'R1', kind: 'risk', text: '-->' },
+            { id: 'A9', kind: 'action', text: '<!-- -->', owner: 'Anna' },
+        ];
+        const later = [{ text: 'About the empty action', day: '2026-12-18', about: 'A9' }];
+        const made = buildBrief(input({ rows: empty, later, agenda: ['Pilot', '<!<!---->--', 'Budget', 'Pricing'] }), null);
+        if (!made.ok) throw new Error(made.error);
+        const b = made.value.brief;
+        expect(isExecBrief(b)).toBe(true);
+        // Two rows and one agenda point had no words
+        expect(made.value.dropped).toBe(3);
+        const ids = JSON.stringify(b);
+        expect(ids).not.toContain('"N9"');
+        expect(ids).not.toContain('"R1"');
+        expect(b.agenda?.total).toBe(3);
+        expect(b.detail.byPoint.map((l) => l.label)).toEqual(['Pilot', 'Budget', 'Pricing']);
+        // A later note about an action with no words stands alone in Added since the meeting
+        expect(b.aboutActions).toEqual([]);
+        expect(b.sections.added.map((l) => l.text)).toEqual(['About the empty action']);
+        expect(b.bottom[0].by).toBe('code');
+        // The fallback the generation uses never fails on them either
+        expect(codeOnlyBrief(input({ rows: empty, later, agenda: ['<!<!---->--', 'Pilot'] })).ok).toBe(true);
     });
 });

@@ -177,10 +177,17 @@ export function bulletPlaced(b: BriefBullet, shown: { decided: ReadonlySet<strin
 /**
  * The brief from the rows and the reply (`null`: no reply, the production fallback). `err('brief-coverage')` when a row would be lost or
  * shown twice: the caller then makes the brief without a reply.
+ *
+ * An item whose words are nothing once made storable (an agenda point or a row that is only owned-block markers) has nothing to show:
+ * it is left out and counted in `dropped`, and the rest of the brief is built. The Bottom line never depends on one: without a model
+ * bullet it is the code's counts line.
  */
 export function buildBrief(input: BriefInput, reply: BriefReply | null): Result<{ brief: ExecBriefV1; dropped: number }> {
     const reader = input.reader;
-    const rows = input.rows.filter((r) => !r.twice);
+    // Rows with no words to show are left out (actions stay: they are written as action lines, not from here)
+    const said = (r: Row): boolean => r.kind === 'action' || storable(r.text) !== '';
+    const rows = input.rows.filter((r) => !r.twice && said(r));
+    let emptied = input.rows.filter((r) => !r.twice && !said(r)).length;
     const home = (s: SectionId): Row[] => rows.filter((r) => KIND_SECTION[r.kind] === s);
     const decided = home('decided').map((r) => lineOf(r, reader));
     const open = home('open').map((r) => lineOf(r, reader));
@@ -231,12 +238,14 @@ export function buildBrief(input: BriefInput, reply: BriefReply | null): Result<
         const item = n.about === undefined ? undefined : placed.get(n.about);
         const action = n.about === undefined ? undefined : actions.get(n.about);
         if (item) (item.under ??= []).push(line);
-        else if (action) aboutActions.push({ action: shortText(storable(action.text), BRIEF_BOUNDS.actionRef), later: line });
+        else if (action && shortText(storable(action.text), BRIEF_BOUNDS.actionRef) !== '') aboutActions.push({ action: shortText(storable(action.text), BRIEF_BOUNDS.actionRef), later: line });
         else added.push(line);
     }
 
     // The agenda: one line on top, each point's outcome in the detail. Twice-told rows count here too.
-    const outcomes = agendaOutcomes(input.agenda, input.rows);
+    const allOutcomes = agendaOutcomes(input.agenda, input.rows);
+    const outcomes = allOutcomes.filter((o) => storable(o.point) !== '');
+    emptied += allOutcomes.length - outcomes.length;
     const agenda = outcomes.length === 0 ? undefined : {
         covered: outcomes.filter((o) => COVERS.has(o.status)).length, total: outcomes.length,
         none: outcomes.filter((o) => !COVERS.has(o.status)).map((o) => storable(o.point)),
@@ -268,10 +277,10 @@ export function buildBrief(input: BriefInput, reply: BriefReply | null): Result<
     };
     // The builder never makes what the stored validator would refuse on reuse
     if (!isExecBrief(brief)) return err('brief-coverage');
-    return ok({ brief, dropped: droppedBullets });
+    return ok({ brief, dropped: droppedBullets + emptied });
 }
 
-/** The brief without a reply; never fails (the coverage of a brief without picks holds by construction, and is checked anyway). */
+/** The brief without a reply; never fails (the coverage of a brief without picks holds by construction, items with no words are left out, and the result is checked anyway). */
 export function codeOnlyBrief(input: BriefInput): Result<ExecBriefV1> {
     const made = buildBrief(input, null);
     return made.ok ? ok(made.value.brief) : err(made.error);

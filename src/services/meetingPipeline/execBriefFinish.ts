@@ -23,6 +23,36 @@ export function yourMove(note: string, myNames: readonly string[]): string | nul
     return `${YOUR_MOVE_PREFIX}${mine.length} ${mine.length === 1 ? 'action' : 'actions'}${first}`;
 }
 
+/** Where the Bottom line of a brief glance block stands: 'none' when the note has no brief glance block, 'invalid' when it is not whole. */
+type BottomSection = { lines: string[]; ends: string[]; eol: string; head: number; end: number; close: number };
+function bottomSection(note: string): BottomSection | 'none' | 'invalid' {
+    // Each line keeps its own ending; only the rebuilt section takes the note's most common one
+    const parts = note.split(/(\r?\n)/);
+    const lines = parts.filter((_, i) => i % 2 === 0);
+    const ends = parts.filter((_, i) => i % 2 === 1);
+    const crlf = ends.filter((e) => e === '\r\n').length;
+    const eol = crlf * 2 > ends.length ? '\r\n' : '\n';
+    const fenced = fencedLines(lines);
+    const open = lines.findIndex((l, i) => !fenced[i] && l.startsWith(GLANCE_OPEN) && /\blayout=brief\b/.test(l));
+    if (open < 0) return 'none';
+    const close = lines.findIndex((l, i) => i > open && !fenced[i] && l.trim() === GLANCE_CLOSE);
+    if (close < 0) return 'invalid';
+    const heads = lines.flatMap((l, i) => (i > open && i < close && !fenced[i] && l.trim() === BRIEF_HEADING.bottom ? [i] : []));
+    if (heads.length !== 1) return 'invalid';
+    const head = heads[0];
+    // The section ends at the next heading outside fenced code, or the block's end
+    let end = head + 1;
+    while (end < close && (fenced[end] || !/^#{1,6} /.test(lines[end]))) end++;
+    return { lines, ends, eol, head, end, close };
+}
+
+/** The note with the section's lines replaced by `body` (each line takes the note's most common ending) */
+function withSection(at: BottomSection, body: readonly string[]): string {
+    const { lines, ends, eol, head, end } = at;
+    const kept = (from: number, to: number): string => lines.slice(from, to).map((l, i) => `${l}${ends[from + i] ?? ''}`).join('');
+    return `${kept(0, head + 1)}${body.map((l) => `${l}${eol}`).join('')}${kept(end, lines.length)}`;
+}
+
 /**
  * The note with its Bottom line rendered again from the brief being written: the brief's own bullets and the one "Your move" made from
  * the action lines as they now stand (ticked lines are done and left out). Nothing of the old section is read or kept: every line from
@@ -34,28 +64,28 @@ export function yourMove(note: string, myNames: readonly string[]): string | nul
  */
 export function finalizeBrief(note: string, brief: unknown, myNames: readonly string[]): Result<string> {
     if (layoutOf(note) !== 'brief') return ok(note);
-    const invalid: Result<string> = err('plaud-process-render-invalid');
-    // Each line keeps its own ending; only the rebuilt section takes the note's most common one
-    const parts = note.split(/(\r?\n)/);
-    const lines = parts.filter((_, i) => i % 2 === 0);
-    const ends = parts.filter((_, i) => i % 2 === 1);
-    const crlf = ends.filter((e) => e === '\r\n').length;
-    const eol = crlf * 2 > ends.length ? '\r\n' : '\n';
-    const fenced = fencedLines(lines);
-    const open = lines.findIndex((l, i) => !fenced[i] && l.startsWith(GLANCE_OPEN) && /\blayout=brief\b/.test(l));
-    if (open < 0) return ok(note);
-    if (!isExecBrief(brief)) return invalid;
-    const close = lines.findIndex((l, i) => i > open && !fenced[i] && l.trim() === GLANCE_CLOSE);
-    if (close < 0) return invalid;
-    const heads = lines.flatMap((l, i) => (i > open && i < close && !fenced[i] && l.trim() === BRIEF_HEADING.bottom ? [i] : []));
-    if (heads.length !== 1) return invalid;
-    const head = heads[0];
-    // The section ends at the next heading outside fenced code, or the block's end; everything between goes
-    let end = head + 1;
-    while (end < close && (fenced[end] || !/^#{1,6} /.test(lines[end]))) end++;
+    const at = bottomSection(note);
+    if (at === 'none') return ok(note);
+    if (!isExecBrief(brief) || at === 'invalid') return err('plaud-process-render-invalid');
     const move = yourMove(note, myNames);
     // As the note format renders a section: a blank line, the bullets, and a blank line before a next section (none before the block's end)
-    const body = ['', ...brief.bottom.map((b) => `- ${b.text}`), ...(move ? [move] : []), ...(end < close ? [''] : [])];
-    const kept = (from: number, to: number): string => lines.slice(from, to).map((l, i) => `${l}${ends[from + i] ?? ''}`).join('');
-    return ok(`${kept(0, head + 1)}${body.map((l) => `${l}${eol}`).join('')}${kept(end, lines.length)}`);
+    return ok(withSection(at, ['', ...brief.bottom.map((b) => `- ${b.text}`), ...(move ? [move] : []), ...(at.end < at.close ? [''] : [])]));
+}
+
+/**
+ * The note with only the Bottom line's "Your move" made again from the action lines as they now stand, for a write that moves or changes
+ * actions without remaking the note (no brief is read): every other line of the section stays as it is, and every "Your move" line in it
+ * is replaced by the one that holds now, or by none. So the line never names an action that moved away, or misses one that is now the
+ * reader's. Not a brief note, or no brief glance block: returned as it is. A block that is not whole: `plaud-process-render-invalid`.
+ */
+export function refreshYourMove(note: string, myNames: readonly string[]): Result<string> {
+    if (layoutOf(note) !== 'brief') return ok(note);
+    const at = bottomSection(note);
+    if (at === 'none') return ok(note);
+    if (at === 'invalid') return err('plaud-process-render-invalid');
+    const section = at.lines.slice(at.head + 1, at.end).filter((l) => !l.startsWith(YOUR_MOVE_PREFIX));
+    let tail = section.length;
+    while (tail > 0 && section[tail - 1].trim() === '') tail--;
+    const move = yourMove(note, myNames);
+    return ok(withSection(at, [...section.slice(0, tail), ...(move ? [move] : []), ...section.slice(tail)]));
 }
