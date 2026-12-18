@@ -5514,7 +5514,7 @@ export const en: Translations = {
         madeAfterNames: "The note is made with it once you name the speakers.",
         readWithMeeting: "Read with the meeting: its names and figures help spell what was said, lines show the slide or page they were about, and figures that differ are listed to check. Nothing is copied into the note.",
         changedNoRemove: "You changed this part, so remove it in the note yourself.",
-        emptyHint: "Choose PowerPoint, Word, PDF, Excel or picture files.",
+        emptyHint: "Choose slides, documents, spreadsheets, PDF files or pictures.",
         pasteHere: "Paste screenshots here",
         pasteHow: "Click here, then press {key}. Pictures in a copied chat, page or slide come too, and you can drop pictures here.",
         pasteMore: "Paste again with {key} to add another.",
