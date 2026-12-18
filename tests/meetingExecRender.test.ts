@@ -3,7 +3,7 @@
  * first write with its property and marker, and "Your move" made from the action lines at the write.
  */
 import { describe, expect, it } from 'vitest';
-import { codeOnlyBrief, type BriefInput, type ExecBriefV1, type Row } from '../src/services/meetingPipeline/execBrief';
+import { codeOnlyBrief, isExecBrief, type BriefInput, type ExecBriefV1, type Row } from '../src/services/meetingPipeline/execBrief';
 import { lintBrief, renderBriefBody } from '../src/services/meetingPipeline/execBriefRender';
 import { finalizeBrief, yourMove } from '../src/services/meetingPipeline/execBriefFinish';
 import { layoutGuard, layoutOf, parseMeetingActions } from '../src/services/meetingPipeline/meetingActions';
@@ -120,5 +120,23 @@ describe('Your move', () => {
         expect(note).not.toContain('Your move');
         const classic = `---\naio-meeting-id: x\n---\n<!-- aio:meeting-glance write=w -->\n## Bottom line\n\n- a\n<!-- /aio:meeting-glance -->\n\n## Actions\n\n### Louis\n- [ ] Mine ^aio-aaaaaa\n`;
         expect(finalizeBrief(classic, ['Louis'])).toBe(classic);
+    });
+});
+
+describe('audit round 2: the Bottom line never passes three bullets', () => {
+    it('lint and the validator refuse three bullets of its own, and finalizeBrief never writes a fourth', () => {
+        expect(lintBrief('## Bottom line\n\n- a\n- b\n- c\n').map((p) => p.code)).toEqual(['bottom-bullets']);
+        expect(lintBrief('## Bottom line\n\n- a\n- b\n- Your move: c\n')).toEqual([]);
+        const three = [{ text: 'a', ids: [], by: 'code' as const }, { text: 'b', ids: [], by: 'code' as const }, { text: 'c', ids: [], by: 'code' as const }];
+        expect(isExecBrief({ ...brief(), bottom: three })).toBe(false);
+        const many: BriefMeetingContent = { ...content(), brief: { ...brief(), bottom: three } };
+        expect(planWrite(fresh, { meetingId: ID, kind: 'meeting' }, many, { writeId: 'w1', myNames: ['Louis'] })).toEqual({ kind: 'refuse', code: 'plaud-process-render-invalid' });
+        // A note whose Bottom line already holds three bullets of its own: the reader owns an unticked action, still no fourth
+        const note = written().replace('- 1 decided · 1 still open\n', '- one\n- two\n- three\n');
+        const done = finalizeBrief(note, ['Louis']);
+        const at = done.indexOf('## Bottom line');
+        const bottom = done.slice(at, done.indexOf('\n## ', at + 1));
+        expect(bottom).toContain('- three');
+        expect(bottom.split('\n').filter((l) => l.startsWith('- ')).length).toBeLessThanOrEqual(3);
     });
 });

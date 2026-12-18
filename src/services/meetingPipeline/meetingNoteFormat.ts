@@ -436,10 +436,16 @@ export function withLayoutKey(text: string, layout: Layout): string | null {
     const props = fm === '' ? [] : fm.split(/\r?\n/);
     const key = /^(["']?)aio-layout\1[ \t]*:/;
     const kept: string[] = [];
+    // One pass: a key line and its value's lines (every following indented line, and the blank lines between them) are skipped;
+    // blank lines after the value's last indented line stay
     for (let i = 0; i < props.length; i++) {
         if (!key.test(props[i])) { kept.push(props[i]); continue; }
-        // Its value goes with it: every following line that is indented, or blank before an indented one
-        while (i + 1 < props.length && (/^[ \t]/.test(props[i + 1]) || (props[i + 1].trim() === '' && props.slice(i + 2).some((l) => l.trim() !== '') && /^[ \t]/.test(props.slice(i + 2).find((l) => l.trim() !== '')!)))) i++;
+        let end = i;
+        for (let j = i + 1; j < props.length; j++) {
+            if (/^[ \t]/.test(props[j]) && props[j].trim() !== '') end = j;
+            else if (props[j].trim() !== '') break;
+        }
+        i = end;
     }
     const next = layout === 'brief' ? [...kept, `${LAYOUT_KEY}: brief`] : kept;
     const out = `---${eol}${next.length > 0 ? `${next.join(eol)}${eol}` : ''}---${text.slice(m[0].length - (m[0].endsWith('\n') ? (m[0].endsWith('\r\n') ? 2 : 1) : 0))}`;
@@ -448,7 +454,9 @@ export function withLayoutKey(text: string, layout: Layout): string | null {
     const { [LAYOUT_KEY]: was, ...others } = before;
     const { [LAYOUT_KEY]: now, ...rest } = after;
     void was;
-    if (JSON.stringify(others) !== JSON.stringify(rest)) return null;
+    // A frontmatter whose aliases make a value refer to itself cannot be compared: it is refused, never thrown on
+    const same = ((): boolean | null => { try { return JSON.stringify(others) === JSON.stringify(rest); } catch { return null; } })();
+    if (same !== true) return null;
     if (layout === 'brief' ? now !== 'brief' : now !== undefined) return null;
     return out;
 }

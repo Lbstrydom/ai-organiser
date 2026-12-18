@@ -243,3 +243,20 @@ describe('audit round 1: spelling and the review', () => {
         expect(fine.meetings[0].blocked).toBeUndefined();
     });
 });
+
+describe('audit round 2: the property rewrite', () => {
+    it('removes a long value in one pass', () => {
+        // Blank lines between the value's lines: the old edit looked ahead from every one of them
+        const value = Array.from({ length: 80_000 }, (_, i) => (i % 2 === 0 ? '  brief' : ''));
+        const note = `---\ntitle: x\naio-layout: |\n${[...value, '', ''].join('\n')}\nother: y\n---\n# Body\n`;
+        const started = Date.now();
+        // The blank lines after the value's last line stay
+        expect(withLayoutKey(note, 'classic')).toBe('---\ntitle: x\n\n\n\nother: y\n---\n# Body\n');
+        expect(Date.now() - started).toBeLessThan(2_000);
+    });
+    it('refuses, never throws on, aliases that make a value refer to itself', () => {
+        const note = '---\nloop: &a\n  self: *a\naio-layout: classic\n---\n# Body\n';
+        expect(() => withLayoutKey(note, 'brief')).not.toThrow();
+        expect(withLayoutKey(note, 'brief')).toBeNull();
+    });
+});

@@ -87,13 +87,14 @@ export function lintBrief(md: string): BriefProblem[] {
     const lines = md.split(/\r?\n/);
     const fenced = fencedLines(lines);
     const byHeading = new Map(Object.entries(BRIEF_HEADING).map(([id, h]) => [h, id as SectionId]));
-    let current: { id: SectionId; line: number; content: number; bullets: number } | null = null;
+    let current: { id: SectionId; line: number; content: number; bullets: number; own: number } | null = null;
     let rank = -1;
     let bottoms = 0;
     const end = (): void => {
         if (!current) return;
         if (current.content === 0) problems.push({ code: 'empty-section', line: current.line });
-        if (current.id === 'bottom' && (current.bullets < 1 || current.bullets > 3)) problems.push({ code: 'bottom-bullets', line: current.line });
+        // At most two bullets of its own, and the one "Your move" made at the write: never more than three
+        if (current.id === 'bottom' && (current.bullets < 1 || current.bullets > 3 || current.own > 2)) problems.push({ code: 'bottom-bullets', line: current.line });
         current = null;
     };
     lines.forEach((l, i) => {
@@ -109,12 +110,12 @@ export function lintBrief(md: string): BriefProblem[] {
             if (r <= rank) problems.push({ code: 'order', line: i + 1 });
             rank = r;
             if (id === 'bottom') bottoms++;
-            current = { id, line: i + 1, content: 0, bullets: 0 };
+            current = { id, line: i + 1, content: 0, bullets: 0, own: 0 };
             return;
         }
         if (!current || l.trim() === '' || l.startsWith('<!--')) return;
         current.content++;
-        if (current.id === 'bottom' && l.startsWith('- ')) current.bullets++;
+        if (current.id === 'bottom' && l.startsWith('- ')) { current.bullets++; if (!l.startsWith('- Your move: ')) current.own++; }
         if (TOP_TIMELESS.has(current.id) && TIME.test(l)) problems.push({ code: 'time-at-top', line: i + 1 });
     });
     end();

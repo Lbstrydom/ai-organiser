@@ -46,7 +46,9 @@ export function finalizeBrief(note: string, myNames: readonly string[]): string 
     let to = from;
     while (inside(to) && lines[to].startsWith('- ')) to++;
     const bullets = lines.slice(from, to).filter((l) => !l.startsWith(YOUR_MOVE));
-    const move = yourMove(note, myNames);
+    // A Bottom line of more than two bullets of its own (not one this code writes) gets no move, and loses an old one: it never
+    // grows past three
+    const move = bullets.length > 2 ? null : yourMove(note, myNames);
     const next = [...lines.slice(0, from), ...bullets, ...(move ? [move] : []), ...lines.slice(to)];
     return next.join(eol);
 }
