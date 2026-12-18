@@ -173,7 +173,19 @@ describe('reading the notes', () => {
         expect(left).toBeGreaterThan(0);
         expect(notes.map((n) => n.id)).toEqual(entries.slice(left).map((n) => n.id));
         expect(notes.reduce((n, e) => n + e.text.length, 0)).toBeLessThanOrEqual(6_000);
-        expect(notesForReading(entries.slice(0, 2))).toEqual({ notes: entries.slice(0, 2), left: 0 });
+        expect(notesForReading(entries.slice(0, 2))).toEqual({ notes: entries.slice(0, 2), left: 0, cut: false });
+    });
+
+    it('a newest entry longer than the budget is cut at a word to fit, never leaving the reading empty', () => {
+        const old = { id: 'n-old', day: '2026-12-18', text: 'An older note.' };
+        const big = { id: 'n-big', day: '2026-12-19', text: 'word '.repeat(2_000).trim() };
+        const { notes, left, cut } = notesForReading([old, big]);
+        expect(cut).toBe(true);
+        expect(left).toBe(1);
+        expect(notes).toHaveLength(1);
+        expect(notes[0].text.length).toBeLessThanOrEqual(6_000);
+        expect(notes[0].text.length).toBeGreaterThan(5_900);
+        expect(notes[0].text.endsWith('word')).toBe(true);
     });
 
     it('the notes section is empty without notes, and holds no instruction text from the notes', () => {

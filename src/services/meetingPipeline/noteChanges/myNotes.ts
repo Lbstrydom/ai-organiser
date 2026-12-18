@@ -143,16 +143,23 @@ export const NOTES_READ_MAX = 6_000;
 
 /**
  * The entries a remake reads: the newest that fit in `budget` characters (an entry is added at the end of the file, so the last is the
- * newest), in the order of the file. `left`: how many older ones did not fit.
+ * newest), in the order of the file. The first that does not fit is cut at a word to the room left and ends the list, so one long entry
+ * never leaves the reading empty. `left`: how many older ones were not read; `cut`: an entry was shortened.
  */
-export function notesForReading(entries: readonly MyNoteEntry[], budget = NOTES_READ_MAX): { notes: MyNoteEntry[]; left: number } {
+export function notesForReading(entries: readonly MyNoteEntry[], budget = NOTES_READ_MAX): { notes: MyNoteEntry[]; left: number; cut: boolean } {
     const kept: MyNoteEntry[] = [];
     let used = 0;
     for (let i = entries.length - 1; i >= 0; i--) {
-        const size = entries[i].text.length + entries[i].day.length + 4;
-        if (used + size > budget) return { notes: kept.reverse(), left: i + 1 };
+        const e = entries[i];
+        const size = e.text.length + e.day.length + 4;
+        if (used + size > budget) {
+            const room = budget - used - e.day.length - 4;
+            const part = room > 0 ? e.text.slice(0, room + 1).replace(/\s+\S*$/, '').trim() : '';
+            if (part !== '') kept.push({ ...e, text: part });
+            return { notes: kept.reverse(), left: part !== '' ? i : i + 1, cut: part !== '' };
+        }
         used += size;
-        kept.push(entries[i]);
+        kept.push(e);
     }
-    return { notes: kept.reverse(), left: 0 };
+    return { notes: kept.reverse(), left: 0, cut: false };
 }

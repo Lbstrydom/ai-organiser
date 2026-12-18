@@ -1394,7 +1394,8 @@ export class ProcessingRuntime {
         const file = await this.myNotes.read({ meetingId: entry.meetingId, transcriptPath: entry.transcriptPath });
         if (!file.ok) { logger.warn('MeetingPipeline', `The notes of a meeting could not be read for its remake (${file.error})`); return err('meeting-notes-remake-unreadable'); }
         if (file.value === null) return ok([]);
-        const { notes, left } = notesForReading(file.value.value.entries);
+        const { notes, left, cut } = notesForReading(file.value.value.entries);
+        if (cut) logger.warn('MeetingPipeline', 'A long note was shortened to fit the remake');
         // The remake has no notice of its own to say this in: it is logged.
         if (left > 0) logger.warn('MeetingPipeline', `${left} older notes were left out of the remake: only the newest fit`);
         return ok(notes);
