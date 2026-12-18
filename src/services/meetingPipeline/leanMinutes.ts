@@ -83,12 +83,13 @@ export const notedLine = (n: NotedLater, under: boolean): string =>
     `${under ? '  ' : ''}- ${dayName(n.day) === '' ? 'Added by you' : `Added ${dayName(n.day)}`}: ${plainLine(n.text)}`;
 const ADDED_HEADING = '### Added after the meeting';
 
-/** The person's later lines, by the id of the item they are about */
+/** The person's later lines, by the id of the item they are about: built once per rendering, each line appended in place */
 export function notedAbout(settled: SettledMinutes): Map<string, NotedLater[]> {
     const out = new Map<string, NotedLater[]>();
     for (const n of Array.isArray(settled.noted) ? settled.noted : []) {
         if (n.about === undefined || plainLine(n.text) === '') continue;
-        out.set(n.about, [...(out.get(n.about) ?? []), n]);
+        const its = out.get(n.about);
+        if (its) its.push(n); else out.set(n.about, [n]);
     }
     return out;
 }
@@ -102,10 +103,11 @@ export const laterRun = (lines: readonly NotedLater[]): string => lines.map((n) 
 export function notesAdded(settled: SettledMinutes): { item: (id: string, line: string) => string; alone: (shown: ReadonlySet<string>) => string } {
     const added = settled.added ?? {};
     const noted = Array.isArray(settled.noted) ? settled.noted.filter((n) => plainLine(n.text) !== '') : [];
+    const about = notedAbout(settled);
     return {
         item: (id, line) => {
             const mark = Object.prototype.hasOwnProperty.call(added, id) ? addedMark(added[id]) : '';
-            return [`${line}${mark}`, ...noted.filter((n) => n.about === id).map((n) => notedLine(n, true))].join('\n');
+            return [`${line}${mark}`, ...(about.get(id) ?? []).map((n) => notedLine(n, true))].join('\n');
         },
         alone: (shown) => {
             const left = noted.filter((n) => n.about === undefined || !shown.has(n.about));

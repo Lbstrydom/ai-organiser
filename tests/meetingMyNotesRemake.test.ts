@@ -229,11 +229,62 @@ describe('a note that settles an open question, a risk or an idea (the handover 
         expect(section).toContain('Never say where it comes from');
     });
 
-    it('a line about itself is replaced by the note\'s own words; a plain line is kept', () => {
-        for (const bad of ['A later note records the budget.', 'The note says the budget is set.', 'According to the notes the budget is set.', 'The budget is set; the meeting itself left it open.', 'Decided after the meeting: budget set.']) {
+    it('a line that opens by saying where it came from is replaced by the note\'s own words; a plain line is kept', () => {
+        for (const bad of [
+            'A later note records the budget.', 'The note says the budget is set.', 'According to the notes, the budget is set.', 'My notes record the budget.',
+            'The meeting itself left it open; budget set.', 'Louis wrote: the note says that the budget is set.', 'The transcript records the budget.',
+        ]) {
             expect(matterOnly(bad, 'Budget is two thousand.'), bad).toBe('Budget is two thousand.');
         }
-        for (const good of ['Send the meeting notes to the board.', 'Keep only admin and regional admin roles.']) expect(matterOnly(good, 'x')).toBe(good);
+        for (const good of [
+            'Send the meeting notes to the board.', 'Keep only admin and regional admin roles.', 'Send the revised budget after the meeting.',
+            'Since the meeting, the supplier has cancelled delivery.', 'The budget is set; the meeting itself was moved to Friday.', 'Update the meeting notes template.',
+        ]) expect(matterOnly(good, 'x', 'x')).toBe(good);
+    });
+
+    it('a refused line takes only the note\'s sentence that holds its quote, never the note\'s other matters', () => {
+        const note = 'Pirjo is off the first week of January. We decided to keep just admin and regional admin roles. Book the room for Friday.';
+        expect(matterOnly('A later note records the roles.', note, 'keep just admin and regional admin roles')).toBe('We decided to keep just admin and regional admin roles.');
+        // No one sentence holds it: the whole note, as before
+        expect(matterOnly('A later note records the roles.', note, 'nothing like this at all')).toBe(note);
+    });
+
+    it('two lines from one note keep their own matters, each under its own item', () => {
+        const one: NoteSource[] = [{ id: 'n-1', day: '2026-12-18', text: 'Roles: keep just admin and regional admin. The e-mail to users went out on Friday.' }];
+        const r = settleEvidence({
+            ...ANSWER2, added: [
+                { text: 'The note says roles were settled.', quote: 'keep just admin and regional admin', about: 'Q1' },
+                { text: 'The e-mail went out on Friday.', quote: 'The e-mail to users went out on Friday', about: 'A1' },
+            ],
+        }, LINES2, { notes: one });
+        expect(r.noted).toEqual([
+            { text: 'Roles: keep just admin and regional admin.', day: '2026-12-18', about: 'Q1' },
+            { text: 'The e-mail went out on Friday.', day: '2026-12-18', about: 'O1' },
+        ]);
+    });
+
+    it('an open question found only in the notes is no question of the meeting\'s but a line the person added; in both, it is the meeting\'s', () => {
+        const notesOnly = settleEvidence({
+            ...ANSWER2, added: [],
+            open_questions: [
+                { id: 'Q1', text: 'Which admin roles do we need?', quote: 'admin, super admin and regional admin', source_timecodes: ['52:54'] },
+                { id: 'Q2', text: 'Was the e-mail sent?', quote: 'The e-mail to users went out on Friday' },
+            ],
+            risks: [{ id: 'R1', text: 'Roles may change', quote: 'keep just admin and regional admin roles' }, { id: 'R2', text: 'Admin roles and group design left open' }],
+        }, LINES2, { notes: NOTES2 });
+        expect(notesOnly.apart.open.map((q) => q.text)).toEqual(['Which admin roles do we need?']);
+        expect(notesOnly.json.open_questions.map((q) => q.text)).toEqual(['Which admin roles do we need?']);
+        expect(notesOnly.json.risks.map((r) => r.text)).toEqual(['Admin roles and group design left open']);
+        expect(notesOnly.noted).toEqual([
+            { text: 'Was the e-mail sent?', day: '2026-12-18' },
+            { text: 'Roles may change', day: '2026-12-18' },
+        ]);
+        // A note about the risk the meeting kept is numbered as it stands now (R1, not R2)
+        const linked = settleEvidence({ ...ANSWER2, risks: [{ id: 'R1', text: 'Roles may change', quote: 'keep just admin and regional admin roles' }, { id: 'R2', text: 'Admin roles open' }], added: [{ text: 'Keep only admin and regional admin roles.', quote: 'keep just admin and regional admin roles', about: 'R2' }] }, LINES2, { notes: NOTES2 });
+        expect(linked.noted?.find((n) => n.text === 'Keep only admin and regional admin roles.')).toMatchObject({ about: 'R1' });
+        const both = settleEvidence({ ...ANSWER2, added: [], open_questions: [{ id: 'Q1', text: 'Which roles?', quote: 'admin, super admin and regional admin' }] }, LINES2, { notes: [...NOTES2, { id: 'n-x', day: '2026-12-18', text: 'admin, super admin and regional admin' }] });
+        expect(both.apart.open).toEqual([{ text: 'Which roles?', at: '52:54' }]);
+        expect(both.noted ?? []).toEqual([]);
     });
 });
 
