@@ -84,7 +84,12 @@ export function diskFs(): TrialFs {
         removeTree: (p) => rmSync(p, { recursive: true, force: true }),
     };
 }
-const norm = (p: string): string => { const r = P.resolve(p); return process.platform === 'win32' ? r.toLowerCase() : r; };
+/**
+ * A path as the guards compare it: resolved, and case-folded on every platform. The trial runs on Windows, where case does not tell two
+ * paths apart; folding everywhere keeps the guards the same on any machine the tests run on (on a case-sensitive system it can only
+ * make a guard refuse more, never less).
+ */
+const norm = (p: string): string => P.resolve(p).toLowerCase();
 /** `child` is `parent` or lies inside it */
 export function within(child: string, parent: string): boolean {
     const rel = P.relative(norm(parent), norm(child));

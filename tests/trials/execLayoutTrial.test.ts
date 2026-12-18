@@ -34,7 +34,7 @@ function memoryFs(): TrialFs & { files: Map<string, Buffer>; links: Map<string, 
     const files = new Map<string, Buffer>();
     /** Emulated links: a path that leads elsewhere, as a symbolic link or a junction does */
     const links = new Map<string, string>();
-    const key = (p: string): string => P.resolve(p).toLowerCase();
+    const key = (p: string): string => P.resolve(p);
     const real = (p: string): string => {
         let at = P.resolve(p);
         for (let i = 0; i < 20; i++) {
@@ -56,7 +56,8 @@ function memoryFs(): TrialFs & { files: Map<string, Buffer>; links: Map<string, 
     };
 }
 
-const ROOT = P.resolve('C:/tmp/exec-layout-trial-memory');
+// Roots that are absolute on every platform: `/x` resolves to the current drive on Windows and stays `/x` elsewhere
+const ROOT = P.resolve('/tmp/exec-layout-trial-memory');
 const BUDGET = { provider: 'azure-claude', language: 'American English' };
 const clock = (): (() => Date) => { let t = Date.parse('2026-12-18T10:00:00Z'); return () => new Date((t += 1000)); };
 
@@ -71,7 +72,7 @@ function rehearsal(fs: TrialFs, over: Partial<RunOptions> & { files?: string[]; 
         ...over,
     };
 }
-const text = (fs: ReturnType<typeof memoryFs>, rel: string): string => fs.files.get(P.join(ROOT, rel).toLowerCase())?.toString('utf8') ?? '';
+const text = (fs: ReturnType<typeof memoryFs>, rel: string): string => fs.files.get(P.join(ROOT, rel))?.toString('utf8') ?? '';
 
 describe('the dress rehearsal (Stage A, no model)', () => {
     it('the control runs first and its four planted faults are caught; the four invented meetings pass A1–A8', async () => {
@@ -117,7 +118,7 @@ describe('the dress rehearsal (Stage A, no model)', () => {
         const meetings = opts.meetings;
         // Planted: the fixture's bytes change between the reading and the re-check
         let tampered = false;
-        const r = await runTrial({ ...opts, meetings: () => { const m = meetings(); fs.files.set(fixture('legal.json').toLowerCase(), Buffer.from('{}')); tampered = true; return m; } });
+        const r = await runTrial({ ...opts, meetings: () => { const m = meetings(); fs.files.set(fixture('legal.json'), Buffer.from('{}')); tampered = true; return m; } });
         expect(tampered).toBe(true);
         expect(text(fs, 'out/stale.md')).toBe('');
         expect(r.changed.map((c) => P.basename(c.path))).toEqual(['legal.json']);
@@ -130,11 +131,11 @@ describe('the dress rehearsal (Stage A, no model)', () => {
 describe('where the trial may read and write', () => {
     it('the output root may be neither in the vault nor hold it, and neither be nor hold a source', () => {
         const fs = memoryFs();
-        const vault = P.resolve('C:/vault');
+        const vault = P.resolve('/vault');
         const no = (root: string, sources: string[] = []): string | null => new OutputWriter(fs, root, { vault, sources: () => sources }).refusal();
         expect(no(P.join(vault, 'trial'))).toBe('root-inside-vault');
         expect(no(vault)).toBe('root-inside-vault');
-        expect(no(P.resolve('C:/'))).toBe('root-holds-vault');
+        expect(no(P.resolve('/'))).toBe('root-holds-vault');
         expect(no(ROOT, [P.join(ROOT, 'note.md')])).toBe('root-and-source-overlap');
         expect(no(ROOT, [ROOT])).toBe('root-and-source-overlap');
         expect(no(P.join(FIXTURES, 'out'), [FIXTURES])).toBe('root-and-source-overlap');
@@ -150,7 +151,7 @@ describe('where the trial may read and write', () => {
         const fs = memoryFs();
         const reader = new SourceReader(fs, [FIXTURES]);
         expect(reader.permit(fixture('data.json'))).toEqual({ ok: false, error: 'never-data-json' });
-        expect(reader.permit(P.resolve('C:/elsewhere/note.md'))).toEqual({ ok: false, error: 'outside-roots' });
+        expect(reader.permit(P.resolve('/elsewhere/note.md'))).toEqual({ ok: false, error: 'outside-roots' });
         expect(reader.read(fixture('legal.json'))).toEqual({ ok: false, error: 'not-allowed' });
         expect(reader.permit(fixture('legal.json'))).toBeNull();
         expect(reader.read(fixture('legal.json')).ok).toBe(true);
@@ -161,7 +162,7 @@ describe('where the trial may read and write', () => {
 
     it('a vault note is read with its record or sidecar and transcript only, and the 21 Dec meeting never', () => {
         const fs = memoryFs();
-        const vault = P.resolve('C:/vault-memory');
+        const vault = P.resolve('/vault-memory');
         const plugin = P.join(vault, '.obsidian/plugins/ai-organiser');
         const legal = JSON.parse(readFileSync(fixture('legal.json'), 'utf8')) as { id: string; sidecar: unknown };
         const note = `---\naio-meeting-id: ${legal.id}\naio-note-type: meeting\nrecorded: 2026-11-22\n---\n# Legal\n`;
@@ -180,7 +181,7 @@ describe('where the trial may read and write', () => {
 });
 
 describe('H2: links are judged where they lead', () => {
-    const vault = P.resolve('C:/vault-memory');
+    const vault = P.resolve('/vault-memory');
     const note = P.join(vault, 'Meetings', 'Legal.md');
     const writer = (fs: TrialFs, sources: string[] = []): OutputWriter => new OutputWriter(fs, ROOT, { vault, sources: () => sources });
 
@@ -193,19 +194,19 @@ describe('H2: links are judged where they lead', () => {
         ] as const) {
             const fs = memoryFs();
             fs.writeText(note, 'the note');
-            fs.links.set(P.join(ROOT, link).toLowerCase(), link === 'journal.jsonl' || link === 'report.md' ? note : P.join(vault, 'Meetings'));
+            fs.links.set(P.join(ROOT, link), link === 'journal.jsonl' || link === 'report.md' ? note : P.join(vault, 'Meetings'));
             expect(() => write(writer(fs))).toThrow(/target-is-a-link/);
-            expect(fs.files.get(note.toLowerCase())?.toString()).toBe('the note');
-            expect([...fs.files.keys()]).toEqual([note.toLowerCase()]);
+            expect(fs.files.get(note)?.toString()).toBe('the note');
+            expect([...fs.files.keys()]).toEqual([note]);
         }
         // A link onto a source outside the vault is refused as well
         const fs = memoryFs();
         const source = fixture('legal.json');
-        fs.links.set(P.join(ROOT, 'report.md').toLowerCase(), source);
+        fs.links.set(P.join(ROOT, 'report.md'), source);
         expect(() => writer(fs, [source]).runLog('x')).toThrow(/target-is-a-link/);
         // The root itself as a link into the vault: refused before anything else
         const linked = memoryFs();
-        linked.links.set(ROOT.toLowerCase(), P.join(vault, 'trial'));
+        linked.links.set(ROOT, P.join(vault, 'trial'));
         expect(writer(linked).refusal()).toBe('root-inside-vault');
         expect(() => writer(linked).journal({ x: 1 })).toThrow(/root-inside-vault/);
     });
@@ -213,9 +214,9 @@ describe('H2: links are judged where they lead', () => {
     it('a source permitted through a link that leads outside the roots, or to a data.json, is refused', () => {
         const fs = memoryFs();
         const alias = P.join(vault, 'Meetings', 'alias.md');
-        fs.links.set(alias.toLowerCase(), P.resolve('C:/elsewhere/secret.md'));
+        fs.links.set(alias, P.resolve('/elsewhere/secret.md'));
         const settings = P.join(vault, 'Meetings', 'settings.md');
-        fs.links.set(settings.toLowerCase(), P.join(vault, '.obsidian', 'plugins', 'ai-organiser', 'data.json'));
+        fs.links.set(settings, P.join(vault, '.obsidian', 'plugins', 'ai-organiser', 'data.json'));
         const reader = new SourceReader(fs, [vault]);
         expect(reader.permit(alias)).toEqual({ ok: false, error: 'outside-roots' });
         expect(reader.permit(settings)).toEqual({ ok: false, error: 'never-data-json' });
@@ -281,7 +282,7 @@ describe('Stage B with a fake provider: write-ahead, reuse, interruption and the
         const first = /\b(D\d+)\b/.exec(prompt)?.[1] ?? 'D1';
         return JSON.stringify({ bullets: [{ kind: 'upshot', text: words, ids: [first] }], worth: [] });
     };
-    const key = (p: string): string => P.resolve(p).toLowerCase();
+    const key = (p: string): string => P.resolve(p);
 
     it('journals dispatching before each call, keeps the reply, and reuses it after a restart and after out/ is deleted', async () => {
         const fs = memoryFs();
