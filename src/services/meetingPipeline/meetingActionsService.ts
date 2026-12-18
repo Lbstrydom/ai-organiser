@@ -18,9 +18,9 @@ import { exclusionReason } from '../inboxSweep/sweepGuard';
 import { meetingGuardPolicy } from './meetingPolicy';
 import { commitReview, newTaskId } from '../inboxSweep/sweepCommit';
 import type { ApprovedTask } from '../inboxSweep/sweepLedger';
-import { actionFingerprint, lineKey, parseMeetingActions } from './meetingActions';
+import { actionFingerprint, lineKey, parseMeetingActions, type ActionLine } from './meetingActions';
 import { hasMeetingClaim, isMeetingNote } from './meetingClaim';
-import { appendRevision, applyResultByExportId, currentRevision, reconcileQueued, type ActionKind, type Decision, type LogRecord, type MeetingActionsLedger, type Revision } from './meetingActionsLedger';
+import { appendRevision, applyResultByExportId, currentRevision, isFinal, reconcileQueued, type ActionKind, type Decision, type LogRecord, type MeetingActionsLedger, type Revision } from './meetingActionsLedger';
 import { MeetingActionsLedgerStore } from './meetingActionsLedgerStore';
 import { buildReviewModel, meetingTaskWire, type ReviewMeeting, type ReviewModel, type ReviewRow, type ScannedMeeting } from './reviewModel';
 
@@ -28,6 +28,26 @@ export interface Selection { meeting: ReviewMeeting; row: ReviewRow; kind?: Acti
 export type Reviewer = 'this' | 'other' | 'none';
 /** The actions of a meeting moved to other people, or one of them was decided on, since they were shown. */
 export const ACTIONS_CHANGED = 'meeting-names-actions-changed';
+/** A line's record moved on since the cards were made: it was sent or decided on meanwhile */
+export const STATUS_CHANGED = 'meeting-changes-status-changed';
+
+/** Where an action stands in the record. `sent`: a Google task was made for it, or is on its way. */
+export interface LineStatus { rev: number; state: Revision['state'] | null; final: boolean; sent: boolean }
+/** A decision made through "Tell this note what changed". `line`: the line as it will be once the note is edited. */
+export interface NoteDecision {
+    blockId: string;
+    decision: 'dismiss' | 'not-mine';
+    line: Pick<ActionLine, 'text' | 'due' | 'heading' | 'ownerKind'>;
+    /** Its record when the cards were made */
+    expect: { rev: number; state: Revision['state'] | null };
+}
+/** A decision this save wrote: exactly that revision of that line */
+export interface DecisionReceipt { blockId: string; rev: number; fingerprint: string }
+/**
+ * What an affected line's record was when its card was made. `written`: on a retry, the revision this same save already wrote for it;
+ * then only exactly that revision (number and fingerprint) is accepted, never another decision that happens to have the same state.
+ */
+export interface LineCheck { blockId: string; expect: { rev: number; state: Revision['state'] | null; sent: boolean }; written?: { rev: number; fingerprint: string } }
 
 const dayOf = (iso: string): string => iso.slice(0, 10);
 
@@ -205,6 +225,107 @@ export class MeetingActionsService {
             if (moved === 'yes' && this.reviewer() === 'none') await this.claimReviewer();
             return result;
         });
+    }
+
+    /**
+     * Where each action of a meeting stands in the record, for "Tell this note what changed": its latest revision, whether a Google task
+     * was made for it (sent, or on its way), and whether the line as it is now has a final decision.
+     */
+    lineStatuses(meetingId: string, lines: readonly ActionLine[]): Promise<Result<Map<string, LineStatus>>> {
+        return this.serial(async () => {
+            const no = await this.cannotTell();
+            return no !== null ? err(no) : ok(await this.statusesNow(meetingId, lines));
+        });
+    }
+
+    /** One pass over the outbox per call (a Set of this meeting's block ids), kept local so the next call sees the outbox as it is then. */
+    private async statusesNow(meetingId: string, lines: ReadonlyArray<Pick<ActionLine, 'blockId' | 'text' | 'due' | 'heading' | 'ownerKind'>>): Promise<Map<string, LineStatus>> {
+        const ledger = this.store.get();
+        const outbox = new Set(this.meetingTasks().flatMap((t) => (t.meetingId === meetingId && t.blockId ? [t.blockId] : [])));
+        const out = new Map<string, LineStatus>();
+        for (const line of lines) {
+            if (!line.blockId) continue;
+            const key = lineKey(meetingId, line.blockId);
+            const rev = currentRevision(ledger, key);
+            const fingerprint = await actionFingerprint(line, rev?.kind ?? 'next_action', rev?.claimed === true);
+            const revisions = ledger.entries[key]?.revisions ?? [];
+            out.set(line.blockId, {
+                rev: rev?.rev ?? 0, state: rev?.state ?? null, final: isFinal(rev, fingerprint) || ledger.quarantine.includes(key),
+                sent: revisions.some((r) => r.state === 'sent' || r.state === 'queued') || outbox.has(line.blockId),
+            });
+        }
+        return out;
+    }
+
+    /**
+     * The one critical section of "Tell this note what changed", under the same lock as every send and decision: every affected line's
+     * record is first checked against what its card was made from (`checks`; on a retry, a line this save already decided must carry
+     * exactly the revision it wrote), and only then `body` runs, with `decide` for the dismiss / not-mine decisions, which reports the
+     * revisions it wrote. A send cannot slip in between the check and the note
+     * edit `body` makes. Any line that moved on: STATUS_CHANGED, and `body` does not run.
+     */
+    withCheckedLines<T>(meetingId: string, checks: readonly LineCheck[], body: (decide: (items: readonly NoteDecision[]) => Promise<Result<DecisionReceipt[]>>) => Promise<Result<T>>): Promise<Result<T>> {
+        return this.serial(async () => {
+            const no = await this.cannotTell();
+            if (no !== null) return err(no);
+            const ledger = this.store.get();
+            const outbox = new Set(this.meetingTasks().flatMap((t) => (t.meetingId === meetingId && t.blockId ? [t.blockId] : [])));
+            for (const c of checks) {
+                const key = lineKey(meetingId, c.blockId);
+                const rev = currentRevision(ledger, key);
+                const sent = (ledger.entries[key]?.revisions ?? []).some((r) => r.state === 'sent' || r.state === 'queued') || outbox.has(c.blockId);
+                if (ledger.quarantine.includes(key) || sent !== c.expect.sent) return err(STATUS_CHANGED);
+                const as = c.written
+                    ? rev !== undefined && rev.rev === c.written.rev && rev.fingerprint === c.written.fingerprint
+                    : (rev?.rev ?? 0) === c.expect.rev && (rev?.state ?? null) === c.expect.state;
+                if (!as) return err(STATUS_CHANGED);
+            }
+            return body((items) => this.decideNow(meetingId, items));
+        });
+    }
+
+    /**
+     * Record dismiss / not mine for lines changed through "Tell this note what changed", under the same lock as every decision. Each binds
+     * the line as it will be once the note is edited. Nothing is written when any line's record moved on since `expect` was read (it was
+     * sent meanwhile, say): STATUS_CHANGED. The same decision for the same line again is nothing to do, so a retry is safe.
+     */
+    decideFromNote(meetingId: string, items: readonly NoteDecision[]): Promise<Result<void>> {
+        return this.serial(async () => {
+            const no = await this.cannotTell();
+            if (no !== null) return err(no);
+            const r = await this.decideNow(meetingId, items);
+            return r.ok ? ok(undefined) : err(r.error);
+        });
+    }
+
+    /** Writes the decisions; reports exactly the revisions written (none for a decision already there). */
+    private async decideNow(meetingId: string, items: readonly NoteDecision[]): Promise<Result<DecisionReceipt[]>> {
+        let ledger = this.store.get();
+        const logs: LogRecord[] = [];
+        const todo: Array<{ key: string; blockId: string; revision: Omit<Revision, 'rev'> }> = [];
+        for (const item of items) {
+            const key = lineKey(meetingId, item.blockId);
+            const rev = currentRevision(ledger, key);
+            const kind: ActionKind = rev?.kind ?? 'next_action';
+            const claimed = rev?.claimed === true;
+            const fingerprint = await actionFingerprint(item.line, kind, claimed);
+            const state = item.decision === 'dismiss' ? 'dismissed' : 'not-mine';
+            if (rev && rev.decision === item.decision && rev.state === state && rev.fingerprint === fingerprint) continue;
+            if ((rev?.rev ?? 0) !== item.expect.rev || (rev?.state ?? null) !== item.expect.state || ledger.quarantine.includes(key)) return err(STATUS_CHANGED);
+            todo.push({ key, blockId: item.blockId, revision: { fingerprint, text: item.line.text, decision: item.decision, state, kind, at: new Date().toISOString(), ...(claimed ? { claimed: true as const } : {}) } });
+        }
+        if (todo.length === 0) return ok([]);
+        if (this.reviewer() === 'none') await this.claimReviewer();
+        this.seq = Math.max(this.seq, ledger.lastSeq);
+        const receipts: DecisionReceipt[] = [];
+        for (const t of todo) {
+            const log: LogRecord = { seq: ++this.seq, key: t.key, revision: t.revision };
+            ledger = appendRevision(ledger, t.key, t.revision, log.seq);
+            logs.push(log);
+            receipts.push({ blockId: t.blockId, rev: currentRevision(ledger, t.key)!.rev, fingerprint: t.revision.fingerprint });
+        }
+        const saved = await this.store.save(ledger, logs);
+        return saved.ok ? ok(receipts) : err(saved.error);
     }
 
     private outdated(selected: readonly Selection[]): boolean {

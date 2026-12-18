@@ -41,9 +41,9 @@ describe('default off', () => {
         expect(DEFAULT_SETTINGS.meetingUsePlaudTranscript).toBe(false);
     });
 
-    it('its actions belong to the feature, ten daily and one setup, and the import is desktop only', () => {
+    it('its actions belong to the feature, eleven daily and one setup, and the import is desktop only', () => {
         const mine = ACTIONS.filter((a) => a.feature === 'plaud-import');
-        expect(mine.map((a) => a.id).sort()).toEqual(['add-call-transcript', 'add-meeting-documents', 'check-plaud-recordings', 'copy-meeting-actions', 'export-meeting-docx', 'import-meeting-transcript', 'import-plaud-meetings', 'name-meeting-speakers', 'open-plaud-import-settings', 'regenerate-meeting-summary', 'review-meeting-actions']);
+        expect(mine.map((a) => a.id).sort()).toEqual(['add-call-transcript', 'add-meeting-documents', 'check-plaud-recordings', 'copy-meeting-actions', 'export-meeting-docx', 'import-meeting-transcript', 'import-plaud-meetings', 'name-meeting-speakers', 'open-plaud-import-settings', 'regenerate-meeting-summary', 'review-meeting-actions', 'tell-note-changes']);
         expect(mine.find((a) => a.id === 'import-meeting-transcript')).toMatchObject({ kind: 'daily', platform: 'desktop', stage: 'capture' });
         expect(mine.find((a) => a.id === 'import-plaud-meetings')).toMatchObject({ kind: 'daily', platform: 'desktop', stage: 'capture' });
         expect(mine.find((a) => a.id === 'open-plaud-import-settings')?.kind).toBe('setup');

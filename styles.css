@@ -10901,3 +10901,24 @@
 .ai-organiser-meeting-docs-paste-strip { display: flex; flex-wrap: wrap; align-items: center; gap: var(--size-4-2); margin-top: var(--size-4-2); }
 .ai-organiser-meeting-docs-paste-thumb { max-height: 64px; max-width: 120px; border-radius: var(--radius-s); border: 1px solid var(--background-modifier-border); }
 .ai-organiser-meeting-docs-paste-title { font-weight: var(--font-semibold); }
+
+/* Tell this meeting note what changed */
+.ai-organiser-meeting-changes-label { display: block; font-weight: var(--font-semibold); margin-bottom: var(--size-4-1); }
+.ai-organiser-meeting-changes-said { width: 100%; min-height: 8em; resize: vertical; }
+.ai-organiser-meeting-changes-counter { text-align: right; }
+.ai-organiser-meeting-changes-buttons { display: flex; flex-wrap: wrap; gap: var(--size-4-2); margin-top: var(--size-4-2); }
+.ai-organiser-meeting-changes-status { margin-top: var(--size-4-2); color: var(--text-muted); }
+.ai-organiser-meeting-changes-info p { margin: var(--size-4-1) 0; }
+.ai-organiser-meeting-changes-group { margin-top: var(--size-4-4); }
+.ai-organiser-meeting-changes-group-head { display: flex; align-items: center; justify-content: space-between; gap: var(--size-4-2); }
+.ai-organiser-meeting-changes-group-head h4 { margin: 0; }
+.ai-organiser-meeting-changes-list { display: flex; flex-direction: column; gap: var(--size-4-2); margin-top: var(--size-4-2); }
+.ai-organiser-meeting-changes-card { border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); padding: var(--size-4-2) var(--size-4-3); }
+.ai-organiser-meeting-changes-card[data-choice="accept"] { border-color: var(--interactive-accent); }
+.ai-organiser-meeting-changes-card[data-choice="skip"] { opacity: 0.6; }
+.ai-organiser-meeting-changes-what { margin: 0; }
+.ai-organiser-meeting-changes-effect { margin: var(--size-4-1) 0 0; color: var(--text-warning); }
+.ai-organiser-meeting-changes-pick { margin-top: var(--size-4-2); }
+.ai-organiser-meeting-changes-pick p { margin: 0 0 var(--size-4-1); }
+.ai-organiser-meeting-changes-pick select { min-width: 14em; margin-right: var(--size-4-2); }
+.ai-organiser-meeting-changes-note { width: 100%; resize: vertical; }
