@@ -13,6 +13,7 @@ import { meetingDocumentsOn, meetingTaskListOn } from '../../plaudImport/plaudGa
 import { getMaxContentCharsForModel, getModelOutputLimit } from '../../tokenLimits';
 import { describeLlm, egressMismatch, resolveMeetingEgress } from '../meetingEgress';
 import { meetingGuardPolicy } from '../meetingPolicy';
+import { meetingFunctionsOn } from '../meetingFunctions';
 import { DocumentSources, nodeDisk } from './documentSources';
 import { drawPieces } from './picturePieces';
 import { inAnyFolder, MeetingDocumentsService, type DocumentsPorts } from './meetingDocumentsService';
@@ -67,6 +68,7 @@ export function documentsPorts(plugin: AIOrganiserPlugin): DocumentsPorts {
 
     return {
         enabled: () => meetingDocumentsOn(plugin.settings),
+        functions: () => meetingFunctionsOn(plugin.settings),
         taskLists: () => meetingTaskListOn(plugin.settings),
         meetingDay: (notePath) => {
             const file = fileAt(notePath);

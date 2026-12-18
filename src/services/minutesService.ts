@@ -224,6 +224,8 @@ export interface WholeMinutesRequest {
     myNames?: readonly string[];
     /** Ask what the meeting was about and keep small follow-ups apart */
     meaning: boolean;
+    /** Ask what the meeting did with each matter (see FUNCTIONS_SECTION) */
+    functions?: true;
     thinking: 'low' | 'adaptive';
     signal?: AbortSignal;
     /** Where the answer is kept once it is checked, so a new try with the same input does not ask again. Neither call throws. */
@@ -574,6 +576,7 @@ export class MinutesService {
             customInstructions: input.customInstructions,
             evidence: true,
             ...(whole.meaning ? { meaning: true as const } : {}),
+            ...(whole.functions ? { functions: true as const } : {}),
         });
         const transcript = typeof input.transcript === 'string' ? stampsFor(input.transcript).text : input.transcript;
         const user = buildMinutesUserPrompt(input.metadata, people, input.participantsRaw, transcript, contextSummary, input.dictionaryContent) + meetingCalendar(input.metadata.date);

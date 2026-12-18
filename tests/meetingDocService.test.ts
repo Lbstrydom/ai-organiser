@@ -105,3 +105,32 @@ describe('one run', () => {
         expect(w.state.pictures).toBe(0);
     });
 });
+
+describe('an agenda read with the meeting', () => {
+    it('is only named in the note, and nothing is sent', async () => {
+        const w = await world({ functions: () => true });
+        expect(w.service.agendaWithMeeting()).toBe(true);
+        const picked = await w.service.read({ vaultPath: 'Docs/plan.pptx' }, { notes: false, hidden: false });
+        if (!picked.ok) throw new Error(picked.error);
+        expect(await w.service.useAgenda(NOTE, picked.value)).toEqual(ok(undefined));
+        expect(w.state.files.get(NOTE)).toContain('aio-agenda: "[[Docs/plan.pptx]]"\n---\n');
+        expect([w.state.texts.length, w.state.pictures]).toEqual([0, 0]);
+    });
+    it('must be a file in the vault, outside a protected folder', async () => {
+        const w = await world({ functions: () => true });
+        const pasted = await w.service.read({ pasted: { name: 'agenda.pptx', bytes: w.bytes } }, { notes: false, hidden: false });
+        if (!pasted.ok) throw new Error(pasted.error);
+        const before = w.state.files.get(NOTE);
+        expect(await w.service.useAgenda(NOTE, pasted.value)).toMatchObject({ ok: false, error: 'meeting-docs-agenda-not-in-vault' });
+        const inVault = await w.service.read({ vaultPath: 'Docs/plan.pptx' }, { notes: false, hidden: false });
+        w.state.protectedFolders = ['Docs'];
+        if (inVault.ok) expect(await w.service.useAgenda(NOTE, inVault.value)).toMatchObject({ ok: false, error: 'meeting-docs-kept-out' });
+        expect(w.state.files.get(NOTE)).toBe(before);
+    });
+    it('is compared as before while the minutes by function are off', async () => {
+        const w = await world();
+        expect(w.service.agendaWithMeeting()).toBe(false);
+        const picked = await w.service.read({ vaultPath: 'Docs/plan.pptx' }, { notes: false, hidden: false });
+        if (picked.ok) expect(await w.service.useAgenda(NOTE, picked.value)).toMatchObject({ ok: false, error: 'meeting-docs-run-ended' });
+    });
+});

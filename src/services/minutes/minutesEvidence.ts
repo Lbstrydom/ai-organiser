@@ -29,7 +29,8 @@ export interface ActionEvidence {
     result?: string;
 }
 
-export interface SetApart { text: string; owner?: string; at?: string }
+/** `agenda`: the agenda point it belongs to, 1 is the first, as the reading said; checked against the agenda by the reader of it */
+export interface SetApart { text: string; owner?: string; at?: string; agenda?: number }
 
 export interface MeetingSubject { id: string; title: string; kind?: 'decision' | 'problem' | 'goal'; ended?: string }
 
@@ -47,6 +48,8 @@ export interface SettledMinutes {
     unstated: string[];
     /** Ids of actions of which it is not clear who does them */
     ownerOpen: string[];
+    /** Ids of decisions the meeting was told about but did not make (only when the reading was asked) */
+    announced?: string[];
     purpose?: string;
     subjects: MeetingSubject[];
     counts: { read: number; main: number; small: number; proposed: number; dropped: number; joined: number; unproven: number; unusable: number };
@@ -559,8 +562,9 @@ export function settleEvidence(raw: unknown, lines: readonly TranscriptLine[], o
         json, evidence: {}, decisionTimes: {}, apart: { small: [], proposed: [], dropped: [], open: [], later: [] }, unproven: [], unstated: [], ownerOpen: [], ...(purpose ? { purpose } : {}), subjects,
         counts: { read: list(o.actions).length, main: 0, small: 0, proposed: 0, dropped: 0, joined: 0, unproven: 0, unusable: 0 },
     };
-    const aside = (where: SetApart[], text: string, owner: string, proof: Proof | null): void => {
-        where.push({ text, ...(owner && !/^tbc$/i.test(owner) ? { owner } : {}), ...(proof ? { at: proof.at } : {}) });
+    const aside = (where: SetApart[], text: string, owner: string, proof: Proof | null, ref: unknown = null): void => {
+        const agenda = agendaRef(ref);
+        where.push({ text, ...(owner && !/^tbc$/i.test(owner) ? { owner } : {}), ...(proof ? { at: proof.at } : {}), ...(agenda !== null && agenda > 0 ? { agenda } : {}) });
     };
 
     for (const { item: a, text, owner, due, state, stated, small, proof, ownerOpen } of candidates(ix, o.actions, out.counts, { myNames: opts.myNames ?? [], people, day: opts.day })) {
@@ -569,10 +573,10 @@ export function settleEvidence(raw: unknown, lines: readonly TranscriptLine[], o
         // Called an idea, but the owner's own words promise it: it stays, and is named as not clearly agreed.
         const promisedIdea = state === 'proposed' && ground === 'promised';
         if (state === 'withdrawn' || (state === 'proposed' && !promisedIdea)) {
-            aside(state === 'proposed' ? out.apart.proposed : out.apart.dropped, text, owner, proof);
+            aside(state === 'proposed' ? out.apart.proposed : out.apart.dropped, text, owner, proof, a.agenda_item_ref);
             continue;
         }
-        if (small && !promisedIdea) { aside(out.apart.small, text, owner, proof); continue; }
+        if (small && !promisedIdea) { aside(out.apart.small, text, owner, proof, a.agenda_item_ref); continue; }
         const id = `A${json.actions.length + 1}`;
         const action: Action = {
             id, agenda_item_ref: agendaRef(a.agenda_item_ref), text, owner: owner || 'TBC', due_date: due || 'TBC', status: str(a.status) || 'new',
@@ -593,7 +597,7 @@ export function settleEvidence(raw: unknown, lines: readonly TranscriptLine[], o
     }
 
     for (const { item: d, text, owner, state, stated, proof } of candidates(ix, o.decisions, out.counts, { decisions: true, day: opts.day })) {
-        if (state === 'proposed' || state === 'withdrawn') { aside(state === 'proposed' ? out.apart.proposed : out.apart.dropped, text, owner, proof); continue; }
+        if (state === 'proposed' || state === 'withdrawn') { aside(state === 'proposed' ? out.apart.proposed : out.apart.dropped, text, owner, proof, d.agenda_item_ref); continue; }
         const id = `D${json.decisions.length + 1}`;
         const said = str(d.due_date);
         const day = dueFor(said, opts.day);
@@ -605,11 +609,12 @@ export function settleEvidence(raw: unknown, lines: readonly TranscriptLine[], o
         };
         json.decisions.push(decision);
         if (proof) out.decisionTimes[id] = proof.at;
+        if (d.made === 'elsewhere') (out.announced ??= []).push(id);
         if (!stated) out.unstated.push(id);
     }
 
-    for (const q of json.open_questions) aside(out.apart.open, str(q.text), '', prove(ix, (q as unknown as Record<string, unknown>).quote, (q as unknown as Record<string, unknown>).source_timecodes));
-    for (const d of json.deferred_items) aside(out.apart.later, str(d.reason) ? `${str(d.text).replace(/[.\s]+$/, '')}: ${str(d.reason)}` : str(d.text), '', null);
+    for (const q of json.open_questions) aside(out.apart.open, str(q.text), '', prove(ix, (q as unknown as Record<string, unknown>).quote, (q as unknown as Record<string, unknown>).source_timecodes), (q as unknown as Record<string, unknown>).agenda_item_ref);
+    for (const d of json.deferred_items) aside(out.apart.later, str(d.reason) ? `${str(d.text).replace(/[.\s]+$/, '')}: ${str(d.reason)}` : str(d.text), '', null, (d as unknown as Record<string, unknown>).agenda_item_ref);
 
     const { apart, counts } = out;
     Object.assign(counts, { main: json.actions.length, small: apart.small.length, proposed: apart.proposed.length, dropped: apart.dropped.length, unproven: out.unproven.length });

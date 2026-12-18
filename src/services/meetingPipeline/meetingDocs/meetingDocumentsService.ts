@@ -25,6 +25,7 @@ import {
 import {
     combineLinks, LINK_ANSWER_TOKENS, linkPrompt, MAX_REQUESTS_PER_RUN, parseLinkAnswer, passagesOf, planRequests, renderPlace, ROW_LINK_ANSWER_TOKENS, type Link, type LinkPlan, type Passage,
 } from './documentLinks';
+import { withAgendaPath } from '../agendaLink';
 import { AGENDA_ANSWER_TOKENS, agendaData, agendaText, MAX_AGENDA_REQUEST_CHARS, parseAgendaAnswer, talkData, type AgendaPoint, type AgendaResult } from './agenda';
 import { buildAgendaPrompt } from '../../prompts/meetingDocumentPrompts';
 import type { PictureData, Place, ReadDocument, ReadOptions, SheetFacts } from './documentTypes';
@@ -72,6 +73,8 @@ export interface DocumentsPorts {
     meetingDay?(notePath: string): string | null;
     /** The transcript with the speaker names the person confirmed, the person's corrections already applied; null when there is no such answer. */
     namedLines?(meetingId: string, raw: readonly TranscriptLine[]): Promise<readonly TranscriptLine[] | null>;
+    /** The minutes follow what the meeting did: an agenda is then read with the meeting, not compared here. Left out: off. */
+    functions?(): boolean;
 }
 
 export interface ExistingSource { id: string; name: string; talk: string; changed: boolean }
@@ -753,6 +756,32 @@ export class MeetingDocumentsService {
             run.used = true;
             if (this.run === run) this.drop();
             return ok({ added: chosen.length, ...(lists.length > 0 ? { lists: listsAdded } : {}) });
+        });
+    }
+
+    /** An agenda is read with the meeting at its next remake, so it is only named here and nothing is sent. */
+    agendaWithMeeting(): boolean { return this.d.functions?.() === true; }
+
+    /**
+     * Names the file as the note's agenda (`aio-agenda`), in one edit, and takes out an earlier agenda check of the same file. Nothing is
+     * sent: the agenda line is made at the next remake. The file must be in the vault, so every computer finds the same one.
+     */
+    async useAgenda(notePath: string, picked: PickedDocument, replaceId?: string): Promise<Result<void>> {
+        return guard(async () => {
+            if (!this.d.enabled() || !this.agendaWithMeeting()) return err('meeting-docs-run-ended');
+            const path = picked.vaultPath;
+            if (path === undefined) return err('meeting-docs-agenda-not-in-vault');
+            if (pathExclusion(path, this.d.policy()) !== null) return err('meeting-docs-kept-out');
+            const note = await this.d.readText(notePath);
+            if (!note.ok || note.value === null || !isMeetingNote(note.value)) return err('meeting-docs-not-meeting');
+            if (!this.d.writable(notePath)) return err('meeting-docs-kept-out');
+            return this.writeNote(notePath, note.value, (current) => {
+                if (!isMeetingNote(current)) return err('meeting-docs-not-meeting');
+                const named = withAgendaPath(current, path);
+                if (replaceId === undefined) return ok(named);
+                const removed = removePart(named, replaceId);
+                return removed.ok ? removed : ok(named);
+            });
         });
     }
 

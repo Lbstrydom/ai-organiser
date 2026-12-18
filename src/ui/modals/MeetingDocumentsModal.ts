@@ -84,6 +84,8 @@ export class MeetingDocumentsModal extends Modal {
     private lists: ListChoices[] = [];
     private listsAdded = 0;
     private agendaAdded = false;
+    /** The agenda was named in the note, to be read at the next remake */
+    private agendaNamed = false;
     /** Requests a press would send now: the ones that are missing. */
     private more = { found: 0, extra: 0 };
     private noText: string[] = [];
@@ -275,13 +277,27 @@ export class MeetingDocumentsModal extends Modal {
     // ---- sending -----------------------------------------------------------------------------------------------------------------
 
     private chosen(): Chosen[] {
-        return this.rows.flatMap((r) => (r.picked ? [{ picked: r.picked, pictures: r.pictures, skipSheets: [...r.skipSheets], ...(r.list?.on ? { list: r.list.options } : {}), ...(isAgenda(r) ? { agenda: true as const } : {}) }] : []));
+        // An agenda read with the meeting is not compared here: it is named in the note and read at the next remake.
+        const asAgenda = (r: Row): boolean => isAgenda(r) && !this.service.agendaWithMeeting();
+        return this.rows.filter((r) => !(this.service.agendaWithMeeting() && isAgenda(r))).flatMap((r) => (r.picked ? [{ picked: r.picked, pictures: r.pictures, skipSheets: [...r.skipSheets], ...(r.list?.on ? { list: r.list.options } : {}), ...(asAgenda(r) ? { agenda: true as const } : {}) }] : []));
     }
 
     /** Files that are compared as documents: the numbers of the run's files count only these. */
     private documents(): Chosen[] { return this.chosen().filter((c) => !c.list); }
 
-    private send(): void {
+    private send(): void { void this.sendAll(); }
+
+    /** With the agenda read with the meeting: first the agenda is named in the note, then the rest is compared as before. */
+    private async sendAll(): Promise<void> {
+        const agenda = this.service.agendaWithMeeting() ? this.rows.find((r) => r.picked && isAgenda(r)) : undefined;
+        if (agenda?.picked && this.opened) {
+            const old = this.opened.sources.find((s) => s.name === agenda.name);
+            const named = await this.service.useAgenda(this.notePath, agenda.picked, old?.id);
+            if (this.closed) return;
+            if (!named.ok) { this.error = named.error; this.render(); return; }
+            this.agendaNamed = true;
+            if (this.chosen().length === 0) { this.error = null; this.phase = 'done'; this.render(); return; }
+        }
         const run = this.service.confirm(this.chosen());
         if (!run.ok) { this.error = run.error; this.render(); return; }
         this.run = run.value;
@@ -458,8 +474,8 @@ export class MeetingDocumentsModal extends Modal {
     }
     private doneText(): string {
         return [
-            ...(this.added > 0 || (this.listsAdded === 0 && !this.agendaAdded) ? [plural(this.t.added, this.added)] : []),
-            ...(this.agendaAdded ? [this.t.agendaAdded] : []), ...(this.listsAdded > 0 ? [this.t.tasks.added] : []),
+            ...(this.added > 0 || (this.listsAdded === 0 && !this.agendaAdded && !this.agendaNamed) ? [plural(this.t.added, this.added)] : []),
+            ...(this.agendaAdded ? [this.t.agendaAdded] : []), ...(this.agendaNamed ? [this.t.agendaNamed] : []), ...(this.listsAdded > 0 ? [this.t.tasks.added] : []),
         ].join(' ');
     }
     private get tools(): PanelTools {
@@ -677,8 +693,10 @@ export class MeetingDocumentsModal extends Modal {
         }
         const recipient = preview?.recipient ?? opened.recipient;
         const who = [recipient.provider, recipient.deployment].filter((x) => x !== '').join(' · ');
-        const send = this.button(buttons, t.sendTo.replace('{recipient}', who), 'send', () => this.send(), true);
-        send.disabled = preview === null || this.removing || this.pasting.size > 0;
+        // Only an agenda that is read with the meeting: nothing is sent now.
+        const agendaOnly = chosen.length === 0 && this.service.agendaWithMeeting() && this.rows.some((r) => r.picked && isAgenda(r));
+        const send = this.button(buttons, agendaOnly ? t.agendaSave : t.sendTo.replace('{recipient}', who), 'send', () => this.send(), true);
+        send.disabled = (preview === null && !agendaOnly) || this.removing || this.pasting.size > 0;
         this.button(buttons, t.cancel, 'close', () => this.close());
     }
 

@@ -1,0 +1,176 @@
+import { describe, expect, it } from 'vitest';
+import { leanMinutes } from '../src/services/meetingPipeline/leanMinutes';
+import { settleEvidence } from '../src/services/minutes/minutesEvidence';
+import { apartSections } from '../src/services/meetingPipeline/apartSections';
+import { renderSectionsGlance } from '../src/services/meetingPipeline/meetingNoteFormat';
+import {
+    agendaLine, agendaOutcomes, FUNCTION_ORDER, KIND_FUNCTION, meetingFunctionsOn, orderFunctions, shapeLine, type Entry, type EntryKind,
+} from '../src/services/meetingPipeline/meetingFunctions';
+import { agendaPathOf, withAgendaPath } from '../src/services/meetingPipeline/agendaLink';
+import { FUNCTIONS_SECTION, getStyleSystemPrompt, withFunctions } from '../src/services/prompts/minutesPrompts';
+import { agendaPointsOf } from '../src/services/meetingPipeline/meetingDocs/agenda';
+import type { ReadDocument } from '../src/services/meetingPipeline/meetingDocs/documentTypes';
+
+const LINES = [
+    { at: 10, speaker: 'Anna', text: 'Finance already approved the budget last week.' },
+    { at: 40, speaker: 'Ben', text: 'We take the Nordic pump for 4200 euros, that is decided.' },
+    { at: 70, speaker: 'Anna', text: 'I will stop using the old pump from tomorrow.' },
+    { at: 100, speaker: 'Ben', text: 'Who pays for the garden fence?' },
+    { at: 130, speaker: 'Cleo', text: 'I think a cheaper fence would do.' },
+];
+const RAW = {
+    metadata: { title: 'Pump', date: '2026-12-16' },
+    participants: [{ name: 'Anna' }, { name: 'Ben' }],
+    agenda: [],
+    decisions: [
+        { text: 'The Nordic pump is bought for 4200 euros.', quote: 'We take the Nordic pump for 4200 euros', source_timecodes: ['00:40'], state: 'agreed', made: 'here', agenda_item_ref: 1 },
+        { text: 'The budget is approved.', quote: 'Finance already approved the budget last week', source_timecodes: ['00:10'], state: 'agreed', made: 'elsewhere', agenda_item_ref: 2 },
+    ],
+    actions: [{ text: 'Stop using the old pump.', owner: 'Anna', due_date: '2026-12-17', quote: 'I will stop using the old pump from tomorrow', source_timecodes: ['01:10'], state: 'agreed', weight: 'main', agenda_item_ref: 1 }],
+    risks: [{ text: 'The cellar may flood again.', agenda_item_ref: 1 }],
+    notable_points: [{ text: 'Cleo thinks a cheaper fence would do.', function: 'consult', agenda_item_ref: 3 }, { text: 'Sixty bookings were lost.', function: 'inform' }],
+    open_questions: [{ text: 'Who pays for the garden fence?', quote: 'Who pays for the garden fence?', source_timecodes: ['01:40'], agenda_item_ref: 3 }],
+    deferred_items: [],
+};
+const settled = (raw: object = {}) => settleEvidence({ ...RAW, ...raw }, LINES, { day: '2026-12-16' });
+const AGENDA = ['1. Pump replacement', '2. Budget', '3. Garden fence', '4. Parking'];
+const on = { agenda: AGENDA, endSeconds: 140 };
+const none = new Set<string>();
+
+describe('every item kind has one function', () => {
+    it('places each kind, and main actions only in follow-up', () => {
+        const kinds = Object.keys(KIND_FUNCTION) as EntryKind[];
+        expect(kinds.sort()).toEqual(['action', 'announced', 'consult-point', 'decision', 'dropped', 'inform-point', 'later', 'next', 'proposed', 'question', 'risk', 'small'].sort());
+        expect(KIND_FUNCTION.announced).toBe('inform');
+        expect(KIND_FUNCTION.question).toBe('consult');
+    });
+    it('is on only with the whole reading', () => {
+        expect(meetingFunctionsOn({ meetingReadWhole: true, meetingNoteFunctions: true })).toBe(true);
+        expect(meetingFunctionsOn({ meetingReadWhole: false, meetingNoteFunctions: true })).toBe(false);
+        expect(meetingFunctionsOn({ meetingReadWhole: true, meetingNoteFunctions: false })).toBe(false);
+        expect(meetingFunctionsOn({})).toBe(false);
+    });
+});
+
+describe('the order follows what the meeting did', () => {
+    const e = (kind: EntryKind, n: number): Entry[] => Array.from({ length: n }, (_, i) => ({ kind, text: `${kind} ${i}` }));
+    it('opens a decision meeting with decisions, however many actions it had', () => {
+        expect(orderFunctions([...e('action', 8), ...e('decision', 3), ...e('inform-point', 1)])[0]).toBe('decide');
+    });
+    it('opens a briefing with what was told', () => {
+        expect(orderFunctions([...e('inform-point', 4), ...e('question', 1)])[0]).toBe('inform');
+    });
+    it('keeps the default order on a tie', () => {
+        expect(orderFunctions([])).toEqual([...FUNCTION_ORDER]);
+    });
+});
+
+describe('the minutes by function', () => {
+    const lean = leanMinutes(settled(), apartSections(settled(), { myNames: [], again: false, appendix: true, functions: true }), on);
+    const text = lean.render(none);
+    it('has a heading for each function used, and none for the rest', () => {
+        expect(text).toContain('### Decided\n- The Nordic pump is bought for 4200 euros. (00:40)');
+        expect(text).toContain('### Consulted');
+        expect(text).toContain('### Informed');
+        expect(text).not.toContain('### Follow-up');
+        expect(text).not.toMatch(/### (Decisions|Open questions|Discussion|Risks)\b/);
+    });
+    it('tells a decision made elsewhere as information', () => {
+        expect(text).toMatch(/### Informed[\s\S]*- Already decided: The budget is approved\. \(00:10\)/);
+        expect(text.split('### Informed')[0]).not.toContain('The budget is approved');
+    });
+    it('puts the open question and the view under consulted', () => {
+        expect(text).toMatch(/### Consulted\n(- .*\n)*- Who pays for the garden fence\? \(01:40\)/);
+        expect(text).toMatch(/### Consulted[\s\S]*Cleo thinks a cheaper fence would do\./);
+    });
+    it('never lists a main action in the body', () => {
+        expect(text).not.toContain('Stop using the old pump');
+    });
+    it('leaves out what a card shows, and drops a heading that is then empty', () => {
+        const ids = lean.items.filter((i) => i.kind === 'decision' && i.text.includes('Nordic')).map((i) => i.id);
+        expect(lean.render(new Set(ids))).not.toContain('Nordic pump');
+        expect(lean.render(new Set(ids))).toContain('Already decided');
+    });
+    it('lists a small follow-up under follow-up with its owner', () => {
+        const small = settled({ actions: [...RAW.actions, { text: 'Send the slides.', owner: 'Ben', quote: 'We take the Nordic pump for 4200 euros', source_timecodes: ['00:40'], state: 'agreed', weight: 'small', serves: [] }] });
+        const out = leanMinutes(small, apartSections(small, { myNames: [], again: false, appendix: true, functions: true }), on).render(none);
+        expect(out).toContain('### Follow-up\n- Ben: Send the slides. (00:40)');
+        expect(out).not.toContain('### Smaller follow-ups');
+    });
+    it('is unchanged without functions', () => {
+        const plain = leanMinutes(settled(), '').render(none);
+        expect(plain).toContain('### Decisions');
+        expect(leanMinutes(settled(), '').outline).toEqual([]);
+    });
+});
+
+describe('the agenda line', () => {
+    const lean = leanMinutes(settled(), '', on);
+    it('says what became of each point, from the items, strongest first', () => {
+        expect(lean.outline[0]).toBe('**Agenda:** Pump replacement: decided (00:40) · Budget: discussed (00:10) · Garden fence: open (01:40) · Parking: no record');
+    });
+    it('never says a point was not discussed', () => {
+        expect(lean.outline.join(' ')).not.toMatch(/not discussed/i);
+    });
+    it('ignores a number outside the agenda', () => {
+        const out = agendaOutcomes(['A point'], [{ kind: 'decision', text: 'x', agenda: 7 }]);
+        expect(out).toEqual([{ point: 'A point', status: 'none' }]);
+        expect(agendaLine([])).toBe('');
+    });
+    it('is under the subtitle, on one line, without block markers', () => {
+        const g = renderSectionsGlance({ schemaVersion: 2, subtitle: 'Pump chosen.', sections: [] } as never, 'w1', true, ['**Agenda:** A: open\n<!-- x -->']);
+        expect(g).toContain('Pump chosen.\n\n**Agenda:** A: open  x \n\n');
+    });
+});
+
+describe('how the meeting went', () => {
+    const at = (m: number): string => `${m}:00`;
+    const run = (kind: EntryKind, from: number, to: number): Entry[] => Array.from({ length: 4 }, (_, i) => ({ kind, text: 'x', at: at(from + Math.floor(((to - from) * i) / 4)) }));
+    it('names the parts of a meeting that has a clear shape', () => {
+        const entries = [...run('inform-point', 1, 14), ...run('question', 16, 29), ...run('decision', 31, 44)];
+        expect(shapeLine(entries, 45 * 60)).toBe('**How it went:** updates 0–15 min · discussion 15–30 min · decisions 30–45 min');
+    });
+    it('says nothing about a short meeting or one without a clear shape', () => {
+        expect(shapeLine(run('decision', 1, 9), 10 * 60)).toBe('');
+        const mixed = [...run('inform-point', 1, 58), ...run('decision', 1, 58), ...run('question', 1, 58)];
+        expect(shapeLine(mixed, 60 * 60)).toBe('');
+    });
+});
+
+describe('the prompt asks what the meeting did only when on', () => {
+    const base = { minutesStyle: 'standard' as const, outputLanguage: 'English', evidence: true as const, meaning: true as const };
+    it('adds the section and the fields', () => {
+        const p = getStyleSystemPrompt({ ...base, functions: true });
+        expect(p).toContain(FUNCTIONS_SECTION);
+        expect(p).toContain('"made": "here | elsewhere"');
+        expect(p).toContain('"function": "inform | consult"');
+        expect(p).toContain('{ "id": "Q1", "agenda_item_ref": null,');
+    });
+    it('is byte for byte the same without it', () => {
+        expect(getStyleSystemPrompt(base)).toBe(getStyleSystemPrompt({ ...base }));
+        expect(getStyleSystemPrompt(base)).not.toContain('WHAT THE MEETING DID');
+        expect(withFunctions('no schema here')).toBe('no schema here');
+    });
+});
+
+describe('the agenda file named in the note', () => {
+    it('is set in the opening frontmatter and read back', () => {
+        const note = '---\naio-meeting-id: m1\n---\n# Talk\n';
+        const named = withAgendaPath(note, 'Meetings/Agenda 2026.pdf');
+        expect(named).toBe('---\naio-meeting-id: m1\naio-agenda: "[[Meetings/Agenda 2026.pdf]]"\n---\n# Talk\n');
+        expect(agendaPathOf(named)).toBe('Meetings/Agenda 2026.pdf');
+        expect(agendaPathOf(withAgendaPath(named, 'Other.docx'))).toBe('Other.docx');
+        expect(withAgendaPath(named, 'Other.docx').match(/aio-agenda/g)).toHaveLength(1);
+    });
+    it('reads nothing outside the frontmatter, or a path that leaves the vault', () => {
+        expect(agendaPathOf('# Talk\naio-agenda: "[[x.pdf]]"\n')).toBeNull();
+        expect(agendaPathOf('---\naio-agenda: "[[../x.pdf]]"\n---\n')).toBeNull();
+    });
+    it('takes one point per line of the agenda, and refuses a file that is no agenda', () => {
+        const doc = (lines: string[]): ReadDocument => ({ kind: 'docx', places: [{ n: 1, title: 'Agenda', parts: lines.map((text) => ({ kind: 'text', text })) }] } as unknown as ReadDocument);
+        const points = agendaPointsOf(doc(['1. Budget', '2. Roles']));
+        expect(points.ok && points.value.length).toBeGreaterThanOrEqual(2);
+        const long = agendaPointsOf(doc(Array.from({ length: 60 }, (_, i) => `${i + 1}. Point ${i}`)));
+        expect(long.ok).toBe(false);
+    });
+});

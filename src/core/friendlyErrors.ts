@@ -346,6 +346,7 @@ export const GUIDANCE_CODES = [
     'meeting-docs-unreadable',
     'meeting-docs-folder-stuck',
     'meeting-docs-kept-out',
+    'meeting-docs-agenda-not-in-vault',
     'meeting-docs-recipient-changed',
     'meeting-docs-pictures-failed',
     'meeting-docs-find-failed',

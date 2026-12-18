@@ -175,6 +175,8 @@ export interface MinutesStylePromptOptions {
     evidence?: true;
     /** With `evidence`: first what the meeting was about, then only actions that serve it as main actions */
     meaning?: true;
+    /** With `evidence`: what the meeting did with each matter (a decision made here or elsewhere, a point told or asked about) and its agenda point. Absent: the prompt is unchanged. */
+    functions?: true;
 }
 
 /**
@@ -255,6 +257,14 @@ For every action and every decision give:
 - source_timecodes: the time stamp of the line the quote is from, copied whole, with its hour when it has one: ["12:34"] or ["1:12:34"].
 - said_by: the speaker of that line, as the transcript writes it.
 - state: for an action "agreed", "unowned" (it must be done, but nobody took it on), "proposed" (only an idea or a wish: nobody said that it must be done), "waiting" (it depends on someone else doing it first) or "withdrawn" (taken back later in the meeting). For a decision "agreed", "proposed" or "withdrawn".`;
+
+/** What the meeting did with each matter, so the minutes can follow it. Only in the whole reading, with functions on. */
+export const FUNCTIONS_SECTION = `<<< WHAT THE MEETING DID >>>
+
+A meeting informs, consults, decides and agrees on follow-up. For each item say which:
+- decisions: made "here" when this meeting made it, "elsewhere" when the meeting was only told about a decision taken before or by others ("finance already approved", "the board decided"). When in doubt, "here".
+- notable_points: function "consult" when the point is a view, an objection, an option or advice that was asked for or given; "inform" when it is a fact, an update or a figure that was shared.
+- agenda_item_ref on decisions, actions, notable_points, risks and open_questions: the number of the agenda point (1 is the first) that the item belongs to, or null when it belongs to none or there is no agenda. Only a point the item is plainly about.`;
 
 const MEANING_SECTION = `<<< WHAT THE MEETING WAS ABOUT >>>
 
@@ -406,6 +416,17 @@ function evidenceSchema(schema: string, meaning: boolean): string {
     const open = before.indexOf('{\n');
     const understanding = '  "understanding": {\n    "purpose": "",\n    "subjects": [{ "id": "S1", "title": "", "kind": "decision | problem | goal", "ended": "" }]\n  },\n';
     return `${before.slice(0, open + 2)}${understanding}${before.slice(open + 2)}${after.slice(0, after.lastIndexOf('\n}'))},\n${actions.trimEnd().replace(/,$/, '')}\n}`;
+}
+
+/** The schema with the fields of {@link FUNCTIONS_SECTION}; every replacement must find its place, or the schema is not changed at all. */
+export function withFunctions(schema: string): string {
+    const swaps: Array<[string, string]> = [
+        ['      "verbatim_quote": "",', '      "verbatim_quote": "",\n      "made": "here | elsewhere",'],
+        ['{ "id": "N1", "agenda_item_ref": null, "text": "",', '{ "id": "N1", "agenda_item_ref": null, "function": "inform | consult", "text": "",'],
+        ['{ "id": "R1", "text": "",', '{ "id": "R1", "agenda_item_ref": null, "text": "",'],
+        ['{ "id": "Q1", "text": "",', '{ "id": "Q1", "agenda_item_ref": null, "text": "",'],
+    ];
+    return swaps.every(([from]) => schema.includes(from)) ? swaps.reduce((s, [from, to]) => s.replace(from, to), schema) : schema;
 }
 
 function buildSharedPromptSuffix(options: MinutesStylePromptOptions): string {
@@ -638,7 +659,8 @@ MinutesJSON (valid JSON, no markdown fences, must be first in response):
     { "id": "P1", "text": "", "reason": "" }
   ]${gtdSchemaFragment}
 }`;
-    const schemaSection = options.evidence ? evidenceSchema(schemaStandard, options.meaning === true) : schemaStandard;
+    const evidenceSchemaText = options.evidence ? evidenceSchema(schemaStandard, options.meaning === true) : schemaStandard;
+    const schemaSection = options.evidence && options.functions ? withFunctions(evidenceSchemaText) : evidenceSchemaText;
 
     // Self-check
     const customInstructionsCheck = customInstructions && customInstructions.trim().length > 0
@@ -705,6 +727,7 @@ the instruction.`
         inferenceSection,
         options.evidence ? EVIDENCE_SECTION : '',
         options.evidence && options.meaning ? MEANING_SECTION : '',
+        options.evidence && options.functions ? FUNCTIONS_SECTION : '',
         dictionarySection,
         contextDocsSection,
         styleRefSection,
