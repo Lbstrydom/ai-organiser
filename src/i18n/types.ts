@@ -4892,6 +4892,8 @@ export interface Translations {
         hint: string;
         counter: string;
         read: string;
+        readAgain: string;
+        readAgainHint: string;
         reading: string;
         cancel: string;
         close: string;
@@ -4925,6 +4927,10 @@ export interface Translations {
         saved: string;
         savedNotes: string;
         nothingSaved: string;
+        saveUndecided: string;
+        changesLeft: string;
+        notesLeft: string;
+        openNotes: string;
         partly: string;
         closePartly: string;
         retry: string;

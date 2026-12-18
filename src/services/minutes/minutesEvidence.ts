@@ -34,6 +34,15 @@ export interface SetApart { text: string; owner?: string; at?: string; agenda?: 
 
 export interface MeetingSubject { id: string; title: string; kind?: 'decision' | 'problem' | 'goal'; ended?: string }
 
+/** One entry of the person's own notes after the meeting (`noteChanges/myNotes.ts`): `day` YYYY-MM-DD, or '' when they wrote none */
+export interface NoteSource { id: string; day: string; text: string }
+
+/** What the person's notes added after the meeting, as its own line: under the decision it is `about`, else with what the meeting was told */
+/** Where an item's words were found: the transcript wins over the notes */
+type Provenance = { from: 'transcript'; proof: Proof } | { from: 'notes'; note: NoteSource } | { from: 'unproven' };
+
+export interface NotedLater { text: string; /** the day of the note it was found in, or '' */ day: string; /** a decision id of these minutes */ about?: string }
+
 export interface SettledMinutes {
     /** A normal MinutesJSON: main actions and decided decisions only, numbered A1…, D1… */
     json: MinutesJSON;
@@ -56,6 +65,10 @@ export interface SettledMinutes {
     announced?: string[];
     purpose?: string;
     subjects: MeetingSubject[];
+    /** Items whose words were found only in the person's notes, by id, with the day of that note ('' when it has none). Only with notes. */
+    added?: Record<string, string>;
+    /** What the notes added that is no item of the meeting: never an action, never a change to a meeting item. Only with notes. */
+    noted?: NotedLater[];
     counts: { read: number; main: number; small: number; proposed: number; dropped: number; joined: number; unproven: number; unusable: number };
 }
 
@@ -68,6 +81,9 @@ export interface EvidenceOptions {
     myNames?: readonly string[];
     /** The day of the meeting (YYYY-MM-DD): a due date with a wrong year is put right by it */
     day?: string;
+    /** The person's notes after the meeting. A quote is looked up in the transcript first and in these only when it is not there; nothing
+     * found only here becomes an action, and nothing here changes an item the meeting gave. Absent or empty: settled as before. */
+    notes?: readonly NoteSource[];
 }
 
 const MAX_QUOTE = 300;
@@ -566,12 +582,29 @@ export function settleEvidence(raw: unknown, lines: readonly TranscriptLine[], o
         json, evidence: {}, decisionTimes: {}, apart: { small: [], proposed: [], dropped: [], open: [], later: [] }, unproven: [], unstated: [], ownerOpen: [], ...(purpose ? { purpose } : {}), subjects,
         counts: { read: list(o.actions).length, main: 0, small: 0, proposed: 0, dropped: 0, joined: 0, unproven: 0, unusable: 0 },
     };
+    const notes = opts.notes ?? [];
+    const notesIx = notes.length > 0 ? buildIndex(notes.map((n) => ({ at: 0, text: n.text }))) : null;
+    /**
+     * Where an item's words stand, one rule for every list: the transcript first (`proof`, already looked up there), the notes only when
+     * the words are not in it. Words in both belong to the meeting.
+     */
+    const sourceOf = (proof: Proof | null, quote: unknown): Provenance => {
+        if (proof) return { from: 'transcript', proof };
+        const p = notesIx ? prove(notesIx, quote, null) : null;
+        return p ? { from: 'notes', note: notes[p.line] } : { from: 'unproven' };
+    };
+    const noted: NotedLater[] = [];
+    const added: Record<string, string> = {};
     const aside = (where: SetApart[], text: string, owner: string, proof: Proof | null, ref: unknown = null): void => {
         const agenda = agendaRef(ref);
         where.push({ text, ...(owner && !/^tbc$/i.test(owner) ? { owner } : {}), ...(proof ? { at: proof.at } : {}), ...(agenda !== null && agenda > 0 ? { agenda } : {}) });
     };
 
+    const later: Array<{ text: string; day: string; about: string }> = [];
     for (const { item: a, text, owner, due, state, stated, small, proof, ownerOpen } of candidates(ix, o.actions, out.counts, { myNames: opts.myNames ?? [], people, day: opts.day })) {
+        // Notes never make an action: words found only in them make a line of what the person added.
+        const source = sourceOf(proof, a.quote);
+        if (source.from === 'notes') { later.push({ text, day: source.note.day, about: '' }); continue; }
         const confirmed = proof?.speaker !== undefined && (opts.confirmedSpeakers?.has(proof.speaker) ?? false);
         const ground = proof ? ownerGround(proof.context, owner, proof.speaker, confirmed, people, proof.quote) : 'unclear';
         // Called an idea, but the owner's own words promise it: it stays, and is named as not clearly agreed.
@@ -600,9 +633,16 @@ export function settleEvidence(raw: unknown, lines: readonly TranscriptLine[], o
         if (ownerOpen) out.ownerOpen.push(id);
     }
 
+    const decisionOf = new Map<string, string>();
     for (const { item: d, text, owner, state, stated, proof } of candidates(ix, o.decisions, out.counts, { decisions: true, day: opts.day })) {
+        // Before its state: a decision found only in the notes is no state of the meeting's. Proposed or taken back there, it is a line of
+        // what the person added; agreed there, it stands marked as added.
+        const source = sourceOf(proof, d.quote);
+        if (source.from === 'notes' && (state === 'proposed' || state === 'withdrawn')) { later.push({ text, day: source.note.day, about: '' }); continue; }
         if (state === 'proposed' || state === 'withdrawn') { aside(state === 'proposed' ? out.apart.proposed : out.apart.dropped, text, owner, proof, d.agenda_item_ref); continue; }
         const id = `D${json.decisions.length + 1}`;
+        if (str(d.id) !== '' && !decisionOf.has(str(d.id))) decisionOf.set(str(d.id), id);
+        if (source.from === 'notes') added[id] = source.note.day;
         const said = str(d.due_date);
         const day = dueFor(said, opts.day);
         // A day that cannot be meant leaves the date, not the note.
@@ -619,6 +659,23 @@ export function settleEvidence(raw: unknown, lines: readonly TranscriptLine[], o
 
     for (const q of json.open_questions) aside(out.apart.open, str(q.text), '', prove(ix, (q as unknown as Record<string, unknown>).quote, (q as unknown as Record<string, unknown>).source_timecodes), (q as unknown as Record<string, unknown>).agenda_item_ref);
     for (const d of json.deferred_items) aside(out.apart.later, str(d.reason) ? `${str(d.text).replace(/[.\s]+$/, '')}: ${str(d.reason)}` : str(d.text), '', null, (d as unknown as Record<string, unknown>).agenda_item_ref);
+
+    if (notesIx) {
+        // What the notes added after the meeting: its words must stand in a note, and `about` must name a decision of these minutes.
+        for (const n of list(o.added)) {
+            const text = isObj(n) ? str(n.text) : '';
+            if (text === '' || !isObj(n)) { out.counts.unusable++; continue; }
+            const source = sourceOf(prove(ix, n.quote, n.source_timecodes), n.quote);
+            // Words the meeting said are the meeting's, wherever the model put them: never an addition of the person.
+            if (source.from === 'transcript') continue;
+            if (source.from === 'unproven') { out.counts.unusable++; continue; }
+            const about = decisionOf.get(str(n.about)) ?? '';
+            later.push({ text, day: source.note.day, about });
+        }
+        for (const l of later) noted.push({ text: l.text, day: l.day, ...(l.about !== '' ? { about: l.about } : {}) });
+        out.added = added;
+        out.noted = noted;
+    }
 
     const { apart, counts } = out;
     Object.assign(counts, { main: json.actions.length, small: apart.small.length, proposed: apart.proposed.length, dropped: apart.dropped.length, unproven: out.unproven.length });
@@ -680,8 +737,15 @@ export function rejoinEvidence(json: MinutesJSON, settled: SettledMinutes): Sett
         noteState(d.id, was);
         return { ...d, source_timecodes: time !== undefined ? [time] : [] };
     });
+    // What the notes added stays with the decision it was about while that decision is still there; else it stands on its own.
+    const nowOf = new Map<string, string>();
+    for (const d of json.decisions) { const was = decisionBefore.get(d); if (was) nowOf.set(was.id, d.id); }
+    const notesPart: Pick<SettledMinutes, 'added' | 'noted'> = settled.added === undefined && settled.noted === undefined ? {} : {
+        added: Object.fromEntries(Object.entries(settled.added ?? {}).flatMap(([id, day]) => (nowOf.has(id) ? [[nowOf.get(id)!, day]] : []))),
+        noted: (settled.noted ?? []).map(({ about, ...n }) => (about !== undefined && nowOf.has(about) ? { ...n, about: nowOf.get(about)! } : n)),
+    };
     return {
-        ...settled, json: { ...json, actions: nextActions, decisions: nextDecisions }, evidence, decisionTimes, unproven, unstated, ownerOpen,
+        ...settled, json: { ...json, actions: nextActions, decisions: nextDecisions }, evidence, decisionTimes, unproven, unstated, ownerOpen, ...notesPart,
         counts: { ...settled.counts, main: nextActions.length, unproven: unproven.length },
     };
 }

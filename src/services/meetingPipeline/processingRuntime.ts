@@ -44,7 +44,7 @@ import { namesText, planConfirm, restText, wholeFixes, type Applied, type Confir
 import { correctActions, correctNoteText, openActionsWith, type NoteCorrection } from './noteSpelling';
 import { AddedTranscriptStore } from './addedTranscriptStore';
 import { MyNotesStore } from './noteChanges/myNotesStore';
-import { NOTES_PROPERTY } from './noteChanges/myNotes';
+import { NOTES_PROPERTY, notesForReading, type MyNoteEntry } from './noteChanges/myNotes';
 import { renameAfterWrite, settleRenameIntent, type RenamePorts } from './meetingNoteRename';
 import { confirmedSpeakers, knownPeopleRemember, nameSpeakersInLines, namedParticipants, namingHints, transcriptPeople } from './speakerLabels';
 import { saveSettingsData } from '../../core/pluginDataStore';
@@ -77,7 +77,7 @@ import { distinctSpeakers, formatClock, parseTranscriptFile, type TranscriptLine
 import { plaudTranscriptSource } from './plaudTranscript';
 import { correctLines, parseCorrections, type CorrectionRule } from './transcriptCorrections';
 import { importMeetingTranscript, reconcileTranscriptImports, type TranscriptFileInfo, type TranscriptImported, type NewTranscript, type TranscriptImportPorts } from './transcriptImport';
-import { addCallTranscriptOn } from '../plaudImport/plaudGate';
+import { addCallTranscriptOn, noteChangesOn } from '../plaudImport/plaudGate';
 import type { SameCall } from './callTranscripts';
 import { transcriptText } from './transcriptSourceText';
 import { checkImportFolder, meetingDocumentsOn, meetingTaskListOn } from '../plaudImport/plaudGate';
@@ -1385,6 +1385,22 @@ export class ProcessingRuntime {
         return [];
     }
 
+    /**
+     * The person's notes after the meeting, for the reading: only while Tell this note what changed is on. No file: none, and the note is
+     * made as it always was. A file that is there but cannot be read is an error, never taken for none.
+     */
+    private async notesOf(entry: JournalEntry): Promise<Result<MyNoteEntry[]>> {
+        if (entry.kind !== 'meeting' || !entry.transcriptPath || !noteChangesOn(this.plugin.settings)) return ok([]);
+        const file = await this.myNotes.read({ meetingId: entry.meetingId, transcriptPath: entry.transcriptPath });
+        if (!file.ok) { logger.warn('MeetingPipeline', `The notes of a meeting could not be read for its remake (${file.error})`); return err('meeting-notes-remake-unreadable'); }
+        if (file.value === null) return ok([]);
+        const { notes, left, cut } = notesForReading(file.value.value.entries);
+        if (cut) logger.warn('MeetingPipeline', 'A long note was shortened to fit the remake');
+        // The remake has no notice of its own to say this in: it is logged.
+        if (left > 0) logger.warn('MeetingPipeline', `${left} older notes were left out of the remake: only the newest fit`);
+        return ok(notes);
+    }
+
     /** The first problem of a making is kept for the window; each is told once. */
     private tellProblem(notePath: string, problem: AgendaProblem): void {
         if (!this.agendaProblems.has(notePath)) this.agendaProblems.set(notePath, problem);
@@ -1437,6 +1453,10 @@ export class ProcessingRuntime {
             : ok<{ lines: TranscriptLine[]; used?: string }>({ lines: named });
         if (!added.ok) return err(added.error);
         const { lines, used } = added.value;
+        const read = records !== null ? await this.notesOf(entry) : ok<MyNoteEntry[]>([]);
+        // Notes that are there but cannot be read stop the making: a note made without them would drop what the person saved.
+        if (!read.ok) return err(read.error);
+        const notes = read.value;
         const language = getLanguageNameForPrompt(plugin.settings.summaryLanguage) || 'American English';
         const ports: GenerateMeetingPorts = {
             callLlm: async (prompt: string, maxTokens: number, sig: AbortSignal): Promise<Result<LlmReply>> => {
@@ -1462,6 +1482,7 @@ export class ProcessingRuntime {
                             whole: {
                                 ...(functions ? { functions: true as const } : {}),
                                 ...(words.length > 0 ? { words } : {}),
+                                ...(notes.length > 0 ? { notes } : {}),
                                 lines: ls, confirmedSpeakers: confirmedSpeakers(ls, { answered: answered !== undefined, platform: entry.source !== undefined }), myNames: plugin.settings.meetingMyNames, meaning: true,
                                 ...(present.length > 0 ? { present } : {}),
                                 // Without it the model passes over what was promised in half a sentence, however the prompt asks for it

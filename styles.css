@@ -10922,3 +10922,7 @@
 .ai-organiser-meeting-changes-pick p { margin: 0 0 var(--size-4-1); }
 .ai-organiser-meeting-changes-pick select { min-width: 14em; margin-right: var(--size-4-2); }
 .ai-organiser-meeting-changes-note { width: 100%; resize: vertical; }
+
+.ai-organiser-meeting-changes-open-notes {
+    margin-left: var(--size-4-2);
+}

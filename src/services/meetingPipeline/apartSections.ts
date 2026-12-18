@@ -4,6 +4,7 @@
  */
 import type { SettledMinutes, SetApart } from '../minutes/minutesEvidence';
 import { ownerHeading, plainLine } from './meetingNoteFormat';
+import { addedMark } from './leanMinutes';
 
 // Under a heading of its own: text that follows the minutes' action list would be dropped with it.
 const AGAIN = '### From the new reading\nThe actions above were not changed, so some may appear twice.';
@@ -29,11 +30,13 @@ export function apartSections(settled: SettledMinutes, o: { myNames: readonly st
     const parts = lists.filter(([, l]) => l.length > 0).map(([heading, l]) => [heading, ...l].join('\n'));
     if (o.again) return parts.length > 0 ? [AGAIN, ...parts].join('\n\n') : '';
 
+    // An item whose words stand only in the person's notes says so here too, action or decision alike.
+    const marked = (id: string, text: string): string => (settled.added && Object.prototype.hasOwnProperty.call(settled.added, id) ? `${text}${addedMark(settled.added[id])}` : text);
     const named = (ids: readonly string[]): string[] => {
         const asked = new Set(ids);
         return [
-            ...json.actions.filter((a) => asked.has(a.id)).map((a) => line(a.text, a.owner)),
-            ...json.decisions.filter((d) => asked.has(d.id)).map((d) => line(d.text)),
+            ...json.actions.filter((a) => asked.has(a.id)).map((a) => marked(a.id, line(a.text, a.owner))),
+            ...json.decisions.filter((d) => asked.has(d.id)).map((d) => marked(d.id, line(d.text))),
         ];
     };
     const unproven = named(settled.unproven);

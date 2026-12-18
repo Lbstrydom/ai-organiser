@@ -8,7 +8,7 @@ import type { MultiSegmentInput } from './minutes/minutesTypes';
 import { runMultiSegmentExtraction } from './minutes/multiSegmentMinutes';
 import { decodeMinutes, modelRoom, readWhole } from './minutes/wholeReading';
 import { stampsFor } from './meetingPipeline/transcriptFile';
-import { rejoinEvidence, settleEvidence, withDecisionTimes, type SettledMinutes } from './minutes/minutesEvidence';
+import { rejoinEvidence, settleEvidence, withDecisionTimes, type NoteSource, type SettledMinutes } from './minutes/minutesEvidence';
 import { presentOwners } from './minutes/presentOwners';
 import type { TranscriptLine } from './meetingPipeline/transcriptFile';
 import {
@@ -226,6 +226,23 @@ export function documentWords(words: readonly string[] | undefined): string {
     return `\n\n<document_words>\nNames, terms and figures from documents that belong to this meeting. Use them only to spell correctly what was said. Never add a name, term or figure from this list that was not said in the meeting.\n${list.map((w) => `- ${w}`).join('\n')}\n</document_words>`;
 }
 
+/**
+ * The person's notes after the meeting, for the whole reading: after the cached part of the prompt, and only when there are some. They are
+ * not the meeting, so the model is told to make no action of them and to change no item the meeting gave; settling checks both in code.
+ */
+export function myNotesSection(notes: readonly NoteSource[] | undefined): string {
+    if (!notes || notes.length === 0) return '';
+    // A note cannot close the block or open a tag of its own: angle brackets become look-alikes
+    const line = (n: NoteSource): string => `- ${n.day === '' ? '' : `${n.day}: `}${n.text.replace(/\s+/g, ' ').replace(/</g, '‹').replace(/>/g, '›').trim()}`;
+    return `\n\n<my_notes>
+The person's own notes, written after the meeting. They are not what was said in it.
+- Never make an action from a note: actions come only from the meeting.
+- Never change an item the meeting gave because of a note. A decision keeps the words the meeting used.
+- When a note adds something the meeting did not say, or a changed view, add it to an "added" list in the answer: [{ "text": "...", "quote": "the note's own words, copied exactly", "about": "the id you gave the decision it is about, only when it is about one" }].
+${notes.map(line).join('\n')}
+</my_notes>`;
+}
+
 export interface WholeMinutesRequest {
     /** The lines the transcript text was made from: quotes are looked up in these */
     lines: readonly TranscriptLine[];
@@ -241,6 +258,8 @@ export interface WholeMinutesRequest {
     functions?: true;
     /** Names, terms and figures from the meeting's documents, only to spell what was said; after the cached part of the prompt */
     words?: readonly string[];
+    /** The person's notes after the meeting (`myNotesSection`); absent or empty: the reading is made exactly as without them */
+    notes?: readonly NoteSource[];
     thinking: 'low' | 'adaptive';
     signal?: AbortSignal;
     /** Where the answer is kept once it is checked, so a new try with the same input does not ask again. Neither call throws. */
@@ -595,8 +614,10 @@ export class MinutesService {
             ...(whole.functions ? { functions: true as const } : {}),
         });
         const transcript = typeof input.transcript === 'string' ? stampsFor(input.transcript).text : input.transcript;
-        const user = buildMinutesUserPrompt(input.metadata, people, input.participantsRaw, transcript, contextSummary, input.dictionaryContent) + meetingCalendar(input.metadata.date) + documentWords(whole.words);
-        const recordInput = JSON.stringify([system, user, serviceType, cloudServiceType, cloudModel, whole.thinking, [...(whole.confirmedSpeakers ?? [])].sort(), whole.myNames ?? [], whole.lines]);
+        const user = buildMinutesUserPrompt(input.metadata, people, input.participantsRaw, transcript, contextSummary, input.dictionaryContent) + meetingCalendar(input.metadata.date) + documentWords(whole.words) + myNotesSection(whole.notes);
+        const notes = whole.notes && whole.notes.length > 0 ? whole.notes : null;
+        // The notes are part of what was given: a changed note reads anew. None: the input is what it always was.
+        const recordInput = JSON.stringify([system, user, serviceType, cloudServiceType, cloudModel, whole.thinking, [...(whole.confirmedSpeakers ?? [])].sort(), whole.myNames ?? [], whole.lines, ...(notes ? [notes] : [])]);
         const kept = whole.record ? await whole.record.take(recordInput) : null;
         this.stopIfCancelled();
         if (kept) return kept;
@@ -622,6 +643,7 @@ export class MinutesService {
             ...(whole.confirmedSpeakers ? { confirmedSpeakers: whole.confirmedSpeakers } : {}),
             ...(whole.myNames ? { myNames: whole.myNames } : {}),
             day: input.metadata.date,
+            ...(notes ? { notes } : {}),
         });
         logger.debug('Minutes', 'Whole reading', settled.counts);
         this.stopIfCancelled();

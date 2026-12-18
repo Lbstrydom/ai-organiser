@@ -47,6 +47,10 @@ export class MeetingNoteChangesModal extends Modal {
     private cards: ChangeCard[] = [];
     private notes: NoteCard[] = [];
     private readonly choices = new Map<object, Choice>();
+    /** A note card's text was changed by the person since the cards were made */
+    private edited = false;
+    /** Read was selected once over decided cards: the next select reads again */
+    private confirming = false;
     private plan: Prepared | null = null;
     private done: Step[] = [];
     /** The decisions this operation already wrote: a retry accepts exactly those revisions */
@@ -112,6 +116,15 @@ export class MeetingNoteChangesModal extends Modal {
 
     private async read(): Promise<void> {
         if (this.phase === 'reading' || this.phase === 'saving' || this.recovering() || this.readButton.disabled) return;
+        // Reading again replaces the cards: what the person decided or typed on them is not thrown away without a word.
+        if (this.phase === 'cards' && (this.choices.size > 0 || this.edited) && !this.confirming) {
+            this.confirming = true;
+            this.readButton.setText(this.t.readAgain);
+            this.status.setText(this.t.readAgainHint);
+            return;
+        }
+        this.confirming = false;
+        this.readButton.setText(this.t.read);
         this.phase = 'reading';
         this.say(null);
         this.message = '';
@@ -139,6 +152,7 @@ export class MeetingNoteChangesModal extends Modal {
         this.cards = r.value.checked.cards.map((c) => ({ ...c, ...(c.owner ? { owner: { ...c.owner } } : {}) }));
         this.notes = r.value.checked.notes.map((text) => ({ text }));
         this.choices.clear();
+        this.edited = false;
         this.plan = null;
         this.done = []; this.written = [];
         this.phase = 'cards';
@@ -163,7 +177,8 @@ export class MeetingNoteChangesModal extends Modal {
         if (snapshot.leftOut > 0) info.createEl('p', { text: plural(t.leftOut, snapshot.leftOut) });
         if (checked.dropped > 0) info.createEl('p', { text: plural(t.dropped, checked.dropped) });
         if (checked.more === true) info.createEl('p', { cls: `${CLS}-more`, text: t.more });
-        if (this.message !== '') info.createEl('p', { text: this.message });
+        // When saved, the result line is the status line under the box: shown once.
+        if (this.message !== '' && this.phase !== 'done') info.createEl('p', { text: this.message });
 
         if (this.cards.length === 0 && this.notes.length === 0) {
             this.cardsEl.createEl('p', { text: t.nothing });
@@ -228,7 +243,8 @@ export class MeetingNoteChangesModal extends Modal {
         if (c.owner) parts.push(t.ownerTo.replace('{from}', c.expect.heading || 'Unassigned').replace('{to}', c.owner.chosen ?? c.owner.typed));
         if (c.due !== undefined) parts.push(c.due === null ? t.dueRemoved : t.dueTo.replace('{due}', c.due));
         const end = c.ends.length === 1 ? c.ends[0] : c.end;
-        if (end) parts.push(this.endName(end));
+        // "Not mine" with a named owner is the move: the move says it all.
+        if (end && !(end === 'not-mine' && c.owner)) parts.push(this.endName(end));
         return `${c.expect.text}: ${parts.join(', ')}`;
     }
 
@@ -293,7 +309,7 @@ export class MeetingNoteChangesModal extends Modal {
         const area = card.createEl('textarea', { cls: `${CLS}-note`, attr: { rows: '2', 'aria-label': this.t.noteLabel, maxlength: '400' } });
         area.value = note.text;
         area.disabled = this.busy();
-        this.cardCleanups.push(listen(area, 'input', () => { if (this.busy()) return; note.text = area.value; this.plan = null; this.done = []; this.written = []; this.drawFooter(); }));
+        this.cardCleanups.push(listen(area, 'input', () => { if (this.busy()) return; note.text = area.value; this.edited = true; this.plan = null; this.done = []; this.written = []; this.drawFooter(); }));
         this.choiceButtons(card, note, true);
     }
 
@@ -310,9 +326,15 @@ export class MeetingNoteChangesModal extends Modal {
             return;
         }
         const any = this.accepted(this.cards).length + this.accepted(this.notes).filter((n) => n.text.trim() !== '').length > 0;
-        const label = this.done.length > 0 ? t.retry : t.save;
+        const open = this.undecided();
+        const label = this.done.length > 0 ? t.retry : open > 0 ? plural(t.saveUndecided, open) : t.save;
         const save = this.button(this.footer, label, () => { void this.save(); }, true, this.footerCleanups);
         save.disabled = !any || this.busy();
+    }
+
+    /** Cards with neither Accept nor Skip: Save says how many, and they are named as not saved afterwards */
+    private undecided(): number {
+        return [...this.cards, ...this.notes].filter((c) => !this.choices.has(c)).length;
     }
 
     // ---- saving --------------------------------------------------------------------------------------------------------------------
@@ -346,9 +368,17 @@ export class MeetingNoteChangesModal extends Modal {
         if (out.pending.length === 0) {
             this.phase = 'done';
             const changes = this.plan.patches.length + this.plan.news.length;
+            const changesLeft = this.cards.length - this.accepted(this.cards).length;
+            const notesLeft = this.notes.length - this.accepted(this.notes).filter((n) => n.text.trim() !== '').length;
             const said = [changes > 0 ? plural(t.saved, changes) : '', out.added > 0 || this.plan.entries.length > 0 ? t.savedNotes : ''].filter((x) => x !== '');
-            this.message = said.length > 0 ? said.join(' ') : t.nothingSaved;
+            const left = [changesLeft > 0 ? plural(t.changesLeft, changesLeft) : '', notesLeft > 0 ? plural(t.notesLeft, notesLeft) : ''].filter((x) => x !== '');
+            this.message = [...(said.length > 0 ? said : [t.nothingSaved]), ...left].join(' ');
             this.status.setText(this.message);
+            const path = out.notesPath;
+            if (path !== undefined && this.plan.entries.length > 0) {
+                const link = this.status.createEl('a', { text: t.openNotes, cls: `${CLS}-open-notes`, attr: { href: '#' } });
+                this.cleanups.push(listen(link, 'click', (e) => { e.preventDefault(); void this.app.workspace.openLinkText(path, '', true); }));
+            }
             this.refreshWrite();
             this.render();
             return;

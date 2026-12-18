@@ -112,6 +112,8 @@ export interface SaveOutcome {
     code?: string;
     /** How many entries were new in the notes file */
     added: number;
+    /** The notes file written to, when the notes step wrote or found its entries */
+    notesPath?: string;
     /** The decisions this save wrote, exactly: a retry accepts a line's record only when it is still that revision */
     written: DecisionReceipt[];
 }
@@ -345,7 +347,7 @@ export class NoteChangesService {
             const m = plan.snapshot.meeting;
             const r = await this.p.notes.append({ meetingId: plan.meetingId, transcriptPath: m.transcriptPath }, plan.entries);
             if (!r.ok) return stop(r.error);
-            return ok({ done: [...STEPS], pending: [], added: r.value.added, written: receipts });
+            return ok({ done: [...STEPS], pending: [], added: r.value.added, notesPath: r.value.path, written: receipts });
         } catch (e) {
             logger.warn('MeetingPipeline', `Saving the accepted changes stopped: ${describe(e)}`);
             return stop(CHANGES_SAVE_FAILED);
