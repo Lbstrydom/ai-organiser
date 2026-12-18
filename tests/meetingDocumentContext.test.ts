@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { differences, MAX_WORDS_CHARS, pointerIndex, wordsOf, type ContextDocument } from '../src/services/meetingPipeline/meetingDocs/documentContext';
-import { documentPathsOf, MAX_MEETING_DOCUMENTS, withAgendaPath, withDocumentPaths, agendaPathOf } from '../src/services/meetingPipeline/agendaLink';
+import { differences, MAX_WORDS_CHARS, numberOf, pointerIndex, wordsOf, type ContextDocument } from '../src/services/meetingPipeline/meetingDocs/documentContext';
+import { documentListOf, MAX_MEETING_DOCUMENTS, withAgendaPath, withDocumentPaths, agendaPathOf } from '../src/services/meetingPipeline/agendaLink';
 import { documentWords } from '../src/services/minutesService';
 
 const place = (n: number, title: string, text: string, hidden = false) => ({ n, title, parts: [{ kind: 'text' as const, text }], ...(hidden ? { hidden: true as const } : {}) });
@@ -77,6 +77,21 @@ describe('figures that differ from the slide', () => {
         expect(differences('Ready by 28 February', at(2))).toEqual(['Said 28 February, slide 2 shows 31 January']);
         expect(differences('Licences cost €10,000', at(3))).toEqual(['Said €10,000, slide 3 shows €12,000']);
     });
+    it('compares amounts and percentages as values, whatever way they are written', () => {
+        expect(differences('Licences cost 12000 EUR', at(3))).toEqual([]);
+        expect(differences('Licences cost 12,000 euros', at(3))).toEqual([]);
+        expect(differences('Licences cost 12k€', at(3))).toEqual([]);
+        const million = { doc: 0, place: place(8, 'Fund', 'The fund is $1,000,000'), label: 'slide 8' };
+        expect(differences('A $1 million fund', million)).toEqual([]);
+        expect(differences('A $2 million fund', million)).toEqual(['Said $2 million, slide 8 shows $1,000,000']);
+        expect(differences('40.0% done', at(2))).toEqual([]);
+        // Twelve, or twelve thousand: not plain, so never said to differ
+        expect(differences('Licences cost €12.000', at(3))).toEqual([]);
+    });
+    it('reads written numbers only when they are plain', () => {
+        expect([numberOf('12,000'), numberOf('1.234.567'), numberOf('1.234,5'), numberOf('1,234.5'), numberOf('40,5'), numberOf('7')]).toEqual([12000, 1234567, 1234.5, 1234.5, 40.5, 7]);
+        expect([numberOf('12.000'), numberOf('1,2345'), numberOf('1.2.3')]).toEqual([null, null, null]);
+    });
     it('says nothing when it agrees, or when the slide is not plain about it', () => {
         expect(differences('40% is done by 31 Jan', at(2))).toEqual([]);
         expect(differences('Forty percent', at(2))).toEqual([]);
@@ -89,11 +104,11 @@ describe('the documents named in the note', () => {
     const NOTE = '---\naio-meeting-id: m1\n---\n# Review\n';
     it('round-trips, keeps the agenda and other keys, and replaces itself', () => {
         const one = withDocumentPaths(withAgendaPath(NOTE, 'Agendas/a.md')!, ['Decks/x.pptx', 'Reports/$& y.pdf'])!;
-        expect(documentPathsOf(one)).toEqual(['Decks/x.pptx', 'Reports/$& y.pdf']);
+        expect(documentListOf(one)).toEqual(['Decks/x.pptx', 'Reports/$& y.pdf']);
         expect(agendaPathOf(one)).toBe('Agendas/a.md');
         expect(one).toContain('aio-meeting-id: m1');
         const two = withDocumentPaths(one, ['Decks/z.pptx'])!;
-        expect(documentPathsOf(two)).toEqual(['Decks/z.pptx']);
+        expect(documentListOf(two)).toEqual(['Decks/z.pptx']);
         expect(two.match(/aio-documents/g)).toHaveLength(1);
         expect(two.endsWith('# Review\n')).toBe(true);
     });
@@ -103,8 +118,25 @@ describe('the documents named in the note', () => {
         expect(withDocumentPaths(NOTE, [])).toBeNull();
         expect(withDocumentPaths(NOTE, Array.from({ length: MAX_MEETING_DOCUMENTS + 1 }, (_, i) => `d${i}.pdf`))).toBeNull();
     });
-    it('reads none from a value that is not a list of links', () => {
-        expect(documentPathsOf('---\naio-documents: Decks/x.pptx\n---\n')).toEqual([]);
-        expect(documentPathsOf('# no frontmatter\naio-documents: ["[[x.pdf]]"]\n')).toEqual([]);
+    it('reads a list whole or not at all', () => {
+        expect(documentListOf('# no frontmatter\naio-documents: ["[[x.pdf]]"]\n')).toBe('none');
+        expect(documentListOf('---\naio-documents: []\n---\n')).toBe('none');
+        expect(documentListOf('---\naio-documents: Decks/x.pptx\n---\n')).toBe('invalid');
+        expect(documentListOf('---\naio-documents: ["[[Decks/a.pptx]]", 42]\n---\n')).toBe('invalid');
+        expect(documentListOf('---\naio-documents: [garbage "[[Decks/x.pptx]]" garbage]\n---\n')).toBe('invalid');
+        expect(documentListOf('---\naio-documents: ["[[../x.pdf]]"]\n---\n')).toBe('invalid');
+        const seven = `---\naio-documents: [${Array.from({ length: 7 }, (_, i) => `"[[d${i}.pdf]]"`).join(', ')}]\n---\n`;
+        expect(documentListOf(seven)).toBe('invalid');
+    });
+    it('reads and replaces the block list the property editor writes', () => {
+        const block = '---\ntitle: x\naio-documents:\n  - "[[Decks/old.pptx]]"\n  - "[[Reports/r.pdf]]"\nother: value\n---\nBody\n';
+        expect(documentListOf(block)).toEqual(['Decks/old.pptx', 'Reports/r.pdf']);
+        expect(documentListOf('---\naio-documents:\n- "[[a.pdf]]"\n---\n')).toEqual(['a.pdf']);
+        expect(documentListOf('---\naio-documents:\n  - "[[a.pdf]]"\n  - nope\n---\n')).toBe('invalid');
+        const next = withDocumentPaths(block, ['Decks/new.pptx'])!;
+        expect(next).toBe('---\ntitle: x\naio-documents: ["[[Decks/new.pptx]]"]\nother: value\n---\nBody\n');
+        const agenda = withAgendaPath('---\naio-agenda:\n  "[[old.md]]"\nz: 1\n---\n', 'new.md')!;
+        expect(agenda).toBe('---\naio-agenda: "[[new.md]]"\nz: 1\n---\n');
+        expect(agendaPathOf('---\naio-agenda:\n  "[[old.md]]"\n---\n')).toBeNull();
     });
 });

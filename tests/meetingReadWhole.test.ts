@@ -418,7 +418,10 @@ describe('the minutes by what the meeting did', () => {
         await seedMeeting(c, 1, LINES);
         const path = c.journal().rec1?.notePath;
         if (path !== undefined && c.files.has(path)) c.files.set(path, withAgendaPath(c.files.get(path)!, 'Agendas/garden.md')!);
-        if (docs && path !== undefined && c.files.has(path)) c.files.set(path, withDocumentPaths(c.files.get(path)!, Object.keys(docs))!);
+        if (docs && path !== undefined && c.files.has(path)) {
+            const note = c.files.get(path)!;
+            c.files.set(path, withDocumentPaths(note, Object.keys(docs)) ?? note.replace('---\n', `---\naio-documents: [${Object.keys(docs).map((d) => `"[[${d}]]"`).join(', ')}]\n`));
+        }
         const read: string[] = [];
         const asked: string[] = [];
         const told: string[] = [];
@@ -504,6 +507,12 @@ describe('the minutes by what the meeting did', () => {
             expect(whole!.prompt).not.toContain('<document_words>');
             expect(note(c)).not.toContain('Decks/party.pptx|');
         }
+    });
+    it('says so when the list of documents in the note is wrong, and reads none of it', async () => {
+        const { c, read, told } = await withAgenda(true, async () => ok(['Hedge']), { '../escape.pdf': DECK });
+        expect(c.journal().rec1.stage).toBe('written');
+        expect(read).toEqual([]);
+        expect(told).toEqual(['meeting-documents-list-invalid']);
     });
     it('reads no documents while off', async () => {
         const { read, whole } = await withAgenda(false, async () => ok(['Hedge']), { 'Decks/party.pptx': DECK });

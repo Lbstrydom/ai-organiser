@@ -211,6 +211,21 @@ describe('documents read with the meeting', () => {
         expect(await w.service.nameWithMeeting(NOTE, { documents: [{ picked: deck }] })).toMatchObject({ ok: false, error: 'meeting-docs-kept-out' });
         expect(w.state.files.get(NOTE)).toBe(before);
     });
+    it('never rewrite a list the person made wrong, and never take out the part of another file of the same name', async () => {
+        const w = await world({ functions: () => true });
+        const { run } = await full(w);
+        expect((await w.service.add(run, [0])).ok).toBe(true);
+        const opened = await w.service.open(NOTE);
+        const id = opened.ok ? opened.value.sources[0].id : '';
+        const deck = await read(w);
+        const other = { ...deck, hash: `ffffffffffff${deck.hash.slice(12)}` };
+        expect(await w.service.nameWithMeeting(NOTE, { documents: [{ picked: other, replaceId: id }] })).toEqual(ok(undefined));
+        expect(w.state.files.get(NOTE)).toContain('[[Docs/plan.pptx|plan.pptx]]');
+        w.state.files.set(NOTE, (w.state.files.get(NOTE) ?? '').replace(/aio-documents: .*\n/, 'aio-documents: ["[[Docs/a.pdf]]", 42]\n'));
+        const wrong = w.state.files.get(NOTE);
+        expect(await w.service.nameWithMeeting(NOTE, { documents: [{ picked: deck }] })).toMatchObject({ ok: false, error: 'meeting-documents-list-invalid' });
+        expect(w.state.files.get(NOTE)).toBe(wrong);
+    });
     it('are compared as before while the minutes by function are off', async () => {
         const w = await world();
         const deck = await read(w);

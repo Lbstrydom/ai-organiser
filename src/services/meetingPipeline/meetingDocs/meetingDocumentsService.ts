@@ -25,7 +25,7 @@ import {
 import {
     combineLinks, LINK_ANSWER_TOKENS, linkPrompt, MAX_REQUESTS_PER_RUN, parseLinkAnswer, passagesOf, planRequests, renderPlace, ROW_LINK_ANSWER_TOKENS, type Link, type LinkPlan, type Passage,
 } from './documentLinks';
-import { documentPathsOf, MAX_MEETING_DOCUMENTS, withAgendaPath, withDocumentPaths } from '../agendaLink';
+import { documentListOf, MAX_MEETING_DOCUMENTS, withAgendaPath, withDocumentPaths } from '../agendaLink';
 import { AGENDA_ANSWER_TOKENS, agendaData, agendaText, MAX_AGENDA_REQUEST_CHARS, parseAgendaAnswer, talkData, type AgendaPoint, type AgendaResult } from './agenda';
 import { buildAgendaPrompt } from '../../prompts/meetingDocumentPrompts';
 import type { PictureData, Place, ReadDocument, ReadOptions, SheetFacts } from './documentTypes';
@@ -803,7 +803,10 @@ export class MeetingDocumentsService {
                 if (named.agenda?.picked.vaultPath !== undefined) next = withAgendaPath(next, named.agenda.picked.vaultPath);
                 const paths = named.documents.flatMap((n) => (n.picked.vaultPath === undefined ? [] : [n.picked.vaultPath]));
                 if (next !== null && paths.length > 0) {
-                    const before = documentPathsOf(next);
+                    const list = documentListOf(next);
+                    // A list that is wrong is the person's to fix: it is never rewritten, so no file they named is dropped.
+                    if (list === 'invalid') return err('meeting-documents-list-invalid');
+                    const before = list === 'none' ? [] : list;
                     const combined = [...before, ...paths.filter((p) => !before.includes(p))];
                     if (combined.length > MAX_MEETING_DOCUMENTS) return err('meeting-documents-too-many');
                     next = withDocumentPaths(next, combined);
@@ -811,7 +814,8 @@ export class MeetingDocumentsService {
                 if (next === null) return err('meeting-docs-agenda-not-in-vault');
                 // An earlier check of these files goes in the same edit. One the person changed stays, as a remove would leave it;
                 // a part that is there and unchanged but cannot be taken out stops the whole edit.
-                for (const id of all.flatMap((n) => (n.replaceId === undefined ? [] : [n.replaceId]))) {
+                // Only the part of this very file (its id is its content's hash), never one of another file with the same name.
+                for (const id of all.flatMap((n) => (n.replaceId === undefined || n.replaceId !== hex12(n.picked.hash) ? [] : [n.replaceId]))) {
                     const block = findBlock(next.split(/\r?\n/));
                     const part = block.state === 'ok' ? block.parts.find((x) => x.id === id) : undefined;
                     if (part === undefined || part.changed) continue;

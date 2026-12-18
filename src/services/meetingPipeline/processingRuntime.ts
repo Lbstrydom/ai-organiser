@@ -4,7 +4,7 @@
  * or its consent is missing; existing entries then simply wait where they are.
  */
 import { Platform, TFile } from 'obsidian';
-import { agendaPathOf, documentPathsOf } from './agendaLink';
+import { agendaPathOf, documentListOf } from './agendaLink';
 import { wordsOf, type ContextDocument } from './meetingDocs/documentContext';
 import type { ReadDocument } from './meetingDocs/documentTypes';
 import { meetingFunctionsOn } from './meetingFunctions';
@@ -122,7 +122,7 @@ export interface ProcessingDeps {
 }
 
 /** Why an agenda gave no agenda line, or a document named with the meeting could not be read; each is a guidance code. */
-export type AgendaProblem = 'meeting-agenda-unreadable' | 'meeting-agenda-empty' | 'meeting-agenda-too-long' | 'meeting-documents-unreadable';
+export type AgendaProblem = 'meeting-agenda-unreadable' | 'meeting-agenda-empty' | 'meeting-agenda-too-long' | 'meeting-documents-unreadable' | 'meeting-documents-list-invalid';
 
 const bytesOf = (b: Uint8Array): ArrayBuffer => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
 const hashBytes = (b: Uint8Array): Promise<string> => sha256Hex(bytesOf(b));
@@ -1357,16 +1357,16 @@ export class ProcessingRuntime {
      * One that cannot be read is left out and the person is told; the note is still made.
      */
     private async documentsOf(notePath: string, note: string | null, signal: AbortSignal): Promise<ContextDocument[]> {
-        if (note === null || !this.deps.documentRead) return [];
-        const out: ContextDocument[] = [];
-        let failed = false;
-        for (const path of documentPathsOf(note)) {
-            const doc: Result<ReadDocument> = await this.deps.documentRead(path, signal).catch(() => err('meeting-documents-unreadable'));
-            if (signal.aborted) return [];
-            if (doc.ok) out.push({ path, doc: doc.value }); else failed = true;
-        }
-        if (failed) { logger.warn('MeetingPipeline', 'A document named with the meeting could not be read; it is left out'); this.tellProblem(notePath, 'meeting-documents-unreadable'); }
-        return out;
+        const read = this.deps.documentRead?.bind(this.deps);
+        if (note === null || !read) return [];
+        const list = documentListOf(note);
+        if (list === 'none') return [];
+        if (list === 'invalid') { this.tellProblem(notePath, 'meeting-documents-list-invalid'); return []; }
+        // At most six files, each read on its own: together, so a slow one does not hold up the others.
+        const docs = await Promise.all(list.map(async (path) => ({ path, doc: await read(path, signal).catch((): Result<ReadDocument> => err('meeting-documents-unreadable')) })));
+        if (signal.aborted) return [];
+        if (docs.some((d) => !d.doc.ok)) { logger.warn('MeetingPipeline', 'A document named with the meeting could not be read; it is left out'); this.tellProblem(notePath, 'meeting-documents-unreadable'); }
+        return docs.flatMap((d) => (d.doc.ok ? [{ path: d.path, doc: d.doc.value }] : []));
     }
 
     /**
@@ -1381,6 +1381,8 @@ export class ProcessingRuntime {
         const functions = records !== null && entry.kind === 'meeting' && meetingFunctionsOn(plugin.settings);
         this.agendaProblems.delete(entry.notePath);
         const noteNow = functions ? await this.vault.readText(entry.notePath) : null;
+        // A note that cannot be read is no note without an agenda: stop, as any other read failure does.
+        if (noteNow && !noteNow.ok) return err(noteNow.error);
         const noteText = noteNow?.ok ? noteNow.value : null;
         const agenda = functions ? await this.agendaOf(entry.notePath, noteText, signal) : [];
         const agendaPath = functions && agenda.length > 0 && noteText !== null ? agendaPathOf(noteText) : null;

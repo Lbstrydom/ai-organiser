@@ -1,60 +1,106 @@
 /**
- * The meeting's agenda file, named in the note's own frontmatter (`aio-agenda`), so every computer that has the note finds the same file.
- * The agenda line is made from this file at every remake; the line itself is never read back. Pure.
+ * The meeting's agenda file (`aio-agenda`) and the other files read with it (`aio-documents`), named in the note's own frontmatter, so
+ * every computer that has the note finds the same files. They are read at every remake; nothing the note shows from them is read back. Pure.
  */
 export const AGENDA_KEY = 'aio-agenda';
+/** The other files read with the meeting: a deck or a report, for spelling and pointers, never copied into the note. */
+export const DOCUMENTS_KEY = 'aio-documents';
+/** More is no set of documents for one meeting; the reading and the matching stay bounded. */
+export const MAX_MEETING_DOCUMENTS = 6;
 
 /** The opening frontmatter: its inner text, and through its closing line. */
 const FRONTMATTER = /^---\r?\n([\s\S]*?\r?\n)?---(?:\r?\n|$)/;
-const KEY_LINE = /^["']?aio-agenda["']?[ \t]*:[^\r\n]*(?:\r?\n|$)/m;
 
 /** A vault path that can be stored and read back unchanged: no parent-folder step, no character that ends the link or the line. */
 export function isAgendaPath(path: string): boolean {
     return path !== '' && path.trim() === path && !/[[\]|#"\r\n]/.test(path) && !path.split('/').some((s) => s === '..' || s === '.' || s === '');
 }
 
+/**
+ * Where a top-level property lies in the frontmatter's inner text: its key line and every line of its value below it (indented lines, and
+ * the `- item` lines of a block list, which may start in the first column). `value`: the text after the colon and those lines.
+ */
+function propertyOf(fm: string, key: string): { start: number; end: number; first: string; rest: string[] } | null {
+    const lines = fm.split(/(?<=\n)/);
+    const keyLine = new RegExp(`^["']?${key}["']?[ \\t]*:(.*?)\\r?\\n?$`);
+    let at = 0;
+    for (let i = 0; i < lines.length; i++) {
+        const m = keyLine.exec(lines[i]);
+        if (!m) { at += lines[i].length; continue; }
+        let end = at + lines[i].length;
+        const rest: string[] = [];
+        for (let j = i + 1; j < lines.length && /^(?:[ \t]|-(?:[ \t]|\r?\n|$))/.test(lines[j]); j++) {
+            rest.push(lines[j].replace(/\r?\n$/, ''));
+            end += lines[j].length;
+        }
+        return { start: at, end, first: m[1].trim(), rest };
+    }
+    return null;
+}
+
+const LINK = /^(["']?)\[\[([^\]\r\n]+)\]\]\1$/;
+
 /** The vault path the note names as its agenda; null when it names none or the value is no plain link to a valid path. */
 export function agendaPathOf(note: string): string | null {
-    const fm = FRONTMATTER.exec(note)?.[1] ?? '';
-    const m = /^["']?aio-agenda["']?[ \t]*:[ \t]*["']?\[\[([^\]\r\n]+)\]\]["']?[ \t]*$/m.exec(fm);
-    const path = m?.[1] ?? '';
+    const p = propertyOf(FRONTMATTER.exec(note)?.[1] ?? '', AGENDA_KEY);
+    if (!p || p.rest.length > 0) return null;
+    const path = LINK.exec(p.first)?.[2] ?? '';
     return isAgendaPath(path) ? path : null;
 }
 
 /** The note with `aio-agenda` set to `path`, in the opening frontmatter only; a note without one gets one. Null for a path that cannot be stored. */
 export function withAgendaPath(note: string, path: string): string | null {
-    return isAgendaPath(path) ? withKeyLine(note, KEY_LINE, `${AGENDA_KEY}: "[[${path}]]"\n`) : null;
+    return isAgendaPath(path) ? withProperty(note, AGENDA_KEY, `${AGENDA_KEY}: "[[${path}]]"\n`) : null;
 }
 
-/** The other files read with the meeting (`aio-documents`): a deck or a report, for spelling and pointers, never copied into the note. */
-export const DOCUMENTS_KEY = 'aio-documents';
-/** More is no set of documents for one meeting; the reading and the matching stay bounded. */
-export const MAX_MEETING_DOCUMENTS = 6;
-const DOCUMENTS_LINE = /^["']?aio-documents["']?[ \t]*:[^\r\n]*(?:\r?\n|$)/m;
-
-/** The vault paths the note names as its documents, in order, without repeats; none when the value is not a list of plain links. */
-export function documentPathsOf(note: string): string[] {
-    const fm = FRONTMATTER.exec(note)?.[1] ?? '';
-    const m = /^["']?aio-documents["']?[ \t]*:[ \t]*\[(.*)\][ \t]*$/m.exec(fm);
-    if (!m) return [];
-    const paths = [...m[1].matchAll(/["']?\[\[([^\]\r\n]+)\]\]["']?/g)].map((x) => x[1]).filter(isAgendaPath);
-    return [...new Set(paths)].slice(0, MAX_MEETING_DOCUMENTS);
+/**
+ * The documents the note names: `none` when it names none, `invalid` when the value is not a list of plain links to valid vault paths or
+ * names more than {@link MAX_MEETING_DOCUMENTS}. A list is read whole or not at all: no link is picked out of a value that is wrong.
+ * Both list forms are read: `["[[a.pdf]]", "[[b.pptx]]"]` and the `- "[[a.pdf]]"` lines the property editor writes.
+ */
+export function documentListOf(note: string): string[] | 'none' | 'invalid' {
+    const p = propertyOf(FRONTMATTER.exec(note)?.[1] ?? '', DOCUMENTS_KEY);
+    if (!p) return 'none';
+    let items: string[];
+    if (p.rest.length === 0) {
+        if (p.first === '' || p.first === '[]') return 'none';
+        const flow = /^\[(.*)\]$/.exec(p.first);
+        if (!flow) return 'invalid';
+        items = flow[1].split(',').map((x) => x.trim());
+    } else {
+        if (p.first !== '') return 'invalid';
+        items = [];
+        for (const line of p.rest) {
+            if (line.trim() === '') continue;
+            const item = /^[ \t]*-[ \t]+(.*?)[ \t]*$/.exec(line);
+            if (!item) return 'invalid';
+            items.push(item[1]);
+        }
+    }
+    const paths: string[] = [];
+    for (const item of items) {
+        const path = LINK.exec(item)?.[2];
+        if (path === undefined || !isAgendaPath(path)) return 'invalid';
+        if (!paths.includes(path)) paths.push(path);
+    }
+    if (paths.length === 0) return 'none';
+    return paths.length > MAX_MEETING_DOCUMENTS ? 'invalid' : paths;
 }
 
-/** The note with `aio-documents` set to these paths (at most {@link MAX_MEETING_DOCUMENTS}); null when one cannot be stored or there are too many. */
+/** The note with `aio-documents` set to these paths, as one line; null when one cannot be stored, there are none or too many. */
 export function withDocumentPaths(note: string, paths: readonly string[]): string | null {
     const unique = [...new Set(paths)];
     if (unique.length === 0 || unique.length > MAX_MEETING_DOCUMENTS || !unique.every(isAgendaPath)) return null;
-    return withKeyLine(note, DOCUMENTS_LINE, `${DOCUMENTS_KEY}: [${unique.map((p) => `"[[${p}]]"`).join(', ')}]\n`);
+    return withProperty(note, DOCUMENTS_KEY, `${DOCUMENTS_KEY}: [${unique.map((p) => `"[[${p}]]"`).join(', ')}]\n`);
 }
 
-/** The note with one frontmatter line set: replaced where `key` finds it, else added; a note without frontmatter gets some. */
-function withKeyLine(note: string, key: RegExp, line: string): string {
+/** The note with one property set: its whole value replaced where it is, else added; a note without frontmatter gets some. */
+function withProperty(note: string, key: string, line: string): string {
     const m = FRONTMATTER.exec(note);
     if (!m) return `---\n${line}---\n${note}`;
     const fm = m[1] ?? '';
-    const at = key.exec(fm);
-    // Slices of the one match, not a second search or a replacement string: `---` in a value and `$` in a file name stay as they are.
-    const inner = at ? fm.slice(0, at.index) + line + fm.slice(at.index + at[0].length) : fm + line;
+    const at = propertyOf(fm, key);
+    // Slices of the one match, not a replacement string: `---` in a value and `$` in a file name stay as they are.
+    const inner = at ? fm.slice(0, at.start) + line + fm.slice(at.end) : fm + line;
     return `---\n${inner}${m[0].slice(m[0].lastIndexOf('---'))}${note.slice(m[0].length)}`;
 }

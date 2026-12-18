@@ -102,11 +102,15 @@ export function pointerIndex(docs: readonly ContextDocument[], lines: readonly T
     for (const p of places) for (const w of p.words) df.set(w, (df.get(w) ?? 0) + 1);
     const weight = (w: string): number => Math.log((places.length + 1) / (df.get(w) ?? places.length + 1)) + 0.5;
     const many = docs.length > 1;
+    // The talk in time order, once: each line's window is then found by halving, not by reading the whole talk again.
+    const talkLines = [...lines].sort((a, b) => a.at - b.at);
+    const firstAt = (t: number): number => { let lo = 0; let hi = talkLines.length; while (lo < hi) { const mid = (lo + hi) >> 1; if (talkLines[mid].at < t) lo = mid + 1; else hi = mid; } return lo; };
+    const around = (at: number): string[] => { const out: string[] = []; for (let i = firstAt(at - BEFORE); i < talkLines.length && talkLines[i].at <= at + AFTER; i++) out.push(talkLines[i].text); return out; };
     const nameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1).replace(/\.[^.]+$/, '');
     return {
         pointer(text, at) {
             if (places.length === 0) return null;
-            const talk = at === null ? [] : lines.filter((l) => l.at >= at - BEFORE && l.at <= at + AFTER).map((l) => l.text);
+            const talk = at === null ? [] : around(at);
             const said = new Set(tokens([text, ...talk].join(' ')));
             const scored = places.map((p) => {
                 const shared = [...said].filter((w) => p.words.has(w));
@@ -123,24 +127,60 @@ export function pointerIndex(docs: readonly ContextDocument[], lines: readonly T
 
 // ---- the check of figures ---------------------------------------------------------------------------------------------------------
 
-const KINDS: ReadonlyArray<{ re: RegExp; norm: (s: string) => string }> = [
-    { re: /\d+(?:[.,]\d+)?\s?(?:%|percent|per cent)/gi, norm: (s) => `${s.replace(/\s?(?:percent|per cent)/i, '%').replace(/\s/g, '').replace(',', '.')}` },
+/**
+ * A written number as a value: a grouping separator only in groups of three, a decimal one with one or two digits after it; with both, the
+ * last is the decimal one. Anything else (`12.000` may be twelve or twelve thousand) is no value, so it is never said to differ.
+ */
+export function numberOf(written: string): number | null {
+    const s = written.replace(/[\s\u00a0]/g, '');
+    if (/^\d+$/.test(s)) return Number(s);
+    const comma = s.lastIndexOf(',');
+    const dot = s.lastIndexOf('.');
+    if (comma >= 0 && dot >= 0) {
+        const decimal = comma > dot ? ',' : '.';
+        const group = decimal === ',' ? '.' : ',';
+        const [whole, frac] = s.split(decimal);
+        if (s.split(decimal).length !== 2 || !new RegExp(`^\\d{1,3}(?:\\${group}\\d{3})+$`).test(whole) || !/^\d+$/.test(frac)) return null;
+        return Number(`${whole.split(group).join('')}.${frac}`);
+    }
+    const sep = comma >= 0 ? ',' : '.';
+    if (new RegExp(`^\\d+\\${sep}\\d{1,2}$`).test(s)) return Number(s.replace(sep, '.'));
+    // One group of three after a dot is as likely a decimal as a thousand: only two groups or more, or a comma, make it plain.
+    if (sep === ',' ? /^\d{1,3}(?:,\d{3})+$/.test(s) : /^\d{1,3}(?:\.\d{3}){2,}$/.test(s)) return Number(s.split(sep).join(''));
+    return null;
+}
+
+const SCALE: Readonly<Record<string, number>> = { k: 1e3, m: 1e6, bn: 1e9, million: 1e6, billion: 1e9 };
+const CURRENCY: Readonly<Record<string, string>> = { '€': 'EUR', eur: 'EUR', euro: 'EUR', euros: 'EUR', '$': 'USD', usd: 'USD', dollar: 'USD', dollars: 'USD', '£': 'GBP', gbp: 'GBP' };
+const MONTH = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+
+/** One kind of figure: how it is found, and the value it stands for (null: not plain enough to compare). */
+const KINDS: ReadonlyArray<{ re: RegExp; value: (m: RegExpMatchArray) => string | null }> = [
     {
-        re: /[$€£]\s?\d[\d,.]*(?:\s?(?:k|m|bn|million|billion))?\b|\b\d[\d,.]*\s?(?:k€|m€|eur|usd|gbp|euros?|dollars?)\b/gi,
-        norm: (s) => s.toLowerCase().replace(/\s/g, '').replace(/million/, 'm').replace(/billion/, 'bn').replace(/euros?|eur/, '€').replace(/dollars?|usd/, '$').replace(/gbp/, '£'),
+        re: /(\d[\d.,]*)\s?(?:%|percent\b|per cent\b)/gi,
+        value: (m) => { const n = numberOf(m[1]); return n === null ? null : `${n}`; },
     },
     {
-        re: /\b\d{1,2}\s(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s\d{1,2}\b/gi,
-        norm: (s) => {
-            const day = /\d{1,2}/.exec(s)?.[0] ?? '';
-            const month = /[a-z]{3}/i.exec(s)?.[0]?.toLowerCase() ?? '';
-            return `${Number(day)} ${month}`;
+        re: /([$€£])\s?(\d[\d.,]*)(?:\s?(k|m|bn|million|billion)\b)?|\b(\d[\d.,]*)\s?(k|m|bn|million|billion)?\s?(€|eur|euros?|usd|dollars?|gbp)\b|\b(\d[\d.,]*)\s?([km])€/gi,
+        value: (m) => {
+            const [currency, digits, scale] = m[1] ? [m[1], m[2], m[3]] : m[6] ? [m[6], m[4], m[5]] : ['€', m[7], m[8]];
+            const n = numberOf(digits ?? '');
+            const code = CURRENCY[(currency ?? '').toLowerCase()];
+            return n === null || code === undefined ? null : `${code} ${Math.round(n * (scale ? SCALE[scale.toLowerCase()] ?? 1 : 1) * 100) / 100}`;
+        },
+    },
+    {
+        re: /\b(\d{1,2})\s((?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*)\b|\b((?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*)\s(\d{1,2})\b/gi,
+        value: (m) => {
+            const day = Number(m[1] ?? m[4]);
+            const month = MONTH.indexOf((m[2] ?? m[3] ?? '').slice(0, 3).toLowerCase());
+            return day < 1 || day > 31 || month < 0 ? null : `${day} ${MONTH[month]}`;
         },
     },
 ];
 const valuesOf = (text: string, k: (typeof KINDS)[number]): Map<string, string> => {
     const out = new Map<string, string>();
-    for (const m of text.matchAll(k.re)) { const n = k.norm(m[0]); if (!out.has(n)) out.set(n, m[0].trim()); }
+    for (const m of text.matchAll(k.re)) { const v = k.value(m); if (v !== null && !out.has(v)) out.set(v, m[0].trim()); }
     return out;
 };
 
@@ -155,8 +195,8 @@ export function differences(text: string, pointer: Pointer): string[] {
         const said = valuesOf(text, k);
         const shows = valuesOf(page, k);
         if (shows.size !== 1) continue;
-        const [[norm, shown]] = [...shows];
-        for (const [n, words] of said) if (n !== norm) out.push(`Said ${words}, ${pointer.label} shows ${shown}`);
+        const [[value, shown]] = [...shows];
+        for (const [v, words] of said) if (v !== value) out.push(`Said ${words}, ${pointer.label} shows ${shown}`);
     }
     return out;
 }
