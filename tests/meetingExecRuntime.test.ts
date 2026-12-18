@@ -50,7 +50,7 @@ const FOUND = {
 };
 const TODAY = { ...REST, decisions: [], actions: [{ id: 'A1', text: "From today's way", owner: 'Anna', due_date: 'TBC', confidence: 'high' }] };
 const SECTIONS = { title: 'Garden party', subtitle: 'The party is in the garden.', sections: [] };
-const BRIEF = { title: 'Garden party plan', bullets: [{ kind: 'upshot', text: 'The party is in the garden', ids: ['D1'] }], worth: ['N1'] };
+const BRIEF = { title: 'Garden party plan', bullets: [{ kind: 'upshot', text: 'The hall stays free on the day', ids: ['D1'] }], worth: ['N1'] };
 
 const isWhole = (o: any): boolean => o?.label === 'minutes-whole';
 const reply = (v: unknown) => ({ success: true, content: JSON.stringify(v) });
@@ -95,7 +95,7 @@ describe('a brief meeting note', () => {
         expect(text).toContain('aio-layout: brief');
         expect(text).toMatch(/<!-- aio:meeting-glance layout=brief write=\S+ -->/);
         expect(text).toMatch(/^## Bottom line$/m);
-        expect(text).toContain('- The party is in the garden\n');
+        expect(text).toContain('- The hall stays free on the day\n');
         expect(text).toMatch(/^## Next steps$/m);
         expect(text).not.toMatch(/^## Actions$/m);
         expect(layoutGuard(text)).toEqual({ ok: true, value: 'brief' });
@@ -236,9 +236,9 @@ describe('debt C3 and audit C r2: "Your move" after actions change without a rem
 
     // The person's own words in the Bottom line, in any form: left exactly as written, the actions still move, and the window says so
     for (const [what, edit] of [
-        ['a reworded bullet', (b: string) => b.replace('- The party is in the garden', '- The party is in the garden, weather allowing')],
-        ['a bullet wrapped in a comment', (b: string) => b.replace('- The party is in the garden', '<!-- - The party is in the garden -->')],
-        ['an inline comment', (b: string) => b.replace('- The party is in the garden', '- The party is in the garden <!-- check -->')],
+        ['a reworded bullet', (b: string) => b.replace('- The hall stays free on the day', '- The hall stays free on the day, weather allowing')],
+        ['a bullet wrapped in a comment', (b: string) => b.replace('- The hall stays free on the day', '<!-- - The hall stays free on the day -->')],
+        ['an inline comment', (b: string) => b.replace('- The hall stays free on the day', '- The hall stays free on the day <!-- check -->')],
         ['a fence holding a "Your move" line', (b: string) => b.replace(/^(- Your move: .*)$/m, '$1\n```\n- Your move: Send the proposal\n```')],
     ] as const) {
         it(`${what}: a hand edit, left byte for byte, with the notice`, async () => {

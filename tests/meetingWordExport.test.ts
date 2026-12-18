@@ -555,7 +555,7 @@ describe('a brief meeting note (plan meeting-note-exec-layout, phase 6)', () => 
         rows, later: [{ text: 'The board agreed too', day: '2026-12-18', about: 'D1' }, { text: 'Started on it', day: '2026-12-18', about: 'A1' }, { text: 'Call the vendor', day: '2026-12-18' }],
         agenda: ['Pilot', 'Budget', 'Pricing'], header: { attendees: ['Louis Strydom', 'Anna'], apologies: [], documents: [] }, checks: '', shape: '', reader: ['Louis Strydom'],
     };
-    const made = buildBrief(input, { bullets: [{ kind: 'upshot', text: 'The pilot ships in March', ids: ['D1'] }], worth: ['N1'], figures: [{ label: 'Output', value: '18 MW', at: '12:00' }], options: [], dropped: 0 });
+    const made = buildBrief(input, { bullets: [{ kind: 'upshot', text: 'The pilot ships in March', ids: ['D1'] }], worth: ['N1'], figures: [{ label: 'Output', value: '22 MW', at: '12:00' }], options: [], dropped: 0 });
     if (!made.ok) throw new Error(made.error);
     const content: BriefMeetingContent = { kind: 'meeting', layout: 'brief', brief: made.value.brief, actions: ACTIONS };
     const plan = planWrite(`${front('meeting')}\n# Budget review\n\n![[Recordings/x.mp3]]\n`, { meetingId: ID, kind: 'meeting' }, content, { writeId: 'w1', myNames: ['Louis Strydom'] });
@@ -572,7 +572,7 @@ describe('a brief meeting note (plan meeting-note-exec-layout, phase 6)', () => 
         const seen = visible(await xmlOf(brief));
         for (const s of [
             'Bottom line', 'The pilot ships in March', 'Your move: Send the revised numbers', 'Decided', 'Ship the pilot in March', 'Added 18 Dec: The board agreed too',
-            'Still open', 'Risk: The supplier may be late', 'Next steps', 'Agenda', 'Agenda: 1 of 3 covered', 'Worth knowing', 'The plant runs at 18 MW', 'Output: 18 MW',
+            'Still open', 'Risk: The supplier may be late', 'Next steps', 'Agenda', 'Agenda: 1 of 3 covered', 'Worth knowing', 'The plant runs at 18 MW', 'Output: 22 MW',
             'Added since the meeting', 'Call the vendor', 'Started on it', 'Detailed minutes', 'Agenda by point', 'The site visit was good', 'Book the room',
         ]) expect(seen).toContain(s);
         for (const m of MARKUP) expect(seen).not.toMatch(m);

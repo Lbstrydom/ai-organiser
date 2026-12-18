@@ -59,6 +59,8 @@ const KIND_STATUS: Readonly<Record<EntryKind, AgendaStatus>> = {
 };
 export const MAX_AGENDA_POINTS = 40;
 const POINT_CHARS = 60;
+/** How far one long first word of an agenda point may run past the limit before it is cut */
+const FIRST_WORD_OVER = 20;
 
 /** The seconds of a time the note writes ("12:40", "1:02:03"); null when it is not one. */
 export function secondsOf(at: string | undefined): number | null {
@@ -69,19 +71,42 @@ export function secondsOf(at: string | undefined): number | null {
 export interface AgendaOutcome { point: string; status: AgendaStatus; at?: string }
 
 /** What became of each agenda point, from the items that name it. A reference outside the agenda names nothing. */
-export function agendaOutcomes(agenda: readonly string[], entries: readonly Entry[]): AgendaOutcome[] {
+export function agendaOutcomes(agenda: readonly string[], entries: readonly Entry[], shorten: (point: string) => string = shortPoint): AgendaOutcome[] {
     return agenda.slice(0, MAX_AGENDA_POINTS).map((point, i) => {
         const its = entries.filter((e) => e.agenda === i + 1);
         const status = PRECEDENCE.find((s) => its.some((e) => KIND_STATUS[e.kind] === s)) ?? 'none';
         const times = its.filter((e) => KIND_STATUS[e.kind] === status).map((e) => e.at).filter((t): t is string => secondsOf(t) !== null);
         const at = times.sort((a, b) => (secondsOf(a) ?? 0) - (secondsOf(b) ?? 0))[0];
-        return { point: shortPoint(point), status, ...(at ? { at } : {}) };
+        return { point: shorten(point), status, ...(at ? { at } : {}) };
     }).filter((o) => o.point !== '');
 }
 
+const pointWords = (point: string): string => plainLine(point).replace(/^\s*(?:\d+[.)]|[-*•])\s*/, '');
 function shortPoint(point: string): string {
-    const t = plainLine(point).replace(/^\s*(?:\d+[.)]|[-*•])\s*/, '');
+    const t = pointWords(point);
     return t.length > POINT_CHARS ? `${t.slice(0, POINT_CHARS - 1).trimEnd()}…` : t;
+}
+
+/**
+ * An agenda point as the brief names it: whole when it fits; else up to its first clause break ("; ", ": ", ". " or " - ") when that
+ * leaves words within the limit; else at the last whole word within it. When the first word alone is longer than the limit, that word is
+ * kept whole while it is at most 20 characters over, else it is cut at the limit. "…" only when something was left out.
+ */
+export function clausePoint(point: string, max = POINT_CHARS): string {
+    const t = pointWords(point);
+    if (t.length <= max) return t;
+    const brk = /[;:.](?=\s)|\s[-–—]\s/.exec(t);
+    const clause = brk ? t.slice(0, brk.index).replace(/[\s,;:.!?-]+$/, '') : '';
+    // One character is kept for the "…"
+    const room = max - 1;
+    if (clause !== '' && clause.length <= room) return `${clause}…`;
+    const head = t.slice(0, room);
+    const cut = /\s/.test(t[room]) ? head.length : head.lastIndexOf(' ');
+    if (cut > 0) return `${head.slice(0, cut).replace(/[\s,;:.!?-]+$/, '')}…`;
+    // No whole word fits: the first word whole, up to 20 characters over the limit; past that, cut at the limit
+    const first = /^\S+/.exec(t)?.[0] ?? t;
+    if (first.length > max + FIRST_WORD_OVER) return `${t.slice(0, room)}…`;
+    return first.length === t.length ? t : `${first.replace(/[,;:.!?-]+$/, '')}…`;
 }
 
 /** One line; '' without an agenda. */

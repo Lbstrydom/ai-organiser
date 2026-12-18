@@ -15,7 +15,7 @@
 import { createHash } from 'node:crypto';
 import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import * as nodePath from 'node:path';
-import { buildBrief, briefInputOf, bulletPlaced, KIND_SECTION, storable, topIds, type BriefInput, type ExecBriefV1, type Line, type Row } from '../../src/services/meetingPipeline/execBrief';
+import { briefAgendaOutcomes, buildBrief, briefInputOf, bulletPlaced, KIND_SECTION, storable, topIds, type BriefInput, type ExecBriefV1, type Line, type Row } from '../../src/services/meetingPipeline/execBrief';
 import { briefRequest, bulletGrounded, parseBriefReply } from '../../src/services/meetingPipeline/execBriefParse';
 import { lintBrief } from '../../src/services/meetingPipeline/execBriefRender';
 import { BRIEF_HEADING, YOUR_MOVE_PREFIX } from '../../src/services/meetingPipeline/execBriefShape';
@@ -24,7 +24,6 @@ import { holds, leanMinutes, wordsOf } from '../../src/services/meetingPipeline/
 import { apartSections } from '../../src/services/meetingPipeline/apartSections';
 import { actionsHeadingFor, layoutOf, ownerKindOf, parseMeetingActions } from '../../src/services/meetingPipeline/meetingActions';
 import { isMeetingNote } from '../../src/services/meetingPipeline/meetingClaim';
-import { agendaOutcomes } from '../../src/services/meetingPipeline/meetingFunctions';
 import {
     GLANCE_CLOSE, GLANCE_OPEN, MINUTES_CLOSE, dueFor, renderNoteBody,
     type BriefMeetingContent, type ClassicMeetingContent, type MeetingAction,
@@ -548,7 +547,7 @@ export function criteriaA(m: TrialMeeting, note: string, brief: ExecBriefV1): { 
 
     // A6: no Agenda without an agenda; else one line in the O4 form, covered = decided or action only
     const agenda = sectionOf(region, BRIEF_HEADING.agenda);
-    const outcomes = agendaOutcomes(m.input.agenda, m.input.rows).filter((o) => storable(o.point) !== '');
+    const outcomes = briefAgendaOutcomes(m.input.agenda, m.input.rows).filter((o) => storable(o.point) !== '');
     let A6: boolean;
     if (outcomes.length === 0) A6 = agenda === null;
     else {
@@ -590,7 +589,7 @@ export function canary(m: TrialMeeting, r: Rendered): Canary {
         // The reply itself must ask for all seven: a reply that asks for fewer has not planted the fault, so the cap was never tested
         let asked: string[] = [];
         try { const raw = JSON.parse(m.reply ?? '{}') as { worth?: unknown }; asked = Array.isArray(raw.worth) ? raw.worth.filter((x): x is string => typeof x === 'string') : []; } catch { asked = []; }
-        caught.worthCap = p.worth.length === 7 && asked.length === 7 && p.worth.every((id) => asked.includes(id)) && shown.size <= 5
+        caught.worthCap = p.worth.length === 7 && asked.length === 7 && p.worth.every((id) => asked.includes(id)) && b.sections.worth.length <= 5
             && p.worth.filter((id) => shown.has(id)).length === 7 - p.overflow && p.worth.filter((id) => detail.has(id)).length === p.overflow;
     }
     return { caught, complete: Object.values(caught).every((x) => x) };
@@ -821,11 +820,11 @@ async function stageB(o: RunOptions, meetings: readonly TrialMeeting[], notes: N
 // ---- the texts -----------------------------------------------------------------------------------------------------------------
 
 const LENS: Record<string, string> = {
-    'town hall': 'Can a person who missed it state the three announcements that matter? Announced decisions show as "Already decided".',
+    'town hall': 'Can a person who missed it state the three announcements that matter? Announced decisions stand in Decided, after those made in the meeting, with no label.',
     partner: 'Are the interim-supply options and the blocker clear? Are the partner\'s actions under their names, not Unassigned?',
     legal: 'Is the one decision unmistakable, and does Next steps read as a to-do list?',
-    handover: 'Is the agenda one line? Does Worth knowing hold at most 5 points plus figures, and are the later notes in the right places?',
-    epp: 'Do the "Not agreed" proposals read as still open, and is "Already decided" right for the announced one?',
+    handover: 'Is the agenda one line? Does Worth knowing hold at most 5 lines, figures included, and are the later notes in the right places?',
+    epp: 'Do the "Not agreed" proposals read as still open, and does the announced one stand in Decided after those made in the meeting?',
 };
 
 function personaSheet(m: TrialMeeting, n: NoteReport): string {
