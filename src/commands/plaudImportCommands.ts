@@ -14,7 +14,9 @@ import { describeError, formatGuidance } from '../core/friendlyErrors';
 import { openSettingsSection } from '../utils/noticeUtils';
 import { openMeetingNames } from '../ui/modals/MeetingNamesModal';
 import { openMeetingDocuments } from '../ui/modals/MeetingDocumentsModal';
-import { addCallTranscriptOn, meetingDocumentsOn } from '../services/plaudImport/plaudGate';
+import { addCallTranscriptOn, meetingDocumentsOn, noteChangesOn } from '../services/plaudImport/plaudGate';
+import { openMeetingNoteChanges } from '../ui/modals/MeetingNoteChangesModal';
+import { noteChangesFor } from '../services/meetingPipeline/noteChanges/noteChangesPorts';
 import { AddTranscriptModal } from '../ui/modals/AddTranscriptModal';
 import { SameCallModal } from '../ui/modals/SameCallModal';
 import type { SourcePick } from '../services/meetingPipeline/addedSources';
@@ -156,6 +158,21 @@ function recordedMeeting(plugin: AIOrganiserPlugin, file: TFile | null): string 
     return fm?.['aio-note-type'] !== 'meeting' || madeFromTranscript(fm) ? null : plugin.plaudImport?.names.meetingOf(file.path) ?? null;
 }
 
+/** The meeting note "Tell this meeting note what changed" works on, or null: only while it is on, for a meeting note with a transcript. */
+function changesNote(plugin: AIOrganiserPlugin, file: TFile | null): string | null {
+    if (file?.extension !== 'md' || !noteChangesOn(plugin.settings)) return null;
+    const fm = plugin.app.metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
+    if (!fm || fm['aio-note-type'] !== 'meeting' || meetingIdentityOf(fm) === null) return null;
+    return plugin.plaudImport?.names.meetingOf(file.path) ? file.path : null;
+}
+
+/** Open "Tell this meeting note what changed" for a meeting note. */
+export function tellNoteChanges(plugin: AIOrganiserPlugin, notePath: string): void {
+    const runtime = plugin.plaudImport;
+    if (!runtime) return;
+    openMeetingNoteChanges(plugin, noteChangesFor(plugin, runtime), notePath);
+}
+
 /** Open the window that reviews the actions of every meeting and voice note; with `notePath`, at that note's meeting. */
 export function reviewMeetingActions(plugin: AIOrganiserPlugin, notePath?: string): void {
     const runtime = plugin.plaudImport;
@@ -233,6 +250,22 @@ export function registerPlaudImportCommands(plugin: AIOrganiserPlugin): void {
     addMenuProvider(plugin, (target) => {
         const meeting = recordedMeeting(plugin, target.kind === 'file' || target.kind === 'editor' ? target.file : null);
         return meeting === null ? [] : [{ id: 'add-call-transcript', title: actionName(plugin.t, 'add-call-transcript'), icon: 'captions', priority: 'cursor' as const, run: () => openMeetingNames(plugin, meeting, true) }];
+    });
+    // Only while its setting is on: off, there is no command and no menu item.
+    plugin.addCommand({
+        id: 'tell-note-changes',
+        name: actionName(plugin.t, 'tell-note-changes'),
+        icon: 'message-square-text',
+        checkCallback: (checking) => {
+            const path = changesNote(plugin, plugin.app.workspace.getActiveFile());
+            if (path === null) return false;
+            if (!checking) tellNoteChanges(plugin, path);
+            return true;
+        },
+    });
+    addMenuProvider(plugin, (target) => {
+        const path = changesNote(plugin, target.kind === 'file' || target.kind === 'editor' ? target.file : null);
+        return path === null ? [] : [{ id: 'tell-note-changes', title: actionName(plugin.t, 'tell-note-changes'), icon: 'message-square-text', priority: 'cursor' as const, run: () => tellNoteChanges(plugin, path) }];
     });
     plugin.addCommand({
         id: 'name-meeting-speakers',

@@ -1,0 +1,247 @@
+// @vitest-environment happy-dom
+/** The "Tell this meeting note what changed" window, its command and menu item, and that none of it exists while its setting is off. */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('obsidian', async (orig) => {
+    const real = await orig<typeof import('./mocks/obsidian')>();
+    class DomModal {
+        contentEl = document.createElement('div');
+        modalEl = document.createElement('div');
+        constructor(public app: unknown) { this.modalEl.setAttribute('role', 'dialog'); }
+        setTitle(t: string): void { this.modalEl.setAttribute('aria-label', t); }
+        onOpen(): void { /* the window's own */ }
+        onClose(): void { /* the window's own */ }
+        open(): void { document.body.append(this.modalEl); this.modalEl.append(this.contentEl); this.onOpen(); }
+        close(): void { if (!this.modalEl.isConnected) return; this.modalEl.remove(); this.onClose(); }
+    }
+    return { ...real, Modal: DomModal };
+});
+
+import { en } from '../src/i18n/en';
+import { DEFAULT_SETTINGS } from '../src/core/settings';
+import { ok, type Result } from '../src/core/result';
+import { registerPlaudImportCommands } from '../src/commands/plaudImportCommands';
+import { menuProviders } from '../src/ui/pluginMenu';
+import { buildCommandCategories, type PickerCommand } from '../src/ui/modals/CommandPickerModal';
+import { parseMeetingActions } from '../src/services/meetingPipeline/meetingActions';
+import { STATUS_CHANGED, type LineStatus } from '../src/services/meetingPipeline/meetingActionsService';
+import { NoteChangesService, type NoteChangesPorts } from '../src/services/meetingPipeline/noteChanges/noteChangesService';
+import { parseMyNotes } from '../src/services/meetingPipeline/noteChanges/myNotes';
+import { MeetingNoteChangesModal } from '../src/ui/modals/MeetingNoteChangesModal';
+import { installObsidianDomShims } from './helpers/obsidianDom';
+
+const t = en.noteChanges;
+const MEETING = '11111111-2222-4333-8444-555555555555';
+const MY = ['Louis Strydom'];
+const NOTE = [
+    '---', `aio-meeting-id: ${MEETING}`, 'aio-note-type: meeting', '---', '', '## Actions', '',
+    '### Louis Strydom', '- [ ] Draft the bonus proposal ^aio-aaaaaa', '',
+    '### Unassigned', '- [ ] Send the deck ^aio-cccccc', '',
+].join('\n');
+
+interface World { note: string; notesFile: string | null; reply: string; asked: number; statuses: Map<string, LineStatus>; decideError: string | null; readError: string | null; service: NoteChangesService }
+function world(reply: object, sent: string[] = []): World {
+    const w: World = { note: NOTE, notesFile: null, reply: JSON.stringify(reply), asked: 0, statuses: new Map(), decideError: null, readError: null, service: undefined as never };
+    for (const l of parseMeetingActions(NOTE, MY, false).lines) w.statuses.set(l.blockId!, { rev: sent.includes(l.blockId!) ? 1 : 0, state: sent.includes(l.blockId!) ? 'sent' : null, final: sent.includes(l.blockId!), sent: sent.includes(l.blockId!) });
+    const ports: NoteChangesPorts = {
+        readNote: async () => ok(w.note),
+        editNote: async (_p, _b, recompute): Promise<Result<void>> => { const r = recompute(w.note); if (!r.ok) return r; w.note = r.value; return ok(undefined); },
+        allowed: () => true,
+        llmAllowed: async () => ok(undefined),
+        ask: async () => { w.asked++; return w.readError ? { ok: false, error: w.readError } : ok(w.reply); },
+        meeting: () => ({ meetingId: MEETING, transcriptPath: 'T/board.md', day: '2026-12-18' }),
+        people: () => ({ attendees: ['Kenneth Engblom', 'Anna Berg', 'Anna Smit'], known: [] }),
+        myNames: () => MY,
+        statuses: async () => ok(new Map(w.statuses)),
+        decide: async () => (w.decideError ? { ok: false, error: w.decideError } : ok(undefined)),
+        notes: { append: async (_m, entries) => { w.notesFile = `---\naio-notes-of: ${MEETING}\n---\n\n${entries.map((e) => `- ${e.day} · ${e.text} ^${e.id}`).join('\n')}\n`; return ok({ added: entries.length, path: 'T/board (my notes).md' }); } },
+        today: () => '2026-12-18',
+        newId: () => 'new001',
+    };
+    w.service = new NoteChangesService(ports);
+    return w;
+}
+
+const flush = async (): Promise<void> => { for (let i = 0; i < 30; i++) await new Promise((r) => setTimeout(r, 0)); };
+const dialog = (): HTMLElement => document.querySelector<HTMLElement>('[role=dialog]')!;
+const buttons = (within: ParentNode = document.body): HTMLButtonElement[] => Array.from(within.querySelectorAll('button'));
+const button = (name: string | RegExp, within: ParentNode = document.body): HTMLButtonElement => {
+    const b = buttons(within).find((x) => (typeof name === 'string' ? x.textContent === name : name.test(x.textContent ?? '')));
+    if (!b) throw new Error(`no button ${String(name)} in ${buttons(within).map((x) => x.textContent).join(' | ')}`);
+    return b;
+};
+const box = (): HTMLTextAreaElement => document.querySelector<HTMLTextAreaElement>(`textarea[aria-label="${t.label}"]`)!;
+const group = (name: string): HTMLElement | null => document.querySelector<HTMLElement>(`[role=group][aria-label="${name}"]`);
+const cards = (name: string): HTMLElement[] => Array.from(group(name)?.querySelectorAll<HTMLElement>('.ai-organiser-meeting-changes-card') ?? []);
+const text = (): string => dialog().textContent ?? '';
+
+async function open(w: World, said: string): Promise<MeetingNoteChangesModal> {
+    const modal = new MeetingNoteChangesModal({} as never, { t: en } as never, w.service, 'M/board.md');
+    modal.open();
+    box().value = said;
+    box().dispatchEvent(new Event('input'));
+    box().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true }));
+    await flush();
+    return modal;
+}
+
+beforeEach(() => { installObsidianDomShims(); });
+afterEach(() => { document.body.replaceChildren(); });
+
+describe('the window', () => {
+    it('opens on a labelled box with the focus, and Read waits for text', () => {
+        new MeetingNoteChangesModal({} as never, { t: en } as never, world({}).service, 'M/board.md').open();
+        expect(box()).not.toBeNull();
+        expect(document.activeElement).toBe(box());
+        expect(document.querySelector(`label[for="${box().id}"]`)?.textContent).toMatch(/what changed/i);
+        expect(button(t.read).disabled).toBe(true);
+        box().value = 'x';
+        box().dispatchEvent(new Event('input'));
+        expect(button(t.read).disabled).toBe(false);
+    });
+
+    it('Ctrl+Enter reads, an accepted owner change moves the action, and nothing else is offered for it', async () => {
+        const w = world({ changes: [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Kenneth' }], notes: [] });
+        await open(w, 'Kenneth owns the bonus proposal not me');
+        expect(w.asked).toBe(1);
+        const [card] = cards(t.changesGroup);
+        expect(card.textContent).toMatch(/bonus/i);
+        expect(card.textContent).toMatch(/Kenneth/);
+        expect(button(t.save).disabled).toBe(true);
+        button(t.accept, card).click();
+        expect(button(t.save).disabled).toBe(false);
+        button(t.save).click();
+        await flush();
+        expect(parseMeetingActions(w.note, MY, false).lines.find((l) => l.blockId === 'aio-aaaaaa')?.heading).toBe('Kenneth Engblom');
+        expect(text()).toContain('Saved 1 change to the note.');
+        expect(button(t.close)).toBeTruthy();
+    });
+
+    it('a name it could not place blocks Accept until one is chosen or kept as typed', async () => {
+        const w = world({ changes: [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Anna' }, { kind: 'owner', action: 'aio-cccccc', to: 'Zebedee' }], notes: [] });
+        await open(w, 'Anna does the bonus, Zebedee the deck');
+        let [anna, zeb] = cards(t.changesGroup);
+        expect(button(t.accept, anna).disabled).toBe(true);
+        expect(button(t.accept, zeb).disabled).toBe(true);
+        const list = anna.querySelector<HTMLSelectElement>('select')!;
+        expect(Array.from(list.options).map((o) => o.value)).toEqual(['Anna Berg', 'Anna Smit']);
+        expect(Number(list.getAttribute('size'))).toBeGreaterThan(1);
+        list.value = 'Anna Smit';
+        list.dispatchEvent(new Event('change'));
+        [anna, zeb] = cards(t.changesGroup);
+        expect(button(t.accept, anna).disabled).toBe(false);
+        expect(anna.textContent).toContain('Anna Smit');
+        button(t.keepTyped, zeb).click();
+        [anna, zeb] = cards(t.changesGroup);
+        expect(button(t.accept, zeb).disabled).toBe(false);
+    });
+
+    it('a sent action says its Google task stays, and the changes have no Accept all', async () => {
+        const w = world({ changes: [{ kind: 'cancel', action: 'aio-cccccc' }], notes: ['A memory'] }, ['aio-cccccc']);
+        await open(w, 'cancel the deck');
+        expect(cards(t.changesGroup)[0].textContent).toMatch(/Google task/);
+        expect(buttons(group(t.changesGroup)!).map((b) => b.textContent)).not.toContain(t.acceptAll);
+        expect(buttons(group(t.notesGroup)!).map((b) => b.textContent)).toContain(t.acceptAll);
+    });
+
+    it('without a sent line the changes can be accepted all at once', async () => {
+        const w = world({ changes: [{ kind: 'done', action: 'aio-aaaaaa' }, { kind: 'done', action: 'aio-cccccc' }], notes: [] });
+        await open(w, 'both done');
+        button(t.acceptAll, group(t.changesGroup)!).click();
+        button(t.save).click();
+        await flush();
+        expect(parseMeetingActions(w.note, MY, false).lines.every((l) => l.ticked)).toBe(true);
+    });
+
+    it('nothing to change offers to save it as a note, in an editable box', async () => {
+        const w = world({ changes: [], notes: [] });
+        await open(w, 'I remember the venue was too small');
+        expect(text()).toContain(t.nothing);
+        button(t.saveAsNote).click();
+        const area = group(t.notesGroup)!.querySelector<HTMLTextAreaElement>('textarea')!;
+        expect(area.value).toBe('I remember the venue was too small');
+        area.value = 'The venue was too small';
+        area.dispatchEvent(new Event('input'));
+        button(t.save).click();
+        await flush();
+        expect(parseMyNotes(w.notesFile!)!.entries.map((e) => e.text)).toEqual(['The venue was too small']);
+        expect(w.note).toBe(NOTE);
+        expect(text()).toContain(t.savedNotes);
+    });
+
+    it('a skipped note is not stored', async () => {
+        const w = world({ changes: [], notes: ['Kept', 'Skipped'] });
+        await open(w, 'two things');
+        const [kept, skipped] = cards(t.notesGroup);
+        button(t.accept, kept).click();
+        button(t.skip, cards(t.notesGroup)[1]).click();
+        void skipped;
+        button(t.save).click();
+        await flush();
+        expect(parseMyNotes(w.notesFile!)!.entries.map((e) => e.text)).toEqual(['Kept']);
+    });
+
+    it('a failed read keeps the text, says what to do and gives the box the focus again', async () => {
+        const w = world({});
+        w.readError = 'meeting-changes-read-failed';
+        await open(w, 'Kenneth owns it');
+        expect(document.querySelector('[role=alert]')?.textContent).toContain(en.guidance['meeting-changes-read-failed'].message);
+        expect(box().value).toBe('Kenneth owns it');
+        expect(document.activeElement).toBe(box());
+    });
+
+    it('when a line was sent meanwhile the card says so and must be accepted again', async () => {
+        const w = world({ changes: [{ kind: 'cancel', action: 'aio-cccccc' }], notes: [] });
+        await open(w, 'cancel the deck');
+        button(t.accept, cards(t.changesGroup)[0]).click();
+        w.decideError = STATUS_CHANGED;
+        w.statuses.set('aio-cccccc', { rev: 1, state: 'sent', final: true, sent: true });
+        button(t.save).click();
+        await flush();
+        expect(text()).toContain(t.refreshed);
+        const [card] = cards(t.changesGroup);
+        expect(card.textContent).toMatch(/Google task/);
+        expect(card.getAttribute('data-choice')).toBe('');
+        expect(w.note).toBe(NOTE);
+    });
+});
+
+describe('the command and the menu item', () => {
+    const ids = (commands: readonly PickerCommand[]): string[] => commands.flatMap((c) => [c.id, ...ids(c.subCommands ?? [])]);
+    const on = { ...DEFAULT_SETTINGS, meetingReadWhole: true, meetingNoteChanges: true, featureFlags: { ...DEFAULT_SETTINGS.featureFlags, 'plaud-import': true } };
+    function plugin(settings: typeof DEFAULT_SETTINGS) {
+        const commands = new Map<string, { checkCallback?: (checking: boolean) => boolean }>();
+        const file = { path: 'Meetings/a.md', extension: 'md' };
+        const p = {
+            t: en, settings, register: vi.fn(), registerEvent: vi.fn(), plaudImport: { names: { meetingOf: () => MEETING, wanted: () => false } },
+            addCommand: (c: { id: string; checkCallback?: (checking: boolean) => boolean }) => commands.set(c.id, c),
+            app: { workspace: { getActiveFile: () => file, on: vi.fn() }, metadataCache: { getFileCache: () => ({ frontmatter: { 'aio-meeting-id': MEETING, 'aio-note-type': 'meeting', source: 'plaud' } }) } },
+        };
+        registerPlaudImportCommands(p as never);
+        const menu = (): string[] => menuProviders(p).flatMap((m) => m({ kind: 'file', file, editor: {}, selection: '' } as never)).map((c) => c.id);
+        return { commands, menu };
+    }
+
+    it('with its setting off (the default) there is no command, no menu item and no picker entry', () => {
+        expect(DEFAULT_SETTINGS.meetingNoteChanges).toBe(false);
+        const off = plugin({ ...on, meetingNoteChanges: false });
+        expect(off.commands.get('tell-note-changes')?.checkCallback?.(true)).toBe(false);
+        expect(off.menu()).not.toContain('tell-note-changes');
+        const picker = (s: Record<string, unknown>): string[] => buildCommandCategories(en, () => {}, [], { settings: s, isEnabled: () => true }).flatMap((c) => ids(c.commands));
+        expect(picker({ meetingNoteChanges: false })).not.toContain('tell-note-changes');
+        expect(picker({ meetingNoteChanges: true })).toContain('tell-note-changes');
+        // Everything else is as it was.
+        expect(picker({ meetingNoteChanges: false })).toEqual(picker({ meetingNoteChanges: true }).filter((x) => x !== 'tell-note-changes'));
+    });
+
+    it('needs the whole reading too', () => {
+        expect(plugin({ ...on, meetingReadWhole: false }).commands.get('tell-note-changes')?.checkCallback?.(true)).toBe(false);
+    });
+
+    it('is there for a meeting note while it is on, findable by what people call it', () => {
+        const live = plugin(on);
+        expect(live.commands.get('tell-note-changes')?.checkCallback?.(true)).toBe(true);
+        expect(live.menu()).toContain('tell-note-changes');
+        expect(en.commands.tellNoteChanges).toBe('Tell this meeting note what changed');
+    });
+});

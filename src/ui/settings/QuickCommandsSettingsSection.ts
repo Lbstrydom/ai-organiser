@@ -38,7 +38,7 @@ export class QuickCommandsSettingsSection extends BaseSettingSection {
 
         const allLeaves = this.collectAllLeaves();
         // A pinned action whose own setting is now off still gets its row, so it can be removed; it is not offered for adding.
-        const leafById = new Map(this.collectAllLeaves({ meetingDocuments: true, meetingAddTranscript: true }).map(l => [l.id, l]));
+        const leafById = new Map(this.collectAllLeaves({ meetingDocuments: true, meetingAddTranscript: true, meetingNoteChanges: true }).map(l => [l.id, l]));
 
         // Render current pinned commands
         if (ids.length === 0) {
