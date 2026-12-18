@@ -128,6 +128,11 @@ describe('the documents named in the note', () => {
         const seven = `---\naio-documents: [${Array.from({ length: 7 }, (_, i) => `"[[d${i}.pdf]]"`).join(', ')}]\n---\n`;
         expect(documentListOf(seven)).toBe('invalid');
     });
+    it('round-trips a file name with a comma', () => {
+        const note = withDocumentPaths('---\n---\n', ['Reports/Budget, revised.pdf', 'Decks/a.pptx'])!;
+        expect(documentListOf(note)).toEqual(['Reports/Budget, revised.pdf', 'Decks/a.pptx']);
+        expect(documentListOf("---\naio-documents: ['[[x, y.pdf]]', [[z.pdf]]]\n---\n")).toEqual(['x, y.pdf', 'z.pdf']);
+    });
     it('reads and replaces the block list the property editor writes', () => {
         const block = '---\ntitle: x\naio-documents:\n  - "[[Decks/old.pptx]]"\n  - "[[Reports/r.pdf]]"\nother: value\n---\nBody\n';
         expect(documentListOf(block)).toEqual(['Decks/old.pptx', 'Reports/r.pdf']);

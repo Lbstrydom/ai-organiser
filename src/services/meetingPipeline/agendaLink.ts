@@ -40,6 +40,8 @@ function propertyOf(fm: string, key: string): { start: number; end: number; firs
 }
 
 const LINK = /^(["']?)\[\[([^\]\r\n]+)\]\]\1$/;
+/** One link in a flow list, quoted or not. */
+const FLOW_ITEM = String.raw`(?:"\[\[[^\]\r\n"]+\]\]"|'\[\[[^\]\r\n']+\]\]'|\[\[[^\]\r\n]+\]\])`;
 
 /** The vault path the note names as its agenda; null when it names none or the value is no plain link to a valid path. */
 export function agendaPathOf(note: string): string | null {
@@ -65,9 +67,10 @@ export function documentListOf(note: string): string[] | 'none' | 'invalid' {
     let items: string[];
     if (p.rest.length === 0) {
         if (p.first === '' || p.first === '[]') return 'none';
-        const flow = /^\[(.*)\]$/.exec(p.first);
+        // Item by item, so a comma inside a link (a file named "Budget, revised.pdf") is part of its name, not a separator.
+        const flow = new RegExp(`^\\[[ \\t]*(${FLOW_ITEM}(?:[ \\t]*,[ \\t]*${FLOW_ITEM})*)?[ \\t]*\\]$`).exec(p.first);
         if (!flow) return 'invalid';
-        items = flow[1].split(',').map((x) => x.trim());
+        items = [...(flow[1] ?? '').matchAll(new RegExp(FLOW_ITEM, 'g'))].map((m) => m[0]);
     } else {
         if (p.first !== '') return 'invalid';
         items = [];
