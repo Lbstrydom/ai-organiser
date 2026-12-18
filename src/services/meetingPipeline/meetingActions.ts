@@ -122,8 +122,9 @@ function fencedLines(all: readonly string[]): boolean[] {
     const fenced: boolean[] = [];
     let open: { ch: string; len: number } | null = null;
     for (const l of all) {
-        const m = /^\s{0,3}(`{3,}|~{3,})/.exec(l);
-        if (open === null) { fenced.push(false); if (m) open = { ch: m[1][0], len: m[1].length }; }
+        const m = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(l);
+        // CommonMark: the info string of a backtick fence has no backtick; with one, the line is inline code
+        if (open === null) { fenced.push(false); if (m && !(m[1][0] === '`' && m[2].includes('`'))) open = { ch: m[1][0], len: m[1].length }; }
         // CommonMark: a closing fence uses the same character, is at least as long as the opener, and carries nothing else.
         else { fenced.push(true); if (m && m[1][0] === open.ch && m[1].length >= open.len && l.trim() === m[1]) open = null; }
     }
@@ -142,7 +143,7 @@ export function actionsBounds(lines: readonly string[], heading: string): { star
     if (start < 0) return null;
     let end = lines.length;
     for (let i = start + 1; i < lines.length; i++) {
-        if (!fenced[i] && (/^#{1,2}\s/.test(lines[i]) || /^<!--\s*\/?aio:/.test(lines[i].trim()))) { end = i; break; }
+        if (!fenced[i] && (/^ {0,3}#{1,2}(?:[ \t]|$)/.test(lines[i]) || /^<!--\s*\/?aio:/.test(lines[i].trim()))) { end = i; break; }
     }
     return { start, end, fenced };
 }

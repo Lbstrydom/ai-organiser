@@ -181,6 +181,22 @@ describe('every consumer finds the same actions section', () => {
     }
 });
 
+describe('the section bounds follow CommonMark', () => {
+    it('ends at a level-2 heading indented by up to three spaces', () => {
+        const t = BRIEF.replace('### Ben\n', '   ## Later\n\n### Ben\n');
+        expect(strip(t).map((l) => l.blockId)).toEqual(['aio-faxkqv', 'aio-w1dcnx']);
+        // Four spaces is code, not a heading
+        expect(strip(BRIEF.replace('### Ben\n', '    ## Later\n\n### Ben\n'))).toHaveLength(3);
+    });
+    it('takes ``` with a backtick after it for inline code, not a fence', () => {
+        const t = BRIEF.replace('### Anna\n', '### Anna\n```example``` inline\n');
+        expect(strip(t).map((l) => l.blockId)).toEqual(['aio-faxkqv', 'aio-w1dcnx', 'aio-29kif6']);
+        // A tilde fence may carry backticks in its info string
+        const tilde = BRIEF.replace('### Anna\n', '### Anna\n~~~ a`b\n- [ ] In code ^aio-cccccc\n~~~\n');
+        expect(strip(tilde).map((l) => l.blockId)).toEqual(['aio-faxkqv', 'aio-w1dcnx', 'aio-29kif6']);
+    });
+});
+
 describe('a note without the property reads as before', () => {
     it('takes a person\'s own Next steps for plain text, and finds no actions under it', () => {
         const own = FM() + BODY(NEXT_STEPS_HEADING);
