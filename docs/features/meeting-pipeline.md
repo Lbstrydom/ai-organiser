@@ -374,7 +374,9 @@ meeting note after the meeting:
   second button "Remake the summary" is offered when the notes file has entries and no card waits. After notes are saved the result says
   "Remake the summary now so your notes show in it."
 - While it is on, the registry lists it and hides *Regenerate meeting summary* and the former *Tell this meeting note what changed*
-  (`shownWhen`); both command ids stay registered (`tell-note-changes` in `HIDDEN_COMMANDS`) so a hotkey keeps working. It leads a meeting
+  (`shownWhen`); both command ids stay registered (`tell-note-changes` in `HIDDEN_COMMANDS`), but where Update is offered for the open note neither is
+  offered in the native palette either: one thing to click. A hotkey on `regenerate-meeting-summary` works only where Update is not offered
+  (box off, or a meeting note it does not take); `tell-note-changes` is never offered. The right-click remake follows the same rule per file. It leads a meeting
   note's quick items (`TOP_ACTIONS.meeting`, whose order also ranks cursor items in `menuPlan.ts`). Off, everything is as before.
 
 One box on a meeting note: the person types or dictates what changed since the meeting. One

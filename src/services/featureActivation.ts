@@ -136,7 +136,7 @@ export function consumePendingResume(intent: ResumeIntent | undefined, ctx: Resu
     return { kind: 'not-ready', commandId: def.id, feature: def.feature, reason: availability.state };
 }
 
-/** The label a feature is known by, for messages. */
+/** Whether `id` names a feature of the feature table (its own entries only), so an untrusted string is narrowed safely. */
 export function featureExists(id: string): id is FeatureId {
     // Its own entries only: "toString" or "constructor" are no feature.
     return Object.prototype.hasOwnProperty.call(FEATURE_BY_ID, id);

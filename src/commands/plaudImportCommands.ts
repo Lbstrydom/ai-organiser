@@ -225,8 +225,8 @@ export function registerPlaudImportCommands(plugin: AIOrganiserPlugin): void {
             ...(plugin.plaudImport ? [{ id: 'review-meeting-actions', title: actionName(plugin.t, 'review-meeting-actions'), icon: 'list-checks', priority: 'cursor' as const, run: () => reviewMeetingActions(plugin, file.path) }] : []),
             { id: 'copy-meeting-actions', title: actionName(plugin.t, 'copy-meeting-actions'), icon: 'clipboard-copy', priority: 'cursor' as const, run: () => copyMeetingActions(plugin, file) },
             { id: 'export-meeting-docx', title: actionName(plugin.t, 'export-meeting-docx'), icon: 'file-output', priority: 'cursor' as const, run: () => exportMeetingToWord(plugin, file) },
-            // While "Update this meeting note" is on, the remake is in it.
-            ...(plugin.plaudImport && !noteChangesOn(plugin.settings) ? [{ id: 'regenerate-meeting-summary', title: actionName(plugin.t, 'regenerate-meeting-summary'), icon: 'refresh-ccw', priority: 'cursor' as const, run: () => regenerateMeetingSummary(plugin, file) }] : []),
+            // Where "Update this meeting note" is offered for this file, the remake is in it; elsewhere it stays as it was.
+            ...(plugin.plaudImport && changesNote(plugin, file) === null ? [{ id: 'regenerate-meeting-summary', title: actionName(plugin.t, 'regenerate-meeting-summary'), icon: 'refresh-ccw', priority: 'cursor' as const, run: () => regenerateMeetingSummary(plugin, file) }] : []),
         ];
     });
     // Only while its setting is on: off, there is no command and no menu item.
@@ -277,17 +277,13 @@ export function registerPlaudImportCommands(plugin: AIOrganiserPlugin): void {
             return true;
         },
     });
-    // The former id, so a hotkey set on it still works; it opens the same window. Not an action: listed nowhere.
+    // The former id stays registered so nothing that names it breaks, but it is never offered: "Update this meeting note" is the one
+    // thing to click while the box is on, and off there is no box to open.
     plugin.addCommand({
         id: 'tell-note-changes',
         name: plugin.t.commands.tellNoteChanges,
         icon: 'message-square-text',
-        checkCallback: (checking) => {
-            const path = changesNote(plugin, plugin.app.workspace.getActiveFile());
-            if (path === null) return false;
-            if (!checking) updateMeetingNote(plugin, path);
-            return true;
-        },
+        checkCallback: () => false,
     });
     addMenuProvider(plugin, (target) => {
         const path = changesNote(plugin, target.kind === 'file' || target.kind === 'editor' ? target.file : null);
@@ -321,7 +317,9 @@ export function registerPlaudImportCommands(plugin: AIOrganiserPlugin): void {
         name: actionName(plugin.t, 'regenerate-meeting-summary'),
         icon: 'refresh-ccw',
         checkCallback: (checking) => {
-            if (!plugin.app.workspace.getActiveFile()) return false;
+            const active = plugin.app.workspace.getActiveFile();
+            // Where "Update this meeting note" is offered for the open note, the remake is in it: one thing to click.
+            if (!active || changesNote(plugin, active) !== null) return false;
             if (!checking) void regenerateMeetingSummary(plugin);
             return true;
         },

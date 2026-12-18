@@ -89,7 +89,7 @@ async function open(w: World, said: string): Promise<MeetingNoteChangesModal> {
 }
 
 beforeEach(() => { installObsidianDomShims(); });
-afterEach(() => { document.body.replaceChildren(); });
+afterEach(() => { document.body.replaceChildren(); vi.restoreAllMocks(); });
 
 describe('the window', () => {
     it('opens on a labelled box with the focus, and Read waits for text', () => {
@@ -415,12 +415,15 @@ describe('Update this meeting note: the remake in the same window', () => {
         expect(w.asked).toBe(0);
     });
 
-    it('Ctrl+Enter in an empty box never remakes', async () => {
+    it('Ctrl+Enter in an empty box does nothing: no remake, no reading, no error', async () => {
         const remake = offer(false);
-        await openWith(world({}), remake);
+        const w = world({});
+        await openWith(w, remake);
         box().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true }));
         await flush();
         expect(remake.run).not.toHaveBeenCalled();
+        expect(w.asked).toBe(0);
+        expect(document.querySelector('[role=alert]')?.classList.contains('ai-organiser-hidden')).toBe(true);
     });
 
     it('with notes on file and text in the box: a second button remakes the summary', async () => {
@@ -480,11 +483,11 @@ describe('Update this meeting note: the remake in the same window', () => {
 describe('the command and the menu item', () => {
     const ids = (commands: readonly PickerCommand[]): string[] => commands.flatMap((c) => [c.id, ...ids(c.subCommands ?? [])]);
     const on = { ...DEFAULT_SETTINGS, meetingReadWhole: true, meetingNoteChanges: true, featureFlags: { ...DEFAULT_SETTINGS.featureFlags, 'plaud-import': true } };
-    function plugin(settings: typeof DEFAULT_SETTINGS) {
+    function plugin(settings: typeof DEFAULT_SETTINGS, meetingOf: () => string | null = () => MEETING) {
         const commands = new Map<string, { checkCallback?: (checking: boolean) => boolean }>();
         const file = { path: 'Meetings/a.md', extension: 'md' };
         const p = {
-            t: en, settings, register: vi.fn(), registerEvent: vi.fn(), plaudImport: { names: { meetingOf: () => MEETING, wanted: () => false } },
+            t: en, settings, register: vi.fn(), registerEvent: vi.fn(), plaudImport: { names: { meetingOf, wanted: () => false } },
             addCommand: (c: { id: string; checkCallback?: (checking: boolean) => boolean }) => commands.set(c.id, c),
             app: { workspace: { getActiveFile: () => file, on: vi.fn() }, metadataCache: { getFileCache: () => ({ frontmatter: { 'aio-meeting-id': MEETING, 'aio-note-type': 'meeting', source: 'plaud' } }) } },
         };
@@ -492,6 +495,18 @@ describe('the command and the menu item', () => {
         const menu = (): string[] => menuProviders(p).flatMap((m) => m({ kind: 'file', file, editor: {}, selection: '' } as never)).map((c) => c.id);
         return { commands, menu };
     }
+
+    it('on, but Update is not offered for this meeting note: its remake stays, in the menu and the palette', () => {
+        const other = plugin(on, () => null);
+        expect(other.commands.get('update-meeting-note')?.checkCallback?.(true)).toBe(false);
+        expect(other.menu()).not.toContain('update-meeting-note');
+        expect(other.menu()).toContain('regenerate-meeting-summary');
+        expect(other.commands.get('regenerate-meeting-summary')?.checkCallback?.(true)).toBe(true);
+    });
+
+    it('off: the remake is in the palette as before', () => {
+        expect(plugin({ ...on, meetingNoteChanges: false }).commands.get('regenerate-meeting-summary')?.checkCallback?.(true)).toBe(true);
+    });
 
     const picker = (s: Record<string, unknown>): string[] => buildCommandCategories(en, () => {}, [], { settings: s, isEnabled: () => true }).flatMap((c) => ids(c.commands));
 
@@ -517,9 +532,9 @@ describe('the command and the menu item', () => {
     it('on: one entry, Update this meeting note, findable by update and by remake; the old two are hidden, their commands kept', () => {
         const live = plugin(on);
         expect(live.commands.get('update-meeting-note')?.checkCallback?.(true)).toBe(true);
-        // A hotkey on either old id still works
-        expect(live.commands.get('tell-note-changes')?.checkCallback?.(true)).toBe(true);
-        expect(live.commands.has('regenerate-meeting-summary')).toBe(true);
+        // One thing to click: both old commands stay registered but are not offered in the palette
+        expect(live.commands.get('tell-note-changes')?.checkCallback?.(true)).toBe(false);
+        expect(live.commands.get('regenerate-meeting-summary')?.checkCallback?.(true)).toBe(false);
         expect(live.menu()).toContain('update-meeting-note');
         expect(live.menu()).not.toContain('regenerate-meeting-summary');
         expect(live.menu()).not.toContain('tell-note-changes');

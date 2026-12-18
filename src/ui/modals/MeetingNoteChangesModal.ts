@@ -82,7 +82,8 @@ export class MeetingNoteChangesModal extends Modal {
         this.counter = el.createDiv({ cls: `${CLS}-counter setting-item-description` });
         this.cleanups.push(listen(this.box, 'input', () => this.refreshWrite()));
         this.cleanups.push(listen(this.box, 'keydown', (e) => {
-            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void this.read(); }
+            // Only reads, and only what was typed: an empty box does nothing (the remake is a button, never a key)
+            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); if (this.box.value.trim() !== '') void this.read(); }
         }));
         const row = el.createDiv({ cls: `${CLS}-buttons` });
         // With the box empty, the main button remakes the summary from the recording instead.
@@ -150,7 +151,7 @@ export class MeetingNoteChangesModal extends Modal {
     }
 
     private async read(): Promise<void> {
-        if (this.phase === 'reading' || this.phase === 'saving' || this.recovering() || this.readButton.disabled) return;
+        if (this.phase === 'reading' || this.phase === 'saving' || this.recovering() || this.readButton.disabled || this.box.value.trim() === '') return;
         // Reading again replaces the cards: what the person decided or typed on them is not thrown away without a word.
         if (this.phase === 'cards' && (this.choices.size > 0 || this.edited) && !this.confirming) {
             this.confirming = true;
