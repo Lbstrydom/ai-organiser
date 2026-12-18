@@ -18,7 +18,7 @@ const signal = new AbortController().signal;
 
 describe('the model port (M3)', () => {
     it('asks with a budget sized to the bounded batch', async () => {
-        await ports.ask('prompt', signal);
+        await ports.ask('prompt', signal, OUTPUT_BUDGET);
         expect(calls[0].maxTokens).toBe(OUTPUT_BUDGET);
         // Every change and every note at its longest fits, at three characters a token.
         expect(OUTPUT_BUDGET * 3).toBeGreaterThan(CHANGES_MAX * FIELD_MAX * 2 + NOTES_MAX * FIELD_MAX);
@@ -26,12 +26,12 @@ describe('the model port (M3)', () => {
 
     it('a reply cut off at the limit is incomplete, never a reading', async () => {
         reply = { success: true, content: '{"changes": [{"kind": "done", "action": "aaa', truncated: true };
-        expect(await ports.ask('prompt', signal)).toEqual(err(CHANGES_INCOMPLETE));
+        expect(await ports.ask('prompt', signal, OUTPUT_BUDGET)).toEqual(err(CHANGES_INCOMPLETE));
         reply = { success: false, error: 'cut', truncated: true } as typeof reply;
-        expect(await ports.ask('prompt', signal)).toEqual(err(CHANGES_INCOMPLETE));
+        expect(await ports.ask('prompt', signal, OUTPUT_BUDGET)).toEqual(err(CHANGES_INCOMPLETE));
         reply = { success: false };
-        expect(await ports.ask('prompt', signal)).toEqual(err(CHANGES_READ_FAILED));
+        expect(await ports.ask('prompt', signal, OUTPUT_BUDGET)).toEqual(err(CHANGES_READ_FAILED));
         reply = { success: true, content: '{}' };
-        expect(await ports.ask('prompt', signal)).toEqual(ok('{}'));
+        expect(await ports.ask('prompt', signal, OUTPUT_BUDGET)).toEqual(ok('{}'));
     });
 });

@@ -53,7 +53,8 @@ function world(reply: object, sent: string[] = []): World {
         people: () => ({ attendees: ['Kenneth Engblom', 'Anna Berg', 'Anna Smit'], known: [] }),
         myNames: () => MY,
         statuses: async () => ok(new Map(w.statuses)),
-        guarded: async (_m, _checks, body) => body(async () => (w.decideError ? { ok: false, error: w.decideError } : ok(undefined))),
+        guarded: async (_m, _checks, body) => body(async (items) => (w.decideError ? { ok: false, error: w.decideError } : ok(items.map((i) => ({ blockId: i.blockId, rev: 1, fingerprint: 'f' }))))),
+        outputLimit: () => 64_000,
         notes: { append: async (_m, entries) => { if (w.notesError) return { ok: false, error: w.notesError }; w.notesFile = `---\naio-notes-of: ${MEETING}\n---\n\n${entries.map((e) => `- ${e.day} · ${e.text} ^${e.id}`).join('\n')}\n`; return ok({ added: entries.length, path: 'T/board (my notes).md' }); } },
         today: () => '2026-12-18',
         newId: () => 'new001',
@@ -240,6 +241,30 @@ describe('a save that wrote part of its operation (M8, M14, L1)', () => {
         expect(save.mock.calls[1][1]).toEqual(['decisions', 'note']);
         expect(parseMyNotes(w.notesFile!)!.entries.map((e) => e.text)).toEqual(['A memory']);
         expect(button(t.close)).toBeTruthy();
+    });
+
+    it('a note edit that throws after the decision: recovery, and Try again runs the same operation with what it wrote', async () => {
+        const w = world({ changes: [{ kind: 'cancel', action: 'aio-cccccc' }], notes: [] });
+        const prepare = vi.spyOn(w.service, 'prepare');
+        const save = vi.spyOn(w.service, 'save');
+        await open(w, 'cancel the deck');
+        button(t.accept, cards(t.changesGroup)[0]).click();
+        const ports = (w.service as unknown as { p: NoteChangesPorts }).p;
+        const edit = ports.editNote;
+        ports.editNote = async () => { throw new Error('disk gone'); };
+        button(t.save).click();
+        await flush();
+        expect(document.querySelector('[role=alert]')?.textContent).toContain(en.guidance['meeting-changes-save-failed'].message);
+        expect(buttons(dialog()).filter((b) => b.textContent === t.retry || b.textContent === t.closePartly).map((b) => b.textContent)).toEqual([t.retry, t.closePartly]);
+        expect(button(t.skip, cards(t.changesGroup)[0]).disabled).toBe(true);
+        ports.editNote = edit;
+        button(t.retry).click();
+        await flush();
+        expect(prepare).toHaveBeenCalledTimes(1);
+        expect(save.mock.calls[1][0]).toBe(save.mock.calls[0][0]);
+        expect(save.mock.calls[1][1]).toEqual(['decisions']);
+        expect(save.mock.calls[1][2]).toEqual([{ blockId: 'aio-cccccc', rev: 1, fingerprint: 'f' }]);
+        expect(w.note).not.toContain('aio-cccccc');
     });
 
     it('a refusal before anything was written leaves the cards free to change', async () => {

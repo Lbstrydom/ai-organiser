@@ -25,10 +25,14 @@ export function resolveName(name: string, listed: readonly string[]): { state: R
     const seen = new Set<string>();
     const people = listed.filter((p) => { const k = key(p); if (k === '' || seen.has(k)) return false; seen.add(k); return true; });
     const words = key(name).split(' ');
-    const exact = people.filter((p) => key(p) === words.join(' '));
-    if (exact.length > 0) return { state: 'present', who: exact.slice(0, 1) };
     const sameFirst = people.map((p) => ({ p, w: key(p).split(' ') })).filter(({ w }) => w[0] === words[0]);
     const of = (list: ReadonlyArray<{ p: string }>): string[] => [...new Set(list.map(({ p }) => p))];
+    // A first name alone is checked against everyone with that first name before anything else: "Alex" beside "Alex" and "Alex Smith"
+    // may be either (no short name is taken to be someone's alias). A full name written out exactly is that person.
+    if (words.length > 1) {
+        const exact = people.filter((p) => key(p) === words.join(' '));
+        if (exact.length > 0) return { state: 'present', who: exact.slice(0, 1) };
+    }
     if (words.length === 1) return { state: sameFirst.length === 1 ? 'present' : sameFirst.length > 1 ? 'unclear' : 'absent', who: of(sameFirst) };
     const full = sameFirst.filter(({ w }) => w.length > 1);
     const part = (given: string, theirs: string | undefined): boolean => theirs !== undefined && (given === theirs || (/^\p{L}\.?$/u.test(given) && theirs.startsWith(given.replace('.', ''))));

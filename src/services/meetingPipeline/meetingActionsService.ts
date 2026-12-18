@@ -41,8 +41,13 @@ export interface NoteDecision {
     /** Its record when the cards were made */
     expect: { rev: number; state: Revision['state'] | null };
 }
-/** What an affected line's record was when its card was made. `after`: the state this save's own decision gives it, also accepted. */
-export interface LineCheck { blockId: string; expect: { rev: number; state: Revision['state'] | null; sent: boolean }; after?: Revision['state'] }
+/** A decision this save wrote: exactly that revision of that line */
+export interface DecisionReceipt { blockId: string; rev: number; fingerprint: string }
+/**
+ * What an affected line's record was when its card was made. `written`: on a retry, the revision this same save already wrote for it;
+ * then only exactly that revision (number and fingerprint) is accepted, never another decision that happens to have the same state.
+ */
+export interface LineCheck { blockId: string; expect: { rev: number; state: Revision['state'] | null; sent: boolean }; written?: { rev: number; fingerprint: string } }
 
 const dayOf = (iso: string): string => iso.slice(0, 10);
 
@@ -254,11 +259,12 @@ export class MeetingActionsService {
 
     /**
      * The one critical section of "Tell this note what changed", under the same lock as every send and decision: every affected line's
-     * record is first checked against what its card was made from (`checks`; one already carrying this save's own decision also counts),
-     * and only then `body` runs, with `decide` for the dismiss / not-mine decisions. A send cannot slip in between the check and the note
+     * record is first checked against what its card was made from (`checks`; on a retry, a line this save already decided must carry
+     * exactly the revision it wrote), and only then `body` runs, with `decide` for the dismiss / not-mine decisions, which reports the
+     * revisions it wrote. A send cannot slip in between the check and the note
      * edit `body` makes. Any line that moved on: STATUS_CHANGED, and `body` does not run.
      */
-    withCheckedLines<T>(meetingId: string, checks: readonly LineCheck[], body: (decide: (items: readonly NoteDecision[]) => Promise<Result<void>>) => Promise<Result<T>>): Promise<Result<T>> {
+    withCheckedLines<T>(meetingId: string, checks: readonly LineCheck[], body: (decide: (items: readonly NoteDecision[]) => Promise<Result<DecisionReceipt[]>>) => Promise<Result<T>>): Promise<Result<T>> {
         return this.serial(async () => {
             const no = await this.cannotTell();
             if (no !== null) return err(no);
@@ -269,9 +275,10 @@ export class MeetingActionsService {
                 const rev = currentRevision(ledger, key);
                 const sent = (ledger.entries[key]?.revisions ?? []).some((r) => r.state === 'sent' || r.state === 'queued') || outbox.has(c.blockId);
                 if (ledger.quarantine.includes(key) || sent !== c.expect.sent) return err(STATUS_CHANGED);
-                const same = (rev?.rev ?? 0) === c.expect.rev && (rev?.state ?? null) === c.expect.state;
-                const ours = c.after !== undefined && rev !== undefined && rev.state === c.after && rev.rev > c.expect.rev;
-                if (!same && !ours) return err(STATUS_CHANGED);
+                const as = c.written
+                    ? rev !== undefined && rev.rev === c.written.rev && rev.fingerprint === c.written.fingerprint
+                    : (rev?.rev ?? 0) === c.expect.rev && (rev?.state ?? null) === c.expect.state;
+                if (!as) return err(STATUS_CHANGED);
             }
             return body((items) => this.decideNow(meetingId, items));
         });
@@ -285,14 +292,17 @@ export class MeetingActionsService {
     decideFromNote(meetingId: string, items: readonly NoteDecision[]): Promise<Result<void>> {
         return this.serial(async () => {
             const no = await this.cannotTell();
-            return no !== null ? err(no) : this.decideNow(meetingId, items);
+            if (no !== null) return err(no);
+            const r = await this.decideNow(meetingId, items);
+            return r.ok ? ok(undefined) : err(r.error);
         });
     }
 
-    private async decideNow(meetingId: string, items: readonly NoteDecision[]): Promise<Result<void>> {
+    /** Writes the decisions; reports exactly the revisions written (none for a decision already there). */
+    private async decideNow(meetingId: string, items: readonly NoteDecision[]): Promise<Result<DecisionReceipt[]>> {
         let ledger = this.store.get();
         const logs: LogRecord[] = [];
-        const todo: Array<{ key: string; revision: Omit<Revision, 'rev'> }> = [];
+        const todo: Array<{ key: string; blockId: string; revision: Omit<Revision, 'rev'> }> = [];
         for (const item of items) {
             const key = lineKey(meetingId, item.blockId);
             const rev = currentRevision(ledger, key);
@@ -302,17 +312,20 @@ export class MeetingActionsService {
             const state = item.decision === 'dismiss' ? 'dismissed' : 'not-mine';
             if (rev && rev.decision === item.decision && rev.state === state && rev.fingerprint === fingerprint) continue;
             if ((rev?.rev ?? 0) !== item.expect.rev || (rev?.state ?? null) !== item.expect.state || ledger.quarantine.includes(key)) return err(STATUS_CHANGED);
-            todo.push({ key, revision: { fingerprint, text: item.line.text, decision: item.decision, state, kind, at: new Date().toISOString(), ...(claimed ? { claimed: true as const } : {}) } });
+            todo.push({ key, blockId: item.blockId, revision: { fingerprint, text: item.line.text, decision: item.decision, state, kind, at: new Date().toISOString(), ...(claimed ? { claimed: true as const } : {}) } });
         }
-        if (todo.length === 0) return ok(undefined);
+        if (todo.length === 0) return ok([]);
         if (this.reviewer() === 'none') await this.claimReviewer();
         this.seq = Math.max(this.seq, ledger.lastSeq);
+        const receipts: DecisionReceipt[] = [];
         for (const t of todo) {
             const log: LogRecord = { seq: ++this.seq, key: t.key, revision: t.revision };
             ledger = appendRevision(ledger, t.key, t.revision, log.seq);
             logs.push(log);
+            receipts.push({ blockId: t.blockId, rev: currentRevision(ledger, t.key)!.rev, fingerprint: t.revision.fingerprint });
         }
-        return this.store.save(ledger, logs);
+        const saved = await this.store.save(ledger, logs);
+        return saved.ok ? ok(receipts) : err(saved.error);
     }
 
     private outdated(selected: readonly Selection[]): boolean {

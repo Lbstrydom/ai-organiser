@@ -89,6 +89,15 @@ export function subtreeOf(text: string, blockId: string, myNames: readonly strin
     return section.lines.slice(at, blockEnd(section.lines, at)).map(bare);
 }
 
+/** The block ids of the actions inside an action's block (what is indented under it, at any depth), in note order. */
+export function blockIdsUnder(text: string, blockId: string, myNames: readonly string[]): string[] {
+    const parsed = parseMeetingActions(text, myNames, false);
+    const block = subtreeOf(text, blockId, myNames);
+    const at = parsed.lines.find((l) => l.blockId === blockId);
+    if (block === null || !at) return [];
+    return parsed.lines.filter((l) => l.line > at.line && l.line < at.line + block.length && l.blockId !== undefined).map((l) => l.blockId!);
+}
+
 /** The ids of what is indented under the action on `line`. */
 const childrenOf = (lines: readonly ActionLine[], line: number): string[] => lines.filter((l) => l.under === line && l.blockId !== undefined).map((l) => l.blockId!);
 

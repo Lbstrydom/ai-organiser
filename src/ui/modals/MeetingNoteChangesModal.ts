@@ -14,7 +14,8 @@ import { logger } from '../../utils/logger';
 import { plural } from '../../utils/plural';
 import { listen } from '../utils/domUtils';
 import { cardReady, type ActionCard, type ChangeCard, type NewCard } from '../../services/meetingPipeline/noteChanges/checkChanges';
-import { CHANGES_CANCELLED, STATUS_CHANGED, committed, type NoteChangesService, type Prepared, type ReadResult, type Step } from '../../services/meetingPipeline/noteChanges/noteChangesService';
+import { CHANGES_CANCELLED, STATUS_CHANGED, cardSent, committed, linesOf, type NoteChangesService, type Prepared, type ReadResult, type Step } from '../../services/meetingPipeline/noteChanges/noteChangesService';
+import type { DecisionReceipt } from '../../services/meetingPipeline/meetingActionsService';
 import { SAID_MAX, type End } from '../../services/meetingPipeline/noteChanges/readChanges';
 
 type Phase = 'write' | 'reading' | 'cards' | 'saving' | 'done';
@@ -47,6 +48,8 @@ export class MeetingNoteChangesModal extends Modal {
     private readonly choices = new Map<object, Choice>();
     private plan: Prepared | null = null;
     private done: Step[] = [];
+    /** The decisions this operation already wrote: a retry accepts exactly those revisions */
+    private written: DecisionReceipt[] = [];
     private message = '';
 
     constructor(app: App, private readonly plugin: AIOrganiserPlugin, private readonly service: NoteChangesWindowService, private readonly notePath: string) { super(app); }
@@ -136,7 +139,7 @@ export class MeetingNoteChangesModal extends Modal {
         this.notes = r.value.checked.notes.map((text) => ({ text }));
         this.choices.clear();
         this.plan = null;
-        this.done = [];
+        this.done = []; this.written = [];
         this.phase = 'cards';
         this.refreshWrite();
         this.render();
@@ -199,7 +202,7 @@ export class MeetingNoteChangesModal extends Modal {
             if (this.recovering()) return;
             for (const c of list) if (!('kind' in c) || cardReady(c as ChangeCard)) this.choices.set(c, 'accept');
             this.plan = null;
-            this.done = [];
+            this.done = []; this.written = [];
             this.render();
         }, false, this.cardCleanups);
         b.disabled = this.busy();
@@ -245,7 +248,7 @@ export class MeetingNoteChangesModal extends Modal {
         if (this.recovering()) return;
         this.choices.set(item, choice);
         this.plan = null;
-        this.done = [];
+        this.done = []; this.written = [];
         this.render();
     }
 
@@ -285,7 +288,7 @@ export class MeetingNoteChangesModal extends Modal {
         const area = card.createEl('textarea', { cls: `${CLS}-note`, attr: { rows: '2', 'aria-label': this.t.noteLabel, maxlength: '400' } });
         area.value = note.text;
         area.disabled = this.busy();
-        this.cardCleanups.push(listen(area, 'input', () => { if (this.busy()) return; note.text = area.value; this.plan = null; this.done = []; this.drawFooter(); }));
+        this.cardCleanups.push(listen(area, 'input', () => { if (this.busy()) return; note.text = area.value; this.plan = null; this.done = []; this.written = []; this.drawFooter(); }));
         this.choiceButtons(card, note, true);
     }
 
@@ -318,13 +321,14 @@ export class MeetingNoteChangesModal extends Modal {
             if (!prepared.ok) { this.say(prepared.error); return; }
             this.plan = prepared.value;
             this.done = [];
+            this.written = [];
         }
         this.phase = 'saving';
         this.say(null);
         this.status.setText(t.saving);
         this.refreshWrite();
         this.render();
-        const r = await this.service.save(this.plan, this.done).catch((e: unknown) => {
+        const r = await this.service.save(this.plan, this.done, this.written).catch((e: unknown) => {
             logger.error('MeetingPipeline', 'The changes could not be saved', e);
             return { ok: false as const, error: 'meeting-changes-note-changed' };
         });
@@ -333,6 +337,7 @@ export class MeetingNoteChangesModal extends Modal {
         if (!r.ok) { this.phase = 'cards'; this.say(r.error); this.refreshWrite(); this.render(); return; }
         const out = r.value;
         this.done = out.done;
+        this.written = out.written;
         if (out.pending.length === 0) {
             this.phase = 'done';
             const changes = this.plan.patches.length + this.plan.news.length;
@@ -357,17 +362,20 @@ export class MeetingNoteChangesModal extends Modal {
         const fresh = await this.service.refresh(this.result.snapshot);
         if (this.stop.signal.aborted) return;
         this.plan = null;
-        this.done = [];
+        this.done = []; this.written = [];
         if (!fresh.ok) { this.say(fresh.error); this.render(); return; }
         const old = this.result.snapshot;
         this.result = { ...this.result, snapshot: fresh.value };
         for (const c of this.cards) {
             if (c.kind !== 'action') continue;
-            const was = old.statuses.get(c.blockId);
-            const now = fresh.value.statuses.get(c.blockId);
-            // A card whose line moved on in the record is asked again, with its new wording.
-            if (now?.rev !== was?.rev || now?.state !== was?.state) this.choices.delete(c);
-            c.sent = now?.sent ?? true;
+            // A card any of whose lines (its own, and those inside a block it removes) moved on in the record is asked again, with its new wording.
+            const moved = linesOf(old, c).some((id) => {
+                const was = old.statuses.get(id);
+                const now = fresh.value.statuses.get(id);
+                return now?.rev !== was?.rev || now?.state !== was?.state || now?.sent !== was?.sent;
+            });
+            if (moved) this.choices.delete(c);
+            c.sent = cardSent(fresh.value, c);
         }
         this.message = this.t.refreshed;
         this.refreshWrite();

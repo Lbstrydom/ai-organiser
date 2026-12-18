@@ -8,19 +8,25 @@
  * inside one critical section of the actions record (the lock every send takes): every affected line's record is checked, then the whole
  * note write set is checked on the note as it is now (its meeting id, every target, every block that goes, conflicts in the batch), and
  * only then is anything written. So a note or a record that moved on refuses with nothing written. A step that fails stops the rest, and
- * Try again runs only what is still pending. Every effect is a port.
+ * Try again runs only what is still pending. Every effect is a port; a port that throws becomes an error Result at the public boundary,
+ * and a save keeps the steps it finished.
  */
 import { Result, err, ok } from '../../../core/result';
+import { logger } from '../../../utils/logger';
 import { ownerKindOf, parseMeetingActions, type ActionLine } from '../meetingActions';
 import { isMeetingNote } from '../meetingClaim';
-import { STATUS_CHANGED, type LineCheck, type LineStatus, type NoteDecision } from '../meetingActionsService';
-import { NOTE_CHANGED, applyActionChanges, patchedLine, subtreeOf, type NewAction, type TargetPatch } from './applyActionChanges';
+import { STATUS_CHANGED, type DecisionReceipt, type LineCheck, type LineStatus, type NoteDecision } from '../meetingActionsService';
+import { NOTE_CHANGED, applyActionChanges, blockIdsUnder, patchedLine, subtreeOf, type NewAction, type TargetPatch } from './applyActionChanges';
 import { cardReady, checkChanges, patchOf, type ActionCard, type Checked, type NewCard } from './checkChanges';
 import { makeEntry, type MyNoteEntry } from './myNotes';
 import type { MyNotesStore, NotesMeeting } from './myNotesStore';
-import { SAID_MAX, boundActions, buildChangesPrompt, decodeChanges, promptAction } from './readChanges';
+import { SAID_MAX, boundActions, buildChangesPrompt, decodeChanges, fitFor, promptAction } from './readChanges';
 
 export const CHANGES_TOO_LONG = 'meeting-changes-too-long';
+/** What was said is more than the model in use can answer for at once */
+export const CHANGES_TOO_LONG_FOR_MODEL = 'meeting-changes-too-long-for-model';
+/** Saving stopped on something unexpected; the steps that finished are kept */
+export const CHANGES_SAVE_FAILED = 'meeting-changes-save-failed';
 export const CHANGES_NOT_MEETING = 'meeting-changes-not-meeting';
 export const CHANGES_READ_FAILED = 'meeting-changes-read-failed';
 export const CHANGES_UNREADABLE = 'meeting-changes-unreadable-reply';
@@ -47,7 +53,9 @@ export interface NoteChangesPorts {
     allowed(path: string, text?: string): boolean;
     /** The meeting's provider and consent allow a model call */
     llmAllowed(): Promise<Result<void>>;
-    ask(prompt: string, signal: AbortSignal): Promise<Result<string>>;
+    ask(prompt: string, signal: AbortSignal, maxTokens: number): Promise<Result<string>>;
+    /** The most the model in use may write in one reply, in tokens */
+    outputLimit(): number;
     meeting(notePath: string): NoteMeeting | null;
     people(meetingId: string): { attendees: string[]; known: string[] };
     myNames(): string[];
@@ -56,7 +64,7 @@ export interface NoteChangesPorts {
      * Under the actions record's lock (the one every send takes): each line's record is as `checks` says, else STATUS_CHANGED and `body`
      * does not run; then `body`, with `decide` for the dismiss / not-mine decisions.
      */
-    guarded<T>(meetingId: string, checks: readonly LineCheck[], body: (decide: (items: readonly NoteDecision[]) => Promise<Result<void>>) => Promise<Result<T>>): Promise<Result<T>>;
+    guarded<T>(meetingId: string, checks: readonly LineCheck[], body: (decide: (items: readonly NoteDecision[]) => Promise<Result<DecisionReceipt[]>>) => Promise<Result<T>>): Promise<Result<T>>;
     notes: Pick<MyNotesStore, 'append'>;
     today(): string;
     /** Six base-36 characters; anything else is drawn again, at most ID_ATTEMPTS times for one id */
@@ -88,7 +96,7 @@ export const STEPS: readonly Step[] = ['decisions', 'note', 'notes'];
 export interface Prepared {
     readonly meetingId: string;
     readonly snapshot: Snapshot;
-    /** The record of every affected action as its card saw it */
+    /** The record of every affected action as its card saw it, the actions inside a block that goes included */
     readonly checks: readonly LineCheck[];
     readonly patches: readonly TargetPatch[];
     readonly news: readonly NewAction[];
@@ -103,7 +111,21 @@ export interface SaveOutcome {
     code?: string;
     /** How many entries were new in the notes file */
     added: number;
+    /** The decisions this save wrote, exactly: a retry accepts a line's record only when it is still that revision */
+    written: DecisionReceipt[];
 }
+
+/** The lines a card touches: its own, and for a card that may remove it, every action inside its block. */
+export function linesOf(s: Pick<Snapshot, 'text' | 'myNames'>, c: ActionCard): string[] {
+    return [c.blockId, ...(c.ends.includes('cancel') ? blockIdsUnder(s.text, c.blockId, s.myNames) : [])];
+}
+
+/** Any line a card touches is sent (or on its way, or the record cannot say): its card warns that the Google task stays. */
+export function cardSent(s: Pick<Snapshot, 'text' | 'myNames' | 'statuses'>, c: ActionCard): boolean {
+    return linesOf(s, c).some((id) => s.statuses.get(id)?.sent ?? true);
+}
+
+const describe = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 const ID = /^[a-z0-9]{6}$/;
 
@@ -121,9 +143,21 @@ export class NoteChangesService {
     constructor(private readonly p: NoteChangesPorts) {}
 
     async read(notePath: string, said: string, signal: AbortSignal): Promise<Result<ReadResult>> {
+        try {
+            return await this.readNow(notePath, said, signal);
+        } catch (e) {
+            logger.warn('MeetingPipeline', `What was said could not be read: ${describe(e)}`);
+            return err(signal.aborted ? CHANGES_CANCELLED : CHANGES_READ_FAILED);
+        }
+    }
+
+    private async readNow(notePath: string, said: string, signal: AbortSignal): Promise<Result<ReadResult>> {
         const text = said.trim();
         if (text === '') return err(CHANGES_UNREADABLE);
         if (text.length > SAID_MAX) return err(CHANGES_TOO_LONG);
+        // A model that cannot write the largest reply the caps allow takes less at once (the reply stays bounded by the same caps).
+        const fit = fitFor(this.p.outputLimit());
+        if (text.length > fit.saidMax) return err(CHANGES_TOO_LONG_FOR_MODEL);
         const meeting = this.p.meeting(notePath);
         if (!meeting) return err(CHANGES_NOT_MEETING);
         const note = await this.p.readNote(notePath);
@@ -139,7 +173,7 @@ export class NoteChangesService {
         const people = this.p.people(meeting.meetingId);
         const prompt = buildChangesPrompt({ said: text, meetingDay: meeting.day, actions: shown.map(promptAction), attendees: people.attendees, myNames, known: people.known });
         if (signal.aborted) return err(CHANGES_CANCELLED);
-        const reply = await this.p.ask(prompt, signal);
+        const reply = await this.p.ask(prompt, signal, fit.maxTokens);
         if (signal.aborted) return err(CHANGES_CANCELLED);
         if (!reply.ok) return err(reply.error);
         const decoded = decodeChanges(reply.value);
@@ -150,13 +184,21 @@ export class NoteChangesService {
             // Not in the record means nothing was sent; a line the record cannot speak for is treated as sent, so its card warns.
             sent: (id) => statuses.value.get(id)?.sent ?? true,
         });
-        return ok({ snapshot: { notePath, text: note.value, meeting, myNames, lines, statuses: statuses.value, leftOut }, checked });
+        const snapshot: Snapshot = { notePath, text: note.value, meeting, myNames, lines, statuses: statuses.value, leftOut };
+        // A card that may remove a block warns for every action inside it that is sent.
+        for (const c of checked.cards) if (c.kind === 'action') c.sent = cardSent(snapshot, c);
+        return ok({ snapshot, checked });
     }
 
     /** Read the record again: which lines are sent now. For cards made before a line was sent elsewhere. */
     async refresh(s: Snapshot): Promise<Result<Snapshot>> {
-        const statuses = await this.p.statuses(s.meeting.meetingId, s.lines);
-        return statuses.ok ? ok({ ...s, statuses: statuses.value }) : err(statuses.error);
+        try {
+            const statuses = await this.p.statuses(s.meeting.meetingId, s.lines);
+            return statuses.ok ? ok({ ...s, statuses: statuses.value }) : err(statuses.error);
+        } catch (e) {
+            logger.warn('MeetingPipeline', `The actions record could not be read again: ${describe(e)}`);
+            return err(CHANGES_READ_FAILED);
+        }
     }
 
     /**
@@ -164,6 +206,15 @@ export class NoteChangesService {
      * batch cannot be written into the note the cards were made from (two changes in conflict, say): then nothing is prepared at all.
      */
     prepare(s: Snapshot, cards: readonly ActionCard[], news: readonly NewCard[], notes: readonly string[]): Result<Prepared> {
+        try {
+            return this.prepareNow(s, cards, news, notes);
+        } catch (e) {
+            logger.warn('MeetingPipeline', `The accepted changes could not be prepared: ${describe(e)}`);
+            return err(CHANGES_SAVE_FAILED);
+        }
+    }
+
+    private prepareNow(s: Snapshot, cards: readonly ActionCard[], news: readonly NewCard[], notes: readonly string[]): Result<Prepared> {
         if ([...cards, ...news].some((c) => !cardReady(c))) return err(CHANGES_NOT_READY);
         const taken = new Set(s.lines.flatMap((l) => (l.blockId ? [l.blockId] : [])));
         const patches: TargetPatch[] = [];
@@ -182,10 +233,19 @@ export class NoteChangesService {
             // Only a line with no final decision and nothing on its way gets one; a cancelled line binds its last state.
             const decides = decision !== null && !status.final && status.state !== 'queued';
             // Every affected line is checked, whether or not it gets a decision: one sent meanwhile stops the save.
-            checks.push({ blockId: c.blockId, expect: { rev: status.rev, state: status.state, sent: status.sent }, ...(decides ? { after: decision === 'dismiss' ? 'dismissed' as const : 'not-mine' as const } : {}) });
+            checks.push({ blockId: c.blockId, expect: { rev: status.rev, state: status.state, sent: status.sent } });
             if (!decides) continue;
             const after = patchedLine(c.expect, patch, s.myNames) ?? c.expect;
             decisions.push({ blockId: c.blockId, decision, line: { ...after, ownerKind: ownerKindOf(after.heading, s.myNames, false) }, expect: { rev: status.rev, state: status.state } });
+        }
+        // Every action inside a block that goes is affected too: one sent or decided on meanwhile stops the save. Each line once.
+        for (const p of patches) {
+            if (p.end !== 'cancel') continue;
+            for (const id of blockIdsUnder(s.text, p.blockId, s.myNames)) {
+                if (checks.some((c) => c.blockId === id)) continue;
+                const status = s.statuses.get(id) ?? { rev: 0, state: null, final: false, sent: true };
+                checks.push({ blockId: id, expect: { rev: status.rev, state: status.state, sent: status.sent } });
+            }
         }
         const added: NewAction[] = [];
         for (const n of news) {
@@ -213,41 +273,56 @@ export class NoteChangesService {
         return null;
     }
 
-    /** Run the steps that are not done yet, in order. Each is safe to repeat. */
-    async save(plan: Prepared, done: readonly Step[] = []): Promise<Result<SaveOutcome>> {
+    /**
+     * Run the steps that are not done yet, in order. Each is safe to repeat. `written`: the decisions an earlier try of this same operation
+     * wrote. Never rejects: whatever stops it, the outcome keeps the steps that finished and says why it stopped.
+     */
+    async save(plan: Prepared, done: readonly Step[] = [], written: readonly DecisionReceipt[] = []): Promise<Result<SaveOutcome>> {
         const finished: Step[] = [...done];
-        const stop = (code: string): Result<SaveOutcome> => ok({ done: [...finished], pending: STEPS.filter((x) => !finished.includes(x)), code, added: 0 });
-        if (!finished.includes('note')) {
-            if (plan.patches.length === 0 && plan.news.length === 0) {
-                for (const step of ['decisions', 'note'] as const) if (!finished.includes(step)) finished.push(step);
-            } else {
-                const r = await this.p.guarded(plan.meetingId, plan.checks, async (decide) => {
-                    // The whole note write set, on the note as it is now, before the first write.
-                    const now = await this.noteNow(plan);
-                    if (!now.ok) return err(now.error);
-                    if (!finished.includes('decisions')) {
-                        if (plan.decisions.length > 0) {
-                            const d = await decide(plan.decisions);
-                            if (!d.ok) return err(d.error);
-                        }
-                        finished.push('decisions');
-                    }
-                    const w = await this.p.editNote(plan.snapshot.notePath, now.value, (current) => {
-                        const same = this.sameMeeting(plan, current);
-                        return same.ok ? applyActionChanges(current, plan.patches, plan.news, plan.snapshot.myNames) : err(same.error);
+        const receipts: DecisionReceipt[] = [...written];
+        const stop = (code: string): Result<SaveOutcome> => ok({ done: [...finished], pending: STEPS.filter((x) => !finished.includes(x)), code, added: 0, written: [...receipts] });
+        try {
+            if (!finished.includes('note')) {
+                if (plan.patches.length === 0 && plan.news.length === 0) {
+                    for (const step of ['decisions', 'note'] as const) if (!finished.includes(step)) finished.push(step);
+                } else {
+                    // A line this save already decided must still carry exactly the revision it wrote.
+                    const checks = plan.checks.map((c) => {
+                        const mine = receipts.find((r) => r.blockId === c.blockId);
+                        return mine ? { ...c, written: { rev: mine.rev, fingerprint: mine.fingerprint } } : c;
                     });
-                    if (!w.ok) return err(w.error);
-                    finished.push('note');
-                    return ok(undefined);
-                });
-                if (!r.ok) return stop(r.error);
+                    const r = await this.p.guarded(plan.meetingId, checks, async (decide) => {
+                        // The whole note write set, on the note as it is now, before the first write.
+                        const now = await this.noteNow(plan);
+                        if (!now.ok) return err(now.error);
+                        if (!finished.includes('decisions')) {
+                            if (plan.decisions.length > 0) {
+                                const d = await decide(plan.decisions);
+                                if (!d.ok) return err(d.error);
+                                receipts.push(...d.value);
+                            }
+                            finished.push('decisions');
+                        }
+                        const w = await this.p.editNote(plan.snapshot.notePath, now.value, (current) => {
+                            const same = this.sameMeeting(plan, current);
+                            return same.ok ? applyActionChanges(current, plan.patches, plan.news, plan.snapshot.myNames) : err(same.error);
+                        });
+                        if (!w.ok) return err(w.error);
+                        finished.push('note');
+                        return ok(undefined);
+                    });
+                    if (!r.ok) return stop(r.error);
+                }
             }
+            if (plan.entries.length === 0) return ok({ done: [...STEPS], pending: [], added: 0, written: receipts });
+            const m = plan.snapshot.meeting;
+            const r = await this.p.notes.append({ meetingId: plan.meetingId, transcriptPath: m.transcriptPath }, plan.entries);
+            if (!r.ok) return stop(r.error);
+            return ok({ done: [...STEPS], pending: [], added: r.value.added, written: receipts });
+        } catch (e) {
+            logger.warn('MeetingPipeline', `Saving the accepted changes stopped: ${describe(e)}`);
+            return stop(CHANGES_SAVE_FAILED);
         }
-        if (plan.entries.length === 0) return ok({ done: [...STEPS], pending: [], added: 0 });
-        const m = plan.snapshot.meeting;
-        const r = await this.p.notes.append({ meetingId: plan.meetingId, transcriptPath: m.transcriptPath }, plan.entries);
-        if (!r.ok) return stop(r.error);
-        return ok({ done: [...STEPS], pending: [], added: r.value.added });
     }
 
     /** The note as it is now, when it is still this meeting's note and the whole batch can be written into it. */

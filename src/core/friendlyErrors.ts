@@ -323,6 +323,8 @@ export const GUIDANCE_CODES = [
     'meeting-changes-incomplete',
     'meeting-changes-no-id',
     'meeting-notes-write-failed',
+    'meeting-changes-too-long-for-model',
+    'meeting-changes-save-failed',
     'meeting-inbox-folder-invalid',
     'meeting-inbox-folder-protected',
     'meeting-inbox-overlaps',

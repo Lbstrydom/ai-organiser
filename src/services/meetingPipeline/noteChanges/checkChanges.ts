@@ -115,10 +115,19 @@ export function placeName(said: string, myNames: readonly string[], people: read
     return { typed, chosen: null, options };
 }
 
-/** A card can be accepted: its name is placed and its end is chosen. */
+/** The end an action card makes: the one said, or the one chosen when several were said (undefined until then). */
+export const effectiveEnd = (c: ActionCard): End | undefined => (c.ends.length > 1 ? c.end : c.ends[0]);
+
+/**
+ * A card can be accepted: what its patch applies is settled. Several ends wait for a choice; a card that removes its line applies no owner
+ * or day, so an unplaced name does not hold it up; any other card waits for its name.
+ */
 export function cardReady(c: ChangeCard): boolean {
-    if (c.owner && c.owner.chosen === null) return false;
-    return c.kind === 'new' || c.ends.length < 2 || c.end !== undefined;
+    if (c.kind === 'action') {
+        if (c.ends.length > 1 && c.end === undefined) return false;
+        if (effectiveEnd(c) === 'cancel') return true;
+    }
+    return !(c.owner && c.owner.chosen === null);
 }
 
 /**
@@ -126,7 +135,7 @@ export function cardReady(c: ChangeCard): boolean {
  * name is that owner plus the decision, and without one moves the person's own line to Unassigned.
  */
 export function patchOf(c: ActionCard, myNames: readonly string[]): Patch {
-    const end = c.ends.length > 1 ? c.end : c.ends[0];
+    const end = effectiveEnd(c);
     if (end === 'cancel') return { blockId: c.blockId, end };
     const owner = c.owner?.chosen ?? undefined;
     const p: Patch = { blockId: c.blockId, ...(c.due !== undefined ? { due: c.due } : {}), ...(end ? { end } : {}) };

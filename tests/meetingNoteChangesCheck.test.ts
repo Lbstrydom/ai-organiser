@@ -238,3 +238,38 @@ describe('one person listed twice is one person (M10)', () => {
         expect(placeName('Louis', [], ['Louis Strydom', 'Kenneth Engblom', 'Louis Strydom'])).toEqual({ typed: 'Louis', chosen: 'Louis Strydom', options: [] });
     });
 });
+
+describe('a first name alone against everyone with it (round 2: H3, M2)', () => {
+    it('a short name beside a full name with the same first name is unclear; a full name written out is that person', () => {
+        expect(resolveName('Alex', ['Alex', 'Alex Smith'])).toEqual({ state: 'unclear', who: ['Alex', 'Alex Smith'] });
+        expect(resolveName('Sam', ['Sam', 'Sam Smith', 'Sam Jones'])).toEqual({ state: 'unclear', who: ['Sam', 'Sam Smith', 'Sam Jones'] });
+        expect(resolveName('Alex Smith', ['Alex', 'Alex Smith'])).toEqual({ state: 'present', who: ['Alex Smith'] });
+        expect(resolveName('Alex', ['Alex'])).toEqual({ state: 'present', who: ['Alex'] });
+    });
+    it('a short owner heading in the note beside two attendees with that first name: the card asks', () => {
+        const note = NOTE.replace('### Kenneth Engblom', '### Sam');
+        const own = parseMeetingActions(note, MY, false).lines;
+        const c = actionCards(checkChanges(raw([{ kind: 'owner', action: 'aio-aaaaaa', to: 'Sam' }]), ctx({ lines: own, attendees: ['Sam Smith', 'Sam Jones'] })));
+        expect(c[0].owner).toEqual({ typed: 'Sam', chosen: null, options: ['Sam Smith', 'Sam Jones', 'Sam'] });
+        expect(cardReady(c[0])).toBe(false);
+    });
+});
+
+describe('what a card needs is what its patch applies (round 2: H5)', () => {
+    it('an unplaced name and cancel: cancel applies no owner, so the card is ready', () => {
+        const [c] = actionCards(checkChanges(raw([{ kind: 'owner', action: 'aio-cccccc', to: 'Zebedee' }, { kind: 'cancel', action: 'aio-cccccc' }]), ctx()));
+        expect(c.owner?.chosen).toBeNull();
+        expect(cardReady(c)).toBe(true);
+        expect(patchOf(c, MY)).toEqual({ blockId: 'aio-cccccc', end: 'cancel' });
+    });
+    it('an unplaced name and two ends: the end choice blocks; cancel chosen is ready; done chosen still needs the name', () => {
+        const [c] = actionCards(checkChanges(raw([{ kind: 'owner', action: 'aio-cccccc', to: 'Zebedee' }, { kind: 'done', action: 'aio-cccccc' }, { kind: 'cancel', action: 'aio-cccccc' }]), ctx()));
+        expect(cardReady(c)).toBe(false);
+        c.end = 'cancel';
+        expect(cardReady(c)).toBe(true);
+        c.end = 'done';
+        expect(cardReady(c)).toBe(false);
+        c.owner = { ...c.owner!, chosen: 'Zebedee' };
+        expect(cardReady(c)).toBe(true);
+    });
+});
