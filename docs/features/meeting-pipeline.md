@@ -363,9 +363,23 @@ model or the call fails, today's way runs.
     shared task lists keep their own flow.
 - **A person named for a task owns it** (`settleOwner`), also when they were not in the meeting: "Maria will prepare the slides" comes before the owner in the answer, and no speaker takes their place. The name stays as it was said. Code acts on plain words only and only in English; whether "I asked Maria" gives her the task is the model's to judge, because a word list took tasks away from people who had said yes. Two people with that name leave the owner open. Those, and an answer that named someone else, are in `ownerOpen` and under "Check these".
 
-## Tell this meeting note what changed (default off)
+## Update this meeting note (default off)
 
-`meetingNoteChanges` (needs `meetingReadWhole`). One box on a meeting note: the person types or dictates what changed since the meeting. One
+`meetingNoteChanges` (needs `meetingReadWhole`). One action, **Update this meeting note**, opens one window for both ways of changing a
+meeting note after the meeting:
+
+- **Quick changes**: the box, as below. They need no remake.
+- **The remake**: today's *Regenerate meeting summary* (the same code, its review and names windows), started only by a button, never on
+  its own. With the box empty the main button reads "Remake from the recording"; while the box has text it reads "Read my words", and a
+  second button "Remake the summary" is offered when the notes file has entries and no card waits. After notes are saved the result says
+  "Remake the summary now so your notes show in it."
+- While it is on, the registry lists it and hides *Regenerate meeting summary* and the former *Tell this meeting note what changed*
+  (`shownWhen`); both command ids stay registered (`tell-note-changes` in `HIDDEN_COMMANDS`), but where Update is offered for the open note neither is
+  offered in the native palette either: one thing to click. A hotkey on `regenerate-meeting-summary` works only where Update is not offered
+  (box off, or a meeting note it does not take); `tell-note-changes` is never offered. The right-click remake follows the same rule per file. It leads a meeting
+  note's quick items (`TOP_ACTIONS.meeting`, whose order also ranks cursor items in `menuPlan.ts`). Off, everything is as before.
+
+One box on a meeting note: the person types or dictates what changed since the meeting. One
 model reading (`readChanges.ts`) proposes typed changes; code checks them (`checkChanges.ts`: owners against the people present and the
 note's headings, first names ambiguous unless unique, dates real) and the window shows one card per change, each accepted or skipped.
 

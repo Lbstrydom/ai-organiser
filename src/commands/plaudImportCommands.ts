@@ -15,7 +15,8 @@ import { openSettingsSection } from '../utils/noticeUtils';
 import { openMeetingNames } from '../ui/modals/MeetingNamesModal';
 import { openMeetingDocuments } from '../ui/modals/MeetingDocumentsModal';
 import { addCallTranscriptOn, meetingDocumentsOn, noteChangesOn } from '../services/plaudImport/plaudGate';
-import { openMeetingNoteChanges } from '../ui/modals/MeetingNoteChangesModal';
+import { openMeetingNoteChanges, type RemakeOffer } from '../ui/modals/MeetingNoteChangesModal';
+import type { NoteChangesService } from '../services/meetingPipeline/noteChanges/noteChangesService';
 import { noteChangesFor } from '../services/meetingPipeline/noteChanges/noteChangesPorts';
 import { AddTranscriptModal } from '../ui/modals/AddTranscriptModal';
 import { SameCallModal } from '../ui/modals/SameCallModal';
@@ -158,7 +159,7 @@ function recordedMeeting(plugin: AIOrganiserPlugin, file: TFile | null): string 
     return fm?.['aio-note-type'] !== 'meeting' || madeFromTranscript(fm) ? null : plugin.plaudImport?.names.meetingOf(file.path) ?? null;
 }
 
-/** The meeting note "Tell this meeting note what changed" works on, or null: only while it is on, for a meeting note with a transcript. */
+/** The meeting note "Update this meeting note" works on, or null: only while it is on, for a meeting note with a transcript. */
 function changesNote(plugin: AIOrganiserPlugin, file: TFile | null): string | null {
     if (file?.extension !== 'md' || !noteChangesOn(plugin.settings)) return null;
     const fm = plugin.app.metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
@@ -166,11 +167,23 @@ function changesNote(plugin: AIOrganiserPlugin, file: TFile | null): string | nu
     return plugin.plaudImport?.names.meetingOf(file.path) ? file.path : null;
 }
 
-/** Open "Tell this meeting note what changed" for a meeting note. */
-export function tellNoteChanges(plugin: AIOrganiserPlugin, notePath: string): void {
+/**
+ * Open "Update this meeting note": the box for what changed, and the remake of its summary from the recording (today's remake, the same
+ * code, started only by a button).
+ */
+export function updateMeetingNote(plugin: AIOrganiserPlugin, notePath: string): void {
     const runtime = plugin.plaudImport;
     if (!runtime) return;
-    openMeetingNoteChanges(plugin, noteChangesFor(plugin, runtime), notePath);
+    const service = noteChangesFor(plugin, runtime);
+    openMeetingNoteChanges(plugin, service, notePath, remakeOfferFor(plugin, notePath, service));
+}
+
+/** The remake the window offers: today's "Regenerate meeting summary" for this note, the same code with its review and names windows. */
+export function remakeOfferFor(plugin: AIOrganiserPlugin, notePath: string, service: Pick<NoteChangesService, 'hasNotes'>): RemakeOffer {
+    return {
+        run: () => { const file = plugin.app.vault.getFileByPath(notePath); if (file) void regenerateMeetingSummary(plugin, file); },
+        hasNotes: () => service.hasNotes(notePath),
+    };
 }
 
 /** Open the window that reviews the actions of every meeting and voice note; with `notePath`, at that note's meeting. */
@@ -212,7 +225,8 @@ export function registerPlaudImportCommands(plugin: AIOrganiserPlugin): void {
             ...(plugin.plaudImport ? [{ id: 'review-meeting-actions', title: actionName(plugin.t, 'review-meeting-actions'), icon: 'list-checks', priority: 'cursor' as const, run: () => reviewMeetingActions(plugin, file.path) }] : []),
             { id: 'copy-meeting-actions', title: actionName(plugin.t, 'copy-meeting-actions'), icon: 'clipboard-copy', priority: 'cursor' as const, run: () => copyMeetingActions(plugin, file) },
             { id: 'export-meeting-docx', title: actionName(plugin.t, 'export-meeting-docx'), icon: 'file-output', priority: 'cursor' as const, run: () => exportMeetingToWord(plugin, file) },
-            ...(plugin.plaudImport ? [{ id: 'regenerate-meeting-summary', title: actionName(plugin.t, 'regenerate-meeting-summary'), icon: 'refresh-ccw', priority: 'cursor' as const, run: () => regenerateMeetingSummary(plugin, file) }] : []),
+            // Where "Update this meeting note" is offered for this file, the remake is in it; elsewhere it stays as it was.
+            ...(plugin.plaudImport && changesNote(plugin, file) === null ? [{ id: 'regenerate-meeting-summary', title: actionName(plugin.t, 'regenerate-meeting-summary'), icon: 'refresh-ccw', priority: 'cursor' as const, run: () => regenerateMeetingSummary(plugin, file) }] : []),
         ];
     });
     // Only while its setting is on: off, there is no command and no menu item.
@@ -253,19 +267,27 @@ export function registerPlaudImportCommands(plugin: AIOrganiserPlugin): void {
     });
     // Only while its setting is on: off, there is no command and no menu item.
     plugin.addCommand({
-        id: 'tell-note-changes',
-        name: actionName(plugin.t, 'tell-note-changes'),
+        id: 'update-meeting-note',
+        name: actionName(plugin.t, 'update-meeting-note'),
         icon: 'message-square-text',
         checkCallback: (checking) => {
             const path = changesNote(plugin, plugin.app.workspace.getActiveFile());
             if (path === null) return false;
-            if (!checking) tellNoteChanges(plugin, path);
+            if (!checking) updateMeetingNote(plugin, path);
             return true;
         },
     });
+    // The former id stays registered so nothing that names it breaks, but it is never offered: "Update this meeting note" is the one
+    // thing to click while the box is on, and off there is no box to open.
+    plugin.addCommand({
+        id: 'tell-note-changes',
+        name: plugin.t.commands.tellNoteChanges,
+        icon: 'message-square-text',
+        checkCallback: () => false,
+    });
     addMenuProvider(plugin, (target) => {
         const path = changesNote(plugin, target.kind === 'file' || target.kind === 'editor' ? target.file : null);
-        return path === null ? [] : [{ id: 'tell-note-changes', title: actionName(plugin.t, 'tell-note-changes'), icon: 'message-square-text', priority: 'cursor' as const, run: () => tellNoteChanges(plugin, path) }];
+        return path === null ? [] : [{ id: 'update-meeting-note', title: actionName(plugin.t, 'update-meeting-note'), icon: 'message-square-text', priority: 'cursor' as const, run: () => updateMeetingNote(plugin, path) }];
     });
     plugin.addCommand({
         id: 'name-meeting-speakers',
@@ -295,7 +317,9 @@ export function registerPlaudImportCommands(plugin: AIOrganiserPlugin): void {
         name: actionName(plugin.t, 'regenerate-meeting-summary'),
         icon: 'refresh-ccw',
         checkCallback: (checking) => {
-            if (!plugin.app.workspace.getActiveFile()) return false;
+            const active = plugin.app.workspace.getActiveFile();
+            // Where "Update this meeting note" is offered for the open note, the remake is in it: one thing to click.
+            if (!active || changesNote(plugin, active) !== null) return false;
             if (!checking) void regenerateMeetingSummary(plugin);
             return true;
         },

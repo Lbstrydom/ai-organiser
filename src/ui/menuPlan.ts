@@ -102,13 +102,20 @@ export function resolveAction(def: ActionDef, menu: ActionMenu, ports: MenuPorts
     return null;
 }
 
-/** Cursor items first in their fixed order, then the declared order for what the file is, then any other contribution. */
+/**
+ * Cursor items first in their fixed order, then the declared order for what the file is, then any other contribution. A cursor item that
+ * the file's declared order names (a meeting note's own items) takes its place in that order, whichever provider offered it first.
+ */
 function planTop(ports: MenuPorts, onItem: ReadonlyMap<string, PlannedAction>): PlannedAction[] {
-    const rank = (id: string): number => { const i = CURSOR_ORDER.indexOf(id); return i < 0 ? CURSOR_ORDER.length : i; };
+    const order = MENU_FACTS.filter((f) => ports.facts.has(f)).flatMap((f) => TOP_ACTIONS[f] ?? []);
+    const rank = (id: string): number => {
+        const i = CURSOR_ORDER.indexOf(id);
+        if (i >= 0) return i;
+        const j = order.indexOf(id);
+        return CURSOR_ORDER.length + (j < 0 ? order.length : j);
+    };
     const cursor = ports.contributions.filter((c) => c.priority === 'cursor').sort((a, b) => rank(a.id) - rank(b.id));
-    const declared = MENU_FACTS.filter((f) => ports.facts.has(f))
-        .flatMap((f) => TOP_ACTIONS[f] ?? [])
-        .flatMap((id) => onItem.get(id) ?? []);
+    const declared = order.flatMap((id) => onItem.get(id) ?? []);
     const top = new Map<string, PlannedAction>();
     for (const a of [...cursor, ...declared, ...ports.contributions]) if (!top.has(a.id)) top.set(a.id, a);
     return [...top.values()].slice(0, MENU_TOP_MAX);

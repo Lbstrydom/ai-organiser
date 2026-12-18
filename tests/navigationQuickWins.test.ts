@@ -78,8 +78,8 @@ describe('Phase 1 oracle: the picker tree is the 2b29b6b tree plus the declared 
 describe('desktop-only leaves', () => {
     it('are the canvas boards, the OneDrive commands, Resume offload, the live pack refresh and Import from Claude, Import Plaud meetings, Make a meeting note from a transcript and Name meeting speakers', () => {
         const flagged = current.filter((r) => r.platform === 'desktop').map((r) => r.id).sort();
-        // An action behind its own setting is not listed while that is off.
-        expect(flagged).toEqual([...DESKTOP_ONLY_LEAVES].filter((id) => !ACTION_BY_ID.get(id)?.shownWhen).sort());
+        // An action behind its own setting is listed only as that setting starts out (all off).
+        expect(flagged).toEqual([...DESKTOP_ONLY_LEAVES].filter((id) => { const d = ACTION_BY_ID.get(id); return !d?.shownWhen || d.shownWhen({}); }).sort());
         expect(flagged).toHaveLength(13);
     });
 });

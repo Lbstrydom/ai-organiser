@@ -25,6 +25,12 @@ interface NoteCard { text: string }
 
 export type NoteChangesWindowService = Pick<NoteChangesService, 'read' | 'prepare' | 'save' | 'refresh'>;
 
+/**
+ * The remake of the note's summary from its recording, offered in the same window ("Update this meeting note"). `run` is today's remake,
+ * started after the window closes; `hasNotes` says whether the person's notes file has entries. Never run on its own.
+ */
+export interface RemakeOffer { run(): void; hasNotes(): Promise<boolean> }
+
 const CLS = 'ai-organiser-meeting-changes';
 
 export class MeetingNoteChangesModal extends Modal {
@@ -57,7 +63,11 @@ export class MeetingNoteChangesModal extends Modal {
     private written: DecisionReceipt[] = [];
     private message = '';
 
-    constructor(app: App, private readonly plugin: AIOrganiserPlugin, private readonly service: NoteChangesWindowService, private readonly notePath: string) { super(app); }
+    private remakeButton: HTMLButtonElement | null = null;
+    /** The notes file has entries, or this window saved some */
+    private notesThere = false;
+
+    constructor(app: App, private readonly plugin: AIOrganiserPlugin, private readonly service: NoteChangesWindowService, private readonly notePath: string, private readonly remake?: RemakeOffer) { super(app); }
 
     private get t(): AIOrganiserPlugin['t']['noteChanges'] { return this.plugin.t.noteChanges; }
 
@@ -72,10 +82,18 @@ export class MeetingNoteChangesModal extends Modal {
         this.counter = el.createDiv({ cls: `${CLS}-counter setting-item-description` });
         this.cleanups.push(listen(this.box, 'input', () => this.refreshWrite()));
         this.cleanups.push(listen(this.box, 'keydown', (e) => {
-            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void this.read(); }
+            // Only reads, and only what was typed: an empty box does nothing (the remake is a button, never a key)
+            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); if (this.box.value.trim() !== '') void this.read(); }
         }));
         const row = el.createDiv({ cls: `${CLS}-buttons` });
-        this.readButton = this.button(row, t.read, () => { void this.read(); }, true);
+        // With the box empty, the main button remakes the summary from the recording instead.
+        this.readButton = this.button(row, t.read, () => { if (this.remakeFirst()) this.runRemake(); else void this.read(); }, true);
+        if (this.remake) {
+            this.remakeButton = this.button(row, t.remakeSummary, () => this.runRemake());
+            this.remakeButton.addClass('ai-organiser-hidden');
+            // A lookup that fails may hide notes: the button is offered (the remake itself says when the notes cannot be read).
+            void this.remake.hasNotes().catch((e: unknown) => { logger.warn('MeetingPipeline', 'Could not tell whether the meeting has notes', e); return true; }).then((there) => { if (there && !this.stop.signal.aborted) { this.notesThere = true; this.refreshWrite(); } });
+        }
         this.cancelButton = this.button(row, t.cancel, () => this.reading?.abort());
         this.cancelButton.addClass('ai-organiser-hidden');
         this.status = el.createDiv({ cls: `${CLS}-status`, attr: { 'aria-live': 'polite', role: 'status' } });
@@ -111,11 +129,29 @@ export class MeetingNoteChangesModal extends Modal {
         this.counter.setText(this.t.counter.replace('{count}', String(n)).replace('{max}', String(SAID_MAX)));
         const busy = this.phase === 'reading' || this.phase === 'saving' || this.recovering();
         this.box.disabled = busy;
-        this.readButton.disabled = busy || this.box.value.trim() === '' || n > SAID_MAX;
+        const remakeFirst = this.remakeFirst();
+        if (!this.confirming) this.readButton.setText(remakeFirst ? this.t.remakeFromRecording : this.t.read);
+        this.readButton.disabled = busy || (!remakeFirst && (this.box.value.trim() === '' || n > SAID_MAX));
+        // A second way to the remake while the main button reads: when there are notes to work in and no card waits.
+        const offer = this.remakeButton !== null && !remakeFirst && this.notesThere && (this.phase === 'write' || this.phase === 'done');
+        this.remakeButton?.toggleClass('ai-organiser-hidden', !offer);
+    }
+
+    /** The box is empty before anything was read: the main button is the remake */
+    private remakeFirst(): boolean {
+        return this.remake !== undefined && this.phase === 'write' && this.box.value.trim() === '';
+    }
+
+    private runRemake(): void {
+        // Never while reading or saving, and never with cards that wait for a choice
+        if (!this.remake || !(this.phase === 'write' || this.phase === 'done')) return;
+        const remake = this.remake;
+        this.close();
+        remake.run();
     }
 
     private async read(): Promise<void> {
-        if (this.phase === 'reading' || this.phase === 'saving' || this.recovering() || this.readButton.disabled) return;
+        if (this.phase === 'reading' || this.phase === 'saving' || this.recovering() || this.readButton.disabled || this.box.value.trim() === '') return;
         // Reading again replaces the cards: what the person decided or typed on them is not thrown away without a word.
         if (this.phase === 'cards' && (this.choices.size > 0 || this.edited) && !this.confirming) {
             this.confirming = true;
@@ -372,7 +408,9 @@ export class MeetingNoteChangesModal extends Modal {
             const notesLeft = this.notes.length - this.accepted(this.notes).filter((n) => n.text.trim() !== '').length;
             const said = [changes > 0 ? plural(t.saved, changes) : '', out.added > 0 || this.plan.entries.length > 0 ? t.savedNotes : ''].filter((x) => x !== '');
             const left = [changesLeft > 0 ? plural(t.changesLeft, changesLeft) : '', notesLeft > 0 ? plural(t.notesLeft, notesLeft) : ''].filter((x) => x !== '');
-            this.message = [...(said.length > 0 ? said : [t.nothingSaved]), ...left].join(' ');
+            if (this.plan.entries.length > 0) this.notesThere = true;
+            const offer = this.remake && this.plan.entries.length > 0 ? [t.remakeOffer] : [];
+            this.message = [...(said.length > 0 ? said : [t.nothingSaved]), ...left, ...offer].join(' ');
             this.status.setText(this.message);
             const path = out.notesPath;
             if (path !== undefined && this.plan.entries.length > 0) {
@@ -419,6 +457,6 @@ export class MeetingNoteChangesModal extends Modal {
 }
 
 /** Open the window for a meeting note. */
-export function openMeetingNoteChanges(plugin: AIOrganiserPlugin, service: NoteChangesWindowService, notePath: string): void {
-    new MeetingNoteChangesModal(plugin.app, plugin, service, notePath).open();
+export function openMeetingNoteChanges(plugin: AIOrganiserPlugin, service: NoteChangesWindowService, notePath: string, remake?: RemakeOffer): void {
+    new MeetingNoteChangesModal(plugin.app, plugin, service, notePath, remake).open();
 }

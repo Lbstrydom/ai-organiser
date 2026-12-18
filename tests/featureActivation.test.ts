@@ -5,7 +5,8 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import { clearMockNotices, mockNotices } from './mocks/obsidian';
-import { applyActivation, consumePendingResume, planActivation, featureToActivate, type ActivationHost } from '../src/services/featureActivation';
+import { applyActivation, consumePendingResume, planActivation, featureToActivate, featureExists, type ActivationHost } from '../src/services/featureActivation';
+import { FEATURE_BY_ID } from '../src/core/features';
 import { reloadSelf } from '../src/services/pluginLifecycle';
 import { RESUME_MAX_AGE_MS, isResumeIntent, type ResumeIntent } from '../src/core/resumeIntent';
 import type { Availability } from '../src/core/actionAvailability';
@@ -16,6 +17,22 @@ import { en } from '../src/i18n/en';
 const ready: Availability = { state: 'ready', reasons: [] };
 
 describe('planActivation', () => {
+    it('adds an action as it will be listed with the settings that turning the feature on keeps', () => {
+        const ids = (s: object) => planActivation({}, 'plaud-import', false, s).adds.map((a) => a.id);
+        const on = ids({ meetingNoteChanges: true, meetingReadWhole: true });
+        expect(on).toContain('update-meeting-note');
+        expect(on).not.toContain('regenerate-meeting-summary');
+        const off = ids({ meetingNoteChanges: false, meetingReadWhole: true });
+        expect(off).toContain('regenerate-meeting-summary');
+        expect(off).not.toContain('update-meeting-note');
+        expect(ids({})).toEqual(off.filter((id) => id !== 'update-meeting-note'));
+    });
+
+    it('knows a feature only by its own entries', () => {
+        for (const id of ['toString', 'constructor', 'hasOwnProperty', '__proto__', 'nope']) expect(featureExists(id), id).toBe(false);
+        for (const id of Object.keys(FEATURE_BY_ID)) expect(featureExists(id), id).toBe(true);
+    });
+
     it('names the features turned on as well (Google Tasks needs the inbox sweep)', () => {
         const plan = planActivation({}, 'google-tasks-export', false);
         expect(plan.also).toContain('inbox-sweep');

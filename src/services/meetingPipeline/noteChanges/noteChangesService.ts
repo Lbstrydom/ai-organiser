@@ -66,7 +66,8 @@ export interface NoteChangesPorts {
      * does not run; then `body`, with `decide` for the dismiss / not-mine decisions.
      */
     guarded<T>(meetingId: string, checks: readonly LineCheck[], body: (decide: (items: readonly NoteDecision[]) => Promise<Result<DecisionReceipt[]>>) => Promise<Result<T>>): Promise<Result<T>>;
-    notes: Pick<MyNotesStore, 'append'>;
+    /** `read` only to tell whether there are notes to work into a remake */
+    notes: Pick<MyNotesStore, 'append'> & Partial<Pick<MyNotesStore, 'read'>>;
     today(): string;
     /** Six base-36 characters; anything else is drawn again, at most ID_ATTEMPTS times for one id */
     newId(): string;
@@ -216,6 +217,23 @@ export class NoteChangesService {
         // A card that may remove a block warns for every action inside it that is sent.
         for (const c of checked.cards) if (c.kind === 'action') c.sent = cardSent(snapshot, c);
         return ok({ snapshot, checked });
+    }
+
+    /**
+     * Whether the person's notes file of this meeting may have entries: then the window offers the remake. Never throws. A file that cannot
+     * be read counts as maybe (true, and logged): the offer stays, and the remake says what is wrong with the file.
+     */
+    async hasNotes(notePath: string): Promise<boolean> {
+        try {
+            const meeting = this.p.meeting(notePath);
+            if (!meeting || !this.p.notes.read) return false;
+            const read = await this.p.notes.read({ meetingId: meeting.meetingId, transcriptPath: meeting.transcriptPath });
+            if (!read.ok) { logger.warn('MeetingPipeline', `Could not tell whether a meeting has notes (${read.error})`); return true; }
+            return read.value !== null && read.value.value.entries.length > 0;
+        } catch (e) {
+            logger.warn('MeetingPipeline', `Could not tell whether a meeting has notes: ${describe(e)}`);
+            return true;
+        }
     }
 
     /** Read the record again: which lines are sent now. For cards made before a line was sent elsewhere. */

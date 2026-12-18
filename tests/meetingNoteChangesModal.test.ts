@@ -20,7 +20,9 @@ vi.mock('obsidian', async (orig) => {
 import { en } from '../src/i18n/en';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
 import { ok, type Result } from '../src/core/result';
-import { registerPlaudImportCommands } from '../src/commands/plaudImportCommands';
+import { registerPlaudImportCommands, remakeOfferFor } from '../src/commands/plaudImportCommands';
+import { logger } from '../src/utils/logger';
+import { ACTION_BY_ID } from '../src/core/actionRegistry';
 import { menuProviders } from '../src/ui/pluginMenu';
 import { buildCommandCategories, type PickerCommand } from '../src/ui/modals/CommandPickerModal';
 import { parseMeetingActions } from '../src/services/meetingPipeline/meetingActions';
@@ -87,7 +89,7 @@ async function open(w: World, said: string): Promise<MeetingNoteChangesModal> {
 }
 
 beforeEach(() => { installObsidianDomShims(); });
-afterEach(() => { document.body.replaceChildren(); });
+afterEach(() => { document.body.replaceChildren(); vi.restoreAllMocks(); });
 
 describe('the window', () => {
     it('opens on a labelled box with the focus, and Read waits for text', () => {
@@ -386,14 +388,106 @@ describe('the persona run (window)', () => {
     });
 });
 
+describe('Update this meeting note: the remake in the same window', () => {
+    const hidden = (b: HTMLButtonElement): boolean => b.classList.contains('ai-organiser-hidden');
+    const offer = (notes: boolean) => ({ run: vi.fn(), hasNotes: vi.fn(async () => notes) });
+    const openWith = async (w: World, remake: ReturnType<typeof offer>): Promise<MeetingNoteChangesModal> => {
+        const modal = new MeetingNoteChangesModal({} as never, { t: en } as never, w.service, 'M/board.md', remake);
+        modal.open();
+        await flush();
+        return modal;
+    };
+    const type = (said: string): void => { box().value = said; box().dispatchEvent(new Event('input')); };
+
+    it('box empty: the main button remakes from the recording; with text it reads', async () => {
+        const remake = offer(false);
+        const w = world({ changes: [], notes: [] });
+        await openWith(w, remake);
+        const main = button(t.remakeFromRecording);
+        expect(main.disabled).toBe(false);
+        expect(hidden(button(t.remakeSummary))).toBe(true);
+        type('Kenneth owns the deck');
+        expect(main.textContent).toBe(t.read);
+        type('  ');
+        expect(main.textContent).toBe(t.remakeFromRecording);
+        main.click();
+        expect(remake.run).toHaveBeenCalledTimes(1);
+        expect(w.asked).toBe(0);
+    });
+
+    it('Ctrl+Enter in an empty box does nothing: no remake, no reading, no error', async () => {
+        const remake = offer(false);
+        const w = world({});
+        await openWith(w, remake);
+        box().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true }));
+        await flush();
+        expect(remake.run).not.toHaveBeenCalled();
+        expect(w.asked).toBe(0);
+        expect(document.querySelector('[role=alert]')?.classList.contains('ai-organiser-hidden')).toBe(true);
+    });
+
+    it('with notes on file and text in the box: a second button remakes the summary', async () => {
+        const remake = offer(true);
+        await openWith(world({}), remake);
+        type('something');
+        const second = button(t.remakeSummary);
+        expect(hidden(second)).toBe(false);
+        expect(second.classList.contains('mod-cta')).toBe(false);
+        second.click();
+        expect(remake.run).toHaveBeenCalledTimes(1);
+    });
+
+    it('a notes lookup that fails is a maybe: the second button is offered, and the main button still remakes', async () => {
+        const remake = { run: vi.fn(), hasNotes: vi.fn(async (): Promise<boolean> => { throw new Error('disk'); }) };
+        const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+        await openWith(world({}), remake as never);
+        expect(button(t.remakeFromRecording).disabled).toBe(false);
+        type('something');
+        expect(hidden(button(t.remakeSummary))).toBe(false);
+        expect(warn).toHaveBeenCalled();
+        // The service says maybe too, when the file cannot be read
+        const w = world({});
+        const svc = new NoteChangesService({ ...(w.service as unknown as { p: NoteChangesPorts }).p, notes: { append: async () => ok({ added: 0, path: '' }), read: async () => ({ ok: false as const, error: 'meeting-notes-unreadable' }) } });
+        expect(await svc.hasNotes('M/board.md')).toBe(true);
+    });
+
+    it('after notes are saved the result offers the remake, and the button runs it; never on its own', async () => {
+        const remake = offer(false);
+        const w = world({ changes: [], notes: ['A memory'] });
+        await openWith(w, remake);
+        type('a memory');
+        button(t.read).click();
+        await flush();
+        expect(hidden(button(t.remakeSummary))).toBe(true);
+        button(t.accept, cards(t.notesGroup)[0]).click();
+        button(t.save).click();
+        await flush();
+        expect(text()).toContain(t.remakeOffer);
+        expect(remake.run).not.toHaveBeenCalled();
+        button(t.remakeSummary).click();
+        expect(remake.run).toHaveBeenCalledTimes(1);
+    });
+
+    it('the remake it runs is today\'s regenerate of this note', async () => {
+        const file = { path: 'M/board.md', extension: 'md' };
+        const regenerate = vi.fn(async () => ({ ok: true, value: { newActions: 0 } }));
+        const p = { t: en, app: { vault: { getFileByPath: (path: string) => (path === file.path ? file : null) }, workspace: { getActiveFile: () => null } }, plaudImport: { processing: { regenerate } } };
+        const o = remakeOfferFor(p as never, 'M/board.md', { hasNotes: async () => true });
+        o.run();
+        await flush();
+        expect(regenerate).toHaveBeenCalledWith('M/board.md');
+        expect(await o.hasNotes()).toBe(true);
+    });
+});
+
 describe('the command and the menu item', () => {
     const ids = (commands: readonly PickerCommand[]): string[] => commands.flatMap((c) => [c.id, ...ids(c.subCommands ?? [])]);
     const on = { ...DEFAULT_SETTINGS, meetingReadWhole: true, meetingNoteChanges: true, featureFlags: { ...DEFAULT_SETTINGS.featureFlags, 'plaud-import': true } };
-    function plugin(settings: typeof DEFAULT_SETTINGS) {
+    function plugin(settings: typeof DEFAULT_SETTINGS, meetingOf: () => string | null = () => MEETING) {
         const commands = new Map<string, { checkCallback?: (checking: boolean) => boolean }>();
         const file = { path: 'Meetings/a.md', extension: 'md' };
         const p = {
-            t: en, settings, register: vi.fn(), registerEvent: vi.fn(), plaudImport: { names: { meetingOf: () => MEETING, wanted: () => false } },
+            t: en, settings, register: vi.fn(), registerEvent: vi.fn(), plaudImport: { names: { meetingOf, wanted: () => false } },
             addCommand: (c: { id: string; checkCallback?: (checking: boolean) => boolean }) => commands.set(c.id, c),
             app: { workspace: { getActiveFile: () => file, on: vi.fn() }, metadataCache: { getFileCache: () => ({ frontmatter: { 'aio-meeting-id': MEETING, 'aio-note-type': 'meeting', source: 'plaud' } }) } },
         };
@@ -402,26 +496,54 @@ describe('the command and the menu item', () => {
         return { commands, menu };
     }
 
-    it('with its setting off (the default) there is no command, no menu item and no picker entry', () => {
+    it('on, but Update is not offered for this meeting note: its remake stays, in the menu and the palette', () => {
+        const other = plugin(on, () => null);
+        expect(other.commands.get('update-meeting-note')?.checkCallback?.(true)).toBe(false);
+        expect(other.menu()).not.toContain('update-meeting-note');
+        expect(other.menu()).toContain('regenerate-meeting-summary');
+        expect(other.commands.get('regenerate-meeting-summary')?.checkCallback?.(true)).toBe(true);
+    });
+
+    it('off: the remake is in the palette as before', () => {
+        expect(plugin({ ...on, meetingNoteChanges: false }).commands.get('regenerate-meeting-summary')?.checkCallback?.(true)).toBe(true);
+    });
+
+    const picker = (s: Record<string, unknown>): string[] => buildCommandCategories(en, () => {}, [], { settings: s, isEnabled: () => true }).flatMap((c) => ids(c.commands));
+
+    it('with its setting off (the default) there is no Update command, no menu item and no picker entry; the remake is as it was', () => {
         expect(DEFAULT_SETTINGS.meetingNoteChanges).toBe(false);
         const off = plugin({ ...on, meetingNoteChanges: false });
-        expect(off.commands.get('tell-note-changes')?.checkCallback?.(true)).toBe(false);
-        expect(off.menu()).not.toContain('tell-note-changes');
-        const picker = (s: Record<string, unknown>): string[] => buildCommandCategories(en, () => {}, [], { settings: s, isEnabled: () => true }).flatMap((c) => ids(c.commands));
-        expect(picker({ meetingNoteChanges: false })).not.toContain('tell-note-changes');
-        expect(picker({ meetingNoteChanges: true })).toContain('tell-note-changes');
-        // Everything else is as it was.
-        expect(picker({ meetingNoteChanges: false })).toEqual(picker({ meetingNoteChanges: true }).filter((x) => x !== 'tell-note-changes'));
+        for (const id of ['update-meeting-note', 'tell-note-changes']) expect(off.commands.get(id)?.checkCallback?.(true), id).toBe(false);
+        expect(off.menu()).not.toContain('update-meeting-note');
+        expect(off.menu()).toContain('regenerate-meeting-summary');
+        const was = picker({ meetingNoteChanges: false, meetingReadWhole: true });
+        expect(was).not.toContain('update-meeting-note');
+        expect(was).toContain('regenerate-meeting-summary');
+        expect(picker({})).toEqual(was);
     });
 
-    it('needs the whole reading too', () => {
-        expect(plugin({ ...on, meetingReadWhole: false }).commands.get('tell-note-changes')?.checkCallback?.(true)).toBe(false);
+    it('needs the whole reading too: without it the remake stays', () => {
+        const half = plugin({ ...on, meetingReadWhole: false });
+        expect(half.commands.get('update-meeting-note')?.checkCallback?.(true)).toBe(false);
+        expect(half.menu()).toContain('regenerate-meeting-summary');
+        expect(picker({ meetingNoteChanges: true, meetingReadWhole: false })).toContain('regenerate-meeting-summary');
     });
 
-    it('is there for a meeting note while it is on, findable by what people call it', () => {
+    it('on: one entry, Update this meeting note, findable by update and by remake; the old two are hidden, their commands kept', () => {
         const live = plugin(on);
-        expect(live.commands.get('tell-note-changes')?.checkCallback?.(true)).toBe(true);
-        expect(live.menu()).toContain('tell-note-changes');
-        expect(en.commands.tellNoteChanges).toBe('Tell this meeting note what changed');
+        expect(live.commands.get('update-meeting-note')?.checkCallback?.(true)).toBe(true);
+        // One thing to click: both old commands stay registered but are not offered in the palette
+        expect(live.commands.get('tell-note-changes')?.checkCallback?.(true)).toBe(false);
+        expect(live.commands.get('regenerate-meeting-summary')?.checkCallback?.(true)).toBe(false);
+        expect(live.menu()).toContain('update-meeting-note');
+        expect(live.menu()).not.toContain('regenerate-meeting-summary');
+        expect(live.menu()).not.toContain('tell-note-changes');
+        const shown = picker({ meetingNoteChanges: true, meetingReadWhole: true });
+        expect(shown).toContain('update-meeting-note');
+        for (const id of ['regenerate-meeting-summary', 'tell-note-changes']) expect(shown).not.toContain(id);
+        expect(en.commands.updateMeetingNote).toBe('Update this meeting note');
+        expect(ACTION_BY_ID.get('update-meeting-note')!.synonyms).toEqual(expect.arrayContaining(['update', 'remake', 'regenerate']));
+        // Everything else is as it was.
+        expect(shown.filter((x) => x !== 'update-meeting-note')).toEqual(picker({}).filter((x) => x !== 'regenerate-meeting-summary'));
     });
 });

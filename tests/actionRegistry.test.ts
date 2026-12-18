@@ -178,13 +178,18 @@ describe('the right-click menu: every action says where it goes', () => {
     it('no setup action is in the menu', () => {
         expect(placed.filter((p) => p.def.kind === 'setup').map((p) => p.def.id)).toEqual([]);
     });
-    it('no group is empty or above its limit with every feature on, and its labels are unique', () => {
-        for (const { id } of MENU_GROUPS) {
-            const names = inGroup(id).map((d) => actionName(en, d.id));
-            expect(names.length, id).toBeGreaterThan(0);
-            expect(names.length, id).toBeLessThanOrEqual(MENU_GROUP_MAX[id]);
-            expect(new Set(names).size, id).toBe(names.length);
+    it('no group is empty or above its limit with every feature on, its own settings all on or all off, and its labels are unique', () => {
+        const allOn = { meetingDocuments: true, meetingAddTranscript: true, meetingNoteChanges: true, meetingReadWhole: true };
+        for (const settings of [{}, allOn]) {
+            for (const { id } of MENU_GROUPS) {
+                const names = inGroup(id).filter((d) => !d.shownWhen || d.shownWhen(settings)).map((d) => actionName(en, d.id));
+                expect(names.length, id).toBeGreaterThan(0);
+                expect(names.length, id).toBeLessThanOrEqual(MENU_GROUP_MAX[id]);
+                expect(new Set(names).size, id).toBe(names.length);
+            }
         }
+        // Positive control: all on, the meetings group is full
+        expect(inGroup('meetings').filter((d) => !d.shownWhen || d.shownWhen(allOn))).toHaveLength(MENU_GROUP_MAX.meetings);
     });
     it('everything about a meeting is in the meetings group, except its Word export', () => {
         const meeting = placed.filter((p) => p.def.feature === 'plaud-import' && p.def.id !== 'export-meeting-docx');

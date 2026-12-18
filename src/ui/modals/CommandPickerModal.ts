@@ -18,7 +18,7 @@ import {
 } from './commandPickerViewModel';
 import { checkLeaf, buildContext, legacyHomeAliases, type RequirementContext } from './pickerRequirements';
 import type { FeatureId } from '../../core/features';
-import { ACTIONS, ACTION_BY_ID, DEFAULT_PINNED, type ActionDef, type OwnSettings, type RequirementKind } from '../../core/actionRegistry';
+import { ACTIONS, ACTION_BY_ID, DEFAULT_PINNED, actionListed, type ActionDef, type OwnSettings, type RequirementKind } from '../../core/actionRegistry';
 import { actionFeatureOn } from '../../core/actionAvailability';
 import { WORKFLOW_STAGES, type WorkflowStage } from '../../core/workflowStages';
 import { isFeatureEnabled } from '../../services/featureService';
@@ -857,7 +857,7 @@ export function buildCommandCategories(
 	const isEnabled = options.isEnabled ?? (() => true);
 	const stageOrder = new Map(WORKFLOW_STAGES.map((stage, i) => [stage, i]));
 	// Omitted settings count as all off, so a caller that forgets them hides the action rather than showing it.
-	const listed = ACTIONS.filter((a) => !a.shownWhen || a.shownWhen(options.settings ?? {}));
+	const listed = ACTIONS.filter((a) => actionListed(a, options.settings ?? {}));
 	const ordered = [...listed].sort((x, y) => (stageOrder.get(x.stage) ?? 0) - (stageOrder.get(y.stage) ?? 0));
 	const leaves = new Map(ordered.map((def) => {
 		const leaf = leafFromAction(def, t, executeCommand);

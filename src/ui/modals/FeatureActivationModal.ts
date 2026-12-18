@@ -28,7 +28,7 @@ export class FeatureActivationModal extends Modal {
         const a = t.activation;
         const feature = featureToActivate(this.actionId);
         if (!feature) { this.close(); return; }
-        const plan = planActivation(this.plugin.settings.featureFlags, feature, Platform.isMobile);
+        const plan = planActivation(this.plugin.settings.featureFlags, feature, Platform.isMobile, this.plugin.settings);
         const label = (id: FeatureId): string => t.features[id].label;
 
         this.modalEl.addClass('ai-organiser-activation-modal');
