@@ -13,7 +13,7 @@ import type { NotedLater, SettledMinutes } from '../minutes/minutesEvidence';
 import type { Figure, GlanceOption } from './glanceSections';
 import { isSafeText } from './glanceSections';
 import { dayName, documentsLine, minutesRows, whoWasThere, type FunctionRow } from './leanMinutes';
-import { agendaOutcomes, secondsOf, type AgendaStatus, type EntryKind } from './meetingFunctions';
+import { agendaOutcomes, clausePoint, secondsOf, type AgendaStatus, type EntryKind } from './meetingFunctions';
 import { ownerHeading, plainLine } from './meetingNoteFormat';
 import { BRIEF_HEADING, DEFAULT_EMPHASIS, WORTH_KNOWING_MAX, topIds, type BriefEmphasis, type ExecBriefV1, type Line, type SectionId } from './execBriefShape';
 
@@ -45,8 +45,11 @@ export const BRIEF_BOUNDS = {
     line: 4000,
 } as const;
 
-/** The label of an item in its section: the type that tags and callout colours carried before. */
-const LABEL: Partial<Record<EntryKind, string>> = { announced: 'Already decided', risk: 'Risk', proposed: 'Not agreed', later: 'Put off', next: 'Next meeting' };
+/**
+ * The label of an item in its section: the type that tags and callout colours carried before. A decision the meeting was told about
+ * has none: it stands in Decided after those made here, and a label would only say how the reading sorted it.
+ */
+const LABEL: Partial<Record<EntryKind, string>> = { risk: 'Risk', proposed: 'Not agreed', later: 'Put off', next: 'Next meeting' };
 
 /** The outcome of an agenda point as Detailed minutes write it. "No record" and "not covered" are never written. */
 const STATUS_WORD: Readonly<Record<AgendaStatus, string>> = { decided: 'decided', action: 'action', later: 'put off', open: 'open', discussed: 'discussed', none: 'not reached' };
@@ -63,6 +66,8 @@ export interface Row {
     twice?: true;
     /** " · added 18 Dec" (words found only in the person's notes), shown behind the line wherever it stands */
     mark?: string;
+    /** What was put off: why, when the reading gave a reason. The text then ends ": <reason>", shown as " (<reason>)" */
+    reason?: string;
 }
 /** A later note of the person: `about` is any row id, actions included */
 export type Later = NotedLater;
@@ -101,7 +106,14 @@ export interface BriefReply {
 
 /** The brief's input from a checked reading and the parts its minutes made (`checks`, `shape`, `documents`). */
 export function briefInputOf(settled: SettledMinutes, parts: { checks: string; shape: string; documents: readonly string[] }, agenda: readonly string[], reader: readonly string[]): BriefInput {
+    // What was put off is listed in the order the reading gave it (P1 is the first), with its reason
+    const reasonOf = (r: { id: string; kind: EntryKind }): string => {
+        const n = r.kind === 'later' ? /^P(\d+)$/.exec(r.id) : null;
+        const d = n ? (settled.json.deferred_items ?? [])[Number(n[1]) - 1] : undefined;
+        return d && typeof d.reason === 'string' ? plainLine(d.reason) : '';
+    };
     const rows: Row[] = minutesRows(settled).map((r: FunctionRow & { id: string; mark?: string }) => ({
+        ...(reasonOf(r) !== '' ? { reason: reasonOf(r) } : {}),
         id: r.id, kind: r.kind, text: r.text,
         ...(r.at ? { at: r.at } : {}), ...(r.agenda !== undefined ? { agenda: r.agenda } : {}), ...(r.owner ? { owner: r.owner } : {}),
         ...(r.twice ? { twice: true as const } : {}), ...(r.mark ? { mark: r.mark } : {}),
@@ -141,11 +153,76 @@ export function storable(text: string): string {
     return t.length <= BRIEF_BOUNDS.line ? t : shortText(t, BRIEF_BOUNDS.line);
 }
 
+/** "X: reason" as "X (reason)": the reason behind a colon reads as a second label */
+const withReason = (r: Row): string => {
+    const reason = r.reason === undefined ? '' : plainLine(r.reason);
+    const text = plainLine(r.text);
+    if (reason === '' || !text.endsWith(`: ${reason}`)) return r.text;
+    const said = reason.replace(/[.\s]+$/, '');
+    return said === '' ? r.text : `${text.slice(0, -(reason.length + 2))} (${said})`;
+};
+
 const lineOf = (r: Row, reader: readonly string[]): Line => {
     const label = labelOf(r, reader);
     const kept = label === undefined ? '' : storable(label);
-    return { id: r.id, ...(kept !== '' ? { label: kept } : {}), text: storable(`${r.text}${r.mark ?? ''}`), ...(r.at ? { at: r.at } : {}) };
+    return { id: r.id, ...(kept !== '' ? { label: kept } : {}), text: storable(`${withReason(r)}${r.mark ?? ''}`), ...(r.at ? { at: r.at } : {}) };
 };
+
+// ---- each matter once ----------------------------------------------------------------------------------------------------------
+
+/** Words as compared: lower case, letters and digits only, a leading label ("Risk:", "Put off:") left out */
+const wordsOf = (text: string): string[] =>
+    plainLine(text).toLowerCase().replace(/^\s*[\p{L}][\p{L} ]{0,30}:\s+/u, '').split(/[^\p{L}\p{N}]+/u).filter((w) => w !== '');
+const lineWords = (l: Line): string[] => wordsOf(l.text);
+
+/** A bullet that says what a shown line says, nearly word for word: the same words, or all but a few of them */
+export function repeatsLine(bullet: string, line: string): boolean {
+    const a = wordsOf(bullet);
+    const b = wordsOf(line);
+    if (a.length === 0 || b.length === 0) return false;
+    if (a.join(' ') === b.join(' ')) return true;
+    const bs = new Set(b);
+    const shared = new Set(a.filter((w) => bs.has(w))).size;
+    return shared / Math.max(new Set(a).size, bs.size) >= 0.85;
+}
+
+/** Hedges a figure's value may carry that the line it repeats need not: "about 3%" is said by "3%" */
+const HEDGE = /^(?:about|around|roughly|approximately|approx\.?|nearly|almost|some|over|under|c\.|~)\s+/i;
+/** Whether a shown line already holds a figure's value, as whole words (18 is not in 180) */
+export function valueSaid(value: string, lines: readonly string[]): boolean {
+    const norm = (t: string): string => ` ${plainLine(t).toLowerCase().replace(/\*\*/g, '').replace(/\s+/g, ' ')} `;
+    const v = plainLine(value).toLowerCase().replace(/\s+/g, ' ').trim();
+    const bare = v.replace(HEDGE, '');
+    if (bare === '') return false;
+    const esc = (t: string): string => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const whole = new RegExp(`(?:^|[^\\p{L}\\p{N}])${esc(bare)}(?![\\p{L}\\p{N}])`, 'u');
+    return lines.some((l) => whole.test(norm(l)));
+}
+
+/** Words that say nothing of a matter: left out when a later note is matched to the item it answers */
+const COMMON = new Set(('the and for with that this from will would should could which what when where who whom whose how why are was were has have had '
+    + 'not but our your their its into onto about than then them they there here been being only also just more most some any all can may might '
+    + 'must shall does did done get got need needs still yet very much many each other such per via').split(' '));
+const matterWords = (text: string): Set<string> => new Set(wordsOf(text).filter((w) => w.length >= 3 && !COMMON.has(w)).map((w) => (w.length > 3 && w.endsWith('s') ? w.slice(0, -1) : w)));
+
+/**
+ * The one shown open question or risk a later note linked to nothing plainly answers: it shares at least two words of substance with
+ * it, half or more of the item's, and more than with any other. Two equally good, or none good enough: no guess, it stays on its own.
+ */
+export function settledItem(note: string, items: readonly Line[]): Line | undefined {
+    const said = matterWords(note);
+    const scored = items.map((l) => {
+        const its = matterWords(l.text);
+        const shared = [...its].filter((w) => said.has(w)).length;
+        return { l, shared, ok: shared >= 2 && shared * 2 >= its.size };
+    }).filter((x) => x.ok).sort((a, b) => b.shared - a.shared);
+    if (scored.length === 0 || (scored.length > 1 && scored[1].shared === scored[0].shared)) return undefined;
+    return scored[0].l;
+}
+
+/** The agenda outcomes as the brief names the points: shortened at a clause break or a whole word, never inside one */
+export const briefAgendaOutcomes = (agenda: readonly string[], rows: readonly Row[]): ReturnType<typeof agendaOutcomes> =>
+    agendaOutcomes(agenda, rows, (p) => clausePoint(p));
 
 /** "Added 18 Dec", or "Added by you" for a note without a day */
 export const addedLabel = (day: string): string => (dayName(day) === '' ? 'Added by you' : `Added ${dayName(day)}`);
@@ -189,7 +266,8 @@ export function buildBrief(input: BriefInput, reply: BriefReply | null): Result<
     const rows = input.rows.filter((r) => !r.twice && said(r));
     let emptied = input.rows.filter((r) => !r.twice && !said(r)).length;
     const home = (s: SectionId): Row[] => rows.filter((r) => KIND_SECTION[r.kind] === s);
-    const decided = home('decided').map((r) => lineOf(r, reader));
+    // Decisions made here first, then those the meeting was told about, each in the reading's order
+    const decided = [...home('decided').filter((r) => r.kind !== 'announced'), ...home('decided').filter((r) => r.kind === 'announced')].map((r) => lineOf(r, reader));
     const open = home('open').map((r) => lineOf(r, reader));
     if (reply && reply.options.length >= BRIEF_BOUNDS.options.min) {
         open.push({
@@ -211,8 +289,7 @@ export function buildBrief(input: BriefInput, reply: BriefReply | null): Result<
     const max = WORTH_KNOWING_MAX;
     const shownWorth = priority.slice(0, max);
     const overflow = [...priority.slice(max), ...nexts.slice(1), ...points.filter((p) => !pickedIds.includes(p.id))];
-    const figures: Line[] = (reply?.figures ?? []).slice(0, BRIEF_BOUNDS.figures).map((f) => ({ label: f.label, text: f.value !== undefined ? f.value : `${f.from} → ${f.to}` }));
-    const worth = [...shownWorth.map((r) => lineOf(r, reader)), ...figures];
+    const worth = shownWorth.map((r) => lineOf(r, reader));
     const alsoDiscussed = overflow.map((r) => lineOf(r, reader));
     const dropped = home('detail').filter((r) => r.kind === 'dropped').map((r) => lineOf(r, reader));
     const small = home('detail').filter((r) => r.kind === 'small').map((r) => lineOf(r, reader));
@@ -230,6 +307,7 @@ export function buildBrief(input: BriefInput, reply: BriefReply | null): Result<
 
     // Later notes: under the item they are about, wherever it stands; about an action, named in Added since the meeting; else alone there.
     const added: Line[] = [];
+    const answerable = new Set(rows.filter((r) => r.kind === 'question' || r.kind === 'risk').map((r) => r.id));
     const aboutActions: ExecBriefV1['aboutActions'] = [];
     for (const n of input.later) {
         const said = storable(n.text);
@@ -237,13 +315,16 @@ export function buildBrief(input: BriefInput, reply: BriefReply | null): Result<
         const line: Line = { label: addedLabel(n.day), text: said };
         const item = n.about === undefined ? undefined : placed.get(n.about);
         const action = n.about === undefined ? undefined : actions.get(n.about);
+        // Linked to nothing shown: under the open question or risk it plainly answers, if there is exactly one
+        const answered = item || action ? undefined : settledItem(said, open.filter((l) => l.id !== undefined && answerable.has(l.id)));
         if (item) (item.under ??= []).push(line);
+        else if (answered) (answered.under ??= []).push(line);
         else if (action && shortText(storable(action.text), BRIEF_BOUNDS.actionRef) !== '') aboutActions.push({ action: shortText(storable(action.text), BRIEF_BOUNDS.actionRef), later: line });
         else added.push(line);
     }
 
     // The agenda: one line on top, each point's outcome in the detail. Twice-told rows count here too.
-    const allOutcomes = agendaOutcomes(input.agenda, input.rows);
+    const allOutcomes = briefAgendaOutcomes(input.agenda, input.rows);
     const outcomes = allOutcomes.filter((o) => storable(o.point) !== '');
     emptied += allOutcomes.length - outcomes.length;
     const agenda = outcomes.length === 0 ? undefined : {
@@ -257,12 +338,32 @@ export function buildBrief(input: BriefInput, reply: BriefReply | null): Result<
     const shown = { decided: ids(decided), open: ids(open), worth: ids(worth) };
     let droppedBullets = 0;
     const bullets: ExecBriefV1['bottom'] = [];
+    // A bullet that repeats a line shown below it says nothing new: each matter once
+    const topLines = [...decided, ...open, ...worth].flatMap((l) => [l, ...(l.under ?? [])]).filter((l) => lineWords(l).length > 0);
     for (const b of reply?.bullets ?? []) {
-        if (bullets.length >= BRIEF_BOUNDS.bullets || bullets.some((x) => x.text === b.text) || !bulletPlaced(b, shown)) { droppedBullets++; continue; }
+        if (bullets.length >= BRIEF_BOUNDS.bullets || bullets.some((x) => x.text === b.text) || !bulletPlaced(b, shown)
+            || topLines.some((l) => repeatsLine(b.text, l.text))) { droppedBullets++; continue; }
         bullets.push({ text: b.text, ids: [...b.ids], by: 'model' });
     }
     const openCount = open.filter((l) => l.id !== undefined).length;
     const bottom = bullets.length > 0 ? bullets : [{ text: codeBottomLine(decided.length, openCount), ids: [], by: 'code' as const }];
+
+    // The figures: inside Worth knowing's five, after its items, the rest in Also discussed; one whose value a shown line or another
+    // figure already holds is left out.
+    const saidLines = [
+        ...bottom.map((b) => b.text), ...[...decided, ...open, ...worth, ...added].flatMap((l) => [l.text, ...(l.under ?? []).map((u) => u.text)]),
+        ...aboutActions.map((a) => a.later.text),
+    ];
+    const figures: Line[] = [];
+    for (const f of reply?.figures ?? []) {
+        if (figures.length >= BRIEF_BOUNDS.figures) { droppedBullets++; continue; }
+        const value = f.value !== undefined ? f.value : f.to;
+        if (valueSaid(value, [...saidLines, ...figures.map((l) => l.text)])) { droppedBullets++; continue; }
+        figures.push({ label: f.label, text: f.value !== undefined ? f.value : `${f.from} → ${f.to}` });
+    }
+    const room = Math.max(0, max - worth.length);
+    worth.push(...figures.slice(0, room));
+    alsoDiscussed.push(...figures.slice(room));
 
     const header = [
         input.header.attendees.length > 0 ? `**Attendees:** ${input.header.attendees.join(', ')}` : '',
