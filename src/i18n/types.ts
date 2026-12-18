@@ -4947,6 +4947,10 @@ export interface Translations {
         readWithMeeting: string;
         changedNoRemove: string;
         emptyHint: string;
+        pasteHere: string;
+        pasteHow: string;
+        pasteMore: string;
+        pasteReading: string;
         pastedNotSaved: string;
         sendsPictures: string;
         sheetCount: string;

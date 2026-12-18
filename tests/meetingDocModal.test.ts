@@ -212,3 +212,15 @@ describe('a deck read with the meeting', () => {
         expect([w.state.pictures, w.state.texts.length]).toEqual([0, 0]);
     });
 });
+
+describe('pictures inside a copied page', () => {
+    it('are taken from the copy itself, never fetched from an address', async () => {
+        const { picturesInHtml } = await import('../src/ui/modals/MeetingDocumentsModal');
+        const png = btoa(String.fromCharCode(137, 80, 78, 71));
+        const html = `<p>Chat</p><img alt="a" src="data:image/png;base64,${png}"><img src='https://teams.example/x.png'><IMG SRC="data:image/jpeg;base64,${png}">`;
+        const found = picturesInHtml(html);
+        expect(found.map((p) => p.type)).toEqual(['image/png', 'image/jpeg']);
+        expect([...found[0].bytes]).toEqual([137, 80, 78, 71]);
+        expect(picturesInHtml('<p>no pictures</p>')).toEqual([]);
+    });
+});
