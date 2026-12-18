@@ -145,3 +145,13 @@ describe('the documents named in the note', () => {
         expect(agendaPathOf('---\naio-agenda:\n  "[[old.md]]"\n---\n')).toBeNull();
     });
 });
+
+describe('figures that differ go under Check these', () => {
+    it('at the end of that section, before any heading after it, or in a section of their own', async () => {
+        const { underChecks } = await import('../src/services/meetingPipeline/leanMinutes');
+        expect(underChecks('### Check these\nWhy:\n\n- a\n\n### Later\n- b', 'G')).toBe('### Check these\nWhy:\n\n- a\n\nG\n\n### Later\n- b');
+        expect(underChecks('### Check these\nWhy:\n\n- a', 'G')).toBe('### Check these\nWhy:\n\n- a\n\nG');
+        expect(underChecks('### Other\n- x', 'G')).toBe('### Other\n- x\n\n### Check these\nG');
+        expect(underChecks('', 'G')).toBe('### Check these\nG');
+    });
+});

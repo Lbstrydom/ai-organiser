@@ -773,6 +773,21 @@ export class MeetingDocumentsService {
         return this.nameWithMeeting(notePath, { agenda: { picked, ...(replaceId !== undefined ? { replaceId } : {}) }, documents: [] });
     }
 
+    /**
+     * A file named with the meeting (the agenda or a document), read again at a remake. The keep-out rules are applied now, not when it was
+     * named: its folder, and every word of its text, as for anything sent. `notes`: with the speaker notes of a deck.
+     */
+    async readNamed(vaultPath: string, notes: boolean, signal: AbortSignal): Promise<Result<ReadDocument>> {
+        return guard(async () => {
+            const picked = await this.read({ vaultPath }, { notes, hidden: false, signal });
+            if (!picked.ok) return err(picked.error);
+            const text = picked.value.doc.places.filter((p) => p.hidden !== true).flatMap((p) => [p.title, ...p.parts.map((x) => x.text)]).join('\n');
+            // A leading line break: a document's own text is never read as frontmatter.
+            if (exclusionReason(vaultPath, `\n${picked.value.name}\n${text}`, this.d.policy()) !== null) return err('meeting-docs-kept-out');
+            return ok(picked.value.doc);
+        });
+    }
+
     /** Whether a file is read with the meeting as context (a deck, a report) rather than compared here. */
     contextDocument(picked: PickedDocument): boolean {
         const kind = picked.doc.kind;

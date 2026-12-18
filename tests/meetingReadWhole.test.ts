@@ -429,7 +429,7 @@ describe('the minutes by what the meeting did', () => {
             ...({ actions: () => ({ decided: async () => ({ ok: true, value: new Set<string>() }), relabel: async (_: string, edit: (d: unknown) => Promise<{ result: unknown }>) => (await edit({ ok: true, value: () => new Set<string>() })).result }) as never, plaudLedger: () => ({ v: 1, entries: {}, pending: {} }) as never, sidecarFolder: () => 'AI-Organiser/Transcripts/Plaud', importFolder: () => '0 Inbox', ownsImport: () => true, emit: () => undefined }),
             agendaPoints: (p) => { asked.push(p); return points(p); },
             agendaProblem: (_n, code) => { told.push(code); },
-            ...(docs ? { documentRead: async (d: string) => { read.push(d); const doc = docs[d]; if (doc === 'throw') throw new Error('gone'); return doc === 'fail' || doc === undefined ? err('meeting-docs-unreadable') : ok(doc as never); } } : {}),
+            ...(docs ? { documentRead: async (d: string) => { read.push(d); const doc = docs[d]; if (doc === 'throw') throw new Error('gone'); if (doc === 'kept') return err('meeting-docs-kept-out'); return doc === 'fail' || doc === undefined ? err('meeting-docs-unreadable') : ok(doc as never); } } : {}),
         });
         await r.start(); await rest(r); r.stop();
         return { c, asked, told, read, runtime: r, whole: ai.calls.find((x) => isWhole(x.options)) };
@@ -507,6 +507,12 @@ describe('the minutes by what the meeting did', () => {
             expect(whole!.prompt).not.toContain('<document_words>');
             expect(note(c)).not.toContain('Decks/party.pptx|');
         }
+    });
+    it('keeps out a document the keep-out rules now cover, and says so', async () => {
+        const { c, whole, told } = await withAgenda(true, async () => err('meeting-docs-kept-out'), { 'Decks/party.pptx': 'kept' });
+        expect(c.journal().rec1.stage).toBe('written');
+        expect(told).toEqual(['meeting-docs-kept-out', 'meeting-docs-kept-out']);
+        expect(whole!.prompt).not.toContain('<document_words>');
     });
     it('says so when the list of documents in the note is wrong, and reads none of it', async () => {
         const { c, read, told } = await withAgenda(true, async () => ok(['Hedge']), { '../escape.pdf': DECK });

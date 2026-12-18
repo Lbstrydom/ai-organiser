@@ -134,13 +134,10 @@ export class PlaudRuntime {
             agendaProblem: (notePath, code) => {
                 new Notice(`${notePath.slice(notePath.lastIndexOf('/') + 1).replace(/\.md$/, '')}: ${formatGuidance(describeError(plugin.t, code))}`, 10000);
             },
-            documentRead: async (path, signal) => {
-                const picked = await meetingDocuments(plugin).read({ vaultPath: path }, { notes: true, hidden: false, signal });
-                return picked.ok ? ok(picked.value.doc) : err(picked.error);
-            },
+            documentRead: (path, signal) => meetingDocuments(plugin).readNamed(path, true, signal),
             agendaPoints: async (path, signal) => {
-                const picked = await meetingDocuments(plugin).read({ vaultPath: path }, { notes: false, hidden: false, signal });
-                return picked.ok ? agendaPointsOf(picked.value.doc) : err(picked.error);
+                const doc = await meetingDocuments(plugin).readNamed(path, false, signal);
+                return doc.ok ? agendaPointsOf(doc.value) : err(doc.error);
             },
             notePathMoved: async (id, from, to) => {
                 const moved = await this.service.moveNotePath(id, from, to);

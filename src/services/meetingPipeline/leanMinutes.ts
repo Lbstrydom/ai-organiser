@@ -41,6 +41,13 @@ export interface FunctionsOptions {
 
 const CHECK_HEADING = '### Check these';
 const DIFFERS = 'These figures differ from the documents:';
+/** The group put at the end of "Check these", before any heading that follows it; the section is made when there is none. */
+export function underChecks(rest: string, group: string): string {
+    const at = rest.indexOf(CHECK_HEADING);
+    if (at < 0) return [rest, `${CHECK_HEADING}\n${group}`].filter((x) => x !== '').join('\n\n');
+    const next = rest.indexOf('\n\n### ', at + CHECK_HEADING.length);
+    return next < 0 ? `${rest}\n\n${group}` : `${rest.slice(0, next)}\n\n${group}${rest.slice(next)}`;
+}
 const linkTo = (path: string): string => `[[${path}|${path.slice(path.lastIndexOf('/') + 1).replace(/\.[^.]+$/, '')}]]`;
 
 const NEXT_MEETING = /next\s+meeting/i;
@@ -177,7 +184,7 @@ function byFunction(
     const index = o.documents && o.documents.docs.length > 0 ? pointerIndex(o.documents.docs, o.documents.lines) : null;
     const pointers = new Map(rows.map((r) => [r, index?.pointer(r.text, secondsOf(r.at)) ?? null]));
     const checks = [...new Set(rows.flatMap((r) => { const p = pointers.get(r); return p ? differences(r.text, p).map((d) => `- ${d}${r.at ? ` (${r.at})` : ''}`) : []; }))];
-    const withChecks = checks.length === 0 ? rest : rest.includes(CHECK_HEADING) ? `${rest}\n\n${DIFFERS}\n\n${checks.join('\n')}` : [rest, `${CHECK_HEADING}\n${DIFFERS}\n\n${checks.join('\n')}`].filter((x) => x !== '').join('\n\n');
+    const withChecks = checks.length === 0 ? rest : underChecks(rest, `${DIFFERS}\n\n${checks.join('\n')}`);
     return {
         items,
         outline,

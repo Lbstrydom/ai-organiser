@@ -122,7 +122,7 @@ export interface ProcessingDeps {
 }
 
 /** Why an agenda gave no agenda line, or a document named with the meeting could not be read; each is a guidance code. */
-export type AgendaProblem = 'meeting-agenda-unreadable' | 'meeting-agenda-empty' | 'meeting-agenda-too-long' | 'meeting-documents-unreadable' | 'meeting-documents-list-invalid';
+export type AgendaProblem = 'meeting-agenda-unreadable' | 'meeting-agenda-empty' | 'meeting-agenda-too-long' | 'meeting-documents-unreadable' | 'meeting-documents-list-invalid' | 'meeting-docs-kept-out';
 
 const bytesOf = (b: Uint8Array): ArrayBuffer => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
 const hashBytes = (b: Uint8Array): Promise<string> => sha256Hex(bytesOf(b));
@@ -1336,7 +1336,7 @@ export class ProcessingRuntime {
         if (path === null || !this.deps.agendaPoints) return [];
         // A reader that throws is a file that cannot be read.
         const points: Result<string[]> = await this.deps.agendaPoints(path, signal).catch(() => err('meeting-agenda-unreadable'));
-        const problem: AgendaProblem | null = !points.ok ? (points.error === 'meeting-docs-too-much' ? 'meeting-agenda-too-long' : 'meeting-agenda-unreadable')
+        const problem: AgendaProblem | null = !points.ok ? (points.error === 'meeting-docs-too-much' ? 'meeting-agenda-too-long' : points.error === 'meeting-docs-kept-out' ? 'meeting-docs-kept-out' : 'meeting-agenda-unreadable')
             : points.value.length === 0 ? 'meeting-agenda-empty' : null;
         if (problem === null && points.ok) return points.value;
         // A cancelled run read nothing wrong: no problem is recorded and nobody is told.
@@ -1365,7 +1365,12 @@ export class ProcessingRuntime {
         // At most six files, each read on its own: together, so a slow one does not hold up the others.
         const docs = await Promise.all(list.map(async (path) => ({ path, doc: await read(path, signal).catch((): Result<ReadDocument> => err('meeting-documents-unreadable')) })));
         if (signal.aborted) return [];
-        if (docs.some((d) => !d.doc.ok)) { logger.warn('MeetingPipeline', 'A document named with the meeting could not be read; it is left out'); this.tellProblem(notePath, 'meeting-documents-unreadable'); }
+        const failed = docs.flatMap((d) => (d.doc.ok ? [] : [d.doc.error]));
+        if (failed.length > 0) {
+            logger.warn('MeetingPipeline', 'A document named with the meeting was left out');
+            // A file now in a keep-out folder, or with a keep-out word, is kept out, and the person is told that rather than "could not be read".
+            this.tellProblem(notePath, failed.includes('meeting-docs-kept-out') ? 'meeting-docs-kept-out' : 'meeting-documents-unreadable');
+        }
         return docs.flatMap((d) => (d.doc.ok ? [{ path: d.path, doc: d.doc.value }] : []));
     }
 

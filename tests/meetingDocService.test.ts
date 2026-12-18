@@ -226,6 +226,15 @@ describe('documents read with the meeting', () => {
         expect(await w.service.nameWithMeeting(NOTE, { documents: [{ picked: deck }] })).toMatchObject({ ok: false, error: 'meeting-documents-list-invalid' });
         expect(w.state.files.get(NOTE)).toBe(wrong);
     });
+    it('are read again at a remake under the keep-out rules of that moment', async () => {
+        const w = await world({ functions: () => true });
+        expect((await w.service.readNamed('Docs/plan.pptx', true, new AbortController().signal)).ok).toBe(true);
+        w.state.terms = ['2027'];
+        expect(await w.service.readNamed('Docs/plan.pptx', true, new AbortController().signal)).toMatchObject({ ok: false, error: 'meeting-docs-kept-out' });
+        w.state.terms = [];
+        w.state.protectedFolders = ['Docs'];
+        expect(await w.service.readNamed('Docs/plan.pptx', true, new AbortController().signal)).toMatchObject({ ok: false, error: 'meeting-docs-kept-out' });
+    });
     it('are compared as before while the minutes by function are off', async () => {
         const w = await world();
         const deck = await read(w);
