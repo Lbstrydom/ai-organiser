@@ -658,6 +658,13 @@ export class MeetingNamesService {
         return [...c.people.values()].filter((p) => !there.has(p.id)).flatMap((from) => { const into = was.find((p) => nearlySame(from.name, p.name)); return into ? [{ from, into }] : []; }).slice(0, MAX_DOUBLES);
     }
 
+    /** The names of who was at a meeting, as the person said; empty when nobody was named. */
+    presentNames(meetingId: MeetingId): string[] {
+        const c = this.store.get();
+        const there = new Set((c.live.get(meetingId) ?? []).filter((a) => a.kind === 'named').flatMap((a) => presentNow(c, a)));
+        return [...there].flatMap((id) => c.people.get(id)?.name ?? []);
+    }
+
     /** One at a time, so that each sees what the one before kept */
     private remembering: Promise<unknown> = Promise.resolve();
     keptNames(): string[] { return [...this.store.get().people.values()].map((p) => p.name); }

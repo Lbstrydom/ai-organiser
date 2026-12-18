@@ -12,26 +12,29 @@ const NOBODY = /^(?:|tbc|tbd|n\/a|none|unassigned|unknown|(?:speaker|participant
 /** Words that name more than one person or a group: those are not one person who can be absent. */
 const GROUP = /(?:^|\s)(?:and|og|und|et|team|teams|group|side|department|dept|all|everyone|both|management|office|board|committee|us|we)(?:\s|$)|[&/,+]/i;
 
-type Resolved = 'present' | 'absent' | 'unclear';
+export type Resolved = 'present' | 'absent' | 'unclear';
 
 /**
  * One person against the people of the meeting. A first name alone is the one person there with that first name (two: unclear).
  * A full name is someone there only when every given part agrees, word for word; an initial ("S" or "S.") agrees with the word it
  * starts. A full name whose surname differs from every full name there with that first name is someone else; a first name that
- * only a short alias of the person has leaves a full name unclear, never present.
+ * only a short alias of the person has leaves a full name unclear, never present. `who`: the people it may be (one when present).
  */
-function resolve(name: string, people: readonly string[]): Resolved {
+export function resolveName(name: string, people: readonly string[]): { state: Resolved; who: string[] } {
     const words = key(name).split(' ');
-    if (people.some((p) => key(p) === words.join(' '))) return 'present';
-    const sameFirst = people.map((p) => key(p).split(' ')).filter((w) => w[0] === words[0]);
-    if (words.length === 1) return sameFirst.length === 1 ? 'present' : sameFirst.length > 1 ? 'unclear' : 'absent';
-    const full = sameFirst.filter((w) => w.length > 1);
+    const exact = people.filter((p) => key(p) === words.join(' '));
+    if (exact.length > 0) return { state: 'present', who: exact.slice(0, 1) };
+    const sameFirst = people.map((p) => ({ p, w: key(p).split(' ') })).filter(({ w }) => w[0] === words[0]);
+    const of = (list: ReadonlyArray<{ p: string }>): string[] => [...new Set(list.map(({ p }) => p))];
+    if (words.length === 1) return { state: sameFirst.length === 1 ? 'present' : sameFirst.length > 1 ? 'unclear' : 'absent', who: of(sameFirst) };
+    const full = sameFirst.filter(({ w }) => w.length > 1);
     const part = (given: string, theirs: string | undefined): boolean => theirs !== undefined && (given === theirs || (/^\p{L}\.?$/u.test(given) && theirs.startsWith(given.replace('.', ''))));
-    const agrees = full.filter((w) => words.slice(1).every((g, i) => part(g, w[i + 1])));
-    if (agrees.length === 1) return 'present';
-    if (agrees.length > 1) return 'unclear';
-    return full.length === 0 && sameFirst.length > 0 ? 'unclear' : 'absent';
+    const agrees = full.filter(({ w }) => words.slice(1).every((g, i) => part(g, w[i + 1])));
+    if (agrees.length === 1) return { state: 'present', who: of(agrees) };
+    if (agrees.length > 1) return { state: 'unclear', who: of(agrees) };
+    return full.length === 0 && sameFirst.length > 0 ? { state: 'unclear', who: of(sameFirst) } : { state: 'absent', who: [] };
 }
+const resolve = (name: string, people: readonly string[]): Resolved => resolveName(name, people).state;
 
 const withDay = (text: string, due: string): string => (/^\d{4}-\d{2}-\d{2}$/.test(due) && !text.includes(due) ? `${text.replace(/[.\s]+$/, '')}, by ${due}.` : text);
 

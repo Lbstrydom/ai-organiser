@@ -535,6 +535,8 @@ export interface AIOrganiserSettings {
     meetingTaskList: boolean;
     /** Meeting pipeline: the Teams, Zoom or Meet transcript of a call can be added to the note of its recording (`callTranscripts.ts`). Default off. */
     meetingAddTranscript: boolean;
+    /** Meeting pipeline, with meetingReadWhole: say what changed after a meeting (owners, dates, done, new actions, notes to keep). Default off. */
+    meetingNoteChanges: boolean;
     /**
      * Plaud meeting pipeline: use Plaud's own transcript when it has one, and transcribe the audio only when it has none. Default off. The
      * text goes to the already-consented LLM; no speech provider is asked.
@@ -1270,6 +1272,7 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     meetingDocuments: false,
     meetingTaskList: false,
     meetingAddTranscript: false,
+    meetingNoteChanges: false,
     meetingKnownPeople: [],
     meetingTranscriptCorrections: [],
     meetingTranscriptImport: false,
@@ -1805,6 +1808,7 @@ export function migrateOldSettings(oldSettings: Record<string, unknown> | null):
         if (typeof o.meetingDocuments !== 'boolean') o.meetingDocuments = false;
         if (typeof o.meetingTaskList !== 'boolean') o.meetingTaskList = false;
         if (typeof o.meetingAddTranscript !== 'boolean') o.meetingAddTranscript = false;
+        if (o.meetingNoteChanges !== true) o.meetingNoteChanges = false;
         if (!Array.isArray(o.meetingKnownPeople) || !o.meetingKnownPeople.every((n) => typeof n === 'string')) o.meetingKnownPeople = [];
         if (!Array.isArray(o.meetingTranscriptCorrections) || !o.meetingTranscriptCorrections.every((n) => typeof n === 'string')) o.meetingTranscriptCorrections = [];
         if (typeof o.meetingTranscriptImport !== 'boolean') o.meetingTranscriptImport = false;

@@ -52,7 +52,7 @@ export function ownerKindOf(heading: string, myNames: readonly string[], voice: 
 }
 
 /** The section's text: from the Actions heading to the next level-2 heading or owned marker. Empty when the note has none. */
-function actionsSection(text: string): { lines: string[]; first: number; fenced: boolean[] } | null {
+export function actionsSection(text: string): { lines: string[]; first: number; fenced: boolean[] } | null {
     const all = text.split(/\r?\n/);
     // Fenced code is example text, not structure: it neither opens or closes the section nor yields actions.
     const fenced: boolean[] = [];
@@ -74,7 +74,7 @@ function actionsSection(text: string): { lines: string[]; first: number; fenced:
 
 const indentOf = (l: string): number => /^\s*/.exec(l)![0].replace(/\t/g, '    ').length;
 /** The end of a line and what is indented under it, also after a blank line. */
-function blockEnd(lines: readonly string[], at: number): number {
+export function blockEnd(lines: readonly string[], at: number): number {
     let end = at + 1;
     for (let i = at + 1; i < lines.length; i++) {
         if (lines[i].trim() === '') continue;

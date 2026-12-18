@@ -43,6 +43,8 @@ import { ADDED_PROPERTY, transcriptText as ownText, type AddedTranscript } from 
 import { namesText, planConfirm, restText, wholeFixes, type Applied, type ConfirmPlan } from './confirmPlan';
 import { correctActions, correctNoteText, openActionsWith, type NoteCorrection } from './noteSpelling';
 import { AddedTranscriptStore } from './addedTranscriptStore';
+import { MyNotesStore } from './noteChanges/myNotesStore';
+import { NOTES_PROPERTY } from './noteChanges/myNotes';
 import { renameAfterWrite, settleRenameIntent, type RenamePorts } from './meetingNoteRename';
 import { confirmedSpeakers, knownPeopleRemember, nameSpeakersInLines, namedParticipants, namingHints, transcriptPeople } from './speakerLabels';
 import { saveSettingsData } from '../../core/pluginDataStore';
@@ -306,6 +308,22 @@ export class ProcessingRuntime {
         },
         allowed: (notePath, text) => exclusionReason(notePath, text, meetingGuardPolicy(this.plugin)) === null,
         sha: hashText,
+    });
+
+    /** The person's own notes about a meeting, beside its transcript (`noteChanges/myNotes.ts`). Read and written only while that is on. */
+    readonly myNotes = new MyNotesStore({
+        readText: (path) => this.vault.readText(path),
+        exists: (path) => this.vault.exists(path),
+        create: (path, text) => this.vault.createNote(path, text),
+        change: async (path, baseline, text) => {
+            let stale = false;
+            const r = await applyNoteEdit(this.plugin, { kind: 'composite', filePath: path, baseline, recompute: (current) => { stale = current !== baseline; return stale ? err('stale') : ok({ content: text }); } }, { review: false });
+            return r.ok ? ok(undefined) : err(stale ? 'stale' : r.error);
+        },
+        found: (meetingId) => {
+            const { vault, metadataCache } = this.plugin.app;
+            return vault.getMarkdownFiles().filter((f) => metadataCache.getFileCache(f)?.frontmatter?.[NOTES_PROPERTY] === meetingId).map((f) => f.path);
+        },
     });
 
     private recordPorts(): RecordPorts {

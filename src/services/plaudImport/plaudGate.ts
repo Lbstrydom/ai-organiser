@@ -37,6 +37,14 @@ export function addCallTranscriptOn(settings: FlagSettings & Pick<AIOrganiserSet
 }
 
 /**
+ * Telling a meeting note what changed is on here: the feature, a desktop computer, the whole reading (its action lines carry the ids the
+ * changes name) and its own setting.
+ */
+export function noteChangesOn(settings: FlagSettings & Pick<AIOrganiserSettings, 'meetingReadWhole' | 'meetingNoteChanges'>): boolean {
+    return !Platform.isMobile && plaudImportActive(settings) && settings.meetingReadWhole === true && settings.meetingNoteChanges === true;
+}
+
+/**
  * The scheduled check may run: the feature is on, the setting is on (its default) AND the connection has proved itself once. A fresh
  * install that never set Plaud up therefore never ticks, and a feature that is off ticks never.
  */
