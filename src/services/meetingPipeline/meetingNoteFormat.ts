@@ -204,18 +204,20 @@ const callout = (type: string, title: string, lines: readonly string[]): string 
 
 /** The glance block, rendered by the stored content's own version (a classic glance renders exactly as before sections existed). */
 export function renderGlance(g: Glance | GlanceV2, writeId: string, lean = false, outline: readonly string[] = []): string {
-    return 'schemaVersion' in g && g.schemaVersion === 2 ? renderSectionsGlance(g, writeId, lean, outline) : renderClassicGlance(g as Glance, writeId);
+    return 'schemaVersion' in g && g.schemaVersion === 2 ? renderSectionsGlance(g, writeId, lean, outline) : renderClassicGlance(g as Glance, writeId, outline);
 }
 
 /** The classic glance. Frozen: its bytes are pinned by tests, so notes and stored content from before sections never change. */
-export function renderClassicGlance(g: Glance, writeId: string): string {
+export function renderClassicGlance(g: Glance, writeId: string, outline: readonly string[] = []): string {
     const parts: string[] = [];
     if (g.purpose) parts.push(callout('aio-purpose', 'Purpose', [plainLine(g.purpose)]));
     if (g.coreIssue) parts.push(callout('aio-issue', 'Core issue', [plainLine(g.coreIssue)]));
     if (g.keyFacts.length > 0) parts.push(callout('aio-facts', 'Key facts', g.keyFacts.map((f) => `- ${plainLine(f.text)} (${f.at})`)));
     if (g.options.length > 0) parts.push(callout('aio-options', 'Options', g.options.map((o) => `- ${plainLine(o)}`)));
     if (g.nextSteps.length > 0) parts.push(callout('aio-next', 'Next steps', g.nextSteps.map((s) => `- ${plainLine(s)}`)));
-    return `${GLANCE_OPEN} write=${writeId} -->\n## At a glance\n\n${parts.join('\n')}${GLANCE_CLOSE}\n`;
+    // The agenda and shape lines, when there are any, open the glance; without them the bytes are as they always were.
+    const lead = outline.map(plainOutline).filter((l) => l !== '').map((l) => `${l}\n\n`).join('');
+    return `${GLANCE_OPEN} write=${writeId} -->\n## At a glance\n\n${lead}${parts.join('\n')}${GLANCE_CLOSE}\n`;
 }
 
 /** An outline line is made by code from checked items; a line break or a block marker in it would end the glance block. */

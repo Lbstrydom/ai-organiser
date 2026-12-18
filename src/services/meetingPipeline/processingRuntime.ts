@@ -113,7 +113,12 @@ export interface ProcessingDeps {
     actions(): MeetingActionsService;
     /** The points of an agenda file in the vault, in its order, bounded; err when it cannot be read. Only asked with the minutes by function on. */
     agendaPoints?(vaultPath: string, signal: AbortSignal): Promise<Result<string[]>>;
+    /** The agenda the note names gave no line: tell the person why. */
+    agendaProblem?(notePath: string, code: AgendaProblem): void;
 }
+
+/** Why an agenda gave no agenda line; each is a guidance code. */
+export type AgendaProblem = 'meeting-agenda-unreadable' | 'meeting-agenda-empty' | 'meeting-agenda-too-long';
 
 const bytesOf = (b: Uint8Array): ArrayBuffer => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
 const hashBytes = (b: Uint8Array): Promise<string> => sha256Hex(bytesOf(b));
@@ -1312,15 +1317,29 @@ export class ProcessingRuntime {
         });
     }
 
-    /** The note's agenda (`aio-agenda`), as points; none when it names no file or the file cannot be read. The note is remade either way. */
+    /** Per note, why its agenda gave no line at the last making: a guidance code. Gone when the line was made. */
+    private readonly agendaProblems = new Map<string, AgendaProblem>();
+
+    /** Why the note's agenda gave no line when the note was last made; null when it did, or the note names no agenda. */
+    agendaProblemOf(notePath: string): AgendaProblem | null { return this.agendaProblems.get(notePath) ?? null; }
+
+    /**
+     * The note's agenda (`aio-agenda`), as points; none when it names no file. A file that cannot be read, has no points or is too long gives
+     * none either, the note is still made, and the person is told why (never cut silently).
+     */
     private async agendaOf(notePath: string, signal: AbortSignal): Promise<string[]> {
         const note = await this.vault.readText(notePath);
         const path = note.ok && note.value !== null ? agendaPathOf(note.value) : null;
+        this.agendaProblems.delete(notePath);
         if (path === null || !this.deps.agendaPoints) return [];
-        // A reader that throws is a file that cannot be read: the note is still made.
-        const points: Result<string[]> = await this.deps.agendaPoints(path, signal).catch(() => err('meeting-docs-unreadable'));
-        if (!points.ok) { logger.warn('MeetingPipeline', 'The agenda file named in the note could not be read; the note is made without the agenda line', points.error); return []; }
-        return points.value;
+        // A reader that throws is a file that cannot be read.
+        const points: Result<string[]> = await this.deps.agendaPoints(path, signal).catch(() => err('meeting-agenda-unreadable'));
+        const problem: AgendaProblem | null = !points.ok ? (points.error === 'meeting-docs-too-much' ? 'meeting-agenda-too-long' : 'meeting-agenda-unreadable')
+            : points.value.length === 0 ? 'meeting-agenda-empty' : null;
+        if (problem === null && points.ok) return points.value;
+        logger.warn('MeetingPipeline', 'The agenda named in the note gives no agenda line', problem);
+        if (problem) { this.agendaProblems.set(notePath, problem); this.deps.agendaProblem?.(notePath, problem); }
+        return [];
     }
 
     /**
@@ -1333,6 +1352,7 @@ export class ProcessingRuntime {
         const present = answered ?? [];
         const records = plugin.settings.meetingReadWhole === true ? new MeetingRecords(this.recordPorts()) : null;
         const functions = records !== null && entry.kind === 'meeting' && meetingFunctionsOn(plugin.settings);
+        if (!functions) this.agendaProblems.delete(entry.notePath);
         const agenda = functions ? await this.agendaOf(entry.notePath, signal) : [];
         const added = entry.kind === 'meeting' && transcriptPath
             ? await this.added.apply({ meetingId: entry.meetingId, notePath: entry.notePath, transcriptPath }, named, async () => { const r = await this.vault.readText(transcriptPath); return r.ok && r.value !== null ? parseTranscriptFile(r.value)?.lines ?? null : null; })

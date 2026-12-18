@@ -329,7 +329,9 @@ export class MeetingDocumentsModal extends Modal {
         this.remake = 'running';
         this.render();
         const made = await runtime.processing.regenerate(this.notePath);
-        this.remake = made.ok ? 'done' : { failed: made.error };
+        // The note was made, but its agenda gave no line: say why, not that the line was added.
+        const problem = made.ok ? runtime.processing.agendaProblemOf(this.notePath) : null;
+        this.remake = !made.ok ? { failed: made.error } : problem ? { failed: problem } : 'done';
         if (!this.closed) this.render();
     }
 

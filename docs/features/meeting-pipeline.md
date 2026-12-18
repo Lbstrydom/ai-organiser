@@ -333,7 +333,7 @@ model or the call fails, today's way runs.
   (`meetingFunctionsOn`), and while off no request, file or note differs: `tests/meetingFunctions.test.ts`, `tests/meetingReadWhole.test.ts`).
   A meeting does four things: inform, consult, decide, follow up. The body has one heading per thing this meeting did, the largest first and
   none for what it did not do. The glance cards stay on top and `## Actions` stays where it is.
-  - *The model describes and the code decides* (`meetingFunctions.ts`). The reading adds three fields (`withFunctions`, `FUNCTIONS_SECTION`):
+  - *The model describes and the code decides* (`meetingFunctions.ts`). The reading adds three fields, built into the minutes schema itself only while on (`fn` in `minutesPrompts.ts`, with `FUNCTIONS_SECTION`):
     whether a decision was made `here` or `elsewhere`, whether a point was `consult` or `inform`, and the 1-based `agenda_item_ref`. Every kind
     of item has one function in `KIND_FUNCTION`, an exhaustive table. The order is counted in code (`orderFunctions`); main actions are left out of
     that count, so a meeting with many tasks still opens with what it decided. On a tie the order is Decided, Consulted, Informed, Follow-up.
@@ -346,7 +346,7 @@ model or the call fails, today's way runs.
     output only and is never read back. In **Add documents to this meeting**, the agenda tick then saves the file with the meeting in one
     write (`useAgenda`, which also removes an earlier, unchanged agenda check of that file) and sends nothing; then the window makes the note again (the Regenerate path, actions kept), which reads the agenda with the meeting. If that remake fails, the note only names its agenda and the next remake reads it.
     The file must be in the vault (`meeting-docs-agenda-not-in-vault`) and outside every protected folder. It may have at most 40 points
-    (`agendaPointsOf`; more is no agenda of one meeting). A file that cannot be read, or that throws, gives a note without the line, never a failed one.
+    (`agendaPointsOf`; more is no agenda of one meeting). A file that cannot be read, throws, has no points or is too long gives a note without the line, never a failed one, and a notice with its guidance code (`meeting-agenda-*`); the window then shows that instead of saying the line was added. It is on only with the standard minutes style (guided is read as standard), and the agenda and shape lines open the glance in both summary styles.
   - *How it went* (`shapeLine`) names the parts of the meeting from the times of its items, for example "updates 0–15 min · decisions 15–45 min".
     It says nothing for a meeting under 15 minutes, with fewer than six timed items, or with a part where no one function has more than half.
     It never measures who spoke how long.

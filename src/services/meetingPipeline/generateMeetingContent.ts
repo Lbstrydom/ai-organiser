@@ -212,7 +212,7 @@ export async function generateMeetingContent(lines: readonly TranscriptLine[], p
     if (!glance.ok) return err(glance.error);
     if (glance.value.dropped > 0) p.log(`${glance.value.dropped} key fact(s) dropped: not grounded in the transcript`);
     const title = glance.value.title;
-    return ok({ kind: 'meeting', glance: glance.value.glance, actions: minutes.value.actions, minutes: lean ? lean.render(new Set()) : minutes.value.markdown, ...asLean, ...(title ? { title } : {}) });
+    return ok({ kind: 'meeting', glance: glance.value.glance, actions: minutes.value.actions, minutes: lean ? lean.render(new Set()) : minutes.value.markdown, ...asLean, ...(title ? { title } : {}), ...(lean && lean.outline.length > 0 ? { outline: [...lean.outline] } : {}) });
 }
 
 /** Lines split into parts that each fit one call (a part is never empty). */

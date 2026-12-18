@@ -131,6 +131,9 @@ export class PlaudRuntime {
                 const r = await this.cli.transcript(id, signal);
                 return r.ok ? ok(r.value.lines) : err(r.error);
             },
+            agendaProblem: (notePath, code) => {
+                new Notice(`${notePath.slice(notePath.lastIndexOf('/') + 1).replace(/\.md$/, '')}: ${formatGuidance(describeError(plugin.t, code))}`, 10000);
+            },
             agendaPoints: async (path, signal) => {
                 const picked = await meetingDocuments(plugin).read({ vaultPath: path }, { notes: false, hidden: false, signal });
                 return picked.ok ? agendaPointsOf(picked.value.doc) : err(picked.error);

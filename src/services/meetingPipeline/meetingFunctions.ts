@@ -27,7 +27,9 @@ export const KIND_FUNCTION: Readonly<Record<EntryKind, MeetingFunction>> = {
 export interface Entry { kind: EntryKind; text: string; at?: string; agenda?: number }
 
 /** Only with the whole reading: without it there are no item kinds to order. */
-export const meetingFunctionsOn = (s: { meetingReadWhole?: boolean; meetingNoteFunctions?: boolean }): boolean => s.meetingReadWhole === true && s.meetingNoteFunctions === true;
+/** On with the whole reading and the standard minutes style (guided is read as standard): only those minutes are laid out by this code. */
+export const meetingFunctionsOn = (s: { meetingReadWhole?: boolean; meetingNoteFunctions?: boolean; minutesStyle?: string }): boolean =>
+    s.meetingReadWhole === true && s.meetingNoteFunctions === true && (s.minutesStyle === undefined || s.minutesStyle === 'standard' || s.minutesStyle === 'guided');
 
 /**
  * The functions by how much the meeting did of each, largest first, ties in {@link FUNCTION_ORDER}. Main actions are not counted: the
