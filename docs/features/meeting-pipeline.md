@@ -381,7 +381,11 @@ note's headings, first names ambiguous unless unique, dates real) and the window
   only Try again (same operation, exact written revisions) or Close; this recovery state lives only while the window is open.
 - The reply budget is sized to the model's output limit (`fitFor`); caps shrink on small models and a model too small for one change and one
   note refuses. A cut-off reply is an error, never a partial success.
-- Not yet: the next remake reading the notes file as a third source (plan Phase 5).
+- **The next remake reads the notes file** (`notesOf` in `processingRuntime.ts`; only while the box is on). Notes go after the cache
+  marker, newest first within 6,000 characters. One resolver (`sourceOf`, transcript first) decides where each quote comes from: notes never
+  make actions; an item proven only in the notes is marked " · added 18 Dec"; a later view is a dated line under its decision, which keeps
+  its own words; the rest go under "Added after the meeting". A notes file that cannot be read stops the remake with the note untouched
+  (`meeting-notes-remake-unreadable`). No notes file: byte-identical to before.
 
 ## Known limits (recorded debt)
 
