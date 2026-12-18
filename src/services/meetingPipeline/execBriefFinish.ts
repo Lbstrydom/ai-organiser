@@ -35,8 +35,12 @@ export function yourMove(note: string, myNames: readonly string[]): string | nul
 export function finalizeBrief(note: string, brief: unknown, myNames: readonly string[]): Result<string> {
     if (layoutOf(note) !== 'brief') return ok(note);
     const invalid: Result<string> = err('plaud-process-render-invalid');
-    const eol = note.includes('\r\n') ? '\r\n' : '\n';
-    const lines = note.split(/\r?\n/);
+    // Each line keeps its own ending; only the rebuilt section takes the note's most common one
+    const parts = note.split(/(\r?\n)/);
+    const lines = parts.filter((_, i) => i % 2 === 0);
+    const ends = parts.filter((_, i) => i % 2 === 1);
+    const crlf = ends.filter((e) => e === '\r\n').length;
+    const eol = crlf * 2 > ends.length ? '\r\n' : '\n';
     const fenced = fencedLines(lines);
     const open = lines.findIndex((l, i) => !fenced[i] && l.startsWith(GLANCE_OPEN) && /\blayout=brief\b/.test(l));
     if (open < 0) return ok(note);
@@ -52,5 +56,6 @@ export function finalizeBrief(note: string, brief: unknown, myNames: readonly st
     const move = yourMove(note, myNames);
     // As the note format renders a section: a blank line, the bullets, and a blank line before a next section (none before the block's end)
     const body = ['', ...brief.bottom.map((b) => `- ${b.text}`), ...(move ? [move] : []), ...(end < close ? [''] : [])];
-    return ok([...lines.slice(0, head + 1), ...body, ...lines.slice(end)].join(eol));
+    const kept = (from: number, to: number): string => lines.slice(from, to).map((l, i) => `${l}${ends[from + i] ?? ''}`).join('');
+    return ok(`${kept(0, head + 1)}${body.map((l) => `${l}${eol}`).join('')}${kept(end, lines.length)}`);
 }

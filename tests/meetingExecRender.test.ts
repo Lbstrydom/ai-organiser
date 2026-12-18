@@ -173,6 +173,14 @@ describe('round 4: the write renders the whole Bottom line from the brief', () =
         const plan = planLayout(hand, true);
         expect(finishLayout(hand, hand, plan, true, ['Louis'], two.brief)).toEqual({ ok: true, value: note });
     });
+    it('keeps every line ending outside the rebuilt section, in a note of mixed endings (gate C1)', () => {
+        const note = written();
+        // CRLF everywhere (a sync client), then LF lines the person added at the end
+        const mixed = `${note.replace(/\n/g, '\r\n')}My own line\nAnother\n`;
+        const done = fz(mixed.replace('- 1 decided · 1 still open\r\n', '- stale\r\n'), ['Louis']);
+        expect(done).toBe(mixed);
+        expect(done.endsWith('\r\nMy own line\nAnother\n')).toBe(true);
+    });
     it('no brief, or an invalid one: refused, nothing written', () => {
         const note = written();
         expect(finalizeBrief(note, undefined, ['Louis'])).toEqual({ ok: false, error: 'plaud-process-render-invalid' });

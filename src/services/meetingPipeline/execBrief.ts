@@ -122,9 +122,29 @@ const labelOf = (r: Row, reader: readonly string[]): string | undefined => {
     return LABEL[r.kind];
 };
 
+/** The text without an owned-block marker, taken out until none is left (taking one out can join another) */
+const withoutMarkers = (text: string): string => {
+    let t = text;
+    for (let before = ''; before !== t;) { before = t; t = t.replace(/<!--|-->/g, ''); }
+    return t;
+};
+
+/**
+ * Words as the stored brief keeps them, under the rules its validator checks (`plain`): one trimmed line with no owned-block marker and
+ * no block id, at most `BRIEF_BOUNDS.line` characters. Markers are taken out until none is left (taking one out can join another), and
+ * a block id loses its caret, so the words still read.
+ */
+export function storable(text: string): string {
+    let t = plainLine(text);
+    for (let before = ''; before !== t;) { before = t; t = withoutMarkers(t).replace(/\^aio-/g, 'aio-'); }
+    t = t.replace(/\s+/g, ' ').trim();
+    return t.length <= BRIEF_BOUNDS.line ? t : shortText(t, BRIEF_BOUNDS.line);
+}
+
 const lineOf = (r: Row, reader: readonly string[]): Line => {
     const label = labelOf(r, reader);
-    return { id: r.id, ...(label ? { label } : {}), text: `${r.text}${r.mark ?? ''}`, ...(r.at ? { at: r.at } : {}) };
+    const kept = label === undefined ? '' : storable(label);
+    return { id: r.id, ...(kept !== '' ? { label: kept } : {}), text: storable(`${r.text}${r.mark ?? ''}`), ...(r.at ? { at: r.at } : {}) };
 };
 
 /** "Added 18 Dec", or "Added by you" for a note without a day */
@@ -205,13 +225,13 @@ export function buildBrief(input: BriefInput, reply: BriefReply | null): Result<
     const added: Line[] = [];
     const aboutActions: ExecBriefV1['aboutActions'] = [];
     for (const n of input.later) {
-        const said = plainLine(n.text);
+        const said = storable(n.text);
         if (said === '') continue;
         const line: Line = { label: addedLabel(n.day), text: said };
         const item = n.about === undefined ? undefined : placed.get(n.about);
         const action = n.about === undefined ? undefined : actions.get(n.about);
         if (item) (item.under ??= []).push(line);
-        else if (action) aboutActions.push({ action: shortText(action.text, BRIEF_BOUNDS.actionRef), later: line });
+        else if (action) aboutActions.push({ action: shortText(storable(action.text), BRIEF_BOUNDS.actionRef), later: line });
         else added.push(line);
     }
 
@@ -219,9 +239,9 @@ export function buildBrief(input: BriefInput, reply: BriefReply | null): Result<
     const outcomes = agendaOutcomes(input.agenda, input.rows);
     const agenda = outcomes.length === 0 ? undefined : {
         covered: outcomes.filter((o) => COVERS.has(o.status)).length, total: outcomes.length,
-        none: outcomes.filter((o) => !COVERS.has(o.status)).map((o) => o.point),
+        none: outcomes.filter((o) => !COVERS.has(o.status)).map((o) => storable(o.point)),
     };
-    const byPoint: Line[] = outcomes.map((o) => ({ label: o.point, text: STATUS_WORD[o.status], ...(o.at ? { at: o.at } : {}) }));
+    const byPoint: Line[] = outcomes.map((o) => ({ label: storable(o.point), text: STATUS_WORD[o.status], ...(o.at ? { at: o.at } : {}) }));
 
     // The Bottom line: the model's bullets that land in a shown section; without one, the code's counts.
     const ids = (ls: readonly Line[]): Set<string> => topIds({ decided: ls, open: [], worth: [] });
@@ -239,16 +259,16 @@ export function buildBrief(input: BriefInput, reply: BriefReply | null): Result<
         input.header.attendees.length > 0 ? `**Attendees:** ${input.header.attendees.join(', ')}` : '',
         input.header.apologies.length > 0 ? `**Apologies:** ${input.header.apologies.join(', ')}` : '',
         documentsLine(input.header.documents),
-    ].filter((l) => l !== '');
-    return ok({
-        brief: {
-            v: 1, bottom, sections: { decided, open, worth, added }, aboutActions,
-            ...(agenda ? { agenda } : {}),
-            detail: { header, byPoint, alsoDiscussed, dropped, small, checks: input.checks, shape: input.shape },
-            emphasis: 'default',
-        },
-        dropped: droppedBullets,
-    });
+    ].filter((l) => l !== '').map((l) => withoutMarkers(l.replace(/[\r\n]+/g, ' ')));
+    const brief: ExecBriefV1 = {
+        v: 1, bottom, sections: { decided, open, worth, added }, aboutActions,
+        ...(agenda ? { agenda } : {}),
+        detail: { header, byPoint, alsoDiscussed, dropped, small, checks: withoutMarkers(input.checks), shape: withoutMarkers(input.shape.replace(/[\r\n]+/g, ' ')) },
+        emphasis: 'default',
+    };
+    // The builder never makes what the stored validator would refuse on reuse
+    if (!isExecBrief(brief)) return err('brief-coverage');
+    return ok({ brief, dropped: droppedBullets });
 }
 
 /** The brief without a reply; never fails (the coverage of a brief without picks holds by construction, and is checked anyway). */

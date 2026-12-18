@@ -2,7 +2,7 @@
  * The layout at every write (plan meeting-note-exec-layout, phase 5): the remake's plan and its refusals, the fixed-order conversion in
  * both directions, the guard at the write and send boundaries, and Repair.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { codeOnlyBrief, type BriefInput } from '../src/services/meetingPipeline/execBrief';
 import { actionsForWrite, layoutGuard, parseMeetingActions, repairLayout } from '../src/services/meetingPipeline/meetingActions';
 import { renderNoteBody, withLayoutKey, type MeetingAction, type NoteContent } from '../src/services/meetingPipeline/meetingNoteFormat';
@@ -65,6 +65,41 @@ describe('the plan of a remake', () => {
         const lost = briefNote().replace('aio-layout: brief\n', '');
         expect(planLayout(lost, true)).toMatchObject({ refused: 'layout-unknown' });
         expect(planLayout(lost, false)).toMatchObject({ refused: 'layout-unknown' });
+    });
+});
+
+describe('gate C3: the layout property only through withLayoutKey', () => {
+    const fm = (note: string): string => note.slice(0, note.indexOf('\n---\n', 4) + 5);
+    it('a first brief write over a quoted key gives one property, read as brief', () => {
+        const quoted = `---\naio-meeting-id: ${ID}\n"aio-layout": classic\n---\n# Meeting\n`;
+        const plan = planWrite(quoted, { meetingId: ID, kind: 'meeting' }, briefOf(), { writeId: 'w1', myNames: ME });
+        if (plan.kind !== 'write') throw new Error(JSON.stringify(plan));
+        expect(fm(plan.text).match(/aio-layout/g)).toHaveLength(1);
+        expect(layoutGuard(plan.text)).toEqual({ ok: true, value: 'brief' });
+    });
+    it('brief to classic removes a folded or quoted property whole', () => {
+        for (const key of ['aio-layout: >-\n  brief', '"aio-layout": brief', "'aio-layout': |\n  brief"]) {
+            const before = briefNote().replace('aio-layout: brief', key);
+            expect(layoutGuard(before)).toEqual({ ok: true, value: 'brief' });
+            const done = remake(before, false, classicOf());
+            if (!done.ok) throw new Error(done.error);
+            expect(fm(done.value)).not.toContain('aio-layout');
+            expect(fm(done.value)).not.toMatch(/^\s+brief$/m);
+            expect(layoutGuard(done.value)).toEqual({ ok: true, value: 'classic' });
+            expect(set(done.value)).toEqual(set(before));
+        }
+    });
+    it('classic to brief replaces a folded or quoted classic property: one property, brief', () => {
+        for (const key of ['aio-layout: >-\n  classic', '"aio-layout": classic']) {
+            const before = classicNote().replace(`aio-meeting-id: ${ID}\n`, `aio-meeting-id: ${ID}\n${key}\n`);
+            expect(layoutGuard(before)).toEqual({ ok: true, value: 'classic' });
+            const done = remake(before, true, briefOf());
+            if (!done.ok) throw new Error(done.error);
+            expect(fm(done.value).match(/aio-layout/g)).toHaveLength(1);
+            expect(fm(done.value)).not.toMatch(/^\s+classic$/m);
+            expect(layoutGuard(done.value)).toEqual({ ok: true, value: 'brief' });
+            expect(set(done.value)).toEqual(set(before));
+        }
     });
 });
 
@@ -147,7 +182,12 @@ describe('the guard at every write and send', () => {
     });
     it('action edits and spelling fixes leave such a note alone', () => {
         expect(applyActionChanges(lost(), [], [], ME)).toEqual({ ok: false, error: 'meeting-note-layout-unclear' });
-        expect(correctActions(lost(), [{ from: 'plan', to: 'plan' }] as never, new Set())).toBeNull();
+        // A rule that does change the action lines (gate C10): the intact note is corrected, the one without its property is not
+        const rules = [{ from: 'Draft', to: 'Write' }];
+        const fixed = correctActions(briefNote(), rules, new Set());
+        expect(fixed?.text).toContain('Write the training plan');
+        expect(fixed?.actions).toBeGreaterThan(0);
+        expect(correctActions(lost(), rules, new Set())).toBeNull();
     });
 });
 
@@ -167,6 +207,14 @@ describe('Repair', () => {
         expect(repairLayout(`${lost}\n## Actions\n`)).toBeNull();
         expect(repairLayout(lost.replace('## Next steps', '## Steps'))).toBeNull();
         expect(repairLayout(briefNote().replace('aio-layout: brief', 'aio-layout: wide'))).toBeNull();
+    });
+    it('does nothing when two actions carry the same block id (gate C4)', () => {
+        const lost = briefNote().replace('aio-layout: brief\n', '');
+        const id = /\^aio-([a-z0-9]{6})/.exec(lost.slice(lost.indexOf('## Next steps')))![1];
+        const twice = lost.replace(/(- \[ \] Send the price list.*?)\^aio-[a-z0-9]{6}/, `$1^aio-${id}`);
+        expect(parseMeetingActions(withLayoutKey(twice, 'brief')!, [], false).duplicateIds.size).toBe(1);
+        expect(repairLayout(twice)).toBeNull();
+        expect(repairLayout(lost)).not.toBeNull();
     });
     it('the property helper adds or removes one line of the frontmatter only', () => {
         const note = classicNote();
@@ -249,12 +297,20 @@ describe('audit round 1: spelling and the review', () => {
 describe('audit round 2: the property rewrite', () => {
     it('removes a long value in one pass', () => {
         // Blank lines between the value's lines: the old edit looked ahead from every one of them
-        const value = Array.from({ length: 80_000 }, (_, i) => (i % 2 === 0 ? '  brief' : ''));
-        const note = `---\ntitle: x\naio-layout: |\n${[...value, '', ''].join('\n')}\nother: y\n---\n# Body\n`;
-        const started = Date.now();
+        const noteOf = (n: number): string => {
+            const value = Array.from({ length: n }, (_, i) => (i % 2 === 0 ? '  brief' : ''));
+            return `---\ntitle: x\naio-layout: |\n${[...value, '', ''].join('\n')}\nother: y\n---\n# Body\n`;
+        };
         // The blank lines after the value's last line stay
-        expect(withLayoutKey(note, 'classic')).toBe('---\ntitle: x\n\n\n\nother: y\n---\n# Body\n');
-        expect(Date.now() - started).toBeLessThan(2_000);
+        expect(withLayoutKey(noteOf(80_000), 'classic')).toBe('---\ntitle: x\n\n\n\nother: y\n---\n# Body\n');
+        // The work counted, not timed (gate C9): every line looked at is trimmed, and twice the lines is about twice the work, never four times
+        const trims = (n: number): number => {
+            const spy = vi.spyOn(String.prototype, 'trim');
+            try { withLayoutKey(noteOf(n), 'classic'); return spy.mock.calls.length; } finally { spy.mockRestore(); }
+        };
+        const small = trims(2_000);
+        expect(small).toBeGreaterThan(0);
+        expect(trims(4_000) / small).toBeLessThan(2.5);
     });
     it('refuses, never throws on, aliases that make a value refer to itself', () => {
         const note = '---\nloop: &a\n  self: *a\naio-layout: classic\n---\n# Body\n';

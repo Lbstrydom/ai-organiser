@@ -405,12 +405,12 @@ export function lintMeetingNote(md: string, heading: string = ACTIONS_HEADING): 
 }
 
 /**
- * Add the meeting keys to a note's frontmatter (keeping everything already there); creates the block when there is none. `removes`: keys
- * taken out, each one line of the form `key: value` (the layout property).
+ * Add the meeting keys to a note's frontmatter (keeping everything already there); creates the block when there is none. Never the layout
+ * property: that is set or removed only by {@link withLayoutKey}, which reads the frontmatter as YAML.
  */
-export function withMeetingFrontmatter(text: string, adds: Record<string, string>, cssClass: string, removes: readonly string[] = []): string {
+export function withMeetingFrontmatter(text: string, adds: Record<string, string>, cssClass: string): string {
     const m = /^---\r?\n([\s\S]*?)\r?\n---(\r?\n|$)/.exec(text);
-    const lines = (m ? m[1].split(/\r?\n/) : []).filter((l) => !removes.some((k) => l.startsWith(`${k}:`)));
+    const lines = m ? m[1].split(/\r?\n/) : [];
     for (const [k, v] of Object.entries(adds)) {
         const at = lines.findIndex((l) => l.startsWith(`${k}:`));
         if (at >= 0) lines[at] = `${k}: ${v}`; else lines.push(`${k}: ${v}`);

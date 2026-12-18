@@ -158,6 +158,31 @@ describe('a brief meeting note', () => {
     });
 });
 
+describe('gate C6: a brief target needs the reading', () => {
+    it('refuses, with nothing sent, when the layout is off but the conversion was refused and the reading is off', async () => {
+        const { c, r, path } = await written();
+        // The heading edited: the conversion back to classic is refused, so the target stays brief
+        const edited = note(c).replace(/^## Next steps$/m, '## Next steps for us');
+        c.files.set(path, edited);
+        c.plugin.settings.meetingExecLayout = false;
+        c.plugin.settings.meetingNoteFunctions = false;
+        ai.calls = [];
+        expect(await r.regenerate(path)).toEqual({ ok: false, error: 'meeting-brief-needs-reading' });
+        r.stop();
+        expect(ai.calls).toHaveLength(0);
+        expect(note(c)).toBe(edited);
+    });
+    it('still turns back into classic when the layout is off, the conversion possible and the reading off', async () => {
+        const { c, r, path } = await written();
+        c.plugin.settings.meetingExecLayout = false;
+        c.plugin.settings.meetingNoteFunctions = false;
+        const again = await r.regenerate(path);
+        r.stop();
+        expect(again.ok).toBe(true);
+        expect(note(c)).not.toContain('aio-layout');
+    });
+});
+
 describe('the stored content of a brief note', () => {
     it('is reused only when the brief passes its validator, without fields of the classic content', async () => {
         const { isNoteContent } = await import('../src/services/meetingPipeline/processingRuntime');

@@ -5,8 +5,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const edits = vi.hoisted(() => ({ calls: 0 }));
-vi.mock('../src/services/noteEdit/applyNoteEdit', () => ({ applyNoteEdit: async () => { edits.calls++; return { ok: true, value: undefined }; } }));
+const edits = vi.hoisted(() => ({ calls: 0, fail: false }));
+vi.mock('../src/services/noteEdit/applyNoteEdit', () => ({ applyNoteEdit: async () => { edits.calls++; if (edits.fail) throw new Error('disk'); return { ok: true, value: undefined }; } }));
 vi.mock('obsidian', async (orig) => {
     const real = await orig<typeof import('./mocks/obsidian')>();
     class DomModal {
@@ -25,7 +25,7 @@ vi.mock('obsidian', async (orig) => {
 import { TFile } from 'obsidian';
 import { en } from '../src/i18n/en';
 import { err, ok, type Result } from '../src/core/result';
-import { REPAIR_UNREADABLE, repairAvailability, repairLayoutKey } from '../src/services/meetingPipeline/layoutRepair';
+import { REPAIR_FAILED, repairAvailability, repairLayoutKey } from '../src/services/meetingPipeline/layoutRepair';
 import * as repairModule from '../src/services/meetingPipeline/layoutRepair';
 import { MeetingNoteChangesModal } from '../src/ui/modals/MeetingNoteChangesModal';
 import { installObsidianDomShims } from './helpers/obsidianDom';
@@ -39,20 +39,24 @@ const pluginWith = (read: () => Promise<string>, present = true) => {
     return { t: en, app: { vault: { getAbstractFileByPath: () => (present ? file : null), read } } } as never;
 };
 
-beforeEach(() => { edits.calls = 0; installObsidianDomShims(); });
+beforeEach(() => { edits.calls = 0; edits.fail = false; installObsidianDomShims(); });
 afterEach(() => { document.body.replaceChildren(); vi.restoreAllMocks(); });
 
 describe('the Repair service', () => {
     it('returns an error, and edits nothing, when the read fails or the note is gone', async () => {
         const failing = pluginWith(async () => { throw new Error('disk'); });
-        expect(await repairLayoutKey(failing, 'M/n.md')).toEqual({ ok: false, error: REPAIR_UNREADABLE });
+        expect(await repairLayoutKey(failing, 'M/n.md')).toEqual({ ok: false, error: REPAIR_FAILED });
         expect(await repairLayoutKey(pluginWith(async () => BRIEF_LOST, false), 'M/n.md')).toEqual({ ok: false, error: 'plaud-process-note-changed' });
         expect(edits.calls).toBe(0);
     });
     it('tells an unreadable note from one Repair may not change', async () => {
-        expect(await repairAvailability(pluginWith(async () => { throw new Error('disk'); }), 'M/n.md')).toEqual({ ok: false, error: REPAIR_UNREADABLE });
+        expect(await repairAvailability(pluginWith(async () => { throw new Error('disk'); }), 'M/n.md')).toEqual({ ok: false, error: REPAIR_FAILED });
         expect(await repairAvailability(pluginWith(async () => '# plain'), 'M/n.md')).toEqual({ ok: true, value: false });
         expect(await repairAvailability(pluginWith(async () => BRIEF_LOST), 'M/n.md')).toEqual({ ok: true, value: true });
+    });
+    it('a write that throws is an I/O failure, not the layout problem', async () => {
+        edits.fail = true;
+        expect(await repairLayoutKey(pluginWith(async () => BRIEF_LOST), 'M/n.md')).toEqual({ ok: false, error: REPAIR_FAILED });
     });
     it('edits once for an eligible note', async () => {
         expect(await repairLayoutKey(pluginWith(async () => BRIEF_LOST), 'M/n.md')).toEqual({ ok: true, value: undefined });
@@ -96,7 +100,7 @@ describe('the Repair button', () => {
     });
     it('stays hidden when the check fails or rejects', async () => {
         const failing = deferred();
-        vi.spyOn(repairModule, 'repairAvailability').mockReturnValueOnce(failing.promise).mockResolvedValueOnce(err(REPAIR_UNREADABLE));
+        vi.spyOn(repairModule, 'repairAvailability').mockReturnValueOnce(failing.promise).mockResolvedValueOnce(err(REPAIR_FAILED));
         await readWith(['meeting-note-layout-unclear', 'meeting-note-layout-unclear']);
         await read();
         failing.reject(new Error('boom'));
@@ -105,4 +109,23 @@ describe('the Repair button', () => {
         await read();
         expect(repairButton().classList.contains('ai-organiser-hidden')).toBe(true);
     });
+    it('a failed or thrown Repair shows its own guidance and is not offered again (gate C8)', async () => {
+        for (const outcome of [() => Promise.reject(new Error('disk')), () => Promise.resolve(err(REPAIR_FAILED))]) {
+            document.body.replaceChildren();
+            const asked = vi.spyOn(repairModule, 'repairAvailability').mockResolvedValue(ok(true));
+            const repaired = vi.spyOn(repairModule, 'repairLayoutKey').mockImplementation(outcome as never);
+            await readWith(['meeting-note-layout-unclear']);
+            await read();
+            expect(asked).toHaveBeenCalledTimes(1);
+            repairButton().click();
+            await flush();
+            expect(repaired).toHaveBeenCalledTimes(1);
+            expect(document.body.textContent).toContain(en.guidance['meeting-layout-repair-failed'].message);
+            expect(document.body.textContent).not.toContain(en.guidance['meeting-note-layout-unclear'].message);
+            expect(repairButton().classList.contains('ai-organiser-hidden')).toBe(true);
+            expect(asked).toHaveBeenCalledTimes(1);
+            vi.restoreAllMocks();
+        }
+    });
 });
+

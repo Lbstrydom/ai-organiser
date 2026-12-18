@@ -18,7 +18,7 @@ import { CHANGES_CANCELLED, CHANGES_SAVE_FAILED, STATUS_CHANGED, cardSent, commi
 import type { DecisionReceipt } from '../../services/meetingPipeline/meetingActionsService';
 import { splitNote } from '../../services/meetingPipeline/noteChanges/myNotes';
 import { SAID_MAX, type End } from '../../services/meetingPipeline/noteChanges/readChanges';
-import { repairAvailability, repairLayoutKey } from '../../services/meetingPipeline/layoutRepair';
+import { REPAIR_FAILED, repairAvailability, repairLayoutKey } from '../../services/meetingPipeline/layoutRepair';
 
 type Phase = 'write' | 'reading' | 'cards' | 'saving' | 'done';
 type Choice = 'accept' | 'skip';
@@ -152,7 +152,7 @@ export class MeetingNoteChangesModal extends Modal {
     /** Put the layout property back on the note; nothing else changes. */
     private async repair(): Promise<void> {
         this.repairButton.disabled = true;
-        const done = await repairLayoutKey(this.plugin, this.notePath).catch((e: unknown) => { logger.warn('MeetingPipeline', 'Could not repair the layout', e); return { ok: false as const, error: 'meeting-note-layout-unclear' }; });
+        const done = await repairLayoutKey(this.plugin, this.notePath).catch((e: unknown) => { logger.warn('MeetingPipeline', 'Could not repair the layout', e); return { ok: false as const, error: REPAIR_FAILED }; });
         this.repairButton.disabled = false;
         if (this.stop.signal.aborted) return;
         if (!done.ok) { this.say(done.error); return; }

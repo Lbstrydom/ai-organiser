@@ -11,8 +11,11 @@ import { logger } from '../../utils/logger';
 import { applyNoteEdit } from '../noteEdit/applyNoteEdit';
 import { repairLayout } from './meetingActions';
 
-/** A note that cannot be read: nothing is offered and nothing written */
-export const REPAIR_UNREADABLE = 'plaud-note-unreadable';
+/**
+ * Repair could not read or write the note (an I/O failure, not a layout problem): its own guidance, and Repair is not offered again for
+ * it, so a failure never looks like the layout problem Repair fixes.
+ */
+export const REPAIR_FAILED = 'meeting-layout-repair-failed';
 
 /** The note as it reads now, or the code of why it cannot be read */
 async function readNote(plugin: AIOrganiserPlugin, notePath: string): Promise<Result<string>> {
@@ -22,7 +25,7 @@ async function readNote(plugin: AIOrganiserPlugin, notePath: string): Promise<Re
         return ok(await plugin.app.vault.read(file));
     } catch (e) {
         logger.warn('MeetingPipeline', `Could not read ${notePath} to repair its layout`, e);
-        return err(REPAIR_UNREADABLE);
+        return err(REPAIR_FAILED);
     }
 }
 
@@ -53,6 +56,6 @@ export async function repairLayoutKey(plugin: AIOrganiserPlugin, notePath: strin
         return edited.ok ? ok(undefined) : err(edited.error);
     } catch (e) {
         logger.warn('MeetingPipeline', `Could not repair the layout of ${notePath}`, e);
-        return err('plaud-process-note-changed');
+        return err(REPAIR_FAILED);
     }
 }

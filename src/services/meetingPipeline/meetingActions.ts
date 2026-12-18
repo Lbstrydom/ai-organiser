@@ -114,7 +114,7 @@ export function layoutGuard(text: string): Result<Layout> {
 /**
  * The note with `aio-layout: brief` put back (the Repair button), or null when the note does not say plainly that it is a brief note:
  * only for a note whose property is absent, whose glance marker is the brief one, and which has exactly one actions heading outside
- * fenced code, the brief one. Anything else is the person's to sort out by hand.
+ * fenced code, the brief one, under which the actions read with no block id twice. Anything else is the person's to sort out by hand.
  */
 export function repairLayout(text: string): string | null {
     if (layoutProperty(text).kind !== 'absent' || layoutEvidence(text) !== 'brief') return null;
@@ -123,7 +123,8 @@ export function repairLayout(text: string): string | null {
     const count = (h: string): number => lines.filter((l, i) => !fenced[i] && l.trim() === h).length;
     if (count(actionsHeadingFor('brief')) !== 1 || count(actionsHeadingFor('classic')) !== 0) return null;
     const out = withLayoutKey(text, 'brief');
-    return out !== null && layoutGuard(out).ok ? out : null;
+    // The actions under Next steps must read, with no block id given twice (plan D6b)
+    return out !== null && layoutGuard(out).ok && parseMeetingActions(out, [], false).duplicateIds.size === 0 ? out : null;
 }
 
 /** The note's actions for a write or a send: {@link layoutGuard} first, then {@link parseMeetingActions}. */

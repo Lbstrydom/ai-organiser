@@ -8,7 +8,7 @@
 import { Result, err, ok } from '../../core/result';
 import { advance, type JournalEntry } from './processingJournal';
 import {
-    GLANCE_OPEN, GLANCE_CLOSE, VOICE_OPEN, VOICE_CLOSE, MINUTES_OPEN, MINUTES_CLOSE, LAYOUT_KEY, lintMeetingNote, renderNoteBody, withMeetingFrontmatter,
+    GLANCE_OPEN, GLANCE_CLOSE, VOICE_OPEN, VOICE_CLOSE, MINUTES_OPEN, MINUTES_CLOSE, lintMeetingNote, renderNoteBody, withLayoutKey, withMeetingFrontmatter,
     type NoteContent, type RenderOptions,
 } from './meetingNoteFormat';
 import { actionsHeadingFor } from './meetingActions';
@@ -77,12 +77,14 @@ export function planWrite(current: string, entry: Pick<JournalEntry, 'meetingId'
     const rendered = renderNoteBody(content, opts);
     if (lintMeetingNote(rendered, heading).length > 0 || (brief && lintBrief(rendered).length > 0)) return { kind: 'refuse', code: 'plaud-process-render-invalid' };
 
-    // The brief layout is bound to the note by its property, written together with its content (plan D5, D6).
-    const adds: Record<string, string> = { 'aio-note-type': entry.kind, 'aio-actions': 'pending', ...(brief ? { [LAYOUT_KEY]: 'brief' } : {}) };
-    // "Your move" is made from the action lines as written
+    const adds: Record<string, string> = { 'aio-note-type': entry.kind, 'aio-actions': 'pending' };
+    // The brief layout is bound to the note by its property, written together with its content (plan D5, D6), through the one YAML-aware
+    // seam for that property; then "Your move" is made from the action lines as written
     const done = (text: string): WritePlan => {
         if (!brief) return { kind: 'write', text };
-        const made = finalizeBrief(text, content.kind === 'meeting' && content.layout === 'brief' ? content.brief : null, opts.myNames);
+        const keyed = withLayoutKey(text, 'brief');
+        if (keyed === null) return { kind: 'refuse', code: 'plaud-process-note-changed' };
+        const made = finalizeBrief(keyed, content.kind === 'meeting' && content.layout === 'brief' ? content.brief : null, opts.myNames);
         return made.ok ? { kind: 'write', text: made.value } : { kind: 'refuse', code: made.error };
     };
     if (isUntouchedImport(body)) {

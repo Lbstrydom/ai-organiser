@@ -265,9 +265,13 @@ describe('audit round 1', () => {
     it('the windows stay cheap and bounded on a long meeting, and nothing is read with no room', () => {
         const lines: TranscriptLine[] = Array.from({ length: 10_000 }, (_, i) => ({ at: i * 3, text: `l${i}` }));
         const timed: Row[] = Array.from({ length: 1_000 }, (_, i) => ({ id: `N${i + 1}`, kind: 'inform-point', text: 'x', at: `${Math.floor((i * 7) / 60)}:${String((i * 7) % 60).padStart(2, '0')}` }));
-        const started = Date.now();
-        const w = evidenceWindows(lines, timed, 2_000);
-        expect(Date.now() - started).toBeLessThan(1_000);
+        // The work counted, not timed: each item time and each line time is read a bounded number of times (gate C7), never once per pair
+        let rowReads = 0;
+        let lineReads = 0;
+        const counted = <T extends object>(o: T, bump: () => void): T => new Proxy(o, { get: (t, k, r) => { if (k === 'at') bump(); return Reflect.get(t, k, r) as unknown; } });
+        const w = evidenceWindows(lines.map((l) => counted(l, () => { lineReads++; })), timed.map((r) => counted(r, () => { rowReads++; })), 2_000);
+        expect(rowReads).toBeLessThanOrEqual(2 * 500);
+        expect(lineReads).toBeLessThanOrEqual(10 * lines.length);
         expect(w.lines.map((l) => `[${l.at}] ${l.text}`).join('\n').length).toBeLessThanOrEqual(2_000);
         expect(evidenceWindows(lines, timed, 0)).toEqual({ lines: [], windows: 0, ends: 0 });
         // Sorted windows: a line between two windows is not taken
@@ -298,5 +302,28 @@ describe('audit round 1', () => {
         const classic = await generateMeetingContent([], base({ briefFallback: true, minutes: async () => { first.abort(); return ok({ actions: [], markdown: 'm' }); } }), first.signal);
         expect(classic).toEqual({ ok: false, error: 'plaud-cancelled' });
         expect(seen.calls).toBe(0);
+    });
+});
+
+describe('gate C2: the builder makes only what the stored validator accepts', () => {
+    const hostile = ['Supplier A --> B by Friday', 'See <!-- here', 'Keep this^aio-abc123 line', '<!<!---->-- joined', 'x'.repeat(5000)];
+    it('later notes, rows and agenda points with markers, block ids or 5000 characters still validate', async () => {
+        const { isNoteContent } = await import('../src/services/meetingPipeline/processingRuntime');
+        const later = hostile.flatMap((text, i) => [
+            { text, day: '2026-12-18' }, { text, day: '', about: 'D1' }, { text: `${text} ${i}`, day: '', about: 'A1' },
+        ]);
+        const odd: Row[] = [...rows.filter((r) => r.id !== 'N1'), { id: 'N1', kind: 'inform-point', text: hostile[0], mark: ' -->' }, { id: 'N7', kind: 'inform-point', text: hostile[4] }];
+        const made = buildBrief(input({ rows: odd, later, agenda: ['Pilot <!--', 'Budget', 'Pricing'] }), null);
+        if (!made.ok) throw new Error(made.error);
+        expect(isExecBrief(made.value.brief)).toBe(true);
+        const stored = { kind: 'meeting', layout: 'brief', brief: made.value.brief, actions: [{ text: 'x', owner: 'Anna' }] };
+        expect(isNoteContent(JSON.parse(JSON.stringify(stored)))).toBe(true);
+        const json = JSON.stringify(made.value.brief);
+        expect(json).not.toMatch(/<!--|-->|\^aio-/);
+        expect(json).toContain('Supplier A B by Friday');
+    });
+    it('refuses rather than return a brief its validator would refuse (a row whose words are only markers)', () => {
+        const empty: Row[] = [...rows, { id: 'N9', kind: 'inform-point', text: '<!---->' }];
+        expect(buildBrief(input({ rows: empty }), null)).toEqual({ ok: false, error: 'brief-coverage' });
     });
 });

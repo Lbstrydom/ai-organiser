@@ -699,8 +699,12 @@ export class ProcessingRuntime {
         const settingOn = execLayoutOn(this.plugin.settings);
         const plan = planLayout(text.value, settingOn);
         if (plan.refused === 'layout-unknown') return err('meeting-note-layout-unclear');
-        // A brief note while the layout is still wanted but the reading it is made from is off: neither remade brief nor turned classic
-        // behind the person's back (plan D6 1b). With the layout turned off, the remake turns it back into a classic note.
+        // A brief note is not remade without the reading a brief is made from (plan D6 1b), and nothing is sent: when the target stays
+        // brief (a conversion back to classic refused, an edited heading keeping the note brief), and while the layout is still wanted,
+        // so the note is not turned classic behind the person's back. With the layout turned off and the conversion possible, the target
+        // is classic and the remake turns the note back.
+        const readingOff = !meetingFunctionsOn(this.plugin.settings);
+        if (plan.target === 'brief' && readingOff) return err('meeting-brief-needs-reading');
         if (plan.current === 'brief' && this.plugin.settings.meetingExecLayout === true && !settingOn) return err('meeting-brief-needs-reading');
         if (plan.refused) logger.debug('MeetingPipeline', `The note keeps its layout (${plan.refused})`);
         const allowed = await this.checkEgress('llm');
