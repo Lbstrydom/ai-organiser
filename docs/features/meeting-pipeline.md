@@ -344,7 +344,7 @@ model or the call fails, today's way runs.
     no record. A point is never called "not discussed": a meeting can talk about it without naming it. The points come from the agenda file
     that the note names in its own frontmatter (`aio-agenda: "[[path]]"`, `agendaLink.ts`), so every computer finds the same file. The line is
     output only and is never read back. In **Add documents to this meeting**, the agenda tick then saves the file with the meeting in one
-    write (`useAgenda`, which also replaces an earlier agenda check of that file) and sends nothing. The line appears at the next Regenerate.
+    write (`useAgenda`, which also removes an earlier, unchanged agenda check of that file) and sends nothing; then the window makes the note again (the Regenerate path, actions kept), which reads the agenda with the meeting. If that remake fails, the note only names its agenda and the next remake reads it.
     The file must be in the vault (`meeting-docs-agenda-not-in-vault`) and outside every protected folder. It may have at most 40 points
     (`agendaPointsOf`; more is no agenda of one meeting). A file that cannot be read, or that throws, gives a note without the line, never a failed one.
   - *How it went* (`shapeLine`) names the parts of the meeting from the times of its items, for example "updates 0–15 min · decisions 15–45 min".
