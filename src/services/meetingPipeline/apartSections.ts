@@ -12,14 +12,14 @@ const AGAIN = '### From the new reading\nThe actions above were not changed, so 
  * `again`: the note exists already and keeps its action lines, so nothing is said about actions it may not have. `appendix`: the minutes
  * above end with the open questions and what was put off (the detailed style), so they are not listed twice.
  */
-export function apartSections(settled: SettledMinutes, o: { myNames: readonly string[]; again: boolean; appendix?: boolean }): string {
+export function apartSections(settled: SettledMinutes, o: { myNames: readonly string[]; again: boolean; appendix?: boolean; /** The minutes list these under what the meeting did */ functions?: boolean }): string {
     const { apart, json } = settled;
     const line = (text: string, owner?: string, at?: string): string => {
         const person = owner ? ownerHeading(owner, o.myNames) : 'Unassigned';
         return `- ${person === 'Unassigned' ? '' : `${person}: `}${plainLine(text)}${at ? ` (${at})` : ''}`;
     };
     const items = (list: readonly SetApart[]): string[] => list.filter((x) => plainLine(x.text) !== '').map((x) => line(x.text, x.owner, x.at));
-    const lists: Array<[string, string[]]> = [
+    const lists: Array<[string, string[]]> = o.functions ? [] : [
         ...(o.appendix ? [] : [['### Open questions', items(apart.open)], ['### Put off to later', items(apart.later)]] as Array<[string, string[]]>),
         ['### Smaller follow-ups', items(apart.small)],
         ['### Proposed, not agreed', items(apart.proposed)],

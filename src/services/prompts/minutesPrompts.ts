@@ -175,6 +175,8 @@ export interface MinutesStylePromptOptions {
     evidence?: true;
     /** With `evidence`: first what the meeting was about, then only actions that serve it as main actions */
     meaning?: true;
+    /** With `evidence`: what the meeting did with each matter (a decision made here or elsewhere, a point told or asked about) and its agenda point. Absent: the prompt is unchanged. */
+    functions?: true;
 }
 
 /**
@@ -255,6 +257,14 @@ For every action and every decision give:
 - source_timecodes: the time stamp of the line the quote is from, copied whole, with its hour when it has one: ["12:34"] or ["1:12:34"].
 - said_by: the speaker of that line, as the transcript writes it.
 - state: for an action "agreed", "unowned" (it must be done, but nobody took it on), "proposed" (only an idea or a wish: nobody said that it must be done), "waiting" (it depends on someone else doing it first) or "withdrawn" (taken back later in the meeting). For a decision "agreed", "proposed" or "withdrawn".`;
+
+/** What the meeting did with each matter, so the minutes can follow it. Only in the whole reading, with functions on. */
+export const FUNCTIONS_SECTION = `<<< WHAT THE MEETING DID >>>
+
+A meeting informs, consults, decides and agrees on follow-up. For each item say which:
+- decisions: made "here" when this meeting made it, "elsewhere" when the meeting was only told about a decision taken before or by others ("finance already approved", "the board decided"). When in doubt, "here".
+- notable_points: function "consult" when the point is a view, an objection, an option or advice that was asked for or given; "inform" when it is a fact, an update or a figure that was shared.
+- agenda_item_ref on decisions, actions, notable_points, risks and open_questions: the number of the agenda point (1 is the first) that the item belongs to, or null when it belongs to none or there is no agenda. Only a point the item is plainly about.`;
 
 const MEANING_SECTION = `<<< WHAT THE MEETING WAS ABOUT >>>
 
@@ -393,20 +403,21 @@ Language: ${outputLanguage}.`;
 }
 
 /** The schema with the fields the evidence needs; with meaning, `understanding` comes first and `actions` last. */
-function evidenceSchema(schema: string, meaning: boolean): string {
+function evidenceSchema(schema: string, meaning: boolean, functions: boolean): string {
     const fields = '      "source_timecodes": [],\n      "quote": "",\n      "said_by": "",\n      "state": "agreed | proposed | withdrawn"\n';
     const more = '      "source_timecodes": [],\n      "quote": "",\n      "said_by": "",\n      "state": "agreed | unowned | proposed | waiting | withdrawn"' + (meaning ? ',\n      "serves": "S1",\n      "result": "",\n      "weight": "main | small"' : '') + '\n';
     const plain = '      "source_timecodes": []\n';
     const at = schema.indexOf('  "actions": [');
     const end = schema.indexOf('  "risks": [');
     const actions = schema.slice(at, end).replace(plain, more);
-    const after = schema.slice(end).replace('{ "id": "Q1", "text": "", "owner": "TBC", "confidence": "high | medium | low" }', '{ "id": "Q1", "text": "", "quote": "", "source_timecodes": [], "confidence": "high | medium | low" }');
+    const after = schema.slice(end).replace('{ "id": "Q1", "text": "", "owner": "TBC", "confidence": "high | medium | low" }', () => `{ "id": "Q1", ${functions ? '"agenda_item_ref": null, ' : ''}"text": "", "quote": "", "source_timecodes": [], "confidence": "high | medium | low" }`);
     const before = schema.slice(0, at).replace(plain, fields);
     if (!meaning) return `${before}${actions}${after}`;
     const open = before.indexOf('{\n');
     const understanding = '  "understanding": {\n    "purpose": "",\n    "subjects": [{ "id": "S1", "title": "", "kind": "decision | problem | goal", "ended": "" }]\n  },\n';
     return `${before.slice(0, open + 2)}${understanding}${before.slice(open + 2)}${after.slice(0, after.lastIndexOf('\n}'))},\n${actions.trimEnd().replace(/,$/, '')}\n}`;
 }
+
 
 function buildSharedPromptSuffix(options: MinutesStylePromptOptions): string {
     const { useGTD, dualOutput, styleReference, customInstructions } = options;
@@ -578,6 +589,8 @@ The JSON schema above is still required; apply the style when rendering markdown
 and when choosing phrasing for JSON text fields (actions, decisions, notable_points, etc.).` : '';
 
     // Output schema
+    // The fields of what the meeting did are part of the schema itself, only with the whole reading: off, the schema is byte for byte as before.
+    const fn = options.evidence === true && options.functions === true;
     const schemaStandard = `<<< OUTPUT SCHEMA >>>
 
 MinutesJSON (valid JSON, no markdown fences, must be first in response):
@@ -608,7 +621,7 @@ MinutesJSON (valid JSON, no markdown fences, must be first in response):
       "text": "",
       "owner": "",
       "due_date": "",
-      "verbatim_quote": "",
+      "verbatim_quote": "",${fn ? '\n      "made": "here | elsewhere",' : ''}
       "confidence": "high | medium | low",
       "source_timecodes": []
     }
@@ -626,10 +639,10 @@ MinutesJSON (valid JSON, no markdown fences, must be first in response):
     }
   ],
   "risks": [
-    { "id": "R1", "text": "", "impact": "", "mitigation": "", "owner": "TBC", "confidence": "high | medium | low" }
+    { "id": "R1", ${fn ? '"agenda_item_ref": null, ' : ''}"text": "", "impact": "", "mitigation": "", "owner": "TBC", "confidence": "high | medium | low" }
   ],
   "notable_points": [
-    { "id": "N1", "agenda_item_ref": null, "text": "", "confidence": "high | medium | low" }
+    { "id": "N1", "agenda_item_ref": null, ${fn ? '"function": "inform | consult", ' : ''}"text": "", "confidence": "high | medium | low" }
   ],
   "open_questions": [
     { "id": "Q1", "text": "", "owner": "TBC", "confidence": "high | medium | low" }
@@ -638,7 +651,7 @@ MinutesJSON (valid JSON, no markdown fences, must be first in response):
     { "id": "P1", "text": "", "reason": "" }
   ]${gtdSchemaFragment}
 }`;
-    const schemaSection = options.evidence ? evidenceSchema(schemaStandard, options.meaning === true) : schemaStandard;
+    const schemaSection = options.evidence ? evidenceSchema(schemaStandard, options.meaning === true, fn) : schemaStandard;
 
     // Self-check
     const customInstructionsCheck = customInstructions && customInstructions.trim().length > 0
@@ -705,6 +718,7 @@ the instruction.`
         inferenceSection,
         options.evidence ? EVIDENCE_SECTION : '',
         options.evidence && options.meaning ? MEANING_SECTION : '',
+        fn ? FUNCTIONS_SECTION : '',
         dictionarySection,
         contextDocsSection,
         styleRefSection,

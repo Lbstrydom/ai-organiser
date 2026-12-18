@@ -4935,6 +4935,10 @@ export interface Translations {
         agendaNoPoints: string;
         agendaLeftOut: string;
         agendaAdded: string;
+        agendaNamed: string;
+        agendaSave: string;
+        agendaRemaking: string;
+        agendaRemade: string;
         changedNoRemove: string;
         emptyHint: string;
         pastedNotSaved: string;
@@ -5281,6 +5285,8 @@ export interface Translations {
         summaryStyleSections: string;
         readWholeName: string;
         readWholeDesc: string;
+        functionsName: string;
+        functionsDesc: string;
         actionsListName: string;
         actionsListDesc: string;
         waitingListName: string;

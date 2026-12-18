@@ -329,6 +329,27 @@ model or the call fails, today's way runs.
 - **How long they are kept** (`clearOldWork`, at each start, also with the setting off): a record 30 days after it was used; both until the
   note has been gone for 30 days. The note is found by its meeting id, so moving it changes nothing, and nothing goes while the vault is loading.
 - **Short answers** ("I will.", under four words) prove an action only as one person's whole sentence within five seconds of the stated time. Where several people say it there, only the one at the very second counts, else none, and the action stays marked to check.
+- **The minutes by what the meeting did** (`meetingNoteFunctions`, default off; it works only with `meetingReadWhole` on
+  (`meetingFunctionsOn`), and while off no request, file or note differs: `tests/meetingFunctions.test.ts`, `tests/meetingReadWhole.test.ts`).
+  A meeting does four things: inform, consult, decide, follow up. The body has one heading per thing this meeting did, the largest first and
+  none for what it did not do. The glance cards stay on top and `## Actions` stays where it is.
+  - *The model describes and the code decides* (`meetingFunctions.ts`). The reading adds three fields, built into the minutes schema itself only while on (`fn` in `minutesPrompts.ts`, with `FUNCTIONS_SECTION`):
+    whether a decision was made `here` or `elsewhere`, whether a point was `consult` or `inform`, and the 1-based `agenda_item_ref`. Every kind
+    of item has one function in `KIND_FUNCTION`, an exhaustive table. The order is counted in code (`orderFunctions`); main actions are left out of
+    that count, so a meeting with many tasks still opens with what it decided. On a tie the order is Decided, Consulted, Informed, Follow-up.
+  - *Announced, not decided.* A decision the meeting was told about (`made: elsewhere`) goes under Informed as "Already decided", not under Decided.
+  - *The set-apart lists become rows.* Open questions, what was put off, small follow-ups, proposals and dropped ideas get a label in their
+    function (`LABEL`) instead of their own heading. "Check these" stays below.
+  - *The agenda line* (`agendaLine`) gives each point what became of it, with the time: decided > action > put off > open > discussed >
+    no record. A point is never called "not discussed": a meeting can talk about it without naming it. The points come from the agenda file
+    that the note names in its own frontmatter (`aio-agenda: "[[path]]"`, `agendaLink.ts`), so every computer finds the same file. The line is
+    output only and is never read back. In **Add documents to this meeting**, the agenda tick then saves the file with the meeting in one
+    write (`useAgenda`, which also removes an earlier, unchanged agenda check of that file) and sends nothing; then the window makes the note again (the Regenerate path, actions kept), which reads the agenda with the meeting. If that remake fails, the note only names its agenda and the next remake reads it.
+    The file must be in the vault (`meeting-docs-agenda-not-in-vault`) and outside every protected folder. It may have at most 40 points
+    (`agendaPointsOf`; more is no agenda of one meeting). A file that cannot be read, throws, has no points or is too long gives a note without the line, never a failed one, and a notice with its guidance code (`meeting-agenda-*`); the window then shows that instead of saying the line was added. It is on only with the standard minutes style (guided is read as standard), and the agenda and shape lines open the glance in both summary styles.
+  - *How it went* (`shapeLine`) names the parts of the meeting from the times of its items, for example "updates 0–15 min · decisions 15–45 min".
+    It says nothing for a meeting under 15 minutes, with fewer than six timed items, or with a part where no one function has more than half.
+    It never measures who spoke how long.
 - **A person named for a task owns it** (`settleOwner`), also when they were not in the meeting: "Maria will prepare the slides" comes before the owner in the answer, and no speaker takes their place. The name stays as it was said. Code acts on plain words only and only in English; whether "I asked Maria" gives her the task is the model's to judge, because a word list took tasks away from people who had said yes. Two people with that name leave the owner open. Those, and an answer that named someone else, are in `ownerOpen` and under "Check these".
 
 ## Known limits (recorded debt)

@@ -4,6 +4,8 @@
  * or its consent is missing; existing entries then simply wait where they are.
  */
 import { Platform, TFile } from 'obsidian';
+import { agendaPathOf } from './agendaLink';
+import { meetingFunctionsOn } from './meetingFunctions';
 import type AIOrganiserPlugin from '../../main';
 import type { AIOrganiserSettings } from '../../core/settings';
 import { Result, err, ok } from '../../core/result';
@@ -109,7 +111,14 @@ export interface ProcessingDeps {
     sameCall?: (transcript: NewTranscript) => Promise<SameCall | null>;
     /** Whoever decides on actions: a note's action headings change only inside its lock */
     actions(): MeetingActionsService;
+    /** The points of an agenda file in the vault, in its order, bounded; err when it cannot be read. Only asked with the minutes by function on. */
+    agendaPoints?(vaultPath: string, signal: AbortSignal): Promise<Result<string[]>>;
+    /** The agenda the note names gave no line: tell the person why. */
+    agendaProblem?(notePath: string, code: AgendaProblem): void;
 }
+
+/** Why an agenda gave no agenda line; each is a guidance code. */
+export type AgendaProblem = 'meeting-agenda-unreadable' | 'meeting-agenda-empty' | 'meeting-agenda-too-long';
 
 const bytesOf = (b: Uint8Array): ArrayBuffer => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
 const hashBytes = (b: Uint8Array): Promise<string> => sha256Hex(bytesOf(b));
@@ -1308,6 +1317,33 @@ export class ProcessingRuntime {
         });
     }
 
+    /** Per note, why its agenda gave no line at the last making: a guidance code. Gone when the line was made. */
+    private readonly agendaProblems = new Map<string, AgendaProblem>();
+
+    /** Why the note's agenda gave no line when the note was last made; null when it did, or the note names no agenda. */
+    agendaProblemOf(notePath: string): AgendaProblem | null { return this.agendaProblems.get(notePath) ?? null; }
+
+    /**
+     * The note's agenda (`aio-agenda`), as points; none when it names no file. A file that cannot be read, has no points or is too long gives
+     * none either, the note is still made, and the person is told why (never cut silently).
+     */
+    private async agendaOf(notePath: string, signal: AbortSignal): Promise<string[]> {
+        const note = await this.vault.readText(notePath);
+        const path = note.ok && note.value !== null ? agendaPathOf(note.value) : null;
+        this.agendaProblems.delete(notePath);
+        if (path === null || !this.deps.agendaPoints) return [];
+        // A reader that throws is a file that cannot be read.
+        const points: Result<string[]> = await this.deps.agendaPoints(path, signal).catch(() => err('meeting-agenda-unreadable'));
+        const problem: AgendaProblem | null = !points.ok ? (points.error === 'meeting-docs-too-much' ? 'meeting-agenda-too-long' : 'meeting-agenda-unreadable')
+            : points.value.length === 0 ? 'meeting-agenda-empty' : null;
+        if (problem === null && points.ok) return points.value;
+        // A cancelled run read nothing wrong: no problem is recorded and nobody is told.
+        if (signal.aborted) return [];
+        logger.warn('MeetingPipeline', 'The agenda named in the note gives no agenda line', problem);
+        if (problem) { this.agendaProblems.set(notePath, problem); this.deps.agendaProblem?.(notePath, problem); }
+        return [];
+    }
+
     /**
      * `answered`: who was there, when the person said so. `again`: the note exists. `keeps`: it keeps its actions; when not, a lean note
      * takes the new list, so its minutes need no word about actions that may appear twice.
@@ -1317,6 +1353,9 @@ export class ProcessingRuntime {
         const { transcriptPath } = entry;
         const present = answered ?? [];
         const records = plugin.settings.meetingReadWhole === true ? new MeetingRecords(this.recordPorts()) : null;
+        const functions = records !== null && entry.kind === 'meeting' && meetingFunctionsOn(plugin.settings);
+        if (!functions) this.agendaProblems.delete(entry.notePath);
+        const agenda = functions ? await this.agendaOf(entry.notePath, signal) : [];
         const added = entry.kind === 'meeting' && transcriptPath
             ? await this.added.apply({ meetingId: entry.meetingId, notePath: entry.notePath, transcriptPath }, named, async () => { const r = await this.vault.readText(transcriptPath); return r.ok && r.value !== null ? parseTranscriptFile(r.value)?.lines ?? null : null; })
             : ok<{ lines: TranscriptLine[]; used?: string }>({ lines: named });
@@ -1338,13 +1377,14 @@ export class ProcessingRuntime {
                         metadata: {
                             title, date, startTime: '', endTime: '', timezone: '',
                             meetingContext: 'internal', outputAudience: 'internal', confidentialityLevel: 'internal', chair: '', location: '',
-                            agenda: [], dualOutput: false, obsidianTasksFormat: false, minuteTaker: '',
+                            agenda: [...agenda], dualOutput: false, obsidianTasksFormat: false, minuteTaker: '',
                         },
                         participantsRaw: present.length > 0 ? participantsWith(ls, present) : namedParticipants(ls), transcript: text, outputFolder: '',
                     }, {
                         notify: (m) => logger.debug('MeetingPipeline', m),
                         ...(records ? {
                             whole: {
+                                ...(functions ? { functions: true as const } : {}),
                                 lines: ls, confirmedSpeakers: confirmedSpeakers(ls, { answered: answered !== undefined, platform: entry.source !== undefined }), myNames: plugin.settings.meetingMyNames, meaning: true,
                                 // Without it the model passes over what was promised in half a sentence, however the prompt asks for it
                                 thinking: 'adaptive' as const, signal: sig,
@@ -1360,10 +1400,10 @@ export class ProcessingRuntime {
                         const evidence = settled?.evidence[a.id];
                         return { text: a.text, owner: a.owner ?? '', ...(due ? { due } : {}), ...(at ? { at } : {}), ...(evidence ? { evidence } : {}) };
                     });
-                    const asApart = (s: SettledMinutes, appendix: boolean, kept = again): string => apartSections(s, { myNames: plugin.settings.meetingMyNames, again: kept, appendix });
+                    const asApart = (s: SettledMinutes, appendix: boolean, kept = again): string => apartSections(s, { myNames: plugin.settings.meetingMyNames, again: kept, appendix, ...(functions ? { functions: true } : {}) });
                     // The standard style is our own layout. The others are a style the person chose, so they keep theirs.
                     if (settled && content.json.metadata?.style === 'standard') {
-                        const lean = leanMinutes(settled, asApart(settled, true, keeps));
+                        const lean = leanMinutes(settled, asApart(settled, true, keeps), functions ? { agenda, endSeconds: ls.length > 0 ? ls[ls.length - 1].at : 0, myNames: plugin.settings.meetingMyNames } : undefined);
                         return ok({ actions, markdown: lean.render(new Set()), lean });
                     }
                     const markdown = withoutMinutesTitle(content.markdown, [title, content.json.metadata?.title, 'Meeting Minutes']);
@@ -1394,6 +1434,7 @@ export class ProcessingRuntime {
     }
 }
 
+/** Not a method of the runtime class, so it stays testable through the deps. */
 const withDue = ({ due: _, ...a }: MeetingAction, due: string | undefined): MeetingAction => (due === undefined ? a : { ...a, due });
 
 const usedOf = (c: NoteContent): string | undefined => (c.kind === 'meeting' ? c.added : undefined);
@@ -1414,7 +1455,7 @@ export function isNoteContent(v: unknown): v is NoteContent {
     const actionsOk = Array.isArray(o.actions) && o.actions.every((a) => isObj(a) && typeof a.text === 'string' && typeof a.owner === 'string' && (a.due === undefined || typeof a.due === 'string') && (a.at === undefined || typeof a.at === 'string'));
     const optText = (x: unknown): boolean => x === undefined || typeof x === 'string';
     // `title` arrived later: a sidecar written before it has none and is still rendered.
-    if (!optText(o.title) || !optText(o.added) || !(o.lean === undefined || o.lean === true)) return false;
+    if (!optText(o.title) || !optText(o.added) || !(o.lean === undefined || o.lean === true) || !(o.outline === undefined || strings(o.outline))) return false;
     if (o.kind === 'meeting') {
         const g = o.glance;
         // A sections glance is checked by its own canonical validator; anything else must be the classic shape, checked as before.

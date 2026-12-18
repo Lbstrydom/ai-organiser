@@ -134,3 +134,56 @@ describe('the documents window', () => {
         expect(button('Choose the downloaded file')).toBeTruthy();
     });
 });
+
+describe('an agenda read with the meeting', () => {
+    let problem: string | null = null;
+    it('saves the agenda once however often Send is pressed, then makes the note again once', async () => {
+        problem = null;
+        const w = await world({ functions: () => true });
+        picker.paths = ['C:\\invented\\agenda.pptx'];
+        w.state.disk.set(picker.paths[0], w.bytes);
+        let release: (v: unknown) => void = () => {};
+        const saved = vi.spyOn(w.service, 'useAgenda').mockImplementation(() => new Promise((r) => { release = r; }) as never);
+        const regenerate = vi.fn(async () => ({ ok: true, value: { newActions: 0 } }));
+        const modal = new MeetingDocumentsModal({} as never, { t: en, plaudImport: { processing: { regenerate, agendaProblemOf: () => problem } } } as never, w.service, NOTE);
+        modal.open();
+        await flush();
+        button(en.meetingDocs.chooseFile).click();
+        await flush();
+        if (!checkbox(new RegExp(en.meetingDocs.isAgenda)).checked) checkbox(new RegExp(en.meetingDocs.isAgenda)).click();
+        await flush();
+        const save = button(en.meetingDocs.agendaSave);
+        save.click();
+        save.click();
+        await flush();
+        expect(button(en.meetingDocs.agendaSave).disabled).toBe(true);
+        release({ ok: true, value: undefined });
+        await flush();
+        expect(saved).toHaveBeenCalledTimes(1);
+        expect(regenerate).toHaveBeenCalledTimes(1);
+        expect(regenerate).toHaveBeenCalledWith(NOTE);
+        expect(text()).toContain(en.meetingDocs.agendaRemade);
+        expect([w.state.pictures, w.state.texts.length]).toEqual([0, 0]);
+    });
+});
+
+describe('an agenda that gives no line', () => {
+    it('says why, and never that the line was added', async () => {
+        const w = await world({ functions: () => true });
+        picker.paths = ['C:\\invented\\agenda.pptx'];
+        w.state.disk.set(picker.paths[0], w.bytes);
+        vi.spyOn(w.service, 'useAgenda').mockResolvedValue({ ok: true, value: undefined } as never);
+        const regenerate = vi.fn(async () => ({ ok: true, value: { newActions: 0 } }));
+        const modal = new MeetingDocumentsModal({} as never, { t: en, plaudImport: { processing: { regenerate, agendaProblemOf: () => 'meeting-agenda-too-long' } } } as never, w.service, NOTE);
+        modal.open();
+        await flush();
+        button(en.meetingDocs.chooseFile).click();
+        await flush();
+        if (!checkbox(new RegExp(en.meetingDocs.isAgenda)).checked) checkbox(new RegExp(en.meetingDocs.isAgenda)).click();
+        await flush();
+        button(en.meetingDocs.agendaSave).click();
+        await flush();
+        expect(text()).toContain('more than 40 points');
+        expect(text()).not.toContain(en.meetingDocs.agendaRemade);
+    });
+});

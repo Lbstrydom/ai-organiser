@@ -3,6 +3,8 @@
  * Only the computer that owns the import (`plaudImportDeviceId`) imports; the first manual run on a computer with no owner claims it.
  * Turning the feature off or unloading aborts the running operation (the CLI child is told to stop; no write starts after that).
  */
+import { meetingDocuments } from '../meetingPipeline/meetingDocs/meetingDocumentsPorts';
+import { agendaPointsOf } from '../meetingPipeline/meetingDocs/agenda';
 import { Notice } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { Result, ok, err } from '../../core/result';
@@ -128,6 +130,13 @@ export class PlaudRuntime {
             plaudTranscript: async (id, signal) => {
                 const r = await this.cli.transcript(id, signal);
                 return r.ok ? ok(r.value.lines) : err(r.error);
+            },
+            agendaProblem: (notePath, code) => {
+                new Notice(`${notePath.slice(notePath.lastIndexOf('/') + 1).replace(/\.md$/, '')}: ${formatGuidance(describeError(plugin.t, code))}`, 10000);
+            },
+            agendaPoints: async (path, signal) => {
+                const picked = await meetingDocuments(plugin).read({ vaultPath: path }, { notes: false, hidden: false, signal });
+                return picked.ok ? agendaPointsOf(picked.value.doc) : err(picked.error);
             },
             notePathMoved: async (id, from, to) => {
                 const moved = await this.service.moveNotePath(id, from, to);

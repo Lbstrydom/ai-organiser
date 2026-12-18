@@ -17,11 +17,12 @@ vi.mock('../src/services/meetingPipeline/meetingEgress', async (orig) => {
     return { ...(await orig<object>()), resolveMeetingEgress: async () => ({ transcription: WHO, diarization: null, llm: WHO }) };
 });
 
-import { ok } from '../src/core/result';
+import { err, ok } from '../src/core/result';
 import { DEFAULT_SETTINGS, migrateOldSettings, type AIOrganiserSettings } from '../src/core/settings';
 import { apartSections } from '../src/services/meetingPipeline/apartSections';
 import { parseMeetingActions } from '../src/services/meetingPipeline/meetingActions';
 import { ProcessingRuntime } from '../src/services/meetingPipeline/processingRuntime';
+import { withAgendaPath } from '../src/services/meetingPipeline/agendaLink';
 import { confirmedSpeakers } from '../src/services/meetingPipeline/speakerLabels';
 import type { TranscriptLine } from '../src/services/meetingPipeline/transcriptFile';
 import { settleEvidence } from '../src/services/minutes/minutesEvidence';
@@ -405,5 +406,71 @@ describe('the lists below the minutes', () => {
         const s = settle({ decisions: [{ text: 'The party is in the garden', quote: 'then the party is in the garden', state: 'odd' }], actions: [{ text: 'Order the hedge plants', owner: 'Anna', quote: "I'll order the hedge plants from the nursery" }] });
         expect(apartSections(s, { myNames: [], again: false })).toBe('### Check these\nIt is not clear whether these were agreed:\n\n- Anna: Order the hedge plants\n- The party is in the garden');
         expect(apartSections({ ...s, unstated: [], ownerOpen: ['A1'] }, { myNames: [], again: false })).toBe('### Check these\nIt is not clear who does these:\n\n- Anna: Order the hedge plants');
+    });
+});
+
+describe('the minutes by what the meeting did', () => {
+    const sections = { title: 'Garden party', subtitle: 'The party is in the garden.', sections: [] };
+    const withAgenda = async (on: boolean | Partial<AIOrganiserSettings>, points: (path: string) => ReturnType<NonNullable<ConstructorParameters<typeof ProcessingRuntime>[1]['agendaPoints']>>) => {
+        const linked = { ...FOUND, decisions: FOUND.decisions.map((d) => ({ ...d, made: 'here', agenda_item_ref: 2 })), actions: FOUND.actions.map((a, i) => (i === 0 ? { ...a, agenda_item_ref: 1 } : a)) };
+        ai.answer = (p, o) => (isWhole(o) ? reply(linked) : !isGlance(o) ? usual(p, o) : reply(sections));
+        const c = make({ meetingSummaryStyle: 'sections', ...(typeof on === 'boolean' ? { meetingNoteFunctions: on } : { meetingNoteFunctions: true, ...on }) });
+        await seedMeeting(c, 1, LINES);
+        const path = c.journal().rec1?.notePath;
+        if (path !== undefined && c.files.has(path)) c.files.set(path, withAgendaPath(c.files.get(path)!, 'Agendas/garden.md')!);
+        const asked: string[] = [];
+        const told: string[] = [];
+        const r = new ProcessingRuntime(c.plugin, {
+            ...({ actions: () => ({ decided: async () => ({ ok: true, value: new Set<string>() }), relabel: async (_: string, edit: (d: unknown) => Promise<{ result: unknown }>) => (await edit({ ok: true, value: () => new Set<string>() })).result }) as never, plaudLedger: () => ({ v: 1, entries: {}, pending: {} }) as never, sidecarFolder: () => 'AI-Organiser/Transcripts/Plaud', importFolder: () => '0 Inbox', ownsImport: () => true, emit: () => undefined }),
+            agendaPoints: (p) => { asked.push(p); return points(p); },
+            agendaProblem: (_n, code) => { told.push(code); },
+        });
+        await r.start(); await rest(r); r.stop();
+        return { c, asked, told, runtime: r, whole: ai.calls.find((x) => isWhole(x.options)) };
+    };
+    it('orders the body by function and adds the agenda line from the file the note names', async () => {
+        const { c, asked, whole } = await withAgenda(true, async () => ok(['Hedge', 'Party place', 'Parking']));
+        expect(c.journal().rec1.stage).toBe('written');
+        const text = note(c);
+        expect(whole!.prompt + JSON.stringify(whole!.options)).toContain('WHAT THE MEETING DID');
+        expect(text).toContain('**Agenda:** Hedge: action (00:20) · Party place: decided (00:40) · Parking: no record\n');
+        // One decision, one proposal (asked, so Consulted), one point, one small follow-up: a tie, so the default order
+        const order = ['### Decided', '### Consulted', '### Informed', '### Follow-up'].map((h) => text.indexOf(h));
+        expect(order.every((i) => i > 0)).toBe(true);
+        expect(order).toEqual([...order].sort((a, b) => a - b));
+        expect(text).not.toMatch(/### (Decisions|Smaller follow-ups|Proposed, not agreed)\n/);
+        // Nothing promised or asked is lost: the small follow-up and the proposal are still in the body
+        expect(text).toContain('Share the photos');
+        expect(text).toContain('Proposed, not agreed: Build a pond');
+        expect(asked).toEqual(['Agendas/garden.md']);
+    });
+    it('is made without the agenda line, and says why, when the agenda gives none', async () => {
+        const cases: Array<[() => Promise<unknown>, string]> = [
+            [async () => err('meeting-docs-unreadable'), 'meeting-agenda-unreadable'], [async () => { throw new Error('gone'); }, 'meeting-agenda-unreadable'],
+            [async () => err('meeting-docs-too-much'), 'meeting-agenda-too-long'], [async () => ok([]), 'meeting-agenda-empty'],
+        ];
+        for (const [read, code] of cases) {
+            const { c, told, runtime } = await withAgenda(true, read as never);
+            expect(c.journal().rec1.stage).toBe('written');
+            expect(note(c)).not.toContain('**Agenda:**');
+            expect(told).toEqual([code]);
+            expect(runtime.agendaProblemOf(c.journal().rec1.notePath)).toBe(code);
+        }
+    });
+    it('does not read the agenda or ask the new fields while off', async () => {
+        const { c, asked, whole } = await withAgenda(false, async () => ok(['Hedge']));
+        expect(asked).toEqual([]);
+        expect(whole!.prompt + JSON.stringify(whole!.options)).not.toContain('WHAT THE MEETING DID');
+        expect(note(c)).toContain('### Smaller follow-ups');
+    });
+    it('opens the classic glance with the agenda line too', async () => {
+        const { c } = await withAgenda({ meetingSummaryStyle: 'classic' as never }, async () => ok(['Hedge', 'Party place', 'Parking']));
+        expect(c.journal().rec1.stage).toBe('written');
+        expect(note(c)).toContain('## At a glance\n\n**Agenda:** Hedge: action (00:20)');
+    });
+    it('is off in a minutes style that keeps its own layout', async () => {
+        const { asked, whole } = await withAgenda({ minutesStyle: 'smart-brevity' }, async () => ok(['Hedge']));
+        expect(asked).toEqual([]);
+        expect(whole!.prompt + JSON.stringify(whole!.options)).not.toContain('WHAT THE MEETING DID');
     });
 });

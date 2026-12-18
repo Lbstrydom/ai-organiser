@@ -30,6 +30,17 @@ const MAX_WORDS_CHARS = 300;
 export const agendaText = (document: ReadDocument): string =>
     document.places.flatMap((p) => [p.title, ...p.parts.filter((x) => !x.isTitle && x.kind !== 'notes').map((x) => x.text)]).filter((t) => t.trim() !== '').join('\n');
 
+/** The most points an agenda read with the meeting may have; a longer file is not an agenda of one meeting. */
+export const MAX_MEETING_AGENDA_POINTS = 40;
+
+/** The points of an agenda, in its order, for the meeting's own reading: one per line or list item. Too many or too long: an error, never cut. */
+export function agendaPointsOf(document: ReadDocument): Result<string[]> {
+    const text = agendaText(document);
+    if (text.length > MAX_AGENDA_REQUEST_CHARS) return err('meeting-docs-too-much');
+    const points = listItems(text, document.kind === 'pdf').map((i) => i.text.trim()).filter((t) => t !== '');
+    return points.length > MAX_MEETING_AGENDA_POINTS ? err('meeting-docs-too-much') : ok(points);
+}
+
 export const talkData = (passages: readonly Passage[]): string => passages.map((p) => `${p.id} ${escapeData(p.text)}`).join('\n');
 /** As `escapeData`, but the agenda keeps its lines: a point is a line. */
 export const agendaData = (text: string): string => text.split('\n').map(escapeData).join('\n');
