@@ -220,17 +220,17 @@ const subjectOf = (label: string): Set<string> => new Set([...matterWords(label)
 export interface FigureSaid { label: string; values: readonly string[] }
 
 /**
- * Whether a figure is already said: by one shown line that holds every value of it and, in the same line, a word of its subject; or by
- * a figure kept before it with the same values and a label word in common. The same value about another subject ("Revenue increased by
- * 3%" and "Cost increase: 3%") is a figure of its own.
+ * Whether a figure is already said: by one shown line that holds every value of it and, in the same line, every word of its subject; or
+ * by a figure kept before it with the same values and the same subject. It errs towards keeping: the same value about another subject
+ * ("Revenue increase: 3%" and "Cost increase: 3%") is a figure of its own, and a repeat it cannot be sure of stays shown.
  */
 export function figureSaid(f: FigureSaid, lines: readonly string[], kept: readonly FigureSaid[] = []): boolean {
     const values = f.values.map(bareValue);
     const subject = subjectOf(f.label);
     if (values.some((v) => v === '') || subject.size === 0) return false;
-    const shares = (words: ReadonlySet<string>): boolean => [...words].some((w) => subject.has(w));
-    if (lines.some((l) => values.every((v) => holdsValue(l, v)) && shares(matterWords(l, true)))) return true;
-    return kept.some((k) => k.values.map(bareValue).join('\n') === values.join('\n') && shares(subjectOf(k.label)));
+    const covers = (words: ReadonlySet<string>): boolean => [...subject].every((w) => words.has(w));
+    if (lines.some((l) => values.every((v) => holdsValue(l, v)) && covers(matterWords(l, true)))) return true;
+    return kept.some((k) => k.values.map(bareValue).join('\n') === values.join('\n') && covers(subjectOf(k.label)) && subjectOf(k.label).size === subject.size);
 }
 
 /**

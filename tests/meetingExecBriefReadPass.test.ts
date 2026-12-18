@@ -35,7 +35,7 @@ describe('rule 1: figures count inside Worth knowing, and a figure already said 
     });
     it('a figure whose value another shown line already holds is dropped, wherever that line stands', () => {
         const rows: Row[] = [
-            { id: 'D1', kind: 'decision', text: 'Raise prices by about 3% from January' },
+            { id: 'D1', kind: 'decision', text: 'A price rise of about 3% from January' },
             { id: 'Q1', kind: 'question', text: 'Can the margin hold at 18%?' },
             { id: 'N1', kind: 'inform-point', text: 'The target stays 140 MW by 2030.' },
             { id: 'W1', kind: 'next', text: 'Next meeting on the 22nd' },
@@ -149,7 +149,7 @@ describe('audit R1: a figure is said only with its subject, a bullet repeats onl
         expect(b.sections.worth.map((l) => l.label)).toEqual(['Cost increase']);
     });
     it('two figures with the same value and different labels both stand; the same value and label is one (H3)', () => {
-        const b = brief(input([]), reply({ figures: [fig('Cost increase', '3%'), fig('Revenue growth', '3%'), fig('Cost rise', '3%')] }));
+        const b = brief(input([]), reply({ figures: [fig('Cost increase', '3%'), fig('Revenue growth', '3%'), fig('Cost increase', '3%')] }));
         expect(b.sections.worth.map((l) => l.label)).toEqual(['Cost increase', 'Revenue growth']);
     });
     it('a change is said only when the line holds both values and its subject (M2)', () => {
@@ -190,9 +190,18 @@ describe('audit R2: a figure is said only by the same number about the same subj
     it('18 is not said by 18.5, and 3% is not said by 0.3%', () => {
         expect(figureSaid({ label: 'Revenue', values: ['18'] }, ['Revenue reached 18.5'])).toBe(false);
         expect(figureSaid({ label: 'Cost increase', values: ['3%'] }, ['Cost increased by 0.3%'])).toBe(false);
-        expect(figureSaid({ label: 'Cost increase', values: ['3%'] }, ['Cost increased by 3%.'])).toBe(true);
+        expect(figureSaid({ label: 'Cost increase', values: ['3%'] }, ['The cost increase was 3%.'])).toBe(true);
     });
     it('a line that names the subject as its label still says the figure', () => {
         expect(figureSaid({ label: 'Revenue', values: ['3%'] }, ['Revenue: 3%'])).toBe(true);
+    });
+});
+
+describe('audit R3: one shared word is not the same subject', () => {
+    it('"Revenue increase: 3%" does not say "Cost increase: 3%", in a line or as a figure', () => {
+        expect(figureSaid({ label: 'Cost increase', values: ['3%'] }, ['Revenue increase: 3%'])).toBe(false);
+        expect(figureSaid({ label: 'Cost increase', values: ['3%'] }, [], [{ label: 'Revenue increase', values: ['3%'] }])).toBe(false);
+        expect(figureSaid({ label: 'Cost increase', values: ['3%'] }, [], [{ label: 'Cost increase', values: ['3%'] }])).toBe(true);
+        expect(figureSaid({ label: 'Cost increase', values: ['3%'] }, ['The cost increase is 3%'])).toBe(true);
     });
 });
