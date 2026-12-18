@@ -134,3 +134,33 @@ describe('an agenda read with the meeting', () => {
         if (picked.ok) expect(await w.service.useAgenda(NOTE, picked.value)).toMatchObject({ ok: false, error: 'meeting-docs-run-ended' });
     });
 });
+
+describe('saving an agenda in place of an earlier check of it', () => {
+    const named = async (w: Awaited<ReturnType<typeof world>>) => {
+        const picked = await w.service.read({ vaultPath: 'Docs/plan.pptx' }, { notes: false, hidden: false });
+        if (!picked.ok) throw new Error(picked.error);
+        return picked.value;
+    };
+    it('takes out the earlier part in the same edit', async () => {
+        const w = await world({ functions: () => true });
+        const { run } = await full(w);
+        expect((await w.service.add(run, [0])).ok).toBe(true);
+        const opened = await w.service.open(NOTE);
+        const id = opened.ok ? opened.value.sources[0].id : '';
+        expect(await w.service.useAgenda(NOTE, await named(w), id)).toEqual(ok(undefined));
+        const note = w.state.files.get(NOTE) ?? '';
+        expect(note).toContain('aio-agenda: "[[Docs/plan.pptx]]"');
+        expect(note).not.toContain('[[Docs/plan.pptx|plan.pptx]]');
+    });
+    it('keeps a part the person changed, and still saves the agenda', async () => {
+        const w = await world({ functions: () => true });
+        const { run } = await full(w);
+        expect((await w.service.add(run, [0])).ok).toBe(true);
+        const opened = await w.service.open(NOTE);
+        const id = opened.ok ? opened.value.sources[0].id : '';
+        w.state.files.set(NOTE, (w.state.files.get(NOTE) ?? '').replace('- Start in 2027', '- Start in 2027, my own words'));
+        expect(await w.service.useAgenda(NOTE, await named(w), id)).toEqual(ok(undefined));
+        expect(w.state.files.get(NOTE)).toContain('my own words');
+        expect(w.state.files.get(NOTE)).toContain('aio-agenda: "[[Docs/plan.pptx]]"');
+    });
+});

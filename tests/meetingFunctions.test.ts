@@ -9,6 +9,7 @@ import {
 import { agendaPathOf, withAgendaPath } from '../src/services/meetingPipeline/agendaLink';
 import { FUNCTIONS_SECTION, getStyleSystemPrompt, withFunctions } from '../src/services/prompts/minutesPrompts';
 import { agendaPointsOf } from '../src/services/meetingPipeline/meetingDocs/agenda';
+import { createHash } from 'node:crypto';
 import type { ReadDocument } from '../src/services/meetingPipeline/meetingDocs/documentTypes';
 
 const LINES = [
@@ -123,6 +124,15 @@ describe('the agenda line', () => {
     });
 });
 
+describe('the agenda line counts what the body leaves out', () => {
+    it('keeps a point linked to its own agenda item when another line holds its words', () => {
+        const s = settled({ notable_points: [{ text: 'The Nordic pump is bought', agenda_item_ref: 4 }], open_questions: [], risks: [] });
+        const lean = leanMinutes(s, '', on);
+        expect(lean.render(none)).not.toMatch(/- The Nordic pump is bought\n/);
+        expect(lean.outline[0]).toContain('Parking: discussed');
+    });
+});
+
 describe('how the meeting went', () => {
     const at = (m: number): string => `${m}:00`;
     const run = (kind: EntryKind, from: number, to: number): Entry[] => Array.from({ length: 4 }, (_, i) => ({ kind, text: 'x', at: at(from + Math.floor(((to - from) * i) / 4)) }));
@@ -146,25 +156,59 @@ describe('the prompt asks what the meeting did only when on', () => {
         expect(p).toContain('"function": "inform | consult"');
         expect(p).toContain('{ "id": "Q1", "agenda_item_ref": null,');
     });
-    it('is byte for byte the same without it', () => {
-        expect(getStyleSystemPrompt(base)).toBe(getStyleSystemPrompt({ ...base }));
-        expect(getStyleSystemPrompt(base)).not.toContain('WHAT THE MEETING DID');
-        expect(withFunctions('no schema here')).toBe('no schema here');
+    // Fingerprints of the prompt as main built it before this feature (2026-12-18, taken from origin/main's own code).
+    // A change here changes what every meeting sends: update them only on purpose.
+    const BEFORE: Array<[string, object, string]> = [
+        ['smart-brevity', {}, '9056321cff927bcf'], ['smart-brevity', { evidence: true }, '2dc2dd0fcf6f8545'], ['smart-brevity', { evidence: true, meaning: true }, 'ab29c640bd76cfb5'], ['smart-brevity', { useGTD: true, dualOutput: true }, 'bb794ee871358122'],
+        ['standard', {}, '7d89514ff9497ecd'], ['standard', { evidence: true }, '6824a591bb042c07'], ['standard', { evidence: true, meaning: true }, '60e854dcdc9c755f'], ['standard', { useGTD: true, dualOutput: true }, '9fe942bdb5e21cf4'],
+        ['detailed', {}, '0514f58855fca544'], ['detailed', { evidence: true }, '4249d27cb5a88105'], ['detailed', { evidence: true, meaning: true }, 'b571083999cc2ca8'], ['detailed', { useGTD: true, dualOutput: true }, '51a639ec8e808314'],
+        ['guided', {}, '48911d00a540b6bf'], ['guided', { evidence: true }, '9ac6eaa4c4343c7e'], ['guided', { evidence: true, meaning: true }, '52ae8fd27d7fb5c7'], ['guided', { useGTD: true, dualOutput: true }, '3be192447a07bfe8'],
+    ];
+    it.each(BEFORE)('is byte for byte what it was without it: %s %j', (minutesStyle, extra, hash) => {
+        for (const functions of [undefined, false]) {
+            const prompt = getStyleSystemPrompt({ minutesStyle, outputLanguage: 'English', ...extra, ...(functions === undefined ? {} : { functions }) } as never);
+            expect(createHash('sha256').update(prompt).digest('hex').slice(0, 16)).toBe(hash);
+        }
+    });
+    it('asks every field in every style, or none of them with no section', () => {
+        for (const minutesStyle of ['smart-brevity', 'standard', 'detailed', 'guided'] as const) {
+            const p = getStyleSystemPrompt({ ...base, minutesStyle, functions: true });
+            for (const field of [FUNCTIONS_SECTION, '"made": "here | elsewhere"', '"function": "inform | consult"', '{ "id": "R1", "agenda_item_ref": null,', '{ "id": "Q1", "agenda_item_ref": null,']) expect(p).toContain(field);
+        }
+        expect(withFunctions('no schema here')).toBeNull();
     });
 });
 
 describe('the agenda file named in the note', () => {
     it('is set in the opening frontmatter and read back', () => {
         const note = '---\naio-meeting-id: m1\n---\n# Talk\n';
-        const named = withAgendaPath(note, 'Meetings/Agenda 2026.pdf');
+        const named = withAgendaPath(note, 'Meetings/Agenda 2026.pdf')!;
         expect(named).toBe('---\naio-meeting-id: m1\naio-agenda: "[[Meetings/Agenda 2026.pdf]]"\n---\n# Talk\n');
         expect(agendaPathOf(named)).toBe('Meetings/Agenda 2026.pdf');
-        expect(agendaPathOf(withAgendaPath(named, 'Other.docx'))).toBe('Other.docx');
-        expect(withAgendaPath(named, 'Other.docx').match(/aio-agenda/g)).toHaveLength(1);
+        expect(agendaPathOf(withAgendaPath(named, 'Other.docx')!)).toBe('Other.docx');
+        expect(withAgendaPath(named, 'Other.docx')!.match(/aio-agenda/g)).toHaveLength(1);
+    });
+    it('keeps every other value and every file name as it is', () => {
+        const note = '---\ntitle: "A---B"\naio-agenda: "[[Old.md]]"\ntags: [x]\n---\nBody ---\n';
+        for (const path of ['Meetings/$& Budget.md', "Plans/$' and $$.pdf", 'Meetings/2026..2027.md']) {
+            const named = withAgendaPath(note, path);
+            expect(named).toBe(`---\ntitle: "A---B"\naio-agenda: "[[${path}]]"\ntags: [x]\n---\nBody ---\n`);
+            expect(agendaPathOf(named!)).toBe(path);
+        }
+    });
+    it('stores no path it could not read back', () => {
+        for (const path of ['../x.pdf', 'a/../b.pdf', 'a]]b.pdf', 'a|b.pdf', ' a.pdf', '']) expect(withAgendaPath('---\nx: 1\n---\n', path)).toBeNull();
     });
     it('reads nothing outside the frontmatter, or a path that leaves the vault', () => {
         expect(agendaPathOf('# Talk\naio-agenda: "[[x.pdf]]"\n')).toBeNull();
         expect(agendaPathOf('---\naio-agenda: "[[../x.pdf]]"\n---\n')).toBeNull();
+    });
+    it('takes one point per line of the agenda, and refuses a file that is no agenda', () => {
+        const doc = (lines: string[]): ReadDocument => ({ kind: 'docx', places: [{ n: 1, title: 'Agenda', parts: lines.map((text) => ({ kind: 'text', text })) }] } as unknown as ReadDocument);
+        const points = agendaPointsOf(doc(['1. Budget', '2. Roles']));
+        expect(points.ok && points.value.length).toBeGreaterThanOrEqual(2);
+        const long = agendaPointsOf(doc(Array.from({ length: 60 }, (_, i) => `${i + 1}. Point ${i}`)));
+        expect(long.ok).toBe(false);
     });
     it('takes one point per line of the agenda, and refuses a file that is no agenda', () => {
         const doc = (lines: string[]): ReadDocument => ({ kind: 'docx', places: [{ n: 1, title: 'Agenda', parts: lines.map((text) => ({ kind: 'text', text })) }] } as unknown as ReadDocument);

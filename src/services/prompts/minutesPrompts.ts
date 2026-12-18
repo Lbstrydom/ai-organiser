@@ -418,15 +418,20 @@ function evidenceSchema(schema: string, meaning: boolean): string {
     return `${before.slice(0, open + 2)}${understanding}${before.slice(open + 2)}${after.slice(0, after.lastIndexOf('\n}'))},\n${actions.trimEnd().replace(/,$/, '')}\n}`;
 }
 
-/** The schema with the fields of {@link FUNCTIONS_SECTION}; every replacement must find its place, or the schema is not changed at all. */
-export function withFunctions(schema: string): string {
+/**
+ * The schema with the fields of {@link FUNCTIONS_SECTION}; null when one replacement does not find its place, and then neither the fields
+ * nor the section are asked (a warning says so): never instructions for fields the schema does not have.
+ */
+export function withFunctions(schema: string): string | null {
     const swaps: Array<[string, string]> = [
         ['      "verbatim_quote": "",', '      "verbatim_quote": "",\n      "made": "here | elsewhere",'],
         ['{ "id": "N1", "agenda_item_ref": null, "text": "",', '{ "id": "N1", "agenda_item_ref": null, "function": "inform | consult", "text": "",'],
         ['{ "id": "R1", "text": "",', '{ "id": "R1", "agenda_item_ref": null, "text": "",'],
         ['{ "id": "Q1", "text": "",', '{ "id": "Q1", "agenda_item_ref": null, "text": "",'],
     ];
-    return swaps.every(([from]) => schema.includes(from)) ? swaps.reduce((s, [from, to]) => s.replace(from, to), schema) : schema;
+    if (swaps.every(([from]) => schema.includes(from))) return swaps.reduce((s, [from, to]) => s.replace(from, () => to), schema);
+    logger.warn('Minutes', 'The minutes schema changed: the fields of what the meeting did are not asked');
+    return null;
 }
 
 function buildSharedPromptSuffix(options: MinutesStylePromptOptions): string {
@@ -660,7 +665,8 @@ MinutesJSON (valid JSON, no markdown fences, must be first in response):
   ]${gtdSchemaFragment}
 }`;
     const evidenceSchemaText = options.evidence ? evidenceSchema(schemaStandard, options.meaning === true) : schemaStandard;
-    const schemaSection = options.evidence && options.functions ? withFunctions(evidenceSchemaText) : evidenceSchemaText;
+    const functionsSchema = options.evidence && options.functions ? withFunctions(evidenceSchemaText) : null;
+    const schemaSection = functionsSchema ?? evidenceSchemaText;
 
     // Self-check
     const customInstructionsCheck = customInstructions && customInstructions.trim().length > 0
@@ -727,7 +733,7 @@ the instruction.`
         inferenceSection,
         options.evidence ? EVIDENCE_SECTION : '',
         options.evidence && options.meaning ? MEANING_SECTION : '',
-        options.evidence && options.functions ? FUNCTIONS_SECTION : '',
+        functionsSchema !== null ? FUNCTIONS_SECTION : '',
         dictionarySection,
         contextDocsSection,
         styleRefSection,

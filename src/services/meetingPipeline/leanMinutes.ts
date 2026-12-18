@@ -136,22 +136,22 @@ function byFunction(
 ): LeanMinutes {
     const { json, apart, decisionTimes } = settled;
     const announced = new Set(settled.announced ?? []);
-    const shown = new Set(items.map((i) => i.id));
     const textOf = new Map(items.map((i) => [i.id, i.text]));
-    type Row = Entry & { id?: string; owner?: string };
+    /** `twice`: told whole by another line, so left out of the body; it still counts for the agenda and the shape of the meeting. */
+    type Row = Entry & { id?: string; owner?: string; twice?: true };
     const rows: Row[] = [];
-    const add = (r: Row): void => { if (plainLine(r.text) !== '') rows.push(r); };
+    const add = (r: Row): void => { if (plainLine(r.text) !== '') rows.push(r.id !== undefined && twice.has(r.id) ? { ...r, twice: true } : r); };
     for (const a of json.actions) add({ kind: 'action', text: a.text, ...(a.source_timecodes?.[0] ? { at: a.source_timecodes[0] } : {}), ...(refOf(a.agenda_item_ref) ? { agenda: refOf(a.agenda_item_ref) } : {}) });
-    for (const d of json.decisions) if (shown.has(d.id)) add({ kind: announced.has(d.id) ? 'announced' : 'decision', id: d.id, text: textOf.get(d.id) ?? d.text, ...(decisionTimes[d.id] ? { at: decisionTimes[d.id] } : {}), ...(refOf(d.agenda_item_ref) ? { agenda: refOf(d.agenda_item_ref) } : {}) });
+    for (const d of json.decisions) add({ kind: announced.has(d.id) ? 'announced' : 'decision', id: d.id, text: textOf.get(d.id) ?? d.text, ...(decisionTimes[d.id] ? { at: decisionTimes[d.id] } : {}), ...(refOf(d.agenda_item_ref) ? { agenda: refOf(d.agenda_item_ref) } : {}) });
     const listed = (kind: EntryKind, letter: string, list: readonly SetApart[]): void => list.forEach((x, i) => add({ kind, id: `${letter}${i + 1}`, text: x.text, ...(x.at ? { at: x.at } : {}), ...(x.agenda ? { agenda: x.agenda } : {}), ...(x.owner ? { owner: x.owner } : {}) }));
     listed('question', 'Q', apart.open.filter((x) => plainLine(x.text) !== ''));
     listed('later', 'P', apart.later.filter((x) => plainLine(x.text) !== ''));
     for (const p of points) {
-        if (!shown.has(p.id)) continue;
         const fn = (p as unknown as { function?: unknown }).function;
         add({ kind: NEXT_MEETING.test(p.text) ? 'next' : fn === 'consult' ? 'consult-point' : 'inform-point', id: p.id, text: p.text, ...(refOf(p.agenda_item_ref) ? { agenda: refOf(p.agenda_item_ref) } : {}) });
     }
-    for (const r of risks) if (shown.has(r.id)) add({ kind: 'risk', id: r.id, text: r.text, ...(refOf((json.risks.find((x) => x.id === r.id) as unknown as { agenda_item_ref?: unknown } | undefined)?.agenda_item_ref) ? { agenda: refOf((json.risks.find((x) => x.id === r.id) as unknown as { agenda_item_ref?: unknown }).agenda_item_ref) } : {}) });
+    const riskRef = new Map(json.risks.map((x) => [x.id, refOf((x as unknown as { agenda_item_ref?: unknown }).agenda_item_ref)]));
+    for (const r of risks) { const ref = riskRef.get(r.id); add({ kind: 'risk', id: r.id, text: r.text, ...(ref ? { agenda: ref } : {}) }); }
     // Not in the summary's items, so never taken by a card: they are always here.
     listed('small', 'S', apart.small);
     listed('proposed', 'O', apart.proposed);
@@ -162,13 +162,13 @@ function byFunction(
         outline,
         render(above) {
             const said = new Set([...above, ...twice]);
-            const body = rows.filter((r) => r.kind !== 'action' && !(r.id !== undefined && ['decision', 'announced', 'question', 'later', 'consult-point', 'inform-point', 'next', 'risk'].includes(r.kind) && said.has(r.id)));
+            const body = rows.filter((r) => r.kind !== 'action' && !r.twice && !(r.id !== undefined && ['decision', 'announced', 'question', 'later', 'consult-point', 'inform-point', 'next', 'risk'].includes(r.kind) && said.has(r.id)));
             const line = (r: Row): string => {
                 const who = r.owner && r.kind === 'small' ? `${ownerHeading(r.owner, o.myNames ?? [])}: ` : '';
                 const label = LABEL[r.kind];
                 return `- ${label ? `${label}: ` : ''}${who}${plainLine(r.text)}${r.at ? ` (${r.at})` : ''}`;
             };
-            const sections = orderFunctions(rows).map((f) => {
+            const sections = orderFunctions(rows.filter((r) => !r.twice)).map((f) => {
                 const its = body.filter((r) => KIND_FUNCTION[r.kind] === f);
                 return its.length === 0 ? '' : [`### ${FUNCTION_HEADING[f]}`, ...its.map(line)].join('\n');
             });

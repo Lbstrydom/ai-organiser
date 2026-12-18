@@ -764,7 +764,7 @@ export class MeetingDocumentsService {
 
     /**
      * Names the file as the note's agenda (`aio-agenda`), in one edit, and takes out an earlier agenda check of the same file. Nothing is
-     * sent: the agenda line is made at the next remake. The file must be in the vault, so every computer finds the same one.
+     * sent: the window then runs the remake, which reads the agenda with the meeting. The file must be in the vault, so every computer finds the same one.
      */
     async useAgenda(notePath: string, picked: PickedDocument, replaceId?: string): Promise<Result<void>> {
         return guard(async () => {
@@ -778,9 +778,13 @@ export class MeetingDocumentsService {
             return this.writeNote(notePath, note.value, (current) => {
                 if (!isMeetingNote(current)) return err('meeting-docs-not-meeting');
                 const named = withAgendaPath(current, path);
+                if (named === null) return err('meeting-docs-agenda-not-in-vault');
                 if (replaceId === undefined) return ok(named);
-                const removed = removePart(named, replaceId);
-                return removed.ok ? removed : ok(named);
+                // An earlier check of this file goes in the same edit. One the person changed stays, as a remove would leave it;
+                // a part that is there and unchanged but cannot be taken out stops the whole edit.
+                const block = findBlock(named.split(/\r?\n/));
+                const part = block.state === 'ok' ? block.parts.find((x) => x.id === replaceId) : undefined;
+                return part === undefined || part.changed ? ok(named) : removePart(named, replaceId);
             });
         });
     }

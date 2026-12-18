@@ -4937,6 +4937,8 @@ export interface Translations {
         agendaAdded: string;
         agendaNamed: string;
         agendaSave: string;
+        agendaRemaking: string;
+        agendaRemade: string;
         changedNoRemove: string;
         emptyHint: string;
         pastedNotSaved: string;

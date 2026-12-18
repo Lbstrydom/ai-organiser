@@ -84,8 +84,12 @@ export class MeetingDocumentsModal extends Modal {
     private lists: ListChoices[] = [];
     private listsAdded = 0;
     private agendaAdded = false;
-    /** The agenda was named in the note, to be read at the next remake */
+    /** The agenda was named in the note; the remake then reads it with the meeting */
     private agendaNamed = false;
+    /** Saving the agenda or remaking the note: Send waits */
+    private sending = false;
+    /** The remake after the agenda was saved: running, done, or the code it failed with */
+    private remake: 'running' | 'done' | { failed: string } | null = null;
     /** Requests a press would send now: the ones that are missing. */
     private more = { found: 0, extra: 0 };
     private noText: string[] = [];
@@ -285,7 +289,12 @@ export class MeetingDocumentsModal extends Modal {
     /** Files that are compared as documents: the numbers of the run's files count only these. */
     private documents(): Chosen[] { return this.chosen().filter((c) => !c.list); }
 
-    private send(): void { void this.sendAll(); }
+    private send(): void {
+        if (this.sending) return;
+        this.sending = true;
+        this.render();
+        void this.sendAll().finally(() => { this.sending = false; if (!this.closed) this.render(); });
+    }
 
     /** With the agenda read with the meeting: first the agenda is named in the note, then the rest is compared as before. */
     private async sendAll(): Promise<void> {
@@ -296,7 +305,7 @@ export class MeetingDocumentsModal extends Modal {
             if (this.closed) return;
             if (!named.ok) { this.error = named.error; this.render(); return; }
             this.agendaNamed = true;
-            if (this.chosen().length === 0) { this.error = null; this.phase = 'done'; this.render(); return; }
+            if (this.chosen().length === 0) { this.error = null; this.phase = 'done'; this.render(); await this.remakeNote(); return; }
         }
         const run = this.service.confirm(this.chosen());
         if (!run.ok) { this.error = run.error; this.render(); return; }
@@ -311,6 +320,17 @@ export class MeetingDocumentsModal extends Modal {
         this.lists = [];
         // Only shared task lists: there is no document to read or compare.
         if (run.value.preview.files.length === 0) void this.compareLists(); else void this.readPictures();
+    }
+
+    /** After the agenda was saved: the note is made again, so the agenda line is in it. The person's actions are kept, as with Regenerate. */
+    private async remakeNote(): Promise<void> {
+        const runtime = this.plugin.plaudImport;
+        if (!this.agendaNamed || !runtime || this.remake === 'running') return;
+        this.remake = 'running';
+        this.render();
+        const made = await runtime.processing.regenerate(this.notePath);
+        this.remake = made.ok ? 'done' : { failed: made.error };
+        if (!this.closed) this.render();
     }
 
     private async readPictures(): Promise<void> {
@@ -430,6 +450,7 @@ export class MeetingDocumentsModal extends Modal {
         this.error = null;
         this.phase = 'done';
         this.render();
+        await this.remakeNote();
     }
 
     // ---- drawing -----------------------------------------------------------------------------------------------------------------
@@ -476,6 +497,7 @@ export class MeetingDocumentsModal extends Modal {
         return [
             ...(this.added > 0 || (this.listsAdded === 0 && !this.agendaAdded && !this.agendaNamed) ? [plural(this.t.added, this.added)] : []),
             ...(this.agendaAdded ? [this.t.agendaAdded] : []), ...(this.agendaNamed ? [this.t.agendaNamed] : []), ...(this.listsAdded > 0 ? [this.t.tasks.added] : []),
+            ...(this.remake === 'running' ? [this.t.agendaRemaking] : this.remake === 'done' ? [this.t.agendaRemade] : this.remake ? [this.say(this.remake.failed)] : []),
         ].join(' ');
     }
     private get tools(): PanelTools {
@@ -696,7 +718,7 @@ export class MeetingDocumentsModal extends Modal {
         // Only an agenda that is read with the meeting: nothing is sent now.
         const agendaOnly = chosen.length === 0 && this.service.agendaWithMeeting() && this.rows.some((r) => r.picked && isAgenda(r));
         const send = this.button(buttons, agendaOnly ? t.agendaSave : t.sendTo.replace('{recipient}', who), 'send', () => this.send(), true);
-        send.disabled = (preview === null && !agendaOnly) || this.removing || this.pasting.size > 0;
+        send.disabled = (preview === null && !agendaOnly) || this.sending || this.removing || this.pasting.size > 0;
         this.button(buttons, t.cancel, 'close', () => this.close());
     }
 

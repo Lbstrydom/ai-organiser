@@ -412,11 +412,12 @@ describe('the lists below the minutes', () => {
 describe('the minutes by what the meeting did', () => {
     const sections = { title: 'Garden party', subtitle: 'The party is in the garden.', sections: [] };
     const withAgenda = async (on: boolean, points: (path: string) => ReturnType<NonNullable<ConstructorParameters<typeof ProcessingRuntime>[1]['agendaPoints']>>) => {
-        ai.answer = (p, o) => (isWhole(o) || !isGlance(o) ? usual(p, o) : reply(sections));
+        const linked = { ...FOUND, decisions: FOUND.decisions.map((d) => ({ ...d, made: 'here', agenda_item_ref: 2 })), actions: FOUND.actions.map((a, i) => (i === 0 ? { ...a, agenda_item_ref: 1 } : a)) };
+        ai.answer = (p, o) => (isWhole(o) ? reply(linked) : !isGlance(o) ? usual(p, o) : reply(sections));
         const c = make({ meetingSummaryStyle: 'sections', meetingNoteFunctions: on });
         await seedMeeting(c, 1, LINES);
         const path = c.journal().rec1?.notePath;
-        if (path !== undefined && c.files.has(path)) c.files.set(path, withAgendaPath(c.files.get(path)!, 'Agendas/garden.md'));
+        if (path !== undefined && c.files.has(path)) c.files.set(path, withAgendaPath(c.files.get(path)!, 'Agendas/garden.md')!);
         const asked: string[] = [];
         const r = new ProcessingRuntime(c.plugin, {
             ...({ actions: () => ({ decided: async () => ({ ok: true, value: new Set<string>() }), relabel: async (_: string, edit: (d: unknown) => Promise<{ result: unknown }>) => (await edit({ ok: true, value: () => new Set<string>() })).result }) as never, plaudLedger: () => ({ v: 1, entries: {}, pending: {} }) as never, sidecarFolder: () => 'AI-Organiser/Transcripts/Plaud', importFolder: () => '0 Inbox', ownsImport: () => true, emit: () => undefined }),
@@ -430,8 +431,11 @@ describe('the minutes by what the meeting did', () => {
         expect(c.journal().rec1.stage).toBe('written');
         const text = note(c);
         expect(whole!.prompt + JSON.stringify(whole!.options)).toContain('WHAT THE MEETING DID');
-        expect(text).toMatch(/\*\*Agenda:\*\* Hedge: .* · Party place: .* · Parking: (no record|.*)/);
-        expect(text).toMatch(/### (Decided|Informed|Consulted|Follow-up)/);
+        expect(text).toContain('**Agenda:** Hedge: action (00:20) · Party place: decided (00:40) · Parking: no record\n');
+        // One decision, one proposal (asked, so Consulted), one point, one small follow-up: a tie, so the default order
+        const order = ['### Decided', '### Consulted', '### Informed', '### Follow-up'].map((h) => text.indexOf(h));
+        expect(order.every((i) => i > 0)).toBe(true);
+        expect(order).toEqual([...order].sort((a, b) => a - b));
         expect(text).not.toMatch(/### (Decisions|Smaller follow-ups|Proposed, not agreed)\n/);
         // Nothing promised or asked is lost: the small follow-up and the proposal are still in the body
         expect(text).toContain('Share the photos');
