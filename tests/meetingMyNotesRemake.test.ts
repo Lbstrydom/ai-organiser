@@ -245,7 +245,12 @@ describe('a note that settles an open question, a risk or an idea (the handover 
     it('a refused line takes only the note\'s sentence that holds its quote, never the note\'s other matters', () => {
         const note = 'Pirjo is off the first week of January. We decided to keep just admin and regional admin roles. Book the room for Friday.';
         expect(matterOnly('A later note records the roles.', note, 'keep just admin and regional admin roles')).toBe('We decided to keep just admin and regional admin roles.');
-        // No one sentence holds it: the whole note, as before
+        // A quote across two sentences: those two, not the other matters of the note
+        const four = 'Pirjo is off in January. Ask Dr. Smith about the licence fee. Book the room for Friday. Roles stay as they are.';
+        expect(matterOnly('A later note records the fee.', four, 'Ask Dr. Smith about the licence fee')).toBe('Ask Dr. Smith about the licence fee.');
+        expect(matterOnly('A later note records the fee.', four, 'off in January. Ask Dr. Smith')).toBe('Pirjo is off in January. Ask Dr. Smith about the licence fee.');
+        expect(matterOnly('A later note records the room.', four, 'Book the room for Friday. Roles stay')).toBe('Book the room for Friday. Roles stay as they are.');
+        // Words in no part of the note: all of it, which is where they were found
         expect(matterOnly('A later note records the roles.', note, 'nothing like this at all')).toBe(note);
     });
 

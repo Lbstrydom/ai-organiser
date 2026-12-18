@@ -58,8 +58,22 @@ const SELF_REFERENCE = new RegExp([
 export function matterOnly(text: string, noteText: string, quote: unknown = ''): string {
     if (!SELF_REFERENCE.test(text)) return text;
     const sentences = noteText.replace(/([.!?])\s+/g, '$1\n').split(/\n+/).map((s) => s.replace(/\s+/g, ' ').trim()).filter((s) => s !== '');
-    const hit = sentences.length > 1 ? prove(buildIndex(sentences.map((s) => ({ at: 0, speaker: '', text: s }))), quote, null) : null;
-    return hit ? sentences[hit.line] : noteText.replace(/\s+/g, ' ').trim();
+    // The smallest run of sentences next to each other that holds the quote whole (a quote may cross a split, as after "Dr."): first its
+    // words in order, else all its words; all of the note only when that run is all of it, or nothing smaller holds them.
+    const words = (s: string): string[] => s.toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter((w) => w !== '');
+    const said = words(str(quote));
+    if (said.length > 0) {
+        const inOrder = ` ${said.join(' ')} `;
+        for (const holds of [(run: string[]) => ` ${run.join(' ')} `.includes(inOrder), (run: string[]) => said.every((w) => run.includes(w))]) {
+            for (let size = 1; size < sentences.length; size++) {
+                for (let i = 0; i + size <= sentences.length; i++) {
+                    const run = sentences.slice(i, i + size);
+                    if (holds(words(run.join(' ')))) return run.join(' ');
+                }
+            }
+        }
+    }
+    return noteText.replace(/\s+/g, ' ').trim();
 }
 
 /** Where an item's words were found: the transcript wins over the notes */
