@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /** Pictures as documents: pieces that keep text readable, rows that stay rows, pasted screenshots, and the rules that stay. Pictures are made up. */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 vi.mock('obsidian', async (orig) => {
     const real = await orig<typeof import('./mocks/obsidian')>();
@@ -226,6 +226,10 @@ describe('pasting in the window', () => {
     });
 
     it('keeps the order of two pastes when the first is read more slowly', async () => {
+        // Pasted pictures are named by the clock second; pin it so a slow run cannot cross a second between the two pastes.
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date('2026-12-18T17:07:49'));
+        onTestFinished(() => { vi.useRealTimers(); });
         const w = await world();
         new MeetingDocumentsModal({} as never, { t: en } as never, w.service, NOTE).open();
         await flush();
