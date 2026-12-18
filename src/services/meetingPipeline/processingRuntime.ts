@@ -1337,6 +1337,8 @@ export class ProcessingRuntime {
         const problem: AgendaProblem | null = !points.ok ? (points.error === 'meeting-docs-too-much' ? 'meeting-agenda-too-long' : 'meeting-agenda-unreadable')
             : points.value.length === 0 ? 'meeting-agenda-empty' : null;
         if (problem === null && points.ok) return points.value;
+        // A cancelled run read nothing wrong: no problem is recorded and nobody is told.
+        if (signal.aborted) return [];
         logger.warn('MeetingPipeline', 'The agenda named in the note gives no agenda line', problem);
         if (problem) { this.agendaProblems.set(notePath, problem); this.deps.agendaProblem?.(notePath, problem); }
         return [];

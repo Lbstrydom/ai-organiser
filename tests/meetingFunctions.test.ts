@@ -218,3 +218,10 @@ describe('the agenda file named in the note', () => {
         expect(long.ok).toBe(false);
     });
 });
+
+describe('a risk keeps its agenda point', () => {
+    it('whatever id the model gave it', () => {
+        const s = settled({ decisions: [], actions: [], notable_points: [], open_questions: [], risks: [{ id: 'RISK-9', text: 'Parking may run out.', agenda_item_ref: 4 }] });
+        expect(leanMinutes(s, '', on).outline[0]).toContain('Parking: discussed');
+    });
+});

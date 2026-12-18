@@ -76,7 +76,7 @@ export function leanMinutes(settled: SettledMinutes, rest: string, functions?: F
     const { json, apart, decisionTimes } = settled;
     const timed = (text: string, at?: string): string => `- ${plainLine(text)}${at ? ` (${at})` : ''}`;
     const points = json.notable_points.map((p, i) => ({ ...p, id: `N${i + 1}` })).filter((p) => plainLine(p.text) !== '');
-    const risks = json.risks.map((r, i) => ({ id: `R${i + 1}`, text: r.text })).filter((r) => plainLine(r.text) !== '');
+    const risks = json.risks.map((r, i) => ({ id: `R${i + 1}`, text: r.text, agenda: (r as unknown as { agenda_item_ref?: unknown }).agenda_item_ref })).filter((r) => plainLine(r.text) !== '');
     const list = (from: readonly SetApart[], letter: string): Array<SetApart & { id: string }> => from.map((x, i) => ({ ...x, id: `${letter}${i + 1}` })).filter((x) => plainLine(x.text) !== '');
     const open = list(apart.open, 'Q');
     const later = list(apart.later, 'P');
@@ -131,7 +131,7 @@ const refOf = (v: unknown): number | undefined => (typeof v === 'number' && Numb
 /** The body when it follows what the meeting did: one heading per function the meeting used, the largest first. */
 function byFunction(
     settled: SettledMinutes, items: readonly MinutesItem[], twice: ReadonlySet<string>,
-    points: ReadonlyArray<MinutesJSON['notable_points'][number] & { id: string }>, risks: ReadonlyArray<{ id: string; text: string }>,
+    points: ReadonlyArray<MinutesJSON['notable_points'][number] & { id: string }>, risks: ReadonlyArray<{ id: string; text: string; agenda?: unknown }>,
     rest: string, o: FunctionsOptions,
 ): LeanMinutes {
     const { json, apart, decisionTimes } = settled;
@@ -150,8 +150,7 @@ function byFunction(
         const fn = (p as unknown as { function?: unknown }).function;
         add({ kind: NEXT_MEETING.test(p.text) ? 'next' : fn === 'consult' ? 'consult-point' : 'inform-point', id: p.id, text: p.text, ...(refOf(p.agenda_item_ref) ? { agenda: refOf(p.agenda_item_ref) } : {}) });
     }
-    const riskRef = new Map(json.risks.map((x) => [x.id, refOf((x as unknown as { agenda_item_ref?: unknown }).agenda_item_ref)]));
-    for (const r of risks) { const ref = riskRef.get(r.id); add({ kind: 'risk', id: r.id, text: r.text, ...(ref ? { agenda: ref } : {}) }); }
+    for (const r of risks) { const ref = refOf(r.agenda); add({ kind: 'risk', id: r.id, text: r.text, ...(ref ? { agenda: ref } : {}) }); }
     // Not in the summary's items, so never taken by a card: they are always here.
     listed('small', 'S', apart.small);
     listed('proposed', 'O', apart.proposed);
