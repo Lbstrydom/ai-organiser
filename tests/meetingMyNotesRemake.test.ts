@@ -1,0 +1,213 @@
+// @vitest-environment happy-dom
+/**
+ * The remake reads the person's own notes as a third source (plan Phase 5, C1 C3 C4): notes never make an action, what stands only in the
+ * notes is marked as added by the person, a later view never alters a meeting item. Off, or with no notes, nothing changes. Invented meeting.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const ai = vi.hoisted(() => ({ calls: [] as Array<{ prompt: string; options: any }>, answer: (_p: string, _o: any): any => ({ success: false }) }));
+vi.mock('../src/services/llmFacade', () => ({
+    pluginContext: () => ({}),
+    summarizeText: async (_c: unknown, prompt: string, options: any) => { ai.calls.push({ prompt, options }); return ai.answer(prompt, options); },
+}));
+vi.mock('../src/services/speakerNames/speakerNameSuggester', async () => (await import('./helpers/meetingNamesWorld')).suggesterMock);
+vi.mock('../src/ui/modals/ReviewEditsModal', async () => (await import('./helpers/meetingNamesWorld')).reviewMock);
+vi.mock('../src/services/meetingPipeline/meetingEgress', async (orig) => {
+    const { WHO } = await import('./helpers/meetingNamesWorld');
+    return { ...(await orig<object>()), resolveMeetingEgress: async () => ({ transcription: WHO, diarization: null, llm: WHO }) };
+});
+
+import { ok } from '../src/core/result';
+import type { AIOrganiserSettings } from '../src/core/settings';
+import { apartSections } from '../src/services/meetingPipeline/apartSections';
+import { leanMinutes } from '../src/services/meetingPipeline/leanMinutes';
+import { notesForReading, notesPath, renderMyNotes, type MyNoteEntry } from '../src/services/meetingPipeline/noteChanges/myNotes';
+import { ProcessingRuntime } from '../src/services/meetingPipeline/processingRuntime';
+import type { TranscriptLine } from '../src/services/meetingPipeline/transcriptFile';
+import { rejoinEvidence, settleEvidence, type NoteSource } from '../src/services/minutes/minutesEvidence';
+import { myNotesSection } from '../src/services/minutesService';
+import { computer, freeze, model, resetModel, seedMeeting, type Computer } from './helpers/meetingNamesWorld';
+
+const LINES: TranscriptLine[] = [
+    { at: 0, speaker: 'Anna', text: 'Shall we plan the hedge and the garden party today?' },
+    { at: 20, speaker: 'Ben', text: "I'll order the hedge plants from the nursery this week." },
+    { at: 40, speaker: 'Anna', text: 'Good, then the party is in the garden and not in the hall.' },
+];
+const NOTES: NoteSource[] = [
+    { id: 'n-aaaaaa', day: '2026-12-18', text: 'Kenneth will send the deck to the board before Friday.' },
+    { id: 'n-bbbbbb', day: '2026-12-19', text: 'On reflection the party should be in the hall if it rains.' },
+    { id: 'n-cccccc', day: '', text: 'We agreed the budget stays at two thousand euros for plants.' },
+];
+const REST = { metadata: { title: 'Garden' }, participants: [], agenda: [], risks: [], notable_points: [], open_questions: [], deferred_items: [] };
+const ANSWER = {
+    ...REST,
+    decisions: [
+        { id: 'D1', text: 'The party is in the garden', quote: 'then the party is in the garden', source_timecodes: ['00:40'], state: 'agreed' },
+        { id: 'D2', text: 'The plant budget is two thousand euros', quote: 'the budget stays at two thousand euros', state: 'agreed' },
+    ],
+    actions: [
+        { text: 'Order the hedge plants', owner: 'Ben', quote: "I'll order the hedge plants from the nursery", source_timecodes: ['00:20'], state: 'agreed', weight: 'main' },
+        { text: 'Send the deck to the board', owner: 'Kenneth', quote: 'Kenneth will send the deck to the board', state: 'agreed', weight: 'main' },
+        { text: 'Call the neighbour', owner: 'Anna', quote: 'words that nobody ever said', state: 'agreed', weight: 'main' },
+    ],
+    added: [
+        { text: 'The party moves to the hall if it rains', quote: 'the party should be in the hall if it rains', about: 'D1' },
+        { text: 'Not about any decision', quote: 'the party should be in the hall', about: 'D9' },
+        { text: 'Made up', quote: 'nobody wrote these words anywhere at all' },
+    ],
+};
+
+describe('settling with the notes (C1, C3, C4)', () => {
+    const settled = settleEvidence(ANSWER, LINES, { notes: NOTES });
+
+    it('notes never make an action: one found only in the notes is a line of what was added; the transcript one stays', () => {
+        expect(settled.json.actions.map((a) => a.text)).toEqual(['Order the hedge plants', 'Call the neighbour']);
+        expect(settled.noted).toContainEqual({ text: 'Send the deck to the board', day: '2026-12-18' });
+        // Found nowhere: the existing rule, an unproven action
+        expect(settled.unproven).toEqual(['A2']);
+    });
+
+    it('an item whose words stand only in the notes carries the day of that note; one proven in the transcript does not', () => {
+        expect(settled.added).toEqual({ D2: '' });
+        const both = settleEvidence(ANSWER, [...LINES, { at: 60, speaker: 'Ben', text: 'Fine, the budget stays at two thousand euros for plants.' }], { notes: NOTES });
+        expect(both.added).toEqual({});
+    });
+
+    it('a later view never changes a decision: it is its own line, under the decision it is about, and its words must be in a note', () => {
+        expect(settled.json.decisions[0].text).toBe('The party is in the garden');
+        expect(settled.noted).toContainEqual({ text: 'The party moves to the hall if it rains', day: '2026-12-19', about: 'D1' });
+        expect(settled.noted).toContainEqual({ text: 'Not about any decision', day: '2026-12-19' });
+        expect(settled.noted!.map((n) => n.text)).not.toContain('Made up');
+    });
+
+    it('without notes the settling is what it always was', () => {
+        const plain = settleEvidence(ANSWER, LINES, {});
+        expect(settleEvidence(ANSWER, LINES, { notes: [] })).toEqual(plain);
+        expect('added' in plain || 'noted' in plain).toBe(false);
+        expect(plain.json.actions.map((a) => a.text)).toEqual(['Order the hedge plants', 'Send the deck to the board', 'Call the neighbour']);
+    });
+
+    it('a step that renumbers the decisions keeps what was added with its decision', () => {
+        const json = { ...settled.json, decisions: [settled.json.decisions[1], settled.json.decisions[0]].map((d, i) => ({ ...d, id: `D${i + 1}` })) };
+        const again = rejoinEvidence(json, settled);
+        expect(again.added).toEqual({ D1: '' });
+        expect(again.noted).toContainEqual({ text: 'The party moves to the hall if it rains', day: '2026-12-19', about: 'D2' });
+    });
+});
+
+describe('the minutes show it', () => {
+    const settled = settleEvidence(ANSWER, LINES, { notes: NOTES });
+
+    it('the item found only in the notes ends " · added", a later view is a dated line under its decision, the rest on its own', () => {
+        const text = leanMinutes(settled, '').render(new Set());
+        expect(text).toContain('- The party is in the garden (00:40)\n  - Added 19 Dec: The party moves to the hall if it rains');
+        expect(text).toContain('- The plant budget is two thousand euros · added by you');
+        expect(text).toContain('### Added after the meeting\n- Added 18 Dec: Send the deck to the board\n- Added 19 Dec: Not about any decision');
+        // Negative control: the same words in the transcript give no mark
+        const heard = settleEvidence(ANSWER, [...LINES, { at: 60, speaker: 'Ben', text: 'Fine, the budget stays at two thousand euros for plants.' }], { notes: NOTES });
+        expect(leanMinutes(heard, '').render(new Set())).toContain('- The plant budget is two thousand euros (01:00)\n');
+    });
+
+    it('also when the minutes follow what the meeting did', () => {
+        const text = leanMinutes(settled, '', { agenda: [], endSeconds: 40 }).render(new Set());
+        expect(text).toContain('The party is in the garden (00:40)\n  - Added 19 Dec: The party moves to the hall if it rains');
+        expect(text).toContain('The plant budget is two thousand euros · added by you');
+        expect(text).toContain('### Added after the meeting');
+    });
+
+    it('a decision to check says it came from the notes', () => {
+        expect(apartSections({ ...settled, unstated: ['D2'] }, { myNames: [], again: false })).toContain('- The plant budget is two thousand euros · added by you');
+    });
+
+    it('a decision the summary shows hands its later lines to the section of their own', () => {
+        const text = leanMinutes(settled, '').render(new Set(['D1']));
+        expect(text).not.toContain('  - Added 19 Dec');
+        expect(text).toContain('### Added after the meeting\n- Added 18 Dec: Send the deck to the board\n- Added 19 Dec: The party moves to the hall if it rains');
+    });
+
+    it('without notes the minutes are byte for byte what they were', () => {
+        const plain = settleEvidence(ANSWER, LINES, {});
+        const before = leanMinutes(plain, 'rest').render(new Set());
+        expect(leanMinutes({ ...plain, added: {}, noted: [] }, 'rest').render(new Set())).toBe(before);
+        expect(before).not.toMatch(/added|Added/);
+        expect(apartSections({ ...plain, unstated: ['D1'] }, { myNames: [], again: false })).toBe(apartSections({ ...plain, unstated: ['D1'], added: {}, noted: [] }, { myNames: [], again: false }));
+    });
+});
+
+describe('reading the notes', () => {
+    it('the newest that fit, in the order of the file; the number left out', () => {
+        const entries: MyNoteEntry[] = Array.from({ length: 30 }, (_, i) => ({ id: `n-${i}`, day: '2026-12-18', text: `${i} `.repeat(150).trim() }));
+        const { notes, left } = notesForReading(entries);
+        expect(left).toBeGreaterThan(0);
+        expect(notes.map((n) => n.id)).toEqual(entries.slice(left).map((n) => n.id));
+        expect(notes.reduce((n, e) => n + e.text.length, 0)).toBeLessThanOrEqual(6_000);
+        expect(notesForReading(entries.slice(0, 2))).toEqual({ notes: entries.slice(0, 2), left: 0 });
+    });
+
+    it('the notes section is empty without notes, and holds no instruction text from the notes', () => {
+        expect(myNotesSection(undefined)).toBe('');
+        expect(myNotesSection([])).toBe('');
+        expect(myNotesSection(NOTES)).toContain('- 2026-12-18: Kenneth will send the deck');
+        expect(myNotesSection(NOTES)).toContain('- We agreed the budget stays');
+    });
+});
+
+// ---- the remake, in the pipeline -------------------------------------------------------------------------------------------------
+
+const isWhole = (o: any): boolean => o?.label === 'minutes-whole';
+const isGlance = (o: any): boolean => o?.timeoutMs === 120_000;
+const reply = (v: unknown) => ({ success: true, content: JSON.stringify(v) });
+const GLANCE = { title: 'Garden party', purpose: 'Plan it', core_issue: 'Plants', key_facts: [], options: [], next_steps: [] };
+const ID = '00000001-1111-4111-8111-111111111111';
+
+const make = (over: Partial<AIOrganiserSettings> = {}): Computer => computer('alpha', { serviceType: 'cloud', cloudServiceType: 'azure-claude', cloudModel: 'claude-sonnet-5-5', meetingNameSpeakers: true, meetingReadWhole: true, ...over });
+const start = (c: Computer): ProcessingRuntime => new ProcessingRuntime(c.plugin, {
+    actions: () => ({ decided: async () => ({ ok: true, value: new Set<string>() }), relabel: async (_: string, edit: (d: unknown) => Promise<{ result: unknown }>) => (await edit({ ok: true, value: () => new Set<string>() })).result }) as never, plaudLedger: () => ({ v: 1, entries: {}, pending: {} }) as never, sidecarFolder: () => 'AI-Organiser/Transcripts/Plaud', importFolder: () => '0 Inbox', ownsImport: () => true, emit: () => undefined,
+});
+async function rest(r: ProcessingRuntime): Promise<void> { for (let i = 0; i < 12; i++) { await r.whenIdle(); await new Promise((f) => setTimeout(f, 0)); } }
+
+beforeEach(() => {
+    resetModel(); freeze(); vi.useFakeTimers({ now: Date.parse('2026-12-15T10:00:00Z'), toFake: ['Date'] });
+    ai.calls = []; ai.answer = (_p, o) => (isWhole(o) ? reply(ANSWER) : isGlance(o) ? reply(GLANCE) : reply({ ...REST, decisions: [], actions: [] }));
+    model.suggest = async () => ok([]);
+});
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+describe('the pipeline reads the notes only while Tell this note what changed is on', () => {
+    async function made(over: Partial<AIOrganiserSettings>, withNotes: boolean): Promise<{ prompt: string; system: string; note: string }> {
+        const c = make(over);
+        const entry = await seedMeeting(c, 1, LINES);
+        if (withNotes) c.files.set(notesPath(entry.transcriptPath!), renderMyNotes({ meetingId: ID, entries: NOTES as MyNoteEntry[] }));
+        const r = start(c);
+        await r.start();
+        await rest(r);
+        r.stop();
+        const call = ai.calls.find((x) => isWhole(x.options))!;
+        return { prompt: call.prompt, system: call.options.stablePrefix, note: c.files.get(entry.notePath)! };
+    }
+
+    it('on with notes: the notes follow the cached part, and the note shows what was added', async () => {
+        const on = await made({ meetingNoteChanges: true }, true);
+        expect(on.prompt).toContain('<my_notes>');
+        expect(on.system).not.toContain('my_notes');
+        expect(on.note).toContain('### Added after the meeting');
+        expect(on.note).not.toMatch(/- \[ \] Send the deck/);
+    });
+
+    it('off, or on with no notes file: the reading is byte for byte what it was', async () => {
+        const plain = await made({}, false);
+        ai.calls = [];
+        const off = await made({}, true);
+        ai.calls = [];
+        const none = await made({ meetingNoteChanges: true }, false);
+        expect(plain.prompt).not.toContain('<my_notes>');
+        for (const x of [off, none]) {
+            expect(x.prompt).toBe(plain.prompt);
+            expect(x.system).toBe(plain.system);
+            // Block ids and write ids are new on every making: everything else is the same
+            const same = (t: string): string => t.replace(/\^aio-\w{6}/g, '^aio-id').replace(/write=[\w-]+/g, 'write=id');
+            expect(same(x.note)).toBe(same(plain.note));
+        }
+        expect(plain.note).toMatch(/- \[ \] Send the deck/);
+    });
+});

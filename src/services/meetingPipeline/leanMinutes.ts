@@ -9,7 +9,7 @@
  * say the same is not guessed ("must" and "must not" share all their longer words), so a doubt costs a repeat, never something that was found.
  */
 import type { MinutesJSON } from '../prompts/minutesPrompts';
-import type { SettledMinutes, SetApart } from '../minutes/minutesEvidence';
+import type { NotedLater, SettledMinutes, SetApart } from '../minutes/minutesEvidence';
 import { ownerHeading, plainLine, validDue } from './meetingNoteFormat';
 import { agendaLine, agendaOutcomes, FUNCTION_HEADING, KIND_FUNCTION, orderFunctions, secondsOf, shapeLine, type Entry, type EntryKind } from './meetingFunctions';
 import { differences, pointerIndex, type ContextDocument } from './meetingDocs/documentContext';
@@ -63,6 +63,37 @@ export function saysDay(text: string, day: string): boolean {
     const d = `0?${date}(?:st|nd|rd|th)?`;
     const m = new RegExp(`(?:^|[^\\p{L}\\p{N}])(?:${d}(?: of)? ${name}|${name} ${d})(?![\\p{L}\\p{N}])(?:,? (\\d{4}))?`, 'iu').exec(text);
     return m !== null && (m[1] === undefined || Number(m[1]) === year);
+}
+
+const dayName = (day: string): string => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+    const month = m ? MONTHS[Number(m[2]) - 1] : undefined;
+    return m && month ? `${Number(m[3])} ${month[0].toUpperCase()}${month.slice(1, 3)}` : '';
+};
+/** Behind an item whose words were found only in the person's notes: " · added 18 Dec", or " · added by you" for a note without a day */
+export const addedMark = (day: string): string => (dayName(day) === '' ? ' · added by you' : ` · added ${dayName(day)}`);
+/** A line the notes added after the meeting: under its decision (indented), or on its own */
+export const notedLine = (n: NotedLater, under: boolean): string =>
+    `${under ? '  ' : ''}- ${dayName(n.day) === '' ? 'Added by you' : `Added ${dayName(n.day)}`}: ${plainLine(n.text)}`;
+const ADDED_HEADING = '### Added after the meeting';
+
+/**
+ * What the person's notes added, around the decisions shown: `decision` is the decision's own line with its mark and the lines about it
+ * under it; `alone` is the section of those about no decision shown. With no notes both leave everything as it was.
+ */
+function notesAdded(settled: SettledMinutes): { decision: (id: string, line: string) => string; alone: (shown: ReadonlySet<string>) => string } {
+    const added = settled.added ?? {};
+    const noted = Array.isArray(settled.noted) ? settled.noted.filter((n) => plainLine(n.text) !== '') : [];
+    return {
+        decision: (id, line) => {
+            const mark = Object.prototype.hasOwnProperty.call(added, id) ? addedMark(added[id]) : '';
+            return [`${line}${mark}`, ...noted.filter((n) => n.about === id).map((n) => notedLine(n, true))].join('\n');
+        },
+        alone: (shown) => {
+            const left = noted.filter((n) => n.about === undefined || !shown.has(n.about));
+            return left.length === 0 ? '' : [ADDED_HEADING, ...left.map((n) => notedLine(n, false))].join('\n');
+        },
+    };
 }
 
 /** The words of a line, to see whether one line holds another whole */
@@ -133,14 +164,16 @@ export function leanMinutes(settled: SettledMinutes, rest: string, functions?: F
             };
             const next = points.find((p) => NEXT_MEETING.test(p.text));
             const talk = discussion(points.filter((p) => p !== next && !said.has(p.id)), json.agenda);
+            const notes = notesAdded(settled);
             return [
                 header(json),
-                section('Decisions', decisions, (d) => timed(d.text, d.at)),
+                section('Decisions', decisions, (d) => notes.decision(d.id, timed(d.text, d.at))),
                 section('Open questions', open, (q) => timed(q.text, q.at)),
                 section('Put off to later', later, (d) => timed(d.text, d.at)),
                 section('Risks', risks, (r) => timed(r.text)),
                 talk.length > 0 ? ['### Discussion', ...talk].join('\n') : '',
                 next && !said.has(next.id) ? `### Next meeting\n${plainLine(next.text)}` : '',
+                notes.alone(new Set(decisions.filter((d) => !said.has(d.id)).map((d) => d.id))),
                 rest,
             ].filter((s) => s !== '').join('\n\n');
         },
@@ -199,11 +232,13 @@ function byFunction(
                 const where = [r.at, pointers.get(r)?.label].filter((x): x is string => !!x).join(', ');
                 return `- ${label ? `${label}: ` : ''}${who}${plainLine(r.text)}${where ? ` (${where})` : ''}`;
             };
+            const notes = notesAdded(settled);
+            const shown = new Set(body.flatMap((r) => (r.kind === 'decision' || r.kind === 'announced') && r.id !== undefined ? [r.id] : []));
             const sections = orderFunctions(rows.filter((r) => !r.twice)).map((f) => {
                 const its = body.filter((r) => KIND_FUNCTION[r.kind] === f);
-                return its.length === 0 ? '' : [`### ${FUNCTION_HEADING[f]}`, ...its.map(line)].join('\n');
+                return its.length === 0 ? '' : [`### ${FUNCTION_HEADING[f]}`, ...its.map((r) => (shown.has(r.id ?? '') ? notes.decision(r.id!, line(r)) : line(r)))].join('\n');
             });
-            return [header(json), ...sections, withChecks].filter((x) => x !== '').join('\n\n');
+            return [header(json), ...sections, notes.alone(shown), withChecks].filter((x) => x !== '').join('\n\n');
         },
     };
 }
