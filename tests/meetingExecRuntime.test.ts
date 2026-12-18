@@ -20,11 +20,11 @@ vi.mock('../src/services/meetingPipeline/meetingEgress', async (orig) => {
     return { ...(await orig<object>()), resolveMeetingEgress: async () => ({ transcription: WHO, diarization: null, llm: WHO }) };
 });
 
-import { ok } from '../src/core/result';
+import { err, ok, type Result } from '../src/core/result';
 import type { AIOrganiserSettings } from '../src/core/settings';
 import { withAgendaPath } from '../src/services/meetingPipeline/agendaLink';
 import { layoutGuard, parseMeetingActions } from '../src/services/meetingPipeline/meetingActions';
-import { refreshYourMove } from '../src/services/meetingPipeline/execBriefFinish';
+import { BRIEF_STORE_UNREADABLE, refreshFromStore, refreshYourMove, type ExecBriefStoreV1 } from '../src/services/meetingPipeline/execBriefFinish';
 import { ProcessingRuntime } from '../src/services/meetingPipeline/processingRuntime';
 import { MEETING_BRIEF_HEAD } from '../src/services/prompts/meetingBriefPrompts';
 import type { TranscriptLine } from '../src/services/meetingPipeline/transcriptFile';
@@ -210,12 +210,13 @@ describe('debt C3 and audit C r2: "Your move" after actions change without a rem
         const request = { moves: mine.map((l) => ({ id: l.blockId!, label: 'Speaker 9', from: l.heading, to: 'Ben' })), learned: [] };
         return (r as unknown as { writeNamed(...a: unknown[]): Promise<{ ok: boolean; value?: { bottomKept?: string } }> }).writeNamed(names, answer, c.journal().rec1.meetingId, { notePath: path, baseline: before, request });
     }
+    const storeOf = (s: Result<ExecBriefStoreV1 | null>): ExecBriefStoreV1 => { if (!s.ok || s.value === null) throw new Error('no store'); return s.value; };
     const mineLeft = (text: string): number => parseMeetingActions(text, ['Anna'], false).lines.filter((l) => l.ownerKind === 'mine').length;
 
     it('the first write keeps the brief it rendered, under the write id its glance block carries', async () => {
         const { c, r } = await written();
         r.stop();
-        const store = await r.briefStore(c.journal().rec1.meetingId) as { briefs: Array<{ writeId: string; brief: { bottom: Array<{ text: string }> } }> };
+        const store = storeOf(await r.briefStore(c.journal().rec1.meetingId));
         const writeId = /aio:meeting-glance layout=brief write=(\S+)/.exec(note(c))![1];
         expect(store.briefs.map((b) => b.writeId)).toEqual([writeId]);
         expect(bottom(note(c))).toBe(`\n${store.briefs[0].brief.bottom.map((b) => `- ${b.text}\n`).join('')}${bottom(note(c)).match(/^- Your move: .*\n/m)![0]}`);
@@ -257,7 +258,7 @@ describe('debt C3 and audit C r2: "Your move" after actions change without a rem
         const { c, r, path } = await written();
         const before = note(c);
         const id = c.journal().rec1.meetingId;
-        const store = await r.briefStore(id) as { briefs: Array<{ writeId: string }> };
+        const store = storeOf(await r.briefStore(id));
         c.hidden.set(`${STORE}/${id}.briefs.json`, JSON.stringify({ ...store, briefs: store.briefs.map((b) => ({ ...b, writeId: 'another-write' })) }));
         const stale = await moveAway(c, r, path, before);
         expect(stale).toEqual({ ok: true, value: { bottomKept: 'unchecked' } });
@@ -265,10 +266,36 @@ describe('debt C3 and audit C r2: "Your move" after actions change without a rem
         expect(mineLeft(note(c))).toBe(0);
         // Pure: no store, an invalid one, and a block that is not whole
         expect(refreshYourMove(before, null, ['Ben'])).toEqual({ text: before, kept: 'unchecked' });
-        expect(refreshYourMove(before, { v: 1, meetingId: id, briefs: [{ writeId: 'x', brief: { v: 9 } }] }, ['Ben'])).toEqual({ text: before, kept: 'unchecked' });
+        expect(refreshYourMove(before, { ...store, briefs: store.briefs.map((b) => ({ ...b, writeId: 'x' })) }, ['Ben'])).toEqual({ text: before, kept: 'unchecked' });
+        // A store that cannot be read or is not valid: the reader says so (err), and that is "unchecked" too, never a guess
+        expect(refreshFromStore(before, err(BRIEF_STORE_UNREADABLE), ['Ben'])).toEqual({ text: before, kept: 'unchecked' });
+        c.hidden.set(`${STORE}/${id}.briefs.json`, '{"v":1,"meetingId":"');
+        expect(await r.briefStore(id)).toEqual(err(BRIEF_STORE_UNREADABLE));
+        c.hidden.set(`${STORE}/${id}.briefs.json`, JSON.stringify({ v: 1, meetingId: id, briefs: [{ writeId: 'x', brief: { v: 9 } }] }));
+        expect(await r.briefStore(id)).toEqual(err(BRIEF_STORE_UNREADABLE));
+        c.hidden.delete(`${STORE}/${id}.briefs.json`);
+        expect(await r.briefStore(id)).toEqual(ok(null));
+        // A classic note never gets a notice, whatever the store
+        expect(refreshFromStore('# A classic note\n', err(BRIEF_STORE_UNREADABLE), ['Ben'])).toEqual({ text: '# A classic note\n' });
         const broken = before.replace('<!-- /aio:meeting-glance -->', '');
         expect(refreshYourMove(broken, store, ['Anna'])).toEqual({ text: broken, kept: 'unchecked' });
         r.stop();
+    });
+
+    it('audit C r3 M1: a fenced example glance marker before the real block is not taken for the note\'s write id', async () => {
+        const { c, r, path } = await written();
+        const before = note(c).replace(/\r\n/g, '\n');
+        // An example block in a fence, above the real one, naming another write
+        const example = '```\n<!-- aio:meeting-glance layout=brief write=example-write -->\n```\n';
+        const withExample = before.replace(/^(# .*\n)/m, `$1${example}`);
+        expect(withExample).not.toBe(before);
+        c.files.set(path, withExample);
+        const done = await moveAway(c, r, path, withExample);
+        r.stop();
+        // The real block's write id finds the stored brief: rebuilt, not "unchecked"
+        expect(done).toEqual({ ok: true, value: {} });
+        expect(bottom(note(c))).toBe(bottom(withExample).replace(/^- Your move: .*\n/m, ''));
+        expect(note(c)).toContain(example);
     });
 
     it('a remake renders the Bottom line from its own brief again, over a hand edit, and keeps that brief for the new write', async () => {
@@ -281,7 +308,7 @@ describe('debt C3 and audit C r2: "Your move" after actions change without a rem
         const remade = note(c);
         expect(bottom(remade)).not.toContain('My own words');
         const writeId = /aio:meeting-glance layout=brief write=(\S+)/.exec(remade)![1];
-        const store = await r.briefStore(c.journal().rec1.meetingId) as { briefs: Array<{ writeId: string; brief: { bottom: Array<{ text: string }> } }> };
+        const store = storeOf(await r.briefStore(c.journal().rec1.meetingId));
         expect(store.briefs[0].writeId).toBe(writeId);
         expect(store.briefs).toHaveLength(2);
         expect(bottom(remade).startsWith(`\n${store.briefs[0].brief.bottom.map((b) => `- ${b.text}\n`).join('')}`)).toBe(true);

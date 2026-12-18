@@ -44,3 +44,4 @@ Copied from the control section of each run's `out/report.md` (written outside t
 | 2026-12-18T20:36:05Z | A | control | all four planted faults caught | PASS |
 | 2026-12-18T20:54:00Z | A | control | all four planted faults caught | PASS |
 | 2026-12-18T21:16:11Z | A | control | all four planted faults caught | PASS |
+| 2026-12-18T21:28:18Z | A | control | all four planted faults caught | PASS |

@@ -36,7 +36,7 @@ import type { ImportClaim, ImportHooks } from '../plaudImport/plaudService';
 import type { PlaudLedger } from '../plaudImport/plaudLedger';
 import { egressMismatch, resolveMeetingEgress } from './meetingEgress';
 import { isExecBrief, briefInputOf, type BriefInput, type ExecBriefV1 } from './execBrief';
-import { isBriefStore, refreshYourMove, withStoredBrief, type BottomKept } from './execBriefFinish';
+import { BRIEF_STORE_UNREADABLE, isExecBriefStore, refreshFromStore, withStoredBrief, type BottomKept, type ExecBriefStoreV1 } from './execBriefFinish';
 import { generateMeetingContent, generateVoiceContent, normText, summaryBudgetChars, type GenerateMeetingPorts, type LlmReply } from './generateMeetingContent';
 import { MEETING_CSS_CLASS, replaceOwnedBlocks, writeMeetingNote, type WriterPorts } from './meetingNoteWriter';
 import { isMeetingNote } from './meetingClaim';
@@ -929,7 +929,7 @@ export class ProcessingRuntime {
         const mine = this.plugin.settings.meetingMyNames;
         const known = names.knownActions(meetingId, w.heard);
         // Actions moved without a remake: the brief the note was written with, read before the lock, makes "Your move" again
-        const store = w.layout ? null : await this.briefStore(meetingId);
+        const store = w.layout ? ok(null) : await this.briefStore(meetingId);
         return this.deps.actions().relabel(meetingId, async (decided) => {
             if (!decided.ok && w.rendered === undefined) return { moved: 'no', result: ok<{ left?: string; stayed?: number; bottomKept?: BottomKept }>({ left: decided.error }) };
             let found = false;
@@ -945,7 +945,7 @@ export class ProcessingRuntime {
                     const finish = (out: string): Result<{ content: string }> => {
                         // Actions moved without a remake: a brief note's "Your move" is made again from the stored brief; a Bottom line the
                         // person edited is left as it is, and the move still goes ahead
-                        if (!w.layout) { const moved = refreshYourMove(out, store, mine); bottomKept = moved.kept; return ok({ content: moved.text }); }
+                        if (!w.layout) { const moved = refreshFromStore(out, store, mine); bottomKept = moved.kept; return ok({ content: moved.text }); }
                         const done = finishRemake(current, out, w.layout, mine);
                         return done.ok ? ok({ content: done.value }) : err(done.error);
                     };
@@ -1258,18 +1258,22 @@ export class ProcessingRuntime {
 
     /**
      * The briefs this meeting's brief notes were written with (`BriefStoreV1`), read for a write that changes actions without a remake.
-     * null when there is none or it cannot be read: "Your move" is then left as it is, never guessed from the note's text.
+     * `ok(null)` when there is none; `BRIEF_STORE_UNREADABLE` when the file cannot be read, does not parse or is not this meeting's valid
+     * store. Either way "Your move" is then left as it is, never guessed from the note's text.
      */
-    async briefStore(meetingId: string): Promise<unknown> {
+    async briefStore(meetingId: string): Promise<Result<ExecBriefStoreV1 | null>> {
+        const path = this.briefStorePath(meetingId);
+        let text: string;
         try {
-            const path = this.briefStorePath(meetingId);
-            if (!(await this.plugin.app.vault.adapter.exists(path))) return null;
-            const parsed = JSON.parse(await this.plugin.app.vault.adapter.read(path)) as unknown;
-            return isBriefStore(parsed) && parsed.meetingId === meetingId ? parsed : null;
+            if (!(await this.plugin.app.vault.adapter.exists(path))) return ok(null);
+            text = await this.plugin.app.vault.adapter.read(path);
         } catch (e) {
             logger.warn('MeetingPipeline', 'Could not read the stored briefs', e);
-            return null;
+            return err(BRIEF_STORE_UNREADABLE);
         }
+        let parsed: unknown;
+        try { parsed = JSON.parse(text); } catch { return err(BRIEF_STORE_UNREADABLE); }
+        return isExecBriefStore(parsed) && parsed.meetingId === meetingId ? ok(parsed) : err(BRIEF_STORE_UNREADABLE);
     }
 
     /**
@@ -1280,7 +1284,9 @@ export class ProcessingRuntime {
         try {
             const dir = `${this.plugin.manifest.dir ?? ''}/plaud-processing`;
             if (!(await this.plugin.app.vault.adapter.exists(dir))) await this.plugin.app.vault.adapter.mkdir(dir);
-            const next = withStoredBrief(await this.briefStore(meetingId), meetingId, writeId, brief);
+            // A store that cannot be read is replaced: it could not serve any write anyway
+            const old = await this.briefStore(meetingId);
+            const next = withStoredBrief(old.ok ? old.value : null, meetingId, writeId, brief);
             await this.plugin.app.vault.adapter.write(this.briefStorePath(meetingId), JSON.stringify(next));
         } catch (e) {
             logger.warn('MeetingPipeline', 'Could not keep the brief the note was written with', e);

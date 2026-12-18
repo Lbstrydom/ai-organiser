@@ -24,7 +24,7 @@ export function yourMove(note: string, myNames: readonly string[]): string | nul
 }
 
 /** Where the Bottom line of a brief glance block stands: 'none' when the note has no brief glance block, 'invalid' when it is not whole. */
-type BottomSection = { lines: string[]; ends: string[]; eol: string; head: number; end: number; close: number };
+type BottomSection = { lines: string[]; ends: string[]; eol: string; open: number; head: number; end: number; close: number };
 function bottomSection(note: string): BottomSection | 'none' | 'invalid' {
     // Each line keeps its own ending; only the rebuilt section takes the note's most common one
     const parts = note.split(/(\r?\n)/);
@@ -43,7 +43,7 @@ function bottomSection(note: string): BottomSection | 'none' | 'invalid' {
     // The section ends at the next heading outside fenced code, or the block's end
     let end = head + 1;
     while (end < close && (fenced[end] || !/^#{1,6} /.test(lines[end]))) end++;
-    return { lines, ends, eol, head, end, close };
+    return { lines, ends, eol, open, head, end, close };
 }
 
 /** The note with the section's lines replaced by `body` (each line takes the note's most common ending) */
@@ -86,20 +86,23 @@ export function finalizeBrief(note: string, brief: unknown, myNames: readonly st
  * the glance marker carries. Kept in the plugin data folder beside the generated content; the note stays the source of truth: a brief
  * is used only for the write whose id the note's glance block carries.
  */
-export interface BriefStoreV1 { v: 1; meetingId: string; briefs: Array<{ writeId: string; brief: ExecBriefV1 }> }
+export interface ExecBriefStoreV1 { v: 1; meetingId: string; briefs: Array<{ writeId: string; brief: ExecBriefV1 }> }
 /** Writes kept: the newest, and two before it for a note that was not replaced after all */
 export const BRIEF_STORE_KEEP = 3;
 
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
-export function isBriefStore(v: unknown): v is BriefStoreV1 {
+export function isExecBriefStore(v: unknown): v is ExecBriefStoreV1 {
     return isObj(v) && v.v === 1 && typeof v.meetingId === 'string' && Array.isArray(v.briefs)
         && v.briefs.every((b) => isObj(b) && typeof b.writeId === 'string' && b.writeId !== '' && isExecBrief(b.brief));
 }
 /** The store with this write's brief first, any older entry of the same write replaced, and at most BRIEF_STORE_KEEP kept */
-export function withStoredBrief(store: unknown, meetingId: string, writeId: string, brief: ExecBriefV1): BriefStoreV1 {
-    const old = isBriefStore(store) && store.meetingId === meetingId ? store.briefs.filter((b) => b.writeId !== writeId) : [];
+export function withStoredBrief(store: ExecBriefStoreV1 | null, meetingId: string, writeId: string, brief: ExecBriefV1): ExecBriefStoreV1 {
+    const old = store !== null && store.meetingId === meetingId ? store.briefs.filter((b) => b.writeId !== writeId) : [];
     return { v: 1, meetingId, briefs: [{ writeId, brief }, ...old].slice(0, BRIEF_STORE_KEEP) };
 }
+
+/** An error code of the brief store's reader: the file is there but cannot be read or is not a valid store. Never shown: it means "unchecked". */
+export const BRIEF_STORE_UNREADABLE = 'meeting-brief-store-unreadable';
 
 /** Why the Bottom line was left as it is: the person changed it, or it could not be checked against the brief it was written with */
 export type BottomKept = 'edited' | 'unchecked';
@@ -112,14 +115,14 @@ export type BottomKept = 'edited' | 'unchecked';
  * `kept: 'edited'`. No stored brief for that write, an invalid one, or a block that is not whole: left as it is, `kept: 'unchecked'`.
  * Never refuses: the action change itself is always written. Not a brief note, or no brief glance block: returned as it is.
  */
-export function refreshYourMove(note: string, store: unknown, myNames: readonly string[]): { text: string; kept?: BottomKept } {
+export function refreshYourMove(note: string, store: ExecBriefStoreV1 | null, myNames: readonly string[]): { text: string; kept?: BottomKept } {
     if (layoutOf(note) !== 'brief') return { text: note };
     const at = bottomSection(note);
     if (at === 'none') return { text: note };
     if (at === 'invalid') return { text: note, kept: 'unchecked' };
-    const open = at.lines.find((l, i) => i < at.head && l.startsWith(GLANCE_OPEN) && /\blayout=brief\b/.test(l)) ?? '';
-    const writeId = /\bwrite=([^\s>]+)/.exec(open)?.[1];
-    const stored = writeId !== undefined && isBriefStore(store) ? store.briefs.find((b) => b.writeId === writeId) : undefined;
+    // The marker the fence-aware `bottomSection` found: an example marker in fenced code is never the note's own
+    const writeId = /\bwrite=([^\s>]+)/.exec(at.lines[at.open])?.[1];
+    const stored = writeId !== undefined && store !== null ? store.briefs.find((b) => b.writeId === writeId) : undefined;
     if (!stored) return { text: note, kept: 'unchecked' };
     const bullets = stored.brief.bottom.map((b) => `- ${b.text}`);
     // What that brief rendered, without "Your move" (which sits right after the bullets when there is one)
@@ -128,4 +131,13 @@ export function refreshYourMove(note: string, store: unknown, myNames: readonly 
     const mine = found.filter((l, i) => !(i === 1 + bullets.length && l.startsWith(YOUR_MOVE_PREFIX)));
     if (mine.length !== expected.length || mine.some((l, i) => l !== expected[i])) return { text: note, kept: 'edited' };
     return { text: rebuildBottom(note, at, stored.brief.bottom.map((b) => b.text), myNames) };
+}
+
+/**
+ * The same, from what the store reader returned: a store that could not be read or is not valid (`err`) leaves a brief note's Bottom
+ * line as it is, `kept: 'unchecked'`, exactly as no brief for the note's write would; anything else goes to `refreshYourMove`.
+ */
+export function refreshFromStore(note: string, store: Result<ExecBriefStoreV1 | null>, myNames: readonly string[]): { text: string; kept?: BottomKept } {
+    if (!store.ok) return layoutOf(note) === 'brief' && bottomSection(note) !== 'none' ? { text: note, kept: 'unchecked' } : { text: note };
+    return refreshYourMove(note, store.value, myNames);
 }

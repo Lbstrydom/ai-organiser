@@ -60,7 +60,7 @@ function world(reply: object, sent: string[] = []): World {
         notes: { append: async (_m, entries) => { if (w.notesError) return { ok: false, error: w.notesError }; w.notesFile = `---\naio-notes-of: ${MEETING}\n---\n\n${entries.map((e) => `- ${e.day} · ${e.text} ^${e.id}`).join('\n')}\n`; return ok({ added: entries.length, path: 'T/board (my notes).md' }); } },
         today: () => '2026-12-18',
         newId: () => 'new001',
-        briefStore: async () => null,
+        briefStore: async () => ok(null),
     };
     w.service = new NoteChangesService(ports);
     return w;

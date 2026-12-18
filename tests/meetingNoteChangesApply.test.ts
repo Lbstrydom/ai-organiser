@@ -10,7 +10,7 @@ import { checkChanges, patchOf, type ActionCard, type NewCard } from '../src/ser
 import { CHANGES_NO_ID, CHANGES_SAVE_FAILED, CHANGES_TOO_LONG_FOR_MODEL, ID_ATTEMPTS, NoteChangesService, affectedActions, committed, patchEffect, type NoteChangesPorts, type Step } from '../src/services/meetingPipeline/noteChanges/noteChangesService';
 import { parseMyNotes } from '../src/services/meetingPipeline/noteChanges/myNotes';
 import { codeOnlyBrief } from '../src/services/meetingPipeline/execBrief';
-import { finalizeBrief, withStoredBrief } from '../src/services/meetingPipeline/execBriefFinish';
+import { BRIEF_STORE_UNREADABLE, finalizeBrief, withStoredBrief, type ExecBriefStoreV1 } from '../src/services/meetingPipeline/execBriefFinish';
 import { CHANGES_MAX, CHANGE_CHARS, FIELD_MAX, JSON_CHARS, MIN_BUDGET, NOTES_MAX, NOTE_CHARS, OUTPUT_BUDGET, REPLY_MAX_CHARS, buildChangesPrompt, fitFor, type RawChange } from '../src/services/meetingPipeline/noteChanges/readChanges';
 
 const MEETING = '11111111-2222-4333-8444-555555555555';
@@ -205,8 +205,8 @@ interface World {
     guards: number;
     /** The fingerprint of each line's latest revision */
     prints: Map<string, string>;
-    /** The stored briefs the port returns */
-    store?: unknown;
+    /** What the store port returns */
+    store?: Result<ExecBriefStoreV1 | null>;
 }
 
 function world(reply: object, statuses: Record<string, Partial<LineStatus>> = {}): World {
@@ -267,7 +267,7 @@ function world(reply: object, statuses: Record<string, Partial<LineStatus>> = {}
         today: () => '2026-12-18',
         outputLimit: () => 64_000,
         newId: (() => { let n = 0; return () => `new${String(++n).padStart(3, '0')}`; })(),
-        briefStore: async () => w.store ?? null,
+        briefStore: async () => w.store ?? ok(null),
     };
     w.service = new NoteChangesService(ports);
     return w;
@@ -897,7 +897,7 @@ describe('a brief note: the Update box makes "Your move" again from the stored b
     it('an owner change away from the reader drops their Your move; the stored brief\'s bullets stay', async () => {
         expect(bottomOf(BRIEF_NOTE)).toMatch(/^- Your move: /m);
         const w = world({ changes: [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Kenneth' }], notes: [] });
-        w.note = BRIEF_NOTE; w.store = store;
+        w.note = BRIEF_NOTE; w.store = ok(store);
         const saved = await ownerChange(w);
         expect(saved).toEqual(ok({ done: ['decisions', 'note', 'notes'], pending: [], added: 0, written: [] }));
         expect(lineOf(w.note, 'aio-aaaaaa').heading).toBe('Kenneth Engblom');
@@ -906,7 +906,7 @@ describe('a brief note: the Update box makes "Your move" again from the stored b
 
     it('a Bottom line the person edited: the owner change is written, the Bottom line is left byte for byte, and the window is told', async () => {
         const w = world({ changes: [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Kenneth' }], notes: [] });
-        w.note = BRIEF_NOTE.replace(/^(- Your move: .*)$/m, '$1\n- My own line <!-- keep -->'); w.store = store;
+        w.note = BRIEF_NOTE.replace(/^(- Your move: .*)$/m, '$1\n- My own line <!-- keep -->'); w.store = ok(store);
         const before = bottomOf(w.note);
         const saved = await ownerChange(w);
         expect(saved.ok && saved.value.bottomKept).toBe('edited');
@@ -915,11 +915,39 @@ describe('a brief note: the Update box makes "Your move" again from the stored b
         expect(bottomOf(w.note)).toBe(before);
     });
 
+    it('audit C r3 M2/M4: the notice survives a retry after the notes step failed', async () => {
+        const w = world({ changes: [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Kenneth' }], notes: ['Kenneth said yes.'] });
+        w.note = BRIEF_NOTE.replace(/^(- Your move: .*)$/m, '$1\n- My own line'); w.store = ok(store);
+        const r = await readAll(w, 'Kenneth owns the bonus proposal, not me');
+        const plan = w.service.prepare(r.snapshot, r.action, [], r.checked.notes);
+        if (!plan.ok) throw new Error(plan.error);
+        expect(plan.value.entries.length).toBeGreaterThan(0);
+        w.fail.notes = 'meeting-notes-write-failed';
+        const first = await w.service.save(plan.value);
+        if (!first.ok) throw new Error(first.error);
+        expect(first.value.pending).toEqual(['notes']);
+        expect(first.value.bottomKept).toBe('edited');
+        // The retry runs only the notes step: the note is not written again, and the notice is carried in the steps record
+        delete w.fail.notes;
+        const edits = w.edits;
+        const again = await w.service.save(plan.value, first.value.done, first.value.written, first.value.bottomKept);
+        expect(w.edits).toBe(edits);
+        expect(again.ok && again.value.pending).toEqual([]);
+        expect(again.ok && again.value.bottomKept).toBe('edited');
+    });
+
     it('no stored brief: the owner change is written, the Bottom line is left as it is, unchecked', async () => {
         const w = world({ changes: [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Kenneth' }], notes: [] });
-        w.note = BRIEF_NOTE; w.store = null;
+        w.note = BRIEF_NOTE; w.store = ok(null);
         const saved = await ownerChange(w);
         expect(saved.ok && saved.value.bottomKept).toBe('unchecked');
+        // A store the port could not read: the same, explicitly, and the action change is still written
+        const w2 = world({ changes: [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Kenneth' }], notes: [] });
+        w2.note = BRIEF_NOTE; w2.store = err(BRIEF_STORE_UNREADABLE);
+        const saved2 = await ownerChange(w2);
+        expect(saved2.ok && saved2.value.bottomKept).toBe('unchecked');
+        expect(lineOf(w2.note, 'aio-aaaaaa').heading).toBe('Kenneth Engblom');
+        expect(bottomOf(w2.note)).toBe(bottomOf(BRIEF_NOTE));
         expect(lineOf(w.note, 'aio-aaaaaa').heading).toBe('Kenneth Engblom');
         expect(bottomOf(w.note)).toBe(bottomOf(BRIEF_NOTE));
     });

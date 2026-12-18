@@ -16,6 +16,7 @@ import { listen } from '../utils/domUtils';
 import { cardReady, type ActionCard, type ChangeCard, type NewCard } from '../../services/meetingPipeline/noteChanges/checkChanges';
 import { CHANGES_CANCELLED, CHANGES_SAVE_FAILED, STATUS_CHANGED, cardSent, committed, linesOf, type NoteChangesService, type Prepared, type ReadResult, type Step } from '../../services/meetingPipeline/noteChanges/noteChangesService';
 import type { DecisionReceipt } from '../../services/meetingPipeline/meetingActionsService';
+import type { BottomKept } from '../../services/meetingPipeline/execBriefFinish';
 import { splitNote } from '../../services/meetingPipeline/noteChanges/myNotes';
 import { SAID_MAX, type End } from '../../services/meetingPipeline/noteChanges/readChanges';
 import { REPAIR_FAILED, repairAvailability, repairLayoutKey } from '../../services/meetingPipeline/layoutRepair';
@@ -68,6 +69,8 @@ export class MeetingNoteChangesModal extends Modal {
     private done: Step[] = [];
     /** The decisions this operation already wrote: a retry accepts exactly those revisions */
     private written: DecisionReceipt[] = [];
+    /** The Bottom line notice of the note step, carried with the steps record for a retry */
+    private bottomKept: BottomKept | undefined;
     private message = '';
 
     private remakeButton: HTMLButtonElement | null = null;
@@ -226,7 +229,7 @@ export class MeetingNoteChangesModal extends Modal {
         this.choices.clear();
         this.edited = false;
         this.plan = null;
-        this.done = []; this.written = [];
+        this.done = []; this.written = []; this.bottomKept = undefined;
         this.phase = 'cards';
         this.refreshWrite();
         this.render();
@@ -294,7 +297,7 @@ export class MeetingNoteChangesModal extends Modal {
             if (this.recovering()) return;
             for (const c of list) if (!('kind' in c) || cardReady(c as ChangeCard)) this.choices.set(c, 'accept');
             this.plan = null;
-            this.done = []; this.written = [];
+            this.done = []; this.written = []; this.bottomKept = undefined;
             this.render();
         }, false, this.cardCleanups);
         b.disabled = this.busy();
@@ -341,7 +344,7 @@ export class MeetingNoteChangesModal extends Modal {
         if (this.recovering()) return;
         this.choices.set(item, choice);
         this.plan = null;
-        this.done = []; this.written = [];
+        this.done = []; this.written = []; this.bottomKept = undefined;
         this.render();
     }
 
@@ -381,7 +384,7 @@ export class MeetingNoteChangesModal extends Modal {
         const area = card.createEl('textarea', { cls: `${CLS}-note`, attr: { rows: '2', 'aria-label': this.t.noteLabel, maxlength: '400' } });
         area.value = note.text;
         area.disabled = this.busy();
-        this.cardCleanups.push(listen(area, 'input', () => { if (this.busy()) return; note.text = area.value; this.edited = true; this.plan = null; this.done = []; this.written = []; this.drawFooter(); }));
+        this.cardCleanups.push(listen(area, 'input', () => { if (this.busy()) return; note.text = area.value; this.edited = true; this.plan = null; this.done = []; this.written = []; this.bottomKept = undefined; this.drawFooter(); }));
         this.choiceButtons(card, note, true);
     }
 
@@ -421,13 +424,14 @@ export class MeetingNoteChangesModal extends Modal {
             this.plan = prepared.value;
             this.done = [];
             this.written = [];
+            this.bottomKept = undefined;
         }
         this.phase = 'saving';
         this.say(null);
         this.status.setText(t.saving);
         this.refreshWrite();
         this.render();
-        const r = await this.service.save(this.plan, this.done, this.written).catch((e: unknown) => {
+        const r = await this.service.save(this.plan, this.done, this.written, this.bottomKept).catch((e: unknown) => {
             logger.error('MeetingPipeline', 'The changes could not be saved', e);
             return { ok: false as const, error: CHANGES_SAVE_FAILED };
         });
@@ -437,6 +441,7 @@ export class MeetingNoteChangesModal extends Modal {
         const out = r.value;
         this.done = out.done;
         this.written = out.written;
+        this.bottomKept = out.bottomKept;
         if (out.pending.length === 0) {
             this.phase = 'done';
             const changes = this.plan.patches.length + this.plan.news.length;
@@ -473,7 +478,7 @@ export class MeetingNoteChangesModal extends Modal {
         const fresh = await this.service.refresh(this.result.snapshot);
         if (this.stop.signal.aborted) return;
         this.plan = null;
-        this.done = []; this.written = [];
+        this.done = []; this.written = []; this.bottomKept = undefined;
         if (!fresh.ok) { this.say(fresh.error); this.render(); return; }
         const old = this.result.snapshot;
         this.result = { ...this.result, snapshot: fresh.value };
