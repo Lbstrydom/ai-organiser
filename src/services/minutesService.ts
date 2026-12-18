@@ -9,6 +9,7 @@ import { runMultiSegmentExtraction } from './minutes/multiSegmentMinutes';
 import { decodeMinutes, modelRoom, readWhole } from './minutes/wholeReading';
 import { stampsFor } from './meetingPipeline/transcriptFile';
 import { rejoinEvidence, settleEvidence, withDecisionTimes, type SettledMinutes } from './minutes/minutesEvidence';
+import { presentOwners } from './minutes/presentOwners';
 import type { TranscriptLine } from './meetingPipeline/transcriptFile';
 import {
     Action,
@@ -232,6 +233,8 @@ export interface WholeMinutesRequest {
     confirmedSpeakers?: ReadonlySet<string>;
     /** The names of the person whose notes these are: their own tasks are never set apart as small */
     myNames?: readonly string[];
+    /** Who the person said was at the meeting: only they take on an action in it (see presentOwners); absent: not asked */
+    present?: readonly string[];
     /** Ask what the meeting was about and keep small follow-ups apart */
     meaning: boolean;
     /** Ask what the meeting did with each matter (see FUNCTIONS_SECTION) */
@@ -425,6 +428,7 @@ export class MinutesService {
         }
 
         let settled = hooks.whole ? await this.readWholeMeeting(input, hooks.whole, outputLanguage, minutesStyle, useGTD, styleGuide, contextSummary) : null;
+        if (settled && hooks.whole?.present && hooks.whole.present.length > 0) settled = presentOwners(settled, hooks.whole.present, hooks.whole.myNames ?? []);
         if (settled) {
             parsed = { json: settled.json, markdown: '', markdownExternal: null };
             minutesStyle = wholeStyle(minutesStyle);

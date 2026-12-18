@@ -166,8 +166,9 @@ function byFunction(
     for (const a of json.actions) add({ kind: 'action', text: a.text, ...(a.source_timecodes?.[0] ? { at: a.source_timecodes[0] } : {}), ...(refOf(a.agenda_item_ref) ? { agenda: refOf(a.agenda_item_ref) } : {}) });
     for (const d of json.decisions) add({ kind: announced.has(d.id) ? 'announced' : 'decision', id: d.id, text: textOf.get(d.id) ?? d.text, ...(decisionTimes[d.id] ? { at: decisionTimes[d.id] } : {}), ...(refOf(d.agenda_item_ref) ? { agenda: refOf(d.agenda_item_ref) } : {}) });
     const listed = (kind: EntryKind, letter: string, list: readonly SetApart[]): void => list.forEach((x, i) => add({ kind, id: `${letter}${i + 1}`, text: x.text, ...(x.at ? { at: x.at } : {}), ...(x.agenda ? { agenda: x.agenda } : {}), ...(x.owner ? { owner: x.owner } : {}) }));
-    listed('question', 'Q', apart.open.filter((x) => plainLine(x.text) !== ''));
-    listed('later', 'P', apart.later.filter((x) => plainLine(x.text) !== ''));
+    // Numbered before empty ones are skipped (add skips them), as the summary numbers them.
+    listed('question', 'Q', apart.open);
+    listed('later', 'P', apart.later);
     for (const p of points) {
         const fn = (p as unknown as { function?: unknown }).function;
         add({ kind: NEXT_MEETING.test(p.text) ? 'next' : fn === 'consult' ? 'consult-point' : 'inform-point', id: p.id, text: p.text, ...(refOf(p.agenda_item_ref) ? { agenda: refOf(p.agenda_item_ref) } : {}) });
@@ -177,6 +178,7 @@ function byFunction(
     listed('small', 'S', apart.small);
     listed('proposed', 'O', apart.proposed);
     listed('dropped', 'W', apart.dropped);
+    listed('told', 'T', apart.told ?? []);
     const files = [...(o.agendaPath ? [o.agendaPath] : []), ...(o.documents?.docs.map((d) => d.path) ?? [])];
     const documentsLine = files.length > 0 ? `**Documents:** ${[...new Set(files)].map(linkTo).join(' · ')}` : '';
     const outline = [agendaLine(agendaOutcomes(o.agenda, rows)), shapeLine(rows, o.endSeconds), documentsLine].filter((l) => l !== '');
@@ -192,7 +194,7 @@ function byFunction(
             const said = new Set([...above, ...twice]);
             const body = rows.filter((r) => r.kind !== 'action' && !r.twice && !(r.id !== undefined && ['decision', 'announced', 'question', 'later', 'consult-point', 'inform-point', 'next', 'risk'].includes(r.kind) && said.has(r.id)));
             const line = (r: Row): string => {
-                const who = r.owner && r.kind === 'small' ? `${ownerHeading(r.owner, o.myNames ?? [])}: ` : '';
+                const who = r.owner && (r.kind === 'small' || r.kind === 'told') ? `${ownerHeading(r.owner, o.myNames ?? [])}: ` : '';
                 const label = LABEL[r.kind];
                 const where = [r.at, pointers.get(r)?.label].filter((x): x is string => !!x).join(', ');
                 return `- ${label ? `${label}: ` : ''}${who}${plainLine(r.text)}${where ? ` (${where})` : ''}`;

@@ -1,0 +1,75 @@
+/**
+ * Who does an action, when the person said who was at the meeting (pure). Only people at the meeting take on an action in it:
+ * work said for one person who was not there is what the meeting was told (`apart.told`), with its owner, time, day and agenda
+ * point. An action nobody was named for goes to its speaker, when the person confirmed that speaker and the speaker was there;
+ * a named owner the reading was unsure of stays, since who spoke is not who took it on. Unassigned only when neither can be told. A team or several people stay as read, and so does an action whose words were not
+ * found or that was not clearly agreed: the checks that flag those are not bypassed by moving them.
+ */
+import type { SetApart, SettledMinutes } from './minutesEvidence';
+
+const key = (s: string): string => s.normalize('NFKC').toLowerCase().replace(/[,;:]+$/, '').replace(/\s+/g, ' ').trim();
+const NOBODY = /^(?:|tbc|tbd|n\/a|none|unassigned|unknown|(?:speaker|participant|guest|voice)\s*\d+)$/i;
+/** Words that name more than one person or a group: those are not one person who can be absent. */
+const GROUP = /(?:^|\s)(?:and|og|und|et|team|teams|group|side|department|dept|all|everyone|both|management|office|board|committee|us|we)(?:\s|$)|[&/,+]/i;
+
+type Resolved = 'present' | 'absent' | 'unclear';
+
+/**
+ * One person against the people of the meeting. A first name alone is the one person there with that first name (two: unclear).
+ * A full name is someone there only when every given part agrees, word for word; an initial ("S" or "S.") agrees with the word it
+ * starts. A full name whose surname differs from every full name there with that first name is someone else; a first name that
+ * only a short alias of the person has leaves a full name unclear, never present.
+ */
+function resolve(name: string, people: readonly string[]): Resolved {
+    const words = key(name).split(' ');
+    if (people.some((p) => key(p) === words.join(' '))) return 'present';
+    const sameFirst = people.map((p) => key(p).split(' ')).filter((w) => w[0] === words[0]);
+    if (words.length === 1) return sameFirst.length === 1 ? 'present' : sameFirst.length > 1 ? 'unclear' : 'absent';
+    const full = sameFirst.filter((w) => w.length > 1);
+    const part = (given: string, theirs: string | undefined): boolean => theirs !== undefined && (given === theirs || (/^\p{L}\.?$/u.test(given) && theirs.startsWith(given.replace('.', ''))));
+    const agrees = full.filter((w) => words.slice(1).every((g, i) => part(g, w[i + 1])));
+    if (agrees.length === 1) return 'present';
+    if (agrees.length > 1) return 'unclear';
+    return full.length === 0 && sameFirst.length > 0 ? 'unclear' : 'absent';
+}
+
+const withDay = (text: string, due: string): string => (/^\d{4}-\d{2}-\d{2}$/.test(due) && !text.includes(due) ? `${text.replace(/[.\s]+$/, '')}, by ${due}.` : text);
+
+export function presentOwners(settled: SettledMinutes, present: readonly string[], myNames: readonly string[]): SettledMinutes {
+    if (present.length === 0) return settled;
+    const people = [...present, ...myNames].filter((p) => key(p) !== '');
+    const json = settled.json;
+    const unproven = new Set(settled.unproven);
+    const unstated = new Set(settled.unstated);
+    const ownerOpen = new Set(settled.ownerOpen);
+    const told: SetApart[] = [];
+    const moved = new Set<string>();
+    let changed = false;
+    const actions = json.actions.flatMap((a) => {
+        const owner = (a.owner ?? '').trim();
+        const evidence = settled.evidence[a.id];
+        if (NOBODY.test(owner)) {
+            const speaker = evidence?.speakerConfirmed ? (evidence.speaker ?? '').trim() : '';
+            // The speaker's own label, named by the person: it must be the full name of someone there, not only alike.
+            if (speaker !== '' && !NOBODY.test(speaker) && people.some((p) => key(p) === key(speaker))) {
+                ownerOpen.delete(a.id);
+                changed = true;
+                return [{ ...a, owner: speaker }];
+            }
+            return [a];
+        }
+        if (GROUP.test(owner) || resolve(owner, people) !== 'absent' || unproven.has(a.id) || unstated.has(a.id) || !evidence?.at) return [a];
+        moved.add(a.id);
+        told.push({ text: withDay(a.text, a.due_date ?? ''), owner, at: evidence.at, ...(typeof a.agenda_item_ref === 'number' && a.agenda_item_ref > 0 ? { agenda: a.agenda_item_ref } : {}) });
+        return [];
+    });
+    if (moved.size === 0 && !changed) return settled;
+    const evidence = Object.fromEntries(Object.entries(settled.evidence).filter(([id]) => !moved.has(id)));
+    return {
+        ...settled,
+        json: { ...json, actions },
+        evidence,
+        apart: { ...settled.apart, told: [...(settled.apart.told ?? []), ...told] },
+        ownerOpen: [...ownerOpen].filter((id) => !moved.has(id)),
+    };
+}

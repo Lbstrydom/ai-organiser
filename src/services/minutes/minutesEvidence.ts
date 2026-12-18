@@ -41,7 +41,11 @@ export interface SettledMinutes {
     /** The time of a decision whose words were found, by decision id */
     decisionTimes: Record<string, string>;
     /** `open`: questions without an answer; `later`: what was put off */
-    apart: { small: SetApart[]; proposed: SetApart[]; dropped: SetApart[]; open: SetApart[]; later: SetApart[] };
+    apart: {
+        small: SetApart[]; proposed: SetApart[]; dropped: SetApart[]; open: SetApart[]; later: SetApart[];
+        /** Work said for one person who was not at the meeting: what the meeting was told (only when who was there is known) */
+        told?: SetApart[];
+    };
     /** Action ids whose words were not found */
     unproven: string[];
     /** Ids of actions and decisions that are listed although the answer did not say clearly that they were agreed: listed is not agreed */

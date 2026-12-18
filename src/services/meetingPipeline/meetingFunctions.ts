@@ -14,13 +14,13 @@ export const FUNCTION_ORDER: readonly MeetingFunction[] = ['decide', 'consult', 
 export const FUNCTION_HEADING: Readonly<Record<MeetingFunction, string>> = { decide: 'Decided', consult: 'Consulted', inform: 'Informed', follow: 'Follow-up' };
 
 /** Every kind of thing the minutes hold. `action` is a main action: its home is the Actions list, never the body. */
-export type EntryKind = 'action' | 'small' | 'next' | 'decision' | 'announced' | 'later' | 'dropped' | 'proposed' | 'question' | 'consult-point' | 'inform-point' | 'risk';
+export type EntryKind = 'action' | 'small' | 'next' | 'decision' | 'announced' | 'later' | 'dropped' | 'proposed' | 'question' | 'consult-point' | 'inform-point' | 'risk' | 'told';
 
 export const KIND_FUNCTION: Readonly<Record<EntryKind, MeetingFunction>> = {
     action: 'follow', small: 'follow', next: 'follow',
     decision: 'decide', later: 'decide', dropped: 'decide',
     proposed: 'consult', question: 'consult', 'consult-point': 'consult',
-    announced: 'inform', 'inform-point': 'inform', risk: 'inform',
+    announced: 'inform', 'inform-point': 'inform', risk: 'inform', told: 'inform',
 };
 
 /** One thing the minutes hold. `agenda`: its agenda point, 1 is the first. `at`: when it was said, as the note writes times. */
@@ -48,7 +48,7 @@ const STATUS_WORD: Readonly<Record<AgendaStatus, string>> = { decided: 'decided'
 const PRECEDENCE: readonly AgendaStatus[] = ['decided', 'action', 'later', 'open', 'discussed'];
 const KIND_STATUS: Readonly<Record<EntryKind, AgendaStatus>> = {
     decision: 'decided', action: 'action', small: 'action', next: 'discussed', later: 'later', dropped: 'discussed',
-    proposed: 'open', question: 'open', 'consult-point': 'discussed', 'inform-point': 'discussed', announced: 'discussed', risk: 'discussed',
+    proposed: 'open', question: 'open', 'consult-point': 'discussed', 'inform-point': 'discussed', announced: 'discussed', risk: 'discussed', told: 'discussed',
 };
 export const MAX_AGENDA_POINTS = 40;
 const POINT_CHARS = 60;

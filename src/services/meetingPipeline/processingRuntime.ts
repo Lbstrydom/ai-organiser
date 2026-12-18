@@ -1426,6 +1426,7 @@ export class ProcessingRuntime {
                                 ...(functions ? { functions: true as const } : {}),
                                 ...(words.length > 0 ? { words } : {}),
                                 lines: ls, confirmedSpeakers: confirmedSpeakers(ls, { answered: answered !== undefined, platform: entry.source !== undefined }), myNames: plugin.settings.meetingMyNames, meaning: true,
+                                ...(present.length > 0 ? { present } : {}),
                                 // Without it the model passes over what was promised in half a sentence, however the prompt asks for it
                                 thinking: 'adaptive' as const, signal: sig,
                                 // Regenerate always reads anew, whatever is on file
