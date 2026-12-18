@@ -42,19 +42,22 @@ export function untouchedActions(note: string, myNames: readonly string[], decid
     if (section === null) return null;
     const parsed = parseMeetingActions(note, myNames, false);
     if (parsed.duplicateIds.size > 0 || parsed.lines.some((l) => l.ticked || l.blockId === undefined || l.under !== undefined)) return null;
-    const key = (person: string, line: string): string => `${person}\u0000${line}`;
-    const want = new Set(written.map((w) => key(w.person, w.line)));
+    // The whole section, in order: each heading the record's lines stand under, then those lines. Blank lines, the old guidance line
+    // and "No actions." are the only other text an untouched section has; a reordered line, an extra heading or any other text is the person's.
+    const expected: string[] = [];
+    written.forEach((w, i) => {
+        if (w.person !== '' && (i === 0 || written[i - 1].person !== w.person)) expected.push(`H ${w.person}`);
+        expected.push(`A ${w.person}\u0000${w.line}`);
+    });
+    const found: string[] = [];
     let person = '';
-    const seen: string[] = [];
     for (const raw of section.split(/\r?\n/).slice(1)) {
-        const l = raw.trim();
-        if (l.startsWith('### ')) { person = l.slice(4).trim(); continue; }
-        if (l === '' || l === ACTIONS_GUIDANCE || l === NO_ACTIONS) continue;
-        // Anything else is an action line the record must hold as it stands; a line of any other kind is the person's.
-        if (!want.has(key(person, raw.replace(/\r$/, '')))) return null;
-        seen.push(key(person, raw));
+        const l = raw.replace(/\r$/, '');
+        if (l.startsWith('### ')) { person = l.slice(4).trim(); found.push(`H ${person}`); continue; }
+        if (l.trim() === '' || l === ACTIONS_GUIDANCE || l === NO_ACTIONS) continue;
+        found.push(`A ${person}\u0000${l}`);
     }
-    return seen.length === want.size && seen.length === parsed.lines.length ? section : null;
+    return found.length === expected.length && found.every((x, i) => x === expected[i]) && parsed.lines.length === written.length ? section : null;
 }
 
 /** `current` with its Actions section, still `expected`, replaced by the one in `rendered`; null when either is missing or it changed. */
@@ -67,10 +70,14 @@ export function swapActions(current: string, expected: string, rendered: string)
     return current.slice(0, old.start) + fresh.replace(/\n*$/, '') + tail + current.slice(old.end);
 }
 
-/** The Actions section without the guidance line older notes carry; everything else as it is. */
+/** The Actions section without the guidance line older notes carry, only where the app put it: the first text under the heading. */
 export function withoutGuidance(current: string): string {
     const s = actionsSpan(current);
     if (!s) return current;
-    const section = current.slice(s.start, s.end).replace(new RegExp(`(^|\\n)${ACTIONS_GUIDANCE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\r?\\n(?:\\r?\\n)?`), '$1');
-    return current.slice(0, s.start) + section + current.slice(s.end);
+    const lines = current.slice(s.start, s.end).split('\n');
+    let i = 1;
+    while (i < lines.length && lines[i].replace(/\r$/, '').trim() === '') i++;
+    if (i >= lines.length || lines[i].replace(/\r$/, '') !== ACTIONS_GUIDANCE) return current;
+    lines.splice(i, i + 1 < lines.length && lines[i + 1].replace(/\r$/, '').trim() === '' ? 2 : 1);
+    return current.slice(0, s.start) + lines.join('\n') + current.slice(s.end);
 }

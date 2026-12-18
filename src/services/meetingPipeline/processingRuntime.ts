@@ -676,7 +676,8 @@ export class ProcessingRuntime {
         await this.added.refresh(meeting);
         // Actions nobody has touched are only the old reading's list: the remade note takes the new reading's list with its minutes.
         const reviewed = (names && answer) || this.plugin.settings.meetingReadWhole !== true ? null : await this.deps.actions().decided(entry.meetingId);
-        const untouched = reviewed?.ok ? untouchedActions(text.value, this.plugin.settings.meetingMyNames, reviewed.value, await readWrittenLines(this.recordPorts().files, entry.meetingId)) : null;
+        const written = reviewed?.ok ? await readWrittenLines(this.recordPorts().files, entry.meetingId) : null;
+        const untouched = reviewed?.ok ? untouchedActions(text.value, this.plugin.settings.meetingMyNames, reviewed.value, written) : null;
         const made = sameText !== null && this.unwritten?.key === sameText && Date.now() < this.unwritten.until && this.added.counts(entry.meetingId, usedOf(this.unwritten.content)) ? ok(this.unwritten.content) : await this.generate(entry, named, signal, new MinutesService(this.plugin), answer?.present, true, untouched === null);
         if (!made.ok) return err(made.error);
         const used = usedOf(made.value);
@@ -695,20 +696,33 @@ export class ProcessingRuntime {
             this.unwritten = !done.ok && done.error === ACTIONS_CHANGED && sameText !== null ? { key: sameText, content: made.value, until: Date.now() + UNWRITTEN_MS } : null;
             return done;
         }
-        const edited = await applyNoteEdit(this.plugin, {
-            kind: 'composite', filePath: notePath, baseline: text.value,
+        const myNames = this.plugin.settings.meetingMyNames;
+        let committed: string | null = null;
+        const baseline = text.value;
+        const write = (stillUntouched: (current: string) => boolean): Promise<Result<unknown>> => applyNoteEdit(this.plugin, {
+            kind: 'composite', filePath: notePath, baseline,
             recompute: (current) => {
                 const late = addedCounts();
                 if (late !== null) return err(late);
+                // Everything that made the list untouched is checked again at the moment of writing, not only the section's words.
+                if (swap && !stillUntouched(current)) return err('plaud-process-note-changed');
                 const blocks = replaceOwnedBlocks(current, rendered);
                 const next = blocks === null ? null : swap ? swapActions(blocks, untouched, rendered) : lean ? withoutGuidance(blocks) : blocks;
+                committed = next;
                 return next === null ? err('plaud-process-note-changed') : ok({ content: next });
             },
         });
-        if (edited.ok && swap) {
-            // The new lines are what the app wrote now: a later remake sees whether the person touched them.
-            const after = await this.vault.readText(notePath);
-            if (after.ok && after.value !== null) await keepWrittenLines(this.recordPorts(), entry.meetingId, opts.writeId, linesAsWritten(after.value, made.value.actions, this.plugin.settings.meetingMyNames));
+        // A swap runs inside the review's lock, so no decision is taken on these actions while they are replaced.
+        const edited = swap
+            ? await this.deps.actions().relabel(entry.meetingId, async (decided) => {
+                const r = await write((current) => decided.ok && untouchedActions(current, myNames, decided.value(), written) === untouched);
+                return { moved: r.ok ? 'maybe' as const : 'no' as const, result: r };
+            })
+            : await write(() => true);
+        if (edited.ok && swap && committed !== null) {
+            // The new lines are what the app wrote now: a later remake sees whether the person touched them. Without this record a
+            // later remake keeps the list, as before this rule.
+            await keepWrittenLines(this.recordPorts(), entry.meetingId, opts.writeId, linesAsWritten(committed, made.value.actions, myNames));
         }
         return edited.ok ? ok({ newActions }) : err(edited.error);
     }

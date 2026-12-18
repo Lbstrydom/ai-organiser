@@ -65,7 +65,7 @@ const note = (c: Computer): string => c.files.get(c.journal().rec1.notePath)!;
 
 const make = (over: Partial<AIOrganiserSettings> = {}): Computer => computer('alpha', { serviceType: 'cloud', cloudServiceType: 'azure-claude', cloudModel: 'claude-sonnet-5-5', meetingNameSpeakers: true, meetingReadWhole: true, ...over });
 const start = (c: Computer): ProcessingRuntime => new ProcessingRuntime(c.plugin, {
-    actions: () => ({ decided: async () => ({ ok: true, value: new Set<string>() }) }) as never, plaudLedger: () => ({ v: 1, entries: {}, pending: {} }) as never, sidecarFolder: () => 'AI-Organiser/Transcripts/Plaud', importFolder: () => '0 Inbox', ownsImport: () => true, emit: () => undefined,
+    actions: () => ({ decided: async () => ({ ok: true, value: new Set<string>() }), relabel: async (_: string, edit: (d: unknown) => Promise<{ result: unknown }>) => (await edit({ ok: true, value: () => new Set<string>() })).result }) as never, plaudLedger: () => ({ v: 1, entries: {}, pending: {} }) as never, sidecarFolder: () => 'AI-Organiser/Transcripts/Plaud', importFolder: () => '0 Inbox', ownsImport: () => true, emit: () => undefined,
 });
 async function rest(r: ProcessingRuntime): Promise<void> { for (let i = 0; i < 12; i++) { await r.whenIdle(); await new Promise((f) => setTimeout(f, 0)); } }
 async function run(c: Computer): Promise<ProcessingRuntime> { const r = start(c); await r.start(); await rest(r); return r; }
@@ -289,15 +289,24 @@ describe('the record of a meeting', () => {
         const ids = (t: string): string[] => t.match(/\^aio-\w+/g) ?? [];
         expect(ids(before).length).toBeGreaterThan(0);
         const done = await r.regenerate(path);
-        r.stop();
         expect(done.ok && done.value.newActions).toBe(0);
         const after = note(c);
         expect(after).not.toContain('From the new reading');
         expect(after).not.toContain('Ticks mark done');
         expect(ids(after).length).toBe(ids(before).length);
         expect(ids(after).some((id) => ids(before).includes(id))).toBe(false);
-        // The new lines are on record, so a later remake can tell whether they were touched
-        expect(JSON.stringify(own(c, 'written'))).toContain(ids(after)[0].slice(1));
+        // The new lines are on record, all of them and in order, so a later remake can tell whether they were touched
+        const section = after.slice(after.indexOf('## Actions'), after.indexOf('<!-- aio:meeting-minutes'));
+        const lines = section.split('\n').filter((l) => l.startsWith('- [ ] '));
+        expect((own(c, 'written') as { lines: Array<{ line: string }> }).lines.map((l) => l.line)).toEqual(lines);
+        // The minutes say none of the actions again; only "Check these" names an action, on purpose, to ask about it
+        const minutes = after.slice(after.indexOf('<!-- aio:meeting-minutes')).split('### Check these')[0];
+        for (const l of lines) expect(minutes).not.toContain(l.replace(/^- \[ \] /, '').replace(/ \[(?:due|at)::.*$/, '').replace(/ \^aio-\w+$/, ''));
+        // And a remake of the remade, still untouched note renews the list again
+        const second = await r.regenerate(path);
+        expect(second.ok).toBe(true);
+        expect(note(c)).not.toContain('From the new reading');
+        r.stop();
     });
 
     it('Regenerate keeps a list the person ticked, without the guidance line', async () => {
