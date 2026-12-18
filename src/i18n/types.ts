@@ -4925,6 +4925,10 @@ export interface Translations {
         saved: string;
         savedNotes: string;
         nothingSaved: string;
+        saveUndecided: string;
+        changesLeft: string;
+        notesLeft: string;
+        openNotes: string;
         partly: string;
         closePartly: string;
         retry: string;

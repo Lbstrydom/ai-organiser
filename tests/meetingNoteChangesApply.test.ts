@@ -330,7 +330,7 @@ describe('the service', () => {
         expect(w.notesFile).toBeNull();
         delete w.fail.note;
         const again = await w.service.save(plan.value, first.ok ? first.value.done : [], first.ok ? first.value.written : []);
-        expect(again).toEqual(ok({ done: ['decisions', 'note', 'notes'], pending: [], added: 1, written: [expect.objectContaining({ blockId: 'aio-dddddd' })] }));
+        expect(again).toEqual(ok({ done: ['decisions', 'note', 'notes'], pending: [], added: 1, notesPath: 'T/board (my notes).md', written: [expect.objectContaining({ blockId: 'aio-dddddd' })] }));
         expect(w.decided).toHaveLength(1);
         expect(lineOf(w.note, 'aio-new001').heading).toBe('Kenneth Engblom');
         // Everything again: nothing is made twice.

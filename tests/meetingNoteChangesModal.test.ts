@@ -108,7 +108,8 @@ describe('the window', () => {
         const [card] = cards(t.changesGroup);
         expect(card.textContent).toMatch(/bonus/i);
         expect(card.textContent).toMatch(/Kenneth/);
-        expect(button(t.save).disabled).toBe(true);
+        // Undecided: Save says so, and is off while nothing is accepted.
+        expect(button('Save (1 not decided)').disabled).toBe(true);
         button(t.accept, card).click();
         expect(button(t.save).disabled).toBe(false);
         button(t.save).click();
@@ -323,6 +324,47 @@ describe('the final gate (modal)', () => {
         button(t.save).click();
         await flush();
         expect(document.querySelector('[role=alert]')?.textContent).toContain(en.guidance['meeting-changes-save-failed'].message);
+    });
+});
+
+describe('the persona run (window)', () => {
+    it('Save counts the cards not decided, and the result names the notes left out, once', async () => {
+        const w = world({ changes: [{ kind: 'done', action: 'aio-aaaaaa' }], notes: ['One', 'Two', 'Three'] });
+        await open(w, 'done, and three memories');
+        button(t.accept, cards(t.changesGroup)[0]).click();
+        const save = button('Save (3 not decided)');
+        expect(save.disabled).toBe(false);
+        save.click();
+        await flush();
+        expect(text()).toContain('3 notes were not saved.');
+        expect(text().split('Saved 1 change to the note.').length - 1).toBe(1);
+        expect(w.notesFile).toBeNull();
+    });
+
+    it('not mine with a named owner shows only the move', async () => {
+        const w = world({ changes: [{ kind: 'not-mine', action: 'aio-aaaaaa', to: 'Anna Berg' }], notes: [] });
+        await open(w, 'not mine, Anna Berg does it');
+        const card = cards(t.changesGroup)[0].textContent ?? '';
+        expect(card).toContain('Anna Berg');
+        expect(card).not.toContain(t.endNotMine);
+    });
+
+    it('after notes are saved, Open my notes opens the file', async () => {
+        const w = world({ changes: [], notes: ['A memory'] });
+        const openLinkText = vi.fn(async () => undefined);
+        const modal = new MeetingNoteChangesModal({ workspace: { openLinkText } } as never, { t: en } as never, w.service, 'M/board.md');
+        modal.open();
+        box().value = 'a memory';
+        box().dispatchEvent(new Event('input'));
+        box().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true }));
+        await flush();
+        button(t.accept, cards(t.notesGroup)[0]).click();
+        button(t.save).click();
+        await flush();
+        expect(text().split(t.savedNotes).length - 1).toBe(1);
+        const link = Array.from(dialog().querySelectorAll('a')).find((a) => a.textContent === t.openNotes)!;
+        link.click();
+        expect(openLinkText).toHaveBeenCalledWith('T/board (my notes).md', '', true);
     });
 });
 
