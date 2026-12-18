@@ -269,7 +269,8 @@ function placedItems(raw: Record<string, unknown>, kind: SectionKind, items: rea
     let length = 0;
     for (const i of wanted) {
         if (used.has(i.id) || out.length >= max) continue;
-        const shown = `${i.text}${i.at ? ` (${i.at})` : ''}${i.mark ?? ''}`;
+        // What the person's notes added about it stands right after it: the summary never shows a settled question as open.
+        const shown = `${i.text}${i.at ? ` (${i.at})` : ''}${i.mark ?? ''}${i.later ?? ''}`;
         length = kind === 'decision' ? shown.length : length + (length > 0 ? 1 : 0) + shown.length;
         if (length > limit || safeText(shown, limit) !== shown) { if (kind !== 'decision') break; continue; }
         out.push({ id: i.id, text: shown, ...(i.at ? { at: i.at } : {}) });

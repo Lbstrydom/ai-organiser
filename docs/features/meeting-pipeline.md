@@ -397,8 +397,12 @@ note's headings, first names ambiguous unless unique, dates real) and the window
   note refuses. A cut-off reply is an error, never a partial success.
 - **The next remake reads the notes file** (`notesOf` in `processingRuntime.ts`; only while the box is on). Notes go after the cache
   marker, newest first within 6,000 characters. One resolver (`sourceOf`, transcript first) decides where each quote comes from: notes never
-  make actions; an item proven only in the notes is marked " · added 18 Dec"; a later view is a dated line under its decision, which keeps
-  its own words; the rest go under "Added after the meeting". A notes file that cannot be read stops the remake with the note untouched
+  make actions; an item proven only in the notes is marked " · added 18 Dec"; a later view is a dated line under the decision, open question,
+  risk or idea it is about or settles (also in the summary callout that shows it), which keeps its own words; the rest go under "Added
+  after the meeting". Open questions and risks go through the same resolver: one found only in the notes is an added line, not
+  a meeting item. An added line states the matter itself: one that opens by saying where it came from ("A later note records", "According
+  to my notes", "The meeting itself"), or says "the note says that", is replaced by the note's sentence that holds its quote (`matterOnly`);
+  "after the meeting" inside a statement is timing and stays. A notes file that cannot be read stops the remake with the note untouched
   (`meeting-notes-remake-unreadable`). No notes file: byte-identical to before.
 
 ## Known limits (recorded debt)

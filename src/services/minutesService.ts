@@ -238,7 +238,9 @@ export function myNotesSection(notes: readonly NoteSource[] | undefined): string
 The person's own notes, written after the meeting. They are not what was said in it.
 - Never make an action from a note: actions come only from the meeting.
 - Never change an item the meeting gave because of a note. A decision keeps the words the meeting used.
-- When a note adds something the meeting did not say, or a changed view, add it to an "added" list in the answer: [{ "text": "...", "quote": "the note's own words, copied exactly", "about": "the id you gave the decision it is about, only when it is about one" }].
+- When a note adds something the meeting did not say, or a changed view, add it to an "added" list in the answer: [{ "text": "...", "quote": "the note's own words, copied exactly", "about": "the id you gave the item it is about" }].
+- "about": the id of the decision, open question, risk or proposed item in your answer that the note is about. A note that answers an open question or settles a risk names that item. Leave it out only when the note is about none of them.
+- "text": the matter itself, short, in the person's terms ("Keep only admin and regional admin roles."). Never say where it comes from or compare it with the meeting: no "a later note records", "the note says", "the meeting itself".
 ${notes.map(line).join('\n')}
 </my_notes>`;
 }
