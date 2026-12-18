@@ -80,6 +80,9 @@ import type { SameCall } from './callTranscripts';
 import { transcriptText } from './transcriptSourceText';
 import { checkImportFolder, meetingDocumentsOn, meetingTaskListOn } from '../plaudImport/plaudGate';
 
+/** A remake with saved names that replaces an untouched Actions list; `committed` is the note as written. */
+interface NamedSwap { untouched: string; written: ReadonlyArray<{ person: string; line: string }> | null; committed?: string }
+
 void PROCESSING_CONCURRENCY;
 
 /** How one chosen transcript is imported */
@@ -689,8 +692,10 @@ export class ProcessingRuntime {
         const sameText = answer && request ? await hashText(JSON.stringify([entry.meetingId, answer.lines, answer.present, answer.labels])) : null;
         const meeting = { meetingId: entry.meetingId, transcriptPath: entry.transcriptPath };
         await this.added.refresh(meeting);
-        // Actions nobody has touched are only the old reading's list: the remade note takes the new reading's list with its minutes.
-        const reviewed = (names && answer) || this.plugin.settings.meetingReadWhole !== true ? null : await this.deps.actions().decided(entry.meetingId);
+        // Actions nobody has touched are only the old reading's list: the remade note takes the new reading's list with its minutes. Saved
+        // speaker names do not change that: the new reading already uses them. Only an answer given now in the names window keeps the list,
+        // because that window moves the person's own actions.
+        const reviewed = (names && answer && request) || this.plugin.settings.meetingReadWhole !== true ? null : await this.deps.actions().decided(entry.meetingId);
         const written = reviewed?.ok ? await readWrittenLines(this.recordPorts().files, entry.meetingId) : null;
         const untouched = reviewed?.ok ? untouchedActions(text.value, this.plugin.settings.meetingMyNames, reviewed.value, written) : null;
         const made = sameText !== null && this.unwritten?.key === sameText && Date.now() < this.unwritten.until && this.added.counts(entry.meetingId, usedOf(this.unwritten.content)) ? ok(this.unwritten.content) : await this.generate(entry, named, signal, new MinutesService(this.plugin), answer?.present, true, untouched === null);
@@ -706,7 +711,12 @@ export class ProcessingRuntime {
         const swap = lean && untouched !== null;
         const newActions = swap ? 0 : made.value.actions.filter((a) => !existing.has(normText(a.text))).length;
         if (names && answer) {
-            const done = await this.regenerateNamed(names, answer, entry.meetingId, { notePath, baseline: text.value, writeId: opts.writeId, rendered, newActions, heard: parsed.lines, request, addedCounts, fixes: added && added.sha256 === used ? wholeFixes(added.value) : [] });
+            const swapNamed: NamedSwap | undefined = swap && untouched !== null ? { untouched, written } : undefined;
+            const done = await this.regenerateNamed(names, answer, entry.meetingId, { notePath, baseline: text.value, writeId: opts.writeId, rendered, newActions, heard: parsed.lines, request, addedCounts, fixes: added && added.sha256 === used ? wholeFixes(added.value) : [], ...(swapNamed ? { swap: swapNamed } : {}) });
+            if (done.ok && swapNamed?.committed !== undefined) {
+                // As below: the new lines are what the app wrote now, so a later remake can tell whether the person touched them.
+                await keepWrittenLines(this.recordPorts(), entry.meetingId, opts.writeId, linesAsWritten(swapNamed.committed, made.value.actions, this.plugin.settings.meetingMyNames));
+            }
             if (done.ok && used !== undefined) await this.noteMade(entry, used, answer, done.value.left === undefined ? undefined : text.value);
             this.unwritten = !done.ok && done.error === ACTIONS_CHANGED && sameText !== null ? { key: sameText, content: made.value, until: Date.now() + UNWRITTEN_MS } : null;
             return done;
@@ -850,7 +860,7 @@ export class ProcessingRuntime {
 
     /** The note change of a Regenerate made with the person's answer: only while that answer counts, and noted once it has landed. */
     private async regenerateNamed(
-        names: MeetingNamesService, answer: NamedLines, meetingId: string, w: { notePath: string; baseline: string; writeId: string; rendered: string; newActions: number; heard: readonly TranscriptLine[]; request?: RelabelRequest; addedCounts(): string | null; fixes: readonly CorrectionRule[] },
+        names: MeetingNamesService, answer: NamedLines, meetingId: string, w: { notePath: string; baseline: string; writeId: string; rendered: string; newActions: number; heard: readonly TranscriptLine[]; request?: RelabelRequest; addedCounts(): string | null; fixes: readonly CorrectionRule[]; swap?: NamedSwap },
     ): Promise<Result<Rewritten>> {
         await names.refresh();
         const changed = names.answerCounts(meetingId, answer);
@@ -868,7 +878,7 @@ export class ProcessingRuntime {
      * actions, checked against the note and the decisions at the moment of writing. `left`: why no action moved.
      */
     private writeNamed(
-        names: MeetingNamesService, answer: NamedLines, meetingId: string, w: { notePath: string; baseline: string; rendered?: string; heard?: readonly TranscriptLine[]; request?: RelabelRequest; addedCounts?(): string | null; fixes?: readonly CorrectionRule[] },
+        names: MeetingNamesService, answer: NamedLines, meetingId: string, w: { notePath: string; baseline: string; rendered?: string; heard?: readonly TranscriptLine[]; request?: RelabelRequest; addedCounts?(): string | null; fixes?: readonly CorrectionRule[]; swap?: NamedSwap },
     ): Promise<Result<{ left?: string; stayed?: number }>> {
         const mine = this.plugin.settings.meetingMyNames;
         const known = names.knownActions(meetingId, w.heard);
@@ -883,6 +893,15 @@ export class ProcessingRuntime {
                     if (late !== null) return err(late);
                     const next = w.rendered === undefined ? current : replaceOwnedBlocks(current, w.rendered);
                     if (next === null) return err('plaud-process-note-changed');
+                    if (w.swap && w.rendered !== undefined) {
+                        // Everything that made the list untouched is checked again at the moment of writing, as on a remake without names.
+                        if (!decided.ok || untouchedActions(current, mine, decided.value(), w.swap.written) !== w.swap.untouched) return err('plaud-process-note-changed');
+                        const swapped = swapActions(next, w.swap.untouched, w.rendered);
+                        if (swapped === null) return err('plaud-process-note-changed');
+                        w.swap.committed = swapped;
+                        found = true;
+                        return ok({ content: swapped });
+                    }
                     if (!decided.ok) return ok({ content: next });
                     const parsed = parseMeetingActions(next, mine, false);
                     const all = w.request ? movesStillRight(parsed, w.request, answer.labels, mine, decided.value()) : planActions(parsed, known, answer.labels, mine, decided.value()).moves;
