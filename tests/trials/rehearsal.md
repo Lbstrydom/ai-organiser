@@ -6,7 +6,7 @@ and later notes (a checked reading). No model was called and no vault file was r
 
 ## How it was run
 
-- Always, as unit tests on a memory file system: `npx vitest run tests/trials/execLayoutTrial.test.ts` (9 passed, 1 skipped: the run on disk).
+- Always, as unit tests on a memory file system (and one disk test in the OS temp folder for real links): `npx vitest run tests/trials/execLayoutTrial.test.ts` (21 passed, 1 skipped: the run on disk).
 - On disk, the control alone, writing only under `C:\tmp\exec-layout-trial\`:
   `EXEC_TRIAL=1 EXEC_TRIAL_SET=control EXEC_TRIAL_ROOT="C:/tmp/exec-layout-trial" npx vitest run tests/trials/execLayoutTrial.test.ts`
   (10 passed).
@@ -26,6 +26,12 @@ and later notes (a checked reading). No model was called and no vault file was r
 | Journal: an interrupted attempt stops the run until approved again; then marked abandoned, one new call | passed |
 | Journal: approval exhausted at 2; never more than 5 whatever is approved; no automatic retry | passed |
 | Output root inside the vault, holding the vault, or overlapping a source | refused, nothing written |
+| A journal, run log, reply folder or `out` that is a link into the vault or onto a source (in memory, and on disk with a real symbolic link and junction) | refused, the linked note untouched |
+| A source permitted through a link that leads outside the roots or to a `data.json` | refused |
+| Stage B with the control missing, any one planted fault missed, or a meeting that did not load | no call made, INCOMPLETE |
+| Stage B with a failed call, a reply that fails B1/B2, an interrupted attempt or the approval used up | FAIL, with sources checked and the report written |
+| A changed source with the same prompt; a kept reply whose bytes changed | dispatched again under its own reply name; the changed reply is not used (FAIL) |
+| A Stage A failure in one invented meeting with a complete canary | FAIL, and the acceptance check the run on disk uses rejects it |
 
 What the rehearsal found: the first run failed A4 on the three legacy notes, because the harness kept the classic guidance line ("Ticks mark…"). The production remake removes that line from a lean or brief note (`withoutGuidance`). The harness now does the same, and A4 passes. This came from a difference between the harness and production, not from the layout.
 
@@ -36,3 +42,4 @@ Copied from the control section of each run's `out/report.md` (written outside t
 | Run (UTC) | Stage | Set | Canary | Status |
 |---|---|---|---|---|
 | 2026-12-18T20:36:05Z | A | control | all four planted faults caught | PASS |
+| 2026-12-18T20:54:00Z | A | control | all four planted faults caught | PASS |

@@ -15,11 +15,12 @@
  *    vault command plus EXEC_TRIAL_STAGE_B=1 EXEC_TRIAL_APPROVED=5 EXEC_TRIAL_CDP_PORT=9222 (and, after an interrupted attempt the owner
  *    approved again, EXEC_TRIAL_REDISPATCH=<meeting id>). At most 5 dispatched attempts per epoch, retries included.
  */
-import { readFileSync, existsSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import * as nodePath from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
-    EPOCH, NEVER_RECORDED, OutputWriter, SourceReader, STAGE_B_MAX, diskFs, fixtureMeeting, planDispatch, readJournal, runTrial, vaultMeeting, within,
+    EPOCH, NEVER_RECORDED, OutputWriter, acceptance, SourceReader, STAGE_B_MAX, diskFs, fixtureMeeting, planDispatch, readJournal, runTrial, vaultMeeting, within,
     type JournalLine, type Provider, type RunOptions, type TrialFs, type TrialMeeting,
 } from './execLayoutHarness';
 
@@ -29,16 +30,28 @@ const fixture = (name: string): string => P.join(FIXTURES, name);
 const REHEARSAL = ['townhall.json', 'partner.json', 'legal.json', 'handover.json'];
 
 /** Writes go to memory; reads come from memory, else (read only) from the repository's fixtures */
-function memoryFs(): TrialFs & { files: Map<string, Buffer> } {
+function memoryFs(): TrialFs & { files: Map<string, Buffer>; links: Map<string, string> } {
     const files = new Map<string, Buffer>();
+    /** Emulated links: a path that leads elsewhere, as a symbolic link or a junction does */
+    const links = new Map<string, string>();
     const key = (p: string): string => P.resolve(p).toLowerCase();
+    const real = (p: string): string => {
+        let at = P.resolve(p);
+        for (let i = 0; i < 20; i++) {
+            const hit = [...links].find(([l]) => within(at, l));
+            if (!hit) return at;
+            at = P.join(hit[1], P.relative(hit[0], at));
+        }
+        return at;
+    };
     return {
-        files,
-        readBytes: (p) => files.get(key(p)) ?? (within(p, FIXTURES) && existsSync(p) ? readFileSync(p) : null),
-        exists: (p) => files.has(key(p)) || (within(p, FIXTURES) && existsSync(p)),
-        realpath: (p) => P.resolve(p),
-        writeText: (p, text) => { files.set(key(p), Buffer.from(text)); },
-        appendLine: (p, line) => { files.set(key(p), Buffer.concat([files.get(key(p)) ?? Buffer.alloc(0), Buffer.from(`${line}\n`)])); },
+        files, links,
+        readBytes: (p) => files.get(key(real(p))) ?? (within(real(p), FIXTURES) && existsSync(real(p)) ? readFileSync(real(p)) : null),
+        exists: (p) => files.has(key(real(p))) || (within(real(p), FIXTURES) && existsSync(real(p))),
+        realpath: real,
+        isLink: (p) => links.has(key(p)),
+        writeText: (p, text) => { files.set(key(real(p)), Buffer.from(text)); },
+        appendLine: (p, line) => { const k = key(real(p)); files.set(k, Buffer.concat([files.get(k) ?? Buffer.alloc(0), Buffer.from(`${line}\n`)])); },
         removeTree: (p) => { for (const k of [...files.keys()]) if (within(k, p)) files.delete(k); },
     };
 }
@@ -166,15 +179,83 @@ describe('where the trial may read and write', () => {
     });
 });
 
+describe('H2: links are judged where they lead', () => {
+    const vault = P.resolve('C:/vault-memory');
+    const note = P.join(vault, 'Meetings', 'Legal.md');
+    const writer = (fs: TrialFs, sources: string[] = []): OutputWriter => new OutputWriter(fs, ROOT, { vault, sources: () => sources });
+
+    it('a journal, run log, reply or out folder that is a link into the vault or onto a source is refused, and nothing is written', () => {
+        for (const [link, write] of [
+            ['journal.jsonl', (w: OutputWriter) => w.journal({ x: 1 })],
+            ['report.md', (w: OutputWriter) => w.runLog('x')],
+            ['journal-replies', (w: OutputWriter) => w.reply('abc-a1', { x: 1 })],
+            ['out', (w: OutputWriter) => w.writeOut('a.md', 'x')],
+        ] as const) {
+            const fs = memoryFs();
+            fs.writeText(note, 'the note');
+            fs.links.set(P.join(ROOT, link).toLowerCase(), link === 'journal.jsonl' || link === 'report.md' ? note : P.join(vault, 'Meetings'));
+            expect(() => write(writer(fs))).toThrow(/target-is-a-link/);
+            expect(fs.files.get(note.toLowerCase())?.toString()).toBe('the note');
+            expect([...fs.files.keys()]).toEqual([note.toLowerCase()]);
+        }
+        // A link onto a source outside the vault is refused as well
+        const fs = memoryFs();
+        const source = fixture('legal.json');
+        fs.links.set(P.join(ROOT, 'report.md').toLowerCase(), source);
+        expect(() => writer(fs, [source]).runLog('x')).toThrow(/target-is-a-link/);
+        // The root itself as a link into the vault: refused before anything else
+        const linked = memoryFs();
+        linked.links.set(ROOT.toLowerCase(), P.join(vault, 'trial'));
+        expect(writer(linked).refusal()).toBe('root-inside-vault');
+        expect(() => writer(linked).journal({ x: 1 })).toThrow(/root-inside-vault/);
+    });
+
+    it('a source permitted through a link that leads outside the roots, or to a data.json, is refused', () => {
+        const fs = memoryFs();
+        const alias = P.join(vault, 'Meetings', 'alias.md');
+        fs.links.set(alias.toLowerCase(), P.resolve('C:/elsewhere/secret.md'));
+        const settings = P.join(vault, 'Meetings', 'settings.md');
+        fs.links.set(settings.toLowerCase(), P.join(vault, '.obsidian', 'plugins', 'ai-organiser', 'data.json'));
+        const reader = new SourceReader(fs, [vault]);
+        expect(reader.permit(alias)).toEqual({ ok: false, error: 'outside-roots' });
+        expect(reader.permit(settings)).toEqual({ ok: false, error: 'never-data-json' });
+    });
+
+    it('on disk: a journal that is a symbolic link to a file in a vault is refused and the file is untouched', (ctx) => {
+        const base = mkdtempSync(P.join(tmpdir(), 'exec-trial-link-'));
+        try {
+            const vaultDir = P.join(base, 'vault');
+            const root = P.join(base, 'root');
+            mkdirSync(vaultDir, { recursive: true });
+            mkdirSync(root, { recursive: true });
+            const target = P.join(vaultDir, 'note.md');
+            writeFileSync(target, 'the note');
+            try { symlinkSync(target, P.join(root, 'journal.jsonl'), 'file'); } catch { ctx.skip(); return; }
+            const fs = diskFs();
+            const w = new OutputWriter(fs, root, { vault: vaultDir, sources: () => [] });
+            expect(() => w.journal({ x: 1 })).toThrow(/target-is-a-link/);
+            expect(readFileSync(target, 'utf8')).toBe('the note');
+            // A folder link (a junction needs no rights on Windows): out/ leading into the vault
+            symlinkSync(vaultDir, P.join(root, 'out'), 'junction');
+            expect(() => w.writeOut('x.md', 'x')).toThrow(/target-is-a-link/);
+            expect(existsSync(P.join(vaultDir, 'x.md'))).toBe(false);
+        } finally {
+            rmSync(base, { recursive: true, force: true });
+        }
+    });
+});
+
 describe('Stage B with a fake provider: write-ahead, reuse, interruption and the approval', () => {
     /** The rehearsal as Stage B: the four invented meetings are eligible; the provider is counted and never real */
-    const stageB = (fs: TrialFs, provider: Provider, approved: number, redispatch: string[] = []): RunOptions => ({
-        ...rehearsal(fs), stageB: { provider, providerName: 'fake', model: 'fake-model', approved, redispatch: new Set(redispatch) },
+    const stageB = (fs: TrialFs, provider: Provider, approved: number, redispatch: string[] = [], over: Parameters<typeof rehearsal>[1] = {}): RunOptions => ({
+        ...rehearsal(fs, over), stageB: { provider, providerName: 'fake', model: 'fake-model', approved, redispatch: new Set(redispatch) },
     });
-    const replyFor = (prompt: string): string => {
-        const first = /\n(D1|N1|A1): /.exec(prompt)?.[1] ?? 'D1';
-        return JSON.stringify({ bullets: [{ kind: 'upshot', text: 'The main matter stands', ids: [first] }], worth: [] });
+    /** A grounded upshot on the first decision the request lists (every rehearsal meeting has one) */
+    const replyFor = (prompt: string, words = 'The main matter stands'): string => {
+        const first = /\b(D\d+)\b/.exec(prompt)?.[1] ?? 'D1';
+        return JSON.stringify({ bullets: [{ kind: 'upshot', text: words, ids: [first] }], worth: [] });
     };
+    const key = (p: string): string => P.resolve(p).toLowerCase();
 
     it('journals dispatching before each call, keeps the reply, and reuses it after a restart and after out/ is deleted', async () => {
         const fs = memoryFs();
@@ -189,19 +270,53 @@ describe('Stage B with a fake provider: write-ahead, reuse, interruption and the
         const first = await runTrial(stageB(fs, provider, 5));
         expect(calls).toBe(4);
         expect(first.notes.filter((n) => !n.control).map((n) => n.stageB?.state)).toEqual(['done', 'done', 'done', 'done']);
+        expect(acceptance(first)).toEqual({ pass: true, why: [] });
         const states = readJournal(fs, ROOT).filter((j): j is Extract<JournalLine, { type: 'dispatch' }> => j.type === 'dispatch').map((j) => j.state);
         expect(states).toEqual(['dispatching', 'done', 'dispatching', 'done', 'dispatching', 'done', 'dispatching', 'done']);
         // Restart: nothing is sent again
         const again = await runTrial(stageB(fs, provider, 5));
         expect(calls).toBe(4);
         expect(again.notes.filter((n) => !n.control).map((n) => n.stageB?.state)).toEqual(['reused', 'reused', 'reused', 'reused']);
+        expect(again.status).toBe('PASS');
         // The disposable outputs are gone; the journal and its replies are not
         fs.removeTree(P.join(ROOT, 'out'));
         await runTrial(stageB(fs, provider, 5));
         expect(calls).toBe(4);
     });
 
-    it('stops at an attempt that never finished, until the owner approves dispatching that note again', async () => {
+    it('M5: a changed source is never answered by the old reply, even with the same prompt; a kept reply that changed is not used', async () => {
+        const fs = memoryFs();
+        let calls = 0;
+        await runTrial(stageB(fs, async (p) => { calls++; return { text: replyFor(p, 'The first reply') }; }, 5));
+        expect(calls).toBe(4);
+        // legal.json gains a field no reading uses: the prompt stays the same, the source does not
+        const legal = JSON.parse(readFileSync(fixture('legal.json'), 'utf8')) as Record<string, unknown>;
+        fs.files.set(key(fixture('legal.json')), Buffer.from(JSON.stringify({ ...legal, unused: 1 })));
+        const prompts: string[] = [];
+        const second = await runTrial(stageB(fs, async (p) => { calls++; prompts.push(p); return { text: replyFor(p, 'The second reply') }; }, 6));
+        expect(calls).toBe(5);
+        const legalNote = second.notes.find((n) => n.name === 'rehearsal legal')!;
+        expect(legalNote.stageB?.state).toBe('done');
+        const dispatches = readJournal(fs, ROOT).filter((j): j is Extract<JournalLine, { type: 'dispatch'; state: 'done' }> => j.type === 'dispatch' && j.state === 'done' && j.note === legalNote.id);
+        expect(dispatches).toHaveLength(2);
+        expect(dispatches[0].prompt).toBe(dispatches[1].prompt);
+        expect(dispatches[0].sources).not.toBe(dispatches[1].sources);
+        expect(dispatches[0].replyFile).not.toBe(dispatches[1].replyFile);
+        // Each reply is kept under its own name, and the reuse reads the second one
+        const third = await runTrial(stageB(fs, async () => { calls++; return { text: '{}' }; }, 6));
+        expect(calls).toBe(5);
+        expect(third.notes.find((n) => n.name === 'rehearsal legal')?.bullets.kept).toBe(1);
+        expect(text(fs, `journal-replies/${dispatches[1].replyFile}.json`)).toContain('The second reply');
+        expect(text(fs, `journal-replies/${dispatches[0].replyFile}.json`)).toContain('The first reply');
+        // A kept reply whose bytes changed is not used: the note fails, nothing is sent
+        fs.writeText(P.join(ROOT, 'journal-replies', `${dispatches[1].replyFile}.json`), JSON.stringify({ epoch: EPOCH, note: legalNote.id, text: 'tampered' }));
+        const fourth = await runTrial(stageB(fs, async () => { calls++; return { text: '{}' }; }, 6));
+        expect(calls).toBe(5);
+        expect(fourth.notes.find((n) => n.name === 'rehearsal legal')?.stageB?.state).toBe('reply-missing-or-changed');
+        expect(fourth.status).toBe('FAIL');
+    });
+
+    it('stops at an attempt that never finished, until the owner approves dispatching that note again; the stop is a FAIL with a report', async () => {
         const fs = memoryFs();
         let calls = 0;
         // A crash between dispatching and the outcome of the first call: the journal holds the dispatching line and no outcome
@@ -211,21 +326,28 @@ describe('Stage B with a fake provider: write-ahead, reuse, interruption and the
             return { text: replyFor(p) };
         }, 5);
         // Emulate the kill: drop the failed line the harness wrote, as a dead process would never have written it
-        await runTrial(opts);
+        const crashed = await runTrial(opts);
+        expect(crashed.status).toBe('FAIL');
         const lines = readJournal(fs, ROOT);
         const firstFailed = lines.findIndex((j) => j.type === 'dispatch' && j.state === 'failed');
         const kept = lines.filter((_, i) => i !== firstFailed);
         fs.writeText(P.join(ROOT, 'journal.jsonl'), `${kept.map((j) => JSON.stringify(j)).join('\n')}\n`);
         const interrupted = kept.find((j) => j.type === 'dispatch' && j.state === 'dispatching') as Extract<JournalLine, { type: 'dispatch' }>;
         const before = calls;
-        await expect(runTrial(stageB(fs, async () => { calls++; return { text: '{}' }; }, 5))).rejects.toThrow(/never finished/);
+        const stopped = await runTrial(stageB(fs, async () => { calls++; return { text: '{}' }; }, 5));
         expect(calls).toBe(before);
+        expect(stopped.status).toBe('FAIL');
+        expect(stopped.stageB?.stopped).toMatch(/never finished/);
+        expect(stopped.changed).toEqual([]);
+        expect(text(fs, 'out/report.md')).toContain('Stage B: STOPPED');
+        expect(acceptance(stopped).pass).toBe(false);
         // Approved again by the owner: the old attempt is marked abandoned, and the new one counts against the approval
         const ok = await runTrial(stageB(fs, async (p) => { calls++; return { text: replyFor(p) }; }, 5, [interrupted.note]));
         expect(ok.notes.find((n) => n.id === interrupted.note)?.stageB?.state).toBe('done');
         // Exactly one new call: the other notes' replies are reused
         expect(calls).toBe(before + 1);
         expect(ok.notes.filter((n) => !n.control && n.id !== interrupted.note).map((n) => n.stageB?.state)).toEqual(['reused', 'reused', 'reused']);
+        expect(ok.status).toBe('PASS');
         expect(readJournal(fs, ROOT).some((j) => j.type === 'dispatch' && j.note === interrupted.note && j.state === 'abandoned' && j.attempt === interrupted.attempt)).toBe(true);
     });
 
@@ -233,7 +355,9 @@ describe('Stage B with a fake provider: write-ahead, reuse, interruption and the
         const fs = memoryFs();
         let calls = 0;
         const failing: Provider = async () => { calls++; throw Object.assign(new Error('503'), { code: 'unavailable' }); };
-        await expect(runTrial(stageB(fs, failing, 2))).rejects.toThrow(/used up/);
+        const r = await runTrial(stageB(fs, failing, 2));
+        expect(r.status).toBe('FAIL');
+        expect(r.stageB?.stopped).toMatch(/used up/);
         expect(calls).toBe(2);
         const dispatched = (): number => readJournal(fs, ROOT).filter((j) => j.type === 'dispatch' && j.state === 'dispatching').length;
         expect(dispatched()).toBe(2);
@@ -244,6 +368,78 @@ describe('Stage B with a fake provider: write-ahead, reuse, interruption and the
         expect(planDispatch(journal, { note: 'new', sources: 's', prompt: 'q' }, 50, new Set(), ROOT)).toEqual({ kind: 'exhausted', used: STAGE_B_MAX });
         // Another epoch's attempts are not counted against this one
         expect(planDispatch(journal.map((j) => ({ ...j, epoch: 'older' })), { note: 'new', sources: 's', prompt: 'q' }, 5, new Set(), ROOT)).toEqual({ kind: 'dispatch', attempt: 1 });
+    });
+
+    it('M2/M4/M6: a failed call or a reply that fails B1/B2 is a FAIL that the acceptance check rejects', async () => {
+        const failed = await runTrial(stageB(memoryFs(), async () => { throw Object.assign(new Error('503'), { code: 'unavailable' }); }, 5));
+        expect(failed.status).toBe('FAIL');
+        expect(acceptance(failed).why.some((w) => /Stage B failed \(unavailable\)/.test(w))).toBe(true);
+        // A reply whose only bullet is ungrounded: no model bullet is kept, so B2 fails
+        const ungrounded = await runTrial(stageB(memoryFs(), async (p) => ({ text: replyFor(p, 'It costs 999 more') }), 5));
+        expect(ungrounded.notes.filter((n) => !n.control).every((n) => n.stageB?.state === 'done' && n.stageB.pass === false)).toBe(true);
+        expect(ungrounded.status).toBe('FAIL');
+        expect(acceptance(ungrounded).pass).toBe(false);
+    });
+
+    describe('M1: no call before the control has proven the instrument', () => {
+        const spy = (): { provider: Provider; calls: () => number } => { let n = 0; return { provider: async () => { n++; return { text: '{}' }; }, calls: () => n }; };
+        it('the control missing', async () => {
+            const s = spy();
+            const fs = memoryFs();
+            const opts = stageB(fs, s.provider, 5);
+            const r = await runTrial({ ...opts, meetings: () => opts.meetings().filter((m) => !m.control) });
+            expect(s.calls()).toBe(0);
+            expect(r.status).toBe('INCOMPLETE');
+            expect(r.stageB?.refused).toBe('the control was not loaded');
+            expect(text(fs, 'out/report.md')).toContain('REFUSED at the gate, no call made');
+        });
+        for (const fault of ['duplicate', 'numberBullet', 'unplacedBullet', 'worthCap'] as const) {
+            it(`a missed planted fault: ${fault}`, async () => {
+                const s = spy();
+                const opts = stageB(memoryFs(), s.provider, 5);
+                // The control's reply or reading altered so that exactly this fault is no longer planted
+                const r = await runTrial({ ...opts, meetings: () => opts.meetings().map((m) => (m.control ? withoutFault(m, fault) : m)) });
+                expect(r.canary?.caught[fault]).toBe(false);
+                expect(s.calls()).toBe(0);
+                expect(r.status).toBe('INCOMPLETE');
+                expect(r.stageB?.refused).toMatch(/a planted fault was missed/);
+            });
+        }
+        it('a meeting that did not load', async () => {
+            const s = spy();
+            const opts = stageB(memoryFs(), s.provider, 5);
+            const r = await runTrial({ ...opts, meetings: () => { opts.meetings(); throw new Error('exec-trial: legal.json: missing'); } });
+            expect(s.calls()).toBe(0);
+            expect(r.status).toBe('INCOMPLETE');
+        });
+    });
+});
+
+/** The control with one planted fault taken out, so the canary must miss it */
+function withoutFault(m: TrialMeeting, fault: 'duplicate' | 'numberBullet' | 'unplacedBullet' | 'worthCap'): TrialMeeting {
+    const reply = JSON.parse(m.reply!) as { bullets: Array<{ text: string }>; worth: string[] };
+    if (fault === 'duplicate') return { ...m, input: { ...m.input, rows: m.input.rows.map((r) => { if (r.id !== m.planted!.duplicate) return r; const { twice: _twice, ...kept } = r; return kept; }) } };
+    if (fault === 'numberBullet') reply.bullets = reply.bullets.filter((b) => b.text !== m.planted!.numberBullet);
+    if (fault === 'unplacedBullet') reply.bullets = reply.bullets.filter((b) => b.text !== m.planted!.unplacedBullet);
+    if (fault === 'worthCap') reply.worth = reply.worth.slice(0, 5);
+    return { ...m, reply: JSON.stringify(reply) };
+}
+
+describe('the acceptance check the run on disk uses', () => {
+    it('rejects a run where one invented meeting fails a Stage A check, though the canary is complete', async () => {
+        const fs = memoryFs();
+        const opts = rehearsal(fs);
+        // Planted: the legal meeting gains a point that repeats its decision's words and is not marked twice, so A3 cannot hold
+        const plant = (m: TrialMeeting): TrialMeeting => {
+            const decision = m.input.rows.find((r) => r.kind === 'decision')!;
+            return { ...m, input: { ...m.input, rows: [...m.input.rows, { id: 'N9', kind: 'inform-point', text: decision.text }] } };
+        };
+        const r = await runTrial({ ...opts, meetings: () => opts.meetings().map((m) => (m.name === 'rehearsal legal' ? plant(m) : m)) });
+        expect(r.canary?.complete).toBe(true);
+        expect(r.status).toBe('FAIL');
+        const a = acceptance(r);
+        expect(a.pass).toBe(false);
+        expect(a.why.some((w) => w.startsWith('rehearsal legal: A3'))).toBe(true);
     });
 });
 
@@ -282,9 +478,10 @@ describe.skipIf(!on)('the trial on disk (EXEC_TRIAL=1)', () => {
             meetings,
             ...(stageB ? { stageB: await obsidianStageB(Number(process.env.EXEC_TRIAL_CDP_PORT), Number(process.env.EXEC_TRIAL_APPROVED), (process.env.EXEC_TRIAL_REDISPATCH ?? '').split(',').filter((x) => x !== '')) } : {}),
         });
-        expect(report.canary?.complete).toBe(true);
-        expect(report.changed).toEqual([]);
-        expect(report.status).not.toBe('INCOMPLETE');
+        // An acceptance run passes only as PASS: a failed check anywhere (Stage A or B) fails the test, with its reasons
+        const accepted = acceptance(report);
+        expect(accepted.why).toEqual([]);
+        expect(report.status).toBe('PASS');
     }, 600_000);
 });
 

@@ -13,7 +13,7 @@
  * contract epoch (retries included), each journalled as `dispatching` before the call; it never runs unless the caller passes the port.
  */
 import { createHash } from 'node:crypto';
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
+import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import { buildBrief, briefInputOf, bulletPlaced, KIND_SECTION, storable, topIds, type BriefInput, type ExecBriefV1, type Line, type Row } from '../../src/services/meetingPipeline/execBrief';
 import { briefRequest, bulletGrounded, parseBriefReply } from '../../src/services/meetingPipeline/execBriefParse';
@@ -52,6 +52,8 @@ export interface TrialFs {
     exists(path: string): boolean;
     /** The resolved real path: links followed, for the part of the path that exists */
     realpath(path: string): string;
+    /** The path exists as a link (a symbolic link or a junction), whether or not what it points to exists */
+    isLink(path: string): boolean;
     /** Writes the whole file, making its folders */
     writeText(path: string, text: string): void;
     /** Appends one line and flushes it to disk before returning */
@@ -72,6 +74,7 @@ export function diskFs(): TrialFs {
             while (!existsSync(at)) { const up = P.dirname(at); if (up === at) break; tail.unshift(P.basename(at)); at = up; }
             return P.join(existsSync(at) ? realpathSync.native(at) : at, ...tail);
         },
+        isLink: (p) => { try { return lstatSync(p).isSymbolicLink(); } catch { return false; } },
         writeText: (p, text) => { mkdirSync(P.dirname(p), { recursive: true }); writeFileSync(p, text); },
         appendLine: (p, line) => {
             mkdirSync(P.dirname(p), { recursive: true });
@@ -106,8 +109,10 @@ export class SourceReader {
 
     permit(path: string): Read | null {
         if (this.sealed) return { ok: false, error: 'sealed' };
-        if (P.basename(path).toLowerCase() === 'data.json') return { ok: false, error: 'never-data-json' };
-        if (!this.roots.some((r) => within(path, r))) return { ok: false, error: 'outside-roots' };
+        // Judged on the path as given and on where it really leads: a link inside a root to a file outside it, or to a data.json, is refused
+        const real = this.fs.realpath(path);
+        if ([path, real].some((p) => P.basename(p).toLowerCase() === 'data.json')) return { ok: false, error: 'never-data-json' };
+        if (!this.roots.some((r) => within(path, r) && within(real, this.fs.realpath(r)))) return { ok: false, error: 'outside-roots' };
         this.permitted.set(norm(path), P.resolve(path));
         return null;
     }
@@ -162,10 +167,22 @@ export class OutputWriter {
         }
         return null;
     }
+    /**
+     * Every write target is judged where it really leads, not by its name: no link anywhere from the root down to the target (a link to a
+     * note would otherwise be written through), the real target inside the real root, and never in the vault or a source.
+     */
     private checked(path: string): void {
         const why = this.refusal();
         if (why !== null) throw new Error(`exec-trial: refused to write (${why})`);
         if (!within(path, this.root)) throw new Error('exec-trial: refused to write outside the root');
+        const parts = P.relative(P.resolve(this.root), P.resolve(path)).split(/[\\/]/).filter((x) => x !== '');
+        let at = P.resolve(this.root);
+        if (this.fs.isLink(at)) throw new Error('exec-trial: refused to write (root-is-a-link)');
+        for (const part of parts) { at = P.join(at, part); if (this.fs.isLink(at)) throw new Error('exec-trial: refused to write (target-is-a-link)'); }
+        const real = this.fs.realpath(path);
+        if (!within(real, this.fs.realpath(this.root))) throw new Error('exec-trial: refused to write (target-leaves-root)');
+        if (this.guard.vault !== undefined && within(real, this.fs.realpath(this.guard.vault))) throw new Error('exec-trial: refused to write (target-inside-vault)');
+        for (const s2 of this.guard.sources()) if (within(real, this.fs.realpath(s2))) throw new Error('exec-trial: refused to write (target-is-a-source)');
     }
     resetOut(): void { this.checked(this.out); this.fs.removeTree(this.out); this.fs.writeText(P.join(this.out, '.run'), `${EPOCH}\n`); }
     writeOut(rel: string, text: string): void {
@@ -175,11 +192,13 @@ export class OutputWriter {
         this.fs.writeText(path, text);
     }
     journal(entry: object): void { const p = P.join(this.root, 'journal.jsonl'); this.checked(p); this.fs.appendLine(p, JSON.stringify(entry)); }
-    reply(promptSha: string, body: object): string {
-        const p = P.join(this.root, 'journal-replies', `${promptSha}.json`);
+    /** Keeps one attempt's reply under its own name (the dispatch key and the attempt); a name already taken is never written again */
+    reply(name: string, body: object): string {
+        const p = P.join(this.root, 'journal-replies', `${name}.json`);
+        if (P.dirname(p) !== P.join(this.root, 'journal-replies')) throw new Error('exec-trial: a reply name left journal-replies/');
         this.checked(p);
-        // Append-only: a reply already kept is never replaced
-        if (!this.fs.exists(p)) this.fs.writeText(p, JSON.stringify(body, null, 2));
+        if (this.fs.exists(p)) throw new Error('exec-trial: a reply of this attempt is already kept');
+        this.fs.writeText(p, JSON.stringify(body, null, 2));
         return p;
     }
     runLog(text: string): void { const p = P.join(this.root, 'report.md'); this.checked(p); this.fs.appendLine(p, text); }
@@ -190,7 +209,7 @@ export class OutputWriter {
 export type JournalLine =
     | { type: 'run'; epoch: string; at: string; stage: 'A' | 'B'; mode: string; sources: Array<{ path: string; sha256: string }>; status?: string }
     | { type: 'dispatch'; epoch: string; at: string; note: string; sources: string; prompt: string; provider: string; model: string; attempt: number; state: 'dispatching' }
-    | { type: 'dispatch'; epoch: string; at: string; note: string; sources: string; prompt: string; attempt: number; state: 'done'; served: string; inputTokens: number | null; outputTokens: number | null; latencyMs: number; reply: string }
+    | { type: 'dispatch'; epoch: string; at: string; note: string; sources: string; prompt: string; attempt: number; state: 'done'; served: string; inputTokens: number | null; outputTokens: number | null; latencyMs: number; reply: string; replyFile: string }
     | { type: 'dispatch'; epoch: string; at: string; note: string; sources: string; prompt: string; attempt: number; state: 'failed'; code: string }
     | { type: 'dispatch'; epoch: string; at: string; note: string; sources: string; prompt: string; attempt: number; state: 'abandoned' };
 
@@ -201,7 +220,7 @@ export function readJournal(fs: TrialFs, root: string): JournalLine[] {
 }
 
 export type DispatchPlan =
-    | { kind: 'reuse'; replyPath: string; attempt: number }
+    | { kind: 'reuse'; replyPath: string; replySha: string; attempt: number }
     | { kind: 'interrupted'; attempt: number }
     | { kind: 'exhausted'; used: number }
     | { kind: 'dispatch'; attempt: number };
@@ -211,11 +230,15 @@ export type DispatchPlan =
  * attempt that was dispatched and never finished (unless the owner approved dispatching that note again); stop when the epoch's
  * dispatched attempts reach the approval; else dispatch, as attempt n.
  */
+/** The name of one attempt's reply: every part of the dispatch key and the attempt, so a reply is never reused for another source or note */
+export const replyName = (key: { note: string; sources: string; prompt: string }, attempt: number): string => `${sha256(JSON.stringify([EPOCH, key.note, key.sources, key.prompt]))}-a${attempt}`;
+
 export function planDispatch(journal: readonly JournalLine[], key: { note: string; sources: string; prompt: string }, approved: number, redispatch: ReadonlySet<string>, root: string): DispatchPlan {
     const mine = journal.filter((j): j is Extract<JournalLine, { type: 'dispatch' }> => j.type === 'dispatch' && j.epoch === EPOCH);
     const same = mine.filter((j) => j.note === key.note);
     const done = same.find((j) => j.state === 'done' && j.sources === key.sources && j.prompt === key.prompt);
-    if (done) return { kind: 'reuse', replyPath: P.join(root, 'journal-replies', `${key.prompt}.json`), attempt: done.attempt };
+    // The reply that attempt kept, by the name its done line recorded, checked against the hash that line recorded
+    if (done && done.state === 'done') return { kind: 'reuse', replyPath: P.join(root, 'journal-replies', `${done.replyFile}.json`), replySha: done.reply, attempt: done.attempt };
     const attempts = [...new Set(same.map((j) => j.attempt))];
     const open = attempts.filter((a) => same.some((j) => j.attempt === a && j.state === 'dispatching') && !same.some((j) => j.attempt === a && j.state !== 'dispatching'));
     if (open.length > 0 && !redispatch.has(key.note)) return { kind: 'interrupted', attempt: open[0] };
@@ -243,6 +266,8 @@ export interface TrialMeeting {
     /** The control's planted faults */
     planted?: ControlFaults;
     control: boolean;
+    /** The files this meeting was made from: its own part of the dispatch key */
+    files: string[];
 }
 export interface ControlFaults { duplicate: string; numberBullet: string; unplacedBullet: string; worth: string[]; overflow: number }
 
@@ -287,7 +312,7 @@ export function fixtureMeeting(reader: SourceReader, path: string, replyPath: st
     const control = f.control === true;
     // A fixture names its own reader, so it reads the same whoever runs the trial
     names = Array.isArray(f.reader) ? f.reader.filter((x): x is string => typeof x === 'string') : names;
-    const base = { id, name: String(f.name), title, recorded, lines, control, ...(reply !== undefined ? { reply } : {}), ...(isObj(f.planted) ? { planted: f.planted as unknown as ControlFaults } : {}) };
+    const base = { id, name: String(f.name), title, recorded, lines, control, files: [path, ...(replyPath !== null ? [replyPath] : [])], ...(reply !== undefined ? { reply } : {}), ...(isObj(f.planted) ? { planted: f.planted as unknown as ControlFaults } : {}) };
     if (isObj(f.raw)) {
         const settled = settleEvidence(f.raw, lines, { day: recorded });
         if (Array.isArray(f.noted)) settled.noted = f.noted as NotedLater[];
@@ -312,7 +337,8 @@ const frontValue = (note: string, key: string): string | undefined => {
  */
 export function vaultMeeting(reader: SourceReader, vault: string, pluginDir: string, notePath: string, names: readonly string[]): TrialMeeting {
     const abs = P.join(vault, notePath);
-    const permit = (p: string): void => { const no = reader.permit(p); if (no) throw new Error(`exec-trial: ${p}: ${no.ok ? '' : no.error}`); };
+    const files: string[] = [];
+    const permit = (p: string): void => { const no = reader.permit(p); if (no) throw new Error(`exec-trial: ${p}: ${no.ok ? '' : no.error}`); files.push(p); };
     permit(abs);
     const read = reader.read(abs);
     if (!read.ok) throw new Error(`exec-trial: ${notePath}: ${read.error}`);
@@ -336,7 +362,7 @@ export function vaultMeeting(reader: SourceReader, vault: string, pluginDir: str
     permit(recordPath);
     permit(sidecarPath);
     const title = (/^# (.+)$/m.exec(note)?.[1] ?? P.basename(notePath, '.md')).trim();
-    const base = { id, name: P.basename(notePath, '.md'), title, recorded, note, lines, control: false };
+    const base = { id, name: P.basename(notePath, '.md'), title, recorded, note, lines, control: false, files };
     const record = reader.exists(recordPath) ? reader.read(recordPath) : null;
     if (record?.ok) {
         const r = JSON.parse(record.text) as Record<string, unknown>;
@@ -556,7 +582,11 @@ export function canary(m: TrialMeeting, r: Rendered): Canary {
         caught.unplacedBullet = r.bullets.some((x) => x.text === p.unplacedBullet && !x.kept && (x.reason === 'not-placed-at-top' || x.reason === 'unknown-id'));
         const shown = new Set(b.sections.worth.flatMap((l) => (l.id ? [l.id] : [])));
         const detail = new Set(b.detail.alsoDiscussed.flatMap((l) => (l.id ? [l.id] : [])));
-        caught.worthCap = p.worth.length === 7 && shown.size <= 5 && p.worth.filter((id) => detail.has(id)).length === p.overflow && p.worth.every((id) => shown.has(id) || detail.has(id));
+        // The reply itself must ask for all seven: a reply that asks for fewer has not planted the fault, so the cap was never tested
+        let asked: string[] = [];
+        try { const raw = JSON.parse(m.reply ?? '{}') as { worth?: unknown }; asked = Array.isArray(raw.worth) ? raw.worth.filter((x): x is string => typeof x === 'string') : []; } catch { asked = []; }
+        caught.worthCap = p.worth.length === 7 && asked.length === 7 && p.worth.every((id) => asked.includes(id)) && shown.size <= 5
+            && p.worth.filter((id) => shown.has(id)).length === 7 - p.overflow && p.worth.filter((id) => detail.has(id)).length === p.overflow;
     }
     return { caught, complete: Object.values(caught).every((x) => x) };
 }
@@ -578,7 +608,37 @@ export interface NoteReport {
     stageB: null | { state: string; attempt?: number; pass?: boolean; criteria?: Criteria; problems?: string[]; served?: string; inputTokens?: number | null; outputTokens?: number | null; latencyMs?: number; modelKept?: number };
 }
 
-export interface RunReport { status: 'PASS' | 'FAIL' | 'INCOMPLETE'; stage: 'A' | 'B'; at: string; canary: Canary | null; notes: NoteReport[]; changed: Array<{ path: string; before: string; after: string | null }>; errors: string[]; empty: string[] }
+export interface RunReport {
+    status: 'PASS' | 'FAIL' | 'INCOMPLETE'; stage: 'A' | 'B'; at: string; canary: Canary | null; notes: NoteReport[];
+    changed: Array<{ path: string; before: string; after: string | null }>; errors: string[]; empty: string[];
+    /** Stage B only: why no call was made at all (the gate), and why dispatching stopped part way */
+    stageB?: { refused: string | null; stopped: string | null };
+}
+
+/**
+ * The run's outcome from every check it made (M2, M4, M6). INCOMPLETE: the instrument is not proven (no control, a planted fault missed,
+ * a meeting that did not load, Stage B refused at its gate). FAIL: a source changed, a telemetry field is empty, a Stage A check failed,
+ * or, in Stage B, any note without a passing B1 and B2 (a failed, interrupted, refused or missing call included) or a stop part way. The
+ * persona read (B3, B4) is the owner's and never counts here.
+ */
+export function outcome(r: Omit<RunReport, 'status'>): RunReport['status'] {
+    if (!r.canary || !r.canary.complete || r.errors.length > 0 || (r.stageB?.refused ?? null) !== null) return 'INCOMPLETE';
+    if (r.changed.length > 0 || r.empty.length > 0 || r.notes.some((n) => !n.stageA.pass)) return 'FAIL';
+    if (r.stageB && (r.stageB.stopped !== null || r.notes.some((n) => !n.control && n.stageB?.pass !== true))) return 'FAIL';
+    return 'PASS';
+}
+
+/** What an acceptance run asserts: PASS, with the reasons when it is not */
+export function acceptance(r: RunReport): { pass: boolean; why: string[] } {
+    const why = [
+        ...r.notes.flatMap((n) => [...n.stageA.problems, ...(n.stageA.error ? [n.stageA.error] : [])].map((p) => `${n.name}: ${p}`)),
+        ...r.notes.flatMap((n) => (n.stageB && n.stageB.pass !== true && !n.control ? [`${n.name}: Stage B ${n.stageB.state}${n.stageB.problems?.length ? ` (${n.stageB.problems.join('; ')})` : ''}`] : [])),
+        ...r.errors, ...r.changed.map((c) => `changed: ${c.path}`), ...r.empty.map((e) => `empty: ${e}`),
+        ...(r.canary?.complete ? [] : ['the control\'s planted faults were not all caught']),
+        ...(r.stageB?.refused ? [`Stage B refused: ${r.stageB.refused}`] : []), ...(r.stageB?.stopped ? [`Stage B stopped: ${r.stageB.stopped}`] : []),
+    ];
+    return { pass: r.status === 'PASS', why };
+}
 
 const safeName = (s: string): string => s.replace(/[<>:"/\\|?*\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
 
@@ -653,41 +713,67 @@ export async function runTrial(o: RunOptions): Promise<RunReport> {
         notes.push(report);
     }
 
-    if (o.stageB) await stageB(o, meetings, notes);
+    // Stage B's gate (M1): no call at all unless the control was loaded, every planted fault was caught and every meeting loaded
+    let b: RunReport['stageB'];
+    if (o.stageB) {
+        const refused = !meetings.some((m) => m.control) ? 'the control was not loaded'
+            : !can?.complete ? `a planted fault was missed (${Object.entries(can?.caught ?? {}).filter(([, v]) => !v).map(([k]) => k).join(', ')})`
+            : errors.length > 0 ? 'a meeting did not load' : null;
+        b = { refused, stopped: refused === null ? await stageB(o, meetings, notes) : null };
+        if (refused !== null) for (const n of notes) if (!n.control) n.stageB = { state: `not dispatched (${refused})` };
+    }
 
     const changed = o.reader.verify();
     const empty = notes.flatMap((n) => emptyFields(n).map((f) => `${n.name}: ${f}`));
-    const status: RunReport['status'] = !can || !can.complete || errors.length > 0 ? 'INCOMPLETE'
-        : changed.length > 0 || empty.length > 0 || notes.some((n) => !n.stageA.pass) ? 'FAIL' : 'PASS';
-    const report: RunReport = { status, stage: o.stageB ? 'B' : 'A', at, canary: can, notes, changed, errors, empty };
+    const partial = { stage: o.stageB ? 'B' as const : 'A' as const, at, canary: can, notes, changed, errors, empty, ...(b ? { stageB: b } : {}) };
+    const status = outcome(partial);
+    const report: RunReport = { status, ...partial };
     o.writer.writeOut('report.md', reportText(report, o.reader.read_()));
     o.writer.runLog(runLogText(report));
     o.writer.journal({ type: 'run', epoch: EPOCH, at: o.now().toISOString(), stage: report.stage, mode: o.mode, sources: o.reader.read_(), status } satisfies JournalLine);
     return report;
 }
 
-/** Stage B: one dispatched brief call per eligible note (Stage A passed, not the control), write-ahead in the journal, no retry */
-async function stageB(o: RunOptions, meetings: readonly TrialMeeting[], notes: NoteReport[]): Promise<void> {
+/**
+ * Stage B: one dispatched brief call per eligible note (Stage A passed, not the control), write-ahead in the journal, no retry. Returns why
+ * dispatching stopped part way (an attempt that never finished, the approval used up), or null; a stop is an outcome, not a throw, so the
+ * sources are still checked and the report still written.
+ */
+async function stageB(o: RunOptions, meetings: readonly TrialMeeting[], notes: NoteReport[]): Promise<string | null> {
     const s = o.stageB!;
-    const sources = sha256(JSON.stringify(o.reader.read_()));
+    const hashes = new Map(o.reader.read_().map((x) => [x.path.toLowerCase(), x.sha256]));
+    let stopped: string | null = null;
     for (const m of meetings) {
         const n = notes.find((x) => x.id === m.id)!;
         if (m.control || !n.stageA.pass) continue;
+        if (stopped !== null) { n.stageB = { state: `not dispatched (${stopped})` }; continue; }
         const a = remakeBrief(m, null, o.budget);
         const prompt = a.request.prompt;
-        if (!prompt || a.request.maxTokens === null) { n.stageB = { state: 'no-call' }; continue; }
-        const promptSha = sha256(prompt);
+        if (!prompt || a.request.maxTokens === null) { n.stageB = { state: 'no-call (the meeting does not fit one call)' }; continue; }
+        // This note's own key: its sources (each file with its hash) and its prompt, so a changed source is never answered by an old reply
+        const key = { note: m.id, sources: sha256(JSON.stringify(m.files.map((f) => [P.resolve(f), hashes.get(P.resolve(f).toLowerCase()) ?? null]))), prompt: sha256(prompt) };
         const journal = readJournal(o.fs, o.writer.root);
-        const plan = planDispatch(journal, { note: m.id, sources, prompt: promptSha }, s.approved, s.redispatch, o.writer.root);
+        const plan = planDispatch(journal, key, s.approved, s.redispatch, o.writer.root);
         let text: string | null = null;
-        if (plan.kind === 'interrupted') { n.stageB = { state: 'interrupted: ask the owner before dispatching this note again', attempt: plan.attempt }; throw new Error(`exec-trial: an attempt for ${m.name} was dispatched and never finished; the owner must approve dispatching it again`); }
-        if (plan.kind === 'exhausted') { n.stageB = { state: `approval exhausted (${plan.used} dispatched)` }; throw new Error('exec-trial: the approved dispatches are used up'); }
+        if (plan.kind === 'interrupted') {
+            stopped = `an attempt for ${m.name} was dispatched and never finished; the owner must approve dispatching it again`;
+            n.stageB = { state: 'interrupted', attempt: plan.attempt };
+            continue;
+        }
+        if (plan.kind === 'exhausted') {
+            stopped = `the approved dispatches are used up (${plan.used} dispatched)`;
+            n.stageB = { state: 'approval exhausted' };
+            continue;
+        }
         if (plan.kind === 'reuse') {
             const kept = o.fs.readBytes(plan.replyPath);
-            text = kept === null ? null : (JSON.parse(kept.toString('utf8')) as { text: string }).text;
+            const body = kept === null ? null : (JSON.parse(kept.toString('utf8')) as { epoch?: string; note?: string; key?: unknown; text?: string });
+            const good = body !== null && typeof body.text === 'string' && body.epoch === EPOCH && body.note === m.id && JSON.stringify(body.key) === JSON.stringify(key) && sha256(body.text) === plan.replySha;
+            if (!good) { n.stageB = { state: 'reply-missing-or-changed', attempt: plan.attempt }; continue; }
+            text = body.text!;
             n.stageB = { state: 'reused', attempt: plan.attempt };
         } else {
-            const base = { type: 'dispatch' as const, epoch: EPOCH, note: m.id, sources, prompt: promptSha, attempt: plan.attempt };
+            const base = { type: 'dispatch' as const, epoch: EPOCH, ...key, attempt: plan.attempt };
             // Abandon an interrupted attempt the owner approved dispatching again, so the journal says what happened to it
             for (const j of journal) if (j.type === 'dispatch' && j.epoch === EPOCH && j.note === m.id && j.state === 'dispatching' && !journal.some((k) => k.type === 'dispatch' && k.note === m.id && k.attempt === j.attempt && k.state !== 'dispatching')) o.writer.journal({ ...base, attempt: j.attempt, at: o.now().toISOString(), state: 'abandoned' });
             o.writer.journal({ ...base, at: o.now().toISOString(), provider: s.providerName, model: s.model, state: 'dispatching' } satisfies JournalLine);
@@ -696,8 +782,9 @@ async function stageB(o: RunOptions, meetings: readonly TrialMeeting[], notes: N
                 const r = await s.provider(prompt, { maxTokens: a.request.maxTokens, timeoutMs: 120_000 });
                 if (r.truncated) throw Object.assign(new Error('truncated'), { code: 'truncated' });
                 const latencyMs = Date.now() - started;
-                o.writer.reply(promptSha, { epoch: EPOCH, note: m.id, text: r.text });
-                o.writer.journal({ ...base, at: o.now().toISOString(), state: 'done', served: r.served ?? 'not reported', inputTokens: r.inputTokens ?? null, outputTokens: r.outputTokens ?? null, latencyMs, reply: sha256(r.text) } satisfies JournalLine);
+                const replyFile = replyName(key, plan.attempt);
+                o.writer.reply(replyFile, { epoch: EPOCH, note: m.id, key, attempt: plan.attempt, text: r.text });
+                o.writer.journal({ ...base, at: o.now().toISOString(), state: 'done', served: r.served ?? 'not reported', inputTokens: r.inputTokens ?? null, outputTokens: r.outputTokens ?? null, latencyMs, reply: sha256(r.text), replyFile } satisfies JournalLine);
                 text = r.text;
                 n.stageB = { state: 'done', attempt: plan.attempt, served: r.served ?? 'not reported', inputTokens: r.inputTokens ?? null, outputTokens: r.outputTokens ?? null, latencyMs };
             } catch (e) {
@@ -713,12 +800,13 @@ async function stageB(o: RunOptions, meetings: readonly TrialMeeting[], notes: N
         // B1: A1–A8 still hold; B2: every model bullet kept or its drop recorded, and at least one kept. B3/B4 are the persona read.
         const B1 = judged !== null && Object.values(judged.criteria).every((x) => x);
         const B2 = modelKept >= 1 && r.bullets.every((x) => x.kept || x.reason !== '');
-        n.stageB = { ...n.stageB!, pass: B1 && B2, ...(judged ? { criteria: judged.criteria, problems: judged.problems } : {}), modelKept };
+        n.stageB = { ...n.stageB!, pass: B1 && B2, ...(judged ? { criteria: judged.criteria, problems: [...judged.problems, ...(B2 ? [] : ['B2: no model bullet kept'])] } : { problems: [r.error ?? 'no note'] }), modelKept };
         n.bullets = { kept: modelKept, dropped: r.bullets.filter((x) => !x.kept).map((x) => ({ text: x.text, reason: x.reason })) };
         const name = safeName(`${m.recorded} ${m.title}`);
         if (r.note) o.writer.writeOut(`${name}.stage-b.brief.md`, r.note);
         o.writer.writeOut(`${name}.criteria.json`, JSON.stringify({ epoch: EPOCH, ...n }, null, 2));
     }
+    return stopped;
 }
 
 // ---- the texts -----------------------------------------------------------------------------------------------------------------
@@ -751,6 +839,7 @@ function reportText(r: RunReport, sources: ReadonlyArray<{ path: string; sha256:
         `# Exec layout trial: ${r.status}`, '',
         `Run ${r.at}, stage ${r.stage}, epoch ${EPOCH}. Five notes cannot certify a rate: "0 of 5 failed" bounds the failure rate only at about 45 % (one-sided 95 %). This is a design check of the shape, not a rate claim.`, '',
         `Canary (control): ${r.canary ? `${r.canary.complete ? 'all four planted faults caught' : 'A PLANTED FAULT WAS MISSED: the run is INCOMPLETE'} (${Object.entries(r.canary.caught).map(([k, v]) => `${k} ${v ? 'caught' : 'MISSED'}`).join(', ')})` : 'NOT RUN: the run is INCOMPLETE'}`, '',
+        ...(r.stageB ? [`Stage B: ${r.stageB.refused ? `REFUSED at the gate, no call made (${r.stageB.refused})` : r.stageB.stopped ? `STOPPED (${r.stageB.stopped})` : 'every eligible note dispatched or reused'}. B3 and B4 are the owner's persona read and are not part of this status.`, ''] : []),
         '| Note | A1 | A2 | A3 | A4 | A5 | A6 | A7 | A8 | Stage A | Stage B |', '|---|---|---|---|---|---|---|---|---|---|---|', ...rows, '',
         '## Telemetry', '', ...r.notes.map((n) => `- ${n.name}: sections ${JSON.stringify(n.sections)}; bullets kept ${n.bullets.kept}, dropped ${n.bullets.dropped.map((d) => `"${d.text}" (${d.reason})`).join('; ') || 'none'}; words top ${n.words.top}, whole ${n.words.whole}, source ${n.words.source}; request ${n.request.call ? `${n.request.chars} of ${n.request.budget} characters, ${n.request.items} items, ${n.request.windows} window and ${n.request.ends} end lines` : 'no call (does not fit)'}${n.stageB?.latencyMs !== undefined ? `; Stage B served ${n.stageB.served}, tokens ${n.stageB.inputTokens ?? '?'} / ${n.stageB.outputTokens ?? '?'}, ${n.stageB.latencyMs} ms, attempt ${n.stageB.attempt}` : ''}`), '',
         '## Problems', '', ...r.notes.flatMap((n) => [...n.stageA.problems, ...(n.stageA.error ? [`error: ${n.stageA.error}`] : [])].map((p) => `- ${n.name}: ${p}`)), ...r.errors.map((e) => `- run: ${e}`), ...r.empty.map((e) => `- empty telemetry: ${e}`), '',
