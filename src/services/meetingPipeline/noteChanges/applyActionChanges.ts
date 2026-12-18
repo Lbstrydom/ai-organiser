@@ -8,7 +8,8 @@
  * way it is refused, so the person's later edits are never rewritten. Text and owner labels pass `actionText` / `ownerLabel` (C6), and ids,
  * due and at come only from trusted fields. The function is pure, so running it on the note as it is now checks the whole write set.
  */
-import { Result, err, ok } from '../../../core/result';
+import { Result, err } from '../../../core/result';
+import { refreshYourMove } from '../execBriefFinish';
 import { actionsSection, blockEnd, layoutGuard, moveActions, parseMeetingActions, type ActionLine } from '../meetingActions';
 import { NO_ACTIONS, actionLine, ownerHeading, plainLine, validDue } from '../meetingNoteFormat';
 import type { End } from './readChanges';
@@ -211,7 +212,8 @@ export function applyActionChanges(text: string, patches: readonly TargetPatch[]
         out = left.filter((l, i) => !(l.trim() === '' && i > 0 && left[i - 1].trim() === '' && i >= section.first - 1 && i < section.first - 1 + section.lines.length - drop.size)).join('\n');
         out = withPlaceholder(out, myNames);
     }
-    return ok(out);
+    // A brief note's Bottom line is rendered again from the actions as they now stand, so "Your move" never names one that moved away
+    return refreshYourMove(out, myNames);
 }
 
 /** A section left with no action and nothing else gets the writer's "No actions." back (the insert path takes it away again). */

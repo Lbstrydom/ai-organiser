@@ -54,10 +54,19 @@ function withSection(at: BottomSection, body: readonly string[]): string {
 }
 
 /**
- * The note with its Bottom line rendered again from the brief being written: the brief's own bullets and the one "Your move" made from
- * the action lines as they now stand (ticked lines are done and left out). Nothing of the old section is read or kept: every line from
- * the Bottom line heading up to the next heading outside fenced code, or the glance block's end, is replaced, fenced code and comments
- * included, so no line placed there by hand or by a bug can survive into the section.
+ * The one way a brief note's Bottom line is written after its body is: the section is rendered again from `bullets` (the brief's own
+ * Bottom line, without "Your move") and the one "Your move" made from the action lines as they now stand (ticked lines are done and left
+ * out). Nothing else of the old section is kept: every line from the Bottom line heading up to the next heading outside fenced code, or
+ * the glance block's end, is replaced, fenced code and comments included, so no line placed there by hand or by a bug can survive.
+ */
+function rebuildBottom(note: string, at: BottomSection, bullets: readonly string[], myNames: readonly string[]): string {
+    const move = yourMove(note, myNames);
+    // As the note format renders a section: a blank line, the bullets, and a blank line before a next section (none before the block's end)
+    return withSection(at, ['', ...bullets.map((b) => `- ${b}`), ...(move ? [move] : []), ...(at.end < at.close ? [''] : [])]);
+}
+
+/**
+ * The note with its Bottom line rendered again from the brief being written (a first write or a remake), through `rebuildBottom`.
  *
  * A note that is not a brief note, or has no brief glance block, is returned as it is. `plaud-process-render-invalid`, and nothing is
  * written, when the brief is missing or not a valid stored brief, or the block is not whole or holds other than one Bottom line.
@@ -67,25 +76,29 @@ export function finalizeBrief(note: string, brief: unknown, myNames: readonly st
     const at = bottomSection(note);
     if (at === 'none') return ok(note);
     if (!isExecBrief(brief) || at === 'invalid') return err('plaud-process-render-invalid');
-    const move = yourMove(note, myNames);
-    // As the note format renders a section: a blank line, the bullets, and a blank line before a next section (none before the block's end)
-    return ok(withSection(at, ['', ...brief.bottom.map((b) => `- ${b.text}`), ...(move ? [move] : []), ...(at.end < at.close ? [''] : [])]));
+    return ok(rebuildBottom(note, at, brief.bottom.map((b) => b.text), myNames));
 }
 
 /**
- * The note with only the Bottom line's "Your move" made again from the action lines as they now stand, for a write that moves or changes
- * actions without remaking the note (no brief is read): every other line of the section stays as it is, and every "Your move" line in it
- * is replaced by the one that holds now, or by none. So the line never names an action that moved away, or misses one that is now the
- * reader's. Not a brief note, or no brief glance block: returned as it is. A block that is not whole: `plaud-process-render-invalid`.
+ * The note's Bottom line rendered again, through the same `rebuildBottom`, for a write that moves or changes actions without remaking the
+ * note (a names answer, the Update box). The brief's bullets are the ones the note's section holds as the write found it: its top-level
+ * bullets outside fenced code, without "Your move". No stored brief is read, because a remake renders its brief into the note without
+ * storing it, so the note is the only record of the brief that note was written with. A fenced line, a comment or a line placed there by
+ * hand goes, as at every brief write. Not a brief note, or no brief glance block: returned as it is. `plaud-process-render-invalid`, and
+ * nothing is written, when the block is not whole, holds other than one Bottom line, or that section holds no bullet of the brief.
  */
 export function refreshYourMove(note: string, myNames: readonly string[]): Result<string> {
     if (layoutOf(note) !== 'brief') return ok(note);
     const at = bottomSection(note);
     if (at === 'none') return ok(note);
     if (at === 'invalid') return err('plaud-process-render-invalid');
-    const section = at.lines.slice(at.head + 1, at.end).filter((l) => !l.startsWith(YOUR_MOVE_PREFIX));
-    let tail = section.length;
-    while (tail > 0 && section[tail - 1].trim() === '') tail--;
-    const move = yourMove(note, myNames);
-    return ok(withSection(at, [...section.slice(0, tail), ...(move ? [move] : []), ...section.slice(tail)]));
+    const fenced = fencedLines(at.lines);
+    const bullets: string[] = [];
+    for (let i = at.head + 1; i < at.end; i++) {
+        const l = at.lines[i];
+        if (fenced[i] || !l.startsWith('- ') || l.startsWith(YOUR_MOVE_PREFIX)) continue;
+        bullets.push(l.slice(2));
+    }
+    if (bullets.length === 0) return err('plaud-process-render-invalid');
+    return ok(rebuildBottom(note, at, bullets, myNames));
 }

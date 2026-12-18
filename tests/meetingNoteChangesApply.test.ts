@@ -869,3 +869,33 @@ describe('the final gate', () => {
         expect(apply([patch('aio-dddddd', { end: 'cancel' })])).not.toContain('No actions.');
     });
 });
+
+describe('a brief note: the Update box keeps "Your move" true (audit C r1 finding 2)', () => {
+    const BRIEF = NOTE
+        .replace('aio-note-type: meeting\n', 'aio-note-type: meeting\naio-layout: brief\n')
+        .replace('## Actions\n', [
+            '<!-- aio:meeting-glance layout=brief write=w1 -->', '## Bottom line', '', '- 1 decided', '- Your move: 2 actions, the first due Sun 20 Dec', '',
+            '## Decided', '', '- The bonus is paid', '<!-- /aio:meeting-glance -->', '', '## Next steps', '',
+        ].join('\n'));
+    const bottomOf = (text: string): string => text.slice(text.indexOf('## Bottom line'), text.indexOf('## Decided'));
+    const briefPatch = (id: string, owner: string): TargetPatch => ({ blockId: id, owner, expect: expectOf(id, BRIEF) });
+
+    it('an owner change away from the reader drops their Your move; the brief\'s own bullet stays', () => {
+        const out = applyActionChanges(BRIEF, [briefPatch('aio-aaaaaa', 'Kenneth Engblom')], [], MY);
+        if (!out.ok) throw new Error(out.error);
+        expect(bottomOf(out.value)).toBe('## Bottom line\n\n- 1 decided\n\n');
+        expect(lineOf(out.value, 'aio-aaaaaa').heading).toBe('Kenneth Engblom');
+    });
+
+    it('an action given to the reader brings Your move back, naming it', () => {
+        const none = applyActionChanges(BRIEF, [briefPatch('aio-aaaaaa', 'Kenneth Engblom')], [], MY);
+        if (!none.ok) throw new Error(none.error);
+        const back = applyActionChanges(none.value, [{ blockId: 'aio-cccccc', owner: 'Louis Strydom', expect: expectOf('aio-cccccc', none.value) }], [], MY);
+        expect(back.ok && bottomOf(back.value)).toBe('## Bottom line\n\n- 1 decided\n- Your move: Send the deck\n\n');
+    });
+
+    it('a classic note is not touched outside its actions', () => {
+        const out = apply([patch('aio-aaaaaa', { owner: 'Kenneth Engblom' })]);
+        expect(out.slice(0, out.indexOf('## Actions'))).toBe(NOTE.slice(0, NOTE.indexOf('## Actions')));
+    });
+});

@@ -225,4 +225,30 @@ describe('debt C3: actions moved without a remake', () => {
         expect(refreshYourMove(before, ['Anna'])).toEqual({ ok: true, value: before });
         expect(refreshYourMove(before.replace('<!-- /aio:meeting-glance -->', ''), ['Anna'])).toEqual({ ok: false, error: 'plaud-process-render-invalid' });
     });
+    // Audit C r1 H1/M3: the refresh renders the section like every brief write; a fenced "Your move" is code, never the brief's line
+    for (const fence of ['```', '~~~']) {
+        it(`a ${fence} fenced "- Your move:" line is neither kept as the reader's line nor taken as a bullet of the brief`, async () => {
+            const { c, r } = await written();
+            r.stop();
+            const before = note(c).replace(/\r\n/g, '\n');
+            const fenced = before.replace(/^(- Your move: .*)$/m, `$1\n${fence}\n- Your move: Send the proposal\n- An example bullet\n${fence}`);
+            for (const names of [['Anna'], ['Nobody']]) {
+                const done = refreshYourMove(fenced, names);
+                const plain = refreshYourMove(before, names);
+                if (!done.ok || !plain.ok) throw new Error('render-invalid');
+                const b = bottom(done.value);
+                expect(b).not.toContain(fence);
+                expect(b).not.toContain('Send the proposal');
+                expect(b).not.toContain('An example bullet');
+                expect(b).toBe(bottom(plain.value));
+                expect((b.match(/^- Your move: /gm) ?? []).length).toBe(names[0] === 'Anna' ? 1 : 0);
+            }
+        });
+    }
+    it('a Bottom line left with no bullet of the brief is refused, not written', async () => {
+        const { c, r } = await written();
+        r.stop();
+        const emptied = note(c).replace(/\r\n/g, '\n').replace(/(## Bottom line\n)[\s\S]*?(\n## )/, '$1\nHand-written words\n$2');
+        expect(refreshYourMove(emptied, ['Anna'])).toEqual({ ok: false, error: 'plaud-process-render-invalid' });
+    });
 });
