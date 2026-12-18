@@ -43,7 +43,8 @@ export function planActivation(flags: FeatureFlags, feature: FeatureId, isMobile
     const resolved = resolveEnable(flags, feature);
     const featureSet = new Set<FeatureId>([feature, ...resolved.also]);
     // An action behind its own setting is not added by turning its feature on.
-    const adds = ACTIONS.filter((a) => featureSet.has(a.feature) && !a.shownWhen);
+    // Its settings as they start out: all off, so an action shown only while one is off is added.
+    const adds = ACTIONS.filter((a) => featureSet.has(a.feature) && (!a.shownWhen || a.shownWhen({})));
     const setup = ACTIONS.filter((a) => a.feature === feature && a.kind === 'setup');
     return {
         feature,

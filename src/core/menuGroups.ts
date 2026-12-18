@@ -19,7 +19,7 @@ export const MENU_GROUPS = [
 export type MenuGroupId = typeof MENU_GROUPS[number]['id'];
 
 /** The most actions each group may declare. An action has one home: the group of its subject. Raising a limit is the owner's decision. */
-export const MENU_GROUP_MAX: Readonly<Record<MenuGroupId, number>> = { meetings: 12, tasks: 10, write: 10, slides: 10, find: 10, web: 10, export: 10 };
+export const MENU_GROUP_MAX: Readonly<Record<MenuGroupId, number>> = { meetings: 11, tasks: 10, write: 10, slides: 10, find: 10, web: 10, export: 10 };
 /** The most items above the groups, cursor items included. */
 export const MENU_TOP_MAX = 4;
 
@@ -60,7 +60,8 @@ export type MenuChoice = ActionMenu | 'search-only';
 
 /** The items above the groups, per fact, in order. Only actions that run on the clicked item are ever taken. */
 export const TOP_ACTIONS: Readonly<Partial<Record<MenuFact, readonly string[]>>> = Object.freeze({
-    meeting: ['review-meeting-actions', 'copy-meeting-actions', 'export-meeting-docx', 'regenerate-meeting-summary'],
+    // "Update this meeting note" is offered only while it is on, and then the remake is in it: the remake is offered only while it is off.
+    meeting: ['update-meeting-note', 'review-meeting-actions', 'copy-meeting-actions', 'export-meeting-docx', 'regenerate-meeting-summary'],
     minutes: ['export-minutes-docx', 'make-google-task'],
     storyline: ['build-presentation-from-storyline'],
     brief: ['newsletter-mark-brief-read'],

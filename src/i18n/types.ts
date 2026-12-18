@@ -1440,6 +1440,7 @@ export interface Translations {
         addMeetingDocuments: string;
         addCallTranscript: string;
         tellNoteChanges: string;
+        updateMeetingNote: string;
         reviewAiHandback: string;
         openProcess: string;
         reviewCaptures: string;
@@ -3135,6 +3136,7 @@ export interface Translations {
                 addMeetingDocuments: string;
                 addCallTranscript: string;
                 tellNoteChanges: string;
+                updateMeetingNote: string;
                 regenerateMeetingSummary: string;
                 reviewAiHandback: string;
                 refreshTaskStatus: string;
@@ -4893,6 +4895,9 @@ export interface Translations {
         counter: string;
         read: string;
         readAgain: string;
+        remakeFromRecording: string;
+        remakeSummary: string;
+        remakeOffer: string;
         readAgainHint: string;
         reading: string;
         cancel: string;
