@@ -65,7 +65,7 @@ const note = (c: Computer): string => c.files.get(c.journal().rec1.notePath)!;
 
 const make = (over: Partial<AIOrganiserSettings> = {}): Computer => computer('alpha', { serviceType: 'cloud', cloudServiceType: 'azure-claude', cloudModel: 'claude-sonnet-5-5', meetingNameSpeakers: true, meetingReadWhole: true, ...over });
 const start = (c: Computer): ProcessingRuntime => new ProcessingRuntime(c.plugin, {
-    actions: () => { throw new Error('no actions here'); }, plaudLedger: () => ({ v: 1, entries: {}, pending: {} }) as never, sidecarFolder: () => 'AI-Organiser/Transcripts/Plaud', importFolder: () => '0 Inbox', ownsImport: () => true, emit: () => undefined,
+    actions: () => ({ decided: async () => ({ ok: true, value: new Set<string>() }) }) as never, plaudLedger: () => ({ v: 1, entries: {}, pending: {} }) as never, sidecarFolder: () => 'AI-Organiser/Transcripts/Plaud', importFolder: () => '0 Inbox', ownsImport: () => true, emit: () => undefined,
 });
 async function rest(r: ProcessingRuntime): Promise<void> { for (let i = 0; i < 12; i++) { await r.whenIdle(); await new Promise((f) => setTimeout(f, 0)); } }
 async function run(c: Computer): Promise<ProcessingRuntime> { const r = start(c); await r.start(); await rest(r); return r; }
@@ -276,6 +276,42 @@ describe('the record of a meeting', () => {
         expect(note(c)).toContain('### From the new reading\nThe actions above were not changed, so some may appear twice.\n\n### Smaller follow-ups');
         expect(note(c)).not.toContain('Check these');
         expect(own(c, 'written')).toEqual(kept);
+    });
+
+    it('Regenerate gives an untouched note the new list, so the minutes repeat none of it', async () => {
+        const c = make();
+        await seedMeeting(c, 1, LINES);
+        const r = await run(c);
+        const path = c.journal().rec1.notePath;
+        // A note written before the lean layout still has the guidance line, and the record holds its lines
+        const before = note(c).replace('## Actions\n\n', '## Actions\n\nTicks mark done. Send from Review meeting actions.\n\n');
+        c.files.set(path, before);
+        const ids = (t: string): string[] => t.match(/\^aio-\w+/g) ?? [];
+        expect(ids(before).length).toBeGreaterThan(0);
+        const done = await r.regenerate(path);
+        r.stop();
+        expect(done.ok && done.value.newActions).toBe(0);
+        const after = note(c);
+        expect(after).not.toContain('From the new reading');
+        expect(after).not.toContain('Ticks mark done');
+        expect(ids(after).length).toBe(ids(before).length);
+        expect(ids(after).some((id) => ids(before).includes(id))).toBe(false);
+        // The new lines are on record, so a later remake can tell whether they were touched
+        expect(JSON.stringify(own(c, 'written'))).toContain(ids(after)[0].slice(1));
+    });
+
+    it('Regenerate keeps a list the person ticked, without the guidance line', async () => {
+        const c = make();
+        await seedMeeting(c, 1, LINES);
+        const r = await run(c);
+        const path = c.journal().rec1.notePath;
+        const ticked = note(c).replace('## Actions\n\n', '## Actions\n\nTicks mark done. Send from Review meeting actions.\n\n').replace('- [ ] ', '- [x] ');
+        c.files.set(path, ticked);
+        expect((await r.regenerate(path)).ok).toBe(true);
+        r.stop();
+        const section = (t: string): string => t.slice(t.indexOf('## Actions'), t.indexOf('<!-- aio:meeting-minutes'));
+        expect(section(note(c))).toBe(section(ticked).replace('Ticks mark done. Send from Review meeting actions.\n\n', ''));
+        expect(note(c)).toContain('From the new reading');
     });
 
     it('Regenerate leaves actions that were moved and deleted as they are', async () => {
