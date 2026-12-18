@@ -4925,6 +4925,7 @@ export interface Translations {
         savedNotes: string;
         nothingSaved: string;
         partly: string;
+        closePartly: string;
         retry: string;
         refreshed: string;
         settingName: string;

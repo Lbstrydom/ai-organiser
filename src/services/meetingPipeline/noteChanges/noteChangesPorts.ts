@@ -7,10 +7,9 @@ import { err, ok } from '../../../core/result';
 import { applyNoteEdit } from '../../noteEdit/applyNoteEdit';
 import { pluginContext, summarizeText } from '../../llmFacade';
 import type { PlaudRuntime } from '../../plaudImport/plaudRuntime';
-import { NoteChangesService, CHANGES_CANCELLED, CHANGES_READ_FAILED, type NoteChangesPorts } from './noteChangesService';
-import { KNOWN_MAX } from './readChanges';
+import { NoteChangesService, CHANGES_CANCELLED, CHANGES_INCOMPLETE, CHANGES_READ_FAILED, type NoteChangesPorts } from './noteChangesService';
+import { KNOWN_MAX, OUTPUT_BUDGET } from './readChanges';
 
-const MAX_TOKENS = 4000;
 const randomId = (): string => Array.from({ length: 6 }, () => Math.floor(Math.random() * 36).toString(36)).join('');
 const localDay = (d: Date): string => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
@@ -26,8 +25,10 @@ export function noteChangesPorts(plugin: AIOrganiserPlugin, runtime: PlaudRuntim
         allowed: (path, text) => processing.readAllowed(path, text),
         llmAllowed: () => processing.llmAllowed(),
         ask: async (prompt, signal) => {
-            const r = await summarizeText(pluginContext(plugin), prompt, { maxTokens: MAX_TOKENS, disableThinking: true, signal, timeoutMs: 120_000 });
+            const r = await summarizeText(pluginContext(plugin), prompt, { maxTokens: OUTPUT_BUDGET, disableThinking: true, signal, timeoutMs: 120_000 });
             if (signal.aborted) return err(CHANGES_CANCELLED);
+            // A reply cut off at the output limit is not a reading: the same call would be cut off again, so the person says less at once.
+            if (r.truncated === true) return err(CHANGES_INCOMPLETE);
             return r.success && r.content ? ok(r.content) : err(CHANGES_READ_FAILED);
         },
         meeting: (notePath) => {
@@ -40,7 +41,7 @@ export function noteChangesPorts(plugin: AIOrganiserPlugin, runtime: PlaudRuntim
         people: (meetingId) => ({ attendees: names.presentNames(meetingId), known: [...names.keptNames(), ...names.seenBefore()].slice(0, KNOWN_MAX) }),
         myNames: () => plugin.settings.meetingMyNames.filter((n) => n.trim() !== ''),
         statuses: (meetingId, lines) => actions.lineStatuses(meetingId, lines),
-        decide: (meetingId, items) => actions.decideFromNote(meetingId, items),
+        guarded: (meetingId, checks, body) => actions.withCheckedLines(meetingId, checks, body),
         notes: processing.myNotes,
         today: () => localDay(new Date()),
         newId: randomId,

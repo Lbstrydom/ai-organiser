@@ -2,9 +2,11 @@
  * Writing accepted action changes into a meeting note's `## Actions` section (pure). One patch per action (C5): a new due day, a tick, a
  * move to another owner heading, or the line's removal, applied in that order; what is indented under a line moves or goes with it. A
  * target must still be as it was when the cards were made; one already in its changed state counts as done, so a retry after a partial
- * save succeeds, and anything else refuses the whole edit. New actions carry their block id from the start: absent it is inserted, present
- * with the same text it is done, present with other text it is refused. Text and owner labels pass `actionText` / `ownerLabel` (C6), and
- * ids, due and at come only from trusted fields.
+ * save succeeds, and anything else refuses the whole edit. A line that goes takes what is indented under it, so its whole block must still
+ * be exactly as the cards saw it, and nothing under it may be changed by the same batch (cancelling it too is fine). New actions carry
+ * their block id from the start: absent it is inserted; present exactly as accepted (text, owner heading, due) it is done; present any other
+ * way it is refused, so the person's later edits are never rewritten. Text and owner labels pass `actionText` / `ownerLabel` (C6), and ids,
+ * due and at come only from trusted fields. The function is pure, so running it on the note as it is now checks the whole write set.
  */
 import { Result, err, ok } from '../../../core/result';
 import { actionsSection, blockEnd, moveActions, parseMeetingActions, type ActionLine } from '../meetingActions';
@@ -13,6 +15,8 @@ import type { End } from './readChanges';
 
 export const NOTE_CHANGED = 'meeting-changes-note-changed';
 export const CANNOT_MOVE = 'meeting-changes-cannot-move';
+/** Two accepted changes cannot both happen: a line goes while something indented under it changes */
+export const CHANGES_CONFLICT = 'meeting-changes-conflict';
 export const ACTION_TEXT_LIMIT = 300;
 export const OWNER_LIMIT = 60;
 
@@ -20,7 +24,11 @@ export const OWNER_LIMIT = 60;
 export interface Patch { blockId: string; owner?: string; due?: string | null; end?: End }
 /** The line as the cards saw it */
 export interface Expect { text: string; heading: string; due?: string; ticked: boolean }
-export interface TargetPatch extends Patch { expect: Expect }
+export interface TargetPatch extends Patch {
+    expect: Expect;
+    /** For a line that goes: its whole block (the line and everything indented under it) as the cards saw it, without line ends */
+    subtree?: string[];
+}
 export interface NewAction { blockId: string; text: string; owner: string; due?: string }
 
 const STRUCTURE = [/[-*+]\s*\[[ xX]?\]/g, /\^aio-[a-z0-9]*/gi, /\^n-[a-z0-9]*/gi, /\[(?:due|at)::[^\]]*\]?/gi];
@@ -50,6 +58,12 @@ export function patchedLine(e: Expect, p: Patch, myNames: readonly string[]): Ex
 
 const isAt = (l: ActionLine, e: Expect): boolean => l.text === e.text && sameHeading(l.heading, e.heading) && (l.due ?? '') === (e.due ?? '') && l.ticked === e.ticked;
 
+/** The heading a new action is filed under */
+export const newHeading = (n: Pick<NewAction, 'owner'>, myNames: readonly string[]): string => ownerHeading(ownerLabel(n.owner) || 'Unassigned', myNames);
+/** A new action already in the note counts as written only when it is exactly as accepted: its text, owner heading and due day. */
+const isAccepted = (l: ActionLine, n: NewAction, myNames: readonly string[]): boolean =>
+    l.text === actionText(n.text) && sameHeading(l.heading, newHeading(n, myNames)) && (l.due ?? '') === (n.due ?? '');
+
 /** The line with its due field set to `due`, or without one. Before `[at::` or the block id, as the writer puts it. */
 export function setDue(raw: string, due: string | null): string {
     const cr = raw.endsWith('\r') ? '\r' : '';
@@ -63,13 +77,28 @@ export function setDue(raw: string, due: string | null): string {
 }
 const tick = (raw: string): string => raw.replace(/^(\s*[-*+]\s+)\[ \]/, '$1[x]');
 
+const bare = (l: string): string => l.replace(/\r$/, '');
+
+/** The block of an action (its line and what is indented under it) as written, without line ends; null when it is not there once. */
+export function subtreeOf(text: string, blockId: string, myNames: readonly string[]): string[] | null {
+    const section = actionsSection(text);
+    const parsed = parseMeetingActions(text, myNames, false);
+    const found = parsed.lines.filter((l) => l.blockId === blockId);
+    if (!section || found.length !== 1) return null;
+    const at = found[0].line - section.first;
+    return section.lines.slice(at, blockEnd(section.lines, at)).map(bare);
+}
+
 /** The ids of what is indented under the action on `line`. */
 const childrenOf = (lines: readonly ActionLine[], line: number): string[] => lines.filter((l) => l.under === line && l.blockId !== undefined).map((l) => l.blockId!);
 
 export function applyActionChanges(text: string, patches: readonly TargetPatch[], news: readonly NewAction[], myNames: readonly string[]): Result<string> {
     const mine = myNames[0]?.trim() ?? '';
     const first = parseMeetingActions(text, myNames, false);
+    const section0 = actionsSection(text);
     const todo: Array<{ patch: TargetPatch; line: ActionLine }> = [];
+    /** The note lines each line that goes takes with it */
+    const removed: Array<{ from: number; to: number }> = [];
     for (const patch of patches) {
         if (first.duplicateIds.has(patch.blockId)) return err(NOTE_CHANGED);
         const line = first.lines.find((l) => l.blockId === patch.blockId);
@@ -77,7 +106,17 @@ export function applyActionChanges(text: string, patches: readonly TargetPatch[]
         if (!line) { if (patch.end === 'cancel') continue; return err(NOTE_CHANGED); }
         if (isAt(line, patch.expect)) todo.push({ patch, line });
         else if (after === null || !isAt(line, after)) return err(NOTE_CHANGED);
+        if (patch.end === 'cancel' && section0) {
+            // What goes must be what was seen: a child added or edited since, or a changed line of text under it, refuses the edit.
+            const block = subtreeOf(text, patch.blockId, myNames);
+            if (block === null || patch.subtree === undefined || block.length !== patch.subtree.length || block.some((l, i) => l !== patch.subtree![i])) return err(NOTE_CHANGED);
+            removed.push({ from: line.line, to: line.line + block.length - 1 });
+        }
     }
+    // A change to a line that goes with another one cannot happen: refuse the batch rather than lose the change.
+    const inRemoved = (l: ActionLine): boolean => removed.some((r) => l.line > r.from && l.line <= r.to);
+    for (const { patch, line } of todo) if (patch.end !== 'cancel' && inRemoved(line)) return err(CHANGES_CONFLICT);
+    for (const n of news) if (first.lines.some((l) => l.blockId === n.blockId && inRemoved(l))) return err(CHANGES_CONFLICT);
 
     // 1. due, 2. tick: the line keeps its place and the note its line count.
     const rows = text.split('\n');
@@ -108,7 +147,7 @@ export function applyActionChanges(text: string, patches: readonly TargetPatch[]
     for (const n of news) {
         const there = now.lines.filter((l) => l.blockId === n.blockId);
         if (there.length > 1) return err(NOTE_CHANGED);
-        if (there.length === 1) { if (there[0].text === actionText(n.text)) continue; return err(NOTE_CHANGED); }
+        if (there.length === 1) { if (isAccepted(there[0], n, myNames)) continue; return err(NOTE_CHANGED); }
         adds.push(n);
     }
     if (adds.length > 0) {
@@ -123,7 +162,7 @@ export function applyActionChanges(text: string, patches: readonly TargetPatch[]
         while (end > 0 && kept[end - 1].trim() === '') end--;
         const lines = adds.map((n) => `${actionLine({ text: actionText(n.text), owner: '', ...(n.due ? { due: n.due } : {}) }, n.blockId.replace(/^aio-/, ''))}${eol}`);
         out = [...all.slice(0, section.first - 1), ...kept.slice(0, end), ...lines, ...kept.slice(end), ...all.slice(section.first - 1 + body.length)].join('\n');
-        const filed = moveActions(out, new Map(adds.map((n) => [n.blockId, ownerHeading(ownerLabel(n.owner) || 'Unassigned', myNames)])), mine);
+        const filed = moveActions(out, new Map(adds.map((n) => [n.blockId, newHeading(n, myNames)])), mine);
         if (filed === null) return err(CANNOT_MOVE);
         out = filed;
     }

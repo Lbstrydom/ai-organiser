@@ -5,9 +5,9 @@ import { actionFingerprint, lineKey, parseMeetingActions, type ActionLine } from
 import { appendRevision, emptyLedger } from '../src/services/meetingPipeline/meetingActionsLedger';
 import { buildReviewModel } from '../src/services/meetingPipeline/reviewModel';
 import { MeetingActionsService, STATUS_CHANGED, type LineStatus, type NoteDecision } from '../src/services/meetingPipeline/meetingActionsService';
-import { CANNOT_MOVE, NOTE_CHANGED, actionText, applyActionChanges, ownerLabel, setDue, type Expect, type TargetPatch } from '../src/services/meetingPipeline/noteChanges/applyActionChanges';
+import { CANNOT_MOVE, CHANGES_CONFLICT, NOTE_CHANGED, actionText, applyActionChanges, ownerLabel, setDue, subtreeOf, type Expect, type TargetPatch } from '../src/services/meetingPipeline/noteChanges/applyActionChanges';
 import { checkChanges, patchOf, type ActionCard, type NewCard } from '../src/services/meetingPipeline/noteChanges/checkChanges';
-import { NoteChangesService, type NoteChangesPorts, type Step } from '../src/services/meetingPipeline/noteChanges/noteChangesService';
+import { CHANGES_NO_ID, ID_ATTEMPTS, NoteChangesService, committed, type NoteChangesPorts, type Step } from '../src/services/meetingPipeline/noteChanges/noteChangesService';
 import { parseMyNotes } from '../src/services/meetingPipeline/noteChanges/myNotes';
 import type { RawChange } from '../src/services/meetingPipeline/noteChanges/readChanges';
 
@@ -36,7 +36,7 @@ const NOTE = [
 
 const lineOf = (text: string, id: string): ActionLine => parseMeetingActions(text, MY, false).lines.find((l) => l.blockId === id)!;
 const expectOf = (id: string, text = NOTE): Expect => { const l = lineOf(text, id); return { text: l.text, heading: l.heading, ...(l.due ? { due: l.due } : {}), ticked: l.ticked }; };
-const patch = (id: string, p: Omit<TargetPatch, 'blockId' | 'expect'>): TargetPatch => ({ blockId: id, ...p, expect: expectOf(id) });
+const patch = (id: string, p: Omit<TargetPatch, 'blockId' | 'expect'>): TargetPatch => ({ blockId: id, ...p, expect: expectOf(id), ...(p.end === 'cancel' ? { subtree: subtreeOf(NOTE, id, MY)! } : {}) });
 const apply = (patches: TargetPatch[], news = [] as Parameters<typeof applyActionChanges>[2], text = NOTE): string => {
     const r = applyActionChanges(text, patches, news, MY);
     if (!r.ok) throw new Error(r.error);
@@ -149,7 +149,7 @@ describe('order and combinations (C5)', () => {
     const run = (list: RawChange[]): string => {
         const lines = parseMeetingActions(NOTE, MY, false).lines;
         const checked = checkChanges({ changes: list, notes: [], dropped: 0 }, { lines, myNames: MY, attendees: ['Kenneth Engblom', 'Anna Berg'], known: [], meetingDay: '2026-12-18', sent: () => false });
-        return apply(checked.cards.filter((c): c is ActionCard => c.kind === 'action').map((c) => ({ ...patchOf(c, MY), expect: c.expect })));
+        return apply(checked.cards.filter((c): c is ActionCard => c.kind === 'action').map((c) => { const p = patchOf(c, MY); return { ...p, expect: c.expect, ...(p.end === 'cancel' ? { subtree: subtreeOf(NOTE, c.blockId, MY)! } : {}) }; }));
     };
 
     it('due, tick and move together; cancel wins over owner and day; not mine with a name moves', () => {
@@ -200,11 +200,12 @@ interface World {
     statuses: Map<string, LineStatus>;
     reply: string;
     fail: Partial<Record<Step, string>>;
+    guards: number;
 }
 
 function world(reply: object, statuses: Record<string, Partial<LineStatus>> = {}): World {
     const w: World = {
-        note: NOTE, asked: [], decided: [], edits: 0, notesFile: null, reply: JSON.stringify(reply), fail: {},
+        note: NOTE, asked: [], decided: [], edits: 0, notesFile: null, reply: JSON.stringify(reply), fail: {}, guards: 0,
         statuses: new Map(), service: undefined as never,
     };
     for (const l of parseMeetingActions(NOTE, MY, false).lines) w.statuses.set(l.blockId!, { rev: 0, state: null, final: false, sent: false, ...statuses[l.blockId!] });
@@ -225,7 +226,25 @@ function world(reply: object, statuses: Record<string, Partial<LineStatus>> = {}
         people: () => ({ attendees: ['Kenneth Engblom', 'Anna Berg'], known: [] }),
         myNames: () => MY,
         statuses: async () => ok(new Map(w.statuses)),
-        decide: async (_m, items) => { if (w.fail.decisions) return err(w.fail.decisions); w.decided.push([...items]); return ok(undefined); },
+        // The record's lock, as MeetingActionsService.withCheckedLines does it, over the statuses of this world.
+        guarded: async (_m, checks, body) => {
+            w.guards++;
+            for (const c of checks) {
+                const now = w.statuses.get(c.blockId) ?? { rev: 0, state: null, final: false, sent: false };
+                const same = now.rev === c.expect.rev && now.state === c.expect.state;
+                const ours = c.after !== undefined && now.state === c.after && now.rev > c.expect.rev;
+                if (now.sent !== c.expect.sent || (!same && !ours)) return err(STATUS_CHANGED);
+            }
+            return body(async (items) => {
+                if (w.fail.decisions) return err(w.fail.decisions);
+                w.decided.push([...items]);
+                for (const i of items) {
+                    const was = w.statuses.get(i.blockId)!;
+                    w.statuses.set(i.blockId, { ...was, rev: was.rev + 1, state: i.decision === 'dismiss' ? 'dismissed' : 'not-mine', final: true });
+                }
+                return ok(undefined);
+            });
+        },
         notes: {
             append: async (_m, entries) => {
                 if (w.fail.notes) return err(w.fail.notes);
@@ -401,5 +420,206 @@ describe('the record, through the actions service', () => {
         const { s } = service('other');
         expect(await s.lineStatuses(MEETING, [line])).toEqual(err('meeting-actions-other-device'));
         expect(await s.decideFromNote(MEETING, [{ blockId: 'aio-dddddd', decision: 'dismiss', line: after, expect: { rev: 0, state: null } }])).toEqual(err('meeting-actions-other-device'));
+    });
+});
+
+// ---- audit round 1: one operation, checked as a whole before anything is written ------------------------------------------------
+
+describe('a line that goes, and what is under it (H3, H9)', () => {
+    const due = (id: string): TargetPatch => patch(id, { due: '2027-02-01' });
+    it('a parent cancelled while a change is made under it is a conflict, in either order, and nothing is written', () => {
+        expect(applyActionChanges(NOTE, [patch('aio-aaaaaa', { end: 'cancel' }), due('aio-aaaaab')], [], MY)).toEqual(err(CHANGES_CONFLICT));
+        expect(applyActionChanges(NOTE, [due('aio-aaaaab'), patch('aio-aaaaaa', { end: 'cancel' })], [], MY)).toEqual(err(CHANGES_CONFLICT));
+        expect(applyActionChanges(NOTE, [patch('aio-aaaaab', { end: 'done' }), patch('aio-aaaaaa', { end: 'cancel' })], [], MY)).toEqual(err(CHANGES_CONFLICT));
+    });
+
+    it('cancelling the child too is one consistent outcome: both go', () => {
+        for (const order of [['aio-aaaaaa', 'aio-aaaaab'], ['aio-aaaaab', 'aio-aaaaaa']]) {
+            const out = apply(order.map((id) => patch(id, { end: 'cancel' })));
+            expect(out).not.toContain('aio-aaaaaa');
+            expect(out).not.toContain('aio-aaaaab');
+            expect(out).toContain('aio-bbbbbb');
+        }
+    });
+
+    const cancel = patch('aio-dddddd', { end: 'cancel' });
+    const withUnder = (extra: string): string => NOTE.replace('- [ ] Check the budget ^aio-dddddd', `- [ ] Check the budget ^aio-dddddd\n${extra}`);
+    it('a block that changed since the cards were made is not removed: a new child, an edited child, edited text under it', () => {
+        expect(applyActionChanges(withUnder('    - [ ] A new child ^aio-eeeeee'), [cancel], [], MY)).toEqual(err(NOTE_CHANGED));
+        const seen = withUnder('    - [ ] Ask finance ^aio-eeeeee\n    The figures are in the shared folder.');
+        const withBlock: TargetPatch = { ...cancel, subtree: subtreeOf(seen, 'aio-dddddd', MY)! };
+        expect(applyActionChanges(seen, [withBlock], [], MY).ok).toBe(true);
+        expect(applyActionChanges(seen.replace('Ask finance', 'Ask finance today'), [withBlock], [], MY)).toEqual(err(NOTE_CHANGED));
+        expect(applyActionChanges(seen.replace('shared folder', 'other folder'), [withBlock], [], MY)).toEqual(err(NOTE_CHANGED));
+    });
+
+    it('a cancel without the block it saw is refused (fail closed)', () => {
+        const { subtree: _gone, ...bare } = cancel;
+        expect(applyActionChanges(NOTE, [bare], [], MY)).toEqual(err(NOTE_CHANGED));
+    });
+});
+
+describe('a new action already written counts only as accepted (M11)', () => {
+    const n = { blockId: 'aio-new001', text: 'Send the minutes', owner: 'Kenneth Engblom', due: '2027-01-10' };
+    it('exactly as accepted: done; moved or with another day since: refused, the person\'s edit kept', () => {
+        const once = apply([], [n]);
+        expect(apply([], [n], once)).toBe(once);
+        const elsewhere = applyActionChanges(once, [], [{ ...n, owner: 'Anna Berg' }], MY);
+        expect(elsewhere).toEqual(err(NOTE_CHANGED));
+        expect(applyActionChanges(once.replace('[due:: 2027-01-10]', '[due:: 2027-01-12]'), [], [n], MY)).toEqual(err(NOTE_CHANGED));
+    });
+});
+
+describe('the operation (H2, H5, H7, M9, M13)', () => {
+    it('an owner, due or done card whose line was sent meanwhile stops the save with nothing written', async () => {
+        for (const change of [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Kenneth' }, { kind: 'due', action: 'aio-aaaaaa', due: '2027-01-05' }, { kind: 'done', action: 'aio-aaaaaa' }]) {
+            const w = world({ changes: [change], notes: [] });
+            const r = await readAll(w);
+            const plan = w.service.prepare(r.snapshot, r.action, [], []);
+            if (!plan.ok) throw new Error(plan.error);
+            expect(plan.value.checks.map((c) => c.blockId)).toEqual(['aio-aaaaaa']);
+            w.statuses.set('aio-aaaaaa', { rev: 1, state: 'queued', final: true, sent: true });
+            expect(await w.service.save(plan.value)).toEqual(ok({ done: [], pending: ['decisions', 'note', 'notes'], code: STATUS_CHANGED, added: 0 }));
+            expect(w.note).toBe(NOTE);
+        }
+    });
+
+    it('a cancel card on a line already final is checked too, though it records nothing', async () => {
+        const w = world({ changes: [{ kind: 'cancel', action: 'aio-cccccc' }], notes: [] }, { 'aio-cccccc': { rev: 1, state: 'sent', final: true, sent: true } });
+        const r = await readAll(w);
+        const plan = w.service.prepare(r.snapshot, r.action, [], []);
+        if (!plan.ok) throw new Error(plan.error);
+        expect(plan.value.decisions).toEqual([]);
+        expect(plan.value.checks).toEqual([{ blockId: 'aio-cccccc', expect: { rev: 1, state: 'sent', sent: true } }]);
+        w.statuses.set('aio-cccccc', { rev: 2, state: 'dismissed', final: true, sent: true });
+        expect((await w.service.save(plan.value)).ok && w.note).toBe(NOTE);
+    });
+
+    it('a note that moved on refuses before any decision is recorded (M9)', async () => {
+        const w = world({ changes: [{ kind: 'cancel', action: 'aio-dddddd' }, { kind: 'owner', action: 'aio-cccccc', to: 'Anna' }], notes: [] });
+        const r = await readAll(w);
+        const plan = w.service.prepare(r.snapshot, r.action, [], []);
+        if (!plan.ok) throw new Error(plan.error);
+        w.note = NOTE.replace('Send the deck', 'Send the new deck');
+        expect(await w.service.save(plan.value)).toEqual(ok({ done: [], pending: ['decisions', 'note', 'notes'], code: NOTE_CHANGED, added: 0 }));
+        expect(w.decided).toEqual([]);
+    });
+
+    it('the note of another meeting at the same path, or a changed meeting id, is refused before anything is written (H5)', async () => {
+        const OTHER = '99999999-2222-4333-8444-555555555555';
+        for (const swap of [(t: string) => t.replace(MEETING, OTHER), (t: string) => t.replace(`aio-meeting-id: ${MEETING}\n`, '')]) {
+            const w = world({ changes: [{ kind: 'cancel', action: 'aio-dddddd' }, { kind: 'owner', action: 'aio-aaaaaa', to: 'Kenneth' }], notes: [] });
+            const r = await readAll(w);
+            const plan = w.service.prepare(r.snapshot, r.action, [], []);
+            if (!plan.ok) throw new Error(plan.error);
+            w.note = swap(NOTE);
+            const out = await w.service.save(plan.value);
+            expect(out.ok && out.value.code).toBe(NOTE_CHANGED);
+            expect(w.decided).toEqual([]);
+            expect(w.edits).toBe(0);
+        }
+    });
+
+    it('the identity is checked again on the bytes the write seam hands over', async () => {
+        const w = world({ changes: [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Kenneth' }], notes: [] });
+        const r = await readAll(w);
+        const plan = w.service.prepare(r.snapshot, r.action, [], []);
+        if (!plan.ok) throw new Error(plan.error);
+        const read = w.note;
+        // Between the check and the write the file is replaced by another meeting's note.
+        Object.defineProperty(w, 'note', { configurable: true, get: () => (w.edits === 0 && w.guards > 0 ? read.replace(MEETING, '99999999-2222-4333-8444-555555555555') : read), set: () => { w.edits += 10; } });
+        let reads = 0;
+        const svc = w.service as unknown as { p: NoteChangesPorts };
+        const port = svc.p.readNote;
+        svc.p.readNote = async (path) => { reads++; return reads === 1 ? ok(read) : port(path); };
+        const out = await w.service.save(plan.value);
+        expect(out.ok && out.value.code).toBe(NOTE_CHANGED);
+        expect(w.edits).toBe(0);
+    });
+
+    it('a conflict is found when the operation is prepared, before any effect', async () => {
+        const w = world({ changes: [{ kind: 'cancel', action: 'aio-aaaaaa' }, { kind: 'due', action: 'aio-aaaaab', due: '2027-01-05' }], notes: [] });
+        const r = await readAll(w);
+        expect(w.service.prepare(r.snapshot, r.action, [], [])).toEqual(err(CHANGES_CONFLICT));
+        expect(w.guards).toBe(0);
+    });
+
+    it('the operation is frozen', async () => {
+        const w = world({ changes: [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Kenneth' }], notes: [] });
+        const r = await readAll(w);
+        const plan = w.service.prepare(r.snapshot, r.action, [], []);
+        expect(plan.ok && Object.isFrozen(plan.value) && Object.isFrozen(plan.value.patches)).toBe(true);
+    });
+
+    it('ids for new actions: a bounded number of draws, then a stable error (M13)', async () => {
+        const w = world({ changes: [{ kind: 'new', text: 'One', owner: 'Kenneth' }, { kind: 'new', text: 'Two', owner: 'Kenneth' }], notes: [] });
+        const r = await readAll(w);
+        const svc = w.service as unknown as { p: NoteChangesPorts };
+        let draws = 0;
+        svc.p.newId = () => { draws++; return 'new001'; };
+        expect(w.service.prepare(r.snapshot, [], r.news, [])).toEqual(err(CHANGES_NO_ID));
+        expect(draws).toBe(1 + ID_ATTEMPTS);
+        draws = 0;
+        svc.p.newId = () => { draws++; return 'NOT OK'; };
+        expect(w.service.prepare(r.snapshot, [], r.news, [])).toEqual(err(CHANGES_NO_ID));
+        expect(draws).toBe(ID_ATTEMPTS);
+        let n = 0;
+        svc.p.newId = () => (++n % 2 === 0 ? 'aaaaaa' : `new00${n}`);
+        const fine = w.service.prepare(r.snapshot, [], r.news, []);
+        expect(fine.ok && fine.value.news.map((x) => x.blockId)).toEqual(['aio-new001', 'aio-new003']);
+    });
+
+    it('which steps wrote something', async () => {
+        const w = world({ changes: [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Kenneth' }], notes: [] });
+        const r = await readAll(w);
+        const plan = w.service.prepare(r.snapshot, r.action, [], []);
+        if (!plan.ok) throw new Error(plan.error);
+        expect(committed(plan.value, ['decisions'])).toBe(false);
+        expect(committed(plan.value, ['decisions', 'note'])).toBe(true);
+    });
+});
+
+describe('the critical section of the actions service (H2, M2)', () => {
+    function service(tasks: Array<{ meetingId: string; blockId: string }> = []) {
+        let data: Record<string, unknown> = {};
+        const files = new Map<string, string>();
+        let reads = 0;
+        const approvals = [{ tasks: tasks.map((t) => ({ ...t, source: 'meeting-action' })) }];
+        const plugin = {
+            settings: { meetingActionsDeviceId: 'aaaa0000-0000', get sweepApprovals() { reads++; return approvals; } },
+            saveSettings: async () => undefined,
+            loadData: async () => JSON.parse(JSON.stringify(data)) as unknown,
+            saveData: async (d: Record<string, unknown>) => { data = JSON.parse(JSON.stringify(d)) as Record<string, unknown>; },
+            manifest: { dir: 'plugin' },
+            app: {
+                loadLocalStorage: () => 'aaaa0000-0000', saveLocalStorage: () => undefined,
+                vault: { adapter: { exists: async (p: string) => files.has(p), read: async (p: string) => files.get(p) ?? '', append: async (p: string, t: string) => { files.set(p, (files.get(p) ?? '') + t); }, write: async (p: string, t: string) => { files.set(p, t); }, mkdir: async () => undefined } },
+            },
+        };
+        return { s: new MeetingActionsService(plugin as never), reads: () => reads, approvals };
+    }
+    const lines = parseMeetingActions(NOTE, MY, false).lines;
+    const d = lineOf(NOTE, 'aio-dddddd');
+
+    it('reads the outbox once for all lines', async () => {
+        const { s, reads } = service([{ meetingId: 'other', blockId: 'aio-aaaaaa' }, { meetingId: MEETING, blockId: 'aio-cccccc' }]);
+        const st = await s.lineStatuses(MEETING, lines);
+        expect(reads()).toBe(1);
+        expect(st.ok && [...st.value].filter(([, v]) => v.sent).map(([k]) => k)).toEqual(['aio-cccccc']);
+    });
+
+    it('checks every line before the body runs; a line sent meanwhile stops it; this save\'s own decision counts as expected', async () => {
+        const { s, approvals } = service();
+        let ran = 0;
+        const check = { blockId: 'aio-dddddd', expect: { rev: 0, state: null, sent: false }, after: 'dismissed' as const };
+        const item: NoteDecision = { blockId: 'aio-dddddd', decision: 'dismiss', line: d, expect: { rev: 0, state: null } };
+        expect(await s.withCheckedLines(MEETING, [check], async (decide) => { ran++; return decide([item]); })).toEqual(ok(undefined));
+        // A retry after the decision: its own decision is what was expected.
+        expect(await s.withCheckedLines(MEETING, [check], async () => { ran++; return ok(undefined); })).toEqual(ok(undefined));
+        expect(ran).toBe(2);
+        // An owner change with no decision: a line sent meanwhile stops it.
+        approvals[0].tasks.push({ meetingId: MEETING, blockId: 'aio-aaaaaa', source: 'meeting-action' });
+        expect(await s.withCheckedLines(MEETING, [{ blockId: 'aio-aaaaaa', expect: { rev: 0, state: null, sent: false } }], async () => { ran++; return ok(undefined); })).toEqual(err(STATUS_CHANGED));
+        expect(ran).toBe(2);
     });
 });

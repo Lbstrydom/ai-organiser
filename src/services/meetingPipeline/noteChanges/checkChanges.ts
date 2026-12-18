@@ -191,7 +191,8 @@ export function checkChanges(raw: DecodedChanges, ctx: CheckContext): Checked {
         // What it already is changes nothing.
         if (card.owner?.chosen != null && sameOwner(card.owner.chosen, l.heading, ctx.myNames)) delete card.owner;
         if (card.due !== undefined && (card.due ?? '') === (l.due ?? '')) delete card.due;
-        if (l.ticked) card.ends = card.ends.filter((e) => e !== 'done');
+        // Done on a ticked line is nothing to do only when it is the one end said; beside another end it stays a choice (keep it, or not).
+        if (l.ticked && card.ends.length === 1 && card.ends[0] === 'done') card.ends = [];
         if (card.owner || card.due !== undefined || card.ends.length > 0) cards.push(card);
     }
     return { cards: [...cards, ...news], notes: raw.notes, unknown, dropped };

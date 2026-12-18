@@ -39,9 +39,9 @@ const NOTE = [
     '### Unassigned', '- [ ] Send the deck ^aio-cccccc', '',
 ].join('\n');
 
-interface World { note: string; notesFile: string | null; reply: string; asked: number; statuses: Map<string, LineStatus>; decideError: string | null; readError: string | null; service: NoteChangesService }
+interface World { note: string; notesFile: string | null; reply: string; asked: number; statuses: Map<string, LineStatus>; decideError: string | null; readError: string | null; notesError: string | null; service: NoteChangesService }
 function world(reply: object, sent: string[] = []): World {
-    const w: World = { note: NOTE, notesFile: null, reply: JSON.stringify(reply), asked: 0, statuses: new Map(), decideError: null, readError: null, service: undefined as never };
+    const w: World = { note: NOTE, notesFile: null, reply: JSON.stringify(reply), asked: 0, statuses: new Map(), decideError: null, readError: null, notesError: null, service: undefined as never };
     for (const l of parseMeetingActions(NOTE, MY, false).lines) w.statuses.set(l.blockId!, { rev: sent.includes(l.blockId!) ? 1 : 0, state: sent.includes(l.blockId!) ? 'sent' : null, final: sent.includes(l.blockId!), sent: sent.includes(l.blockId!) });
     const ports: NoteChangesPorts = {
         readNote: async () => ok(w.note),
@@ -53,8 +53,8 @@ function world(reply: object, sent: string[] = []): World {
         people: () => ({ attendees: ['Kenneth Engblom', 'Anna Berg', 'Anna Smit'], known: [] }),
         myNames: () => MY,
         statuses: async () => ok(new Map(w.statuses)),
-        decide: async () => (w.decideError ? { ok: false, error: w.decideError } : ok(undefined)),
-        notes: { append: async (_m, entries) => { w.notesFile = `---\naio-notes-of: ${MEETING}\n---\n\n${entries.map((e) => `- ${e.day} · ${e.text} ^${e.id}`).join('\n')}\n`; return ok({ added: entries.length, path: 'T/board (my notes).md' }); } },
+        guarded: async (_m, _checks, body) => body(async () => (w.decideError ? { ok: false, error: w.decideError } : ok(undefined))),
+        notes: { append: async (_m, entries) => { if (w.notesError) return { ok: false, error: w.notesError }; w.notesFile = `---\naio-notes-of: ${MEETING}\n---\n\n${entries.map((e) => `- ${e.day} · ${e.text} ^${e.id}`).join('\n')}\n`; return ok({ added: entries.length, path: 'T/board (my notes).md' }); } },
         today: () => '2026-12-18',
         newId: () => 'new001',
     };
@@ -203,6 +203,63 @@ describe('the window', () => {
         expect(card.textContent).toMatch(/Google task/);
         expect(card.getAttribute('data-choice')).toBe('');
         expect(w.note).toBe(NOTE);
+    });
+});
+
+describe('a save that wrote part of its operation (M8, M14, L1)', () => {
+    it('holds that one operation: the cards and a new reading are locked, and only Try again or Close is offered', async () => {
+        const w = world({ changes: [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Kenneth' }], notes: ['A memory'] });
+        const prepare = vi.spyOn(w.service, 'prepare');
+        const save = vi.spyOn(w.service, 'save');
+        await open(w, 'Kenneth owns the bonus proposal');
+        button(t.accept, cards(t.changesGroup)[0]).click();
+        button(t.accept, cards(t.notesGroup)[0]).click();
+        w.notesError = 'meeting-notes-write-failed';
+        button(t.save).click();
+        await flush();
+        // The note was edited; the notes file was not.
+        expect(parseMeetingActions(w.note, MY, false).lines.find((l) => l.blockId === 'aio-aaaaaa')?.heading).toBe('Kenneth Engblom');
+        expect(text()).toContain(t.partly);
+        const footer = buttons(dialog()).filter((b) => b.textContent === t.retry || b.textContent === t.closePartly || b.textContent === t.save);
+        expect(footer.map((b) => b.textContent)).toEqual([t.retry, t.closePartly]);
+        for (const c of [...cards(t.changesGroup), ...cards(t.notesGroup)]) for (const b of buttons(c)) expect(b.disabled).toBe(true);
+        expect(group(t.notesGroup)!.querySelector('textarea')!.disabled).toBe(true);
+        expect(box().disabled).toBe(true);
+        expect(button(t.read).disabled).toBe(true);
+        // Ctrl+Enter does not read again.
+        box().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true }));
+        await flush();
+        expect(w.asked).toBe(1);
+        // Try again runs the pending step of the same operation.
+        w.notesError = null;
+        button(t.retry).click();
+        await flush();
+        expect(prepare).toHaveBeenCalledTimes(1);
+        expect(save).toHaveBeenCalledTimes(2);
+        expect(save.mock.calls[1][0]).toBe(save.mock.calls[0][0]);
+        expect(save.mock.calls[1][1]).toEqual(['decisions', 'note']);
+        expect(parseMyNotes(w.notesFile!)!.entries.map((e) => e.text)).toEqual(['A memory']);
+        expect(button(t.close)).toBeTruthy();
+    });
+
+    it('a refusal before anything was written leaves the cards free to change', async () => {
+        const w = world({ changes: [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Kenneth' }], notes: [] });
+        await open(w, 'Kenneth owns the bonus proposal');
+        button(t.accept, cards(t.changesGroup)[0]).click();
+        w.note = NOTE.replace('Draft the bonus proposal', 'Draft the bonus plan');
+        button(t.save).click();
+        await flush();
+        expect(document.querySelector('[role=alert]')?.textContent).toContain(en.guidance['meeting-changes-note-changed'].message);
+        expect(button(t.skip, cards(t.changesGroup)[0]).disabled).toBe(false);
+        expect(button(t.read).disabled).toBe(false);
+    });
+
+    it('typing in a note does not pile up footer listeners', async () => {
+        const w = world({ changes: [], notes: ['A memory'] });
+        const modal = await open(w, 'a memory');
+        const area = group(t.notesGroup)!.querySelector<HTMLTextAreaElement>('textarea')!;
+        for (let i = 0; i < 25; i++) { area.value = `A memory ${i}`; area.dispatchEvent(new Event('input')); }
+        expect((modal as unknown as { footerCleanups: unknown[] }).footerCleanups).toHaveLength(1);
     });
 });
 

@@ -20,7 +20,10 @@ export type Resolved = 'present' | 'absent' | 'unclear';
  * starts. A full name whose surname differs from every full name there with that first name is someone else; a first name that
  * only a short alias of the person has leaves a full name unclear, never present. `who`: the people it may be (one when present).
  */
-export function resolveName(name: string, people: readonly string[]): { state: Resolved; who: string[] } {
+export function resolveName(name: string, listed: readonly string[]): { state: Resolved; who: string[] } {
+    // One person listed twice (present and among the person's own names, say) is one person: each counts once, as first written.
+    const seen = new Set<string>();
+    const people = listed.filter((p) => { const k = key(p); if (k === '' || seen.has(k)) return false; seen.add(k); return true; });
     const words = key(name).split(' ');
     const exact = people.filter((p) => key(p) === words.join(' '));
     if (exact.length > 0) return { state: 'present', who: exact.slice(0, 1) };

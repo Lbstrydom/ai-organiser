@@ -1,13 +1,16 @@
 /**
  * The person's notes file of a meeting (`myNotes.ts`), in the vault: found beside the transcript or by its `aio-notes-of` property, read,
  * and added to. An addition is written only while the file is still what was read, and only when what is written can be read back; a
- * failed write leaves the file as it was. One addition at a time per meeting. Every effect is a port.
+ * failed write leaves the file as it was. One addition at a time per meeting. Every effect is a port, and a port that throws becomes an
+ * error Result here: both public methods always resolve, never reject.
  */
 import { Result, err, ok } from '../../../core/result';
+import { logger } from '../../../utils/logger';
 import { appendEntries, notesPath, parseMyNotes, type MyNoteEntry, type MyNotes } from './myNotes';
 
 export const NOTES_UNREADABLE = 'meeting-notes-unreadable';
 export const NOTES_CHANGED = 'meeting-notes-changed';
+export const NOTES_WRITE_FAILED = 'meeting-notes-write-failed';
 
 export interface MyNotesPorts {
     readText(path: string): Promise<Result<string | null>>;
@@ -29,7 +32,16 @@ export class MyNotesStore {
     constructor(private readonly p: MyNotesPorts) {}
 
     /** The notes of a meeting, or null when there are none. Two files for one meeting is an error: which one counts cannot be said. */
-    async read({ meetingId, transcriptPath }: NotesMeeting): Promise<Result<MyNotesFile | null>> {
+    async read(m: NotesMeeting): Promise<Result<MyNotesFile | null>> {
+        try {
+            return await this.readNow(m);
+        } catch (e) {
+            logger.warn('MeetingPipeline', `Could not read the notes of a meeting: ${e instanceof Error ? e.message : String(e)}`);
+            return err(NOTES_UNREADABLE);
+        }
+    }
+
+    private async readNow({ meetingId, transcriptPath }: NotesMeeting): Promise<Result<MyNotesFile | null>> {
         const own = notesPath(transcriptPath);
         const paths = [...new Set([...((await this.p.exists(own)) ? [own] : []), ...this.p.found(meetingId)])];
         const files: MyNotesFile[] = [];
@@ -50,7 +62,14 @@ export class MyNotesStore {
     /** Add entries at the end. One already there (by id) is skipped, so a retry adds nothing twice. `added`: how many were new. */
     append(m: NotesMeeting, entries: readonly MyNoteEntry[]): Promise<Result<{ added: number; path: string }>> {
         const before = this.running.get(m.meetingId) ?? Promise.resolve();
-        const run = before.catch(() => undefined).then(() => this.appendNow(m, entries));
+        const run = before.catch(() => undefined).then(async (): Promise<Result<{ added: number; path: string }>> => {
+            try {
+                return await this.appendNow(m, entries);
+            } catch (e) {
+                logger.warn('MeetingPipeline', `Could not add to the notes of a meeting: ${e instanceof Error ? e.message : String(e)}`);
+                return err(NOTES_WRITE_FAILED);
+            }
+        });
         this.running.set(m.meetingId, run);
         return run.finally(() => { if (this.running.get(m.meetingId) === run) this.running.delete(m.meetingId); });
     }

@@ -208,3 +208,33 @@ describe('one patch per action (C5)', () => {
         expect(patchOf({ ...c, end: x }, MY).end).toBe(x);
     });
 });
+
+describe('two ends on a ticked line stay a choice (H6)', () => {
+    const ticked = 'aio-bbbbbb';
+    for (const other of ['cancel', 'not-mine'] as const) {
+        for (const order of [['done', other], [other, 'done']] as const) {
+            it(`done and ${other}, said ${order.join(' then ')}`, () => {
+                const c = actionCards(checkChanges(raw(order.map((kind) => ({ kind, action: ticked } as RawChange))), ctx()));
+                expect(c).toHaveLength(1);
+                expect([...c[0].ends].sort()).toEqual(['done', other].sort());
+                expect(cardReady(c[0])).toBe(false);
+                // Choosing done keeps the ticked line as it is: nothing to change.
+                c[0].end = 'done';
+                expect(cardReady(c[0])).toBe(true);
+                expect(patchOf(c[0], MY)).toEqual({ blockId: ticked, end: 'done' });
+            });
+        }
+    }
+    it('done alone on a ticked line is nothing to do', () => {
+        expect(checkChanges(raw([{ kind: 'done', action: ticked }]), ctx()).cards).toEqual([]);
+    });
+});
+
+describe('one person listed twice is one person (M10)', () => {
+    it('repeated names and the person among the attendees count once; two people with one first name stay unclear', () => {
+        expect(resolveName('Sam', ['Sam Lee', 'Sam Lee'])).toEqual({ state: 'present', who: ['Sam Lee'] });
+        expect(resolveName('Sam', ['Sam Lee', 'sam  lee'])).toEqual({ state: 'present', who: ['Sam Lee'] });
+        expect(resolveName('Sam', ['Sam Lee', 'Sam Ng'])).toEqual({ state: 'unclear', who: ['Sam Lee', 'Sam Ng'] });
+        expect(placeName('Louis', [], ['Louis Strydom', 'Kenneth Engblom', 'Louis Strydom'])).toEqual({ typed: 'Louis', chosen: 'Louis Strydom', options: [] });
+    });
+});

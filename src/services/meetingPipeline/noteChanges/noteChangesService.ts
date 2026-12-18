@@ -1,13 +1,20 @@
 /**
  * "Tell this note what changed": read what the person said into checked cards, and save the cards they accepted. The model proposes and
- * code decides (D2); nothing is sent to Google Tasks, and a Google task is never changed (D3). Saving is a sequence of steps that are each
- * safe to repeat (C2): the record's decisions (dismiss, not mine), then one edit of the note, then the person's notes file. A step that
- * fails stops the rest, and Try again runs only what is still pending. Every effect is a port.
+ * code decides (D2); nothing is sent to Google Tasks, and a Google task is never changed (D3).
+ *
+ * Saving is one prepared operation, made once from the accepted cards and never rebuilt: the meeting it is for, the record of EVERY
+ * affected action as its card saw it, the whole block of every line that goes, and each new action exactly as accepted. Its steps are each
+ * safe to repeat (C2): the record's decisions (dismiss, not mine), then one edit of the note, then the person's notes file. The first two run
+ * inside one critical section of the actions record (the lock every send takes): every affected line's record is checked, then the whole
+ * note write set is checked on the note as it is now (its meeting id, every target, every block that goes, conflicts in the batch), and
+ * only then is anything written. So a note or a record that moved on refuses with nothing written. A step that fails stops the rest, and
+ * Try again runs only what is still pending. Every effect is a port.
  */
 import { Result, err, ok } from '../../../core/result';
 import { ownerKindOf, parseMeetingActions, type ActionLine } from '../meetingActions';
-import { STATUS_CHANGED, type LineStatus, type NoteDecision } from '../meetingActionsService';
-import { applyActionChanges, patchedLine, type NewAction, type TargetPatch } from './applyActionChanges';
+import { isMeetingNote } from '../meetingClaim';
+import { STATUS_CHANGED, type LineCheck, type LineStatus, type NoteDecision } from '../meetingActionsService';
+import { NOTE_CHANGED, applyActionChanges, patchedLine, subtreeOf, type NewAction, type TargetPatch } from './applyActionChanges';
 import { cardReady, checkChanges, patchOf, type ActionCard, type Checked, type NewCard } from './checkChanges';
 import { makeEntry, type MyNoteEntry } from './myNotes';
 import type { MyNotesStore, NotesMeeting } from './myNotesStore';
@@ -19,6 +26,12 @@ export const CHANGES_READ_FAILED = 'meeting-changes-read-failed';
 export const CHANGES_UNREADABLE = 'meeting-changes-unreadable-reply';
 export const CHANGES_CANCELLED = 'meeting-changes-cancelled';
 export const CHANGES_NOT_READY = 'meeting-changes-not-ready';
+/** The reply ran out of room before it was complete */
+export const CHANGES_INCOMPLETE = 'meeting-changes-incomplete';
+/** No free id could be drawn for a new action */
+export const CHANGES_NO_ID = 'meeting-changes-no-id';
+/** How often an id is drawn before giving up */
+export const ID_ATTEMPTS = 20;
 export { STATUS_CHANGED };
 
 export interface NoteMeeting extends NotesMeeting {
@@ -39,16 +52,22 @@ export interface NoteChangesPorts {
     people(meetingId: string): { attendees: string[]; known: string[] };
     myNames(): string[];
     statuses(meetingId: string, lines: readonly ActionLine[]): Promise<Result<Map<string, LineStatus>>>;
-    decide(meetingId: string, items: readonly NoteDecision[]): Promise<Result<void>>;
+    /**
+     * Under the actions record's lock (the one every send takes): each line's record is as `checks` says, else STATUS_CHANGED and `body`
+     * does not run; then `body`, with `decide` for the dismiss / not-mine decisions.
+     */
+    guarded<T>(meetingId: string, checks: readonly LineCheck[], body: (decide: (items: readonly NoteDecision[]) => Promise<Result<void>>) => Promise<Result<T>>): Promise<Result<T>>;
     notes: Pick<MyNotesStore, 'append'>;
     today(): string;
-    /** Six base-36 characters */
+    /** Six base-36 characters; anything else is drawn again, at most ID_ATTEMPTS times for one id */
     newId(): string;
 }
 
 /** What the cards were made from */
 export interface Snapshot {
     notePath: string;
+    /** The note as the cards were made from it */
+    text: string;
     meeting: NoteMeeting;
     myNames: string[];
     lines: ActionLine[];
@@ -61,13 +80,20 @@ export interface ReadResult { snapshot: Snapshot; checked: Checked }
 export type Step = 'decisions' | 'note' | 'notes';
 export const STEPS: readonly Step[] = ['decisions', 'note', 'notes'];
 
-/** The accepted cards, normalised once, with the ids of new actions and notes drawn before anything is written (C2 step 1). */
+/**
+ * One save, made once from the accepted cards and never rebuilt (C2 step 1): the ids of new actions and notes are drawn before anything is
+ * written, so a retry writes the same things. Frozen. It lives as long as the window that made it: a save that stopped half way is offered
+ * again only while that window is open (no copy survives closing it or a restart; each step that did finish is safe as it is).
+ */
 export interface Prepared {
-    snapshot: Snapshot;
-    patches: TargetPatch[];
-    news: NewAction[];
-    decisions: NoteDecision[];
-    entries: MyNoteEntry[];
+    readonly meetingId: string;
+    readonly snapshot: Snapshot;
+    /** The record of every affected action as its card saw it */
+    readonly checks: readonly LineCheck[];
+    readonly patches: readonly TargetPatch[];
+    readonly news: readonly NewAction[];
+    readonly decisions: readonly NoteDecision[];
+    readonly entries: readonly MyNoteEntry[];
 }
 
 export interface SaveOutcome {
@@ -80,6 +106,16 @@ export interface SaveOutcome {
 }
 
 const ID = /^[a-z0-9]{6}$/;
+
+/**
+ * Something of the operation is written: a finished step that had something to write. From then on the operation is the only thing that
+ * may be saved (Try again for what is pending), never a new one made from changed cards.
+ */
+export function committed(plan: Prepared, done: readonly Step[]): boolean {
+    return (done.includes('decisions') && plan.decisions.length > 0)
+        || (done.includes('note') && plan.patches.length + plan.news.length > 0)
+        || (done.includes('notes') && plan.entries.length > 0);
+}
 
 export class NoteChangesService {
     constructor(private readonly p: NoteChangesPorts) {}
@@ -114,7 +150,7 @@ export class NoteChangesService {
             // Not in the record means nothing was sent; a line the record cannot speak for is treated as sent, so its card warns.
             sent: (id) => statuses.value.get(id)?.sent ?? true,
         });
-        return ok({ snapshot: { notePath, meeting, myNames, lines, statuses: statuses.value, leftOut }, checked });
+        return ok({ snapshot: { notePath, text: note.value, meeting, myNames, lines, statuses: statuses.value, leftOut }, checked });
     }
 
     /** Read the record again: which lines are sent now. For cards made before a line was sent elsewhere. */
@@ -123,63 +159,110 @@ export class NoteChangesService {
         return statuses.ok ? ok({ ...s, statuses: statuses.value }) : err(statuses.error);
     }
 
-    /** The accepted cards as one plan. Err when a card still waits for a choice. */
+    /**
+     * The accepted cards as one operation. Err when a card still waits for a choice, when no id can be drawn for a new action, or when the
+     * batch cannot be written into the note the cards were made from (two changes in conflict, say): then nothing is prepared at all.
+     */
     prepare(s: Snapshot, cards: readonly ActionCard[], news: readonly NewCard[], notes: readonly string[]): Result<Prepared> {
         if ([...cards, ...news].some((c) => !cardReady(c))) return err(CHANGES_NOT_READY);
         const taken = new Set(s.lines.flatMap((l) => (l.blockId ? [l.blockId] : [])));
         const patches: TargetPatch[] = [];
         const decisions: NoteDecision[] = [];
+        const checks: LineCheck[] = [];
         for (const c of cards) {
-            const patch = { ...patchOf(c, s.myNames), expect: c.expect };
+            const patch: TargetPatch = { ...patchOf(c, s.myNames), expect: c.expect };
+            if (patch.end === 'cancel') {
+                const block = subtreeOf(s.text, c.blockId, s.myNames);
+                if (block === null) return err(NOTE_CHANGED);
+                patch.subtree = block;
+            }
             patches.push(patch);
+            const status = s.statuses.get(c.blockId) ?? { rev: 0, state: null, final: false, sent: false };
             const decision = patch.end === 'cancel' ? 'dismiss' : patch.end === 'not-mine' ? 'not-mine' : null;
-            const status = s.statuses.get(c.blockId);
             // Only a line with no final decision and nothing on its way gets one; a cancelled line binds its last state.
-            if (decision === null || !status || status.final || status.state === 'queued') continue;
+            const decides = decision !== null && !status.final && status.state !== 'queued';
+            // Every affected line is checked, whether or not it gets a decision: one sent meanwhile stops the save.
+            checks.push({ blockId: c.blockId, expect: { rev: status.rev, state: status.state, sent: status.sent }, ...(decides ? { after: decision === 'dismiss' ? 'dismissed' as const : 'not-mine' as const } : {}) });
+            if (!decides) continue;
             const after = patchedLine(c.expect, patch, s.myNames) ?? c.expect;
             decisions.push({ blockId: c.blockId, decision, line: { ...after, ownerKind: ownerKindOf(after.heading, s.myNames, false) }, expect: { rev: status.rev, state: status.state } });
         }
-        const added: NewAction[] = news.map((n) => {
-            let id = this.p.newId();
-            while (!ID.test(id) || taken.has(`aio-${id}`)) id = this.p.newId();
-            taken.add(`aio-${id}`);
-            return { blockId: `aio-${id}`, text: n.text, owner: n.owner?.chosen ?? 'Unassigned', ...(n.due ? { due: n.due } : {}) };
-        });
+        const added: NewAction[] = [];
+        for (const n of news) {
+            const id = this.drawId(taken);
+            if (id === null) return err(CHANGES_NO_ID);
+            added.push({ blockId: id, text: n.text, owner: n.owner?.chosen ?? 'Unassigned', ...(n.due ? { due: n.due } : {}) });
+        }
+        // The whole batch, written into the note the cards were made from: a conflict is found here, before anything is written.
+        const fits = applyActionChanges(s.text, patches, added, s.myNames);
+        if (!fits.ok) return err(fits.error);
         const today = this.p.today();
         const entries = notes.flatMap((n) => makeEntry(today, n) ?? []);
-        return ok({ snapshot: s, patches, news: added, decisions, entries });
+        return ok(Object.freeze({ meetingId: s.meeting.meetingId, snapshot: s, checks: Object.freeze(checks), patches: Object.freeze(patches), news: Object.freeze(added), decisions: Object.freeze(decisions), entries: Object.freeze(entries) }));
+    }
+
+    /** A free block id, or null when the generator gives none in ID_ATTEMPTS draws. */
+    private drawId(taken: Set<string>): string | null {
+        for (let i = 0; i < ID_ATTEMPTS; i++) {
+            const raw = this.p.newId();
+            const id = `aio-${raw}`;
+            if (!ID.test(raw) || taken.has(id)) continue;
+            taken.add(id);
+            return id;
+        }
+        return null;
     }
 
     /** Run the steps that are not done yet, in order. Each is safe to repeat. */
     async save(plan: Prepared, done: readonly Step[] = []): Promise<Result<SaveOutcome>> {
         const finished: Step[] = [...done];
-        let added = 0;
-        for (const step of STEPS) {
-            if (finished.includes(step)) continue;
-            const r = await this.run(step, plan);
-            if (!r.ok) return ok({ done: finished, pending: STEPS.filter((x) => !finished.includes(x)), code: r.error, added });
-            added += r.value;
-            finished.push(step);
+        const stop = (code: string): Result<SaveOutcome> => ok({ done: [...finished], pending: STEPS.filter((x) => !finished.includes(x)), code, added: 0 });
+        if (!finished.includes('note')) {
+            if (plan.patches.length === 0 && plan.news.length === 0) {
+                for (const step of ['decisions', 'note'] as const) if (!finished.includes(step)) finished.push(step);
+            } else {
+                const r = await this.p.guarded(plan.meetingId, plan.checks, async (decide) => {
+                    // The whole note write set, on the note as it is now, before the first write.
+                    const now = await this.noteNow(plan);
+                    if (!now.ok) return err(now.error);
+                    if (!finished.includes('decisions')) {
+                        if (plan.decisions.length > 0) {
+                            const d = await decide(plan.decisions);
+                            if (!d.ok) return err(d.error);
+                        }
+                        finished.push('decisions');
+                    }
+                    const w = await this.p.editNote(plan.snapshot.notePath, now.value, (current) => {
+                        const same = this.sameMeeting(plan, current);
+                        return same.ok ? applyActionChanges(current, plan.patches, plan.news, plan.snapshot.myNames) : err(same.error);
+                    });
+                    if (!w.ok) return err(w.error);
+                    finished.push('note');
+                    return ok(undefined);
+                });
+                if (!r.ok) return stop(r.error);
+            }
         }
-        return ok({ done: finished, pending: [], added });
+        if (plan.entries.length === 0) return ok({ done: [...STEPS], pending: [], added: 0 });
+        const m = plan.snapshot.meeting;
+        const r = await this.p.notes.append({ meetingId: plan.meetingId, transcriptPath: m.transcriptPath }, plan.entries);
+        if (!r.ok) return stop(r.error);
+        return ok({ done: [...STEPS], pending: [], added: r.value.added });
     }
 
-    private async run(step: Step, plan: Prepared): Promise<Result<number>> {
-        const s = plan.snapshot;
-        if (step === 'decisions') {
-            if (plan.decisions.length === 0) return ok(0);
-            const r = await this.p.decide(s.meeting.meetingId, plan.decisions);
-            return r.ok ? ok(0) : err(r.error);
-        }
-        if (step === 'note') {
-            if (plan.patches.length === 0 && plan.news.length === 0) return ok(0);
-            const now = await this.p.readNote(s.notePath);
-            if (!now.ok || now.value === null) return err('meeting-changes-note-changed');
-            const r = await this.p.editNote(s.notePath, now.value, (current) => applyActionChanges(current, plan.patches, plan.news, s.myNames));
-            return r.ok ? ok(0) : err(r.error);
-        }
-        if (plan.entries.length === 0) return ok(0);
-        const r = await this.p.notes.append({ meetingId: s.meeting.meetingId, transcriptPath: s.meeting.transcriptPath }, plan.entries);
-        return r.ok ? ok(r.value.added) : err(r.error);
+    /** The note as it is now, when it is still this meeting's note and the whole batch can be written into it. */
+    private async noteNow(plan: Prepared): Promise<Result<string>> {
+        const now = await this.p.readNote(plan.snapshot.notePath);
+        if (!now.ok || now.value === null) return err(NOTE_CHANGED);
+        const same = this.sameMeeting(plan, now.value);
+        if (!same.ok) return err(same.error);
+        if (!this.p.allowed(plan.snapshot.notePath, now.value)) return err('plaud-process-kept-out');
+        const fits = applyActionChanges(now.value, plan.patches, plan.news, plan.snapshot.myNames);
+        return fits.ok ? ok(now.value) : err(fits.error);
+    }
+
+    /** The note's own `aio-meeting-id` is the meeting the operation was made for; a note replaced by another meeting's note is refused. */
+    private sameMeeting(plan: Prepared, text: string): Result<void> {
+        return isMeetingNote(text)?.meetingId === plan.meetingId.toLowerCase() ? ok(undefined) : err(NOTE_CHANGED);
     }
 }

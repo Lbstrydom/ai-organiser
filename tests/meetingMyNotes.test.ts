@@ -4,7 +4,7 @@ import { DEFAULT_SETTINGS, migrateOldSettings } from '../src/core/settings';
 import { ok, err, type Result } from '../src/core/result';
 import { noteChangesOn } from '../src/services/plaudImport/plaudGate';
 import { appendEntries, entryId, makeEntry, noteText, notesPath, parseMyNotes, renderMyNotes } from '../src/services/meetingPipeline/noteChanges/myNotes';
-import { MyNotesStore, NOTES_CHANGED, NOTES_UNREADABLE, type MyNotesPorts } from '../src/services/meetingPipeline/noteChanges/myNotesStore';
+import { MyNotesStore, NOTES_CHANGED, NOTES_UNREADABLE, NOTES_WRITE_FAILED, type MyNotesPorts } from '../src/services/meetingPipeline/noteChanges/myNotesStore';
 
 const ID = '11111111-2222-4333-8444-555555555555';
 const TRANSCRIPT = 'Transcripts/2026-12-18 Board.md';
@@ -149,4 +149,33 @@ describe('the setting and the gate', () => {
         expect(noteChangesOn({ ...on, meetingReadWhole: false })).toBe(false);
         expect(noteChangesOn({ ...on, featureFlags: { ...on.featureFlags, 'plaud-import': false } })).toBe(false);
     });
+});
+
+describe('a port that throws (M4, M12)', () => {
+    const a = makeEntry('2026-12-18', 'First')!;
+    const boom = async (): Promise<never> => { throw new Error('disk gone'); };
+    for (const port of ['exists', 'found', 'readText'] as const) {
+        it(`${port} throwing: read and append resolve to an error`, async () => {
+            const w = world({ [PATH]: renderMyNotes({ meetingId: ID, entries: [] }) });
+            const ports = (w.store as unknown as { p: Record<string, unknown> }).p;
+            const real = ports[port];
+            ports[port] = port === 'found' ? () => { throw new Error('cache gone'); } : boom;
+            expect(await w.store.read(meeting)).toEqual(err(NOTES_UNREADABLE));
+            expect(await w.store.append(meeting, [a])).toEqual(err(NOTES_UNREADABLE));
+            // The queue recovers: the next addition works.
+            ports[port] = real;
+            expect(await w.store.append(meeting, [a])).toEqual(ok({ added: 1, path: PATH }));
+        });
+    }
+    for (const port of ['create', 'change'] as const) {
+        it(`${port} throwing: append resolves to an error, and the next one works`, async () => {
+            const w = world(port === 'change' ? { [PATH]: renderMyNotes({ meetingId: ID, entries: [] }) } : {});
+            const ports = (w.store as unknown as { p: Record<string, unknown> }).p;
+            const real = ports[port];
+            ports[port] = boom;
+            expect(await w.store.append(meeting, [a])).toEqual(err(NOTES_WRITE_FAILED));
+            ports[port] = real;
+            expect(await w.store.append(meeting, [a])).toEqual(ok({ added: 1, path: PATH }));
+        });
+    }
 });

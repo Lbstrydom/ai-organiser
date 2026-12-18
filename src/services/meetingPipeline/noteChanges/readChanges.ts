@@ -15,6 +15,11 @@ export const KNOWN_MAX = 60;
 export const CHANGES_MAX = 30;
 export const NOTES_MAX = 20;
 export const FIELD_MAX = 400;
+/**
+ * The output budget of one reading, sized to the largest reply the caps allow: every change and every note at its longest, with room for
+ * the JSON around them, at three characters a token. A reply cut off at it is incomplete (never read as a short answer).
+ */
+export const OUTPUT_BUDGET = Math.ceil((CHANGES_MAX * (FIELD_MAX * 2 + 80) + NOTES_MAX * (FIELD_MAX + 16) + 400) / 3);
 
 export type End = 'done' | 'cancel' | 'not-mine';
 export type RawChange =

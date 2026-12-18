@@ -2,6 +2,10 @@
  * "Tell this meeting note what changed": one box to type or dictate into, one reading, and a card per proposed change. Nothing changes
  * until a card is accepted and Save is pressed; a name the window could not place waits for a choice, and a line already sent says that
  * its Google task stays as it is. Phases: write, reading, cards, saving, done. Closing the window drops what was said.
+ *
+ * Once a save has written anything, the window holds that one prepared operation and the steps it finished: the cards, the box and a new
+ * reading are locked, and only Try again (for the pending steps, exactly as accepted) or Close is offered. This recovery state lives only
+ * while the window is open; it is not kept across closing or a restart (each step that finished is complete and safe on its own).
  */
 import { App, Modal } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
@@ -10,7 +14,7 @@ import { logger } from '../../utils/logger';
 import { plural } from '../../utils/plural';
 import { listen } from '../utils/domUtils';
 import { cardReady, type ActionCard, type ChangeCard, type NewCard } from '../../services/meetingPipeline/noteChanges/checkChanges';
-import { CHANGES_CANCELLED, STATUS_CHANGED, type NoteChangesService, type Prepared, type ReadResult, type Step } from '../../services/meetingPipeline/noteChanges/noteChangesService';
+import { CHANGES_CANCELLED, STATUS_CHANGED, committed, type NoteChangesService, type Prepared, type ReadResult, type Step } from '../../services/meetingPipeline/noteChanges/noteChangesService';
 import { SAID_MAX, type End } from '../../services/meetingPipeline/noteChanges/readChanges';
 
 type Phase = 'write' | 'reading' | 'cards' | 'saving' | 'done';
@@ -24,6 +28,8 @@ const CLS = 'ai-organiser-meeting-changes';
 export class MeetingNoteChangesModal extends Modal {
     private readonly cleanups: Array<() => void> = [];
     private cardCleanups: Array<() => void> = [];
+    /** The footer's own listeners: let go of at every footer redraw, so typing in a note does not pile them up */
+    private footerCleanups: Array<() => void> = [];
     private readonly stop = new AbortController();
     private reading: AbortController | null = null;
     private phase: Phase = 'write';
@@ -75,6 +81,7 @@ export class MeetingNoteChangesModal extends Modal {
     onClose(): void {
         this.reading?.abort();
         this.stop.abort();
+        for (const c of this.footerCleanups.splice(0)) c();
         for (const c of this.cardCleanups.splice(0)) c();
         for (const c of this.cleanups.splice(0)) c();
         this.contentEl.empty();
@@ -94,13 +101,13 @@ export class MeetingNoteChangesModal extends Modal {
     private refreshWrite(): void {
         const n = this.box.value.length;
         this.counter.setText(this.t.counter.replace('{count}', String(n)).replace('{max}', String(SAID_MAX)));
-        const busy = this.phase === 'reading' || this.phase === 'saving';
+        const busy = this.phase === 'reading' || this.phase === 'saving' || this.recovering();
         this.box.disabled = busy;
         this.readButton.disabled = busy || this.box.value.trim() === '' || n > SAID_MAX;
     }
 
     private async read(): Promise<void> {
-        if (this.phase === 'reading' || this.phase === 'saving' || this.readButton.disabled) return;
+        if (this.phase === 'reading' || this.phase === 'saving' || this.recovering() || this.readButton.disabled) return;
         this.phase = 'reading';
         this.say(null);
         this.message = '';
@@ -140,6 +147,7 @@ export class MeetingNoteChangesModal extends Modal {
     private accepted<T extends object>(list: readonly T[]): T[] { return list.filter((c) => this.choices.get(c) === 'accept'); }
 
     private render(): void {
+        for (const c of this.footerCleanups.splice(0)) c();
         for (const c of this.cardCleanups.splice(0)) c();
         this.cardsEl.empty();
         this.footer.empty();
@@ -188,6 +196,7 @@ export class MeetingNoteChangesModal extends Modal {
 
     private acceptAll(head: HTMLElement, list: readonly object[]): void {
         const b = this.button(head, this.t.acceptAll, () => {
+            if (this.recovering()) return;
             for (const c of list) if (!('kind' in c) || cardReady(c as ChangeCard)) this.choices.set(c, 'accept');
             this.plan = null;
             this.done = [];
@@ -196,7 +205,11 @@ export class MeetingNoteChangesModal extends Modal {
         b.disabled = this.busy();
     }
 
-    private busy(): boolean { return this.phase === 'saving' || this.phase === 'done' || this.phase === 'reading'; }
+    /** A save wrote part of its operation: only that operation may be saved now. */
+    private recovering(): boolean { return this.plan !== null && committed(this.plan, this.done); }
+
+    /** Nothing on the cards can be changed: busy, done, or holding a half-saved operation. */
+    private busy(): boolean { return this.phase === 'saving' || this.phase === 'done' || this.phase === 'reading' || this.recovering(); }
 
     private describe(c: ChangeCard): string {
         const t = this.t;
@@ -229,6 +242,7 @@ export class MeetingNoteChangesModal extends Modal {
 
     /** What is accepted changed: the next Save makes a new plan (every step is safe to repeat). */
     private choose(item: object, choice: Choice): void {
+        if (this.recovering()) return;
         this.choices.set(item, choice);
         this.plan = null;
         this.done = [];
@@ -250,9 +264,9 @@ export class MeetingNoteChangesModal extends Modal {
                 const pick = ask.createEl('select', { attr: { size: String(Math.max(2, owner.options.length)), 'aria-label': label } });
                 for (const o of owner.options) pick.createEl('option', { text: o, value: o });
                 pick.disabled = this.busy();
-                this.cardCleanups.push(listen(pick, 'change', () => { if (pick.value !== '') { owner.chosen = pick.value; this.render(); } }));
+                this.cardCleanups.push(listen(pick, 'change', () => { if (pick.value !== '' && !this.busy()) { owner.chosen = pick.value; this.render(); } }));
             }
-            const keep = this.button(ask, t.keepTyped, () => { owner.chosen = owner.typed; this.render(); }, false, this.cardCleanups);
+            const keep = this.button(ask, t.keepTyped, () => { if (!this.busy()) { owner.chosen = owner.typed; this.render(); } }, false, this.cardCleanups);
             keep.disabled = this.busy() || owner.typed === '';
         }
         if (c.kind === 'action' && c.ends.length > 1 && c.end === undefined) {
@@ -261,7 +275,7 @@ export class MeetingNoteChangesModal extends Modal {
             const pick = ask.createEl('select', { attr: { size: String(c.ends.length), 'aria-label': t.whichEnd } });
             for (const e of c.ends) pick.createEl('option', { text: this.endName(e), value: e });
             pick.disabled = this.busy();
-            this.cardCleanups.push(listen(pick, 'change', () => { const end = c.ends.find((e) => e === pick.value); if (end) { c.end = end; this.render(); } }));
+            this.cardCleanups.push(listen(pick, 'change', () => { const end = c.ends.find((e) => e === pick.value); if (end && !this.busy()) { c.end = end; this.render(); } }));
         }
         this.choiceButtons(card, c, cardReady(c));
     }
@@ -271,24 +285,32 @@ export class MeetingNoteChangesModal extends Modal {
         const area = card.createEl('textarea', { cls: `${CLS}-note`, attr: { rows: '2', 'aria-label': this.t.noteLabel, maxlength: '400' } });
         area.value = note.text;
         area.disabled = this.busy();
-        this.cardCleanups.push(listen(area, 'input', () => { note.text = area.value; this.plan = null; this.done = []; this.drawFooter(); }));
+        this.cardCleanups.push(listen(area, 'input', () => { if (this.busy()) return; note.text = area.value; this.plan = null; this.done = []; this.drawFooter(); }));
         this.choiceButtons(card, note, true);
     }
 
     private drawFooter(): void {
+        for (const c of this.footerCleanups.splice(0)) c();
         this.footer.empty();
         const t = this.t;
-        if (this.phase === 'done') { this.button(this.footer, t.close, () => this.close(), true, this.cardCleanups); return; }
+        if (this.phase === 'done') { this.button(this.footer, t.close, () => this.close(), true, this.footerCleanups); return; }
+        if (this.recovering()) {
+            const retry = this.button(this.footer, t.retry, () => { void this.save(); }, true, this.footerCleanups);
+            retry.disabled = this.phase === 'saving';
+            const leave = this.button(this.footer, t.closePartly, () => this.close(), false, this.footerCleanups);
+            leave.disabled = this.phase === 'saving';
+            return;
+        }
         const any = this.accepted(this.cards).length + this.accepted(this.notes).filter((n) => n.text.trim() !== '').length > 0;
         const label = this.done.length > 0 ? t.retry : t.save;
-        const save = this.button(this.footer, label, () => { void this.save(); }, true, this.cardCleanups);
+        const save = this.button(this.footer, label, () => { void this.save(); }, true, this.footerCleanups);
         save.disabled = !any || this.busy();
     }
 
     // ---- saving --------------------------------------------------------------------------------------------------------------------
 
     private async save(): Promise<void> {
-        if (!this.result || this.busy()) return;
+        if (!this.result || (this.busy() && !this.recovering()) || this.phase === 'saving') return;
         const t = this.t;
         if (!this.plan) {
             const cards = this.accepted(this.cards);
@@ -322,9 +344,9 @@ export class MeetingNoteChangesModal extends Modal {
             return;
         }
         this.phase = 'cards';
-        if (out.code === STATUS_CHANGED && out.done.length === 0) { await this.refreshCards(); return; }
+        if (out.code === STATUS_CHANGED && !committed(this.plan, out.done)) { await this.refreshCards(); return; }
         this.say(out.code ?? null);
-        if (out.done.length > 0) this.message = t.partly;
+        if (committed(this.plan, out.done)) this.message = t.partly;
         this.refreshWrite();
         this.render();
     }

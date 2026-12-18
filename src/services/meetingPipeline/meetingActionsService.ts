@@ -41,6 +41,8 @@ export interface NoteDecision {
     /** Its record when the cards were made */
     expect: { rev: number; state: Revision['state'] | null };
 }
+/** What an affected line's record was when its card was made. `after`: the state this save's own decision gives it, also accepted. */
+export interface LineCheck { blockId: string; expect: { rev: number; state: Revision['state'] | null; sent: boolean }; after?: Revision['state'] }
 
 const dayOf = (iso: string): string => iso.slice(0, 10);
 
@@ -227,21 +229,51 @@ export class MeetingActionsService {
     lineStatuses(meetingId: string, lines: readonly ActionLine[]): Promise<Result<Map<string, LineStatus>>> {
         return this.serial(async () => {
             const no = await this.cannotTell();
+            return no !== null ? err(no) : ok(await this.statusesNow(meetingId, lines));
+        });
+    }
+
+    /** One pass over the outbox per call (a Set of this meeting's block ids), kept local so the next call sees the outbox as it is then. */
+    private async statusesNow(meetingId: string, lines: ReadonlyArray<Pick<ActionLine, 'blockId' | 'text' | 'due' | 'heading' | 'ownerKind'>>): Promise<Map<string, LineStatus>> {
+        const ledger = this.store.get();
+        const outbox = new Set(this.meetingTasks().flatMap((t) => (t.meetingId === meetingId && t.blockId ? [t.blockId] : [])));
+        const out = new Map<string, LineStatus>();
+        for (const line of lines) {
+            if (!line.blockId) continue;
+            const key = lineKey(meetingId, line.blockId);
+            const rev = currentRevision(ledger, key);
+            const fingerprint = await actionFingerprint(line, rev?.kind ?? 'next_action', rev?.claimed === true);
+            const revisions = ledger.entries[key]?.revisions ?? [];
+            out.set(line.blockId, {
+                rev: rev?.rev ?? 0, state: rev?.state ?? null, final: isFinal(rev, fingerprint) || ledger.quarantine.includes(key),
+                sent: revisions.some((r) => r.state === 'sent' || r.state === 'queued') || outbox.has(line.blockId),
+            });
+        }
+        return out;
+    }
+
+    /**
+     * The one critical section of "Tell this note what changed", under the same lock as every send and decision: every affected line's
+     * record is first checked against what its card was made from (`checks`; one already carrying this save's own decision also counts),
+     * and only then `body` runs, with `decide` for the dismiss / not-mine decisions. A send cannot slip in between the check and the note
+     * edit `body` makes. Any line that moved on: STATUS_CHANGED, and `body` does not run.
+     */
+    withCheckedLines<T>(meetingId: string, checks: readonly LineCheck[], body: (decide: (items: readonly NoteDecision[]) => Promise<Result<void>>) => Promise<Result<T>>): Promise<Result<T>> {
+        return this.serial(async () => {
+            const no = await this.cannotTell();
             if (no !== null) return err(no);
             const ledger = this.store.get();
-            const out = new Map<string, LineStatus>();
-            for (const line of lines) {
-                if (!line.blockId) continue;
-                const key = lineKey(meetingId, line.blockId);
+            const outbox = new Set(this.meetingTasks().flatMap((t) => (t.meetingId === meetingId && t.blockId ? [t.blockId] : [])));
+            for (const c of checks) {
+                const key = lineKey(meetingId, c.blockId);
                 const rev = currentRevision(ledger, key);
-                const fingerprint = await actionFingerprint(line, rev?.kind ?? 'next_action', rev?.claimed === true);
-                const revisions = ledger.entries[key]?.revisions ?? [];
-                out.set(line.blockId, {
-                    rev: rev?.rev ?? 0, state: rev?.state ?? null, final: isFinal(rev, fingerprint) || ledger.quarantine.includes(key),
-                    sent: revisions.some((r) => r.state === 'sent' || r.state === 'queued') || this.meetingTasks().some((t) => t.meetingId === meetingId && t.blockId === line.blockId),
-                });
+                const sent = (ledger.entries[key]?.revisions ?? []).some((r) => r.state === 'sent' || r.state === 'queued') || outbox.has(c.blockId);
+                if (ledger.quarantine.includes(key) || sent !== c.expect.sent) return err(STATUS_CHANGED);
+                const same = (rev?.rev ?? 0) === c.expect.rev && (rev?.state ?? null) === c.expect.state;
+                const ours = c.after !== undefined && rev !== undefined && rev.state === c.after && rev.rev > c.expect.rev;
+                if (!same && !ours) return err(STATUS_CHANGED);
             }
-            return ok(out);
+            return body((items) => this.decideNow(meetingId, items));
         });
     }
 
@@ -253,31 +285,34 @@ export class MeetingActionsService {
     decideFromNote(meetingId: string, items: readonly NoteDecision[]): Promise<Result<void>> {
         return this.serial(async () => {
             const no = await this.cannotTell();
-            if (no !== null) return err(no);
-            let ledger = this.store.get();
-            const logs: LogRecord[] = [];
-            const todo: Array<{ key: string; revision: Omit<Revision, 'rev'> }> = [];
-            for (const item of items) {
-                const key = lineKey(meetingId, item.blockId);
-                const rev = currentRevision(ledger, key);
-                const kind: ActionKind = rev?.kind ?? 'next_action';
-                const claimed = rev?.claimed === true;
-                const fingerprint = await actionFingerprint(item.line, kind, claimed);
-                const state = item.decision === 'dismiss' ? 'dismissed' : 'not-mine';
-                if (rev && rev.decision === item.decision && rev.state === state && rev.fingerprint === fingerprint) continue;
-                if ((rev?.rev ?? 0) !== item.expect.rev || (rev?.state ?? null) !== item.expect.state || ledger.quarantine.includes(key)) return err(STATUS_CHANGED);
-                todo.push({ key, revision: { fingerprint, text: item.line.text, decision: item.decision, state, kind, at: new Date().toISOString(), ...(claimed ? { claimed: true as const } : {}) } });
-            }
-            if (todo.length === 0) return ok(undefined);
-            if (this.reviewer() === 'none') await this.claimReviewer();
-            this.seq = Math.max(this.seq, ledger.lastSeq);
-            for (const t of todo) {
-                const log: LogRecord = { seq: ++this.seq, key: t.key, revision: t.revision };
-                ledger = appendRevision(ledger, t.key, t.revision, log.seq);
-                logs.push(log);
-            }
-            return this.store.save(ledger, logs);
+            return no !== null ? err(no) : this.decideNow(meetingId, items);
         });
+    }
+
+    private async decideNow(meetingId: string, items: readonly NoteDecision[]): Promise<Result<void>> {
+        let ledger = this.store.get();
+        const logs: LogRecord[] = [];
+        const todo: Array<{ key: string; revision: Omit<Revision, 'rev'> }> = [];
+        for (const item of items) {
+            const key = lineKey(meetingId, item.blockId);
+            const rev = currentRevision(ledger, key);
+            const kind: ActionKind = rev?.kind ?? 'next_action';
+            const claimed = rev?.claimed === true;
+            const fingerprint = await actionFingerprint(item.line, kind, claimed);
+            const state = item.decision === 'dismiss' ? 'dismissed' : 'not-mine';
+            if (rev && rev.decision === item.decision && rev.state === state && rev.fingerprint === fingerprint) continue;
+            if ((rev?.rev ?? 0) !== item.expect.rev || (rev?.state ?? null) !== item.expect.state || ledger.quarantine.includes(key)) return err(STATUS_CHANGED);
+            todo.push({ key, revision: { fingerprint, text: item.line.text, decision: item.decision, state, kind, at: new Date().toISOString(), ...(claimed ? { claimed: true as const } : {}) } });
+        }
+        if (todo.length === 0) return ok(undefined);
+        if (this.reviewer() === 'none') await this.claimReviewer();
+        this.seq = Math.max(this.seq, ledger.lastSeq);
+        for (const t of todo) {
+            const log: LogRecord = { seq: ++this.seq, key: t.key, revision: t.revision };
+            ledger = appendRevision(ledger, t.key, t.revision, log.seq);
+            logs.push(log);
+        }
+        return this.store.save(ledger, logs);
     }
 
     private outdated(selected: readonly Selection[]): boolean {
