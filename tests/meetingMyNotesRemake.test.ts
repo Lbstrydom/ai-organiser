@@ -25,7 +25,7 @@ import { parseSections } from '../src/services/meetingPipeline/glanceSectionsPar
 import { notesForReading, notesPath, parseMyNotes, renderMyNotes, type MyNoteEntry } from '../src/services/meetingPipeline/noteChanges/myNotes';
 import { ProcessingRuntime } from '../src/services/meetingPipeline/processingRuntime';
 import type { TranscriptLine } from '../src/services/meetingPipeline/transcriptFile';
-import { rejoinEvidence, settleEvidence, type NoteSource } from '../src/services/minutes/minutesEvidence';
+import { matterOnly, rejoinEvidence, settleEvidence, type NoteSource } from '../src/services/minutes/minutesEvidence';
 import { myNotesSection } from '../src/services/minutesService';
 import { computer, freeze, model, resetModel, seedMeeting, type Computer } from './helpers/meetingNamesWorld';
 
@@ -148,13 +148,13 @@ describe('the minutes show it', () => {
         const d2 = lean.items.find((i) => i.id === 'D2')!;
         expect(d2.text).toBe('The plant budget is two thousand euros');
         const r = parseSections(JSON.stringify({ title: 'Garden', subtitle: 'The garden was planned.', sections: [{ kind: 'decision', heading: 'Budget', points: ['D2', 'D1'] }] }), LINES, lean.items)!;
-        expect(r.glance.sections[0]).toMatchObject({ points: ['The plant budget is two thousand euros · added by you', 'The party is in the garden (00:40)'] });
+        expect(r.glance.sections[0]).toMatchObject({ points: ['The plant budget is two thousand euros · added by you', 'The party is in the garden (00:40) Added 19 Dec: The party moves to the hall if it rains'] });
     });
 
-    it('a decision the summary shows hands its later lines to the section of their own', () => {
+    it('a decision the summary shows carries its later lines there, not twice', () => {
         const text = leanMinutes(settled, '').render(new Set(['D1']));
-        expect(text).not.toContain('  - Added 19 Dec');
-        expect(text).toContain('### Added after the meeting\n- Added 18 Dec: Send the deck to the board\n- Added 19 Dec: The party moves to the hall if it rains');
+        expect(text).not.toContain('The party moves to the hall');
+        expect(text).toContain('### Added after the meeting\n- Added 18 Dec: Send the deck to the board\n- Added 19 Dec: Not about any decision');
     });
 
     it('without notes the minutes are byte for byte what they were', () => {
@@ -163,6 +163,77 @@ describe('the minutes show it', () => {
         expect(leanMinutes({ ...plain, added: {}, noted: [] }, 'rest').render(new Set())).toBe(before);
         expect(before).not.toMatch(/added|Added/);
         expect(apartSections({ ...plain, unstated: ['D1'] }, { myNames: [], again: false })).toBe(apartSections({ ...plain, unstated: ['D1'], added: {}, noted: [] }, { myNames: [], again: false }));
+    });
+});
+
+describe('a note that settles an open question, a risk or an idea (the handover note, 17 Dec)', () => {
+    const LINES2: TranscriptLine[] = [
+        { at: 3174, speaker: 'Pirjo', text: 'Think first about admin, super admin and regional admin, do not decide it now.' },
+        { at: 3200, speaker: 'Louis', text: 'Maybe we send an e-mail asking users to finish by the twenty second.' },
+    ];
+    const NOTES2: NoteSource[] = [
+        { id: 'n-p630hx', day: '2026-12-18', text: 'Pirjo said she is off the first week of January, so the takeover testing has to be done before that.' },
+        { id: 'n-raumau', day: '2026-12-18', text: 'We decided to keep just admin and regional admin roles.' },
+        { id: 'n-mailok', day: '2026-12-18', text: 'The e-mail to users went out on Friday.' },
+    ];
+    const ANSWER2 = {
+        ...REST, decisions: [],
+        risks: [{ id: 'R1', text: 'Admin roles and group design left open' }],
+        open_questions: [{ id: 'Q1', text: 'Which admin roles do we need?', quote: 'admin, super admin and regional admin', source_timecodes: ['52:54'] }],
+        actions: [{ id: 'A1', text: 'E-mail users to finish by the 22nd', owner: 'TBC', quote: 'send an e-mail asking users to finish', state: 'proposed' }],
+        added: [
+            { text: 'A later note records a decision to keep only admin and regional admin roles; the meeting itself deferred the role structure.', quote: 'We decided to keep just admin and regional admin roles', about: 'Q1' },
+            { text: 'Keep only admin and regional admin roles.', quote: 'keep just admin and regional admin roles', about: 'R1' },
+            { text: 'The e-mail went out on Friday.', quote: 'The e-mail to users went out on Friday', about: 'A1' },
+            { text: 'Pirjo is off the first week of January, so takeover testing comes before that.', quote: 'she is off the first week of January' },
+        ],
+    };
+    const s = settleEvidence(ANSWER2, LINES2, { notes: NOTES2 });
+
+    it('links each added line to the item it settles, and never explains itself', () => {
+        expect(s.noted).toEqual([
+            { text: 'We decided to keep just admin and regional admin roles.', day: '2026-12-18', about: 'Q1' },
+            { text: 'Keep only admin and regional admin roles.', day: '2026-12-18', about: 'R1' },
+            { text: 'The e-mail went out on Friday.', day: '2026-12-18', about: 'O1' },
+            { text: 'Pirjo is off the first week of January, so takeover testing comes before that.', day: '2026-12-18' },
+        ]);
+        // The meeting's own words stay
+        expect(s.apart.open[0].text).toBe('Which admin roles do we need?');
+    });
+
+    it('a dated line under the open question and the risk, in either layout; the rest on its own', () => {
+        const plain = leanMinutes(s, apartSections(s, { myNames: [], again: false, appendix: true })).render(new Set());
+        expect(plain).toContain('- Which admin roles do we need? (52:54)\n  - Added 18 Dec: We decided to keep just admin and regional admin roles.');
+        expect(plain).toContain('- Admin roles and group design left open\n  - Added 18 Dec: Keep only admin and regional admin roles.');
+        expect(plain).toContain('- E-mail users to finish by the 22nd (52:54)\n  - Added 18 Dec: The e-mail went out on Friday.'.replace(' (52:54)', ' (53:20)'));
+        expect(plain).toContain('### Added after the meeting\n- Added 18 Dec: Pirjo is off the first week of January, so takeover testing comes before that.');
+        expect(plain).not.toMatch(/later note|meeting itself/);
+        const byWhat = leanMinutes(s, apartSections(s, { myNames: [], again: false, functions: true }), { agenda: [], endSeconds: 3300 }).render(new Set());
+        expect(byWhat).toMatch(/Which admin roles do we need\? \(52:54\)\n  - Added 18 Dec: We decided to keep just admin and regional admin roles\./);
+        expect(byWhat).toMatch(/Admin roles and group design left open\n  - Added 18 Dec: Keep only admin and regional admin roles\./);
+        expect(byWhat).toMatch(/E-mail users to finish by the 22nd \(53:20\)\n  - Added 18 Dec: The e-mail went out on Friday\./);
+    });
+
+    it('in the summary callout the settled question carries its dated line, and the minutes do not repeat it', () => {
+        const lean = leanMinutes(s, '');
+        const r = parseSections(JSON.stringify({ title: 'Handover', subtitle: 'The app is handed over.', sections: [{ kind: 'risk', heading: 'Admin roles and group design left open', at: '52:54', items: ['R1'] }] }), LINES2, lean.items)!;
+        expect(r.glance.sections[0]).toMatchObject({ text: 'Admin roles and group design left open Added 18 Dec: Keep only admin and regional admin roles.' });
+        const text = lean.render(r.said);
+        expect(text).not.toContain('Keep only admin and regional admin roles');
+        expect(lean.items.find((i) => i.id === 'R1')!.text).toBe('Admin roles and group design left open');
+    });
+
+    it('the reading is asked to link a line to what it settles and to state the matter itself', () => {
+        const section = myNotesSection(NOTES2);
+        expect(section).toContain('A note that answers an open question or settles a risk names that item.');
+        expect(section).toContain('Never say where it comes from');
+    });
+
+    it('a line about itself is replaced by the note\'s own words; a plain line is kept', () => {
+        for (const bad of ['A later note records the budget.', 'The note says the budget is set.', 'According to the notes the budget is set.', 'The budget is set; the meeting itself left it open.', 'Decided after the meeting: budget set.']) {
+            expect(matterOnly(bad, 'Budget is two thousand.'), bad).toBe('Budget is two thousand.');
+        }
+        for (const good of ['Send the meeting notes to the board.', 'Keep only admin and regional admin roles.']) expect(matterOnly(good, 'x')).toBe(good);
     });
 });
 

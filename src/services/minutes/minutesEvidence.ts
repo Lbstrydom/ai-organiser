@@ -38,6 +38,21 @@ export interface MeetingSubject { id: string; title: string; kind?: 'decision' |
 export interface NoteSource { id: string; day: string; text: string }
 
 /** What the person's notes added after the meeting, as its own line: under the decision it is `about`, else with what the meeting was told */
+/**
+ * A line the person's notes added says the matter itself. The note never explains itself: "a later note records", "the note says", "the
+ * meeting itself …" are words about where it came from. A line with them is replaced by the note's own words, which say the matter.
+ */
+const SELF_REFERENCE = new RegExp([
+    String.raw`\b(?:a|an|the|this|that|your|my|his|her|their)\s+(?:later\s+|earlier\s+|personal\s+|own\s+|follow-up\s+)?notes?\s+(?:records?|recorded|says?|said|adds?|added|mentions?|mentioned|states?|stated|shows?|showed|notes?|noted|reports?|reported|clarifies|clarified|confirms?|confirmed)\b`,
+    String.raw`\b(?:according\s+to|per|in|from)\s+(?:a|the|your|my)\s+(?:later\s+|personal\s+)?notes?\b`,
+    String.raw`\bthe\s+meeting\s+itself\b`,
+    String.raw`\b(?:the\s+)?(?:transcript|recording|minutes)\s+(?:says|said|shows|showed|records|recorded)\b`,
+    String.raw`\b(?:after|since)\s+the\s+meeting\b`,
+].join('|'), 'i');
+export function matterOnly(text: string, noteText: string): string {
+    return SELF_REFERENCE.test(text) ? noteText.replace(/\s+/g, ' ').trim() : text;
+}
+
 /** Where an item's words were found: the transcript wins over the notes */
 type Provenance = { from: 'transcript'; proof: Proof } | { from: 'notes'; note: NoteSource } | { from: 'unproven' };
 
@@ -600,17 +615,21 @@ export function settleEvidence(raw: unknown, lines: readonly TranscriptLine[], o
         where.push({ text, ...(owner && !/^tbc$/i.test(owner) ? { owner } : {}), ...(proof ? { at: proof.at } : {}), ...(agenda !== null && agenda > 0 ? { agenda } : {}) });
     };
 
-    const later: Array<{ text: string; day: string; about: string }> = [];
+    const later: Array<{ text: string; note: NoteSource; about: string }> = [];
+    /** The ids these minutes give what an added line may be about, by the id the model gave it: decisions, open questions, risks, ideas */
+    const idOf = new Map<string, string>();
+    const nameAs = (given: unknown, id: string): void => { const k = str(given); if (k !== '' && !idOf.has(k)) idOf.set(k, id); };
     for (const { item: a, text, owner, due, state, stated, small, proof, ownerOpen } of candidates(ix, o.actions, out.counts, { myNames: opts.myNames ?? [], people, day: opts.day })) {
         // Notes never make an action: words found only in them make a line of what the person added.
         const source = sourceOf(proof, a.quote);
-        if (source.from === 'notes') { later.push({ text, day: source.note.day, about: '' }); continue; }
+        if (source.from === 'notes') { later.push({ text, note: source.note, about: '' }); continue; }
         const confirmed = proof?.speaker !== undefined && (opts.confirmedSpeakers?.has(proof.speaker) ?? false);
         const ground = proof ? ownerGround(proof.context, owner, proof.speaker, confirmed, people, proof.quote) : 'unclear';
         // Called an idea, but the owner's own words promise it: it stays, and is named as not clearly agreed.
         const promisedIdea = state === 'proposed' && ground === 'promised';
         if (state === 'withdrawn' || (state === 'proposed' && !promisedIdea)) {
             aside(state === 'proposed' ? out.apart.proposed : out.apart.dropped, text, owner, proof, a.agenda_item_ref);
+            if (state === 'proposed') nameAs(a.id, `O${out.apart.proposed.length}`);
             continue;
         }
         if (small && !promisedIdea) { aside(out.apart.small, text, owner, proof, a.agenda_item_ref); continue; }
@@ -633,15 +652,19 @@ export function settleEvidence(raw: unknown, lines: readonly TranscriptLine[], o
         if (ownerOpen) out.ownerOpen.push(id);
     }
 
-    const decisionOf = new Map<string, string>();
+
     for (const { item: d, text, owner, state, stated, proof } of candidates(ix, o.decisions, out.counts, { decisions: true, day: opts.day })) {
         // Before its state: a decision found only in the notes is no state of the meeting's. Proposed or taken back there, it is a line of
         // what the person added; agreed there, it stands marked as added.
         const source = sourceOf(proof, d.quote);
-        if (source.from === 'notes' && (state === 'proposed' || state === 'withdrawn')) { later.push({ text, day: source.note.day, about: '' }); continue; }
-        if (state === 'proposed' || state === 'withdrawn') { aside(state === 'proposed' ? out.apart.proposed : out.apart.dropped, text, owner, proof, d.agenda_item_ref); continue; }
+        if (source.from === 'notes' && (state === 'proposed' || state === 'withdrawn')) { later.push({ text, note: source.note, about: '' }); continue; }
+        if (state === 'proposed' || state === 'withdrawn') {
+            aside(state === 'proposed' ? out.apart.proposed : out.apart.dropped, text, owner, proof, d.agenda_item_ref);
+            if (state === 'proposed') nameAs(d.id, `O${out.apart.proposed.length}`);
+            continue;
+        }
         const id = `D${json.decisions.length + 1}`;
-        if (str(d.id) !== '' && !decisionOf.has(str(d.id))) decisionOf.set(str(d.id), id);
+        nameAs(d.id, id);
         if (source.from === 'notes') added[id] = source.note.day;
         const said = str(d.due_date);
         const day = dueFor(said, opts.day);
@@ -657,6 +680,8 @@ export function settleEvidence(raw: unknown, lines: readonly TranscriptLine[], o
         if (!stated) out.unstated.push(id);
     }
 
+    json.open_questions.forEach((q, i) => nameAs(q.id, `Q${i + 1}`));
+    json.risks.forEach((r, i) => nameAs(r.id, `R${i + 1}`));
     for (const q of json.open_questions) aside(out.apart.open, str(q.text), '', prove(ix, (q as unknown as Record<string, unknown>).quote, (q as unknown as Record<string, unknown>).source_timecodes), (q as unknown as Record<string, unknown>).agenda_item_ref);
     for (const d of json.deferred_items) aside(out.apart.later, str(d.reason) ? `${str(d.text).replace(/[.\s]+$/, '')}: ${str(d.reason)}` : str(d.text), '', null, (d as unknown as Record<string, unknown>).agenda_item_ref);
 
@@ -669,10 +694,10 @@ export function settleEvidence(raw: unknown, lines: readonly TranscriptLine[], o
             // Words the meeting said are the meeting's, wherever the model put them: never an addition of the person.
             if (source.from === 'transcript') continue;
             if (source.from === 'unproven') { out.counts.unusable++; continue; }
-            const about = decisionOf.get(str(n.about)) ?? '';
-            later.push({ text, day: source.note.day, about });
+            const about = idOf.get(str(n.about)) ?? '';
+            later.push({ text, note: source.note, about });
         }
-        for (const l of later) noted.push({ text: l.text, day: l.day, ...(l.about !== '' ? { about: l.about } : {}) });
+        for (const l of later) noted.push({ text: matterOnly(l.text, l.note.text), day: l.note.day, ...(l.about !== '' ? { about: l.about } : {}) });
         out.added = added;
         out.noted = noted;
     }

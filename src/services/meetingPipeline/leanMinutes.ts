@@ -20,6 +20,8 @@ export interface MinutesItem {
     id: string; kind: 'action' | 'decision' | 'risk' | 'question' | 'later' | 'point'; text: string; /** when it was said */ at?: string;
     /** Shown behind the line wherever it stands, never given to a model: " · added 18 Dec" for words found only in the person's notes */
     mark?: string;
+    /** What the person's notes added about this item, shown after it wherever it stands (" Added 18 Dec: …"), never given to a model */
+    later?: string;
 }
 
 /** The minutes before they are written: the summary is made in between, so nothing has to stand in both. */
@@ -81,15 +83,27 @@ export const notedLine = (n: NotedLater, under: boolean): string =>
     `${under ? '  ' : ''}- ${dayName(n.day) === '' ? 'Added by you' : `Added ${dayName(n.day)}`}: ${plainLine(n.text)}`;
 const ADDED_HEADING = '### Added after the meeting';
 
+/** The person's later lines, by the id of the item they are about */
+export function notedAbout(settled: SettledMinutes): Map<string, NotedLater[]> {
+    const out = new Map<string, NotedLater[]>();
+    for (const n of Array.isArray(settled.noted) ? settled.noted : []) {
+        if (n.about === undefined || plainLine(n.text) === '') continue;
+        out.set(n.about, [...(out.get(n.about) ?? []), n]);
+    }
+    return out;
+}
+/** The later lines about an item, in one run after its own words: " Added 18 Dec: …" */
+export const laterRun = (lines: readonly NotedLater[]): string => lines.map((n) => ` ${notedLine(n, false).slice(2)}`).join('');
+
 /**
- * What the person's notes added, around the decisions shown: `decision` is the decision's own line with its mark and the lines about it
- * under it; `alone` is the section of those about no decision shown. With no notes both leave everything as it was.
+ * What the person's notes added, around the items shown (decisions, open questions, risks, ideas): `item` is the item's own line with its
+ * mark and the lines about it under it; `alone` is the section of those about no item shown. With no notes both leave everything as it was.
  */
-function notesAdded(settled: SettledMinutes): { decision: (id: string, line: string) => string; alone: (shown: ReadonlySet<string>) => string } {
+export function notesAdded(settled: SettledMinutes): { item: (id: string, line: string) => string; alone: (shown: ReadonlySet<string>) => string } {
     const added = settled.added ?? {};
     const noted = Array.isArray(settled.noted) ? settled.noted.filter((n) => plainLine(n.text) !== '') : [];
     return {
-        decision: (id, line) => {
+        item: (id, line) => {
             const mark = Object.prototype.hasOwnProperty.call(added, id) ? addedMark(added[id]) : '';
             return [`${line}${mark}`, ...noted.filter((n) => n.about === id).map((n) => notedLine(n, true))].join('\n');
         },
@@ -144,10 +158,11 @@ export function leanMinutes(settled: SettledMinutes, rest: string, functions?: F
         return { id: d.id, text: !due || saysDay(text, due) ? text : `${text.replace(/[.\s]+$/, '')}, by ${due}.`, at: decisionTimes[d.id] };
     });
     // The minutes may hold one matter as a risk and as a point: the line that holds the other one whole stays.
+    const about = notedAbout(settled);
     const all = [
         ...json.actions.map(item('action')), ...decisions.map(item('decision')).map((x) => (settled.added && Object.prototype.hasOwnProperty.call(settled.added, x.id) ? { ...x, mark: addedMark(settled.added[x.id]) } : x)), ...later.map(item('later')),
         ...open.map(item('question')), ...points.map(item('point')), ...risks.map(item('risk')),
-    ];
+    ].map((x) => (about.has(x.id) ? { ...x, later: laterRun(about.get(x.id)!) } : x));
     const twice = new Set<string>();
     const words = all.map((x) => wordsOf(x.text));
     for (const [i, x] of all.entries()) {
@@ -171,13 +186,17 @@ export function leanMinutes(settled: SettledMinutes, rest: string, functions?: F
             const notes = notesAdded(settled);
             return [
                 header(json),
-                section('Decisions', decisions, (d) => notes.decision(d.id, timed(d.text, d.at))),
-                section('Open questions', open, (q) => timed(q.text, q.at)),
+                section('Decisions', decisions, (d) => notes.item(d.id, timed(d.text, d.at))),
+                section('Open questions', open, (q) => notes.item(q.id, timed(q.text, q.at))),
                 section('Put off to later', later, (d) => timed(d.text, d.at)),
-                section('Risks', risks, (r) => timed(r.text)),
+                section('Risks', risks, (r) => notes.item(r.id, timed(r.text))),
                 talk.length > 0 ? ['### Discussion', ...talk].join('\n') : '',
                 next && !said.has(next.id) ? `### Next meeting\n${plainLine(next.text)}` : '',
-                notes.alone(new Set(decisions.filter((d) => !said.has(d.id)).map((d) => d.id))),
+                // Shown with their item: in the body, in the summary above (which shows them after it), or among the ideas listed below
+                notes.alone(new Set([
+                    ...[...decisions, ...open, ...risks].filter((x) => !said.has(x.id)).map((x) => x.id), ...above,
+                    ...apart.proposed.flatMap((x, i) => (plainLine(x.text) !== '' ? [`O${i + 1}`] : [])),
+                ])),
                 rest,
             ].filter((s) => s !== '').join('\n\n');
         },
@@ -237,12 +256,12 @@ function byFunction(
                 return `- ${label ? `${label}: ` : ''}${who}${plainLine(r.text)}${where ? ` (${where})` : ''}`;
             };
             const notes = notesAdded(settled);
-            const shown = new Set(body.flatMap((r) => (r.kind === 'decision' || r.kind === 'announced') && r.id !== undefined ? [r.id] : []));
+            const shown = new Set(body.flatMap((r) => (r.id !== undefined ? [r.id] : [])));
             const sections = orderFunctions(rows.filter((r) => !r.twice)).map((f) => {
                 const its = body.filter((r) => KIND_FUNCTION[r.kind] === f);
-                return its.length === 0 ? '' : [`### ${FUNCTION_HEADING[f]}`, ...its.map((r) => (shown.has(r.id ?? '') ? notes.decision(r.id!, line(r)) : line(r)))].join('\n');
+                return its.length === 0 ? '' : [`### ${FUNCTION_HEADING[f]}`, ...its.map((r) => (r.id !== undefined ? notes.item(r.id, line(r)) : line(r)))].join('\n');
             });
-            return [header(json), ...sections, notes.alone(shown), withChecks].filter((x) => x !== '').join('\n\n');
+            return [header(json), ...sections, notes.alone(new Set([...shown, ...above])), withChecks].filter((x) => x !== '').join('\n\n');
         },
     };
 }

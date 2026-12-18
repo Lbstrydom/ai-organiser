@@ -4,7 +4,7 @@
  */
 import type { SettledMinutes, SetApart } from '../minutes/minutesEvidence';
 import { ownerHeading, plainLine } from './meetingNoteFormat';
-import { addedMark } from './leanMinutes';
+import { addedMark, notesAdded } from './leanMinutes';
 
 // Under a heading of its own: text that follows the minutes' action list would be dropped with it.
 const AGAIN = '### From the new reading\nThe actions above were not changed, so some may appear twice.';
@@ -19,11 +19,15 @@ export function apartSections(settled: SettledMinutes, o: { myNames: readonly st
         const person = owner ? ownerHeading(owner, o.myNames) : 'Unassigned';
         return `- ${person === 'Unassigned' ? '' : `${person}: `}${plainLine(text)}${at ? ` (${at})` : ''}`;
     };
-    const items = (list: readonly SetApart[]): string[] => list.filter((x) => plainLine(x.text) !== '').map((x) => line(x.text, x.owner, x.at));
+    const items = (list: readonly SetApart[], letter = ''): string[] => list.flatMap((x, i) => (plainLine(x.text) === '' ? [] : [
+        letter === '' ? line(x.text, x.owner, x.at) : notes.item(`${letter}${i + 1}`, line(x.text, x.owner, x.at)),
+    ]));
+    // What the person's notes added about an idea stands under it, numbered as the minutes number them
+    const notes = notesAdded(settled);
     const lists: Array<[string, string[]]> = o.functions ? [] : [
         ...(o.appendix ? [] : [['### Open questions', items(apart.open)], ['### Put off to later', items(apart.later)]] as Array<[string, string[]]>),
         ['### Smaller follow-ups', items(apart.small)],
-        ['### Proposed, not agreed', items(apart.proposed)],
+        ['### Proposed, not agreed', items(apart.proposed, 'O')],
         ['### Dropped during the meeting', items(apart.dropped)],
         ['### For people not at the meeting', items(apart.told ?? [])],
     ];
