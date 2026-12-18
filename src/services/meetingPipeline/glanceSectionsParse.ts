@@ -136,9 +136,9 @@ export function quantitiesIn(t: string): Quantity[] {
 }
 
 /** Transcript indexes, built once per parse. */
-interface Index { lines: readonly TranscriptLine[]; numbers: Set<string> }
+export interface Index { lines: readonly TranscriptLine[]; numbers: Set<string> }
 /** `items`: the checked minutes write "42,000" where the talk had "forty-two thousand"; the note shows those numbers anyway. */
-const buildIndex = (lines: readonly TranscriptLine[], items: readonly MinutesItem[]): Index => ({ lines, numbers: new Set([...lines, ...items].flatMap((l) => numbersIn(l.text))) });
+export const buildIndex = (lines: readonly TranscriptLine[], items: readonly MinutesItem[]): Index => ({ lines, numbers: new Set([...lines, ...items].flatMap((l) => numbersIn(l.text))) });
 const near = (ix: Index, at: number, window: number): TranscriptLine[] => ix.lines.filter((l) => Math.abs(l.at - at) <= window);
 
 /** Every number in the text is one the transcript contains. */
@@ -200,11 +200,11 @@ const tagOf = (raw: unknown): GlanceTag | undefined => {
     return GLANCE_TAGS.find((t) => t.toLowerCase() === want);
 };
 
-interface Counter { dropped: number }
+export interface Counter { dropped: number }
 /** An id where words should be is never shown to a reader. */
 const ITEM_ID = /^[A-Z]\d+$/;
 
-function parseFigure(raw: unknown, sectionSec: number, ix: Index, c: Counter): Figure | null {
+export function parseFigure(raw: unknown, sectionSec: number, ix: Index, c: Counter): Figure | null {
     if (!isObj(raw)) { c.dropped++; return null; }
     const label = prose(raw.label, B.figures.label, ix);
     // The section's time is inherited only when the figure gives none: a supplied time that is malformed or not near a transcript
@@ -234,7 +234,7 @@ function parseFigure(raw: unknown, sectionSec: number, ix: Index, c: Counter): F
     return fig;
 }
 
-function parseOption(raw: unknown, ix: Index, c: Counter): GlanceOption | null {
+export function parseOption(raw: unknown, ix: Index, c: Counter): GlanceOption | null {
     if (!isObj(raw)) { c.dropped++; return null; }
     const name = prose(raw.name, B.options.name, ix);
     if (name === '') { c.dropped++; return null; }

@@ -31,6 +31,8 @@ export interface LeanMinutes {
     render(said: ReadonlySet<string>): string;
     /** With functions: the agenda line and how the meeting went, for the top of the note; else empty */
     outline: readonly string[];
+    /** With functions: what the brief layout takes from these minutes (the checks, how the meeting went, the files named) */
+    parts?: { checks: string; shape: string; documents: readonly string[] };
 }
 
 /** The minutes by what the meeting did. `agenda`: the points of the agenda file, in its order; `endSeconds`: when the talk ended. */
@@ -71,7 +73,8 @@ export function saysDay(text: string, day: string): boolean {
     return m !== null && (m[1] === undefined || Number(m[1]) === year);
 }
 
-const dayName = (day: string): string => {
+/** "18 Dec" for 2026-12-18; '' for anything else */
+export const dayName = (day: string): string => {
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
     const month = m ? MONTHS[Number(m[2]) - 1] : undefined;
     return m && month ? `${Number(m[3])} ${month[0].toUpperCase()}${month.slice(1, 3)}` : '';
@@ -120,18 +123,28 @@ export function notesAdded(settled: SettledMinutes): { item: (id: string, line: 
 const wordsOf = (s: string): string => ` ${s.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim()} `;
 const holds = (line: string, part: string): boolean => part.trim() !== '' && line.includes(part);
 
-/** Who was there. The note has the day and the title already, and who chaired is a guess. */
-function header(json: MinutesJSON): string {
+/** Who was there and who sent apologies, each as the header shows them. */
+export function whoWasThere(json: MinutesJSON): { attendees: string[]; apologies: string[] } {
     const person = (p: MinutesJSON['participants'][number]): string => {
         const name = plainLine(p.name);
         // A platform writes "Ben (External) Berg": what the name says already is not added
         const extras = [given(p.role), given(p.organisation)].filter((x) => x !== '' && !holds(wordsOf(name), wordsOf(x)));
         return extras.length > 0 ? `${name} (${extras.join(', ')})` : name;
     };
-    const there = json.participants.filter((p) => p.attendance !== 'apologies').map(person);
-    const away = json.participants.filter((p) => p.attendance === 'apologies').map((p) => plainLine(p.name));
-    return [['Attendees', there.join(', ')], ['Apologies', away.join(', ')]].filter(([, v]) => v !== '').map(([k, v]) => `**${k}:** ${v}`).join('\n\n');
+    return {
+        attendees: json.participants.filter((p) => p.attendance !== 'apologies').map(person),
+        apologies: json.participants.filter((p) => p.attendance === 'apologies').map((p) => plainLine(p.name)),
+    };
 }
+
+/** The header lines: who was there. The note has the day and the title already, and who chaired is a guess. */
+export function headerLines(json: MinutesJSON): string[] {
+    const { attendees, apologies } = whoWasThere(json);
+    return [['Attendees', attendees.join(', ')], ['Apologies', apologies.join(', ')]].filter(([, v]) => v !== '').map(([k, v]) => `**${k}:** ${v}`);
+}
+const header = (json: MinutesJSON): string => headerLines(json).join('\n\n');
+/** The Documents line of the minutes, or '' without files. */
+export const documentsLine = (files: readonly string[]): string => (files.length > 0 ? `**Documents:** ${[...new Set(files)].map(linkTo).join(' · ')}` : '');
 
 /** The points of the talk, under the subjects of the agenda when there are at least two. */
 function discussion(points: readonly MinutesJSON['notable_points'][number][], agenda: readonly string[]): string[] {
@@ -144,10 +157,15 @@ function discussion(points: readonly MinutesJSON['notable_points'][number][], ag
     return [[...(rest.length > 0 ? [rest.join('\n')] : []), ...parts].join('\n\n')];
 }
 
-/** `rest`: the lists below these (small follow-ups, ideas, what to check), or ''. */
-export function leanMinutes(settled: SettledMinutes, rest: string, functions?: FunctionsOptions): LeanMinutes {
+type Point = MinutesJSON['notable_points'][number] & { id: string };
+type RiskItem = { id: string; text: string; agenda?: unknown };
+/** The items of a reading, numbered as every prompt numbers them, and those another line tells whole. */
+interface ReadItems {
+    all: MinutesItem[]; twice: Set<string>; points: Point[]; risks: RiskItem[];
+    decisions: Array<{ id: string; text: string; at?: string }>; open: Array<SetApart & { id: string }>; later: Array<SetApart & { id: string }>;
+}
+function readItems(settled: SettledMinutes): ReadItems {
     const { json, apart, decisionTimes } = settled;
-    const timed = (text: string, at?: string): string => `- ${plainLine(text)}${at ? ` (${at})` : ''}`;
     const points = json.notable_points.map((p, i) => ({ ...p, id: `N${i + 1}` })).filter((p) => plainLine(p.text) !== '');
     const risks = json.risks.map((r, i) => ({ id: `R${i + 1}`, text: r.text, agenda: (r as unknown as { agenda_item_ref?: unknown }).agenda_item_ref })).filter((r) => plainLine(r.text) !== '');
     const list = (from: readonly SetApart[], letter: string): Array<SetApart & { id: string }> => from.map((x, i) => ({ ...x, id: `${letter}${i + 1}` })).filter((x) => plainLine(x.text) !== '');
@@ -171,6 +189,14 @@ export function leanMinutes(settled: SettledMinutes, rest: string, functions?: F
         if (x.kind === 'action' || x.kind === 'decision') continue;
         if (all.some((y, j) => j !== i && y.kind !== x.kind && !twice.has(y.id) && holds(words[j], words[i]))) twice.add(x.id);
     }
+    return { all, twice, points, risks, decisions, open, later };
+}
+
+/** `rest`: the lists below these (small follow-ups, ideas, what to check), or ''. */
+export function leanMinutes(settled: SettledMinutes, rest: string, functions?: FunctionsOptions): LeanMinutes {
+    const { json, apart } = settled;
+    const timed = (text: string, at?: string): string => `- ${plainLine(text)}${at ? ` (${at})` : ''}`;
+    const { all, twice, points, risks, decisions, open, later } = readItems(settled);
     if (functions) return byFunction(settled, all.filter((x) => !twice.has(x.id)), twice, points, risks, rest, functions);
     return {
         items: all.filter((x) => !twice.has(x.id)),
@@ -208,20 +234,21 @@ export function leanMinutes(settled: SettledMinutes, rest: string, functions?: F
 const LABEL: Partial<Record<EntryKind, string>> = { announced: 'Already decided', later: 'Put off', dropped: 'Dropped', proposed: 'Proposed, not agreed', next: 'Next meeting', risk: 'Risk' };
 const refOf = (v: unknown): number | undefined => (typeof v === 'number' && Number.isInteger(v) && v > 0 ? v : undefined);
 
-/** The body when it follows what the meeting did: one heading per function the meeting used, the largest first. */
-function byFunction(
+/** One item of the minutes by what the meeting did. `twice`: told whole by another line, so left out of the body; it still counts for the agenda and the shape of the meeting. */
+export type FunctionRow = Entry & { id?: string; owner?: string; twice?: true };
+
+/** The rows by what the meeting did, every kind in one list (main actions first, with their ids). Shared by both layouts of these minutes. */
+function rowsOf(
     settled: SettledMinutes, items: readonly MinutesItem[], twice: ReadonlySet<string>,
-    points: ReadonlyArray<MinutesJSON['notable_points'][number] & { id: string }>, risks: ReadonlyArray<{ id: string; text: string; agenda?: unknown }>,
-    rest: string, o: FunctionsOptions,
-): LeanMinutes {
+    points: readonly Point[], risks: readonly RiskItem[],
+): FunctionRow[] {
     const { json, apart, decisionTimes } = settled;
     const announced = new Set(settled.announced ?? []);
     const textOf = new Map(items.map((i) => [i.id, i.text]));
-    /** `twice`: told whole by another line, so left out of the body; it still counts for the agenda and the shape of the meeting. */
-    type Row = Entry & { id?: string; owner?: string; twice?: true };
+    type Row = FunctionRow;
     const rows: Row[] = [];
     const add = (r: Row): void => { if (plainLine(r.text) !== '') rows.push(r.id !== undefined && twice.has(r.id) ? { ...r, twice: true } : r); };
-    for (const a of json.actions) add({ kind: 'action', text: a.text, ...(a.source_timecodes?.[0] ? { at: a.source_timecodes[0] } : {}), ...(refOf(a.agenda_item_ref) ? { agenda: refOf(a.agenda_item_ref) } : {}) });
+    for (const a of json.actions) add({ kind: 'action', ...(typeof a.id === 'string' && a.id !== '' ? { id: a.id } : {}), text: a.text, ...(a.source_timecodes?.[0] ? { at: a.source_timecodes[0] } : {}), ...(refOf(a.agenda_item_ref) ? { agenda: refOf(a.agenda_item_ref) } : {}) });
     for (const d of json.decisions) add({ kind: announced.has(d.id) ? 'announced' : 'decision', id: d.id, text: textOf.get(d.id) ?? d.text, ...(decisionTimes[d.id] ? { at: decisionTimes[d.id] } : {}), ...(refOf(d.agenda_item_ref) ? { agenda: refOf(d.agenda_item_ref) } : {}) });
     const listed = (kind: EntryKind, letter: string, list: readonly SetApart[]): void => list.forEach((x, i) => add({ kind, id: `${letter}${i + 1}`, text: x.text, ...(x.at ? { at: x.at } : {}), ...(x.agenda ? { agenda: x.agenda } : {}), ...(x.owner ? { owner: x.owner } : {}) }));
     // Numbered before empty ones are skipped (add skips them), as the summary numbers them.
@@ -237,9 +264,34 @@ function byFunction(
     listed('proposed', 'O', apart.proposed);
     listed('dropped', 'W', apart.dropped);
     listed('told', 'T', apart.told ?? []);
+    return rows;
+}
+
+/**
+ * Every item of a reading as one row, in the order of the minutes by function: actions, decisions, open questions, what was put off,
+ * points, risks, small follow-ups, proposals, what was dropped, what was told for others. Text is one plain line, never empty; `mark`:
+ * " · added 18 Dec" for words found only in the person's notes.
+ */
+export function minutesRows(settled: SettledMinutes): Array<FunctionRow & { id: string; mark?: string }> {
+    const { all, twice, points, risks } = readItems(settled);
+    const added = settled.added ?? {};
+    return rowsOf(settled, all.filter((x) => !twice.has(x.id)), twice, points, risks)
+        .filter((r): r is FunctionRow & { id: string } => r.id !== undefined)
+        .map((r) => ({ ...r, text: plainLine(r.text), ...(Object.prototype.hasOwnProperty.call(added, r.id) ? { mark: addedMark(added[r.id]) } : {}) }));
+}
+
+/** The body when it follows what the meeting did: one heading per function the meeting used, the largest first. */
+function byFunction(
+    settled: SettledMinutes, items: readonly MinutesItem[], twice: ReadonlySet<string>,
+    points: readonly Point[], risks: readonly RiskItem[],
+    rest: string, o: FunctionsOptions,
+): LeanMinutes {
+    const { json } = settled;
+    type Row = FunctionRow;
+    const rows = rowsOf(settled, items, twice, points, risks);
     const files = [...(o.agendaPath ? [o.agendaPath] : []), ...(o.documents?.docs.map((d) => d.path) ?? [])];
-    const documentsLine = files.length > 0 ? `**Documents:** ${[...new Set(files)].map(linkTo).join(' · ')}` : '';
-    const outline = [agendaLine(agendaOutcomes(o.agenda, rows)), shapeLine(rows, o.endSeconds), documentsLine].filter((l) => l !== '');
+    const shape = shapeLine(rows, o.endSeconds);
+    const outline = [agendaLine(agendaOutcomes(o.agenda, rows)), shape, documentsLine(files)].filter((l) => l !== '');
     // Where each line's talk was about a slide, and the figures that differ from it: worked out once, from the documents and the talk only.
     const index = o.documents && o.documents.docs.length > 0 ? pointerIndex(o.documents.docs, o.documents.lines) : null;
     const pointers = new Map(rows.map((r) => [r, index?.pointer(r.text, secondsOf(r.at)) ?? null]));
@@ -248,6 +300,7 @@ function byFunction(
     return {
         items,
         outline,
+        parts: { checks: withChecks, shape, documents: [...new Set(files)] },
         render(above) {
             const said = new Set([...above, ...twice]);
             const body = rows.filter((r) => r.kind !== 'action' && !r.twice && !(r.id !== undefined && ['decision', 'announced', 'question', 'later', 'consult-point', 'inform-point', 'next', 'risk'].includes(r.kind) && said.has(r.id)));

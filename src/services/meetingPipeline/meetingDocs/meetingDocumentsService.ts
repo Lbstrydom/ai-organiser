@@ -29,7 +29,7 @@ import { documentListOf, MAX_MEETING_DOCUMENTS, withAgendaPath, withDocumentPath
 import { AGENDA_ANSWER_TOKENS, agendaData, agendaText, MAX_AGENDA_REQUEST_CHARS, parseAgendaAnswer, talkData, type AgendaPoint, type AgendaResult } from './agenda';
 import { buildAgendaPrompt } from '../../prompts/meetingDocumentPrompts';
 import type { PictureData, Place, ReadDocument, ReadOptions, SheetFacts } from './documentTypes';
-import { parseMeetingActions } from '../meetingActions';
+import { actionsForWrite } from '../meetingActions';
 import { plainLine } from '../meetingNoteFormat';
 import { addTaskPart, findTaskBlock, mayHaveMore, removeTaskPart, renderTaskPart, type Rows, type TaskPart, type Tool } from './taskBlock';
 import { CUT_OFF, MAX_REQUESTS_EVER, spokenPassages, type NoteAction, type Spoken } from './taskCompare';
@@ -892,7 +892,10 @@ export class MeetingDocumentsService {
 
 /** The open actions of a note that can be named in it: those with an id of their own. */
 export function actionsOf(note: string): NoteAction[] {
-    const { lines, duplicateIds } = parseMeetingActions(note, [], isMeetingNote(note)?.kind === 'voice');
+    // Named in a reply that may be written back: none from a note whose actions heading is unclear
+    const read = actionsForWrite(note, [], isMeetingNote(note)?.kind === 'voice');
+    if (!read.ok) return [];
+    const { lines, duplicateIds } = read.value;
     return lines.flatMap((l) => (l.blockId === undefined || l.ticked || duplicateIds.has(l.blockId) ? [] : [{ blockId: l.blockId, text: l.text, owner: l.ownerKind === 'other' ? plainLine(l.heading).trim() : '', ...(l.due ? { due: l.due } : {}) }]))
         .map((a, i) => ({ id: `A${i + 1}`, ...a }));
 }

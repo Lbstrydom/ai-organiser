@@ -1,0 +1,164 @@
+/**
+ * The layout at every write (plan meeting-note-exec-layout, phase 5): the remake's plan and its refusals, the fixed-order conversion in
+ * both directions, and the guard at the write and send boundaries.
+ */
+import { describe, expect, it } from 'vitest';
+import { codeOnlyBrief, type BriefInput } from '../src/services/meetingPipeline/execBrief';
+import { actionsForWrite, layoutGuard, parseMeetingActions } from '../src/services/meetingPipeline/meetingActions';
+import { renderNoteBody, withLayoutKey, type MeetingAction, type NoteContent } from '../src/services/meetingPipeline/meetingNoteFormat';
+import { planWrite, replaceOwnedBlocks } from '../src/services/meetingPipeline/meetingNoteWriter';
+import { finishLayout, planLayout } from '../src/services/meetingPipeline/remakeActions';
+import { applyActionChanges } from '../src/services/meetingPipeline/noteChanges/applyActionChanges';
+import { correctActions } from '../src/services/meetingPipeline/noteSpelling';
+import { MeetingActionsService } from '../src/services/meetingPipeline/meetingActionsService';
+import { DEFAULT_SETTINGS } from '../src/core/settings';
+
+const ID = 'meet-1';
+const ME = ['Louis'];
+const actions: MeetingAction[] = [{ text: 'Draft the training plan', owner: 'Louis' }, { text: 'Send the price list', owner: 'Anna' }];
+const input: BriefInput = {
+    rows: [{ id: 'D1', kind: 'decision', text: 'Ship the pilot in March' }], later: [], agenda: [],
+    header: { attendees: [], apologies: [], documents: [] }, checks: '', shape: '', reader: ME,
+};
+const briefOf = (): NoteContent => { const b = codeOnlyBrief(input); if (!b.ok) throw new Error(b.error); return { kind: 'meeting', layout: 'brief', brief: b.value, actions }; };
+const classicOf = (): NoteContent => ({ kind: 'meeting', glance: { keyFacts: [], options: [], nextSteps: [] }, actions, minutes: 'The minutes.', lean: true });
+const fresh = `---\naio-meeting-id: ${ID}\n---\n# Meeting\n`;
+const first = (c: NoteContent): string => {
+    const plan = planWrite(fresh, { meetingId: ID, kind: 'meeting' }, c, { writeId: 'w1', myNames: ME });
+    if (plan.kind !== 'write') throw new Error(JSON.stringify(plan));
+    return plan.text;
+};
+const classicNote = (): string => first(classicOf());
+const briefNote = (): string => first(briefOf());
+const set = (note: string): unknown => parseMeetingActions(note, ME, false).lines.map((l) => [l.blockId, l.text, l.ticked, l.heading]);
+
+/** A remake as the runtime makes it: owned blocks replaced, the person's actions kept, then the last steps. */
+function remake(current: string, settingOn: boolean, content: NoteContent): ReturnType<typeof finishLayout> & { plan: ReturnType<typeof planLayout> } {
+    const plan = planLayout(current, settingOn);
+    const from = plan.edit ? plan.edit.from : undefined;
+    const rendered = renderNoteBody(content, { writeId: 'w2', myNames: ME, ...(from ? { actionsHeading: from } : {}) });
+    const blocks = replaceOwnedBlocks(current, rendered);
+    if (blocks === null) throw new Error('no blocks');
+    return { ...finishLayout(current, blocks, plan, settingOn, ME), plan };
+}
+
+describe('the plan of a remake', () => {
+    it('stays when the wanted layout is the note\'s own', () => {
+        expect(planLayout(classicNote(), false)).toEqual({ current: 'classic', target: 'classic', edit: null });
+        expect(planLayout(briefNote(), true)).toEqual({ current: 'brief', target: 'brief', edit: null });
+    });
+    it('converts by the one heading line and the first action under it', () => {
+        const note = classicNote();
+        const id = parseMeetingActions(note, ME, false).lines[0].blockId!;
+        expect(planLayout(note, true)).toEqual({ current: 'classic', target: 'brief', edit: { from: '## Actions', to: '## Next steps', firstId: id } });
+    });
+    it('keeps the layout when the person renamed the heading or wrote the other one', () => {
+        expect(planLayout(classicNote().replace('## Actions', '## Our actions'), true)).toMatchObject({ target: 'classic', refused: 'heading-edited' });
+        expect(planLayout(`${classicNote()}\n## Next steps\n\n- mine\n`, true)).toMatchObject({ target: 'classic', refused: 'heading-twice' });
+        expect(planLayout(`${briefNote()}\n## Next steps\n`, false)).toMatchObject({ target: 'brief', refused: 'heading-twice' });
+    });
+    it('refuses a note whose layout is unclear', () => {
+        const lost = briefNote().replace('aio-layout: brief\n', '');
+        expect(planLayout(lost, true)).toMatchObject({ refused: 'layout-unknown' });
+        expect(planLayout(lost, false)).toMatchObject({ refused: 'layout-unknown' });
+    });
+});
+
+describe('the conversion', () => {
+    it('classic to brief: heading renamed, property set, every action kept as it was', () => {
+        const before = classicNote().replace('- [ ] Send the price list', '- [x] Send the price list');
+        const done = remake(before, true, briefOf());
+        expect(done.ok).toBe(true);
+        if (!done.ok) return;
+        expect(done.value).toContain('aio-layout: brief');
+        expect(done.value).toContain('\n## Next steps\n');
+        expect(done.value).not.toMatch(/^## Actions$/m);
+        expect(layoutGuard(done.value)).toEqual({ ok: true, value: 'brief' });
+        expect(set(done.value)).toEqual(set(before));
+        expect(done.value).toContain('- Your move: Draft the training plan');
+    });
+    it('brief to classic: heading renamed back, property removed, every action kept', () => {
+        const before = briefNote();
+        const done = remake(before, false, classicOf());
+        expect(done.ok).toBe(true);
+        if (!done.ok) return;
+        expect(done.value).not.toContain('aio-layout');
+        expect(done.value).toMatch(/^## Actions$/m);
+        expect(done.value).not.toContain('Your move');
+        expect(layoutGuard(done.value)).toEqual({ ok: true, value: 'classic' });
+        expect(set(done.value)).toEqual(set(before));
+    });
+    it('writes nothing when the note changed after the plan was made', () => {
+        const before = classicNote();
+        const plan = planLayout(before, true);
+        const moved = before.replace('## Actions', '## Our actions');
+        const rendered = renderNoteBody(briefOf(), { writeId: 'w2', myNames: ME, actionsHeading: '## Actions' });
+        const blocks = replaceOwnedBlocks(moved, rendered)!;
+        expect(finishLayout(moved, blocks, plan, true, ME)).toEqual({ ok: false, error: 'plaud-process-note-changed' });
+    });
+    it('writes nothing when a heading of the other layout appeared after the plan was made', () => {
+        const before = classicNote();
+        const plan = planLayout(before, true);
+        const now = `${before}\n## Next steps\n\n- [ ] My own list\n`;
+        const blocks = replaceOwnedBlocks(now, renderNoteBody(briefOf(), { writeId: 'w2', myNames: ME, actionsHeading: '## Actions' }))!;
+        expect(finishLayout(now, blocks, plan, true, ME)).toEqual({ ok: false, error: 'plaud-process-note-changed' });
+    });
+    it('writes nothing when the actions read under the new heading are not the ones decided', () => {
+        // A plan for a note with no actions, applied to one that has some: the anchor (no first action) does not hold
+        const before = classicNote();
+        const plan = planLayout(before, true);
+        const forged = plan.edit ? { ...plan, edit: { ...plan.edit, firstId: null } } : plan;
+        const blocks = replaceOwnedBlocks(before, renderNoteBody(briefOf(), { writeId: 'w2', myNames: ME, actionsHeading: '## Actions' }))!;
+        const lost = blocks.replace(/^- \[ \] Send the price list.*\n/m, '');
+        expect(finishLayout(before, lost, forged, true, ME).ok).toBe(false);
+    });
+    it('writes nothing when the new heading would read other actions than the old one', () => {
+        const before = classicNote();
+        const plan = planLayout(before, true);
+        const blocks = replaceOwnedBlocks(before, renderNoteBody(briefOf(), { writeId: 'w2', myNames: ME, actionsHeading: '## Actions' }))!;
+        // A line of the new heading above the section, inside the owned block: the renamed note would read its actions there
+        const odd = blocks.replace('## Bottom line', '## Next steps');
+        expect(finishLayout(before, odd, plan, true, ME)).toEqual({ ok: false, error: 'plaud-process-note-changed' });
+    });
+    it('writes nothing when the first action under the heading is another one', () => {
+        const before = classicNote();
+        const plan = planLayout(before, true);
+        const lines = before.split('\n');
+        const a = lines.findIndex((l) => l.includes('Draft the training plan'));
+        const b = lines.findIndex((l) => l.includes('Send the price list'));
+        const swapped = [...lines];
+        [swapped[a], swapped[b]] = [lines[b], lines[a]];
+        const now = swapped.join('\n');
+        const blocks = replaceOwnedBlocks(now, renderNoteBody(briefOf(), { writeId: 'w2', myNames: ME, actionsHeading: '## Actions' }))!;
+        expect(finishLayout(now, blocks, plan, true, ME).ok).toBe(false);
+    });
+});
+
+describe('the guard at every write and send', () => {
+    const lost = (): string => briefNote().replace('aio-layout: brief\n', '');
+    it('reading never refuses; writing and sending do', () => {
+        expect(parseMeetingActions(lost(), ME, false).lines.length).toBe(0);
+        expect(actionsForWrite(lost(), ME, false)).toEqual({ ok: false, error: 'meeting-note-layout-unclear' });
+        expect(actionsForWrite(briefNote(), ME, false).ok).toBe(true);
+    });
+    it('action edits and spelling fixes leave such a note alone', () => {
+        expect(applyActionChanges(lost(), [], [], ME)).toEqual({ ok: false, error: 'meeting-note-layout-unclear' });
+        expect(correctActions(lost(), [{ from: 'plan', to: 'plan' }] as never, new Set())).toBeNull();
+    });
+});
+
+describe('the review of meeting actions', () => {
+    const scanOf = async (text: string) => {
+        const file = { path: 'Meetings/n.md', basename: 'n', stat: { ctime: 0 } };
+        const plugin = {
+            settings: { ...DEFAULT_SETTINGS, featureFlags: { 'plaud-import': true }, meetingMyNames: ME },
+            app: { vault: { getMarkdownFiles: () => [file], cachedRead: async () => text }, metadataCache: { getFileCache: () => ({ frontmatter: { 'aio-meeting-id': ID } }) } },
+        };
+        const [scanned] = await new MeetingActionsService(plugin as never).scan();
+        return scanned;
+    };
+    it('offers the actions of a brief note to send, and none of a note whose layout is unclear', async () => {
+        expect((await scanOf(briefNote())).parsed.lines.map((l) => l.text)).toEqual(['Draft the training plan', 'Send the price list']);
+        expect((await scanOf(briefNote().replace('aio-layout: brief\n', ''))).parsed.lines).toEqual([]);
+    });
+});

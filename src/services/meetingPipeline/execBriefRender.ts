@@ -1,0 +1,120 @@
+/**
+ * The brief layout, rendered from the stored brief alone, and its self-check before a write. Pure.
+ *
+ * Every section is a plain `##` heading with `-` bullets, in the fixed order, and only with content (the Bottom line always has some).
+ * No callout, no tag, no time at the top: Detailed minutes keep the times. "Your move" is made at the write from the action lines as
+ * they will stand (`finalizeBrief` in `execBriefFinish.ts`), never stored. This module loads only types and the note format, which
+ * imports it.
+ */
+import { BRIEF_HEADING, DEFAULT_EMPHASIS, type ExecBriefV1, type Line, type SectionId } from './execBriefShape';
+import {
+    GLANCE_CLOSE, MINUTES_CLOSE, MINUTES_OPEN, fencedLines, glanceOpenLine, renderActions,
+    type MeetingAction, type RenderOptions,
+} from './meetingNoteFormat';
+
+/** The content of a brief meeting note, as stored */
+export interface BriefContent { kind: 'meeting'; layout: 'brief'; brief: ExecBriefV1; actions: MeetingAction[] }
+
+/** The sections of the glance block; the rest stand in the minutes block, after the actions. */
+const TOP: ReadonlySet<SectionId> = new Set(['bottom', 'decided', 'open']);
+
+const bullet = (l: Line, timed: boolean): string => `- ${l.label ? `${l.label}:${l.text === '' ? '' : ' '}` : ''}${l.text}${timed && l.at ? ` (${l.at})` : ''}`;
+const withUnder = (l: Line, timed: boolean): string[] => [bullet(l, timed), ...(l.under ?? []).map((u) => `  ${bullet(u, false)}`)];
+/** A figure of Worth knowing: its value in bold, or the new value of a change */
+const figure = (l: Line): string => {
+    const at = l.text.lastIndexOf(' → ');
+    return at < 0 ? `- ${l.label}: **${l.text}**` : `- ${l.label}: ${l.text.slice(0, at)} → **${l.text.slice(at + 3)}**`;
+};
+
+/** "Agenda: 10 of 12 covered · Still to cover: X, Y", or "Agenda: all 12 covered" */
+export function agendaSummary(a: NonNullable<ExecBriefV1['agenda']>): string {
+    return a.covered === a.total ? `Agenda: all ${a.total} covered` : `Agenda: ${a.covered} of ${a.total} covered · Still to cover: ${a.none.join(', ')}`;
+}
+
+function sectionBody(id: SectionId, b: ExecBriefV1): string[] {
+    switch (id) {
+        case 'bottom': return b.bottom.map((x) => `- ${x.text}`);
+        case 'decided': return b.sections.decided.flatMap((l) => withUnder(l, false));
+        case 'open': return b.sections.open.flatMap((l) => withUnder(l, false));
+        case 'worth': return b.sections.worth.flatMap((l) => (l.id === undefined ? [figure(l)] : withUnder(l, false)));
+        case 'agenda': return b.agenda ? [agendaSummary(b.agenda)] : [];
+        case 'added': return [
+            ...b.sections.added.map((l) => bullet(l, false)),
+            ...b.aboutActions.map((a) => `- ${a.later.label}, on "${a.action}": ${a.later.text}`),
+        ];
+        case 'detail': {
+            const d = b.detail;
+            const sub = (heading: string, ls: readonly Line[]): string => (ls.length === 0 ? '' : [`### ${heading}`, ...ls.flatMap((l) => withUnder(l, true))].join('\n'));
+            return [
+                ...d.header, d.shape,
+                sub('Agenda by point', d.byPoint), sub('Also discussed', d.alsoDiscussed), sub('Smaller follow-ups', d.small), sub('Dropped', d.dropped),
+                d.checks.trim(),
+            ].filter((x) => x !== '').join('\n\n').split('\n').filter((l, i, all) => all.length > 1 || l !== '');
+        }
+        case 'next': return [];
+    }
+}
+
+const section = (id: SectionId, b: ExecBriefV1): string => {
+    const body = sectionBody(id, b);
+    return body.length === 0 ? '' : `${BRIEF_HEADING[id]}\n\n${body.join('\n')}\n`;
+};
+
+/** The note body of a brief meeting: the glance block (Bottom line, Decided, Still open), Next steps, then the minutes block. */
+export function renderBriefBody(c: BriefContent, opts: RenderOptions & { actionsHeading?: string }): string {
+    const order = DEFAULT_EMPHASIS.order;
+    const top = order.filter((id) => TOP.has(id)).map((id) => section(id, c.brief)).filter((s) => s !== '');
+    const rest = order.filter((id) => !TOP.has(id) && id !== 'next').map((id) => section(id, c.brief)).filter((s) => s !== '');
+    const actions = renderActions(c.actions, { ...opts, grouped: true, lean: true, heading: opts.actionsHeading ?? BRIEF_HEADING.next });
+    const glance = `${glanceOpenLine(opts.writeId, 'brief')}\n${top.join('\n')}${GLANCE_CLOSE}\n`;
+    const minutes = `${MINUTES_OPEN}\n${rest.join('\n')}${MINUTES_CLOSE}\n`;
+    return `${glance}\n${actions}\n${minutes}`;
+}
+
+// ---- the self-check ---------------------------------------------------------------------------------------------------------
+
+export interface BriefProblem { code: 'empty-section' | 'bottom-bullets' | 'heading' | 'order' | 'time-at-top' | 'callout' | 'tag'; line: number }
+
+const TIME = /\((?:\d+:)?\d{1,2}:\d{2}\)/;
+const TOP_TIMELESS: ReadonlySet<SectionId> = new Set(['bottom', 'decided', 'open', 'worth']);
+
+/**
+ * A rendered brief note the writer must refuse: a heading outside the vocabulary or out of order, a section with nothing under it, a
+ * Bottom line of no or more than three bullets, a time at the top, a callout, or a tag behind a heading.
+ */
+export function lintBrief(md: string): BriefProblem[] {
+    const problems: BriefProblem[] = [];
+    const lines = md.split(/\r?\n/);
+    const fenced = fencedLines(lines);
+    const byHeading = new Map(Object.entries(BRIEF_HEADING).map(([id, h]) => [h, id as SectionId]));
+    let current: { id: SectionId; line: number; content: number; bullets: number } | null = null;
+    let rank = -1;
+    const end = (): void => {
+        if (!current) return;
+        if (current.content === 0) problems.push({ code: 'empty-section', line: current.line });
+        if (current.id === 'bottom' && (current.bullets < 1 || current.bullets > 3)) problems.push({ code: 'bottom-bullets', line: current.line });
+        current = null;
+    };
+    lines.forEach((l, i) => {
+        if (fenced[i]) return;
+        if (/^>/.test(l)) problems.push({ code: 'callout', line: i + 1 });
+        const h2 = /^## /.test(l);
+        if (h2 || l.startsWith('<!--')) end();
+        if (h2) {
+            if (l.includes(' · ')) problems.push({ code: 'tag', line: i + 1 });
+            const id = byHeading.get(l.trim());
+            if (id === undefined) { problems.push({ code: 'heading', line: i + 1 }); return; }
+            const r = DEFAULT_EMPHASIS.order.indexOf(id);
+            if (r <= rank) problems.push({ code: 'order', line: i + 1 });
+            rank = r;
+            current = { id, line: i + 1, content: 0, bullets: 0 };
+            return;
+        }
+        if (!current || l.trim() === '' || l.startsWith('<!--')) return;
+        current.content++;
+        if (current.id === 'bottom' && l.startsWith('- ')) current.bullets++;
+        if (TOP_TIMELESS.has(current.id) && TIME.test(l)) problems.push({ code: 'time-at-top', line: i + 1 });
+    });
+    end();
+    return problems;
+}

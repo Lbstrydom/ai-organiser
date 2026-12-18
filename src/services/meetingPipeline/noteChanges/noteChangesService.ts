@@ -13,7 +13,7 @@
  */
 import { Result, err, ok } from '../../../core/result';
 import { logger } from '../../../utils/logger';
-import { ownerKindOf, parseMeetingActions, type ActionLine } from '../meetingActions';
+import { actionsForWrite, ownerKindOf, type ActionLine } from '../meetingActions';
 import { isMeetingNote } from '../meetingClaim';
 import { STATUS_CHANGED, type DecisionReceipt, type LineCheck, type LineStatus, type NoteDecision } from '../meetingActionsService';
 import { NOTE_CHANGED, applyActionChanges, blockIdsUnder, headingOf, patchedLine, subtreeOf, type NewAction, type Patch, type TargetPatch } from './applyActionChanges';
@@ -195,7 +195,10 @@ export class NoteChangesService {
         const allowed = await this.p.llmAllowed();
         if (!allowed.ok) return err(allowed.error);
         const myNames = this.p.myNames();
-        const lines = parseMeetingActions(note.value, myNames, false).lines;
+        // The changes proposed are to actions written back: none is asked for a note whose actions heading is unclear
+        const read = actionsForWrite(note.value, myNames, false);
+        if (!read.ok) return err(read.error);
+        const lines = read.value.lines;
         const statuses = await this.p.statuses(meeting.meetingId, lines);
         if (!statuses.ok) return err(statuses.error);
         const { shown, leftOut } = boundActions(lines);

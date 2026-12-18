@@ -13,7 +13,10 @@ import { SECTIONS_OUT_CHARS } from './glanceSections';
 import { parseSections } from './glanceSectionsParse';
 import type { LeanMinutes } from './leanMinutes';
 import { VOICE_BOUNDS, buildVoiceNotePrompt } from '../prompts/voiceNotePrompts';
-import type { Glance, KeyFact, MeetingAction, MeetingContent, VoiceContent } from './meetingNoteFormat';
+import type { BriefMeetingContent, ClassicMeetingContent, Glance, KeyFact, MeetingAction, MeetingContent, VoiceContent } from './meetingNoteFormat';
+import { codeOnlyBrief, buildBrief, type BriefInput, type ExecBriefV1 } from './execBrief';
+import { briefRequest, parseBriefReply } from './execBriefParse';
+import { joinPromptParts } from '../prompts/promptParts';
 import { cleanTitle, validDue } from './meetingNoteFormat';
 import { formatClock, linesToPrompt, parseClock, type TranscriptLine } from './transcriptFile';
 
@@ -23,7 +26,7 @@ export interface GenerateMeetingPorts {
     /** One model call; `err` is a transport or provider failure */
     callLlm(prompt: string, maxTokens: number, signal: AbortSignal): Promise<Result<LlmReply>>;
     /** The minutes core over the whole transcript: JSON actions and the rendered minutes markdown. `lean`: the parts, for minutes that leave out what the summary says */
-    minutes(lines: readonly TranscriptLine[], signal: AbortSignal): Promise<Result<{ actions: MeetingAction[]; markdown: string; lean?: LeanMinutes }>>;
+    minutes(lines: readonly TranscriptLine[], signal: AbortSignal): Promise<Result<{ actions: MeetingAction[]; markdown: string; lean?: LeanMinutes; /** Only for a brief target: the checked reading the brief is made from */ brief?: BriefInput }>>;
     /** The deterministic spoken-task cues over the transcript text, merged into a voice note's actions */
     spokenTasks(text: string): string[];
     language: string;
@@ -34,6 +37,15 @@ export interface GenerateMeetingPorts {
     log(message: string): void;
     /** The meeting summary layout for this generation; absent is 'classic' (today's glance, unchanged) */
     summaryStyle?: 'sections' | 'classic';
+    /**
+     * The note layout this generation is for (plan D6): absent or 'classic' is today's path, unchanged. 'brief' makes the brief from
+     * `minutes().brief`; without that input it is an error, or, with `briefFallback` (a note written for the first time), the classic note
+     * from the same reading.
+     */
+    layout?: 'classic' | 'brief';
+    briefFallback?: boolean;
+    /** The model's output limit in tokens, for the brief call; absent is no limit */
+    outputLimit?: number;
 }
 
 /** What every model got before the budget followed the model; never less than this. */
@@ -189,9 +201,49 @@ async function boundedCall<T>(
 
 // ---- the two generators ---------------------------------------------------------------------------------------------------------
 
+/**
+ * The brief from its input: one bounded call for the judgement (the Bottom line, the picks, figures and options), and code for the rest.
+ * A call that cannot be made, fails, is cut off or gives nothing usable leaves the brief that code makes alone. Only a cancel stops it.
+ */
+export async function generateBrief(input: BriefInput, lines: readonly TranscriptLine[], p: GenerateMeetingPorts, signal: AbortSignal): Promise<Result<{ brief: ExecBriefV1; title?: string }>> {
+    const fallback = (why: string): Result<{ brief: ExecBriefV1 }> => {
+        p.log(`The brief was made without the model (${why})`);
+        const made = codeOnlyBrief(input);
+        return made.ok ? ok({ brief: made.value }) : err('plaud-process-generate-failed');
+    };
+    const request = briefRequest(input, lines, p.language, p.summaryBudgetChars ?? p.inputBudgetChars, p.outputLimit ?? Infinity);
+    if (!request.call) return fallback(request.reason === 'output' ? 'the model writes too little for it' : 'the items alone do not fit one call');
+    p.log(`The brief call reads ${request.counts.items} items and ${request.counts.windows + request.counts.ends} transcript lines`);
+    const reply = await p.callLlm(joinPromptParts(request.stablePrefix, request.prompt), request.maxTokens, signal);
+    if (signal.aborted) return err('plaud-cancelled');
+    if (!reply.ok) return fallback('the call failed');
+    if (reply.value.truncated) return fallback('the reply was cut off');
+    const parsed = parseBriefReply(reply.value.text, lines, input.rows, request.caps);
+    if (!parsed) return fallback('the reply was not usable');
+    const made = buildBrief(input, parsed);
+    if (!made.ok) return fallback('an item would have been lost or shown twice');
+    const dropped = parsed.dropped + made.value.dropped;
+    if (dropped > 0) p.log(`${dropped} brief item(s) dropped: not grounded, not placed or past their cap`);
+    return ok({ brief: made.value.brief, ...(parsed.title ? { title: parsed.title } : {}) });
+}
+
+export function generateMeetingContent(lines: readonly TranscriptLine[], p: GenerateMeetingPorts & { layout?: 'classic' }, signal: AbortSignal): Promise<Result<ClassicMeetingContent>>;
+export function generateMeetingContent(lines: readonly TranscriptLine[], p: GenerateMeetingPorts, signal: AbortSignal): Promise<Result<MeetingContent>>;
 export async function generateMeetingContent(lines: readonly TranscriptLine[], p: GenerateMeetingPorts, signal: AbortSignal): Promise<Result<MeetingContent>> {
     const minutes = await p.minutes(lines, signal);
     if (!minutes.ok) return err(minutes.error);
+    if (p.layout === 'brief') {
+        const input = minutes.value.brief;
+        if (input) {
+            const brief = await generateBrief(input, lines, p, signal);
+            if (!brief.ok) return err(brief.error);
+            const content: BriefMeetingContent = { kind: 'meeting', layout: 'brief', brief: brief.value.brief, actions: minutes.value.actions, ...(brief.value.title ? { title: brief.value.title } : {}) };
+            return ok(content);
+        }
+        // A brief target without its input is never written as a classic note by accident (plan D6 step 2); only a first write may.
+        if (!p.briefFallback) return err('meeting-brief-input-missing');
+        p.log('The note is written in the classic layout: the reading gave no items for the brief');
+    }
     const budget = p.summaryBudgetChars ?? p.inputBudgetChars;
     const { lean } = minutes.value;
     const asLean = lean ? { lean: true as const } : {};

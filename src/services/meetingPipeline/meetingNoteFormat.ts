@@ -9,6 +9,8 @@
 import type { ActionEvidence } from '../minutes/minutesEvidence';
 import type { AppliedNames } from './people/namesForMeeting';
 import { SECTION_ORDER, type Figure, type GlanceSection, type GlanceV2 } from './glanceSections';
+import type { ExecBriefV1 } from './execBriefShape';
+import { renderBriefBody } from './execBriefRender';
 
 export const GLANCE_OPEN = '<!-- aio:meeting-glance';
 export const GLANCE_CLOSE = '<!-- /aio:meeting-glance -->';
@@ -90,7 +92,10 @@ export interface Glance {
 
 /** `title` is the short generated title (no date); absent in content generated before titles existed. */
 /** `glance` is the classic shape (no `schemaVersion`) or the sections shape (`schemaVersion: 2`); each renders by its own version. */
-export interface MeetingContent { kind: 'meeting'; glance: Glance | GlanceV2; actions: MeetingAction[]; minutes: string; title?: string; /** Written without the line that explains the actions: the note does not talk about itself */ lean?: true; /** Only when the person said who was there */ names?: AppliedNames; /** Hash of the file with what was added from the transcript of the call itself; absent without one */ added?: string; /** Lines under the subtitle: the agenda line and how the meeting went. Absent: none */ outline?: string[] }
+export interface ClassicMeetingContent { kind: 'meeting'; layout?: undefined; glance: Glance | GlanceV2; actions: MeetingAction[]; minutes: string; title?: string; /** Written without the line that explains the actions: the note does not talk about itself */ lean?: true; /** Only when the person said who was there */ names?: AppliedNames; /** Hash of the file with what was added from the transcript of the call itself; absent without one */ added?: string; /** Lines under the subtitle: the agenda line and how the meeting went. Absent: none */ outline?: string[] }
+/** A meeting note in the brief layout: rendered from the stored brief alone (`execBriefRender.ts`). */
+export interface BriefMeetingContent { kind: 'meeting'; layout: 'brief'; brief: ExecBriefV1; actions: MeetingAction[]; title?: string; /** Only when the person said who was there */ names?: AppliedNames; /** As on the classic content */ added?: string }
+export type MeetingContent = ClassicMeetingContent | BriefMeetingContent;
 export interface VoiceContent { kind: 'voice'; summary: string; ideas: string[]; actions: MeetingAction[]; title?: string }
 export type NoteContent = MeetingContent | VoiceContent;
 
@@ -105,6 +110,8 @@ export interface RenderOptions {
     transcriptPath?: string;
     /** The heading texts the importer may have written; the generated title replaces only a heading that still reads exactly one */
     importedHeadings?: readonly string[];
+    /** Only for a remake that converts the layout: the actions heading the note has now, so the swap finds and keeps that line */
+    actionsHeading?: string;
 }
 
 const TITLE_MAX_WORDS = 12;
@@ -346,8 +353,10 @@ export function defuseMinutes(markdown: string): string {
     return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
+/** A meeting note body, by the stored content's own layout. */
 export function renderMeetingBody(c: MeetingContent, opts: RenderOptions): string {
-    const actions = renderActions(c.actions, { ...opts, grouped: true, lean: c.lean === true });
+    if (c.layout === 'brief') return renderBriefBody(c, opts);
+    const actions = renderActions(c.actions, { ...opts, grouped: true, lean: c.lean === true, ...(opts.actionsHeading !== undefined ? { heading: opts.actionsHeading } : {}) });
     const minutes = `${MINUTES_OPEN}\n## Detailed minutes\n\n${defuseMinutes(c.minutes)}\n${MINUTES_CLOSE}\n`;
     return `${renderGlance(c.glance, opts.writeId, c.lean === true, c.outline ?? [])}\n${actions}\n${minutes}`;
 }
@@ -394,10 +403,13 @@ export function lintMeetingNote(md: string, heading: string = ACTIONS_HEADING): 
     return problems;
 }
 
-/** Add the meeting keys to a note's frontmatter (keeping everything already there); creates the block when there is none. */
-export function withMeetingFrontmatter(text: string, adds: Record<string, string>, cssClass: string): string {
+/**
+ * Add the meeting keys to a note's frontmatter (keeping everything already there); creates the block when there is none. `removes`: keys
+ * taken out, each one line of the form `key: value` (the layout property).
+ */
+export function withMeetingFrontmatter(text: string, adds: Record<string, string>, cssClass: string, removes: readonly string[] = []): string {
     const m = /^---\r?\n([\s\S]*?)\r?\n---(\r?\n|$)/.exec(text);
-    const lines = m ? m[1].split(/\r?\n/) : [];
+    const lines = (m ? m[1].split(/\r?\n/) : []).filter((l) => !removes.some((k) => l.startsWith(`${k}:`)));
     for (const [k, v] of Object.entries(adds)) {
         const at = lines.findIndex((l) => l.startsWith(`${k}:`));
         if (at >= 0) lines[at] = `${k}: ${v}`; else lines.push(`${k}: ${v}`);
@@ -405,4 +417,19 @@ export function withMeetingFrontmatter(text: string, adds: Record<string, string
     if (!lines.some((l) => /^cssclasses:/.test(l))) lines.push('cssclasses:', `  - ${cssClass}`);
     const block = `---\n${lines.join('\n')}\n---\n`;
     return m ? block + text.slice(m[0].length) : `${block}\n${text}`;
+}
+
+/**
+ * The note with its opening frontmatter naming `layout`: `aio-layout: brief` set (added as the last property when absent), or the property
+ * removed for the classic layout. Nothing else in the note changes; null when the note has no opening frontmatter to hold it.
+ */
+export function withLayoutKey(text: string, layout: Layout): string | null {
+    const m = /^---(\r?\n)([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text);
+    if (!m) return null;
+    const eol = m[1];
+    const props = m[2].split(/\r?\n/);
+    const kept = props.filter((l) => !/^["']?aio-layout["']?[ \t]*:/.test(l));
+    const next = layout === 'brief' ? [...kept, `${LAYOUT_KEY}: brief`] : kept;
+    const start = 3 + eol.length;
+    return `${text.slice(0, start)}${next.join(eol)}${text.slice(start + m[2].length)}`;
 }

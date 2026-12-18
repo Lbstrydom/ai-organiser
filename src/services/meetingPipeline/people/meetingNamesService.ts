@@ -18,7 +18,7 @@ import { sendsHints, sendsWordList } from '../../azure/speechModel';
 import { nearlySame } from '../addedEvidence';
 import { namesText, planConfirm, restText, wholeFixes, type Applied, type ConfirmPlan } from '../confirmPlan';
 import type { AddedTranscriptStore } from '../addedTranscriptStore';
-import { parseMeetingActions, type ParsedActions } from '../meetingActions';
+import { actionsForWrite, type ParsedActions } from '../meetingActions';
 import { drawActionIds, writtenActions, type MeetingContent } from '../meetingNoteFormat';
 import { isWaitingForNames, MAX_PHRASE_PEOPLE, type JournalEntry } from '../processingJournal';
 import { ANSWER_CHANGED, type NamesDecision } from '../processingQueue';
@@ -768,8 +768,10 @@ export class MeetingNamesService {
     }
 
     private async actionsOf(meetingId: MeetingId, text: string, lines: readonly TranscriptLine[]): Promise<NamesView['actions']> {
-        const parsed = parseMeetingActions(text, this.plugin.settings.meetingMyNames, false);
-        if (parsed.lines.length === 0) return null;
+        // Actions are offered to move only from a note that says clearly which heading holds them
+        const read = actionsForWrite(text, this.plugin.settings.meetingMyNames, false);
+        if (!read.ok || read.value.lines.length === 0) return null;
+        const parsed = read.value;
         const decided = await this.d.decided(meetingId);
         return decided.ok ? { parsed, known: this.knownActions(meetingId, lines), decided: decided.value } : { left: decided.error };
     }

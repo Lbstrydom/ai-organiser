@@ -4611,6 +4611,8 @@ export const en: Translations = {
         "meeting-actions-needs-tasks": { message: "Google Tasks export is not ready.", nextStep: "Set it up in the Google Tasks settings, or dismiss the actions instead." },
         "meeting-actions-other-device": { message: "Actions are reviewed on another computer.", nextStep: "Choose Review on this device in the window, after sync has finished." },
         "meeting-note-layout-unclear": { message: "This meeting note does not say clearly which heading holds its actions.", nextStep: "Nothing was changed. If its properties lost aio-layout: brief, add that property back by hand, then try again." },
+        "meeting-brief-needs-reading": { message: "This note uses the brief layout, which needs Read the whole meeting at once and Minutes by what the meeting did.", nextStep: "Nothing was changed. Turn both on, or keep one Next steps heading above the actions and remake with the brief layout off, which turns the note back into the classic layout." },
+        "meeting-brief-input-missing": { message: "The meeting was read without the items the brief layout is made from.", nextStep: "Nothing was changed. Check that the minutes style is standard, then remake the note." },
         "plaud-cancelled": { message: "The operation was cancelled.", nextStep: "Nothing more was written. Try again if you still want it." },
         "plaud-other-device": { message: "Plaud imports run on another computer.", nextStep: "Import there, or choose import on this computer in the settings." },
         "plaud-audio-missing": { message: "Plaud has no audio for this recording.", nextStep: "Open the recording in Plaud to check it, then try again. It can also be imported as a transcript." },

@@ -18,7 +18,7 @@ import { exclusionReason } from '../inboxSweep/sweepGuard';
 import { meetingGuardPolicy } from './meetingPolicy';
 import { commitReview, newTaskId } from '../inboxSweep/sweepCommit';
 import type { ApprovedTask } from '../inboxSweep/sweepLedger';
-import { actionFingerprint, lineKey, parseMeetingActions, type ActionLine } from './meetingActions';
+import { actionFingerprint, actionsForWrite, lineKey, type ActionLine, type ParsedActions } from './meetingActions';
 import { hasMeetingClaim, isMeetingNote } from './meetingClaim';
 import { appendRevision, applyResultByExportId, currentRevision, isFinal, reconcileQueued, type ActionKind, type Decision, type LogRecord, type MeetingActionsLedger, type Revision } from './meetingActionsLedger';
 import { MeetingActionsLedgerStore } from './meetingActionsLedgerStore';
@@ -115,9 +115,16 @@ export class MeetingActionsService {
         const count = new Map<string, number>();
         for (const f of found) if (f.id) count.set(f.id, (count.get(f.id) ?? 0) + 1);
         const lists = meetingTaskListOn(this.plugin.settings);
+        // Rows to send come only from a note that says clearly which heading holds its actions: any other shows none, so none is sent.
+        const sendable = (f: { text: string; voice: boolean; file: TFile }): ParsedActions => {
+            const r = actionsForWrite(f.text, this.myNames(), f.voice);
+            if (r.ok) return r.value;
+            logger.debug('MeetingPipeline', `The actions of ${f.file.path} are not offered (${r.error})`);
+            return { lines: [], duplicateIds: new Set() };
+        };
         return found.map((f) => ({
             notePath: f.file.path, title: f.file.basename, recorded: f.recorded,
-            meetingId: f.id && count.get(f.id) === 1 ? f.id : null, voice: f.voice, parsed: parseMeetingActions(f.text, this.myNames(), f.voice), actionsStatus: f.status,
+            meetingId: f.id && count.get(f.id) === 1 ? f.id : null, voice: f.voice, parsed: sendable(f), actionsStatus: f.status,
             ...(f.relabels === undefined ? {} : { relabels: f.relabels }),
             ...(lists ? { inLists: inListActions(f.text) } : {}),
         }));
@@ -180,8 +187,12 @@ export class MeetingActionsService {
                 await applyNoteEdit(this.plugin, {
                     kind: 'composite', filePath: m.notePath, baseline: text,
                     // Only the note as it was reviewed: an action added since the scan keeps it pending.
-                    recompute: (current) => (/^aio-actions:\s*pending\s*$/m.test(current) && sig(parseMeetingActions(current, this.myNames(), m.voice).lines) === sig(m.parsed.lines)
-                        ? ok({ content: current.replace(/^aio-actions:\s*pending\s*$/m, 'aio-actions: reviewed') }) : err('plaud-process-note-changed')),
+                    recompute: (current) => {
+                        const now = actionsForWrite(current, this.myNames(), m.voice);
+                        if (!now.ok) return err(now.error);
+                        return /^aio-actions:\s*pending\s*$/m.test(current) && sig(now.value.lines) === sig(m.parsed.lines)
+                            ? ok({ content: current.replace(/^aio-actions:\s*pending\s*$/m, 'aio-actions: reviewed') }) : err('plaud-process-note-changed');
+                    },
                 }, { review: false });
             } catch (e) {
                 logger.debug('MeetingPipeline', `Could not mark ${m.notePath} reviewed: ${String(e)}`);
@@ -422,8 +433,9 @@ export class MeetingActionsService {
         const edited = await applyNoteEdit(this.plugin, {
             kind: 'composite', filePath: notePath, baseline: text,
             recompute: (current) => {
-                const parsed = parseMeetingActions(current, this.myNames(), false);
-                const hit = parsed.lines.find((l) => l.text === lineText && !l.blockId);
+                const parsed = actionsForWrite(current, this.myNames(), false);
+                if (!parsed.ok) return err(parsed.error);
+                const hit = parsed.value.lines.find((l) => l.text === lineText && !l.blockId);
                 if (!hit) return err('plaud-process-note-changed');
                 const lines = current.split('\n');
                 const at = hit.line - 1;

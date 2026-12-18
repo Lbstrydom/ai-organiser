@@ -28,6 +28,7 @@ const MANIFEST: Record<string, { lines: number; reason: string }> = {
     'src/services/meetingPipeline/meetingActions.ts': { lines: 2, reason: 'the seam itself: actionsHeadingFor maps a layout to its heading' },
     'src/services/meetingPipeline/meetingDocument.ts': { lines: 4, reason: 'Word export: its section map and actions source move to the seam with the brief section map (plan phase 6); a classic note reads as before' },
     'src/utils/minutesUtils.ts': { lines: 4, reason: 'the Minutes window\'s own markdown, not a meeting note: never read back as a note\'s actions section' },
+    'src/services/meetingPipeline/execBriefShape.ts': { lines: 2, reason: 'the brief layout\'s heading table names the seam\'s constant lazily: importing the seam itself would load the reading while the note format loads' },
 };
 
 function tsFiles(dir: string): string[] {

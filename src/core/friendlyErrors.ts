@@ -414,6 +414,8 @@ export const GUIDANCE_CODES = [
     'meeting-actions-needs-tasks',
     'meeting-actions-other-device',
     'meeting-note-layout-unclear',
+    'meeting-brief-needs-reading',
+    'meeting-brief-input-missing',
     'plaud-cancelled',
     'plaud-other-device',
     'plaud-import-failed',
