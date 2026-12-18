@@ -41,8 +41,9 @@ const none = new Set<string>();
 describe('every item kind has one function', () => {
     it('places each kind, and main actions only in follow-up', () => {
         const kinds = Object.keys(KIND_FUNCTION) as EntryKind[];
-        expect(kinds.sort()).toEqual(['action', 'announced', 'consult-point', 'decision', 'dropped', 'inform-point', 'later', 'next', 'proposed', 'question', 'risk', 'small'].sort());
+        expect(kinds.sort()).toEqual(['action', 'announced', 'consult-point', 'decision', 'dropped', 'inform-point', 'later', 'next', 'proposed', 'question', 'risk', 'small', 'told'].sort());
         expect(KIND_FUNCTION.announced).toBe('inform');
+        expect(KIND_FUNCTION.told).toBe('inform');
         expect(KIND_FUNCTION.question).toBe('consult');
     });
     it('is on only with the whole reading', () => {

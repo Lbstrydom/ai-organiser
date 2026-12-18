@@ -24,6 +24,7 @@ export function apartSections(settled: SettledMinutes, o: { myNames: readonly st
         ['### Smaller follow-ups', items(apart.small)],
         ['### Proposed, not agreed', items(apart.proposed)],
         ['### Dropped during the meeting', items(apart.dropped)],
+        ['### For people not at the meeting', items(apart.told ?? [])],
     ];
     const parts = lists.filter(([, l]) => l.length > 0).map(([heading, l]) => [heading, ...l].join('\n'));
     if (o.again) return parts.length > 0 ? [AGAIN, ...parts].join('\n\n') : '';

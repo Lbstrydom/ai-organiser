@@ -177,6 +177,7 @@ function byFunction(
     listed('small', 'S', apart.small);
     listed('proposed', 'O', apart.proposed);
     listed('dropped', 'W', apart.dropped);
+    listed('told', 'T', apart.told ?? []);
     const files = [...(o.agendaPath ? [o.agendaPath] : []), ...(o.documents?.docs.map((d) => d.path) ?? [])];
     const documentsLine = files.length > 0 ? `**Documents:** ${[...new Set(files)].map(linkTo).join(' · ')}` : '';
     const outline = [agendaLine(agendaOutcomes(o.agenda, rows)), shapeLine(rows, o.endSeconds), documentsLine].filter((l) => l !== '');
@@ -192,7 +193,7 @@ function byFunction(
             const said = new Set([...above, ...twice]);
             const body = rows.filter((r) => r.kind !== 'action' && !r.twice && !(r.id !== undefined && ['decision', 'announced', 'question', 'later', 'consult-point', 'inform-point', 'next', 'risk'].includes(r.kind) && said.has(r.id)));
             const line = (r: Row): string => {
-                const who = r.owner && r.kind === 'small' ? `${ownerHeading(r.owner, o.myNames ?? [])}: ` : '';
+                const who = r.owner && (r.kind === 'small' || r.kind === 'told') ? `${ownerHeading(r.owner, o.myNames ?? [])}: ` : '';
                 const label = LABEL[r.kind];
                 const where = [r.at, pointers.get(r)?.label].filter((x): x is string => !!x).join(', ');
                 return `- ${label ? `${label}: ` : ''}${who}${plainLine(r.text)}${where ? ` (${where})` : ''}`;
