@@ -101,6 +101,11 @@ export function minimalEdit(oldStr: string, newStr: string): { start: number; ol
  * CodeMirror error (e.g. an out-of-range position) surfaces as a typed `Result.err`
  * rather than escaping the "never throws" contract (audit H6).
  */
+/** The editor holds `next`: the editor keeps line ends as `\n`, so a candidate with CRLF is compared without them. */
+function landed(editor: Editor, next: string): boolean {
+    return editor.getValue().replace(/\r\n/g, '\n') === next.replace(/\r\n/g, '\n');
+}
+
 function writeViaEditor(editor: Editor, apply: ApplyFn): Result<ApplyOutcome> {
     const current = editor.getValue();
     const res = apply(current);
@@ -110,11 +115,34 @@ function writeViaEditor(editor: Editor, apply: ApplyFn): Result<ApplyOutcome> {
     try {
         const { start, oldEnd, text } = minimalEdit(current, next);
         editor.replaceRange(text, editor.offsetToPos(start), editor.offsetToPos(oldEnd));
+        // The editor can accept a change and keep its text: in Live Preview with properties shown, a change that deletes inside the
+        // frontmatter is dropped without an error (measured in the real app). So the result is checked, not assumed.
+        if (!landed(editor, next)) forceViaEditor(editor, next);
+        if (!landed(editor, next)) {
+            logger.warn('NoteEdit', 'the editor did not take the write');
+            return err('write-failed');
+        }
     } catch (e) {
         logger.error('NoteEdit', 'editor write failed', e);
         return err('write-failed');
     }
     return ok(res.value);
+}
+
+/**
+ * The same change again, from the text as it is now, on the editor's CodeMirror view with the transaction filters off (the filter is what drops
+ * it), so undo, cursor and folds are kept. Without a view, `setValue`. Synchronous: nothing runs between the read and the write.
+ */
+function forceViaEditor(editor: Editor, next: string): void {
+    const now = editor.getValue();
+    const { start, oldEnd, text } = minimalEdit(now, next);
+    const cm = (editor as unknown as { cm?: { dispatch?: (spec: { changes: { from: number; to: number; insert: string }; filter: boolean }) => void } }).cm;
+    if (cm && typeof cm.dispatch === 'function') {
+        cm.dispatch({ changes: { from: start, to: oldEnd, insert: text }, filter: false });
+        if (landed(editor, next)) return;
+    }
+    // Last resort, asked for on purpose: the whole text is set (undo is one step, folds may close) rather than reporting a write that did not happen.
+    editor.setValue(next);
 }
 
 /**

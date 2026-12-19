@@ -27,7 +27,8 @@ const MESSAGES = {
 };
 
 function makePlugin(file: TFile | null, editorContent: string) {
-    const replaceRange = vi.fn();
+    // Like a real editor, the edit lands: the writer checks the text afterwards.
+    const replaceRange = vi.fn((ins: string, from: number, to: number) => { editorContent = editorContent.slice(0, from) + ins + editorContent.slice(to); });
     const view = new MarkdownView();
     (view as any).file = file;
     (view as any).editor = {
