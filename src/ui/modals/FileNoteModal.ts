@@ -1,0 +1,283 @@
+import { App, Modal, Notice, TFile } from 'obsidian';
+import type AIOrganiserPlugin from '../../main';
+import { describeError, formatGuidance } from '../../core/friendlyErrors';
+import { fileNote, undoMove, type FileRequest, type Receipt } from '../../services/filing/fileNote';
+import { planFiling, type FilingPlan } from '../../services/filing/filingChoices';
+import { planInputFor, standingFor, type Standing } from '../../services/filing/filingContext';
+import { bringBack, setLater } from '../../services/filing/laterNote';
+import { otherFolders } from '../../services/filing/otherFolders';
+import { buildSnapshot } from '../../services/inboxSweep/noteSnapshot';
+import { refreshProcessViews } from '../views/processRefresh';
+import { startsWithDate } from '../../utils/dateInTitle';
+import { listen } from '../utils/domUtils';
+import { logger } from '../../utils/logger';
+
+export interface FileNoteOptions {
+    /** Opened from the waiting page: the notice offers Next */
+    next?: () => void;
+    /** Whether there is a note to go on to (the notice offers Next only then). Absent = yes */
+    hasNext?: () => boolean;
+}
+
+const MAX_LISTED = 8;
+const leaf = (folder: string): string => folder.slice(folder.lastIndexOf('/') + 1) || folder;
+
+/** Tell the person what was done, with Undo (and Next on the page). The notice stays long enough to use. */
+function doneNotice(text: string, undo: (() => Promise<void>) | null, undoLabel: string, next: (() => void) | undefined, nextLabel: string): void {
+    const doc = activeDocument;
+    const frag = doc.createDocumentFragment();
+    const line = doc.createElement('div');
+    line.textContent = text;
+    const row = doc.createElement('div');
+    row.className = 'ai-organiser-filing-notice';
+    frag.append(line, row);
+    const notice = new Notice(frag, 12000);
+    const button = (label: string, cls = ''): HTMLButtonElement => { const b = doc.createElement('button'); b.textContent = label; if (cls) b.className = cls; row.appendChild(b); return b; };
+    if (undo) {
+        const b = button(undoLabel);
+        b.addEventListener('click', () => { b.disabled = true; void undo().finally(() => notice.hide()); });
+    }
+    if (next) {
+        const b = button(nextLabel, 'mod-cta');
+        b.addEventListener('click', () => { notice.hide(); next(); });
+    }
+}
+
+/**
+ * The filing window for one note: suggested folders with the reason, the archive, Later, Other folder, and Trash (only with no action
+ * undecided, and only after asking). Every choice starts at once and the window is locked while it runs, so one window is one operation.
+ */
+export class FileNoteModal extends Modal {
+    private cleanups: Array<() => void> = [];
+    private busy = false;
+    private plan: FilingPlan | null = null;
+    private status: HTMLElement | null = null;
+    private buttons: HTMLButtonElement[] = [];
+    private path: string;
+    private closed = false;
+    private standing: Standing | null = null;
+    private standingHost: HTMLElement | null = null;
+    private pickInput: HTMLInputElement | null = null;
+
+    constructor(app: App, private readonly plugin: AIOrganiserPlugin, path: string, private readonly opts: FileNoteOptions = {}) {
+        super(app);
+        this.path = path;
+    }
+
+    onOpen(): void {
+        const file = this.app.vault.getAbstractFileByPath(this.path);
+        const t = this.plugin.t.filing;
+        this.titleEl.setText(t.windowTitle);
+        if (!(file instanceof TFile)) { this.contentEl.createDiv({ text: formatGuidance(describeError(this.plugin.t, 'filing-gone')) }); return; }
+        this.plan = planFiling(planInputFor(this.plugin, file));
+        this.draw(file);
+        void standingFor(this.plugin, file).then((s) => { this.standing = s; this.drawStanding(); }, (e: unknown) => { logger.warn('Filing', 'Could not read what the meeting has open', e); this.standing = { undecided: 0, sentTasks: false, unknown: true }; this.drawStanding(); });
+    }
+
+    onClose(): void {
+        this.closed = true;
+        for (const c of this.cleanups.splice(0)) c();
+        this.buttons = [];
+        this.contentEl.empty();
+    }
+
+    private button(parent: HTMLElement, label: string, onClick: () => void, cls = ''): HTMLButtonElement {
+        const b = parent.createEl('button', { text: label, cls });
+        this.cleanups.push(listen(b, 'click', () => { if (!this.busy) onClick(); }));
+        this.buttons.push(b);
+        return b;
+    }
+
+    private lock(on: boolean): void {
+        this.busy = on;
+        for (const b of this.buttons) b.disabled = on;
+        this.status?.setText(on ? this.plugin.t.filing.working : '');
+    }
+
+    private draw(file: TFile): void {
+        const t = this.plugin.t.filing;
+        const plan = this.plan!;
+        const el = this.contentEl;
+        el.empty();
+        this.buttons = [];
+        el.createDiv({ text: file.basename, cls: 'ai-organiser-filing-title' });
+        this.status = el.createDiv({ cls: 'setting-item-description', attr: { role: 'status', 'aria-live': 'polite' } });
+        this.standingHost = el.createDiv();
+        this.drawStanding();
+        if (plan.waitedSince && !startsWithDate(file.basename, plan.waitedSince)) el.createDiv({ text: t.waited.replace('{date}', plan.waitedSince), cls: 'setting-item-description' });
+        if (plan.chooseFoldersHint) el.createDiv({ text: t.noFolders, cls: 'setting-item-description' });
+
+        const archiveButton = (parent: HTMLElement): void => {
+            if (plan.archive) this.button(parent, t.archive, () => { void this.moveTo(file, plan.archive!); }, plan.archiveFirst ? 'mod-cta' : '');
+        };
+        if (plan.archiveFirst) archiveButton(el.createDiv({ cls: 'ai-organiser-filing-row' }));
+
+        if (plan.suggestions.length > 0) {
+            el.createEl('h4', { text: t.suggestedHeading });
+            const list = el.createEl('ul', { cls: 'ai-organiser-action-rows', attr: { 'aria-label': t.suggestedHeading } });
+            plan.suggestions.forEach((s, i) => {
+                const row = list.createEl('li', { cls: 'ai-organiser-action-row' });
+                const text = row.createDiv({ cls: 'ai-organiser-action-row-text' });
+                text.createDiv({ text: leaf(s.folder), cls: 'ai-organiser-action-row-title' });
+                text.createDiv({ text: `${s.folder} · ${s.reason === 'project' ? t.reasonProject : s.reason === 'earlier' ? t.reasonEarlier : t.reasonTitle}`, cls: 'setting-item-description' });
+                this.button(row.createDiv({ cls: 'ai-organiser-action-row-buttons' }), t.fileHere, () => { void this.moveTo(file, s.folder); }, i === 0 ? 'mod-cta' : '').setAttribute('aria-label', t.fileHereIn.replace('{folder}', s.folder));
+            });
+        }
+
+        const row = el.createDiv({ cls: 'ai-organiser-filing-row' });
+        if (!plan.archiveFirst) archiveButton(row);
+        const laterRow = el.createDiv({ cls: 'ai-organiser-filing-row' });
+        const pickHost = el.createDiv();
+        this.pickInput = null;
+        laterRow.createSpan({ text: t.later });
+        this.button(laterRow, t.laterTomorrow, () => { void this.later(file, plan.later.tomorrow); });
+        this.button(laterRow, t.laterNextWeek, () => { void this.later(file, plan.later.nextWeek); });
+        this.button(laterRow, t.laterPick, () => this.pickDate(file, pickHost));
+
+        this.folderSearch(file, el.createDiv({ cls: 'ai-organiser-filing-search' }));
+        if (plan.chooseFoldersHint) this.button(el.createDiv({ cls: 'ai-organiser-filing-row' }), t.chooseFolders, () => { this.close(); this.openFolderSetup(); });
+
+        const danger = el.createDiv({ cls: 'ai-organiser-filing-row' });
+        if (plan.trashOffered) this.button(danger, t.trash, () => { void this.askTrash(file); }, 'mod-warning');
+        else danger.createDiv({ text: t.trashUndecided, cls: 'setting-item-description' });
+    }
+
+    private folderSearch(file: TFile, host: HTMLElement): void {
+        const t = this.plugin.t.filing;
+        host.createEl('h4', { text: t.otherFolder });
+        const input = host.createEl('input', { type: 'text', attr: { placeholder: t.otherFolderPlaceholder, 'aria-label': t.otherFolder } });
+        const list = host.createEl('ul', { cls: 'ai-organiser-action-rows' });
+        const all = otherFolders(this.plugin);
+        const show = (): void => {
+            list.empty();
+            const q = input.value.trim().toLowerCase();
+            const hits = (q === '' ? [] : all.filter((f) => f.toLowerCase().includes(q))).slice(0, MAX_LISTED);
+            for (const folder of hits) {
+                const li = list.createEl('li', { cls: 'ai-organiser-action-row' });
+                li.createDiv({ text: folder, cls: 'ai-organiser-action-row-title' });
+                this.button(li.createDiv({ cls: 'ai-organiser-action-row-buttons' }), t.fileHere, () => { void this.moveTo(file, folder); }).setAttribute('aria-label', t.fileHereIn.replace('{folder}', folder));
+            }
+            if (q !== '' && hits.length === 0) list.createEl('li', { text: t.noFolderMatches, cls: 'setting-item-description' });
+        };
+        this.cleanups.push(listen(input, 'input', show));
+    }
+
+    /** One row, directly under Later: clicking again only brings the focus back to it. */
+    private pickDate(file: TFile, host: HTMLElement): void {
+        const t = this.plugin.t.filing;
+        if (this.pickInput) { this.pickInput.focus(); return; }
+        host.addClass('ai-organiser-filing-row');
+        host.createSpan({ text: t.laterPickLabel });
+        const input = host.createEl('input', { type: 'date', attr: { 'aria-label': t.laterPickLabel } });
+        this.pickInput = input;
+        this.button(host, t.laterPickConfirm, () => { if (input.value) void this.later(file, input.value); }, 'mod-cta');
+        input.focus();
+    }
+
+    /** What the meeting still has open, said once the note has been read: unreviewed actions, and Google Tasks links that a move breaks. */
+    private drawStanding(): void {
+        const host = this.standingHost;
+        const s = this.standing;
+        if (!host || !s) return;
+        const t = this.plugin.t.filing;
+        host.empty();
+        if (s.unknown) host.createDiv({ text: this.plugin.t.filing.standingUnknown, cls: 'setting-item-description' });
+        if (s.undecided > 0) host.createDiv({ text: s.undecided === 1 ? t.undecidedOne : t.undecidedMany.replace('{count}', String(s.undecided)), cls: 'setting-item-description' });
+        if (s.sentTasks) host.createDiv({ text: t.oldLinks, cls: 'setting-item-description' });
+    }
+
+    /** The plugin's own settings page, where the folders are chosen (never an unrelated page of Obsidian's settings). */
+    private openFolderSetup(): void {
+        const setting = (this.app as App & { setting?: { open(): void; openTabById(id: string): void } }).setting;
+        setting?.open();
+        const id = this.plugin.manifest?.id;
+        if (id) setting?.openTabById(id);
+    }
+
+    private nextIfAny(): (() => void) | undefined {
+        const { next, hasNext } = this.opts;
+        return next && (hasNext?.() ?? true) ? next : undefined;
+    }
+
+    private async run<T>(job: () => Promise<{ ok: true; value: T } | { ok: false; error: string }>, success: (value: T) => void): Promise<void> {
+        this.lock(true);
+        try {
+            const r = await job();
+            if (r.ok) { success(r.value); return; }
+            this.lock(false);
+            this.say(formatGuidance(describeError(this.plugin.t, r.error)));
+        } catch (e) {
+            logger.error('Filing', 'The filing window failed', e);
+            this.lock(false);
+            this.say(formatGuidance(describeError(this.plugin.t, 'filing-failed')));
+        }
+    }
+
+    /** A failure goes to the window; a window already closed would show it to nobody, so it comes as a notice instead. */
+    private say(text: string): void {
+        if (this.closed) new Notice(text, 10000); else this.status?.setText(text);
+    }
+
+    private finish(): void {
+        refreshProcessViews(this.app);
+        this.close();
+    }
+
+    private async moveTo(file: TFile, folder: string): Promise<void> {
+        const t = this.plugin.t.filing;
+        const req: FileRequest = { path: file.path, to: { type: 'move', folder } };
+        await this.run(() => fileNote(this.plugin, req), (filed) => {
+            this.finish();
+            if (filed.kind !== 'moved') return;
+            const receipt: Receipt = filed.receipt;
+            doneNotice(t.filedIn.replace('{folder}', folder), async () => {
+                const u = await undoMove(this.plugin, receipt);
+                new Notice(u.ok ? t.undone : formatGuidance(describeError(this.plugin.t, u.error)), 6000);
+                refreshProcessViews(this.app);
+            }, t.undo, this.nextIfAny(), t.next);
+        });
+    }
+
+    private async later(file: TFile, day: string): Promise<void> {
+        const t = this.plugin.t.filing;
+        await this.run(() => setLater(this.plugin, file.path, day), (before) => {
+            this.finish();
+            doneNotice(t.filedLater.replace('{date}', day), async () => {
+                const back = await bringBack(this.plugin, [file.path], before);
+                new Notice(back.ok ? t.undone : formatGuidance(describeError(this.plugin.t, back.error)), 6000);
+                refreshProcessViews(this.app);
+            }, t.undo, this.nextIfAny(), t.next);
+        });
+    }
+
+    /** Asks first; the hash is taken when the question is shown and rechecked when the person says yes. */
+    private async askTrash(file: TFile): Promise<void> {
+        const t = this.plugin.t.filing;
+        this.lock(true);
+        let hash: string;
+        try {
+            hash = (await buildSnapshot(file.path, await this.app.vault.read(file), '')).contentHash;
+        } catch {
+            this.lock(false);
+            this.say(formatGuidance(describeError(this.plugin.t, 'filing-failed')));
+            return;
+        }
+        this.lock(false);
+        const el = this.contentEl;
+        el.empty();
+        this.buttons = [];
+        el.createDiv({ text: t.trashAsk, attr: { role: 'alert' } });
+        this.status = el.createDiv({ cls: 'setting-item-description', attr: { role: 'status', 'aria-live': 'polite' } });
+        const row = el.createDiv({ cls: 'ai-organiser-filing-row' });
+        const confirm = this.button(row, t.trashConfirm, () => {
+            void this.run(() => fileNote(this.plugin, { path: file.path, to: { type: 'trash', expectedHash: hash } }), () => {
+                this.finish();
+                doneNotice(t.trashed, null, '', this.nextIfAny(), t.next);
+            });
+        }, 'mod-warning');
+        const cancel = this.button(row, t.cancel, () => this.draw(file));
+        // Cancel takes the focus: a second Enter must not trash the note.
+        void confirm;
+        cancel.focus();
+    }
+}

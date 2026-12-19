@@ -6,6 +6,10 @@ import { openMeetingNames } from '../modals/MeetingNamesModal';
 import { PROCESS_GROUPS, type ProcessAction, type ProcessGroup, type ProcessItem } from '../../services/process/processProjection';
 import { sliceRows, WAITING_PAGE_SIZE, type WaitingSnapshot } from '../../services/process/waitingModel';
 import { PROCESS_VIEW_TYPE } from './processRefresh';
+import { FileNoteModal } from '../modals/FileNoteModal';
+import { drawSetAside } from './setAsideList';
+import { filingOrder, nextToFile } from '../../services/filing/nextNote';
+import { bringBack } from '../../services/filing/laterNote';
 import { renderActionRow } from '../components/ActionRow';
 import { listen } from '../utils/domUtils';
 import { plural } from '../../utils/plural';
@@ -19,6 +23,7 @@ export { PROCESS_VIEW_TYPE };
  * call and no Google call, and never claims the reviewing computer.
  */
 export class ProcessView extends ItemView {
+    private asideLimit = 20;
     private cleanups: Array<() => void> = [];
     private unsubscribe: (() => void) | null = null;
     private closed = false;
@@ -110,12 +115,20 @@ export class ProcessView extends ItemView {
                 }));
             }
         }
+        if (snap.setAside.length > 0) this.drawSetAside(el, snap);
         (focusTarget as HTMLElement | null)?.focus();
+    }
+
+    private drawSetAside(el: HTMLElement, snap: WaitingSnapshot): void {
+        this.cleanups.push(...drawSetAside(el, this.plugin.t.filing, snap.setAside, this.asideLimit, {
+            back: (path) => { void bringBack(this.plugin, [path]).then((r) => { if (!r.ok) new Notice(formatGuidance(describeError(this.plugin.t, r.error)), 8000); }).finally(() => this.refresh()); },
+            more: () => { this.asideLimit += 20; this.draw(this.snapshot); },
+        }));
     }
 
     private row(list: HTMLElement, item: ProcessItem): () => void {
         const t = this.plugin.t.process;
-        const label: Record<ProcessAction, string> = { review: t.actions.review, retry: t.actions.retry, open: t.actions.open, name: t.actions.name, reviewActions: t.actions.reviewActions, choose: t.actions.choose, setup: t.actions.setup };
+        const label: Record<ProcessAction, string> = { review: t.actions.review, retry: t.actions.retry, open: t.actions.open, name: t.actions.name, reviewActions: t.actions.reviewActions, choose: t.actions.choose, setup: t.actions.setup, file: t.actions.file };
         const detail = item.group === 'handbacks' && item.detail ? (item.detail === 'new' ? t.handbackNew : plural(t.handbackWaiting, Number(item.detail))) : item.detail;
         return renderActionRow(list, {
             title: item.title,
@@ -136,6 +149,7 @@ export class ProcessView extends ItemView {
         const route = item.route;
         try {
             if (action === 'open' && item.path) { await this.openNote(item.path); return; }
+            if (action === 'file' && item.path) { this.fileNote(item.path); return; }
             if (route.type === 'names') { openMeetingNames(this.plugin, route.meetingId); return; }
             if (route.type === 'command') { (this.app as App & { commands: { executeCommandById: (id: string) => void } }).commands.executeCommandById(`ai-organiser:${route.id}`); return; }
             if (route.type === 'recordings') { const m = await import('../../commands/plaudImportCommands'); await m.importPlaudMeetings(this.plugin); return; }
@@ -151,6 +165,15 @@ export class ProcessView extends ItemView {
         } finally {
             this.refresh();
         }
+    }
+
+    /**
+     * The filing window; after a filing the notice offers Next. The order is the page's order when the first window opened: the page is read
+     * again after each filing and no longer lists the note just filed, so the place to go on from is kept here.
+     */
+    private fileNote(path: string, order: readonly string[] = filingOrder(this.snapshot?.groups ?? [])): void {
+        const target = (): string | null => nextToFile(order, path, this.snapshot?.groups ?? []);
+        new FileNoteModal(this.app, this.plugin, path, { next: () => { const to = target(); if (to) this.fileNote(to, order); }, hasNext: () => target() !== null }).open();
     }
 
     private async openNote(path: string): Promise<void> {

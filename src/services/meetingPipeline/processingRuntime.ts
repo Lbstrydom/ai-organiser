@@ -59,7 +59,7 @@ import { actionsForWrite, actionsHeadingFor, layoutGuard, moveActions, parseMeet
 import { finishRemake, planLayout, remadeNote, renderRemake, swapActions, untouchedActions, type RemakeLayout } from './remakeActions';
 import { ACTIONS_CHANGED, type MeetingActionsService } from './meetingActionsService';
 import { participantsWith, type NamedLines } from './people/namesForMeeting';
-import { advance, isWaitingForNames, MAX_AUTO_ATTEMPTS, MAX_PHRASE_PEOPLE, NAMES_WAITING, reconcileImports, reconcileOnStart, type JournalEntry, type SplitSnapshot } from './processingJournal';
+import { advance, isWaitingForNames, MAX_AUTO_ATTEMPTS, MAX_PHRASE_PEOPLE, NAMES_WAITING, reconcileImports, reconcileOnStart, TERMINAL_STAGES, type JournalEntry, type SplitSnapshot } from './processingJournal';
 import { claimInboxRecording, settleInboxClaims, type InboxFile } from './inboxRecording';
 import { MeetingInboxScanner, entriesByAudioPath, importedTranscript, isInboxMaterial, takenAsIs, type InboxRefusal, type InboxScanPorts, type LinkingNote } from './meetingInboxScan';
 import { checkMeetingInbox } from './meetingInboxGate';
@@ -295,6 +295,30 @@ export class ProcessingRuntime {
         }
     }
 
+    /**
+     * The person filed a finished meeting note: the journal and the importer's record follow it, so "Open note" and the retry that
+     * looks for the note still find it. Only a note whose work has ended moves; one still being made keeps its path (filing refuses it).
+     */
+    async followNoteMove(from: string, to: string): Promise<void> {
+        // The pipeline's own rename of the note it just wrote records itself (journal and import record): the rename event is not a second writer.
+        if (this.ownRenames.has(from)) return;
+        const j = this.store.get();
+        const moved = Object.values(j.entries).filter((e) => e.notePath === from && TERMINAL_STAGES.includes(e.stage));
+        if (moved.length > 0) {
+            for (const e of moved) j.entries[e.plaudId] = { ...e, notePath: to };
+            const saved = await this.store.save(j);
+            if (!saved.ok) logger.warn('MeetingPipeline', `The journal still names the old note path (${saved.error})`);
+            this.deps.emit();
+        }
+        // The import record is by exact path too, so an import with no finished journal entry (a plain transcript import) follows as well.
+        const ids = new Set(moved.map((e) => e.plaudId));
+        const stillMaking = new Set(Object.values(j.entries).filter((e) => e.notePath === from && !TERMINAL_STAGES.includes(e.stage)).map((e) => e.plaudId));
+        for (const [id, rec] of Object.entries(this.deps.plaudLedger?.().entries ?? {})) if (rec.state === 'imported' && rec.path === from && !stillMaking.has(id)) ids.add(id);
+        for (const id of ids) {
+            try { await this.deps.notePathMoved?.(id, from, to); } catch (err2) { logger.warn('MeetingPipeline', 'The import record could not follow a filed note', err2); }
+        }
+    }
+
     /** What people added to their meetings from the transcript of the call itself. Without such a file nothing here changes anything. */
     readonly added = new AddedTranscriptStore({
         readText: (path) => this.vault.readText(path),
@@ -371,12 +395,18 @@ export class ProcessingRuntime {
         await keepWrittenLines(this.recordPorts(), entry.meetingId, entry.writeId, linesAsWritten(note.value, content.actions, this.plugin.settings.meetingMyNames));
     }
 
+    /** Paths the pipeline is renaming itself right now: the rename listener leaves these to it */
+    private readonly ownRenames = new Set<string>();
+
     private renamePorts(): RenamePorts {
         return {
             exists: (path) => this.vault.exists(path),
             readText: (path) => this.vault.readText(path),
             pathAllowed: (path) => this.notePathAllowed(path),
-            rename: (from, to) => this.vault.renameNote(from, to),
+            rename: async (from, to) => {
+                this.ownRenames.add(from);
+                try { return await this.vault.renameNote(from, to); } finally { this.ownRenames.delete(from); }
+            },
             saveEntry: (entry) => this.transcribePorts().saveEntry(entry),
             notePathMoved: async (id, from, to) => { await this.deps.notePathMoved?.(id, from, to); },
             log: (m) => logger.debug('MeetingPipeline', m),

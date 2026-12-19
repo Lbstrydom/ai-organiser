@@ -65,6 +65,11 @@ export class PlaudRuntime {
     private pipeline: Promise<void> | null = null;
     /** A verified marker is being saved (one at a time). */
     private verifying = false;
+    /** A finished meeting note was filed: the journal and the import record follow it. */
+    followNoteMove(from: string, to: string): Promise<void> {
+        return this.processing.followNoteMove(from, to);
+    }
+
     /** The meeting pipeline: idle unless automatic processing is on and consented. */
     readonly processing: ProcessingRuntime;
     /** Review meeting actions: the decisions ledger and the send through the sweep outbox. Idle until the window opens. */

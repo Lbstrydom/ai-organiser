@@ -10938,3 +10938,23 @@
 .ai-organiser-meeting-changes-open-notes {
     margin-left: var(--size-4-2);
 }
+
+/* Filing: the window, its notice and the set-aside line on the waiting page */
+.ai-organiser-filing-title { font-weight: var(--font-semibold); margin-bottom: var(--size-4-2); }
+.ai-organiser-filing-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--size-4-2); margin-block: var(--size-4-2); }
+.ai-organiser-filing-search input { width: 100%; }
+.ai-organiser-filing-notice { display: flex; flex-wrap: wrap; gap: var(--size-4-2); margin-top: var(--size-4-2); }
+.ai-organiser-filing-aside { margin: var(--size-2-1) 0; padding-inline-start: var(--size-4-4); }
+.ai-organiser-meeting-file-button { margin-inline-start: var(--size-2-1); }
+@media print { .ai-organiser-meeting-file-button { display: none; } }
+@media (max-width: 600px) { .ai-organiser-filing-row button { flex: 1 1 auto; min-height: var(--input-height); } }
+.ai-organiser-filing-aside { list-style: none; padding-inline-start: 0; }
+.ai-organiser-filing-aside-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--size-4-2); margin-block: var(--size-2-1); }
+/* Phone: every target in the window, its notice and the set-aside list is 44 px tall */
+.is-mobile .ai-organiser-filing-row button,
+.is-mobile .ai-organiser-filing-row input,
+.is-mobile .ai-organiser-filing-search input,
+.is-mobile .ai-organiser-filing-notice button,
+.is-mobile .ai-organiser-filing-aside-row button,
+.is-mobile .ai-organiser-process-muted > button,
+.is-mobile .ai-organiser-filing-search .ai-organiser-action-row-buttons button { min-height: 44px; min-width: 44px; }

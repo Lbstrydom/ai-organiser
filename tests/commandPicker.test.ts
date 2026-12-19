@@ -242,18 +242,18 @@ describe('Command Picker — five-section layout', () => {
     });
 
     describe('counts', () => {
-        it('total picker rows = 106 (103 unique + 3 Pinned cross-listings)', () => {
+        it('total picker rows = 107 (104 unique + 3 Pinned cross-listings)', () => {
             const cats = buildCommandCategories(mockTranslations, mockExecuteCommand);
             const leafCount = cats.reduce((sum, cat) => sum + countLeafCommands(cat.commands), 0);
-            expect(leafCount).toBe(106);
+            expect(leafCount).toBe(107);
         });
-        it('unique command IDs = 103', () => {
+        it('unique command IDs = 104', () => {
             const cats = buildCommandCategories(mockTranslations, mockExecuteCommand);
             const leaves = cats.flatMap(c => collectLeafCommands(c.commands));
             const uniqueIds = new Set(leaves.map(l => l.id));
-            expect(uniqueIds.size).toBe(103);
+            expect(uniqueIds.size).toBe(104);
         });
-        it('alphabetised ai-organiser:* callbacks (103 unique)', () => {
+        it('alphabetised ai-organiser:* callbacks (104 unique)', () => {
             const cats = buildCommandCategories(mockTranslations, mockExecuteCommand);
             const leaves = cats.flatMap(c => collectLeafCommands(c.commands));
             mockExecuteCommand.mockClear();
@@ -297,6 +297,7 @@ describe('Command Picker — five-section layout', () => {
                 'ai-organiser:export-minutes-docx',
                 'ai-organiser:export-note',
                 'ai-organiser:export-vault-map',
+                'ai-organiser:file-note',
                 'ai-organiser:find-embeds',
                 'ai-organiser:find-related',
                 'ai-organiser:import-from-claude',
@@ -369,7 +370,7 @@ describe('Command Picker — five-section layout', () => {
                 'ai-organiser:web-reader',
                 'ai-organiser:write-agent-instructions',
             ]);
-            expect(unique.size).toBe(103);
+            expect(unique.size).toBe(104);
         });
     });
 });
@@ -407,8 +408,9 @@ describe('Cluster A: words and names', () => {
         }
     });
 
-    it('words for filing are not attached to anything yet', () => {
-        for (const w of ['archive', 'file note']) expect(ACTIONS.filter((a) => (a.synonyms ?? []).includes(w)).map((a) => a.id), w).toEqual([]);
+    it('words for filing find Cluster C\'s File this note, and nothing else', () => {
+        expect(ACTIONS.filter((a) => (a.synonyms ?? []).includes('archive')).map((a) => a.id)).toEqual(['file-note']);
+        expect(ACTIONS.filter((a) => (a.synonyms ?? []).includes('file note')).map((a) => a.id)).toEqual([]);
     });
 
     it('Review meeting actions is the short name everywhere, and the old name stays a search word', () => {

@@ -1,4 +1,5 @@
 import { Notice, Platform, Setting } from 'obsidian';
+import { renderNoteFilingSetting } from './noteFilingSetting';
 import type AIOrganiserPlugin from '../../main';
 import type { AIOrganiserSettingTab } from './AIOrganiserSettingTab';
 import { BaseSettingSection } from './BaseSettingSection';
@@ -308,6 +309,7 @@ export class PlaudImportSettingsSection extends BaseSettingSection {
                 s.meetingActionsNoteLink = value;
                 await this.plugin.saveSettings();
             }));
+        renderNoteFilingSetting(el, this.plugin);
 
         new Setting(el)
             .setName(t.lookbackName)

@@ -16,6 +16,9 @@ import { queueCounts } from '../captureInbox/captureQueueModel';
 import { captureItems, handbackItems, heldItems, newHandbackItems, projectProcess, type ProcessAdapter } from './processProjection';
 import { collectMeetingNotes, meetingItems, recordingItems } from './waitingModel';
 import type { WaitingRead } from './waitingStore';
+import { noteFilingOn } from '../filing/filingGate';
+import { scanInbox, type InboxScan } from '../filing/inboxScan';
+import { isInsideOrEqual as inside } from '../../core/protectedPaths';
 
 /** The review's own folder guard, by path only (tags, properties and terms need the text, which the page never reads). */
 function pathExcluder(plugin: AIOrganiserPlugin): (path: string) => boolean {
@@ -39,6 +42,20 @@ function inboxHandbacks(plugin: AIOrganiserPlugin): Array<{ path: string }> {
         .map((f) => ({ path: f.path }));
 }
 
+/** Filing on: one pass over the metadata cache for notes to file and notes set aside. Nothing is read from disk. */
+function scanFiling(plugin: AIOrganiserPlugin, excluded: (path: string) => boolean, claimed: Set<string>): InboxScan {
+    const { vault, metadataCache } = plugin.app;
+    const files = vault.getMarkdownFiles().map((f) => {
+        const cache = metadataCache.getFileCache(f);
+        return {
+            path: f.path, basename: f.basename, ctime: f.stat.ctime, mtime: f.stat.mtime,
+            frontmatter: cache?.frontmatter as Record<string, unknown> | undefined,
+            hasHandoff: (cache?.headings ?? []).some((h) => h.level <= 3 && h.heading.trim().toLowerCase() === 'handoff'),
+        };
+    });
+    return scanInbox(files, { inboxFolders: plugin.settings.sweepInboxFolders, now: Date.now(), filingOn: true, claimed, excluded });
+}
+
 export async function readWaiting(plugin: AIOrganiserPlugin): Promise<WaitingRead> {
     const s = plugin.settings;
     const t = plugin.t;
@@ -50,6 +67,17 @@ export async function readWaiting(plugin: AIOrganiserPlugin): Promise<WaitingRea
     const processing = plaud ? runtime.processing.entries().filter((e) => isUnderWay(e)).length : 0;
     const ctl = isFeatureEnabled(s, 'capture-inbox') ? getCaptureController(plugin) : null;
 
+    const filingOn = noteFilingOn(s);
+    // Paths another owner already lists: captures still in the queue, the sweep's report, transcripts and recordings.
+    const claimed = new Set<string>();
+    if (filingOn) {
+        if (ctl) for (const e of Object.values(ctl.store.get().entries)) if (!['accepted', 'organised', 'skipped_by_user'].includes(e.state)) claimed.add(e.id);
+        if (s.sweepReportPath) claimed.add(s.sweepReportPath);
+        if (plaud) for (const e of runtime.processing.entries()) for (const p of [e.transcriptPath, e.audioPath]) if (typeof p === 'string') claimed.add(p);
+    }
+    const scan = filingOn ? scanFiling(plugin, pathExcluder(plugin), claimed) : null;
+    const inboxFolders = s.sweepInboxFolders.map(normalisePath).filter(Boolean);
+
     const adapters: ProcessAdapter[] = [];
     if (plaud) adapters.push({ group: 'recordings', read: () => ok(recordingItems({ newCount: newRecordings, signedOut, text: { newRecordings: t.process.recordingsNew, signedOut: t.process.recordingsSignedOut } })) });
     if (plaud) {
@@ -59,14 +87,17 @@ export async function readWaiting(plugin: AIOrganiserPlugin): Promise<WaitingRea
                 const names = runtime.names;
                 const excluded = pathExcluder(plugin);
                 // A meeting whose note sits where the review does not look is left out of both sources.
-                const namesRows = (names && (meetingNamesActive(s) || names.isStarted()) ? names.list() : []).filter((r) => r.notePath === null || !excluded(r.notePath));
+                const namesRows = (names && (meetingNamesActive(s) || names.isStarted()) ? names.list() : []).filter((r) => r.notePath === null || (!excluded(r.notePath) && !(scan?.setAsidePaths.has(r.notePath) ?? false)));
                 const { vault, metadataCache } = plugin.app;
                 const notes = collectMeetingNotes(
                     vault.getMarkdownFiles().map((file) => ({ path: file.path, basename: file.basename, ctime: file.stat.ctime, file })),
                     (f) => metadataCache.getFileCache(f.file)?.frontmatter as Record<string, unknown> | undefined,
-                    excluded,
+                    (p) => excluded(p) || (scan?.setAsidePaths.has(p) ?? false),
                 );
-                return ok(meetingItems({ notes, names: namesRows, text: { states: t.meetingNames.states, actionsWaiting: t.process.meetingActionsWaiting, sharedId: t.process.meetingSharedId } }));
+                return ok(meetingItems({
+                    notes, names: namesRows, text: { states: t.meetingNames.states, actionsWaiting: t.process.meetingActionsWaiting, sharedId: t.process.meetingSharedId },
+                    ...(filingOn ? { filing: { on: true, inInbox: (path: string) => inboxFolders.some((f) => inside(normalisePath(path), f)) } } : {}),
+                }));
             },
         });
     }
@@ -75,5 +106,8 @@ export async function readWaiting(plugin: AIOrganiserPlugin): Promise<WaitingRea
     // Held rows are about the Google export and their Retry is its command, so the group exists only while that export does.
     if (isFeatureEnabled(s, 'google-tasks-export')) adapters.push({ group: 'held', read: () => ok(heldItems(s.sweepApprovals)) });
 
-    return { groups: await projectProcess(adapters), newRecordings, processing, reading: ctl ? queueCounts(ctl.store.get()).waiting : 0, signedOut };
+    // Notes to file exist only while filing is on: a group that is never added is a page byte-identical to before.
+    if (scan) adapters.push({ group: 'filing', read: () => ok(scan.toFile) });
+
+    return { groups: await projectProcess(adapters), ...(scan ? { setAside: scan.setAside, dueAt: scan.dueAt } : {}), newRecordings, processing, reading: ctl ? queueCounts(ctl.store.get()).waiting : 0, signedOut };
 }

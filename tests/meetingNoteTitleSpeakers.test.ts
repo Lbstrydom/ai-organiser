@@ -19,6 +19,7 @@ import { en } from '../src/i18n/en';
 import { DEFAULT_SETTINGS, migrateOldSettings } from '../src/core/settings';
 import { PlaudService, type ImportHooks } from '../src/services/plaudImport/plaudService';
 import { makeRig, OGG, REC_A, type Rig } from './helpers/plaudFakes';
+import { ProcessingRuntime } from '../src/services/meetingPipeline/processingRuntime';
 import type { TranscriptLine } from '../src/services/meetingPipeline/transcriptFile';
 
 const ID = '123e4567-e89b-42d3-a456-426614174000';
@@ -422,5 +423,36 @@ describe('the import record follows a renamed note', () => {
         expect(rig.store.ledger.entries[REC_A.id]).toMatchObject({ path });
         expect((await svc.moveNotePath(REC_A.id, path, '0 Inbox/2026-12-04 Titled.md')).ok).toBe(true);
         expect(rig.store.ledger.entries[REC_A.id]).toMatchObject({ path: '0 Inbox/2026-12-04 Titled.md' });
+    });
+});
+
+describe('the pipeline\'s own rename and the rename listener (filing) run together', () => {
+    it('leave the journal and the import record right, with no lost write', async () => {
+        const w = new RenameWorld();
+        w.files.set(NOTE, writtenNote());
+        const journal: { v: number; entries: Record<string, Record<string, unknown>> } = { v: 1, entries: { p1: entry() as unknown as Record<string, unknown> } };
+        const ledger = { entries: { p1: { state: 'imported', path: NOTE } } as Record<string, { state: string; path: string }> };
+        const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
+        const store = { get: () => journal, save: async () => { await tick(); return ok(undefined); } };
+        const listeners: Array<Promise<void>> = [];
+        const proto = ProcessingRuntime.prototype as unknown as { followNoteMove(this: unknown, f: string, t: string): Promise<void>; renamePorts(this: unknown): RenamePorts };
+        const self: Record<string, unknown> = {
+            store, ownRenames: new Set<string>(),
+            deps: { emit: () => undefined, plaudLedger: () => ledger, notePathMoved: async (id: string, from: string, to: string) => { await tick(); if (ledger.entries[id]?.path === from) ledger.entries[id] = { ...ledger.entries[id], path: to }; } },
+            vault: {
+                exists: (p: string) => w.exists(p), readText: (p: string) => w.readText(p),
+                renameNote: async (from: string, to: string) => { const r = await w.rename(from, to); listeners.push(proto.followNoteMove.call(self, from, to)); return r; },
+            },
+            notePathAllowed: () => true,
+            transcribePorts: () => ({ saveEntry: async (e: JournalEntry) => { journal.entries[e.plaudId] = e as unknown as Record<string, unknown>; return store.save(); } }),
+        };
+        const out = await renameAfterWrite(entry(), content.title, 'w1', proto.renamePorts.call(self));
+        await Promise.all(listeners);
+        const to = '0 Inbox/2026-12-14 Budget review with finance.md';
+        const stored = journal.entries.p1 as { notePath: string; renameIntent?: unknown };
+        expect(stored.notePath).toBe(to);
+        expect(stored.renameIntent).toBeUndefined();
+        expect(out.notePath).toBe(to);
+        expect(ledger.entries.p1.path).toBe(to);
     });
 });

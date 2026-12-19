@@ -148,16 +148,15 @@ export class PlaudService {
      * The meeting pipeline renamed an imported note: the record follows, so "Open note" still opens it. Only an imported entry still
      * pointing at `from` changes; anything else is left as it is.
      */
-    moveNotePath(id: string, from: string, to: string): Promise<Result<void>> {
-        return this.exclusive(async () => {
-            const gate = this.gate();
-            if (!gate.ok) return err(gate.error);
-            const ledger = gate.value;
-            const entry = ledger.entries[id];
-            if (!entry || entry.state !== 'imported' || entry.path !== from) return ok(undefined);
-            ledger.entries[id] = { ...entry, path: to };
-            return this.env.ledger.save(ledger);
-        });
+    async moveNotePath(id: string, from: string, to: string): Promise<Result<void>> {
+        // Not `exclusive`: this changes one path of an imported entry and must not be refused ("busy") because an import is running.
+        const gate = this.gate();
+        if (!gate.ok) return err(gate.error);
+        const ledger = gate.value;
+        const entry = ledger.entries[id];
+        if (!entry || entry.state !== 'imported' || entry.path !== from) return ok(undefined);
+        ledger.entries[id] = { ...entry, path: to };
+        return this.env.ledger.save(ledger);
     }
 
     /** Aborts the running operation (feature off, unload). Writes already past their write-ahead save finish. */

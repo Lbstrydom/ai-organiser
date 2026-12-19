@@ -443,6 +443,7 @@ Repo-wide rules that bind *every* subsystem are in
 |---|---|---|
 | Inbox sweep | Pre-LLM fail-closed exclusion guard, evidence-verified extraction, review-first approval, durable outbox and owned report sections | Changing what may reach the model, the prompt, or the commit order |
 | Google Tasks export | One-way, idempotent export of approved tasks through the user's own script locked to one list | Changing the script template, the export batches or the setup bootstrap |
+| Help me file notes | Default-off filing of inbox notes (`noteFilingOn`): one core shared with the sweep's filing, the window with at most three suggested folders and Undo, `aio-later` (rule in `laterDate.ts`), links by meeting id, meeting records that follow a move | Touching `moveCore`, `fileNote`, `followMove`, the set-aside rule or the task link (**off must stay byte-identical**) |
 
 ### [Capture Inbox](docs/features/capture-inbox.md)
 

@@ -401,8 +401,11 @@ person. It exists, with its command and its status item, only while `plaud-impor
   separate names, unreviewed-actions, new-recordings and captures counts (`CaptureInboxStatusBar` is gone). Count zero with an unreadable
   part: "Waiting list incomplete"; count zero while captures are read: "Reading N captures"; hidden only when nothing waits, nothing failed
   and nothing runs.
-- **Where Cluster C (filing) plugs in**: a new group id in `PROCESS_GROUPS` ("Notes to file") with an adapter in `readWaiting`; a second
-  button on meeting rows in `meetingItems`; set-aside notes filtered in `collectMeetingNotes` and counted in `buildSnapshot`; the day timer
-  as one more `follow` source in `waitingWiring.ts`.
+- **Filing on the page** (`noteFilingOn`, default off; see [inbox-sweep](inbox-sweep.md#filing-a-note-from-the-waiting-page-help-me-file-notes)): a sixth group
+  `filing` ("Notes to file", `inboxScan.ts`, from the same metadata-cache pass), a `file` action as the main step of a meeting row in an
+  inbox folder (second button while actions wait), notes set aside with `aio-later` left out of every group and count and shown as one muted
+  line with **Bring back now**, and the store's **day timer**: one timer for the next due local day, set again after every snapshot,
+  released on dispose, with window focus and visibility reading again. With the setting off none of this exists: no group, no button, `aio-later`
+  means nothing.
 - **Shared row**: `src/ui/components/ActionRow.ts`. Not built here: the hand-back and sweep reviews using the same row, and the
   operation-index "interrupted" group.

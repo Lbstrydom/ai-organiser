@@ -16,6 +16,8 @@ import { sha256Hex } from '../attachmentDuplicateService';
 import { applyNoteEdit } from '../noteEdit/applyNoteEdit';
 import { exclusionReason } from '../inboxSweep/sweepGuard';
 import { meetingGuardPolicy } from './meetingPolicy';
+import { noteFilingOn } from '../filing/filingGate';
+import { taskNoteLink } from '../filing/noteLink';
 import { commitReview, newTaskId } from '../inboxSweep/sweepCommit';
 import type { ApprovedTask } from '../inboxSweep/sweepLedger';
 import { actionFingerprint, actionsForWrite, lineKey, type ActionLine, type ParsedActions } from './meetingActions';
@@ -401,7 +403,7 @@ export class MeetingActionsService {
             if (!made) continue;
             ledger = appendRevision(ledger, made.log.key, made.log.revision, made.log.seq);
             logs.push(made.log);
-            const link = s.meetingActionsNoteLink ? `obsidian://open?vault=${encodeURIComponent(this.plugin.app.vault.getName())}&file=${encodeURIComponent(meeting.notePath)}` : null;
+            const link = taskNoteLink({ linkOn: s.meetingActionsNoteLink, filingOn: noteFilingOn(s), vaultName: this.plugin.app.vault.getName(), meetingId: meeting.meetingId, path: meeting.notePath });
             const wire = meetingTaskWire({ text: row.line.text, owner: row.line.heading, kind, title: meeting.title, recorded: meeting.recorded, at: row.line.at, due: row.line.due, noteLink: link, today });
             const listId = kind === 'waiting_for' ? waitList : mainList;
             tasks.push({

@@ -16,22 +16,24 @@ export interface ActionsButtonDeps {
     active: () => boolean;
     label: () => string;
     open: (notePath: string) => void;
+    /** Filing on: a second button, "File", while the note sits in an inbox folder. Absent or inactive adds nothing. */
+    file?: { active: (notePath: string) => boolean; label: () => string; open: (notePath: string) => void };
 }
 
 const BUTTON_CLASS = 'ai-organiser-meeting-review-button';
 
-function makeButton(doc: Document, deps: ActionsButtonDeps, path: () => string | undefined): HTMLButtonElement {
+function makeButton(doc: Document, action: { label: () => string; open: (notePath: string) => void }, path: () => string | undefined, extraClass = ''): HTMLButtonElement {
     const b = doc.createElement('button');
     b.type = 'button';
-    b.className = BUTTON_CLASS;
-    b.textContent = deps.label();
+    b.className = extraClass ? `${BUTTON_CLASS} ${extraClass}` : BUTTON_CLASS;
+    b.textContent = action.label();
     // Neither the heading's fold toggle nor the editor's cursor takes the click.
     b.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); });
     b.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
         const p = path();
-        if (p) deps.open(p);
+        if (p) action.open(p);
     });
     return b;
 }
@@ -55,15 +57,17 @@ export function meetingActionsButtonPostProcessor(deps: ActionsButtonDeps) {
         const line = heading ? reviewButtonLine(info.text) : null;
         if (!heading || line === null || line - 1 < info.lineStart || line - 1 > info.lineEnd) return;
         heading.appendChild(makeButton(el.ownerDocument, deps, () => ctx.sourcePath));
+        if (deps.file?.active(ctx.sourcePath)) heading.appendChild(makeButton(el.ownerDocument, deps.file, () => ctx.sourcePath, 'ai-organiser-meeting-file-button'));
     };
 }
 
 class ReviewButtonWidget extends WidgetType {
-    constructor(private readonly deps: ActionsButtonDeps) { super(); }
-    eq(): boolean { return true; }
+    constructor(private readonly deps: ActionsButtonDeps, private readonly filing = false) { super(); }
+    eq(other: WidgetType): boolean { return other instanceof ReviewButtonWidget && other.filing === this.filing; }
     // The path is read at the click, so a renamed note still opens at its own meeting.
     toDOM(view: EditorView): HTMLElement {
-        return makeButton(view.dom.ownerDocument, this.deps, () => view.state.field(editorInfoField, false)?.file?.path);
+        const path = (): string | undefined => view.state.field(editorInfoField, false)?.file?.path;
+        return this.filing && this.deps.file ? makeButton(view.dom.ownerDocument, this.deps.file, path, 'ai-organiser-meeting-file-button') : makeButton(view.dom.ownerDocument, this.deps, path);
     }
     ignoreEvent(): boolean { return true; }
 }
@@ -78,6 +82,8 @@ export function meetingActionsButtonExtension(deps: ActionsButtonDeps) {
             if (n !== null && n <= doc.lines) {
                 const at = doc.line(n).to;
                 builder.add(at, at, Decoration.widget({ widget: new ReviewButtonWidget(deps), side: 1 }));
+                const here = view.state.field(editorInfoField, false)?.file?.path;
+                if (here && deps.file?.active(here)) builder.add(at, at, Decoration.widget({ widget: new ReviewButtonWidget(deps, true), side: 2 }));
             }
         }
         return builder.finish();

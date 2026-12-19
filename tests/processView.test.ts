@@ -49,7 +49,7 @@ describe('Process projection', () => {
 
 describe('the page\'s groups and gate', () => {
   it('recordings and meetings come first, in the order the page draws them', () => {
-    expect(PROCESS_GROUPS).toEqual(['recordings', 'meetings', 'captures', 'handbacks', 'held']);
+    expect(PROCESS_GROUPS).toEqual(['recordings', 'meetings', 'captures', 'handbacks', 'held', 'filing']);
   });
 
   it('the page exists with the importer on alone (the importer feeds it), and with none of the feeding features it does not', () => {
