@@ -175,12 +175,21 @@ export class MeetingActionsService {
         return ok(model);
     }
 
+    /** Notes with a raised row in an open window: `reviewed` waits until the window closes, or an Undo would leave an open action in a note that says it is done. */
+    private readonly held = new Map<string, number>();
+    holdReviewed(notePath: string): void { this.held.set(notePath, (this.held.get(notePath) ?? 0) + 1); }
+    /** The window closed: its notes may be marked now (also after a crash, the next opening of the window does it). */
+    releaseReviewed(notePaths: readonly string[]): Promise<Result<ReviewModel>> {
+        for (const p of notePaths) { const n = (this.held.get(p) ?? 0) - 1; if (n > 0) this.held.set(p, n); else this.held.delete(p); }
+        return this.open();
+    }
+
     /** `aio-actions: pending` becomes `reviewed` once nothing in the note waits for a decision (a plugin-owned key, value change only). */
     private async markReviewed(scanned: readonly ScannedMeeting[], model: ReviewModel): Promise<void> {
         if (this.reviewer() !== 'this') return;
         const open = new Map(model.meetings.map((m) => [m.notePath, m]));
         for (const m of scanned) {
-            if (m.actionsStatus !== 'pending' || m.meetingId === null || m.parsed.lines.length === 0) continue;
+            if (m.actionsStatus !== 'pending' || m.meetingId === null || m.parsed.lines.length === 0 || this.held.has(m.notePath)) continue;
             const shown = open.get(m.notePath);
             if (shown && (shown.pending > 0 || shown.rows.some((r) => r.state === 'queued' || r.state === 'unknown'))) continue;
             const file = this.plugin.app.vault.getAbstractFileByPath(m.notePath);
