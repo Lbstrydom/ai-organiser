@@ -27,11 +27,18 @@ import { filingFoldersFor } from '../../services/inboxSweep/sweepFiling';
 import type { Filing } from '../../services/inboxSweep/sweepLedger';
 import { listen } from '../utils/domUtils';
 import { plural } from '../../utils/plural';
+import { RaiseHost } from '../raiseHost';
+import { sweepItemRaisable } from '../../services/rhythm/raiseChoices';
+import { raiseSweepItem, undoRaise } from '../../services/rhythm/raiseFlow';
 
 /** The note's own title, a starting point for a task the person writes. */
 const noteTitle = (path: string): string => (path.split('/').pop() ?? path).replace(/\.md$/i, '');
 
 interface Row {
+    /** Stable for this window: where its raise is drawn */
+    key: string;
+    /** Raised on a person's agenda from this window: not ticked, not added, counts as handled until Undo */
+    raised?: boolean;
     note: NoteProposals;
     item: SweepItem;
     checked: boolean;
@@ -73,12 +80,18 @@ export class InboxSweepReviewModal extends Modal {
     /** The person agreed to drop what they did in this review */
     private leaveConfirmed = false;
     private askingToLeave = false;
+    /** "Raise with…": the window's id, the picker and the raised rows */
+    private readonly raise: RaiseHost;
+    /** Where each row draws its raise button, picker or raised row */
+    private readonly slots = new Map<string, HTMLElement>();
+    private rowCount = 0;
 
     constructor(app: App, private readonly plugin: AIOrganiserPlugin, private readonly notes: NoteProposals[], private readonly onDone: (result: CommitInput | null) => void, private readonly contexts: readonly string[] = DEFAULT_SWEEP_CONTEXTS, private readonly routing: ReviewRouting | null = null, private readonly projectOf: (path: string) => string | null = () => null, private readonly quick: QuickTask | null = null) {
         super(app);
+        this.raise = new RaiseHost(plugin, (key) => this.drawSlot(key));
         this.containerEl.addClass('ai-organiser-modal-container');
         this.contentEl.addClass('ai-organiser-modal-content');
-        this.rows = notes.flatMap((note) => note.items.map((item, i) => ({ note, item, checked: false, reported: note.reported?.[i] === true, similar: note.similar?.[i] === true, text: item.text, context: item.context, ...(this.routing ? { route: defaultRowRouting(item, this.routing) } : {}) })));
+        this.rows = notes.flatMap((note) => note.items.map((item, i) => ({ key: `r${this.rowCount++}`, note, item, checked: false, reported: note.reported?.[i] === true, similar: note.similar?.[i] === true, text: item.text, context: item.context, ...(this.routing ? { route: defaultRowRouting(item, this.routing) } : {}) })));
         if (quick && notes[0]) this.rows.push(this.newManualRow(notes[0], quick.text));
     }
 
@@ -93,8 +106,8 @@ export class InboxSweepReviewModal extends Modal {
         if (chosen !== undefined) return chosen;
         const rows = this.rows.filter((r) => r.note === note);
         // Nothing new here and something already added: the note has nothing left to offer, so it counts as swept.
-        if (rows.length > 0 && rows.every((r) => r.reported)) return true;
-        return rows.some((r) => r.checked && !r.reported);
+        if (rows.length > 0 && rows.every((r) => r.reported || r.raised)) return true;
+        return rows.some((r) => r.checked && !r.reported && !r.raised);
     }
 
     onOpen(): void {
@@ -185,7 +198,7 @@ export class InboxSweepReviewModal extends Modal {
     private newManualRow(note: NoteProposals, text?: string): Row {
         const title = text?.trim() || noteTitle(note.path);
         const item: SweepItem = { kind: 'next_action', text: title, context: '', evidence: '' };
-        return { note, item, checked: true, reported: false, similar: false, text: title, context: '', manual: true, wanted: true, ...(this.routing ? { route: defaultRowRouting(item, this.routing) } : {}) };
+        return { key: `r${this.rowCount++}`, note, item, checked: true, reported: false, similar: false, text: title, context: '', manual: true, wanted: true, ...(this.routing ? { route: defaultRowRouting(item, this.routing) } : {}) };
     }
 
     /** One item row. Returns its text input. */
@@ -215,7 +228,40 @@ export class InboxSweepReviewModal extends Modal {
         if (row.reported) line.createSpan({ text: t.alreadyAdded, cls: 'setting-item-description ai-organiser-sweep-reported' });
         else if (row.similar) line.createSpan({ text: t.looksAdded, cls: 'setting-item-description ai-organiser-sweep-reported' });
         if (!row.manual) line.createDiv({ text: `“${row.item.evidence}”`, cls: 'setting-item-description ai-organiser-sweep-evidence' });
+        // "Raise with…" lives in its own place in the row, drawn again on its own.
+        this.slots.set(row.key, line.createDiv({ cls: 'ai-organiser-sweep-raise' }));
+        this.drawSlot(row.key);
         return text;
+    }
+
+    private rowOf(key: string): Row | undefined { return this.rows.find((r) => r.key === key); }
+
+    /** The row's raise place: the button, the picker, or the raised row. Offered only for a next action, a project or a someday item that is new, and never in quick mode. */
+    private drawSlot(key: string): void {
+        const row = this.rowOf(key);
+        const slot = this.slots.get(key);
+        if (!row || !slot) return;
+        this.raise.clearSlot(key);
+        slot.empty();
+        const entry = this.raise.entries.get(key);
+        const line = slot.parentElement;
+        const box = line?.querySelector<HTMLInputElement>('input[type="checkbox"]') ?? null;
+        if (entry) {
+            row.raised = true;
+            row.checked = false;
+            if (box) { box.checked = false; box.disabled = true; }
+            this.raise.drawRaised(slot, key, (raised) => undoRaise(this.plugin, null, raised, row.note.path), () => { row.raised = false; if (box) box.disabled = row.reported; this.drawSlot(key); this.renderFooter(); });
+            this.renderFooter();
+            return;
+        }
+        if (this.quick || row.reported || !this.raise.available() || !sweepItemRaisable(row.item.kind)) return;
+        if (this.raise.picking.has(key)) {
+            const keys = row.manual ? itemKeys({ text: row.text.trim(), evidence: '' }) : itemKeys({ text: row.item.text, evidence: row.item.evidence, edited: row.text.trim() });
+            this.raise.drawPicker(slot, key, [], (target) => raiseSweepItem(this.plugin, row.note.path, keys, { person: target, text: row.text.trim(), sourcePath: row.note.path, raiseId: key, windowId: this.raise.windowId }));
+            return;
+        }
+        const button = slot.createEl('button', { text: this.plugin.t.rhythm.raiseWith });
+        this.cleanups.push(listen(button, 'click', () => { this.raise.picking.add(key); this.drawSlot(key); }));
     }
 
     /** Destination and date, with the reason a row cannot be approved yet beside it. */
@@ -264,7 +310,7 @@ export class InboxSweepReviewModal extends Modal {
     }
 
     private selected(): Row[] {
-        return this.rows.filter((r) => r.checked && !r.reported && r.text.trim() !== '' && (!this.routing || !r.route || checkRow(r.route, this.routing).ok));
+        return this.rows.filter((r) => r.checked && !r.reported && !r.raised && r.text.trim() !== '' && (!this.routing || !r.route || checkRow(r.route, this.routing).ok));
     }
 
     private renderFooter(): void {
@@ -320,7 +366,7 @@ export class InboxSweepReviewModal extends Modal {
         // Quick mode opens with its one row already written: only a change by the person is something to lose.
         const chose = [...this.sweptChoice.values()].some(Boolean) || this.filingChoice.size > 0;
         if (this.quick) return this.rows.length > 1 || this.rows[0]?.text.trim() !== this.rows[0]?.item.text || chose;
-        return this.rows.some((r) => r.manual || (r.checked && !r.reported)) || chose;
+        return this.rows.some((r) => !r.raised && (r.manual || (r.checked && !r.reported))) || chose;
     }
 
     /** Every way out comes through here (the X, Esc, a click beside the window, Cancel), so a stray click cannot lose a review. */
@@ -336,6 +382,7 @@ export class InboxSweepReviewModal extends Modal {
     }
 
     onClose(): void {
+        void this.raise.close();
         for (const cleanup of [...this.cleanups, ...this.footerCleanups]) cleanup();
         this.cleanups = [];
         this.footerCleanups = [];

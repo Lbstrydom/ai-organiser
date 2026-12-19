@@ -17,6 +17,8 @@ export interface ActionRowOptions {
     /** A line saying what the item is waiting on */
     held?: string;
     actions: readonly ActionRowButton[];
+    /** More under the detail (a fold of lines, say); returns its own cleanup */
+    extra?: (text: HTMLElement) => () => void;
 }
 
 /** Draw one row into `list` and return a cleanup that releases its listeners. */
@@ -25,6 +27,7 @@ export function renderActionRow(list: HTMLElement, options: ActionRowOptions): (
     const text = row.createDiv({ cls: 'ai-organiser-action-row-text' });
     text.createDiv({ text: options.title, cls: 'ai-organiser-action-row-title' });
     if (options.detail) text.createDiv({ text: options.detail, cls: 'setting-item-description' });
+    const extra = options.extra?.(text);
     if (options.held) text.createDiv({ text: options.held, cls: 'setting-item-description ai-organiser-capture-warning' });
     const buttons = row.createDiv({ cls: 'ai-organiser-action-row-buttons' });
     const cleanups: Array<() => void> = [];
@@ -32,5 +35,6 @@ export function renderActionRow(list: HTMLElement, options: ActionRowOptions): (
         const b = buttons.createEl('button', { text: a.label, cls: i === 0 ? 'mod-cta' : '' });
         cleanups.push(listen(b, 'click', a.onClick));
     });
+    if (extra) cleanups.push(extra);
     return () => { for (const c of cleanups.splice(0)) c(); };
 }

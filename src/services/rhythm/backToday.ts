@@ -5,6 +5,10 @@
  */
 import type { ProcessItem } from '../process/processProjection';
 import { dayString } from '../filing/laterDate';
+import type AIOrganiserPlugin from '../../main';
+import { logger } from '../../utils/logger';
+import { personIndex } from './personNotes';
+import { agendaFactsFor } from './agendaRows';
 
 /** `day` is '' when the date is unreadable: it counts as due, so a typo never hides a note. */
 export interface DueNote { path: string; title: string; day: string; protected: boolean }
@@ -23,4 +27,25 @@ export function backTodayItems(due: readonly DueNote[], taken: ReadonlySet<strin
             route: { type: 'open-note', path: d.path },
             path: d.path,
         }));
+}
+
+/**
+ * A person's note whose date has come says what is on their agenda: "Anna: 4 topics to raise, waiting for 2 things", with the lines it counts.
+ * Only with a people folder set; a note that is no person's, or a person with nothing to say, is left as it was. A failure here never takes the
+ * row away: it is only left without the agenda.
+ */
+export async function withAgendas(plugin: AIOrganiserPlugin, items: ProcessItem[]): Promise<ProcessItem[]> {
+    if ((plugin.settings.peopleNotesFolder ?? '').trim() === '' || items.length === 0) return items;
+    try {
+        const index = personIndex(plugin);
+        if (!index.ok) return items;
+        const byPath = new Map(index.value.people.map((p) => [p.path, p]));
+        const people = items.flatMap((i) => (i.path && !i.uncounted && byPath.has(i.path) ? [byPath.get(i.path)!] : []));
+        if (people.length === 0) return items;
+        const facts = new Map((await agendaFactsFor(plugin, index.value, people, plugin.t.rhythm)).map((f) => [f.path, f]));
+        return items.map((i) => { const f = i.path ? facts.get(i.path) : undefined; return f ? { ...i, agenda: { text: f.text, waiting: f.waiting } } : i; });
+    } catch (e) {
+        logger.warn('Rhythm', 'The agendas of Back today could not be read', e);
+        return items;
+    }
 }

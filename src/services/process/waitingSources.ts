@@ -19,7 +19,7 @@ import { collectMeetingNotes, meetingItems, recordingItems } from './waitingMode
 import type { WaitingRead } from './waitingStore';
 import { noteFilingOn } from '../filing/filingGate';
 import { weeklyRhythmOn } from '../rhythm/rhythmGate';
-import { backTodayItems } from '../rhythm/backToday';
+import { backTodayItems, withAgendas } from '../rhythm/backToday';
 import { isPlainInboxNote, scanInbox, type InboxScan, type ScanFile } from '../filing/inboxScan';
 import type { InboxCounts } from './inboxStrip';
 import { isInsideOrEqual as inside } from '../../core/protectedPaths';
@@ -158,7 +158,7 @@ export async function readWaiting(plugin: AIOrganiserPlugin): Promise<WaitingRea
             // A capture's id is its note's path: it is listed in Captures, so Back today leaves it there.
             if (i.group === 'captures') taken.add(i.sourceId);
         }
-        groups.push({ group: 'backToday', items: backTodayItems(scan.due, taken, Date.now()) });
+        groups.push({ group: 'backToday', items: await withAgendas(plugin, backTodayItems(scan.due, taken, Date.now())) });
     }
     return { groups, ...(scan ? { setAside: scan.setAside, dueAt: scan.dueAt } : {}), newRecordings, processing, reading: toRead, signedOut, inbox };
 }

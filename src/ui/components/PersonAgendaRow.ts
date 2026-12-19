@@ -44,17 +44,24 @@ export function renderPersonAgendaRow(host: HTMLElement, o: PersonAgendaRowOptio
             renderLaterChoices(later, { text: next.later, choices: next.choices, min: next.min, button: (p, l, c, cls) => button(p, l, c, cls), onPick: (day) => next.onPick(day) });
         });
     }
-    if (o.waiting.length > 0) {
-        const fold = root.createEl('details', { cls: 'ai-organiser-person-agenda-waiting' });
-        fold.createEl('summary', { text: `${o.labels.waitingFold} ${o.waiting.length}` });
-        const list = fold.createEl('ul');
-        for (const item of o.waiting) {
-            const li = list.createEl('li');
-            li.createSpan({ text: item.text });
-            const row = li.createSpan({ cls: 'ai-organiser-person-agenda-actions' });
-            if (item.source) button(row, o.labels.open, () => o.onOpenSource(item.source as string));
-            button(row, o.labels.done, () => o.onDone(item));
-        }
-    }
+    cleanups.push(renderWaitingFold(root, o.waiting, o.labels, (s) => o.onOpenSource(s), (i) => o.onDone(i)));
     return () => { for (const c of cleanups.splice(0)) c(); root.remove(); };
+}
+
+/** "Waiting for 2 things", folded: the report lines oldest first, each with Open (its source note) and Done (ticks that line in the sweep report only). */
+export function renderWaitingFold(host: HTMLElement, waiting: readonly ReportItem[], labels: PersonAgendaRowText, onOpenSource: (source: string) => void, onDone: (item: ReportItem) => void): () => void {
+    if (waiting.length === 0) return () => undefined;
+    const cleanups: Array<() => void> = [];
+    const fold = host.createEl('details', { cls: 'ai-organiser-person-agenda-waiting' });
+    fold.createEl('summary', { text: `${labels.waitingFold} ${waiting.length}` });
+    const list = fold.createEl('ul');
+    for (const item of waiting) {
+        const li = list.createEl('li');
+        li.createSpan({ text: item.text });
+        const row = li.createSpan({ cls: 'ai-organiser-person-agenda-actions' });
+        if (item.source) { const b = row.createEl('button', { text: labels.open }); cleanups.push(listen(b, 'click', () => onOpenSource(item.source as string))); }
+        const d = row.createEl('button', { text: labels.done });
+        cleanups.push(listen(d, 'click', () => onDone(item)));
+    }
+    return () => { for (const c of cleanups.splice(0)) c(); fold.remove(); };
 }

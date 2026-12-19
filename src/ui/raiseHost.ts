@@ -28,15 +28,20 @@ export class RaiseHost {
     readonly entries = new Map<string, RaiseEntry>();
     readonly picking = new Set<string>();
     private busy = false;
-    private cleanups: Array<() => void> = [];
+    /** The listeners and elements of what each row drew, so one row can be drawn again without touching the others */
+    private slots = new Map<string, Array<() => void>>();
+    private keep(key: string, c: () => void): void { const list = this.slots.get(key) ?? []; list.push(c); this.slots.set(key, list); }
 
-    constructor(private readonly plugin: AIOrganiserPlugin, private readonly redraw: () => void) {}
+    constructor(private readonly plugin: AIOrganiserPlugin, private readonly redraw: (key: string) => void) {}
 
     /** The switch, an inbox feature and a people folder: without all three no button exists. */
     available(): boolean { return raiseAvailable(this.plugin.settings); }
 
     /** Called before the window draws again: the listeners of the old drawing go. */
-    reset(): void { for (const c of this.cleanups.splice(0)) c(); }
+    reset(): void { for (const list of this.slots.values()) for (const c of list.splice(0)) c(); this.slots.clear(); }
+
+    /** One row is drawn again: only its own listeners go. */
+    clearSlot(key: string): void { for (const c of (this.slots.get(key) ?? []).splice(0)) c(); }
 
     private say(code: string): void { new Notice(formatGuidance(describeError(this.plugin.t, code)), 9000); }
 
@@ -45,12 +50,12 @@ export class RaiseHost {
         const index = personIndex(this.plugin);
         if (!index.ok) { this.picking.delete(key); this.say(index.error); return; }
         const t = this.plugin.t.rhythm;
-        this.cleanups.push(renderPersonPicker(host, {
+        this.keep(key, renderPersonPicker(host, {
             text: { label: t.raisePickerLabel, present: t.raisePresent, searchLabel: t.raiseSearchLabel, whichNote: t.raiseWhichNote, several: t.raiseSeveral, makeNote: t.raiseMakeNote, useNote: t.raiseUseNote, cancel: t.raiseCancel, noPeople: t.raiseNoPeople, nameLabel: t.raiseNameLabel },
             index: index.value,
             present: presentOthers(present, this.plugin.settings.meetingMyNames),
             onChoose: (target, name) => { void this.run(key, target, name, raise); },
-            onCancel: () => { this.picking.delete(key); this.redraw(); },
+            onCancel: () => { this.picking.delete(key); this.redraw(key); },
         }));
     }
 
@@ -66,7 +71,7 @@ export class RaiseHost {
             this.picking.delete(key);
             this.entries.set(key, { raised: r.value, person: 'path' in target ? nameOf(target.path) : name, personPath: r.value.path, offerNext: day.ok && !future, note: '' });
             refreshProcessViews(this.plugin.app);
-            this.redraw();
+            this.redraw(key);
         } catch (e) {
             logger.error('Rhythm', 'Could not raise the topic', e);
             this.say('unknown');
@@ -111,7 +116,7 @@ export class RaiseHost {
             },
         });
         if (e.note) handle.say(e.note);
-        this.cleanups.push(() => handle.destroy());
+        this.keep(key, () => handle.destroy());
     }
 
     /** The window closed: its raises are final. Resolves after any write under way. */
