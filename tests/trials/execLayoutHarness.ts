@@ -15,7 +15,7 @@
 import { createHash } from 'node:crypto';
 import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import * as nodePath from 'node:path';
-import { briefAgendaOutcomes, buildBrief, briefInputOf, bulletPlaced, ITEM_LABEL, KIND_SECTION, storable, topIds, WORTH_KNOWING_MAX, type BriefInput, type ExecBriefV1, type Line, type Row } from '../../src/services/meetingPipeline/execBrief';
+import { briefAgendaOutcomes, buildBrief, briefInputOf, bulletPlaced, bulletRests, ITEM_LABEL, KIND_SECTION, storable, topIds, WORTH_KNOWING_MAX, type BriefInput, type ExecBriefV1, type Line, type Row } from '../../src/services/meetingPipeline/execBrief';
 import { briefRequest, bulletGrounded, parseBriefReply } from '../../src/services/meetingPipeline/execBriefParse';
 import { lintBrief } from '../../src/services/meetingPipeline/execBriefRender';
 import { BRIEF_HEADING, YOUR_MOVE_PREFIX } from '../../src/services/meetingPipeline/execBriefShape';
@@ -544,7 +544,7 @@ export function criteriaA(m: TrialMeeting, note: string, brief: ExecBriefV1): { 
     // A2: 1–3 bullets; every bullet's ids placed at the top
     const bottom = (sectionOf(region, BRIEF_HEADING.bottom) ?? []).filter((l) => l.startsWith('- '));
     const top = topIds(brief.sections);
-    const A2 = bottom.length >= 1 && bottom.length <= 3 && !codes.has('bottom-bullets') && brief.bottom.every((b) => b.ids.every((id) => top.has(id)));
+    const A2 = bottom.length >= 1 && bottom.length <= 3 && !codes.has('bottom-bullets') && brief.bottom.every((b) => bulletRests(b, brief));
     if (!A2) fail('A2', `bullets ${bottom.length}`);
 
     // A3: each non-twice row placed exactly once, and no line in one home holds a line in another

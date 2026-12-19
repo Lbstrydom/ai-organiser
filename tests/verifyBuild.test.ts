@@ -222,14 +222,14 @@ describe('loadArtifacts', () => {
 });
 
 describe('runAllChecks', () => {
-	it('runs all five checks and returns five results', () => {
+	it('runs all six checks and returns six results', () => {
 		const results = runAllChecks({
 			bundleSource: 'console.log(1)',
 			pkgJson: { version: '1.0.21' },
 			manifestJson: { version: '1.0.21', minAppVersion: '1.11.4' },
 			versionsJson: { '1.0.21': '1.11.4' },
 		});
-		expect(results).toHaveLength(5);
+		expect(results).toHaveLength(6);
 		expect(results.every(r => ['pass', 'fail', 'info'].includes(r.status))).toBe(true);
 	});
 });
