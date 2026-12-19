@@ -104,3 +104,16 @@ describe('focus survives a new snapshot', () => {
         expect(now.dataset.waitingKey).toBe('meetings|m2|0');
     });
 });
+
+describe('two pages open at once', () => {
+    it('a refresh never moves the focus into the page the person is not using', async () => {
+        const a = await open({ groups: [{ group: 'meetings', items: [meeting(1)] }], ...base });
+        const b = await open({ groups: [{ group: 'meetings', items: [meeting(1)] }], ...base });
+        document.body.append(a.el, b.el);
+        (a.el.querySelector('li button') as HTMLButtonElement).focus();
+        b.store.request({ immediate: true });
+        await flush();
+        expect(a.el.contains(document.activeElement)).toBe(true);
+        expect(b.el.contains(document.activeElement)).toBe(false);
+    });
+});

@@ -66,7 +66,8 @@ export class ProcessView extends ItemView {
     private draw(snap: WaitingSnapshot | null, focusItem?: { group: ProcessGroup; from: number }): void {
         const t = this.plugin.t.process;
         // A snapshot that arrives while a button has the focus keeps it on the same row and button (read before the page is emptied).
-        const held = (activeDocument.activeElement as HTMLElement | null)?.dataset?.waitingKey;
+        const focused = activeDocument.activeElement as HTMLElement | null;
+        const held = focused && this.contentEl.contains(focused) ? focused.dataset?.waitingKey : undefined;
         this.release();
         const el = this.contentEl;
         el.empty();
