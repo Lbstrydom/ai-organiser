@@ -10,6 +10,7 @@ import { ok } from '../../core/result';
 import { isFeatureEnabled } from '../featureService';
 import { handbackActive } from '../aiWorkspaces/handbackService';
 import { plaudImportActive, meetingNamesActive } from '../plaudImport/plaudGate';
+import { meetingIdentityOf } from '../meetingPipeline/meetingClaim';
 import { isUnderWay } from '../meetingPipeline/processingJournal';
 import { meetingGuardPolicy } from '../meetingPipeline/meetingPolicy';
 import { queueCounts } from '../captureInbox/captureQueueModel';
@@ -71,7 +72,8 @@ function countInbox(plugin: AIOrganiserPlugin, excluded: (path: string) => boole
         if (!inInbox(f.path) || excluded(f.path)) continue;
         const cache = metadataCache.getFileCache(f);
         const frontmatter = cache?.frontmatter as Record<string, unknown> | undefined;
-        if (frontmatter?.['aio-meeting-id'] !== undefined) { meetings++; continue; }
+        // The same strict test the meeting rows use, so the strip never counts a note the page would not list.
+        if (frontmatter && meetingIdentityOf(frontmatter)) { meetings++; continue; }
         const file: ScanFile = { path: f.path, basename: f.basename, ctime: f.stat.ctime, mtime: f.stat.mtime, frontmatter, hasHandoff: (cache?.headings ?? []).some((h) => h.level <= 3 && h.heading.trim().toLowerCase() === 'handoff') };
         if (isPlainInboxNote(file, inInbox, { claimed, excluded })) other++;
     }
