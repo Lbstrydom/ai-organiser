@@ -20,11 +20,12 @@ import { readFrontmatterRecord } from '../../utils/frontmatterKeys';
 import { moveNoteToFolder, trashNoteIfUnchanged, type MoveSkipReason } from './moveCore';
 import { pluginArchiveFolder } from '../inboxSweep/sweepFiling';
 import { followNoteMove } from './followMove';
+import { renamesOf } from './renameLog';
 import { LATER_KEY, removeLaterText, setLaterText } from './laterDate';
 
 export type FileRequest = { path: string; to: { type: 'move'; folder: string } | { type: 'trash'; expectedHash: string } };
 
-export interface Receipt { file: TFile; from: string; to: string; later: string | null }
+export interface Receipt { file: TFile; from: string; to: string; later: string | null; /** Renames of the file before this filing */ renames: number }
 
 export type Filed = { kind: 'moved'; receipt: Receipt } | { kind: 'trashed' };
 
@@ -98,7 +99,9 @@ export function fileNote(plugin: AIOrganiserPlugin, req: FileRequest, deps: Fili
             if (!taken.ok) return fail('filing-failed');
             const later = taken.value;
             let out;
+            let renamesBefore = 0;
             try {
+                renamesBefore = renamesOf(file);
                 out = await moveNoteToFolder(plugin, file, req.to.folder, pluginArchiveFolder(plugin.settings));
             } catch (e) {
                 if (later !== null) await deps.putLater(file, later);
@@ -110,7 +113,7 @@ export function fileNote(plugin: AIOrganiserPlugin, req: FileRequest, deps: Fili
             }
             // The move happened; a record that could not follow is logged and repaired on the next start, never reported as a failed filing.
             if (!out.same) await deps.moved(out.from, out.to).catch((e: unknown) => logger.warn('Filing', 'The meeting records could not follow the move', e));
-            return ok({ kind: 'moved' as const, receipt: { file, from: out.from, to: out.to, later } });
+            return ok({ kind: 'moved' as const, receipt: { file, from: out.from, to: out.to, later, renames: renamesBefore } });
         } catch (e) {
             logger.error('Filing', 'Filing failed', e);
             return fail('filing-failed');
@@ -123,7 +126,8 @@ export function undoMove(plugin: AIOrganiserPlugin, receipt: Receipt, deps: Fili
     return runExclusive(async () => {
         try {
             const { vault } = plugin.app;
-            if (vault.getAbstractFileByPath(receipt.to) !== receipt.file || vault.getAbstractFileByPath(receipt.from)) return fail('filing-undo-unavailable');
+            // Any later rename of the note, even back to the same place, makes the receipt invalid (the filing's own move is the one allowed).
+            if (vault.getAbstractFileByPath(receipt.to) !== receipt.file || vault.getAbstractFileByPath(receipt.from) || renamesOf(receipt.file) > receipt.renames + 1) return fail('filing-undo-unavailable');
             const back = await moveNoteToFolder(plugin, receipt.file, receipt.from.slice(0, Math.max(0, receipt.from.lastIndexOf('/'))), null);
             if (back.kind !== 'moved') return fail('filing-undo-unavailable');
             await deps.moved(receipt.to, receipt.from);

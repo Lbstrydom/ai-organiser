@@ -7,7 +7,7 @@ import { meetingActionsButtonExtension, meetingActionsButtonPostProcessor, type 
 import { plaudImportActive } from './services/plaudImport/plaudGate';
 import { noteFilingOn } from './services/filing/filingGate';
 import { inInboxFolder, openFileNote } from './commands/filingCommands';
-import { registerFollowRenames, registerNoteLinkHandler } from './services/filing/noteLinkHandler';
+import { registerRenameLog, registerFollowRenames, registerNoteLinkHandler } from './services/filing/noteLinkHandler';
 import { createPlaudRuntime, type PlaudRuntime } from './services/plaudImport/plaudRuntime';
 import { addIcon, App, debounce, loadPdfJs, MarkdownView, Notice, Platform, Plugin, TFile, TFolder, type EventRef } from 'obsidian';
 import { FeatureActivationModal } from './ui/modals/FeatureActivationModal';
@@ -1313,6 +1313,7 @@ export default class AIOrganiserPlugin extends Plugin {
         this.plaudImport = createPlaudRuntime(this);
         registerNoteLinkHandler(this);
         registerFollowRenames(this);
+        registerRenameLog(this);
         this.waitingStore = startWaitingStore(this);
         this.setUpWaitingStatus();
         this.registerMarkdownPostProcessor(meetingFieldsPostProcessor);

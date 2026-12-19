@@ -8,6 +8,7 @@ import type AIOrganiserPlugin from '../../main';
 import { plaudImportActive } from '../plaudImport/plaudGate';
 import { notPeopleFile } from '../../core/peopleFiles';
 import { followNoteMove } from './followMove';
+import { noteRenamed } from './renameLog';
 import { NOTE_LINK_ACTION, parseNoteLink, resolveNoteLink } from './noteLink';
 
 export function registerNoteLinkHandler(plugin: AIOrganiserPlugin): void {
@@ -26,6 +27,11 @@ export function registerNoteLinkHandler(plugin: AIOrganiserPlugin): void {
         if (target.kind === 'missing') { new Notice(t.noteLinkMissing, 8000); return; }
         void workspace.openLinkText(target.path, '', false);
     });
+}
+
+/** Counts every rename of a note, so a filing's Undo can tell that the note was moved again. Cheap and always on. */
+export function registerRenameLog(plugin: AIOrganiserPlugin): void {
+    plugin.registerEvent(plugin.app.vault.on('rename', (file) => { if (file instanceof TFile) noteRenamed(file); }));
 }
 
 /**

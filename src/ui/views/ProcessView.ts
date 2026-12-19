@@ -128,7 +128,7 @@ export class ProcessView extends ItemView {
         const btn = box.createEl('button', { text: t.bringBack });
         this.cleanups.push(listen(btn, 'click', () => {
             btn.disabled = true;
-            void bringBack(this.plugin, snap.setAside.map((s) => s.path)).finally(() => this.refresh());
+            void bringBack(this.plugin, snap.setAside.map((s) => s.path)).then((r) => { if (!r.ok) new Notice(formatGuidance(describeError(this.plugin.t, r.error)), 8000); }).finally(() => this.refresh());
         }));
     }
 

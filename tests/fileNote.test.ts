@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createTFile, createTFolder } from './mocks/obsidian';
 import { fileNote, undoMove, type FilingDeps } from '../src/services/filing/fileNote';
+import { noteRenamed } from '../src/services/filing/renameLog';
 import { buildSnapshot } from '../src/services/inboxSweep/noteSnapshot';
 
 const hashOf = async (t: string): Promise<string> => (await buildSnapshot('x.md', t, '')).contentHash;
@@ -154,5 +155,21 @@ describe('fileNote: failures are not hidden', () => {
         const r = await fileNote(plugin as never, { path: '0 Inbox/a.md', to: { type: 'move', folder: '2 Areas/Health' } }, deps);
         expect(!r.ok && r.error).toBe('filing-failed');
         expect(renameFile).not.toHaveBeenCalled();
+    });
+});
+
+describe('undo after the note was moved again', () => {
+    it('is refused even when it came back to the same place', async () => {
+        const files = new Map<string, unknown>([['0 Inbox/a.md', createTFile('0 Inbox/a.md')], ['2 Areas/Health', createTFolder('2 Areas/Health')], ['0 Inbox', createTFolder('0 Inbox')]]);
+        const renameFile = vi.fn(async (f: { path: string }, to: string) => { files.delete(f.path); f.path = to; files.set(to, f); });
+        const plugin = { settings: { protectedFolders: [], paraRoots: [], sweepInboxFolders: [], outputRoot: 'x' }, app: { vault: { getAbstractFileByPath: (p: string) => files.get(p) ?? null, read: async () => '' }, fileManager: { renameFile, trashFile: vi.fn() }, metadataCache: { resolvedLinks: {} } } };
+        const deps: FilingDeps = { busy: () => false, leftOut: async () => false, takeLater: async () => ({ ok: true, value: null }), putLater: async () => undefined, moved: async () => undefined };
+        const r = await fileNote(plugin as never, { path: '0 Inbox/a.md', to: { type: 'move', folder: '2 Areas/Health' } }, deps);
+        if (!r.ok || r.value.kind !== 'moved') throw new Error('not moved');
+        noteRenamed(r.value.receipt.file); // the filing's own move
+        noteRenamed(r.value.receipt.file); // away ...
+        noteRenamed(r.value.receipt.file); // ... and back
+        const u = await undoMove(plugin as never, r.value.receipt, deps);
+        expect(!u.ok && u.error).toBe('filing-undo-unavailable');
     });
 });
