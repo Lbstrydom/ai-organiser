@@ -137,6 +137,13 @@ export function addListItem(text: string, key: string, item: string): Result<str
     const head = new RegExp(`^["']?${escape(key)}["']?\\s*:`);
     const own = split ? split.lines.filter((l) => head.test(l)) : [];
     if (own.length > 1) return err(LIST_UNWRITABLE);
+    // The list is written again from its items, so a comment inside it would be lost: the write is refused instead (a `#` after a space, or at the start of a line, in the list's own lines).
+    if (split && own.length === 1) {
+        const at = split.lines.findIndex((l) => head.test(l));
+        const block = [split.lines[at].replace(head, '')];
+        for (let i = at + 1; i < split.lines.length && /^(?:[ \t]+|-[ \t])/.test(split.lines[i]); i++) block.push(split.lines[i]);
+        if (block.some((l) => /(^|\s)#/.test(l))) return err(LIST_UNWRITABLE);
+    }
     const current = Object.hasOwn(record, key) ? record[key] : undefined;
     let items: string[];
     if (current === undefined || current === null) items = [];
