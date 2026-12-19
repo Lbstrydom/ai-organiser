@@ -51,7 +51,7 @@ describe('scanInbox: notes to file and notes set aside', () => {
 
     it('with filing off, nothing is listed, nothing is set aside and aio-later means nothing', () => {
         const out = scanInbox([file('0 Inbox/a.md', { 'aio-later': '2026-12-20' }), file('0 Inbox/b.md')], opts({ filingOn: false }));
-        expect(out).toEqual({ toFile: [], setAside: [], setAsidePaths: new Set(), dueAt: null });
+        expect(out).toEqual({ toFile: [], setAside: [], setAsidePaths: new Set(), due: [], dueAt: null });
     });
 });
 

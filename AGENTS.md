@@ -445,6 +445,12 @@ Repo-wide rules that bind *every* subsystem are in
 | Google Tasks export | One-way, idempotent export of approved tasks through the user's own script locked to one list | Changing the script template, the export batches or the setup bootstrap |
 | Help me file notes | Default-off filing of inbox notes (`noteFilingOn`): one core shared with the sweep's filing, the window with at most three suggested folders and Undo, `aio-later` (rule in `laterDate.ts`), links by meeting id, meeting records that follow a move | Touching `moveCore`, `fileNote`, `followMove`, the set-aside rule or the task link (**off must stay byte-identical**) |
 
+### [Weekly Rhythm](docs/features/weekly-rhythm.md)
+
+| Subsystem | What it is | Read it when |
+|---|---|---|
+| Return dates (Bring back on) | One default-off switch `weeklyRhythm` (`weeklyRhythmOn`, same inbox condition as filing): `aio-later` counts on any note, a **Back today** group on the waiting page, a filed note keeps a future date, `bring-back-on` command and window; `laterOn` = filing or rhythm; off must stay byte-identical | Touching `aio-later` readers, the Back today group, `takeLater`'s `keepFuture`, or anything that decides whether a return date counts |
+
 ### [Capture Inbox](docs/features/capture-inbox.md)
 
 | Subsystem | What it is | Read it when |

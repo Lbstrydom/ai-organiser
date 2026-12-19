@@ -11,6 +11,10 @@ import { buildSnapshot } from '../../services/inboxSweep/noteSnapshot';
 import { refreshProcessViews } from '../views/processRefresh';
 import { startsWithDate } from '../../utils/dateInTitle';
 import { listen } from '../utils/domUtils';
+import { renderLaterChoices } from '../components/LaterChoices';
+import { weeklyRhythmOn } from '../../services/rhythm/rhythmGate';
+import { describeDay } from '../../services/rhythm/bringBackOn';
+import { isSetAside, writtenDay } from '../../services/filing/laterDate';
 import { logger } from '../../utils/logger';
 
 export interface FileNoteOptions {
@@ -58,7 +62,7 @@ export class FileNoteModal extends Modal {
     private closed = false;
     private standing: Standing | null = null;
     private standingHost: HTMLElement | null = null;
-    private pickInput: HTMLInputElement | null = null;
+    private input: ReturnType<typeof planInputFor> | null = null;
 
     constructor(app: App, private readonly plugin: AIOrganiserPlugin, path: string, private readonly opts: FileNoteOptions = {}) {
         super(app);
@@ -70,7 +74,8 @@ export class FileNoteModal extends Modal {
         const t = this.plugin.t.filing;
         this.titleEl.setText(t.windowTitle);
         if (!(file instanceof TFile)) { this.contentEl.createDiv({ text: formatGuidance(describeError(this.plugin.t, 'filing-gone')) }); return; }
-        this.plan = planFiling(planInputFor(this.plugin, file));
+        this.input = planInputFor(this.plugin, file);
+        this.plan = planFiling(this.input);
         this.draw(file);
         void standingFor(this.plugin, file).then((s) => { this.standing = s; this.drawStanding(); }, (e: unknown) => { logger.warn('Filing', 'Could not read what the meeting has open', e); this.standing = { undecided: 0, sentTasks: false, unknown: true }; this.drawStanding(); });
     }
@@ -106,6 +111,9 @@ export class FileNoteModal extends Modal {
         this.standingHost = el.createDiv();
         this.drawStanding();
         if (plan.waitedSince && !startsWithDate(file.basename, plan.waitedSince)) el.createDiv({ text: t.waited.replace('{date}', plan.waitedSince), cls: 'setting-item-description' });
+        // With the weekly rhythm on a date still ahead survives filing: say so, so the person knows the note will come back.
+        const ahead = weeklyRhythmOn(this.plugin.settings) && this.input && isSetAside(this.input.later, this.input.now) ? writtenDay(this.input.later) : null;
+        if (ahead) el.createDiv({ text: this.plugin.t.rhythm.keptByFiling.replace('{date}', describeDay(ahead)), cls: 'setting-item-description' });
         if (plan.chooseFoldersHint) el.createDiv({ text: t.noFolders, cls: 'setting-item-description' });
 
         const archiveButton = (parent: HTMLElement): void => {
@@ -127,13 +135,12 @@ export class FileNoteModal extends Modal {
 
         const row = el.createDiv({ cls: 'ai-organiser-filing-row' });
         if (!plan.archiveFirst) archiveButton(row);
-        const laterRow = el.createDiv({ cls: 'ai-organiser-filing-row' });
-        const pickHost = el.createDiv();
-        this.pickInput = null;
-        laterRow.createSpan({ text: t.later });
-        this.button(laterRow, t.laterTomorrow, () => { void this.later(file, plan.later.tomorrow); });
-        this.button(laterRow, t.laterNextWeek, () => { void this.later(file, plan.later.nextWeek); });
-        this.button(laterRow, t.laterPick, () => this.pickDate(file, pickHost));
+        renderLaterChoices(el, {
+            text: { later: t.later, tomorrow: t.laterTomorrow, nextWeek: t.laterNextWeek, pick: t.laterPick, pickLabel: t.laterPickLabel, pickConfirm: t.laterPickConfirm },
+            choices: plan.later,
+            button: (parent, label, onClick, cls) => this.button(parent, label, onClick, cls),
+            onPick: (day) => { void this.later(file, day); },
+        });
 
         this.folderSearch(file, el.createDiv({ cls: 'ai-organiser-filing-search' }));
         if (plan.chooseFoldersHint) this.button(el.createDiv({ cls: 'ai-organiser-filing-row' }), t.chooseFolders, () => { this.close(); this.openFolderSetup(); });
@@ -161,18 +168,6 @@ export class FileNoteModal extends Modal {
             if (q !== '' && hits.length === 0) list.createEl('li', { text: t.noFolderMatches, cls: 'setting-item-description' });
         };
         this.cleanups.push(listen(input, 'input', show));
-    }
-
-    /** One row, directly under Later: clicking again only brings the focus back to it. */
-    private pickDate(file: TFile, host: HTMLElement): void {
-        const t = this.plugin.t.filing;
-        if (this.pickInput) { this.pickInput.focus(); return; }
-        host.addClass('ai-organiser-filing-row');
-        host.createSpan({ text: t.laterPickLabel });
-        const input = host.createEl('input', { type: 'date', attr: { 'aria-label': t.laterPickLabel } });
-        this.pickInput = input;
-        this.button(host, t.laterPickConfirm, () => { if (input.value) void this.later(file, input.value); }, 'mod-cta');
-        input.focus();
     }
 
     /** What the meeting still has open, said once the note has been read: unreviewed actions, and Google Tasks links that a move breaks. */
