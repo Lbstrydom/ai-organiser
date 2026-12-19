@@ -37,6 +37,8 @@ export function renderWeeklyRhythmSetting(el: HTMLElement, plugin: AIOrganiserPl
     if (plugin.featureReloadPending) showReload();
     setting.addToggle((tg) => tg.setValue(plugin.settings.weeklyRhythm).onChange(async (value) => {
         const before = plugin.settings.weeklyRhythm;
+        // The rollback below sets the toggle back, which can call this again: nothing to do when it already is what was asked.
+        if (value === before) return;
         plugin.settings.weeklyRhythm = value;
         try {
             await plugin.saveSettings();

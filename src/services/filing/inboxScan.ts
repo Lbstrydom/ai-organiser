@@ -8,7 +8,7 @@ import { isInsideOrEqual, normalisePath } from '../../core/protectedPaths';
 import { isPeopleFile } from '../../core/peopleFiles';
 import type { ProcessItem } from '../process/processProjection';
 import { startsWithDate } from '../../utils/dateInTitle';
-import { LATER_KEY, isSetAside, nextDueAt, parseLaterDay, writtenDay } from './laterDate';
+import { LATER_KEY, isSetAside, nextDueAt, writtenDay } from './laterDate';
 import type { DueNote } from '../rhythm/backToday';
 
 /** A note carrying one of these belongs to a meeting or a recording: it is filed with its meeting, never as a plain note. */
@@ -69,14 +69,15 @@ export function scanInbox(files: readonly ScanFile[], o: ScanOptions): InboxScan
         if (isPeopleFile(f.path)) continue;
         if (o.excluded(f.path)) {
             // Only a due note in a protected folder is listed (to open); a left-out folder, or a date still ahead, is none of the page's business.
-            const day = o.rhythmOn === true && o.isProtected?.(f.path) === true ? writtenDay(f.frontmatter?.[LATER_KEY]) : null;
-            if (day !== null && !isSetAside(day, o.now)) due.push({ path: f.path, title: f.basename, day, protected: true });
+            const held = f.frontmatter?.[LATER_KEY];
+            if (o.rhythmOn === true && o.isProtected?.(f.path) === true && held !== undefined && held !== null && !isSetAside(held, o.now)) due.push({ path: f.path, title: f.basename, day: writtenDay(held) ?? '', protected: true });
             continue;
         }
         const value = f.frontmatter?.[LATER_KEY];
         if (value !== undefined) later.push(value);
         if (isSetAside(value, o.now)) { setAside.push({ path: f.path, title: f.basename, until: String(value) }); continue; }
-        if (o.rhythmOn === true && parseLaterDay(value) !== null) due.push({ path: f.path, title: f.basename, day: writtenDay(value) as string, protected: false });
+        // An unreadable date counts as due (day ''), so a typo never hides a note.
+        if (o.rhythmOn === true && value !== undefined && value !== null) due.push({ path: f.path, title: f.basename, day: writtenDay(value) ?? '', protected: false });
         if (!o.filingOn) continue;
         if (!isPlainInboxNote(f, inInbox, o)) continue;
         const day = new Date(f.ctime).toISOString().slice(0, 10);

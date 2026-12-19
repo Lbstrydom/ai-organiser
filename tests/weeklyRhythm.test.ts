@@ -50,8 +50,9 @@ describe('the scan with the rhythm on', () => {
             file('Projects/aio-people-0123456789ab.md', { 'aio-later': '2026-12-10' }),
             file('Projects/d.md', { 'aio-later': 'soon' }),
             file('Projects/e.md', {}),
+            file('Projects/f.md', { 'aio-later': null }),
         ], opts());
-        expect(out.due.map((d) => [d.path, d.day, d.protected])).toEqual([['Projects/a.md', '2026-12-10', false], ['Projects/b.md', '2026-12-17', false]]);
+        expect(out.due.map((d) => [d.path, d.day, d.protected])).toEqual([['Projects/a.md', '2026-12-10', false], ['Projects/b.md', '2026-12-17', false], ['Projects/d.md', '', false]]);
         expect(out.setAside.map((s) => s.path)).toEqual(['Projects/c.md']);
         expect(out.toFile).toEqual([]);
         expect(out.dueAt).toBe(new Date('2026-12-20T00:00:00').getTime());
@@ -110,10 +111,10 @@ describe('Back today rows', () => {
 });
 
 describe('counting dated notes when the switch goes off', () => {
-    it('counts notes outside the inbox (filing still on) or every dated note (filing off); people files and bad dates do not count', () => {
+    it('counts notes outside the inbox (filing still on) or every dated note (filing off); people files and empty values do not count', () => {
         const files = [file('Projects/a.md', { 'aio-later': '2026-12-10' }), file('Projects/b.md', { 'aio-later': '2027-01-10' }), file('0 Inbox/c.md', { 'aio-later': '2026-12-10' }), file('Projects/d.md', { 'aio-later': 'soon' }), file('Projects/aio-people-0123456789ab.md', { 'aio-later': '2026-12-10' })];
-        expect(countDatedNotes(files, ['0 Inbox'], true)).toBe(2);
-        expect(countDatedNotes(files, ['0 Inbox'], false)).toBe(3);
+        expect(countDatedNotes(files, ['0 Inbox'], true)).toBe(3);
+        expect(countDatedNotes(files, ['0 Inbox'], false)).toBe(4);
     });
 });
 

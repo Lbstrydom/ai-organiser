@@ -9,7 +9,7 @@ Both off = store, page, menu, windows and settings exactly as before (`tests/wee
 
 - **Return date on any note.** `aio-later` (rule in `laterDate.ts`) now counts on any markdown note in the vault while the rhythm is on, not only in the inbox.
   `scanInbox` still makes one pass over the metadata cache (no file read); `rhythmOn` adds `due` (notes whose day has come) next to `setAside` and `dueAt`.
-  The store's day timer covers the day with no vault event.
+  The store's day timer covers the day with no vault event. An unreadable date counts as due (a typo never hides a note); `aio-later:` with no value is no date.
 - **Back today** is the last group of the waiting page (`ProcessGroup` `backToday`): `backTodayItems` in `src/services/rhythm/backToday.ts`. A note another group
   already lists (a meeting with actions to decide, a note to file) stays there; each note is on the page once and counted once. Buttons: Open, Later (the
   shared date choices, `BringBackModal`), Done (removes the property). "since 1 March" shows only when the day has passed.

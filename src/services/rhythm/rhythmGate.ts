@@ -7,7 +7,7 @@ import type { AIOrganiserSettings } from '../../core/settings';
 import { filingFeedActive, noteFilingOn, type GateSettings } from '../filing/filingGate';
 import { isPeopleFile } from '../../core/peopleFiles';
 import { isInsideOrEqual, normalisePath } from '../../core/protectedPaths';
-import { LATER_KEY, parseLaterDay } from '../filing/laterDate';
+import { LATER_KEY } from '../filing/laterDate';
 
 type RhythmSettings = GateSettings & Pick<AIOrganiserSettings, 'weeklyRhythm'>;
 
@@ -25,7 +25,8 @@ export function countDatedNotes(files: ReadonlyArray<{ path: string; frontmatter
     const folders = inboxFolders.map(normalisePath).filter(Boolean);
     let n = 0;
     for (const f of files) {
-        if (isPeopleFile(f.path) || parseLaterDay(f.frontmatter?.[LATER_KEY]) === null) continue;
+        const held = f.frontmatter?.[LATER_KEY];
+        if (isPeopleFile(f.path) || held === undefined || held === null) continue;
         if (filingStillOn && folders.some((x) => isInsideOrEqual(normalisePath(f.path), x))) continue;
         n++;
     }
