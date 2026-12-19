@@ -171,3 +171,12 @@ describe('a failed read does not keep a day that has already come', () => {
         expect(store.snapshot()?.dueAt).toBeNull();
     });
 });
+
+describe('a date already in the title is not shown again', () => {
+    it('Notes to file shows the day only when the title does not start with it', () => {
+        const day = new Date(NOW - 86400000).toISOString().slice(0, 10);
+        const out = scanInbox([file(`0 Inbox/${day} Call.md`), file('0 Inbox/Call.md')], opts());
+        expect(out.toFile.find((r) => r.title.startsWith(day))!.detail).toBeUndefined();
+        expect(out.toFile.find((r) => r.title === 'Call')!.detail).toBe(day);
+    });
+});

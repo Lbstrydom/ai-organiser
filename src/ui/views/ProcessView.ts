@@ -7,6 +7,7 @@ import { PROCESS_GROUPS, type ProcessAction, type ProcessGroup, type ProcessItem
 import { sliceRows, WAITING_PAGE_SIZE, type WaitingSnapshot } from '../../services/process/waitingModel';
 import { PROCESS_VIEW_TYPE } from './processRefresh';
 import { FileNoteModal } from '../modals/FileNoteModal';
+import { startsWithDate } from '../../utils/dateInTitle';
 import { nextToFile } from '../../services/filing/nextNote';
 import { bringBack } from '../../services/filing/laterNote';
 import { renderActionRow } from '../components/ActionRow';
@@ -123,7 +124,7 @@ export class ProcessView extends ItemView {
         const box = el.createDiv({ cls: 'ai-organiser-process-muted' });
         box.createDiv({ text: t.setAside.replace('{count}', String(snap.setAside.length)), cls: 'setting-item-description', attr: { role: 'status' } });
         const list = box.createEl('ul', { cls: 'ai-organiser-filing-aside' });
-        for (const s of snap.setAside.slice(0, 20)) list.createEl('li', { text: `${s.title} · ${s.until}`, cls: 'setting-item-description' });
+        for (const s of snap.setAside.slice(0, 20)) list.createEl('li', { text: startsWithDate(s.title, s.until) ? s.title : `${s.title} · ${s.until}`, cls: 'setting-item-description' });
         const btn = box.createEl('button', { text: t.bringBack });
         this.cleanups.push(listen(btn, 'click', () => {
             btn.disabled = true;

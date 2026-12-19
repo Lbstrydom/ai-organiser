@@ -8,6 +8,7 @@ import { bringBack, setLater } from '../../services/filing/laterNote';
 import { filingFoldersFor } from '../../services/inboxSweep/sweepFiling';
 import { buildSnapshot } from '../../services/inboxSweep/noteSnapshot';
 import { refreshProcessViews } from '../views/processRefresh';
+import { startsWithDate } from '../../utils/dateInTitle';
 import { listen } from '../utils/domUtils';
 import { logger } from '../../utils/logger';
 
@@ -93,7 +94,7 @@ export class FileNoteModal extends Modal {
         this.buttons = [];
         el.createDiv({ text: file.basename, cls: 'ai-organiser-filing-title' });
         this.status = el.createDiv({ cls: 'setting-item-description', attr: { role: 'status', 'aria-live': 'polite' } });
-        if (plan.waitedSince) el.createDiv({ text: t.waited.replace('{date}', plan.waitedSince), cls: 'setting-item-description' });
+        if (plan.waitedSince && !startsWithDate(file.basename, plan.waitedSince)) el.createDiv({ text: t.waited.replace('{date}', plan.waitedSince), cls: 'setting-item-description' });
         if (plan.chooseFoldersHint) el.createDiv({ text: t.noFolders, cls: 'setting-item-description' });
 
         const archiveButton = (parent: HTMLElement): void => {

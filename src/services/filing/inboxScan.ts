@@ -6,6 +6,7 @@
 import { isInsideOrEqual, normalisePath } from '../../core/protectedPaths';
 import { isPeopleFile } from '../../core/peopleFiles';
 import type { ProcessItem } from '../process/processProjection';
+import { startsWithDate } from '../../utils/dateInTitle';
 import { LATER_KEY, isSetAside, nextDueAt } from './laterDate';
 
 /** A note carrying one of these belongs to a meeting or a recording: it is filed with its meeting, never as a plain note. */
@@ -56,7 +57,8 @@ export function scanInbox(files: readonly ScanFile[], o: ScanOptions): InboxScan
         if (isSetAside(value, o.now)) { setAside.push({ path: f.path, title: f.basename, until: String(value) }); continue; }
         if (!inInbox(f.path) || f.hasHandoff || o.claimed.has(f.path)) continue;
         if (COMPANION_KEYS.some((k) => f.frontmatter?.[k] !== undefined)) continue;
-        waiting.push({ file: f, row: { sourceId: `file:${f.path}`, group: 'filing', title: f.basename, detail: new Date(f.ctime).toISOString().slice(0, 10), actions: ['file', 'open'], route: { type: 'file-note', path: f.path }, path: f.path } });
+        const day = new Date(f.ctime).toISOString().slice(0, 10);
+        waiting.push({ file: f, row: { sourceId: `file:${f.path}`, group: 'filing', title: f.basename, ...(startsWithDate(f.basename, day) ? {} : { detail: day }), actions: ['file', 'open'], route: { type: 'file-note', path: f.path }, path: f.path } });
     }
     waiting.sort((a, b) => a.file.ctime - b.file.ctime || a.file.path.localeCompare(b.file.path));
     setAside.sort((a, b) => a.until.localeCompare(b.until) || a.path.localeCompare(b.path));
