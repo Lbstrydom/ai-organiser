@@ -153,3 +153,9 @@ Two sweep-only settings in the Inbox sweep section leave reading (clipped articl
 ## Meeting actions
 
 A note carrying `aio-meeting-id` is skipped by the sweep (`sweepSkipReason` → `meeting-note`, key-based, independent of settings). Its actions reach the outbox only through Review meeting actions, as routed tasks with `source: 'meeting-action'`; those tasks send their approval snapshot and keep Google's task id. See [meeting-pipeline](meeting-pipeline.md).
+
+### Raise with… in the sweep review (weekly rhythm, Cluster F part 2)
+
+A new next action, project or someday item can be raised on a person's agenda from the review (`InboxSweepReviewModal`, `ui/raiseHost.ts`): the topic is written first, then the item's keys are saved
+(`addRaisedItemKeys`), so the sweep does not offer it again. A raised row is not ticked, adds nothing to the report, and counts as handled for "mark as swept" until Undo; Undo reverses the order
+(`raiseFlow.undoRaise`). Waiting items keep their old behaviour; quick mode has no Raise with.
