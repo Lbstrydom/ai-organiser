@@ -79,7 +79,7 @@ export function matterOnly(text: string, noteText: string, quote: unknown = ''):
 /** Where an item's words were found: the transcript wins over the notes */
 type Provenance = { from: 'transcript'; proof: Proof } | { from: 'notes'; note: NoteSource } | { from: 'unproven' };
 
-export interface NotedLater { text: string; /** the day of the note it was found in, or '' */ day: string; /** a decision id of these minutes */ about?: string; /** it named an item these minutes do not hold */ aboutUnknown?: true }
+export interface NotedLater { text: string; /** the day of the note it was found in, or '' */ day: string; /** the id of a decision, open question, risk or idea of these minutes */ about?: string; /** it named an item these minutes do not hold */ aboutUnknown?: true }
 
 export interface SettledMinutes {
     /** A normal MinutesJSON: main actions and decided decisions only, numbered A1…, D1… */
@@ -801,9 +801,14 @@ export function rejoinEvidence(json: MinutesJSON, settled: SettledMinutes): Sett
         noteState(d.id, was);
         return { ...d, source_timecodes: time !== undefined ? [time] : [] };
     });
-    // What the notes added stays with the decision it was about while that decision is still there; else it stands on its own.
+    // What the notes added stays with the item it was about while that item is still there; else it stands on its own. Decisions and
+    // risks are read from the minutes this step was given; open questions and ideas are kept apart from them, so they are all still there.
     const nowOf = new Map<string, string>();
     for (const d of json.decisions) { const was = decisionBefore.get(d); if (was) nowOf.set(was.id, d.id); }
+    const riskBefore = matchItems(settled.json.risks, json.risks);
+    json.risks.forEach((r, i) => { const was = riskBefore.get(r); if (was) nowOf.set(`R${settled.json.risks.indexOf(was) + 1}`, `R${i + 1}`); });
+    settled.apart.open.forEach((_, i) => nowOf.set(`Q${i + 1}`, `Q${i + 1}`));
+    settled.apart.proposed.forEach((_, i) => nowOf.set(`O${i + 1}`, `O${i + 1}`));
     const notesPart: Pick<SettledMinutes, 'added' | 'noted'> = settled.added === undefined && settled.noted === undefined ? {} : {
         added: Object.fromEntries(Object.entries(settled.added ?? {}).flatMap(([id, day]) => (nowOf.has(id) ? [[nowOf.get(id)!, day]] : []))),
         noted: (settled.noted ?? []).map(({ about, ...n }) => (about === undefined ? n : nowOf.has(about) ? { ...n, about: nowOf.get(about)! } : { ...n, aboutUnknown: true as const })),
