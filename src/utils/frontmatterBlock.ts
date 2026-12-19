@@ -127,7 +127,8 @@ function listHoldsComment(lines: readonly string[], head: RegExp): boolean {
     if (at < 0) return false;
     const block = [lines[at].replace(head, '')];
     for (let i = at + 1; i < lines.length && /^(?:[ \t]+|-[ \t])/.test(lines[i]); i++) block.push(lines[i]);
-    return block.some((l) => /(^|\s)#/.test(l));
+    // A `#` inside a quoted string is text, not a comment.
+    return block.some((l) => /(^|\s)#/.test(l.replace(/"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'/g, '')));
 }
 
 /**

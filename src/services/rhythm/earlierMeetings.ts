@@ -52,7 +52,8 @@ export async function linkEarlierMeetings(plugin: AIOrganiserPlugin, rows: reado
     const out: LinkSummary = { linked: 0, failed: [] };
     for (const [path, list] of byNote) {
         const done = await linkAttendees(plugin, path, { add: list.map((r) => r.name) }, { quiet: true });
-        if (done.ok) out.linked += list.length; else out.failed.push({ path, error: done.error });
+        // Only what was really written is counted: a name that no longer reaches one note adds nothing.
+        if (done.ok) out.linked += done.value.add.length; else out.failed.push({ path, error: done.error });
     }
     return out;
 }

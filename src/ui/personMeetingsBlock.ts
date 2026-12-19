@@ -34,6 +34,9 @@ export function blockData(meetings: readonly MeetingOf[], today: string): { last
 function link(doc: Document, m: MeetingOf, open: (p: string) => void): HTMLElement {
     const a = doc.createElement('a');
     a.className = 'internal-link';
+    a.tabIndex = 0;
+    a.setAttribute('role', 'link');
+    a.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); open(m.path); } });
     a.textContent = m.title;
     a.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); });
     a.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); open(m.path); });
@@ -116,9 +119,9 @@ class BlockWidget extends WidgetType {
     ignoreEvent(): boolean { return true; }
 }
 
-/** The end of the properties, or null when the note does not open with any. */
+/** The end of the properties; the start of the note when it has none. Null only for properties that never close. */
 function afterProperties(doc: Text): number | null {
-    if (doc.lines < 2 || doc.line(1).text.trim() !== '---') return null;
+    if (doc.lines < 1 || doc.line(1).text.trim() !== '---') return 0;
     for (let i = 2; i <= doc.lines; i++) if (doc.line(i).text.trim() === '---') return doc.line(i).to;
     return null;
 }

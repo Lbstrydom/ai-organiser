@@ -26,6 +26,8 @@ describe('last met', () => {
         expect(dayOfMeeting({ recorded: '2026-12-16T09:00:00' }, 'x')).toBe('2026-12-16');
         expect(dayOfMeeting({}, '2026-12-14 Budget')).toBe('2026-12-14');
         expect(dayOfMeeting(undefined, 'Budget')).toBeNull();
+        expect(dayOfMeeting({ recorded: '2026-02-30' }, 'x')).toBeNull();
+        expect(dayOfMeeting({ recorded: '2026-13-01' }, '2026-12-14 Budget')).toBe('2026-12-14');
     });
 });
 

@@ -47,7 +47,8 @@ export function applyPlan(text: string, plan: AttendeePlan): Result<string> {
     if (isMeetingNote(text) === null) return err('not-a-meeting-note');
     let next = text;
     for (const p of plan.add) { const r = addListItem(next, ATTENDEES_KEY, attendeeLink(p.path)); if (!r.ok) return err(r.error); next = r.value; }
-    for (const p of plan.remove) { const r = removeListItem(next, ATTENDEES_KEY, attendeeLink(p.path)); if (!r.ok) return err(r.error); next = r.value; }
+    // A link written by hand may name the note by its file name only: both forms are taken away.
+    for (const p of plan.remove) for (const item of [attendeeLink(p.path), `[[${p.name}]]`]) { const r = removeListItem(next, ATTENDEES_KEY, item); if (!r.ok) return err(r.error); next = r.value; }
     return ok(next);
 }
 

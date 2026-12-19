@@ -20,8 +20,12 @@ const LINK = /^\[\[([^\]|#]+)(?:[|#][^\]]*)?\]\]$/;
 export function dayOfMeeting(frontmatter: Record<string, unknown> | undefined, basename: string): string | null {
     const raw = frontmatter?.recorded;
     const text = raw instanceof Date ? dayString(raw) : typeof raw === 'string' ? raw : '';
-    const hit = /^\d{4}-\d{2}-\d{2}/.exec(text) ?? /^\d{4}-\d{2}-\d{2}/.exec(basename);
-    return hit ? hit[0] : null;
+    for (const source of [text, basename]) {
+        const hit = /^(\d{4})-(\d{2})-(\d{2})/.exec(source);
+        // A date that does not exist (30 February, month 13) is no date.
+        if (hit && new Date(Date.UTC(+hit[1], +hit[2] - 1, +hit[3])).toISOString().slice(0, 10) === hit[0]) return hit[0];
+    }
+    return null;
 }
 
 /** Newest first among the meetings up to today; then the ones still to come or undated, nearest first. */

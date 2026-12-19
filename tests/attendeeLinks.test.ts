@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createTFolder } from './mocks/obsidian';
 import { World } from './helpers/raiseWorld';
-import { ATTENDEES_KEY, attendeeLink, linkAttendees, planAttendees } from '../src/services/rhythm/attendeeLinks';
+import { ATTENDEES_KEY, applyPlan, attendeeLink, linkAttendees, planAttendees } from '../src/services/rhythm/attendeeLinks';
 import { buildPersonIndex, type PersonEntry } from '../src/services/rhythm/personNotes';
 import { addListItem, removeListItem } from '../src/utils/frontmatterBlock';
 
@@ -39,6 +39,19 @@ describe('the property', () => {
         expect(one.ok && one.value).not.toContain('Anna');
         const none = removeListItem((one as { value: string }).value, ATTENDEES_KEY, attendeeLink('5 People/Ben Olsen.md'));
         expect(none.ok && none.value).toBe(NOTE);
+    });
+});
+
+describe('audit fixes', () => {
+    it('a link written by hand with the file name only is taken away too', () => {
+        const hand = NOTE.replace('recorded: 2026-12-16\n', 'recorded: 2026-12-16\naio-attendees:\n  - "[[Anna Berg]]"\n');
+        const plan = planAttendees(index, [], { remove: ['Anna Berg'] });
+        const r = applyPlanForTest(hand, plan);
+        expect(r).toBe(NOTE);
+    });
+    it('a hash inside a quoted item is text, not a comment', () => {
+        const t = NOTE.replace('recorded: 2026-12-16\n', 'recorded: 2026-12-16\naio-attendees:\n  - "Anna #2"\n');
+        expect(addListItem(t, ATTENDEES_KEY, '[[x]]').ok).toBe(true);
     });
 });
 
@@ -80,3 +93,5 @@ describe('writing into the note', () => {
         expect(w.disk.get('0 Inbox/Meeting.md')).toBe(NOTE);
     });
 });
+
+const applyPlanForTest = (text: string, plan: ReturnType<typeof planAttendees>): string | null => { const r = applyPlan(text, plan); return r.ok ? r.value : null; };

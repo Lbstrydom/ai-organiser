@@ -49,6 +49,7 @@ export class MeetingActionsReviewModal extends Modal {
     /** The agenda of the people at each meeting, read after the window is drawn */
     private agendas = new Map<string, Array<AgendaFacts & { offerNext: boolean }>>();
     private closed = false;
+    private agendaRun = 0;
 
     constructor(app: App, private readonly plugin: AIOrganiserPlugin, private readonly service: MeetingActionsService, private readonly focusPath?: string) {
         super(app);
@@ -87,6 +88,8 @@ export class MeetingActionsReviewModal extends Modal {
     /** Anna's agenda under the meeting she was at: one exact note, something to say. Read after the window is drawn, so opening it does not wait. */
     private async readAgendas(): Promise<void> {
         if (!this.raise.available() || !this.model) return;
+        // The newest read wins: an older one that finishes later is dropped.
+        const run = ++this.agendaRun;
         try {
             const index = personIndex(this.plugin);
             if (!index.ok) return;
@@ -103,9 +106,10 @@ export class MeetingActionsReviewModal extends Modal {
                 for (const f of facts) { const d = await readLaterDay(this.plugin, f.path); withNext.push({ ...f, offerNext: d.ok && (d.value === null || d.value <= today) }); }
                 if (withNext.length > 0) next.set(m.notePath, withNext);
             }
-            if (this.closed) return;
+            if (this.closed || run !== this.agendaRun) return;
+            const had = this.agendas.size > 0;
             this.agendas = next;
-            if (next.size > 0) this.render();
+            if (next.size > 0 || had) this.render();
         } catch (e) {
             logger.warn('MeetingPipeline', 'Could not read the agendas', e);
         }
