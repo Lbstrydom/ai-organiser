@@ -24,6 +24,8 @@ export class MeetingActionsReviewModal extends Modal {
     private busy = false;
     /** Meetings the person folded or unfolded, kept when the window is drawn again */
     private readonly unfolded = new Map<string, boolean>();
+    /** The meetings drawn now, with the part of their heading that counts ticks, so one ticked line updates its meeting without a redraw */
+    private drawn: { m: ReviewMeeting; details: HTMLDetailsElement; ticks: HTMLElement }[] = [];
 
     constructor(app: App, private readonly plugin: AIOrganiserPlugin, private readonly service: MeetingActionsService, private readonly focusPath?: string) {
         super(app);
@@ -71,8 +73,11 @@ export class MeetingActionsReviewModal extends Modal {
 
     private render(): void {
         const t = this.plugin.t.meetingPipeline;
-        const el = this.contentEl;
-        el.empty();
+        this.contentEl.empty();
+        this.drawn = [];
+        this.footer = null;
+        // Everything but the buttons scrolls; the buttons stay at the bottom of the window.
+        const el = this.contentEl.createDiv({ cls: 'ai-organiser-meeting-scroll' });
         if (this.error) { el.createEl('p', { cls: 'ai-organiser-meeting-error', text: formatGuidance(describeError(this.plugin.t, this.error)) }); return; }
         if (!this.model) { el.createEl('p', { text: '…' }); return; }
         const reviewer = this.service.reviewer();
@@ -89,19 +94,27 @@ export class MeetingActionsReviewModal extends Modal {
         if (this.model.meetings.length === 0) { el.createEl('p', { text: t.reviewEmpty }); return; }
         const here = this.model.meetings.filter((m) => m.notePath === this.focusPath);
         if (this.focusPath !== undefined && here.length === 0) el.createEl('p', { text: t.reviewNoneHere });
-        for (const m of [...here, ...this.model.meetings.filter((x) => x.notePath !== this.focusPath)]) this.renderMeeting(el, m, reviewer === 'this');
-        this.renderFooter(el, reviewer === 'this');
+        [...here, ...this.model.meetings.filter((x) => x.notePath !== this.focusPath)].forEach((m, i) => this.renderMeeting(el, m, reviewer === 'this', i));
+        this.renderFooter(this.contentEl, reviewer === 'this');
     }
 
-    private renderMeeting(el: HTMLElement, m: ReviewMeeting, canAct: boolean): void {
+    private renderMeeting(el: HTMLElement, m: ReviewMeeting, canAct: boolean, index: number): void {
         const t = this.plugin.t.meetingPipeline;
         const details = el.createEl('details', { cls: 'ai-organiser-meeting-group' });
-        details.open = this.unfolded.get(m.notePath) ?? (this.focusPath === undefined || m.notePath === this.focusPath);
-        details.addEventListener('toggle', () => { this.unfolded.set(m.notePath, details.open); });
+        // One meeting is open at a time: the first (or the one asked for), and opening another folds the rest. Ticks are kept in this window, not in the folds.
+        details.open = this.unfolded.get(m.notePath) ?? (this.focusPath === undefined || !this.model?.meetings.some((x) => x.notePath === this.focusPath) ? index === 0 : m.notePath === this.focusPath);
+        details.addEventListener('toggle', () => {
+            this.unfolded.set(m.notePath, details.open);
+            if (!details.open) return;
+            for (const other of this.drawn) if (other.details !== details && other.details.open) { other.details.open = false; this.unfolded.set(other.m.notePath, false); }
+        });
         const summary = details.createEl('summary');
         summary.createSpan({ text: m.title });
         if (m.recorded) summary.createSpan({ cls: 'ai-organiser-meeting-date', text: ` · ${m.recorded}` });
         summary.createSpan({ cls: 'ai-organiser-meeting-count', text: ` · ${t.reviewMeetingCount.replace('{count}', String(m.pending))}` });
+        const ticks = summary.createSpan({ cls: 'ai-organiser-meeting-count ai-organiser-meeting-ticked' });
+        this.drawn.push({ m, details, ticks });
+        this.showTicks();
         const mine = m.rows.filter((r) => r.state === 'open' && (r.ownerKind === 'mine' || this.claimed.has(r.key)));
         if (canAct && mine.length > 0) {
             const all = details.createEl('label', { cls: 'ai-organiser-meeting-all' });
@@ -159,6 +172,15 @@ export class MeetingActionsReviewModal extends Modal {
 
     private footer: HTMLElement | null = null;
 
+    /** Each meeting's own ticked count, shown when it has any (it may be folded while its ticks stay). */
+    private showTicks(): void {
+        const t = this.plugin.t.meetingPipeline;
+        for (const d of this.drawn) {
+            const n = d.m.rows.filter((r) => this.ticked.has(r.key)).length;
+            d.ticks.setText(n > 0 ? ` · ${t.reviewTickedCount.replace('{count}', String(n))}` : '');
+        }
+    }
+
     private renderFooter(el: HTMLElement, canAct: boolean): void {
         this.footer = el.createDiv({ cls: 'ai-organiser-meeting-footer' });
         this.renderFooterOnly(canAct);
@@ -167,6 +189,7 @@ export class MeetingActionsReviewModal extends Modal {
     private renderFooterOnly(canAct = this.service.reviewer() === 'this'): void {
         if (!this.footer) return;
         const t = this.plugin.t.meetingPipeline;
+        this.showTicks();
         this.footer.empty();
         const sel = this.selections();
         const send = this.footer.createEl('button', { cls: 'mod-cta', text: `${t.sendSelected} (${sel.length})` });
