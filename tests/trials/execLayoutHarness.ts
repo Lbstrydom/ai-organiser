@@ -15,7 +15,7 @@
 import { createHash } from 'node:crypto';
 import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import * as nodePath from 'node:path';
-import { briefAgendaOutcomes, buildBrief, briefInputOf, bulletPlaced, KIND_SECTION, storable, topIds, type BriefInput, type ExecBriefV1, type Line, type Row } from '../../src/services/meetingPipeline/execBrief';
+import { briefAgendaOutcomes, buildBrief, briefInputOf, bulletPlaced, ITEM_LABEL, KIND_SECTION, storable, topIds, WORTH_KNOWING_MAX, type BriefInput, type ExecBriefV1, type Line, type Row } from '../../src/services/meetingPipeline/execBrief';
 import { briefRequest, bulletGrounded, parseBriefReply } from '../../src/services/meetingPipeline/execBriefParse';
 import { lintBrief } from '../../src/services/meetingPipeline/execBriefRender';
 import { BRIEF_HEADING, YOUR_MOVE_PREFIX } from '../../src/services/meetingPipeline/execBriefShape';
@@ -195,7 +195,13 @@ export class OutputWriter {
         this.checked(path);
         this.fs.writeText(path, text);
     }
-    journal(entry: object): void { const p = P.join(this.root, 'journal.jsonl'); this.checked(p); this.fs.appendLine(p, JSON.stringify(entry)); }
+    journal(entry: object): void {
+        const p = P.join(this.root, 'journal.jsonl');
+        this.checked(p);
+        // A last line cut off by a killed run has no line end: it is closed first, so this entry is a line of its own
+        const last = this.fs.readBytes(p)?.at(-1);
+        this.fs.appendLine(p, `${last !== undefined && last !== 0x0a ? '\n' : ''}${JSON.stringify(entry)}`);
+    }
     /** Keeps one attempt's reply under its own name (the dispatch key and the attempt); a name already taken is never written again */
     reply(name: string, body: object): string {
         const p = P.join(this.root, 'journal-replies', `${name}.json`);
@@ -217,10 +223,19 @@ export type JournalLine =
     | { type: 'dispatch'; epoch: string; at: string; note: string; sources: string; prompt: string; attempt: number; state: 'failed'; code: string }
     | { type: 'dispatch'; epoch: string; at: string; note: string; sources: string; prompt: string; attempt: number; state: 'abandoned' };
 
-export function readJournal(fs: TrialFs, root: string): JournalLine[] {
+/** The journal's entries, and the numbers of the lines that do not read (a run killed while it wrote one): what they said is not known. */
+export function readJournal(fs: TrialFs, root: string): { lines: JournalLine[]; broken: number[] } {
     const bytes = fs.readBytes(P.join(root, 'journal.jsonl'));
-    if (bytes === null) return [];
-    return bytes.toString('utf8').split(/\r?\n/).filter((l) => l.trim() !== '').map((l) => JSON.parse(l) as JournalLine);
+    const lines: JournalLine[] = [];
+    const broken: number[] = [];
+    for (const [i, l] of (bytes?.toString('utf8') ?? '').split(/\r?\n/).entries()) {
+        if (l.trim() === '') continue;
+        try {
+            const entry: unknown = JSON.parse(l);
+            if (isObj(entry)) lines.push(entry as JournalLine); else broken.push(i + 1);
+        } catch { broken.push(i + 1); }
+    }
+    return { lines, broken };
 }
 
 export type DispatchPlan =
@@ -739,6 +754,17 @@ export async function runTrial(o: RunOptions): Promise<RunReport> {
 }
 
 /**
+ * Why nothing may be sent, checked before the first call: a source changed since it was read (the calls would be paid for and the run would
+ * fail anyway), or a line of the journal does not read (it may be an attempt, which counts against the approval).
+ */
+function blocked(o: RunOptions): string | null {
+    const changed = o.reader.verify();
+    if (changed.length > 0) return `a source changed since it was read: ${changed.map((c) => c.path).join(', ')}`;
+    const { broken } = readJournal(o.fs, o.writer.root);
+    return broken.length === 0 ? null : `line ${broken.join(', ')} of journal.jsonl does not read, so the attempts made are not known; the owner must mend or remove that line`;
+}
+
+/**
  * Stage B: one dispatched brief call per eligible note (Stage A passed, not the control), write-ahead in the journal, no retry. Returns why
  * dispatching stopped part way (an attempt that never finished, the approval used up), or null; a stop is an outcome, not a throw, so the
  * sources are still checked and the report still written.
@@ -746,7 +772,7 @@ export async function runTrial(o: RunOptions): Promise<RunReport> {
 async function stageB(o: RunOptions, meetings: readonly TrialMeeting[], notes: NoteReport[]): Promise<string | null> {
     const s = o.stageB!;
     const hashes = new Map(o.reader.read_().map((x) => [x.path.toLowerCase(), x.sha256]));
-    let stopped: string | null = null;
+    let stopped = blocked(o);
     for (const m of meetings) {
         const n = notes.find((x) => x.id === m.id)!;
         if (m.control || !n.stageA.pass) continue;
@@ -756,7 +782,7 @@ async function stageB(o: RunOptions, meetings: readonly TrialMeeting[], notes: N
         if (!prompt || a.request.maxTokens === null) { n.stageB = { state: 'no-call (the meeting does not fit one call)' }; continue; }
         // This note's own key: its sources (each file with its hash) and its prompt, so a changed source is never answered by an old reply
         const key = { note: m.id, sources: sha256(JSON.stringify(m.files.map((f) => [P.resolve(f), hashes.get(P.resolve(f).toLowerCase()) ?? null]))), prompt: sha256(prompt) };
-        const journal = readJournal(o.fs, o.writer.root);
+        const journal = readJournal(o.fs, o.writer.root).lines;
         const plan = planDispatch(journal, key, s.approved, s.redispatch, o.writer.root);
         let text: string | null = null;
         if (plan.kind === 'interrupted') {
@@ -819,12 +845,14 @@ async function stageB(o: RunOptions, meetings: readonly TrialMeeting[], notes: N
 
 // ---- the texts -----------------------------------------------------------------------------------------------------------------
 
-const LENS: Record<string, string> = {
-    'town hall': 'Can a person who missed it state the three announcements that matter? Announced decisions stand in Decided, after those made in the meeting, with no label.',
+/** The questions name the rules by the product's own headings, labels and limits, so they cannot say something else than the note does */
+const head = (id: keyof typeof BRIEF_HEADING): string => BRIEF_HEADING[id].replace(/^#+ /, '');
+export const LENS: Record<string, string> = {
+    'town hall': `Can a person who missed it state the three announcements that matter? Announced decisions stand in ${head('decided')}, after those made in the meeting, with no label.`,
     partner: 'Are the interim-supply options and the blocker clear? Are the partner\'s actions under their names, not Unassigned?',
-    legal: 'Is the one decision unmistakable, and does Next steps read as a to-do list?',
-    handover: 'Is the agenda one line? Does Worth knowing hold at most 5 lines, figures included, and are the later notes in the right places?',
-    epp: 'Do the "Not agreed" proposals read as still open, and does the announced one stand in Decided after those made in the meeting?',
+    legal: `Is the one decision unmistakable, and does ${head('next')} read as a to-do list?`,
+    handover: `Is the agenda one line? Does ${head('worth')} hold at most ${WORTH_KNOWING_MAX} lines, figures included, and are the later notes in the right places?`,
+    epp: `Do the "${ITEM_LABEL.proposed}" proposals read as still open, and does the announced one stand in ${head('decided')} after those made in the meeting?`,
 };
 
 function personaSheet(m: TrialMeeting, n: NoteReport): string {
