@@ -8,6 +8,7 @@ import type AIOrganiserPlugin from '../../main';
 import { plaudImportActive } from '../plaudImport/plaudGate';
 import { notPeopleFile } from '../../core/peopleFiles';
 import { followNoteMove } from './followMove';
+import { refreshActionButtons } from '../../ui/meetingActionsButton';
 import { noteRenamed } from './renameLog';
 import { NOTE_LINK_ACTION, parseNoteLink, resolveNoteLink } from './noteLink';
 
@@ -33,7 +34,7 @@ export function registerNoteLinkHandler(plugin: AIOrganiserPlugin): void {
 
 /** Counts every rename of a note, so a filing's Undo can tell that the note was moved again. Cheap and always on. */
 export function registerRenameLog(plugin: AIOrganiserPlugin): void {
-    plugin.registerEvent(plugin.app.vault.on('rename', (file) => { if (file instanceof TFile) noteRenamed(file); }));
+    plugin.registerEvent(plugin.app.vault.on('rename', (file) => { if (file instanceof TFile) { noteRenamed(file); if (file.extension === 'md') refreshActionButtons(plugin.app); } }));
 }
 
 /**

@@ -9,6 +9,7 @@ import type AIOrganiserPlugin from '../../main';
 import { assertWritable, normalisePath } from '../../core/protectedPaths';
 import { referrersProtectedActive } from '../../utils/protectedGuard';
 import { ensureFolderExists } from '../../utils/minutesUtils';
+import { readLive } from './liveText';
 import { buildSnapshot } from '../inboxSweep/noteSnapshot';
 
 export type MoveSkipReason = 'changed' | 'protected' | 'name-taken' | 'folder-gone';
@@ -41,7 +42,7 @@ export async function moveNoteToFolder(plugin: AIOrganiserPlugin, file: TFile, f
 /** Put `file` in the trash (Obsidian's own, so it is recoverable), only when it is still the note as it was when `expectedHash` was taken. */
 export async function trashNoteIfUnchanged(plugin: AIOrganiserPlugin, file: TFile, expectedHash: string): Promise<MoveOutcome> {
     if (!assertWritable(plugin.settings, 'delete', file.path).ok) return { kind: 'skipped', reason: 'protected' };
-    const snap = await buildSnapshot(file.path, await plugin.app.vault.read(file), '');
+    const snap = await buildSnapshot(file.path, await readLive(plugin, file), '');
     if (snap.contentHash !== expectedHash) return { kind: 'skipped', reason: 'changed' };
     await plugin.app.fileManager.trashFile(file);
     return { kind: 'trashed' };

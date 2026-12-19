@@ -5,7 +5,7 @@
  * by the callers, so every other byte of the note stays.
  */
 import { Result, ok, err } from '../../core/result';
-import { insertFrontmatterKeys, replaceFrontmatterScalar } from '../../utils/frontmatterKeys';
+import { insertFrontmatterKeys, readFrontmatterRecord, replaceFrontmatterScalar } from '../../utils/frontmatterKeys';
 
 export const LATER_KEY = 'aio-later';
 
@@ -73,29 +73,100 @@ export function validateLaterDay(value: string, now: number): Result<string> {
 
 const EOL = (text: string): string => (text.includes('\r\n') ? '\r\n' : '\n');
 
-/** The note with `aio-later` set to `day`: the line replaced when there is one, added when there is none. */
-export function setLaterText(text: string, day: string): Result<string> {
-    const inserted = insertFrontmatterKeys(text, [[LATER_KEY, day]]);
-    if (inserted.ok) return ok(inserted.value.text);
-    if (inserted.error !== 'frontmatter-key-exists') return err(inserted.error);
-    return replaceFrontmatterScalar(text, LATER_KEY, () => true, day);
+/** The frontmatter block of a note: its lines (without the delimiters) and the text after the closing delimiter line. Null when there is none. */
+function splitFrontmatter(text: string): { eol: string; lines: string[]; after: string } | null {
+    const eol = EOL(text);
+    if (!text.startsWith(`---${eol}`)) return null;
+    const lines: string[] = [];
+    let pos = 3 + eol.length;
+    for (;;) {
+        const end = text.indexOf(eol, pos);
+        const line = text.slice(pos, end === -1 ? text.length : end);
+        if (line === '---') return { eol, lines, after: end === -1 ? '' : text.slice(end) };
+        if (end === -1) return null;
+        lines.push(line);
+        pos = end + eol.length;
+    }
 }
 
-/** The note without its `aio-later` property (the frontmatter only): the key line, quoted or not, and any indented or list lines that belong to it. */
+/** The properties of a note as a comparable string, without `aio-later`; null when the frontmatter cannot be read. */
+function propertiesWithout(text: string): string | null {
+    const split = splitFrontmatter(text);
+    if (!split || split.lines.length === 0) return '{}';
+    const rec = readFrontmatterRecord(text);
+    if (!rec) return null;
+    const { [LATER_KEY]: _later, ...rest } = rec;
+    void _later;
+    return JSON.stringify(rest);
+}
+
+/** The text after the frontmatter (the whole note when it has none). */
+const bodyOf = (text: string): string => { const s = splitFrontmatter(text); return s ? (s.after.startsWith(s.eol) ? s.after.slice(s.eol.length) : s.after) : text; };
+
+/**
+ * The note with `aio-later` set to `day`: the line replaced when there is one, added when there is none. Refused (nothing to write) when the
+ * result does not read back as the same properties plus the date, or its body is not the same.
+ */
+export function setLaterText(text: string, day: string): Result<string> {
+    const inserted = insertFrontmatterKeys(text, [[LATER_KEY, day]]);
+    let next: Result<string>;
+    if (inserted.ok) next = ok(inserted.value.text);
+    else if (inserted.error !== 'frontmatter-key-exists') return err(inserted.error);
+    else {
+        next = replaceFrontmatterScalar(text, LATER_KEY, () => true, day);
+        if (!next.ok) {
+            // A date Obsidian wrote unquoted is not a text scalar to the YAML reader: take the property off and add it again.
+            const removed = removeLaterChecked(text);
+            const again = removed.ok ? insertFrontmatterKeys(removed.value, [[LATER_KEY, day]]) : null;
+            if (!again?.ok) return err('later-write-unsafe');
+            next = ok(again.value.text);
+        }
+    }
+    if (!next.ok) return next;
+    const before = propertiesWithout(text);
+    const after = propertiesWithout(next.value);
+    const rec = readFrontmatterRecord(next.value);
+    if (before === null || after === null || before !== after || bodyOf(text) !== bodyOf(next.value) || writtenDay(rec?.[LATER_KEY]) !== day) return err('later-write-unsafe');
+    return next;
+}
+
+/**
+ * The note without its `aio-later` property (the frontmatter only): the key line, quoted or not, and the indented, list or blank lines that
+ * belong to its value. A frontmatter left with no property at all goes too, so a note that only had the date is given back as it was.
+ */
 export function removeLaterText(text: string): string {
-    const eol = EOL(text);
-    if (!text.startsWith(`---${eol}`)) return text;
-    const close = text.indexOf(`${eol}---`, 3 + eol.length);
-    if (close === -1) return text;
-    const head = text.slice(0, close + eol.length);
+    const split = splitFrontmatter(text);
+    if (!split) return text;
+    const { eol, lines, after } = split;
     const kept: string[] = [];
     let skipping = false;
-    for (const line of head.split(eol)) {
-        if (/^["']?aio-later["']?\s*:/.test(line)) { skipping = true; continue; }
-        if (skipping && (/^[ \t]/.test(line) || /^-(\s|$)/.test(line) || line.trim() === '')) continue;
-        skipping = false;
-        kept.push(line);
+    let blanks: string[] = [];
+    for (const line of lines) {
+        if (/^["']?aio-later["']?\s*:/.test(line)) { skipping = true; blanks = []; continue; }
+        if (skipping) {
+            if (line.trim() === '') { blanks.push(line); continue; }
+            if (/^[ \t]/.test(line) || /^-(\s|$)/.test(line)) { blanks = []; continue; }
+            skipping = false;
+        }
+        kept.push(...blanks, line);
+        blanks = [];
     }
-    const out = kept.join(eol);
-    return out === head ? text : out + text.slice(close + eol.length);
+    kept.push(...blanks);
+    if (kept.length === lines.length) return text;
+    if (kept.every((l) => l.trim() === '')) return after.startsWith(eol) ? after.slice(eol.length) : after;
+    return `---${eol}${kept.join(eol)}${eol}---${after}`;
+}
+
+/** `removeLaterText`, refused when the result does not read back as the same properties minus the date and the same body. */
+export function removeLaterChecked(text: string): Result<string> {
+    if (!splitFrontmatter(text)) return ok(text);
+    const next = removeLaterText(text);
+    if (next === text) return propertiesWithout(text) === null ? err('later-write-unsafe') : ok(text);
+    const before = propertiesWithout(text);
+    const gone = splitFrontmatter(next) === null;
+    const after = propertiesWithout(next);
+    if (before === null || after === null) return err('later-write-unsafe');
+    if (!gone && (before !== after || bodyOf(text) !== bodyOf(next))) return err('later-write-unsafe');
+    if (gone && before !== '{}') return err('later-write-unsafe');
+    return ok(next);
 }

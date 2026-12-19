@@ -2,9 +2,9 @@
  * The "Review actions" button next to the actions heading of a meeting or voice note (`## Actions`, or `## Next steps` in a brief
  * note), in Reading view and Live Preview: the way from the note to the window that sends actions to Google Tasks. Display only: the note's text is never touched.
  */
-import { RangeSetBuilder } from '@codemirror/state';
+import { RangeSetBuilder, StateEffect } from '@codemirror/state';
 import { Decoration, ViewPlugin, WidgetType, type DecorationSet, type EditorView, type ViewUpdate } from '@codemirror/view';
-import { editorInfoField, editorLivePreviewField, type MarkdownPostProcessorContext } from 'obsidian';
+import { editorInfoField, editorLivePreviewField, MarkdownView, type App, type MarkdownPostProcessorContext } from 'obsidian';
 import { actionsHeadingFor, actionsHeadingLine, actionsHeadingOf } from '../services/meetingPipeline/meetingActions';
 import { isMeetingNote } from '../services/meetingPipeline/meetingClaim';
 
@@ -21,6 +21,27 @@ export interface ActionsButtonDeps {
 }
 
 const BUTTON_CLASS = 'ai-organiser-meeting-review-button';
+
+/** Sent to every open editor when the buttons may have to change: the filing setting was turned on or off, or a note moved. */
+const refreshButtons = StateEffect.define<null>();
+
+/** What decides whether the File button is there: the path and whether filing offers it for that path. */
+export function fileButtonKey(deps: ActionsButtonDeps, path: string | undefined): string {
+    return path !== undefined && deps.file?.active(path) === true ? `file:${path}` : 'none';
+}
+
+/**
+ * Open notes redraw their buttons now: Live Preview editors get a refresh effect (the extension rebuilds), Reading view previews render again.
+ * Without this an open note shows the old buttons until it is closed and opened again.
+ */
+export function refreshActionButtons(app: App): void {
+    for (const leaf of app.workspace.getLeavesOfType('markdown')) {
+        const view = leaf.view;
+        if (!(view instanceof MarkdownView)) continue;
+        try { (view.editor as unknown as { cm?: EditorView } | null)?.cm?.dispatch({ effects: refreshButtons.of(null) }); } catch { /* an editor mid-update: the next change redraws */ }
+        try { (view as unknown as { previewMode?: { rerender(full?: boolean): void } }).previewMode?.rerender(true); } catch { /* not in Reading view */ }
+    }
+}
 
 function makeButton(doc: Document, action: { label: () => string; open: (notePath: string) => void }, path: () => string | undefined, extraClass = ''): HTMLButtonElement {
     const b = doc.createElement('button');
@@ -91,9 +112,17 @@ export function meetingActionsButtonExtension(deps: ActionsButtonDeps) {
     return ViewPlugin.fromClass(
         class {
             decorations: DecorationSet;
-            constructor(view: EditorView) { this.decorations = build(view); }
+            private key: string;
+            constructor(view: EditorView) { this.decorations = build(view); this.key = this.keyOf(view); }
+            private keyOf(view: EditorView): string { return fileButtonKey(deps, view.state.field(editorInfoField, false)?.file?.path); }
             update(u: ViewUpdate): void {
-                if (u.docChanged || u.startState.field(editorLivePreviewField, false) !== u.state.field(editorLivePreviewField, false)) this.decorations = build(u.view);
+                // The File button also follows the note's path and the filing setting, not only its text and mode.
+                const key = this.keyOf(u.view);
+                const asked = u.transactions.some((tr) => tr.effects.some((e) => e.is(refreshButtons)));
+                if (u.docChanged || asked || key !== this.key || u.startState.field(editorLivePreviewField, false) !== u.state.field(editorLivePreviewField, false)) {
+                    this.key = key;
+                    this.decorations = build(u.view);
+                }
             }
         },
         { decorations: (v) => v.decorations },

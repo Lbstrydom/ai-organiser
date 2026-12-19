@@ -184,3 +184,16 @@ describe('fileNote: a date that cannot be put back is a failure', () => {
         expect(!r.ok && r.error).toBe('filing-failed');
     });
 });
+
+describe('undo: a record that cannot follow does not lose the date', () => {
+    it('the date is put back even when the records fail', async () => {
+        const files = new Map<string, unknown>([['2 Areas/a.md', createTFile('2 Areas/a.md')], ['0 Inbox', createTFolder('0 Inbox')]]);
+        const f = files.get('2 Areas/a.md') as { path: string };
+        const plugin = { settings: { protectedFolders: [], paraRoots: [], sweepInboxFolders: [], outputRoot: 'x' }, app: { vault: { getAbstractFileByPath: (p: string) => files.get(p) ?? null, read: async () => '' }, fileManager: { renameFile: vi.fn(async (_f: unknown, to: string) => { files.delete(f.path); f.path = to; files.set(to, f); }), trashFile: vi.fn() }, metadataCache: { resolvedLinks: {} } } };
+        const putLater = vi.fn(async () => true);
+        const deps: FilingDeps = { busy: () => false, leftOut: async () => false, undecided: async () => false, takeLater: async () => ({ ok: true, value: null }), putLater, moved: async () => { throw new Error('records'); } };
+        const u = await undoMove(plugin as never, { file: f as never, from: '0 Inbox/a.md', to: '2 Areas/a.md', later: '2098-01-01', renames: 0 }, deps);
+        expect(u.ok).toBe(true);
+        expect(putLater).toHaveBeenCalled();
+    });
+});
