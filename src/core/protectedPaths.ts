@@ -209,6 +209,11 @@ export function assertWritableActive(
     return assertWritable(activeGetter ? activeGetter() : null, op, targets);
 }
 
+/** The live list itself, for a seam that hands it on to the writer (a read, not a write). */
+export function activeProtection(): ProtectedSource {
+    return activeGetter ? activeGetter() : null;
+}
+
 /** True when the active list protects the path. */
 export function isProtectedActive(path: string): boolean {
     return isProtectedPath(activeGetter ? activeGetter() : null, path);

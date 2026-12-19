@@ -83,23 +83,22 @@ describe('tag and frontmatter writers', () => {
 		expect(h.modify).not.toHaveBeenCalled();
 	});
 
-	it('updateNoteTags and writeTagsToFrontmatter skip a protected note', async () => {
+	it('updateNoteTags skips a protected note', async () => {
 		setActiveProtection(() => ['P']);
 		const h = makeApp('body');
 		const a = await TagUtils.updateNoteTags(h.app as never, fileIn('P/x.md'), ['t'], [], true);
-		const b = await TagUtils.writeTagsToFrontmatter(h.app as never, fileIn('P/x.md'), ['t']);
 		expect(a.protected).toBe(true);
-		expect(b.protected).toBe(true);
+		expect(h.process).not.toHaveBeenCalled();
 		expect(h.modify).not.toHaveBeenCalled();
 	});
 
-	it('writeTagsToFrontmatter still writes an unprotected note', async () => {
+	it('updateNoteTags still writes an unprotected note', async () => {
 		setActiveProtection(() => ['P']);
 		const h = makeApp('body');
-		const res = await TagUtils.writeTagsToFrontmatter(h.app as never, fileIn('Other/x.md'), ['t']);
+		const res = await TagUtils.updateNoteTags(h.app as never, fileIn('Other/x.md'), ['t'], [], true);
 		expect(res.success).toBe(true);
 		expect(res.protected).toBeUndefined();
-		expect(h.modify).toHaveBeenCalledTimes(1);
+		expect(h.process).toHaveBeenCalledTimes(1);
 	});
 
 	it('updateAIOMetadata refuses a protected note and works otherwise', async () => {
@@ -113,9 +112,9 @@ describe('tag and frontmatter writers', () => {
 
 	it('with no protection installed the tag writer behaves as before', async () => {
 		const h = makeApp('body');
-		const res = await TagUtils.writeTagsToFrontmatter(h.app as never, fileIn('P/x.md'), ['t']);
+		const res = await TagUtils.updateNoteTags(h.app as never, fileIn('P/x.md'), ['t'], [], true);
 		expect(res.success).toBe(true);
-		expect(h.modify).toHaveBeenCalledTimes(1);
+		expect(h.process).toHaveBeenCalledTimes(1);
 	});
 });
 
