@@ -9,10 +9,12 @@ import { ok, err } from '../src/core/result';
 import { makeFile } from './helpers/fileFixtures';
 
 function makeEditor(content: string) {
-    const replaceRange = vi.fn();
+    let text = content;
+    // Like a real editor, the edit lands: the writer checks the text afterwards.
+    const replaceRange = vi.fn((ins: string, from: number, to: number) => { text = text.slice(0, from) + ins + text.slice(to); });
     return {
         editor: {
-            getValue: () => content,
+            getValue: () => text,
             replaceRange,
             // identity offset→pos so assertions can use raw offsets
             offsetToPos: (o: number) => o,
