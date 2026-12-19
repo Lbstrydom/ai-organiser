@@ -152,3 +152,22 @@ describe('Next after filing follows the whole list', () => {
         expect(nextToFile(groups, 'gone.md')).toBe('m1.md');
     });
 });
+
+describe('a failed read does not keep a day that has already come', () => {
+    it('the incomplete snapshot has no due day, so the timer does not fire again at once', async () => {
+        const due = NOW + 1000;
+        let fail = false;
+        const timers: number[] = [];
+        const store = new WaitingStore({
+            read: (async () => { if (fail) throw new Error('x'); return { groups: [], newRecordings: 0, processing: 0, reading: 0, signedOut: false, dueAt: due }; }) as never,
+            timers: { set: (_fn, ms) => { timers.push(ms); return timers.length; }, clear: () => undefined },
+            now: () => NOW,
+        });
+        store.request({ immediate: true });
+        await vi.waitFor(() => expect(store.snapshot()?.dueAt).toBe(due));
+        fail = true;
+        store.request({ immediate: true });
+        await vi.waitFor(() => expect(store.snapshot()?.complete).toBe(false));
+        expect(store.snapshot()?.dueAt).toBeNull();
+    });
+});

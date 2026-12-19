@@ -54,7 +54,7 @@ export function filingDeps(plugin: AIOrganiserPlugin): FilingDeps {
         busy: (path) => (plugin.plaudImport?.processing.entries() ?? []).some((e) => e.notePath === path && isUnderWay(e)),
         leftOut: async (file, folder) => {
             const text = await plugin.app.vault.read(file);
-            if (!/^aio-actions:\s*pending\s*$/m.test(text)) return false;
+            if (readFrontmatterRecord(text)?.['aio-actions'] !== 'pending') return false;
             return exclusionReason(`${folder}/${file.name}`, text, meetingGuardPolicy(plugin)) !== null;
         },
         takeLater: async (file) => {
@@ -69,10 +69,11 @@ export function filingDeps(plugin: AIOrganiserPlugin): FilingDeps {
         },
         putLater: async (file, day) => {
             const text = await plugin.app.vault.read(file);
-            await applyNoteEdit(plugin, {
+            const done = await applyNoteEdit(plugin, {
                 kind: 'composite', filePath: file.path, baseline: text,
                 recompute: (current) => { const next = setLaterText(current, day); return next.ok ? ok({ content: next.value }) : err(next.error); },
             }, { review: false });
+            if (!done.ok) logger.warn('Filing', `aio-later could not be put back on ${file.path} (${done.error})`);
         },
         moved: (from, to) => followNoteMove(plugin, from, to),
     };
@@ -93,7 +94,9 @@ export function fileNote(plugin: AIOrganiserPlugin, req: FileRequest, deps: Fili
             }
             if (await deps.leftOut(file, req.to.folder)) return fail('filing-left-out');
             const taken = await deps.takeLater(file);
-            const later = taken.ok ? taken.value : null;
+            // A note whose later date cannot be taken off would come back set aside after the move: nothing is moved.
+            if (!taken.ok) return fail('filing-failed');
+            const later = taken.value;
             let out;
             try {
                 out = await moveNoteToFolder(plugin, file, req.to.folder, pluginArchiveFolder(plugin.settings));
@@ -105,7 +108,8 @@ export function fileNote(plugin: AIOrganiserPlugin, req: FileRequest, deps: Fili
                 if (later !== null) await deps.putLater(file, later);
                 return fail(out.kind === 'skipped' ? REASON[out.reason] : 'filing-failed');
             }
-            if (!out.same) await deps.moved(out.from, out.to);
+            // The move happened; a record that could not follow is logged and repaired on the next start, never reported as a failed filing.
+            if (!out.same) await deps.moved(out.from, out.to).catch((e: unknown) => logger.warn('Filing', 'The meeting records could not follow the move', e));
             return ok({ kind: 'moved' as const, receipt: { file, from: out.from, to: out.to, later } });
         } catch (e) {
             logger.error('Filing', 'Filing failed', e);

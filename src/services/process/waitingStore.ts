@@ -110,7 +110,8 @@ export class WaitingStore {
                 } catch (e) {
                     logger.warn('Process', 'The waiting list could not be read', e);
                     const prev = this.current;
-                    this.publish({ ...(prev ?? buildSnapshot(revision, [], { newRecordings: 0, processing: 0, reading: 0, signedOut: false })), revision, complete: false });
+                    // The old day is not kept: its timer would fire at once again and again while reads fail.
+                    this.publish({ ...(prev ?? buildSnapshot(revision, [], { newRecordings: 0, processing: 0, reading: 0, signedOut: false })), revision, complete: false, dueAt: null });
                 }
             } while (this.again && !this.disposed);
         } finally {

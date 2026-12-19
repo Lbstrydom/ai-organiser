@@ -31,6 +31,7 @@ export function setLater(plugin: AIOrganiserPlugin, path: string, day: string, n
 export function bringBack(plugin: AIOrganiserPlugin, paths: readonly string[], restore?: string | null): Promise<Result<number>> {
     return runExclusive(async () => {
         let changed = 0;
+        let failed = 0;
         for (const path of paths) {
             const file = plugin.app.vault.getAbstractFileByPath(path);
             if (!(file instanceof TFile)) continue;
@@ -44,8 +45,8 @@ export function bringBack(plugin: AIOrganiserPlugin, paths: readonly string[], r
                     return next.ok ? ok({ content: next.value }) : err(next.error);
                 },
             }, { review: false });
-            if (done.ok) changed++;
+            if (done.ok) changed++; else failed++;
         }
-        return ok(changed);
+        return failed > 0 ? err('filing-failed') : ok(changed);
     });
 }

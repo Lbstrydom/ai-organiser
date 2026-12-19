@@ -55,3 +55,11 @@ describe('laterDate: one rule for aio-later', () => {
         expect(removeLaterText('---\ntitle: x\n---\nbody\n')).toBe('---\ntitle: x\n---\nbody\n');
     });
 });
+
+describe('removeLaterText: the whole property', () => {
+    it('removes a quoted key and the indented or list lines under it, and nothing else', () => {
+        expect(removeLaterText('---\ntitle: x\n"aio-later": "2026-12-20"\ntags: [a]\n---\nb\n')).toBe('---\ntitle: x\ntags: [a]\n---\nb\n');
+        expect(removeLaterText('---\ntitle: x\naio-later: |\n  tomorrow\ntags: [a]\n---\nb\n')).toBe('---\ntitle: x\ntags: [a]\n---\nb\n');
+        expect(removeLaterText('---\naio-later:\n- a\n- b\ntitle: x\n---\nb\n')).toBe('---\ntitle: x\n---\nb\n');
+    });
+});

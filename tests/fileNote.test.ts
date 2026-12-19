@@ -144,3 +144,15 @@ describe('fileNote: one filing, one result', () => {
         expect(!r.ok && r.error).toBe('filing-failed');
     });
 });
+
+describe('fileNote: failures are not hidden', () => {
+    it('a later date that cannot be taken off stops the filing before anything moves', async () => {
+        const files = new Map<string, unknown>([['0 Inbox/a.md', createTFile('0 Inbox/a.md')], ['2 Areas/Health', createTFolder('2 Areas/Health')]]);
+        const renameFile = vi.fn();
+        const plugin = { settings: { protectedFolders: [], paraRoots: [], sweepInboxFolders: [], outputRoot: 'x' }, app: { vault: { getAbstractFileByPath: (p: string) => files.get(p) ?? null, read: async () => '' }, fileManager: { renameFile, trashFile: vi.fn() }, metadataCache: { resolvedLinks: {} } } };
+        const deps: FilingDeps = { busy: () => false, leftOut: async () => false, takeLater: async () => ({ ok: false, error: 'protected-path' }), putLater: async () => undefined, moved: async () => undefined };
+        const r = await fileNote(plugin as never, { path: '0 Inbox/a.md', to: { type: 'move', folder: '2 Areas/Health' } }, deps);
+        expect(!r.ok && r.error).toBe('filing-failed');
+        expect(renameFile).not.toHaveBeenCalled();
+    });
+});

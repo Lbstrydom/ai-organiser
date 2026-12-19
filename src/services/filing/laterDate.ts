@@ -71,13 +71,21 @@ export function setLaterText(text: string, day: string): Result<string> {
     return replaceFrontmatterScalar(text, LATER_KEY, () => true, day);
 }
 
-/** The note without its `aio-later` line (the frontmatter only). The same text when there is none. */
+/** The note without its `aio-later` property (the frontmatter only): the key line, quoted or not, and any indented or list lines that belong to it. */
 export function removeLaterText(text: string): string {
     const eol = EOL(text);
     if (!text.startsWith(`---${eol}`)) return text;
     const close = text.indexOf(`${eol}---`, 3 + eol.length);
     if (close === -1) return text;
     const head = text.slice(0, close + eol.length);
-    const kept = head.split(eol).filter((line) => !/^aio-later:/.test(line)).join(eol);
-    return head === kept ? text : kept + text.slice(close + eol.length);
+    const kept: string[] = [];
+    let skipping = false;
+    for (const line of head.split(eol)) {
+        if (/^["']?aio-later["']?\s*:/.test(line)) { skipping = true; continue; }
+        if (skipping && (/^[ \t]/.test(line) || /^-(\s|$)/.test(line))) continue;
+        skipping = false;
+        kept.push(line);
+    }
+    const out = kept.join(eol);
+    return out === head ? text : out + text.slice(close + eol.length);
 }
