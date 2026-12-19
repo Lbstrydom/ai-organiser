@@ -94,6 +94,14 @@ sweep or Plaud import on (AI workspaces alone do not offer it). One control, dra
   The archive is its own choice (first, with "This has waited since <date>", for a set-aside note that came back after more than 14 days).
 - **Later** (`laterDate.ts` is the one rule for `aio-later`, a local `YYYY-MM-DD`): tomorrow, next Monday, or a picked date; from the start of that day the note
   is due again; an unreadable date counts as due. `laterNote.ts` writes and removes the one frontmatter line through `applyNoteEdit`.
+- **Review fixes (PR 257).** `aio-later` is read as its written day by `writtenDay` (an unquoted date is a `Date` in js-yaml). Trash is also refused in the core while
+  `aio-actions: pending` (`filing-undecided-actions`). Next goes on from the order the window opened with (`filingOrder`, `nextToFile`); the notice offers it after a
+  move, Later and Trash alike. `followNoteMove` also moves an import record that names the old path with no finished journal entry (`moveNotePath` is no longer
+  `exclusive`, so a running import cannot refuse it), and leaves the pipeline's own rename (`ownRenames`) to the pipeline. **Other folder** lists any allowed vault
+  folder (`otherFolders.ts`: not the root, a dot folder, an inbox, protected or kept out); `filingFoldersFor` stays the sweep's list and the suggestions'. A failure after
+  the window closed comes as a notice. The set-aside list has one Bring back per row and Show more past 20. The window says how many actions stay unreviewed and, with
+  the task-link setting on and tasks sent, that earlier Google Tasks links stop working. Turning the setting on or off takes effect at once (`filingLive.ts`: command added
+  or removed, page read again, open notes redrawn); the link handler opens the note file itself, never a link text.
 - **Where it shows**: the filing window (`FileNoteModal`), page rows, a **File** button beside Review actions in Reading view and Live Preview while the note
   is in an inbox folder, and the `file-note` command (search only in the menu until the menu rework). New write sites: `moveCore.ts` (manifest, guarded).
 

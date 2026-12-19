@@ -135,7 +135,7 @@ describe('the day timer', () => {
     });
 });
 
-import { nextToFile } from '../src/services/filing/nextNote';
+import { filingOrder, nextToFile } from '../src/services/filing/nextNote';
 
 describe('Next after filing follows the whole list', () => {
     const row = (path: string, actions = ['file']) => ({ sourceId: path, group: 'filing' as const, title: path, actions: actions as never, route: { type: 'file-note' as const, path }, path });
@@ -144,12 +144,14 @@ describe('Next after filing follows the whole list', () => {
         { group: 'filing' as const, items: [row('a.md'), row('b.md')] },
     ];
     it('takes the next row that can be filed, across groups, in page order', () => {
-        expect(nextToFile(groups, 'm1.md')).toBe('a.md');
-        expect(nextToFile(groups, 'a.md')).toBe('b.md');
+        const order = filingOrder(groups);
+        expect(nextToFile(order, 'm1.md', groups)).toBe('a.md');
+        expect(nextToFile(order, 'a.md', groups)).toBe('b.md');
     });
     it('the last one has no next; a path no longer listed gives the first', () => {
-        expect(nextToFile(groups, 'b.md')).toBeNull();
-        expect(nextToFile(groups, 'gone.md')).toBe('m1.md');
+        const order = filingOrder(groups);
+        expect(nextToFile(order, 'b.md', groups)).toBeNull();
+        expect(nextToFile(order, 'gone.md', groups)).toBe('m1.md');
     });
 });
 

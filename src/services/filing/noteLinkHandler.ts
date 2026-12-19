@@ -25,7 +25,9 @@ export function registerNoteLinkHandler(plugin: AIOrganiserPlugin): void {
         const target = resolveNoteLink(link, notes, (p) => vault.getAbstractFileByPath(p) instanceof TFile);
         if (target.kind === 'several') { new Notice(t.noteLinkSeveral, 10000); return; }
         if (target.kind === 'missing') { new Notice(t.noteLinkMissing, 8000); return; }
-        void workspace.openLinkText(target.path, '', false);
+        // The note itself, never a link text: opening a path that is not there would create a note.
+        const found = vault.getAbstractFileByPath(target.path);
+        if (found instanceof TFile) void workspace.getLeaf().openFile(found); else new Notice(t.noteLinkMissing, 8000);
     });
 }
 

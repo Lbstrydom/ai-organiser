@@ -300,15 +300,22 @@ export class ProcessingRuntime {
      * looks for the note still find it. Only a note whose work has ended moves; one still being made keeps its path (filing refuses it).
      */
     async followNoteMove(from: string, to: string): Promise<void> {
+        // The pipeline's own rename of the note it just wrote records itself (journal and import record): the rename event is not a second writer.
+        if (this.ownRenames.has(from)) return;
         const j = this.store.get();
         const moved = Object.values(j.entries).filter((e) => e.notePath === from && TERMINAL_STAGES.includes(e.stage));
-        if (moved.length === 0) return;
-        for (const e of moved) j.entries[e.plaudId] = { ...e, notePath: to };
-        const saved = await this.store.save(j);
-        if (!saved.ok) logger.warn('MeetingPipeline', `The journal still names the old note path (${saved.error})`);
-        this.deps.emit();
-        for (const e of moved) {
-            try { await this.deps.notePathMoved?.(e.plaudId, from, to); } catch (err2) { logger.warn('MeetingPipeline', 'The import record could not follow a filed note', err2); }
+        if (moved.length > 0) {
+            for (const e of moved) j.entries[e.plaudId] = { ...e, notePath: to };
+            const saved = await this.store.save(j);
+            if (!saved.ok) logger.warn('MeetingPipeline', `The journal still names the old note path (${saved.error})`);
+            this.deps.emit();
+        }
+        // The import record is by exact path too, so an import with no finished journal entry (a plain transcript import) follows as well.
+        const ids = new Set(moved.map((e) => e.plaudId));
+        const stillMaking = new Set(Object.values(j.entries).filter((e) => e.notePath === from && !TERMINAL_STAGES.includes(e.stage)).map((e) => e.plaudId));
+        for (const [id, rec] of Object.entries(this.deps.plaudLedger?.().entries ?? {})) if (rec.state === 'imported' && rec.path === from && !stillMaking.has(id)) ids.add(id);
+        for (const id of ids) {
+            try { await this.deps.notePathMoved?.(id, from, to); } catch (err2) { logger.warn('MeetingPipeline', 'The import record could not follow a filed note', err2); }
         }
     }
 
@@ -388,12 +395,18 @@ export class ProcessingRuntime {
         await keepWrittenLines(this.recordPorts(), entry.meetingId, entry.writeId, linesAsWritten(note.value, content.actions, this.plugin.settings.meetingMyNames));
     }
 
+    /** Paths the pipeline is renaming itself right now: the rename listener leaves these to it */
+    private readonly ownRenames = new Set<string>();
+
     private renamePorts(): RenamePorts {
         return {
             exists: (path) => this.vault.exists(path),
             readText: (path) => this.vault.readText(path),
             pathAllowed: (path) => this.notePathAllowed(path),
-            rename: (from, to) => this.vault.renameNote(from, to),
+            rename: async (from, to) => {
+                this.ownRenames.add(from);
+                try { return await this.vault.renameNote(from, to); } finally { this.ownRenames.delete(from); }
+            },
             saveEntry: (entry) => this.transcribePorts().saveEntry(entry),
             notePathMoved: async (id, from, to) => { await this.deps.notePathMoved?.(id, from, to); },
             log: (m) => logger.debug('MeetingPipeline', m),

@@ -10,6 +10,8 @@ import { getProjectService } from '../projects/projectService';
 import { filingFoldersFor, pluginArchiveFolder } from '../inboxSweep/sweepFiling';
 import { isPeopleFile } from '../../core/peopleFiles';
 import type { PlanInput } from './filingChoices';
+import { actionsForWrite } from '../meetingPipeline/meetingActions';
+import { isMeetingNote } from '../meetingPipeline/meetingClaim';
 
 const MAX_EARLIER = 300;
 
@@ -38,4 +40,37 @@ export function planInputFor(plugin: AIOrganiserPlugin, file: TFile, now: number
         undecidedActions: fm?.['aio-actions'] === 'pending',
         haveRoots: roots.some((r) => r.kind !== 'inbox'),
     };
+}
+
+/** What a meeting still has open, for two lines of the window. */
+export interface Standing {
+    /** Actions with no decision yet */
+    undecided: number;
+    /** Google tasks were made for it and their links carry its path (only with the note-link setting on) */
+    sentTasks: boolean;
+}
+
+const NONE: Standing = { undecided: 0, sentTasks: false };
+
+/** Read the note and the actions record. Any trouble reads as nothing to say: the lines are help, never a gate (the core decides). */
+export async function standingFor(plugin: AIOrganiserPlugin, file: TFile): Promise<Standing> {
+    const service = plugin.plaudImport?.actions;
+    if (!service) return NONE;
+    const text = await plugin.app.vault.cachedRead(file);
+    const identity = isMeetingNote(text);
+    if (!identity) return NONE;
+    const parsed = actionsForWrite(text, plugin.settings.meetingMyNames ?? [], identity.kind === 'voice');
+    if (!parsed.ok) return NONE;
+    const lines = parsed.value.lines.filter((l) => l.blockId);
+    if (lines.length === 0) return NONE;
+    const status = await service.lineStatuses(identity.meetingId, lines);
+    if (!status.ok) return NONE;
+    let undecided = 0;
+    let sent = false;
+    for (const l of lines) {
+        const st = status.value.get(l.blockId!);
+        if (st?.sent) sent = true;
+        if (!l.ticked && !st?.final) undecided++;
+    }
+    return { undecided, sentTasks: sent && plugin.settings.meetingActionsNoteLink === true };
 }

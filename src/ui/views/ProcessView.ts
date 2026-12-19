@@ -7,8 +7,8 @@ import { PROCESS_GROUPS, type ProcessAction, type ProcessGroup, type ProcessItem
 import { sliceRows, WAITING_PAGE_SIZE, type WaitingSnapshot } from '../../services/process/waitingModel';
 import { PROCESS_VIEW_TYPE } from './processRefresh';
 import { FileNoteModal } from '../modals/FileNoteModal';
-import { startsWithDate } from '../../utils/dateInTitle';
-import { nextToFile } from '../../services/filing/nextNote';
+import { drawSetAside } from './setAsideList';
+import { filingOrder, nextToFile } from '../../services/filing/nextNote';
 import { bringBack } from '../../services/filing/laterNote';
 import { renderActionRow } from '../components/ActionRow';
 import { listen } from '../utils/domUtils';
@@ -23,6 +23,7 @@ export { PROCESS_VIEW_TYPE };
  * call and no Google call, and never claims the reviewing computer.
  */
 export class ProcessView extends ItemView {
+    private asideLimit = 20;
     private cleanups: Array<() => void> = [];
     private unsubscribe: (() => void) | null = null;
     private closed = false;
@@ -118,17 +119,10 @@ export class ProcessView extends ItemView {
         (focusTarget as HTMLElement | null)?.focus();
     }
 
-    /** Notes set aside until a later day: one muted line with their dates, never counted, and a way to bring them back now. */
     private drawSetAside(el: HTMLElement, snap: WaitingSnapshot): void {
-        const t = this.plugin.t.filing;
-        const box = el.createDiv({ cls: 'ai-organiser-process-muted' });
-        box.createDiv({ text: t.setAside.replace('{count}', String(snap.setAside.length)), cls: 'setting-item-description', attr: { role: 'status' } });
-        const list = box.createEl('ul', { cls: 'ai-organiser-filing-aside' });
-        for (const s of snap.setAside.slice(0, 20)) list.createEl('li', { text: startsWithDate(s.title, s.until) ? s.title : `${s.title} · ${s.until}`, cls: 'setting-item-description' });
-        const btn = box.createEl('button', { text: t.bringBack });
-        this.cleanups.push(listen(btn, 'click', () => {
-            btn.disabled = true;
-            void bringBack(this.plugin, snap.setAside.map((s) => s.path)).then((r) => { if (!r.ok) new Notice(formatGuidance(describeError(this.plugin.t, r.error)), 8000); }).finally(() => this.refresh());
+        this.cleanups.push(...drawSetAside(el, this.plugin.t.filing, snap.setAside, this.asideLimit, {
+            back: (path) => { void bringBack(this.plugin, [path]).then((r) => { if (!r.ok) new Notice(formatGuidance(describeError(this.plugin.t, r.error)), 8000); }).finally(() => this.refresh()); },
+            more: () => { this.asideLimit += 20; this.draw(this.snapshot); },
         }));
     }
 
@@ -173,13 +167,13 @@ export class ProcessView extends ItemView {
         }
     }
 
-    /** The filing window; after a filing the notice offers Next, which follows the page's whole list. */
-    private fileNote(path: string): void {
-        const next = (): void => {
-            const target = nextToFile(this.snapshot?.groups ?? [], path);
-            if (target) this.fileNote(target);
-        };
-        new FileNoteModal(this.app, this.plugin, path, { next }).open();
+    /**
+     * The filing window; after a filing the notice offers Next. The order is the page's order when the first window opened: the page is read
+     * again after each filing and no longer lists the note just filed, so the place to go on from is kept here.
+     */
+    private fileNote(path: string, order: readonly string[] = filingOrder(this.snapshot?.groups ?? [])): void {
+        const target = (): string | null => nextToFile(order, path, this.snapshot?.groups ?? []);
+        new FileNoteModal(this.app, this.plugin, path, { next: () => { const to = target(); if (to) this.fileNote(to, order); }, hasNext: () => target() !== null }).open();
     }
 
     private async openNote(path: string): Promise<void> {

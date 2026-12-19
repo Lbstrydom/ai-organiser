@@ -1,5 +1,6 @@
 import { Setting } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
+import { applyNoteFilingSetting } from '../../services/filing/filingLive';
 import { filingFeedActive } from '../../services/filing/filingGate';
 
 /**
@@ -15,6 +16,7 @@ export function renderNoteFilingSetting(el: HTMLElement, plugin: AIOrganiserPlug
         .addToggle((tg) => tg.setValue(plugin.settings.noteFiling).onChange(async (value) => {
             plugin.settings.noteFiling = value;
             await plugin.saveSettings();
+            applyNoteFilingSetting(plugin);
             onChange?.();
         }));
 }

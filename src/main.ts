@@ -1322,7 +1322,7 @@ export default class AIOrganiserPlugin extends Plugin {
             label: () => this.t.meetingPipeline.reviewButton,
             open: (path) => { void import('./commands/plaudImportCommands').then((m) => m.reviewMeetingActions(this, path)).catch((e: unknown) => this.menuDeps().onError(e)); },
             // Filing off: no second button, nothing else changes.
-            ...(noteFilingOn(this.settings) ? { file: { active: (path: string) => noteFilingOn(this.settings) && inInboxFolder(this, path), label: () => this.t.filing.fileButton, open: (path: string) => openFileNote(this, path) } } : {}),
+            file: { active: (path: string) => noteFilingOn(this.settings) && inInboxFolder(this, path), label: () => this.t.filing.fileButton, open: (path: string) => openFileNote(this, path) },
         };
         this.registerMarkdownPostProcessor(meetingActionsButtonPostProcessor(actionsButton));
         this.registerEditorExtension([meetingActionsButtonExtension(actionsButton)]);

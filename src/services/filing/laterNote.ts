@@ -8,7 +8,7 @@ import { Result, ok, err } from '../../core/result';
 import { applyNoteEdit } from '../noteEdit/applyNoteEdit';
 import { readFrontmatterRecord } from '../../utils/frontmatterKeys';
 import { runExclusive } from '../inboxSweep/sweepCommit';
-import { LATER_KEY, removeLaterText, setLaterText, validateLaterDay } from './laterDate';
+import { LATER_KEY, removeLaterText, setLaterText, validateLaterDay, writtenDay } from './laterDate';
 
 /** Set the note aside until `day` (a real day after today). Returns what `aio-later` was before (null when it had none), for Undo. */
 export function setLater(plugin: AIOrganiserPlugin, path: string, day: string, now: number = Date.now()): Promise<Result<string | null>> {
@@ -23,7 +23,7 @@ export function setLater(plugin: AIOrganiserPlugin, path: string, day: string, n
             kind: 'composite', filePath: path, baseline: text,
             recompute: (current) => { const next = setLaterText(current, day); return next.ok ? ok({ content: next.value }) : err(next.error); },
         }, { review: false });
-        return done.ok ? ok(typeof before === 'string' ? before : null) : err(done.error);
+        return done.ok ? ok(writtenDay(before)) : err(done.error);
     });
 }
 

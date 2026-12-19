@@ -473,6 +473,7 @@ export const GUIDANCE_CODES = [
     'filing-left-out',
     'filing-later-invalid',
     'filing-undo-unavailable',
+    'filing-undecided-actions',
     'filing-busy',
 ] as const;
 

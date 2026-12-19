@@ -13,7 +13,17 @@ export interface Day { year: number; month: number; day: number }
 
 const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
 
+/**
+ * The day an `aio-later` value was written as, whatever read it: Obsidian's cache gives the text, a YAML reader gives a Date for an unquoted
+ * `2026-12-25` (midnight UTC, so its UTC fields are the written day). Null when the value is not a real day.
+ */
+export function writtenDay(value: unknown): string | null {
+    if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value.toISOString().slice(0, 10);
+    return typeof value === 'string' && parseLaterDay(value) !== null ? value : null;
+}
+
 export function parseLaterDay(value: unknown): Day | null {
+    if (value instanceof Date) { const w = writtenDay(value); return w ? parseLaterDay(w) : null; }
     if (typeof value !== 'string') return null;
     const m = DAY.exec(value);
     if (!m) return null;

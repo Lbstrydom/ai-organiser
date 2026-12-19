@@ -3,9 +3,9 @@ import type AIOrganiserPlugin from '../../main';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { fileNote, undoMove, type FileRequest, type Receipt } from '../../services/filing/fileNote';
 import { planFiling, type FilingPlan } from '../../services/filing/filingChoices';
-import { planInputFor } from '../../services/filing/filingContext';
+import { planInputFor, standingFor, type Standing } from '../../services/filing/filingContext';
 import { bringBack, setLater } from '../../services/filing/laterNote';
-import { filingFoldersFor } from '../../services/inboxSweep/sweepFiling';
+import { otherFolders } from '../../services/filing/otherFolders';
 import { buildSnapshot } from '../../services/inboxSweep/noteSnapshot';
 import { refreshProcessViews } from '../views/processRefresh';
 import { startsWithDate } from '../../utils/dateInTitle';
@@ -15,6 +15,8 @@ import { logger } from '../../utils/logger';
 export interface FileNoteOptions {
     /** Opened from the waiting page: the notice offers Next */
     next?: () => void;
+    /** Whether there is a note to go on to (the notice offers Next only then). Absent = yes */
+    hasNext?: () => boolean;
 }
 
 const MAX_LISTED = 8;
@@ -52,6 +54,10 @@ export class FileNoteModal extends Modal {
     private status: HTMLElement | null = null;
     private buttons: HTMLButtonElement[] = [];
     private path: string;
+    private closed = false;
+    private standing: Standing | null = null;
+    private standingHost: HTMLElement | null = null;
+    private pickInput: HTMLInputElement | null = null;
 
     constructor(app: App, private readonly plugin: AIOrganiserPlugin, path: string, private readonly opts: FileNoteOptions = {}) {
         super(app);
@@ -65,9 +71,11 @@ export class FileNoteModal extends Modal {
         if (!(file instanceof TFile)) { this.contentEl.createDiv({ text: formatGuidance(describeError(this.plugin.t, 'filing-gone')) }); return; }
         this.plan = planFiling(planInputFor(this.plugin, file));
         this.draw(file);
+        void standingFor(this.plugin, file).then((s) => { this.standing = s; this.drawStanding(); }, () => undefined);
     }
 
     onClose(): void {
+        this.closed = true;
         for (const c of this.cleanups.splice(0)) c();
         this.buttons = [];
         this.contentEl.empty();
@@ -94,6 +102,8 @@ export class FileNoteModal extends Modal {
         this.buttons = [];
         el.createDiv({ text: file.basename, cls: 'ai-organiser-filing-title' });
         this.status = el.createDiv({ cls: 'setting-item-description', attr: { role: 'status', 'aria-live': 'polite' } });
+        this.standingHost = el.createDiv();
+        this.drawStanding();
         if (plan.waitedSince && !startsWithDate(file.basename, plan.waitedSince)) el.createDiv({ text: t.waited.replace('{date}', plan.waitedSince), cls: 'setting-item-description' });
         if (plan.chooseFoldersHint) el.createDiv({ text: t.noFolders, cls: 'setting-item-description' });
 
@@ -105,25 +115,27 @@ export class FileNoteModal extends Modal {
         if (plan.suggestions.length > 0) {
             el.createEl('h4', { text: t.suggestedHeading });
             const list = el.createEl('ul', { cls: 'ai-organiser-action-rows', attr: { 'aria-label': t.suggestedHeading } });
-            for (const s of plan.suggestions) {
+            plan.suggestions.forEach((s, i) => {
                 const row = list.createEl('li', { cls: 'ai-organiser-action-row' });
                 const text = row.createDiv({ cls: 'ai-organiser-action-row-text' });
                 text.createDiv({ text: leaf(s.folder), cls: 'ai-organiser-action-row-title' });
                 text.createDiv({ text: `${s.folder} · ${s.reason === 'project' ? t.reasonProject : s.reason === 'earlier' ? t.reasonEarlier : t.reasonTitle}`, cls: 'setting-item-description' });
-                this.button(row.createDiv({ cls: 'ai-organiser-action-row-buttons' }), leaf(s.folder), () => { void this.moveTo(file, s.folder); }, 'mod-cta');
-            }
+                this.button(row.createDiv({ cls: 'ai-organiser-action-row-buttons' }), t.fileHere, () => { void this.moveTo(file, s.folder); }, i === 0 ? 'mod-cta' : '').setAttribute('aria-label', t.fileHereIn.replace('{folder}', s.folder));
+            });
         }
 
         const row = el.createDiv({ cls: 'ai-organiser-filing-row' });
         if (!plan.archiveFirst) archiveButton(row);
         const laterRow = el.createDiv({ cls: 'ai-organiser-filing-row' });
+        const pickHost = el.createDiv();
+        this.pickInput = null;
         laterRow.createSpan({ text: t.later });
         this.button(laterRow, t.laterTomorrow, () => { void this.later(file, plan.later.tomorrow); });
         this.button(laterRow, t.laterNextWeek, () => { void this.later(file, plan.later.nextWeek); });
-        this.button(laterRow, t.laterPick, () => this.pickDate(file));
+        this.button(laterRow, t.laterPick, () => this.pickDate(file, pickHost));
 
         this.folderSearch(file, el.createDiv({ cls: 'ai-organiser-filing-search' }));
-        if (plan.chooseFoldersHint) this.button(el.createDiv({ cls: 'ai-organiser-filing-row' }), t.chooseFolders, () => { this.close(); (this.app as App & { setting?: { open(): void; openTabById(id: string): void } }).setting?.open(); });
+        if (plan.chooseFoldersHint) this.button(el.createDiv({ cls: 'ai-organiser-filing-row' }), t.chooseFolders, () => { this.close(); this.openFolderSetup(); });
 
         const danger = el.createDiv({ cls: 'ai-organiser-filing-row' });
         if (plan.trashOffered) this.button(danger, t.trash, () => { void this.askTrash(file); }, 'mod-warning');
@@ -135,7 +147,7 @@ export class FileNoteModal extends Modal {
         host.createEl('h4', { text: t.otherFolder });
         const input = host.createEl('input', { type: 'text', attr: { placeholder: t.otherFolderPlaceholder, 'aria-label': t.otherFolder } });
         const list = host.createEl('ul', { cls: 'ai-organiser-action-rows' });
-        const all = filingFoldersFor(this.plugin);
+        const all = otherFolders(this.plugin);
         const show = (): void => {
             list.empty();
             const q = input.value.trim().toLowerCase();
@@ -143,19 +155,47 @@ export class FileNoteModal extends Modal {
             for (const folder of hits) {
                 const li = list.createEl('li', { cls: 'ai-organiser-action-row' });
                 li.createDiv({ text: folder, cls: 'ai-organiser-action-row-title' });
-                this.button(li.createDiv({ cls: 'ai-organiser-action-row-buttons' }), t.otherFolder, () => { void this.moveTo(file, folder); });
+                this.button(li.createDiv({ cls: 'ai-organiser-action-row-buttons' }), t.fileHere, () => { void this.moveTo(file, folder); }).setAttribute('aria-label', t.fileHereIn.replace('{folder}', folder));
             }
+            if (q !== '' && hits.length === 0) list.createEl('li', { text: t.noFolderMatches, cls: 'setting-item-description' });
         };
         this.cleanups.push(listen(input, 'input', show));
     }
 
-    private pickDate(file: TFile): void {
+    /** One row, directly under Later: clicking again only brings the focus back to it. */
+    private pickDate(file: TFile, host: HTMLElement): void {
         const t = this.plugin.t.filing;
-        const host = this.contentEl.createDiv({ cls: 'ai-organiser-filing-row' });
+        if (this.pickInput) { this.pickInput.focus(); return; }
+        host.addClass('ai-organiser-filing-row');
         host.createSpan({ text: t.laterPickLabel });
         const input = host.createEl('input', { type: 'date', attr: { 'aria-label': t.laterPickLabel } });
+        this.pickInput = input;
         this.button(host, t.laterPickConfirm, () => { if (input.value) void this.later(file, input.value); }, 'mod-cta');
         input.focus();
+    }
+
+    /** What the meeting still has open, said once the note has been read: unreviewed actions, and Google Tasks links that a move breaks. */
+    private drawStanding(): void {
+        const host = this.standingHost;
+        const s = this.standing;
+        if (!host || !s) return;
+        const t = this.plugin.t.filing;
+        host.empty();
+        if (s.undecided > 0) host.createDiv({ text: s.undecided === 1 ? t.undecidedOne : t.undecidedMany.replace('{count}', String(s.undecided)), cls: 'setting-item-description' });
+        if (s.sentTasks) host.createDiv({ text: t.oldLinks, cls: 'setting-item-description' });
+    }
+
+    /** The plugin's own settings page, where the folders are chosen (never an unrelated page of Obsidian's settings). */
+    private openFolderSetup(): void {
+        const setting = (this.app as App & { setting?: { open(): void; openTabById(id: string): void } }).setting;
+        setting?.open();
+        const id = this.plugin.manifest?.id;
+        if (id) setting?.openTabById(id);
+    }
+
+    private nextIfAny(): (() => void) | undefined {
+        const { next, hasNext } = this.opts;
+        return next && (hasNext?.() ?? true) ? next : undefined;
     }
 
     private async run<T>(job: () => Promise<{ ok: true; value: T } | { ok: false; error: string }>, success: (value: T) => void): Promise<void> {
@@ -164,12 +204,17 @@ export class FileNoteModal extends Modal {
             const r = await job();
             if (r.ok) { success(r.value); return; }
             this.lock(false);
-            this.status?.setText(formatGuidance(describeError(this.plugin.t, r.error)));
+            this.say(formatGuidance(describeError(this.plugin.t, r.error)));
         } catch (e) {
             logger.error('Filing', 'The filing window failed', e);
             this.lock(false);
-            this.status?.setText(formatGuidance(describeError(this.plugin.t, 'filing-failed')));
+            this.say(formatGuidance(describeError(this.plugin.t, 'filing-failed')));
         }
+    }
+
+    /** A failure goes to the window; a window already closed would show it to nobody, so it comes as a notice instead. */
+    private say(text: string): void {
+        if (this.closed) new Notice(text, 10000); else this.status?.setText(text);
     }
 
     private finish(): void {
@@ -188,7 +233,7 @@ export class FileNoteModal extends Modal {
                 const u = await undoMove(this.plugin, receipt);
                 new Notice(u.ok ? t.undone : formatGuidance(describeError(this.plugin.t, u.error)), 6000);
                 refreshProcessViews(this.app);
-            }, t.undo, this.opts.next, t.next);
+            }, t.undo, this.nextIfAny(), t.next);
         });
     }
 
@@ -197,10 +242,10 @@ export class FileNoteModal extends Modal {
         await this.run(() => setLater(this.plugin, file.path, day), (before) => {
             this.finish();
             doneNotice(t.filedLater.replace('{date}', day), async () => {
-                await bringBack(this.plugin, [file.path], before);
-                new Notice(t.undone, 6000);
+                const back = await bringBack(this.plugin, [file.path], before);
+                new Notice(back.ok ? t.undone : formatGuidance(describeError(this.plugin.t, back.error)), 6000);
                 refreshProcessViews(this.app);
-            }, t.undo, this.opts.next, t.next);
+            }, t.undo, this.nextIfAny(), t.next);
         });
     }
 
@@ -213,7 +258,7 @@ export class FileNoteModal extends Modal {
             hash = (await buildSnapshot(file.path, await this.app.vault.read(file), '')).contentHash;
         } catch {
             this.lock(false);
-            this.status?.setText(formatGuidance(describeError(this.plugin.t, 'filing-failed')));
+            this.say(formatGuidance(describeError(this.plugin.t, 'filing-failed')));
             return;
         }
         this.lock(false);
@@ -226,11 +271,12 @@ export class FileNoteModal extends Modal {
         const confirm = this.button(row, t.trashConfirm, () => {
             void this.run(() => fileNote(this.plugin, { path: file.path, to: { type: 'trash', expectedHash: hash } }), () => {
                 this.finish();
-                new Notice(t.trashed, 8000);
-                this.opts.next?.();
+                doneNotice(t.trashed, null, '', this.nextIfAny(), t.next);
             });
         }, 'mod-warning');
-        this.button(row, t.cancel, () => this.draw(file));
-        confirm.focus();
+        const cancel = this.button(row, t.cancel, () => this.draw(file));
+        // Cancel takes the focus: a second Enter must not trash the note.
+        void confirm;
+        cancel.focus();
     }
 }

@@ -48,7 +48,7 @@ describe('the processing journal follows a filed meeting note', () => {
         const save = vi.fn(async () => ({ ok: true, value: undefined }));
         const moved = vi.fn(async () => undefined);
         const emit = vi.fn();
-        const self = { store: { get: () => journal, save }, deps: { emit, notePathMoved: moved } };
+        const self = { store: { get: () => journal, save }, ownRenames: new Set<string>(), deps: { emit, notePathMoved: moved } };
         await (ProcessingRuntime.prototype as unknown as { followNoteMove(this: unknown, f: string, t: string): Promise<void> }).followNoteMove.call(self, from, to);
         return { journal, save, moved, emit };
     };

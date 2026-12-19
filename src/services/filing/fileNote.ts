@@ -21,7 +21,7 @@ import { moveNoteToFolder, trashNoteIfUnchanged, type MoveSkipReason } from './m
 import { pluginArchiveFolder } from '../inboxSweep/sweepFiling';
 import { followNoteMove } from './followMove';
 import { renamesOf } from './renameLog';
-import { LATER_KEY, removeLaterText, setLaterText } from './laterDate';
+import { LATER_KEY, removeLaterText, setLaterText, writtenDay } from './laterDate';
 
 export type FileRequest = { path: string; to: { type: 'move'; folder: string } | { type: 'trash'; expectedHash: string } };
 
@@ -30,7 +30,7 @@ export interface Receipt { file: TFile; from: string; to: string; later: string 
 export type Filed = { kind: 'moved'; receipt: Receipt } | { kind: 'trashed' };
 
 export type FilingCode = 'filing-changed' | 'filing-protected' | 'filing-name-taken' | 'filing-folder-gone' | 'filing-gone' | 'filing-failed'
-    | 'filing-in-progress' | 'filing-left-out' | 'filing-undo-unavailable';
+    | 'filing-in-progress' | 'filing-left-out' | 'filing-undo-unavailable' | 'filing-undecided-actions';
 
 /** What filing needs from the rest of the plugin; the real ones are `filingDeps(plugin)`. */
 export interface FilingDeps {
@@ -38,6 +38,8 @@ export interface FilingDeps {
     busy(path: string): boolean;
     /** True for a meeting with actions to decide whose new folder the meeting guard leaves out */
     leftOut(file: TFile, folder: string): Promise<boolean>;
+    /** True for a meeting whose actions are not decided yet: it is never trashed */
+    undecided(file: TFile): Promise<boolean>;
     /** Takes `aio-later` off and returns what it was (null when there was none) */
     takeLater(file: TFile): Promise<Result<string | null>>;
     /** Puts `aio-later` back */
@@ -58,6 +60,7 @@ export function filingDeps(plugin: AIOrganiserPlugin): FilingDeps {
             if (readFrontmatterRecord(text)?.['aio-actions'] !== 'pending') return false;
             return exclusionReason(`${folder}/${file.name}`, text, meetingGuardPolicy(plugin)) !== null;
         },
+        undecided: async (file) => readFrontmatterRecord(await plugin.app.vault.read(file))?.['aio-actions'] === 'pending',
         takeLater: async (file) => {
             const text = await plugin.app.vault.read(file);
             const value = readFrontmatterRecord(text)?.[LATER_KEY];
@@ -66,7 +69,7 @@ export function filingDeps(plugin: AIOrganiserPlugin): FilingDeps {
                 kind: 'composite', filePath: file.path, baseline: text,
                 recompute: (current) => ok({ content: removeLaterText(current) }),
             }, { review: false });
-            return done.ok ? ok(typeof value === 'string' ? value : null) : err(done.error);
+            return done.ok ? ok(writtenDay(value)) : err(done.error);
         },
         putLater: async (file, day) => {
             const text = await plugin.app.vault.read(file);
@@ -89,6 +92,8 @@ export function fileNote(plugin: AIOrganiserPlugin, req: FileRequest, deps: Fili
             if (!(file instanceof TFile)) return fail('filing-gone');
             if (deps.busy(file.path)) return fail('filing-in-progress');
             if (req.to.type === 'trash') {
+                // Decided here too, not only by what the window showed when it opened: a meeting with actions still to decide is never trashed.
+                if (await deps.undecided(file)) return fail('filing-undecided-actions');
                 const out = await trashNoteIfUnchanged(plugin, file, req.to.expectedHash);
                 if (out.kind === 'skipped') return fail(REASON[out.reason]);
                 return ok({ kind: 'trashed' as const });

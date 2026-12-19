@@ -20,9 +20,12 @@ const notices: unknown[] = [];
 const fileNoteMock = vi.fn();
 vi.mock('../src/services/filing/fileNote', () => ({ fileNote: (...a: unknown[]) => fileNoteMock(...a), undoMove: vi.fn() }));
 const planInput = vi.fn();
-vi.mock('../src/services/filing/filingContext', () => ({ planInputFor: (...a: unknown[]) => planInput(...a) }));
+const standing = vi.fn(async () => ({ undecided: 0, sentTasks: false }));
+vi.mock('../src/services/filing/filingContext', () => ({ planInputFor: (...a: unknown[]) => planInput(...a), standingFor: () => standing() }));
+vi.mock('../src/services/filing/otherFolders', () => ({ otherFolders: () => ['1 Projects/Scoring', '2 Areas/Partners', 'Work/Clients/Acme'] }));
 vi.mock('../src/services/inboxSweep/sweepFiling', () => ({ filingFoldersFor: () => ['1 Projects/Scoring', '2 Areas/Partners'] }));
-vi.mock('../src/services/filing/laterNote', () => ({ setLater: vi.fn(async () => ({ ok: true, value: null })), bringBack: vi.fn() }));
+const bringBackMock = vi.fn();
+vi.mock('../src/services/filing/laterNote', () => ({ setLater: vi.fn(async () => ({ ok: true, value: null })), bringBack: (...a: unknown[]) => bringBackMock(...a) }));
 vi.mock('../src/ui/views/processRefresh', () => ({ refreshProcessViews: vi.fn() }));
 
 import { TFile } from 'obsidian';
@@ -33,6 +36,7 @@ import { getTranslations } from '../src/i18n';
 type Opts = { text?: string; cls?: string; attr?: Record<string, string>; type?: string };
 const proto = HTMLElement.prototype as unknown as Record<string, unknown>;
 proto.createEl = function (this: HTMLElement, tag: string, o: Opts = {}) { const e = document.createElement(tag); if (o.text) e.textContent = o.text; if (o.cls) e.className = o.cls; if (o.type) (e as HTMLInputElement).type = o.type; for (const [k, v] of Object.entries(o.attr ?? {})) e.setAttribute(k, v); this.appendChild(e); return e; };
+proto.addClass = function (this: HTMLElement, c: string) { this.classList.add(c); };
 proto.createDiv = function (this: HTMLElement, o: Opts = {}) { return (this as unknown as { createEl(t: string, o: Opts): HTMLElement }).createEl('div', o); };
 proto.createSpan = function (this: HTMLElement, o: Opts = {}) { return (this as unknown as { createEl(t: string, o: Opts): HTMLElement }).createEl('span', o); };
 proto.empty = function (this: HTMLElement) { this.replaceChildren(); };
@@ -59,7 +63,7 @@ describe('the filing window', () => {
     it('offers the suggestion with its reason, the archive, later, and trash', () => {
         const { el } = open();
         expect(el.textContent).toContain('1 Projects/Scoring · Its name is in the title');
-        for (const label of ['Scoring', 'Archive', 'Tomorrow', 'Next week', 'Pick a date', 'Trash']) expect(named(el, label), label).toBeDefined();
+        for (const label of ['File here', 'Archive', 'Tomorrow', 'Next week', 'Pick a date', 'Trash']) expect(named(el, label), label).toBeDefined();
     });
 
     it('with an action still to decide there is no Trash, and it says why', () => {
@@ -75,7 +79,7 @@ describe('the filing window', () => {
         named(el, 'Archive').click();
         expect(buttons(el).every((b) => b.disabled)).toBe(true);
         expect(el.querySelector('[role="status"]')!.textContent).toBe('Filing…');
-        named(el, 'Scoring').click();
+        named(el, 'File here').click();
         expect(fileNoteMock).toHaveBeenCalledTimes(1);
         finish({ ok: true, value: { kind: 'moved', receipt: { file: {}, from: 'a', to: 'b', later: null } } });
         await vi.waitFor(() => expect(notices).toHaveLength(1));
@@ -102,5 +106,94 @@ describe('the filing window', () => {
         named(el, 'Move to trash').click();
         await vi.waitFor(() => expect(fileNoteMock).toHaveBeenCalledTimes(1));
         expect(fileNoteMock.mock.calls[0][1]).toMatchObject({ to: { type: 'trash' } });
+    });
+});
+
+const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
+
+describe('review: failures are not hidden, and the window is clear', () => {
+    it('5. a window closed during a filing still gets the failure, as a notice', async () => {
+        let finish!: (v: unknown) => void;
+        fileNoteMock.mockReturnValue(new Promise((r) => { finish = r; }));
+        const { el, modal } = open();
+        named(el, 'Archive').click();
+        modal.close();
+        finish({ ok: false, error: 'filing-name-taken' });
+        await vi.waitFor(() => expect(notices.length).toBeGreaterThan(0));
+        expect(String(notices[0])).toContain('already has a note with the same name');
+    });
+
+    it('6. Undo of Later says Put back only when it worked', async () => {
+        bringBackMock.mockResolvedValue({ ok: false, error: 'filing-failed' });
+        const { el } = open();
+        named(el, 'Tomorrow').click();
+        await vi.waitFor(() => expect(notices).toHaveLength(1));
+        const frag = notices[0] as DocumentFragment;
+        (Array.from(frag.querySelectorAll('button')).find((b) => b.textContent === 'Undo') as HTMLButtonElement).click();
+        await vi.waitFor(() => expect(notices).toHaveLength(2));
+        expect(String(notices[1])).not.toBe('Put back.');
+        bringBackMock.mockResolvedValue({ ok: true, value: 1 });
+    });
+
+    it('12. Pick a date adds one row, directly under Later, however often it is clicked', () => {
+        const { el } = open();
+        named(el, 'Pick a date').click();
+        named(el, 'Pick a date').click();
+        expect(el.querySelectorAll('input[type="date"]')).toHaveLength(1);
+        const laterRow = named(el, 'Tomorrow').parentElement!;
+        expect(laterRow.nextElementSibling!.querySelector('input[type="date"]')).not.toBeNull();
+    });
+
+    it('13. every folder button says File here, with the folder in its name; only the first suggestion is primary; an empty search says so', async () => {
+        const { el } = open({ suggestions: undefined });
+        const fileHere = buttons(el).filter((b) => b.textContent === 'File here');
+        expect(fileHere.length).toBeGreaterThan(0);
+        expect(fileHere[0].getAttribute('aria-label')).toContain('Scoring');
+        const input = el.querySelector('.ai-organiser-filing-search input') as HTMLInputElement;
+        input.value = 'zzz'; input.dispatchEvent(new Event('input'));
+        expect(el.textContent).toContain('No folder matches');
+        input.value = 'acme'; input.dispatchEvent(new Event('input'));
+        expect(buttons(el).filter((b) => b.textContent === 'File here').length).toBe(fileHere.length + 1);
+        expect(fileHere.filter((b) => b.classList.contains('mod-cta'))).toHaveLength(1);
+    });
+
+    it('15. the trash question focuses Cancel, not Move to trash', async () => {
+        const { el } = open();
+        document.body.appendChild(el);
+        named(el, 'Trash').click();
+        await vi.waitFor(() => expect(named(el, 'Move to trash')).toBeDefined());
+        expect(document.activeElement).toBe(named(el, 'Cancel'));
+    });
+
+    it('16. a trashed note offers Next in its notice, and does not open the next window by itself', async () => {
+        fileNoteMock.mockResolvedValue({ ok: true, value: { kind: 'trashed' } });
+        const next = vi.fn();
+        const file = createTFile('0 Inbox/Scoring workshop.md') as TFile & { stat: unknown };
+        file.stat = { ctime: 0, mtime: 0, size: 1 };
+        planInput.mockReturnValue({ ...INPUT });
+        const plugin = { t: getTranslations('en'), settings: {}, app: { vault: { getAbstractFileByPath: () => file, read: async () => 'text' } } };
+        const modal = new FileNoteModal(plugin.app as never, plugin as never, file.path, { next });
+        modal.open();
+        const el = (modal as unknown as { contentEl: HTMLElement }).contentEl;
+        named(el, 'Trash').click();
+        await vi.waitFor(() => expect(named(el, 'Move to trash')).toBeDefined());
+        named(el, 'Move to trash').click();
+        await vi.waitFor(() => expect(notices).toHaveLength(1));
+        expect(next).not.toHaveBeenCalled();
+        const frag = notices[0] as DocumentFragment;
+        expect(Array.from(frag.querySelectorAll('button')).some((b) => b.textContent === 'Next')).toBe(true);
+    });
+
+    it('9 and 10. says what stays on the list, and that earlier Google Tasks links stop working, only when true', async () => {
+        standing.mockResolvedValue({ undecided: 3, sentTasks: true });
+        const { el } = open({ undecidedActions: true });
+        await flush();
+        expect(el.textContent).toContain('3 actions are not reviewed yet. They stay on your list.');
+        expect(el.textContent).toContain('Earlier Google Tasks links to this note will stop working');
+        standing.mockResolvedValue({ undecided: 0, sentTasks: false });
+        const again = open();
+        await flush();
+        expect(again.el.textContent).not.toContain('not reviewed yet');
+        expect(again.el.textContent).not.toContain('Earlier Google Tasks');
     });
 });

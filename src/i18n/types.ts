@@ -4760,6 +4760,14 @@ export interface Translations {
         fileButton: string;
         setAside: string;
         bringBack: string;
+        bringBackNamed: string;
+        showMore: string;
+        fileHere: string;
+        fileHereIn: string;
+        noFolderMatches: string;
+        undecidedOne: string;
+        undecidedMany: string;
+        oldLinks: string;
         commandName: string;
         noNote: string;
         notInInbox: string;
