@@ -2,11 +2,11 @@
  * "Your move", the Bottom line's line for the reader, made at every write of a brief note from the action lines as they will stand. Pure.
  */
 import { err, ok, type Result } from '../../core/result';
-import { isExecBrief, type ExecBriefV1 } from './execBrief';
+import { isStoredExecBrief, type ExecBriefV1 } from './execBrief';
 import { BRIEF_HEADING, YOUR_MOVE_PREFIX } from './execBriefShape';
 import { dayName } from './leanMinutes';
 import { layoutOf, parseMeetingActions } from './meetingActions';
-import { GLANCE_CLOSE, GLANCE_OPEN, fencedLines, plainLine } from './meetingNoteFormat';
+import { GLANCE_CLOSE, GLANCE_OPEN, fencedLines, plainLine, sectionEnd } from './meetingNoteFormat';
 
 // ---- Your move -----------------------------------------------------------------------------------------------------------------
 
@@ -40,10 +40,7 @@ function bottomSection(note: string): BottomSection | 'none' | 'invalid' {
     const heads = lines.flatMap((l, i) => (i > open && i < close && !fenced[i] && l.trim() === BRIEF_HEADING.bottom ? [i] : []));
     if (heads.length !== 1) return 'invalid';
     const head = heads[0];
-    // The section ends at the next heading outside fenced code, or the block's end
-    let end = head + 1;
-    while (end < close && (fenced[end] || !/^#{1,6} /.test(lines[end]))) end++;
-    return { lines, ends, eol, open, head, end, close };
+    return { lines, ends, eol, open, head, end: Math.min(close, sectionEnd(lines, fenced, head + 1)), close };
 }
 
 /** The note with the section's lines replaced by `body` (each line takes the note's most common ending) */
@@ -75,7 +72,7 @@ export function finalizeBrief(note: string, brief: unknown, myNames: readonly st
     if (layoutOf(note) !== 'brief') return ok(note);
     const at = bottomSection(note);
     if (at === 'none') return ok(note);
-    if (!isExecBrief(brief) || at === 'invalid') return err('plaud-process-render-invalid');
+    if (!isStoredExecBrief(brief) || at === 'invalid') return err('plaud-process-render-invalid');
     return ok(rebuildBottom(note, at, brief.bottom.map((b) => b.text), myNames));
 }
 
@@ -93,7 +90,7 @@ export const BRIEF_STORE_KEEP = 3;
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
 export function isExecBriefStore(v: unknown): v is ExecBriefStoreV1 {
     return isObj(v) && v.v === 1 && typeof v.meetingId === 'string' && Array.isArray(v.briefs)
-        && v.briefs.every((b) => isObj(b) && typeof b.writeId === 'string' && b.writeId !== '' && isExecBrief(b.brief));
+        && v.briefs.every((b) => isObj(b) && typeof b.writeId === 'string' && b.writeId !== '' && isStoredExecBrief(b.brief));
 }
 /** The store with this write's brief first, any older entry of the same write replaced, and at most BRIEF_STORE_KEEP kept */
 export function withStoredBrief(store: ExecBriefStoreV1 | null, meetingId: string, writeId: string, brief: ExecBriefV1): ExecBriefStoreV1 {

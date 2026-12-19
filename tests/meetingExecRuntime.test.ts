@@ -25,7 +25,9 @@ import type { AIOrganiserSettings } from '../src/core/settings';
 import { withAgendaPath } from '../src/services/meetingPipeline/agendaLink';
 import { layoutGuard, parseMeetingActions } from '../src/services/meetingPipeline/meetingActions';
 import { BRIEF_STORE_UNREADABLE, refreshFromStore, refreshYourMove, type ExecBriefStoreV1 } from '../src/services/meetingPipeline/execBriefFinish';
-import { ProcessingRuntime } from '../src/services/meetingPipeline/processingRuntime';
+import { ProcessingRuntime, type NamesPort } from '../src/services/meetingPipeline/processingRuntime';
+import type { NamedLines } from '../src/services/meetingPipeline/people/namesForMeeting';
+import type { RelabelRequest } from '../src/services/meetingPipeline/people/relabelActions';
 import { MEETING_BRIEF_HEAD } from '../src/services/prompts/meetingBriefPrompts';
 import type { TranscriptLine } from '../src/services/meetingPipeline/transcriptFile';
 import { computer, freeze, model, resetModel, seedMeeting, type Computer } from './helpers/meetingNamesWorld';
@@ -159,6 +161,47 @@ describe('a brief meeting note', () => {
     });
 });
 
+describe('a brief call that fails (251 C4)', () => {
+    const FAILED = { success: false, error: '503' };
+    const briefCalls = (): number => ai.calls.filter((x) => x.prompt.startsWith(MEETING_BRIEF_HEAD)).length;
+    const readings = (): number => ai.calls.filter((x) => isWhole(x.options)).length;
+    /** The brief call fails this many times, then answers */
+    const failing = (times: number): void => {
+        const was = ai.answer;
+        let left = times;
+        ai.answer = (p, o) => (p.startsWith(MEETING_BRIEF_HEAD) && left-- > 0 ? FAILED : was(p, o));
+    };
+    it('is tried again by the queue with the reading on file, and the note gets the model\'s Bottom line', async () => {
+        failing(1);
+        const { c, r } = await written();
+        r.stop();
+        expect([briefCalls(), readings()]).toEqual([2, 1]);
+        expect(note(c)).toContain('- The hall stays free on the day\n');
+    });
+    it('that never works ends in the note code makes alone after the queue\'s three tries, with one reading paid for', async () => {
+        failing(Infinity);
+        const { c, r } = await written();
+        r.stop();
+        expect([briefCalls(), readings()]).toEqual([3, 1]);
+        expect(note(c)).toMatch(/^- 1 decided/m);
+        expect(layoutGuard(note(c))).toEqual({ ok: true, value: 'brief' });
+    });
+    it('on a remake leaves the note as it is, and the next remake uses the reading already paid for, once', async () => {
+        const { c, r, path } = await written();
+        const before = note(c);
+        ai.calls = [];
+        failing(1);
+        expect(await r.regenerate(path)).toEqual({ ok: false, error: 'plaud-process-generate-failed' });
+        expect(note(c)).toBe(before);
+        expect((await r.regenerate(path)).ok).toBe(true);
+        expect([briefCalls(), readings()]).toEqual([2, 1]);
+        // Used: a remake after that reads the meeting anew, as ever
+        expect((await r.regenerate(path)).ok).toBe(true);
+        r.stop();
+        expect([briefCalls(), readings()]).toEqual([3, 2]);
+    });
+});
+
 describe('gate C6: a brief target needs the reading', () => {
     it('refuses, with nothing sent, when the layout is off but the conversion was refused and the reading is off', async () => {
         const { c, r, path } = await written();
@@ -201,14 +244,22 @@ describe('the stored content of a brief note', () => {
 describe('debt C3 and audit C r2: "Your move" after actions change without a remake, from the stored brief', () => {
     const bottom = (text: string): string => /## Bottom line\n([\s\S]*?)(?=\n## |<!-- \/aio:meeting-glance)/.exec(text.replace(/\r\n/g, '\n'))![1];
     const STORE = '.obsidian/plugins/x/plaud-processing';
-    /** Every one of the reader's actions moved to Ben, through the very write a relabel without a remake makes */
-    async function moveAway(c: Computer, r: ProcessingRuntime, path: string, before: string): Promise<{ ok: boolean; value?: { bottomKept?: string } }> {
+    const unused = (): never => { throw new Error('not used when only actions move'); };
+    /** The names service as the pipeline sees it, for one answer that counts: Speaker 9 is Ben */
+    const ANSWER: NamedLines = { answers: ['a1'], labels: [{ label: 'Speaker 9', name: 'Ben' }], speakersSha256: 's', lines: LINES, present: [] };
+    const NAMES: NamesPort = {
+        on: () => false, helpsSpelling: () => false, refresh: async () => undefined, answerCounts: () => null, namesStale: () => false, notePathOf: () => null,
+        decideAgain: async () => ok({ do: 'go', named: ANSWER }), knownActions: () => ({ speakersOf: {}, filed: [], said: () => false }), keepActionNames: async () => ok(undefined),
+        plan: unused, phrasePeople: unused, namesOf: unused, holdStarted: unused, decide: unused, keepReceipt: unused, keepReceiptAgain: unused, writeEnded: unused,
+    };
+    /** Every one of the reader's actions moved to Ben, as the names window asks for it: `moveActions`, the whole way */
+    async function moveAway(c: Computer, path: string, before: string): Promise<Result<{ bottomKept?: string }>> {
         const mine = parseMeetingActions(before, ['Anna'], false).lines.filter((l) => l.ownerKind === 'mine' && !l.ticked);
         expect(mine.length).toBeGreaterThan(0);
-        const names = { knownActions: () => ({}), answerCounts: () => null } as never;
-        const answer = { labels: [{ label: 'Speaker 9', name: 'Ben' }], present: [] } as never;
-        const request = { moves: mine.map((l) => ({ id: l.blockId!, label: 'Speaker 9', from: l.heading, to: 'Ben' })), learned: [] };
-        return (r as unknown as { writeNamed(...a: unknown[]): Promise<{ ok: boolean; value?: { bottomKept?: string } }> }).writeNamed(names, answer, c.journal().rec1.meetingId, { notePath: path, baseline: before, request });
+        const request: RelabelRequest = { moves: mine.map((l) => ({ id: l.blockId!, label: 'Speaker 9', from: l.heading, to: 'Ben' })), learned: [] };
+        const r = new ProcessingRuntime(c.plugin, { ...ports(), names: () => NAMES });
+        await r.start(); await rest(r);
+        try { return await r.moveActions(path, request); } finally { r.stop(); }
     }
     const storeOf = (s: Result<ExecBriefStoreV1 | null>): ExecBriefStoreV1 => { if (!s.ok || s.value === null) throw new Error('no store'); return s.value; };
     const mineLeft = (text: string): number => parseMeetingActions(text, ['Anna'], false).lines.filter((l) => l.ownerKind === 'mine').length;
@@ -226,7 +277,7 @@ describe('debt C3 and audit C r2: "Your move" after actions change without a rem
         const { c, r, path } = await written();
         const before = note(c);
         expect(bottom(before)).toMatch(/^- Your move: /m);
-        const done = await moveAway(c, r, path, before);
+        const done = await moveAway(c, path, before);
         r.stop();
         expect(done).toEqual({ ok: true, value: {} });
         const after = note(c);
@@ -246,7 +297,7 @@ describe('debt C3 and audit C r2: "Your move" after actions change without a rem
             const edited = note(c).replace(/\r\n/g, '\n').replace(bottom(note(c)), (b) => edit(b));
             expect(edited).not.toBe(note(c).replace(/\r\n/g, '\n'));
             c.files.set(path, edited);
-            const done = await moveAway(c, r, path, edited);
+            const done = await moveAway(c, path, edited);
             r.stop();
             expect(done).toEqual({ ok: true, value: { bottomKept: 'edited' } });
             expect(mineLeft(note(c))).toBe(0);
@@ -260,7 +311,7 @@ describe('debt C3 and audit C r2: "Your move" after actions change without a rem
         const id = c.journal().rec1.meetingId;
         const store = storeOf(await r.briefStore(id));
         c.hidden.set(`${STORE}/${id}.briefs.json`, JSON.stringify({ ...store, briefs: store.briefs.map((b) => ({ ...b, writeId: 'another-write' })) }));
-        const stale = await moveAway(c, r, path, before);
+        const stale = await moveAway(c, path, before);
         expect(stale).toEqual({ ok: true, value: { bottomKept: 'unchecked' } });
         expect(bottom(note(c))).toBe(bottom(before));
         expect(mineLeft(note(c))).toBe(0);
@@ -290,7 +341,7 @@ describe('debt C3 and audit C r2: "Your move" after actions change without a rem
         const withExample = before.replace(/^(# .*\n)/m, `$1${example}`);
         expect(withExample).not.toBe(before);
         c.files.set(path, withExample);
-        const done = await moveAway(c, r, path, withExample);
+        const done = await moveAway(c, path, withExample);
         r.stop();
         // The real block's write id finds the stored brief: rebuilt, not "unchecked"
         expect(done).toEqual({ ok: true, value: {} });
@@ -300,7 +351,9 @@ describe('debt C3 and audit C r2: "Your move" after actions change without a rem
 
     it('a remake renders the Bottom line from its own brief again, over a hand edit, and keeps that brief for the new write', async () => {
         const { c, r, path } = await written();
-        const edited = note(c).replace(/\r\n/g, '\n').replace('- The party is in the garden\n', '- My own words\n');
+        const edited = note(c).replace(/\r\n/g, '\n').replace('- The hall stays free on the day\n', '- My own words\n');
+        // The edit is in the Bottom line, where a write that moves actions would leave it alone
+        expect(bottom(edited)).toContain('- My own words\n');
         c.files.set(path, edited);
         const again = await r.regenerate(path);
         r.stop();
@@ -311,6 +364,8 @@ describe('debt C3 and audit C r2: "Your move" after actions change without a rem
         const store = storeOf(await r.briefStore(c.journal().rec1.meetingId));
         expect(store.briefs[0].writeId).toBe(writeId);
         expect(store.briefs).toHaveLength(2);
-        expect(bottom(remade).startsWith(`\n${store.briefs[0].brief.bottom.map((b) => `- ${b.text}\n`).join('')}`)).toBe(true);
+        // Exactly the stored bullets and the app's own line, nothing else
+        expect(store.briefs[0].brief.bottom.map((b) => b.text)).toEqual(['The hall stays free on the day']);
+        expect(bottom(remade)).toBe('\n- The hall stays free on the day\n- Your move: 2 actions, the first due 18 Dec\n');
     });
 });

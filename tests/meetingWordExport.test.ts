@@ -125,6 +125,16 @@ describe('what is in the file', () => {
         expect(read(text).sections.map((s) => s.id)).toEqual(['minutes', 'actions', 'glance']);
     });
 
+    it('a line of inline code between three backticks opens no code block, so what follows is still read', () => {
+        const text = `${front('meeting')}# T\n\n## At a glance\n\n\`\`\`npm test\`\`\` is how to try it\n\n## Actions\n\n### Anna\n- [ ] Do it\n\n## Detailed minutes\n\n\`\`\`\n## Actions\n\`\`\`\n`;
+        const doc = read(text);
+        expect(doc.sections.map((s) => s.id)).toEqual(['glance', 'actions', 'minutes']);
+        const glance = doc.sections[0];
+        expect(glance.id === 'glance' && glance.blocks.map((b) => b.type)).toEqual(['paragraph']);
+        const minutes = doc.sections[2];
+        expect(minutes.id === 'minutes' && minutes.blocks).toEqual([{ type: 'code', lines: ['## Actions'] }]);
+    });
+
     it('lists: levels are kept, every numbered list starts at its own first number', async () => {
         const minutes = read(note(CLASSIC)).sections.find((s) => s.id === 'minutes');
         const items = minutes?.id === 'minutes' ? minutes.blocks.flatMap((b) => (b.type === 'item' ? [b] : [])) : [];
@@ -555,14 +565,18 @@ describe('a brief meeting note (plan meeting-note-exec-layout, phase 6)', () => 
         rows, later: [{ text: 'The board agreed too', day: '2026-12-18', about: 'D1' }, { text: 'Started on it', day: '2026-12-18', about: 'A1' }, { text: 'Call the vendor', day: '2026-12-18' }],
         agenda: ['Pilot', 'Budget', 'Pricing'], header: { attendees: ['Louis Strydom', 'Anna'], apologies: [], documents: [] }, checks: '', shape: '', reader: ['Louis Strydom'],
     };
-    const made = buildBrief(input, { bullets: [{ kind: 'upshot', text: 'The pilot ships in March', ids: ['D1'] }], worth: ['N1'], figures: [{ label: 'Output', value: '22 MW', at: '12:00' }], options: [], dropped: 0 });
-    if (!made.ok) throw new Error(made.error);
-    const content: BriefMeetingContent = { kind: 'meeting', layout: 'brief', brief: made.value.brief, actions: ACTIONS };
-    const plan = planWrite(`${front('meeting')}\n# Budget review\n\n![[Recordings/x.mp3]]\n`, { meetingId: ID, kind: 'meeting' }, content, { writeId: 'w1', myNames: ['Louis Strydom'] });
-    if (plan.kind !== 'write') throw new Error(JSON.stringify(plan));
-    const brief = plan.text;
+    /** The note as the writer makes it. Made inside the tests, so a fault in it fails a test and not the loading of this file. */
+    const briefNote = (): string => {
+        const made = buildBrief(input, { bullets: [{ kind: 'upshot', text: 'The pilot ships in March', ids: ['D1'] }], worth: ['N1'], figures: [{ label: 'Output', value: '22 MW', at: '12:00' }], options: [], dropped: 0 });
+        if (!made.ok) throw new Error(made.error);
+        const content: BriefMeetingContent = { kind: 'meeting', layout: 'brief', brief: made.value.brief, actions: ACTIONS };
+        const plan = planWrite(`${front('meeting')}\n# Budget review\n\n![[Recordings/x.mp3]]\n`, { meetingId: ID, kind: 'meeting' }, content, { writeId: 'w1', myNames: ['Louis Strydom'] });
+        if (plan.kind !== 'write') throw new Error(JSON.stringify(plan));
+        return plan.text;
+    };
 
     it('keeps the note\'s own sections, in its order, with the actions under Next steps and nothing left out', async () => {
+        const brief = briefNote();
         const doc = read(brief);
         expect(doc.layout).toBe('brief');
         expect(doc.sections.map((s) => s.id)).toEqual(['bottom', 'decided', 'open', 'actions', 'agenda', 'worth', 'added', 'minutes']);
@@ -589,7 +603,7 @@ describe('a brief meeting note (plan meeting-note-exec-layout, phase 6)', () => 
     });
 
     it('a brief note whose property was deleted shows what its property says: its brief sections are the person\'s, named as left out', () => {
-        const lost = brief.replace('aio-layout: brief\n', '');
+        const lost = briefNote().replace('aio-layout: brief\n', '');
         const doc = read(lost);
         expect(doc.layout).toBeUndefined();
         expect(doc.sections.some((s) => s.id === 'actions')).toBe(false);

@@ -20,9 +20,10 @@ import { tmpdir } from 'node:os';
 import * as nodePath from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
-    EPOCH, NEVER_RECORDED, OutputWriter, acceptance, SourceReader, STAGE_B_MAX, diskFs, fixtureMeeting, planDispatch, readJournal, runTrial, vaultMeeting, within,
+    EPOCH, LENS, NEVER_RECORDED, OutputWriter, acceptance, SourceReader, STAGE_B_MAX, diskFs, fixtureMeeting, planDispatch, readJournal, runTrial, vaultMeeting, within,
     type JournalLine, type Provider, type RunOptions, type TrialFs, type TrialMeeting,
 } from './execLayoutHarness';
+import { ITEM_LABEL, WORTH_KNOWING_MAX } from '../../src/services/meetingPipeline/execBrief';
 
 const P = nodePath;
 const FIXTURES = P.resolve(__dirname, 'fixtures');
@@ -96,7 +97,7 @@ describe('the dress rehearsal (Stage A, no model)', () => {
         const refs = JSON.parse(text(fs, 'out/2026-12-01 Control meeting.refs.json')) as { epoch: string; homes: Record<string, string> };
         expect(refs.epoch).toBe(EPOCH);
         expect(refs.homes).toMatchObject({ R1: 'twice', N1: 'alsoDiscussed', N7: 'alsoDiscussed', N8: 'alsoDiscussed', N2: 'worth', D1: 'decided', Q1: 'open', A3: 'next' });
-        const journal = readJournal(fs, ROOT);
+        const journal = readJournal(fs, ROOT).lines;
         expect(journal.map((j) => [j.type, j.type === 'run' ? j.status ?? 'start' : '']).flat()).toEqual(['run', 'start', 'run', 'PASS']);
         expect(text(fs, 'report.md')).toMatch(/stage A PASS: 5 notes, canary complete/);
     });
@@ -123,7 +124,7 @@ describe('the dress rehearsal (Stage A, no model)', () => {
         expect(text(fs, 'out/stale.md')).toBe('');
         expect(r.changed.map((c) => P.basename(c.path))).toEqual(['legal.json']);
         expect(r.status).toBe('FAIL');
-        expect(readJournal(fs, ROOT).filter((j) => j.type === 'run')).toHaveLength(4);
+        expect(readJournal(fs, ROOT).lines.filter((j) => j.type === 'run')).toHaveLength(4);
         expect(text(fs, 'report.md').trim().split('\n')).toHaveLength(2);
     });
 });
@@ -288,7 +289,7 @@ describe('Stage B with a fake provider: write-ahead, reuse, interruption and the
         const fs = memoryFs();
         let calls = 0;
         const provider: Provider = async (prompt) => {
-            const before = readJournal(fs, ROOT).filter((j) => j.type === 'dispatch');
+            const before = readJournal(fs, ROOT).lines.filter((j) => j.type === 'dispatch');
             // Write-ahead: the attempt is on disk before the provider sees the prompt
             expect(before[before.length - 1]).toMatchObject({ state: 'dispatching' });
             calls++;
@@ -298,7 +299,7 @@ describe('Stage B with a fake provider: write-ahead, reuse, interruption and the
         expect(calls).toBe(4);
         expect(first.notes.filter((n) => !n.control).map((n) => n.stageB?.state)).toEqual(['done', 'done', 'done', 'done']);
         expect(acceptance(first)).toEqual({ pass: true, why: [] });
-        const states = readJournal(fs, ROOT).filter((j): j is Extract<JournalLine, { type: 'dispatch' }> => j.type === 'dispatch').map((j) => j.state);
+        const states = readJournal(fs, ROOT).lines.filter((j): j is Extract<JournalLine, { type: 'dispatch' }> => j.type === 'dispatch').map((j) => j.state);
         expect(states).toEqual(['dispatching', 'done', 'dispatching', 'done', 'dispatching', 'done', 'dispatching', 'done']);
         // Restart: nothing is sent again
         const again = await runTrial(stageB(fs, provider, 5));
@@ -324,7 +325,7 @@ describe('Stage B with a fake provider: write-ahead, reuse, interruption and the
         expect(calls).toBe(5);
         const legalNote = second.notes.find((n) => n.name === 'rehearsal legal')!;
         expect(legalNote.stageB?.state).toBe('done');
-        const dispatches = readJournal(fs, ROOT).filter((j): j is Extract<JournalLine, { type: 'dispatch'; state: 'done' }> => j.type === 'dispatch' && j.state === 'done' && j.note === legalNote.id);
+        const dispatches = readJournal(fs, ROOT).lines.filter((j): j is Extract<JournalLine, { type: 'dispatch'; state: 'done' }> => j.type === 'dispatch' && j.state === 'done' && j.note === legalNote.id);
         expect(dispatches).toHaveLength(2);
         expect(dispatches[0].prompt).toBe(dispatches[1].prompt);
         expect(dispatches[0].sources).not.toBe(dispatches[1].sources);
@@ -363,7 +364,7 @@ describe('Stage B with a fake provider: write-ahead, reuse, interruption and the
         // Emulate the kill: drop the failed line the harness wrote, as a dead process would never have written it
         const crashed = await runTrial(opts);
         expect(crashed.status).toBe('FAIL');
-        const lines = readJournal(fs, ROOT);
+        const lines = readJournal(fs, ROOT).lines;
         const firstFailed = lines.findIndex((j) => j.type === 'dispatch' && j.state === 'failed');
         const kept = lines.filter((_, i) => i !== firstFailed);
         fs.writeText(P.join(ROOT, 'journal.jsonl'), `${kept.map((j) => JSON.stringify(j)).join('\n')}\n`);
@@ -383,7 +384,95 @@ describe('Stage B with a fake provider: write-ahead, reuse, interruption and the
         expect(calls).toBe(before + 1);
         expect(ok.notes.filter((n) => !n.control && n.id !== interrupted.note).map((n) => n.stageB?.state)).toEqual(['reused', 'reused', 'reused']);
         expect(ok.status).toBe('PASS');
-        expect(readJournal(fs, ROOT).some((j) => j.type === 'dispatch' && j.note === interrupted.note && j.state === 'abandoned' && j.attempt === interrupted.attempt)).toBe(true);
+        expect(readJournal(fs, ROOT).lines.some((j) => j.type === 'dispatch' && j.note === interrupted.note && j.state === 'abandoned' && j.attempt === interrupted.attempt)).toBe(true);
+    });
+
+    it('a journal line cut off by a killed run stops Stage B before any call, with a FAIL report that names the line', async () => {
+        const fs = memoryFs();
+        let calls = 0;
+        const provider: Provider = async (p) => { calls++; return { text: replyFor(p) }; };
+        await runTrial(stageB(fs, provider, 5));
+        expect(calls).toBe(4);
+        const path = P.join(ROOT, 'journal.jsonl');
+        const whole = text(fs, 'journal.jsonl');
+        const count = whole.trimEnd().split('\n').length;
+        fs.writeText(path, `${whole}{"type":"dispatch","epoch":"exec-br`);
+        const r = await runTrial(stageB(fs, provider, 5));
+        expect(calls).toBe(4);
+        expect(r.status).toBe('FAIL');
+        expect(r.stageB?.stopped).toContain(`line ${count + 1} of journal.jsonl`);
+        expect(text(fs, 'out/report.md')).toContain(`line ${count + 1} of journal.jsonl`);
+        // The entries of this run stand on lines of their own after the torn one, and nothing of the journal was changed
+        expect(readJournal(fs, ROOT).broken).toEqual([count + 1]);
+        expect(readJournal(fs, ROOT).lines.slice(-2).map((j) => j.type === 'run' && (j.status ?? 'start'))).toEqual(['start', 'FAIL']);
+        expect(text(fs, 'journal.jsonl').startsWith(`${whole}{"type":"dispatch","epoch":"exec-br\n`)).toBe(true);
+        // Stage A makes no call and needs no attempts, so it is not stopped
+        expect((await runTrial(rehearsal(fs))).status).toBe('PASS');
+    });
+
+    describe('a journal line that reads but is no whole entry', () => {
+        const AT = '2026-12-18T20:36:05.090Z';
+        const SHA = 'a'.repeat(64);
+        const run = { type: 'run', epoch: EPOCH, at: AT, stage: 'A', mode: 'control', sources: [{ path: 'C:/x.json', sha256: SHA }] };
+        const base = { type: 'dispatch', epoch: EPOCH, at: AT, note: 'n', sources: SHA, prompt: SHA, attempt: 1 };
+        const dispatching = { ...base, provider: 'p', model: 'm', state: 'dispatching' };
+        const done = { ...base, state: 'done', served: 'm', inputTokens: 10, outputTokens: null, latencyMs: 5, reply: SHA, replyFile: `${SHA}-a1` };
+        const failed = { ...base, state: 'failed', code: 'x' };
+        const abandoned = { ...base, state: 'abandoned' };
+        const without = (o: object, k: string): object => Object.fromEntries(Object.entries(o).filter(([x]) => x !== k));
+        const read = (entry: unknown): { lines: JournalLine[]; broken: number[] } => {
+            const fs = memoryFs();
+            fs.writeText(P.join(ROOT, 'journal.jsonl'), `${JSON.stringify(entry)}\n`);
+            return readJournal(fs, ROOT);
+        };
+        const whole = { run, finished: { ...run, stage: 'B', status: 'PASS' }, dispatching, done, failed, abandoned };
+        it.each(Object.entries(whole))('a whole entry is read: %s', (_, entry) => { expect(read(entry)).toEqual({ lines: [entry], broken: [] }); });
+        it('a done entry of the first version of the harness, without the name of its reply, is read', () => {
+            const old = without(done, 'replyFile') as JournalLine;
+            expect(read(old)).toEqual({ lines: [old], broken: [] });
+            // It still counts as done: nothing is sent for it again
+            expect(planDispatch([old], { note: 'n', sources: SHA, prompt: SHA }, 5, new Set(), ROOT)).toMatchObject({ kind: 'reuse', attempt: 1 });
+        });
+
+        const missing = Object.entries({ run, dispatching, done: without(done, 'replyFile'), failed, abandoned })
+            .flatMap(([name, entry]) => Object.keys(entry).map((k): [string, object] => [`${name} without ${k}`, without(entry, k)]));
+        const bad: Array<[string, unknown]> = [
+            ['an empty object', {}], ['no object', 5], ['a list', []], ['null', null], ['an unknown type', { ...run, type: 'note' }],
+            ['an unknown state', { ...dispatching, state: 'sent' }], ['an unknown stage', { ...run, stage: 'C' }], ['an unknown status', { ...run, status: 'OK' }],
+            ...[0, -1, 1.5, '1', null].map((attempt): [string, unknown] => [`attempt ${JSON.stringify(attempt)}`, { ...dispatching, attempt }]),
+            ['an empty epoch', { ...dispatching, epoch: '' }], ['a note that is no text', { ...dispatching, note: 7 }], ['a time that is none', { ...dispatching, at: 'then' }],
+            ['sources that are no list', { ...run, sources: 'x' }], ['a source without its hash', { ...run, sources: [{ path: 'x' }] }],
+            ['tokens that are no number', { ...done, inputTokens: '10' }], ['a latency that is none', { ...done, latencyMs: null }], ['a reply file that is no name', { ...done, replyFile: 5 }],
+            ...['../../x', '..\\\\x', 'a/b', 'C:x', '..', 'x.json'].flatMap((p): Array<[string, unknown]> => [[`a reply file that leads elsewhere: ${p}`, { ...done, replyFile: p }], [`a prompt that leads elsewhere: ${p}`, { ...without(done, 'replyFile'), prompt: p }]]),
+        ];
+        it.each([...missing, ...bad])('is broken: %s', (_, entry) => { expect(read(entry)).toEqual({ lines: [], broken: [1] }); });
+
+        it.each<[string, object]>([['{}', {}], ['a dispatch without its attempt', without(dispatching, 'attempt')], ['an unknown state', { ...dispatching, state: 'sent' }]])('stops Stage B before any call: %s', async (_, entry) => {
+            const fs = memoryFs();
+            let calls = 0;
+            fs.writeText(P.join(ROOT, 'journal.jsonl'), `${JSON.stringify(entry)}\n`);
+            const r = await runTrial(stageB(fs, async (p) => { calls++; return { text: replyFor(p) }; }, 5));
+            expect(calls).toBe(0);
+            expect(r.status).toBe('FAIL');
+            expect(r.stageB?.stopped).toContain('line 1 of journal.jsonl');
+        });
+    });
+
+    it('a source that changed since it was read stops Stage B before any call', async () => {
+        const fs = memoryFs();
+        let calls = 0;
+        const opts = stageB(fs, async (p) => { calls++; return { text: replyFor(p) }; }, 5);
+        const r = await runTrial({ ...opts, meetings: () => { const m = opts.meetings(); fs.files.set(key(fixture('legal.json')), Buffer.from('{}')); return m; } });
+        expect(calls).toBe(0);
+        expect(r.status).toBe('FAIL');
+        expect(r.stageB?.stopped).toMatch(/a source changed since it was read: .*legal\.json/);
+        expect(r.changed.map((c) => P.basename(c.path))).toEqual(['legal.json']);
+    });
+
+    it('the persona questions name the sections, the label and the limit the note has', () => {
+        expect(LENS.handover).toContain(`Does Worth knowing hold at most ${WORTH_KNOWING_MAX} lines`);
+        expect(LENS.epp).toContain(`"${ITEM_LABEL.proposed}"`);
+        for (const l of Object.values(LENS)) expect(l).not.toContain('undefined');
     });
 
     it('stops when the approved dispatches are used up, and never dispatches more than five whatever is approved', async () => {
@@ -394,10 +483,10 @@ describe('Stage B with a fake provider: write-ahead, reuse, interruption and the
         expect(r.status).toBe('FAIL');
         expect(r.stageB?.stopped).toMatch(/used up/);
         expect(calls).toBe(2);
-        const dispatched = (): number => readJournal(fs, ROOT).filter((j) => j.type === 'dispatch' && j.state === 'dispatching').length;
+        const dispatched = (): number => readJournal(fs, ROOT).lines.filter((j) => j.type === 'dispatch' && j.state === 'dispatching').length;
         expect(dispatched()).toBe(2);
         // No automatic retry: a failed attempt is journalled and spends its approval
-        expect(readJournal(fs, ROOT).filter((j) => j.type === 'dispatch' && j.state === 'failed')).toHaveLength(2);
+        expect(readJournal(fs, ROOT).lines.filter((j) => j.type === 'dispatch' && j.state === 'failed')).toHaveLength(2);
         const journal = Array.from({ length: 5 }, (_, i): JournalLine => ({ type: 'dispatch', epoch: EPOCH, at: '', note: `n${i}`, sources: 's', prompt: 'p', provider: 'x', model: 'y', attempt: 1, state: 'dispatching' }))
             .flatMap((d) => [d, { ...d, state: 'failed', code: 'x' } as JournalLine]);
         expect(planDispatch(journal, { note: 'new', sources: 's', prompt: 'q' }, 50, new Set(), ROOT)).toEqual({ kind: 'exhausted', used: STAGE_B_MAX });

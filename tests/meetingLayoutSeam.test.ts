@@ -269,8 +269,8 @@ describe('writing and sending refuse a note that does not say its layout clearly
     });
     it('has guidance for the refusal', () => {
         expect(GUIDANCE_CODES).toContain('meeting-note-layout-unclear');
-        expect(en.guidance['meeting-note-layout-unclear'].nextStep).toMatch(/^Nothing was changed\./);
-        // The one validated recovery is restoring the property (plan D6b), never renaming or removing anything
+        expect(en.guidance['meeting-note-layout-unclear'].message).toMatch(/^Nothing was changed,/);
+        // For a lost property the one validated recovery is restoring it (plan D6b); a second heading is renamed. Nothing is ever removed.
         expect(en.guidance['meeting-note-layout-unclear'].nextStep).toContain('aio-layout: brief');
         expect(en.guidance['meeting-note-layout-unclear'].nextStep).not.toMatch(/remove/i);
     });

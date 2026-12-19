@@ -2,16 +2,13 @@
  * What a stored brief is and the headings it is shown under. Types and constants only, so the note format can render a brief without
  * loading the reading (`execBrief.ts`).
  */
-import { NEXT_STEPS_HEADING } from './meetingNoteFormat';
+import { NEXT_STEPS_HEADING } from './noteHeadings';
 
 export type SectionId = 'bottom' | 'decided' | 'open' | 'next' | 'agenda' | 'worth' | 'added' | 'detail';
 
-/**
- * The only headings a brief note has, in code. `next` is the brief layout's actions heading, the constant the seam names (`actionsHeadingFor('brief')`), read
- * when used: the note format and this module import each other, so nothing of it is read while the modules load.
- */
+/** The only headings a brief note has, in code. `next` is the brief layout's actions heading, the one the seam names (`actionsHeadingFor('brief')`). */
 export const BRIEF_HEADING: Readonly<Record<SectionId, string>> = {
-    bottom: '## Bottom line', decided: '## Decided', open: '## Still open', get next(): string { return NEXT_STEPS_HEADING; },
+    bottom: '## Bottom line', decided: '## Decided', open: '## Still open', next: NEXT_STEPS_HEADING,
     agenda: '## Agenda', worth: '## Worth knowing', added: '## Added since the meeting', detail: '## Detailed minutes',
 };
 
@@ -21,7 +18,7 @@ export const BRIEF_HEADING: Readonly<Record<SectionId, string>> = {
  */
 export interface BriefEmphasis { order: readonly SectionId[] }
 export const DEFAULT_EMPHASIS: BriefEmphasis = { order: ['bottom', 'decided', 'open', 'next', 'agenda', 'worth', 'added', 'detail'] };
-/** The most lines of Worth knowing besides the figures, for every emphasis */
+/** The most lines of Worth knowing, figures included, for every emphasis */
 export const WORTH_KNOWING_MAX = 5;
 
 /** The ids a model bullet of the Bottom line may rest on: those shown in Decided, Still open or Worth knowing */

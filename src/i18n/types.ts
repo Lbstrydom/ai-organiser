@@ -5371,6 +5371,9 @@ export interface Translations {
         functionsDesc: string;
         execLayoutName: string;
         execLayoutDesc: string;
+        /** {needs}: the names of the settings that are missing */
+        execLayoutInactive: string;
+        execLayoutNeedsStyle: string;
         actionsListName: string;
         actionsListDesc: string;
         waitingListName: string;

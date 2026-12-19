@@ -771,7 +771,8 @@ export class MeetingNamesService {
     private async actionsOf(meetingId: MeetingId, text: string, lines: readonly TranscriptLine[]): Promise<NamesView['actions']> {
         // Actions are offered to move only from a note that says clearly which heading holds them
         const read = actionsForWrite(text, this.plugin.settings.meetingMyNames, false);
-        if (!read.ok || read.value.lines.length === 0) return null;
+        if (!read.ok) return { left: read.error };
+        if (read.value.lines.length === 0) return null;
         const parsed = read.value;
         const decided = await this.d.decided(meetingId);
         return decided.ok ? { parsed, known: this.knownActions(meetingId, lines), decided: decided.value } : { left: decided.error };

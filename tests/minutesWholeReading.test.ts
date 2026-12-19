@@ -10,6 +10,9 @@ import { cautiousTokens, decodeMinutes, decodeWholeJson, fitsWhole, modelRoom, r
 import { MinutesService, type MinutesGenerationInput, type WholeMinutesRequest } from '../src/services/minutesService';
 import { getStyleSystemPrompt, meetingCalendar } from '../src/services/prompts/minutesPrompts';
 import { logger } from '../src/utils/logger';
+import { rejoinEvidence } from '../src/services/minutes/minutesEvidence';
+import { briefInputOf, codeOnlyBrief } from '../src/services/meetingPipeline/execBrief';
+import { leanMinutes } from '../src/services/meetingPipeline/leanMinutes';
 import { PROVIDER_LIMITS } from '../src/services/tokenLimits';
 import { App } from './mocks/obsidian';
 
@@ -307,6 +310,46 @@ describe('the minutes service', () => {
     const whole = (over: Partial<WholeMinutesRequest> = {}): WholeMinutesRequest => ({ lines: LINES, confirmedSpeakers: new Set(['Anna', 'Ben']), meaning: true, thinking: 'low', ...over });
     const hooks = (w?: WholeMinutesRequest) => ({ notify: () => undefined, ...(w ? { whole: w } : {}) });
     const reading = (o: any): boolean => o.label === 'minutes-whole';
+
+    describe('a later note keeps the item it is about (gate C5)', () => {
+        const ITEMS = { D1: 'A hedge it is', Q1: 'Who waters the hedge', R1: 'Frost may kill the plants', R2: 'The nursery may close', O1: 'Build a pond' };
+        const ABOUT = ['D1', 'Q1', 'R1', 'R2', 'O1', 'D9'];
+        const notes = ABOUT.map((id, i) => ({ id: `n-${i}`, day: '2026-03-05', text: `Afterwards somebody settled matter ${id} with the gardener.` }));
+        const answer = JSON.stringify({
+            ...rest, understanding: {}, actions: [{ id: 'A1', text: ITEMS.O1, owner: 'TBC', state: 'proposed', quote: 'sentence number 40 about the garden' }],
+            decisions: [{ id: 'D1', text: ITEMS.D1, quote: 'sentence number 10 about the garden', state: 'agreed' }],
+            open_questions: [{ id: 'Q1', text: ITEMS.Q1, quote: 'sentence number 20 about the garden' }],
+            risks: [{ id: 'R1', text: ITEMS.R1 }, { id: 'R2', text: ITEMS.R2 }],
+            added: ABOUT.map((id) => ({ text: `Settled ${id}`, quote: `somebody settled matter ${id} with the gardener`, about: id === 'O1' ? 'A1' : id })),
+        });
+        const settle = async () => {
+            const { service } = make(() => ({ success: true, content: answer }));
+            return (await service.generateMinutesContent(input(), hooks(whole({ notes })))).settled!;
+        };
+        const aboutOf = (s: { noted?: Array<{ text: string; about?: string; aboutUnknown?: true }> }) => Object.fromEntries((s.noted ?? []).map((n) => [n.text.slice(8), n.aboutUnknown ? 'unknown' : n.about]));
+
+        it('through the service: a decision, question, risk and idea keep it; only an id nothing has is unknown', async () => {
+            expect(aboutOf(await settle())).toEqual({ D1: 'D1', Q1: 'Q1', R1: 'R1', R2: 'R2', O1: 'O1', D9: 'unknown' });
+        });
+        it('so each stands under its item, in the brief and in the classic minutes', async () => {
+            const s = await settle();
+            const brief = codeOnlyBrief(briefInputOf(s, { checks: '', shape: '', documents: [] }, [], []));
+            if (!brief.ok) throw new Error(brief.error);
+            const { decided, open, added } = brief.value.sections;
+            const under = Object.fromEntries([...decided, ...open].map((l) => [l.text, l.under?.map((u) => u.text)]));
+            expect(under).toEqual(Object.fromEntries(Object.entries(ITEMS).map(([id, text]) => [text, [`Settled ${id}`]])));
+            expect(added.map((l) => l.text)).toEqual(['Settled D9']);
+            const classic = leanMinutes(s, '').render(new Set());
+            for (const id of ['D1', 'Q1', 'R1', 'R2'] as const) expect(classic).toMatch(new RegExp(`- ${ITEMS[id]}[^\\n]*\\n  - Added 5 Mar: Settled ${id}`));
+        });
+        it('a risk the check moved takes its note along; one it took out leaves the note about nothing here', async () => {
+            const s = await settle();
+            const swapped = rejoinEvidence({ ...s.json, risks: [s.json.risks[1], s.json.risks[0]] }, s);
+            expect(aboutOf(swapped)).toMatchObject({ R1: 'R2', R2: 'R1', Q1: 'Q1', O1: 'O1' });
+            const gone = rejoinEvidence({ ...s.json, risks: [s.json.risks[1]] }, s);
+            expect(aboutOf(gone)).toMatchObject({ R1: 'unknown', R2: 'R1' });
+        });
+    });
 
     it('a long meeting is one call that holds its first, middle and last line', async () => {
         const { calls, service } = make(() => ({ success: true, content: WHOLE }));

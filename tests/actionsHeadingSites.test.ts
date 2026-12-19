@@ -24,10 +24,11 @@ const COMMENT = /^\s*(?:\*|\/\/|\/\*)/;
 
 /** file (relative to the repo, forward slashes) -> number of lines that refer to an actions heading, and why they may */
 const MANIFEST: Record<string, { lines: number; reason: string }> = {
-    'src/services/meetingPipeline/meetingNoteFormat.ts': { lines: 4, reason: 'the definitions of both headings; renderActions and lintMeetingNote default to the classic heading when the caller names none' },
+    'src/services/meetingPipeline/meetingNoteFormat.ts': { lines: 4, reason: 'passes both headings on to its importers; renderActions and lintMeetingNote default to the classic heading when the caller names none' },
+    'src/services/meetingPipeline/noteHeadings.ts': { lines: 2, reason: 'the definitions of both headings, in a module that imports nothing' },
     'src/services/meetingPipeline/meetingActions.ts': { lines: 2, reason: 'the seam itself: actionsHeadingFor maps a layout to its heading' },
     'src/utils/minutesUtils.ts': { lines: 4, reason: 'the Minutes window\'s own markdown, not a meeting note: never read back as a note\'s actions section' },
-    'src/services/meetingPipeline/execBriefShape.ts': { lines: 2, reason: 'the brief layout\'s heading table names the seam\'s constant lazily: importing the seam itself would load the reading while the note format loads' },
+    'src/services/meetingPipeline/execBriefShape.ts': { lines: 2, reason: 'the brief layout\'s heading table names the constant of noteHeadings.ts that the seam maps the brief layout to' },
 };
 
 function tsFiles(dir: string): string[] {

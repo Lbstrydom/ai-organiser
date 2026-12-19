@@ -4,7 +4,7 @@
  * document and listed in `leftOut`, never dropped silently.
  */
 import { err, ok, type Result } from '../../core/result';
-import { ACTIONS_GUIDANCE, NO_ACTIONS, GLANCE_CLOSE, GLANCE_OPEN, MINUTES_CLOSE, MINUTES_OPEN, VOICE_CLOSE, VOICE_OPEN, type Layout } from './meetingNoteFormat';
+import { ACTIONS_GUIDANCE, NO_ACTIONS, GLANCE_CLOSE, GLANCE_OPEN, MINUTES_CLOSE, MINUTES_OPEN, VOICE_CLOSE, VOICE_OPEN, fenceCloses, fenceOpener, type Layout } from './meetingNoteFormat';
 import { actionsHeadingFor, layoutOf, parseMeetingActions } from './meetingActions';
 import { BRIEF_HEADING, type SectionId } from './execBriefShape';
 
@@ -169,16 +169,9 @@ export const plainText = (runs: readonly Run[]): string => runs.map((r) => r.tex
 
 // ---- blocks -----------------------------------------------------------------------------------------------------------------
 
-const FENCE = /^\s{0,3}(`{3,}|~{3,})/;
 const ITEM = /^(\s*)(?:[-*+]|(\d{1,9})[.)])\s+(?:\[([ xX])\]\s+)?(\S.*)$/;
 const CALLOUT = /^\[!([\w-]+)\][+-]?(.*)$/;
 const RULE = /^(?:(?:-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,})$/;
-
-/** The fence that closes `open`: the same character, at least as long, and nothing else on the line. */
-const closesFence = (line: string, open: string): boolean => {
-    const m = FENCE.exec(line);
-    return m !== null && m[1][0] === open[0] && m[1].length >= open.length && line.trim() === m[1];
-};
 
 /** Without the recording time the pipeline ends a summary line with, such as `(12:03)`. */
 function withoutTime(text: string): string {
@@ -221,10 +214,10 @@ function parseBlocks(lines: readonly string[], opts: BlockOptions, depth = 0): B
         if (text === '') continue;
         const item = ITEM.exec(line);
         if (!item || RULE.test(text)) lists = [];
-        const fence = FENCE.exec(line);
-        if (fence) {
+        const fence = fenceOpener(line);
+        if (fence !== null) {
             const code: string[] = [];
-            for (i++; i < lines.length && !closesFence(lines[i], fence[1]); i++) code.push(lines[i]);
+            for (i++; i < lines.length && !fenceCloses(lines[i], fence); i++) code.push(lines[i]);
             if (code.some((l) => l.trim() !== '')) out.push({ type: 'code', lines: code });
         } else if (RULE.test(text)) {
             continue;
@@ -308,12 +301,12 @@ function readLines(body: string): { lines: Line[]; hidden: boolean } {
     for (const raw of body.split(/\r?\n/)) {
         if (fence !== null) {
             out.push({ text: raw, fenced: true, owned });
-            if (closesFence(raw, fence)) fence = null;
+            if (fenceCloses(raw, fence)) fence = null;
             continue;
         }
         if (comment === null) {
-            const opened = FENCE.exec(raw);
-            if (opened) { fence = opened[1]; out.push({ text: raw, fenced: true, owned }); continue; }
+            const opened = fenceOpener(raw);
+            if (opened !== null) { fence = opened; out.push({ text: raw, fenced: true, owned }); continue; }
             for (const m of MARKERS) {
                 if (raw.startsWith(m.close)) owned = owned === m.owned ? null : owned;
                 else if (raw.startsWith(m.open)) owned = m.owned;

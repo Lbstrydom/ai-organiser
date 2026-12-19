@@ -5,9 +5,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { codeOnlyBrief, type BriefInput } from '../src/services/meetingPipeline/execBrief';
 import { actionsForWrite, layoutGuard, parseMeetingActions, repairLayout } from '../src/services/meetingPipeline/meetingActions';
-import { renderNoteBody, withLayoutKey, type MeetingAction, type NoteContent } from '../src/services/meetingPipeline/meetingNoteFormat';
+import { MINUTES_OPEN, renderNoteBody, withLayoutKey, type MeetingAction, type NoteContent } from '../src/services/meetingPipeline/meetingNoteFormat';
 import { planWrite, replaceOwnedBlocks } from '../src/services/meetingPipeline/meetingNoteWriter';
-import { finishLayout, planLayout } from '../src/services/meetingPipeline/remakeActions';
+import { finishLayout, planLayout, remadeNote, renderRemake } from '../src/services/meetingPipeline/remakeActions';
 import { applyActionChanges } from '../src/services/meetingPipeline/noteChanges/applyActionChanges';
 import { correctActions, correctNoteText } from '../src/services/meetingPipeline/noteSpelling';
 import { buildReviewModel } from '../src/services/meetingPipeline/reviewModel';
@@ -35,15 +35,12 @@ const classicNote = (): string => first(classicOf());
 const briefNote = (): string => first(briefOf());
 const set = (note: string): unknown => parseMeetingActions(note, ME, false).lines.map((l) => [l.blockId, l.text, l.ticked, l.heading]);
 
-/** A remake as the runtime makes it: owned blocks replaced, the person's actions kept, then the last steps. */
+/** A remake of a note whose actions the person keeps, through the very steps the runtime takes inside its one edit. */
 function remake(current: string, settingOn: boolean, content: NoteContent): ReturnType<typeof finishLayout> & { plan: ReturnType<typeof planLayout> } {
     const plan = planLayout(current, settingOn);
-    const from = plan.edit ? plan.edit.from : undefined;
-    const rendered = renderNoteBody(content, { writeId: 'w2', myNames: ME, ...(from ? { actionsHeading: from } : {}) });
-    const blocks = replaceOwnedBlocks(current, rendered);
-    if (blocks === null) throw new Error('no blocks');
-    const brief = content.kind === 'meeting' && content.layout === 'brief' ? content.brief : undefined;
-    return { ...finishLayout(current, blocks, plan, settingOn, ME, brief), plan };
+    const brief = content.kind === 'meeting' && content.layout === 'brief' ? { brief: content.brief } : {};
+    const rendered = renderRemake(content, plan, { writeId: 'w2', myNames: ME });
+    return { ...remadeNote(current, rendered, { layout: { plan, settingOn, ...brief }, lean: true, untouched: null }, ME), plan };
 }
 
 describe('the plan of a remake', () => {
@@ -59,12 +56,37 @@ describe('the plan of a remake', () => {
     it('keeps the layout when the person renamed the heading or wrote the other one', () => {
         expect(planLayout(classicNote().replace('## Actions', '## Our actions'), true)).toMatchObject({ target: 'classic', refused: 'heading-edited' });
         expect(planLayout(`${classicNote()}\n## Next steps\n\n- mine\n`, true)).toMatchObject({ target: 'classic', refused: 'heading-twice' });
-        expect(planLayout(`${briefNote()}\n## Next steps\n`, false)).toMatchObject({ target: 'brief', refused: 'heading-twice' });
+        // A brief note with the heading twice does not say which one holds its actions: refused before any plan
+        expect(planLayout(`${briefNote()}\n## Next steps\n`, false)).toMatchObject({ target: 'brief', refused: 'layout-unknown' });
     });
     it('refuses a note whose layout is unclear', () => {
         const lost = briefNote().replace('aio-layout: brief\n', '');
         expect(planLayout(lost, true)).toMatchObject({ refused: 'layout-unknown' });
         expect(planLayout(lost, false)).toMatchObject({ refused: 'layout-unknown' });
+    });
+});
+
+describe('a classic write on a note that names a layout (253 gate C3)', () => {
+    const classic: NoteContent = { kind: 'meeting', glance: { keyFacts: [], options: [], nextSteps: [] }, actions, minutes: 'm' };
+    const voice: NoteContent = { kind: 'voice', summary: 'A thought', ideas: [], actions: [{ text: 'Draft the training plan', owner: '' }] };
+    const plan = (line: string, content: NoteContent = classic) => planWrite(`---\naio-meeting-id: ${ID}\n${line}tags: [a]\n---\n# Meeting\n`, { meetingId: ID, kind: content.kind }, content, { writeId: 'w1', myNames: ME, newId: ids() });
+    const ids = (): (() => string) => { let n = 0; return () => `aaaaa${n++}`; };
+    it.each(['aio-layout: brief\n', '"aio-layout": brief\n', 'aio-layout: >-\n  brief\n', 'aio-layout: wide\n'])('takes the property out, and nothing else differs: %j', (line) => {
+        for (const content of [classic, voice]) {
+            const made = plan(line, content);
+            // The same bytes as for a note that never had the property
+            expect(made).toEqual(plan('', content));
+            if (made.kind !== 'write') throw new Error(JSON.stringify(made));
+            expect(layoutGuard(made.text)).toEqual({ ok: true, value: 'classic' });
+            expect(parseMeetingActions(made.text, ME, content.kind === 'voice').lines[0]?.text).toBe('Draft the training plan');
+        }
+    });
+    it('refuses when the property cannot be taken out, as a brief write does', () => {
+        expect(plan('aio-layout: brief\naio-layout: brief\n')).toEqual({ kind: 'refuse', code: 'plaud-process-note-changed' });
+    });
+    it('a note that names the classic layout itself keeps its line', () => {
+        const made = plan('aio-layout: classic\n');
+        expect(made.kind === 'write' && made.text).toContain('\naio-layout: classic\n');
     });
 });
 
@@ -115,6 +137,28 @@ describe('the conversion', () => {
         expect(layoutGuard(done.value)).toEqual({ ok: true, value: 'brief' });
         expect(set(done.value)).toEqual(set(before));
         expect(done.value).toContain('- Your move: Draft the training plan');
+    });
+    it('a heading with spaces after it converts like any other, and keeps one heading', () => {
+        const before = classicNote().replace('\n## Actions\n', '\n## Actions  \n');
+        const done = remake(before, true, briefOf());
+        if (!done.ok) throw new Error(done.error);
+        expect(done.plan.target).toBe('brief');
+        expect(done.value.match(/^ *## Next steps *$/gm)).toHaveLength(1);
+        expect(done.value).not.toMatch(/^ *## Actions *$/m);
+        expect(set(done.value)).toEqual(set(before));
+    });
+    it('an untouched list is replaced by the new one under the renamed heading, in the same edit', () => {
+        const before = classicNote();
+        const plan = planLayout(before, true);
+        const content = briefOf();
+        if (content.kind !== 'meeting' || content.layout !== 'brief') throw new Error('not a brief');
+        const rendered = renderRemake({ ...content, actions: [{ text: 'Book the hall', owner: 'Anna' }] }, plan, { writeId: 'w2', myNames: ME });
+        const span = before.slice(before.indexOf('## Actions'), before.indexOf(MINUTES_OPEN));
+        const done = remadeNote(before, rendered, { layout: { plan, settingOn: true, brief: content.brief }, lean: true, untouched: span }, ME);
+        if (!done.ok) throw new Error(done.error);
+        expect(parseMeetingActions(done.value, ME, false).lines.map((l) => l.text)).toEqual(['Book the hall']);
+        expect(done.value).not.toContain('Your move');
+        expect(layoutGuard(done.value)).toEqual({ ok: true, value: 'brief' });
     });
     it('brief to classic: heading renamed back, property removed, every action kept', () => {
         const before = briefNote();
@@ -302,15 +346,22 @@ describe('audit round 2: the property rewrite', () => {
             return `---\ntitle: x\naio-layout: |\n${[...value, '', ''].join('\n')}\nother: y\n---\n# Body\n`;
         };
         // The blank lines after the value's last line stay
-        expect(withLayoutKey(noteOf(80_000), 'classic')).toBe('---\ntitle: x\n\n\n\nother: y\n---\n# Body\n');
-        // The work counted, not timed (gate C9): every line looked at is trimmed, and twice the lines is about twice the work, never four times
-        const trims = (n: number): number => {
-            const spy = vi.spyOn(String.prototype, 'trim');
-            try { withLayoutKey(noteOf(n), 'classic'); return spy.mock.calls.length; } finally { spy.mockRestore(); }
+        const without = '---\ntitle: x\n\n\n\nother: y\n---\n# Body\n';
+        // The work counted, not timed: twice the lines take about twice the looks at a line. Looking ahead from every line would take four times as many.
+        const looks = (n: number): number => {
+            const note = noteOf(n);
+            const test = vi.spyOn(RegExp.prototype, 'test');
+            const trim = vi.spyOn(String.prototype, 'trim');
+            try {
+                const out = withLayoutKey(note, 'classic');
+                const count = test.mock.calls.length + trim.mock.calls.length;
+                if (out !== without) throw new Error('the property was not removed as it should be');
+                return count;
+            } finally { test.mockRestore(); trim.mockRestore(); }
         };
-        const small = trims(2_000);
-        expect(small).toBeGreaterThan(0);
-        expect(trims(4_000) / small).toBeLessThan(2.5);
+        const small = looks(500);
+        expect(small).toBeGreaterThanOrEqual(500);
+        expect(looks(1_000) / small).toBeLessThan(2.5);
     });
     it('refuses, never throws on, aliases that make a value refer to itself', () => {
         const note = '---\nloop: &a\n  self: *a\naio-layout: classic\n---\n# Body\n';

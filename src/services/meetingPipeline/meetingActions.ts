@@ -5,7 +5,7 @@
 import * as yaml from 'js-yaml';
 import { sha256Hex } from '../attachmentDuplicateService';
 import { err, ok, type Result } from '../../core/result';
-import { ACTIONS_HEADING, LAYOUT_KEY, NEXT_STEPS_HEADING, fencedLines, layoutEvidence, plainLine, withLayoutKey, type Layout } from './meetingNoteFormat';
+import { ACTIONS_HEADING, LAYOUT_KEY, NEXT_STEPS_HEADING, fencedLines, layoutEvidence, plainLine, sectionEnd, withLayoutKey, type Layout } from './meetingNoteFormat';
 
 export type OwnerKind = 'mine' | 'other' | 'unassigned';
 
@@ -98,16 +98,24 @@ export const actionsHeadingFor = (layout: Layout): string => (layout === 'brief'
 /** The heading of this note's actions section, from its layout property. Read-only; never refuses. */
 export const actionsHeadingOf = (text: string): string => actionsHeadingFor(layoutOf(text));
 
+/** How many lines outside fenced code read as this heading */
+function headingLines(text: string, heading: string): number {
+    const lines = text.split(/\r?\n/);
+    const fenced = fencedLines(lines);
+    return lines.filter((l, i) => !fenced[i] && l.trim() === heading).length;
+}
+
 /**
  * The layout of a note that is about to be changed, or whose actions are about to be sent. Refused when the note does not say clearly
  * which heading holds its actions: a glance marker of the brief layout without `aio-layout: brief` (the property was deleted, or the
  * frontmatter cannot be read), frontmatter that names `aio-layout` but cannot be read or names it twice, or an `aio-layout` value this
- * version does not know. Reading never refuses; writing and sending do.
+ * version does not know. So is a brief note with two `## Next steps` headings: only the first would be read. Reading never refuses; writing
+ * and sending do.
  */
 export function layoutGuard(text: string): Result<Layout> {
     const p = layoutProperty(text);
     if (p.kind === 'unreadable') return err('meeting-note-layout-unclear');
-    if (p.kind === 'value') return p.value === 'brief' ? ok('brief') : p.value === 'classic' && layoutEvidence(text) !== 'brief' ? ok('classic') : err('meeting-note-layout-unclear');
+    if (p.kind === 'value') return p.value === 'brief' ? (headingLines(text, actionsHeadingFor('brief')) > 1 ? err('meeting-note-layout-unclear') : ok('brief')) : p.value === 'classic' && layoutEvidence(text) !== 'brief' ? ok('classic') : err('meeting-note-layout-unclear');
     return layoutEvidence(text) === 'brief' ? err('meeting-note-layout-unclear') : ok('classic');
 }
 
@@ -118,10 +126,7 @@ export function layoutGuard(text: string): Result<Layout> {
  */
 export function repairLayout(text: string): string | null {
     if (layoutProperty(text).kind !== 'absent' || layoutEvidence(text) !== 'brief') return null;
-    const lines = text.split(/\r?\n/);
-    const fenced = fencedLines(lines);
-    const count = (h: string): number => lines.filter((l, i) => !fenced[i] && l.trim() === h).length;
-    if (count(actionsHeadingFor('brief')) !== 1 || count(actionsHeadingFor('classic')) !== 0) return null;
+    if (headingLines(text, actionsHeadingFor('brief')) !== 1 || headingLines(text, actionsHeadingFor('classic')) !== 0) return null;
     const out = withLayoutKey(text, 'brief');
     // The actions under Next steps must read, with no block id given twice (plan D6b)
     return out !== null && layoutGuard(out).ok && parseMeetingActions(out, [], false).duplicateIds.size === 0 ? out : null;
@@ -143,11 +148,7 @@ export function actionsBounds(lines: readonly string[], heading: string): { star
     const fenced = fencedLines(lines);
     const start = lines.findIndex((l, i) => !fenced[i] && l.trim() === heading);
     if (start < 0) return null;
-    let end = lines.length;
-    for (let i = start + 1; i < lines.length; i++) {
-        if (!fenced[i] && (/^ {0,3}#{1,2}(?:[ \t]|$)/.test(lines[i]) || /^<!--\s*\/?aio:/.test(lines[i].trim()))) { end = i; break; }
-    }
-    return { start, end, fenced };
+    return { start, end: sectionEnd(lines, fenced, start + 1), fenced };
 }
 
 /** The section's text: from the actions heading to the next level-2 heading or owned marker. Empty when the note has none. */

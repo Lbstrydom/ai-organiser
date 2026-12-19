@@ -12,6 +12,7 @@ import type { AppliedNames } from './people/namesForMeeting';
 import { SECTION_ORDER, type Figure, type GlanceSection, type GlanceV2 } from './glanceSections';
 import type { ExecBriefV1 } from './execBriefShape';
 import { renderBriefBody } from './execBriefRender';
+import { ACTIONS_HEADING, NEXT_STEPS_HEADING } from './noteHeadings';
 
 export const GLANCE_OPEN = '<!-- aio:meeting-glance';
 export const GLANCE_CLOSE = '<!-- /aio:meeting-glance -->';
@@ -19,9 +20,7 @@ export const VOICE_OPEN = '<!-- aio:voice-summary';
 export const VOICE_CLOSE = '<!-- /aio:voice-summary -->';
 export const MINUTES_OPEN = '<!-- aio:meeting-minutes -->';
 export const MINUTES_CLOSE = '<!-- /aio:meeting-minutes -->';
-export const ACTIONS_HEADING = '## Actions';
-/** The actions heading of a note in the brief layout. Never read as the actions section without the note's `aio-layout: brief` property. */
-export const NEXT_STEPS_HEADING = '## Next steps';
+export { ACTIONS_HEADING, NEXT_STEPS_HEADING };
 /** The frontmatter property that binds a note to its layout: `brief`, or absent for the classic layout. */
 export const LAYOUT_KEY = 'aio-layout';
 /** The layout a meeting note is written in. Every note written before the brief layout existed is classic. */
@@ -48,13 +47,34 @@ const BRIEF_MARKER = /^<!-- aio:meeting-glance layout=brief write=\S+ -->\s*$/;
  */
 export function fencedLines(all: readonly string[]): boolean[] {
     const fenced: boolean[] = [];
-    let open: { ch: string; len: number } | null = null;
+    let open: string | null = null;
     for (const l of all) {
-        const m = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(l);
-        if (open === null) { fenced.push(false); if (m && !(m[1][0] === '`' && m[2].includes('`'))) open = { ch: m[1][0], len: m[1].length }; }
-        else { fenced.push(true); if (m && m[1][0] === open.ch && m[1].length >= open.len && l.trim() === m[1]) open = null; }
+        fenced.push(open !== null);
+        if (open === null) open = fenceOpener(l);
+        else if (fenceCloses(l, open)) open = null;
     }
     return fenced;
+}
+/** The fence a line opens (its backticks or tildes), or null: the one rule behind {@link fencedLines}, for a reader that walks the lines itself. */
+export function fenceOpener(line: string): string | null {
+    const m = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    return m && !(m[1][0] === '`' && m[2].includes('`')) ? m[1] : null;
+}
+/** The line closes the fence `open`: the same character, at least as long, and nothing else on the line. */
+export function fenceCloses(line: string, open: string): boolean {
+    const m = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(line);
+    return m !== null && m[1][0] === open[0] && m[1].length >= open.length;
+}
+
+/**
+ * The first line after a section whose text starts at `from`: the next level-1 or level-2 heading or owned marker outside fenced code, or
+ * the end. The one extent every reader and checker of a note's sections uses.
+ */
+export function sectionEnd(lines: readonly string[], fenced: readonly boolean[], from: number): number {
+    for (let i = from; i < lines.length; i++) {
+        if (!fenced[i] && (/^ {0,3}#{1,2}(?:[ \t]|$)/.test(lines[i]) || /^<!--\s*\/?aio:/.test(lines[i].trim()))) return i;
+    }
+    return lines.length;
 }
 
 /**
@@ -328,6 +348,9 @@ function filledFields(line: string): string | null {
     return kept.length > 0 ? kept.join(' | ') : null;
 }
 
+/** A list line without the checkbox it opens with: only the app's own actions are tasks, also when a row's own words start with "[x]" */
+export const withoutCheckbox = (line: string): string => line.replace(/^(\s*(?:[-*+]|\d+[.)])\s+)\[[ xX]?\]\s*/, '$1');
+
 /**
  * Headings of the minutes markdown demoted to level 3 or below, every checkbox made a plain bullet, and the header fields nobody filled
  * in left out.
@@ -349,7 +372,7 @@ export function defuseMinutes(markdown: string): string {
             continue;
         }
         if (skip) continue;
-        out.push(raw.replace(/^(\s*(?:[-*+]|\d+[.)])\s+)\[[ xX]?\]\s*/, '$1').replace(/<!--|-->/g, ''));
+        out.push(withoutCheckbox(raw).replace(/<!--|-->/g, ''));
     }
     return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
