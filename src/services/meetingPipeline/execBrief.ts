@@ -282,7 +282,8 @@ export function bulletPlaced(b: BriefBullet, shown: { decided: ReadonlySet<strin
 
 /**
  * The brief from the rows and the reply (`null`: no reply, the production fallback). `err('brief-coverage')` when a row would be lost or
- * shown twice: the caller then makes the brief without a reply.
+ * shown twice, `err('brief-invalid')` when the result is not a brief the stored validator takes: the caller then makes the brief
+ * without a reply. A string of the reply that cannot be used costs its own element only, counted in `dropped`.
  *
  * An item whose words are nothing once made storable (an agenda point or a row that is only owned-block markers) has nothing to show:
  * it is left out and counted in `dropped`, and the rest of the brief is built. The Bottom line never depends on one: without a model
@@ -298,10 +299,14 @@ export function buildBrief(input: BriefInput, reply: BriefReply | null): Result<
     // Decisions made here first, then those the meeting was told about, each in the reading's order
     const decided = [...home('decided').filter((r) => r.kind !== 'announced'), ...home('decided').filter((r) => r.kind === 'announced')].map((r) => lineOf(r, reader));
     const open = home('open').map((r) => lineOf(r, reader));
-    if (reply && reply.options.length >= BRIEF_BOUNDS.options.min) {
+    let unusable = 0;
+    const usable = (x: unknown): boolean => { const good = plain(x, BRIEF_BOUNDS.line); if (!good) unusable++; return good; };
+    const options = (reply?.options ?? []).filter((o) => usable(o.name)).map((o) => ({ name: o.name, pros: o.pros.filter(usable), cons: o.cons.filter(usable) }));
+    if (options.length < BRIEF_BOUNDS.options.min) unusable += options.length;
+    else {
         open.push({
             label: 'Options weighed', text: '',
-            under: reply.options.map((o) => ({ label: o.name, text: [...o.pros.map((p) => `Pro: ${p}`), ...o.cons.map((c) => `Con: ${c}`)].join('; ') })),
+            under: options.map((o) => ({ label: o.name, text: [...o.pros.map((p) => `Pro: ${p}`), ...o.cons.map((c) => `Con: ${c}`)].join('; ') })),
         });
     }
 
@@ -371,6 +376,7 @@ export function buildBrief(input: BriefInput, reply: BriefReply | null): Result<
     // A bullet that repeats a line shown below it says nothing new: each matter once
     const topLines = [...decided, ...open, ...worth].flatMap((l) => [l, ...(l.under ?? [])]).filter((l) => lineWords(l).length > 0);
     for (const b of reply?.bullets ?? []) {
+        if (!text(b.text, BRIEF_BOUNDS.bulletChars)) { unusable++; continue; }
         // "Your move" is the app's own line, made from the actions: a bullet that opens as it does would pass for it
         if (`- ${b.text}`.startsWith(YOUR_MOVE_PREFIX) || bullets.length >= BRIEF_BOUNDS.bullets || bullets.some((x) => x.text === b.text) || !bulletPlaced(b, shown)
             || topLines.some((l) => repeatsLine(b.text, l.text))) { droppedBullets++; continue; }
@@ -388,6 +394,7 @@ export function buildBrief(input: BriefInput, reply: BriefReply | null): Result<
     const figures: Line[] = [];
     const keptFigures: FigureSaid[] = [];
     for (const f of reply?.figures ?? []) {
+        if (![f.label, ...(f.value !== undefined ? [f.value] : [f.from, f.to])].every((x) => plain(x, BRIEF_BOUNDS.line))) { unusable++; continue; }
         if (figures.length >= BRIEF_BOUNDS.figures) { droppedBullets++; continue; }
         const said: FigureSaid = { label: f.label, values: f.value !== undefined ? [f.value] : [f.from, f.to] };
         if (figureSaid(said, saidLines, keptFigures)) { droppedBullets++; continue; }
@@ -410,8 +417,8 @@ export function buildBrief(input: BriefInput, reply: BriefReply | null): Result<
         emphasis: 'default',
     };
     // The builder never makes what the stored validator would refuse on reuse
-    if (!isExecBrief(brief)) return err('brief-coverage');
-    return ok({ brief, dropped: droppedBullets + emptied });
+    if (!isExecBrief(brief)) return err('brief-invalid');
+    return ok({ brief, dropped: droppedBullets + emptied + unusable });
 }
 
 /** The brief without a reply; never fails (the coverage of a brief without picks holds by construction, items with no words are left out, and the result is checked anyway). */

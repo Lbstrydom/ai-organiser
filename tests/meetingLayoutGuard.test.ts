@@ -2,7 +2,7 @@
  * The layout at every write (plan meeting-note-exec-layout, phase 5): the remake's plan and its refusals, the fixed-order conversion in
  * both directions, the guard at the write and send boundaries, and Repair.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { codeOnlyBrief, type BriefInput } from '../src/services/meetingPipeline/execBrief';
 import { actionsForWrite, layoutGuard, parseMeetingActions, repairLayout } from '../src/services/meetingPipeline/meetingActions';
 import { MINUTES_OPEN, renderNoteBody, withLayoutKey, type MeetingAction, type NoteContent } from '../src/services/meetingPipeline/meetingNoteFormat';
@@ -63,6 +63,30 @@ describe('the plan of a remake', () => {
         const lost = briefNote().replace('aio-layout: brief\n', '');
         expect(planLayout(lost, true)).toMatchObject({ refused: 'layout-unknown' });
         expect(planLayout(lost, false)).toMatchObject({ refused: 'layout-unknown' });
+    });
+});
+
+describe('a classic write on a note that names a layout (253 gate C3)', () => {
+    const classic: NoteContent = { kind: 'meeting', glance: { keyFacts: [], options: [], nextSteps: [] }, actions, minutes: 'm' };
+    const voice: NoteContent = { kind: 'voice', summary: 'A thought', ideas: [], actions: [{ text: 'Draft the training plan', owner: '' }] };
+    const plan = (line: string, content: NoteContent = classic) => planWrite(`---\naio-meeting-id: ${ID}\n${line}tags: [a]\n---\n# Meeting\n`, { meetingId: ID, kind: content.kind }, content, { writeId: 'w1', myNames: ME, newId: ids() });
+    const ids = (): (() => string) => { let n = 0; return () => `aaaaa${n++}`; };
+    it.each(['aio-layout: brief\n', '"aio-layout": brief\n', 'aio-layout: >-\n  brief\n', 'aio-layout: wide\n'])('takes the property out, and nothing else differs: %j', (line) => {
+        for (const content of [classic, voice]) {
+            const made = plan(line, content);
+            // The same bytes as for a note that never had the property
+            expect(made).toEqual(plan('', content));
+            if (made.kind !== 'write') throw new Error(JSON.stringify(made));
+            expect(layoutGuard(made.text)).toEqual({ ok: true, value: 'classic' });
+            expect(parseMeetingActions(made.text, ME, content.kind === 'voice').lines[0]?.text).toBe('Draft the training plan');
+        }
+    });
+    it('refuses when the property cannot be taken out, as a brief write does', () => {
+        expect(plan('aio-layout: brief\naio-layout: brief\n')).toEqual({ kind: 'refuse', code: 'plaud-process-note-changed' });
+    });
+    it('a note that names the classic layout itself keeps its line', () => {
+        const made = plan('aio-layout: classic\n');
+        expect(made.kind === 'write' && made.text).toContain('\naio-layout: classic\n');
     });
 });
 
@@ -322,9 +346,23 @@ describe('audit round 2: the property rewrite', () => {
             return `---\ntitle: x\naio-layout: |\n${[...value, '', ''].join('\n')}\nother: y\n---\n# Body\n`;
         };
         // The blank lines after the value's last line stay
-        expect(withLayoutKey(noteOf(80_000), 'classic')).toBe('---\ntitle: x\n\n\n\nother: y\n---\n# Body\n');
-        // However the edit is written: looking ahead from every line would be billions of steps here and run into this limit
-    }, 20_000);
+        const without = '---\ntitle: x\n\n\n\nother: y\n---\n# Body\n';
+        // The work counted, not timed: twice the lines take about twice the looks at a line. Looking ahead from every line would take four times as many.
+        const looks = (n: number): number => {
+            const note = noteOf(n);
+            const test = vi.spyOn(RegExp.prototype, 'test');
+            const trim = vi.spyOn(String.prototype, 'trim');
+            try {
+                const out = withLayoutKey(note, 'classic');
+                const count = test.mock.calls.length + trim.mock.calls.length;
+                if (out !== without) throw new Error('the property was not removed as it should be');
+                return count;
+            } finally { test.mockRestore(); trim.mockRestore(); }
+        };
+        const small = looks(500);
+        expect(small).toBeGreaterThanOrEqual(500);
+        expect(looks(1_000) / small).toBeLessThan(2.5);
+    });
     it('refuses, never throws on, aliases that make a value refer to itself', () => {
         const note = '---\nloop: &a\n  self: *a\naio-layout: classic\n---\n# Body\n';
         expect(() => withLayoutKey(note, 'brief')).not.toThrow();

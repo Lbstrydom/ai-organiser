@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { en } from '../src/i18n/en';
 import { buildBrief, type BriefInput, type BriefReply, type ExecBriefV1, type Row } from '../src/services/meetingPipeline/execBrief';
+import { generateBrief } from '../src/services/meetingPipeline/generateMeetingContent';
 import { lintBrief, renderBriefBody } from '../src/services/meetingPipeline/execBriefRender';
 import type { MeetingAction } from '../src/services/meetingPipeline/meetingNoteFormat';
 import { planWrite, type WritePlan } from '../src/services/meetingPipeline/meetingNoteWriter';
@@ -90,6 +91,50 @@ describe('"Your move" in the words of a line', () => {
     it('a stored brief that has one is still written', () => {
         const brief: ExecBriefV1 = { ...briefOf(), bottom: [{ text: 'Your move: decide on the pilot', ids: ['D9'], by: 'model' }] };
         expect(noteOf(brief, [{ text: 'Call Ben', owner: 'Louis' }])).toContain('## Bottom line\n\n- Your move: decide on the pilot\n- Your move: Call Ben\n');
+    });
+});
+
+describe('a model string that cannot be used (253 gate C1)', () => {
+    const good: Partial<BriefReply> = {
+        bullets: [{ kind: 'upshot', text: 'The pilot starts soon', ids: ['D9'] }],
+        figures: [{ label: 'Cost', value: '3 MW', at: '01:00' }],
+        options: [{ name: 'Early', pros: ['quiet'], cons: ['cold'] }, { name: 'Late', pros: ['warm'], cons: [] }],
+    };
+    const made = (over: Partial<BriefReply>): { brief: ExecBriefV1; dropped: number } => {
+        const b = buildBrief(input(), { ...REPLY, ...good, ...over });
+        if (!b.ok) throw new Error(b.error);
+        return b.value;
+    };
+    const BAD = ['a\nb', 'a <!-- b', 'a --> b', 'a ^aio-aaaaaa', ' a', ''];
+    const whole = made({});
+    it.each(BAD)('drops only its own element, and counts it: %j', (bad) => {
+        expect(whole.dropped).toBe(0);
+        const label = made({ figures: [{ label: bad, value: '9 MW', at: '01:00' }, ...good.figures!] });
+        expect(label).toEqual({ ...whole, dropped: 1 });
+        expect(made({ figures: [{ label: 'Power', value: bad, at: '01:00' }, ...good.figures!] })).toEqual({ ...whole, dropped: 1 });
+        expect(made({ figures: [{ label: 'Power', from: '1 MW', to: bad, at: '01:00' }, ...good.figures!] })).toEqual({ ...whole, dropped: 1 });
+        expect(made({ options: [{ name: bad, pros: [], cons: [] }, ...good.options!] })).toEqual({ ...whole, dropped: 1 });
+        expect(made({ options: [{ ...good.options![0], pros: [bad, 'quiet'] }, { ...good.options![1], cons: [bad] }] })).toEqual({ ...whole, dropped: 2 });
+        expect(made({ bullets: [{ kind: 'upshot', text: bad, ids: ['D9'] }, ...good.bullets!] })).toEqual({ ...whole, dropped: 1 });
+    });
+    it('one option left is no choice: it goes too, and is counted', () => {
+        const one = made({ options: [{ name: 'a\nb', pros: [], cons: [] }, good.options![0]] });
+        expect(one.dropped).toBe(2);
+        expect(one.brief.sections.open).toEqual([]);
+        expect(one.brief.bottom).toEqual(whole.brief.bottom);
+    });
+    it('a brief that fails the last check says that, not that an item was lost', async () => {
+        const broken = input({ rows: [{ ...BASE, id: 'not an id' }] });
+        expect(buildBrief(broken, REPLY)).toEqual({ ok: false, error: 'brief-invalid' });
+        const log: string[] = [];
+        const made = await generateBrief(broken, [], {
+            callLlm: async () => ({ ok: true, value: { text: '{}', truncated: false } }), minutes: async () => ({ ok: false, error: 'unused' }), spokenTasks: () => [], language: 'English', inputBudgetChars: 50_000, log: (m: string) => { log.push(m); }, layout: 'brief',
+        }, new AbortController().signal);
+        // An item of the reading is never dropped in silence: the generation fails, and the log says why
+        expect(made).toEqual({ ok: false, error: 'plaud-process-generate-failed' });
+        expect(log).toContain('The brief was made without the model (the brief did not pass its last check)');
+        expect(log).toContain('The brief could not be made from the items alone (brief-invalid)');
+        expect(log.join('\n')).not.toContain('lost or shown twice');
     });
 });
 

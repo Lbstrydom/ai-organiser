@@ -11,7 +11,7 @@ import {
     GLANCE_OPEN, GLANCE_CLOSE, VOICE_OPEN, VOICE_CLOSE, MINUTES_OPEN, MINUTES_CLOSE, lintMeetingNote, renderNoteBody, withLayoutKey, withMeetingFrontmatter,
     type NoteContent, type RenderOptions,
 } from './meetingNoteFormat';
-import { actionsHeadingFor } from './meetingActions';
+import { actionsHeadingFor, layoutGuard } from './meetingActions';
 import { finalizeBrief } from './execBriefFinish';
 import { lintBrief } from './execBriefRender';
 import { putDocuments, takeDocuments } from './meetingDocs/documentBlock';
@@ -81,7 +81,13 @@ export function planWrite(current: string, entry: Pick<JournalEntry, 'meetingId'
     // The brief layout is bound to the note by its property, written together with its content (plan D5, D6), through the one YAML-aware
     // seam for that property; then "Your move" is made from the action lines as written
     const done = (text: string): WritePlan => {
-        if (!brief) return { kind: 'write', text };
+        if (!brief) {
+            // A note that already names another layout (a template, a copied note) would have its actions looked for under another heading
+            const named = layoutGuard(current);
+            if (named.ok && named.value === 'classic') return { kind: 'write', text };
+            const bare = withLayoutKey(text, 'classic');
+            return bare === null ? { kind: 'refuse', code: 'plaud-process-note-changed' } : { kind: 'write', text: bare };
+        }
         const keyed = withLayoutKey(text, 'brief');
         if (keyed === null) return { kind: 'refuse', code: 'plaud-process-note-changed' };
         const made = finalizeBrief(keyed, brief, opts.myNames);

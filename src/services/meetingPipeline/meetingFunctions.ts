@@ -26,7 +26,6 @@ export const KIND_FUNCTION: Readonly<Record<EntryKind, MeetingFunction>> = {
 /** One thing the minutes hold. `agenda`: its agenda point, 1 is the first. `at`: when it was said, as the note writes times. */
 export interface Entry { kind: EntryKind; text: string; at?: string; agenda?: number }
 
-/** Only with the whole reading: without it there are no item kinds to order. */
 /** On with the whole reading and the standard minutes style (guided is read as standard): only those minutes are laid out by this code. */
 export const meetingFunctionsOn = (s: { meetingReadWhole?: boolean; meetingNoteFunctions?: boolean; minutesStyle?: string }): boolean =>
     execLayoutNeeds(s).length === 0;

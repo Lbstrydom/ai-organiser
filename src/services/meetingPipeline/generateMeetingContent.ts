@@ -215,7 +215,9 @@ export async function generateBrief(input: BriefInput, lines: readonly Transcrip
     const fallback = (why: string): Result<{ brief: ExecBriefV1 }> => {
         p.log(`The brief was made without the model (${why})`);
         const made = codeOnlyBrief(input);
-        return made.ok ? ok({ brief: made.value }) : err('plaud-process-generate-failed');
+        if (made.ok) return ok({ brief: made.value });
+        p.log(`The brief could not be made from the items alone (${made.error})`);
+        return err('plaud-process-generate-failed');
     };
     const request = briefRequest(input, lines, p.language, p.summaryBudgetChars ?? p.inputBudgetChars, p.outputLimit ?? Infinity);
     if (!request.call) return fallback(request.reason === 'output' ? 'the model writes too little for it' : 'the items alone do not fit one call');
@@ -228,9 +230,9 @@ export async function generateBrief(input: BriefInput, lines: readonly Transcrip
     const parsed = parseBriefReply(reply.value.text, lines, input.rows, request.caps);
     if (!parsed) return fallback('the reply was not usable');
     const made = buildBrief(input, parsed);
-    if (!made.ok) return fallback('an item would have been lost or shown twice');
+    if (!made.ok) return fallback(made.error === 'brief-coverage' ? 'an item would have been lost or shown twice' : 'the brief did not pass its last check');
     const dropped = parsed.dropped + made.value.dropped;
-    if (dropped > 0) p.log(`${dropped} brief item(s) dropped: not grounded, not placed, past their cap or with no words`);
+    if (dropped > 0) p.log(`${dropped} brief item(s) dropped: not grounded, not placed, past their cap, not usable or with no words`);
     return ok({ brief: made.value.brief, ...(parsed.title ? { title: parsed.title } : {}) });
 }
 
