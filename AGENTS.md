@@ -103,7 +103,7 @@ so treat them as more than style.
 - Call `setIcon()` before `setButtonText()` on a `ButtonComponent`; whichever runs last wins, so the other call's content is lost.
 - Prefix CSS classes with `ai-organiser-`, and use `Platform.isMobile` to detect mobile (`localhost` URLs fail there).
 - Canvas colours are the preset strings `'1'`-`'6'`, never hex. Bases filters use `filters:` (plural), `file.inFolder()` and `and:`/`or:`.
-- Every settings section and command needs a contextual Lucide icon, and `display()` methods are awaited so section order is deterministic.
+- Every settings section and command needs a contextual Lucide icon, and no two daily actions of one menu group share one (`tests/ingestionMenusD.test.ts`), and `display()` methods are awaited so section order is deterministic.
 
 ## Git Remotes
 

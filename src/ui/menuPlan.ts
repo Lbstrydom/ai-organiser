@@ -8,7 +8,7 @@
  */
 import { ACTIONS, type ActionDef } from '../core/actionRegistry';
 import {
-    CURSOR_ORDER, MENU_FACTS, MENU_GROUPS, MENU_TOP_MAX, TOP_ACTIONS,
+    CURSOR_ORDER, MENU_FACTS, MENU_GROUPS, MENU_TOP_MAX, TOP_ACTIONS, TOP_MEETING_WITH_FILING,
     type ActionMenu, type MenuFact, type MenuGroupId,
 } from '../core/menuGroups';
 
@@ -107,7 +107,7 @@ export function resolveAction(def: ActionDef, menu: ActionMenu, ports: MenuPorts
  * the file's declared order names (a meeting note's own items) takes its place in that order, whichever provider offered it first.
  */
 function planTop(ports: MenuPorts, onItem: ReadonlyMap<string, PlannedAction>): PlannedAction[] {
-    const order = MENU_FACTS.filter((f) => ports.facts.has(f)).flatMap((f) => TOP_ACTIONS[f] ?? []);
+    const order = MENU_FACTS.filter((f) => ports.facts.has(f)).flatMap((f) => (f === 'meeting' && onItem.has('file-note') ? TOP_MEETING_WITH_FILING : TOP_ACTIONS[f] ?? []));
     const rank = (id: string): number => {
         const i = CURSOR_ORDER.indexOf(id);
         if (i >= 0) return i;
@@ -122,7 +122,7 @@ function planTop(ports: MenuPorts, onItem: ReadonlyMap<string, PlannedAction>): 
 }
 
 /** Promoted actions lead their group in the same order; the rest keep registry order. */
-const PROMOTED = [...new Set(MENU_FACTS.flatMap((f) => TOP_ACTIONS[f] ?? []))];
+const PROMOTED = [...new Set([...MENU_FACTS.flatMap((f) => TOP_ACTIONS[f] ?? []), ...TOP_MEETING_WITH_FILING])];
 const promotedRank = (a: PlannedAction): number => { const i = PROMOTED.indexOf(a.id); return i < 0 ? PROMOTED.length : i; };
 
 export function planMenu(live: MenuPorts, defs: readonly ActionDef[] = ACTIONS): MenuPlan {

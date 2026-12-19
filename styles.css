@@ -10854,9 +10854,10 @@
 .ai-organiser-meeting-state { color: var(--text-muted); font-weight: var(--font-normal); }
 .ai-organiser-meeting-in-list { color: var(--text-muted); overflow-wrap: anywhere; }
 .ai-organiser-meeting-rows { list-style: none; margin: var(--size-4-2) 0 0; padding: 0; }
-.ai-organiser-meeting-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--size-4-2); padding-block: var(--size-2-2); }
+.ai-organiser-meeting-row { display: flex; align-items: baseline; gap: var(--size-4-2); padding-block: var(--size-2-2); }
+.ai-organiser-meeting-body { display: flex; flex: 1 1 0; flex-wrap: wrap; align-items: baseline; gap: var(--size-4-2); min-width: 0; }
 .ai-organiser-meeting-text { flex: 1 1 14em; min-width: 0; overflow-wrap: anywhere; }
-.is-mobile .ai-organiser-meeting-text { flex: 1 1 calc(100% - 3.5rem); }
+.is-mobile .ai-organiser-meeting-text { flex: 1 1 100%; }
 .is-mobile .ai-organiser-meeting-review button { min-height: 44px; }
 .ai-organiser-meeting-muted { color: var(--text-muted); }
 .ai-organiser-meeting-row-actions { display: inline-flex; gap: var(--size-2-3); }

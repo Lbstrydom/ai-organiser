@@ -58,7 +58,7 @@ const READERS: Record<string, Reader> = {
     'src/services/notebooklm/selectionService.ts': { count: 3, guarded: true },
     'src/services/pdfService.ts': { count: 2, why: AUDIO },
     'src/services/plaudImport/plaudWriter.ts': { count: 1, why: BY_PROPERTY },
-    'src/services/process/waitingSources.ts': { count: 3, why: BY_PROPERTY },
+    'src/services/process/waitingSources.ts': { count: 4, why: BY_PROPERTY },
     'src/services/projects/projectService.ts': { count: 1, why: BY_PROPERTY },
     'src/services/referrerSet.ts': { count: 2, why: 'looks for links to one file, and a people file has none' },
     'src/services/upkeep/upkeepRuntime.ts': { count: 3, guarded: true, other: 'lists canvas files only' },

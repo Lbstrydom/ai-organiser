@@ -2015,6 +2015,7 @@ export default class AIOrganiserPlugin extends Plugin {
             // An off feature's action opens activation; it never runs.
             onActivate: (actionId) => new FeatureActivationModal(this.app, this, actionId).open(),
             ...(context ? { context } : {}),
+            ...((this.waitingStore?.snapshot()?.count ?? 0) > 0 ? { waiting: { count: this.waitingStore?.snapshot()?.count ?? 0, open: () => { void import('./commands/processCommands').then((m) => m.openWaitingPage(this)); } } } : {}),
             jobs: JOBS.map((j) => ({ id: j.id, title: this.t.jobs[j.id].title, desc: this.t.jobs[j.id].desc, icon: j.icon })),
             onJob: (jobId) => this.openJob(jobId),
         });
@@ -2179,7 +2180,8 @@ export default class AIOrganiserPlugin extends Plugin {
                         .catch((e: unknown) => { logger.error('Jobs', 'Could not open meeting minutes', e); new Notice(this.t.messages.failedToGenerate, 6000); });
                     return;
                 }
-                exec('sweep-inbox'); // its review already files notes
+                // The job opens the inbox on the waiting page; the two ways to work through it start there, each with its own consent.
+                void import('./commands/processCommands').then((m) => m.openWaitingPage(this, 'inbox')).catch((e: unknown) => logger.error('Jobs', 'Could not open the inbox', e));
             },
         }).open();
     }
@@ -2228,7 +2230,7 @@ export default class AIOrganiserPlugin extends Plugin {
         return {
             app: this.app,
             settings: this.settings,
-            offered: (def) => ready(def).state === 'ready',
+            offered: (def) => ready(def).state === 'ready' && (!def.menuWhen || def.menuWhen(this.settings)),
             label: (id) => actionName(this.t, id),
             rolesOf: (file) => this.rolesOfFile(file),
             runOnFile: (id, file) => runAction(this, id, { kind: 'file', file }, this.runContext()),

@@ -140,6 +140,7 @@ export class CommandPickerModal extends Modal {
 		if (this.plugin.settings.pickerAvailableExpanded !== false) this.expandedGroups.add(AVAILABLE_GROUP_ID);
 		// "For this context" is always open: it is the reason a scoped picker was opened.
 		if (categories.some((c) => c.id === 'context')) this.expandedCategories.add('context');
+		if (categories.some((c) => c.id === 'waiting')) this.expandedCategories.add('waiting');
 		for (const id of openSections) this.expandedCategories.add(id);
 	}
 
@@ -825,7 +826,7 @@ function leafFromAction(
 }
 
 /** Top-level picker sections, in order (docs/plans/navigation-discoverability.md, decision 4). */
-export const PICKER_SECTION_IDS = ['context', 'pinned', 'jobs', 'all', 'setup'] as const;
+export const PICKER_SECTION_IDS = ['waiting', 'context', 'pinned', 'jobs', 'all', 'setup'] as const;
 export type PickerSectionId = typeof PICKER_SECTION_IDS[number];
 /** The group inside All actions that lists actions whose feature is off. */
 export const AVAILABLE_GROUP_ID = 'available-to-turn-on';
@@ -842,6 +843,8 @@ export interface PickerBuildOptions {
 	onJob?: (jobId: string) => void;
 	/** "For this context": the target's name and its items (ready, already ranked and capped). */
 	context?: { readonly label: string; readonly items: readonly PickerContextItem[] };
+	/** What waits for the person: while it is above zero, the first row of the picker opens the waiting page. */
+	waiting?: { readonly count: number; readonly open: () => void };
 }
 
 /** One "For this context" row: already checked ready by the caller, run as given. */
@@ -906,6 +909,14 @@ export function buildCommandCategories(
 		: DEFAULT_PINNED.map((id) => leaves.get(id)).filter((leaf): leaf is PickerCommand => !!leaf);
 
 	const sections: CommandCategory[] = [];
+	if (options.waiting && options.waiting.count > 0) {
+		const { count, open } = options.waiting;
+		const def = ACTION_BY_ID.get('open-process');
+		sections.push({
+			id: 'waiting', name: cp.categoryWaiting, icon: 'list-todo',
+			commands: [{ id: 'waiting:open-process', name: cp.waitingRow.replace('{count}', String(count)), icon: 'list-todo', callback: open, contextItem: true as const, ...(def ? { feature: def.feature, stage: def.stage } : {}) }],
+		});
+	}
 	if (options.context && options.context.items.length > 0) {
 		sections.push({
 			id: 'context',

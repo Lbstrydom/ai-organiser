@@ -272,12 +272,13 @@ await this.summarizationSection.display();  // Correct
 ### Current layout (navigation plan, 2026-11)
 
 ```
+What's waiting      ← one row "What's waiting for me (N)" while something waits (opens the waiting page)
 For this context   ← up to 3 ready actions for the open note, or a right-clicked target's items
 Pinned             ← user favourites (max 5; default Chat / Semantic search / Quick peek)
 Jobs               ← Meeting recording to minutes, Process my inbox (GuidedJobModal)
 All actions        ← every ready daily action, flat, by stage; stage chips filter it
                      └ Available to turn on (n)   ← actions of off features: open activation
-Setup and tools    ← every ready setup / tool action (Set up …, Open Process, Manage index …)
+Setup and tools    ← every ready setup / tool action (Set up …, Manage index …)
 ```
 
 - **One action registry** (`src/core/actionRegistry.ts`): one `ActionDef` per public command.
@@ -373,6 +374,13 @@ Manage       ← Recurring + admin: Kindle, Newsletter, recording, dashboards,
 **Backward-compat search**: Each leaf optionally declares `legacyHomes: string[]` (e.g. `'active-note-export'`); the helper auto-derives legacy aliases (`'active note'`, `'export'`) so users who learned the old taxonomy still find moved commands.
 
 **Command Picker Architecture**: Custom `Modal` (not FuzzySuggestModal) with inline tree expansion. Pure view-model logic in `commandPickerViewModel.ts` (`buildVisibleItems`, `flattenSingleChildGroups`, `buildSearchResults` with explicit canonical-placement reduce). Browse mode = expandable tree; search mode = flat deduplicated results via `prepareFuzzySearch()`. 38 unique commands surfaced (41 picker rows including 3 cross-listings). All commands have i18n descriptions shown on highlight.
+
+### Inbox menu, names and icons (flow cluster D)
+
+- **One inbox entry.** The menu's tasks group holds **Process my inbox** (`process-inbox`) where *Find tasks in inbox*, *Read new captures* and *Review captures* used to be. Those three stay registered, are `search-only` in the menu, and stay in Ctrl+P and the picker by their own names (their old names are also search words on the new action). With no inbox folder chosen the command opens the job's checklist; otherwise it opens the waiting page at its **Inbox strip** (`inboxStrip`, pure: "28 notes: 15 meeting notes, 3 recordings to read, 10 other notes", with *Read captures (N)* and *Find tasks in N notes*, which start the existing commands and their existing consent; opening the page sends nothing). `What's waiting for me` is a daily action and the first of its group.
+- **File this note** (`file-note`) is in the tasks group, scope `item` on a meeting or note, and `menuWhen` (an `ActionDef` field the menu host applies) leaves it out while `noteFiling` is off; the picker is unchanged. A meeting note's top items with filing on are Review meeting actions, File this note, Update this meeting note, Copy actions for the team (`TOP_MEETING_WITH_FILING`); with filing off `TOP_ACTIONS.meeting` stands as before.
+- **Limits.** The tasks group has at most 9 declared actions (`MENU_GROUP_MAX.tasks`, lowered from 10); no other limit changed.
+- **Icons: one meaning each.** No two daily actions of one menu group share an icon (`tests/ingestionMenusD.test.ts`). Page `list-todo`, Review meeting actions `list-checks`, Process my inbox and the tasks group `inbox`, File `folder-input`, Find tasks `search-check`, Read captures `scan-text`, Review captures `clipboard-check`, AI hand-back `package-check`.
 
 ## Process view (What's waiting for me)
 

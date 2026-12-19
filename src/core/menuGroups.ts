@@ -9,7 +9,7 @@
 /** Always shown in this order; an empty group is left out. */
 export const MENU_GROUPS = [
     { id: 'meetings', icon: 'mic' },
-    { id: 'tasks', icon: 'list-checks' },
+    { id: 'tasks', icon: 'inbox' },
     { id: 'write', icon: 'pencil' },
     { id: 'slides', icon: 'presentation' },
     { id: 'find', icon: 'search' },
@@ -19,7 +19,7 @@ export const MENU_GROUPS = [
 export type MenuGroupId = typeof MENU_GROUPS[number]['id'];
 
 /** The most actions each group may declare. An action has one home: the group of its subject. Raising a limit is the owner's decision. */
-export const MENU_GROUP_MAX: Readonly<Record<MenuGroupId, number>> = { meetings: 11, tasks: 10, write: 10, slides: 10, find: 10, web: 10, export: 10 };
+export const MENU_GROUP_MAX: Readonly<Record<MenuGroupId, number>> = { meetings: 11, tasks: 9, write: 10, slides: 10, find: 10, web: 10, export: 10 };
 /** The most items above the groups, cursor items included. */
 export const MENU_TOP_MAX = 4;
 
@@ -72,6 +72,9 @@ export const TOP_ACTIONS: Readonly<Partial<Record<MenuFact, readonly string[]>>>
     audio: ['transcribe-audio'],
     note: ['smart-summarize', 'enhance-note', 'find-related', 'export-note', 'make-google-task', 'smart-tag', 'narrate-note'],
 });
+
+/** A meeting note's top items while filing is on: the actions come first, then File this note. With filing off `TOP_ACTIONS.meeting` stands as it was. */
+export const TOP_MEETING_WITH_FILING: readonly string[] = Object.freeze(['review-meeting-actions', 'file-note', 'update-meeting-note', 'copy-meeting-actions', 'export-meeting-docx', 'regenerate-meeting-summary']);
 
 /**
  * Cursor items in the order they win a place above the groups: what is under the cursor, then
