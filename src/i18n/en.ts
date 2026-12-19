@@ -5965,6 +5965,8 @@ export const en: Translations = {
         functionsDesc: "Orders the detailed minutes by what the meeting did: decided, consulted, informed and follow-up, with the largest first and no heading for what it did not do. Adds one line with the outcome of each agenda point when the meeting has an agenda. Needs Read the whole meeting at once and the standard minutes style.",
         execLayoutName: "Brief layout for meeting notes",
         execLayoutDesc: "Lays out a new meeting note for a quick read: Bottom line, Decided, Still open and Next steps first, the details below. Remaking a note brings it to the chosen layout when its Actions heading is unchanged. Needs Read the whole meeting at once and Minutes by what the meeting did.",
+        execLayoutInactive: "This has no effect yet. It needs: {needs}.",
+        execLayoutNeedsStyle: "Minutes style set to Standard",
         readWholeDesc: "Writes the minutes and actions from the whole transcript in one go, and looks up the words behind each action. Small tasks of other people are listed apart, and so are open questions. A meeting that is too long for your model is read in parts, as before.",
         nameSpeakersDesc: "Before the minutes are written, put names on the speaker labels from what people say (\"I'm Kenneth\", \"thanks, Priya\"). A name is used only when the transcript backs it up. It uses the same AI provider you approved for the meeting notes.",
         setupOpen: "Set up Plaud import",

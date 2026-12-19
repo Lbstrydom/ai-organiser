@@ -215,11 +215,14 @@ describe('the brief in the generation', () => {
         expect(made.value.brief.bottom).toEqual([{ text: 'The pilot ships in March', ids: ['D1'], by: 'model' }]);
         expect(made.value.actions).toEqual([{ text: 'Draft the plan', owner: 'Louis' }]);
     });
-    it('a failed or unusable call leaves the brief code makes alone', async () => {
-        for (const text of [null, 'no json']) {
-            const made = await generateMeetingContent(lines, ports({ calls: 0 }, text, input()), new AbortController().signal);
-            expect(made.ok && made.value.layout === 'brief' && made.value.brief.bottom[0].by).toBe('code');
-        }
+    it('an unusable reply leaves the brief code makes alone; a failed call fails the making, except on the last try', async () => {
+        const by = async (text: string | null, over: Partial<GenerateMeetingPorts> = {}): Promise<unknown> => {
+            const made = await generateMeetingContent(lines, ports({ calls: 0 }, text, input(), over), new AbortController().signal);
+            return made.ok ? made.value.layout === 'brief' && made.value.brief.bottom[0].by : made.error;
+        };
+        expect(await by('no json')).toBe('code');
+        expect(await by(null)).toBe('plaud-process-generate-failed');
+        expect(await by(null, { briefLastTry: true })).toBe('code');
     });
     it('a model that writes too little is not asked', async () => {
         const seen = { calls: 0 };

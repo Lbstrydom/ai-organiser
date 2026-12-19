@@ -8,7 +8,7 @@
  */
 import { BOTTOM_OWN_MAX, BRIEF_HEADING, DEFAULT_EMPHASIS, YOUR_MOVE_PREFIX, type ExecBriefV1, type Line, type SectionId } from './execBriefShape';
 import {
-    GLANCE_CLOSE, MINUTES_CLOSE, MINUTES_OPEN, fencedLines, glanceOpenLine, renderActions,
+    GLANCE_CLOSE, MINUTES_CLOSE, MINUTES_OPEN, fencedLines, glanceOpenLine, renderActions, sectionEnd,
     type MeetingAction, type RenderOptions,
 } from './meetingNoteFormat';
 
@@ -87,7 +87,7 @@ export function lintBrief(md: string): BriefProblem[] {
     const lines = md.split(/\r?\n/);
     const fenced = fencedLines(lines);
     const byHeading = new Map(Object.entries(BRIEF_HEADING).map(([id, h]) => [h, id as SectionId]));
-    let current: { id: SectionId; line: number; content: number; body: string[] } | null = null;
+    let current: { id: SectionId; line: number; until: number; content: number; body: string[] } | null = null;
     let rank = -1;
     let bottoms = 0;
     const end = (): void => {
@@ -105,7 +105,7 @@ export function lintBrief(md: string): BriefProblem[] {
         if (fenced[i]) return;
         if (/^>/.test(l)) problems.push({ code: 'callout', line: i + 1 });
         const h2 = /^## /.test(l);
-        if (h2 || l.startsWith('<!--')) end();
+        if (current && i >= current.until) end();
         if (h2) {
             if (l.includes(' · ')) problems.push({ code: 'tag', line: i + 1 });
             const id = byHeading.get(l.trim());
@@ -114,13 +114,15 @@ export function lintBrief(md: string): BriefProblem[] {
             if (r <= rank) problems.push({ code: 'order', line: i + 1 });
             rank = r;
             if (id === 'bottom') bottoms++;
-            current = { id, line: i + 1, content: 0, body: [] };
+            current = { id, line: i + 1, until: sectionEnd(lines, fenced, i + 1), content: 0, body: [] };
             return;
         }
         if (!current || l.trim() === '' || l.startsWith('<!--')) return;
         current.content++;
         current.body.push(l);
-        if (TOP_TIMELESS.has(current.id) && TIME.test(l)) problems.push({ code: 'time-at-top', line: i + 1 });
+        // "Your move" repeats the words of the reader's own action, which may name a time
+        const move = current.id === 'bottom' && l.startsWith(YOUR_MOVE_PREFIX);
+        if (!move && TOP_TIMELESS.has(current.id) && TIME.test(l)) problems.push({ code: 'time-at-top', line: i + 1 });
     });
     end();
     // The one section a brief always has: a missing Bottom line (an empty stored one renders none) is refused, not passed

@@ -14,19 +14,18 @@
  */
 import type { BriefInput, Row } from '../../src/services/meetingPipeline/execBrief';
 import type { ClassicMeetingContent, MeetingAction } from '../../src/services/meetingPipeline/meetingNoteFormat';
-import { plainLine } from '../../src/services/meetingPipeline/meetingNoteFormat';
+import { fencedLines, plainLine } from '../../src/services/meetingPipeline/meetingNoteFormat';
 
 export interface LegacyBrief { input: BriefInput; actions: MeetingAction[]; approximate: true }
 
 /** The lines of one `## <name>` section of the minutes markdown, outside fenced code; [] when there is none. */
 export function minutesSection(markdown: string, name: RegExp): string[] {
     const lines = markdown.split(/\r?\n/);
+    const fenced = fencedLines(lines);
     const out: string[] = [];
     let inside = false;
-    let fence = false;
-    for (const l of lines) {
-        if (/^\s{0,3}(```|~~~)/.test(l)) fence = !fence;
-        if (!fence && /^##\s+/.test(l)) { inside = name.test(l.replace(/^##\s+/, '').trim()); continue; }
+    for (const [i, l] of lines.entries()) {
+        if (!fenced[i] && /^##\s+/.test(l)) { inside = name.test(l.replace(/^##\s+/, '').trim()); continue; }
         if (inside) out.push(l);
     }
     return out;

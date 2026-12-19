@@ -29,6 +29,8 @@ import { parseMeetingActions } from '../src/services/meetingPipeline/meetingActi
 import { STATUS_CHANGED, type LineStatus } from '../src/services/meetingPipeline/meetingActionsService';
 import { NoteChangesService, type NoteChangesPorts } from '../src/services/meetingPipeline/noteChanges/noteChangesService';
 import { parseMyNotes } from '../src/services/meetingPipeline/noteChanges/myNotes';
+import { codeOnlyBrief } from '../src/services/meetingPipeline/execBrief';
+import { finalizeBrief, withStoredBrief } from '../src/services/meetingPipeline/execBriefFinish';
 import { MeetingNoteChangesModal } from '../src/ui/modals/MeetingNoteChangesModal';
 import { installObsidianDomShims } from './helpers/obsidianDom';
 
@@ -41,9 +43,9 @@ const NOTE = [
     '### Unassigned', '- [ ] Send the deck ^aio-cccccc', '',
 ].join('\n');
 
-interface World { note: string; notesFile: string | null; reply: string; asked: number; statuses: Map<string, LineStatus>; decideError: string | null; readError: string | null; notesError: string | null; service: NoteChangesService }
+interface World { note: string; notesFile: string | null; reply: string; asked: number; statuses: Map<string, LineStatus>; decideError: string | null; readError: string | null; notesError: string | null; store: Awaited<ReturnType<NoteChangesPorts['briefStore']>>; service: NoteChangesService }
 function world(reply: object, sent: string[] = []): World {
-    const w: World = { note: NOTE, notesFile: null, reply: JSON.stringify(reply), asked: 0, statuses: new Map(), decideError: null, readError: null, notesError: null, service: undefined as never };
+    const w: World = { note: NOTE, notesFile: null, reply: JSON.stringify(reply), asked: 0, statuses: new Map(), decideError: null, readError: null, notesError: null, store: ok(null), service: undefined as never };
     for (const l of parseMeetingActions(NOTE, MY, false).lines) w.statuses.set(l.blockId!, { rev: sent.includes(l.blockId!) ? 1 : 0, state: sent.includes(l.blockId!) ? 'sent' : null, final: sent.includes(l.blockId!), sent: sent.includes(l.blockId!) });
     const ports: NoteChangesPorts = {
         readNote: async () => ok(w.note),
@@ -60,7 +62,7 @@ function world(reply: object, sent: string[] = []): World {
         notes: { append: async (_m, entries) => { if (w.notesError) return { ok: false, error: w.notesError }; w.notesFile = `---\naio-notes-of: ${MEETING}\n---\n\n${entries.map((e) => `- ${e.day} · ${e.text} ^${e.id}`).join('\n')}\n`; return ok({ added: entries.length, path: 'T/board (my notes).md' }); } },
         today: () => '2026-12-18',
         newId: () => 'new001',
-        briefStore: async () => ok(null),
+        briefStore: async () => w.store,
     };
     w.service = new NoteChangesService(ports);
     return w;
@@ -172,6 +174,34 @@ describe('the window', () => {
         expect(parseMyNotes(w.notesFile!)!.entries.map((e) => e.text)).toEqual(['The venue was too small']);
         expect(w.note).toBe(NOTE);
         expect(text()).toContain(t.savedNotes);
+    });
+
+    it('a brief note whose Bottom line was edited: Try again after the notes failed still says the Bottom line was left', async () => {
+        const made = codeOnlyBrief({ rows: [{ id: 'D1', kind: 'decision', text: 'The bonus is paid' }], later: [], agenda: [], header: { attendees: [], apologies: [], documents: [] }, checks: '', shape: '', reader: [] });
+        if (!made.ok) throw new Error(made.error);
+        const fin = finalizeBrief(NOTE.replace('aio-note-type: meeting\n', 'aio-note-type: meeting\naio-layout: brief\n')
+            .replace('## Actions\n', '<!-- aio:meeting-glance layout=brief write=w1 -->\n## Bottom line\n\n- x\n\n## Decided\n\n- The bonus is paid\n<!-- /aio:meeting-glance -->\n\n## Next steps\n'), made.value, MY);
+        if (!fin.ok) throw new Error(fin.error);
+        const w = world({ changes: [{ kind: 'owner', action: 'aio-aaaaaa', to: 'Kenneth' }], notes: ['Kenneth said yes'] });
+        w.note = fin.value.replace(/^(- Your move: .*)$/m, '$1\n- My own line');
+        expect(w.note).toContain('- My own line');
+        w.store = ok(withStoredBrief(null, MEETING, 'w1', made.value));
+        w.notesError = 'meeting-notes-write-failed';
+        const save = vi.spyOn(w.service, 'save');
+        await open(w, 'Kenneth owns the bonus proposal, not me');
+        button(t.accept, cards(t.changesGroup)[0]).click();
+        button(t.accept, cards(t.notesGroup)[0]).click();
+        button(t.save).click();
+        await flush();
+        expect(text()).not.toContain(en.meetingPipeline.bottomLineEdited);
+        w.notesError = null;
+        button(t.retry).click();
+        await flush();
+        // The retry writes only the notes: what the first try said of the Bottom line is handed on, and told at the end
+        expect(save.mock.calls.map((c) => c[3])).toEqual([undefined, 'edited']);
+        expect(save.mock.calls[1][1]).toEqual(['decisions', 'note']);
+        expect(text()).toContain(en.meetingPipeline.bottomLineEdited);
+        expect(w.note).toContain('- My own line');
     });
 
     it('a skipped note is not stored', async () => {

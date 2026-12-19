@@ -48,13 +48,34 @@ const BRIEF_MARKER = /^<!-- aio:meeting-glance layout=brief write=\S+ -->\s*$/;
  */
 export function fencedLines(all: readonly string[]): boolean[] {
     const fenced: boolean[] = [];
-    let open: { ch: string; len: number } | null = null;
+    let open: string | null = null;
     for (const l of all) {
-        const m = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(l);
-        if (open === null) { fenced.push(false); if (m && !(m[1][0] === '`' && m[2].includes('`'))) open = { ch: m[1][0], len: m[1].length }; }
-        else { fenced.push(true); if (m && m[1][0] === open.ch && m[1].length >= open.len && l.trim() === m[1]) open = null; }
+        fenced.push(open !== null);
+        if (open === null) open = fenceOpener(l);
+        else if (fenceCloses(l, open)) open = null;
     }
     return fenced;
+}
+/** The fence a line opens (its backticks or tildes), or null: the one rule behind {@link fencedLines}, for a reader that walks the lines itself. */
+export function fenceOpener(line: string): string | null {
+    const m = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    return m && !(m[1][0] === '`' && m[2].includes('`')) ? m[1] : null;
+}
+/** The line closes the fence `open`: the same character, at least as long, and nothing else on the line. */
+export function fenceCloses(line: string, open: string): boolean {
+    const m = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(line);
+    return m !== null && m[1][0] === open[0] && m[1].length >= open.length;
+}
+
+/**
+ * The first line after a section whose text starts at `from`: the next level-1 or level-2 heading or owned marker outside fenced code, or
+ * the end. The one extent every reader and checker of a note's sections uses.
+ */
+export function sectionEnd(lines: readonly string[], fenced: readonly boolean[], from: number): number {
+    for (let i = from; i < lines.length; i++) {
+        if (!fenced[i] && (/^ {0,3}#{1,2}(?:[ \t]|$)/.test(lines[i]) || /^<!--\s*\/?aio:/.test(lines[i].trim()))) return i;
+    }
+    return lines.length;
 }
 
 /**

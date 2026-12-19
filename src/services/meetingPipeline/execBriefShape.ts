@@ -21,7 +21,7 @@ export const BRIEF_HEADING: Readonly<Record<SectionId, string>> = {
  */
 export interface BriefEmphasis { order: readonly SectionId[] }
 export const DEFAULT_EMPHASIS: BriefEmphasis = { order: ['bottom', 'decided', 'open', 'next', 'agenda', 'worth', 'added', 'detail'] };
-/** The most lines of Worth knowing besides the figures, for every emphasis */
+/** The most lines of Worth knowing, figures included, for every emphasis */
 export const WORTH_KNOWING_MAX = 5;
 
 /** The ids a model bullet of the Bottom line may rest on: those shown in Decided, Still open or Worth knowing */

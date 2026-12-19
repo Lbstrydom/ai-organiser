@@ -5,7 +5,9 @@
  */
 import { err, ok, type Result } from '../../core/result';
 import { finalizeBrief } from './execBriefFinish';
-import { ACTIONS_GUIDANCE, GLANCE_CLOSE, MINUTES_OPEN, NO_ACTIONS, fencedLines, withLayoutKey, type Layout } from './meetingNoteFormat';
+import { ACTIONS_GUIDANCE, GLANCE_CLOSE, MINUTES_OPEN, NO_ACTIONS, fencedLines, renderNoteBody, withLayoutKey, type Layout, type NoteContent, type RenderOptions } from './meetingNoteFormat';
+import { replaceOwnedBlocks } from './meetingNoteWriter';
+import type { ExecBriefV1 } from './execBrief';
 import { actionsBounds, actionsHeadingFor, actionsHeadingOf, layoutGuard, layoutOf, parseMeetingActions } from './meetingActions';
 
 interface Span { start: number; end: number }
@@ -91,10 +93,10 @@ export type LayoutPlan =
     | { current: Layout; target: Layout; edit: { from: string; to: string; firstId: string | null }; refused?: undefined }
     | { current: Layout; target: Layout; edit: null; refused: LayoutRefusal };
 
-/** The lines outside fenced code that read exactly `text` */
-function exactLines(lines: readonly string[], text: string): number[] {
+/** The lines outside fenced code that read as the heading `text`, matched as {@link actionsBounds} does: spaces around it do not count */
+function headingLines(lines: readonly string[], text: string): number[] {
     const fenced = fencedLines(lines);
-    return lines.flatMap((l, i) => (!fenced[i] && l === text ? [i] : []));
+    return lines.flatMap((l, i) => (!fenced[i] && l.trim() === text ? [i] : []));
 }
 
 /**
@@ -110,9 +112,9 @@ export function planLayout(note: string, settingOn: boolean): LayoutPlan {
     const from = actionsHeadingFor(current);
     const to = actionsHeadingFor(wanted);
     const lines = note.split(/\r?\n/);
-    const own = exactLines(lines, from);
+    const own = headingLines(lines, from);
     if (own.length === 0) return { current, target: current, edit: null, refused: 'heading-edited' };
-    if (own.length > 1 || exactLines(lines, to).length > 0) return { current, target: current, edit: null, refused: 'heading-twice' };
+    if (own.length > 1 || headingLines(lines, to).length > 0) return { current, target: current, edit: null, refused: 'heading-twice' };
     const first = parseMeetingActions(note, [], false).lines[0];
     return { current, target: wanted, edit: { from, to, firstId: first?.blockId ?? null } };
 }
@@ -146,7 +148,7 @@ export function finishLayout(current: string, transformed: string, plan: LayoutP
     if (plan.edit) {
         const edit = plan.edit;
         // The anchor, before anything was replaced: the one heading, and the first action under it
-        if (exactLines(current.split(/\r?\n/), edit.from).length !== 1) return changed;
+        if (headingLines(current.split(/\r?\n/), edit.from).length !== 1) return changed;
         if (edit.firstId !== null && parseMeetingActions(current, myNames, false).lines[0]?.blockId !== edit.firstId) return changed;
         // Split at \n so each line keeps its \r: only the one line changes
         const raw = out.split('\n');
@@ -155,7 +157,7 @@ export function finishLayout(current: string, transformed: string, plan: LayoutP
         const close = lines.findIndex((l, i) => !fenced[i] && l.trim() === GLANCE_CLOSE);
         const open = lines.findIndex((l, i) => i > close && !fenced[i] && l.startsWith(MINUTES_OPEN));
         if (close < 0 || open < 0) return changed;
-        const at = lines.flatMap((l, i) => (i > close && i < open && !fenced[i] && l === edit.from ? [i] : []));
+        const at = lines.flatMap((l, i) => (i > close && i < open && !fenced[i] && l.trim() === edit.from ? [i] : []));
         if (at.length !== 1) return changed;
         raw[at[0]] = `${edit.to}${raw[at[0]].endsWith('\r') ? '\r' : ''}`;
         out = raw.join('\n');
@@ -169,4 +171,33 @@ export function finishLayout(current: string, transformed: string, plan: LayoutP
     if (!now.ok || now.value !== plan.target || actionSet(out, myNames) !== actionSet(transformed, myNames)) return changed;
     // Last, and only inside the glance block: the Bottom line, which holds no action line
     return plan.target === 'brief' ? finalizeBrief(out, brief, myNames) : ok(out);
+}
+
+/** The layout a remake was made for, whether the brief layout is wanted (to plan again at the write), and the brief made, for a brief note. */
+export interface RemakeLayout { plan: LayoutPlan; settingOn: boolean; brief?: ExecBriefV1 }
+
+/**
+ * The last steps of every remake's edit: the plan must still hold for the note as it is now (today's path for a note that stays classic),
+ * then the conversion, the property, "Your move" and the check of the action set ({@link finishLayout}).
+ */
+export function finishRemake(current: string, next: string, layout: RemakeLayout, myNames: readonly string[]): Result<string> {
+    if (layout.plan.current === 'classic' && layout.plan.target === 'classic') {
+        return samePlan(planLayout(current, layout.settingOn), layout.plan) ? ok(next) : err('plaud-process-note-changed');
+    }
+    return finishLayout(current, next, layout.plan, layout.settingOn, myNames, layout.brief);
+}
+
+/** The body a remake renders. A conversion renders the actions under the heading the note has now: the swap finds and keeps that line, then it is renamed. */
+export const renderRemake = (content: NoteContent, plan: LayoutPlan, opts: RenderOptions): string =>
+    renderNoteBody(content, plan.edit ? { ...opts, actionsHeading: actionsHeadingFor(plan.current) } : opts);
+
+/**
+ * A remade note, inside its one edit and in its fixed order: the owned blocks replaced by `rendered`, the action list swapped for the new
+ * one when nobody touched it (`untouched`: the old section; null keeps the person's list, without the old guidance line in a lean note),
+ * then {@link finishRemake}. `plaud-process-note-changed`: the note no longer is what the remake was made for.
+ */
+export function remadeNote(current: string, rendered: string, how: { layout: RemakeLayout; lean: boolean; untouched: string | null }, myNames: readonly string[]): Result<string> {
+    const blocks = replaceOwnedBlocks(current, rendered);
+    const next = blocks === null ? null : how.untouched !== null ? swapActions(blocks, how.untouched, rendered) : how.lean ? withoutGuidance(blocks) : blocks;
+    return next === null ? err('plaud-process-note-changed') : finishRemake(current, next, how.layout, myNames);
 }

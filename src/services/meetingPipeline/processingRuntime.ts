@@ -35,12 +35,12 @@ import { parseDurationSec } from '../plaudImport/plaudTypes';
 import type { ImportClaim, ImportHooks } from '../plaudImport/plaudService';
 import type { PlaudLedger } from '../plaudImport/plaudLedger';
 import { egressMismatch, resolveMeetingEgress } from './meetingEgress';
-import { isExecBrief, briefInputOf, type BriefInput, type ExecBriefV1 } from './execBrief';
+import { isStoredExecBrief, briefInputOf, type BriefInput, type ExecBriefV1 } from './execBrief';
 import { BRIEF_STORE_UNREADABLE, isExecBriefStore, refreshFromStore, withStoredBrief, type BottomKept, type ExecBriefStoreV1 } from './execBriefFinish';
 import { generateMeetingContent, generateVoiceContent, normText, summaryBudgetChars, type GenerateMeetingPorts, type LlmReply } from './generateMeetingContent';
 import { MEETING_CSS_CLASS, replaceOwnedBlocks, writeMeetingNote, type WriterPorts } from './meetingNoteWriter';
 import { isMeetingNote } from './meetingClaim';
-import { dueFor, fencedLines, renderNoteBody, withoutMinutesTitle, type Layout, type MeetingAction, type NoteContent } from './meetingNoteFormat';
+import { dueFor, fencedLines, withoutMinutesTitle, type Layout, type MeetingAction, type NoteContent } from './meetingNoteFormat';
 import { isGlanceV2 } from './glanceSections';
 import { ADDED_PROPERTY, transcriptText as ownText, type AddedTranscript } from './addedTranscript';
 import { namesText, planConfirm, restText, wholeFixes, type Applied, type ConfirmPlan } from './confirmPlan';
@@ -56,10 +56,10 @@ import type { Corrected, MeetingNamesService, Rewritten } from './people/meeting
 import { movesStillRight, planActions, type RelabelRequest } from './people/relabelActions';
 import { sameNameKey } from './people/meetingPeople';
 import { actionsForWrite, actionsHeadingFor, layoutGuard, moveActions, parseMeetingActions } from './meetingActions';
-import { finishLayout, planLayout, samePlan, swapActions, untouchedActions, withoutGuidance, type LayoutPlan } from './remakeActions';
+import { finishRemake, planLayout, remadeNote, renderRemake, swapActions, untouchedActions, type RemakeLayout } from './remakeActions';
 import { ACTIONS_CHANGED, type MeetingActionsService } from './meetingActionsService';
 import { participantsWith, type NamedLines } from './people/namesForMeeting';
-import { advance, isWaitingForNames, MAX_PHRASE_PEOPLE, NAMES_WAITING, reconcileImports, reconcileOnStart, type JournalEntry, type SplitSnapshot } from './processingJournal';
+import { advance, isWaitingForNames, MAX_AUTO_ATTEMPTS, MAX_PHRASE_PEOPLE, NAMES_WAITING, reconcileImports, reconcileOnStart, type JournalEntry, type SplitSnapshot } from './processingJournal';
 import { claimInboxRecording, settleInboxClaims, type InboxFile } from './inboxRecording';
 import { MeetingInboxScanner, entriesByAudioPath, importedTranscript, isInboxMaterial, takenAsIs, type InboxRefusal, type InboxScanPorts, type LinkingNote } from './meetingInboxScan';
 import { checkMeetingInbox } from './meetingInboxGate';
@@ -98,6 +98,10 @@ export interface ImportHow {
     signal?: AbortSignal;
 }
 
+/** What the pipeline uses of "Ask who was there" */
+export type NamesPort = Pick<MeetingNamesService, 'on' | 'plan' | 'refresh' | 'helpsSpelling' | 'phrasePeople' | 'namesOf' | 'namesStale' | 'notePathOf'
+    | 'holdStarted' | 'decide' | 'decideAgain' | 'answerCounts' | 'knownActions' | 'keepActionNames' | 'keepReceipt' | 'keepReceiptAgain' | 'writeEnded'>;
+
 export interface ProcessingDeps {
     /** The importer's ledger (for settling `importing` claims at start) */
     plaudLedger(): PlaudLedger;
@@ -116,7 +120,7 @@ export interface ProcessingDeps {
     /** The segment lines of Plaud's own transcript of a recording */
     plaudTranscript?(plaudId: string, signal: AbortSignal): Promise<Result<string[]>>;
     /** "Ask who was there" */
-    names?(): MeetingNamesService;
+    names?(): NamesPort;
     /** The note this call already has. Asked only while adding a transcript to a recording is on. */
     sameCall?: (transcript: NewTranscript) => Promise<SameCall | null>;
     /** Whoever decides on actions: a note's action headings change only inside its lock */
@@ -179,6 +183,8 @@ export class ProcessingRuntime {
     private readonly queue: MeetingProcessingQueue;
     private readonly vault: PlaudVaultPort;
     private readonly inbox: MeetingInboxScanner;
+    /** Meetings whose last reading for a brief was paid for but no note content was made from it: a remake may use it once */
+    private readonly readingUnused = new Set<string>();
     /** The last text that was made but not written because its actions had changed */
     private unwritten: { key: string; content: NoteContent; until: number } | null = null;
     private started = false;
@@ -739,8 +745,7 @@ export class ProcessingRuntime {
         // Only the owned blocks are replaced below: the title, the file name and the transcript link stay as they are.
         const opts = { writeId: crypto.randomUUID(), myNames: this.plugin.settings.meetingMyNames };
         if (layoutOfContent(made.value) !== plan.target) return err('plaud-process-note-changed');
-        // A conversion renders the actions under the heading the note has now: the swap finds and keeps that line, then it is renamed.
-        const rendered = renderNoteBody(made.value, plan.edit ? { ...opts, actionsHeading: actionsHeadingFor(plan.current) } : opts);
+        const rendered = renderRemake(made.value, plan, opts);
         const layout: RemakeLayout = { plan, settingOn, ...(made.value.kind === 'meeting' && made.value.layout === 'brief' ? { brief: made.value.brief } : {}) };
         const existing = new Set(text.value.split(/\r?\n/).filter((l) => /^\s*- \[[ xX]\]/.test(l)).map((l) => normText(l.replace(/^\s*- \[[ xX]\]\s*/, '').replace(/\s*\[(?:due|at):: [^\]]*\]/g, '').replace(/\s*\^aio-\w+\s*$/, ''))));
         // A brief note is always lean: its actions section never carries the guidance line
@@ -769,10 +774,7 @@ export class ProcessingRuntime {
                 if (late !== null) return err(late);
                 // Everything that made the list untouched is checked again at the moment of writing, not only the section's words.
                 if (swap && !stillUntouched(current)) return err('plaud-process-note-changed');
-                const blocks = replaceOwnedBlocks(current, rendered);
-                const next = blocks === null ? null : swap ? swapActions(blocks, untouched, rendered) : lean ? withoutGuidance(blocks) : blocks;
-                if (next === null) { committed = null; return err('plaud-process-note-changed'); }
-                const done = finishRemake(current, next, layout, myNames);
+                const done = remadeNote(current, rendered, { layout, lean, untouched: swap ? untouched : null }, myNames);
                 committed = done.ok ? done.value : null;
                 return done.ok ? ok({ content: done.value }) : err(done.error);
             },
@@ -906,7 +908,7 @@ export class ProcessingRuntime {
 
     /** The note change of a Regenerate made with the person's answer: only while that answer counts, and noted once it has landed. */
     private async regenerateNamed(
-        names: MeetingNamesService, answer: NamedLines, meetingId: string, w: { notePath: string; baseline: string; writeId: string; rendered: string; newActions: number; heard: readonly TranscriptLine[]; request?: RelabelRequest; addedCounts(): string | null; fixes: readonly CorrectionRule[]; swap?: NamedSwap; layout: RemakeLayout },
+        names: NamesPort, answer: NamedLines, meetingId: string, w: { notePath: string; baseline: string; writeId: string; rendered: string; newActions: number; heard: readonly TranscriptLine[]; request?: RelabelRequest; addedCounts(): string | null; fixes: readonly CorrectionRule[]; swap?: NamedSwap; layout: RemakeLayout },
     ): Promise<Result<Rewritten>> {
         await names.refresh();
         const changed = names.answerCounts(meetingId, answer);
@@ -924,7 +926,7 @@ export class ProcessingRuntime {
      * actions, checked against the note and the decisions at the moment of writing. `left`: why no action moved.
      */
     private async writeNamed(
-        names: MeetingNamesService, answer: NamedLines, meetingId: string, w: { notePath: string; baseline: string; rendered?: string; heard?: readonly TranscriptLine[]; request?: RelabelRequest; addedCounts?(): string | null; fixes?: readonly CorrectionRule[]; swap?: NamedSwap; layout?: RemakeLayout },
+        names: NamesPort, answer: NamedLines, meetingId: string, w: { notePath: string; baseline: string; rendered?: string; heard?: readonly TranscriptLine[]; request?: RelabelRequest; addedCounts?(): string | null; fixes?: readonly CorrectionRule[]; swap?: NamedSwap; layout?: RemakeLayout },
     ): Promise<Result<{ left?: string; stayed?: number; bottomKept?: BottomKept }>> {
         const mine = this.plugin.settings.meetingMyNames;
         const known = names.knownActions(meetingId, w.heard);
@@ -1579,8 +1581,8 @@ export class ProcessingRuntime {
                                 ...(present.length > 0 ? { present } : {}),
                                 // Without it the model passes over what was promised in half a sentence, however the prompt asks for it
                                 thinking: 'adaptive' as const, signal: sig,
-                                // Regenerate always reads anew, whatever is on file
-                                record: { take: (input) => (again ? Promise.resolve(null) : records.take(entry.meetingId, input)), keep: (input, found) => records.keep(entry.meetingId, input, found) },
+                                // Regenerate always reads anew, whatever is on file, unless the last one failed after its reading was paid for
+                                record: { take: (input) => (again && !this.readingUnused.has(entry.meetingId) ? Promise.resolve(null) : records.take(entry.meetingId, input)), keep: (input, found) => records.keep(entry.meetingId, input, found) },
                             },
                         } : {}),
                     });
@@ -1597,6 +1599,7 @@ export class ProcessingRuntime {
                         const lean = leanMinutes(settled, asApart(settled, true, keeps), functions ? { agenda, endSeconds: ls.length > 0 ? ls[ls.length - 1].at : 0, myNames: plugin.settings.meetingMyNames, ...(agendaPath ? { agendaPath } : {}), ...(documents.length > 0 ? { documents: { docs: documents, lines: ls } } : {}) } : undefined);
                         // The brief is made from the same checked reading; the request that read it is the same either way.
                         const brief = layout === 'brief' && functions && lean.parts ? briefInputOf(settled, lean.parts, agenda, plugin.settings.meetingMyNames) : undefined;
+                        if (brief) this.readingUnused.add(entry.meetingId);
                         return ok({ actions, markdown: lean.render(new Set()), lean, ...(brief ? { brief } : {}) });
                     }
                     const markdown = withoutMinutesTitle(content.markdown, [title, content.json.metadata?.title, 'Meeting Minutes']);
@@ -1620,6 +1623,8 @@ export class ProcessingRuntime {
                 layout: 'brief' as const,
                 // Only a first write falls back to the classic note; a remake made for a brief target never does (plan D6 step 2)
                 ...(target === undefined ? { briefFallback: true } : {}),
+                // The queue tries a failed call again with the reading on file; its last try ends in the brief code makes alone
+                ...(!again && entry.attempts >= MAX_AUTO_ATTEMPTS - 1 ? { briefLastTry: true } : {}),
                 outputLimit: plugin.settings.serviceType === 'cloud' ? getModelOutputLimit(plugin.settings.cloudServiceType, plugin.settings.cloudModel) : getModelOutputLimit('local', plugin.settings.localModel),
             } : {}),
         };
@@ -1628,6 +1633,7 @@ export class ProcessingRuntime {
             return voice.ok ? ok({ ...voice.value, actions: voice.value.actions.map((a) => withDue(a, dueFor(a.due, this.recordedOf(entry)))) }) : voice;
         }
         const made = await generateMeetingContent(lines, ports, signal);
+        if (made.ok) this.readingUnused.delete(entry.meetingId);
         if (made.ok && records) await records.done(entry.meetingId);
         return made.ok && used !== undefined && made.value.kind === 'meeting' ? ok({ ...made.value, added: used }) : made;
     }
@@ -1649,20 +1655,6 @@ function firstWriteLayout(s: Parameters<typeof execLayoutOn>[0], note: string | 
 }
 
 const layoutOfContent = (c: NoteContent): Layout => (c.kind === 'meeting' && c.layout === 'brief' ? 'brief' : 'classic');
-
-/** The layout a remake was made for, whether the brief layout is wanted (to plan again at the write), and the brief made, for a brief note. */
-interface RemakeLayout { plan: LayoutPlan; settingOn: boolean; brief?: ExecBriefV1 }
-
-/**
- * The last steps of every remake's edit: the plan must still hold for the note as it is now (today's path for a note that stays classic),
- * then the conversion, the property, "Your move" and the check of the action set ({@link finishLayout}).
- */
-function finishRemake(current: string, next: string, layout: RemakeLayout, myNames: readonly string[]): Result<string> {
-    if (layout.plan.current === 'classic' && layout.plan.target === 'classic') {
-        return samePlan(planLayout(current, layout.settingOn), layout.plan) ? ok(next) : err('plaud-process-note-changed');
-    }
-    return finishLayout(current, next, layout.plan, layout.settingOn, myNames, layout.brief);
-}
 
 /** Not a method of the runtime class, so it stays testable through the deps. */
 const withDue = ({ due: _, ...a }: MeetingAction, due: string | undefined): MeetingAction => (due === undefined ? a : { ...a, due });
@@ -1687,7 +1679,7 @@ export function isNoteContent(v: unknown): v is NoteContent {
     // `title` arrived later: a sidecar written before it has none and is still rendered.
     if (!optText(o.title) || !optText(o.added) || !(o.lean === undefined || o.lean === true) || !(o.outline === undefined || strings(o.outline))) return false;
     // A brief note's content is checked by its own stored validator; any other layout, or a brief with classic fields, is regenerated.
-    if (o.kind === 'meeting' && o.layout !== undefined) return o.layout === 'brief' && actionsOk && isExecBrief(o.brief) && o.glance === undefined && o.minutes === undefined && o.lean === undefined && o.outline === undefined;
+    if (o.kind === 'meeting' && o.layout !== undefined) return o.layout === 'brief' && actionsOk && isStoredExecBrief(o.brief) && o.glance === undefined && o.minutes === undefined && o.lean === undefined && o.outline === undefined;
     if (o.kind === 'meeting') {
         const g = o.glance;
         // A sections glance is checked by its own canonical validator; anything else must be the classic shape, checked as before.

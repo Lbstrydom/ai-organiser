@@ -49,7 +49,7 @@ export const BRIEF_BOUNDS = {
  * The label of an item in its section: the type that tags and callout colours carried before. A decision the meeting was told about
  * has none: it stands in Decided after those made here, and a label would only say how the reading sorted it.
  */
-const LABEL: Partial<Record<EntryKind, string>> = { risk: 'Risk', proposed: 'Not agreed', later: 'Put off', next: 'Next meeting' };
+export const ITEM_LABEL: Partial<Record<EntryKind, string>> = { risk: 'Risk', proposed: 'Not agreed', later: 'Put off', next: 'Next meeting' };
 
 /** The outcome of an agenda point as Detailed minutes write it. "No record" and "not covered" are never written. */
 const STATUS_WORD: Readonly<Record<AgendaStatus, string>> = { decided: 'decided', action: 'action', later: 'put off', open: 'open', discussed: 'discussed', none: 'not reached' };
@@ -131,7 +131,7 @@ export function briefInputOf(settled: SettledMinutes, parts: { checks: string; s
 const labelOf = (r: Row, reader: readonly string[]): string | undefined => {
     if (r.kind === 'told') return r.owner ? `For ${ownerHeading(r.owner, reader)}` : undefined;
     if (r.kind === 'small') { const who = r.owner ? ownerHeading(r.owner, reader) : 'Unassigned'; return who === 'Unassigned' ? undefined : who; }
-    return LABEL[r.kind];
+    return ITEM_LABEL[r.kind];
 };
 
 /** The text without an owned-block marker, taken out until none is left (taking one out can join another) */
@@ -162,10 +162,11 @@ const withReason = (r: Row): string => {
     return said === '' ? r.text : `${text.slice(0, -(reason.length + 2))} (${said})`;
 };
 
+/** `at` only when it reads as a time: a model may write "around noon", and one such value would make the whole brief unusable */
 const lineOf = (r: Row, reader: readonly string[]): Line => {
     const label = labelOf(r, reader);
     const kept = label === undefined ? '' : storable(label);
-    return { id: r.id, ...(kept !== '' ? { label: kept } : {}), text: storable(`${withReason(r)}${r.mark ?? ''}`), ...(r.at ? { at: r.at } : {}) };
+    return { id: r.id, ...(kept !== '' ? { label: kept } : {}), text: storable(`${withReason(r)}${r.mark ?? ''}`), ...(r.at && secondsOf(r.at) !== null ? { at: r.at } : {}) };
 };
 
 // ---- each matter once ----------------------------------------------------------------------------------------------------------
@@ -343,8 +344,9 @@ export function buildBrief(input: BriefInput, reply: BriefReply | null): Result<
         const line: Line = { label: addedLabel(n.day), text: said };
         const item = n.about === undefined ? undefined : placed.get(n.about);
         const action = n.about === undefined ? undefined : actions.get(n.about);
-        // Linked to nothing shown: under the open question or risk it plainly answers, if there is exactly one
-        const answered = item || action ? undefined : settledItem(said, open.filter((l) => l.id !== undefined && answerable.has(l.id)));
+        // Linked to nothing: under the open question or risk it plainly answers, if there is exactly one. One that names an item this
+        // brief does not hold is about something else, so nothing is guessed for it.
+        const answered = n.about !== undefined || n.aboutUnknown ? undefined : settledItem(said, open.filter((l) => l.id !== undefined && answerable.has(l.id)));
         if (item) (item.under ??= []).push(line);
         else if (answered) (answered.under ??= []).push(line);
         else if (action && shortText(storable(action.text), BRIEF_BOUNDS.actionRef) !== '') aboutActions.push({ action: shortText(storable(action.text), BRIEF_BOUNDS.actionRef), later: line });
@@ -439,11 +441,16 @@ function isLine(x: unknown, depth = 0): x is Line {
 }
 const lines = (x: unknown): x is Line[] => Array.isArray(x) && x.every((l) => isLine(l));
 
+/** What a brief made now must be: {@link isStoredExecBrief}, and at most {@link WORTH_KNOWING_MAX} lines in Worth knowing, figures included. */
+export const isExecBrief = (v: unknown): v is ExecBriefV1 => isStoredExecBrief(v) && v.sections.worth.length <= WORTH_KNOWING_MAX;
+
 /**
- * The stored brief, checked against every bound: version 1 only; at most two model bullets, or the code line alone; at most five
- * lines of Worth knowing besides the figures; no row id placed twice. Anything else is regenerated, never rendered.
+ * A brief on file, checked against every bound: version 1 only; at most two model bullets, or the code line alone; at most five lines of
+ * Worth knowing besides the figures; no row id placed twice. Anything else is regenerated, never rendered. The figures counted apart
+ * once, so a note may have been written from a brief with more lines than {@link isExecBrief} allows: it is read as it is, not cut,
+ * because its note is compared with it and its content was paid for.
  */
-export function isExecBrief(v: unknown): v is ExecBriefV1 {
+export function isStoredExecBrief(v: unknown): v is ExecBriefV1 {
     if (!isObj(v) || v.v !== 1 || v.emphasis !== 'default') return false;
     if (!Array.isArray(v.bottom) || v.bottom.length === 0 || v.bottom.length > BRIEF_BOUNDS.bullets) return false;
     for (const b of v.bottom) {

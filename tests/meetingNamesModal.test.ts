@@ -765,6 +765,15 @@ describe('a finished note', () => {
         expect(note(c, 1)).not.toContain('### Kenneth');
     });
 
+    it('says that the actions are left, and why, when the note does not say which heading holds them', async () => {
+        const { c, r } = await finish({ meetingNamesFirst: false });
+        c.settings.meetingNamesFirst = true;
+        const path = c.journal().rec1.notePath;
+        c.files.set(path, note(c, 1).replace('aio-note-type: meeting', 'aio-note-type: meeting\naio-layout: wide'));
+        const w = await show(c, r, idOf(1));
+        expect(text(w)).toContain(`${en.meetingNames.actionsLeft} ${en.guidance['meeting-note-layout-unclear'].message}`);
+    });
+
     it('says why the actions are left alone', async () => {
         const { c, r } = await finish({ meetingNamesFirst: false });
         c.settings.meetingActionsDeviceId = 'elsewhere';

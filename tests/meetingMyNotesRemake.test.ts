@@ -77,7 +77,8 @@ describe('settling with the notes (C1, C3, C4)', () => {
     it('a later view never changes a decision: it is its own line, under the decision it is about, and its words must be in a note', () => {
         expect(settled.json.decisions[0].text).toBe('The party is in the garden');
         expect(settled.noted).toContainEqual({ text: 'The party moves to the hall if it rains', day: '2026-12-19', about: 'D1' });
-        expect(settled.noted).toContainEqual({ text: 'Not about any decision', day: '2026-12-19' });
+        // It named an item these minutes do not hold: said so, so nothing is guessed for it later
+        expect(settled.noted).toContainEqual({ text: 'Not about any decision', day: '2026-12-19', aboutUnknown: true });
         expect(settled.noted!.map((n) => n.text)).not.toContain('Made up');
     });
 
@@ -113,6 +114,9 @@ describe('settling with the notes (C1, C3, C4)', () => {
         const again = rejoinEvidence(json, settled);
         expect(again.added).toEqual({ D1: '' });
         expect(again.noted).toContainEqual({ text: 'The party moves to the hall if it rains', day: '2026-12-19', about: 'D2' });
+        // Its decision gone: about something, only not about anything that is left
+        const gone = rejoinEvidence({ ...settled.json, decisions: [settled.json.decisions[1]] }, settled);
+        expect(gone.noted).toContainEqual({ text: 'The party moves to the hall if it rains', day: '2026-12-19', aboutUnknown: true });
     });
 });
 

@@ -44,6 +44,8 @@ export interface GenerateMeetingPorts {
      */
     layout?: 'classic' | 'brief';
     briefFallback?: boolean;
+    /** A brief call that fails leaves the brief that code makes alone, instead of failing the making: for the queue's last try, so a call that never works still ends in a note */
+    briefLastTry?: boolean;
     /** The model's output limit in tokens, for the brief call; absent is no limit */
     outputLimit?: number;
 }
@@ -203,7 +205,9 @@ async function boundedCall<T>(
 
 /**
  * The brief from its input: one bounded call for the judgement (the Bottom line, the picks, figures and options), and code for the rest.
- * A call that cannot be made, fails, is cut off or gives nothing usable leaves the brief that code makes alone. Only a cancel stops it.
+ * A call that cannot be made, or whose reply is cut off or not usable, leaves the brief that code makes alone. A call that fails is an
+ * error, as in the classic layout, so the caller tries it again (the reading is on file and is not paid for twice); only on the caller's
+ * last try (`briefLastTry`) does it leave the code's brief as well. A cancel stops every path.
  */
 export async function generateBrief(input: BriefInput, lines: readonly TranscriptLine[], p: GenerateMeetingPorts, signal: AbortSignal): Promise<Result<{ brief: ExecBriefV1; title?: string }>> {
     // A cancel stops every path, the code-only one included: a cancelled generation never returns a brief
@@ -218,7 +222,8 @@ export async function generateBrief(input: BriefInput, lines: readonly Transcrip
     p.log(`The brief call reads ${request.counts.items} items and ${request.counts.windows + request.counts.ends} transcript lines`);
     const reply = await p.callLlm(joinPromptParts(request.stablePrefix, request.prompt), request.maxTokens, signal);
     if (signal.aborted) return err('plaud-cancelled');
-    if (!reply.ok) return fallback('the call failed');
+    // Only a plain failure of the call: a code that asks something of the person is always theirs to see
+    if (!reply.ok) return p.briefLastTry && reply.error === 'plaud-process-generate-failed' ? fallback('the call failed') : err(reply.error);
     if (reply.value.truncated) return fallback('the reply was cut off');
     const parsed = parseBriefReply(reply.value.text, lines, input.rows, request.caps);
     if (!parsed) return fallback('the reply was not usable');

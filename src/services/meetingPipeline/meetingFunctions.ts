@@ -29,7 +29,14 @@ export interface Entry { kind: EntryKind; text: string; at?: string; agenda?: nu
 /** Only with the whole reading: without it there are no item kinds to order. */
 /** On with the whole reading and the standard minutes style (guided is read as standard): only those minutes are laid out by this code. */
 export const meetingFunctionsOn = (s: { meetingReadWhole?: boolean; meetingNoteFunctions?: boolean; minutesStyle?: string }): boolean =>
-    s.meetingReadWhole === true && s.meetingNoteFunctions === true && (s.minutesStyle === undefined || s.minutesStyle === 'standard' || s.minutesStyle === 'guided');
+    execLayoutNeeds(s).length === 0;
+
+/** What the brief layout still needs before it does anything, besides its own setting. Empty: nothing. */
+export type ExecLayoutNeed = 'read-whole' | 'functions' | 'standard-style';
+export function execLayoutNeeds(s: { meetingReadWhole?: boolean; meetingNoteFunctions?: boolean; minutesStyle?: string }): ExecLayoutNeed[] {
+    const standard = s.minutesStyle === undefined || s.minutesStyle === 'standard' || s.minutesStyle === 'guided';
+    return [...(s.meetingReadWhole === true ? [] : ['read-whole' as const]), ...(s.meetingNoteFunctions === true ? [] : ['functions' as const]), ...(standard ? [] : ['standard-style' as const])];
+}
 
 /**
  * The brief layout is wanted for new notes: it needs the whole reading and the functions, and adds nothing to how the meeting is read.

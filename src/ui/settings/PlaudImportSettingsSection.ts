@@ -4,6 +4,7 @@ import type { AIOrganiserSettingTab } from './AIOrganiserSettingTab';
 import { BaseSettingSection } from './BaseSettingSection';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { isInsideOrEqual, isProtectedPath, normalisePath } from '../../core/protectedPaths';
+import { execLayoutNeeds, type ExecLayoutNeed } from '../../services/meetingPipeline/meetingFunctions';
 import { checkImportFolder } from '../../services/plaudImport/plaudGate';
 import { PLAUD_MAX_DAYS, PLAUD_MIN_DAYS, normaliseImportAs } from '../../services/plaudImport/plaudTypes';
 import { importPlaudMeetings } from '../../commands/plaudImportCommands';
@@ -233,6 +234,13 @@ export class PlaudImportSettingsSection extends BaseSettingSection {
                     await this.plugin.saveSettings();
                 }));
 
+        // Turned on without what it needs, the brief layout does nothing: say so, and which setting is missing
+        let layoutNote: HTMLElement | null = null;
+        const needName: Record<ExecLayoutNeed, string> = { 'read-whole': mp.readWholeName, functions: mp.functionsName, 'standard-style': mp.execLayoutNeedsStyle };
+        const showLayoutNeeds = (): void => {
+            const needs = s.meetingExecLayout ? execLayoutNeeds(s) : [];
+            layoutNote?.setText(needs.length === 0 ? '' : mp.execLayoutInactive.replace('{needs}', needs.map((n) => needName[n]).join(', ')));
+        };
         new Setting(el)
             .setName(mp.readWholeName)
             .setDesc(mp.readWholeDesc)
@@ -240,6 +248,7 @@ export class PlaudImportSettingsSection extends BaseSettingSection {
                 .setValue(s.meetingReadWhole)
                 .onChange(async (value) => {
                     s.meetingReadWhole = value;
+                    showLayoutNeeds();
                     await this.plugin.saveSettings();
                 }));
 
@@ -250,6 +259,7 @@ export class PlaudImportSettingsSection extends BaseSettingSection {
                 .setValue(s.meetingNoteFunctions)
                 .onChange(async (value) => {
                     s.meetingNoteFunctions = value;
+                    showLayoutNeeds();
                     await this.plugin.saveSettings();
                 }));
 
@@ -260,8 +270,11 @@ export class PlaudImportSettingsSection extends BaseSettingSection {
                 .setValue(s.meetingExecLayout)
                 .onChange(async (value) => {
                     s.meetingExecLayout = value;
+                    showLayoutNeeds();
                     await this.plugin.saveSettings();
                 }));
+        layoutNote = el.createEl('p', { cls: 'setting-item-description' });
+        showLayoutNeeds();
 
         const listOptions = (dd: { addOption(value: string, label: string): unknown }): void => {
             dd.addOption('', mp.listAutomatic);
