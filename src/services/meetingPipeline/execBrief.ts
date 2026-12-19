@@ -16,7 +16,7 @@ import { dayName, documentsLine, minutesRows, whoWasThere, type FunctionRow } fr
 import { agendaOutcomes, clausePoint, secondsOf, type AgendaStatus, type EntryKind } from './meetingFunctions';
 import { ownerHeading, plainLine } from './meetingNoteFormat';
 import {
-    clauseAt, holdsInOrder, isHedge, labelDirection, lineWordsOf, joinDirection, quantitiesOf, readValue, sameWord, subjectCovered, subjectWordsOf,
+    amountCountOf, clauseAt, holdsInOrder, isHedge, labelDirection, lineWordsOf, joinDirection, quantitiesOf, readValue, sameWord, subjectCovered, subjectWordsOf,
 } from './execBriefFigure';
 import { BRIEF_HEADING, DEFAULT_EMPHASIS, WORTH_KNOWING_MAX, YOUR_MOVE_PREFIX, topIds, type BriefEmphasis, type ExecBriefV1, type Line, type SectionId } from './execBriefShape';
 
@@ -288,7 +288,7 @@ export function figureSaid(f: FigureSaid, lines: readonly string[], kept: readon
                 ? found.filter((q) => q.key === mine.keys[0] && q.dir === mine.dir).map((q) => q.at)
                 : [holdsInOrder(line, mine.keys)].filter((x) => x >= 0);
             if (at.length === 0) return false;
-            return found.length === mine.keys.length ? subjectCovered(subject, lineWordsOf(line)) : at.some((x) => subjectCovered(subject, lineWordsOf(clauseAt(line, x))));
+            return amountCountOf(line) === mine.keys.length ? subjectCovered(subject, lineWordsOf(line)) : at.some((x) => subjectCovered(subject, lineWordsOf(clauseAt(line, x))));
         };
         if (lines.some(says)) return true;
         return kept.some((k) => {
@@ -508,15 +508,18 @@ export function buildBrief(input: BriefInput, reply: BriefReply | null): Result<
     ];
     const figures: Line[] = [];
     const keptFigures: FigureSaid[] = [];
+    // A figure that fits in Worth knowing is compared with the top only, so a fact is not buried because the detail mentions it. One that
+    // would go to Also discussed is also compared with the rows standing there, those a bullet moved there included.
+    const room = Math.max(0, max - worth.length);
+    const detailLines = alsoDiscussed.flatMap((l) => [l.text, ...(l.under ?? []).map((u) => u.text)]);
     for (const f of reply?.figures ?? []) {
         if (![f.label, ...(f.value !== undefined ? [f.value] : [f.from, f.to])].every((x) => plain(x, BRIEF_BOUNDS.line))) { unusable++; continue; }
         if (figures.length >= BRIEF_BOUNDS.figures) { droppedBullets++; continue; }
         const said: FigureSaid = { label: f.label, values: f.value !== undefined ? [f.value] : [f.from, f.to] };
-        if (figureSaid(said, saidLines, keptFigures)) { droppedBullets++; continue; }
+        if (figureSaid(said, saidLines, keptFigures) || (figures.length >= room && figureSaid(said, detailLines))) { droppedBullets++; continue; }
         keptFigures.push(said);
         figures.push({ label: f.label, text: f.value !== undefined ? f.value : `${f.from} → ${f.to}` });
     }
-    const room = Math.max(0, max - worth.length);
     worth.push(...figures.slice(0, room));
     alsoDiscussed.push(...figures.slice(room));
 

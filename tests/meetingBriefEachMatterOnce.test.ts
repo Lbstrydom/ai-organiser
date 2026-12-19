@@ -241,3 +241,50 @@ describe('audit round 1: keep what it cannot be sure of', () => {
         expect(b.detail.alsoDiscussed.map((l) => l.id).sort()).toEqual(['N1', 'N3']);
     });
 });
+
+describe('coordinator review: Also discussed, years and amounts the reader cannot read', () => {
+    const intake = fig('Expected order intake at the start of the year', 'some 200 million euro roughly');
+    it('a bare year is no second amount (also after in, by, of)', () => {
+        for (const line of [
+            'The order will book in 2027, giving roughly EUR 200 million of order intake at the start of the year',
+            'Booking by 2027 gives EUR 200 million of order intake at the start of the year',
+            'The plan of 2027 gives EUR 200 million of order intake at the start of the year, a date of 12 March',
+        ]) expect(figureSaid({ label: intake.label, values: ['some 200 million euro roughly'] }, [line])).toBe(true);
+    });
+    it('another number the reader cannot read counts as an amount: the subject must stand in the amount\'s clause', () => {
+        for (const other of ['delivery cost rose by 12 points', 'delivery cost took 3 hours', 'delivery cost is 1.500']) {
+            expect(figureSaid({ label: 'Cost', values: ['3%'] }, [`Revenue is 3% and ${other}`])).toBe(false);
+        }
+        expect(figureSaid({ label: 'Cost', values: ['3%'] }, ['Cost is 3% and delivery took 3 hours'])).toBe(true);
+    });
+    it('a figure that would go to Also discussed is left out when a row standing there says it', () => {
+        const rows: Row[] = [
+            ...[1, 2, 3, 4, 5].map((n): Row => ({ id: `N${n}`, kind: 'inform-point', text: `Point number ${n} about the plant upgrade` })),
+            { id: 'N6', kind: 'inform-point', text: 'The team was told the current price is about 15% higher' },
+        ];
+        const b = brief(input(rows), reply({ worth: ['N1', 'N2', 'N3', 'N4', 'N5'], figures: [fig('Newest price versus the April price', 'like 15% more')] }));
+        expect(b.sections.worth).toHaveLength(5);
+        expect([...b.sections.worth, ...b.detail.alsoDiscussed].map((l) => l.label)).not.toContain('Newest price versus the April price');
+    });
+    it('a figure that fits in Worth knowing stays although Also discussed says it', () => {
+        const rows: Row[] = [
+            { id: 'N1', kind: 'inform-point', text: 'Point number one about the plant upgrade' },
+            { id: 'N6', kind: 'inform-point', text: 'The team was told the current price is about 15% higher' },
+        ];
+        const b = brief(input(rows), reply({ worth: ['N1'], figures: [fig('Newest price versus the April price', 'like 15% more')] }));
+        expect(b.sections.worth.map((l) => l.label ?? l.id)).toEqual(['N1', 'Newest price versus the April price']);
+        expect(b.detail.alsoDiscussed.map((l) => l.id)).toEqual(['N6']);
+    });
+    it('a row a bullet moved to Also discussed also says a figure that overflows', () => {
+        const order = 'The large order will be booked next year because the opening and the advance payment cannot happen in time, giving roughly EUR 200 million of order intake at the start of the year.';
+        const rows: Row[] = [
+            { id: 'N1', kind: 'inform-point', text: order },
+            ...[2, 3, 4, 5, 6].map((n): Row => ({ id: `N${n}`, kind: 'inform-point', text: `Point number ${n} about the plant upgrade` })),
+        ];
+        const bullet = { kind: 'upshot' as const, text: 'The large order will book next year because of the opening, and the law firm stays on standby', ids: ['N1'] };
+        const b = brief(input(rows), reply({ bullets: [bullet], worth: ['N1', 'N2', 'N3', 'N4', 'N5', 'N6'], figures: [intake] }));
+        expect(b.detail.alsoDiscussed.map((l) => l.id)).toContain('N1');
+        expect(b.sections.worth).toHaveLength(5);
+        expect([...b.sections.worth, ...b.detail.alsoDiscussed].map((l) => l.label)).not.toContain(intake.label);
+    });
+});

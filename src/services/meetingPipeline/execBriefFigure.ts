@@ -72,10 +72,10 @@ const joinDirection = (a: Direction, b: Direction): Direction => (a === b || b =
 interface Read { qty: Quantity; first: number; last: number }
 
 /** Every amount of the tokens: number, scale, unit and currency read as one key, with the direction near it (3 words before, 2 after, within its clause) */
-function readQuantities(toks: readonly Tok[]): Read[] {
+function readQuantities(toks: readonly Tok[], text: string): Read[] {
     const out: Read[] = [];
     toks.forEach((tk, i) => {
-        if (!isNum(tk.t)) return;
+        if (!isNum(tk.t) || isNonAmount(toks, i, text)) return;
         const num = parseNum(tk.t);
         if (num === null) return;
         // 15% or 3 million EUR carry their unit; a bare number followed by a word may name a unit of its own
@@ -103,13 +103,46 @@ function readQuantities(toks: readonly Tok[]): Read[] {
     return out;
 }
 
+const MONTH = /^(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)$/;
+const FILLER: ReadonlySet<string> = new Set(['st', 'nd', 'rd', 'th', 'of', 'the']);
+
+/** A number that is no amount: a year (1900 to 2099, no currency, scale or percent beside it), a day beside a month, a part of a date or a clock time */
+function isNonAmount(toks: readonly Tok[], i: number, text: string): boolean {
+    const tk = toks[i];
+    const raw = text.toLowerCase();
+    const before = raw[tk.start - 1];
+    const after = raw[tk.end];
+    if ((before === '/' || before === ':') && /\d/.test(raw[tk.start - 2] ?? '')) return true;
+    if ((after === '/' || after === ':') && /\d/.test(raw[tk.end + 1] ?? '')) return true;
+    if ((before === '-' && /\d/.test(raw[tk.start - 2] ?? '')) || (after === '-' && /\d/.test(raw[tk.end + 1] ?? ''))) return /^\d{1,4}$/.test(tk.t);
+    const prev = toks[i - 1];
+    const next = toks[i + 1];
+    const unitBeside = (prev !== undefined && CURRENCY[prev.t] !== undefined) || (next !== undefined && (next.t === '%' || next.t === 'percent' || next.t === 'pct' || SCALE_WORD[next.t] !== undefined || CURRENCY[next.t] !== undefined));
+    if (/^(?:19|20)\d\d$/.test(tk.t) && !unitBeside) return true;
+    if (!/^\d{1,2}$/.test(tk.t)) return false;
+    const near = (from: number, step: number): boolean => {
+        for (let k = from, n = 0; k >= 0 && k < toks.length && n < 3; k += step, n++) {
+            if (MONTH.test(toks[k].t)) return true;
+            if (!FILLER.has(toks[k].t)) return false;
+        }
+        return false;
+    };
+    return near(i + 1, 1) || near(i - 1, -1);
+}
+
+/** How many amounts a text holds, those the reader cannot read ("12 points", "1.500") included; a year, a date or a clock time is no amount */
+export function amountCountOf(text: string): number {
+    const toks = tokensOf(text);
+    return toks.filter((t, i) => isNum(t.t) && !isNonAmount(toks, i, text)).length;
+}
+
 /** The amounts of a line of text, in order */
-export const quantitiesOf = (text: string): Quantity[] => readQuantities(tokensOf(text)).map((r) => r.qty);
+export const quantitiesOf = (text: string): Quantity[] => readQuantities(tokensOf(text), text).map((r) => r.qty);
 
 /** A figure's value read whole: one amount and its direction; null when anything beside hedges, direction words and that amount is left */
 export function readValue(value: string): { key: string; dir: Direction } | null {
     const toks = tokensOf(value);
-    const reads = readQuantities(toks);
+    const reads = readQuantities(toks, value);
     if (reads.length !== 1) return null;
     const used = new Set<number>();
     for (let k = reads[0].first; k <= reads[0].last; k++) used.add(k);
