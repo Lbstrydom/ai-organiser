@@ -225,12 +225,14 @@ export type JournalLine =
 
 const isText = (x: unknown): x is string => typeof x === 'string';
 const isNamed = (x: unknown): x is string => isText(x) && x.trim() !== '';
+/** Text that names a file in a folder and leads nowhere else: the prompt's hash, or the name `replyName` makes */
+const isFileToken = (x: unknown): x is string => isText(x) && /^[A-Za-z0-9_-]+$/.test(x);
 const isCount = (x: unknown): boolean => typeof x === 'number' && Number.isFinite(x);
 const isCountOrNull = (x: unknown): boolean => x === null || isCount(x);
 /** The fields of a dispatch entry that depend on its state; a state not listed here is none */
 const DISPATCH_STATE: Readonly<Record<Extract<JournalLine, { type: 'dispatch' }>['state'], (x: Record<string, unknown>) => boolean>> = {
     dispatching: (x) => isText(x.provider) && isText(x.model),
-    done: (x) => isText(x.served) && isCountOrNull(x.inputTokens) && isCountOrNull(x.outputTokens) && isCount(x.latencyMs) && isNamed(x.reply) && (x.replyFile === undefined || isNamed(x.replyFile)),
+    done: (x) => isText(x.served) && isCountOrNull(x.inputTokens) && isCountOrNull(x.outputTokens) && isCount(x.latencyMs) && isNamed(x.reply) && (x.replyFile === undefined || isFileToken(x.replyFile)),
     failed: (x) => isText(x.code),
     abandoned: () => true,
 };
@@ -241,7 +243,7 @@ export function isJournalLine(x: unknown): x is JournalLine {
         return (x.stage === 'A' || x.stage === 'B') && isText(x.mode) && (x.status === undefined || ['PASS', 'FAIL', 'INCOMPLETE'].includes(x.status as string))
             && Array.isArray(x.sources) && x.sources.every((s) => isObj(s) && isNamed(s.path) && isNamed(s.sha256));
     }
-    return x.type === 'dispatch' && isNamed(x.note) && isNamed(x.sources) && isNamed(x.prompt) && Number.isInteger(x.attempt) && (x.attempt as number) >= 1
+    return x.type === 'dispatch' && isNamed(x.note) && isNamed(x.sources) && isFileToken(x.prompt) && Number.isInteger(x.attempt) && (x.attempt as number) >= 1
         && isText(x.state) && Object.prototype.hasOwnProperty.call(DISPATCH_STATE, x.state) && DISPATCH_STATE[x.state as keyof typeof DISPATCH_STATE](x);
 }
 

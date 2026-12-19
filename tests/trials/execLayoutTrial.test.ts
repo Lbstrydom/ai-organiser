@@ -443,6 +443,7 @@ describe('Stage B with a fake provider: write-ahead, reuse, interruption and the
             ['an empty epoch', { ...dispatching, epoch: '' }], ['a note that is no text', { ...dispatching, note: 7 }], ['a time that is none', { ...dispatching, at: 'then' }],
             ['sources that are no list', { ...run, sources: 'x' }], ['a source without its hash', { ...run, sources: [{ path: 'x' }] }],
             ['tokens that are no number', { ...done, inputTokens: '10' }], ['a latency that is none', { ...done, latencyMs: null }], ['a reply file that is no name', { ...done, replyFile: 5 }],
+            ...['../../x', '..\\\\x', 'a/b', 'C:x', '..', 'x.json'].flatMap((p): Array<[string, unknown]> => [[`a reply file that leads elsewhere: ${p}`, { ...done, replyFile: p }], [`a prompt that leads elsewhere: ${p}`, { ...without(done, 'replyFile'), prompt: p }]]),
         ];
         it.each([...missing, ...bad])('is broken: %s', (_, entry) => { expect(read(entry)).toEqual({ lines: [], broken: [1] }); });
 
