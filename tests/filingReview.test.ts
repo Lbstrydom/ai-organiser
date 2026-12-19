@@ -44,7 +44,7 @@ describe('8. the core never trashes a meeting whose actions are undecided', () =
         const files = new Map<string, unknown>([['0 Inbox/a.md', createTFile('0 Inbox/a.md')]]);
         const trashFile = vi.fn();
         const plugin = { settings: { protectedFolders: [], paraRoots: [], sweepInboxFolders: [], outputRoot: 'x' }, app: { vault: { getAbstractFileByPath: (p: string) => files.get(p) ?? null, read: async () => 'x' }, fileManager: { renameFile: vi.fn(), trashFile }, metadataCache: { resolvedLinks: {} } } };
-        const deps = { busy: () => false, leftOut: async () => false, undecided: async () => true, takeLater: async () => ({ ok: true, value: null }), putLater: async () => undefined, moved: async () => undefined } as unknown as FilingDeps;
+        const deps = { busy: () => false, leftOut: async () => false, undecided: async () => true, takeLater: async () => ({ ok: true, value: null }), putLater: async () => true, moved: async () => undefined } as unknown as FilingDeps;
         const r = await fileNote(plugin as never, { path: '0 Inbox/a.md', to: { type: 'trash', expectedHash: 'h' } }, deps);
         expect(!r.ok && r.error).toBe('filing-undecided-actions');
         expect(trashFile).not.toHaveBeenCalled();

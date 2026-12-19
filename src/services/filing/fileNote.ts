@@ -42,8 +42,8 @@ export interface FilingDeps {
     undecided(file: TFile): Promise<boolean>;
     /** Takes `aio-later` off and returns what it was (null when there was none) */
     takeLater(file: TFile): Promise<Result<string | null>>;
-    /** Puts `aio-later` back */
-    putLater(file: TFile, day: string): Promise<void>;
+    /** Puts `aio-later` back; false when it could not be written */
+    putLater(file: TFile, day: string): Promise<boolean>;
     /** The records that name the path follow the note */
     moved(from: string, to: string): Promise<void>;
 }
@@ -78,6 +78,7 @@ export function filingDeps(plugin: AIOrganiserPlugin): FilingDeps {
                 recompute: (current) => { const next = setLaterText(current, day); return next.ok ? ok({ content: next.value }) : err(next.error); },
             }, { review: false });
             if (!done.ok) logger.warn('Filing', `aio-later could not be put back on ${file.path} (${done.error})`);
+            return done.ok;
         },
         moved: (from, to) => followNoteMove(plugin, from, to),
     };
@@ -113,7 +114,8 @@ export function fileNote(plugin: AIOrganiserPlugin, req: FileRequest, deps: Fili
                 throw e;
             }
             if (out.kind !== 'moved') {
-                if (later !== null) await deps.putLater(file, later);
+                // A date that could not be put back is a failure to say, whatever the refusal was.
+                if (later !== null && !(await deps.putLater(file, later))) return fail('filing-failed');
                 return fail(out.kind === 'skipped' ? REASON[out.reason] : 'filing-failed');
             }
             // The move happened; a record that could not follow is logged and repaired on the next start, never reported as a failed filing.
@@ -136,7 +138,7 @@ export function undoMove(plugin: AIOrganiserPlugin, receipt: Receipt, deps: Fili
             const back = await moveNoteToFolder(plugin, receipt.file, receipt.from.slice(0, Math.max(0, receipt.from.lastIndexOf('/'))), null);
             if (back.kind !== 'moved') return fail('filing-undo-unavailable');
             await deps.moved(receipt.to, receipt.from);
-            if (receipt.later !== null) await deps.putLater(receipt.file, receipt.later);
+            if (receipt.later !== null && !(await deps.putLater(receipt.file, receipt.later))) return fail('filing-failed');
             return ok(undefined);
         } catch (e) {
             logger.error('Filing', 'Undo failed', e);

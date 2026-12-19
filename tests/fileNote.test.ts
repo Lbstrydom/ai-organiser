@@ -46,7 +46,7 @@ describe('fileNote: one filing, one result', () => {
             leftOut: async () => false,
             undecided: async () => false,
             takeLater: vi.fn(async () => ({ ok: true as const, value: later })),
-            putLater: vi.fn(async () => undefined),
+            putLater: vi.fn(async () => true),
             moved: vi.fn(async () => undefined),
         };
     });
@@ -152,7 +152,7 @@ describe('fileNote: failures are not hidden', () => {
         const files = new Map<string, unknown>([['0 Inbox/a.md', createTFile('0 Inbox/a.md')], ['2 Areas/Health', createTFolder('2 Areas/Health')]]);
         const renameFile = vi.fn();
         const plugin = { settings: { protectedFolders: [], paraRoots: [], sweepInboxFolders: [], outputRoot: 'x' }, app: { vault: { getAbstractFileByPath: (p: string) => files.get(p) ?? null, read: async () => '' }, fileManager: { renameFile, trashFile: vi.fn() }, metadataCache: { resolvedLinks: {} } } };
-        const deps: FilingDeps = { busy: () => false, leftOut: async () => false, undecided: async () => false, takeLater: async () => ({ ok: false, error: 'protected-path' }), putLater: async () => undefined, moved: async () => undefined };
+        const deps: FilingDeps = { busy: () => false, leftOut: async () => false, undecided: async () => false, takeLater: async () => ({ ok: false, error: 'protected-path' }), putLater: async () => true, moved: async () => undefined };
         const r = await fileNote(plugin as never, { path: '0 Inbox/a.md', to: { type: 'move', folder: '2 Areas/Health' } }, deps);
         expect(!r.ok && r.error).toBe('filing-failed');
         expect(renameFile).not.toHaveBeenCalled();
@@ -164,7 +164,7 @@ describe('undo after the note was moved again', () => {
         const files = new Map<string, unknown>([['0 Inbox/a.md', createTFile('0 Inbox/a.md')], ['2 Areas/Health', createTFolder('2 Areas/Health')], ['0 Inbox', createTFolder('0 Inbox')]]);
         const renameFile = vi.fn(async (f: { path: string }, to: string) => { files.delete(f.path); f.path = to; files.set(to, f); });
         const plugin = { settings: { protectedFolders: [], paraRoots: [], sweepInboxFolders: [], outputRoot: 'x' }, app: { vault: { getAbstractFileByPath: (p: string) => files.get(p) ?? null, read: async () => '' }, fileManager: { renameFile, trashFile: vi.fn() }, metadataCache: { resolvedLinks: {} } } };
-        const deps: FilingDeps = { busy: () => false, leftOut: async () => false, undecided: async () => false, takeLater: async () => ({ ok: true, value: null }), putLater: async () => undefined, moved: async () => undefined };
+        const deps: FilingDeps = { busy: () => false, leftOut: async () => false, undecided: async () => false, takeLater: async () => ({ ok: true, value: null }), putLater: async () => true, moved: async () => undefined };
         const r = await fileNote(plugin as never, { path: '0 Inbox/a.md', to: { type: 'move', folder: '2 Areas/Health' } }, deps);
         if (!r.ok || r.value.kind !== 'moved') throw new Error('not moved');
         noteRenamed(r.value.receipt.file); // the filing's own move
@@ -172,5 +172,15 @@ describe('undo after the note was moved again', () => {
         noteRenamed(r.value.receipt.file); // ... and back
         const u = await undoMove(plugin as never, r.value.receipt, deps);
         expect(!u.ok && u.error).toBe('filing-undo-unavailable');
+    });
+});
+
+describe('fileNote: a date that cannot be put back is a failure', () => {
+    it('after a refused move whose aio-later cannot be restored', async () => {
+        const files = new Map<string, unknown>([['0 Inbox/a.md', createTFile('0 Inbox/a.md')]]);
+        const plugin = { settings: { protectedFolders: [], paraRoots: [], sweepInboxFolders: [], outputRoot: 'x' }, app: { vault: { getAbstractFileByPath: (p: string) => files.get(p) ?? null, read: async () => '' }, fileManager: { renameFile: vi.fn(), trashFile: vi.fn() }, metadataCache: { resolvedLinks: {} } } };
+        const deps: FilingDeps = { busy: () => false, leftOut: async () => false, undecided: async () => false, takeLater: async () => ({ ok: true, value: '2026-12-25' }), putLater: async () => false, moved: async () => undefined };
+        const r = await fileNote(plugin as never, { path: '0 Inbox/a.md', to: { type: 'move', folder: 'Nowhere' } }, deps);
+        expect(!r.ok && r.error).toBe('filing-failed');
     });
 });

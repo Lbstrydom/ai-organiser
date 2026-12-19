@@ -63,3 +63,9 @@ describe('removeLaterText: the whole property', () => {
         expect(removeLaterText('---\naio-later:\n- a\n- b\ntitle: x\n---\nb\n')).toBe('---\ntitle: x\n---\nb\n');
     });
 });
+
+describe('removeLaterText: a blank line inside the value', () => {
+    it('removes the whole block scalar', () => {
+        expect(removeLaterText('---\naio-later: |\n  tomorrow\n\n  next week\ncategory: Work\n---\nb\n')).toBe('---\ncategory: Work\n---\nb\n');
+    });
+});

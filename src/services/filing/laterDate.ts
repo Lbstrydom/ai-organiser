@@ -92,7 +92,7 @@ export function removeLaterText(text: string): string {
     let skipping = false;
     for (const line of head.split(eol)) {
         if (/^["']?aio-later["']?\s*:/.test(line)) { skipping = true; continue; }
-        if (skipping && (/^[ \t]/.test(line) || /^-(\s|$)/.test(line))) continue;
+        if (skipping && (/^[ \t]/.test(line) || /^-(\s|$)/.test(line) || line.trim() === '')) continue;
         skipping = false;
         kept.push(line);
     }

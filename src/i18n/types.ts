@@ -4768,6 +4768,7 @@ export interface Translations {
         undecidedOne: string;
         undecidedMany: string;
         oldLinks: string;
+        standingUnknown: string;
         commandName: string;
         noNote: string;
         notInInbox: string;

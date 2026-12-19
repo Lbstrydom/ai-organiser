@@ -71,7 +71,7 @@ export class FileNoteModal extends Modal {
         if (!(file instanceof TFile)) { this.contentEl.createDiv({ text: formatGuidance(describeError(this.plugin.t, 'filing-gone')) }); return; }
         this.plan = planFiling(planInputFor(this.plugin, file));
         this.draw(file);
-        void standingFor(this.plugin, file).then((s) => { this.standing = s; this.drawStanding(); }, () => undefined);
+        void standingFor(this.plugin, file).then((s) => { this.standing = s; this.drawStanding(); }, (e: unknown) => { logger.warn('Filing', 'Could not read what the meeting has open', e); this.standing = { undecided: 0, sentTasks: false, unknown: true }; this.drawStanding(); });
     }
 
     onClose(): void {
@@ -181,6 +181,7 @@ export class FileNoteModal extends Modal {
         if (!host || !s) return;
         const t = this.plugin.t.filing;
         host.empty();
+        if (s.unknown) host.createDiv({ text: this.plugin.t.filing.standingUnknown, cls: 'setting-item-description' });
         if (s.undecided > 0) host.createDiv({ text: s.undecided === 1 ? t.undecidedOne : t.undecidedMany.replace('{count}', String(s.undecided)), cls: 'setting-item-description' });
         if (s.sentTasks) host.createDiv({ text: t.oldLinks, cls: 'setting-item-description' });
     }

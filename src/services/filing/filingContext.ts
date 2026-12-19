@@ -48,6 +48,8 @@ export interface Standing {
     undecided: number;
     /** Google tasks were made for it and their links carry its path (only with the note-link setting on) */
     sentTasks: boolean;
+    /** The note could not be read: the window says so */
+    unknown?: true;
 }
 
 const NONE: Standing = { undecided: 0, sentTasks: false };
