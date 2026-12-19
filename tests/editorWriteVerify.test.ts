@@ -24,8 +24,9 @@ class World {
     add(path: string, text: string) { const f = createTFile(path); this.files.set(path, f); this.disk.set(path, text); return f; }
     open(path: string, mode: Mode = 'live-preview') { this.editor = { path, buffer: this.disk.get(path) ?? '', mode }; }
     live(path: string): string { return this.editor && this.editor.path === path ? this.editor.buffer : this.disk.get(path) ?? ''; }
-    /** Whether a change deletes text inside the leading frontmatter block: those are the ones Live Preview drops. */
-    private droppedByLivePreview(from: number, to: number): boolean {
+    /** Live Preview drops a PURE removal (no inserted text) inside the properties (measured: other edits there, and every body edit, land). */
+    private droppedByLivePreview(from: number, to: number, insert: string): boolean {
+        if (insert !== '') return false;
         const buf = this.editor!.buffer;
         if (!buf.startsWith('---')) return false;
         const close = buf.indexOf('\n---', 3);
@@ -34,7 +35,7 @@ class World {
     private apply(from: number, to: number, insert: string, filter: boolean): void {
         const e = this.editor!;
         if (e.mode === 'refuse-all') return;
-        if (filter && this.droppedByLivePreview(from, to)) return;
+        if (filter && this.droppedByLivePreview(from, to, insert)) return;
         e.buffer = e.buffer.slice(0, from) + (e.mode === 'lf' ? insert.replace(/\r\n/g, '\n') : insert) + e.buffer.slice(to);
     }
     plugin() {
@@ -124,6 +125,17 @@ describe('Live Preview drops edits that delete inside the frontmatter: the write
         expect(w.live('2 Areas/Health/a.md')).toBe(WITHOUT('last'));
     });
 
+    it('a value cut short (pending to pend) is a pure removal: dropped, then forced', async () => {
+        w.add('0 Inbox/a.md', '---\ntitle: Call\naio-actions: pending\n---\nbody\n');
+        w.open('0 Inbox/a.md');
+        const done = await applyNoteEdit(w.plugin() as never, {
+            kind: 'composite', filePath: '0 Inbox/a.md', baseline: w.disk.get('0 Inbox/a.md')!,
+            recompute: (cur) => ok({ content: cur.replace('pending', 'pend') }),
+        }, { review: false });
+        expect(done.ok).toBe(true);
+        expect(w.live('0 Inbox/a.md')).toBe('---\ntitle: Call\naio-actions: pend\n---\nbody\n');
+    });
+
     it('a status value change inside the block (aio-actions: pending to done) lands', async () => {
         w.add('0 Inbox/a.md', '---\ntitle: Call\naio-actions: pending\n---\nbody\n');
         w.open('0 Inbox/a.md');
@@ -174,5 +186,17 @@ describe('line ends', () => {
         const done = await applyNoteEdit(w.plugin() as never, { kind: 'composite', filePath: '0 Inbox/a.md', baseline: 'body\n', recompute: () => ok({ content: 'body\nmore\r\n' }) }, { review: false });
         expect(done.ok).toBe(true);
         expect(w.live('0 Inbox/a.md')).toBe('body\nmore\n');
+    });
+});
+
+describe('a note filed from the vault root goes back to the root', () => {
+    it('Undo puts it at the top level, not at /a.md', async () => {
+        w.add('a.md', 'body\n');
+        const p = w.plugin() as never;
+        const r = await fileNote(p, { path: 'a.md', to: { type: 'move', folder: '2 Areas/Health' } });
+        if (!r.ok || r.value.kind !== 'moved') throw new Error('not moved');
+        expect((await undoMove(p, r.value.receipt)).ok).toBe(true);
+        expect(w.files.has('a.md')).toBe(true);
+        expect(w.files.has('/a.md')).toBe(false);
     });
 });

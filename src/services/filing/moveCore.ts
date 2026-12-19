@@ -21,13 +21,15 @@ export type MoveOutcome =
 
 /** Move `file` into `folderRaw`. `archiveFolder` is the plugin's own archive, created here when it is the target and not there yet. */
 export async function moveNoteToFolder(plugin: AIOrganiserPlugin, file: TFile, folderRaw: string, archiveFolder: string | null): Promise<MoveOutcome> {
-    const folder = normalisePath(folderRaw);
+    // The vault root is a folder too (a note filed from the top level goes back there): its path is empty and its notes have no folder prefix.
+    const atRoot = folderRaw === '' || folderRaw === '/';
+    const folder = atRoot ? '' : normalisePath(folderRaw);
     if (archiveFolder !== null && folder === archiveFolder && !plugin.app.vault.getAbstractFileByPath(folder)) {
         if (!assertWritable(plugin.settings, 'create', folder).ok) return { kind: 'skipped', reason: 'protected' };
         await ensureFolderExists(plugin.app.vault, folder);
     }
-    if (!(plugin.app.vault.getAbstractFileByPath(folder) instanceof TFolder)) return { kind: 'skipped', reason: 'folder-gone', folder };
-    const target = `${folder}/${file.name}`;
+    if (!atRoot && !(plugin.app.vault.getAbstractFileByPath(folder) instanceof TFolder)) return { kind: 'skipped', reason: 'folder-gone', folder };
+    const target = atRoot ? file.name : `${folder}/${file.name}`;
     if (normalisePath(file.path) === normalisePath(target)) return { kind: 'moved', from: file.path, to: file.path, folder, same: true };
     if (plugin.app.vault.getAbstractFileByPath(target)) return { kind: 'skipped', reason: 'name-taken', folder };
     // The whole footprint: the note, where it goes, and the notes whose links the move rewrites.

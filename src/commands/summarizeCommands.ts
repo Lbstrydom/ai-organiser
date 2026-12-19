@@ -583,7 +583,9 @@ async function removeSourceFromEditor(plugin: AIOrganiserPlugin, editor: Editor,
         baseline: snapshot.baseline,
         recompute: new NoteMutation().cleanupSources([url]).build(),
     };
-    await applyNoteEdit(plugin, target, { review: false });
+    const done = await applyNoteEdit(plugin, target, { review: false });
+    // Best effort (the source was processed already), but a write that did not land is not silent.
+    if (!done.ok) logger.warn('Summarize', `Could not remove the processed source from the note (${done.error})`);
 }
 
 /**
