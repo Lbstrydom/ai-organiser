@@ -14,7 +14,7 @@ import { replaceFrontmatterScalar } from '../src/utils/frontmatterKeys';
 import { ok, err } from '../src/core/result';
 
 const FAR = '2099-01-05';
-type Mode = 'live-preview' | 'refuse-all';
+type Mode = 'live-preview' | 'refuse-all' | 'lf';
 
 class World {
     disk = new Map<string, string>();
@@ -35,7 +35,7 @@ class World {
         const e = this.editor!;
         if (e.mode === 'refuse-all') return;
         if (filter && this.droppedByLivePreview(from, to)) return;
-        e.buffer = e.buffer.slice(0, from) + insert + e.buffer.slice(to);
+        e.buffer = e.buffer.slice(0, from) + (e.mode === 'lf' ? insert.replace(/\r\n/g, '\n') : insert) + e.buffer.slice(to);
     }
     plugin() {
         const w = this;
@@ -138,9 +138,10 @@ describe('Live Preview drops edits that delete inside the frontmatter: the write
     it('an edit that lands the normal way is left as it is (no second write)', async () => {
         w.add('0 Inbox/a.md', 'body\n');
         w.open('0 Inbox/a.md');
-        const cm = (w.plugin().app.workspace.getLeavesOfType()[0].view as unknown as { editor: { cm: { dispatch: (s: unknown) => void } } }).editor.cm;
+        const p = w.plugin();
+        const cm = (p.app.workspace.getLeavesOfType()[0].view as unknown as { editor: { cm: { dispatch: (s: unknown) => void } } }).editor.cm;
         const spy = vi.spyOn(cm, 'dispatch');
-        const done = await applyNoteEdit(w.plugin() as never, { kind: 'composite', filePath: '0 Inbox/a.md', baseline: 'body\n', recompute: (cur) => ok({ content: cur + 'more\n' }) }, { review: false });
+        const done = await applyNoteEdit(p as never, { kind: 'composite', filePath: '0 Inbox/a.md', baseline: 'body\n', recompute: (cur) => ok({ content: cur + 'more\n' }) }, { review: false });
         expect(done.ok).toBe(true);
         expect(spy).not.toHaveBeenCalled();
         expect(w.live('0 Inbox/a.md')).toBe('body\nmore\n');
@@ -163,5 +164,15 @@ describe('an editor that refuses everything is a failure, never a success', () =
         const r = await fileNote(p, { path: '0 Inbox/a.md', to: { type: 'move', folder: '2 Areas/Health' } });
         expect(r.ok).toBe(false);
         expect(w.renameFile).not.toHaveBeenCalled();
+    });
+});
+
+describe('line ends', () => {
+    it('a candidate with CRLF is not a failed write when the editor keeps LF', async () => {
+        w.add('0 Inbox/a.md', 'body\n');
+        w.open('0 Inbox/a.md', 'lf');
+        const done = await applyNoteEdit(w.plugin() as never, { kind: 'composite', filePath: '0 Inbox/a.md', baseline: 'body\n', recompute: () => ok({ content: 'body\nmore\r\n' }) }, { review: false });
+        expect(done.ok).toBe(true);
+        expect(w.live('0 Inbox/a.md')).toBe('body\nmore\n');
     });
 });
