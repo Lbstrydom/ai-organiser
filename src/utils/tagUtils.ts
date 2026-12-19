@@ -28,8 +28,8 @@ function debugLog(message: string, data?: unknown): void {
 const UNREADABLE = 'tags-properties-unreadable';
 
 /**
- * The tags the note holds, as the person wrote them: read with a schema that keeps every scalar as text, so `007`, `1.10`, `2026-12-25`, `true`,
- * `~` and `null` stay what was typed (the default reader turns them into numbers, dates, booleans or null). Empty items are left out. One text
+ * The tags the note holds, as the person wrote them: read with a schema that keeps every scalar as text, so `007`, `1.10`, `2026-12-25` and `true`
+ * stay what was typed (the default reader turns them into numbers, dates or booleans); an unquoted null and empty items are left out. One text
  * value (`tags: a, b`) is one tag, as before. Null when the block cannot be read.
  */
 function existingTagsOfText(text: string): string[] | null {
@@ -40,7 +40,13 @@ function existingTagsOfText(text: string): string[] | null {
     if (typeof rec !== 'object' || Array.isArray(rec)) return null;
     const value = (rec as Record<string, unknown>).tags;
     const items = Array.isArray(value) ? value : value === undefined ? [] : [value];
-    return items.filter((t): t is string => typeof t === 'string').map(t => t.trim()).filter(t => t !== '');
+    // An unquoted null (`~`, `null`, an empty item) means "no tag": the default reader says so at the same place, a quoted "null" it reads as text.
+    const typedValue = readFrontmatterRecord(text)?.tags;
+    const typedItems: unknown[] = Array.isArray(typedValue) ? typedValue : typedValue === undefined ? [] : [typedValue];
+    return items
+        .filter((t, i) => typeof t === 'string' && typedItems[i] !== null)
+        .map(t => (t as string).trim())
+        .filter(t => t !== '');
 }
 
 /** What the person sees when a tag write is refused: the reason and what to do. */

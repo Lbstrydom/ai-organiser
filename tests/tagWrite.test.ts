@@ -213,30 +213,48 @@ describe('existing tags are kept as the person wrote them', () => {
         const rec = load(frontmatterText(text), { schema: FAILSAFE_SCHEMA }) as { tags?: unknown };
         return Array.isArray(rec.tags) ? rec.tags.map(String) : typeof rec.tags === 'string' ? [rec.tags] : [];
     };
-    const TRICKY = ['2026-12-25', '007', '1.10', '0x1F', '1_000', 'true', '~', 'null', '2024'];
+    const TRICKY = ['2026-12-25', '007', '1.10', '0x1F', '1_000', 'true', '2024', '"null"', '"~"'];
+    const typed = (v: string): string => v.replace(/^"|"$/g, '');
     for (const v of TRICKY) {
         it(`list item ${v}: merge keeps it as typed, clear reports it`, async () => {
             const original = `---\ntags:\n  - ${v}\n  - keep\ntitle: Plan\n---\nb\n`;
             const m = closed(original);
             await TagUtils.updateNoteTags(m.app as never, m.file, ['fresh'], [], true, false);
-            expect(asText(m.text)).toEqual(['fresh', v, 'keep']);
+            expect(asText(m.text)).toEqual(['fresh', typed(v), 'keep']);
             expect(removePropertyText(m.text, 'tags')).toBe(removePropertyText(original, 'tags'));
             const c = closed(original);
             const r = await TagUtils.clearTags(c.app as never, c.file);
-            expect(r.tags).toEqual([`#${v}`, '#keep']);
+            expect(r.tags).toEqual([`#${typed(v)}`, '#keep']);
         });
         it(`single value ${v}: merge keeps it, replace drops it, clear reports it`, async () => {
             const original = `---\ntags: ${v}\n---\nb\n`;
             const m = closed(original);
             await TagUtils.updateNoteTags(m.app as never, m.file, ['fresh'], [], true, false);
-            expect(asText(m.text)).toEqual(['fresh', v]);
+            expect(asText(m.text)).toEqual(['fresh', typed(v)]);
             const p = closed(original);
             await TagUtils.updateNoteTags(p.app as never, p.file, ['fresh'], [], true, true);
             expect(asText(p.text)).toEqual(['fresh']);
             const c = closed(original);
-            expect((await TagUtils.clearTags(c.app as never, c.file)).tags).toEqual([`#${v}`]);
+            expect((await TagUtils.clearTags(c.app as never, c.file)).tags).toEqual([`#${typed(v)}`]);
         });
     }
+    for (const v of ['null', '~', 'Null', 'NULL']) {
+        it(`an unquoted ${v} means no tag: left out of a merge and of Clear`, async () => {
+            for (const original of [`---\ntags:\n  - ${v}\n  - keep\n---\nb\n`, `---\ntags: ${v}\n---\nb\n`]) {
+                const m = closed(original);
+                await TagUtils.updateNoteTags(m.app as never, m.file, ['fresh'], [], true, false);
+                expect(asText(m.text)).toEqual(original.includes('keep') ? ['fresh', 'keep'] : ['fresh']);
+                const c = closed(original);
+                expect((await TagUtils.clearTags(c.app as never, c.file)).tags).toEqual(original.includes('keep') ? ['#keep'] : []);
+            }
+        });
+    }
+    it('a tag the writer quoted itself reads back (a new tag called null)', async () => {
+        const m = closed('---\ntitle: x\n---\nb\n');
+        const r = await TagUtils.updateNoteTags(m.app as never, m.file, ['null'], [], true, true);
+        expect(r.success).toBe(true);
+        expect(asText(m.text)).toEqual(['null']);
+    });
     it('empty list items are left out, never written as "null"', async () => {
         const original = '---\ntags:\n  -\n  - a\n  - ""\n---\nb\n';
         const m = closed(original);
