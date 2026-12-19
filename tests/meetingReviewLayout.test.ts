@@ -87,6 +87,15 @@ describe('review window with many meetings', () => {
         expect(groups()[1].querySelector('summary')!.textContent).not.toContain(en.meetingPipeline.reviewTickedCount.replace('{count}', '1'));
     });
 
+    it('a row is the tick box and one body, so the date and buttons line up under the text', async () => {
+        await open(2);
+        const row = groups()[0].querySelector('li.ai-organiser-meeting-row')!;
+        expect(Array.from(row.children).map((c) => c.tagName + '.' + (c.className || ''))).toEqual(['INPUT.', 'DIV.ai-organiser-meeting-body']);
+        const body = row.querySelector('.ai-organiser-meeting-body')!;
+        expect(body.querySelector('.ai-organiser-meeting-text')).not.toBeNull();
+        expect(body.querySelector('.ai-organiser-meeting-due')).not.toBeNull();
+    });
+
     it('the buttons are outside the scrolled part', async () => {
         await open(15);
         const footer = document.querySelector('.ai-organiser-meeting-footer')!;

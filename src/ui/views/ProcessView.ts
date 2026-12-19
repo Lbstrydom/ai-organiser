@@ -10,6 +10,8 @@ import { FileNoteModal } from '../modals/FileNoteModal';
 import { drawSetAside } from './setAsideList';
 import { filingOrder, nextToFile } from '../../services/filing/nextNote';
 import { bringBack } from '../../services/filing/laterNote';
+import { inboxStrip } from '../../services/process/inboxStrip';
+import { isFeatureEnabled } from '../../services/featureService';
 import { renderActionRow } from '../components/ActionRow';
 import { listen } from '../utils/domUtils';
 import { plural } from '../../utils/plural';
@@ -30,6 +32,9 @@ export class ProcessView extends ItemView {
     private snapshot: WaitingSnapshot | null = null;
     /** How many rows of each group are drawn; "Show more" raises it */
     private readonly limits = new Map<ProcessGroup, number>();
+    private stripEl: HTMLElement | null = null;
+    /** Asked to show the inbox: done once the page has been drawn with it */
+    private wantInbox = false;
 
     constructor(leaf: WorkspaceLeaf, private readonly plugin: AIOrganiserPlugin) {
         super(leaf);
@@ -74,6 +79,7 @@ export class ProcessView extends ItemView {
         const focused = activeDocument.activeElement as HTMLElement | null;
         const held = focused && this.contentEl.contains(focused) ? focused.dataset?.waitingKey : undefined;
         this.release();
+        this.stripEl = null;
         const el = this.contentEl;
         el.empty();
         // The tab already shows the title; the heading here would say it twice.
@@ -82,13 +88,19 @@ export class ProcessView extends ItemView {
         this.cleanups.push(listen(refresh, 'click', () => this.refresh()));
 
         if (!this.plugin.waitingStore) { el.createDiv({ text: t.nothingEnabled, cls: 'setting-item-description' }); return; }
+        // The request is used up by the first completed draw after it, strip or not: a later refresh must not scroll or take the focus.
+        const wanted = this.wantInbox && snap !== null;
+        if (snap) this.wantInbox = false;
         if (!snap) { el.createDiv({ text: t.looking, cls: 'setting-item-description', attr: { role: 'status' } }); return; }
         if (snap.groups.length === 0) { el.createDiv({ text: t.nothingEnabled, cls: 'setting-item-description' }); return; }
         if (snap.count === 0 && snap.complete) el.createDiv({ text: t.allClear, cls: 'setting-item-description' });
+        if (wanted && !this.stripFor(snap)) el.createDiv({ text: t.inboxEmpty, cls: 'setting-item-description', attr: { role: 'status' } });
         if (snap.processing > 0) el.createDiv({ text: plural(t.processingLine, snap.processing), cls: 'setting-item-description ai-organiser-process-muted' });
 
         let focusTarget: HTMLElement | null = null;
+        let stripDrawn = false;
         for (const group of PROCESS_GROUPS) {
+            if (group === 'filing' && !stripDrawn) { this.drawInbox(el, snap); stripDrawn = true; }
             const found = snap.groups.find((g) => g.group === group);
             if (!found) continue;
             if (found.items.length === 0 && !found.error) continue;
@@ -115,8 +127,42 @@ export class ProcessView extends ItemView {
                 }));
             }
         }
+        if (!stripDrawn) this.drawInbox(el, snap);
         if (snap.setAside.length > 0) this.drawSetAside(el, snap);
+        const strip = this.stripEl as HTMLElement | null;
+        if (wanted && strip) { strip.scrollIntoView({ block: 'start' }); strip.querySelector<HTMLElement>('h4')?.focus(); }
         (focusTarget as HTMLElement | null)?.focus();
+    }
+
+    /** Show the inbox strip: the page opened from "Process my inbox" comes here. */
+    showInbox(): void {
+        this.wantInbox = true;
+        if (this.snapshot) this.draw(this.snapshot);
+    }
+
+    private stripFor(snap: WaitingSnapshot): ReturnType<typeof inboxStrip> {
+        const s = this.plugin.settings;
+        if (!snap.inbox) return null;
+        return inboxStrip(snap.inbox, { capture: isFeatureEnabled(s, 'capture-inbox'), sweep: isFeatureEnabled(s, 'inbox-sweep') }, this.plugin.t.process);
+    }
+
+    /** What is in the inbox folders, and the two ways to work through it. Opening the page sends nothing: each button starts its own command, with its own consent and review. */
+    private drawInbox(el: HTMLElement, snap: WaitingSnapshot): void {
+        const t = this.plugin.t.process;
+        const strip = this.stripFor(snap);
+        if (!strip) return;
+        const box = el.createDiv({ cls: 'ai-organiser-process-inbox' });
+        const heading = box.createEl('h4', { text: t.inboxHeading, attr: { tabindex: '-1' } });
+        heading.addClass('ai-organiser-process-inbox-heading');
+        box.createDiv({ text: strip.summary, cls: 'setting-item-description' });
+        if (strip.buttons.length > 0) {
+            const row = box.createDiv({ cls: 'ai-organiser-process-inbox-buttons' });
+            for (const b of strip.buttons) {
+                const btn = row.createEl('button', { text: b.label });
+                this.cleanups.push(listen(btn, 'click', () => { (this.app as App & { commands: { executeCommandById: (id: string) => void } }).commands.executeCommandById(`ai-organiser:${b.id}`); }));
+            }
+        }
+        this.stripEl = box;
     }
 
     private drawSetAside(el: HTMLElement, snap: WaitingSnapshot): void {

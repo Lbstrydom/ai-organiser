@@ -3,6 +3,7 @@
  * and the status item draw, and how rows are drawn a page at a time. No Obsidian, no file read: the caller hands in what the
  * metadata cache and the owners already know.
  */
+import type { InboxCounts } from './inboxStrip';
 import { startsWithDate } from '../../utils/dateInTitle';
 import type { NamesRow, NamesState } from '../meetingPipeline/people/meetingNamesService';
 import { meetingIdentityOf } from '../meetingPipeline/meetingClaim';
@@ -121,6 +122,8 @@ export interface WaitingSnapshot {
     signedOut: boolean;
     setAside: SetAsideLine[];
     dueAt: number | null;
+    /** What is in the inbox folders, for the strip on the page; null when no inbox is set or no feature uses one */
+    inbox: InboxCounts | null;
 }
 
 export interface SetAsideLine { path: string; title: string; until: string }
@@ -131,6 +134,7 @@ export interface SnapshotExtras {
     setAside?: SetAsideLine[];
     /** The start of the next day a set-aside note comes back, for the day timer */
     dueAt?: number | null;
+    inbox?: InboxCounts | null;
 }
 
 export function buildSnapshot(revision: number, groups: ProcessGroupResult[], extras: SnapshotExtras): WaitingSnapshot {
@@ -141,7 +145,7 @@ export function buildSnapshot(revision: number, groups: ProcessGroupResult[], ex
         count: Object.values(parts).reduce((a, b) => a + b, 0),
         complete: groups.every((g) => !g.error),
         processing: extras.processing, reading: extras.reading, signedOut: extras.signedOut,
-        setAside: extras.setAside ?? [], dueAt: extras.dueAt ?? null,
+        setAside: extras.setAside ?? [], dueAt: extras.dueAt ?? null, inbox: extras.inbox ?? null,
     };
 }
 

@@ -10,6 +10,7 @@ import { ok } from '../../core/result';
 import { isFeatureEnabled } from '../featureService';
 import { handbackActive } from '../aiWorkspaces/handbackService';
 import { plaudImportActive, meetingNamesActive } from '../plaudImport/plaudGate';
+import { meetingIdentityOf } from '../meetingPipeline/meetingClaim';
 import { isUnderWay } from '../meetingPipeline/processingJournal';
 import { meetingGuardPolicy } from '../meetingPipeline/meetingPolicy';
 import { queueCounts } from '../captureInbox/captureQueueModel';
@@ -17,7 +18,8 @@ import { captureItems, handbackItems, heldItems, newHandbackItems, projectProces
 import { collectMeetingNotes, meetingItems, recordingItems } from './waitingModel';
 import type { WaitingRead } from './waitingStore';
 import { noteFilingOn } from '../filing/filingGate';
-import { scanInbox, type InboxScan } from '../filing/inboxScan';
+import { isPlainInboxNote, scanInbox, type InboxScan, type ScanFile } from '../filing/inboxScan';
+import type { InboxCounts } from './inboxStrip';
 import { isInsideOrEqual as inside } from '../../core/protectedPaths';
 
 /** The review's own folder guard, by path only (tags, properties and terms need the text, which the page never reads). */
@@ -56,6 +58,28 @@ function scanFiling(plugin: AIOrganiserPlugin, excluded: (path: string) => boole
     return scanInbox(files, { inboxFolders: plugin.settings.sweepInboxFolders, now: Date.now(), filingOn: true, claimed, excluded });
 }
 
+/** What is in the inbox folders, from the metadata cache alone: meeting notes, captures still to read, plain notes. Filing need not be on. */
+function countInbox(plugin: AIOrganiserPlugin, excluded: (path: string) => boolean, claimed: ReadonlySet<string>, captures: number): InboxCounts | null {
+    const s = plugin.settings;
+    if (!isFeatureEnabled(s, 'capture-inbox') && !isFeatureEnabled(s, 'inbox-sweep')) return null;
+    const folders = s.sweepInboxFolders.map(normalisePath).filter(Boolean);
+    if (folders.length === 0) return null;
+    const inInbox = (path: string): boolean => folders.some((f) => isInsideOrEqual(normalisePath(path), f));
+    const { metadataCache } = plugin.app;
+    let meetings = 0;
+    let other = 0;
+    for (const f of plugin.app.vault.getMarkdownFiles()) {
+        if (!inInbox(f.path) || excluded(f.path)) continue;
+        const cache = metadataCache.getFileCache(f);
+        const frontmatter = cache?.frontmatter as Record<string, unknown> | undefined;
+        // The same strict test the meeting rows use, so the strip never counts a note the page would not list.
+        if (frontmatter && meetingIdentityOf(frontmatter)) { meetings++; continue; }
+        const file: ScanFile = { path: f.path, basename: f.basename, ctime: f.stat.ctime, mtime: f.stat.mtime, frontmatter, hasHandoff: (cache?.headings ?? []).some((h) => h.level <= 3 && h.heading.trim().toLowerCase() === 'handoff') };
+        if (isPlainInboxNote(file, inInbox, { claimed, excluded })) other++;
+    }
+    return { meetings, captures, other };
+}
+
 export async function readWaiting(plugin: AIOrganiserPlugin): Promise<WaitingRead> {
     const s = plugin.settings;
     const t = plugin.t;
@@ -76,6 +100,12 @@ export async function readWaiting(plugin: AIOrganiserPlugin): Promise<WaitingRea
         if (plaud) for (const e of runtime.processing.entries()) for (const p of [e.transcriptPath, e.audioPath]) if (typeof p === 'string') claimed.add(p);
     }
     const scan = filingOn ? scanFiling(plugin, pathExcluder(plugin), claimed) : null;
+    // Paths another owner lists are kept out of "other notes" with filing off as well: captures in the queue and the sweep's report.
+    const stripClaimed = new Set<string>(claimed);
+    if (ctl) for (const e of Object.values(ctl.store.get().entries)) if (!['accepted', 'organised', 'skipped_by_user'].includes(e.state)) stripClaimed.add(e.id);
+    if (s.sweepReportPath) stripClaimed.add(s.sweepReportPath);
+    const toRead = ctl ? queueCounts(ctl.store.get()).waiting : 0;
+    const inbox = countInbox(plugin, pathExcluder(plugin), stripClaimed, toRead);
     const inboxFolders = s.sweepInboxFolders.map(normalisePath).filter(Boolean);
 
     const adapters: ProcessAdapter[] = [];
@@ -109,5 +139,5 @@ export async function readWaiting(plugin: AIOrganiserPlugin): Promise<WaitingRea
     // Notes to file exist only while filing is on: a group that is never added is a page byte-identical to before.
     if (scan) adapters.push({ group: 'filing', read: () => ok(scan.toFile) });
 
-    return { groups: await projectProcess(adapters), ...(scan ? { setAside: scan.setAside, dueAt: scan.dueAt } : {}), newRecordings, processing, reading: ctl ? queueCounts(ctl.store.get()).waiting : 0, signedOut };
+    return { groups: await projectProcess(adapters), ...(scan ? { setAside: scan.setAside, dueAt: scan.dueAt } : {}), newRecordings, processing, reading: toRead, signedOut, inbox };
 }

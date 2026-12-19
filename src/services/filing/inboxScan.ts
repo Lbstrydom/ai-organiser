@@ -42,6 +42,12 @@ export interface ScanOptions {
     excluded: (path: string) => boolean;
 }
 
+/** A plain note waiting in the inbox: not a people file, not in a left-out folder, no hand-back, nothing another owner already lists, no meeting or recording companion key. */
+export function isPlainInboxNote(f: ScanFile, inInbox: (path: string) => boolean, o: Pick<ScanOptions, 'claimed' | 'excluded'>): boolean {
+    if (isPeopleFile(f.path) || o.excluded(f.path) || !inInbox(f.path) || f.hasHandoff || o.claimed.has(f.path)) return false;
+    return !COMPANION_KEYS.some((k) => f.frontmatter?.[k] !== undefined);
+}
+
 export function scanInbox(files: readonly ScanFile[], o: ScanOptions): InboxScan {
     const none: InboxScan = { toFile: [], setAside: [], setAsidePaths: new Set(), dueAt: null };
     if (!o.filingOn) return none;
@@ -55,8 +61,7 @@ export function scanInbox(files: readonly ScanFile[], o: ScanOptions): InboxScan
         const value = f.frontmatter?.[LATER_KEY];
         if (value !== undefined) later.push(value);
         if (isSetAside(value, o.now)) { setAside.push({ path: f.path, title: f.basename, until: String(value) }); continue; }
-        if (!inInbox(f.path) || f.hasHandoff || o.claimed.has(f.path)) continue;
-        if (COMPANION_KEYS.some((k) => f.frontmatter?.[k] !== undefined)) continue;
+        if (!isPlainInboxNote(f, inInbox, o)) continue;
         const day = new Date(f.ctime).toISOString().slice(0, 10);
         waiting.push({ file: f, row: { sourceId: `file:${f.path}`, group: 'filing', title: f.basename, ...(startsWithDate(f.basename, day) ? {} : { detail: day }), actions: ['file', 'open'], route: { type: 'file-note', path: f.path }, path: f.path } });
     }

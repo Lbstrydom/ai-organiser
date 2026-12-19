@@ -1443,6 +1443,7 @@ export interface Translations {
         updateMeetingNote: string;
         reviewAiHandback: string;
         openProcess: string;
+        processInbox: string;
         fileNote: string;
         reviewCaptures: string;
         setupCaptureInbox: string;
@@ -3070,6 +3071,8 @@ export interface Translations {
             categoryPinned: string;
             categoryAll: string;
             categoryJobs: string;
+            categoryWaiting: string;
+            waitingRow: string;
             contextFor: string;
             categorySetup: string;
             availableTitle: string;
@@ -3117,6 +3120,7 @@ export interface Translations {
                 buildFromStoryline: string;
                 quickPeek: string;
                 openProcess: string;
+                processInbox: string;
                 fileNote: string;
                 editAiWorkspace: string;
                 openAiWorkspacesSettings: string;
@@ -4659,6 +4663,15 @@ export interface Translations {
         handbackFailed: string;
         heldGeneric: string;
         noteMissing: string;
+        inboxHeading: string;
+        inboxSummary: string;
+        inboxTotal: string;
+        inboxMeetings: string;
+        inboxCaptures: string;
+        inboxOther: string;
+        inboxRead: string;
+        inboxFind: string;
+        inboxEmpty: string;
         groups: Record<'recordings' | 'meetings' | 'captures' | 'handbacks' | 'held' | 'filing', string>;
         actions: Record<'review' | 'retry' | 'open' | 'name' | 'reviewActions' | 'choose' | 'setup' | 'file', string>;
     };

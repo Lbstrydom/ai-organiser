@@ -75,7 +75,7 @@ describe('Command Picker — five-section layout', () => {
             expect(ids(all)).toContain('sweep-inbox');
             expect(ids(all)).toContain('edit-ai-workspace');
             expect(ids(setup)).toContain('open-ai-workspaces-settings');
-            expect(ids(setup)).toContain('open-process');
+            expect(ids(all)).toContain('open-process');
             expect(ids(setup)).toContain('setup-inbox-sweep');
         });
 
@@ -242,18 +242,18 @@ describe('Command Picker — five-section layout', () => {
     });
 
     describe('counts', () => {
-        it('total picker rows = 107 (104 unique + 3 Pinned cross-listings)', () => {
+        it('total picker rows = 108 (105 unique + 3 Pinned cross-listings)', () => {
             const cats = buildCommandCategories(mockTranslations, mockExecuteCommand);
             const leafCount = cats.reduce((sum, cat) => sum + countLeafCommands(cat.commands), 0);
-            expect(leafCount).toBe(107);
+            expect(leafCount).toBe(108);
         });
-        it('unique command IDs = 104', () => {
+        it('unique command IDs = 105', () => {
             const cats = buildCommandCategories(mockTranslations, mockExecuteCommand);
             const leaves = cats.flatMap(c => collectLeafCommands(c.commands));
             const uniqueIds = new Set(leaves.map(l => l.id));
-            expect(uniqueIds.size).toBe(104);
+            expect(uniqueIds.size).toBe(105);
         });
-        it('alphabetised ai-organiser:* callbacks (104 unique)', () => {
+        it('alphabetised ai-organiser:* callbacks (105 unique)', () => {
             const cats = buildCommandCategories(mockTranslations, mockExecuteCommand);
             const leaves = cats.flatMap(c => collectLeafCommands(c.commands));
             mockExecuteCommand.mockClear();
@@ -334,6 +334,7 @@ describe('Command Picker — five-section layout', () => {
                 'ai-organiser:play-narration',
                 'ai-organiser:presentation-chat',
                 'ai-organiser:process-capture-inbox',
+                'ai-organiser:process-inbox',
                 'ai-organiser:quick-add-text-pending',
                 'ai-organiser:quick-add-url-pending',
                 'ai-organiser:quick-peek',
@@ -370,7 +371,7 @@ describe('Command Picker — five-section layout', () => {
                 'ai-organiser:web-reader',
                 'ai-organiser:write-agent-instructions',
             ]);
-            expect(unique.size).toBe(104);
+            expect(unique.size).toBe(105);
         });
     });
 });

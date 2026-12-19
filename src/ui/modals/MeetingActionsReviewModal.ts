@@ -141,18 +141,20 @@ export class MeetingActionsReviewModal extends Modal {
             box.checked = this.ticked.has(row.key);
             box.addEventListener('change', () => { if (box.checked) this.ticked.add(row.key); else this.ticked.delete(row.key); this.renderFooterOnly(); });
         }
-        const text = li.createSpan({ cls: 'ai-organiser-meeting-text', text: row.line.text });
-        if (row.line.due) li.createSpan({ cls: 'ai-organiser-meeting-due', text: ` (${row.line.due})` });
+        // The tick box stands apart; the text, date, state and buttons are one body beside it, so what follows the text lines up under it.
+        const body = li.createDiv({ cls: 'ai-organiser-meeting-body' });
+        const text = body.createSpan({ cls: 'ai-organiser-meeting-text', text: row.line.text });
+        if (row.line.due) body.createSpan({ cls: 'ai-organiser-meeting-due', text: ` (${row.line.due})` });
         // Whose it is stays to be read when it is tracked or was sent.
         const owner = row.ownerKind === 'other' ? plainLine(row.line.heading).trim() : '';
-        if (owner !== '') li.createSpan({ cls: 'ai-organiser-meeting-state', text: ` · ${t.forOwner.replace('{name}', () => owner)}` });
+        if (owner !== '') body.createSpan({ cls: 'ai-organiser-meeting-state', text: ` · ${t.forOwner.replace('{name}', () => owner)}` });
         const label = row.state === 'other-person' && owner !== '' ? '' : this.stateLabel(row.state);
-        if (label !== '') li.createSpan({ cls: 'ai-organiser-meeting-state', text: ` · ${label}` });
-        if (row.inList) li.createSpan({ cls: 'ai-organiser-meeting-in-list', text: ` · ${(row.inList.tool === 'planner' ? t.inPlanner : t.inSharedList).replace('{task}', () => row.inList?.task ?? '')}` });
-        if (row.code) li.createDiv({ cls: 'ai-organiser-meeting-error', text: formatGuidance(describeError(this.plugin.t, row.code)) });
+        if (label !== '') body.createSpan({ cls: 'ai-organiser-meeting-state', text: ` · ${label}` });
+        if (row.inList) body.createSpan({ cls: 'ai-organiser-meeting-in-list', text: ` · ${(row.inList.tool === 'planner' ? t.inPlanner : t.inSharedList).replace('{task}', () => row.inList?.task ?? '')}` });
+        if (row.code) body.createDiv({ cls: 'ai-organiser-meeting-error', text: formatGuidance(describeError(this.plugin.t, row.code)) });
         if (row.state === 'other-person') text.addClass('ai-organiser-meeting-muted');
         if (!canAct) return;
-        const actions = li.createSpan({ cls: 'ai-organiser-meeting-row-actions' });
+        const actions = body.createSpan({ cls: 'ai-organiser-meeting-row-actions' });
         const act = (label2: string, fn: () => void): void => { actions.createEl('button', { cls: 'clickable-icon', text: label2 }).addEventListener('click', fn); };
         if (claimable) {
             if (this.claimed.has(row.key)) actions.createSpan({ cls: 'ai-organiser-meeting-state', text: t.claimedLabel });

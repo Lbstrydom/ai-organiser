@@ -121,14 +121,14 @@ describe('what cannot run is not there', () => {
 describe('order and limits', () => {
     it('a meeting note: its four actions first, the meeting review in its one group', () => {
         const cs = ['review-meeting-actions', 'copy-meeting-actions', 'export-meeting-docx', 'regenerate-meeting-summary'].map((id) => offer(id));
-        const plan = planMenu(ports({ facts: ['meeting', 'adoptable', 'note'], isOpenFile: true, contributions: cs }).p);
+        const plan = planMenu(ports({ facts: ['meeting', 'adoptable', 'note'], isOpenFile: true, contributions: cs, offered: (d) => d.id !== 'file-note' }).p);
         expect(ids(plan.top)).toEqual(ids(cs));
         expect(ids(group(plan, 'meetings')!.onItem).slice(0, 3)).toEqual(['review-meeting-actions', 'copy-meeting-actions', 'regenerate-meeting-summary']);
         expect(ids(group(plan, 'tasks')!.onItem)).not.toContain('review-meeting-actions');
     });
     it('a meeting note with "Update this meeting note" on: it comes first, and the remake is in it', () => {
         const cs = ['review-meeting-actions', 'copy-meeting-actions', 'export-meeting-docx', 'update-meeting-note'].map((id) => offer(id));
-        const plan = planMenu(ports({ facts: ['meeting', 'adoptable', 'note'], isOpenFile: true, contributions: cs }).p);
+        const plan = planMenu(ports({ facts: ['meeting', 'adoptable', 'note'], isOpenFile: true, contributions: cs, offered: (d) => d.id !== 'file-note' }).p);
         expect(ids(plan.top)).toEqual(['update-meeting-note', 'review-meeting-actions', 'copy-meeting-actions', 'export-meeting-docx']);
     });
     it('what is under the cursor comes before what the note is, in a fixed order, four at most', () => {
