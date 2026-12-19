@@ -79,9 +79,10 @@ describe('where a section ends (251 C2)', () => {
 });
 
 describe('a time in the reader\'s own action (251 C3)', () => {
-    it('does not fail the check in "Your move", and still does in a bullet of the brief', () => {
-        expect(lintBrief('## Bottom line\n\n- a\n- Your move: Call the vendor (14:30)\n')).toEqual([]);
-        expect(lintBrief('## Bottom line\n\n- a (14:30)\n- Your move: Call the vendor\n').map((p) => p.code)).toEqual(['time-at-top']);
+    it('does not fail the check in "Your move", and a moment behind a bullet of the brief still does', () => {
+        const brief: ExecBriefV1 = { ...briefOf(), bottom: [{ text: 'a', ids: ['D1'], by: 'model' }] };
+        expect(lintBrief('## Bottom line\n\n- a\n- Your move: Call the vendor (14:30)\n', brief)).toEqual([]);
+        expect(lintBrief('## Bottom line\n\n- a (14:30)\n- Your move: Call the vendor\n', brief).map((p) => p.code)).toEqual(['time-at-top']);
     });
 });
 

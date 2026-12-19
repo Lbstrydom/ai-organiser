@@ -70,12 +70,12 @@ export function planWrite(current: string, entry: Pick<JournalEntry, 'meetingId'
     if (body.split(/\r?\n/).some((l) => l.trim() === actionsHeadingFor('classic'))) return { kind: 'refuse', code: 'plaud-process-note-has-actions' };
     // The actions heading of the layout written. A brief note is made only for a note without a Next steps heading of the person's own
     // (plan D6 1a): one that appeared since is a changed note, made again.
-    const brief = content.kind === 'meeting' && content.layout === 'brief';
+    const brief = content.kind === 'meeting' && content.layout === 'brief' ? content.brief : null;
     const heading = actionsHeadingFor(brief ? 'brief' : 'classic');
     if (brief && linesOutsideCode(body).some((l) => l.trim() === heading)) return { kind: 'refuse', code: 'plaud-process-note-changed' };
 
     const rendered = renderNoteBody(content, opts);
-    if (lintMeetingNote(rendered, heading).length > 0 || (brief && lintBrief(rendered).length > 0)) return { kind: 'refuse', code: 'plaud-process-render-invalid' };
+    if (lintMeetingNote(rendered, heading).length > 0 || (brief && lintBrief(rendered, brief).length > 0)) return { kind: 'refuse', code: 'plaud-process-render-invalid' };
 
     const adds: Record<string, string> = { 'aio-note-type': entry.kind, 'aio-actions': 'pending' };
     // The brief layout is bound to the note by its property, written together with its content (plan D5, D6), through the one YAML-aware
@@ -84,7 +84,7 @@ export function planWrite(current: string, entry: Pick<JournalEntry, 'meetingId'
         if (!brief) return { kind: 'write', text };
         const keyed = withLayoutKey(text, 'brief');
         if (keyed === null) return { kind: 'refuse', code: 'plaud-process-note-changed' };
-        const made = finalizeBrief(keyed, content.kind === 'meeting' && content.layout === 'brief' ? content.brief : null, opts.myNames);
+        const made = finalizeBrief(keyed, brief, opts.myNames);
         return made.ok ? { kind: 'write', text: made.value } : { kind: 'refuse', code: made.error };
     };
     if (isUntouchedImport(body)) {

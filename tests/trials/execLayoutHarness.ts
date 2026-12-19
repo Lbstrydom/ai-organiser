@@ -509,7 +509,7 @@ export function criteriaA(m: TrialMeeting, note: string, brief: ExecBriefV1): { 
     const problems: string[] = [];
     const names = m.input.reader;
     const region = briefRegion(note);
-    const lint = lintBrief(region);
+    const lint = lintBrief(region, brief);
     const codes = new Set(lint.map((p) => p.code));
     const fail = (c: keyof Criteria, why: string): void => { problems.push(`${c}: ${why}`); };
 

@@ -349,6 +349,9 @@ function filledFields(line: string): string | null {
     return kept.length > 0 ? kept.join(' | ') : null;
 }
 
+/** A list line without the checkbox it opens with: only the app's own actions are tasks, also when a row's own words start with "[x]" */
+export const withoutCheckbox = (line: string): string => line.replace(/^(\s*(?:[-*+]|\d+[.)])\s+)\[[ xX]?\]\s*/, '$1');
+
 /**
  * Headings of the minutes markdown demoted to level 3 or below, every checkbox made a plain bullet, and the header fields nobody filled
  * in left out.
@@ -370,7 +373,7 @@ export function defuseMinutes(markdown: string): string {
             continue;
         }
         if (skip) continue;
-        out.push(raw.replace(/^(\s*(?:[-*+]|\d+[.)])\s+)\[[ xX]?\]\s*/, '$1').replace(/<!--|-->/g, ''));
+        out.push(withoutCheckbox(raw).replace(/<!--|-->/g, ''));
     }
     return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }

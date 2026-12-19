@@ -15,7 +15,7 @@ import { isSafeText } from './glanceSections';
 import { dayName, documentsLine, minutesRows, whoWasThere, type FunctionRow } from './leanMinutes';
 import { agendaOutcomes, clausePoint, secondsOf, type AgendaStatus, type EntryKind } from './meetingFunctions';
 import { ownerHeading, plainLine } from './meetingNoteFormat';
-import { BRIEF_HEADING, DEFAULT_EMPHASIS, WORTH_KNOWING_MAX, topIds, type BriefEmphasis, type ExecBriefV1, type Line, type SectionId } from './execBriefShape';
+import { BRIEF_HEADING, DEFAULT_EMPHASIS, WORTH_KNOWING_MAX, YOUR_MOVE_PREFIX, topIds, type BriefEmphasis, type ExecBriefV1, type Line, type SectionId } from './execBriefShape';
 
 export { BRIEF_HEADING, DEFAULT_EMPHASIS, WORTH_KNOWING_MAX, topIds, type BriefEmphasis, type ExecBriefV1, type Line, type SectionId };
 
@@ -371,7 +371,8 @@ export function buildBrief(input: BriefInput, reply: BriefReply | null): Result<
     // A bullet that repeats a line shown below it says nothing new: each matter once
     const topLines = [...decided, ...open, ...worth].flatMap((l) => [l, ...(l.under ?? [])]).filter((l) => lineWords(l).length > 0);
     for (const b of reply?.bullets ?? []) {
-        if (bullets.length >= BRIEF_BOUNDS.bullets || bullets.some((x) => x.text === b.text) || !bulletPlaced(b, shown)
+        // "Your move" is the app's own line, made from the actions: a bullet that opens as it does would pass for it
+        if (`- ${b.text}`.startsWith(YOUR_MOVE_PREFIX) || bullets.length >= BRIEF_BOUNDS.bullets || bullets.some((x) => x.text === b.text) || !bulletPlaced(b, shown)
             || topLines.some((l) => repeatsLine(b.text, l.text))) { droppedBullets++; continue; }
         bullets.push({ text: b.text, ids: [...b.ids], by: 'model' });
     }

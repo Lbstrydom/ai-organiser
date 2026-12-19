@@ -49,8 +49,8 @@ describe('the brief body', () => {
         expect(body.slice(body.indexOf('## Detailed minutes'))).toContain('(20:00)');
         expect(body).toContain('- Agenda: 1 of 2 covered · Still to cover: Budget'.slice(2));
     });
-    it('the self-check finds an empty section, a heading out of order and a time at the top', () => {
-        expect(lintBrief('## Decided\n\n## Bottom line\n\n- x (01:00)\n').map((p) => p.code)).toEqual(['empty-section', 'order', 'time-at-top']);
+    it('the self-check finds an empty section, a heading out of order and too many bullets', () => {
+        expect(lintBrief('## Decided\n\n## Bottom line\n\n- x (01:00)\n').map((p) => p.code)).toEqual(['empty-section', 'order']);
         expect(lintBrief('## Bottom line\n\n- a\n- b\n- c\n- d\n').map((p) => p.code)).toEqual(['bottom-bullets']);
         expect(lintBrief('## At a glance\n\n- a\n').map((p) => p.code)).toEqual(['heading', 'missing-bottom']);
     });
