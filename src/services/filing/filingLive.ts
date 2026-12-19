@@ -4,6 +4,7 @@
  */
 import type AIOrganiserPlugin from '../../main';
 import { registerFilingCommands } from '../../commands/filingCommands';
+import { refreshActionButtons } from '../../ui/meetingActionsButton';
 import { noteFilingOn } from './filingGate';
 
 export const FILE_NOTE_COMMAND_ID = 'file-note';
@@ -15,6 +16,7 @@ export function applyNoteFilingSetting(plugin: AIOrganiserPlugin, on: (settings:
     if (!want && added.has(plugin)) { plugin.removeCommand(FILE_NOTE_COMMAND_ID); added.delete(plugin); }
     plugin.waitingStore?.request({ immediate: true });
     plugin.app.workspace.updateOptions();
+    refreshActionButtons(plugin.app);
 }
 
 /** Called once at load, after the commands are registered: remembers that the command already exists when filing was on. */

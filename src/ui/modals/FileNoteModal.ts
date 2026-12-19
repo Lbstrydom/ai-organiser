@@ -6,6 +6,7 @@ import { planFiling, type FilingPlan } from '../../services/filing/filingChoices
 import { planInputFor, standingFor, type Standing } from '../../services/filing/filingContext';
 import { bringBack, setLater } from '../../services/filing/laterNote';
 import { otherFolders } from '../../services/filing/otherFolders';
+import { readLive } from '../../services/filing/liveText';
 import { buildSnapshot } from '../../services/inboxSweep/noteSnapshot';
 import { refreshProcessViews } from '../views/processRefresh';
 import { startsWithDate } from '../../utils/dateInTitle';
@@ -244,7 +245,8 @@ export class FileNoteModal extends Modal {
             this.finish();
             doneNotice(t.filedLater.replace('{date}', day), async () => {
                 const back = await bringBack(this.plugin, [file.path], before);
-                new Notice(back.ok ? t.undone : formatGuidance(describeError(this.plugin.t, back.error)), 6000);
+                // "Put back." only when a note really changed: zero changed is not an undo.
+                new Notice(back.ok && back.value > 0 ? t.undone : formatGuidance(describeError(this.plugin.t, back.ok ? 'filing-undo-unavailable' : back.error)), 6000);
                 refreshProcessViews(this.app);
             }, t.undo, this.nextIfAny(), t.next);
         });
@@ -256,7 +258,7 @@ export class FileNoteModal extends Modal {
         this.lock(true);
         let hash: string;
         try {
-            hash = (await buildSnapshot(file.path, await this.app.vault.read(file), '')).contentHash;
+            hash = (await buildSnapshot(file.path, await readLive(this.plugin, file), '')).contentHash;
         } catch {
             this.lock(false);
             this.say(formatGuidance(describeError(this.plugin.t, 'filing-failed')));

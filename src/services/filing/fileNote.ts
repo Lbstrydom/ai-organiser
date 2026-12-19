@@ -11,7 +11,6 @@ import { TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { Result, ok, err } from '../../core/result';
 import { logger } from '../../utils/logger';
-import { applyNoteEdit } from '../noteEdit/applyNoteEdit';
 import { runExclusive } from '../inboxSweep/sweepCommit';
 import { exclusionReason } from '../inboxSweep/sweepGuard';
 import { meetingGuardPolicy } from '../meetingPipeline/meetingPolicy';
@@ -21,7 +20,8 @@ import { moveNoteToFolder, trashNoteIfUnchanged, type MoveSkipReason } from './m
 import { pluginArchiveFolder } from '../inboxSweep/sweepFiling';
 import { followNoteMove } from './followMove';
 import { renamesOf } from './renameLog';
-import { LATER_KEY, removeLaterText, setLaterText, writtenDay } from './laterDate';
+import { putLaterLive, takeLaterLive } from './laterNote';
+import { readLive } from './liveText';
 
 export type FileRequest = { path: string; to: { type: 'move'; folder: string } | { type: 'trash'; expectedHash: string } };
 
@@ -56,27 +56,14 @@ export function filingDeps(plugin: AIOrganiserPlugin): FilingDeps {
     return {
         busy: (path) => (plugin.plaudImport?.processing.entries() ?? []).some((e) => e.notePath === path && isUnderWay(e)),
         leftOut: async (file, folder) => {
-            const text = await plugin.app.vault.read(file);
+            const text = await readLive(plugin, file);
             if (readFrontmatterRecord(text)?.['aio-actions'] !== 'pending') return false;
             return exclusionReason(`${folder}/${file.name}`, text, meetingGuardPolicy(plugin)) !== null;
         },
-        undecided: async (file) => readFrontmatterRecord(await plugin.app.vault.read(file))?.['aio-actions'] === 'pending',
-        takeLater: async (file) => {
-            const text = await plugin.app.vault.read(file);
-            const value = readFrontmatterRecord(text)?.[LATER_KEY];
-            if (value === undefined) return ok(null);
-            const done = await applyNoteEdit(plugin, {
-                kind: 'composite', filePath: file.path, baseline: text,
-                recompute: (current) => ok({ content: removeLaterText(current) }),
-            }, { review: false });
-            return done.ok ? ok(writtenDay(value)) : err(done.error);
-        },
+        undecided: async (file) => readFrontmatterRecord(await readLive(plugin, file))?.['aio-actions'] === 'pending',
+        takeLater: (file) => takeLaterLive(plugin, file),
         putLater: async (file, day) => {
-            const text = await plugin.app.vault.read(file);
-            const done = await applyNoteEdit(plugin, {
-                kind: 'composite', filePath: file.path, baseline: text,
-                recompute: (current) => { const next = setLaterText(current, day); return next.ok ? ok({ content: next.value }) : err(next.error); },
-            }, { review: false });
+            const done = await putLaterLive(plugin, file, day);
             if (!done.ok) logger.warn('Filing', `aio-later could not be put back on ${file.path} (${done.error})`);
             return done.ok;
         },
