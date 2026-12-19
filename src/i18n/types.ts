@@ -5281,6 +5281,7 @@ export interface Translations {
         reviewOtherDevice: string;
         reviewHere: string;
         reviewMeetingCount: string;
+        reviewTickedCount: string;
         selectAllMine: string;
         sendSelected: string;
         dismissSelected: string;

@@ -3,6 +3,7 @@
  * takes one or every ticked row off the list for good and changes nothing in Plaud (Show ignored brings it back), Link to note opens a chooser and then the usual review of the one change to the
  * note. The window holds no sequencing: it asks the service and draws the per-recording outcomes it gets back.
  */
+import { newestFirst, recordingLines } from './plaudRowText';
 import { App, ButtonComponent, Modal, Notice, TFile } from 'obsidian';
 import { focusFallbackId } from './plaudFocus';
 import type AIOrganiserPlugin from '../../main';
@@ -107,7 +108,7 @@ export class PlaudPickerModal extends Modal {
         const kept = new Map(this.rows.filter((r) => r.outcome !== null).map((r) => [r.rec.id, r]));
         // Rows already dealt with in this window keep their result until the window closes; the rest come from the list.
         const previous = new Map(this.rows.map((r) => [r.rec.id, r]));
-        this.rows = [...kept.values(), ...listed.value.rows.filter((r) => !kept.has(r.id)).map((rec): Row => ({ rec, ticked: false, busy: null, outcome: null, kind: previous.get(rec.id)?.kind ?? { kind: guessRecordingKind(rec.duration), source: 'guessed' }, present: previous.get(rec.id)?.present }))];
+        this.rows = [...kept.values(), ...newestFirst(listed.value.rows.filter((r) => !kept.has(r.id))).map((rec): Row => ({ rec, ticked: false, busy: null, outcome: null, kind: previous.get(rec.id)?.kind ?? { kind: guessRecordingKind(rec.duration), source: 'guessed' }, present: previous.get(rec.id)?.present }))];
         this.runtime.recordNew(listed.value.rows.length);
         this.view = { status: 'ready', list: listed.value };
         this.render();
@@ -200,8 +201,9 @@ export class PlaudPickerModal extends Modal {
         box.disabled = this.busy || row.outcome !== null && row.outcome.kind !== 'error';
         this.cleanups.push(listen(box, 'change', () => { row.ticked = box.checked; this.render(); }));
         const text = head.createDiv({ cls: 'ai-organiser-plaud-text' });
-        text.createEl('strong', { text: row.rec.title });
-        text.createDiv({ cls: 'setting-item-description', text: `${row.rec.recorded} · ${row.rec.duration}` });
+        const lines = recordingLines(row.rec);
+        text.createEl('strong', { text: lines.first });
+        text.createDiv({ cls: 'setting-item-description', text: lines.second });
         if (this.runtime.processingOn() && row.outcome === null) this.drawType(head, row);
         if (this.canName(row)) this.drawPresent(head, text, row);
         const o = row.outcome;
