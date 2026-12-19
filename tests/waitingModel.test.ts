@@ -1,0 +1,140 @@
+import { describe, it, expect } from 'vitest';
+import { en } from '../src/i18n/en';
+import type { NamesRow } from '../src/services/meetingPipeline/people/meetingNamesService';
+import { buildSnapshot, collectMeetingNotes, meetingItems, recordingItems, sliceRows, WAITING_PAGE_SIZE, type MeetingNote } from '../src/services/process/waitingModel';
+import type { ProcessGroupResult, ProcessItem } from '../src/services/process/processProjection';
+
+const t = en.process;
+const ID = (n: number): string => `3f2b8a4e-1c6d-4e5f-9a7b-${String(n).padStart(12, '0')}`;
+const note = (n: number, over: Partial<MeetingNote> = {}): MeetingNote => ({ path: `Inbox/m${n}.md`, meetingId: ID(n), recorded: `2026-12-${String(10 + (n % 9)).padStart(2, '0')}`, title: `Meeting ${n}`, actionsPending: true, ...over });
+const names = (n: number, state: NamesRow['state'] = 'waiting'): NamesRow => ({ meetingId: ID(n), state, title: `Meeting ${n}`, recorded: '2026-12-10', notePath: `Inbox/m${n}.md`, here: true, basis: { answerIds: [], speakersSha256: '' } } as unknown as NamesRow);
+const text = { states: en.meetingNames.states, actionsWaiting: t.meetingActionsWaiting, sharedId: t.meetingSharedId };
+const item = (group: ProcessItem['group'], id: string): ProcessItem => ({ sourceId: id, group, title: id, actions: ['review'], route: { type: 'command', id: 'x' } });
+
+describe('meetings: one row each, one main next step', () => {
+    it('a meeting that waits for names, has undecided actions and sits in the inbox is listed once, with Name speakers first', () => {
+        const rows = meetingItems({ notes: [note(1)], names: [names(1)], text });
+        expect(rows).toHaveLength(1);
+        expect(rows[0].actions[0]).toBe('name');
+        expect(rows[0].route).toEqual({ type: 'names', meetingId: ID(1) });
+        expect(rows[0].detail).toContain(t.meetingActionsWaiting);
+    });
+
+    it('with no names to give, the main step is Review actions and opens the note\'s review', () => {
+        const rows = meetingItems({ notes: [note(2)], names: [], text });
+        expect(rows).toHaveLength(1);
+        expect(rows[0].actions).toEqual(['reviewActions', 'open']);
+        expect(rows[0].route).toEqual({ type: 'meeting-review', path: 'Inbox/m2.md' });
+    });
+
+    it('a meeting with decided actions and no names to give is not listed', () => {
+        expect(meetingItems({ notes: [note(3, { actionsPending: false })], names: [], text })).toEqual([]);
+    });
+
+    it('a meeting known only to the names service is still listed; one without a transcript has no main button', () => {
+        const rows = meetingItems({ notes: [], names: [names(4), names(5, 'no-transcript')], text });
+        expect(rows.map((r) => r.actions[0])).toEqual(['name', 'open']);
+        expect(rows.find((r) => r.sourceId === ID(5))?.actions).toEqual(['open']);
+    });
+
+    it('two notes with one id are two rows, each with Open only and the explanation', () => {
+        const rows = meetingItems({ notes: [note(6), note(6, { path: 'Inbox/copy.md' })], names: [names(6)], text });
+        expect(rows).toHaveLength(2);
+        for (const r of rows) { expect(r.actions).toEqual(['open']); expect(r.detail).toContain(t.meetingSharedId); }
+        expect(new Set(rows.map((r) => r.sourceId)).size).toBe(2);
+    });
+
+    it('newest first', () => {
+        const rows = meetingItems({ notes: [note(1, { recorded: '2026-12-01' }), note(2, { recorded: '2026-12-09' })], names: [], text });
+        expect(rows.map((r) => r.sourceId)).toEqual([ID(2), ID(1)]);
+    });
+});
+
+describe('collecting meeting notes from the metadata cache only', () => {
+    const fm = (id: string, extra: Record<string, unknown> = {}) => ({ 'aio-meeting-id': id, 'aio-note-type': 'meeting', ...extra });
+
+    it('uses the strict identity test and the pending status; a malformed id or a plain note is not a meeting', () => {
+        const files = [
+            { path: 'a.md', basename: 'a', ctime: 1 }, { path: 'b.md', basename: 'b', ctime: 1 }, { path: 'c.md', basename: 'c', ctime: 1 }, { path: 'd.md', basename: 'd', ctime: 1 },
+        ];
+        const cache: Record<string, Record<string, unknown> | undefined> = {
+            'a.md': fm(ID(1), { 'aio-actions': 'pending', recorded: '2026-12-02' }),
+            'b.md': fm('not-an-id', { 'aio-actions': 'pending' }),
+            'c.md': { 'aio-actions': 'pending' },
+            'd.md': fm(ID(2), { 'aio-actions': 'reviewed' }),
+        };
+        const out = collectMeetingNotes(files, (f) => cache[f.path], () => false);
+        expect(out.map((n) => [n.path, n.actionsPending])).toEqual([['a.md', true], ['d.md', false]]);
+        expect(out[0].recorded).toBe('2026-12-02');
+    });
+
+    it('leaves out a note in a folder the review leaves out', () => {
+        const files = [{ path: 'Private/a.md', basename: 'a', ctime: 1 }];
+        expect(collectMeetingNotes(files, () => fm(ID(1), { 'aio-actions': 'pending' }), (p) => p.startsWith('Private/'))).toEqual([]);
+    });
+
+    it('large vault: 5,000 notes, one cache lookup each and no file read', () => {
+        const files = Array.from({ length: 5000 }, (_, i) => ({ path: `n${i}.md`, basename: `n${i}`, ctime: 1 }));
+        let lookups = 0;
+        const out = collectMeetingNotes(files, (f) => { lookups++; return Number(f.path.slice(1, -3)) % 100 === 0 ? fm(ID(Number(f.path.slice(1, -3))), { 'aio-actions': 'pending' }) : undefined; }, () => false);
+        expect(lookups).toBe(5000);
+        expect(out).toHaveLength(50);
+    });
+});
+
+describe('recordings', () => {
+    it('one row for any number of new recordings, with Choose', () => {
+        const rows = recordingItems({ newCount: 12, signedOut: false, text: { newRecordings: t.recordingsNew, signedOut: t.recordingsSignedOut } });
+        expect(rows).toHaveLength(1);
+        expect(rows[0]).toMatchObject({ title: '12 new recordings', actions: ['choose'], route: { type: 'recordings' } });
+        expect(recordingItems({ newCount: 1, signedOut: false, text: { newRecordings: t.recordingsNew, signedOut: t.recordingsSignedOut } })[0].title).toBe('1 new recording');
+    });
+
+    it('signed out says so and opens the setup; nothing new is no row', () => {
+        const rows = recordingItems({ newCount: 3, signedOut: true, text: { newRecordings: t.recordingsNew, signedOut: t.recordingsSignedOut } });
+        expect(rows[0]).toMatchObject({ actions: ['setup'], route: { type: 'plaud-setup' } });
+        expect(recordingItems({ newCount: 0, signedOut: false, text: { newRecordings: t.recordingsNew, signedOut: t.recordingsSignedOut } })).toEqual([]);
+    });
+});
+
+describe('the snapshot: one count for the page and the status item', () => {
+    const base = { processing: 0, reading: 0, signedOut: false };
+
+    it('count = every row plus every new recording, and the parts add up to it', () => {
+        const groups: ProcessGroupResult[] = [
+            { group: 'recordings', items: recordingItems({ newCount: 3, signedOut: false, text: { newRecordings: t.recordingsNew, signedOut: t.recordingsSignedOut } }) },
+            { group: 'meetings', items: [item('meetings', 'a'), item('meetings', 'b')] },
+            { group: 'captures', items: [item('captures', 'c')] },
+            { group: 'handbacks', items: [] },
+        ];
+        const s = buildSnapshot(1, groups, { ...base, newRecordings: 3 });
+        expect(s.count).toBe(6);
+        expect(Object.values(s.parts).reduce((a, b) => a + b, 0)).toBe(s.count);
+        expect(s.parts).toMatchObject({ recordings: 3, meetings: 2, captures: 1 });
+        expect(s.complete).toBe(true);
+    });
+
+    it('a failing group is carried as an error, the count covers the rest and the snapshot is incomplete', () => {
+        const s = buildSnapshot(2, [{ group: 'meetings', items: [item('meetings', 'a')] }, { group: 'captures', items: [], error: 'unknown' }], { ...base, newRecordings: 0 });
+        expect(s.count).toBe(1);
+        expect(s.complete).toBe(false);
+        expect(s.groups.find((g) => g.group === 'captures')?.error).toBe('unknown');
+    });
+
+    it('signed out counts no recordings', () => {
+        const s = buildSnapshot(3, [{ group: 'recordings', items: recordingItems({ newCount: 4, signedOut: true, text: { newRecordings: t.recordingsNew, signedOut: t.recordingsSignedOut } }) }], { ...base, newRecordings: 4, signedOut: true });
+        expect(s.count).toBe(0);
+    });
+});
+
+describe('every row can be reached', () => {
+    it('120 meetings are drawn 50 at a time, the last one included', () => {
+        const rows = Array.from({ length: 120 }, (_, i) => item('meetings', `m${i}`));
+        let shown = sliceRows(rows, WAITING_PAGE_SIZE);
+        expect([shown.shown.length, shown.more]).toEqual([50, 70]);
+        shown = sliceRows(rows, WAITING_PAGE_SIZE * 2);
+        expect([shown.shown.length, shown.more]).toEqual([100, 20]);
+        shown = sliceRows(rows, WAITING_PAGE_SIZE * 3);
+        expect([shown.shown.length, shown.more, shown.shown.at(-1)?.sourceId]).toEqual([120, 0, 'm119']);
+    });
+});

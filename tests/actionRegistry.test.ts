@@ -221,7 +221,7 @@ describe('migration oracle: the Phase 1 actions plus the enumerated additions, u
     /** Labels changed since, to name the outcome and where it goes (docs/features/platform.md). */
     const RENAMED: Record<string, Partial<LeafRow>> = {
         'narrate-note': { name: 'Create audio narration' },
-        'open-process': { name: "What's waiting for me" },
+        'open-process': { name: "What's waiting for me", anyOfFeatures: ['plaud-import', 'capture-inbox', 'inbox-sweep', 'ai-workspaces'] },
         'process-capture-inbox': { name: 'Read new captures' },
         'sweep-inbox': { name: 'Find tasks in inbox' },
         'adopt-project': { name: 'Make this note a project' },

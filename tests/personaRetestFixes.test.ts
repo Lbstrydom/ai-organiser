@@ -9,7 +9,6 @@ vi.mock('obsidian', async () => await import('./mocks/obsidian'));
 
 import { CaptureRuntime, SETTLE_RESCAN_SLACK_MS, type RuntimeDeps } from '../src/services/captureInbox/captureRuntime';
 import { buildQueue, queueCounts, settleRemainingMs } from '../src/services/captureInbox/captureQueueModel';
-import { statusText } from '../src/ui/components/CaptureInboxStatusBar';
 import { getEntry, upsertEntry } from '../src/services/captureInbox/captureJournal';
 import { runNoticeLines } from '../src/services/captureInbox/runNotice';
 import { describeError, formatGuidance, formatGuidanceInSetup } from '../src/core/friendlyErrors';
@@ -94,10 +93,9 @@ describe('F1: a settling capture matures on its own', () => {
     const row = buildQueue(w.journal(), 60_000_000, { stabilityMs: 8000 })[0];
     expect(row.waitingForText).toBe(true);
     expect(row.settleSeconds).toBeUndefined();
-    // It is neither "settling" nor "working": the status bar has nothing to say about it.
+    // It is neither "settling" nor "working": the waiting count has nothing to say about it.
     const counts = queueCounts(w.journal());
     expect(counts).toMatchObject({ settling: 0, waiting: 0, ready: 0 });
-    expect(statusText(counts, t)).toBeNull();
     rt.dispose();
   });
 

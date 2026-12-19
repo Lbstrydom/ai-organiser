@@ -3,7 +3,6 @@
  * row offers, and the activity summary. (The windows themselves are checked in a real Obsidian render.)
  */
 import { describe, it, expect } from 'vitest';
-import { statusText } from '../src/ui/components/CaptureInboxStatusBar';
 import { buildQueue, formatAge, MAX_WAITING_SHOWN, processedCount, queueCounts, rowTitle, settleSeconds, skippedSummary, splitQueue } from '../src/services/captureInbox/captureQueueModel';
 import { activitySummary } from '../src/ui/settings/CaptureInboxSettingsSection';
 import { upsertEntry } from '../src/services/captureInbox/captureJournal';
@@ -95,31 +94,6 @@ describe('waiting that never ends, and waiting that does', () => {
     for (let i = 0; i < 5; i++) j = upsertEntry(j, mk(`Inbox/r${i}.md`, 'ready'));
     j = upsertEntry(j, mk('Inbox/s.md', 'waiting_for_stable'));
     expect(buildQueue(j, 5000)[0].id).toBe('Inbox/s.md');
-  });
-});
-
-describe('status bar text', () => {
-  const t = en.captureInbox;
-  it('does not add ready and settling captures together: ready ones need Process now, settling ones nothing', () => {
-    const split = { statusReady: '{count} ready to process', statusSettling: '{count} settling', statusWorking: '{count} working' };
-    expect(statusText({ toReview: 0, waiting: 9, ready: 8, settling: 1 }, { ...t, ...split })).toBe('8 ready to process · 1 settling');
-    expect(statusText({ toReview: 1, waiting: 4, ready: 1, settling: 1 }, { ...t, ...split })).toBe('1 capture to review · 1 ready to process · 1 settling · 2 working');
-    expect(statusText({ toReview: 0, waiting: 3 }, t)).toBe('3 waiting');
-  });
-
-  it('counts failed captures, which need the user', () => {
-    expect(statusText({ toReview: 2, waiting: 0, failed: 1 }, t)).toBe('2 captures to review · 1 failed');
-    expect(statusText({ toReview: 0, waiting: 0, failed: 1 }, t)).toBe('1 failed');
-  });
-
-  it('is hidden when there is nothing to say', () => {
-    expect(statusText({ toReview: 0, waiting: 0 }, t)).toBeNull();
-  });
-  it('says how many are to review and how many are waiting, pluralised', () => {
-    expect(statusText({ toReview: 1, waiting: 0 }, t)).toBe('1 capture to review');
-    expect(statusText({ toReview: 3, waiting: 0 }, t)).toBe('3 captures to review');
-    expect(statusText({ toReview: 2, waiting: 4 }, t)).toBe('2 captures to review · 4 waiting');
-    expect(statusText({ toReview: 0, waiting: 2 }, t)).toBe('2 waiting');
   });
 });
 

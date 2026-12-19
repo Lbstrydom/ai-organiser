@@ -1,7 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { getTranslations } from '../src/i18n';
-import type { NamesRow } from '../src/services/meetingPipeline/people/meetingNamesService';
-import { capRows, handbackItems, heldItems, namesItems, projectProcess, MAX_ROWS_PER_GROUP, PROCESS_GROUPS, type ProcessAdapter, type ProcessItem } from '../src/services/process/processProjection';
+import { handbackItems, heldItems, projectProcess, PROCESS_GROUPS, type ProcessAdapter, type ProcessItem } from '../src/services/process/processProjection';
 import { processViewActive } from '../src/services/process/processGate';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
 import { REGISTER_BY_FEATURE, registerCommands } from '../src/commands';
@@ -47,29 +45,17 @@ describe('Process projection', () => {
     expect(out[1]).toEqual({ group: 'handbacks', items: [], error: 'storage-failed' });
     expect(out[2]).toEqual({ group: 'held', items: [], error: 'unknown' });
   });
-
-  it('rows beyond the cap are counted, never dropped silently', () => {
-    const many = Array.from({ length: MAX_ROWS_PER_GROUP + 7 }, (_, i): ProcessItem => ({ sourceId: String(i), group: 'held', title: 't', actions: ['retry'], route: { type: 'command', id: 'send-tasks-to-google' } }));
-    const { shown, more } = capRows(many);
-    expect(shown).toHaveLength(MAX_ROWS_PER_GROUP);
-    expect(more).toBe(7);
-  });
 });
 
-describe('meetings that wait for names', () => {
-  const states = getTranslations('en').meetingNames.states;
-  const row = (state: NamesRow['state']): NamesRow => ({ meetingId: 'm', state, title: 'Weekly', recorded: '2026-12-01', notePath: 'a.md', here: true, basis: { answerIds: [], speakersSha256: '' } } as unknown as NamesRow);
-
-  it('come first, say why they are there and open the naming window', () => {
-    expect(PROCESS_GROUPS[0]).toBe('names');
-    expect(namesItems([row('waiting')], states)[0]).toEqual({ sourceId: 'm', group: 'names', title: 'Weekly', detail: '2026-12-01 · Waiting for names', actions: ['review'], route: { type: 'names', meetingId: 'm' } });
-    expect(namesItems([row('no-transcript')], states)[0].actions).toEqual([]);
+describe('the page\'s groups and gate', () => {
+  it('recordings and meetings come first, in the order the page draws them', () => {
+    expect(PROCESS_GROUPS).toEqual(['recordings', 'meetings', 'captures', 'handbacks', 'held']);
   });
 
-  it('the view exists while the setting is on, on a desktop only with the importer on', () => {
-    const on = { ...DEFAULT_SETTINGS, featureFlags: { 'plaud-import': true }, meetingNamesFirst: true };
+  it('the page exists with the importer on alone (the importer feeds it), and with none of the feeding features it does not', () => {
+    const on = { ...DEFAULT_SETTINGS, featureFlags: { 'plaud-import': true } };
     expect(processViewActive(on)).toBe(true);
-    expect(processViewActive({ ...on, meetingNamesFirst: false })).toBe(false);
+    expect(processViewActive({ ...on, meetingNamesFirst: false })).toBe(true);
     expect(processViewActive({ ...on, featureFlags: {} })).toBe(false);
   });
 });
@@ -77,7 +63,7 @@ describe('meetings that wait for names', () => {
 describe('Process view gate (off path)', () => {
   it('exists only while a feeding feature is on; default settings have none', () => {
     expect(processViewActive(DEFAULT_SETTINGS)).toBe(false);
-    for (const id of ['capture-inbox', 'inbox-sweep', 'ai-workspaces'] as const) {
+    for (const id of ['plaud-import', 'capture-inbox', 'inbox-sweep', 'ai-workspaces'] as const) {
       expect(processViewActive({ ...DEFAULT_SETTINGS, featureFlags: { [id]: true, provider: true, 'agent-index': true } })).toBe(true);
     }
   });
@@ -107,11 +93,17 @@ describe('hand-backs not yet reviewed are listed too (persona F4)', () => {
     expect(newHandbackItems([{ path: 'Inbox/b.md' }], { b: done })).toEqual([]);
   });
 
-  it('a refresh request reaches only views that can refresh', async () => {
-    const { refreshProcessViews, PROCESS_VIEW_TYPE } = await import('../src/ui/views/processRefresh');
+  it('a refresh request reads the waiting store now, so the page and the count follow; with no store it reaches only views that can refresh', async () => {
+    const { refreshProcessViews, registerWaitingStore, PROCESS_VIEW_TYPE } = await import('../src/ui/views/processRefresh');
     let refreshed = 0;
     const app = { workspace: { getLeavesOfType: (t: string) => (t === PROCESS_VIEW_TYPE ? [{ view: { refresh: () => { refreshed++; } } }, { view: {} }, { view: null }] : []) } };
     refreshProcessViews(app as never);
     expect(refreshed).toBe(1);
+    const requests: unknown[] = [];
+    registerWaitingStore(app as never, { request: (o: unknown) => { requests.push(o); } } as never);
+    refreshProcessViews(app as never);
+    expect(requests).toEqual([{ immediate: true }]);
+    expect(refreshed).toBe(1);
+    registerWaitingStore(app as never, null);
   });
 });

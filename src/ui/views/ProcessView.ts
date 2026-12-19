@@ -1,33 +1,30 @@
 import { App, ItemView, Notice, TFile, WorkspaceLeaf } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { describeError, formatGuidance, isGuidanceCode } from '../../core/friendlyErrors';
-import { isFeatureEnabled } from '../../services/featureService';
-import { getCaptureController } from '../../commands/captureInboxCommands';
-import { handbackActive } from '../../services/aiWorkspaces/handbackService';
-import { isInsideOrEqual, normalisePath } from '../../core/protectedPaths';
-import { capRows, captureItems, handbackItems, heldItems, namesItems, newHandbackItems, projectProcess, PROCESS_GROUPS, type ProcessAction, type ProcessAdapter, type ProcessItem } from '../../services/process/processProjection';
-import { meetingNamesActive } from '../../services/plaudImport/plaudGate';
-import { openMeetingNames } from '../modals/MeetingNamesModal';
-import { ok } from '../../core/result';
 import { openHandbackReview } from '../../commands/aiWorkspaceCommands';
+import { openMeetingNames } from '../modals/MeetingNamesModal';
+import { PROCESS_GROUPS, type ProcessAction, type ProcessGroup, type ProcessItem } from '../../services/process/processProjection';
+import { sliceRows, WAITING_PAGE_SIZE, type WaitingSnapshot } from '../../services/process/waitingModel';
 import { PROCESS_VIEW_TYPE } from './processRefresh';
 import { renderActionRow } from '../components/ActionRow';
+import { listen } from '../utils/domUtils';
 import { plural } from '../../utils/plural';
 import { logger } from '../../utils/logger';
 
 export { PROCESS_VIEW_TYPE };
 
 /**
- * Process: one list of what is waiting to be clarified, grouped by owner. It reads the owners' state (never keeps its own)
- * and each row opens the owner's existing review. It re-reads when its window is shown, when the capture journal changes
- * (debounced) and on Refresh.
+ * "What's waiting for me": one list of what waits, grouped, drawn from the waiting store's snapshot (the same one the status item
+ * shows). The view keeps only what is its own: how many rows of each group are drawn. Opening it reads and draws; it starts no provider
+ * call and no Google call, and never claims the reviewing computer.
  */
 export class ProcessView extends ItemView {
     private cleanups: Array<() => void> = [];
     private unsubscribe: (() => void) | null = null;
-    private timer: number | null = null;
-    private reading = false;
     private closed = false;
+    private snapshot: WaitingSnapshot | null = null;
+    /** How many rows of each group are drawn; "Show more" raises it */
+    private readonly limits = new Map<ProcessGroup, number>();
 
     constructor(leaf: WorkspaceLeaf, private readonly plugin: AIOrganiserPlugin) {
         super(leaf);
@@ -35,26 +32,24 @@ export class ProcessView extends ItemView {
 
     getViewType(): string { return PROCESS_VIEW_TYPE; }
     getDisplayText(): string { return this.plugin.t.process.title; }
-    getIcon(): string { return 'list-checks'; }
+    getIcon(): string { return 'list-todo'; }
 
-    async onOpen(): Promise<void> {
+    onOpen(): Promise<void> {
         this.contentEl.addClass('ai-organiser-process');
-        const ctl = isFeatureEnabled(this.plugin.settings, 'capture-inbox') ? getCaptureController(this.plugin) : null;
-        this.unsubscribe = ctl ? ctl.store.subscribe(() => this.schedule()) : null;
-        const stopNames = this.plugin.plaudImport?.subscribe(() => this.schedule());
-        if (stopNames) this.register(stopNames);
-        this.registerEvent(this.app.workspace.on('active-leaf-change', (leaf) => { if (leaf === this.leaf) this.schedule(); }));
-        // A hand-back note arriving or changing in the inbox shows up without pressing Refresh.
-        this.registerEvent(this.app.metadataCache.on('changed', () => this.schedule()));
-        await this.read();
+        const store = this.plugin.waitingStore;
+        if (!store) { this.draw(null); return Promise.resolve(); }
+        this.snapshot = store.snapshot();
+        this.draw(this.snapshot);
+        this.unsubscribe = store.subscribe((s) => { this.snapshot = s; if (!this.closed) this.draw(s); });
+        // Opening the page reads now, not after the coalescing delay.
+        store.request({ immediate: true });
+        return Promise.resolve();
     }
 
     onClose(): Promise<void> {
         this.closed = true;
         this.unsubscribe?.();
         this.unsubscribe = null;
-        if (this.timer !== null) window.clearTimeout(this.timer);
-        this.timer = null;
         this.release();
         return Promise.resolve();
     }
@@ -63,56 +58,12 @@ export class ProcessView extends ItemView {
         for (const c of this.cleanups.splice(0)) c();
     }
 
-    private schedule(): void {
-        if (this.closed) return;
-        if (this.timer !== null) window.clearTimeout(this.timer);
-        this.timer = window.setTimeout(() => { this.timer = null; void this.read(); }, 300);
-    }
-
-    private adapters(): ProcessAdapter[] {
-        const s = this.plugin.settings;
-        const out: ProcessAdapter[] = [];
-        const names = this.plugin.plaudImport?.names;
-        if (names && (meetingNamesActive(s) || names.isStarted())) out.push({ group: 'names', read: () => ok(namesItems(names.list(), this.plugin.t.meetingNames.states)) });
-        const ctl = isFeatureEnabled(s, 'capture-inbox') ? getCaptureController(this.plugin) : null;
-        if (ctl) out.push({ group: 'captures', read: () => ok(captureItems(ctl.store.get(), Date.now(), ctl.stabilityMs())) });
-        if (handbackActive(this.plugin)) out.push({ group: 'handbacks', read: () => ok([...handbackItems(s.aiHandbacks, (p) => this.app.vault.getAbstractFileByPath(p) instanceof TFile), ...newHandbackItems(this.inboxHandbacks(), s.aiHandbacks)]) });
-        // Held rows are about the Google export and their Retry is its command, so the group exists only while that export does.
-        if (isFeatureEnabled(s, 'google-tasks-export')) out.push({ group: 'held', read: () => ok(heldItems(s.sweepApprovals)) });
-        return out;
-    }
-
-    /** Notes in the inbox folders whose headings include a Handoff section (from the metadata cache: no file is read). */
-    private inboxHandbacks(): Array<{ path: string }> {
-        const folders = this.plugin.settings.sweepInboxFolders.map(normalisePath).filter(Boolean);
-        if (folders.length === 0) return [];
-        return this.app.vault.getMarkdownFiles()
-            .filter((f) => folders.some((folder) => isInsideOrEqual(normalisePath(f.path), folder)))
-            .filter((f) => (this.app.metadataCache.getFileCache(f)?.headings ?? []).some((h) => h.level <= 3 && h.heading.trim().toLowerCase() === 'handoff'))
-            .map((f) => ({ path: f.path }));
-    }
-
     /** Read again now (used when something this view lists has just changed elsewhere). */
     refresh(): void {
-        this.schedule();
+        this.plugin.waitingStore?.request({ immediate: true });
     }
 
-    private async read(): Promise<void> {
-        if (this.reading || this.closed) return;
-        this.reading = true;
-        try {
-            const groups = await projectProcess(this.adapters());
-            // A read that finished after the view was closed draws nothing and leaves no listeners behind.
-            if (!this.closed) this.draw(groups);
-        } catch (e) {
-            logger.error('Process', 'Could not read the Process view', e);
-            if (!this.closed) this.contentEl.createDiv({ text: formatGuidance(describeError(this.plugin.t, 'unknown')), cls: 'setting-item-description ai-organiser-capture-warning' });
-        } finally {
-            this.reading = false;
-        }
-    }
-
-    private draw(groups: Awaited<ReturnType<typeof projectProcess>>): void {
+    private draw(snap: WaitingSnapshot | null, focusItem?: { group: ProcessGroup; from: number }): void {
         const t = this.plugin.t.process;
         this.release();
         const el = this.contentEl;
@@ -120,31 +71,46 @@ export class ProcessView extends ItemView {
         // The tab already shows the title; the heading here would say it twice.
         const head = el.createDiv({ cls: 'ai-organiser-process-head' });
         const refresh = head.createEl('button', { text: t.refresh });
-        refresh.addEventListener('click', () => { void this.read(); });
+        this.cleanups.push(listen(refresh, 'click', () => this.refresh()));
 
-        const total = groups.reduce((n, g) => n + g.items.length, 0);
-        if (groups.length === 0) { el.createDiv({ text: t.nothingEnabled, cls: 'setting-item-description' }); return; }
-        if (total === 0 && groups.every((g) => !g.error)) el.createDiv({ text: t.allClear, cls: 'setting-item-description' });
+        if (!this.plugin.waitingStore) { el.createDiv({ text: t.nothingEnabled, cls: 'setting-item-description' }); return; }
+        if (!snap) { el.createDiv({ text: t.looking, cls: 'setting-item-description', attr: { role: 'status' } }); return; }
+        if (snap.groups.length === 0) { el.createDiv({ text: t.nothingEnabled, cls: 'setting-item-description' }); return; }
+        if (snap.count === 0 && snap.complete) el.createDiv({ text: t.allClear, cls: 'setting-item-description' });
+        if (snap.processing > 0) el.createDiv({ text: plural(t.processingLine, snap.processing), cls: 'setting-item-description ai-organiser-process-muted' });
 
+        let focusTarget: HTMLElement | null = null;
         for (const group of PROCESS_GROUPS) {
-            const found = groups.find((g) => g.group === group);
+            const found = snap.groups.find((g) => g.group === group);
             if (!found) continue;
             if (found.items.length === 0 && !found.error) continue;
-            el.createEl('h4', { text: `${t.groups[group]}${found.items.length > 0 ? ` (${found.items.length})` : ''}` });
+            const total = group === 'recordings' ? snap.parts.recordings : found.items.length;
+            el.createEl('h4', { text: `${t.groups[group]}${total > 0 && !found.error ? ` (${total})` : ''}` });
             if (found.error) {
-                el.createDiv({ text: formatGuidance(describeError(this.plugin.t, found.error)), cls: 'setting-item-description ai-organiser-capture-warning' });
+                el.createDiv({ text: `${t.groupFailed} ${formatGuidance(describeError(this.plugin.t, found.error))}`, cls: 'setting-item-description ai-organiser-capture-warning' });
                 continue;
             }
-            const { shown, more } = capRows(found.items);
+            const limit = this.limits.get(group) ?? WAITING_PAGE_SIZE;
+            const { shown, more } = sliceRows(found.items, limit);
             const list = el.createEl('ul', { cls: 'ai-organiser-action-rows', attr: { 'aria-label': t.groups[group] } });
-            for (const item of shown) this.cleanups.push(this.row(list, item));
-            if (more > 0) el.createDiv({ text: plural(t.moreRows, more), cls: 'setting-item-description' });
+            shown.forEach((item, i) => {
+                this.cleanups.push(this.row(list, item));
+                if (focusItem?.group === group && i === focusItem.from) focusTarget = list.lastElementChild?.querySelector('button') ?? null;
+            });
+            if (more > 0) {
+                const btn = el.createEl('button', { text: t.showMore.replace('{count}', String(Math.min(WAITING_PAGE_SIZE, more))), cls: 'ai-organiser-process-more' });
+                this.cleanups.push(listen(btn, 'click', () => {
+                    this.limits.set(group, limit + WAITING_PAGE_SIZE);
+                    this.draw(this.snapshot, { group, from: limit });
+                }));
+            }
         }
+        (focusTarget as HTMLElement | null)?.focus();
     }
 
     private row(list: HTMLElement, item: ProcessItem): () => void {
         const t = this.plugin.t.process;
-        const label: Record<ProcessAction, string> = { review: t.actions.review, retry: t.actions.retry, open: t.actions.open };
+        const label: Record<ProcessAction, string> = { review: t.actions.review, retry: t.actions.retry, open: t.actions.open, name: t.actions.name, reviewActions: t.actions.reviewActions, choose: t.actions.choose, setup: t.actions.setup };
         const detail = item.group === 'handbacks' && item.detail ? (item.detail === 'new' ? t.handbackNew : plural(t.handbackWaiting, Number(item.detail))) : item.detail;
         return renderActionRow(list, {
             title: item.title,
@@ -164,8 +130,12 @@ export class ProcessView extends ItemView {
     private async go(item: ProcessItem, action: ProcessAction): Promise<void> {
         const route = item.route;
         try {
+            if (action === 'open' && item.path) { await this.openNote(item.path); return; }
             if (route.type === 'names') { openMeetingNames(this.plugin, route.meetingId); return; }
             if (route.type === 'command') { (this.app as App & { commands: { executeCommandById: (id: string) => void } }).commands.executeCommandById(`ai-organiser:${route.id}`); return; }
+            if (route.type === 'recordings') { const m = await import('../../commands/plaudImportCommands'); await m.importPlaudMeetings(this.plugin); return; }
+            if (route.type === 'plaud-setup') { const m = await import('../modals/PlaudSetupModal'); new m.PlaudSetupModal(this.app, this.plugin).open(); return; }
+            if (route.type === 'meeting-review') { const m = await import('../../commands/plaudImportCommands'); m.reviewMeetingActions(this.plugin, route.path); return; }
             const file = this.app.vault.getAbstractFileByPath(route.path);
             if (!(file instanceof TFile)) { new Notice(this.plugin.t.process.noteMissing, 6000); return; }
             if (route.type === 'handback' && action !== 'open') { await openHandbackReview(this.plugin, file); return; }
@@ -174,7 +144,13 @@ export class ProcessView extends ItemView {
             logger.error('Process', 'Could not open the row', e);
             new Notice(formatGuidance(describeError(this.plugin.t, 'unknown')), 8000);
         } finally {
-            this.schedule();
+            this.refresh();
         }
+    }
+
+    private async openNote(path: string): Promise<void> {
+        const file = this.app.vault.getAbstractFileByPath(path);
+        if (!(file instanceof TFile)) { new Notice(this.plugin.t.process.noteMissing, 6000); return; }
+        await this.app.workspace.getLeaf(false).openFile(file);
     }
 }

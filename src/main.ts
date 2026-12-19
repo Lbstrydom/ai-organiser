@@ -62,6 +62,10 @@ import { TagNetworkView, TAG_NETWORK_VIEW_TYPE } from './ui/views/TagNetworkView
 import { RelatedNotesView, RELATED_NOTES_VIEW_TYPE } from './ui/views/RelatedNotesView';
 import { ProcessView, PROCESS_VIEW_TYPE } from './ui/views/ProcessView';
 import { processViewActive } from './services/process/processGate';
+import { startWaitingStore } from './services/process/waitingWiring';
+import type { WaitingStore } from './services/process/waitingStore';
+import { WaitingStatusBar } from './ui/components/WaitingStatusBar';
+import { openWaitingPage } from './commands/processCommands';
 import { TagOperations } from './utils/tagOperations';
 import { BatchProcessResult } from './utils/batchProcessor';
 import { getTranslations } from './i18n';
@@ -215,6 +219,8 @@ export default class AIOrganiserPlugin extends Plugin {
     /** Import from Claude (desktop, while the feature is on); null otherwise. */
     public claudeImport: ClaudeImportRuntime | null = null;
     public plaudImport: PlaudRuntime | null = null;
+    /** The one owner of what is waiting; exists only while a feature that feeds the waiting page is on */
+    public waitingStore: WaitingStore | null = null;
     private lastUpkeepKey = '';
     /** Keeps the read-only connector's scope file true to the settings (created on first use) */
     private connectorScope: ScopePublisher | null = null;
@@ -374,6 +380,8 @@ export default class AIOrganiserPlugin extends Plugin {
 
         await saveSettingsData(this, this.settings);
         onCommitted?.();
+        // Features and folders may have changed what waits.
+        this.waitingStore?.request();
         this.livePacks?.afterSave();
         this.claudeImport?.afterSave();
         this.plaudImport?.afterSave();
@@ -1300,6 +1308,8 @@ export default class AIOrganiserPlugin extends Plugin {
         this.claudeImport = createClaudeImportRuntime(this);
         this.app.workspace.onLayoutReady(() => this.claudeImport?.start());
         this.plaudImport = createPlaudRuntime(this);
+        this.waitingStore = startWaitingStore(this);
+        this.setUpWaitingStatus();
         this.registerMarkdownPostProcessor(meetingFieldsPostProcessor);
         const actionsButton: ActionsButtonDeps = {
             active: () => plaudImportActive(this.settings) && this.plaudImport !== null,
@@ -1572,13 +1582,22 @@ export default class AIOrganiserPlugin extends Plugin {
 
     /** Start (or restart) the newsletter auto-fetch scheduler. Call after settings change. */
     /** The scheduled Plaud check: its badge, a wake-up when the page becomes visible, and a ribbon icon while it is on. Silent: it only lists. */
+    /** The one "N waiting" status item (desktop). It draws the waiting store's snapshot. */
+    private setUpWaitingStatus(): void {
+        const store = this.waitingStore;
+        if (!store || Platform.isMobile) return;
+        const bar = new WaitingStatusBar(this, store, () => openWaitingPage(this));
+        this.register(() => bar.dispose());
+        this.app.workspace.onLayoutReady(() => bar.mount());
+    }
+
     private setUpPlaudCheck(): void {
         const runtime = this.plaudImport;
         // Desktop only, and only while the feature is on: no status item, listener or ribbon icon for someone who never turned it on.
         if (!runtime || Platform.isMobile || !isFeatureEnabled(this.settings, 'plaud-import')) return;
         const openNames = (): void => { void import('./ui/modals/MeetingNamesModal').then((m) => m.openMeetingNames(this)); };
         runtime.openNames = openNames;
-        const bar = new PlaudStatusBar(this, () => { void import('./commands/plaudImportCommands').then((m) => m.importPlaudMeetings(this)); }, () => { void import('./commands/plaudImportCommands').then((m) => { m.reviewMeetingActions(this); }); }, () => { void import('./ui/modals/PlaudSetupModal').then((m) => { new m.PlaudSetupModal(this.app, this).open(); }); }, openNames);
+        const bar = new PlaudStatusBar(this, () => { void import('./commands/plaudImportCommands').then((m) => m.importPlaudMeetings(this)); }, () => { void import('./ui/modals/PlaudSetupModal').then((m) => { new m.PlaudSetupModal(this.app, this).open(); }); });
         this.register(() => bar.dispose());
         this.app.workspace.onLayoutReady(() => bar.mount());
         // The wake-up exists only for the scheduled check; with it off nothing listens.
