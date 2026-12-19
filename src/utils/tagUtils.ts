@@ -6,7 +6,8 @@ import { activeProtection, assertWritableActive } from '../core/protectedPaths';
 import { writeNote } from '../services/noteEdit/noteWritePort';
 import { ok, err } from '../core/result';
 import { propertiesWithout, removePropertyChecked, replacePropertyChecked, splitFrontmatter } from './frontmatterBlock';
-import { readFrontmatterRecord, yamlScalar } from './frontmatterKeys';
+import { FAILSAFE_SCHEMA, load } from 'js-yaml';
+import { frontmatterText, readFrontmatterRecord, yamlScalar } from './frontmatterKeys';
 import { notPeopleFile } from '../core/peopleFiles';
 
 // Re-export constants for backward compatibility
@@ -26,9 +27,20 @@ function debugLog(message: string, data?: unknown): void {
  */
 const UNREADABLE = 'tags-properties-unreadable';
 
-/** The tags a property record holds (a list, or one text value). */
-function existingTagsOf(rec: Record<string, unknown>): string[] {
-    return Array.isArray(rec.tags) ? rec.tags.map(String) : typeof rec.tags === 'string' ? [rec.tags] : [];
+/**
+ * The tags the note holds, as the person wrote them: read with a schema that keeps every scalar as text, so `007`, `1.10`, `2026-12-25`, `true`,
+ * `~` and `null` stay what was typed (the default reader turns them into numbers, dates, booleans or null). Empty items are left out. One text
+ * value (`tags: a, b`) is one tag, as before. Null when the block cannot be read.
+ */
+function existingTagsOfText(text: string): string[] | null {
+    if (splitFrontmatter(text) === null) return [];
+    let rec: unknown;
+    try { rec = load(frontmatterText(text), { schema: FAILSAFE_SCHEMA }); } catch { return null; }
+    if (rec === null || rec === undefined || rec === '') return [];
+    if (typeof rec !== 'object' || Array.isArray(rec)) return null;
+    const value = (rec as Record<string, unknown>).tags;
+    const items = Array.isArray(value) ? value : value === undefined ? [] : [value];
+    return items.filter((t): t is string => typeof t === 'string').map(t => t.trim()).filter(t => t !== '');
 }
 
 /** What the person sees when a tag write is refused: the reason and what to do. */
@@ -166,7 +178,7 @@ export class TagUtils {
                 const rec = readFrontmatterRecord(current);
                 if (propertiesWithout(current, 'tags') === null) return err(UNREADABLE);
                 if (!rec || !('tags' in rec)) { note = 'No tags to clear'; return ok({ content: current }); }
-                removed = existingTagsOf(rec);
+                removed = existingTagsOfText(current) ?? [];
                 const next = removePropertyChecked(current, 'tags');
                 return next.ok ? ok({ content: next.value }) : err(next.error);
             }, activeProtection());
@@ -238,7 +250,7 @@ export class TagUtils {
                 const block = splitFrontmatter(current);
                 if (block !== null && propertiesWithout(current, 'tags') === null) return err(UNREADABLE);
                 if (!replaceTags) {
-                    const existing = existingTagsOf(readFrontmatterRecord(current) ?? {});
+                    const existing = existingTagsOfText(current) ?? [];
                     if (existing.length > 0) finalTags = this.mergeTags(yamlReadyTags, existing);
                     const have = new Set(existing.map(t => t.toString().trim()));
                     const want = new Set(finalTags.map(t => t.toString().trim()));
@@ -246,8 +258,8 @@ export class TagUtils {
                 }
                 const next = replacePropertyChecked(current, 'tags', ['tags:', ...finalTags.map(t => `  - ${yamlScalar(t)}`)]);
                 if (!next.ok) return err(next.error);
-                const back = readFrontmatterRecord(next.value)?.tags;
-                if (!Array.isArray(back) || back.map(String).join('\u0000') !== finalTags.join('\u0000')) return err(UNREADABLE);
+                const back = existingTagsOfText(next.value);
+                if (back === null || back.join('\u0000') !== finalTags.join('\u0000')) return err(UNREADABLE);
                 return ok({ content: next.value });
             }, activeProtection());
             if (!res.ok) throw new Error(failedTags(res.error, 'Update').message);

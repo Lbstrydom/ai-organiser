@@ -11,7 +11,8 @@ import { createTFile } from './mocks/obsidian';
 import { TagUtils } from '../src/utils/tagUtils';
 import { removePropertyText } from '../src/utils/frontmatterBlock';
 import { setActiveProtection } from '../src/core/protectedPaths';
-import { readFrontmatterRecord } from '../src/utils/frontmatterKeys';
+import { readFrontmatterRecord, frontmatterText } from '../src/utils/frontmatterKeys';
+import { load, FAILSAFE_SCHEMA } from 'js-yaml';
 
 vi.stubGlobal('window', { setTimeout: (fn: () => void) => { fn(); return 0; } });
 afterEach(() => setActiveProtection(null));
@@ -204,5 +205,49 @@ describe('a block that cannot be split is not a note without properties', () => 
         const r = await TagUtils.updateNoteTags(h.app as never, h.file, ['a'], [], true);
         expect(r.success).toBe(false);
         expect(h.text).toBe(original);
+    });
+});
+
+describe('existing tags are kept as the person wrote them', () => {
+    const asText = (text: string): string[] => {
+        const rec = load(frontmatterText(text), { schema: FAILSAFE_SCHEMA }) as { tags?: unknown };
+        return Array.isArray(rec.tags) ? rec.tags.map(String) : typeof rec.tags === 'string' ? [rec.tags] : [];
+    };
+    const TRICKY = ['2026-12-25', '007', '1.10', '0x1F', '1_000', 'true', '~', 'null', '2024'];
+    for (const v of TRICKY) {
+        it(`list item ${v}: merge keeps it as typed, clear reports it`, async () => {
+            const original = `---\ntags:\n  - ${v}\n  - keep\ntitle: Plan\n---\nb\n`;
+            const m = closed(original);
+            await TagUtils.updateNoteTags(m.app as never, m.file, ['fresh'], [], true, false);
+            expect(asText(m.text)).toEqual(['fresh', v, 'keep']);
+            expect(removePropertyText(m.text, 'tags')).toBe(removePropertyText(original, 'tags'));
+            const c = closed(original);
+            const r = await TagUtils.clearTags(c.app as never, c.file);
+            expect(r.tags).toEqual([`#${v}`, '#keep']);
+        });
+        it(`single value ${v}: merge keeps it, replace drops it, clear reports it`, async () => {
+            const original = `---\ntags: ${v}\n---\nb\n`;
+            const m = closed(original);
+            await TagUtils.updateNoteTags(m.app as never, m.file, ['fresh'], [], true, false);
+            expect(asText(m.text)).toEqual(['fresh', v]);
+            const p = closed(original);
+            await TagUtils.updateNoteTags(p.app as never, p.file, ['fresh'], [], true, true);
+            expect(asText(p.text)).toEqual(['fresh']);
+            const c = closed(original);
+            expect((await TagUtils.clearTags(c.app as never, c.file)).tags).toEqual([`#${v}`]);
+        });
+    }
+    it('empty list items are left out, never written as "null"', async () => {
+        const original = '---\ntags:\n  -\n  - a\n  - ""\n---\nb\n';
+        const m = closed(original);
+        await TagUtils.updateNoteTags(m.app as never, m.file, ['fresh'], [], true, false);
+        expect(asText(m.text)).toEqual(['fresh', 'a']);
+        const c = closed(original);
+        expect((await TagUtils.clearTags(c.app as never, c.file)).tags).toEqual(['#a']);
+    });
+    it('`tags: a, b` stays one value, as before', async () => {
+        const m = closed('---\ntags: a, b\n---\nb\n');
+        await TagUtils.updateNoteTags(m.app as never, m.file, ['fresh'], [], true, false);
+        expect(asText(m.text)).toEqual(['fresh', 'a, b']);
     });
 });
