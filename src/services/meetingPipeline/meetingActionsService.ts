@@ -187,7 +187,7 @@ export class MeetingActionsService {
             if (!(file instanceof TFile)) continue;
             try {
                 const text = await this.plugin.app.vault.read(file);
-                await applyNoteEdit(this.plugin, {
+                const marked = await applyNoteEdit(this.plugin, {
                     kind: 'composite', filePath: m.notePath, baseline: text,
                     // Only the note as it was reviewed: an action added since the scan keeps it pending.
                     recompute: (current) => {
@@ -197,6 +197,8 @@ export class MeetingActionsService {
                             ? ok({ content: current.replace(/^aio-actions:\s*pending\s*$/m, 'aio-actions: reviewed') }) : err('plaud-process-note-changed');
                     },
                 }, { review: false });
+                // Best effort: the note stays pending and the next pass tries again, but a failed write is not silent.
+                if (!marked.ok) logger.debug('MeetingPipeline', `Could not mark ${m.notePath} reviewed (${marked.error})`);
             } catch (e) {
                 logger.debug('MeetingPipeline', `Could not mark ${m.notePath} reviewed: ${String(e)}`);
             }
