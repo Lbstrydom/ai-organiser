@@ -70,6 +70,24 @@ GTD clarifies and organises in one pass, so the review offers, per note where th
 - **Safety.** Trash is `fileManager.trashFile` (the person's own trash setting, recoverable) and only for a note whose content hash still equals the reviewed one. A move is `fileManager.renameFile` (links follow), never overwrites a note of the same name, and is refused for a protected note, destination or referrer. Every refused or impossible filing is marked `skipped`, said once ("… was not moved", or why the note stays where it is), and never retried: choose it again in a later review, or move the note yourself. A filing that is only waiting for a send is not skipped; it runs after the send succeeds.
 - Tests: `sweepFiling` (readiness, folders, migration, trash/move/skip), the Then block in `sweepReviewReported`.
 
+## Waiting lines, the report reader and raised items (weekly rhythm, Cluster F part 1)
+
+All of it is behind the `weeklyRhythm` switch ([weekly-rhythm.md](weekly-rhythm.md)); with it off the sweep writes and reads exactly what it did.
+
+- **A waiting item's line.** The review writes it through `sweepLineText` (`sweepLineText.ts`): `Waiting: <text> (<name>)` as always, or, with the switch on and the name reading back exactly from the
+  line the report will hold (at most 60 characters, no ": ", no brackets, backslash, bar or line break), `Waiting for <name>: <text>`, the form the meeting actions send (`meetingTaskWire`).
+  The item keys (`itemKeys`) are those of the item, so the wording change cannot make an item look new. A new task's title in Google follows the new wording; an old report line is never rewritten.
+- **Every reader of a waiting line takes both forms** (listed by search of code and docs; no doc quotes the old form): the writer (`sweepLineText`), the kind of a record written before kinds were stored
+  (`kindOfText`, `tasksRouting.ts`), the legacy item keys and their prefix (`legacyTaskKeys`, `sweepItemIdentity.ts`), the report reader (`readReportItems`), and Done (`tickDone`, by id). A user's own Tasks
+  query on "Waiting:" has to look for "Waiting"; the setting says so. `tests/reportItems.test.ts` gives both forms to each reader and expects the same kind.
+- **`readReportItems`** (`sweepReport.ts`, beside the grammar `TASK_LINE`, `SWEEP_HEADING`, `tickDone`): id, words (context and source taken off), tick, the day of its section, the source note and, for a waiting line, the
+  name. Only well-formed task lines in a section with a real date, outside code; a report over 2 MB is `sweep-report-too-large`, never an empty list. The rhythm's `readReport` (`rhythm/reportItems.ts`) parses once per change
+  of the file and reads only where needed.
+- **Done** (`tickReportItem`) ticks one line by id through `applyNoteEdit`, in the approval queue (`runExclusive`), `report-line-gone` when it is no longer there. It does not touch the stored task or Google Tasks.
+  (`pruneApprovals` keeps only the 20 newest finished records, so the completion read can no longer tick old lines: this is why Done exists on its own.)
+- **A raised item** (part 2 calls it): `addRaisedItemKeys` records the item's keys under the note in the sweep's own queue and returns only the keys that were new; `removeRaisedItemKeys` takes exactly those back from
+  the note's current list, and says `sweep-keys-moved` with nothing changed when the note moved and its keys are not under the path. Nothing is added to the report and nothing is sent to Google.
+
 ## Filing a note from the waiting page (Help me file notes)
 
 Default off; byte-identical when off. `noteFilingOn(settings)` (`src/services/filing/filingGate.ts`) = the setting `noteFiling` **and** capture inbox, inbox

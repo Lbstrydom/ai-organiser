@@ -203,3 +203,73 @@ export function validateReportPath(raw: string, protectedFolders: ProtectedSourc
     if (!assertWritable(protectedFolders, 'create', path).ok) return err('protected-path');
     return ok(path);
 }
+
+// ---- reading the report (the weekly rhythm: what you wait for from a person) --------------------------------------------------------------
+
+/** A report this big is not read: that is a failure to say so, never an empty list. */
+export const MAX_REPORT_CHARS = 2 * 1024 * 1024;
+
+export interface ReportItem {
+    id: string;
+    /** The line's words, without the context and the source */
+    text: string;
+    ticked: boolean;
+    /** The day of the section the line is in */
+    day: string;
+    /** The note it came from, when the line links one */
+    source: string | null;
+    /** A waiting-for line: with the name when it is written `Waiting for <name>: ` (the old `Waiting: ` has none) */
+    waiting: { name: string | null } | null;
+    /** Zero-based line index in the report */
+    line: number;
+}
+
+const validDay = (day: string): boolean => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+    if (!m) return false;
+    const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+    return d.getUTCFullYear() === Number(m[1]) && d.getUTCMonth() === Number(m[2]) - 1 && d.getUTCDate() === Number(m[3]);
+};
+
+/**
+ * The person a line says it waits for: the text between "Waiting for " and the first ": ", freed of link and escape characters. Nothing for the
+ * old `Waiting: ` form, an empty name or any other line. Whether the name belongs to a person is decided elsewhere, by the same exact rule as
+ * every name.
+ */
+export function waitingNameOf(text: string): string | null {
+    const m = /^Waiting for (.+?): /.exec(text);
+    if (!m) return null;
+    const name = m[1].replace(/\\(.)/g, '$1').replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, '$1').replace(/[[\]\\]/g, '').trim();
+    return name === '' ? null : name;
+}
+
+const SOURCE_TAIL = /^(.*?) \((?:\[\[([^\]]+)\]\]|source: [^)]*)\) <!-- aio:task id=(aio-[0-9a-f-]{36}) -->$/;
+
+/**
+ * Every well-formed task line of every dated sweep section: id, words, tick, section day, source note and (waiting lines) the name. Only lines in
+ * the body count, never inside code; a section without a real date is skipped, and so is a line that is not exactly the shape this plugin writes.
+ */
+export function readReportItems(text: string): Result<ReportItem[]> {
+    if (text.length > MAX_REPORT_CHARS) return err('sweep-report-too-large');
+    const lines = text.split('\n').map((l) => l.replace(/\r$/, ''));
+    const hidden = nonBodyLines(lines);
+    const out: ReportItem[] = [];
+    let day: string | null = null;
+    lines.forEach((line, i) => {
+        if (hidden[i]) return;
+        if (line === endMarker) { day = null; return; }
+        const heading = SWEEP_HEADING.exec(line);
+        if (heading) { day = validDay(heading[1]) ? heading[1] : null; return; }
+        if (/^#{1,6} /.test(line)) { day = null; return; }
+        if (day === null) return;
+        const box = /^- \[([ xX])\] (.*)$/.exec(line);
+        const m = box ? SOURCE_TAIL.exec(box[2]) : null;
+        if (!box || !m || !TASK_ID_PATTERN.test(m[3])) return;
+        // The context (`@home`) is not part of the words.
+        const words = m[1].replace(/ @[A-Za-z0-9_-]+$/, '');
+        const source = m[2] ? m[2].split('|')[0].split('#')[0] : null;
+        const isWaiting = /^Waiting(?: for [^:\n]{1,200})?: /.test(words);
+        out.push({ id: m[3], text: words, ticked: box[1] !== ' ', day, source, waiting: isWaiting ? { name: waitingNameOf(words) } : null, line: i });
+    });
+    return ok(out);
+}

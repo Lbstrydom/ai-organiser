@@ -475,6 +475,17 @@ export const GUIDANCE_CODES = [
     'filing-undo-unavailable',
     'filing-undecided-actions',
     'filing-busy',
+    // Agendas of the weekly rhythm
+    'people-folder-missing',
+    'people-folder-invalid',
+    'person-note-gone',
+    'person-name-invalid',
+    'person-note-exists',
+    'person-alias-unwritable',
+    'topic-changed',
+    'raise-undo-failed',
+    'report-line-gone',
+    'sweep-keys-moved',
 ] as const;
 
 export type GuidanceCode = (typeof GUIDANCE_CODES)[number];

@@ -4750,6 +4750,12 @@ export interface Translations {
         setNotice: string;
         keptByFiling: string;
         switchedOff: string;
+        agendaTopics: string;
+        agendaWaiting: string;
+        agendaReportFailed: string;
+        agendaUnreadable: string;
+        peopleFolderName: string;
+        peopleFolderDesc: string;
     };
     filing: {
         settingName: string;

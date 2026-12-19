@@ -11,6 +11,7 @@ import { ACTIONS, ACTION_BY_ID } from '../src/core/actionRegistry';
 import { registerCommands } from '../src/commands/index';
 import { createTFile, createTFolder } from './mocks/obsidian';
 import { fileNote, filingDeps } from '../src/services/filing/fileNote';
+import { sweepLineText } from '../src/services/inboxSweep/sweepLineText';
 
 const NOW = new Date('2026-12-17T12:00:00').getTime();
 afterEach(() => { vi.useRealTimers(); });
@@ -86,9 +87,17 @@ describe('the commands and the saved settings', () => {
         expect(run({ ...DEFAULT_SETTINGS, weeklyRhythm: true, featureFlags: flags })).toContain('bring-back-on');
     });
 
-    it('the settings gain one key, off', () => {
+    it('the settings gain one key, off, and the folder for the notes about people, empty', () => {
         expect(Object.keys(DEFAULT_SETTINGS).filter((k) => /rhythm/i.test(k))).toEqual(['weeklyRhythm']);
         expect(DEFAULT_SETTINGS.weeklyRhythm).toBe(false);
+        expect(Object.keys(DEFAULT_SETTINGS).filter((k) => /^people/i.test(k))).toEqual(['peopleNotesFolder']);
+        expect(DEFAULT_SETTINGS.peopleNotesFolder).toBe('');
+    });
+
+    it('a waiting item is written as it always was while the switch is off, whatever the name', () => {
+        expect(sweepLineText({ kind: 'waiting_for', text: 'the offer', waitingOn: 'Anna' }, false)).toBe('Waiting: the offer (Anna)');
+        expect(sweepLineText({ kind: 'waiting_for', text: 'the offer' }, false)).toBe('Waiting: the offer');
+        expect(sweepLineText({ kind: 'next_action', text: 'Call' }, true)).toBe('Call');
     });
 });
 

@@ -573,6 +573,8 @@ export interface AIOrganiserSettings {
     noteFiling: boolean;
     /** "Weekly review, return dates and agendas": a return date on any note, and the page's Back today group. Off by default; off changes nothing. */
     weeklyRhythm: boolean;
+    /** The folder with a note for each person (agendas of the weekly rhythm). Empty: no agendas. */
+    peopleNotesFolder: string;
     /** Meeting actions: the computer that records decisions (set when the person chooses "Review on this device"). */
     meetingActionsDeviceId: string;
     /** What each live pack last did, by project id. Status only: never consulted for consent. */
@@ -1294,6 +1296,7 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     meetingActionsNoteLink: true,
     noteFiling: false,
     weeklyRhythm: false,
+    peopleNotesFolder: '',
     meetingActionsDeviceId: '',
     aiWorkspaceLiveStatus: {},
     aiWorkspaceLiveRevocations: [],
@@ -1833,6 +1836,7 @@ export function migrateOldSettings(oldSettings: Record<string, unknown> | null):
         if (typeof o.meetingActionsNoteLink !== 'boolean') o.meetingActionsNoteLink = true;
         if (typeof o.noteFiling !== 'boolean') o.noteFiling = false;
         if (typeof o.weeklyRhythm !== 'boolean') o.weeklyRhythm = false;
+        if (typeof o.peopleNotesFolder !== 'string') o.peopleNotesFolder = '';
         if (typeof o.meetingActionsDeviceId !== 'string') o.meetingActionsDeviceId = '';
     }
 
