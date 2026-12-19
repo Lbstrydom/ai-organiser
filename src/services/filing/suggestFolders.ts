@@ -33,6 +33,9 @@ export function meaningfulWords(text: string): string[] {
 
 const lastSegment = (folder: string): string => folder.slice(folder.lastIndexOf('/') + 1);
 
+/** The folder's whole name as whole words of the title: "Art" is not in "Partner". */
+const wholeInTitle = (title: string, name: string): boolean => (` ${title.replace(/[^\p{L}\p{N}]+/gu, ' ')} `).includes(` ${name.replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `);
+
 export function suggestFolders(input: SuggestInput): Suggestion[] {
     const allowed = new Set(input.folders.filter((f) => f !== input.archive));
     const out: Suggestion[] = [];
@@ -52,7 +55,7 @@ export function suggestFolders(input: SuggestInput): Suggestion[] {
     for (const folder of byDepth) {
         const name = lastSegment(folder).toLowerCase();
         const words = meaningfulWords(lastSegment(folder));
-        const whole = name.length > 1 && title.includes(name) && !COMMON.has(name);
+        const whole = name.length > 1 && wholeInTitle(title, name) && !COMMON.has(name);
         if (whole || (words.length > 0 && words.every((w) => mine.has(w)))) add(folder, 'title');
     }
     return out;

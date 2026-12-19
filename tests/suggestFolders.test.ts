@@ -56,3 +56,10 @@ describe('suggestFolders', () => {
         expect(suggestFolders(base({ title: 'Archive talk' })).map((s) => s.folder)).not.toContain('4 Archive');
     });
 });
+
+describe('the title rule matches whole words', () => {
+    it('a short folder name inside another word is not a suggestion', () => {
+        const out = suggestFolders({ title: 'Partner pricing review', projectFolder: null, earlier: [], folders: ['2 Areas/Art', '2 Areas/Pricing'] });
+        expect(out.map((s) => s.folder)).toEqual(['2 Areas/Pricing']);
+    });
+});
