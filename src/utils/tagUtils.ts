@@ -1,9 +1,13 @@
 import { TFile, Notice, App, TFolder, TAbstractFile } from 'obsidian';
-import * as yaml from 'js-yaml';
 import { ConfirmationModal } from '../ui/modals/ConfirmationModal';
 import { TAG_RANGE, TAG_PREDEFINED_RANGE, TAG_GENERATE_RANGE } from './constants';
 import { logger } from './logger';
-import { assertWritableActive } from '../core/protectedPaths';
+import { activeProtection, assertWritableActive } from '../core/protectedPaths';
+import { writeNote } from '../services/noteEdit/noteWritePort';
+import { ok, err } from '../core/result';
+import { propertiesWithout, removePropertyChecked, replacePropertyChecked, splitFrontmatter } from './frontmatterBlock';
+import { FAILSAFE_SCHEMA, load } from 'js-yaml';
+import { frontmatterText, readFrontmatterRecord, yamlScalar } from './frontmatterKeys';
 import { notPeopleFile } from '../core/peopleFiles';
 
 // Re-export constants for backward compatibility
@@ -21,6 +25,38 @@ function debugLog(message: string, data?: unknown): void {
 /**
  * Custom error type for tag-related operations
  */
+const UNREADABLE = 'tags-properties-unreadable';
+
+/**
+ * The tags the note holds, as the person wrote them: read with a schema that keeps every scalar as text, so `007`, `1.10`, `2026-12-25` and `true`
+ * stay what was typed (the default reader turns them into numbers, dates or booleans); an unquoted null and empty items are left out. One text
+ * value (`tags: a, b`) is one tag, as before. Null when the block cannot be read.
+ */
+function existingTagsOfText(text: string): string[] | null {
+    if (splitFrontmatter(text) === null) return [];
+    let rec: unknown;
+    try { rec = load(frontmatterText(text), { schema: FAILSAFE_SCHEMA }); } catch { return null; }
+    if (rec === null || rec === undefined || rec === '') return [];
+    if (typeof rec !== 'object' || Array.isArray(rec)) return null;
+    const value = (rec as Record<string, unknown>).tags;
+    const items = Array.isArray(value) ? value : value === undefined ? [] : [value];
+    // An unquoted null (`~`, `null`, an empty item) means "no tag": the default reader says so at the same place, a quoted "null" it reads as text.
+    const typedValue = readFrontmatterRecord(text)?.tags;
+    const typedItems: unknown[] = Array.isArray(typedValue) ? typedValue : typedValue === undefined ? [] : [typedValue];
+    return items
+        .filter((t, i) => typeof t === 'string' && typedItems[i] !== null)
+        .map(t => (t as string).trim())
+        .filter(t => t !== '');
+}
+
+/** What the person sees when a tag write is refused: the reason and what to do. */
+function failedTags(code: string, verb: string): { success: false; message: string } {
+    const message = code === UNREADABLE || code === 'frontmatter-write-unsafe'
+        ? "This note's properties could not be read safely (a value with a colon in it needs quotes, for example), so its tags were not changed. Fix the properties, then try again."
+        : `${verb} failed (${code}). Try again.`;
+    return { success: false, message };
+}
+
 export class TagError extends Error {
     constructor(message: string) {
         super(message);
@@ -138,68 +174,25 @@ export class TagUtils {
     static async clearTags(app: App, file: TFile): Promise<TagOperationResult> {
         if (!assertWritableActive('modify', file.path).ok) return protectedSkip();
         try {
-            const content = await app.vault.read(file);
-            const cache = app.metadataCache.getFileCache(file);
-            const frontmatterPosition = cache?.frontmatterPosition;
-            
-            if (!frontmatterPosition) {
-                return { success: true, message: "Skipped: Note has no frontmatter", tags: [] };
-            }
-            
-            const frontmatterText = content.substring(
-                frontmatterPosition.start.offset + 4, // Skip '---\n'
-                frontmatterPosition.end.offset - 4    // Skip '\n---'
-            );
-            
-            let frontmatter: Record<string, unknown>;
-            try {
-                frontmatter = (yaml.load(frontmatterText) as Record<string, unknown>) || {};
-            } catch (yamlError) {
-                //console.error('YAML parse error:', yamlError);
-                return { 
-                    success: false, 
-                    message: "YAML parse error: " + (yamlError instanceof Error ? yamlError.message : String(yamlError)), 
-                    tags: [] 
-                };
-            }
-            
-            if (!frontmatter || typeof frontmatter !== 'object') {
-                return { success: true, message: "No valid frontmatter", tags: [] };
-            }
-            
-            if (!('tags' in frontmatter)) {
-                return { success: true, message: "No tags to clear", tags: [] };
-            }
-            
-            const tagsToRemove = Array.isArray(frontmatter.tags) ? 
-                frontmatter.tags.map(String) : 
-                typeof frontmatter.tags === 'string' ? 
-                    [frontmatter.tags] : [];
-            
-            delete frontmatter.tags;
-            
-            const newFrontmatter = yaml.dump(frontmatter).trim();
-            
-            const newContent = 
-                '---\n' + 
-                newFrontmatter + 
-                '\n---' + 
-                content.substring(frontmatterPosition.end.offset);
-            
-            if (newContent !== content) {
-                try {
-                    await app.vault.modify(file, newContent);
-                    
-                    // Allow a short delay for the metadata cache to update
-                    await new Promise(resolve => window.setTimeout(resolve, 300));
-                } catch (modifyError) {
-                    //console.error('Error modifying file:', modifyError);
-                    throw new Error(`Failed to modify file: ${modifyError instanceof Error ? modifyError.message : String(modifyError)}`);
-                }
-            }
-            
-            const removedTags = tagsToRemove.map((tag: string) => `#${tag}`);
-            
+            // Decided on the text as it is at the moment of the write (an open editor's text, not the file's, not the cache's).
+            let removed: string[] = [];
+            let note: string | null = null;
+            const res = await writeNote(app, file, (current) => {
+                removed = [];
+                note = null;
+                if (splitFrontmatter(current) === null) { note = 'Skipped: Note has no frontmatter'; return ok({ content: current }); }
+                const rec = readFrontmatterRecord(current);
+                if (propertiesWithout(current, 'tags') === null) return err(UNREADABLE);
+                if (!rec || !('tags' in rec)) { note = 'No tags to clear'; return ok({ content: current }); }
+                removed = existingTagsOfText(current) ?? [];
+                const next = removePropertyChecked(current, 'tags');
+                return next.ok ? ok({ content: next.value }) : err(next.error);
+            }, activeProtection());
+            if (!res.ok) return failedTags(res.error, 'Clear');
+            if (note !== null) return { success: true, message: note, tags: [] };
+            // Allow a short delay for the metadata cache to update
+            await new Promise(resolve => window.setTimeout(resolve, 300));
+            const removedTags = removed.map((tag: string) => `#${tag}`);
             return {
                 success: true,
                 message: `Cleared ${removedTags.length} tag${removedTags.length === 1 ? '' : 's'}`,
@@ -207,7 +200,6 @@ export class TagUtils {
             };
         } catch (error) {
             const message = error instanceof Error ? error.message : 'Unknown error';
-            //console.error('Error in clearTags:', error);
             new Notice(`Error clearing tags: ${message}`, 3000);
             return {
                 success: false,
@@ -255,98 +247,42 @@ export class TagUtils {
                 return { success: true, message: 'No valid tags to add', tags: [] };
             }
 
-            const content = await app.vault.read(file);
-            
-            try {
-                const cache = app.metadataCache.getFileCache(file);
-                const existingFrontmatter = cache?.frontmatter;
-                
-                // If we're not replacing tags, we need to merge with existing ones
-                if (!replaceTags && existingFrontmatter) {
-                    const existingTags = Array.isArray(existingFrontmatter.tags) ? 
-                        existingFrontmatter.tags.map(String) : 
-                        typeof existingFrontmatter.tags === 'string' ? 
-                            [existingFrontmatter.tags] : [];
-                    
-                    // If we have existing tags and we're not replacing, combine them
-                    // New tags (yamlReadyTags) take priority for ordering (e.g. [theme, discipline, ...topics])
-                    if (existingTags.length > 0) {
-                        const combined = this.mergeTags(yamlReadyTags, existingTags);
-                        yamlReadyTags.length = 0;
-                        yamlReadyTags.push(...combined);
-                    }
-                    
-                    const existingSet = new Set(existingTags.map(t => t.toString().trim()));
-                    const newSet = new Set(yamlReadyTags.map(t => t.toString().trim()));
-                    
-                    if (existingSet.size === newSet.size && 
-                        [...existingSet].every(t => newSet.has(t))) {
-                        const successMessage = `Tags already up to date (${yamlReadyTags.length} tag${yamlReadyTags.length === 1 ? '' : 's'})`;
-                        if (!silent) { new Notice(successMessage, 3000); }
-                        
-                        return {
-                            success: true,
-                            message: successMessage,
-                            tags: yamlReadyTags.map(tag => `#${tag}`)
-                        };
-                    }
+            // Existing tags are read from the text at the moment of the write, and only the `tags` property is rewritten.
+            let finalTags: string[] = yamlReadyTags;
+            let upToDate = false;
+            const res = await writeNote(app, file, (current) => {
+                finalTags = [...yamlReadyTags];
+                upToDate = false;
+                const block = splitFrontmatter(current);
+                if (block !== null && propertiesWithout(current, 'tags') === null) return err(UNREADABLE);
+                if (!replaceTags) {
+                    const existing = existingTagsOfText(current) ?? [];
+                    if (existing.length > 0) finalTags = this.mergeTags(yamlReadyTags, existing);
+                    const have = new Set(existing.map(t => t.toString().trim()));
+                    const want = new Set(finalTags.map(t => t.toString().trim()));
+                    if (have.size === want.size && [...have].every(t => want.has(t))) { upToDate = true; return ok({ content: current }); }
                 }
-            } catch {
-                // Tag comparison error — skip
+                const next = replacePropertyChecked(current, 'tags', ['tags:', ...finalTags.map(t => `  - ${yamlScalar(t)}`)]);
+                if (!next.ok) return err(next.error);
+                const back = existingTagsOfText(next.value);
+                if (back === null || back.join('\u0000') !== finalTags.join('\u0000')) return err(UNREADABLE);
+                return ok({ content: next.value });
+            }, activeProtection());
+            if (!res.ok) throw new Error(failedTags(res.error, 'Update').message);
+            if (upToDate) {
+                const successMessage = `Tags already up to date (${finalTags.length} tag${finalTags.length === 1 ? '' : 's'})`;
+                if (!silent) { new Notice(successMessage, 3000); }
+                return { success: true, message: successMessage, tags: finalTags.map(tag => `#${tag}`) };
             }
-            
-            try {
-                const processor = app.metadataCache.getFileCache(file);
-                const frontmatterPosition = processor?.frontmatterPosition;
-                let newContent: string;
-                
-                if (frontmatterPosition) {
-                    const frontmatterText = content.substring(
-                        frontmatterPosition.start.offset + 4, // Skip '---\n'
-                        frontmatterPosition.end.offset - 4    // Skip '\n---'
-                    );
-                    
-                    let frontmatter: Record<string, unknown>;
-                    try {
-                        frontmatter = (yaml.load(frontmatterText) as Record<string, unknown>) || {};
-                    } catch {
-                        frontmatter = {};
-                    }
-                    
-                    frontmatter.tags = yamlReadyTags;
-                    
-                    const newFrontmatter = yaml.dump(frontmatter).trim();
-                    
-                    newContent = 
-                        '---\n' + 
-                        newFrontmatter + 
-                        '\n---' + 
-                        content.substring(frontmatterPosition.end.offset);
-                } else {
-                    const frontmatter = { tags: yamlReadyTags };
-                    const newFrontmatter = yaml.dump(frontmatter).trim();
-                    
-                    newContent = '---\n' + newFrontmatter + '\n---\n\n' + content;
-                }
-                
-                if (newContent !== content) {
-                    await app.vault.modify(file, newContent);
-                    
-                    await new Promise(resolve => window.setTimeout(resolve, 300));
-                }
-                
-            } catch (updateError) {
-                //console.error('Error updating frontmatter:', updateError);
-                throw new Error(`Failed to update frontmatter: ${updateError instanceof Error ? updateError.message : String(updateError)}`);
-            }
+            await new Promise(resolve => window.setTimeout(resolve, 300));
 
-            const successMessage = `${replaceTags ? "Replaced" : "Added"} ${yamlReadyTags.length} tag${yamlReadyTags.length === 1 ? '' : 's'}`;
+            const successMessage = `${replaceTags ? "Replaced" : "Added"} ${finalTags.length} tag${finalTags.length === 1 ? '' : 's'}`;
             if (!silent) { new Notice(successMessage, 3000); }
 
             return {
                 success: true,
                 message: successMessage,
-                tags: yamlReadyTags.map(tag => `#${tag}`)
+                tags: finalTags.map(tag => `#${tag}`)
             };
         } catch (error) {
             const message = error instanceof Error ? error.message : 'Unknown error';
@@ -550,117 +486,6 @@ export class TagUtils {
 
         debugLog(`formatTags result:`, result);
         return result;
-    }
-
-    /**
-     * Writes tags to a note's frontmatter
-     * @param app - Obsidian App instance
-     * @param file - File to update
-     * @param tags - Array of tags to add
-     * @param replace - Whether to replace existing tags (default: false)
-     * @returns Promise resolving to operation result
-     */
-    static async writeTagsToFrontmatter(
-        app: App, 
-        file: TFile, 
-        tags: string[], 
-        replace: boolean = false
-    ): Promise<TagOperationResult> {
-        if (!assertWritableActive('modify', file.path).ok) return protectedSkip();
-        try {
-            if (!Array.isArray(tags)) {
-                throw new Error('Tags parameter must be an array');
-            }
-
-            // Format and sanitize tags
-            const formattedTags = this.formatTags(tags);
-            
-            if (formattedTags.length === 0) {
-                return { 
-                    success: true, 
-                    message: 'No valid tags to add', 
-                    tags: [] 
-                };
-            }
-
-            const content = await app.vault.read(file);
-            const cache = app.metadataCache.getFileCache(file);
-            
-            // Get existing tags if we're not replacing them
-            let finalTags: string[];
-            if (replace) {
-                finalTags = formattedTags;
-            } else {
-                // Safely get existing tags even if frontmatter is undefined
-                const existingTags = cache && cache.frontmatter 
-                    ? this.getExistingTags(cache.frontmatter) 
-                    : [];
-                finalTags = this.mergeTags(existingTags, formattedTags);
-            }
-            
-            // Create new content with updated frontmatter
-            let newContent: string;
-            const frontmatterPosition = cache?.frontmatterPosition;
-            
-            if (frontmatterPosition) {
-                try {
-                    // Extract and modify existing frontmatter
-                    const frontmatterText = content.substring(
-                        frontmatterPosition.start.offset + 4, // Skip '---\n'
-                        frontmatterPosition.end.offset - 4    // Skip '\n---'
-                    );
-                    
-                    let frontmatter: Record<string, unknown>;
-                    try {
-                        frontmatter = (yaml.load(frontmatterText) as Record<string, unknown>) || {};
-                    } catch (yamlError) {
-                        //console.error('YAML parse error:', yamlError);
-                        throw new Error(`YAML parse error: ${yamlError instanceof Error ? yamlError.message : String(yamlError)}`);
-                    }
-                    
-                    // Update tags in frontmatter
-                    frontmatter.tags = finalTags;
-                    
-                    // Convert back to YAML
-                    const newFrontmatter = yaml.dump(frontmatter).trim();
-                    
-                    // Reconstruct the file content
-                    newContent = 
-                        '---\n' + 
-                        newFrontmatter + 
-                        '\n---' + 
-                        content.substring(frontmatterPosition.end.offset);
-                } catch {
-                    // Fall back to creating new frontmatter
-                    const yamlTags = finalTags.map(tag => `  - ${tag}`).join('\n');
-                    newContent = `---\ntags:\n${yamlTags}\n---\n${content}`;
-                }
-            } else {
-                // Create new frontmatter
-                const yamlTags = finalTags.map(tag => `  - ${tag}`).join('\n');
-                newContent = `---\ntags:\n${yamlTags}\n---\n${content}`;
-            }
-            
-            // Write changes to file
-            await app.vault.modify(file, newContent);
-            
-            // Instead of waiting for metadata cache update which could fail,
-            // just add a simple delay to allow file system operations to complete
-            await new Promise(resolve => window.setTimeout(resolve, 300));
-            
-            return {
-                success: true,
-                message: `Added ${finalTags.length} tag${finalTags.length === 1 ? '' : 's'}`,
-                tags: finalTags.map(tag => `#${tag}`)
-            };
-        } catch (error) {
-            const message = error instanceof Error ? error.message : 'Unknown error';
-            //console.error('Error writing tags to frontmatter:', error);
-            return {
-                success: false,
-                message: `Failed to update tags: ${message}`
-            };
-        }
     }
 
     /**
