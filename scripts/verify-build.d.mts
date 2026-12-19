@@ -12,6 +12,10 @@ export declare function checkVersionSync(
 	manifestJson: unknown,
 	versionsJson: unknown,
 ): CheckResult;
+export declare function checkNoNodeBuiltinAtPhoneLoad(
+	bundleSource: string,
+	probe?: (src: string) => import("./mobileLoadProbe.mjs").ProbeResult,
+): CheckResult;
 export declare function reportBundleSize(bundleSource: string): CheckResult;
 
 export interface LoadedArtifacts {
