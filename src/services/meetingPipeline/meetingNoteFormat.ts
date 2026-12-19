@@ -12,6 +12,7 @@ import type { AppliedNames } from './people/namesForMeeting';
 import { SECTION_ORDER, type Figure, type GlanceSection, type GlanceV2 } from './glanceSections';
 import type { ExecBriefV1 } from './execBriefShape';
 import { renderBriefBody } from './execBriefRender';
+import { ACTIONS_HEADING, NEXT_STEPS_HEADING } from './noteHeadings';
 
 export const GLANCE_OPEN = '<!-- aio:meeting-glance';
 export const GLANCE_CLOSE = '<!-- /aio:meeting-glance -->';
@@ -19,9 +20,7 @@ export const VOICE_OPEN = '<!-- aio:voice-summary';
 export const VOICE_CLOSE = '<!-- /aio:voice-summary -->';
 export const MINUTES_OPEN = '<!-- aio:meeting-minutes -->';
 export const MINUTES_CLOSE = '<!-- /aio:meeting-minutes -->';
-export const ACTIONS_HEADING = '## Actions';
-/** The actions heading of a note in the brief layout. Never read as the actions section without the note's `aio-layout: brief` property. */
-export const NEXT_STEPS_HEADING = '## Next steps';
+export { ACTIONS_HEADING, NEXT_STEPS_HEADING };
 /** The frontmatter property that binds a note to its layout: `brief`, or absent for the classic layout. */
 export const LAYOUT_KEY = 'aio-layout';
 /** The layout a meeting note is written in. Every note written before the brief layout existed is classic. */
