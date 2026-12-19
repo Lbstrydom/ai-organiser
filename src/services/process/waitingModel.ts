@@ -33,7 +33,10 @@ export interface MeetingItemsInput {
  */
 export function meetingItems(input: MeetingItemsInput): ProcessItem[] {
     const byId = new Map<string, MeetingNote[]>();
-    for (const n of input.notes) byId.set(n.meetingId, [...(byId.get(n.meetingId) ?? []), n]);
+    for (const n of input.notes) {
+        const bucket = byId.get(n.meetingId);
+        if (bucket) bucket.push(n); else byId.set(n.meetingId, [n]);
+    }
     const namesById = new Map(input.names.map((r) => [r.meetingId, r]));
     const ids = new Set<string>([...byId.keys(), ...namesById.keys()]);
     const out: Array<ProcessItem & { sort: string }> = [];

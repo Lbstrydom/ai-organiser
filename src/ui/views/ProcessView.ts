@@ -65,6 +65,8 @@ export class ProcessView extends ItemView {
 
     private draw(snap: WaitingSnapshot | null, focusItem?: { group: ProcessGroup; from: number }): void {
         const t = this.plugin.t.process;
+        // A snapshot that arrives while a button has the focus keeps it on the same row and button (read before the page is emptied).
+        const held = (activeDocument.activeElement as HTMLElement | null)?.dataset?.waitingKey;
         this.release();
         const el = this.contentEl;
         el.empty();
@@ -95,6 +97,8 @@ export class ProcessView extends ItemView {
             const list = el.createEl('ul', { cls: 'ai-organiser-action-rows', attr: { 'aria-label': t.groups[group] } });
             shown.forEach((item, i) => {
                 this.cleanups.push(this.row(list, item));
+                list.lastElementChild?.querySelectorAll('button').forEach((b, bi) => { (b as HTMLElement).dataset.waitingKey = `${group}|${item.sourceId}|${bi}`; });
+                if (held && !focusItem) { const again = list.lastElementChild?.querySelector(`button[data-waiting-key="${held.replace(/"/g, '')}"]`); if (again) focusTarget = again as HTMLElement; }
                 if (focusItem?.group === group && i === focusItem.from) focusTarget = list.lastElementChild?.querySelector('button') ?? null;
             });
             if (more > 0) {

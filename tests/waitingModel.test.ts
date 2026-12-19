@@ -138,3 +138,26 @@ describe('every row can be reached', () => {
         expect([shown.shown.length, shown.more, shown.shown.at(-1)?.sourceId]).toEqual([120, 0, 'm119']);
     });
 });
+
+describe('audit follow-ups', () => {
+    it('names rows are filtered by the same folder guard as notes (a meeting the review would skip is not listed)', async () => {
+        const { readWaiting } = await import('../src/services/process/waitingSources');
+        const { DEFAULT_SETTINGS } = await import('../src/core/settings');
+        const { getTranslations } = await import('../src/i18n');
+        const plugin = {
+            t: getTranslations('en'),
+            settings: { ...DEFAULT_SETTINGS, featureFlags: { 'plaud-import': true }, plaudAutoCheck: true, meetingNamesFirst: true, protectedFolders: ['Private'] },
+            plaudImport: { checkStatus: () => ({ newCount: 0, code: null }), names: { isStarted: () => true, list: () => [names(1), { ...names(2), notePath: 'Private/m2.md' }] }, processing: { entries: () => [] } },
+            app: { vault: { getMarkdownFiles: () => [], getAbstractFileByPath: () => null }, metadataCache: { getFileCache: () => null } },
+        };
+        const r = await readWaiting(plugin as never);
+        expect(r.groups.find((g) => g.group === 'meetings')?.items.map((i) => i.sourceId)).toEqual([ID(1)]);
+    });
+
+    it('1,000 notes sharing ids stay linear: buckets are built once', () => {
+        const notes = Array.from({ length: 6000 }, (_, i) => note(i % 3, { path: `Inbox/${i}.md` }));
+        const t0 = Date.now();
+        expect(meetingItems({ notes, names: [], text })).toHaveLength(6000);
+        expect(Date.now() - t0).toBeLessThan(2000);
+    });
+});

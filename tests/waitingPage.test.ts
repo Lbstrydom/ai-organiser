@@ -26,6 +26,8 @@ proto.createDiv = function (this: HTMLElement, o: Opts = {}) { return (this as u
 proto.empty = function (this: HTMLElement) { this.replaceChildren(); };
 proto.addClass = function (this: HTMLElement, c: string) { this.classList.add(c); };
 
+(globalThis as unknown as { activeDocument: Document }).activeDocument = document;
+
 const meeting = (i: number): ProcessItem => ({ sourceId: `m${i}`, group: 'meetings', title: `Meeting ${i}`, actions: ['reviewActions', 'open'], route: { type: 'meeting-review', path: `m${i}.md` } });
 const flush = async (): Promise<void> => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
 
@@ -87,5 +89,18 @@ describe('the waiting page', () => {
         const view = new ProcessView({} as never, { t: getTranslations('en'), waitingStore: store, settings: {} } as never);
         void view.onOpen();
         expect((view as unknown as { contentEl: HTMLElement }).contentEl.textContent).toContain('Looking…');
+    });
+});
+
+describe('focus survives a new snapshot', () => {
+    it('a button that has the focus keeps it on the same row after the page is drawn again', async () => {
+        const { el, store } = await open({ groups: [{ group: 'meetings', items: [meeting(1), meeting(2)] }], ...base });
+        document.body.appendChild(el);
+        const second = el.querySelectorAll('li')[1].querySelector('button') as HTMLButtonElement;
+        second.focus();
+        store.request({ immediate: true });
+        await flush();
+        const now = document.activeElement as HTMLElement;
+        expect(now.dataset.waitingKey).toBe('meetings|m2|0');
     });
 });

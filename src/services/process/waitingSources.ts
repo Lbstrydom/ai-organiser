@@ -57,12 +57,14 @@ export async function readWaiting(plugin: AIOrganiserPlugin): Promise<WaitingRea
             group: 'meetings',
             read: () => {
                 const names = runtime.names;
-                const namesRows = names && (meetingNamesActive(s) || names.isStarted()) ? names.list() : [];
+                const excluded = pathExcluder(plugin);
+                // A meeting whose note sits where the review does not look is left out of both sources.
+                const namesRows = (names && (meetingNamesActive(s) || names.isStarted()) ? names.list() : []).filter((r) => r.notePath === null || !excluded(r.notePath));
                 const { vault, metadataCache } = plugin.app;
                 const notes = collectMeetingNotes(
                     vault.getMarkdownFiles().map((file) => ({ path: file.path, basename: file.basename, ctime: file.stat.ctime, file })),
                     (f) => metadataCache.getFileCache(f.file)?.frontmatter as Record<string, unknown> | undefined,
-                    pathExcluder(plugin),
+                    excluded,
                 );
                 return ok(meetingItems({ notes, names: namesRows, text: { states: t.meetingNames.states, actionsWaiting: t.process.meetingActionsWaiting, sharedId: t.process.meetingSharedId } }));
             },
