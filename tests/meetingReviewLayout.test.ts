@@ -63,6 +63,11 @@ describe('review window with many meetings', () => {
         expect(groups()[0].textContent).toContain('Meeting 2');
     });
 
+    it('opened from a note that is not in the list, the first meeting is open', async () => {
+        await open(3, 'elsewhere.md');
+        expect(openOnes()).toEqual([0]);
+    });
+
     it('ticks stay when another meeting is opened, and the button counts all of them', async () => {
         await open(3);
         const first = groups()[0].querySelector<HTMLInputElement>('li input[type=checkbox]')!;

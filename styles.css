@@ -10854,6 +10854,7 @@
 .ai-organiser-meeting-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--size-4-2); padding-block: var(--size-2-2); }
 .ai-organiser-meeting-text { flex: 1 1 14em; min-width: 0; overflow-wrap: anywhere; }
 .is-mobile .ai-organiser-meeting-text { flex: 0 1 auto; }
+.is-mobile .ai-organiser-meeting-review button { min-height: 44px; }
 .ai-organiser-meeting-muted { color: var(--text-muted); }
 .ai-organiser-meeting-row-actions { display: inline-flex; gap: var(--size-2-3); }
 .ai-organiser-meeting-error { color: var(--text-error); flex-basis: 100%; }

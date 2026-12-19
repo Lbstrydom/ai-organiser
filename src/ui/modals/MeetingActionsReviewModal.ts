@@ -102,7 +102,7 @@ export class MeetingActionsReviewModal extends Modal {
         const t = this.plugin.t.meetingPipeline;
         const details = el.createEl('details', { cls: 'ai-organiser-meeting-group' });
         // One meeting is open at a time: the first (or the one asked for), and opening another folds the rest. Ticks are kept in this window, not in the folds.
-        details.open = this.unfolded.get(m.notePath) ?? (this.focusPath === undefined ? index === 0 : m.notePath === this.focusPath);
+        details.open = this.unfolded.get(m.notePath) ?? (this.focusPath === undefined || !this.model?.meetings.some((x) => x.notePath === this.focusPath) ? index === 0 : m.notePath === this.focusPath);
         details.addEventListener('toggle', () => {
             this.unfolded.set(m.notePath, details.open);
             if (!details.open) return;
