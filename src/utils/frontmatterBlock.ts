@@ -12,7 +12,8 @@ export interface Block { eol: string; lines: string[]; after: string }
 
 /** The frontmatter block of a note: its lines (without the delimiters) and the text from the end of the closing delimiter line. Null when there is none. */
 export function splitFrontmatter(text: string): Block | null {
-    const eol = EOL(text);
+    // The block's own line ends are the ones its opening line has; the body may use others.
+    const eol = text.startsWith('---\r\n') ? '\r\n' : '\n';
     if (!text.startsWith(`---${eol}`)) return null;
     const lines: string[] = [];
     let pos = 3 + eol.length;
@@ -99,8 +100,13 @@ function sameOthers(text: string, next: string, key: string): boolean {
     return bodyOf(text) === bodyOf(next);
 }
 
+/** The property is in the block as the YAML reader sees it, however it was spelled (an escaped or quoted key, a flow mapping). */
+const holds = (text: string, key: string): boolean => { const r = readFrontmatterRecord(text); return r !== null && Object.hasOwn(r, key); };
+
 export function removePropertyChecked(text: string, key: string): Result<string> {
     const next = removePropertyText(text, key);
+    // A property the line matcher did not recognise is refused, not reported as gone.
+    if (holds(next, key)) return err(UNSAFE);
     if (next === text) return propertiesWithout(text, key) === null ? err(UNSAFE) : ok(text);
     return sameOthers(text, next, key) ? ok(next) : err(UNSAFE);
 }

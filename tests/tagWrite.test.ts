@@ -180,3 +180,19 @@ describe('the cache is never used to cut text', () => {
         expect(hits).toEqual([]);
     });
 });
+
+describe('line ends and spellings the line matcher does not know', () => {
+    it('LF properties with a CRLF anywhere in the body are still the properties', async () => {
+        const h = closed('---\ntags: [work]\ntitle: Plan\n---\nBody\r\nmore\n');
+        await TagUtils.updateNoteTags(h.app as never, h.file, ['fresh'], [], true, true);
+        expect(h.text).toBe('---\ntags:\n  - fresh\ntitle: Plan\n---\nBody\r\nmore\n');
+    });
+    it('a tags key spelled so the line matcher misses it is refused, never reported as cleared', async () => {
+        for (const original of ['---\n"ta\\u0067s": [x]\ntitle: Plan\n---\nb\n', '---\n{tags: [x], title: Plan}\n---\nb\n']) {
+            const h = closed(original);
+            const c = await TagUtils.clearTags(h.app as never, h.file);
+            expect(c.success).toBe(false);
+            expect(h.text).toBe(original);
+        }
+    });
+});
