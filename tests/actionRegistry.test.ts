@@ -220,7 +220,7 @@ describe('migration oracle: the Phase 1 actions plus the enumerated additions, u
         'ensure-note-structure', 'quick-add-text-pending', 'quick-add-url-pending', 'drop-selection-pending',
         'manage-index', 'notebooklm-toggle-selection', 'notebooklm-clear-selection', 'notebooklm-open-export-folder',
         'open-ai-workspaces-settings', 'open-welcome', 'refresh-ai-live-pack', 'move-ai-status-marks',
-        'import-from-claude', 'open-claude-import-settings', 'import-plaud-meetings', 'import-meeting-transcript', 'check-plaud-recordings', 'regenerate-meeting-summary', 'review-meeting-actions', 'copy-meeting-actions', 'export-meeting-docx', 'name-meeting-speakers', 'add-meeting-documents', 'add-call-transcript', 'open-plaud-import-settings', 'replace-model-name', 'file-note', 'bring-back-on', 'process-inbox',
+        'import-from-claude', 'open-claude-import-settings', 'import-plaud-meetings', 'import-meeting-transcript', 'check-plaud-recordings', 'regenerate-meeting-summary', 'review-meeting-actions', 'copy-meeting-actions', 'export-meeting-docx', 'name-meeting-speakers', 'add-meeting-documents', 'add-call-transcript', 'open-plaud-import-settings', 'replace-model-name', 'file-note', 'bring-back-on', 'link-earlier-meetings', 'process-inbox',
     ];
     /** Labels changed since, to name the outcome and where it goes (docs/features/platform.md). */
     const RENAMED: Record<string, Partial<LeafRow>> = {

@@ -121,6 +121,38 @@ export function replacePropertyChecked(text: string, key: string, valueLines: re
 /** The property is not in a form a list can safely be added to (a mapping, a block scalar, a number, a damaged block). */
 export const LIST_UNWRITABLE = 'frontmatter-list-unwritable';
 
+/** A comment inside the key's own lines (a `#` after a space, or at the start of a line) would be lost when the list is written again. */
+function listHoldsComment(lines: readonly string[], head: RegExp): boolean {
+    const at = lines.findIndex((l) => head.test(l));
+    if (at < 0) return false;
+    const block = [lines[at].replace(head, '')];
+    for (let i = at + 1; i < lines.length && /^(?:[ \t]+|-[ \t])/.test(lines[i]); i++) block.push(lines[i]);
+    return block.some((l) => /(^|\s)#/.test(l));
+}
+
+/**
+ * The list property `key` without `item`; the property goes when it was the only item. Unchanged when the item is not there. Refused, nothing
+ * written, for any form a list is not safely written from (as {@link addListItem}), and for a list that holds a comment.
+ */
+export function removeListItem(text: string, key: string, item: string): Result<string> {
+    const split = splitFrontmatter(text);
+    if (split === null) return /^---[ \t]*\r?\n/.test(text) ? err(LIST_UNWRITABLE) : ok(text);
+    const record = split.lines.every((l) => l.trim() === '') ? {} : readFrontmatterRecord(text);
+    if (record === null) return err(LIST_UNWRITABLE);
+    const current = Object.hasOwn(record, key) ? record[key] : undefined;
+    if (current === undefined || current === null) return ok(text);
+    const head = new RegExp(`^["']?${escape(key)}["']?\\s*:`);
+    if (split.lines.filter((l) => head.test(l)).length !== 1 || listHoldsComment(split.lines, head)) return err(LIST_UNWRITABLE);
+    if (!Array.isArray(current) || !current.every((v) => typeof v === 'string')) return err(LIST_UNWRITABLE);
+    if (!current.includes(item)) return ok(text);
+    const items = current.filter((v) => v !== item);
+    const next = items.length === 0 ? removePropertyChecked(text, key) : replacePropertyChecked(text, key, [`${key}:`, ...items.map((v) => `  - ${yamlListValue(v)}`)]);
+    if (!next.ok) return err(LIST_UNWRITABLE);
+    const after = readFrontmatterRecord(next.value)?.[key];
+    const left = Array.isArray(after) ? after : after === undefined ? [] : null;
+    return left !== null && left.length === items.length && left.every((v, i) => v === items[i]) ? next : err(LIST_UNWRITABLE);
+}
+
 /**
  * Add `item` to the list property `key`, written as a list in the block form (`key:` and `  - item` lines). Takes the properties as they stand:
  * none, empty, a one-line list, a multi-line list, or one plain one-line value (it becomes the first item). Every other form is refused with
@@ -138,12 +170,7 @@ export function addListItem(text: string, key: string, item: string): Result<str
     const own = split ? split.lines.filter((l) => head.test(l)) : [];
     if (own.length > 1) return err(LIST_UNWRITABLE);
     // The list is written again from its items, so a comment inside it would be lost: the write is refused instead (a `#` after a space, or at the start of a line, in the list's own lines).
-    if (split && own.length === 1) {
-        const at = split.lines.findIndex((l) => head.test(l));
-        const block = [split.lines[at].replace(head, '')];
-        for (let i = at + 1; i < split.lines.length && /^(?:[ \t]+|-[ \t])/.test(split.lines[i]); i++) block.push(split.lines[i]);
-        if (block.some((l) => /(^|\s)#/.test(l))) return err(LIST_UNWRITABLE);
-    }
+    if (split && own.length === 1 && listHoldsComment(split.lines, head)) return err(LIST_UNWRITABLE);
     const current = Object.hasOwn(record, key) ? record[key] : undefined;
     let items: string[];
     if (current === undefined || current === null) items = [];

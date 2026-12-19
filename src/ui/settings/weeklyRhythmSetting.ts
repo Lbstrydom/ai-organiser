@@ -72,7 +72,7 @@ function renderPeopleFolderSetting(el: HTMLElement, plugin: AIOrganiserPlugin): 
     const exists = (path: string): boolean => (plugin.app.vault.getAbstractFileByPath(path) as { children?: unknown } | null)?.children !== undefined;
     new Setting(el)
         .setName(t.rhythm.peopleFolderName)
-        .setDesc(t.rhythm.peopleFolderDesc)
+        .setDesc(`${t.rhythm.peopleFolderDesc} ${t.rhythm.linkEarlierSetting}`)
         .addText((text) => {
             text.setPlaceholder('People').setValue(plugin.settings.peopleNotesFolder).onChange(async (value) => {
                 // Typing goes through half-written names: only a complete folder that can hold the notes is saved; the reason is said when the field is left.

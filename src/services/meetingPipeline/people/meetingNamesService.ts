@@ -34,6 +34,7 @@ import {
 import { fileUnder, planActions, saidIn, type ActionChoices, type ActionPlan, type FiledNames, type KnownActions, type RelabelRequest, type SpeakerNames } from './relabelActions';
 import { createMeetingPeopleStore, watchPeopleFiles, type MeetingPeopleStore, type PeopleHealth } from './meetingPeopleStore';
 import { applyAnswer, labelsWith, needsNames, pickQuotes, speakersKey, speakersOfActions, speakersToName, type AppliedNames, type NamedLines, type Quote } from './namesForMeeting';
+import { linkAttendees } from '../../rhythm/attendeeLinks';
 import { LIMITS, type Answer, type AnswerKind, type AnswerLabel, type MeetingId, type OpenWaiting, type PersonId, type PersonRecord, type WaitingRecord } from './peopleFile';
 
 export type NamesState =
@@ -468,6 +469,8 @@ export class MeetingNamesService {
         if (outcome === 'failed') return;
         const r = await this.readReceipt(this.receiptPath(meetingId));
         if (r.ok && r.value?.writeId === writeId) await this.publishWritten(r.value);
+        // Event 1: a summary written with confirmed names. The link never decides whether the summary stands.
+        if (outcome === 'written') void linkAttendees(this.plugin, this.notePath(meetingId), { add: this.presentNames(meetingId) });
     }
 
     /** What the note was written with goes into the people file; the receipt goes only then. */
@@ -812,6 +815,7 @@ export class MeetingNamesService {
     async answer(meetingId: MeetingId, kind: Exclude<AnswerKind, 'planned'>, value: AnswerValue, basis: Basis, added?: AddedChange): Promise<Result<{ next: NextStep; summaryToo?: true; plan?: ConfirmPlan }>> {
         const entry = this.entryOf(meetingId);
         const transcriptPath = this.transcriptPath(meetingId, entry);
+        const thereBefore = this.presentNames(meetingId);
         let changed = false;
         if (added) {
             // Only the computer that writes the note keeps it; storing the names alone would lose what was ticked without a word.
@@ -832,6 +836,13 @@ export class MeetingNamesService {
         const finished = this.vaultIndex().notes.get(meetingId)?.finished === true || entry?.stage === 'written';
         // A summary that stopped on the old file goes on with the new one.
         if (changed && (entry?.stage === 'failed' || entry?.stage === 'kept-out') && !isWaitingForNames(entry)) { const r = await this.d.retry(entry.plaudId); if (!r.ok) logger.debug('MeetingPipeline', `A meeting could not be tried again (${r.error})`); }
+        // Event 2: the names of a finished note were confirmed or corrected: only the people who changed get or lose a link.
+        if (finished) {
+            const thereNow = this.presentNames(meetingId);
+            const keys = (names: readonly string[]): Set<string> => new Set(names.map(sameNameKey));
+            const [was, is] = [keys(thereBefore), keys(thereNow)];
+            void linkAttendees(this.plugin, this.notePath(meetingId, entry ?? null), { add: thereNow.filter((n) => !was.has(sameNameKey(n))), remove: thereBefore.filter((n) => !is.has(sameNameKey(n))) });
+        }
         const next = this.nextOf(meetingId, finished, entry);
         if (added?.next && finished && entry) {
             const plan = await this.d.plan(meetingId);

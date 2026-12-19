@@ -1,0 +1,92 @@
+/**
+ * `aio-attendees`: the people a meeting note's summary was written for, as links to their own notes. Written only at four events (a summary
+ * with confirmed names is written, the names of a finished note are confirmed or corrected, a person's note is made or an alias ticked from a
+ * meeting's window, the person confirms "Link earlier meetings"), never at start, after a sync, in the background or when the switch is turned on.
+ * Only confirmed attendees, only a person with exactly one note under that name, and a failure never undoes the summary, the names or a topic.
+ *
+ * The property is not the meeting's record of who was there (that stays in the people files); it only lets the person's note find its meetings.
+ */
+import type AIOrganiserPlugin from '../../main';
+import { Result, ok, err } from '../../core/result';
+import { Notice, TFile } from 'obsidian';
+import { assertWritable } from '../../core/protectedPaths';
+import { addListItem, removeListItem } from '../../utils/frontmatterBlock';
+import { logger } from '../../utils/logger';
+import { applyNoteEdit } from '../noteEdit/applyNoteEdit';
+import { readLive } from '../filing/liveText';
+import { isMeetingNote } from '../meetingPipeline/meetingClaim';
+import { findPerson, normaliseName, personIndex, type PersonEntry, type PersonIndex } from './personNotes';
+import { raiseAvailable } from './raiseChoices';
+
+export const ATTENDEES_KEY = 'aio-attendees';
+
+/** The link as it stands in the property: the person's note by its path, without the extension. */
+export const attendeeLink = (personPath: string): string => `[[${personPath.replace(/\.md$/i, '')}]]`;
+
+export interface AttendeeChange { add?: readonly string[]; remove?: readonly string[] }
+export interface AttendeePlan { add: PersonEntry[]; remove: PersonEntry[] }
+
+/** The people a change is about: confirmed names that are not the person's own and that one note answers to. Everyone else is left out, never guessed. */
+export function planAttendees(index: PersonIndex, myNames: readonly string[], change: AttendeeChange): AttendeePlan {
+    const mine = new Set(myNames.map(normaliseName));
+    const pick = (names: readonly string[] | undefined): PersonEntry[] => {
+        const out = new Map<string, PersonEntry>();
+        for (const n of names ?? []) {
+            if (mine.has(normaliseName(n))) continue;
+            const p = findPerson(index, n);
+            if (p) out.set(p.path, p);
+        }
+        return [...out.values()];
+    };
+    const add = pick(change.add);
+    return { add, remove: pick(change.remove).filter((p) => !add.some((a) => a.path === p.path)) };
+}
+
+/** The text with the plan applied, or an error code. A note that is no meeting note is never changed. */
+export function applyPlan(text: string, plan: AttendeePlan): Result<string> {
+    if (isMeetingNote(text) === null) return err('not-a-meeting-note');
+    let next = text;
+    for (const p of plan.add) { const r = addListItem(next, ATTENDEES_KEY, attendeeLink(p.path)); if (!r.ok) return err(r.error); next = r.value; }
+    for (const p of plan.remove) { const r = removeListItem(next, ATTENDEES_KEY, attendeeLink(p.path)); if (!r.ok) return err(r.error); next = r.value; }
+    return ok(next);
+}
+
+/** Write one plan into one note, in one edit through `applyNoteEdit`, no review window. */
+export async function writeAttendees(plugin: AIOrganiserPlugin, notePath: string, plan: AttendeePlan): Promise<Result<void>> {
+    const file = plugin.app.vault.getAbstractFileByPath(notePath);
+    if (!(file instanceof TFile)) return err('target-missing');
+    const guard = assertWritable(plugin.settings, 'modify', file.path);
+    if (!guard.ok) return err(guard.error);
+    let failure: string | null = null;
+    try {
+        const baseline = await readLive(plugin, file);
+        const done = await applyNoteEdit(plugin, {
+            kind: 'composite', filePath: file.path, baseline,
+            recompute: (current) => { const next = applyPlan(current, plan); if (!next.ok) { failure = next.error; return err(next.error); } return ok({ content: next.value }); },
+        }, { review: false });
+        return done.ok ? ok(undefined) : err(failure ?? done.error);
+    } catch (e) {
+        logger.warn('Rhythm', 'The attendee links could not be written', e);
+        return err('write-failed');
+    }
+}
+
+/** Where the four events meet: switch, people folder and the note decide; a failure says so in a line and goes no further. */
+export async function linkAttendees(plugin: AIOrganiserPlugin, notePath: string | null, change: AttendeeChange, opts: { quiet?: boolean } = {}): Promise<Result<AttendeePlan>> {
+    if (notePath === null || !raiseAvailable(plugin.settings)) return err('attendees-off');
+    try {
+        const index = personIndex(plugin);
+        if (!index.ok) return err(index.error);
+        const plan = planAttendees(index.value, plugin.settings.meetingMyNames, change);
+        if (plan.add.length + plan.remove.length === 0) return ok(plan);
+        const done = await writeAttendees(plugin, notePath, plan);
+        if (!done.ok) {
+            for (const p of plan.add) new Notice(plugin.t.rhythm.attendeeLinkFailed.replace('{name}', () => p.name), 8000);
+            return err(done.error);
+        }
+        return ok(plan);
+    } catch (e) {
+        logger.warn('Rhythm', 'The attendee links could not be changed', e);
+        return err('write-failed');
+    }
+}

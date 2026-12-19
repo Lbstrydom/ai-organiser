@@ -25,6 +25,10 @@ import { setLater } from '../../services/filing/laterNote';
 import { laterChoices, dayString } from '../../services/filing/laterDate';
 import { tickReportItem } from '../../services/rhythm/reportItems';
 import { renderPersonAgendaRow } from '../components/PersonAgendaRow';
+import { linkAttendees } from '../../services/rhythm/attendeeLinks';
+import { earlierMeetingRows } from '../../services/rhythm/earlierMeetings';
+import { LinkEarlierMeetingsModal } from './LinkEarlierMeetingsModal';
+import { ConfirmationModal } from './ConfirmationModal';
 
 export class MeetingActionsReviewModal extends Modal {
     private model: ReviewModel | null = null;
@@ -196,6 +200,20 @@ export class MeetingActionsReviewModal extends Modal {
         for (const facts of this.agendas.get(m.notePath) ?? []) this.renderAgenda(details, facts);
     }
 
+    /** A person's note was made or an alias ticked from a meeting's window: link them in this meeting (when they were there), then ask about earlier ones. */
+    private async afterPersonNote(notePath: string, personPath: string, name: string, there: readonly string[]): Promise<void> {
+        try {
+            if (!there.some((n) => n.trim().toLowerCase() === name.trim().toLowerCase())) return;
+            await linkAttendees(this.plugin, notePath, { add: [name] });
+            const rows = earlierMeetingRows(this.plugin, personPath);
+            if (!rows.ok || rows.value.length === 0) return;
+            const t = this.plugin.t.rhythm;
+            new ConfirmationModal(this.app, t.linkEarlierTitle, t.linkEarlierAsk.replace('{name}', () => name), () => new LinkEarlierMeetingsModal(this.app, this.plugin, personPath).open(), this.plugin).open();
+        } catch (e) {
+            logger.warn('MeetingPipeline', 'The meeting could not be linked to the person', e);
+        }
+    }
+
     private renderRaisedItem(list: HTMLElement, key: string, text: string): void {
         const li = list.createEl('li', { cls: 'ai-organiser-meeting-row ai-organiser-meeting-row-raised' });
         const body = li.createDiv({ cls: 'ai-organiser-meeting-body' });
@@ -265,10 +283,13 @@ export class MeetingActionsReviewModal extends Modal {
         if (this.raise.picking.has(row.key)) {
             const sel: Selection = { meeting: m, row, claimed: this.claimed.has(row.key) };
             const there = m.meetingId ? this.plugin.plaudImport?.names.presentNames(m.meetingId) ?? [] : [];
-            this.raise.drawPicker(body, row.key, there, (target) => {
+            this.raise.drawPicker(body, row.key, there, async (target) => {
                 // The mark `reviewed` waits for this window to close, from the first raise on.
                 if (!this.heldPaths.has(m.notePath)) { this.heldPaths.add(m.notePath); this.service.holdReviewed(m.notePath); }
-                return raiseMeetingAction(this.plugin, this.service, sel, { person: target, text: row.line.text, sourcePath: m.notePath, raiseId: row.key, windowId: this.raise.windowId });
+                const done = await raiseMeetingAction(this.plugin, this.service, sel, { person: target, text: row.line.text, sourcePath: m.notePath, raiseId: row.key, windowId: this.raise.windowId });
+                // Event 3: a note made for a person, or an alias ticked, links that person to this meeting only; then the earlier meetings are asked about.
+                if (done.ok && ('newName' in target || target.alias !== undefined)) void this.afterPersonNote(m.notePath, done.value.path, 'newName' in target ? target.newName : (target.alias as string), there);
+                return done;
             });
         }
     }

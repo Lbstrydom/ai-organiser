@@ -9,6 +9,7 @@ import type AIOrganiserPlugin from '../../main';
 import { logger } from '../../utils/logger';
 import { personIndex } from './personNotes';
 import { agendaFactsFor } from './agendaRows';
+import { lastMet, meetingsOf } from './personMeetings';
 
 /** `day` is '' when the date is unreadable: it counts as due, so a typo never hides a note. */
 export interface DueNote { path: string; title: string; day: string; protected: boolean }
@@ -34,7 +35,7 @@ export function backTodayItems(due: readonly DueNote[], taken: ReadonlySet<strin
  * Only with a people folder set; a note that is no person's, or a person with nothing to say, is left as it was. A failure here never takes the
  * row away: it is only left without the agenda.
  */
-export async function withAgendas(plugin: AIOrganiserPlugin, items: ProcessItem[]): Promise<ProcessItem[]> {
+export async function withAgendas(plugin: AIOrganiserPlugin, items: ProcessItem[], now = Date.now()): Promise<ProcessItem[]> {
     if ((plugin.settings.peopleNotesFolder ?? '').trim() === '' || items.length === 0) return items;
     try {
         const index = personIndex(plugin);
@@ -43,7 +44,15 @@ export async function withAgendas(plugin: AIOrganiserPlugin, items: ProcessItem[
         const people = items.flatMap((i) => (i.path && !i.uncounted && byPath.has(i.path) ? [byPath.get(i.path)!] : []));
         if (people.length === 0) return items;
         const facts = new Map((await agendaFactsFor(plugin, index.value, people, plugin.t.rhythm)).map((f) => [f.path, f]));
-        return items.map((i) => { const f = i.path ? facts.get(i.path) : undefined; return f ? { ...i, agenda: { text: f.text, waiting: f.waiting } } : i; });
+        const today = dayString(new Date(now));
+        return items.map((i) => {
+            const f = i.path ? facts.get(i.path) : undefined;
+            if (!f) return i;
+            // "Last met" is only drawn: a failure to find it leaves the agenda as it is.
+            let met: ReturnType<typeof lastMet> = null;
+            try { met = lastMet(meetingsOf(plugin, f.path), today); } catch (e) { logger.debug('Rhythm', 'Last met could not be read', e); }
+            return { ...i, agenda: { text: f.text, waiting: f.waiting, ...(met?.day ? { lastMet: { day: met.day, title: met.title } } : {}) } };
+        });
     } catch (e) {
         logger.warn('Rhythm', 'The agendas of Back today could not be read', e);
         return items;

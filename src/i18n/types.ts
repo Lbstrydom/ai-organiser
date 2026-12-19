@@ -1446,6 +1446,7 @@ export interface Translations {
         processInbox: string;
         fileNote: string;
         bringBackOn: string;
+        linkEarlierMeetings: string;
         reviewCaptures: string;
         setupCaptureInbox: string;
         sendTasksToGoogle: string;
@@ -3124,6 +3125,7 @@ export interface Translations {
                 processInbox: string;
                 fileNote: string;
                 bringBackOn: string;
+                linkEarlierMeetings: string;
                 editAiWorkspace: string;
                 openAiWorkspacesSettings: string;
                 openWelcome: string;
@@ -4756,6 +4758,21 @@ export interface Translations {
         agendaUnreadable: string;
         peopleFolderName: string;
         peopleFolderDesc: string;
+        linkEarlierTitle: string;
+        linkEarlierIntro: string;
+        linkEarlierNone: string;
+        linkEarlierButton: string;
+        linkEarlierDone: string;
+        linkEarlierFailedProtected: string;
+        linkEarlierFailed: string;
+        linkEarlierAsk: string;
+        linkEarlierAskYes: string;
+        linkEarlierAskNo: string;
+        linkEarlierSetting: string;
+        lastMetLine: string;
+        lastMetAll: string;
+        lastMetMore: string;
+        attendeeLinkFailed: string;
         raiseWith: string;
         raisePickerLabel: string;
         raisePresent: string;
