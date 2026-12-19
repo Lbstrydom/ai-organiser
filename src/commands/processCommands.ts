@@ -2,6 +2,7 @@
 import { actionName } from '../core/actionRegistry';
 import type AIOrganiserPlugin from '../main';
 import { PROCESS_VIEW_TYPE, ProcessView } from '../ui/views/ProcessView';
+import { isFeatureEnabled } from '../services/featureService';
 import { logger } from '../utils/logger';
 
 /** Show the page: the open one when there is one, a new tab otherwise. Also what the status item does. `at: 'inbox'` brings the inbox strip into view. */
@@ -25,6 +26,8 @@ export function registerProcessCommands(plugin: AIOrganiserPlugin): void {
         callback: () => openWaitingPage(plugin),
     });
     // "Process my inbox": the page at its inbox strip. With no inbox folder chosen yet, the job's checklist comes first.
+    // The action needs the capture inbox or the sweep: with only the importer or workspaces on there is no inbox to process.
+    if (!isFeatureEnabled(plugin.settings, 'capture-inbox') && !isFeatureEnabled(plugin.settings, 'inbox-sweep')) return;
     plugin.addCommand({
         id: 'process-inbox',
         name: actionName(plugin.t, 'process-inbox'),

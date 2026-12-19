@@ -2230,7 +2230,7 @@ export default class AIOrganiserPlugin extends Plugin {
         return {
             app: this.app,
             settings: this.settings,
-            offered: (def) => ready(def).state === 'ready' && (!def.menuWhen || def.menuWhen(this.settings)),
+            offered: (def) => ready(def).state === 'ready',
             label: (id) => actionName(this.t, id),
             rolesOf: (file) => this.rolesOfFile(file),
             runOnFile: (id, file) => runAction(this, id, { kind: 'file', file }, this.runContext()),

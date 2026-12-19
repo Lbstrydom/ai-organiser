@@ -3,6 +3,7 @@ import type AIOrganiserPlugin from '../main';
 import { actionName } from '../core/actionRegistry';
 import { isInsideOrEqual, normalisePath } from '../core/protectedPaths';
 import { noteFilingOn } from '../services/filing/filingGate';
+import { addMenuProvider } from '../ui/pluginMenu';
 import { FileNoteModal } from '../ui/modals/FileNoteModal';
 
 /** The inbox folders: where the page offers filing and where the note button shows. */
@@ -30,5 +31,12 @@ export function registerFilingCommands(plugin: AIOrganiserPlugin): void {
             openFileNote(plugin, file.path);
             return true;
         },
+    });
+    // In the menu only where it runs: a Markdown note inside an inbox folder, while filing is on.
+    addMenuProvider(plugin, (target) => {
+        if ((target.kind !== 'file' && target.kind !== 'editor') || !target.file || target.file.extension !== 'md') return [];
+        if (!noteFilingOn(plugin.settings) || !inInboxFolder(plugin, target.file.path)) return [];
+        const path = target.file.path;
+        return [{ id: 'file-note', title: actionName(plugin.t, 'file-note'), icon: 'folder-input', priority: 'ranked' as const, run: () => openFileNote(plugin, path) }];
     });
 }

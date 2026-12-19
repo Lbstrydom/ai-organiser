@@ -88,9 +88,13 @@ export class ProcessView extends ItemView {
         this.cleanups.push(listen(refresh, 'click', () => this.refresh()));
 
         if (!this.plugin.waitingStore) { el.createDiv({ text: t.nothingEnabled, cls: 'setting-item-description' }); return; }
+        // The request is used up by the first completed draw after it, strip or not: a later refresh must not scroll or take the focus.
+        const wanted = this.wantInbox && snap !== null;
+        if (snap) this.wantInbox = false;
         if (!snap) { el.createDiv({ text: t.looking, cls: 'setting-item-description', attr: { role: 'status' } }); return; }
         if (snap.groups.length === 0) { el.createDiv({ text: t.nothingEnabled, cls: 'setting-item-description' }); return; }
         if (snap.count === 0 && snap.complete) el.createDiv({ text: t.allClear, cls: 'setting-item-description' });
+        if (wanted && !this.stripFor(snap)) el.createDiv({ text: t.inboxEmpty, cls: 'setting-item-description', attr: { role: 'status' } });
         if (snap.processing > 0) el.createDiv({ text: plural(t.processingLine, snap.processing), cls: 'setting-item-description ai-organiser-process-muted' });
 
         let focusTarget: HTMLElement | null = null;
@@ -126,22 +130,26 @@ export class ProcessView extends ItemView {
         if (!stripDrawn) this.drawInbox(el, snap);
         if (snap.setAside.length > 0) this.drawSetAside(el, snap);
         const strip = this.stripEl as HTMLElement | null;
-        if (this.wantInbox && strip) { this.wantInbox = false; strip.scrollIntoView({ block: 'start' }); strip.querySelector<HTMLElement>('h4')?.focus(); }
+        if (wanted && strip) { strip.scrollIntoView({ block: 'start' }); strip.querySelector<HTMLElement>('h4')?.focus(); }
         (focusTarget as HTMLElement | null)?.focus();
     }
 
     /** Show the inbox strip: the page opened from "Process my inbox" comes here. */
     showInbox(): void {
         this.wantInbox = true;
-        if (this.stripEl) this.draw(this.snapshot);
+        if (this.snapshot) this.draw(this.snapshot);
+    }
+
+    private stripFor(snap: WaitingSnapshot): ReturnType<typeof inboxStrip> {
+        const s = this.plugin.settings;
+        if (!snap.inbox) return null;
+        return inboxStrip(snap.inbox, { capture: isFeatureEnabled(s, 'capture-inbox'), sweep: isFeatureEnabled(s, 'inbox-sweep') }, this.plugin.t.process);
     }
 
     /** What is in the inbox folders, and the two ways to work through it. Opening the page sends nothing: each button starts its own command, with its own consent and review. */
     private drawInbox(el: HTMLElement, snap: WaitingSnapshot): void {
         const t = this.plugin.t.process;
-        const s = this.plugin.settings;
-        if (!snap.inbox) return;
-        const strip = inboxStrip(snap.inbox, { capture: isFeatureEnabled(s, 'capture-inbox'), sweep: isFeatureEnabled(s, 'inbox-sweep') }, t);
+        const strip = this.stripFor(snap);
         if (!strip) return;
         const box = el.createDiv({ cls: 'ai-organiser-process-inbox' });
         const heading = box.createEl('h4', { text: t.inboxHeading, attr: { tabindex: '-1' } });

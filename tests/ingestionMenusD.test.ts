@@ -42,23 +42,9 @@ describe('the inbox in the menu', () => {
 
 describe('File this note in the menu', () => {
     const def = ACTION_BY_ID.get('file-note')!;
-    it('is in the tasks group, on the clicked note, and only while filing is on', () => {
-        expect(def.menu).toMatchObject({ group: 'tasks', scope: 'item' });
+    it('is in the tasks group, on the clicked note, offered only by its contribution (tests/ingestionMenusD2.test.ts)', () => {
+        expect(def.menu).toMatchObject({ group: 'tasks', scope: 'item', boundOnly: true });
         expect((def.menu as unknown as { on: MenuFact[] }).on).toEqual(expect.arrayContaining(['meeting', 'note']));
-        expect(def.menuWhen?.({ noteFiling: true })).toBe(true);
-        expect(def.menuWhen?.({ noteFiling: false })).toBe(false);
-        expect(def.menuWhen?.({})).toBe(false);
-    });
-    const ports = (filing: boolean): MenuPorts => ({
-        kind: 'file', facts: new Set<MenuFact>(['meeting', 'note']), isOpenFile: false, contributions: [], commandReady: () => true, acceptsFile: () => true,
-        offered: (d) => !d.menuWhen || d.menuWhen({ noteFiling: filing }), label: (d) => d.id, runOnFile: vi.fn(), runOnOpen: vi.fn(), runCommand: vi.fn(),
-    });
-    it('a meeting note\'s top items: review, file, update, copy with filing on; as before with filing off', () => {
-        const on = planMenu(ports(true));
-        expect(on.top.map((a) => a.id)).toEqual(['review-meeting-actions', 'file-note', 'copy-meeting-actions', 'export-meeting-docx']);
-        const off = planMenu(ports(false));
-        expect(off.top.map((a) => a.id)).toEqual(['review-meeting-actions', 'copy-meeting-actions', 'export-meeting-docx', 'regenerate-meeting-summary']);
-        expect(off.groups.flatMap((g) => g.onItem.map((a) => a.id))).not.toContain('file-note');
     });
 });
 

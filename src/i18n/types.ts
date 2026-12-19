@@ -4671,6 +4671,7 @@ export interface Translations {
         inboxOther: string;
         inboxRead: string;
         inboxFind: string;
+        inboxEmpty: string;
         groups: Record<'recordings' | 'meetings' | 'captures' | 'handbacks' | 'held' | 'filing', string>;
         actions: Record<'review' | 'retry' | 'open' | 'name' | 'reviewActions' | 'choose' | 'setup' | 'file', string>;
     };

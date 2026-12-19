@@ -5243,6 +5243,7 @@ export const en: Translations = {
         inboxOther: "{count} other note[s]",
         inboxRead: "Read captures ({count})",
         inboxFind: "Find tasks in {count} note[s]",
+        inboxEmpty: "Your inbox is empty.",
         groups: { recordings: "New recordings", meetings: "Meetings", captures: "Captures to review", handbacks: "AI hand-backs", held: "Held tasks", filing: "Notes to file" },
         actions: { review: "Review", retry: "Retry", open: "Open note", name: "Name speakers", reviewActions: "Review actions", choose: "Choose", setup: "Set up", file: "File" },
     },

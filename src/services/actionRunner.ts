@@ -14,7 +14,6 @@ import type { ActionTarget, ActionTargetKind } from '../core/actionTarget';
 import type { Availability } from '../core/actionAvailability';
 import { handleNarrateActiveNote, openAudioPlayer } from '../commands/audioNarrationCommands';
 import { runQuickTask } from '../commands/quickTaskCommands';
-import { inInboxFolder, openFileNote } from '../commands/filingCommands';
 import { TranscribeOnlyModal } from '../ui/modals/TranscribeOnlyModal';
 import { logger } from '../utils/logger';
 
@@ -31,7 +30,6 @@ export const ACTION_TARGET_HANDLERS: Readonly<Record<string, TargetBinding>> = O
     'narrate-note': { file: (p, f) => handleNarrateActiveNote(p, f) },
     'play-narration': { file: (p, f) => openAudioPlayer(p, f) },
     'transcribe-audio': { file: (p, f) => new TranscribeOnlyModal(p.app, p, f).open() },
-    'file-note': { file: (p, f) => { if (f.extension !== 'md') return; if (inInboxFolder(p, f.path)) openFileNote(p, f.path); else new Notice(p.t.filing.notInInbox, 6000); } },
     'make-google-task': { file: (p, f) => runQuickTask(p, f) },
     'smart-tag': {
         file: (p, f) => p.analyzeAndTagFiles([f]),
