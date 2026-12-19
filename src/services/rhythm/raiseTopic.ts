@@ -100,7 +100,10 @@ async function writeExisting(plugin: AIOrganiserPlugin, file: TFile, line: strin
             // A ticked line of the same words does not count: only an open one means "already on the agenda".
             if (topicsEqual(text, line).some((t) => t.open)) { added = false; return ok({ content: text }); }
             added = true;
-            return ok({ content: insertTopic(text, line).text });
+            const next = insertTopic(text, line).text;
+            // A note that ends inside an open code block would swallow the new heading: the write is not made.
+            if (!topicsEqual(next, line).some((t) => t.open)) { failure = 'write-failed'; return err('write-failed'); }
+            return ok({ content: next });
         },
     }, { review: false });
     if (!done.ok) return err(failure ?? done.error);
@@ -138,6 +141,12 @@ export function raiseTopic(plugin: AIOrganiserPlugin, input: RaiseInput): Promis
                 path = `${folder.value}/${name.value}.md`;
                 const line = composeLine(plugin, input.text, path, input.source.path);
                 if (!line.ok) return err(line.error);
+                const before = s.lines.get(keyOf(path, line.value));
+                if (before?.adder === input.raiseId && plugin.app.vault.getAbstractFileByPath(path) instanceof TFile && !s.closed.has(input.windowId)) {
+                    // The same row again after its note was made: the earlier raise stands, nothing is written.
+                    remember(s, input, path, line.value, true);
+                    return ok({ path, added: true, line: line.value });
+                }
                 const made = await makeNote(plugin, name.value, path, line.value);
                 if (!made.ok) return err(made.error);
                 remember(s, input, path, line.value, true);
@@ -189,6 +198,7 @@ export async function lookTopic(plugin: AIOrganiserPlugin, path: string, line: s
  */
 export function removeTopic(plugin: AIOrganiserPlugin, p: { path: string; line: string; raiseId: string }): Promise<Result<{ removed: boolean }>> {
     return inQueue(plugin, async (): Promise<Result<{ removed: boolean }>> => {
+        let undo: (() => void) | null = null;
         try {
             const s = stateOf(plugin);
             const key = keyOf(p.path, p.line);
@@ -202,6 +212,7 @@ export function removeTopic(plugin: AIOrganiserPlugin, p: { path: string; line: 
             }
             const file = plugin.app.vault.getAbstractFileByPath(p.path);
             const restore = (): void => { record.raises.set(p.raiseId, mine); };
+            undo = restore;
             if (!(file instanceof TFile)) { restore(); return err('person-note-gone'); }
             const guard = assertWritable(plugin.settings, 'modify', file.path);
             if (!guard.ok) { restore(); return err(guard.error); }
@@ -216,6 +227,8 @@ export function removeTopic(plugin: AIOrganiserPlugin, p: { path: string; line: 
             s.lines.delete(key);
             return ok({ removed: true });
         } catch (e) {
+            // A throw before the write finished leaves the topic where it is: the raise stays, so Undo can be tried again.
+            undo?.();
             logger.error('Rhythm', 'The topic could not be taken back', e);
             return err('write-failed');
         }

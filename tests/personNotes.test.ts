@@ -125,3 +125,22 @@ describe('the cache and the topics', () => {
         expect(await readTopics(p, '5 People/Big.md')).toEqual({ state: 'unavailable' });
     });
 });
+
+describe('readTopics: a note that changes while it is read', () => {
+    it('is not remembered under its new version, and the next read sees the new topic', async () => {
+        const { readTopics } = await import('../src/services/rhythm/personNotes');
+        const f = createTFile('5 People/Race.md');
+        let disk = '## Agenda\n\n- [ ] One\n';
+        let first = true;
+        const plugin = {
+            app: {
+                metadataCache: { getFileCache: () => null },
+                vault: { getAbstractFileByPath: () => f, cachedRead: async () => { const old = disk; if (first) { first = false; f.stat.mtime += 5; disk = `${old}- [ ] Two\n`; } return old; } },
+            },
+        } as never;
+        const a = await readTopics(plugin, '5 People/Race.md');
+        expect(a.state === 'ok' && a.open).toHaveLength(1);
+        const b = await readTopics(plugin, '5 People/Race.md');
+        expect(b.state === 'ok' && b.open).toHaveLength(2);
+    });
+});

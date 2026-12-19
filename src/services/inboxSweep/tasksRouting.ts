@@ -143,7 +143,7 @@ export function resolveDestination(rules: readonly RoutingRule[], item: Routable
     return main ? { type: 'list', listId: main.id } : { type: 'report-only' };
 }
 
-const KIND_PREFIX: Array<[RegExp, SweepItemKind]> = [[/^waiting(?: for [^:\n]{1,60})?:\s*/i, 'waiting_for'], [/^project:\s*/i, 'project'], [/^someday:\s*/i, 'someday_maybe']];
+const KIND_PREFIX: Array<[RegExp, SweepItemKind]> = [[/^waiting(?: for [^:\n]{1,200})?:\s*/i, 'waiting_for'], [/^project:\s*/i, 'project'], [/^someday:\s*/i, 'someday_maybe']];
 
 /** The kind of a record written before `kind` was stored: the text prefix the review applied. */
 export function kindOfText(text: string): SweepItemKind {

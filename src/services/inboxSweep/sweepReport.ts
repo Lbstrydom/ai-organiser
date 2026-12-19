@@ -268,7 +268,7 @@ export function readReportItems(text: string): Result<ReportItem[]> {
         // The context (`@home`) is not part of the words.
         const words = m[1].replace(/ @[A-Za-z0-9_-]+$/, '');
         const source = m[2] ? m[2].split('|')[0].split('#')[0] : null;
-        const isWaiting = /^Waiting(?: for [^:\n]{1,60})?: /.test(words);
+        const isWaiting = /^Waiting(?: for [^:\n]{1,200})?: /.test(words);
         out.push({ id: m[3], text: words, ticked: box[1] !== ' ', day, source, waiting: isWaiting ? { name: waitingNameOf(words) } : null, line: i });
     });
     return ok(out);

@@ -106,3 +106,30 @@ describe('the report, read once per change', () => {
         expect(await tickReportItem(plugin({ protectedFolders: ['Inbox sweep report.md'] }), id(1))).toEqual({ ok: false, error: 'protected-path' });
     });
 });
+
+describe('audit findings', () => {
+    it('a waiting line for a long name is still a waiting line, and joins its person', () => {
+        const name = 'N'.repeat(80);
+        const r = readReportItems(REPORT(line(1, `Waiting for ${name}: reply`)));
+        expect(r.ok && r.value[0].waiting).toEqual({ name });
+        const index = buildPersonIndex([person(`5 People/${name}.md`)]);
+        expect(r.ok && [...waitingByPerson(r.value, index).keys()]).toEqual([`5 People/${name}.md`]);
+    });
+});
+
+describe('a file that changes while it is read is not remembered', () => {
+    it('the report', async () => {
+        const f = createTFile('Inbox sweep report.md');
+        let disk = REPORT(line(1, 'Waiting for Ben: a'));
+        const p = {
+            settings: { sweepReportPath: 'Inbox sweep report.md', protectedFolders: [] },
+            app: { vault: { getAbstractFileByPath: () => f, cachedRead: async () => { const old = disk; f.stat.mtime += 5; disk = REPORT(line(1, 'Waiting for Ben: a'), line(2, 'Waiting for Ben: b')); return old; } } },
+        } as never;
+        reportReads.count = 0;
+        const first = await readReport(p);
+        expect(first.state === 'ok' && first.items).toHaveLength(1);
+        const second = await readReport(p);
+        expect(second.state === 'ok' && second.items).toHaveLength(2);
+        expect(reportReads.count).toBe(2);
+    });
+});

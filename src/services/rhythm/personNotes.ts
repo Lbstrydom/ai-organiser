@@ -52,6 +52,13 @@ export type PersonLookup =
 const firstWord = (s: string): string => normaliseName(s.trim().split(/\s+/)[0] ?? '');
 
 /** One exact match (file name or alias, case and spaces ignored) is found; several are asked, listed with their folders; none is asked, same first name first. */
+/** The exact match alone: one person, or nothing. No suggestions are built, so a long list of names stays a lookup each. */
+export function findPerson(index: PersonIndex, name: string): PersonEntry | null {
+    const key = normaliseName(name);
+    const hits = key === '' ? [] : index.byName.get(key) ?? [];
+    return hits.length === 1 ? hits[0] : null;
+}
+
 export function lookupPerson(index: PersonIndex, name: string): PersonLookup {
     const key = normaliseName(name);
     const hits = key === '' ? [] : index.byName.get(key) ?? [];
@@ -120,6 +127,8 @@ export const readCounter = { reads: 0 };
  * The open topics of one person's note. Read with `cachedRead` and parsed once per change (modified time and size); a note whose headings
  * show no Agenda is not read at all.
  */
+const MAX_TOPIC_MEMO = 500;
+
 export async function readTopics(plugin: AIOrganiserPlugin, path: string): Promise<PersonTopics> {
     const file = plugin.app.vault.getAbstractFileByPath(path);
     if (!(file instanceof TFile)) return { state: 'unavailable' };
@@ -130,6 +139,8 @@ export async function readTopics(plugin: AIOrganiserPlugin, path: string): Promi
     caches.set(plugin, memo);
     const held = memo.get(path);
     if (held && held.mtime === file.stat.mtime && held.size === file.stat.size) return held.result;
+    // The version is taken before the read: a note that changes while it is being read is not remembered under its new version.
+    const seen = { mtime: file.stat.mtime, size: file.stat.size };
     let result: PersonTopics;
     try {
         readCounter.reads++;
@@ -138,6 +149,11 @@ export async function readTopics(plugin: AIOrganiserPlugin, path: string): Promi
         result = { state: 'unavailable' };
     }
     // A failed read is tried again next time: it is never kept as an answer.
-    if (result.state === 'ok') memo.set(path, { mtime: file.stat.mtime, size: file.stat.size, result });
+    if (result.state === 'ok' && file.stat.mtime === seen.mtime && file.stat.size === seen.size) {
+        // One entry per note, the oldest forgotten past a bound, so a long session does not hold every note it ever read.
+        memo.delete(path);
+        memo.set(path, { ...seen, result });
+        if (memo.size > MAX_TOPIC_MEMO) memo.delete(memo.keys().next().value as string);
+    }
     return result;
 }

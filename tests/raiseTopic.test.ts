@@ -311,3 +311,34 @@ describe('closing a window makes its raises final', () => {
 });
 
 vi.setConfig({ testTimeout: 10000 });
+
+describe('audit findings', () => {
+    it('the same row pressed again after its new person note was made finds the raise, and writes nothing more', async () => {
+        const row = input({ person: { newName: 'Ben' } });
+        expect((await raiseTopic(p as never, row)).ok).toBe(true);
+        const again = await raiseTopic(p as never, row);
+        expect(again).toEqual({ ok: true, value: { path: '5 People/Ben.md', added: true, line: LINE } });
+        expect(w.created).toHaveLength(1);
+        expect(topics('5 People/Ben.md')).toEqual([LINE]);
+    });
+
+    it('a note that ends inside an open code block is not written: the topic would not be an agenda topic', async () => {
+        w.add('5 People/Cara.md', '```text\nDraft');
+        const r = await raiseTopic(p as never, input({ person: { path: '5 People/Cara.md' } }));
+        expect(r).toEqual({ ok: false, error: 'write-failed' });
+        expect(w.disk.get('5 People/Cara.md')).toBe('```text\nDraft');
+    });
+
+    it('an Undo that throws before the write keeps the raise, so the next Undo takes the line back', async () => {
+        w.add('5 People/Anna.md', ANNA);
+        const row = input();
+        await raiseTopic(p as never, row);
+        const plugin = p as unknown as { app: { vault: { read: (f: { path: string }) => Promise<string> } } };
+        const real = plugin.app.vault.read;
+        plugin.app.vault.read = async () => { throw new Error('locked'); };
+        expect(await removeTopic(p as never, { path: '5 People/Anna.md', line: LINE, raiseId: row.raiseId })).toEqual({ ok: false, error: 'write-failed' });
+        plugin.app.vault.read = real;
+        expect(await removeTopic(p as never, { path: '5 People/Anna.md', line: LINE, raiseId: row.raiseId })).toEqual({ ok: true, value: { removed: true } });
+        expect(w.disk.get('5 People/Anna.md')).toBe(ANNA);
+    });
+});

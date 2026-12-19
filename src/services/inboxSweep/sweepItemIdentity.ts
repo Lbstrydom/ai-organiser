@@ -37,7 +37,7 @@ export function itemKeys(parts: { text: string; evidence: string; edited?: strin
 }
 
 /** `Waiting for <name>: ` is the form the weekly rhythm writes; `Waiting: ` is the old one. Every reader takes both. */
-const KIND_PREFIX = /^(?:waiting(?: for [^:\n]{1,60})?|project|someday):\s*/i;
+const KIND_PREFIX = /^(?:waiting(?: for [^:\n]{1,200})?|project|someday):\s*/i;
 
 /**
  * Keys for a task recorded before keys existed: its stored text (no quote is known) without the kind prefix.
@@ -45,7 +45,7 @@ const KIND_PREFIX = /^(?:waiting(?: for [^:\n]{1,60})?|project|someday):\s*/i;
  * tried off; a parenthesis the user wrote in another task stays part of its wording.
  */
 export function legacyTaskKeys(text: string): string[] {
-    const waiting = /^waiting(?: for [^:\n]{1,60})?:\s*/i.test(text);
+    const waiting = /^waiting(?: for [^:\n]{1,200})?:\s*/i.test(text);
     const body = text.replace(KIND_PREFIX, '');
     const wordings = [body, ...(waiting ? [body.replace(/\s*\([^()]*\)\s*$/, '')] : [])].map(normaliseItemText);
     return [...new Set(wordings.filter(Boolean).map((w) => `${KEY_SEPARATOR}${w}`))];

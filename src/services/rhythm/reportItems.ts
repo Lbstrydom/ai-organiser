@@ -11,7 +11,7 @@ import { applyNoteEdit } from '../noteEdit/applyNoteEdit';
 import { readLive } from '../filing/liveText';
 import { runExclusive } from '../inboxSweep/sweepCommit';
 import { MAX_REPORT_CHARS, readReportItems, tickDone, validateReportPath, type ReportItem } from '../inboxSweep/sweepReport';
-import { lookupPerson, type PersonIndex } from './personNotes';
+import { findPerson, type PersonIndex } from './personNotes';
 import { logger } from '../../utils/logger';
 
 export type ReportState = { state: 'absent' } | { state: 'ok'; items: readonly ReportItem[] } | { state: 'failed'; error: string };
@@ -31,11 +31,13 @@ export async function readReport(plugin: AIOrganiserPlugin): Promise<ReportState
     if (file.stat.size > MAX_REPORT_CHARS) return { state: 'failed', error: 'sweep-report-too-large' };
     const held = caches.get(plugin);
     if (held && held.path === path && held.mtime === file.stat.mtime && held.size === file.stat.size) return { state: 'ok', items: held.items };
+    const seen = { mtime: file.stat.mtime, size: file.stat.size };
     try {
         reportReads.count++;
         const parsed = readReportItems(await plugin.app.vault.cachedRead(file));
         if (!parsed.ok) return { state: 'failed', error: parsed.error };
-        caches.set(plugin, { path, mtime: file.stat.mtime, size: file.stat.size, items: parsed.value });
+        // Not remembered when the file changed while it was being read: the next read sees the new version.
+        if (file.stat.mtime === seen.mtime && file.stat.size === seen.size) caches.set(plugin, { path, ...seen, items: parsed.value });
         return { state: 'ok', items: parsed.value };
     } catch (e) {
         logger.warn('Rhythm', `The sweep report could not be read (${e instanceof Error ? e.message : 'unknown'})`);
@@ -51,11 +53,11 @@ export function waitingByPerson(items: readonly ReportItem[], index: PersonIndex
     const out = new Map<string, ReportItem[]>();
     for (const item of items) {
         if (item.ticked || !item.waiting?.name) continue;
-        const hit = lookupPerson(index, item.waiting.name);
-        if (hit.kind !== 'found') continue;
-        const list = out.get(hit.person.path) ?? [];
+        const hit = findPerson(index, item.waiting.name);
+        if (!hit) continue;
+        const list = out.get(hit.path) ?? [];
         list.push(item);
-        out.set(hit.person.path, list);
+        out.set(hit.path, list);
     }
     for (const list of out.values()) list.sort((a, b) => a.day.localeCompare(b.day) || a.line - b.line);
     return out;
