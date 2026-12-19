@@ -86,8 +86,8 @@ describe('recordings', () => {
     it('one row for any number of new recordings, with Choose', () => {
         const rows = recordingItems({ newCount: 12, signedOut: false, text: { newRecordings: t.recordingsNew, signedOut: t.recordingsSignedOut } });
         expect(rows).toHaveLength(1);
-        expect(rows[0]).toMatchObject({ title: '12 new recordings', actions: ['choose'], route: { type: 'recordings' } });
-        expect(recordingItems({ newCount: 1, signedOut: false, text: { newRecordings: t.recordingsNew, signedOut: t.recordingsSignedOut } })[0].title).toBe('1 new recording');
+        expect(rows[0]).toMatchObject({ title: 'Choose which to bring in', actions: ['choose'], route: { type: 'recordings' } });
+        expect(recordingItems({ newCount: 1, signedOut: false, text: { newRecordings: t.recordingsNew, signedOut: t.recordingsSignedOut } })[0].title).toBe('Choose which to bring in');
     });
 
     it('signed out says so and opens the setup; nothing new is no row', () => {

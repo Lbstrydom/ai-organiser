@@ -34,7 +34,7 @@ describe('readWaiting', () => {
         const p = plugin({ frontmatters: [fm(1, { 'aio-actions': 'pending' }), fm(2, { 'aio-actions': 'pending' }), { title: 'plain' }], newCount: 3 });
         const r = await readWaiting(p as never);
         expect(r.groups.find((g) => g.group === 'meetings')?.items).toHaveLength(2);
-        expect(r.groups.find((g) => g.group === 'recordings')?.items[0].title).toBe('3 new recordings');
+        expect(r.groups.find((g) => g.group === 'recordings')?.items[0].title).toBe('Choose which to bring in');
         expect(r.newRecordings).toBe(3);
         expect(r.groups.every((g) => !g.error)).toBe(true);
     });
