@@ -32,7 +32,7 @@ import {
     type ApprovedTask,
     type Disposition,
 } from './sweepLedger';
-import { dropAlreadyReported, recordReportedItems } from './sweepItemIdentity';
+import { addItemKeys, dropAlreadyReported, recordReportedItems, removeItemKeys } from './sweepItemIdentity';
 import { appendSection, reconcileReport, renderSection, tickDone, validateReportPath, RUN_ID_PATTERN } from './sweepReport';
 import { exportApproved, approvedBeyondConfigured, pingTasksScript, type ExportSummary, type SourceCheck } from './tasksExportService';
 import { configuredListIds } from './tasksScriptSelect';
@@ -520,4 +520,40 @@ export async function sendApproved(plugin: AIOrganiserPlugin, signal?: AbortSign
     });
     if (!finalSave.ok) return err(finalSave.error);
     return ok(total);
+}
+
+/**
+ * An item raised on a person's agenda: remember its keys under the note, in the sweep's own queue, changing only the keys it adds. Returns the keys
+ * that were new (what Undo may take back). The live value is put back when the save fails, unless another change replaced it meanwhile.
+ */
+export function addRaisedItemKeys(plugin: AIOrganiserPlugin, path: string, keys: readonly string[]): Promise<Result<string[]>> {
+    return runExclusive(async () => {
+        const before = plugin.settings.sweepReportedItems;
+        const { items, added } = addItemKeys(before, path, keys);
+        if (added.length === 0) return ok(added);
+        plugin.settings.sweepReportedItems = items;
+        const saved = await save(plugin);
+        if (!saved.ok) {
+            if (plugin.settings.sweepReportedItems === items) plugin.settings.sweepReportedItems = before;
+            return err(saved.error);
+        }
+        return ok(added);
+    });
+}
+
+/** Undo of the above: remove exactly `keys` from the note's current list. `sweep-keys-moved` and nothing changed when they are not under this path. */
+export function removeRaisedItemKeys(plugin: AIOrganiserPlugin, path: string, keys: readonly string[]): Promise<Result<void>> {
+    return runExclusive(async () => {
+        if (keys.length === 0) return ok(undefined);
+        const before = plugin.settings.sweepReportedItems;
+        const items = removeItemKeys(before, path, keys);
+        if (items === null) return err('sweep-keys-moved');
+        plugin.settings.sweepReportedItems = items;
+        const saved = await save(plugin);
+        if (!saved.ok) {
+            if (plugin.settings.sweepReportedItems === items) plugin.settings.sweepReportedItems = before;
+            return err(saved.error);
+        }
+        return ok(undefined);
+    });
 }

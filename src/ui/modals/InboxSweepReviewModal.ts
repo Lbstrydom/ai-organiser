@@ -14,10 +14,12 @@ import { App, Modal } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { DEFAULT_SWEEP_CONTEXTS, isDefaultContextSet } from '../../services/inboxSweep/sweepContexts';
 import type { NoteProposals } from '../../services/inboxSweep/sweepService';
-import type { SweepItem, SweepItemKind } from '../../services/prompts/sweepPrompts';
+import type { SweepItem } from '../../services/prompts/sweepPrompts';
 import type { CommitInput } from '../../services/inboxSweep/sweepCommit';
 import { newTaskId } from '../../services/inboxSweep/sweepCommit';
 import { itemKeys } from '../../services/inboxSweep/sweepItemIdentity';
+import { sweepLineText } from '../../services/inboxSweep/sweepLineText';
+import { weeklyRhythmOn } from '../../services/rhythm/rhythmGate';
 import { approvalFields, changeDestination, checkRow, defaultRowRouting, needsDate, type ReviewRouting, type RowRouting } from '../../services/inboxSweep/reviewRouting';
 import { isFeatureEnabled } from '../../services/featureService';
 import { ConfirmationModal } from './ConfirmationModal';
@@ -54,8 +56,6 @@ export interface QuickTask {
     /** The note is in an inbox folder, so it may be marked as swept */
     allowSwept: boolean;
 }
-
-const PREFIX: Record<SweepItemKind, string> = { next_action: '', waiting_for: 'Waiting: ', project: 'Project: ', someday_maybe: 'Someday: ' };
 
 export class InboxSweepReviewModal extends Modal {
     private cleanups: (() => void)[] = [];
@@ -292,7 +292,7 @@ export class InboxSweepReviewModal extends Modal {
     private finish(): void {
         const tasks = this.selected().map((r) => ({
             id: newTaskId(),
-            text: `${PREFIX[r.item.kind]}${r.text.trim()}${r.item.kind === 'waiting_for' && r.item.waitingOn ? ` (${r.item.waitingOn})` : ''}`,
+            text: sweepLineText({ kind: r.item.kind, text: r.text, ...(r.item.waitingOn ? { waitingOn: r.item.waitingOn } : {}) }, weeklyRhythmOn(this.plugin.settings)),
             context: r.item.kind === 'next_action' ? r.context : '',
             sourcePath: r.note.path,
             sourceHash: r.note.contentHash,

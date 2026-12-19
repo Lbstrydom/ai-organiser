@@ -3,6 +3,7 @@ import type AIOrganiserPlugin from '../../main';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { filingFeedActive, noteFilingOn } from '../../services/filing/filingGate';
 import { countDatedNotes } from '../../services/rhythm/rhythmGate';
+import { validatePeopleFolder } from '../../services/rhythm/personNotes';
 import { reloadSelf } from '../../services/pluginLifecycle';
 import { plural } from '../../utils/plural';
 import { logger } from '../../utils/logger';
@@ -62,4 +63,38 @@ export function renderWeeklyRhythmSetting(el: HTMLElement, plugin: AIOrganiserPl
         showReload();
         onChange?.();
     }));
+    if (plugin.settings.weeklyRhythm) renderPeopleFolderSetting(el, plugin);
+}
+
+/** The folder with a note for each person, below the switch and only while it is on. A folder that cannot hold them is said and not saved. */
+function renderPeopleFolderSetting(el: HTMLElement, plugin: AIOrganiserPlugin): void {
+    const t = plugin.t;
+    const exists = (path: string): boolean => (plugin.app.vault.getAbstractFileByPath(path) as { children?: unknown } | null)?.children !== undefined;
+    new Setting(el)
+        .setName(t.rhythm.peopleFolderName)
+        .setDesc(t.rhythm.peopleFolderDesc)
+        .addText((text) => {
+            text.setPlaceholder('People').setValue(plugin.settings.peopleNotesFolder).onChange(async (value) => {
+                // Typing goes through half-written names: only a complete folder that can hold the notes is saved; the reason is said when the field is left.
+                const checked = validatePeopleFolder(value, plugin.settings, exists);
+                if (!checked.ok) return;
+                const before = plugin.settings.peopleNotesFolder;
+                if (checked.value === before) return;
+                plugin.settings.peopleNotesFolder = checked.value;
+                try {
+                    await plugin.saveSettings();
+                } catch (e) {
+                    logger.warn('Rhythm', 'The people folder could not be saved', e);
+                    plugin.settings.peopleNotesFolder = before;
+                    text.setValue(before);
+                    new Notice(formatGuidance(describeError(t, 'filing-failed')), 8000);
+                }
+            });
+            text.inputEl.addEventListener('blur', () => {
+                const checked = validatePeopleFolder(text.getValue(), plugin.settings, exists);
+                if (checked.ok) return;
+                new Notice(formatGuidance(describeError(t, checked.error)), 6000);
+                text.setValue(plugin.settings.peopleNotesFolder);
+            });
+        });
 }

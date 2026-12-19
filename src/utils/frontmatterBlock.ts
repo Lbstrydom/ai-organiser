@@ -117,3 +117,48 @@ export function replacePropertyChecked(text: string, key: string, valueLines: re
     const next = replacePropertyText(text, key, valueLines);
     return sameOthers(text, next, key) ? ok(next) : err(UNSAFE);
 }
+
+/** The property is not in a form a list can safely be added to (a mapping, a block scalar, a number, a damaged block). */
+export const LIST_UNWRITABLE = 'frontmatter-list-unwritable';
+
+/**
+ * Add `item` to the list property `key`, written as a list in the block form (`key:` and `  - item` lines). Takes the properties as they stand:
+ * none, empty, a one-line list, a multi-line list, or one plain one-line value (it becomes the first item). Every other form is refused with
+ * nothing written, and so is an unreadable block. An item already there (the same characters) leaves the text unchanged. The result must read
+ * back as the same list with the item added, the same other properties and the same body, or it is refused.
+ */
+export function addListItem(text: string, key: string, item: string): Result<string> {
+    const split = splitFrontmatter(text);
+    const opens = /^---[ \t]*\r?\n/.test(text);
+    if (opens && split === null) return err(LIST_UNWRITABLE);
+    const empty = split === null || split.lines.every((l) => l.trim() === '');
+    const record = empty ? {} : readFrontmatterRecord(text);
+    if (record === null) return err(LIST_UNWRITABLE);
+    const head = new RegExp(`^["']?${escape(key)}["']?\\s*:`);
+    const own = split ? split.lines.filter((l) => head.test(l)) : [];
+    if (own.length > 1) return err(LIST_UNWRITABLE);
+    const current = Object.hasOwn(record, key) ? record[key] : undefined;
+    let items: string[];
+    if (current === undefined || current === null) items = [];
+    else if (typeof current === 'string') {
+        // One plain value on its own line: a block scalar or a value continued on the next lines is another form.
+        const at = split ? split.lines.findIndex((l) => head.test(l)) : -1;
+        const next = split && at >= 0 ? split.lines[at + 1] : undefined;
+        if (!split || at < 0 || /^["']?[^:]*["']?\s*:\s*[|>]/.test(split.lines[at]) || (next !== undefined && /^[ \t]/.test(next))) return err(LIST_UNWRITABLE);
+        items = [current];
+    } else if (Array.isArray(current) && current.every((v) => typeof v === 'string')) items = [...current];
+    else return err(LIST_UNWRITABLE);
+    if (items.includes(item)) return ok(text);
+    const lines = [`${key}:`, ...[...items, item].map((v) => `  - ${yamlListValue(v)}`)];
+    const next = replacePropertyChecked(text, key, lines);
+    if (!next.ok) return err(LIST_UNWRITABLE);
+    const after = readFrontmatterRecord(next.value)?.[key];
+    const want = [...items, item];
+    return Array.isArray(after) && after.length === want.length && after.every((v, i) => v === want[i]) ? next : err(LIST_UNWRITABLE);
+}
+
+/** A list value written so it reads back as the same string. */
+const yamlListValue = (v: string): string => (/^[A-Za-z0-9_][A-Za-z0-9_ .'-]*$/.test(v) && !/\s$/.test(v) && !/^(?:true|false|null|yes|no|on|off|y|n|~)$/i.test(v) && !/^\d/.test(v) ? v : JSON.stringify(v));
+
+/** The name of a person added as an alias: the list property `aliases`. */
+export const addAlias = (text: string, alias: string): Result<string> => addListItem(text, 'aliases', alias);

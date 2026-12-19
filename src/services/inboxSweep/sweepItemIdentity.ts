@@ -36,7 +36,8 @@ export function itemKeys(parts: { text: string; evidence: string; edited?: strin
     return [...new Set(wordings.map((w) => `${quote}${KEY_SEPARATOR}${w}`))];
 }
 
-const KIND_PREFIX = /^(?:waiting|project|someday):\s*/i;
+/** `Waiting for <name>: ` is the form the weekly rhythm writes; `Waiting: ` is the old one. Every reader takes both. */
+const KIND_PREFIX = /^(?:waiting(?: for [^:\n]{1,60})?|project|someday):\s*/i;
 
 /**
  * Keys for a task recorded before keys existed: its stored text (no quote is known) without the kind prefix.
@@ -44,7 +45,7 @@ const KIND_PREFIX = /^(?:waiting|project|someday):\s*/i;
  * tried off; a parenthesis the user wrote in another task stays part of its wording.
  */
 export function legacyTaskKeys(text: string): string[] {
-    const waiting = /^waiting:\s*/i.test(text);
+    const waiting = /^waiting(?: for [^:\n]{1,60})?:\s*/i.test(text);
     const body = text.replace(KIND_PREFIX, '');
     const wordings = [body, ...(waiting ? [body.replace(/\s*\([^()]*\)\s*$/, '')] : [])].map(normaliseItemText);
     return [...new Set(wordings.filter(Boolean).map((w) => `${KEY_SEPARATOR}${w}`))];
@@ -164,4 +165,29 @@ export function renameReportedItems(items: ReportedItems, oldPath: string, newPa
         out[next] = [...new Set([...(out[next] ?? []), ...keys])].slice(-MAX_REPORTED_KEYS_PER_NOTE);
     }
     return { items: out, changed };
+}
+
+/**
+ * Remember the keys of an item that was raised on a person's agenda instead of being added to the report, so the sweep does not offer it again.
+ * `added` is only the keys that were NOT known before: they are what Undo may take back, never a key another item put there.
+ */
+export function addItemKeys(stored: ReportedItems, path: string, keys: readonly string[]): { items: ReportedItems; added: string[] } {
+    const known = new Set(stored[path] ?? []);
+    const added = [...new Set(keys)].filter((k) => k !== '' && !known.has(k));
+    if (added.length === 0) return { items: stored, added };
+    return { items: { ...stored, [path]: [...(stored[path] ?? []), ...added].slice(-MAX_REPORTED_KEYS_PER_NOTE) }, added };
+}
+
+/**
+ * Take back exactly the keys a raise added, from the note's current list. Null when any of them is not there under this path (the note moved and
+ * its keys followed it, or the list was cut): nothing is changed then, and the caller says so.
+ */
+export function removeItemKeys(stored: ReportedItems, path: string, keys: readonly string[]): ReportedItems | null {
+    const list = stored[path] ?? [];
+    if (!keys.every((k) => list.includes(k))) return null;
+    const drop = new Set(keys);
+    const rest = list.filter((k) => !drop.has(k));
+    const others = { ...stored };
+    delete others[path];
+    return rest.length === 0 ? others : { ...others, [path]: rest };
 }

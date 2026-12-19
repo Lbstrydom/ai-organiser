@@ -514,3 +514,31 @@ describe('InboxSweepReviewModal: Then (file the note)', () => {
 		expect(Array.from(then(el)!.options).map((o) => o.value)).toEqual(['', 'trash', 'move:AI-Organiser/Archive']);
 	});
 });
+
+describe('the name in a waiting line the review writes', () => {
+	const waiting: NoteProposals = {
+		path: 'Inbox/a.md', contentHash: 'h3', dropped: 0, truncated: false,
+		items: [{ kind: 'waiting_for', text: 'the signed offer', context: '', evidence: 'Anna will send the offer', waitingOn: 'Anna' }],
+		reported: [false],
+	};
+	const textWith = (settings: Record<string, unknown>): string => {
+		const results: Array<CommitInput | null> = [];
+		const modal = new InboxSweepReviewModal({} as never, { t: en, settings } as never, [waiting], (r) => results.push(r));
+		modal.open();
+		const el = (modal as unknown as { contentEl: HTMLElement }).contentEl;
+		const box = checkboxes(el)[0];
+		box.checked = true;
+		box.dispatchEvent(new Event('change', { bubbles: true }));
+		primary(el).click();
+		return results[0]!.tasks[0].text;
+	};
+	const on = { weeklyRhythm: true, featureFlags: { 'inbox-sweep': true } };
+	it('switch on and the name known: the form the meeting actions use; the keys are those of the item, as before', () => {
+		expect(textWith(on)).toBe('Waiting for Anna: the signed offer');
+	});
+	it('switch off, or on with no inbox feature: the line as it always was', () => {
+		expect(textWith({})).toBe('Waiting: the signed offer (Anna)');
+		expect(textWith({ weeklyRhythm: false, featureFlags: { 'inbox-sweep': true } })).toBe('Waiting: the signed offer (Anna)');
+		expect(textWith({ weeklyRhythm: true, featureFlags: {} })).toBe('Waiting: the signed offer (Anna)');
+	});
+});
