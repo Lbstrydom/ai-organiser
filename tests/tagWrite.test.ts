@@ -196,3 +196,13 @@ describe('line ends and spellings the line matcher does not know', () => {
         }
     });
 });
+
+describe('a block that cannot be split is not a note without properties', () => {
+    it('mixed line ends inside the block: refused, no second block', async () => {
+        const original = '---\r\ntitle: x\n---\nBody\r\n';
+        const h = closed(original);
+        const r = await TagUtils.updateNoteTags(h.app as never, h.file, ['a'], [], true);
+        expect(r.success).toBe(false);
+        expect(h.text).toBe(original);
+    });
+});

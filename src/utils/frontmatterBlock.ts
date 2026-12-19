@@ -112,6 +112,8 @@ export function removePropertyChecked(text: string, key: string): Result<string>
 }
 
 export function replacePropertyChecked(text: string, key: string, valueLines: readonly string[]): Result<string> {
+    // A note that opens with `---` but whose block cannot be split (mixed line ends, never closed) is not a note without properties: no second block on top of it.
+    if (/^---[ \t]*\r?\n/.test(text) && splitFrontmatter(text) === null) return err(UNSAFE);
     const next = replacePropertyText(text, key, valueLines);
     return sameOthers(text, next, key) ? ok(next) : err(UNSAFE);
 }
