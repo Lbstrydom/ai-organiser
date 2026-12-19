@@ -74,6 +74,16 @@ describe('probeMobileLoad', () => {
 		expect(r.builtins).toEqual([]);
 	});
 
+	it('records a built-in reached through process.getBuiltinModule', () => {
+		const r = probeMobileLoad('process.getBuiltinModule("fs");');
+		expect(r.builtins.map(b => b.name)).toEqual(['fs']);
+	});
+
+	it('records a built-in required by initialisation the bundle schedules (promise and timer)', () => {
+		const r = probeMobileLoad('Promise.resolve().then(() => require("stream")); setTimeout(() => require("os"), 10);');
+		expect(r.builtins.map(b => b.name).sort()).toEqual(['os', 'stream']);
+	});
+
 	it('surfaces a load error instead of passing silently', () => {
 		const r = probeMobileLoad('throw new Error("boom");');
 		expect(r.loadError).toContain('boom');
@@ -126,7 +136,7 @@ describe('jszip does not load the NodeJS stream package on a phone', () => {
 		expect(out.builtins).toEqual([]);
 		// run the guarded bundle for real in phone mode and round-trip an archive
 		const run = new Function('require', 'module', 'exports', `${code}; return module.exports;`);
-		const mod = { exports: {} as { JSZip: new () => { file(n: string, d: string): void; generateAsync(o: { type: 'uint8array' }): Promise<Uint8Array>; }; nodestream: boolean } };
+		const mod = { exports: {} as { JSZip: new () => { file(n: string, d: string): void; generateAsync(o: { type: 'uint8array' }): Promise<Uint8Array>; loadAsync(d: Uint8Array): Promise<{ file(n: string): { async(t: 'string'): Promise<string> } | null }>; }; nodestream: boolean } };
 		const phoneRequire = (id: string) => {
 			if (id === 'obsidian') return { Platform: { isMobile: true } };
 			throw new Error(`unexpected require ${id}`);
@@ -136,7 +146,9 @@ describe('jszip does not load the NodeJS stream package on a phone', () => {
 		const zip = new exported.JSZip();
 		zip.file('a.txt', 'hello');
 		const bytes = await zip.generateAsync({ type: 'uint8array' });
-		expect(bytes.length).toBeGreaterThan(20);
+		// read it back with a fresh JSZip: the archive must hold a.txt with its content
+		const back = await new exported.JSZip().loadAsync(bytes);
+		expect(await back.file('a.txt')?.async('string')).toBe('hello');
 	});
 
 	it('desktop keeps the Node stream probe (behaviour unchanged off a phone)', async () => {

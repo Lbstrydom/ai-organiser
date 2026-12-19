@@ -26,6 +26,7 @@ import { fileURLToPath } from 'url';
 
 const SELF = fileURLToPath(import.meta.url);
 const PROBE_TIMEOUT_MS = 120_000;
+const SETTLE_MS = 250;
 
 /**
  * @typedef {{ builtins: { name: string, stack: string }[], loadError: string | null }} ProbeResult
@@ -50,7 +51,9 @@ export function probeMobileLoad(bundleSource) {
 	try {
 		const marker = '\u0001RESULT\u0001';
 		const out = child.stdout.slice(child.stdout.lastIndexOf(marker) + marker.length);
-		return JSON.parse(out);
+		const parsed = JSON.parse(out);
+		if (!parsed || !Array.isArray(parsed.builtins)) return { builtins: [], loadError: 'probe output has no builtins list' };
+		return parsed;
 	} catch (err) {
 		return { builtins: [], loadError: `probe output unreadable (${err instanceof Error ? err.message : String(err)})` };
 	}
@@ -58,7 +61,7 @@ export function probeMobileLoad(bundleSource) {
 
 // ---- child side --------------------------------------------------------------
 
-function runInChild(source) {
+async function runInChild(source) {
 	const nodeRequire = createRequire(import.meta.url);
 	const builtinSet = new Set(builtinModules);
 	const builtins = [];
@@ -97,6 +100,8 @@ function runInChild(source) {
 		throw new Error(`probe: unexpected external require("${id}")`);
 	};
 
+	// Node's own escape hatch to built-ins (pdf.js and others feature-detect it).
+	if (typeof process.getBuiltinModule === 'function') process.getBuiltinModule = (id) => recordingRequire(id);
 	globalThis.window = globalThis;
 	globalThis.self = globalThis;
 	globalThis.require = recordingRequire;
@@ -107,6 +112,9 @@ function runInChild(source) {
 	} catch (err) {
 		loadError = err instanceof Error ? `${err.message}` : String(err);
 	}
+	// Initialisation the bundle schedules (promise callbacks, timers, microtasks)
+	// is part of loading: let it run before reporting.
+	await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
 	return { builtins, loadError };
 }
 
@@ -117,7 +125,7 @@ function isMain() {
 if (isMain()) {
 	if (process.argv[2] === '--child') {
 		const source = readFileSync(0, 'utf8');
-		const result = runInChild(source);
+		const result = await runInChild(source);
 		process.stdout.write('\u0001RESULT\u0001' + JSON.stringify(result));
 		process.exit(0);
 	} else {

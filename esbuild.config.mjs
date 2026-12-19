@@ -331,4 +331,8 @@ esbuild.build({
     }
   }
   deployArtifacts();
-}).catch(() => process.exit(1));
+}).catch((err) => {
+  // esbuild logs its own errors; anything else (a crashing verify check) would exit silently.
+  if (err && !err.errors) console.error('[build] failed:', err);
+  process.exit(1);
+});
