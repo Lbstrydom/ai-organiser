@@ -60,12 +60,10 @@ describe('File this note is offered only where it runs', () => {
         kind: 'file', facts: new Set<MenuFact>(['meeting', 'note']), isOpenFile: false, contributions, commandReady: () => true, acceptsFile: () => true,
         offered: () => true, label: (d) => d.id, runOnFile: vi.fn(), runOnOpen: vi.fn(), runCommand: vi.fn(),
     });
-    const item = { id: 'file-note', title: 'File this note', icon: 'folder-input', priority: 'ranked' as const, run: () => {} };
-    it('a filed meeting note has the same top items as with filing off; one in the inbox gets File this note second', () => {
+    it('a filed meeting note has the same top items as with filing off; the inbox case is in ingestionMenusD3.test.ts with the real provider priorities', () => {
         const outside = planMenu(ports([]));
         expect(outside.top.map((a) => a.id)).toEqual(['review-meeting-actions', 'copy-meeting-actions', 'export-meeting-docx', 'regenerate-meeting-summary']);
         expect(outside.groups.flatMap((g) => g.onItem.map((a) => a.id))).not.toContain('file-note');
-        expect(planMenu(ports([item])).top.map((a) => a.id)).toEqual(['review-meeting-actions', 'file-note', 'copy-meeting-actions', 'export-meeting-docx']);
     });
     it('the action is bound to its contribution, and Ctrl+P keeps it', () => {
         expect(ACTION_BY_ID.get('file-note')!.menu).toMatchObject({ group: 'tasks', scope: 'item', boundOnly: true });

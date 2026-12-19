@@ -114,7 +114,11 @@ function planTop(ports: MenuPorts, onItem: ReadonlyMap<string, PlannedAction>): 
         const j = order.indexOf(id);
         return CURSOR_ORDER.length + (j < 0 ? order.length : j);
     };
-    const cursor = ports.contributions.filter((c) => c.priority === 'cursor').sort((a, b) => rank(a.id) - rank(b.id));
+    // A meeting note's own items are all cursor items and come first; File this note, offered as a ranked one, joins them when the
+    // meeting order with filing applies, so that order is what the menu shows.
+    const withFiling = order.includes('file-note');
+    const placed = (c: MenuContribution): boolean => c.priority === 'cursor' || (withFiling && c.id === 'file-note');
+    const cursor = ports.contributions.filter(placed).sort((a, b) => rank(a.id) - rank(b.id));
     const declared = order.flatMap((id) => onItem.get(id) ?? []);
     const top = new Map<string, PlannedAction>();
     for (const a of [...cursor, ...declared, ...ports.contributions]) if (!top.has(a.id)) top.set(a.id, a);
