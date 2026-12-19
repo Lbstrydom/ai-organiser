@@ -34,20 +34,32 @@ const SCALE_WORD: Readonly<Record<string, number>> = { thousand: 1e3, k: 1e3, mi
 const ATTACHED_ONLY: ReadonlySet<string> = new Set(['k', 'm', 'b']);
 
 interface Tok { t: string; start: number; end: number }
-const TOKEN = /(?<![\p{L}\p{N}])[+\u2212-](?=\d)|\d[\d.,]*\d|\d|[€$£%~,;]|\p{L}+\.?/gu;
+const TOKEN = /(?<![\p{L}\p{N}])[+\u2212-](?=\s*[€$£]?\s*\d)|\d[\d.,]*\d|\d|[€$£%~,;]|[.!?:](?=\s|$)|\p{L}+/gu;
 const tokensOf = (text: string): Tok[] => [...text.toLowerCase().matchAll(TOKEN)].map((m) => ({ t: m[0], start: m.index ?? 0, end: (m.index ?? 0) + m[0].length }));
 const isNum = (t: string): boolean => /^\d/.test(t);
+/** A clause break: a direction never reaches across it */
+const isBreak = (t: string): boolean => t === ',' || t === ';' || t === '.' || t === '!' || t === '?' || t === ':';
 
-/** A number as written, or null when it could be read two ways ("1.500") */
-function parseNum(s: string): number | null {
-    if (/^\d+$/.test(s)) return Number(s);
-    if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(s)) return Number(s.replace(/,/g, ''));
+/** A number as written, as digits and a power of ten, or null when it could be read two ways ("1.500") */
+function parseNum(s: string): { digits: string; exp: number } | null {
+    const make = (whole: string, frac: string): { digits: string; exp: number } => ({ digits: `${whole}${frac}`.replace(/^0+(?=\d)/, ''), exp: -frac.length });
+    if (/^\d+$/.test(s)) return make(s, '');
+    if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(s)) { const [w, f = ''] = s.replace(/,/g, '').split('.'); return make(w, f); }
     const dot = /^(\d+)\.(\d+)$/.exec(s);
-    if (dot && dot[2].length !== 3) return Number(s);
+    if (dot && dot[2].length !== 3) return make(dot[1], dot[2]);
     const comma = /^(\d+),(\d{1,2})$/.exec(s);
-    if (comma) return Number(`${comma[1]}.${comma[2]}`);
+    if (comma) return make(comma[1], comma[2]);
     return null;
 }
+const POWER: Readonly<Record<number, number>> = { 1: 0, 1e3: 3, 1e6: 6, 1e9: 9, 1e12: 12 };
+/** The exact amount as one string: significant digits and a power of ten, so 1.5 billion and 1500 million are one and 12345678901 is not 12345678902 */
+function amountKey(n: { digits: string; exp: number }, scale: number): string {
+    const trimmed = n.digits.replace(/0+$/, '');
+    if (trimmed === '') return '0';
+    return `${trimmed}e${n.exp + (n.digits.length - trimmed.length) + POWER[scale]}`;
+}
+/** Words that may follow a bare number without giving it a unit: a bare number followed by anything else ("3 hours") is not read */
+const NO_UNIT: ReadonlySet<string> = new Set(['of', 'in', 'on', 'by', 'for', 'to', 'at', 'from', 'as', 'and', 'or', 'but', 'the', 'a', 'an', 'is', 'was', 'will', 'were', 'be', 'are', 'with', 'than', 'then', 'so', 'that', 'which', 'it', 'its', 'this', 'next', 'last']);
 
 const directionOf = (words: readonly string[]): Direction => {
     const up = words.some((w) => UP.has(w));
@@ -66,6 +78,8 @@ function readQuantities(toks: readonly Tok[]): Read[] {
         if (!isNum(tk.t)) return;
         const num = parseNum(tk.t);
         if (num === null) return;
+        // 15% or 3 million EUR carry their unit; a bare number followed by a word may name a unit of its own
+        const bareUnitless = (): boolean => { const w = toks[last + 1]; return w !== undefined && /^\p{L}+$/u.test(w.t) && !NO_UNIT.has(w.t) && !HEDGES.has(w.t) && !UP.has(w.t) && !DOWN.has(w.t) && SCALE_WORD[w.t] === undefined; };
         let first = i;
         let last = i;
         let cur = '';
@@ -81,10 +95,10 @@ function readQuantities(toks: readonly Tok[]): Read[] {
         else if (u !== undefined && u.t === 'per' && toks[j + 1]?.t === 'cent') { pct = true; last = j + 1; }
         else if (u !== undefined && CURRENCY[u.t] !== undefined && cur === '') { cur = CURRENCY[u.t]; last = j; }
         const near: string[] = [];
-        for (let k = first - 1, n = 0; k >= 0 && n < 3; k--, n++) { if (toks[k].t === ',' || toks[k].t === ';' || isNum(toks[k].t)) break; near.push(toks[k].t); }
-        for (let k = last + 1, n = 0; k < toks.length && n < 2; k++, n++) { if (toks[k].t === ',' || toks[k].t === ';' || isNum(toks[k].t)) break; near.push(toks[k].t); }
-        const value = Number((num * scale).toPrecision(10));
-        out.push({ qty: { key: `${value}|${cur}|${pct ? 'pct' : ''}`, dir: directionOf(near), at: tk.start }, first, last });
+        for (let k = first - 1, n = 0; k >= 0 && n < 3; k--, n++) { if (isBreak(toks[k].t) || isNum(toks[k].t)) break; near.push(toks[k].t); }
+        for (let k = last + 1, n = 0; k < toks.length && n < 2; k++, n++) { if (isBreak(toks[k].t) || isNum(toks[k].t)) break; near.push(toks[k].t); }
+        if (cur === '' && !pct && bareUnitless()) return;
+        out.push({ qty: { key: `${amountKey(num, scale)}|${cur}|${pct ? 'pct' : ''}`, dir: directionOf(near), at: tk.start }, first, last });
     });
     return out;
 }
@@ -103,7 +117,7 @@ export function readValue(value: string): { key: string; dir: Direction } | null
     for (let k = 0; k < toks.length; k++) {
         if (used.has(k)) continue;
         const t = toks[k].t;
-        if (HEDGES.has(t)) continue;
+        if (HEDGES.has(t) || isBreak(t)) continue;
         if (UP.has(t) || DOWN.has(t)) { rest.push(t); continue; }
         return null;
     }
@@ -122,8 +136,8 @@ export function subjectWordsOf(label: string): string[] {
     const out: string[] = [];
     for (const t of tokensOf(label).map((x) => x.t)) {
         if (BASELINE.has(t)) break;
-        if (isNum(t) || !/^\p{L}{3,}\.?$/u.test(t) || HEDGES.has(t) || UP.has(t) || DOWN.has(t) || QUALIFIERS.has(t)) continue;
-        out.push(t.replace(/\.$/, ''));
+        if (isNum(t) || !/^\p{L}{3,}$/u.test(t) || HEDGES.has(t) || UP.has(t) || DOWN.has(t) || QUALIFIERS.has(t)) continue;
+        out.push(t);
     }
     return out;
 }
@@ -136,18 +150,29 @@ export const subjectCovered = (subject: readonly string[], words: readonly strin
     subject.length > 0 && subject.filter((w) => words.some((x) => sameWord(w, x))).length * 3 >= subject.length * 2;
 
 /** The words of a text as a line of the note says them: letters only, no numbers */
-export const lineWordsOf = (text: string): string[] => tokensOf(text).map((t) => t.t).filter((t) => /^\p{L}{3,}\.?$/u.test(t)).map((t) => t.replace(/\.$/, ''));
+export const lineWordsOf = (text: string): string[] => tokensOf(text).map((t) => t.t).filter((t) => /^\p{L}{3,}$/u.test(t));
 
-/** Whether the line holds `first` and, after it, `second` (a change reads from → to: the other way round is another change) */
-export function holdsInOrder(line: string, keys: readonly string[]): boolean {
+/** Where the line holds the amounts in this order (a change reads from → to: the other way round is another change): the place of the first, or -1 */
+export function holdsInOrder(line: string, keys: readonly string[]): number {
     const found = quantitiesOf(line);
     let from = 0;
+    let first = -1;
     for (const k of keys) {
         const at = found.findIndex((q, i) => i >= from && q.key === k);
-        if (at < 0) return false;
+        if (at < 0) return -1;
+        if (first < 0) first = found[at].at;
         from = at + 1;
     }
-    return true;
+    return first;
+}
+
+/** The clause of a text around a place: between clause breaks and "and", "but", "while" */
+export function clauseAt(text: string, at: number): string {
+    const low = text.toLowerCase();
+    const cuts = [...low.matchAll(/[,;:!?]|\.(?=\s|$)|\s(?:and|but|while|whereas)\s/g)].map((m) => ({ from: m.index ?? 0, to: (m.index ?? 0) + m[0].length }));
+    const before = cuts.filter((c) => c.to <= at).pop();
+    const after = cuts.find((c) => c.from >= at);
+    return low.slice(before?.to ?? 0, after?.from ?? low.length);
 }
 
 export { joinDirection };

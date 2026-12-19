@@ -16,7 +16,7 @@ import { dayName, documentsLine, minutesRows, whoWasThere, type FunctionRow } fr
 import { agendaOutcomes, clausePoint, secondsOf, type AgendaStatus, type EntryKind } from './meetingFunctions';
 import { ownerHeading, plainLine } from './meetingNoteFormat';
 import {
-    holdsInOrder, isHedge, labelDirection, lineWordsOf, joinDirection, quantitiesOf, readValue, sameWord, subjectCovered, subjectWordsOf,
+    clauseAt, holdsInOrder, isHedge, labelDirection, lineWordsOf, joinDirection, quantitiesOf, readValue, sameWord, subjectCovered, subjectWordsOf,
 } from './execBriefFigure';
 import { BRIEF_HEADING, DEFAULT_EMPHASIS, WORTH_KNOWING_MAX, YOUR_MOVE_PREFIX, topIds, type BriefEmphasis, type ExecBriefV1, type Line, type SectionId } from './execBriefShape';
 
@@ -220,7 +220,7 @@ export function tellsMatter(bullet: string, row: string): boolean {
     const substance = (w: string): boolean => w.length >= 3 && !num(w) && !COMMON.has(w) && !isHedge(w) && !NEGATION.has(w);
     const own = [...new Set(b.filter(substance))];
     const shared = own.filter((w) => r.some((x) => substance(x) && sameWord(w, x)));
-    if (own.length < 3 || shared.length * 2 < own.length) return false;
+    if (own.length < 3 || shared.length < 3 || shared.length * 2 < own.length) return false;
     const near = (seq: readonly string[]): string => seq.flatMap((w, i) => (NEGATION.has(w) && seq.slice(Math.max(0, i - 3), i + 4).some((x) => shared.some((s) => sameWord(s, x))) ? [w] : [])).sort().join(' ');
     return near(b) === near(r);
 }
@@ -280,10 +280,17 @@ export function figureSaid(f: FigureSaid, lines: readonly string[], kept: readon
     const mine = amountsOf(f);
     if (mine !== null) {
         if (subject.length === 0) return false;
-        const holds = (line: string): boolean => (mine.keys.length === 1
-            ? quantitiesOf(line).some((q) => q.key === mine.keys[0] && q.dir === mine.dir)
-            : holdsInOrder(line, mine.keys));
-        if (lines.some((l) => holds(l) && subjectCovered(subject, lineWordsOf(l)))) return true;
+        // Where the line holds the value: with one amount in the line its subject may stand anywhere in it; with several, the subject
+        // must stand in the clause of the amount, or the amount may belong to another subject
+        const says = (line: string): boolean => {
+            const found = quantitiesOf(line);
+            const at = mine.keys.length === 1
+                ? found.filter((q) => q.key === mine.keys[0] && q.dir === mine.dir).map((q) => q.at)
+                : [holdsInOrder(line, mine.keys)].filter((x) => x >= 0);
+            if (at.length === 0) return false;
+            return found.length === mine.keys.length ? subjectCovered(subject, lineWordsOf(line)) : at.some((x) => subjectCovered(subject, lineWordsOf(clauseAt(line, x))));
+        };
+        if (lines.some(says)) return true;
         return kept.some((k) => {
             const theirs = amountsOf(k);
             const other = subjectWordsOf(k.label);
@@ -476,7 +483,17 @@ export function buildBrief(input: BriefInput, reply: BriefReply | null): Result<
         const line = onWorth.length === 1 ? worth.find((l) => l.id === onWorth[0]) : undefined;
         if (line?.id !== undefined && tellsMatter(b.text, line.text)) moved.add(line.id);
     }
-    if (moved.size > 0 && !bullets.some((b) => b.ids.filter((id) => moved.has(id)).length > 1)) {
+    // A row moves only if every bullet resting on it tells it (the stored validator checks each), and no bullet may rest on two moved rows:
+    // of two such rows the first stays moved and the other stays at the top. Each row is judged alone.
+    for (const id of [...moved]) {
+        const line = worth.find((l) => l.id === id);
+        if (line === undefined || bullets.some((b) => b.by === 'model' && b.ids.includes(id) && !tellsMatter(b.text, line.text))) moved.delete(id);
+    }
+    for (const b of bullets) {
+        const mine = b.ids.filter((id) => moved.has(id));
+        for (const id of mine.slice(1)) moved.delete(id);
+    }
+    if (moved.size > 0) {
         const away = worth.filter((l) => l.id !== undefined && moved.has(l.id));
         const promoted = alsoDiscussed.splice(0, Math.min(away.length, priority.slice(max).length));
         worth = [...worth.filter((l) => !away.includes(l)), ...promoted];

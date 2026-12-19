@@ -188,3 +188,56 @@ describe('the bounds do not move', () => {
         expect(WORTH_KNOWING_MAX).toBe(5);
     });
 });
+
+describe('audit round 1: keep what it cannot be sure of', () => {
+    it('with several amounts in a line the subject must stand in the amount\'s clause', () => {
+        expect(figureSaid({ label: 'Cost', values: ['3%'] }, ['Revenue is 3% and cost is 5%'])).toBe(false);
+        expect(figureSaid({ label: 'Cost', values: ['5%'] }, ['Revenue is 3% and cost is 5%'])).toBe(true);
+    });
+    it('a sign is a direction, also before a currency or spaced', () => {
+        expect(figureSaid({ label: 'Margin', values: ['−€200m'] }, ['Margin: €200m'])).toBe(false);
+        expect(figureSaid({ label: 'Margin', values: ['− 15%'] }, ['Margin 15%'])).toBe(false);
+        expect(figureSaid({ label: 'Margin', values: ['−€200m'] }, ['Margin: −€200m'])).toBe(true);
+    });
+    it('a direction does not reach into the next sentence', () => {
+        expect(figureSaid({ label: 'Revenue', values: ['15% decrease'] }, ['Revenue 15%. Costs decreased sharply.'])).toBe(false);
+    });
+    it('amounts are compared exactly', () => {
+        expect(figureSaid({ label: 'Order intake', values: ['EUR 12345678901'] }, ['Order intake EUR 12345678902'])).toBe(false);
+        expect(figureSaid({ label: 'Order intake', values: ['EUR 1.5 billion'] }, ['Order intake EUR 1500 million'])).toBe(true);
+    });
+    it('a bare number followed by a unit word is another figure', () => {
+        expect(figureSaid({ label: 'Delivery time', values: ['3'] }, ['Delivery time: 3 hours'])).toBe(false);
+        expect(figureSaid({ label: 'Delivery time', values: ['3'] }, ['Delivery time: 3'])).toBe(true);
+    });
+    const rows: Row[] = [
+        { id: 'N1', kind: 'inform-point', text: ORDER_ROW },
+        { id: 'N2', kind: 'inform-point', text: 'The plant upgrade is approved for June after the board meeting' },
+        { id: 'N3', kind: 'inform-point', text: 'Point three about the warehouse' },
+    ];
+    it('a bullet that shares fewer than three words with the row does not move it', () => {
+        const b = brief(input(rows), reply({ bullets: [{ kind: 'upshot', text: 'Plant upgrade delayed', ids: ['N2'] }], worth: ['N1', 'N2', 'N3'] }));
+        expect(b.sections.worth.map((l) => l.id)).toContain('N2');
+    });
+    it('two bullets on one row, only one telling it: the row stays and both bullets stand', () => {
+        const made = brief(input(rows), reply({
+            bullets: [{ kind: 'upshot', text: ORDER_BULLET, ids: ['N1'] }, { kind: 'upshot', text: 'Warehouse talks start soon', ids: ['N1', 'N3'] }],
+            worth: ['N1', 'N2', 'N3'],
+        }));
+        expect(made.bottom.map((x) => x.by)).toEqual(['model', 'model']);
+        expect(made.sections.worth.map((l) => l.id)).toContain('N1');
+    });
+    it('an independent second move happens beside the first', () => {
+        const three: Row[] = [
+            { id: 'N1', kind: 'inform-point', text: ORDER_ROW },
+            { id: 'N2', kind: 'inform-point', text: 'The plant upgrade for the northern warehouse is approved for June after the board meeting' },
+            { id: 'N3', kind: 'inform-point', text: 'The supplier contract for the packaging line is renewed for two years with a lower price' },
+        ];
+        const b = brief(input(three), reply({
+            bullets: [{ kind: 'upshot', text: ORDER_BULLET, ids: ['N1'] }, { kind: 'upshot', text: 'The supplier contract for the packaging line is renewed for two years, which finance welcomes', ids: ['N3'] }],
+            worth: ['N1', 'N2', 'N3'],
+        }));
+        expect(b.sections.worth.map((l) => l.id)).toEqual(['N2']);
+        expect(b.detail.alsoDiscussed.map((l) => l.id).sort()).toEqual(['N1', 'N3']);
+    });
+});
