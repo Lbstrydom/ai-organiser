@@ -5,6 +5,7 @@ import { filingFeedActive, noteFilingOn } from '../../services/filing/filingGate
 import { countDatedNotes } from '../../services/rhythm/rhythmGate';
 import { reloadSelf } from '../../services/pluginLifecycle';
 import { plural } from '../../utils/plural';
+import { logger } from '../../utils/logger';
 
 /**
  * "Weekly review, return dates and agendas": one switch, drawn by each feature that fills an inbox (next to "Help me file notes"), so the person
@@ -35,8 +36,18 @@ export function renderWeeklyRhythmSetting(el: HTMLElement, plugin: AIOrganiserPl
     };
     if (plugin.featureReloadPending) showReload();
     setting.addToggle((tg) => tg.setValue(plugin.settings.weeklyRhythm).onChange(async (value) => {
+        const before = plugin.settings.weeklyRhythm;
         plugin.settings.weeklyRhythm = value;
-        await plugin.saveSettings();
+        try {
+            await plugin.saveSettings();
+        } catch (e) {
+            // Not saved: the running plugin goes back to what is on disk, and the switch is drawn as it was.
+            logger.warn('Rhythm', 'The switch could not be saved', e);
+            plugin.settings.weeklyRhythm = before;
+            tg.setValue(before);
+            new Notice(formatGuidance(describeError(t, 'filing-failed')), 8000);
+            return;
+        }
         plugin.waitingStore?.request({ immediate: true });
         plugin.app.workspace.updateOptions();
         if (!value) {

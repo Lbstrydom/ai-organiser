@@ -4,6 +4,8 @@ import type AIOrganiserPlugin from '../../main';
 import { readFrontmatterRecord } from '../../utils/frontmatterKeys';
 import { LATER_KEY, parseLaterDay, writtenDay } from '../filing/laterDate';
 import { readLive } from '../filing/liveText';
+import { Result, ok, err } from '../../core/result';
+import { logger } from '../../utils/logger';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
@@ -20,9 +22,17 @@ export function describeShortDay(day: string, now: number): string {
     return d.year === new Date(now).getFullYear() ? `${d.day} ${MONTHS[d.month - 1]}` : describeDay(day);
 }
 
-/** The day the note comes back on, from the live text (an open editor can be ahead of the file); null when it has none or the date is unreadable. */
-export async function readLaterDay(plugin: AIOrganiserPlugin, path: string): Promise<string | null> {
-    const file = plugin.app.vault.getAbstractFileByPath(path);
-    if (!(file instanceof TFile)) return null;
-    return writtenDay(readFrontmatterRecord(await readLive(plugin, file))?.[LATER_KEY]);
+/**
+ * The day the note comes back on, from the live text (an open editor can be ahead of the file); `ok(null)` when it has none or the date is
+ * unreadable, `err` when the note is gone or could not be read (never a rejection).
+ */
+export async function readLaterDay(plugin: AIOrganiserPlugin, path: string): Promise<Result<string | null>> {
+    try {
+        const file = plugin.app.vault.getAbstractFileByPath(path);
+        if (!(file instanceof TFile)) return err('filing-gone');
+        return ok(writtenDay(readFrontmatterRecord(await readLive(plugin, file))?.[LATER_KEY]));
+    } catch (e) {
+        logger.warn('Rhythm', 'Could not read the return date', e);
+        return err('filing-failed');
+    }
 }

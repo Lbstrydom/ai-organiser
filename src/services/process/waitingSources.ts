@@ -152,7 +152,12 @@ export async function readWaiting(plugin: AIOrganiserPlugin): Promise<WaitingRea
     // Back today: notes whose return date has come, each once: a note another group already lists stays there. Exists only while the rhythm is on.
     if (scan && rhythmOn) {
         const taken = new Set<string>();
-        for (const g of groups) for (const i of g.items) { if (i.path) taken.add(i.path); if ('path' in i.route) taken.add(i.route.path); }
+        for (const g of groups) for (const i of g.items) {
+            if (i.path) taken.add(i.path);
+            if ('path' in i.route) taken.add(i.route.path);
+            // A capture's id is its note's path: it is listed in Captures, so Back today leaves it there.
+            if (i.group === 'captures') taken.add(i.sourceId);
+        }
         groups.push({ group: 'backToday', items: backTodayItems(scan.due, taken, Date.now()) });
     }
     return { groups, ...(scan ? { setAside: scan.setAside, dueAt: scan.dueAt } : {}), newRecordings, processing, reading: toRead, signedOut, inbox };

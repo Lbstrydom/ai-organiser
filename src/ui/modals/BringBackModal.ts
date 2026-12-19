@@ -26,7 +26,11 @@ export class BringBackModal extends Modal {
 
     onOpen(): void {
         this.titleEl.setText(this.plugin.t.rhythm.windowTitle);
-        void readLaterDay(this.plugin, this.path).then((day) => this.draw(day), (e: unknown) => { logger.warn('Rhythm', 'Could not read the return date', e); this.draw(null); });
+        void readLaterDay(this.plugin, this.path).then((r) => {
+            // A note that cannot be read is said so, never shown as one without a date.
+            this.draw(r.ok ? r.value : null);
+            if (!r.ok) this.say(formatGuidance(describeError(this.plugin.t, r.error)));
+        });
     }
 
     onClose(): void {

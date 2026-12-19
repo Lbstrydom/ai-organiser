@@ -201,3 +201,24 @@ describe('the notice when the switch goes off', () => {
         expect(plural(t.switchedOff, 3)).toBe('3 notes have a return date. They will not come back while this is off.');
     });
 });
+
+describe('review findings', () => {
+    it('a capture listed in Captures is not listed again in Back today, with filing off', async () => {
+        vi.useFakeTimers(); vi.setSystemTime(NOW);
+        const base = plugin({ weeklyRhythm: true, featureFlags: { 'capture-inbox': true } }, [['0 Inbox/c.md', { 'aio-later': '2026-12-10' }]]);
+        const { captureEntry } = await import('./helpers/captureFixtures');
+        const { upsertEntry } = await import('../src/services/captureInbox/captureJournal');
+        const { emptyJournal } = await import('../src/services/captureInbox/captureTypes');
+        const journal = upsertEntry(emptyJournal(), captureEntry('0 Inbox/c.md', 'failed', { failedStage: 'transcribe', errorText: 'HTTP 503', retriable: true }));
+        const ctl = { store: { get: () => journal }, stabilityMs: () => 0 };
+        vi.doMock('../src/commands/captureInboxCommands', () => ({ getCaptureController: () => ctl }));
+        vi.resetModules();
+        const { readWaiting: read } = await import('../src/services/process/waitingSources');
+        const r = await read(base as never);
+        const captures = r.groups.find((g) => g.group === 'captures')?.items ?? [];
+        const back = r.groups.find((g) => g.group === 'backToday')?.items ?? [];
+        expect(captures.length).toBeGreaterThan(0);
+        for (const c of captures) expect(back.map((b) => b.path)).not.toContain(c.sourceId);
+        vi.doUnmock('../src/commands/captureInboxCommands');
+    });
+});
