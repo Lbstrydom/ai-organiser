@@ -3,6 +3,7 @@
  * and the status item draw, and how rows are drawn a page at a time. No Obsidian, no file read: the caller hands in what the
  * metadata cache and the owners already know.
  */
+import { startsWithDate } from '../../utils/dateInTitle';
 import type { NamesRow, NamesState } from '../meetingPipeline/people/meetingNamesService';
 import { meetingIdentityOf } from '../meetingPipeline/meetingClaim';
 import { plural } from '../../utils/plural';
@@ -47,7 +48,7 @@ export function meetingItems(input: MeetingItemsInput): ProcessItem[] {
         const row = namesById.get(id);
         if (notes.length > 1) {
             for (const n of notes) {
-                out.push({ sourceId: `${id}:${n.path}`, group: 'meetings', title: n.title, detail: [n.recorded.slice(0, 10), input.text.sharedId].filter(Boolean).join(' · '), actions: ['open'], route: { type: 'open-note', path: n.path }, path: n.path, sort: n.recorded });
+                out.push({ sourceId: `${id}:${n.path}`, group: 'meetings', title: n.title, detail: [startsWithDate(n.title, n.recorded) ? '' : n.recorded.slice(0, 10), input.text.sharedId].filter(Boolean).join(' · '), actions: ['open'], route: { type: 'open-note', path: n.path }, path: n.path, sort: n.recorded });
             }
             continue;
         }
@@ -55,7 +56,9 @@ export function meetingItems(input: MeetingItemsInput): ProcessItem[] {
         const pending = note?.actionsPending === true;
         if (!row && !pending && !(input.filing?.on === true && note !== undefined && input.filing.inInbox(note.path))) continue;
         const path = note?.path ?? row?.notePath ?? undefined;
-        const detail = [(note?.recorded || row?.recorded || '').slice(0, 10), row ? input.text.states[row.state] : '', pending ? input.text.actionsWaiting : ''].filter((x) => x !== '').join(' · ');
+        const shownTitle = note?.title || row?.title || '';
+        const day = note?.recorded || row?.recorded || '';
+        const detail = [startsWithDate(shownTitle, day) ? '' : day.slice(0, 10), row ? input.text.states[row.state] : '', pending ? input.text.actionsWaiting : ''].filter((x) => x !== '').join(' · ');
         const open: ProcessItem['actions'] = path ? ['open'] : [];
         const fileable = input.filing?.on === true && note !== undefined && input.filing.inInbox(note.path);
         let actions: ProcessItem['actions'];
