@@ -78,6 +78,9 @@ export class ProcessView extends ItemView {
         // A snapshot that arrives while a button has the focus keeps it on the same row and button (read before the page is emptied).
         const focused = activeDocument.activeElement as HTMLElement | null;
         const held = focused && this.contentEl.contains(focused) ? focused.dataset?.waitingKey : undefined;
+        // A redraw empties the page: what is saved here (the scroll place, the focus on the inbox heading) is put back at the end.
+        const place = this.contentEl.scrollTop;
+        const headingHeld = !!focused && this.contentEl.contains(focused) && focused.classList.contains('ai-organiser-process-inbox-heading');
         this.release();
         this.stripEl = null;
         const el = this.contentEl;
@@ -130,8 +133,15 @@ export class ProcessView extends ItemView {
         if (!stripDrawn) this.drawInbox(el, snap);
         if (snap.setAside.length > 0) this.drawSetAside(el, snap);
         const strip = this.stripEl as HTMLElement | null;
-        if (wanted && strip) { strip.scrollIntoView({ block: 'start' }); strip.querySelector<HTMLElement>('h4')?.focus(); }
-        (focusTarget as HTMLElement | null)?.focus();
+        const heading = strip?.querySelector<HTMLElement>('h4') ?? null;
+        if (wanted && strip) { strip.scrollIntoView({ block: 'start' }); heading?.focus(); }
+        else {
+            // Not an explicit move: the page stays where it was, the focus returns without scrolling, and a focused heading stays in view.
+            if (!focusItem) this.contentEl.scrollTop = place;
+            if (headingHeld && heading) { heading.focus({ preventScroll: true }); heading.scrollIntoView({ block: 'nearest' }); }
+        }
+        if (focusItem) (focusTarget as HTMLElement | null)?.focus();
+        else (focusTarget as HTMLElement | null)?.focus({ preventScroll: true });
     }
 
     /** Show the inbox strip: the page opened from "Process my inbox" comes here. */
