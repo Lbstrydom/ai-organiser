@@ -36,7 +36,6 @@ import { runNoticeLines } from '../services/captureInbox/runNotice';
 import { countCaptureRun } from '../services/captureInbox/runSelection';
 import { clearHeldMirror, setCaptureActive, setCaptureCorrupt, setHeldMirror } from '../services/captureInbox/heldMirror';
 import { estimateCost, formatEstimate } from '../services/captureInbox/costEstimate';
-import { CaptureInboxStatusBar } from '../ui/components/CaptureInboxStatusBar';
 import { CaptureInboxQueueModal } from '../ui/modals/CaptureInboxQueueModal';
 import { CaptureReviewModal } from '../ui/modals/CaptureReviewModal';
 import { CaptureRunConfirmModal, type RunConfirmResult, type RunEstimate } from '../ui/modals/CaptureRunConfirmModal';
@@ -309,11 +308,12 @@ async function start(plugin: AIOrganiserPlugin): Promise<void> {
     const runtime = new CaptureRuntime(deps);
     const controller = makeController(plugin, store, runtime, deps);
     setCaptureController(plugin, controller);
-    const bar = new CaptureInboxStatusBar(plugin, controller);
+    // The page and the one status count follow the capture journal (the separate captures count is gone).
+    plugin.waitingStore?.follow((cb) => store.subscribe(cb));
+    plugin.waitingStore?.request();
 
     plugin.register(() => {
         runtime.dispose();
-        bar.dispose();
         unsubscribe();
         void store.dispose();
         clearHeldMirror();
@@ -334,7 +334,6 @@ async function start(plugin: AIOrganiserPlugin): Promise<void> {
 
     plugin.app.workspace.onLayoutReady(() => {
         ready = true;
-        bar.mount();
         void (async () => {
             await runtime.recoverOnStart();
             if (!captureSetupConfirmed(plugin.settings)) return;

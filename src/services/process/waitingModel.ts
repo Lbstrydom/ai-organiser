@@ -1,0 +1,133 @@
+/**
+ * The pure half of "What's waiting for me": which rows exist for meetings and recordings, the one snapshot shape that both the page
+ * and the status item draw, and how rows are drawn a page at a time. No Obsidian, no file read: the caller hands in what the
+ * metadata cache and the owners already know.
+ */
+import type { NamesRow, NamesState } from '../meetingPipeline/people/meetingNamesService';
+import { meetingIdentityOf } from '../meetingPipeline/meetingClaim';
+import { plural } from '../../utils/plural';
+import type { ProcessGroup, ProcessGroupResult, ProcessItem } from './processProjection';
+
+/** Rows drawn per group before "Show more". */
+export const WAITING_PAGE_SIZE = 50;
+
+export interface MeetingNote {
+    path: string;
+    meetingId: string;
+    /** Day or timestamp text, sortable; empty when unknown */
+    recorded: string;
+    title: string;
+    /** `aio-actions: pending` */
+    actionsPending: boolean;
+}
+
+export interface MeetingItemsInput {
+    notes: readonly MeetingNote[];
+    names: readonly NamesRow[];
+    text: { states: Readonly<Record<NamesState, string>>; actionsWaiting: string; sharedId: string };
+}
+
+/**
+ * One row per meeting or voice note. Main step by state: names first, then the actions review. A meeting that has neither is not
+ * listed. Two notes that claim one id are shown as two rows, each with Open only.
+ */
+export function meetingItems(input: MeetingItemsInput): ProcessItem[] {
+    const byId = new Map<string, MeetingNote[]>();
+    for (const n of input.notes) {
+        const bucket = byId.get(n.meetingId);
+        if (bucket) bucket.push(n); else byId.set(n.meetingId, [n]);
+    }
+    const namesById = new Map(input.names.map((r) => [r.meetingId, r]));
+    const ids = new Set<string>([...byId.keys(), ...namesById.keys()]);
+    const out: Array<ProcessItem & { sort: string }> = [];
+    for (const id of ids) {
+        const notes = byId.get(id) ?? [];
+        const row = namesById.get(id);
+        if (notes.length > 1) {
+            for (const n of notes) {
+                out.push({ sourceId: `${id}:${n.path}`, group: 'meetings', title: n.title, detail: [n.recorded.slice(0, 10), input.text.sharedId].filter(Boolean).join(' · '), actions: ['open'], route: { type: 'open-note', path: n.path }, path: n.path, sort: n.recorded });
+            }
+            continue;
+        }
+        const note = notes[0];
+        const pending = note?.actionsPending === true;
+        if (!row && !pending) continue;
+        const path = note?.path ?? row?.notePath ?? undefined;
+        const detail = [(note?.recorded || row?.recorded || '').slice(0, 10), row ? input.text.states[row.state] : '', pending ? input.text.actionsWaiting : ''].filter((x) => x !== '').join(' · ');
+        const open: ProcessItem['actions'] = path ? ['open'] : [];
+        let actions: ProcessItem['actions'];
+        let route: ProcessItem['route'];
+        if (row && row.state !== 'no-transcript') { actions = ['name', ...open]; route = { type: 'names', meetingId: id }; }
+        else if (pending && note) { actions = ['reviewActions', ...open]; route = { type: 'meeting-review', path: note.path }; }
+        else { actions = open; route = path ? { type: 'open-note', path } : { type: 'names', meetingId: id }; }
+        out.push({ sourceId: id, group: 'meetings', title: note?.title || row?.title || '', ...(detail ? { detail } : {}), actions, route, ...(path ? { path } : {}), sort: note?.recorded || row?.recorded || '' });
+    }
+    // Newest first; the title keeps equal days in a stable order.
+    out.sort((a, b) => b.sort.localeCompare(a.sort) || a.title.localeCompare(b.title) || (a.sourceId < b.sourceId ? -1 : 1));
+    return out.map(({ sort: _sort, ...item }) => item);
+}
+
+export interface FileRef { path: string; basename: string; ctime: number }
+
+/**
+ * Real meeting notes from the metadata cache: the strict identity test (a well-formed id and a known note type), nothing read from
+ * disk. `excluded` is the review's own path guard (protected and left-out folders), so a note the review would skip is not listed.
+ */
+export function collectMeetingNotes<F extends FileRef>(files: readonly F[], frontmatterOf: (f: F) => Record<string, unknown> | undefined, excluded: (path: string) => boolean): MeetingNote[] {
+    const out: MeetingNote[] = [];
+    for (const f of files) {
+        const fm = frontmatterOf(f);
+        if (!fm) continue;
+        const identity = meetingIdentityOf(fm);
+        if (identity === null || excluded(f.path)) continue;
+        out.push({
+            path: f.path,
+            meetingId: identity.meetingId,
+            recorded: typeof fm.recorded === 'string' && fm.recorded !== '' ? fm.recorded : new Date(f.ctime).toISOString(),
+            title: f.basename,
+            actionsPending: fm['aio-actions'] === 'pending',
+        });
+    }
+    return out;
+}
+
+/** The single "new recordings" row, or the signed-out row that opens the setup. Nothing new and signed in: no row. */
+export function recordingItems(input: { newCount: number; signedOut: boolean; text: { newRecordings: string; signedOut: string } }): ProcessItem[] {
+    if (input.signedOut) return [{ sourceId: 'recordings', group: 'recordings', title: input.text.signedOut, actions: ['setup'], route: { type: 'plaud-setup' } }];
+    if (input.newCount <= 0) return [];
+    return [{ sourceId: 'recordings', group: 'recordings', title: plural(input.text.newRecordings, input.newCount), actions: ['choose'], route: { type: 'recordings' } }];
+}
+
+export interface WaitingSnapshot {
+    /** Grows with every read; a result older than the newest published one is never shown */
+    revision: number;
+    groups: ProcessGroupResult[];
+    /** What the status item says: every row, plus each new recording */
+    count: number;
+    parts: Record<ProcessGroup, number>;
+    /** False when a group could not be read */
+    complete: boolean;
+    /** Recordings being made into notes: a muted line, never counted */
+    processing: number;
+    /** Captures being read right now */
+    reading: number;
+    signedOut: boolean;
+}
+
+export interface SnapshotExtras { newRecordings: number; processing: number; reading: number; signedOut: boolean }
+
+export function buildSnapshot(revision: number, groups: ProcessGroupResult[], extras: SnapshotExtras): WaitingSnapshot {
+    const parts: Record<ProcessGroup, number> = { recordings: 0, meetings: 0, captures: 0, handbacks: 0, held: 0 };
+    for (const g of groups) parts[g.group] = g.group === 'recordings' ? (extras.signedOut ? 0 : extras.newRecordings) : g.items.length;
+    return {
+        revision, groups, parts,
+        count: Object.values(parts).reduce((a, b) => a + b, 0),
+        complete: groups.every((g) => !g.error),
+        processing: extras.processing, reading: extras.reading, signedOut: extras.signedOut,
+    };
+}
+
+/** The rows drawn so far and how many are still behind "Show more". */
+export function sliceRows(items: readonly ProcessItem[], limit: number): { shown: ProcessItem[]; more: number } {
+    return { shown: items.slice(0, limit), more: Math.max(0, items.length - limit) };
+}

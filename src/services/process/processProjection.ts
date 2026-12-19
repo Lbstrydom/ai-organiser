@@ -3,28 +3,30 @@
  * its own copy of anyone's state. One adapter per owner; an adapter that fails shows its group as "could not load" while the
  * others render. Pure except for the adapters the caller supplies.
  *
- * Groups in this version: meetings that wait for names, captures to review, AI hand-backs, and items the export is holding. (Filing, agendas and
- * script-update holds beyond the export's own are not owned by anything yet.)
+ * Groups in this version: new recordings, meetings (one row each, built in `waitingModel.ts`), captures to review, AI hand-backs, and items
+ * the export is holding. (Filing, agendas and script-update holds beyond the export's own are not owned by anything yet.)
  */
 import type { Result } from '../../core/result';
 import { logger } from '../../utils/logger';
 import type { CaptureJournal } from '../captureInbox/captureTypes';
 import { buildQueue } from '../captureInbox/captureQueueModel';
 import type { HandbackRecord } from '../aiWorkspaces/handbackJournal';
-import type { NamesRow, NamesState } from '../meetingPipeline/people/meetingNamesService';
 import type { ApprovalRecord } from '../inboxSweep/sweepLedger';
 
-export type ProcessGroup = 'names' | 'captures' | 'handbacks' | 'held';
-export const PROCESS_GROUPS: readonly ProcessGroup[] = ['names', 'captures', 'handbacks', 'held'];
+export type ProcessGroup = 'recordings' | 'meetings' | 'captures' | 'handbacks' | 'held';
+export const PROCESS_GROUPS: readonly ProcessGroup[] = ['recordings', 'meetings', 'captures', 'handbacks', 'held'];
 
-export type ProcessAction = 'review' | 'retry' | 'open';
+export type ProcessAction = 'review' | 'retry' | 'open' | 'name' | 'reviewActions' | 'choose' | 'setup';
 
 /** Where a row leads. The owner's own window opens; the view never reimplements it. */
 export type ProcessRoute =
     | { type: 'command'; id: string }
     | { type: 'handback'; path: string }
     | { type: 'open-note'; path: string }
-    | { type: 'names'; meetingId: string };
+    | { type: 'names'; meetingId: string }
+    | { type: 'meeting-review'; path: string }
+    | { type: 'recordings' }
+    | { type: 'plaud-setup' };
 
 export interface ProcessItem {
     /** Stable across reads: the owner's own id */
@@ -36,6 +38,8 @@ export interface ProcessItem {
     heldReason?: string;
     actions: ProcessAction[];
     route: ProcessRoute;
+    /** The note the row's "Open note" button opens, when it has one */
+    path?: string;
 }
 
 export interface ProcessGroupResult {
@@ -79,18 +83,6 @@ export function captureItems(journal: CaptureJournal, now: number, stabilityMs: 
             actions: r.retriable ? ['retry', 'open'] : ['review'],
             route: { type: 'command', id: 'review-captures' },
         }));
-}
-
-/** Meetings that wait for names, or whose names need a look. `states`: the text of each state. */
-export function namesItems(rows: readonly NamesRow[], states: Readonly<Record<NamesState, string>>): ProcessItem[] {
-    return rows.map((r): ProcessItem => ({
-        sourceId: r.meetingId,
-        group: 'names',
-        title: r.title,
-        detail: [r.recorded, states[r.state]].filter((x) => x !== '').join(' · '),
-        actions: r.state === 'no-transcript' ? [] : ['review'],
-        route: { type: 'names', meetingId: r.meetingId },
-    }));
 }
 
 const base = (path: string): string => path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/i, '');
@@ -156,11 +148,3 @@ export function heldItems(approvals: readonly ApprovalRecord[]): ProcessItem[] {
     }
     return out;
 }
-
-/** The cap on rows drawn per group; the rest are counted, never dropped silently. */
-export const MAX_ROWS_PER_GROUP = 50;
-
-export function capRows(items: readonly ProcessItem[]): { shown: ProcessItem[]; more: number } {
-    return { shown: items.slice(0, MAX_ROWS_PER_GROUP), more: Math.max(0, items.length - MAX_ROWS_PER_GROUP) };
-}
-

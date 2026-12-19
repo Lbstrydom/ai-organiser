@@ -374,19 +374,35 @@ Manage       ← Recurring + admin: Kindle, Newsletter, recording, dashboards,
 
 **Command Picker Architecture**: Custom `Modal` (not FuzzySuggestModal) with inline tree expansion. Pure view-model logic in `commandPickerViewModel.ts` (`buildVisibleItems`, `flattenSingleChildGroups`, `buildSearchResults` with explicit canonical-placement reduce). Browse mode = expandable tree; search mode = flat deduplicated results via `prepareFuzzySearch()`. 38 unique commands surfaced (41 picker rows including 3 cross-listings). All commands have i18n descriptions shown on highlight.
 
-## Process view
+## Process view (What's waiting for me)
 
-`src/ui/views/ProcessView.ts` (a workspace view, command **Open Process**) lists what is waiting for the person, grouped by owner. It
-exists only while `capture-inbox`, `inbox-sweep` or `ai-workspaces` is on (`processViewActive`; registered as a view and as a command
-from `registerCommands`, not through a per-feature registrar); with none on, nothing is registered.
+`src/ui/views/ProcessView.ts` (a workspace view, command **What's waiting for me**, id `open-process`) is the one page for everything that waits for the
+person. It exists, with its command and its status item, only while `plaud-import`, `capture-inbox`, `inbox-sweep` or `ai-workspaces` is on
+(`processViewActive`; registered from `registerCommands` and `main.ts`, not through a per-feature registrar); with none on, nothing is registered.
 
-- **Read-only projection** (`src/services/process/processProjection.ts`): one adapter per owner, each returning `Result`. A failing adapter
-  shows its own group as "could not load" and nothing else. Groups: captures to review (the capture queue model's own rows), AI
-  hand-backs with items still pending or failed (the hand-back journal, plus notes in the sweep inbox folders that have a Handoff heading and no journal record yet, shown as "Not reviewed yet"; the view re-reads when a note changes and when a review or a send finishes; a hand-back with only deliverables left, or whose note is gone, is
-  not listed), and held tasks (failed or routed-with-error tasks in the sweep record; a terminal conflict is not listed). The view keeps no
-  state of its own. Rows beyond 50 per group are counted, never dropped silently.
-- **Rows open the owner's window**: a capture row runs Review captures, a held row runs Send tasks to Google, a hand-back row reads the note
-  and opens the hand-back review (`openHandbackReview`, the same function the command uses).
-- **Refresh**: on show, on capture-journal change (debounced 300 ms) and by button.
-- **Shared row**: `src/ui/components/ActionRow.ts`. Not built in this version: the hand-back and sweep reviews using the same row component,
-  filing and agenda groups, the status-bar item opening Process, and the operation-index "interrupted" group.
+- **One owner, one snapshot** (`src/services/process/waitingStore.ts`, plugin-scoped as `plugin.waitingStore`): runs the readers
+  (`waitingSources.ts`), keeps one immutable `WaitingSnapshot { revision, groups, count, parts, complete, processing, reading }` and tells
+  its subscribers. The page and the status item only subscribe, so the number cannot differ from the page. A request while a read runs
+  makes exactly one more read; a result older than the newest published revision is dropped; a read that throws keeps the last numbers and
+  marks the snapshot incomplete. Requests are coalesced (trailing, 1.5 s) unless `immediate` (the page opening, Refresh,
+  `refreshProcessViews`, which now asks the store). Sources, each subscribed once and released on unload: the Plaud runtime (recordings,
+  processing, names), the metadata cache and vault create/rename/delete (undecided actions, hand-back notes), the capture journal
+  (`captureInboxCommands` calls `waitingStore.follow`), `saveSettings` (features and folders) and the window becoming visible.
+- **Pure model** (`waitingModel.ts`): `meetingItems` (one row per meeting or voice note; main step names first, then Review actions; two
+  notes sharing one id are two rows with Open only), `collectMeetingNotes` (metadata cache only, strict `meetingIdentityOf`, the review's
+  protected and left-out folders by path), `recordingItems`, `buildSnapshot`, `sliceRows`. Groups, in order: new recordings, meetings,
+  captures, AI hand-backs, held tasks. No vault file is read to draw the page or the count (tags, properties and terms of the review's
+  keep-out policy need the text and are applied by the review itself).
+- **Rules the page keeps**: opening it starts no provider call and no Google call and never claims the importing or reviewing computer
+  (`tests/waitingSources.test.ts` hands it a runtime that throws on anything but a read). Rows beyond 50 per group: "Show 50 more", with the
+  focus on the first new row, a limit per group. Signed out, "processing N recordings" and the "note is ready" notices stay in
+  `PlaudStatusBar`; the page shows processing as a muted line, never counted.
+- **One status item** (`src/ui/components/WaitingStatusBar.ts`, desktop only): "N waiting", tooltip with the parts. It replaces the
+  separate names, unreviewed-actions, new-recordings and captures counts (`CaptureInboxStatusBar` is gone). Count zero with an unreadable
+  part: "Waiting list incomplete"; count zero while captures are read: "Reading N captures"; hidden only when nothing waits, nothing failed
+  and nothing runs.
+- **Where Cluster C (filing) plugs in**: a new group id in `PROCESS_GROUPS` ("Notes to file") with an adapter in `readWaiting`; a second
+  button on meeting rows in `meetingItems`; set-aside notes filtered in `collectMeetingNotes` and counted in `buildSnapshot`; the day timer
+  as one more `follow` source in `waitingWiring.ts`.
+- **Shared row**: `src/ui/components/ActionRow.ts`. Not built here: the hand-back and sweep reviews using the same row, and the
+  operation-index "interrupted" group.
