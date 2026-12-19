@@ -26,6 +26,11 @@ describe('recordings list text', () => {
         expect(recordingLines(rec('2026-12-14 Budget workshop')).first).toBe('2026-12-14 Budget workshop');
     });
 
+    it('two recordings in the same minute are ordered by the seconds', () => {
+        const a = { ...rec('2026-12-14 09:30:01'), id: 'a' }; const b = { ...rec('2026-12-14 09:30:49'), id: 'b' };
+        expect(newestFirst([a, b]).map((r) => r.id)).toEqual(['b', 'a']);
+    });
+
     it('newest first, by date and then by the time in the title', () => {
         const a = rec('x', '2026-12-10'); const b = { ...rec('2026-12-14 08:00:00'), id: 'b' }; const c = { ...rec('2026-12-14 09:30:49'), id: 'c' };
         expect(newestFirst([a, b, c]).map((r) => r.id)).toEqual(['c', 'b', a.id]);
