@@ -10,6 +10,7 @@
 import { readFileSync, existsSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { containsUnneutralisedPolyfillSignature } from './setImmediatePolyfillSignature.mjs';
+import { probeMobileLoad } from './mobileLoadProbe.mjs';
 
 /** @typedef {{name: string, status: 'pass'|'fail'|'info', message: string}} CheckResult */
 
@@ -44,6 +45,38 @@ export function checkNoScriptElementCreation(bundleSource) {
 		};
 	}
 	return { name, status: 'pass', message: 'zero createElement("script") calls in main.js' };
+}
+
+/**
+ * A phone loads the plugin with NO NodeJS. Evaluate the bundle in phone mode
+ * (scripts/mobileLoadProbe.mjs) and fail if it requires any NodeJS built-in
+ * while loading: Obsidian's emulated phone view prints
+ * `attempted to load NodeJS package: "stream"` for it, and a real phone has
+ * nothing to load. Built-ins needed only by a desktop-only feature belong behind
+ * desktopRequire() / a lazy import, never at load.
+ * @param {string} bundleSource
+ * @param {(src: string) => import('./mobileLoadProbe.mjs').ProbeResult} [probe]
+ * @returns {CheckResult}
+ */
+export function checkNoNodeBuiltinAtPhoneLoad(bundleSource, probe = probeMobileLoad) {
+	const name = 'no-node-builtin-at-phone-load';
+	const { builtins, loadError } = probe(bundleSource);
+	if (builtins.length > 0) {
+		const names = [...new Set(builtins.map(b => b.name))].join(', ');
+		return {
+			name,
+			status: 'fail',
+			message: `main.js requires NodeJS built-in(s) [${names}] while loading in phone mode — find the importer with \`node scripts/mobileLoadProbe.mjs\` (prints the stack) and guard it like scripts/jszipNodeStreamGuard.mjs; see docs/build-invariants.md#the-invariants`,
+		};
+	}
+	if (loadError) {
+		return {
+			name,
+			status: 'fail',
+			message: `the phone-mode load probe could not evaluate main.js (${loadError}) — the invariant cannot be verified; fix the bundle or extend the stubs in scripts/mobileLoadProbe.mjs`,
+		};
+	}
+	return { name, status: 'pass', message: 'main.js loads in phone mode without requiring any NodeJS built-in' };
 }
 
 /** @returns {CheckResult} */
@@ -164,6 +197,7 @@ export function runAllChecks(artifacts) {
 		checkSetImmediatePolyfillNeutralised(artifacts.bundleSource),
 		checkNoScriptElementCreation(artifacts.bundleSource),
 		checkNoManifestJsonLiteral(artifacts.bundleSource),
+		checkNoNodeBuiltinAtPhoneLoad(artifacts.bundleSource),
 		checkVersionSync(artifacts.pkgJson, artifacts.manifestJson, artifacts.versionsJson),
 		reportBundleSize(artifacts.bundleSource),
 	];

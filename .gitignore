@@ -67,6 +67,10 @@ scripts/*
 !scripts/setImmediatePolyfillSignature.d.mts
 !scripts/jspdfPdfObjectNeutraliser.mjs
 !scripts/jspdfPdfObjectNeutraliser.d.mts
+!scripts/jszipNodeStreamGuard.mjs
+!scripts/jszipNodeStreamGuard.d.mts
+!scripts/mobileLoadProbe.mjs
+!scripts/mobileLoadProbe.d.mts
 !scripts/check-private-staged.mjs
 !scripts/check-private-staged.d.mts
 !scripts/install-private-hook.mjs

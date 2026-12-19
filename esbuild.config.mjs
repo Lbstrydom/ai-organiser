@@ -6,6 +6,7 @@ import path from "path";
 import fs from "fs";
 import { SCRIPT_CREATE_RE, ONREADYSTATECHANGE_WINDOW } from "./scripts/setImmediatePolyfillSignature.mjs";
 import { JSPDF_FILES, neutraliseJspdfPdfObjectLoader } from "./scripts/jspdfPdfObjectNeutraliser.mjs";
+import { JSZIP_DIST_FILES, guardJszipNodeStream } from "./scripts/jszipNodeStreamGuard.mjs";
 import { loadArtifacts, runAllChecks } from "./scripts/verify-build.mjs";
 import { shouldDeploy } from "./scripts/deployGuard.mjs";
 
@@ -110,9 +111,18 @@ const neutralizeSetImmediateScriptPolyfill = {
     setup(build) {
         // Plugin-scoped, reset per build — NOT module-level (watch-mode safe).
         let swapCount = 0;
-        build.onStart(() => { swapCount = 0; });
+        let nodeStreamGuards = 0;
+        build.onStart(() => { swapCount = 0; nodeStreamGuards = 0; });
         build.onLoad({ filter: SETIMMEDIATE_POLYFILL_FILES }, async (args) => {
-            const contents = await fs.promises.readFile(args.path, 'utf8');
+            let contents = await fs.promises.readFile(args.path, 'utf8');
+            // jszip's prebuilt dist also probes require("stream") at load; on a phone
+            // that is the `attempted to load NodeJS package` warning. Guarded here
+            // because this is the one onLoad that owns the jszip files.
+            if (JSZIP_DIST_FILES.test(args.path)) {
+                const guarded = guardJszipNodeStream(contents);
+                contents = guarded.source;
+                nodeStreamGuards += guarded.swaps;
+            }
             // Fast skip: no polyfill signature in this file at all.
             if (!contents.includes('onreadystatechange')) {
                 return { contents };
@@ -137,6 +147,9 @@ const neutralizeSetImmediateScriptPolyfill = {
             return { contents: swapped };
         });
         build.onEnd(() => {
+            if (nodeStreamGuards > 0) {
+                console.log(`Guarded jszip require("stream") for phones (${nodeStreamGuards} site).`);
+            }
             if (swapCount > 0) {
                 console.log(`Neutralised dead setImmediate <script> polyfill in ${swapCount} vendor file(s) → createElement("span").`);
             }
