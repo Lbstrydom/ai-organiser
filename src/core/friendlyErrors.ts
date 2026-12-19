@@ -462,6 +462,18 @@ export const GUIDANCE_CODES = [
     // Azure transcription
     'azure-transcription-deployment-missing',
     'azure-transcription-not-set-up',
+    // Note filing
+    'filing-changed',
+    'filing-protected',
+    'filing-name-taken',
+    'filing-folder-gone',
+    'filing-gone',
+    'filing-failed',
+    'filing-in-progress',
+    'filing-left-out',
+    'filing-later-invalid',
+    'filing-undo-unavailable',
+    'filing-busy',
 ] as const;
 
 export type GuidanceCode = (typeof GUIDANCE_CODES)[number];

@@ -18,6 +18,8 @@ export interface WaitingStoreDeps {
     timers: WaitingTimers;
     /** Trailing delay for coalesced requests */
     delayMs?: number;
+    /** The clock the day timer measures from */
+    now?: () => number;
 }
 
 export const WAITING_COALESCE_MS = 1500;
@@ -27,6 +29,8 @@ export class WaitingStore {
     private readonly listeners = new Set<(s: WaitingSnapshot) => void>();
     private readonly releases: Array<() => void> = [];
     private timer: number | null = null;
+    /** Wakes the store at the start of the next day a set-aside note comes back */
+    private dayTimer: number | null = null;
     private running = false;
     private again = false;
     private counter = 0;
@@ -63,6 +67,7 @@ export class WaitingStore {
     dispose(): void {
         this.disposed = true;
         this.clearTimer();
+        this.clearDayTimer();
         for (const r of this.releases.splice(0)) r();
         this.listeners.clear();
     }
@@ -73,6 +78,19 @@ export class WaitingStore {
     private clearTimer(): void {
         if (this.timer !== null) this.deps.timers.clear(this.timer);
         this.timer = null;
+    }
+
+    private clearDayTimer(): void {
+        if (this.dayTimer !== null) this.deps.timers.clear(this.dayTimer);
+        this.dayTimer = null;
+    }
+
+    /** One timer for the next due day, set again after every snapshot; never more than a timer's longest delay. */
+    private armDayTimer(dueAt: number | null): void {
+        this.clearDayTimer();
+        if (dueAt === null || this.disposed) return;
+        const ms = Math.min(Math.max(1, dueAt - (this.deps.now ?? Date.now)()), 2_147_000_000);
+        this.dayTimer = this.deps.timers.set(() => { this.dayTimer = null; this.request({ immediate: true }); }, ms);
     }
 
     private start(): void {
@@ -103,6 +121,7 @@ export class WaitingStore {
     private publish(s: WaitingSnapshot): void {
         if (this.disposed || (this.current && s.revision < this.current.revision)) return;
         this.current = s;
+        this.armDayTimer(s.dueAt);
         for (const fn of [...this.listeners]) this.call(fn, s);
     }
 

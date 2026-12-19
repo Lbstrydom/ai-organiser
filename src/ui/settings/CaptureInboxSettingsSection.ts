@@ -3,6 +3,7 @@ import type AIOrganiserPlugin from '../../main';
 import type { AIOrganiserSettingTab } from './AIOrganiserSettingTab';
 import { BaseSettingSection } from './BaseSettingSection';
 import { evaluateSetup, toFolderSet } from '../../core/setupState';
+import { renderNoteFilingSetting } from './noteFilingSetting';
 import { renderSetupStatusRow } from '../setup/SetupStatusRow';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { getCaptureController, getCorruptJournalStore } from '../../commands/captureInboxCommands';
@@ -46,6 +47,7 @@ export class CaptureInboxSettingsSection extends BaseSettingSection {
             onOpen: () => openCaptureInboxSetup(this.plugin, () => this.settingTab.display()),
         });
         this.containerEl.createEl('p', { text: c.description, cls: 'setting-item-description' });
+        renderNoteFilingSetting(this.containerEl, this.plugin);
         const blocker = captureBlocker(s, !!this.plugin.llmService);
         if (blocker) this.containerEl.createDiv({ cls: 'setting-item-description', text: formatGuidance(describeError(t, blocker)) });
 

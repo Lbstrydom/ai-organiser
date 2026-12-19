@@ -8,6 +8,7 @@ import { openInboxSweepSetup, runInboxSweep, sweepBlocker } from '../../commands
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { contextProblems, normaliseContexts } from '../../services/inboxSweep/sweepContexts';
 import { FolderListEditor } from '../setup/FolderListEditor';
+import { renderNoteFilingSetting } from './noteFilingSetting';
 
 /**
  * Inbox sweep settings: a status row, a plain summary of what is swept and what is kept out, the
@@ -74,6 +75,7 @@ export class InboxSweepSettingsSection extends BaseSettingSection {
         new Setting(this.containerEl).setClass('ai-organiser-button-row')
             .addButton((b) => b.setButtonText(c.setupButton).setCta().onClick(() => openInboxSweepSetup(this.plugin, () => this.settingTab.display())))
             .addButton((b) => b.setButtonText(c.runNow).onClick(() => { void runInboxSweep(this.plugin); }));
+        renderNoteFilingSetting(this.containerEl, this.plugin);
 
         // Reading the sweep leaves to the capture inbox: narrows the sweep only, never a privacy rule.
         this.containerEl.createEl('h4', { text: c.readingHeading });

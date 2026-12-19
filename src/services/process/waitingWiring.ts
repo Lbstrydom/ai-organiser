@@ -28,6 +28,8 @@ export function startWaitingStore(plugin: AIOrganiserPlugin): WaitingStore | nul
         plugin.registerEvent(plugin.app.vault.on('delete', request));
         // A computer that slept or a window that was hidden reads again when it is seen.
         plugin.registerDomEvent(activeDocument, 'visibilitychange', () => { if (activeDocument.visibilityState === 'visible') request(); });
+        // The same for a window that was in the background: a set-aside note whose day came while it slept comes back now.
+        plugin.registerDomEvent(window, 'focus', request);
         store.request();
     });
     return store;

@@ -6,6 +6,9 @@ import { openMeetingNames } from '../modals/MeetingNamesModal';
 import { PROCESS_GROUPS, type ProcessAction, type ProcessGroup, type ProcessItem } from '../../services/process/processProjection';
 import { sliceRows, WAITING_PAGE_SIZE, type WaitingSnapshot } from '../../services/process/waitingModel';
 import { PROCESS_VIEW_TYPE } from './processRefresh';
+import { FileNoteModal } from '../modals/FileNoteModal';
+import { nextToFile } from '../../services/filing/nextNote';
+import { bringBack } from '../../services/filing/laterNote';
 import { renderActionRow } from '../components/ActionRow';
 import { listen } from '../utils/domUtils';
 import { plural } from '../../utils/plural';
@@ -110,12 +113,27 @@ export class ProcessView extends ItemView {
                 }));
             }
         }
+        if (snap.setAside.length > 0) this.drawSetAside(el, snap);
         (focusTarget as HTMLElement | null)?.focus();
+    }
+
+    /** Notes set aside until a later day: one muted line with their dates, never counted, and a way to bring them back now. */
+    private drawSetAside(el: HTMLElement, snap: WaitingSnapshot): void {
+        const t = this.plugin.t.filing;
+        const box = el.createDiv({ cls: 'ai-organiser-process-muted' });
+        box.createDiv({ text: t.setAside.replace('{count}', String(snap.setAside.length)), cls: 'setting-item-description', attr: { role: 'status' } });
+        const list = box.createEl('ul', { cls: 'ai-organiser-filing-aside' });
+        for (const s of snap.setAside.slice(0, 20)) list.createEl('li', { text: `${s.title} · ${s.until}`, cls: 'setting-item-description' });
+        const btn = box.createEl('button', { text: t.bringBack });
+        this.cleanups.push(listen(btn, 'click', () => {
+            btn.disabled = true;
+            void bringBack(this.plugin, snap.setAside.map((s) => s.path)).finally(() => this.refresh());
+        }));
     }
 
     private row(list: HTMLElement, item: ProcessItem): () => void {
         const t = this.plugin.t.process;
-        const label: Record<ProcessAction, string> = { review: t.actions.review, retry: t.actions.retry, open: t.actions.open, name: t.actions.name, reviewActions: t.actions.reviewActions, choose: t.actions.choose, setup: t.actions.setup };
+        const label: Record<ProcessAction, string> = { review: t.actions.review, retry: t.actions.retry, open: t.actions.open, name: t.actions.name, reviewActions: t.actions.reviewActions, choose: t.actions.choose, setup: t.actions.setup, file: t.actions.file };
         const detail = item.group === 'handbacks' && item.detail ? (item.detail === 'new' ? t.handbackNew : plural(t.handbackWaiting, Number(item.detail))) : item.detail;
         return renderActionRow(list, {
             title: item.title,
@@ -136,6 +154,7 @@ export class ProcessView extends ItemView {
         const route = item.route;
         try {
             if (action === 'open' && item.path) { await this.openNote(item.path); return; }
+            if (action === 'file' && item.path) { this.fileNote(item.path); return; }
             if (route.type === 'names') { openMeetingNames(this.plugin, route.meetingId); return; }
             if (route.type === 'command') { (this.app as App & { commands: { executeCommandById: (id: string) => void } }).commands.executeCommandById(`ai-organiser:${route.id}`); return; }
             if (route.type === 'recordings') { const m = await import('../../commands/plaudImportCommands'); await m.importPlaudMeetings(this.plugin); return; }
@@ -151,6 +170,15 @@ export class ProcessView extends ItemView {
         } finally {
             this.refresh();
         }
+    }
+
+    /** The filing window; after a filing the notice offers Next, which follows the page's whole list. */
+    private fileNote(path: string): void {
+        const next = (): void => {
+            const target = nextToFile(this.snapshot?.groups ?? [], path);
+            if (target) this.fileNote(target);
+        };
+        new FileNoteModal(this.app, this.plugin, path, { next }).open();
     }
 
     private async openNote(path: string): Promise<void> {

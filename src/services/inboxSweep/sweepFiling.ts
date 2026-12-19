@@ -15,18 +15,16 @@
  */
 import { Notice, TFile, TFolder } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
-import { assertWritable, isInsideOrEqual, normalisePath } from '../../core/protectedPaths';
-import { referrersProtectedActive } from '../../utils/protectedGuard';
+import { isInsideOrEqual, normalisePath } from '../../core/protectedPaths';
 import { isFeatureEnabled } from '../featureService';
 import { logger } from '../../utils/logger';
 import { getOutputSubfolderPath, SWEEP_ARCHIVE_FOLDER } from '../../core/settings';
-import { ensureFolderExists } from '../../utils/minutesUtils';
 import { plural } from '../../utils/plural';
 import type { ParaKind, ParaRoot } from '../projects/paraRoots';
 import { normaliseParaRoots } from '../projects/paraRoots';
 import { filingReadiness, type ApprovalRecord, type Disposition } from './sweepLedger';
 import { runExclusive } from './sweepCommit';
-import { buildSnapshot } from './noteSnapshot';
+import { moveNoteToFolder, trashNoteIfUnchanged } from '../filing/moveCore';
 
 /** The PARA kinds a note can be filed into (not back into the inbox). */
 const FILING_KINDS: readonly ParaKind[] = ['projects', 'areas', 'reference', 'archive'];
@@ -86,29 +84,12 @@ async function fileOne(plugin: AIOrganiserPlugin, d: Disposition): Promise<Outco
     const file = plugin.app.vault.getAbstractFileByPath(d.sourcePath);
     if (!(file instanceof TFile)) return { kind: 'skipped', reason: 'gone', name };
     const filing = d.filing!;
-    if (filing.type === 'trash') {
-        if (!assertWritable(plugin.settings, 'delete', file.path).ok) return { kind: 'skipped', reason: 'protected', name };
-        // Only the note as it was reviewed goes to the trash: an edit made since then is kept.
-        const snap = await buildSnapshot(file.path, await plugin.app.vault.read(file), '');
-        if (snap.contentHash !== d.sourceHash) return { kind: 'skipped', reason: 'changed', name };
-        await plugin.app.fileManager.trashFile(file);
-        return { kind: 'trashed' };
-    }
-    const folder = normalisePath(filing.folder);
-    if (folder === pluginArchiveFolder(plugin.settings) && !plugin.app.vault.getAbstractFileByPath(folder)) {
-        if (!assertWritable(plugin.settings, 'create', folder).ok) return { kind: 'skipped', reason: 'protected', name };
-        await ensureFolderExists(plugin.app.vault, folder);
-    }
-    if (!(plugin.app.vault.getAbstractFileByPath(folder) instanceof TFolder)) return { kind: 'skipped', reason: 'folder-gone', name, folder };
-    const target = `${folder}/${file.name}`;
-    if (normalisePath(file.path) === normalisePath(target)) return { kind: 'moved' };
-    if (plugin.app.vault.getAbstractFileByPath(target)) return { kind: 'skipped', reason: 'name-taken', name, folder };
-    // The whole footprint: the note, where it goes, and the notes whose links the move rewrites.
-    if (!assertWritable(plugin.settings, 'rename', [file.path, target, { path: folder, folder: false }]).ok || referrersProtectedActive(plugin.app, file.path)) {
-        return { kind: 'skipped', reason: 'protected', name };
-    }
-    await plugin.app.fileManager.renameFile(file, target);
-    return { kind: 'moved' };
+    const out = filing.type === 'trash'
+        ? await trashNoteIfUnchanged(plugin, file, d.sourceHash)
+        : await moveNoteToFolder(plugin, file, filing.folder, pluginArchiveFolder(plugin.settings));
+    if (out.kind === 'moved') return { kind: 'moved' };
+    if (out.kind === 'trashed') return { kind: 'trashed' };
+    return { kind: 'skipped', reason: out.reason, name, ...(out.folder !== undefined ? { folder: out.folder } : {}) };
 }
 
 /** The record as stored now (a rename during a filing remaps it), with one disposition marked. */

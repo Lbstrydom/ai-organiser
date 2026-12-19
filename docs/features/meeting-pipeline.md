@@ -440,7 +440,7 @@ note's headings, first names ambiguous unless unique, dates real) and the window
 ## Known limits (recorded debt)
 
 - The decisions log is a single device-scoped file replayed over the stored ledger; **segment rotation, verified checkpoints and compaction** from the design are not built yet, nor is cross-device `meeting-actions-ledger-conflict` detection beyond the data-key basis check.
-- Review's **Then** filing choice (leave / trash / move) is not offered; sent notes stay where they are.
+- Review's **Then** filing choice (leave / trash / move) is the sweep's own; filing a meeting note by hand is [Help me file notes](inbox-sweep.md#filing-a-note-from-the-waiting-page-help-me-file-notes), which keeps the journal, the import record and the tasks' sources in step with the move.
 - Closing the window with ticked rows does not ask first.
 
 ## Where things live

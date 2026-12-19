@@ -59,7 +59,7 @@ import { actionsForWrite, actionsHeadingFor, layoutGuard, moveActions, parseMeet
 import { finishRemake, planLayout, remadeNote, renderRemake, swapActions, untouchedActions, type RemakeLayout } from './remakeActions';
 import { ACTIONS_CHANGED, type MeetingActionsService } from './meetingActionsService';
 import { participantsWith, type NamedLines } from './people/namesForMeeting';
-import { advance, isWaitingForNames, MAX_AUTO_ATTEMPTS, MAX_PHRASE_PEOPLE, NAMES_WAITING, reconcileImports, reconcileOnStart, type JournalEntry, type SplitSnapshot } from './processingJournal';
+import { advance, isWaitingForNames, MAX_AUTO_ATTEMPTS, MAX_PHRASE_PEOPLE, NAMES_WAITING, reconcileImports, reconcileOnStart, TERMINAL_STAGES, type JournalEntry, type SplitSnapshot } from './processingJournal';
 import { claimInboxRecording, settleInboxClaims, type InboxFile } from './inboxRecording';
 import { MeetingInboxScanner, entriesByAudioPath, importedTranscript, isInboxMaterial, takenAsIs, type InboxRefusal, type InboxScanPorts, type LinkingNote } from './meetingInboxScan';
 import { checkMeetingInbox } from './meetingInboxGate';
@@ -292,6 +292,23 @@ export class ProcessingRuntime {
             if (!atOld.ok || !atNew.ok || atNew.value === null || isMeetingNote(atNew.value)?.meetingId !== e.meetingId) continue;
             if (atOld.value !== null && isMeetingNote(atOld.value)?.meetingId === e.meetingId) continue;
             try { await this.deps.notePathMoved(e.plaudId, recorded.path, e.notePath); } catch (err2) { logger.warn('MeetingPipeline', 'The import record could not follow a renamed note', err2); }
+        }
+    }
+
+    /**
+     * The person filed a finished meeting note: the journal and the importer's record follow it, so "Open note" and the retry that
+     * looks for the note still find it. Only a note whose work has ended moves; one still being made keeps its path (filing refuses it).
+     */
+    async followNoteMove(from: string, to: string): Promise<void> {
+        const j = this.store.get();
+        const moved = Object.values(j.entries).filter((e) => e.notePath === from && TERMINAL_STAGES.includes(e.stage));
+        if (moved.length === 0) return;
+        for (const e of moved) j.entries[e.plaudId] = { ...e, notePath: to };
+        const saved = await this.store.save(j);
+        if (!saved.ok) logger.warn('MeetingPipeline', `The journal still names the old note path (${saved.error})`);
+        this.deps.emit();
+        for (const e of moved) {
+            try { await this.deps.notePathMoved?.(e.plaudId, from, to); } catch (err2) { logger.warn('MeetingPipeline', 'The import record could not follow a filed note', err2); }
         }
     }
 

@@ -70,6 +70,33 @@ GTD clarifies and organises in one pass, so the review offers, per note where th
 - **Safety.** Trash is `fileManager.trashFile` (the person's own trash setting, recoverable) and only for a note whose content hash still equals the reviewed one. A move is `fileManager.renameFile` (links follow), never overwrites a note of the same name, and is refused for a protected note, destination or referrer. Every refused or impossible filing is marked `skipped`, said once ("… was not moved", or why the note stays where it is), and never retried: choose it again in a later review, or move the note yourself. A filing that is only waiting for a send is not skipped; it runs after the send succeeds.
 - Tests: `sweepFiling` (readiness, folders, migration, trash/move/skip), the Then block in `sweepReviewReported`.
 
+## Filing a note from the waiting page (Help me file notes)
+
+Default off; byte-identical when off. `noteFilingOn(settings)` (`src/services/filing/filingGate.ts`) = the setting `noteFiling` **and** capture inbox, inbox
+sweep or Plaud import on (AI workspaces alone do not offer it). One control, drawn by those three settings sections (`noteFilingSetting.ts`).
+
+- **One filing core** (`src/services/filing/moveCore.ts`): `moveNoteToFolder` and `trashNoteIfUnchanged`, taken out of `sweepFiling.fileOne` (which now calls them,
+  with the same checks in the same order: protected note, destination and referrers; name taken; folder gone; trash only when the hash still matches).
+  `tests/sweepFiling.test.ts` is unchanged. `fileNote` / `undoMove` (`fileNote.ts`) add: one filing at a time (`runExclusive`, shared with the sweep),
+  a meeting still being made is refused (`filing-in-progress`), a meeting with actions to decide is not moved into a folder the meeting guard leaves out
+  (`filing-left-out`), `aio-later` is taken off before the move and put back when the move is refused, and the meeting's records follow.
+- **Undo** puts the note back only when the entry at the new path is that same file object and the old name is free; a note the person renamed or replaced
+  since is left alone (`filing-undo-unavailable`). A trashed note has no Undo here: it is in Obsidian's own trash.
+- **Records that follow a move** (`followMove.ts`): the processing journal's `notePath` and the importer's record (`ProcessingRuntime.followNoteMove`, finished
+  entries only) and the sweep approvals' `sourcePath` (`renameApprovals`, idempotent). It runs after every filing and for any rename of a markdown file while
+  the import is on (`registerFollowRenames`), so it also holds with the inbox sweep off, and on every computer that sees the rename. The actions ledger is keyed
+  by meeting and block id and needs nothing. A task already sent to Google is never changed.
+- **Links by id** (`noteLink.ts`, `noteLinkHandler.ts`): with filing on, a new meeting task carries `obsidian://ai-organiser-note?vault=…&id=<meeting id>&file=<path>`
+  instead of the plain open link (off, and for sweep tasks: unchanged bytes). The handler only reads and opens: a well-formed id with exactly one note opens it;
+  none tries the path; several opens nothing and says so.
+- **Suggestions** (`suggestFolders.ts`, `filingChoices.ts`): at most three, each with its reason (the project's folder; where earlier meetings with at least two
+  shared meaningful title words went; a folder whose name is in the title); none when nothing matches; never a protected, left-out, inbox or archive folder.
+  The archive is its own choice (first, with "This has waited since <date>", for a set-aside note that came back after more than 14 days).
+- **Later** (`laterDate.ts` is the one rule for `aio-later`, a local `YYYY-MM-DD`): tomorrow, next Monday, or a picked date; from the start of that day the note
+  is due again; an unreadable date counts as due. `laterNote.ts` writes and removes the one frontmatter line through `applyNoteEdit`.
+- **Where it shows**: the filing window (`FileNoteModal`), page rows, a **File** button beside Review actions in Reading view and Live Preview while the note
+  is in an inbox folder, and the `file-note` command (search only in the menu until the menu rework). New write sites: `moveCore.ts` (manifest, guarded).
+
 ## Settings
 
 `sweepInboxFolders`, `sweepExcludedFolders`, `sweepExcludedTags`, `sweepExcludedProperties`, `sweepExcludedTerms`, `sweepNothingToExclude`, `sweepReportPath`, `sweepMaxNotes` (20), `sweepMaxChars` (12 000), `sweepLedger`, `sweepApprovals`, `sweepReportedItems`; `tasksScriptUrl`, `tasksListId`, `tasksListName`, `tasksLastTest`. The Tasks secret is in SecretStorage (`ai-organiser-google-tasks-secret`), created when the setup script is first copied.

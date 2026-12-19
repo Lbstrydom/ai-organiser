@@ -23,6 +23,8 @@ export interface MeetingNote {
 
 export interface MeetingItemsInput {
     notes: readonly MeetingNote[];
+    /** Filing on: a meeting in an inbox folder can be filed (its main step once nothing else waits, a second button while actions wait) */
+    filing?: { on: boolean; inInbox: (path: string) => boolean };
     names: readonly NamesRow[];
     text: { states: Readonly<Record<NamesState, string>>; actionsWaiting: string; sharedId: string };
 }
@@ -51,14 +53,16 @@ export function meetingItems(input: MeetingItemsInput): ProcessItem[] {
         }
         const note = notes[0];
         const pending = note?.actionsPending === true;
-        if (!row && !pending) continue;
+        if (!row && !pending && !(input.filing?.on === true && note !== undefined && input.filing.inInbox(note.path))) continue;
         const path = note?.path ?? row?.notePath ?? undefined;
         const detail = [(note?.recorded || row?.recorded || '').slice(0, 10), row ? input.text.states[row.state] : '', pending ? input.text.actionsWaiting : ''].filter((x) => x !== '').join(' · ');
         const open: ProcessItem['actions'] = path ? ['open'] : [];
+        const fileable = input.filing?.on === true && note !== undefined && input.filing.inInbox(note.path);
         let actions: ProcessItem['actions'];
         let route: ProcessItem['route'];
         if (row && row.state !== 'no-transcript') { actions = ['name', ...open]; route = { type: 'names', meetingId: id }; }
-        else if (pending && note) { actions = ['reviewActions', ...open]; route = { type: 'meeting-review', path: note.path }; }
+        else if (pending && note) { actions = ['reviewActions', ...(fileable ? ['file' as const] : []), ...open]; route = { type: 'meeting-review', path: note.path }; }
+        else if (fileable && note) { actions = ['file', ...open]; route = { type: 'file-note', path: note.path }; }
         else { actions = open; route = path ? { type: 'open-note', path } : { type: 'names', meetingId: id }; }
         out.push({ sourceId: id, group: 'meetings', title: note?.title || row?.title || '', ...(detail ? { detail } : {}), actions, route, ...(path ? { path } : {}), sort: note?.recorded || row?.recorded || '' });
     }
@@ -112,18 +116,29 @@ export interface WaitingSnapshot {
     /** Captures being read right now */
     reading: number;
     signedOut: boolean;
+    setAside: SetAsideLine[];
+    dueAt: number | null;
 }
 
-export interface SnapshotExtras { newRecordings: number; processing: number; reading: number; signedOut: boolean }
+export interface SetAsideLine { path: string; title: string; until: string }
+
+export interface SnapshotExtras {
+    newRecordings: number; processing: number; reading: number; signedOut: boolean;
+    /** Notes the person set aside until a later day (filing on only): never listed, never counted */
+    setAside?: SetAsideLine[];
+    /** The start of the next day a set-aside note comes back, for the day timer */
+    dueAt?: number | null;
+}
 
 export function buildSnapshot(revision: number, groups: ProcessGroupResult[], extras: SnapshotExtras): WaitingSnapshot {
-    const parts: Record<ProcessGroup, number> = { recordings: 0, meetings: 0, captures: 0, handbacks: 0, held: 0 };
+    const parts: Record<ProcessGroup, number> = { recordings: 0, meetings: 0, captures: 0, handbacks: 0, held: 0, filing: 0 };
     for (const g of groups) parts[g.group] = g.group === 'recordings' ? (extras.signedOut ? 0 : extras.newRecordings) : g.items.length;
     return {
         revision, groups, parts,
         count: Object.values(parts).reduce((a, b) => a + b, 0),
         complete: groups.every((g) => !g.error),
         processing: extras.processing, reading: extras.reading, signedOut: extras.signedOut,
+        setAside: extras.setAside ?? [], dueAt: extras.dueAt ?? null,
     };
 }
 

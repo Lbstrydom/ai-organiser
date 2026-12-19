@@ -5,6 +5,9 @@ import { meetingFieldsPostProcessor } from './ui/meetingFieldsPostProcessor';
 import { dropPeopleFromAgentIndex } from './services/agentIndex/agentIndexService';
 import { meetingActionsButtonExtension, meetingActionsButtonPostProcessor, type ActionsButtonDeps } from './ui/meetingActionsButton';
 import { plaudImportActive } from './services/plaudImport/plaudGate';
+import { noteFilingOn } from './services/filing/filingGate';
+import { inInboxFolder, openFileNote } from './commands/filingCommands';
+import { registerFollowRenames, registerNoteLinkHandler } from './services/filing/noteLinkHandler';
 import { createPlaudRuntime, type PlaudRuntime } from './services/plaudImport/plaudRuntime';
 import { addIcon, App, debounce, loadPdfJs, MarkdownView, Notice, Platform, Plugin, TFile, TFolder, type EventRef } from 'obsidian';
 import { FeatureActivationModal } from './ui/modals/FeatureActivationModal';
@@ -1308,6 +1311,8 @@ export default class AIOrganiserPlugin extends Plugin {
         this.claudeImport = createClaudeImportRuntime(this);
         this.app.workspace.onLayoutReady(() => this.claudeImport?.start());
         this.plaudImport = createPlaudRuntime(this);
+        registerNoteLinkHandler(this);
+        registerFollowRenames(this);
         this.waitingStore = startWaitingStore(this);
         this.setUpWaitingStatus();
         this.registerMarkdownPostProcessor(meetingFieldsPostProcessor);
@@ -1315,6 +1320,8 @@ export default class AIOrganiserPlugin extends Plugin {
             active: () => plaudImportActive(this.settings) && this.plaudImport !== null,
             label: () => this.t.meetingPipeline.reviewButton,
             open: (path) => { void import('./commands/plaudImportCommands').then((m) => m.reviewMeetingActions(this, path)).catch((e: unknown) => this.menuDeps().onError(e)); },
+            // Filing off: no second button, nothing else changes.
+            ...(noteFilingOn(this.settings) ? { file: { active: (path: string) => noteFilingOn(this.settings) && inInboxFolder(this, path), label: () => this.t.filing.fileButton, open: (path: string) => openFileNote(this, path) } } : {}),
         };
         this.registerMarkdownPostProcessor(meetingActionsButtonPostProcessor(actionsButton));
         this.registerEditorExtension([meetingActionsButtonExtension(actionsButton)]);

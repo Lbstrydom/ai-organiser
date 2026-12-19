@@ -13,10 +13,10 @@ import { buildQueue } from '../captureInbox/captureQueueModel';
 import type { HandbackRecord } from '../aiWorkspaces/handbackJournal';
 import type { ApprovalRecord } from '../inboxSweep/sweepLedger';
 
-export type ProcessGroup = 'recordings' | 'meetings' | 'captures' | 'handbacks' | 'held';
-export const PROCESS_GROUPS: readonly ProcessGroup[] = ['recordings', 'meetings', 'captures', 'handbacks', 'held'];
+export type ProcessGroup = 'recordings' | 'meetings' | 'captures' | 'handbacks' | 'held' | 'filing';
+export const PROCESS_GROUPS: readonly ProcessGroup[] = ['recordings', 'meetings', 'captures', 'handbacks', 'held', 'filing'];
 
-export type ProcessAction = 'review' | 'retry' | 'open' | 'name' | 'reviewActions' | 'choose' | 'setup';
+export type ProcessAction = 'review' | 'retry' | 'open' | 'name' | 'reviewActions' | 'choose' | 'setup' | 'file';
 
 /** Where a row leads. The owner's own window opens; the view never reimplements it. */
 export type ProcessRoute =
@@ -25,6 +25,7 @@ export type ProcessRoute =
     | { type: 'open-note'; path: string }
     | { type: 'names'; meetingId: string }
     | { type: 'meeting-review'; path: string }
+    | { type: 'file-note'; path: string }
     | { type: 'recordings' }
     | { type: 'plaud-setup' };
 

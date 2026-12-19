@@ -1,0 +1,20 @@
+import { Setting } from 'obsidian';
+import type AIOrganiserPlugin from '../../main';
+import { filingFeedActive } from '../../services/filing/filingGate';
+
+/**
+ * "Help me file notes": one control, drawn by each feature that fills an inbox (capture inbox, inbox sweep, Plaud import), so the person finds it
+ * wherever they are. It is the same setting everywhere; with none of those features on, filing does not exist and the control is not drawn.
+ */
+export function renderNoteFilingSetting(el: HTMLElement, plugin: AIOrganiserPlugin, onChange?: () => void): void {
+    if (!filingFeedActive(plugin.settings)) return;
+    const t = plugin.t.filing;
+    new Setting(el)
+        .setName(t.settingName)
+        .setDesc(t.settingDesc)
+        .addToggle((tg) => tg.setValue(plugin.settings.noteFiling).onChange(async (value) => {
+            plugin.settings.noteFiling = value;
+            await plugin.saveSettings();
+            onChange?.();
+        }));
+}
