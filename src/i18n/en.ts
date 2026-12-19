@@ -5204,7 +5204,7 @@ export const en: Translations = {
         groupFailed: "This part could not be read just now. Press Refresh to try again.",
         meetingActionsWaiting: "Actions not reviewed",
         meetingSharedId: "Two notes claim this meeting. Open each to see which one to keep.",
-        recordingsNew: "{count} new recording[s]",
+        recordingsNew: "Choose which to bring in",
         recordingsSignedOut: "Plaud is signed out. Sign in again to see new recordings.",
         processingLine: "Making {count} recording[s] into notes",
         statusWaiting: "{count} waiting",

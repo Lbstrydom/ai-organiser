@@ -7,6 +7,7 @@ import { meetingActionsDestination } from '../../services/meetingPipeline/meetin
 import { App, Modal, Notice } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
+import { startsWithDate } from '../../utils/dateInTitle';
 import { plural } from '../../utils/plural';
 import { logger } from '../../utils/logger';
 import { runSendApproved } from '../../commands/inboxSweepCommands';
@@ -110,7 +111,7 @@ export class MeetingActionsReviewModal extends Modal {
         });
         const summary = details.createEl('summary');
         summary.createSpan({ text: m.title });
-        if (m.recorded) summary.createSpan({ cls: 'ai-organiser-meeting-date', text: ` · ${m.recorded}` });
+        if (m.recorded && !startsWithDate(m.title, m.recorded)) summary.createSpan({ cls: 'ai-organiser-meeting-date', text: ` · ${m.recorded}` });
         summary.createSpan({ cls: 'ai-organiser-meeting-count', text: ` · ${t.reviewMeetingCount.replace('{count}', String(m.pending))}` });
         const ticks = summary.createSpan({ cls: 'ai-organiser-meeting-count ai-organiser-meeting-ticked' });
         this.drawn.push({ m, details, ticks });
