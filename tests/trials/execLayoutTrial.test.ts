@@ -410,6 +410,53 @@ describe('Stage B with a fake provider: write-ahead, reuse, interruption and the
         expect((await runTrial(rehearsal(fs))).status).toBe('PASS');
     });
 
+    describe('a journal line that reads but is no whole entry', () => {
+        const AT = '2026-12-18T20:36:05.090Z';
+        const SHA = 'a'.repeat(64);
+        const run = { type: 'run', epoch: EPOCH, at: AT, stage: 'A', mode: 'control', sources: [{ path: 'C:/x.json', sha256: SHA }] };
+        const base = { type: 'dispatch', epoch: EPOCH, at: AT, note: 'n', sources: SHA, prompt: SHA, attempt: 1 };
+        const dispatching = { ...base, provider: 'p', model: 'm', state: 'dispatching' };
+        const done = { ...base, state: 'done', served: 'm', inputTokens: 10, outputTokens: null, latencyMs: 5, reply: SHA, replyFile: `${SHA}-a1` };
+        const failed = { ...base, state: 'failed', code: 'x' };
+        const abandoned = { ...base, state: 'abandoned' };
+        const without = (o: object, k: string): object => Object.fromEntries(Object.entries(o).filter(([x]) => x !== k));
+        const read = (entry: unknown): { lines: JournalLine[]; broken: number[] } => {
+            const fs = memoryFs();
+            fs.writeText(P.join(ROOT, 'journal.jsonl'), `${JSON.stringify(entry)}\n`);
+            return readJournal(fs, ROOT);
+        };
+        const whole = { run, finished: { ...run, stage: 'B', status: 'PASS' }, dispatching, done, failed, abandoned };
+        it.each(Object.entries(whole))('a whole entry is read: %s', (_, entry) => { expect(read(entry)).toEqual({ lines: [entry], broken: [] }); });
+        it('a done entry of the first version of the harness, without the name of its reply, is read', () => {
+            const old = without(done, 'replyFile') as JournalLine;
+            expect(read(old)).toEqual({ lines: [old], broken: [] });
+            // It still counts as done: nothing is sent for it again
+            expect(planDispatch([old], { note: 'n', sources: SHA, prompt: SHA }, 5, new Set(), ROOT)).toMatchObject({ kind: 'reuse', attempt: 1 });
+        });
+
+        const missing = Object.entries({ run, dispatching, done: without(done, 'replyFile'), failed, abandoned })
+            .flatMap(([name, entry]) => Object.keys(entry).map((k): [string, object] => [`${name} without ${k}`, without(entry, k)]));
+        const bad: Array<[string, unknown]> = [
+            ['an empty object', {}], ['no object', 5], ['a list', []], ['null', null], ['an unknown type', { ...run, type: 'note' }],
+            ['an unknown state', { ...dispatching, state: 'sent' }], ['an unknown stage', { ...run, stage: 'C' }], ['an unknown status', { ...run, status: 'OK' }],
+            ...[0, -1, 1.5, '1', null].map((attempt): [string, unknown] => [`attempt ${JSON.stringify(attempt)}`, { ...dispatching, attempt }]),
+            ['an empty epoch', { ...dispatching, epoch: '' }], ['a note that is no text', { ...dispatching, note: 7 }], ['a time that is none', { ...dispatching, at: 'then' }],
+            ['sources that are no list', { ...run, sources: 'x' }], ['a source without its hash', { ...run, sources: [{ path: 'x' }] }],
+            ['tokens that are no number', { ...done, inputTokens: '10' }], ['a latency that is none', { ...done, latencyMs: null }], ['a reply file that is no name', { ...done, replyFile: 5 }],
+        ];
+        it.each([...missing, ...bad])('is broken: %s', (_, entry) => { expect(read(entry)).toEqual({ lines: [], broken: [1] }); });
+
+        it.each<[string, object]>([['{}', {}], ['a dispatch without its attempt', without(dispatching, 'attempt')], ['an unknown state', { ...dispatching, state: 'sent' }]])('stops Stage B before any call: %s', async (_, entry) => {
+            const fs = memoryFs();
+            let calls = 0;
+            fs.writeText(P.join(ROOT, 'journal.jsonl'), `${JSON.stringify(entry)}\n`);
+            const r = await runTrial(stageB(fs, async (p) => { calls++; return { text: replyFor(p) }; }, 5));
+            expect(calls).toBe(0);
+            expect(r.status).toBe('FAIL');
+            expect(r.stageB?.stopped).toContain('line 1 of journal.jsonl');
+        });
+    });
+
     it('a source that changed since it was read stops Stage B before any call', async () => {
         const fs = memoryFs();
         let calls = 0;

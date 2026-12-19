@@ -219,11 +219,33 @@ export class OutputWriter {
 export type JournalLine =
     | { type: 'run'; epoch: string; at: string; stage: 'A' | 'B'; mode: string; sources: Array<{ path: string; sha256: string }>; status?: string }
     | { type: 'dispatch'; epoch: string; at: string; note: string; sources: string; prompt: string; provider: string; model: string; attempt: number; state: 'dispatching' }
-    | { type: 'dispatch'; epoch: string; at: string; note: string; sources: string; prompt: string; attempt: number; state: 'done'; served: string; inputTokens: number | null; outputTokens: number | null; latencyMs: number; reply: string; replyFile: string }
+    | { type: 'dispatch'; epoch: string; at: string; note: string; sources: string; prompt: string; attempt: number; state: 'done'; served: string; inputTokens: number | null; outputTokens: number | null; latencyMs: number; reply: string; /** Absent in the lines of the harness's first version, which named the reply by its prompt */ replyFile?: string }
     | { type: 'dispatch'; epoch: string; at: string; note: string; sources: string; prompt: string; attempt: number; state: 'failed'; code: string }
     | { type: 'dispatch'; epoch: string; at: string; note: string; sources: string; prompt: string; attempt: number; state: 'abandoned' };
 
-/** The journal's entries, and the numbers of the lines that do not read (a run killed while it wrote one): what they said is not known. */
+const isText = (x: unknown): x is string => typeof x === 'string';
+const isNamed = (x: unknown): x is string => isText(x) && x.trim() !== '';
+const isCount = (x: unknown): boolean => typeof x === 'number' && Number.isFinite(x);
+const isCountOrNull = (x: unknown): boolean => x === null || isCount(x);
+/** The fields of a dispatch entry that depend on its state; a state not listed here is none */
+const DISPATCH_STATE: Readonly<Record<Extract<JournalLine, { type: 'dispatch' }>['state'], (x: Record<string, unknown>) => boolean>> = {
+    dispatching: (x) => isText(x.provider) && isText(x.model),
+    done: (x) => isText(x.served) && isCountOrNull(x.inputTokens) && isCountOrNull(x.outputTokens) && isCount(x.latencyMs) && isNamed(x.reply) && (x.replyFile === undefined || isNamed(x.replyFile)),
+    failed: (x) => isText(x.code),
+    abandoned: () => true,
+};
+/** A whole entry of one of the kinds the harness writes or ever wrote. Part of one may be an attempt, so it must not pass as read. */
+export function isJournalLine(x: unknown): x is JournalLine {
+    if (!isObj(x) || !isNamed(x.epoch) || !isText(x.at) || Number.isNaN(Date.parse(x.at))) return false;
+    if (x.type === 'run') {
+        return (x.stage === 'A' || x.stage === 'B') && isText(x.mode) && (x.status === undefined || ['PASS', 'FAIL', 'INCOMPLETE'].includes(x.status as string))
+            && Array.isArray(x.sources) && x.sources.every((s) => isObj(s) && isNamed(s.path) && isNamed(s.sha256));
+    }
+    return x.type === 'dispatch' && isNamed(x.note) && isNamed(x.sources) && isNamed(x.prompt) && Number.isInteger(x.attempt) && (x.attempt as number) >= 1
+        && isText(x.state) && Object.prototype.hasOwnProperty.call(DISPATCH_STATE, x.state) && DISPATCH_STATE[x.state as keyof typeof DISPATCH_STATE](x);
+}
+
+/** The journal's entries, and the numbers of the lines that are no whole entry (a run killed while it wrote one): what they said is not known. */
 export function readJournal(fs: TrialFs, root: string): { lines: JournalLine[]; broken: number[] } {
     const bytes = fs.readBytes(P.join(root, 'journal.jsonl'));
     const lines: JournalLine[] = [];
@@ -232,7 +254,7 @@ export function readJournal(fs: TrialFs, root: string): { lines: JournalLine[]; 
         if (l.trim() === '') continue;
         try {
             const entry: unknown = JSON.parse(l);
-            if (isObj(entry)) lines.push(entry as JournalLine); else broken.push(i + 1);
+            if (isJournalLine(entry)) lines.push(entry); else broken.push(i + 1);
         } catch { broken.push(i + 1); }
     }
     return { lines, broken };
@@ -257,7 +279,7 @@ export function planDispatch(journal: readonly JournalLine[], key: { note: strin
     const same = mine.filter((j) => j.note === key.note);
     const done = same.find((j) => j.state === 'done' && j.sources === key.sources && j.prompt === key.prompt);
     // The reply that attempt kept, by the name its done line recorded, checked against the hash that line recorded
-    if (done && done.state === 'done') return { kind: 'reuse', replyPath: P.join(root, 'journal-replies', `${done.replyFile}.json`), replySha: done.reply, attempt: done.attempt };
+    if (done && done.state === 'done') return { kind: 'reuse', replyPath: P.join(root, 'journal-replies', `${done.replyFile ?? done.prompt}.json`), replySha: done.reply, attempt: done.attempt };
     const attempts = [...new Set(same.map((j) => j.attempt))];
     const open = attempts.filter((a) => same.some((j) => j.attempt === a && j.state === 'dispatching') && !same.some((j) => j.attempt === a && j.state !== 'dispatching'));
     if (open.length > 0 && !redispatch.has(key.note)) return { kind: 'interrupted', attempt: open[0] };
