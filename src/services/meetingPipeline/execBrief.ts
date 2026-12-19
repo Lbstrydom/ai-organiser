@@ -15,6 +15,9 @@ import { isSafeText } from './glanceSections';
 import { dayName, documentsLine, minutesRows, whoWasThere, type FunctionRow } from './leanMinutes';
 import { agendaOutcomes, clausePoint, secondsOf, type AgendaStatus, type EntryKind } from './meetingFunctions';
 import { ownerHeading, plainLine } from './meetingNoteFormat';
+import {
+    holdsInOrder, isHedge, labelDirection, lineWordsOf, joinDirection, quantitiesOf, readValue, sameWord, subjectCovered, subjectWordsOf,
+} from './execBriefFigure';
 import { BRIEF_HEADING, DEFAULT_EMPHASIS, WORTH_KNOWING_MAX, YOUR_MOVE_PREFIX, topIds, type BriefEmphasis, type ExecBriefV1, type Line, type SectionId } from './execBriefShape';
 
 export { BRIEF_HEADING, DEFAULT_EMPHASIS, WORTH_KNOWING_MAX, topIds, type BriefEmphasis, type ExecBriefV1, type Line, type SectionId };
@@ -203,35 +206,101 @@ export function repeatsLine(bullet: string, line: string): boolean {
     return a.length >= 2 && ` ${b.join(' ')} `.includes(` ${a.join(' ')} `);
 }
 
+/**
+ * Whether a bullet tells the matter of a row: it and the row share at least half of the bullet's words of substance (three at least, hedges,
+ * numbers and negations left out), every number of the bullet is in the row, and a negation near the shared words is the same on both
+ * sides. A negation far from the shared words (a reason the row gives) does not count. When unsure it says no, and the row stays.
+ */
+export function tellsMatter(bullet: string, row: string): boolean {
+    const b = sequenceOf(bullet);
+    const r = sequenceOf(row);
+    const num = (w: string): boolean => /\p{N}/u.test(w);
+    const rowWords = new Set(r);
+    if (!b.filter(num).every((w) => rowWords.has(w))) return false;
+    const substance = (w: string): boolean => w.length >= 3 && !num(w) && !COMMON.has(w) && !isHedge(w) && !NEGATION.has(w);
+    const own = [...new Set(b.filter(substance))];
+    const shared = own.filter((w) => r.some((x) => substance(x) && sameWord(w, x)));
+    if (own.length < 3 || shared.length * 2 < own.length) return false;
+    const near = (seq: readonly string[]): string => seq.flatMap((w, i) => (NEGATION.has(w) && seq.slice(Math.max(0, i - 3), i + 4).some((x) => shared.some((s) => sameWord(s, x))) ? [w] : [])).sort().join(' ');
+    return near(b) === near(r);
+}
+
 /** Hedges a figure's value may carry that the line it repeats need not: "about 3%" is said by "3%" */
 const HEDGE = /^(?:about|around|roughly|approximately|approx\.?|nearly|almost|some|over|under|c\.|~)\s+/i;
-/** A value as compared: lower case, one space, without a hedge; '' when nothing is left */
+/** A value as compared when it cannot be read as an amount: lower case, one space, without a leading hedge; '' when nothing is left */
 const bareValue = (value: string): string => plainLine(value).toLowerCase().replace(/\s+/g, ' ').trim().replace(HEDGE, '');
 /** A line as searched for a value: lower case, no bold, one space, a space at each end */
 const searched = (t: string): string => ` ${plainLine(t).toLowerCase().replace(/\*\*/g, '').replace(/\s+/g, ' ')} `;
-/** Whether the line holds the value as whole words and whole numbers (18 is not in 180 or 18.5, 3% is not in 0.3%) */
-const holdsValue = (line: string, value: string): boolean => {
+/** Where the line holds the value as whole words and whole numbers (18 is not in 180 or 18.5, 3% is not in 0.3%), from `after`; -1 when it does not */
+const valueAt = (line: string, value: string, after = 0): number => {
     const esc = value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    return new RegExp(`(?<![\\p{L}\\p{N}])(?<!\\p{N}[.,])${esc}(?![\\p{L}\\p{N}])(?![.,]\\p{N})`, 'u').test(searched(line));
+    const re = new RegExp(`(?<![\\p{L}\\p{N}])(?<!\\p{N}[.,])${esc}(?![\\p{L}\\p{N}])(?![.,]\\p{N})`, 'gu');
+    for (let m = re.exec(searched(line)); m !== null; m = re.exec(searched(line))) {
+        if (m.index >= after) return m.index;
+        re.lastIndex = m.index + 1;
+    }
+    return -1;
 };
-/** The subject of a figure: the words of substance of its label, numbers left out */
-const subjectOf = (label: string): Set<string> => new Set([...matterWords(label)].filter((w) => !/\p{N}/u.test(w)));
+/** Whether the line holds every value as whole words, a change's two values in the order it reads (from, then to) */
+const holdsValues = (line: string, values: readonly string[]): boolean => {
+    let at = 0;
+    for (const v of values) { const i = valueAt(line, v, at); if (i < 0) return false; at = i + 1; }
+    return true;
+};
 
 /** A figure as it is compared: its label and its values (the value, or both ends of a change) */
 export interface FigureSaid { label: string; values: readonly string[] }
 
+/** A figure's values as amounts, with the direction its label and value carry; null when any of it cannot be read with certainty (then the words are compared) */
+function amountsOf(f: FigureSaid): { keys: string[]; dir: ReturnType<typeof labelDirection> } | null {
+    const read = f.values.map(readValue);
+    if (read.some((r) => r === null)) return null;
+    const keys = read.map((r) => r!.key);
+    // A change reads from → to: its two ends carry the direction. One value carries its own and its label's.
+    const dir = read.length === 1 ? joinDirection(labelDirection(f.label), read[0]!.dir) : '';
+    return dir === 'both' ? null : { keys, dir };
+}
+
 /**
- * Whether a figure is already said: by one shown line that holds every value of it and, in the same line, every word of its subject; or
- * by a figure kept before it with the same values and the same subject. It errs towards keeping: the same value about another subject
- * ("Revenue increase: 3%" and "Cost increase: 3%") is a figure of its own, and a repeat it cannot be sure of stays shown.
+ * Whether a figure is already said: by one shown line that holds its value and, in the same line, its subject; or by a figure kept before
+ * it with the same value and the same subject.
+ *
+ * A value is compared as an amount (number, scale, unit and currency), whatever its words: "EUR 200 million", "€200m" and "some 200 million
+ * euro roughly" are one; hedges are left out on both sides. The direction must be the same: "15% more" is said by "15% higher" and never
+ * by "15% lower" or by "15%", and a change from 3 to 5 is not said by one from 5 to 3. A value it cannot read with certainty is compared by
+ * its words, as before.
+ *
+ * The subject is what the label is about, without hedges, directions, qualifiers ("expected", "newest") and what follows a comparison's
+ * "versus". The line must hold two thirds of its words (one of one, two of two, two of three): a missing word like "expected" does not keep
+ * a repeat, while "Net revenue" is not said by "Gross revenue" and "Revenue increase" is not said by "Cost increase". It errs towards
+ * keeping: the same value about another subject, and a repeat it cannot be sure of, stay shown.
  */
 export function figureSaid(f: FigureSaid, lines: readonly string[], kept: readonly FigureSaid[] = []): boolean {
+    const subject = subjectWordsOf(f.label);
+    const mine = amountsOf(f);
+    if (mine !== null) {
+        if (subject.length === 0) return false;
+        const holds = (line: string): boolean => (mine.keys.length === 1
+            ? quantitiesOf(line).some((q) => q.key === mine.keys[0] && q.dir === mine.dir)
+            : holdsInOrder(line, mine.keys));
+        if (lines.some((l) => holds(l) && subjectCovered(subject, lineWordsOf(l)))) return true;
+        return kept.some((k) => {
+            const theirs = amountsOf(k);
+            const other = subjectWordsOf(k.label);
+            return theirs !== null && theirs.dir === mine.dir && theirs.keys.join('\n') === mine.keys.join('\n')
+                && subjectCovered(subject, other) && subjectCovered(other, subject);
+        });
+    }
+    // Not an amount it can read: the old comparison by words, every word of the subject in one line
     const values = f.values.map(bareValue);
-    const subject = subjectOf(f.label);
-    if (values.some((v) => v === '') || subject.size === 0) return false;
-    const covers = (words: ReadonlySet<string>): boolean => [...subject].every((w) => words.has(w));
-    if (lines.some((l) => values.every((v) => holdsValue(l, v)) && covers(matterWords(l, true)))) return true;
-    return kept.some((k) => k.values.map(bareValue).join('\n') === values.join('\n') && covers(subjectOf(k.label)) && subjectOf(k.label).size === subject.size);
+    const words = new Set([...matterWords(f.label)].filter((w) => !/\p{N}/u.test(w)));
+    if (values.some((v) => v === '') || words.size === 0) return false;
+    const covers = (ws: ReadonlySet<string>): boolean => [...words].every((w) => ws.has(w));
+    if (lines.some((l) => holdsValues(l, values) && covers(matterWords(l, true)))) return true;
+    return kept.some((k) => {
+        const theirs = new Set([...matterWords(k.label)].filter((w) => !/\p{N}/u.test(w)));
+        return k.values.map(bareValue).join('\n') === values.join('\n') && covers(theirs) && theirs.size === words.size;
+    });
 }
 
 /**
@@ -281,6 +350,19 @@ export function bulletPlaced(b: BriefBullet, shown: { decided: ReadonlySet<strin
 }
 
 /**
+ * Whether every id of a model bullet is a place it may rest on: a line shown at the top, or one line of Also discussed that the bullet
+ * tells (`tellsMatter`), which is where a Worth knowing row goes when a bullet tells it. A bullet on an item that stands only in Also
+ * discussed and is not told by it is refused, as before.
+ */
+export function bulletRests(b: { text: string; ids: readonly string[] }, brief: { sections: { decided: readonly Line[]; open: readonly Line[]; worth: readonly Line[] }; detail: { alsoDiscussed: readonly Line[] } }): boolean {
+    const top = topIds(brief.sections);
+    const away = b.ids.filter((id) => !top.has(id));
+    if (away.length === 0) return true;
+    const line = away.length === 1 ? brief.detail.alsoDiscussed.find((l) => l.id === away[0]) : undefined;
+    return line !== undefined && tellsMatter(b.text, line.text);
+}
+
+/**
  * The brief from the rows and the reply (`null`: no reply, the production fallback). `err('brief-coverage')` when a row would be lost or
  * shown twice, `err('brief-invalid')` when the result is not a brief the stored validator takes: the caller then makes the brief
  * without a reply. A string of the reply that cannot be used costs its own element only, counted in `dropped`.
@@ -323,7 +405,7 @@ export function buildBrief(input: BriefInput, reply: BriefReply | null): Result<
     const max = WORTH_KNOWING_MAX;
     const shownWorth = priority.slice(0, max);
     const overflow = [...priority.slice(max), ...nexts.slice(1), ...points.filter((p) => !pickedIds.includes(p.id))];
-    const worth = shownWorth.map((r) => lineOf(r, reader));
+    let worth = shownWorth.map((r) => lineOf(r, reader));
     const alsoDiscussed = overflow.map((r) => lineOf(r, reader));
     const dropped = home('detail').filter((r) => r.kind === 'dropped').map((r) => lineOf(r, reader));
     const small = home('detail').filter((r) => r.kind === 'small').map((r) => lineOf(r, reader));
@@ -384,6 +466,22 @@ export function buildBrief(input: BriefInput, reply: BriefReply | null): Result<
     }
     const openCount = open.filter((l) => l.id !== undefined).length;
     const bottom = bullets.length > 0 ? bullets : [{ text: codeBottomLine(decided.length, openCount), ids: [], by: 'code' as const }];
+
+    // A kept bullet that rests on exactly one Worth knowing row and tells its matter: that row stands in Also discussed (its extra detail is
+    // kept) and the top says the matter once. The freed place goes to the next row ranked for Worth knowing. Decided and Still open never move.
+    const moved = new Set<string>();
+    for (const b of bullets) {
+        if (b.by !== 'model') continue;
+        const onWorth = b.ids.filter((id) => shown.worth.has(id));
+        const line = onWorth.length === 1 ? worth.find((l) => l.id === onWorth[0]) : undefined;
+        if (line?.id !== undefined && tellsMatter(b.text, line.text)) moved.add(line.id);
+    }
+    if (moved.size > 0 && !bullets.some((b) => b.ids.filter((id) => moved.has(id)).length > 1)) {
+        const away = worth.filter((l) => l.id !== undefined && moved.has(l.id));
+        const promoted = alsoDiscussed.splice(0, Math.min(away.length, priority.slice(max).length));
+        worth = [...worth.filter((l) => !away.includes(l)), ...promoted];
+        alsoDiscussed.unshift(...away);
+    }
 
     // The figures: inside Worth knowing's five, after its items, the rest in Also discussed; one a shown line already says with its
     // subject, or another figure already gives, is left out.
@@ -483,6 +581,6 @@ export function isStoredExecBrief(v: unknown): v is ExecBriefV1 {
     const placed = [s.decided, s.open, s.worth, d.alsoDiscussed, d.dropped, d.small].flat().flatMap((l) => (l.id === undefined ? [] : [l.id]));
     if (new Set(placed).size !== placed.length) return false;
     // A model bullet rests only on items shown at the top, as the builder requires (bulletPlaced)
-    const top = topIds({ decided: s.decided, open: s.open, worth: s.worth });
-    return (v.bottom as Array<{ ids: string[] }>).every((b) => b.ids.every((id) => top.has(id)));
+    // (or on one row of Also discussed: a bullet that tells a Worth knowing row moves that row there)
+    return (v.bottom as Array<{ text: string; ids: string[] }>).every((b) => bulletRests(b, { sections: { decided: s.decided as Line[], open: s.open as Line[], worth: s.worth as Line[] }, detail: { alsoDiscussed: d.alsoDiscussed as Line[] } }));
 }
