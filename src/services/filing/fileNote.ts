@@ -124,7 +124,7 @@ export function undoMove(plugin: AIOrganiserPlugin, receipt: Receipt, deps: Fili
             if (vault.getAbstractFileByPath(receipt.to) !== receipt.file || vault.getAbstractFileByPath(receipt.from) || renamesOf(receipt.file) > receipt.renames + 1) return fail('filing-undo-unavailable');
             const back = await moveNoteToFolder(plugin, receipt.file, receipt.from.slice(0, Math.max(0, receipt.from.lastIndexOf('/'))), null);
             if (back.kind !== 'moved') return fail('filing-undo-unavailable');
-            await deps.moved(receipt.to, receipt.from);
+            await deps.moved(receipt.to, receipt.from).catch((e: unknown) => logger.warn('Filing', 'The meeting records could not follow the undo', e));
             if (receipt.later !== null && !(await deps.putLater(receipt.file, receipt.later))) return fail('filing-failed');
             return ok(undefined);
         } catch (e) {

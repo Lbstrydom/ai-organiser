@@ -11,18 +11,24 @@ import { readFrontmatterRecord } from '../../utils/frontmatterKeys';
 import { runExclusive } from '../inboxSweep/sweepCommit';
 import { LATER_KEY, removeLaterChecked, setLaterText, validateLaterDay, writtenDay } from './laterDate';
 import { readLive } from './liveText';
+import { logger } from '../../utils/logger';
 
 const laterOf = (text: string): unknown => readFrontmatterRecord(text)?.[LATER_KEY];
 
 /** One edit of one note: `change` on the live text, then `verify` on the live text after the write. */
 async function editLive(plugin: AIOrganiserPlugin, file: TFile, change: (current: string) => Result<string>, verify: (live: string) => boolean): Promise<Result<void>> {
-    const baseline = await readLive(plugin, file);
-    const done = await applyNoteEdit(plugin, {
-        kind: 'composite', filePath: file.path, baseline,
-        recompute: (current) => { const next = change(current); return next.ok ? ok({ content: next.value }) : err(next.error); },
-    }, { review: false });
-    if (!done.ok) return err(done.error);
-    return verify(await readLive(plugin, file)) ? ok(undefined) : err('filing-failed');
+    try {
+        const baseline = await readLive(plugin, file);
+        const done = await applyNoteEdit(plugin, {
+            kind: 'composite', filePath: file.path, baseline,
+            recompute: (current) => { const next = change(current); return next.ok ? ok({ content: next.value }) : err(next.error); },
+        }, { review: false });
+        if (!done.ok) return err(done.error);
+        return verify(await readLive(plugin, file)) ? ok(undefined) : err('filing-failed');
+    } catch (e) {
+        logger.error('Filing', 'The later date could not be written', e);
+        return err('filing-failed');
+    }
 }
 
 /** Take `aio-later` off and say what it was (null when there was none): inside a filing, which already holds the lock. */

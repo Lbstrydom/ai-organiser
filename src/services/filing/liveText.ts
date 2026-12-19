@@ -8,7 +8,7 @@ import type AIOrganiserPlugin from '../../main';
 import { findEditorForFile } from '../noteEdit/noteWritePort';
 
 export async function readLive(plugin: AIOrganiserPlugin, file: TFile): Promise<string> {
-    let editor = null;
-    try { editor = findEditorForFile(plugin.app, file); } catch { editor = null; }
+    // No fallback to the file when the editor cannot be asked: its text may be ahead, so a failure here is a failure of the caller's step.
+    const editor = typeof plugin.app.workspace?.getLeavesOfType === 'function' ? findEditorForFile(plugin.app, file) : null;
     return editor ? editor.getValue() : plugin.app.vault.read(file);
 }
