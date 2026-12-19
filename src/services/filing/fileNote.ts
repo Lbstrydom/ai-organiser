@@ -3,7 +3,8 @@
  * folder (with the link-keeping rename) or puts it in the trash, through `moveCore`, so the checks are the sweep's own. Never rejects:
  * every failure is a `Result.err` with a stable guidance code. One filing runs at a time (`runExclusive`, shared with the sweep).
  *
- * Before a move `aio-later` is taken off, so a filed note is not "set aside"; when the move is then refused it is put back. A meeting
+ * Before a move `aio-later` is taken off, so a filed note is not "set aside" (with the weekly rhythm on, a date still ahead stays, so the note comes
+ * back on its day); when the move is then refused it is put back. A meeting
  * still being made, and a meeting with actions to decide whose new folder the meeting guard leaves out, are not filed. After a move the
  * meeting's records follow the note (`followMove`); the receipt lets the person put it back (`undoMove`).
  */
@@ -22,6 +23,7 @@ import { followNoteMove } from './followMove';
 import { renamesOf } from './renameLog';
 import { putLaterLive, takeLaterLive } from './laterNote';
 import { readLive } from './liveText';
+import { weeklyRhythmOn } from '../rhythm/rhythmGate';
 
 export type FileRequest = { path: string; to: { type: 'move'; folder: string } | { type: 'trash'; expectedHash: string } };
 
@@ -40,8 +42,8 @@ export interface FilingDeps {
     leftOut(file: TFile, folder: string): Promise<boolean>;
     /** True for a meeting whose actions are not decided yet: it is never trashed */
     undecided(file: TFile): Promise<boolean>;
-    /** Takes `aio-later` off and returns what it was (null when there was none) */
-    takeLater(file: TFile): Promise<Result<string | null>>;
+    /** Takes `aio-later` off and returns what it was (null when there was none); with `keepFuture` a date still ahead stays on the note (null) */
+    takeLater(file: TFile, keepFuture?: boolean): Promise<Result<string | null>>;
     /** Puts `aio-later` back; false when it could not be written */
     putLater(file: TFile, day: string): Promise<boolean>;
     /** The records that name the path follow the note */
@@ -61,7 +63,7 @@ export function filingDeps(plugin: AIOrganiserPlugin): FilingDeps {
             return exclusionReason(`${folder}/${file.name}`, text, meetingGuardPolicy(plugin)) !== null;
         },
         undecided: async (file) => readFrontmatterRecord(await readLive(plugin, file))?.['aio-actions'] === 'pending',
-        takeLater: (file) => takeLaterLive(plugin, file),
+        takeLater: (file, keepFuture) => takeLaterLive(plugin, file, keepFuture === true),
         putLater: async (file, day) => {
             const done = await putLaterLive(plugin, file, day);
             if (!done.ok) logger.warn('Filing', `aio-later could not be put back on ${file.path} (${done.error})`);
@@ -87,7 +89,7 @@ export function fileNote(plugin: AIOrganiserPlugin, req: FileRequest, deps: Fili
                 return ok({ kind: 'trashed' as const });
             }
             if (await deps.leftOut(file, req.to.folder)) return fail('filing-left-out');
-            const taken = await deps.takeLater(file);
+            const taken = await deps.takeLater(file, weeklyRhythmOn(plugin.settings));
             // A note whose later date cannot be taken off would come back set aside after the move: nothing is moved.
             if (!taken.ok) return fail('filing-failed');
             const later = taken.value;

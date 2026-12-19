@@ -18,6 +18,8 @@ import { captureItems, handbackItems, heldItems, newHandbackItems, projectProces
 import { collectMeetingNotes, meetingItems, recordingItems } from './waitingModel';
 import type { WaitingRead } from './waitingStore';
 import { noteFilingOn } from '../filing/filingGate';
+import { weeklyRhythmOn } from '../rhythm/rhythmGate';
+import { backTodayItems } from '../rhythm/backToday';
 import { isPlainInboxNote, scanInbox, type InboxScan, type ScanFile } from '../filing/inboxScan';
 import type { InboxCounts } from './inboxStrip';
 import { isInsideOrEqual as inside } from '../../core/protectedPaths';
@@ -33,6 +35,12 @@ function pathExcluder(plugin: AIOrganiserPlugin): (path: string) => boolean {
     };
 }
 
+/** Protected folders only, by path (a due note there is listed to open, never written). */
+function protectedTester(plugin: AIOrganiserPlugin): (path: string) => boolean {
+    const folders = resolveProtectedFolders(meetingGuardPolicy(plugin).protectedFolders);
+    return (path) => { const norm = normalisePath(path); return folders.some((f) => isInsideOrEqual(norm, f)); };
+}
+
 /** Notes in the inbox folders whose headings include a Handoff section (from the metadata cache: no file is read). */
 function inboxHandbacks(plugin: AIOrganiserPlugin): Array<{ path: string }> {
     const folders = plugin.settings.sweepInboxFolders.map(normalisePath).filter(Boolean);
@@ -44,8 +52,8 @@ function inboxHandbacks(plugin: AIOrganiserPlugin): Array<{ path: string }> {
         .map((f) => ({ path: f.path }));
 }
 
-/** Filing on: one pass over the metadata cache for notes to file and notes set aside. Nothing is read from disk. */
-function scanFiling(plugin: AIOrganiserPlugin, excluded: (path: string) => boolean, claimed: Set<string>): InboxScan {
+/** Filing or the rhythm on: one pass over the metadata cache for notes to file, notes set aside and notes whose day has come. Nothing is read from disk. */
+function scanFiling(plugin: AIOrganiserPlugin, excluded: (path: string) => boolean, claimed: Set<string>, filingOn: boolean, rhythmOn: boolean): InboxScan {
     const { vault, metadataCache } = plugin.app;
     const files = vault.getMarkdownFiles().map((f) => {
         const cache = metadataCache.getFileCache(f);
@@ -55,7 +63,7 @@ function scanFiling(plugin: AIOrganiserPlugin, excluded: (path: string) => boole
             hasHandoff: (cache?.headings ?? []).some((h) => h.level <= 3 && h.heading.trim().toLowerCase() === 'handoff'),
         };
     });
-    return scanInbox(files, { inboxFolders: plugin.settings.sweepInboxFolders, now: Date.now(), filingOn: true, claimed, excluded });
+    return scanInbox(files, { inboxFolders: plugin.settings.sweepInboxFolders, now: Date.now(), filingOn, ...(rhythmOn ? { rhythmOn: true, isProtected: protectedTester(plugin) } : {}), claimed, excluded });
 }
 
 /** What is in the inbox folders, from the metadata cache alone: meeting notes, captures still to read, plain notes. Filing need not be on. */
@@ -92,6 +100,7 @@ export async function readWaiting(plugin: AIOrganiserPlugin): Promise<WaitingRea
     const ctl = isFeatureEnabled(s, 'capture-inbox') ? getCaptureController(plugin) : null;
 
     const filingOn = noteFilingOn(s);
+    const rhythmOn = weeklyRhythmOn(s);
     // Paths another owner already lists: captures still in the queue, the sweep's report, transcripts and recordings.
     const claimed = new Set<string>();
     if (filingOn) {
@@ -99,7 +108,7 @@ export async function readWaiting(plugin: AIOrganiserPlugin): Promise<WaitingRea
         if (s.sweepReportPath) claimed.add(s.sweepReportPath);
         if (plaud) for (const e of runtime.processing.entries()) for (const p of [e.transcriptPath, e.audioPath]) if (typeof p === 'string') claimed.add(p);
     }
-    const scan = filingOn ? scanFiling(plugin, pathExcluder(plugin), claimed) : null;
+    const scan = filingOn || rhythmOn ? scanFiling(plugin, pathExcluder(plugin), claimed, filingOn, rhythmOn) : null;
     // Paths another owner lists are kept out of "other notes" with filing off as well: captures in the queue and the sweep's report.
     const stripClaimed = new Set<string>(claimed);
     if (ctl) for (const e of Object.values(ctl.store.get().entries)) if (!['accepted', 'organised', 'skipped_by_user'].includes(e.state)) stripClaimed.add(e.id);
@@ -137,7 +146,19 @@ export async function readWaiting(plugin: AIOrganiserPlugin): Promise<WaitingRea
     if (isFeatureEnabled(s, 'google-tasks-export')) adapters.push({ group: 'held', read: () => ok(heldItems(s.sweepApprovals)) });
 
     // Notes to file exist only while filing is on: a group that is never added is a page byte-identical to before.
-    if (scan) adapters.push({ group: 'filing', read: () => ok(scan.toFile) });
+    if (scan && filingOn) adapters.push({ group: 'filing', read: () => ok(scan.toFile) });
 
-    return { groups: await projectProcess(adapters), ...(scan ? { setAside: scan.setAside, dueAt: scan.dueAt } : {}), newRecordings, processing, reading: toRead, signedOut, inbox };
+    const groups = await projectProcess(adapters);
+    // Back today: notes whose return date has come, each once: a note another group already lists stays there. Exists only while the rhythm is on.
+    if (scan && rhythmOn) {
+        const taken = new Set<string>();
+        for (const g of groups) for (const i of g.items) {
+            if (i.path) taken.add(i.path);
+            if ('path' in i.route) taken.add(i.route.path);
+            // A capture's id is its note's path: it is listed in Captures, so Back today leaves it there.
+            if (i.group === 'captures') taken.add(i.sourceId);
+        }
+        groups.push({ group: 'backToday', items: backTodayItems(scan.due, taken, Date.now()) });
+    }
+    return { groups, ...(scan ? { setAside: scan.setAside, dueAt: scan.dueAt } : {}), newRecordings, processing, reading: toRead, signedOut, inbox };
 }

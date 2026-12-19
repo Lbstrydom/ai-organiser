@@ -13,10 +13,10 @@ import { buildQueue } from '../captureInbox/captureQueueModel';
 import type { HandbackRecord } from '../aiWorkspaces/handbackJournal';
 import type { ApprovalRecord } from '../inboxSweep/sweepLedger';
 
-export type ProcessGroup = 'recordings' | 'meetings' | 'captures' | 'handbacks' | 'held' | 'filing';
-export const PROCESS_GROUPS: readonly ProcessGroup[] = ['recordings', 'meetings', 'captures', 'handbacks', 'held', 'filing'];
+export type ProcessGroup = 'recordings' | 'meetings' | 'captures' | 'handbacks' | 'held' | 'filing' | 'backToday';
+export const PROCESS_GROUPS: readonly ProcessGroup[] = ['recordings', 'meetings', 'captures', 'handbacks', 'held', 'filing', 'backToday'];
 
-export type ProcessAction = 'review' | 'retry' | 'open' | 'name' | 'reviewActions' | 'choose' | 'setup' | 'file';
+export type ProcessAction = 'review' | 'retry' | 'open' | 'name' | 'reviewActions' | 'choose' | 'setup' | 'file' | 'later' | 'done';
 
 /** Where a row leads. The owner's own window opens; the view never reimplements it. */
 export type ProcessRoute =
@@ -41,6 +41,8 @@ export interface ProcessItem {
     route: ProcessRoute;
     /** The note the row's "Open note" button opens, when it has one */
     path?: string;
+    /** Listed but not counted as waiting (a note in a protected folder with a return date: the person changes it in the note itself) */
+    uncounted?: boolean;
 }
 
 export interface ProcessGroupResult {

@@ -9,7 +9,7 @@ import { Result, ok, err } from '../../core/result';
 import { applyNoteEdit } from '../noteEdit/applyNoteEdit';
 import { readFrontmatterRecord } from '../../utils/frontmatterKeys';
 import { runExclusive } from '../inboxSweep/sweepCommit';
-import { LATER_KEY, removeLaterChecked, setLaterText, validateLaterDay, writtenDay } from './laterDate';
+import { LATER_KEY, isSetAside, removeLaterChecked, setLaterText, validateLaterDay, writtenDay } from './laterDate';
 import { readLive } from './liveText';
 import { logger } from '../../utils/logger';
 
@@ -31,14 +31,19 @@ async function editLive(plugin: AIOrganiserPlugin, file: TFile, change: (current
     }
 }
 
-/** Take `aio-later` off and say what it was (null when there was none): inside a filing, which already holds the lock. */
-export async function takeLaterLive(plugin: AIOrganiserPlugin, file: TFile): Promise<Result<string | null>> {
+/**
+ * Take `aio-later` off and say what it was (null when there was none): inside a filing, which already holds the lock. With `keepFuture` (the
+ * weekly rhythm on) a date still ahead stays on the note and nothing is taken, so the filed note comes back on its day; one that has come is taken off.
+ */
+export async function takeLaterLive(plugin: AIOrganiserPlugin, file: TFile, keepFuture = false, now: number = Date.now()): Promise<Result<string | null>> {
     let old: string | null = null;
+    let kept = false;
     const done = await editLive(plugin, file, (cur) => {
         const value = laterOf(cur);
-        old = value === undefined ? null : writtenDay(value);
-        return value === undefined ? ok(cur) : removeLaterChecked(cur);
-    }, (live) => laterOf(live) === undefined);
+        kept = keepFuture && isSetAside(value, now);
+        old = value === undefined || kept ? null : writtenDay(value);
+        return value === undefined || kept ? ok(cur) : removeLaterChecked(cur);
+    }, (live) => kept || laterOf(live) === undefined);
     return done.ok ? ok(old) : err(done.error);
 }
 

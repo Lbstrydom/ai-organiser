@@ -7,6 +7,8 @@ import { PROCESS_GROUPS, type ProcessAction, type ProcessGroup, type ProcessItem
 import { sliceRows, WAITING_PAGE_SIZE, type WaitingSnapshot } from '../../services/process/waitingModel';
 import { PROCESS_VIEW_TYPE } from './processRefresh';
 import { FileNoteModal } from '../modals/FileNoteModal';
+import { BringBackModal } from '../modals/BringBackModal';
+import { describeShortDay } from '../../services/rhythm/bringBackOn';
 import { drawSetAside } from './setAsideList';
 import { filingOrder, nextToFile } from '../../services/filing/nextNote';
 import { bringBack } from '../../services/filing/laterNote';
@@ -107,7 +109,7 @@ export class ProcessView extends ItemView {
             const found = snap.groups.find((g) => g.group === group);
             if (!found) continue;
             if (found.items.length === 0 && !found.error) continue;
-            const total = group === 'recordings' ? snap.parts.recordings : found.items.length;
+            const total = snap.parts[group];
             el.createEl('h4', { text: `${t.groups[group]}${total > 0 && !found.error ? ` (${total})` : ''}` });
             if (found.error) {
                 el.createDiv({ text: `${t.groupFailed} ${formatGuidance(describeError(this.plugin.t, found.error))}`, cls: 'setting-item-description ai-organiser-capture-warning' });
@@ -184,8 +186,8 @@ export class ProcessView extends ItemView {
 
     private row(list: HTMLElement, item: ProcessItem): () => void {
         const t = this.plugin.t.process;
-        const label: Record<ProcessAction, string> = { review: t.actions.review, retry: t.actions.retry, open: t.actions.open, name: t.actions.name, reviewActions: t.actions.reviewActions, choose: t.actions.choose, setup: t.actions.setup, file: t.actions.file };
-        const detail = item.group === 'handbacks' && item.detail ? (item.detail === 'new' ? t.handbackNew : plural(t.handbackWaiting, Number(item.detail))) : item.detail;
+        const label: Record<ProcessAction, string> = { review: t.actions.review, retry: t.actions.retry, open: t.actions.open, name: t.actions.name, reviewActions: t.actions.reviewActions, choose: t.actions.choose, setup: t.actions.setup, file: t.actions.file, later: t.actions.later, done: t.actions.done };
+        const detail = item.group === 'handbacks' && item.detail ? (item.detail === 'new' ? t.handbackNew : plural(t.handbackWaiting, Number(item.detail))) : item.group === 'backToday' && item.detail ? t.backSince.replace('{date}', describeShortDay(item.detail, Date.now())) : item.detail;
         return renderActionRow(list, {
             title: item.title,
             ...(detail ? { detail } : {}),
@@ -197,6 +199,7 @@ export class ProcessView extends ItemView {
     private heldText(code: string): string {
         const t = this.plugin.t.process;
         if (code === 'handback-item-failed') return t.handbackFailed;
+        if (code === 'later-protected') return t.laterProtected;
         // A guidance code says what to do; any other stable code is the export's own "the last attempt failed".
         return isGuidanceCode(code) ? formatGuidance(describeError(this.plugin.t, code)) : t.heldGeneric;
     }
@@ -206,6 +209,8 @@ export class ProcessView extends ItemView {
         try {
             if (action === 'open' && item.path) { await this.openNote(item.path); return; }
             if (action === 'file' && item.path) { this.fileNote(item.path); return; }
+            if (action === 'later' && item.path) { new BringBackModal(this.app, this.plugin, item.path).open(); return; }
+            if (action === 'done' && item.path) { const r = await bringBack(this.plugin, [item.path]); if (!r.ok) new Notice(formatGuidance(describeError(this.plugin.t, r.error)), 8000); return; }
             if (route.type === 'names') { openMeetingNames(this.plugin, route.meetingId); return; }
             if (route.type === 'command') { (this.app as App & { commands: { executeCommandById: (id: string) => void } }).commands.executeCommandById(`ai-organiser:${route.id}`); return; }
             if (route.type === 'recordings') { const m = await import('../../commands/plaudImportCommands'); await m.importPlaudMeetings(this.plugin); return; }

@@ -1445,6 +1445,7 @@ export interface Translations {
         openProcess: string;
         processInbox: string;
         fileNote: string;
+        bringBackOn: string;
         reviewCaptures: string;
         setupCaptureInbox: string;
         sendTasksToGoogle: string;
@@ -3122,6 +3123,7 @@ export interface Translations {
                 openProcess: string;
                 processInbox: string;
                 fileNote: string;
+                bringBackOn: string;
                 editAiWorkspace: string;
                 openAiWorkspacesSettings: string;
                 openWelcome: string;
@@ -4657,7 +4659,9 @@ export interface Translations {
         statusIncomplete: string;
         statusReading: string;
         statusTip: string;
-        statusParts: Record<'recordings' | 'meetings' | 'captures' | 'handbacks' | 'held' | 'filing', string>;
+        statusParts: Record<'recordings' | 'meetings' | 'captures' | 'handbacks' | 'held' | 'filing' | 'backToday', string>;
+        backSince: string;
+        laterProtected: string;
         handbackWaiting: string;
         handbackNew: string;
         handbackFailed: string;
@@ -4672,8 +4676,8 @@ export interface Translations {
         inboxRead: string;
         inboxFind: string;
         inboxEmpty: string;
-        groups: Record<'recordings' | 'meetings' | 'captures' | 'handbacks' | 'held' | 'filing', string>;
-        actions: Record<'review' | 'retry' | 'open' | 'name' | 'reviewActions' | 'choose' | 'setup' | 'file', string>;
+        groups: Record<'recordings' | 'meetings' | 'captures' | 'handbacks' | 'held' | 'filing' | 'backToday', string>;
+        actions: Record<'review' | 'retry' | 'open' | 'name' | 'reviewActions' | 'choose' | 'setup' | 'file' | 'later' | 'done', string>;
     };
     claudeImport: {
         sectionTitle: string;
@@ -4735,6 +4739,17 @@ export interface Translations {
         summaryWaiting: string;
         summaryRefused: string;
         summaryNothing: string;
+    };
+    rhythm: {
+        settingName: string;
+        settingDesc: string;
+        windowTitle: string;
+        comesBack: string;
+        removeDate: string;
+        removed: string;
+        setNotice: string;
+        keptByFiling: string;
+        switchedOff: string;
     };
     filing: {
         settingName: string;

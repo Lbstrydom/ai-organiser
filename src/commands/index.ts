@@ -1,6 +1,8 @@
 import { registerGenerateCommands } from './generateCommands';
 import { registerFilingCommands } from './filingCommands';
 import { noteFilingOn } from '../services/filing/filingGate';
+import { weeklyRhythmOn } from '../services/rhythm/rhythmGate';
+import { registerRhythmCommands } from './rhythmCommands';
 import { noteFilingCommandRegistered } from '../services/filing/filingLive';
 import { registerClearCommands } from './clearCommands';
 import { registerUtilityCommands } from './utilityCommands';
@@ -111,6 +113,7 @@ export function registerCommands(plugin: AIOrganiserPlugin) {
     // The Process view exists while any feature that feeds it is on.
     if (processViewActive(plugin.settings)) registerProcessCommands(plugin);
     if (noteFilingOn(plugin.settings)) { registerFilingCommands(plugin); noteFilingCommandRegistered(plugin); }
+    if (weeklyRhythmOn(plugin.settings)) registerRhythmCommands(plugin);
     for (const [id, fns] of Object.entries(REGISTER_BY_FEATURE) as [FeatureId, RegisterFn[]][]) {
         if (!isFeatureEnabled(plugin.settings, id)) continue;
         for (const fn of fns) fn(plugin);

@@ -1,5 +1,6 @@
 import { Notice, Platform, Setting } from 'obsidian';
 import { renderNoteFilingSetting } from './noteFilingSetting';
+import { renderWeeklyRhythmSetting } from './weeklyRhythmSetting';
 import type AIOrganiserPlugin from '../../main';
 import type { AIOrganiserSettingTab } from './AIOrganiserSettingTab';
 import { BaseSettingSection } from './BaseSettingSection';
@@ -310,6 +311,7 @@ export class PlaudImportSettingsSection extends BaseSettingSection {
                 await this.plugin.saveSettings();
             }));
         renderNoteFilingSetting(el, this.plugin);
+        renderWeeklyRhythmSetting(el, this.plugin);
 
         new Setting(el)
             .setName(t.lookbackName)

@@ -5,7 +5,7 @@
 import { isFeatureEnabled } from '../featureService';
 import type { AIOrganiserSettings } from '../../core/settings';
 
-type GateSettings = Parameters<typeof isFeatureEnabled>[0] & Pick<AIOrganiserSettings, 'noteFiling'>;
+export type GateSettings = Parameters<typeof isFeatureEnabled>[0] & Pick<AIOrganiserSettings, 'noteFiling'>;
 
 /** True when one of the features that fill an inbox is on (the second column of the availability table, before the switch). */
 export const filingFeedActive = (settings: Parameters<typeof isFeatureEnabled>[0]): boolean =>

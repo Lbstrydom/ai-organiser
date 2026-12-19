@@ -83,6 +83,7 @@ const READERS: Record<string, Reader> = {
     'src/ui/settings/ProjectsSettingsSection.ts': { count: 1, why: MD_FOLDERS },
     'src/ui/settings/ProtectedFoldersSettingsSection.ts': { count: 1, why: MD_FOLDERS },
     'src/ui/settings/VaultUpkeepSettingsSection.ts': { count: 1, why: MD_FOLDERS },
+    'src/ui/settings/weeklyRhythmSetting.ts': { count: 1, why: 'counts notes by the return-date property in the metadata cache, and a people file has none (the counter leaves them out as well)' },
     'src/ui/settings/components/FolderSuggest.ts': { count: 1, why: MD_FOLDERS },
     'src/ui/setup/FolderListEditor.ts': { count: 1, why: 'counts notes per folder; shows no file' },
     'src/ui/utils/filePickers.ts': { count: 2, guarded: true },
