@@ -104,6 +104,8 @@ export class CommandPickerModal extends Modal {
 	/** All actions stage filter (null = every stage). Session-only. */
 	private stageFilter: WorkflowStage | null = null;
 	private chipsEl: HTMLElement | null = null;
+	/** The pending focus step after Obsidian's own; cleared on close. */
+	private focusTimer: number | null = null;
 	/** Listeners of the current stage chips; released on every chip re-render and on close. */
 	private readonly chipCleanups: (() => void)[] = [];
 	/** Cached requirement context for the modal's lifetime. Built lazily on
@@ -195,9 +197,6 @@ export class CommandPickerModal extends Modal {
 		const promptEl = contentEl.createDiv({ cls: 'prompt' });
 		const headerEl = promptEl.createDiv({ cls: 'ai-organiser-command-picker-header' });
 		headerEl.createEl('span', { cls: 'ai-organiser-command-picker-heading', text: this.t.modals.commandPicker.title, attr: { id: 'picker-title' } });
-		const close = headerEl.createEl('button', { cls: 'clickable-icon ai-organiser-command-picker-close', attr: { type: 'button', 'aria-label': this.t.modals.commandPicker.closeLabel } });
-		setIcon(close, 'x');
-		this.cleanups.push(listen(close, 'click', () => this.close()));
 		this.modalEl.setAttribute('aria-labelledby', 'picker-title');
 
 		// Input
@@ -212,6 +211,11 @@ export class CommandPickerModal extends Modal {
 				'aria-controls': 'picker-listbox',
 			}
 		});
+
+		// The close button comes after the input in the document, so the input is the first thing Tab reaches; CSS draws it in the header corner.
+		const close = promptEl.createEl('button', { cls: 'clickable-icon ai-organiser-command-picker-close', attr: { type: 'button', 'aria-label': this.t.modals.commandPicker.closeLabel } });
+		setIcon(close, 'x');
+		this.cleanups.push(listen(close, 'click', () => this.close()));
 
 		// Instructions
 		const instructions = promptEl.createDiv({ cls: 'prompt-instructions' });
@@ -257,9 +261,18 @@ export class CommandPickerModal extends Modal {
 		// Initial render
 		this.rebuild();
 		this.inputEl.focus();
+		// Obsidian moves the focus after onOpen (to the close button): take it back, but only from there or from the page body,
+		// so a person who has already clicked elsewhere keeps their place.
+		this.focusTimer = window.setTimeout(() => {
+			this.focusTimer = null;
+			const doc = this.contentEl.ownerDocument;
+			const at = doc.activeElement;
+			if (at === null || at === doc.body || at === close) this.inputEl.focus();
+		}, 0);
 	}
 
 	onClose(): void {
+		if (this.focusTimer !== null) { window.clearTimeout(this.focusTimer); this.focusTimer = null; }
 		// Audit M8: flush both row + modal-lifetime listeners.
 		for (const cleanup of this.rowCleanups) cleanup();
 		this.rowCleanups.length = 0;

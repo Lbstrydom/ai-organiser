@@ -392,3 +392,28 @@ describe('For this context', () => {
         expect(cats.map((c) => c.id)).toEqual(['pinned', 'all', 'setup']);
     });
 });
+
+describe('Cluster A: words and names', () => {
+    const find = (id: string) => ACTIONS.find((a) => a.id === id)!;
+
+    it('plain words for starting the day find What\'s waiting for me', () => {
+        const words = find('open-process').synonyms ?? [];
+        for (const w of ['weekly review', 'what now', 'start', 'today']) expect(words, w).toContain(w);
+    });
+
+    it('those words are on no other action: nothing else does what they promise', () => {
+        for (const w of ['weekly review', 'what now', 'today']) {
+            expect(ACTIONS.filter((a) => a.id !== 'open-process' && (a.synonyms ?? []).includes(w)).map((a) => a.id), w).toEqual([]);
+        }
+    });
+
+    it('words for filing are not attached to anything yet', () => {
+        for (const w of ['archive', 'file note']) expect(ACTIONS.filter((a) => (a.synonyms ?? []).includes(w)).map((a) => a.id), w).toEqual([]);
+    });
+
+    it('Review meeting actions is the short name everywhere, and the old name stays a search word', () => {
+        expect(en.commands.reviewMeetingActions).toBe('Review meeting actions');
+        expect(en.meetingPipeline.reviewTitle).toBe('Review meeting actions');
+        expect(find('review-meeting-actions').synonyms).toContain('review meeting actions for google tasks');
+    });
+});
