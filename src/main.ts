@@ -1337,7 +1337,7 @@ export default class AIOrganiserPlugin extends Plugin {
         const meetingsBlock: MeetingsBlockDeps = {
             isPerson: (path) => raiseAvailable(this.settings) && isInsideOrEqual(normalisePath(path), normalisePath(this.settings.peopleNotesFolder.trim())) && path.toLowerCase().endsWith('.md'),
             meetings: (path) => {
-                if (!blockWatched) { blockWatched = true; this.register(onMeetingsChanged(this, () => refreshMeetingBlocks(this.app))); }
+                if (!blockWatched) { blockWatched = true; this.register(onMeetingsChanged(this, () => refreshMeetingBlocks(this.app, meetingsBlock))); }
                 return meetingsOf(this, path);
             },
             today: () => dayString(new Date()),

@@ -47,12 +47,20 @@ export function renderPersonPicker(host: HTMLElement, o: PersonPickerOptions): (
         } else if (o.index.people.length === 0) el.createDiv({ cls: 'setting-item-description', text: o.text.noPeople });
         const search = el.createEl('input', { type: 'text', attr: { 'aria-label': o.text.searchLabel, placeholder: o.text.searchLabel } });
         const results = el.createDiv({ cls: 'ai-organiser-person-picker-list' });
+        // One listener for the results, however often they are drawn again: typing keeps no old buttons or callbacks.
+        let actions: Array<() => void> = [];
+        cleanups.push(listen(results, 'click', (e) => {
+            const at = (e.target as HTMLElement).closest('button')?.dataset.at;
+            if (at !== undefined) actions[Number(at)]?.();
+        }));
         cleanups.push(listen(search, 'input', () => {
             results.empty();
+            actions = [];
+            const add = (label: string, fn: () => void): void => { results.createEl('button', { text: label, attr: { 'data-at': String(actions.length) } }); actions.push(fn); };
             const typed = search.value;
-            for (const p of searchPeople(o.index, typed)) button(results, note(p), () => o.onChoose({ path: p.path }, p.name));
+            for (const p of searchPeople(o.index, typed)) add(note(p), () => o.onChoose({ path: p.path }, p.name));
             // A name nobody has a note for yet can be made from what was typed.
-            if (typed.trim() !== '' && stepForName(o.index, typed).kind !== 'found') button(results, fill(o.text.makeNote, typed.trim()), () => choose(typed));
+            if (typed.trim() !== '' && stepForName(o.index, typed).kind !== 'found') add(fill(o.text.makeNote, typed.trim()), () => choose(typed));
         }));
         // Enter chooses what was typed, as a name.
         cleanups.push(listen(search, 'keydown', (e) => { if (e.key === 'Enter' && search.value.trim() !== '') { e.preventDefault(); choose(search.value); } }));

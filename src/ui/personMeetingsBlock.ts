@@ -21,6 +21,16 @@ export interface MeetingsBlockDeps {
 const PAGE = 10;
 const CLASS = 'ai-organiser-person-meetings';
 
+/** What each person's note last drew, by path: a redraw is only asked for when this changes. */
+const drawn = new Map<string, string>();
+
+/** What the block of this note would show now, as a string; 'none' when it shows nothing, null when the note is no person's. */
+export function blockKey(deps: MeetingsBlockDeps, path: string): string | null {
+    if (!deps.isPerson(path)) return null;
+    const data = blockData(deps.meetings(path), deps.today());
+    return data ? JSON.stringify([data.last?.path, data.all.map((m) => [m.path, m.title, m.day])]) : 'none';
+}
+
 /** What is drawn for these meetings, or null when there is nothing to draw. */
 export function blockData(meetings: readonly MeetingOf[], today: string): { last: MeetingOf | null; all: MeetingOf[] } | null {
     if (meetings.length === 0) return null;
@@ -46,6 +56,7 @@ function link(doc: Document, m: MeetingOf, open: (p: string) => void): HTMLEleme
 export function renderMeetingsBlock(doc: Document, deps: MeetingsBlockDeps, path: string): HTMLElement | null {
     if (!deps.isPerson(path)) return null;
     const data = blockData(deps.meetings(path), deps.today());
+    drawn.set(path, blockKey(deps, path) ?? 'none');
     if (!data) return null;
     const root = doc.createElement('div');
     root.className = CLASS;
@@ -98,16 +109,35 @@ export function personMeetingsPostProcessor(deps: MeetingsBlockDeps) {
     };
 }
 
-/** Sent to every open editor when the meetings of someone may have changed. */
+/** Sent to an editor whose block has to be drawn again. */
 const refreshBlock = StateEffect.define<null>();
 
-export function refreshMeetingBlocks(app: App): void {
+/**
+ * Only the open notes of people whose block now shows something else are drawn again: a Reading view that is not one of them is never
+ * rerendered (a rerender loses the scroll place and stops audio). Returns how many leaves were redrawn.
+ */
+export function refreshMeetingBlocksNow(app: App, deps: MeetingsBlockDeps): number {
+    let n = 0;
     for (const leaf of app.workspace.getLeavesOfType('markdown')) {
         const view = leaf.view;
         if (!(view instanceof MarkdownView)) continue;
+        const path = view.file?.path;
+        if (!path) continue;
+        let key: string | null;
+        try { key = blockKey(deps, path); } catch { continue; }
+        if (key === null || (drawn.get(path) ?? 'none') === key) continue;
+        n++;
         try { (view.editor as unknown as { cm?: EditorView } | null)?.cm?.dispatch({ effects: refreshBlock.of(null) }); } catch { /* an editor mid-update: the next change redraws */ }
         try { (view as unknown as { previewMode?: { rerender(full?: boolean): void } }).previewMode?.rerender(true); } catch { /* not in Reading view */ }
     }
+    return n;
+}
+
+let pending: number | null = null;
+/** The same, after a burst of changes has settled. */
+export function refreshMeetingBlocks(app: App, deps: MeetingsBlockDeps, wait = 400): void {
+    if (pending !== null) window.clearTimeout(pending);
+    pending = window.setTimeout(() => { pending = null; refreshMeetingBlocksNow(app, deps); }, wait);
 }
 
 class BlockWidget extends WidgetType {
@@ -132,6 +162,7 @@ export function personMeetingsExtension(deps: MeetingsBlockDeps): Extension {
         const builder = new RangeSetBuilder<Decoration>();
         const path = state.field(editorInfoField, false)?.file?.path;
         if (path && state.field(editorLivePreviewField, false) === true && deps.isPerson(path)) {
+            drawn.set(path, blockKey(deps, path) ?? 'none');
             const at = afterProperties(state.doc);
             const data = at === null ? null : blockData(deps.meetings(path), deps.today());
             if (at !== null && data) builder.add(at, at, Decoration.widget({ widget: new BlockWidget(deps, path, JSON.stringify([data.last?.path, data.all.map((m) => [m.path, m.title, m.day])])), side: 1, block: true }));

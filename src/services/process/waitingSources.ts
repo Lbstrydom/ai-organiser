@@ -1,6 +1,7 @@
 /**
  * The readers behind the waiting store: one pass over the metadata cache for meetings, the owners' own state for the rest. Nothing
- * here starts a provider call or a Google call, claims a role, or reads a vault file: opening the page only looks.
+ * here starts a provider call or a Google call or claims a role: opening the page only looks. The one place that reads vault files is Back today's agenda
+ * (`withAgendas`: person notes and the sweep report, only with a people folder set).
  */
 import { TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';

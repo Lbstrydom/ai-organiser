@@ -25,6 +25,7 @@ import { setLater } from '../../services/filing/laterNote';
 import { laterChoices, dayString } from '../../services/filing/laterDate';
 import { tickReportItem } from '../../services/rhythm/reportItems';
 import { renderPersonAgendaRow } from '../components/PersonAgendaRow';
+import { normaliseName, type PersonEntry } from '../../services/rhythm/personNotes';
 import { linkAttendees } from '../../services/rhythm/attendeeLinks';
 import { earlierMeetingRows } from '../../services/rhythm/earlierMeetings';
 import { LinkEarlierMeetingsModal } from './LinkEarlierMeetingsModal';
@@ -208,8 +209,13 @@ export class MeetingActionsReviewModal extends Modal {
     private async afterPersonNote(notePath: string, personPath: string, name: string, there: readonly string[]): Promise<void> {
         try {
             if (!there.some((n) => n.trim().toLowerCase() === name.trim().toLowerCase())) return;
-            await linkAttendees(this.plugin, notePath, { add: [name] });
-            const rows = earlierMeetingRows(this.plugin, personPath);
+            // The person is known here already: the cache may not show the new note or alias yet.
+            const base = personPath.slice(personPath.lastIndexOf('/') + 1).replace(/\.md$/i, '');
+            const entry: PersonEntry = { path: personPath, name: base, aliases: [name], folder: personPath.includes('/') ? personPath.slice(0, personPath.lastIndexOf('/')) : '' };
+            const known = new Map([[normaliseName(name), entry]]);
+            const linked = await linkAttendees(this.plugin, notePath, { add: [name], known }).catch((e: unknown) => { logger.warn('MeetingPipeline', 'The attendee link failed', e); return null; });
+            if (linked === null) return;
+            const rows = earlierMeetingRows(this.plugin, personPath, known);
             if (!rows.ok || rows.value.length === 0) return;
             const t = this.plugin.t.rhythm;
             new ConfirmationModal(this.app, t.linkEarlierTitle, t.linkEarlierAsk.replace('{name}', () => name), () => new LinkEarlierMeetingsModal(this.app, this.plugin, personPath).open(), this.plugin).open();

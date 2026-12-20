@@ -15,7 +15,7 @@ import { logger } from '../../utils/logger';
 import { applyNoteEdit } from '../noteEdit/applyNoteEdit';
 import { readLive } from '../filing/liveText';
 import { isMeetingNote } from '../meetingPipeline/meetingClaim';
-import { findPerson, normaliseName, personIndex, type PersonEntry, type PersonIndex } from './personNotes';
+import { normaliseName, personIndex, type PersonEntry, type PersonIndex } from './personNotes';
 import { raiseAvailable } from './raiseChoices';
 
 export const ATTENDEES_KEY = 'aio-attendees';
@@ -23,17 +23,25 @@ export const ATTENDEES_KEY = 'aio-attendees';
 /** The link as it stands in the property: the person's note by its path, without the extension. */
 export const attendeeLink = (personPath: string): string => `[[${personPath.replace(/\.md$/i, '')}]]`;
 
-export interface AttendeeChange { add?: readonly string[]; remove?: readonly string[] }
+/**
+ * `known`: people the caller has just made or given an alias to, by the name that was confirmed. The metadata cache may not have caught up with the
+ * write, so the index does not know them yet; they are used only when the index finds nobody under that name (never when it finds one, and never
+ * when several notes answer to the name).
+ */
+export interface AttendeeChange { add?: readonly string[]; remove?: readonly string[]; known?: ReadonlyMap<string, PersonEntry> }
 export interface AttendeePlan { add: PersonEntry[]; remove: PersonEntry[] }
 
 /** The people a change is about: confirmed names that are not the person's own and that one note answers to. Everyone else is left out, never guessed. */
 export function planAttendees(index: PersonIndex, myNames: readonly string[], change: AttendeeChange): AttendeePlan {
     const mine = new Set(myNames.map(normaliseName));
+    const known = change.known;
     const pick = (names: readonly string[] | undefined): PersonEntry[] => {
         const out = new Map<string, PersonEntry>();
         for (const n of names ?? []) {
             if (mine.has(normaliseName(n))) continue;
-            const p = findPerson(index, n);
+            const key = normaliseName(n);
+            const hits = index.byName.get(key) ?? [];
+            const p = hits.length === 1 ? hits[0] : hits.length === 0 ? known?.get(key) ?? null : null;
             if (p) out.set(p.path, p);
         }
         return [...out.values()];

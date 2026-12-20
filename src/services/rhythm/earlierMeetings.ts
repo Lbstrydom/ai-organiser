@@ -16,7 +16,7 @@ import { Result, ok, err } from '../../core/result';
 export interface EarlierRow { path: string; title: string; day: string | null; person: PersonEntry; name: string; ticked: boolean }
 
 /** Every meeting that could take a link, newest first; `only` limits it to one person. */
-export function earlierMeetingRows(plugin: AIOrganiserPlugin, only?: string): Result<EarlierRow[]> {
+export function earlierMeetingRows(plugin: AIOrganiserPlugin, only?: string, known?: ReadonlyMap<string, PersonEntry>): Result<EarlierRow[]> {
     if (!raiseAvailable(plugin.settings)) return err('attendees-off');
     const index = personIndex(plugin);
     if (!index.ok) return err(index.error);
@@ -32,10 +32,10 @@ export function earlierMeetingRows(plugin: AIOrganiserPlugin, only?: string): Re
         seen.add(id.meetingId);
         const there = names.presentNames(id.meetingId);
         const have = Array.isArray(fm[ATTENDEES_KEY]) ? (fm[ATTENDEES_KEY] as unknown[]).filter((v): v is string => typeof v === 'string').map((v) => v.trim()) : [];
-        for (const person of planAttendees(index.value, plugin.settings.meetingMyNames, { add: there }).add) {
+        for (const person of planAttendees(index.value, plugin.settings.meetingMyNames, { add: there, ...(known ? { known } : {}) }).add) {
             if (only !== undefined && person.path !== only) continue;
             if (have.includes(attendeeLink(person.path))) continue;
-            const name = there.find((n) => normaliseName(n) === normaliseName(person.name)) ?? there.find((n) => planAttendees(index.value, [], { add: [n] }).add[0]?.path === person.path) ?? person.name;
+            const name = there.find((n) => normaliseName(n) === normaliseName(person.name)) ?? there.find((n) => planAttendees(index.value, [], { add: [n], ...(known ? { known } : {}) }).add[0]?.path === person.path) ?? person.name;
             const own = normaliseName(name) === normaliseName(person.name) && name.trim().split(/\s+/).length >= 2;
             rows.push({ path: f.path, title: f.basename, day: dayOfMeeting(fm, f.basename), person, name, ticked: own });
         }

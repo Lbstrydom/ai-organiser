@@ -26,7 +26,8 @@ export function renderActionRow(list: HTMLElement, options: ActionRowOptions): (
     const row = list.createEl('li', { cls: 'ai-organiser-action-row' });
     const text = row.createDiv({ cls: 'ai-organiser-action-row-text' });
     text.createDiv({ text: options.title, cls: 'ai-organiser-action-row-title' });
-    if (options.detail) text.createDiv({ text: options.detail, cls: 'setting-item-description' });
+    // A detail of several lines is drawn as separate lines; one without a line break is exactly what it always was.
+    if (options.detail) for (const part of options.detail.split('\n')) text.createDiv({ text: part, cls: 'setting-item-description' });
     const extra = options.extra?.(text);
     if (options.held) text.createDiv({ text: options.held, cls: 'setting-item-description ai-organiser-capture-warning' });
     const buttons = row.createDiv({ cls: 'ai-organiser-action-row-buttons' });

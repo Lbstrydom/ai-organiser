@@ -117,6 +117,21 @@ describe('the index and the earlier meetings', () => {
         // One.md already has Anna; Two has Anna, and "Ben" alone matches no note (left out); Three has Ben Olsen. Newest first.
         expect(got.map((r) => [r.path, r.person.name, r.ticked])).toEqual([['0 Inbox/Three.md', 'Ben Olsen', true], ['0 Inbox/Two.md', 'Anna Berg', true]]);
     });
+    it('a note made just now: linked and listed through the known person while the cache has no alias yet', async () => {
+        // The cache knows nothing of the alias "Cara": her note exists, but no alias is read from it.
+        w.add('5 People/Cara Dale.md', '# Cara\n');
+        const p = plug({ [ID(2)]: ['Cara'] });
+        const entry = { path: '5 People/Cara Dale.md', name: 'Cara Dale', aliases: ['Cara'], folder: '5 People' };
+        const known = new Map([['cara', entry]]);
+        const without = earlierMeetingRows(p, '5 People/Cara Dale.md');
+        expect(without.ok && without.value).toEqual([]);
+        const rows = earlierMeetingRows(p, '5 People/Cara Dale.md', known);
+        expect(rows.ok && rows.value.map((r) => r.path)).toEqual(['0 Inbox/Two.md']);
+        const { linkAttendees } = await import('../src/services/rhythm/attendeeLinks');
+        expect((await linkAttendees(p, '0 Inbox/Two.md', { add: ['Cara'] })).ok && w.disk.get('0 Inbox/Two.md')).not.toContain('Cara Dale');
+        expect((await linkAttendees(p, '0 Inbox/Two.md', { add: ['Cara'], known })).ok).toBe(true);
+        expect(w.disk.get('0 Inbox/Two.md')).toContain('"[[5 People/Cara Dale]]"');
+    });
     it('off, or no people folder: no list and nothing to link', () => {
         expect(earlierMeetingRows(plug({}, { weeklyRhythm: false })).ok).toBe(false);
         expect(earlierMeetingRows(plug({}, { peopleNotesFolder: '' })).ok).toBe(false);

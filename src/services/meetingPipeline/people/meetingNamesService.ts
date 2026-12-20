@@ -470,7 +470,7 @@ export class MeetingNamesService {
         const r = await this.readReceipt(this.receiptPath(meetingId));
         if (r.ok && r.value?.writeId === writeId) await this.publishWritten(r.value);
         // Event 1: a summary written with confirmed names. The link never decides whether the summary stands.
-        if (outcome === 'written') void linkAttendees(this.plugin, this.notePath(meetingId), { add: this.presentNames(meetingId) });
+        if (outcome === 'written') void linkAttendees(this.plugin, this.notePath(meetingId), { add: this.presentNames(meetingId) }).catch((e: unknown) => logger.warn('MeetingPipeline', 'The attendee links could not be written', e));
     }
 
     /** What the note was written with goes into the people file; the receipt goes only then. */
@@ -841,7 +841,7 @@ export class MeetingNamesService {
             const thereNow = this.presentNames(meetingId);
             const keys = (names: readonly string[]): Set<string> => new Set(names.map(sameNameKey));
             const [was, is] = [keys(thereBefore), keys(thereNow)];
-            void linkAttendees(this.plugin, this.notePath(meetingId, entry ?? null), { add: thereNow.filter((n) => !was.has(sameNameKey(n))), remove: thereBefore.filter((n) => !is.has(sameNameKey(n))) });
+            void linkAttendees(this.plugin, this.notePath(meetingId, entry ?? null), { add: thereNow.filter((n) => !was.has(sameNameKey(n))), remove: thereBefore.filter((n) => !is.has(sameNameKey(n))) }).catch((e: unknown) => logger.warn('MeetingPipeline', 'The attendee links could not be changed', e));
         }
         const next = this.nextOf(meetingId, finished, entry);
         if (added?.next && finished && entry) {

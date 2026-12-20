@@ -112,3 +112,15 @@ describe('raised row', () => {
         expect((host.querySelector('button') as HTMLButtonElement).disabled).toBe(true);
     });
 });
+
+import { renderActionRow } from '../src/ui/components/ActionRow';
+describe('rows with a detail of several lines', () => {
+    it('are drawn as separate lines; a one-line detail is one element, as before', () => {
+        const host = document.createElement('ul');
+        renderActionRow(host, { title: 'T', detail: 'one\ntwo\nthree', actions: [] });
+        renderActionRow(host, { title: 'U', detail: 'single', actions: [] });
+        const [a, b] = Array.from(host.querySelectorAll('li'));
+        expect(Array.from(a.querySelectorAll('.setting-item-description')).map((e) => e.textContent)).toEqual(['one', 'two', 'three']);
+        expect(Array.from(b.querySelectorAll('.setting-item-description')).map((e) => e.textContent)).toEqual(['single']);
+    });
+});

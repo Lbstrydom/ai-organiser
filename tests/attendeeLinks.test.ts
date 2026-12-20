@@ -95,3 +95,16 @@ describe('writing into the note', () => {
 });
 
 const applyPlanForTest = (text: string, plan: ReturnType<typeof planAttendees>): string | null => { const r = applyPlan(text, plan); return r.ok ? r.value : null; };
+
+describe('a person just made or given an alias, with a cache that does not know yet', () => {
+    const known = (name: string) => new Map([[name.toLowerCase().replace(/\s+/g, ''), person('Cara Dale', ['Cara'])]]);
+    it('is linked through the known person; never the user\'s own name, never a name that now answers to several notes', () => {
+        const stale = buildPersonIndex([person('Ben Olsen')]);
+        const key = [...known('Cara')][0][0];
+        const plan = planAttendees(stale, ['Louis Strydom'], { add: ['Cara'], known: new Map([[key, person('Cara Dale')]]) });
+        expect(plan.add.map((p) => p.name)).toEqual(['Cara Dale']);
+        expect(planAttendees(stale, ['Cara'], { add: ['Cara'], known: new Map([[key, person('Cara Dale')]]) }).add).toEqual([]);
+        const two = buildPersonIndex([person('Cara A', ['Cara']), person('Cara B', ['Cara'])]);
+        expect(planAttendees(two, [], { add: ['Cara'], known: new Map([[key, person('Cara Dale')]]) }).add).toEqual([]);
+    });
+});
