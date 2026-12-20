@@ -69,4 +69,28 @@ describe('the summary of a long meeting', () => {
         expect(prompts.length).toBe(2);
         expect(missing(prompts.join(''))).toEqual([]);
     });
+
+    it('a voice summary that is too long ends at a sentence, and every part of a long note keeps its share', async () => {
+        const voice = async (lines: TranscriptLine[], summaries: string[]): Promise<string> => {
+            const left = [...summaries];
+            const made = await generateVoiceContent(lines, {
+                callLlm: async () => ok({ text: JSON.stringify({ summary: left.shift(), ideas: [], actions: [] }), truncated: false }),
+                minutes: async () => ok({ actions: [], markdown: 'm' }), spokenTasks: () => [], language: 'English', inputBudgetChars: 60_000, log: () => undefined,
+            }, new AbortController().signal);
+            if (!made.ok) throw new Error(made.error);
+            return made.value.summary;
+        };
+        const sentences = (word: string): string => `The ${word} needs a longer look before spring. `.repeat(40).trim();
+        const one = await voice([{ at: 0, text: 'x' }], [sentences('hedge')]);
+        expect(one.length).toBeLessThanOrEqual(800);
+        expect(one).toMatch(/before spring\.$/);
+        const two = await voice(LONG, [sentences('hedge'), sentences('pond')]);
+        expect(two.length).toBeLessThanOrEqual(800);
+        expect(two).toContain('The hedge needs');
+        expect(two).toMatch(/The pond needs a longer look before spring\.$/);
+        const noStops = await voice([{ at: 0, text: 'x' }], ['wordy '.repeat(300)]);
+        expect(noStops.length).toBeLessThanOrEqual(800);
+        expect(noStops).toMatch(/ wordy…$/);
+        expect(await voice([{ at: 0, text: 'x' }], ['Short and whole'])).toBe('Short and whole');
+    });
 });

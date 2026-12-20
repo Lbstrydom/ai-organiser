@@ -751,7 +751,8 @@ export class ProcessingRuntime {
         // The same gate the queue applies before it sends anything: a note moved into a protected or excluded place is not read out.
         if (!this.notePathAllowed(notePath) || !this.notePathAllowed(entry.transcriptPath)) return err('plaud-process-kept-out');
         // The layout is decided from the note as read, before any model call (plan D6): content, heading and property are written together.
-        const settingOn = execLayoutOn(this.plugin.settings);
+        // A voice note has no brief layout, whatever the setting says: what is generated for it is always classic.
+        const settingOn = entry.kind === 'meeting' && execLayoutOn(this.plugin.settings);
         const plan = planLayout(text.value, settingOn);
         if (plan.refused === 'layout-unknown') return err('meeting-note-layout-unclear');
         // A brief note is not remade without the reading a brief is made from (plan D6 1b), and nothing is sent: when the target stays
