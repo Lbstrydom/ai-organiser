@@ -12,8 +12,9 @@ import type { MinutesJSON } from '../prompts/minutesPrompts';
 import type { NotedLater, SettledMinutes, SetApart } from '../minutes/minutesEvidence';
 import { ownerHeading, plainLine, validDue } from './meetingNoteFormat';
 import { agendaLine, agendaOutcomes, FUNCTION_HEADING, KIND_FUNCTION, orderFunctions, secondsOf, shapeLine, type Entry, type EntryKind } from './meetingFunctions';
+import { talkTimes } from './talkTimes';
 import { differences, pointerIndex, type ContextDocument } from './meetingDocs/documentContext';
-import type { TranscriptLine } from './transcriptFile';
+import { formatClock, type TranscriptLine } from './transcriptFile';
 
 /** One thing the minutes hold, with the id the summary prompt uses for it. */
 export interface MinutesItem {
@@ -45,6 +46,8 @@ export interface FunctionsOptions {
     agendaPath?: string;
     /** Documents read with the meeting as context: lines point to their slides, and figures that differ are listed to check */
     documents?: { docs: readonly ContextDocument[]; lines: readonly TranscriptLine[] };
+    /** The talk, so an item with no time of its own (a point, a risk) is placed by its words when they are found plainly in one place; only for the line on how the meeting went */
+    lines?: readonly TranscriptLine[];
 }
 
 const CHECK_HEADING = '### Check these';
@@ -290,7 +293,9 @@ function byFunction(
     type Row = FunctionRow;
     const rows = rowsOf(settled, items, twice, points, risks);
     const files = [...(o.agendaPath ? [o.agendaPath] : []), ...(o.documents?.docs.map((d) => d.path) ?? [])];
-    const shape = shapeLine(rows, o.endSeconds);
+    const clock = o.lines && o.lines.length > 0 ? talkTimes(o.lines) : null;
+    const timed = clock ? rows.map((r) => { const s = secondsOf(r.at) === null ? clock.at(plainLine(r.text)) : null; return s === null ? r : { ...r, at: formatClock(s) }; }) : rows;
+    const shape = shapeLine(timed, o.endSeconds);
     const outline = [agendaLine(agendaOutcomes(o.agenda, rows)), shape, documentsLine(files)].filter((l) => l !== '');
     // Where each line's talk was about a slide, and the figures that differ from it: worked out once, from the documents and the talk only.
     const index = o.documents && o.documents.docs.length > 0 ? pointerIndex(o.documents.docs, o.documents.lines) : null;

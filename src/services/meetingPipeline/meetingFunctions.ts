@@ -126,30 +126,79 @@ export function agendaLine(outcomes: readonly AgendaOutcome[]): string {
 const SHAPE_WORD: Readonly<Record<MeetingFunction, string>> = { decide: 'decisions', consult: 'discussion', inform: 'updates', follow: 'next steps' };
 const MIN_SHAPE_SECONDS = 15 * 60;
 const MIN_TIMED = 6;
+/** Fewer items than this do not name a stretch, and fewer than two do not even make it mixed */
+const MIN_PART_ITEMS = 4;
+const MIN_MIXED_ITEMS = 2;
+/** The minutes are written to the nearest five: the line says how the time went, not to the minute */
+const ROUND_SECONDS = 5 * 60;
+
+type Timed = { f: MeetingFunction; s: number };
+/** The function that holds at least two thirds of these items, or null. */
+function mostOf(its: readonly Timed[]): MeetingFunction | null {
+    const top = FUNCTION_ORDER.map((f) => ({ f, n: its.filter((x) => x.f === f).length })).sort((a, b) => b.n - a.n)[0];
+    return top.n * 3 >= its.length * 2 ? top.f : null;
+}
 
 /**
- * How the meeting went, from the times of its items: the meeting is cut into equal parts, each part is named by the function that holds
- * most of its items, and neighbours with the same name are joined. '' when the meeting is short, has few timed items, or any part is not
- * clearly one thing: then the line would be a guess.
+ * How the meeting was spent, from the times of its items (main actions do not count: they are always timed, and a time says where one was
+ * promised, not what the talk was). The meeting is cut into equal parts; a part with at least four items is named by the function that holds
+ * at least two thirds of them, and neighbours with the same name are joined. A part that is not clearly one thing is joined to the part before it,
+ * else the one after it, only when it mostly holds the same function and the joined stretch is clearly that one thing; else it is called mixed
+ * (with two items or more; with fewer it is left out). '' when the meeting is short, has few timed items, fewer than half of its items are
+ * placed, less than half of it is clear, or one thing fills it all (the line would be a guess or tell nothing). Minutes are rounded to five.
  */
 export function shapeLine(entries: readonly Entry[], endSeconds: number): string {
-    const timed = entries.map((e) => ({ f: KIND_FUNCTION[e.kind], s: secondsOf(e.at) })).filter((x): x is { f: MeetingFunction; s: number } => x.s !== null && x.s <= endSeconds);
-    if (endSeconds < MIN_SHAPE_SECONDS || timed.length < MIN_TIMED) return '';
+    const counted = entries.filter((e) => e.kind !== 'action');
+    const timed = counted.map((e) => ({ f: KIND_FUNCTION[e.kind], s: secondsOf(e.at) })).filter((x): x is Timed => x.s !== null && x.s <= endSeconds);
+    if (endSeconds < MIN_SHAPE_SECONDS || timed.length < MIN_TIMED || timed.length * 2 < counted.length) return '';
     const parts = Math.min(5, Math.max(2, Math.round(endSeconds / (15 * 60))));
     const size = endSeconds / parts;
-    const named: Array<{ f: MeetingFunction; from: number; to: number }> = [];
-    for (let i = 0; i < parts; i++) {
+    const within = (from: number, to: number): Timed[] => timed.filter((x) => x.s >= from && x.s < (to >= endSeconds ? endSeconds + 1 : to));
+    // null: not clearly one thing
+    type Stretch = { f: MeetingFunction | null; from: number; to: number };
+    let stretches: Stretch[] = Array.from({ length: parts }, (_, i) => {
         const from = i * size;
-        const to = i === parts - 1 ? endSeconds + 1 : (i + 1) * size;
-        const its = timed.filter((x) => x.s >= from && x.s < to);
-        if (its.length === 0) return '';
-        const top = FUNCTION_ORDER.map((f) => ({ f, n: its.filter((x) => x.f === f).length })).sort((a, b) => b.n - a.n)[0];
-        if (top.n * 2 <= its.length) return '';
-        const last = named[named.length - 1];
-        if (last && last.f === top.f) last.to = Math.min(to, endSeconds);
-        else named.push({ f: top.f, from, to: Math.min(to, endSeconds) });
+        const to = Math.min((i + 1) * size, endSeconds);
+        const its = within(from, to);
+        return { f: its.length >= MIN_PART_ITEMS ? mostOf(its) : null, from, to };
+    });
+    const join = (): void => {
+        const out: Stretch[] = [];
+        for (const s of stretches) {
+            const last = out[out.length - 1];
+            if (last && last.f === s.f) last.to = s.to; else out.push({ ...s });
+        }
+        stretches = out;
+    };
+    join();
+    // An unclear stretch with items goes to the one before it, else the one after it, when the item it holds most of is the neighbour's
+    // name and the two together are clearly that one thing. A stretch with no item is claimed by no one, except between two of one name.
+    for (let i = 0; i < stretches.length; i++) {
+        const u = stretches[i];
+        if (u.f !== null) continue;
+        const own = within(u.from, u.to);
+        if (own.length === 0) {
+            const [before, after] = [stretches[i - 1], stretches[i + 1]];
+            if (before && after && before.f !== null && before.f === after.f) u.f = before.f;
+            continue;
+        }
+        const count = (f: MeetingFunction): number => own.filter((x) => x.f === f).length;
+        for (const j of [i - 1, i + 1]) {
+            const n = stretches[j];
+            if (!n || n.f === null || count(n.f) < Math.max(...FUNCTION_ORDER.map(count))) continue;
+            if (mostOf(within(Math.min(n.from, u.from), Math.max(n.to, u.to))) !== n.f) continue;
+            n.from = Math.min(n.from, u.from);
+            n.to = Math.max(n.to, u.to);
+            u.f = n.f;
+            break;
+        }
     }
-    if (named.length < 2) return '';
-    const minute = (s: number): number => Math.round(s / 60);
-    return `**How it went:** ${named.map((n) => `${SHAPE_WORD[n.f]} ${minute(n.from)}–${minute(n.to)} min`).join(' · ')}`;
+    join();
+    const clear = stretches.filter((s) => s.f !== null).reduce((n, s) => n + (s.to - s.from), 0);
+    if (stretches.length < 2 || clear * 2 < endSeconds) return '';
+    const minute = (s: number): number => Math.round(s / ROUND_SECONDS) * 5;
+    // A stretch with too little in it is left out of the line, not called anything
+    const said = stretches.filter((s) => s.f !== null || within(s.from, s.to).length >= MIN_MIXED_ITEMS)
+        .map((s) => ({ word: s.f === null ? 'mixed' : SHAPE_WORD[s.f], from: minute(s.from), to: minute(s.to) })).filter((s) => s.to > s.from);
+    return said.length < 2 ? '' : `**How it went:** ${said.map((s) => `${s.word} ${s.from}–${s.to} min`).join(' · ')}`;
 }
