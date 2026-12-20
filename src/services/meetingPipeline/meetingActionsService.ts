@@ -22,7 +22,7 @@ import { commitReview, newTaskId } from '../inboxSweep/sweepCommit';
 import type { ApprovedTask } from '../inboxSweep/sweepLedger';
 import { actionFingerprint, actionsForWrite, lineKey, type ActionLine, type ParsedActions } from './meetingActions';
 import { hasMeetingClaim, isMeetingNote } from './meetingClaim';
-import { appendRevision, applyResultByExportId, currentRevision, isFinal, reconcileQueued, type ActionKind, type Decision, type LogRecord, type MeetingActionsLedger, type Revision } from './meetingActionsLedger';
+import { appendRevision, applyResultByExportId, currentRevision, rowStatus, isFinal, reconcileQueued, type ActionKind, type Decision, type LogRecord, type MeetingActionsLedger, type Revision } from './meetingActionsLedger';
 import { MeetingActionsLedgerStore } from './meetingActionsLedgerStore';
 import { buildReviewModel, meetingTaskWire, type ReviewMeeting, type ReviewModel, type ReviewRow, type ScannedMeeting } from './reviewModel';
 
@@ -407,6 +407,8 @@ export class MeetingActionsService {
             const logs: LogRecord[] = [];
             const done: Dismissed[] = [];
             for (const sel of selected) {
+                // Only an action that is still open: one sent or decided on since the window read it keeps that decision, and nothing is written.
+                if (rowStatus(ledger, sel.row.key, sel.row.fingerprint) !== 'open') return err(STATUS_CHANGED);
                 const made = await this.record(sel, 'dismiss', 'dismissed');
                 if (!made || !sel.row.line.blockId) return err(STATUS_CHANGED);
                 ledger = appendRevision(ledger, made.log.key, made.log.revision, made.log.seq);

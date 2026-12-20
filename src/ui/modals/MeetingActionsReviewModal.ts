@@ -11,7 +11,7 @@ import { startsWithDate } from '../../utils/dateInTitle';
 import { plural } from '../../utils/plural';
 import { logger } from '../../utils/logger';
 import { runSendApproved } from '../../commands/inboxSweepCommands';
-import { ACTIONS_CHANGED, type Dismissed, type MeetingActionsService, type Selection } from '../../services/meetingPipeline/meetingActionsService';
+import { ACTIONS_CHANGED, STATUS_CHANGED, type Dismissed, type MeetingActionsService, type Selection } from '../../services/meetingPipeline/meetingActionsService';
 import type { ReviewMeeting, ReviewModel, ReviewRow, RowState } from '../../services/meetingPipeline/reviewModel';
 import { plainLine } from '../../services/meetingPipeline/meetingNoteFormat';
 import type { ActionKind } from '../../services/meetingPipeline/meetingActionsLedger';
@@ -287,7 +287,7 @@ export class MeetingActionsReviewModal extends Modal {
             // Undo is offered until the window closes, so the mark `reviewed` waits until then.
             if (!this.heldPaths.has(m.notePath)) { this.heldPaths.add(m.notePath); this.service.holdReviewed(m.notePath); }
             const done = await this.service.dismissAll(open.map((row) => ({ meeting: m, row })));
-            if (!done.ok) { new Notice(formatGuidance(describeError(this.plugin.t, done.error)), 9000); if (done.error !== ACTIONS_CHANGED) return; } else {
+            if (!done.ok) { new Notice(formatGuidance(describeError(this.plugin.t, done.error)), 9000); if (done.error !== ACTIONS_CHANGED && done.error !== STATUS_CHANGED) return; } else {
                 this.cleared.set(m.notePath, { title: m.title, done: [...(this.cleared.get(m.notePath)?.done ?? []), ...done.value] });
                 for (const r of m.rows) { this.ticked.delete(r.key); this.waiting.delete(r.key); }
                 // The next meeting opens by itself

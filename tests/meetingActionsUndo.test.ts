@@ -6,7 +6,7 @@ import { describe, it, expect } from 'vitest';
 import { MeetingActionsService, STATUS_CHANGED, ACTIONS_CHANGED, type Selection } from '../src/services/meetingPipeline/meetingActionsService';
 import { parseMeetingActions } from '../src/services/meetingPipeline/meetingActions';
 import { buildReviewModel, type ScannedMeeting } from '../src/services/meetingPipeline/reviewModel';
-import { decodeLedger, replayLog, rowStatus, currentRevision } from '../src/services/meetingPipeline/meetingActionsLedger';
+import { appendRevision, decodeLedger, replayLog, rowStatus, currentRevision } from '../src/services/meetingPipeline/meetingActionsLedger';
 import { err } from '../src/core/result';
 
 const MEETING = '123e4567-e89b-42d3-a456-426614174000';
@@ -61,6 +61,21 @@ describe('nothing to track in a meeting, then Undo', () => {
         await s.undoRaise(done.value[1].sel, done.value[1].receipt);
         expect(await s.undoDismissed(done.value)).toEqual(err(STATUS_CHANGED));
         expect(currentRevision(s.store.get(), `${MEETING}#aio-aaaaaa`)!.state).toBe('dismissed');
+    });
+});
+
+describe('a window that is behind', () => {
+    it('dismisses nothing when one of the actions was sent or decided on since', async () => {
+        for (const state of ['queued', 'sent', 'not-mine'] as const) {
+            const { s, rowOf } = world();
+            await s.store.load();
+            const sels = [await rowOf('aio-aaaaaa'), await rowOf('aio-dddddd')];
+            const { key, fingerprint, line } = sels[1].row;
+            await s.store.save(appendRevision(s.store.get(), key, { fingerprint, text: line.text, decision: state === 'not-mine' ? 'not-mine' : 'send', state, kind: 'next_action', at: '2026-12-18T10:00:00.000Z', ...(state === 'not-mine' ? {} : { exportId: 'e1' }) }, 1), null);
+            expect(await s.dismissAll(sels)).toEqual(err(STATUS_CHANGED));
+            expect(currentRevision(s.store.get(), key)!.state).toBe(state);
+            expect(currentRevision(s.store.get(), sels[0].row.key)).toBeUndefined();
+        }
     });
 });
 
