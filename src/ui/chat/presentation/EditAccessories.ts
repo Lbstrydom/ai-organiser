@@ -11,6 +11,7 @@
 
 import type { SelectionScope, EditMode, EditFlags } from '../../../services/chat/presentationTypes';
 import type { Translations } from '../../../i18n/types';
+import { nameContainer } from '../../utils/domUtils';
 
 /** Subset of translations the accessory consumes. Caller passes
  *  `plugin.t.modals.unifiedChat`. Templates use `{n}`/`{end}`/`{kind}` slots. */
@@ -129,8 +130,9 @@ function describeScope(scope: SelectionScope, t: EditAccessoriesT): string {
 function renderModePills(parent: HTMLElement, opts: EditAccessoriesOptions): void {
     const row = parent.createDiv({
         cls: 'ai-organiser-pres-edit-mode-row',
-        attr: { role: 'radiogroup', 'aria-label': opts.t.slideEditModeLabel },
+        attr: { role: 'radiogroup' },
     });
+    nameContainer(row, opts.t.slideEditModeLabel);
     row.createSpan({ cls: 'ai-organiser-pres-edit-mode-label', text: opts.t.slideEditModeLabel });
 
     addModePill(row, opts, 'content', opts.t.slideEditModeContent);

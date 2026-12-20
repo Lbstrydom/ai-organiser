@@ -8,6 +8,7 @@ import { App, Modal, setIcon } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { getCanvasFilesInFolder, getMarkdownFilesInFolder } from '../../services/embedScanService';
 import { listAllReferrerFiles } from '../../services/referrerSet';
+import { nameContainer } from '../utils/domUtils';
 
 export type EmbedScanScope = 'note' | 'folder' | 'vault';
 
@@ -99,8 +100,9 @@ export class EmbedScanScopeModal extends Modal {
 
         const optionsContainer = contentEl.createDiv({
             cls: 'ai-organiser-scope-options',
-            attr: { role: 'group', 'aria-label': es.scopeTitle }
+            attr: { role: 'group' }
         });
+        nameContainer(optionsContainer, es.scopeTitle);
 
         const cards: HTMLElement[] = [];
         for (const option of options) {

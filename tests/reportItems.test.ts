@@ -108,3 +108,12 @@ describe('the name in a new sweep line (switch on)', () => {
         expect(waitingNameOf(sanitizeInline(line))).toBe('Anna Berg');
     });
 });
+
+describe('a literal source delimiter inside the words', () => {
+    it('does not outrank the whole trailing link', () => {
+        const id = 'aio-12345678-1234-1234-1234-123456789abc';
+        const text = ['<!-- aio:sweep run=r1 -->', '## Sweep 2026-12-18', `- [ ] Waiting for Anna: Discuss (source: draft ([[Meetings/Anna]]) <!-- aio:task id=${id} -->`, '<!-- /aio:sweep -->'].join('\n');
+        const r = readReportItems(text);
+        expect(r.ok && r.value.map((x) => x.source)).toEqual(['Meetings/Anna']);
+    });
+});

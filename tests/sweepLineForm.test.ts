@@ -37,3 +37,12 @@ describe('the kind prefix of a stored sweep line has one reader', () => {
         expect(parseSweepLine(`Waiting for ${'a'.repeat(200)}: x`).name).toBe('a'.repeat(200));
     });
 });
+
+describe('reading a line costs its own length', () => {
+    it('a long run of spaces after Waiting for is read at once', () => {
+        const t0 = Date.now();
+        const r = parseSweepLine(`Waiting for ${' '.repeat(50_000)}x`);
+        expect(r.kind).toBe('next_action');
+        expect(Date.now() - t0).toBeLessThan(500);
+    });
+});

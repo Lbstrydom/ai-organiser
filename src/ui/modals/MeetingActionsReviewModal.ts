@@ -15,12 +15,12 @@ import { ACTIONS_CHANGED, type MeetingActionsService, type Selection } from '../
 import type { ReviewMeeting, ReviewModel, ReviewRow, RowState } from '../../services/meetingPipeline/reviewModel';
 import { plainLine } from '../../services/meetingPipeline/meetingNoteFormat';
 import type { ActionKind } from '../../services/meetingPipeline/meetingActionsLedger';
-import { RaiseHost } from '../raiseHost';
+import { RaiseHost, agendaOffersNext } from '../raiseHost';
 import { meetingRowChoice, presentOthers } from '../../services/rhythm/raiseChoices';
 import { raiseMeetingAction, undoRaise } from '../../services/rhythm/raiseFlow';
 import { agendaFactsFor, peopleForNames, type AgendaFacts } from '../../services/rhythm/agendaRows';
 import { personIndex } from '../../services/rhythm/personNotes';
-import { readLaterDay } from '../../services/rhythm/bringBackOn';
+import { readLaterDay, describeShortDay } from '../../services/rhythm/bringBackOn';
 import { setLater } from '../../services/filing/laterNote';
 import { laterChoices, dayString } from '../../services/filing/laterDate';
 import { tickReportItem } from '../../services/rhythm/reportItems';
@@ -265,7 +265,7 @@ export class MeetingActionsReviewModal extends Modal {
             onOpen: () => { void openExistingNote(this.app, facts.path, this.plugin.t.process.noteMissing, 'Agenda'); },
             onOpenSource: (source) => { void openLinkedNote(this.app, source, this.plugin.settings.sweepReportPath ?? '', this.plugin.t.process.noteMissing); },
             onDone: (item) => { void tickReportItem(this.plugin, item.id).then((res) => { new Notice(res.ok ? r.agendaDoneNotice : res.error === 'report-line-gone' ? r.agendaLineGone : formatGuidance(describeError(this.plugin.t, res.error)), 6000); return this.readAgendas(); }); },
-            next: facts.offerNext ? { later: { later: f.later, tomorrow: f.laterTomorrow, nextWeek: f.laterNextWeek, pick: f.laterPick, pickLabel: f.laterPickLabel, pickConfirm: f.laterPickConfirm }, choices: laterChoices(now), min: laterChoices(now).tomorrow, onPick: (day) => { void setLater(this.plugin, facts.path, day).then((res) => { if (!res.ok) new Notice(formatGuidance(describeError(this.plugin.t, res.error)), 8000); return this.readAgendas(); }); } } : null,
+            next: agendaOffersNext(facts.offerNext, this.raise.entries, facts.path) ? { later: { later: f.later, tomorrow: f.laterTomorrow, nextWeek: f.laterNextWeek, pick: f.laterPick, pickLabel: f.laterPickLabel, pickConfirm: f.laterPickConfirm }, choices: laterChoices(now), min: laterChoices(now).tomorrow, onPick: (day) => { void setLater(this.plugin, facts.path, day).then((res) => { if (!res.ok) new Notice(formatGuidance(describeError(this.plugin.t, res.error)), 8000); return this.readAgendas(); }); } } : null,
         });
     }
 
@@ -284,7 +284,7 @@ export class MeetingActionsReviewModal extends Modal {
         // The tick box stands apart; the text, date, state and buttons are one body beside it, so what follows the text lines up under it.
         const body = li.createDiv({ cls: 'ai-organiser-meeting-body' });
         const text = body.createSpan({ cls: 'ai-organiser-meeting-text', text: row.line.text });
-        if (row.line.due) body.createSpan({ cls: 'ai-organiser-meeting-due', text: ` (${row.line.due})` });
+        if (row.line.due) body.createSpan({ cls: 'ai-organiser-meeting-due', text: ` (${describeShortDay(row.line.due, Date.now())})` });
         // Whose it is stays to be read when it is tracked or was sent.
         const owner = row.ownerKind === 'other' ? plainLine(row.line.heading).trim() : '';
         if (owner !== '') body.createSpan({ cls: 'ai-organiser-meeting-state', text: ` · ${t.forOwner.replace('{name}', () => owner)}` });

@@ -13,9 +13,10 @@ import { startsWithDate } from '../../utils/dateInTitle';
 import { listen } from '../utils/domUtils';
 import { renderLaterChoices } from '../components/LaterChoices';
 import { weeklyRhythmOn } from '../../services/rhythm/rhythmGate';
-import { describeDay } from '../../services/rhythm/bringBackOn';
+import { describeDay, describeShortDay } from '../../services/rhythm/bringBackOn';
 import { isSetAside, writtenDay } from '../../services/filing/laterDate';
 import { logger } from '../../utils/logger';
+import { nameContainer } from '../utils/domUtils';
 
 export interface FileNoteOptions {
     /** Opened from the waiting page: the notice offers Next */
@@ -110,7 +111,7 @@ export class FileNoteModal extends Modal {
         this.status = el.createDiv({ cls: 'setting-item-description', attr: { role: 'status', 'aria-live': 'polite' } });
         this.standingHost = el.createDiv();
         this.drawStanding();
-        if (plan.waitedSince && !startsWithDate(file.basename, plan.waitedSince)) el.createDiv({ text: t.waited.replace('{date}', plan.waitedSince), cls: 'setting-item-description' });
+        if (plan.waitedSince && !startsWithDate(file.basename, plan.waitedSince)) el.createDiv({ text: t.waited.replace('{date}', describeShortDay(plan.waitedSince, Date.now())), cls: 'setting-item-description' });
         // With the weekly rhythm on a date still ahead survives filing: say so, so the person knows the note will come back.
         const ahead = weeklyRhythmOn(this.plugin.settings) && this.input && isSetAside(this.input.later, this.input.now) ? writtenDay(this.input.later) : null;
         if (ahead) el.createDiv({ text: this.plugin.t.rhythm.keptByFiling.replace('{date}', describeDay(ahead)), cls: 'setting-item-description' });
@@ -123,7 +124,8 @@ export class FileNoteModal extends Modal {
 
         if (plan.suggestions.length > 0) {
             el.createEl('h4', { text: t.suggestedHeading });
-            const list = el.createEl('ul', { cls: 'ai-organiser-action-rows', attr: { 'aria-label': t.suggestedHeading } });
+            const list = el.createEl('ul', { cls: 'ai-organiser-action-rows' });
+            nameContainer(list, t.suggestedHeading);
             plan.suggestions.forEach((s, i) => {
                 const row = list.createEl('li', { cls: 'ai-organiser-action-row' });
                 const text = row.createDiv({ cls: 'ai-organiser-action-row-text' });
@@ -238,7 +240,7 @@ export class FileNoteModal extends Modal {
         const t = this.plugin.t.filing;
         await this.run(() => setLater(this.plugin, file.path, day), (before) => {
             this.finish();
-            doneNotice(t.filedLater.replace('{date}', day), async () => {
+            doneNotice(t.filedLater.replace('{date}', describeShortDay(day, Date.now())), async () => {
                 const back = await bringBack(this.plugin, [file.path], before);
                 // "Put back." only when a note really changed: zero changed is not an undo.
                 const failed = firstFailure(back);

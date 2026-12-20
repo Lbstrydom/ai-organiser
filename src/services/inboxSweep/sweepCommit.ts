@@ -562,12 +562,15 @@ export function addRaisedItemKeys(plugin: AIOrganiserPlugin, path: string, keys:
 
 /**
  * Undo of the above: remove from the note's current list the keys this raise put there and no other raise still relies on. `sweep-keys-moved` and
- * nothing changed when they are not under this path. Without a `raiseId` it removes exactly `keys`, as before.
+ * nothing changed when they are not under this path. Without a `raiseId` it removes exactly `keys`, as before; a `raiseId` with no claim is a no-op.
  */
 export function removeRaisedItemKeys(plugin: AIOrganiserPlugin, path: string, keys: readonly string[], raiseId?: string): Promise<Result<void>> {
     return runExclusive(async () => {
         const claims = claimsOf(plugin);
         const mine = raiseId === undefined ? undefined : claims.get(raiseId);
+        // A raise whose claim is gone (it was undone already, or its window closed) has nothing left to take back: never the caller's keys, which
+        // another raise may rely on by now.
+        if (raiseId !== undefined && !mine) return ok(undefined);
         let take = keys;
         if (mine) {
             const others = [...claims].filter(([id, c]) => id !== raiseId && c.path === mine.path);

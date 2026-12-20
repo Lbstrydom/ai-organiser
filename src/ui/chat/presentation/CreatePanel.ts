@@ -26,6 +26,7 @@ import type {
 import { openSourcePicker } from '../../modals/SourcePickerModal';
 import { maxStoryboardSlides } from '../../../services/presentationIr/storyboardService';
 import { mainCapabilityModel } from '../../../services/azure/azureModelSync';
+import { nameContainer } from '../../utils/domUtils';
 
 /** Subset of i18n strings the panel consumes. */
 export type CreatePanelT = Pick<
@@ -126,8 +127,9 @@ export function renderCreatePanel(
 function renderAudienceRow(parent: HTMLElement, opts: CreatePanelOptions): void {
     const row = parent.createDiv({
         cls: 'ai-organiser-pres-create-row',
-        attr: { role: 'radiogroup', 'aria-label': opts.t.slideCreateAudienceLabel },
+        attr: { role: 'radiogroup' },
     });
+    nameContainer(row, opts.t.slideCreateAudienceLabel);
     row.createSpan({ cls: 'ai-organiser-pres-create-row-label', text: opts.t.slideCreateAudienceLabel });
 
     addAudiencePill(row, opts, 'analyst', opts.t.slideCreateAudienceAnalyst);
@@ -182,8 +184,9 @@ function renderLengthRow(parent: HTMLElement, opts: CreatePanelOptions): void {
 
     const presetGroup = row.createDiv({
         cls: 'ai-organiser-pres-create-pill-group',
-        attr: { role: 'radiogroup', 'aria-label': opts.t.slideCreateLengthLabel },
+        attr: { role: 'radiogroup' },
     });
+    nameContainer(presetGroup, opts.t.slideCreateLengthLabel);
     for (const n of LENGTH_PRESETS) {
         addLengthPill(presetGroup, opts, n);
     }
@@ -257,8 +260,9 @@ function addLengthPill(group: HTMLElement, opts: CreatePanelOptions, n: number):
 function renderSpeedRow(parent: HTMLElement, opts: CreatePanelOptions): void {
     const row = parent.createDiv({
         cls: 'ai-organiser-pres-create-row',
-        attr: { role: 'radiogroup', 'aria-label': opts.t.slideCreateSpeedLabel },
+        attr: { role: 'radiogroup' },
     });
+    nameContainer(row, opts.t.slideCreateSpeedLabel);
     row.createSpan({ cls: 'ai-organiser-pres-create-row-label', text: opts.t.slideCreateSpeedLabel });
 
     addSpeedPill(row, opts, 'fast', opts.t.slideCreateSpeedFast, opts.t.slideCreateSpeedFastTooltip);
@@ -305,8 +309,9 @@ function addSpeedPill(
 function renderPlanRow(parent: HTMLElement, opts: CreatePanelOptions): void {
     const row = parent.createDiv({
         cls: 'ai-organiser-pres-create-row',
-        attr: { role: 'radiogroup', 'aria-label': opts.t.slideCreatePlanLabel },
+        attr: { role: 'radiogroup' },
     });
+    nameContainer(row, opts.t.slideCreatePlanLabel);
     row.createSpan({ cls: 'ai-organiser-pres-create-row-label', text: opts.t.slideCreatePlanLabel });
     addPlanPill(row, opts, 'storyline', opts.t.slideCreatePlanStoryline);
     addPlanPill(row, opts, 'direct', opts.t.slideCreatePlanDirect);

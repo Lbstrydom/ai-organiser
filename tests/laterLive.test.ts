@@ -6,7 +6,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { MarkdownView } from 'obsidian';
 import { createTFile, createTFolder } from './mocks/obsidian';
 import { getTranslations } from '../src/i18n';
-import { setLater, bringBack, changedCount } from '../src/services/filing/laterNote';
+import { setLater, bringBack, changedCount, firstFailure } from '../src/services/filing/laterNote';
 import { fileNote, undoMove, filingDeps } from '../src/services/filing/fileNote';
 import { buildSnapshot } from '../src/services/inboxSweep/noteSnapshot';
 
@@ -170,6 +170,8 @@ describe('results are true', () => {
         const ok = await bringBack(w.plugin() as never, ['0 Inbox/gone.md']);
         expect(ok.items).toEqual([{ path: '0 Inbox/gone.md', state: 'missing' }]);
         expect(ok.errors).toEqual([]);
+        // a note that was gone is never reported as done
+        expect(firstFailure(ok)).toBe('filing-gone');
     });
 });
 

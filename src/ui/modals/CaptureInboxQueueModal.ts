@@ -11,6 +11,7 @@ import { plural } from '../../utils/plural';
 import { endSentence } from '../../services/captureInbox/providerErrorText';
 import { CAPTURE_TAGGING_FAILED } from '../../services/captureInbox/captureTypes';
 import { describeError } from '../../core/friendlyErrors';
+import { nameContainer } from '../utils/domUtils';
 
 /** Skipped captures listed one by one; the rest are counted. */
 const MAX_SKIPPED_SHOWN = 8;
@@ -93,7 +94,8 @@ export class CaptureInboxQueueModal extends Modal {
         if (rows.length === 0 && excluded === 0) return;
         const { contentEl } = this;
         contentEl.createEl('h3', { text: t.skippedTitle });
-        const list = contentEl.createEl('ul', { cls: 'ai-organiser-capture-list', attr: { 'aria-label': t.skippedTitle } });
+        const list = contentEl.createEl('ul', { cls: 'ai-organiser-capture-list' });
+        nameContainer(list, t.skippedTitle);
         for (const row of rows.slice(0, MAX_SKIPPED_SHOWN)) {
             const item = list.createEl('li', { cls: 'ai-organiser-capture-row' });
             const text = item.createDiv({ cls: 'ai-organiser-capture-row-text' });
@@ -122,7 +124,8 @@ export class CaptureInboxQueueModal extends Modal {
         if (rows.length === 0) {
             contentEl.createEl('p', { text: t.queueEmpty, cls: 'ai-organiser-capture-empty' });
         } else {
-            const list = contentEl.createEl('ul', { cls: 'ai-organiser-capture-list', attr: { 'aria-label': t.queueTitle } });
+            const list = contentEl.createEl('ul', { cls: 'ai-organiser-capture-list' });
+            nameContainer(list, t.queueTitle);
             for (const row of [...act, ...waiting]) this.drawRow(list, row);
             if (waitingHidden > 0) contentEl.createEl('p', { text: t.waitingMore.replace('{count}', String(waitingHidden)), cls: 'ai-organiser-capture-reason' });
         }

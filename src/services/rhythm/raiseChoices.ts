@@ -7,6 +7,7 @@
  */
 import type { AIOrganiserSettings } from '../../core/settings';
 import { weeklyRhythmOn } from './rhythmGate';
+import { ownNameMatcher } from './ownName';
 import { lookupPerson, normaliseName, type PersonEntry, type PersonIndex } from './personNotes';
 
 /** The switch, an inbox feature and a people folder: without all three nothing here is offered. */
@@ -28,12 +29,12 @@ export const sweepItemRaisable = (kind: string): boolean => kind === 'next_actio
 
 /** The people who were there, without the person's own names, each once, in the order given. */
 export function presentOthers(present: readonly string[], myNames: readonly string[]): string[] {
-    const mine = new Set(myNames.map(normaliseName));
+    const isMe = ownNameMatcher(myNames, present);
     const seen = new Set<string>();
     const out: string[] = [];
     for (const name of present) {
         const key = normaliseName(name);
-        if (key === '' || mine.has(key) || seen.has(key)) continue;
+        if (key === '' || isMe(name) || seen.has(key)) continue;
         seen.add(key);
         out.push(name.trim());
     }

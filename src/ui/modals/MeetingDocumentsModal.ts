@@ -20,6 +20,7 @@ import { listen } from '../utils/domUtils';
 import { logger } from '../../utils/logger';
 import { openVaultFilePicker, tryNativeFilePicker } from '../utils/filePickers';
 import { drawListOptions, drawListResult, ListChoices, type PanelTools } from '../components/TaskListPanel';
+import { nameContainer } from '../utils/domUtils';
 
 export const SLOW_FILE_MS = 60_000;
 const EXTENSIONS = ['pptx', 'docx', 'pdf', 'xlsx', 'gslides', 'gdoc', 'ppt', 'doc', ...PICTURE_EXTENSIONS];
@@ -661,7 +662,8 @@ export class MeetingDocumentsModal extends Modal {
         const pasted = this.rows.flatMap((r) => ('pasted' in r.pick ? [{ name: r.name, bytes: r.pick.pasted.bytes }] : []));
         for (const [name, url] of this.thumbs) if (!pasted.some((p) => p.name === name)) { URL.revokeObjectURL(url); this.thumbs.delete(name); }
         const key = Platform.isMacOS ? 'Cmd+V' : 'Ctrl+V';
-        const box = el.createDiv({ cls: 'ai-organiser-meeting-docs-paste', attr: { tabindex: '0', role: 'group', 'data-ctl': 'paste-area', 'aria-label': t.pasteHere } });
+        const box = el.createDiv({ cls: 'ai-organiser-meeting-docs-paste', attr: { tabindex: '0', role: 'group', 'data-ctl': 'paste-area' } });
+        nameContainer(box, t.pasteHere);
         box.createDiv({ cls: 'ai-organiser-meeting-docs-paste-title', text: t.pasteHere });
         box.createDiv({ cls: 'setting-item-description', text: (pasted.length === 0 ? t.pasteHow : t.pasteMore).replace('{key}', key) });
         if (pasted.length > 0 || this.pasting.size > 0) {

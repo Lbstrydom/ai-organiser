@@ -3,6 +3,7 @@ import type { Translations } from '../../i18n/types';
 import type { ChatSearchService, SearchResult, SearchFilters, ExcerptSegment } from '../../services/chat/chatSearchService';
 import type { ChatMode } from '../chat/ChatModeHandler';
 import { listen } from '../utils/domUtils';
+import { nameContainer } from '../utils/domUtils';
 
 export interface ChatSearchCallbacks {
     onSelect: (filePath: string, projectId?: string) => void;
@@ -132,8 +133,9 @@ export class ChatSearchModal extends Modal {
         // --- Results container ---
         this.resultsEl = contentEl.createDiv({
             cls: 'ai-organiser-chat-search-results',
-            attr: { role: 'listbox', 'aria-label': 'Search results' },
+            attr: { role: 'listbox' },
         });
+        nameContainer(this.resultsEl, 'Search results');
 
         // --- Count ---
         this.countEl = contentEl.createDiv({ cls: 'ai-organiser-chat-search-count' });

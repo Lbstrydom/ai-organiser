@@ -10,6 +10,7 @@ import { formatClock } from '../../services/meetingPipeline/transcriptFile';
 import type { RememberRow } from '../../services/meetingPipeline/transcriptCorrections';
 import { plural } from '../../utils/plural';
 import { listen } from '../utils/domUtils';
+import { nameContainer } from '../utils/domUtils';
 
 export interface PanelActions {
     add(): void;
@@ -212,7 +213,8 @@ export class AddedTranscriptPanel {
         const names = s.added?.evidence.alsoSpoke ?? [];
         if (!s.added || names.length === 0) return;
         const text = this.say(this.t.alsoSpoke, { platform: this.platform(s.added) });
-        const row = el.createDiv({ cls: 'ai-organiser-names-chips', attr: { role: 'group', 'aria-label': text } });
+        const row = el.createDiv({ cls: 'ai-organiser-names-chips', attr: { role: 'group' } });
+        nameContainer(row, text);
         row.createSpan({ cls: 'setting-item-description', text });
         names.forEach((name, i) => this.button(row, parts, name, `call-also-${i}`, () => this.act.pick(name)).setAttribute('aria-pressed', String(isPresent(name))));
     }

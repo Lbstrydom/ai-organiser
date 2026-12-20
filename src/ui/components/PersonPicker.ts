@@ -86,12 +86,17 @@ export function renderPersonPicker(host: HTMLElement, o: PersonPickerOptions): (
             return;
         }
         el.createDiv({ text: fill(o.text.whichNote, step.name), attr: { role: 'status' } });
-        const alias = el.createEl('label', { cls: 'ai-organiser-person-picker-alias' });
-        const box = alias.createEl('input', { type: 'checkbox' });
-        alias.createSpan({ text: ` ${fill(o.text.useNote, step.name)}` });
+        const candidates = [...step.sameFirstName, ...step.others].slice(0, 50);
+        // "Use this note for <name>" is offered only together with notes to use: with none it would be a box that does nothing.
+        let box: HTMLInputElement | null = null;
+        if (candidates.length > 0) {
+            const alias = el.createEl('label', { cls: 'ai-organiser-person-picker-alias' });
+            box = alias.createEl('input', { type: 'checkbox' });
+            alias.createSpan({ text: ` ${fill(o.text.useNote, step.name)}` });
+        }
         const list = el.createDiv({ cls: 'ai-organiser-person-picker-list' });
-        for (const p of [...step.sameFirstName, ...step.others].slice(0, 50)) {
-            button(list, note(p), () => o.onChoose(box.checked ? { path: p.path, alias: step.name } : { path: p.path }, step.name));
+        for (const p of candidates) {
+            button(list, note(p), () => o.onChoose(box?.checked ? { path: p.path, alias: step.name } : { path: p.path }, step.name));
         }
         button(list, fill(o.text.makeNote, step.make), () => o.onChoose({ newName: step.make }, step.make), 'mod-cta');
         cancel(el);

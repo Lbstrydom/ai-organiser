@@ -69,6 +69,16 @@ describe('person picker', () => {
         expect(chosen[1][0]).toEqual({ path: '5 People/Anna Berg.md', alias: 'Anna Lund' });
     });
 
+    it('with no note to use the alias box is not shown', () => {
+        const host = document.createElement('div');
+        const empty = buildPersonIndex([]);
+        renderPersonPicker(host, { text, index: empty, present: ['Eli Strand'], onChoose: () => undefined, onCancel: () => undefined });
+        click(host, 'Eli Strand');
+        expect(host.querySelector('input[type="checkbox"]')).toBeNull();
+        expect(host.textContent).not.toContain('Use this note for');
+        expect(labels(host)).toContain('Make a note for Eli Strand');
+    });
+
     it('Make a note for a name asks for a new note', () => {
         const { host, chosen } = open(['Eli Strand']);
         click(host, 'Eli Strand');

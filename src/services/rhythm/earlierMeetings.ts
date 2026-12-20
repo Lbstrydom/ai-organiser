@@ -48,7 +48,7 @@ export interface LinkSummary { linked: number; failed: Array<{ path: string; err
 /** One edit per meeting; a refusal in one never stops the others. Event 4 of the four. */
 export async function linkEarlierMeetings(plugin: AIOrganiserPlugin, rows: readonly EarlierRow[]): Promise<LinkSummary> {
     const byNote = new Map<string, EarlierRow[]>();
-    for (const r of rows) byNote.set(r.path, [...(byNote.get(r.path) ?? []), r]);
+    for (const r of rows) { const group = byNote.get(r.path); if (group) group.push(r); else byNote.set(r.path, [r]); }
     const out: LinkSummary = { linked: 0, failed: [] };
     for (const [path, list] of byNote) {
         // The person each row names is the one linked: what was ticked is what is written, whatever the name now reaches.

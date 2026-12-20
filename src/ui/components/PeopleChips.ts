@@ -6,6 +6,7 @@ import type { Translations } from '../../i18n/types';
 import type { MeetingNamesService, PersonRef } from '../../services/meetingPipeline/people/meetingNamesService';
 import type { Person } from '../../services/meetingPipeline/people/meetingPeople';
 import { listen } from '../utils/domUtils';
+import { nameContainer } from '../utils/domUtils';
 
 const FIRST_PEOPLE = 12;
 const MORE_PEOPLE = 24;
@@ -94,13 +95,15 @@ export class PeopleChips {
             if (!c.add) b.setAttribute('aria-pressed', String(this.isTicked(c.key)));
             b.addEventListener('click', () => { this.clearFilter(); this.onPick(c); });
         });
-        const main = el.createDiv({ cls: 'ai-organiser-names-chips', attr: { role: 'group', 'aria-label': t.peopleHeading } });
+        const main = el.createDiv({ cls: 'ai-organiser-names-chips', attr: { role: 'group' } });
+        nameContainer(main, t.peopleHeading);
         main.addEventListener('keydown', (e) => this.arrows(e, main));
         group(main, filtering ? found.filter((c) => !seen.has(c.key)) : found);
         const before = filtering ? found.filter((c) => seen.has(c.key)) : unconfirmed;
         if (before.length > 0) {
             el.createDiv({ cls: 'setting-item-description', text: t.seenBefore });
-            const old = el.createDiv({ cls: 'ai-organiser-names-chips', attr: { role: 'group', 'aria-label': t.seenBefore } });
+            const old = el.createDiv({ cls: 'ai-organiser-names-chips', attr: { role: 'group' } });
+            nameContainer(old, t.seenBefore);
             old.addEventListener('keydown', (e) => this.arrows(e, old));
             group(old, before);
         }

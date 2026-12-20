@@ -9,9 +9,27 @@ import type { SweepItemKind } from '../prompts/sweepPrompts';
 /** Longest name between `Waiting for` and the colon that is still taken as a name */
 export const MAX_FORM_NAME = 200;
 
-// The name runs to the first colon that is followed by a space or the end: a colon inside a name ("a:b") belongs to it.
-const NAME = `(?:(?!:(?:\\s|$))[^\\n]){1,${MAX_FORM_NAME}}?`;
-const FORM = new RegExp(`^\\s*(?:waiting\\s+for\\s+(${NAME})\\s*:(?=\\s|$)|(waiting|project|someday)\\s*:)\\s*`, 'i');
+// Read by scanning, never by a pattern with a bounded name between open-ended whitespace (that backtracks without end on a long run of spaces).
+const WAITING_FOR = /^\s*waiting\s+for\s+/i;
+const KEYWORD = /^\s*(waiting|project|someday)\s*:\s*/i;
+const isSpace = (c: string): boolean => c === ' ' || c === '\t' || c === '\r' || c === '\u00a0' || c === '\f' || c === '\v';
+
+/** The name and the rest of a `Waiting for <name>:` line; the name runs to the first colon followed by a space or the end ("a:b" is one name). */
+function waitingFor(text: string): { name: string; body: string } | null {
+    const lead = WAITING_FOR.exec(text);
+    if (!lead) return null;
+    const from = lead[0].length;
+    for (let i = from; i < text.length; i++) {
+        const c = text[i];
+        if (c === '\n') return null;
+        if (c !== ':') continue;
+        if (i + 1 < text.length && !isSpace(text[i + 1]) && text[i + 1] !== '\n') continue;
+        const name = text.slice(from, i).replace(/\s+$/, '');
+        if (name.length === 0 || name.length > MAX_FORM_NAME) return null;
+        return { name, body: text.slice(i + 1).replace(/^\s+/, '') };
+    }
+    return null;
+}
 
 export interface SweepLineForm {
     kind: SweepItemKind;
@@ -22,10 +40,10 @@ export interface SweepLineForm {
 }
 
 export function parseSweepLine(text: string): SweepLineForm {
-    const m = FORM.exec(text);
+    const named = waitingFor(text);
+    if (named) return { kind: 'waiting_for', name: named.name.trim() || null, body: named.body };
+    const m = KEYWORD.exec(text);
     if (!m) return { kind: 'next_action', name: null, body: text };
-    const word = m[2]?.toLowerCase();
-    const kind: SweepItemKind = m[1] !== undefined || word === 'waiting' ? 'waiting_for' : word === 'project' ? 'project' : 'someday_maybe';
-    const name = m[1]?.trim();
-    return { kind, name: name ? name : null, body: text.slice(m[0].length) };
+    const word = m[1].toLowerCase();
+    return { kind: word === 'waiting' ? 'waiting_for' : word === 'project' ? 'project' : 'someday_maybe', name: null, body: text.slice(m[0].length) };
 }

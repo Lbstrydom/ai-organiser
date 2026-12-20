@@ -557,8 +557,10 @@ export default class AIOrganiserPlugin extends Plugin {
         const myEpoch = ++this.embeddingInitEpoch;
         const superseded = (): boolean => myEpoch !== this.embeddingInitEpoch || this.unloaded;
         // Dispose existing embedding service
-        await this.embeddingService?.dispose();
+        // Detached before the wait, so a call that finishes first cannot have its service cleared by this one afterwards.
+        const old = this.embeddingService;
         this.embeddingService = null;
+        await old?.dispose();
 
         // Only create if the semantic-search feature is enabled (FT-11/FT-12).
         if (isFeatureEnabled(this.settings, 'semantic-search')) {

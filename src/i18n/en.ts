@@ -2648,6 +2648,8 @@ export const en: Translations = {
             statsAdded: "{n} lines added",
             statsRemoved: "{n} lines removed",
             statsUnchanged: "{n} unchanged",
+            foldedLines: "{n} unchanged lines",
+            onlyMarkers: "Only the plugin's own markers change. Your text is not changed.",
             noChanges: "No significant changes detected",
             settingName: "Review changes before applying",
             settingDesc: "Show a diff preview when AI modifies note content"
@@ -5910,6 +5912,8 @@ export const en: Translations = {
         skip: "Skip",
         skipSays: "The summary will say {labels}.",
         skipNoLabels: "The summary is made without knowing who was there.",
+        noNameOne: "{labels} has no name yet.",
+        noNameMany: "{labels} have no name yet.",
         useSuggested: "Use suggested names",
         suggestedSays: "They are not added to your people.",
         suggestedFills: "Fills in the speakers without a name. Your own choices stay.",

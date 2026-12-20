@@ -11008,3 +11008,13 @@
 .ai-organiser-review-nav > button:only-child { margin-inline-start: auto; }
 .is-mobile .ai-organiser-review button, .is-mobile .ai-organiser-process-head button { min-height: 44px; }
 .is-mobile .ai-organiser-review .ai-organiser-action-row-buttons { flex: 1 1 100%; }
+
+/* Running text, lists and diffs in a window that centres its confirmation stay left-aligned; a short confirmation may stay centred. */
+.ai-organiser-modal-content :is(ul, ol, pre, table, textarea, details, .setting-item-description, .ai-organiser-diff-container, .ai-organiser-review-edits-note),
+.ai-organiser-review-edits-modal {
+    text-align: left;
+}
+
+/* On a phone every button of the plugin is at least 44 px high, the people chips and every other button list included. */
+.is-mobile [class*="ai-organiser-"] button:not(.clickable-icon):not(.ai-organiser-no-touch-target),
+.is-mobile .ai-organiser-names-chips button { min-height: 44px; }

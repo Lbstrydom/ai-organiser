@@ -74,7 +74,8 @@ export interface BringBackItem { path: string; state: 'changed' | 'unchanged' | 
 /** How many notes really changed. */
 export const changedCount = (r: BatchResult<BringBackItem>): number => r.items.filter((i) => i.state === 'changed').length;
 /** The first failure of a batch, as a stable code; null when nothing failed. */
-export const firstFailure = (r: BatchResult<BringBackItem>): string | null => r.errors[0]?.error ?? null;
+/** The first thing that went wrong: an error, or a note that was gone (nothing changed, so it is never reported as done). */
+export const firstFailure = (r: BatchResult<BringBackItem>): string | null => r.errors[0]?.error ?? (r.items.some((i) => i.state === 'missing') ? 'filing-gone' : null);
 
 /**
  * Take `aio-later` off one or more notes (Bring back, and Undo of Later), or put `restore` back. Every note has its own outcome: one that had no

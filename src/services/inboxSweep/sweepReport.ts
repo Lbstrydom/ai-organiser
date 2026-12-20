@@ -269,7 +269,8 @@ function splitTaskLine(text: string): { words: string; link: string | undefined;
     const source = head.lastIndexOf(SOURCE_OPEN);
     if (source >= 0 && !head.slice(source + SOURCE_OPEN.length, head.length - 1).includes(')')) candidates.push({ at: source });
     if (candidates.length === 0) return null;
-    const first = candidates.reduce((a, c) => (c.at < a.at ? c : a));
+    // The link form is what this plugin writes for a note; a `(source: ` inside the words must not outrank a whole trailing link.
+    const first = candidates.find((c) => c.link !== undefined) ?? candidates[0];
     return { words: head.slice(0, first.at), link: first.link, id: tail[1] };
 }
 

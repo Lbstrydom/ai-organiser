@@ -8,6 +8,7 @@ import type AIOrganiserPlugin from '../../main';
 import { searchProjects, type ProjectRef } from '../../services/projects/projectIndex';
 import { listen } from '../utils/domUtils';
 import { plural } from '../../utils/plural';
+import { nameContainer } from '../utils/domUtils';
 
 export interface ProjectPickerOptions {
     plugin: AIOrganiserPlugin;
@@ -30,7 +31,8 @@ export function renderProjectPicker(container: HTMLElement, options: ProjectPick
     container.addClass('ai-organiser-project-picker');
     const input = container.createEl('input', { type: 'text', attr: { 'aria-label': t.pickerPlaceholder, placeholder: t.pickerPlaceholder } });
     input.addClass('ai-organiser-project-picker-search');
-    const list = container.createEl('ul', { cls: 'ai-organiser-project-picker-list', attr: { 'aria-label': t.pickerTitle } });
+    const list = container.createEl('ul', { cls: 'ai-organiser-project-picker-list' });
+    nameContainer(list, t.pickerTitle);
     const notes = container.createDiv({ cls: 'setting-item-description' });
 
     const draw = (): void => {

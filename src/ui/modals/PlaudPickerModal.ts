@@ -3,6 +3,7 @@
  * takes one or every ticked row off the list for good and changes nothing in Plaud (Show ignored brings it back), Link to note opens a chooser and then the usual review of the one change to the
  * note. The window holds no sequencing: it asks the service and draws the per-recording outcomes it gets back.
  */
+import { describeShortDay } from '../../services/rhythm/bringBackOn';
 import { newestFirst, recordingLines } from './plaudRowText';
 import { App, ButtonComponent, Modal, Notice, TFile } from 'obsidian';
 import { focusFallbackId } from './plaudFocus';
@@ -145,7 +146,7 @@ export class PlaudPickerModal extends Modal {
         const mp = this.plugin.t.meetingPipeline;
         const check = this.button(head, this.busy ? mp.checkNowBusy : mp.checkNow, () => void this.load(), 'check-now');
         check.setDisabled(this.busy);
-        el.createEl('p', { cls: 'setting-item-description', text: t.windowLine.replace('{date}', list.since) });
+        el.createEl('p', { cls: 'setting-item-description', text: t.windowLine.replace('{date}', describeShortDay(list.since, Date.now())) });
         if (this.plugin.settings.plaudImportAs === 'audio' || this.plugin.settings.plaudImportAs === 'auto') el.createEl('p', { cls: 'setting-item-description', text: this.plugin.settings.plaudAutoProcess ? t.audioModeAutoLine : t.audioModeLine });
         if (list.cut) el.createEl('p', { cls: 'setting-item-description', text: t.windowCut });
         if (list.duplicates.length > 0) el.createEl('p', { cls: 'ai-organiser-plaud-warning', text: t.importedTwice });
@@ -153,7 +154,7 @@ export class PlaudPickerModal extends Modal {
         for (const c of list.check) this.drawCheck(el, c.id, c.pending);
 
         const visible = this.rows.filter((r) => r.outcome !== null || !this.isHidden(r.rec.id, list));
-        if (visible.length === 0) el.createEl('p', { text: t.empty.replace('{date}', list.since) });
+        if (visible.length === 0) el.createEl('p', { text: t.empty.replace('{date}', describeShortDay(list.since, Date.now())) });
         const listEl = el.createEl('ul', { cls: 'ai-organiser-plaud-list' });
         for (const row of visible.slice(0, this.shown)) this.drawRow(listEl.createEl('li'), row);
         if (visible.length > this.shown) this.button(el, t.showMore, () => { this.shown += PAGE; this.render(); }, 'more');

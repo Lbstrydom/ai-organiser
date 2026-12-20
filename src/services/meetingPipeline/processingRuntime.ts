@@ -983,6 +983,8 @@ export class ProcessingRuntime {
                 recompute: (current) => {
                     const late = names.answerCounts(meetingId, answer) ?? w.addedCounts?.() ?? null;
                     if (late !== null) return err(late);
+                    // The note on disk is still this meeting's: one replaced by another meeting's while the edit waited is left alone.
+                    if (isMeetingNote(current)?.meetingId !== meetingId) return err('plaud-process-note-changed');
                     // Moving actions or remaking: a note that does not say clearly which heading holds its actions is not changed.
                     if (!layoutGuard(current).ok) return err('meeting-note-layout-unclear');
                     const finish = (out: string): Result<{ content: string }> => {

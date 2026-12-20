@@ -7,6 +7,8 @@
 import { App, Modal, Setting } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import type { DiffLine, DiffStats } from '../../utils/mermaidDiff';
+import { buildDiffDisplay } from '../../utils/diffDisplay';
+import { announceReviewOpened } from '../reviewEvents';
 
 export type ReviewAction = 'accept' | 'copy' | 'reject';
 
@@ -40,6 +42,7 @@ export class ReviewEditsModal extends Modal {
     onOpen(): void {
         const { contentEl } = this;
         const t = this.plugin.t.modals.reviewEdits;
+        announceReviewOpened();
         contentEl.empty();
         contentEl.addClass('ai-organiser-modal-content');
         contentEl.addClass('ai-organiser-review-edits-modal');
@@ -47,6 +50,11 @@ export class ReviewEditsModal extends Modal {
         contentEl.createEl('h2', { text: t.title });
         // A caller's sentence on what the edit changes beyond what the diff makes obvious (absent: nothing is shown).
         if (this.note) contentEl.createEl('p', { cls: 'ai-organiser-review-edits-note', text: this.note });
+
+        // What is shown leaves out the plugin's own marker lines and folds long unchanged stretches; what is written is untouched.
+        const display = buildDiffDisplay(this.diff);
+        this.stats = display.stats;
+        if (display.onlyMarkers) contentEl.createEl('p', { cls: 'ai-organiser-review-edits-note', text: t.onlyMarkers });
 
         // Stats bar — color-coded chips
         const statsEl = contentEl.createDiv({ cls: 'ai-organiser-diff-stats' });
@@ -68,19 +76,29 @@ export class ReviewEditsModal extends Modal {
         const pre = diffContainer.createEl('pre', { cls: 'ai-organiser-diff-pre' });
 
         const MAX_RENDERED_LINES = 500;
-        const visibleLines = this.diff.slice(0, MAX_RENDERED_LINES);
-        for (const line of visibleLines) {
+        const visibleRows = display.rows.slice(0, MAX_RENDERED_LINES);
+        let firstChange: HTMLElement | null = null;
+        for (const row of visibleRows) {
+            if (row.kind === 'fold') {
+                pre.createEl('div', { cls: 'ai-organiser-diff-line ai-organiser-diff-line-unchanged ai-organiser-diff-fold', text: `  ${t.foldedLines.replace('{n}', String(row.n))}` });
+                continue;
+            }
+            const line = row.line;
             const lineEl = pre.createEl('div', {
                 cls: `ai-organiser-diff-line ai-organiser-diff-line-${line.type}`,
             });
             const prefix = line.type === 'added' ? '+' : line.type === 'removed' ? '−' : ' ';
             lineEl.createSpan({ cls: 'ai-organiser-diff-prefix', text: prefix });
             lineEl.createSpan({ cls: 'ai-organiser-diff-content', text: line.content });
+            if (firstChange === null && line.type !== 'unchanged') firstChange = lineEl;
         }
-        if (this.diff.length > MAX_RENDERED_LINES) {
+        // Opens at the first real change, not at the top of the properties.
+        const first = firstChange;
+        if (first && typeof first.scrollIntoView === 'function') window.setTimeout(() => first.scrollIntoView({ block: 'center' }), 0);
+        if (display.rows.length > MAX_RENDERED_LINES) {
             pre.createEl('div', {
                 cls: 'ai-organiser-diff-line ai-organiser-diff-line-unchanged',
-                text: `  … ${this.diff.length - MAX_RENDERED_LINES} more lines (accept or reject to apply all changes)`,
+                text: `  … ${display.rows.length - MAX_RENDERED_LINES} more lines (accept or reject to apply all changes)`,
             });
         }
 

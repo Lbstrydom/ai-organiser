@@ -142,9 +142,11 @@ export function refreshMeetingBlocksNow(app: App, deps: MeetingsBlockDeps): numb
         try { key = blockKey(deps, path); } catch { continue; }
         if (!viewNeedsRedraw(view, key)) continue;
         n++;
-        asked.set(view, key ?? 'none');
-        try { (view.editor as unknown as { cm?: EditorView } | null)?.cm?.dispatch({ effects: refreshBlock.of(null) }); } catch { /* an editor mid-update: the next change redraws */ }
-        try { (view as unknown as { previewMode?: { rerender(full?: boolean): void } }).previewMode?.rerender(true); } catch { /* not in Reading view */ }
+        // Marked as asked only when a redraw really went out: one that failed is tried again by the next refresh.
+        let sent = false;
+        try { const cm = (view.editor as unknown as { cm?: EditorView } | null)?.cm; if (cm) { cm.dispatch({ effects: refreshBlock.of(null) }); sent = true; } } catch { /* an editor mid-update: the next change redraws */ }
+        try { const pm = (view as unknown as { previewMode?: { rerender(full?: boolean): void } }).previewMode; if (pm) { pm.rerender(true); sent = true; } } catch { /* not in Reading view */ }
+        if (sent) asked.set(view, key ?? 'none');
     }
     return n;
 }

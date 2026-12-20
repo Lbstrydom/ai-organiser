@@ -22,6 +22,7 @@ import { ACTIONS, ACTION_BY_ID, DEFAULT_PINNED, actionListed, type ActionDef, ty
 import { actionFeatureOn } from '../../core/actionAvailability';
 import { WORKFLOW_STAGES, type WorkflowStage } from '../../core/workflowStages';
 import { isFeatureEnabled } from '../../services/featureService';
+import { nameContainer } from '../utils/domUtils';
 
 export interface CommandCategory {
 	id: string;
@@ -234,8 +235,9 @@ export class CommandPickerModal extends Modal {
 		// All actions stage filter. Buttons outside the listbox, so the list keeps its option roles.
 		this.chipsEl = promptEl.createDiv({
 			cls: 'ai-organiser-picker-stage-chips',
-			attr: { role: 'group', 'aria-label': this.t.modals.commandPicker.stageFilterLabel },
+			attr: { role: 'group' },
 		});
+		nameContainer(this.chipsEl, this.t.modals.commandPicker.stageFilterLabel);
 		this.renderStageChips();
 
 		// Suggestion list (inside prompt container — matches Obsidian's suggest modal DOM structure)

@@ -92,4 +92,15 @@ describe('in the sweep queue', () => {
         expect(await removeRaisedItemKeys(p as never, 'a.md', added.ok ? added.value : [])).toEqual({ ok: false, error: 'sweep-keys-moved' });
         expect(p.settings.sweepReportedItems['c.md']).toEqual(['q|keep', ...keys]);
     });
+    it('a second Undo of a raise whose claim is gone takes nothing back, even when another raise now relies on the keys', async () => {
+        const p = plugin();
+        const a = await addRaisedItemKeys(p as never, 'a.md', keys, 'A');
+        expect(a.ok && a.value.length).toBeGreaterThan(0);
+        await removeRaisedItemKeys(p as never, 'a.md', a.ok ? a.value : [], 'A');
+        await addRaisedItemKeys(p as never, 'a.md', keys, 'B');
+        const saves = p.saves;
+        expect((await removeRaisedItemKeys(p as never, 'a.md', keys, 'A')).ok).toBe(true);
+        expect(p.saves).toBe(saves);
+        expect(p.settings.sweepReportedItems['a.md']).toEqual(expect.arrayContaining(keys));
+    });
 });
