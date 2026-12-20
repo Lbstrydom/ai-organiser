@@ -30,6 +30,7 @@ import { linkAttendees } from '../../services/rhythm/attendeeLinks';
 import { earlierMeetingRows } from '../../services/rhythm/earlierMeetings';
 import { LinkEarlierMeetingsModal } from './LinkEarlierMeetingsModal';
 import { ConfirmationModal } from './ConfirmationModal';
+import { openExistingNote, openLinkedNote } from '../utils/openExistingNote';
 
 export class MeetingActionsReviewModal extends Modal {
     private model: ReviewModel | null = null;
@@ -238,8 +239,8 @@ export class MeetingActionsReviewModal extends Modal {
         renderPersonAgendaRow(host, {
             text: facts.text, waiting: facts.waiting,
             labels: { open: r.agendaOpen, done: r.agendaDone, waitingFold: r.agendaWaitingFold, nextMeeting: r.agendaNextMeeting },
-            onOpen: () => { void this.app.workspace.openLinkText(`${facts.path}#Agenda`, ''); },
-            onOpenSource: (source) => { void this.app.workspace.openLinkText(source, ''); },
+            onOpen: () => { void openExistingNote(this.app, facts.path, this.plugin.t.process.noteMissing, 'Agenda'); },
+            onOpenSource: (source) => { void openLinkedNote(this.app, source, this.plugin.settings.sweepReportPath ?? '', this.plugin.t.process.noteMissing); },
             onDone: (item) => { void tickReportItem(this.plugin, item.id).then((res) => { new Notice(res.ok ? r.agendaDoneNotice : res.error === 'report-line-gone' ? r.agendaLineGone : formatGuidance(describeError(this.plugin.t, res.error)), 6000); return this.readAgendas(); }); },
             next: facts.offerNext ? { later: { later: f.later, tomorrow: f.laterTomorrow, nextWeek: f.laterNextWeek, pick: f.laterPick, pickLabel: f.laterPickLabel, pickConfirm: f.laterPickConfirm }, choices: laterChoices(now), min: laterChoices(now).tomorrow, onPick: (day) => { void setLater(this.plugin, facts.path, day).then((res) => { if (!res.ok) new Notice(formatGuidance(describeError(this.plugin.t, res.error)), 8000); return this.readAgendas(); }); } } : null,
         });

@@ -20,6 +20,11 @@ import { tickReportItem } from '../../services/rhythm/reportItems';
 import { listen } from '../utils/domUtils';
 import { plural } from '../../utils/plural';
 import { titleWithoutDay } from '../../utils/dateInTitle';
+import { weeklyRhythmOn } from '../../services/rhythm/rhythmGate';
+import { loadReview, type ReviewData } from '../../services/rhythm/weeklyReviewService';
+import { STEP_ROWS, type StepId } from '../../services/rhythm/weeklyReviewModel';
+import { inboxWaiting, renderReview, resolveStep, reviewSteps, type ReviewInbox } from './weeklyReviewSteps';
+import { openExistingNote, openLinkedNote } from '../utils/openExistingNote';
 import { logger } from '../../utils/logger';
 
 export { PROCESS_VIEW_TYPE };
@@ -40,6 +45,17 @@ export class ProcessView extends ItemView {
     private stripEl: HTMLElement | null = null;
     /** Asked to show the inbox: done once the page has been drawn with it */
     private wantInbox = false;
+    /** The weekly review: a mode of this page. Its step lives only in this open page, so leaving to a note and coming back keeps it. */
+    private reviewing = false;
+    /** The step shown, by what it is: a step that appears or goes after a reload must not move the person to another one */
+    private reviewStep: StepId | 'end' = 'inbox';
+    private reviewData: ReviewData | null = null;
+    private reviewLoad = 0;
+    private reviewLoadFailed = false;
+    private reviewShown = new Map<StepId, number>();
+    /** "Go through them" shows the ordinary page; "Back to the review" returns */
+    private reviewPage = false;
+    private reviewFocus: { row: number | null; heading: boolean } = { row: null, heading: false };
 
     constructor(leaf: WorkspaceLeaf, private readonly plugin: AIOrganiserPlugin) {
         super(leaf);
@@ -55,7 +71,13 @@ export class ProcessView extends ItemView {
         if (!store) { this.draw(null); return Promise.resolve(); }
         this.snapshot = store.snapshot();
         this.draw(this.snapshot);
-        this.unsubscribe = store.subscribe((s) => { this.snapshot = s; if (!this.closed) this.draw(s); });
+        this.unsubscribe = store.subscribe((s) => {
+            this.snapshot = s;
+            if (this.closed) return;
+            // A change the page was told about (a date set, a note filed) also changes what the review shows: its sources are read again.
+            if (this.reviewing && this.reviewData) this.loadReviewData();
+            this.draw(s);
+        });
         // Opening the page reads now, not after the coalescing delay.
         store.request({ immediate: true });
         return Promise.resolve();
@@ -82,6 +104,7 @@ export class ProcessView extends ItemView {
         const t = this.plugin.t.process;
         // A snapshot that arrives while a button has the focus keeps it on the same row and button (read before the page is emptied).
         const focused = activeDocument.activeElement as HTMLElement | null;
+        const heldReview = focused && this.contentEl.contains(focused) ? focused.dataset?.reviewKey : undefined;
         const held = focused && this.contentEl.contains(focused) ? focused.dataset?.waitingKey : undefined;
         // A redraw empties the page: what is saved here (the scroll place, the focus on the inbox heading) is put back at the end.
         const place = this.contentEl.scrollTop;
@@ -94,6 +117,12 @@ export class ProcessView extends ItemView {
         const head = el.createDiv({ cls: 'ai-organiser-process-head' });
         const refresh = head.createEl('button', { text: t.refresh });
         this.cleanups.push(listen(refresh, 'click', () => this.refresh()));
+        // The review is a mode of this page, offered only while the weekly rhythm is on: off, the head is what it always was.
+        const rhythm = weeklyRhythmOn(this.plugin.settings) && snap !== null;
+        if (rhythm && !this.reviewing) this.cleanups.push(listen(head.createEl('button', { text: this.plugin.t.rhythm.reviewStart }), 'click', () => this.startReview()));
+        if (rhythm && this.reviewing) this.cleanups.push(listen(head.createEl('button', { text: this.plugin.t.rhythm.reviewClose }), 'click', () => this.closeReview()));
+        if (rhythm && this.reviewing && this.reviewPage) this.cleanups.push(listen(head.createEl('button', { text: this.plugin.t.rhythm.reviewBackToReview }), 'click', () => { this.reviewPage = false; this.draw(this.snapshot); }));
+        if (rhythm && this.reviewing && !this.reviewPage && this.drawReview(el, snap, { place, held: heldReview })) return;
 
         if (!this.plugin.waitingStore) { el.createDiv({ text: t.nothingEnabled, cls: 'setting-item-description' }); return; }
         // The request is used up by the first completed draw after it, strip or not: a later refresh must not scroll or take the focus.
@@ -147,6 +176,100 @@ export class ProcessView extends ItemView {
         }
         if (focusItem) (focusTarget as HTMLElement | null)?.focus();
         else (focusTarget as HTMLElement | null)?.focus({ preventScroll: true });
+    }
+
+    /** Start the weekly review on this page (the command and the button come here). A review while the rhythm is off is not started. */
+    startReview(): void {
+        if (!weeklyRhythmOn(this.plugin.settings)) return;
+        this.reviewing = true;
+        this.reviewPage = false;
+        this.reviewStep = 'inbox';
+        this.reviewShown.clear();
+        this.reviewData = null;
+        this.reviewFocus = { row: null, heading: true };
+        this.loadReviewData();
+        if (this.snapshot) this.draw(this.snapshot);
+        else this.refresh();
+    }
+
+    private closeReview(): void {
+        this.reviewing = false;
+        this.reviewPage = false;
+        this.reviewData = null;
+        this.reviewLoad++;
+        this.draw(this.snapshot);
+    }
+
+    /** Reads the sources again; the screen keeps showing the old ones until the new ones are there. The newest read wins. */
+    private loadReviewData(): void {
+        const run = ++this.reviewLoad;
+        this.reviewLoadFailed = false;
+        const aside = (this.snapshot?.setAside ?? []).map((s) => s.path);
+        void loadReview(this.plugin, aside).then((data) => {
+            if (this.closed || !this.reviewing || run !== this.reviewLoad) return;
+            this.reviewData = data;
+            this.draw(this.snapshot);
+        }).catch((e: unknown) => {
+            logger.warn('Rhythm', 'The review could not be read', e);
+            if (this.closed || !this.reviewing || run !== this.reviewLoad) return;
+            // Said so with Try again: never a screen that looks like it is still loading, and any data already shown is marked as possibly out of date.
+            this.reviewLoadFailed = true;
+            this.draw(this.snapshot);
+        });
+    }
+
+    private reviewInbox(snap: WaitingSnapshot): ReviewInbox | null {
+        return inboxWaiting(snap, this.plugin.t);
+    }
+
+    /** Draws the review in place of the groups; false when it cannot (no snapshot yet), so the page draws as usual. */
+    private drawReview(el: HTMLElement, snap: WaitingSnapshot | null, again: { place: number; held: string | undefined }): boolean {
+        if (!snap) return false;
+        const r = this.plugin.t.rhythm;
+        const data = this.reviewData;
+        if (this.reviewLoadFailed) {
+            el.createDiv({ text: r.reviewLoadFailed, cls: 'setting-item-description ai-organiser-capture-warning', attr: { role: 'status' } });
+            this.cleanups.push(listen(el.createEl('button', { text: r.reviewTryAgain }), 'click', () => { this.reviewFocus = { row: null, heading: false }; this.loadReviewData(); this.draw(this.snapshot); }));
+            if (!data) return true;
+        }
+        if (!data) { el.createDiv({ text: r.reviewLooking, cls: 'setting-item-description', attr: { role: 'status' } }); return true; }
+        const inbox = this.reviewInbox(snap);
+        const steps = reviewSteps(snap, data, inbox);
+        const at = resolveStep(steps, this.reviewStep);
+        this.reviewStep = steps[at] ?? 'end';
+        const go = (to: number): void => { this.reviewStep = steps[Math.max(0, to)] ?? 'end'; this.reviewFocus = { row: null, heading: true }; this.draw(this.snapshot); };
+        const asOf = (): void => { this.reviewFocus = { row: null, heading: false }; this.loadReviewData(); };
+        const view = renderReview(el, {
+            t: this.plugin.t, snap, data, inbox, at, describe: (e) => formatGuidance(describeError(this.plugin.t, e)), shown: this.reviewShown, now: Date.now(), focusRow: this.reviewFocus.row,
+            act: {
+                next: () => go(at + 1), back: () => go(at - 1), finish: () => this.closeReview(),
+                showMore: (id) => { this.reviewShown.set(id, (this.reviewShown.get(id) ?? STEP_ROWS) + STEP_ROWS); this.reviewFocus = { row: null, heading: false }; this.draw(this.snapshot); },
+                goPage: () => { this.reviewPage = true; this.draw(this.snapshot); },
+                tryAgain: () => { this.reviewFocus = { row: null, heading: false }; this.loadReviewData(); },
+                retryPage: () => { this.reviewFocus = { row: null, heading: false }; this.refresh(); },
+                openPath: (path, heading) => { void openExistingNote(this.app, path, this.plugin.t.process.noteMissing, heading); },
+                openSource: (link) => { void openLinkedNote(this.app, link, this.plugin.settings.sweepReportPath ?? '', this.plugin.t.process.noteMissing); },
+                bringNow: (path) => { void bringBack(this.plugin, [path]).then((res) => { if (!res.ok) new Notice(formatGuidance(describeError(this.plugin.t, res.error)), 8000); }).finally(() => { this.refresh(); asOf(); }); },
+                later: (path) => { new BringBackModal(this.app, this.plugin, path).open(); },
+                reviewActions: (item) => { void this.go(item, 'reviewActions'); },
+                doneLine: (line, at) => {
+                    void tickReportItem(this.plugin, line.id).then((res) => { new Notice(res.ok ? r.agendaDoneNotice : res.error === 'report-line-gone' ? r.agendaLineGone : formatGuidance(describeError(this.plugin.t, res.error)), 6000); })
+                        .finally(() => { this.reviewFocus = { row: at, heading: false }; this.loadReviewData(); });
+                },
+            },
+        });
+        this.cleanups.push(view.release);
+        // An explicit move (Next, Back, Start, Done) is used up once: the heading or the row takes the focus. Any other redraw (a new
+        // snapshot, a finished read) keeps the scroll place and the button that had the focus.
+        const request = this.reviewFocus;
+        this.reviewFocus = { row: null, heading: false };
+        if (request.heading) { view.heading.focus({ preventScroll: false }); el.scrollTop = 0; }
+        else if (request.row !== null) el.querySelector<HTMLElement>('[data-review-focus]')?.focus({ preventScroll: true });
+        else {
+            el.scrollTop = again.place;
+            if (again.held) el.querySelector<HTMLElement>(`[data-review-key="${again.held.replace(/"/g, '')}"]`)?.focus({ preventScroll: true });
+        }
+        return true;
     }
 
     /** Show the inbox strip: the page opened from "Process my inbox" comes here. */
@@ -203,7 +326,7 @@ export class ProcessView extends ItemView {
     /** The waiting lines behind "waiting for N": Open (the note it came from) and Done (ticks that line in the sweep report only). */
     private agendaFold(el: HTMLElement, item: ProcessItem): () => void {
         const r = this.plugin.t.rhythm;
-        return renderWaitingFold(el, item.agenda?.waiting ?? [], { open: r.agendaOpen, done: r.agendaDone, waitingFold: r.agendaWaitingFold, nextMeeting: r.agendaNextMeeting }, (source) => { void this.app.workspace.openLinkText(source, ''); }, (line) => {
+        return renderWaitingFold(el, item.agenda?.waiting ?? [], { open: r.agendaOpen, done: r.agendaDone, waitingFold: r.agendaWaitingFold, nextMeeting: r.agendaNextMeeting }, (source) => { void openLinkedNote(this.app, source, this.plugin.settings.sweepReportPath ?? '', this.plugin.t.process.noteMissing); }, (line) => {
             void tickReportItem(this.plugin, line.id).then((res) => { new Notice(res.ok ? r.agendaDoneNotice : res.error === 'report-line-gone' ? r.agendaLineGone : formatGuidance(describeError(this.plugin.t, res.error)), 6000); }).finally(() => this.refresh());
         });
     }
@@ -219,7 +342,7 @@ export class ProcessView extends ItemView {
     private async go(item: ProcessItem, action: ProcessAction): Promise<void> {
         const route = item.route;
         try {
-            if (action === 'open' && item.path && item.agenda) { await this.app.workspace.openLinkText(`${item.path}#Agenda`, ''); return; }
+            if (action === 'open' && item.path && item.agenda) { await openExistingNote(this.app, item.path, this.plugin.t.process.noteMissing, 'Agenda'); return; }
             if (action === 'open' && item.path) { await this.openNote(item.path); return; }
             if (action === 'file' && item.path) { this.fileNote(item.path); return; }
             if (action === 'later' && item.path) { new BringBackModal(this.app, this.plugin, item.path).open(); return; }

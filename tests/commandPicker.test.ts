@@ -242,18 +242,18 @@ describe('Command Picker — five-section layout', () => {
     });
 
     describe('counts', () => {
-        it('total picker rows = 110 (107 unique + 3 Pinned cross-listings)', () => {
+        it('total picker rows = 111 (108 unique + 3 Pinned cross-listings)', () => {
             const cats = buildCommandCategories(mockTranslations, mockExecuteCommand);
             const leafCount = cats.reduce((sum, cat) => sum + countLeafCommands(cat.commands), 0);
-            expect(leafCount).toBe(110);
+            expect(leafCount).toBe(111);
         });
-        it('unique command IDs = 107', () => {
+        it('unique command IDs = 108', () => {
             const cats = buildCommandCategories(mockTranslations, mockExecuteCommand);
             const leaves = cats.flatMap(c => collectLeafCommands(c.commands));
             const uniqueIds = new Set(leaves.map(l => l.id));
-            expect(uniqueIds.size).toBe(107);
+            expect(uniqueIds.size).toBe(108);
         });
-        it('alphabetised ai-organiser:* callbacks (107 unique)', () => {
+        it('alphabetised ai-organiser:* callbacks (108 unique)', () => {
             const cats = buildCommandCategories(mockTranslations, mockExecuteCommand);
             const leaves = cats.flatMap(c => collectLeafCommands(c.commands));
             mockExecuteCommand.mockClear();
@@ -371,9 +371,10 @@ describe('Command Picker — five-section layout', () => {
                 'ai-organiser:upgrade-folder-metadata',
                 'ai-organiser:upgrade-metadata',
                 'ai-organiser:web-reader',
+                'ai-organiser:weekly-review',
                 'ai-organiser:write-agent-instructions',
             ]);
-            expect(unique.size).toBe(107);
+            expect(unique.size).toBe(108);
         });
     });
 });
@@ -402,13 +403,17 @@ describe('Cluster A: words and names', () => {
 
     it('plain words for starting the day find What\'s waiting for me', () => {
         const words = find('open-process').synonyms ?? [];
-        for (const w of ['weekly review', 'what now', 'start', 'today']) expect(words, w).toContain(w);
+        for (const w of ['what now', 'start', 'today']) expect(words, w).toContain(w);
+        // "weekly review" went to Start weekly review, which does what the words promise.
+        expect(words).not.toContain('weekly review');
+        expect(find('weekly-review').synonyms).toContain('weekly review');
     });
 
     it('those words are on no other action: nothing else does what they promise', () => {
-        for (const w of ['weekly review', 'what now', 'today']) {
+        for (const w of ['what now', 'today']) {
             expect(ACTIONS.filter((a) => a.id !== 'open-process' && (a.synonyms ?? []).includes(w)).map((a) => a.id), w).toEqual([]);
         }
+        expect(ACTIONS.filter((a) => a.id !== 'weekly-review' && (a.synonyms ?? []).includes('weekly review')).map((a) => a.id)).toEqual([]);
     });
 
     it('words for filing find Cluster C\'s File this note, and nothing else', () => {

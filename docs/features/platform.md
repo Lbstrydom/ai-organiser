@@ -417,3 +417,5 @@ person. It exists, with its command and its status item, only while `plaud-impor
   means nothing.
 - **Shared row**: `src/ui/components/ActionRow.ts`. Not built here: the hand-back and sweep reviews using the same row, and the
   operation-index "interrupted" group.
+
+- **Weekly review mode** (weekly rhythm switch on): the page gets a review mode (`startReview`, steps in `weeklyReviewSteps.ts`, readers in `services/rhythm/weeklyReviewService.ts`); the command `weekly-review` opens the page and starts it. See [weekly-rhythm](weekly-rhythm.md#weekly-review-cluster-g). Off, the page head and groups are unchanged.

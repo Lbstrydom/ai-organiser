@@ -12,6 +12,7 @@ import { TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { Result, ok, err } from '../../core/result';
 import { isFeatureEnabled } from '../featureService';
+import { weeklyRhythmOn } from '../rhythm/rhythmGate';
 import { applyNoteEdit } from '../noteEdit/applyNoteEdit';
 import { logger } from '../../utils/logger';
 import { normaliseParaRoots, type ParaRoot } from './paraRoots';
@@ -25,8 +26,8 @@ import {
  * The features whose work needs project identity. Each slice that adds a consumer adds it here, once.
  * Fail closed: with none enabled the service does not exist.
  */
-export function projectServiceActive(settings: Parameters<typeof isFeatureEnabled>[0]): boolean {
-    return isFeatureEnabled(settings, 'google-tasks-export') || isFeatureEnabled(settings, 'ai-workspaces') || isFeatureEnabled(settings, 'folder-holds');
+export function projectServiceActive(settings: Parameters<typeof weeklyRhythmOn>[0]): boolean {
+    return isFeatureEnabled(settings, 'google-tasks-export') || isFeatureEnabled(settings, 'ai-workspaces') || isFeatureEnabled(settings, 'folder-holds') || weeklyRhythmOn(settings);
 }
 
 export interface AdoptOutcome {

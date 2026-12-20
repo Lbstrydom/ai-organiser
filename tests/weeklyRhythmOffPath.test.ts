@@ -94,6 +94,14 @@ describe('the commands and the saved settings', () => {
         expect(ACTION_BY_ID.get('link-earlier-meetings')!.menu).toBe('search-only');
     });
 
+    it('Start weekly review follows the same switch: no command with it off, and it is search-only in the menu', () => {
+        const flags = { 'inbox-sweep': true, provider: true };
+        expect(run({ ...DEFAULT_SETTINGS, featureFlags: flags })).not.toContain('weekly-review');
+        expect(run({ ...DEFAULT_SETTINGS, noteFiling: true, featureFlags: flags })).not.toContain('weekly-review');
+        expect(run({ ...DEFAULT_SETTINGS, weeklyRhythm: true, featureFlags: flags })).toContain('weekly-review');
+        expect(ACTION_BY_ID.get('weekly-review')!.menu).toBe('search-only');
+    });
+
     it('the settings gain one key, off, and the folder for the notes about people, empty', () => {
         expect(Object.keys(DEFAULT_SETTINGS).filter((k) => /rhythm/i.test(k))).toEqual(['weeklyRhythm']);
         expect(DEFAULT_SETTINGS.weeklyRhythm).toBe(false);

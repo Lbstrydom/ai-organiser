@@ -10987,6 +10987,20 @@
 .ai-organiser-person-agenda-waiting li > span:first-child { flex: 1 1 14em; min-width: 0; overflow-wrap: anywhere; }
 .ai-organiser-link-earlier-list { display: flex; flex-direction: column; gap: var(--size-4-2); margin-block: var(--size-4-2); }
 .ai-organiser-link-earlier-row { display: flex; align-items: flex-start; gap: var(--size-4-2); overflow-wrap: anywhere; }
-.ai-organiser-link-earlier-row input[type=checkbox] { flex: none; margin-top: var(--size-2-3); }
+.ai-organiser-link-earlier-row input[type=checkbox] { flex: none; margin: calc((1lh - var(--checkbox-size, 1em)) / 2) 0 0; }
 .is-mobile .ai-organiser-person-picker button, .is-mobile .ai-organiser-raised-row button, .is-mobile .ai-organiser-person-agenda button, .is-mobile .ai-organiser-link-earlier-row, .is-mobile .ai-organiser-sweep-raise button { min-height: 44px; }
 .is-mobile .ai-organiser-link-earlier-row input[type=checkbox] { width: 24px; height: 24px; margin: 10px; }
+
+/* Weekly rhythm, part 3: the weekly review, a mode of the waiting page */
+.ai-organiser-process-head { flex-wrap: wrap; }
+.ai-organiser-review { display: flex; flex-direction: column; gap: var(--size-4-3); max-width: 100%; }
+.ai-organiser-review-top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--size-4-2); }
+.ai-organiser-review-heading { margin: 0; overflow-wrap: anywhere; }
+.ai-organiser-review-heading:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 2px; }
+.ai-organiser-review-count { color: var(--text-muted); font-size: var(--font-ui-small); }
+.ai-organiser-review-body { display: flex; flex-direction: column; align-items: flex-start; gap: var(--size-4-2); max-width: 100%; }
+.ai-organiser-review-body > ul { width: 100%; }
+.ai-organiser-review-nav { display: flex; flex-wrap: wrap; gap: var(--size-4-2); justify-content: space-between; padding-top: var(--size-4-2); border-top: 1px solid var(--background-modifier-border); }
+.ai-organiser-review-nav > button:only-child { margin-inline-start: auto; }
+.is-mobile .ai-organiser-review button, .is-mobile .ai-organiser-process-head button { min-height: 44px; }
+.is-mobile .ai-organiser-review .ai-organiser-action-row-buttons { flex: 1 1 100%; }

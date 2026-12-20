@@ -5,6 +5,7 @@ import { weeklyRhythmOn } from '../services/rhythm/rhythmGate';
 import { BringBackModal } from '../ui/modals/BringBackModal';
 import { LinkEarlierMeetingsModal } from '../ui/modals/LinkEarlierMeetingsModal';
 import { raiseAvailable } from '../services/rhythm/raiseChoices';
+import { openWaitingPage } from './processCommands';
 
 /** Open "Bring back on…" for one note (the command and anything that wants the same window come here). */
 export function openBringBackOn(plugin: AIOrganiserPlugin, path: string): void {
@@ -25,6 +26,17 @@ export function registerRhythmCommands(plugin: AIOrganiserPlugin): void {
             const file = plugin.app.workspace.getActiveFile();
             if (!(file instanceof TFile) || file.extension !== 'md' || !weeklyRhythmOn(plugin.settings)) return false;
             if (!checking) openBringBackOn(plugin, file.path);
+            return true;
+        },
+    });
+    // Search-only (the tasks menu group is full). The review is a mode of the waiting page: the command opens the page and starts it.
+    plugin.addCommand({
+        id: 'weekly-review',
+        name: actionName(plugin.t, 'weekly-review'),
+        icon: 'calendar-check',
+        checkCallback: (checking) => {
+            if (!weeklyRhythmOn(plugin.settings)) return false;
+            if (!checking) openWaitingPage(plugin, 'review');
             return true;
         },
     });
