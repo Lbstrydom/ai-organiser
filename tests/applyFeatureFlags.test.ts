@@ -69,7 +69,7 @@ describe('AIOrganiserPlugin.applyFeatureFlags (FT-5/FT-12)', () => {
         const plugin = makePlugin();
         plugin.settings.featureFlags = { 'semantic-search': true };
         // The real save: the write succeeds, applying the settings afterwards does not.
-        Object.assign(plugin, { loadData: async () => ({}), saveData: async () => undefined, applySavedSettings: async () => { throw new Error('embedding init failed'); } });
+        Object.assign(plugin, { loadData: async () => ({}), saveData: async () => undefined, initializeLLMService: async () => { throw new Error('init failed'); } });
         const teardownSpy = vi.spyOn(plugin as never as { teardownFeature: (id: string) => void }, 'teardownFeature')
             .mockImplementation(() => {});
 

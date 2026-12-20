@@ -42,7 +42,8 @@ export function saveSetting<K extends keyof AIOrganiserSettings>(plugin: AIOrgan
             return 'saved';
         } catch (e) {
             logger.warn('Settings', `${key} could not be saved`, e);
-            plugin.settings[key] = before;
+            // Something else, a rename for example, may have changed it meanwhile: that stays.
+            if (plugin.settings[key] === value) plugin.settings[key] = before;
             return mine === line.latest ? 'failed' : 'overtaken';
         }
     });

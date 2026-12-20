@@ -419,27 +419,63 @@ export default class AIOrganiserPlugin extends Plugin {
             this.settings.newsletterAutoFetchIntervalMins !== this.lastNewsletterConfig.intervalMins;
 
         await saveSettingsData(this, this.settings);
+        await this.applySavedSettings(embeddingSettingsChanged, newsletterSettingsChanged);
+    }
+
+    /**
+     * One part of applying saved settings. The settings are on disk by now, so a service that would not start again is not a failed save,
+     * nothing may be put back for it, and it must not keep the parts after it from being applied.
+     */
+    private async applyPart(what: string, apply: () => void | Promise<void>): Promise<boolean> {
         try {
-            await this.applySavedSettings(embeddingSettingsChanged, newsletterSettingsChanged);
+            await apply();
+            return true;
         } catch (e) {
-            // The settings are on disk: a service that would not start again is not a failed save, and nothing may be put back for it.
-            logger.error('Core', 'Settings saved, but applying them failed', e);
+            logger.error('Core', `Settings saved, but applying them failed: ${what}`, e);
+            return false;
         }
     }
 
     private async applySavedSettings(embeddingSettingsChanged: boolean, newsletterSettingsChanged: boolean): Promise<void> {
         // The switch or the people folder may have changed: an open person's note shows "Last met" only while both hold.
-        this.refreshPersonBlocks?.();
+        await this.applyPart('people', () => this.refreshPersonBlocks?.());
         // Features and folders may have changed what waits.
-        this.waitingStore?.request();
-        this.livePacks?.afterSave();
-        this.claudeImport?.afterSave();
-        this.plaudImport?.afterSave();
-        await this.initializeLLMService();
+        await this.applyPart('waiting page', () => this.waitingStore?.request());
+        await this.applyPart('live packs', () => this.livePacks?.afterSave());
+        await this.applyPart('Import from Claude', () => this.claudeImport?.afterSave());
+        await this.applyPart('Plaud import', () => this.plaudImport?.afterSave());
+        await this.applyPart('AI provider', () => this.initializeLLMService());
         // Turning automatic replacement on starts a fresh observation; turning it off clears the memory.
         void this.catchUpPlayback?.onSettingsChanged();
 
-        if (embeddingSettingsChanged) {
+        const embeddingsApplied = await this.applyPart('search index', () => this.applyEmbeddingSettings(embeddingSettingsChanged));
+        // Remembered only when it worked: after a failure the next save tries again.
+        if (embeddingsApplied) {
+            this.lastEmbeddingConfig = {
+                provider: this.settings.embeddingProvider,
+                model: this.settings.embeddingModel,
+                // FT-11: snapshot the FEATURE state (semantic-search absorbed the legacy
+                // enableSemanticSearch master) so a feature toggle is detected as a change.
+                enabled: isFeatureEnabled(this.settings, 'semantic-search'),
+                allowLocalOnnx: this.settings.enableLocalOnnxEmbeddings
+            };
+        }
+        this.t = getTranslations(this.settings.interfaceLanguage);
+        if (newsletterSettingsChanged) await this.applyPart('newsletter timer', () => this.startNewsletterScheduler());
+        await this.applyPart('upkeep', () => this.syncUpkeep());
+        await this.applyPart('connector', () => this.syncConnectorScope());
+        this.lastNewsletterConfig = {
+            // FT-11: snapshot the FEATURE state (newsletter absorbed newsletterEnabled).
+            enabled: isFeatureEnabled(this.settings, 'newsletter'),
+            autoFetch: this.settings.newsletterAutoFetch,
+            intervalMins: this.settings.newsletterAutoFetchIntervalMins,
+        };
+        // A mode, window or feature change alters what the status bar should say.
+        await this.applyPart('status bar', () => this.refreshCatchUpStatus());
+    }
+
+    private async applyEmbeddingSettings(changed: boolean): Promise<void> {
+        if (changed) {
             await this.initializeEmbeddingService();
 
             // Auto-rebuild index after embedding change clears it
@@ -456,29 +492,6 @@ export default class AIOrganiserPlugin extends Plugin {
             // Same model, so the stored vectors stay valid: only the service is rebuilt.
             await this.initializeEmbeddingService(false);
         }
-
-        this.lastEmbeddingConfig = {
-            provider: this.settings.embeddingProvider,
-            model: this.settings.embeddingModel,
-            // FT-11: snapshot the FEATURE state (semantic-search absorbed the legacy
-            // enableSemanticSearch master) so a feature toggle is detected as a change.
-            enabled: isFeatureEnabled(this.settings, 'semantic-search'),
-            allowLocalOnnx: this.settings.enableLocalOnnxEmbeddings
-        };
-        this.t = getTranslations(this.settings.interfaceLanguage);
-        if (newsletterSettingsChanged) {
-            this.startNewsletterScheduler();
-        }
-        this.syncUpkeep();
-        this.syncConnectorScope();
-        this.lastNewsletterConfig = {
-            // FT-11: snapshot the FEATURE state (newsletter absorbed newsletterEnabled).
-            enabled: isFeatureEnabled(this.settings, 'newsletter'),
-            autoFetch: this.settings.newsletterAutoFetch,
-            intervalMins: this.settings.newsletterAutoFetchIntervalMins,
-        };
-        // A mode, window or feature change alters what the status bar should say.
-        this.refreshCatchUpStatus();
     }
 
     /**

@@ -160,6 +160,17 @@ describe('saving a setting that changes again while it is saved', () => {
         expect(await c).toBe('failed');
         expect(plugin.settings.peopleNotesFolder).toBe('B');
     });
+    it('a save that fails leaves a value that something else has set since', async () => {
+        const held = gate();
+        const settings = { a: 1 };
+        const run = saveSetting({ settings, saveSettings: async () => { await held.wait; throw new Error('disk'); } } as never, 'a' as never, 2 as never);
+        await tick();
+        settings.a = 3;
+        held.open();
+        await run;
+        expect(settings.a).toBe(3);
+    });
+
     it('a change that was overtaken before its turn is never saved', async () => {
         const { plugin, saves } = world();
         const all = ['B', 'C', 'D'].map((v) => saveSetting(plugin as never, 'peopleNotesFolder', v));
@@ -471,10 +482,15 @@ describe('every setting, saved the ordinary way', () => {
 
     it('a service that does not start again is not a failed save', async () => {
         const { plugin, disk } = world(0);
-        Object.assign(plugin, { applySavedSettings: async () => { throw new Error('no service'); } });
+        delete (plugin as unknown as Record<string, unknown>).applySavedSettings;
+        const timer = vi.fn();
+        Object.assign(plugin, { initializeLLMService: async () => { throw new Error('no service'); }, startNewsletterScheduler: timer });
         plugin.settings.maxTags = 8;
+        plugin.settings.newsletterAutoFetchIntervalMins += 1;
         await plugin.saveSettings();
         expect(disk.now).toMatchObject({ maxTags: 8 });
+        // The parts after it are applied all the same.
+        expect(timer).toHaveBeenCalledTimes(1);
     });
 
     it('putting back leaves alone what someone else changed since', () => {
