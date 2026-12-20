@@ -6,6 +6,7 @@
 import { RangeSetBuilder, StateEffect, StateField, type Extension, type Text } from '@codemirror/state';
 import { Decoration, EditorView, WidgetType, type DecorationSet } from '@codemirror/view';
 import { editorInfoField, editorLivePreviewField, MarkdownView, type App, type MarkdownPostProcessorContext } from 'obsidian';
+import { titleWithoutDay } from '../utils/dateInTitle';
 import { orderMeetings, type MeetingOf } from '../services/rhythm/personMeetings';
 
 export interface MeetingsBlockDeps {
@@ -47,7 +48,7 @@ function link(doc: Document, m: MeetingOf, open: (p: string) => void): HTMLEleme
     a.tabIndex = 0;
     a.setAttribute('role', 'link');
     a.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); open(m.path); } });
-    a.textContent = m.title;
+    a.textContent = titleWithoutDay(m.title, m.day);
     a.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); });
     a.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); open(m.path); });
     return a;

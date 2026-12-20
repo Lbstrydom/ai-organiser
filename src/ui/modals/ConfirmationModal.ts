@@ -2,14 +2,14 @@ import { App, Modal, ButtonComponent } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 
 export class ConfirmationModal extends Modal {
-    constructor(app: App, title: string, message: string, onConfirm: () => void, plugin?: AIOrganiserPlugin) {
+    constructor(app: App, title: string, message: string, onConfirm: () => void, plugin?: AIOrganiserPlugin, labels?: { confirm?: string; cancel?: string }) {
         super(app);
         this.containerEl.addClass('ai-organiser-modal-container');
         this.contentEl.addClass('ai-organiser-modal-content');
 
         // Get translation text or fallback to English
-        const cancelText = plugin?.t?.modals?.cancel || 'Cancel';
-        const confirmText = plugin?.t?.modals?.confirm || 'Confirm';
+        const cancelText = labels?.cancel || plugin?.t?.modals?.cancel || 'Cancel';
+        const confirmText = labels?.confirm || plugin?.t?.modals?.confirm || 'Confirm';
 
         // Create title with warning icon
         this.contentEl.createEl('h3', {

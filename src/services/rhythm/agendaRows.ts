@@ -21,7 +21,7 @@ export interface AgendaFacts {
 type Words = Parameters<typeof personAgendaText>[1];
 
 /** The facts for each of these people, in the order given; a person with nothing to say is left out. */
-export async function agendaFactsFor(plugin: AIOrganiserPlugin, index: PersonIndex, people: readonly PersonEntry[], words: Words): Promise<AgendaFacts[]> {
+export async function agendaFactsFor(plugin: AIOrganiserPlugin, index: PersonIndex, people: readonly PersonEntry[], words: Words, withName = true): Promise<AgendaFacts[]> {
     if (people.length === 0) return [];
     const report = await readReport(plugin);
     const out: AgendaFacts[] = [];
@@ -29,7 +29,7 @@ export async function agendaFactsFor(plugin: AIOrganiserPlugin, index: PersonInd
     const waitingOf = report.state === 'ok' ? waitingByPerson(report.items, index) : new Map<string, ReportItem[]>();
     for (const person of people) {
         const facts = await readPersonAgenda(plugin, person, report, waitingOf);
-        const text = personAgendaText(facts, words);
+        const text = personAgendaText(facts, words, withName);
         if (text === '') continue;
         out.push({ path: person.path, name: person.name, text, waiting: [...(waitingOf.get(person.path) ?? [])] });
     }

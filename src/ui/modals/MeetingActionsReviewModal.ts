@@ -54,7 +54,7 @@ export class MeetingActionsReviewModal extends Modal {
 
     constructor(app: App, private readonly plugin: AIOrganiserPlugin, private readonly service: MeetingActionsService, private readonly focusPath?: string) {
         super(app);
-        this.raise = new RaiseHost(plugin, () => { void this.refresh(); });
+        this.raise = new RaiseHost(plugin, () => { void this.refresh(); }, () => { void this.readAgendas(); });
     }
 
     onOpen(): void {
@@ -218,7 +218,7 @@ export class MeetingActionsReviewModal extends Modal {
             const rows = earlierMeetingRows(this.plugin, personPath, known);
             if (!rows.ok || rows.value.length === 0) return;
             const t = this.plugin.t.rhythm;
-            new ConfirmationModal(this.app, t.linkEarlierTitle, t.linkEarlierAsk.replace('{name}', () => name), () => new LinkEarlierMeetingsModal(this.app, this.plugin, personPath).open(), this.plugin).open();
+            new ConfirmationModal(this.app, t.linkEarlierTitle, t.linkEarlierAsk.replace('{name}', () => name), () => new LinkEarlierMeetingsModal(this.app, this.plugin, personPath).open(), this.plugin, { confirm: t.linkEarlierAskYes, cancel: t.linkEarlierAskNo }).open();
         } catch (e) {
             logger.warn('MeetingPipeline', 'The meeting could not be linked to the person', e);
         }

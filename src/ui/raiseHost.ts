@@ -32,7 +32,8 @@ export class RaiseHost {
     private slots = new Map<string, Array<() => void>>();
     private keep(key: string, c: () => void): void { const list = this.slots.get(key) ?? []; list.push(c); this.slots.set(key, list); }
 
-    constructor(private readonly plugin: AIOrganiserPlugin, private readonly redraw: (key: string) => void) {}
+    /** `afterNext`: a person's note got its return date from a raised row, so what the window shows about the person is read again */
+    constructor(private readonly plugin: AIOrganiserPlugin, private readonly redraw: (key: string) => void, private readonly afterNext?: () => void) {}
 
     /** The switch, an inbox feature and a people folder: without all three no button exists. */
     available(): boolean { return raiseAvailable(this.plugin.settings); }
@@ -112,6 +113,7 @@ export class RaiseHost {
                     e.offerNext = false;
                     handle.hideNext();
                     refreshProcessViews(this.plugin.app);
+                    this.afterNext?.();
                 }).finally(() => { this.busy = false; handle.setBusy(false); });
             },
         });

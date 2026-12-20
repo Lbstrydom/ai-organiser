@@ -10964,3 +10964,29 @@
 .ai-organiser-person-meetings { margin: 0 0 var(--size-4-3); color: var(--text-muted); font-size: var(--font-ui-small); }
 .ai-organiser-person-meetings-all summary { cursor: pointer; }
 .ai-organiser-person-meetings-all ul { margin: var(--size-4-1) 0; padding-left: var(--size-4-5); }
+
+/* Weekly rhythm, part 2: person picker, raised row, person agenda row, waiting fold, Link earlier meetings */
+.ai-organiser-person-picker { display: flex; flex-direction: column; align-items: flex-start; gap: var(--size-4-2); flex: 1 1 100%; width: 100%; margin-block: var(--size-4-1); text-align: start; }
+.ai-organiser-person-picker > div { display: flex; flex-direction: column; align-items: flex-start; gap: var(--size-4-2); width: 100%; }
+.ai-organiser-person-picker input[type=text] { display: block; width: 100%; box-sizing: border-box; }
+.ai-organiser-person-picker-list { display: flex; flex-wrap: wrap; gap: var(--size-4-2); }
+.ai-organiser-person-picker-actions { display: flex; flex-wrap: wrap; gap: var(--size-4-2); }
+.ai-organiser-person-picker-alias { display: flex; align-items: center; gap: var(--size-4-1); }
+.ai-organiser-raised-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--size-4-2); flex: 1 1 100%; width: 100%; text-align: start; justify-content: flex-start; }
+.ai-organiser-raised-status { flex: 1 1 14em; min-width: 0; overflow-wrap: anywhere; color: var(--text-muted); }
+.ai-organiser-raised-row > .setting-item-description { flex: 1 1 100%; }
+.ai-organiser-raised-actions { display: flex; flex-wrap: wrap; gap: var(--size-4-2); }
+.ai-organiser-sweep-raise { flex: 1 1 100%; text-align: start; }
+.ai-organiser-sweep-raise .ai-organiser-raised-row, .ai-organiser-sweep-raise .ai-organiser-person-picker { margin-inline-start: calc(var(--checkbox-size, 18px) + 8px); width: auto; }
+.ai-organiser-person-agenda { display: flex; flex-direction: column; align-items: flex-start; gap: var(--size-4-2); margin-top: var(--size-4-4); padding-top: var(--size-4-2); border-top: 1px solid var(--background-modifier-border); }
+.ai-organiser-person-agenda-text { overflow-wrap: anywhere; }
+.ai-organiser-person-agenda-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--size-4-2); }
+.ai-organiser-person-agenda-waiting > summary { cursor: pointer; }
+.ai-organiser-person-agenda-waiting ul { list-style: none; margin: var(--size-4-1) 0 0; padding: 0; }
+.ai-organiser-person-agenda-waiting li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--size-4-2); padding-block: var(--size-4-1); }
+.ai-organiser-person-agenda-waiting li > span:first-child { flex: 1 1 14em; min-width: 0; overflow-wrap: anywhere; }
+.ai-organiser-link-earlier-list { display: flex; flex-direction: column; gap: var(--size-4-2); margin-block: var(--size-4-2); }
+.ai-organiser-link-earlier-row { display: flex; align-items: flex-start; gap: var(--size-4-2); overflow-wrap: anywhere; }
+.ai-organiser-link-earlier-row input[type=checkbox] { flex: none; margin-top: var(--size-2-3); }
+.is-mobile .ai-organiser-person-picker button, .is-mobile .ai-organiser-raised-row button, .is-mobile .ai-organiser-person-agenda button, .is-mobile .ai-organiser-link-earlier-row, .is-mobile .ai-organiser-sweep-raise button { min-height: 44px; }
+.is-mobile .ai-organiser-link-earlier-row input[type=checkbox] { width: 24px; height: 24px; margin: 10px; }

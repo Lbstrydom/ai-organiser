@@ -5374,7 +5374,7 @@ export const en: Translations = {
         raiseNameLabel: "Name of the person",
         agendaOpen: "Open",
         agendaDone: "Done",
-        agendaWaitingFold: "Waiting for",
+        agendaWaitingFold: "Waiting for {count} thing[s]",
         agendaDoneNotice: "Ticked in your sweep report. A task in Google Tasks stays as it is.",
         agendaLineGone: "That line is no longer in the report. The list was read again.",
         agendaNextMeeting: "Next meeting…",
