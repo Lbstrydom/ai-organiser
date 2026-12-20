@@ -10987,7 +10987,7 @@
 .ai-organiser-person-agenda-waiting li > span:first-child { flex: 1 1 14em; min-width: 0; overflow-wrap: anywhere; }
 .ai-organiser-link-earlier-list { display: flex; flex-direction: column; gap: var(--size-4-2); margin-block: var(--size-4-2); }
 .ai-organiser-link-earlier-row { display: flex; align-items: flex-start; gap: var(--size-4-2); overflow-wrap: anywhere; }
-.ai-organiser-link-earlier-row input[type=checkbox] { flex: none; margin-top: var(--size-2-3); }
+.ai-organiser-link-earlier-row input[type=checkbox] { flex: none; margin: calc((1lh - var(--checkbox-size, 1em)) / 2) 0 0; }
 .is-mobile .ai-organiser-person-picker button, .is-mobile .ai-organiser-raised-row button, .is-mobile .ai-organiser-person-agenda button, .is-mobile .ai-organiser-link-earlier-row, .is-mobile .ai-organiser-sweep-raise button { min-height: 44px; }
 .is-mobile .ai-organiser-link-earlier-row input[type=checkbox] { width: 24px; height: 24px; margin: 10px; }
 
