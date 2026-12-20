@@ -419,3 +419,11 @@ person. It exists, with its command and its status item, only while `plaud-impor
   operation-index "interrupted" group.
 
 - **Weekly review mode** (weekly rhythm switch on): the page gets a review mode (`startReview`, steps in `weeklyReviewSteps.ts`, readers in `services/rhythm/weeklyReviewService.ts`); the command `weekly-review` opens the page and starts it. See [weekly-rhythm](weekly-rhythm.md#weekly-review-cluster-g). Off, the page head and groups are unchanged.
+
+## Saving settings
+
+`plugin.saveSettings()` is the one way to save settings, and it rejects only when they were **not** written. A service that fails to restart afterwards is logged, not a failed save.
+
+- **After a failed write the next one waits a moment** (`pluginDataStore`), so the caller that failed can put its value back first. All settings are written as one object, so the next save would otherwise store the value being undone.
+- **A failed save is tried once more a second later** with what is live by then, so a control that ignores the result loses nothing. If that fails too the person sees `settings-unsaved`.
+- **A caller that puts its own value back uses `putBack`** (`src/core/settingsRollback.ts`) or checks identity itself: a value changed since is never overwritten. For a single control use `saveSetting` (`src/ui/settings/saveSetting.ts`).

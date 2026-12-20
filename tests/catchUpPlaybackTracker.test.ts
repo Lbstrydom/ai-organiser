@@ -17,6 +17,8 @@ import {
     type PlaybackStore,
 } from '../src/services/newsletter/catchUp/catchUpPlayback';
 
+vi.stubGlobal('window', globalThis);
+
 const ROOT = 'AI-Organiser/Newsletter Inbox';
 const EP = '20261023-120000-aaaa';
 const NAME = `catchup-${EP}-c3d4e5f6.mp3`;

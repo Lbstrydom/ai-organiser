@@ -11,6 +11,8 @@ import { ProcessingJournalStore } from '../src/services/meetingPipeline/processi
 import { emptyJournal, type JournalEntry } from '../src/services/meetingPipeline/processingJournal';
 import { renderNoteBody } from '../src/services/meetingPipeline/meetingNoteFormat';
 
+vi.stubGlobal('window', globalThis);
+
 const lists = (over: Partial<AIOrganiserSettings>): Pick<AIOrganiserSettings, 'meetingActionsListId' | 'meetingWaitingListId' | 'tasksListId' | 'tasksLists'> => ({
     meetingActionsListId: '', meetingWaitingListId: '', tasksListId: 'MAIN', tasksLists: [{ id: 'INB', title: 'Inbox', needsDate: false }, { id: 'WAIT', title: 'Waiting Set Time', needsDate: true }], ...over,
 });

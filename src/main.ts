@@ -375,7 +375,34 @@ export default class AIOrganiserPlugin extends Plugin {
         }
     }
 
-    public async saveSettings(onCommitted?: () => void): Promise<void> {
+    /**
+     * Save every setting and apply what changed. Rejects only when the settings were NOT written; the caller may then put its own value back.
+     * What is live after that is written once more a moment later, so a short hiccup (a file held by a sync program) loses nothing, also for
+     * the many controls that do not look at the result. Only when that fails too is the person told.
+     */
+    public async saveSettings(): Promise<void> {
+        if (this.saveAgainTimer !== undefined) window.clearTimeout(this.saveAgainTimer);
+        try {
+            await this.writeSettings();
+        } catch (e) {
+            if (!this.unloaded) this.saveAgainTimer = window.setTimeout(() => { void this.saveAgain(); }, 1000);
+            throw e;
+        }
+    }
+
+    private saveAgainTimer: number | undefined;
+
+    private async saveAgain(): Promise<void> {
+        if (this.unloaded) return;
+        try {
+            await this.writeSettings();
+        } catch (e) {
+            logger.error('Core', 'The settings could not be saved', e);
+            new Notice(formatGuidance(describeError(this.t, 'settings-unsaved')), 12000);
+        }
+    }
+
+    private async writeSettings(): Promise<void> {
         // Synchronous, before anything is awaited: a live pack write already queued sees that the settings changed.
         this.livePacks?.beforeSave();
         // An output-folder edit that would land inside a protected folder is undone here.
@@ -392,7 +419,15 @@ export default class AIOrganiserPlugin extends Plugin {
             this.settings.newsletterAutoFetchIntervalMins !== this.lastNewsletterConfig.intervalMins;
 
         await saveSettingsData(this, this.settings);
-        onCommitted?.();
+        try {
+            await this.applySavedSettings(embeddingSettingsChanged, newsletterSettingsChanged);
+        } catch (e) {
+            // The settings are on disk: a service that would not start again is not a failed save, and nothing may be put back for it.
+            logger.error('Core', 'Settings saved, but applying them failed', e);
+        }
+    }
+
+    private async applySavedSettings(embeddingSettingsChanged: boolean, newsletterSettingsChanged: boolean): Promise<void> {
         // The switch or the people folder may have changed: an open person's note shows "Last met" only while both hold.
         this.refreshPersonBlocks?.();
         // Features and folders may have changed what waits.
@@ -472,20 +507,15 @@ export default class AIOrganiserPlugin extends Plugin {
             ).map((f) => f.id);
 
             this.settings.featureFlags = newFlags;
-            // Told by this call itself: another save finishing meanwhile says nothing about this one.
-            let committed = false;
             try {
-                await this.saveSettings(() => { committed = true; });
+                await this.saveSettings();
             } catch (err) {
-                if (!committed) {
-                    this.settings.featureFlags = prev; // full-snapshot revert (cascade-safe)
-                    logger.error('Core', 'Failed to persist feature flags — reverted', err);
-                    await this.settingTab?.render();
-                    new Notice(this.t.features.saveError, 6000);
-                    return;
-                }
-                // The flags are on disk; only re-initialising a service failed. Keep them and finish applying.
-                logger.error('Core', 'Feature flags saved, but re-initialising services failed', err);
+                // Full-snapshot revert (cascade-safe), unless something else has set the flags since.
+                if (this.settings.featureFlags === newFlags) this.settings.featureFlags = prev;
+                logger.error('Core', 'Failed to persist feature flags — reverted', err);
+                await this.settingTab?.render();
+                new Notice(this.t.features.saveError, 6000);
+                return;
             }
 
             for (const id of turnedOff) {
@@ -1705,7 +1735,7 @@ export default class AIOrganiserPlugin extends Plugin {
                     await saveSettingsData(this, this.settings);
                     this.connectorStalePersisted = stale;
                 } catch (e) {
-                    this.settings.agentConnectorScopeStale = previous;
+                    if (this.settings.agentConnectorScopeStale === stale) this.settings.agentConnectorScopeStale = previous;
                     throw e;
                 }
                 // One notice per healthy-to-stale change, decided where the change is committed.

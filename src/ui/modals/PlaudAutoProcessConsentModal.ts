@@ -6,6 +6,7 @@ import { App, Modal, Notice, Setting } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { logger } from '../../utils/logger';
 import { resolveMeetingEgress, type ResolvedEgress } from '../../services/meetingPipeline/meetingEgress';
+import { putBack } from '../../core/settingsRollback';
 import type { MeetingConsent, Recipient } from '../../services/meetingPipeline/meetingConsent';
 
 const describe = (r: Recipient): string => [r.provider, r.host, r.deployment].filter((x) => x !== '').join(' · ');
@@ -61,21 +62,22 @@ export class PlaudAutoProcessConsentModal extends Modal {
         if (!egress.transcription || this.saving || this.settled) return;
         this.saving = true;
         const s = this.plugin.settings;
-        const before = { names: s.meetingMyNames, consent: s.plaudAutoProcessConsent, on: s.plaudAutoProcess, as: s.plaudImportAs };
+        const state = () => ({ meetingMyNames: s.meetingMyNames, plaudAutoProcessConsent: s.plaudAutoProcessConsent, plaudAutoProcess: s.plaudAutoProcess, plaudImportAs: s.plaudImportAs });
+        const before = state();
         const consent: MeetingConsent = { at: new Date().toISOString(), recipients: { transcription: egress.transcription, diarization: egress.diarization, llm: egress.llm } };
         s.meetingMyNames = this.names.split(',').map((n) => n.trim()).filter((n) => n !== '');
         s.plaudAutoProcessConsent = consent;
         s.plaudAutoProcess = true;
         if (s.plaudImportAs === 'transcript') s.plaudImportAs = 'audio';
+        const set = state();
         try {
             await this.plugin.saveSettings();
         } catch (e) {
-            // Not saved: put every setting back, say so, and let the person try again.
+            // Not saved: put back what this window set, say so, and let the person try again.
             logger.warn('MeetingPipeline', 'The consent could not be saved', e);
-            s.meetingMyNames = before.names;
-            s.plaudAutoProcessConsent = before.consent;
-            s.plaudAutoProcess = before.on;
-            s.plaudImportAs = before.as;
+            putBack(s, set, before);
+            // Never on without a consent on record, whatever else changed meanwhile.
+            if (s.plaudAutoProcessConsent === null) s.plaudAutoProcess = false;
             this.saving = false;
             // Closed while saving and the save failed: the refusal is reported now.
             if (this.closed) this.done(false);

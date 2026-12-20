@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /** Two things at once, and a step that fails half way: each run keeps its own state, the newest choice wins, and what is left can be finished. */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('obsidian', async () => ({ ...(await import('./mocks/obsidian')), requestUrl: vi.fn() }));
 vi.mock('../src/utils/desktopRequire', async (orig) => ({ ...(await orig<typeof import('../src/utils/desktopRequire')>()), getFs: () => ({ readFileSync: () => Buffer.from('audio'), existsSync: () => false }) }));
@@ -10,6 +10,8 @@ vi.mock('../src/services/apiKeyHelpers', async (orig) => ({ ...(await orig<typeo
 import { App, Notice, TFile, requestUrl } from 'obsidian';
 import AIOrganiserPlugin from '../src/main';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
+import { __resetChainForTests } from '../src/core/pluginDataStore';
+import { putBack } from '../src/core/settingsRollback';
 import { createTFile, createTFolder } from './mocks/obsidian';
 import { World } from './helpers/raiseWorld';
 import { ConfigurationService } from '../src/services/configurationService';
@@ -158,21 +160,6 @@ describe('saving a setting that changes again while it is saved', () => {
         expect(await c).toBe('failed');
         expect(plugin.settings.peopleNotesFolder).toBe('B');
     });
-    it('two different settings take turns, so neither saves a value the other is about to put back', async () => {
-        const held = gate();
-        const onDisk: Array<Record<string, unknown>> = [];
-        let calls = 0;
-        const settings = { a: 1, b: 1 };
-        const plugin = { settings, saveSettings: async () => { if (++calls === 1) { await held.wait; throw new Error('disk'); } onDisk.push({ ...settings }); } } as never;
-        const first = saveSetting(plugin, 'a' as never, 2 as never);
-        const second = saveSetting(plugin, 'b' as never, 2 as never);
-        await tick();
-        held.open();
-        expect(await Promise.all([first, second])).toEqual(['failed', 'saved']);
-        expect(onDisk).toEqual([{ a: 1, b: 2 }]);
-        expect(settings).toEqual({ a: 1, b: 2 });
-    });
-
     it('a change that was overtaken before its turn is never saved', async () => {
         const { plugin, saves } = world();
         const all = ['B', 'C', 'D'].map((v) => saveSetting(plugin as never, 'peopleNotesFolder', v));
@@ -430,5 +417,69 @@ describe('leaving research while it reads the sources', () => {
         const out = await orch.extractSources(['1', '2', '3', '4', '5'], [], 'q', undefined, undefined, undefined, stop.signal);
         expect(fetched).toEqual(['1']);
         expect(out).toEqual([]);
+    });
+});
+
+describe('every setting, saved the ordinary way', () => {
+    /** The real save step, with a disk that fails as often as asked. Applying the settings is left out. */
+    const world = (failures: number) => {
+        const plugin = makePlugin();
+        const disk: { now: Record<string, unknown> } = { now: {} };
+        let left = failures;
+        Object.assign(plugin, {
+            loadData: async () => ({ ...disk.now }),
+            saveData: async (data: Record<string, unknown>) => { await tick(); if (left > 0) { left--; throw new Error('locked'); } disk.now = structuredClone(data); },
+            applySavedSettings: async () => undefined,
+        });
+        return { plugin, disk };
+    };
+    beforeEach(() => { __resetChainForTests(); vi.useFakeTimers(); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it('a save that waits does not store the value the failed one before it puts back', async () => {
+        const { plugin, disk } = world(1);
+        const s = plugin.settings;
+        const was = s.maxTags;
+        const first = (async () => { s.maxTags = 99; try { await plugin.saveSettings(); } catch { s.maxTags = was; } })();
+        s.debugMode = true;
+        const second = plugin.saveSettings();
+        await vi.advanceTimersByTimeAsync(10);
+        await Promise.all([first, second]);
+        expect(disk.now).toMatchObject({ maxTags: was, debugMode: true });
+    });
+
+    it('a control that ignores the result is saved a moment later', async () => {
+        const { plugin, disk } = world(1);
+        plugin.settings.maxTags = 7;
+        await expect(plugin.saveSettings()).rejects.toThrow('locked');
+        expect(disk.now).toEqual({});
+        await vi.advanceTimersByTimeAsync(1100);
+        expect(disk.now).toMatchObject({ maxTags: 7 });
+    });
+
+    it('a disk that stays locked is tried once more and no further, and nothing is written after unloading', async () => {
+        const { plugin } = world(99);
+        const write = vi.spyOn(plugin as unknown as { saveData(d: unknown): Promise<void> }, 'saveData');
+        await expect(plugin.saveSettings()).rejects.toThrow('locked');
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(write).toHaveBeenCalledTimes(2);
+        await expect(plugin.saveSettings()).rejects.toThrow('locked');
+        Object.assign(plugin, { unloaded: true });
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(write).toHaveBeenCalledTimes(3);
+    });
+
+    it('a service that does not start again is not a failed save', async () => {
+        const { plugin, disk } = world(0);
+        Object.assign(plugin, { applySavedSettings: async () => { throw new Error('no service'); } });
+        plugin.settings.maxTags = 8;
+        await plugin.saveSettings();
+        expect(disk.now).toMatchObject({ maxTags: 8 });
+    });
+
+    it('putting back leaves alone what someone else changed since', () => {
+        const s = { ...DEFAULT_SETTINGS, maxTags: 9, debugMode: true };
+        putBack(s, { maxTags: 8, debugMode: true }, { maxTags: 5, debugMode: false });
+        expect(s).toMatchObject({ maxTags: 9, debugMode: false });
     });
 });

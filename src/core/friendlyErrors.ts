@@ -476,6 +476,7 @@ export const GUIDANCE_CODES = [
     'filing-undo-unavailable',
     'filing-undo-date',
     'setting-not-saved',
+    'settings-unsaved',
     'filing-undecided-actions',
     'filing-busy',
     // Agendas of the weekly rhythm

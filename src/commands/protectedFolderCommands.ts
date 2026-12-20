@@ -30,6 +30,7 @@ import { FolderListEditor, countNotesInFolder } from '../ui/setup/FolderListEdit
 import { logger } from '../utils/logger';
 import { plural } from '../utils/plural';
 import { installActiveNoteGuard } from '../utils/protectedGuard';
+import { putBack } from '../core/settingsRollback';
 import { ProtectedFolderBadge } from '../ui/explorer/protectedFolderBadge';
 
 /** The explorer shield controller; lives between registerProtectedFolders and unregisterProtectedFolders. */
@@ -91,23 +92,24 @@ async function applyProtectedFoldersNow(
     }
     // Stage, persist, and put the previous list back if saving fails, so the live settings never
     // claim a protection that was not stored.
-    const previous = plugin.settings.protectedFolders;
-    const previousUnreadable = plugin.settings.protectedListUnreadable;
-    const previousRejected = plugin.settings.protectedListRejected;
-    const previousHolds = plugin.settings.folderHolds;
-    const previousCompleted = { ...plugin.settings.featureSetupCompletedAt };
+    const s = plugin.settings;
+    const state = () => ({ protectedFolders: s.protectedFolders, folderHolds: s.folderHolds, protectedListUnreadable: s.protectedListUnreadable, protectedListRejected: s.protectedListRejected });
+    const before = state();
+    const completedBefore = { ...s.featureSetupCompletedAt };
     plugin.settings.protectedFolders = list;
     alsoSet?.(plugin.settings);
     // A folder that left the list, by any route, takes its hold with it.
     plugin.settings.folderHolds = pruneHolds(plugin.settings.protectedFolders, plugin.settings.folderHolds);
+    const set = state();
+    const completedSet = { ...s.featureSetupCompletedAt };
     try {
         await plugin.saveSettings();
     } catch (e) {
-        plugin.settings.protectedFolders = previous;
-        plugin.settings.folderHolds = previousHolds;
-        plugin.settings.protectedListUnreadable = previousUnreadable;
-        plugin.settings.protectedListRejected = previousRejected;
-        plugin.settings.featureSetupCompletedAt = previousCompleted;
+        putBack(s, set, before);
+        for (const [id, at] of Object.entries(completedSet)) {
+            if (at === completedBefore[id] || s.featureSetupCompletedAt[id] !== at) continue;
+            if (completedBefore[id] === undefined) delete s.featureSetupCompletedAt[id]; else s.featureSetupCompletedAt[id] = completedBefore[id];
+        }
         logger.error('Protected', 'Could not save protected folders', e);
         refreshProtectedFolderBadge();
         return err(formatGuidance(describeError(plugin.t, 'write-failed')));

@@ -602,7 +602,7 @@ export class NewsletterSettingsSection extends BaseSettingSection {
                     } catch (e) {
                         // The mode could not be saved: put the control back to what is really stored.
                         logger.warn('Newsletter', 'Failed to save the read mode', e);
-                        settings.newsletterReadMode = previous;
+                        if (settings.newsletterReadMode === next) settings.newsletterReadMode = previous;
                         new Notice(formatGuidance(describeError(this.plugin.t, 'read-save-failed')), 6000);
                     } finally {
                         this.settingTab.display();

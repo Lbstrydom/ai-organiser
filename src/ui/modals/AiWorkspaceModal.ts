@@ -129,7 +129,7 @@ export class AiWorkspaceModal extends Modal {
                     s.aiWorkspaceLiveFolder = folder;
                     run(b, async () => {
                         try { await this.plugin.saveSettings(); } catch (e) {
-                            s.aiWorkspaceLiveFolder = before;
+                            if (s.aiWorkspaceLiveFolder === folder) s.aiWorkspaceLiveFolder = before;
                             throw e;
                         }
                         await openLiveReview(this.plugin, this.aioId, null, () => this.draw());
