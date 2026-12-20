@@ -119,6 +119,12 @@ describe('counting dated notes when the switch goes off', () => {
         expect(countDatedNotes(files, ['0 Inbox'], true)).toBe(3);
         expect(countDatedNotes(files, ['0 Inbox'], false)).toBe(4);
     });
+    it('a note in a left-out folder never came back, so it is not counted; one the page lists is', () => {
+        const files = [file('Projects/a.md', { 'aio-later': '2026-12-10' }), file('Left out/b.md', { 'aio-later': '2026-12-10' }), file('Safe/c.md', { 'aio-later': '2026-12-10' })];
+        const listed = (p: string): boolean => !p.startsWith('Left out/');
+        expect(countDatedNotes(files, ['0 Inbox'], false, listed)).toBe(2);
+        expect(countDatedNotes(files, ['0 Inbox'], true, listed)).toBe(2);
+    });
 });
 
 /** A plugin the page reads: only the metadata cache, never a file. */

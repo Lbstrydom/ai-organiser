@@ -51,9 +51,14 @@ export async function linkEarlierMeetings(plugin: AIOrganiserPlugin, rows: reado
     for (const r of rows) byNote.set(r.path, [...(byNote.get(r.path) ?? []), r]);
     const out: LinkSummary = { linked: 0, failed: [] };
     for (const [path, list] of byNote) {
-        const done = await linkAttendees(plugin, path, { add: list.map((r) => r.name) }, { quiet: true });
-        // Only what was really written is counted: a name that no longer reaches one note adds nothing.
-        if (done.ok) out.linked += done.value.add.length; else out.failed.push({ path, error: done.error });
+        // The person each row names is the one linked: what was ticked is what is written, whatever the name now reaches.
+        const done = await linkAttendees(plugin, path, { resolved: list.map((r) => r.person) }, { quiet: true });
+        if (!done.ok) { out.failed.push({ path, error: done.error }); continue; }
+        // Only what was really written is counted; a row that could not be linked is said, not dropped.
+        const linked = new Set(done.value.add.map((p) => p.path));
+        for (const r of list) {
+            if (linked.has(r.person.path)) { linked.delete(r.person.path); out.linked++; } else out.failed.push({ path, error: 'not-linked' });
+        }
     }
     return out;
 }

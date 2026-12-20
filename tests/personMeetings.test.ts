@@ -160,6 +160,36 @@ describe('the index and the earlier meetings', () => {
         expect((await linkAttendees(p, '0 Inbox/Two.md', { add: ['Cara'], known })).ok).toBe(true);
         expect(w.disk.get('0 Inbox/Two.md')).toContain('"[[5 People/Cara Dale]]"');
     });
+    it('linking writes the person the row names, and a row that could not be linked is counted as failed', async () => {
+        w.add('5 People/Cara Dale.md', '# Cara\n');
+        const p = plug({ [ID(2)]: ['Cara'] }, { protectedFolders: [] });
+        const entry = { path: '5 People/Cara Dale.md', name: 'Cara Dale', aliases: ['Cara'], folder: '5 People' };
+        const found = earlierMeetingRows(p, '5 People/Cara Dale.md', new Map([['cara', entry]]));
+        const rows = found.ok ? found.value : [];
+        // The cache has no alias: a lookup by the confirmed name finds nobody, the row's own person is what was ticked.
+        const done = await linkEarlierMeetings(p, rows);
+        expect(done).toEqual({ linked: 1, failed: [] });
+        expect(w.disk.get('0 Inbox/Two.md')).toContain('"[[5 People/Cara Dale]]"');
+        const mine = { ...rows[0], person: { path: '5 People/Louis Strydom.md', name: 'Louis Strydom', aliases: [], folder: '5 People' } };
+        const again = await linkEarlierMeetings(p, [mine]);
+        expect(again.linked).toBe(0);
+        expect(again.failed).toHaveLength(1);
+    });
+    it('a person whose note path would make a broken link is not linked, and an ordinary path keeps the link it always had', async () => {
+        const { attendeeLink, isLinkablePath } = await import('../src/services/rhythm/attendeeLinks');
+        expect(attendeeLink('5 People/Anna Berg.md')).toBe('[[5 People/Anna Berg]]');
+        for (const bad of ['5 People/A#B.md', '5 People/A^B.md', '5 People/A|B.md', '5 People/A[B.md', '5 People/A]B.md']) expect(isLinkablePath(bad)).toBe(false);
+        expect(isLinkablePath('5 People/Anna Berg.md')).toBe(true);
+        w.add('5 People/Cara#Dale.md', '# Cara\n');
+        const p = plug({ [ID(2)]: ['Cara Dale'] });
+        const entry = { path: '5 People/Cara#Dale.md', name: 'Cara Dale', aliases: [], folder: '5 People' };
+        const rows = earlierMeetingRows(p, '5 People/Cara#Dale.md', new Map([['cara dale', entry]]));
+        expect(rows.ok && rows.value).toEqual([]);
+        const { linkAttendees } = await import('../src/services/rhythm/attendeeLinks');
+        const done = await linkAttendees(p, '0 Inbox/Two.md', { resolved: [entry] });
+        expect(done.ok && done.value.add).toEqual([]);
+        expect(w.disk.get('0 Inbox/Two.md')).not.toContain('Cara');
+    });
     it('off, or no people folder: no list and nothing to link', () => {
         expect(earlierMeetingRows(plug({}, { weeklyRhythm: false })).ok).toBe(false);
         expect(earlierMeetingRows(plug({}, { peopleNotesFolder: '' })).ok).toBe(false);

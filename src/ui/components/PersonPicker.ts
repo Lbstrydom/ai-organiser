@@ -23,10 +23,10 @@ export interface PersonPickerOptions {
 
 const fill = (s: string, name: string): string => s.replace('{name}', () => name);
 
-/** Draws the picker into `host`; the returned function removes its listeners. */
 /** Unique per picker, so two open never share an id. */
 let pickerDrawing = 0;
 
+/** Draws the picker into `host`; the returned function removes its listeners. */
 export function renderPersonPicker(host: HTMLElement, o: PersonPickerOptions): () => void {
     const labelId = `ai-organiser-person-picker-${++pickerDrawing}`;
     const cleanups: Array<() => void> = [];

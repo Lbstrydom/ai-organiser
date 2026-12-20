@@ -523,30 +523,60 @@ export async function sendApproved(plugin: AIOrganiserPlugin, signal?: AbortSign
 }
 
 /**
+ * Who relies on the keys a raise put under a note, while its Undo can still be asked for (in this session only: a raise whose window closed is
+ * final and its keys are the sweep's own). Two raises of items with one identity share a key; it goes with the LAST of them to be undone.
+ */
+interface RaiseClaim { path: string; keys: string[] }
+const raiseClaims = new WeakMap<object, Map<string, RaiseClaim>>();
+/** The keys a raise really inserted (not known before), as `path|key`: the baseline reports are never taken back */
+const raiseInserted = new WeakMap<object, Set<string>>();
+const claimsOf = (plugin: object): Map<string, RaiseClaim> => { let m = raiseClaims.get(plugin); if (!m) { m = new Map(); raiseClaims.set(plugin, m); } return m; };
+const insertedOf = (plugin: object): Set<string> => { let m = raiseInserted.get(plugin); if (!m) { m = new Set(); raiseInserted.set(plugin, m); } return m; };
+const insertedKey = (path: string, key: string): string => `${path}\u0000${key}`;
+
+/**
  * An item raised on a person's agenda: remember its keys under the note, in the sweep's own queue, changing only the keys it adds. Returns the keys
  * that were new (what Undo may take back). The live value is put back when the save fails, unless another change replaced it meanwhile.
+ * `raiseId`: the raise this is for; every key it asks for is claimed by it, new or not.
  */
-export function addRaisedItemKeys(plugin: AIOrganiserPlugin, path: string, keys: readonly string[]): Promise<Result<string[]>> {
+export function addRaisedItemKeys(plugin: AIOrganiserPlugin, path: string, keys: readonly string[], raiseId?: string): Promise<Result<string[]>> {
     return runExclusive(async () => {
         const before = plugin.settings.sweepReportedItems;
         const { items, added } = addItemKeys(before, path, keys);
-        if (added.length === 0) return ok(added);
+        const claim = (): void => {
+            if (raiseId === undefined) return;
+            claimsOf(plugin).set(raiseId, { path, keys: [...new Set(keys)].filter((k) => k !== '') });
+            for (const k of added) insertedOf(plugin).add(insertedKey(path, k));
+        };
+        if (added.length === 0) { claim(); return ok(added); }
         plugin.settings.sweepReportedItems = items;
         const saved = await save(plugin);
         if (!saved.ok) {
             if (plugin.settings.sweepReportedItems === items) plugin.settings.sweepReportedItems = before;
             return err(saved.error);
         }
+        claim();
         return ok(added);
     });
 }
 
-/** Undo of the above: remove exactly `keys` from the note's current list. `sweep-keys-moved` and nothing changed when they are not under this path. */
-export function removeRaisedItemKeys(plugin: AIOrganiserPlugin, path: string, keys: readonly string[]): Promise<Result<void>> {
+/**
+ * Undo of the above: remove from the note's current list the keys this raise put there and no other raise still relies on. `sweep-keys-moved` and
+ * nothing changed when they are not under this path. Without a `raiseId` it removes exactly `keys`, as before.
+ */
+export function removeRaisedItemKeys(plugin: AIOrganiserPlugin, path: string, keys: readonly string[], raiseId?: string): Promise<Result<void>> {
     return runExclusive(async () => {
-        if (keys.length === 0) return ok(undefined);
+        const claims = claimsOf(plugin);
+        const mine = raiseId === undefined ? undefined : claims.get(raiseId);
+        let take = keys;
+        if (mine) {
+            const others = [...claims].filter(([id, c]) => id !== raiseId && c.path === mine.path);
+            const inserted = insertedOf(plugin);
+            take = mine.keys.filter((k) => inserted.has(insertedKey(mine.path, k)) && !others.some(([, c]) => c.keys.includes(k)));
+        }
+        if (take.length === 0) { if (raiseId !== undefined) claims.delete(raiseId); return ok(undefined); }
         const before = plugin.settings.sweepReportedItems;
-        const items = removeItemKeys(before, path, keys);
+        const items = removeItemKeys(before, path, take);
         if (items === null) return err('sweep-keys-moved');
         plugin.settings.sweepReportedItems = items;
         const saved = await save(plugin);
@@ -554,6 +584,7 @@ export function removeRaisedItemKeys(plugin: AIOrganiserPlugin, path: string, ke
             if (plugin.settings.sweepReportedItems === items) plugin.settings.sweepReportedItems = before;
             return err(saved.error);
         }
+        if (mine && raiseId !== undefined) { claims.delete(raiseId); for (const k of take) insertedOf(plugin).delete(insertedKey(mine.path, k)); }
         return ok(undefined);
     });
 }

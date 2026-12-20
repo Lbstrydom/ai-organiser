@@ -4807,6 +4807,12 @@ export interface Translations {
         reviewStillOpen: string;
         reviewOpenWaiting: string;
         reviewOpenProjects: string;
+        reviewOpenInbox: string;
+        reviewOpenSetAside: string;
+        reviewOpenMeetings: string;
+        reviewOpenAgendas: string;
+        reviewInboxUnavailable: string;
+        reviewProjectsReportUnavailable: string;
         reviewWaitingUnchecked: string;
         linkEarlierTitle: string;
         linkEarlierIntro: string;

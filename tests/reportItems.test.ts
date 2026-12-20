@@ -27,6 +27,20 @@ describe('readReportItems', () => {
         const r = readReportItems(`${'x'.repeat(2 * 1024 * 1024 + 1)}\n`);
         expect(r).toEqual({ ok: false, error: 'sweep-report-too-large' });
     });
+    it('a malformed 1 MB line is read in linear time, and a good line beside it still reads', () => {
+        const bad = `- [ ] ${' ([['.repeat(250_000)} <!-- aio:task id=${id(5)} -->`;
+        const bad2 = `- [ ] ${' (source: '.repeat(100_000)} <!-- aio:task id=${id(6)} -->`;
+        const text = section('2026-12-01', bad, bad2, task(1, 'Fine', false, '[[A.md]]'));
+        const started = Date.now();
+        const r = readReportItems(text);
+        expect(Date.now() - started).toBeLessThan(2000);
+        expect(r.ok && r.value.map((i) => i.id)).toEqual([id(1)]);
+    });
+    it('the forms of the line tail read as before', () => {
+        const forms = section('2026-12-01', `- [ ] words (source: a note) <!-- aio:task id=${id(1)} -->`, task(2, 'x ([[odd]] y', false, '[[B|alias#h]]'), `- [ ] w ([[]]) <!-- aio:task id=${id(3)} -->`, `- [ ] w (source: a) b) <!-- aio:task id=${id(4)} -->`);
+        const r = readReportItems(forms);
+        expect(r.ok && r.value.map((i) => [i.id, i.text, i.source])).toEqual([[id(1), 'words', null], [id(2), 'x ([[odd]] y', 'B']]);
+    });
     it('reads a CRLF report', () => {
         const r = readReportItems(report.replace(/\n/g, '\r\n'));
         expect(r.ok && r.value).toHaveLength(3);

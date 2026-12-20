@@ -161,6 +161,10 @@ export default class AIOrganiserPlugin extends Plugin {
     private azureMisconfigNoticeShown = false;
     /** Monotonic init epoch — overlapping initializeLLMService calls: latest wins (H5). */
     private llmInitEpoch = 0;
+    /** Same for initializeEmbeddingService: a service built for an older setting is disposed, never published. */
+    private embeddingInitEpoch = 0;
+    /** Asks the open person notes to draw "Last met" again, or to take the block away (the switch or the people folder changed) */
+    private refreshPersonBlocks: (() => void) | null = null;
     /** Set first in onunload, so work still awaiting cannot publish a service afterwards. */
     private unloaded = false;
     /** Long-lived coordination SSOTs (D0/D3/D4) — constructed once, live for the
@@ -389,6 +393,8 @@ export default class AIOrganiserPlugin extends Plugin {
 
         await saveSettingsData(this, this.settings);
         onCommitted?.();
+        // The switch or the people folder may have changed: an open person's note shows "Last met" only while both hold.
+        this.refreshPersonBlocks?.();
         // Features and folders may have changed what waits.
         this.waitingStore?.request();
         this.livePacks?.afterSave();
@@ -547,6 +553,9 @@ export default class AIOrganiserPlugin extends Plugin {
      * Initialize or reinitialize the embedding service based on current settings
      */
     private async initializeEmbeddingService(clearIndex = true): Promise<void> {
+        // As initializeLLMService: claim an epoch; a later call that starts while this one waits wins, and this one publishes nothing.
+        const myEpoch = ++this.embeddingInitEpoch;
+        const superseded = (): boolean => myEpoch !== this.embeddingInitEpoch || this.unloaded;
         // Dispose existing embedding service
         await this.embeddingService?.dispose();
         this.embeddingService = null;
@@ -555,7 +564,13 @@ export default class AIOrganiserPlugin extends Plugin {
         if (isFeatureEnabled(this.settings, 'semantic-search')) {
             // Resolve API key from SecretStorage with inheritance chain
             const apiKey = await this.resolveEmbeddingApiKey();
+            if (superseded()) return;
             const { service, unavailableReason } = await createEmbeddingServiceFromSettings(this.settings, apiKey || undefined, this.embeddingCooldown);
+            // Abandoned: a newer call, an unload, or the feature turned off meanwhile. The service built for it is not left running.
+            if (superseded() || !isFeatureEnabled(this.settings, 'semantic-search')) {
+                await service?.dispose();
+                return;
+            }
             this.embeddingService = service;
 
             // This is the settings-change reinit path (vs. plugin-load) — the
@@ -1345,6 +1360,7 @@ export default class AIOrganiserPlugin extends Plugin {
             open: (path) => { void this.app.workspace.openLinkText(path, ''); },
             text: { lastMet: this.t.rhythm.lastMetLine, all: this.t.rhythm.lastMetAll, more: this.t.rhythm.lastMetMore },
         };
+        this.refreshPersonBlocks = () => refreshMeetingBlocks(this.app, meetingsBlock);
         this.registerMarkdownPostProcessor(personMeetingsPostProcessor(meetingsBlock));
         this.registerEditorExtension([personMeetingsExtension(meetingsBlock)]);
         this.app.workspace.onLayoutReady(() => this.plaudImport?.start());

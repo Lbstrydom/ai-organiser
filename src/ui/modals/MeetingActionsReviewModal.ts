@@ -32,6 +32,9 @@ import { LinkEarlierMeetingsModal } from './LinkEarlierMeetingsModal';
 import { ConfirmationModal } from './ConfirmationModal';
 import { openExistingNote, openLinkedNote } from '../utils/openExistingNote';
 
+/** Meetings whose agendas are read together; the first batch is what opening waits for, the others follow */
+const AGENDA_BATCH = 20;
+
 export class MeetingActionsReviewModal extends Modal {
     private model: ReviewModel | null = null;
     private readonly ticked = new Set<string>();
@@ -87,7 +90,11 @@ export class MeetingActionsReviewModal extends Modal {
         void this.readAgendas();
     }
 
-    /** Anna's agenda under the meeting she was at: one exact note, something to say. Read after the window is drawn, so opening it does not wait. */
+    /**
+     * Anna's agenda under the meeting she was at: one exact note, something to say. Read after the window is drawn, so opening it does not wait:
+     * the first meetings at once, the rest in later batches. Each batch is put into the meetings already on screen; the window is never drawn
+     * again for it, so an open picker, an unfolded meeting and the focus stay as they are.
+     */
     private async readAgendas(): Promise<void> {
         if (!this.raise.available() || !this.model) return;
         // The newest read wins: an older one that finishes later is dropped.
@@ -96,25 +103,41 @@ export class MeetingActionsReviewModal extends Modal {
             const index = personIndex(this.plugin);
             if (!index.ok) return;
             const names = this.plugin.plaudImport?.names;
-            const next = new Map<string, Array<AgendaFacts & { offerNext: boolean }>>();
-            for (const m of this.model.meetings.slice(0, 20)) {
-                const there = m.meetingId && names ? names.presentNames(m.meetingId) : [];
-                const owners = m.rows.filter((r) => r.ownerKind === 'other').map((r) => plainLine(r.line.heading).trim());
-                const people = peopleForNames(index.value, presentOthers([...there, ...owners], this.plugin.settings.meetingMyNames));
-                if (people.length === 0) continue;
-                const facts = await agendaFactsFor(this.plugin, index.value, people, this.plugin.t.rhythm);
-                const today = dayString(new Date());
-                const withNext: Array<AgendaFacts & { offerNext: boolean }> = [];
-                for (const f of facts) { const d = await readLaterDay(this.plugin, f.path); withNext.push({ ...f, offerNext: d.ok && (d.value === null || d.value <= today) }); }
-                if (withNext.length > 0) next.set(m.notePath, withNext);
+            const all = this.model.meetings;
+            for (let from = 0; from < all.length; from += AGENDA_BATCH) {
+                const slice = all.slice(from, from + AGENDA_BATCH);
+                const found = new Map<string, Array<AgendaFacts & { offerNext: boolean }>>();
+                for (const m of slice) {
+                    const there = m.meetingId && names ? names.presentNames(m.meetingId) : [];
+                    const owners = m.rows.filter((r) => r.ownerKind === 'other').map((r) => plainLine(r.line.heading).trim());
+                    const people = peopleForNames(index.value, presentOthers([...there, ...owners], this.plugin.settings.meetingMyNames));
+                    if (people.length === 0) continue;
+                    const facts = await agendaFactsFor(this.plugin, index.value, people, this.plugin.t.rhythm);
+                    const today = dayString(new Date());
+                    const withNext: Array<AgendaFacts & { offerNext: boolean }> = [];
+                    for (const f of facts) { const d = await readLaterDay(this.plugin, f.path); withNext.push({ ...f, offerNext: d.ok && (d.value === null || d.value <= today) }); }
+                    if (withNext.length > 0) found.set(m.notePath, withNext);
+                }
+                if (this.closed || run !== this.agendaRun) return;
+                for (const m of slice) {
+                    const now = found.get(m.notePath);
+                    // Nothing changed for this meeting: its rows are left as they are, with whatever the person has opened in them.
+                    if (JSON.stringify(now ?? null) === JSON.stringify(this.agendas.get(m.notePath) ?? null)) continue;
+                    if (now) this.agendas.set(m.notePath, now); else this.agendas.delete(m.notePath);
+                    this.redrawAgenda(m.notePath);
+                }
             }
-            if (this.closed || run !== this.agendaRun) return;
-            const had = this.agendas.size > 0;
-            this.agendas = next;
-            if (next.size > 0 || had) this.render();
         } catch (e) {
             logger.warn('MeetingPipeline', 'Could not read the agendas', e);
         }
+    }
+
+    /** One meeting's agenda rows put in again, in the meeting as it is drawn; a meeting that is not drawn takes them when it is. */
+    private redrawAgenda(notePath: string): void {
+        const shown = this.drawn.find((d) => d.m.notePath === notePath);
+        if (!shown) return;
+        for (const child of Array.from(shown.details.children)) if (child.classList.contains('ai-organiser-person-agenda')) child.remove();
+        for (const facts of this.agendas.get(notePath) ?? []) this.renderAgenda(shown.details, facts);
     }
 
     private stateLabel(state: RowState): string {

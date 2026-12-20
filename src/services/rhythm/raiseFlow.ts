@@ -51,7 +51,7 @@ export async function raiseMeetingAction(plugin: AIOrganiserPlugin, service: Pic
 export async function raiseSweepItem(plugin: AIOrganiserPlugin, notePath: string, keys: readonly string[], r: RaiseRequest): Promise<Result<Raised>> {
     const topic = await raiseTopic(plugin, input(r));
     if (!topic.ok) return err(topic.error);
-    const saved = await addRaisedItemKeys(plugin, notePath, keys);
+    const saved = await addRaisedItemKeys(plugin, notePath, keys, r.raiseId);
     if (!saved.ok) return err(saved.error);
     return ok({ path: topic.value.path, line: topic.value.line, added: topic.value.added, raiseId: r.raiseId, how: { kind: 'sweep', notePath, keys: saved.value } });
 }
@@ -73,7 +73,7 @@ export async function undoRaise(plugin: AIOrganiserPlugin, service: Pick<Meeting
         const reopened = await service!.undoRaise(how.sel, how.receipt);
         if (!reopened.ok) return err(reopened.error);
     } else {
-        const freed = await removeRaisedItemKeys(plugin, sweepNotePath ?? how.notePath, how.keys);
+        const freed = await removeRaisedItemKeys(plugin, sweepNotePath ?? how.notePath, how.keys, raised.raiseId);
         if (!freed.ok) return err(freed.error);
     }
     // 3. Remove the line last. Several raises can rest on it: the line goes with the last one, and never when a closed window's raise is final.
@@ -85,7 +85,7 @@ export async function undoRaise(plugin: AIOrganiserPlugin, service: Pick<Meeting
         if (!again.ok) return err('raise-undo-failed');
         how.receipt = again.value;
     } else {
-        const again = await addRaisedItemKeys(plugin, sweepNotePath ?? how.notePath, how.keys);
+        const again = await addRaisedItemKeys(plugin, sweepNotePath ?? how.notePath, how.keys, raised.raiseId);
         if (!again.ok) return err('raise-undo-failed');
     }
     return err(removed.error);

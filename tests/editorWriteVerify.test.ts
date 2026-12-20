@@ -8,7 +8,7 @@ import { MarkdownView } from 'obsidian';
 import { createTFile, createTFolder } from './mocks/obsidian';
 import { getTranslations } from '../src/i18n';
 import { applyNoteEdit } from '../src/services/noteEdit/applyNoteEdit';
-import { setLater, bringBack } from '../src/services/filing/laterNote';
+import { setLater, bringBack, changedCount } from '../src/services/filing/laterNote';
 import { fileNote, undoMove } from '../src/services/filing/fileNote';
 import { replaceFrontmatterScalar } from '../src/utils/frontmatterKeys';
 import { ok, err } from '../src/core/result';
@@ -89,7 +89,7 @@ describe('Live Preview drops edits that delete inside the frontmatter: the write
         it(`Bring back (date ${where}) lands in the editor`, async () => {
             w.add('0 Inbox/a.md', WITH_DATE(where));
             w.open('0 Inbox/a.md');
-            expect(await bringBack(w.plugin() as never, ['0 Inbox/a.md'])).toEqual({ ok: true, value: 1 });
+            expect(changedCount(await bringBack(w.plugin() as never, ['0 Inbox/a.md']))).toBe(1);
             expect(w.live('0 Inbox/a.md')).toBe(WITHOUT(where));
         });
     }
@@ -100,7 +100,7 @@ describe('Live Preview drops edits that delete inside the frontmatter: the write
         const p = w.plugin() as never;
         expect((await setLater(p, '0 Inbox/a.md', FAR)).ok).toBe(true);
         expect(w.live('0 Inbox/a.md')).toBe(WITH_DATE('last'));
-        expect(await bringBack(p, ['0 Inbox/a.md'], null)).toEqual({ ok: true, value: 1 });
+        expect(changedCount(await bringBack(p, ['0 Inbox/a.md'], null))).toBe(1);
         expect(w.live('0 Inbox/a.md')).toBe(WITHOUT('last'));
     });
 
@@ -172,7 +172,7 @@ describe('an editor that refuses everything is a failure, never a success', () =
         w.open('0 Inbox/a.md', 'refuse-all');
         const p = w.plugin() as never;
         expect((await setLater(p, '0 Inbox/a.md', '2099-02-01')).ok).toBe(false);
-        expect((await bringBack(p, ['0 Inbox/a.md'])).ok).toBe(false);
+        expect((await bringBack(p, ['0 Inbox/a.md'])).errors).toHaveLength(1);
         const r = await fileNote(p, { path: '0 Inbox/a.md', to: { type: 'move', folder: '2 Areas/Health' } });
         expect(r.ok).toBe(false);
         expect(w.renameFile).not.toHaveBeenCalled();

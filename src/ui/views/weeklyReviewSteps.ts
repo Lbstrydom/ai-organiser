@@ -106,10 +106,10 @@ export function reviewSteps(snap: WaitingSnapshot, data: ReviewData, inbox: Revi
 
 const basename = (path: string): string => path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/i, '');
 
-/** Draws the current step (or the end screen). Returns what to release and the heading to focus. */
 /** Makes the heading ids of one drawing unique, so two open views never share one. */
 let reviewDrawing = 0;
 
+/** Draws the current step (or the end screen). Returns what to release and the heading to focus. */
 export function renderReview(el: HTMLElement, c: ReviewContext): { release: () => void; heading: HTMLElement } {
     const r = c.t.rhythm;
     const cleanups: Array<() => void> = [];
@@ -210,17 +210,37 @@ export function renderReview(el: HTMLElement, c: ReviewContext): { release: () =
             ] }));
         }
     } else {
-        // The end: what is still open, by number. A report that could not be read is said so, never a number.
+        // The end: one rule for every step there is. What is still open, by number; a step that could not be read is said so, never a number.
         const parts: string[] = [];
-        if (meetingsError(c.snap)) parts.push(r.reviewMeetingsUnavailable);
-        const w = c.data.waiting;
-        if (w.state === 'failed') parts.push(r.reviewWaitingUnchecked);
-        else if (w.state === 'ok' && w.value.length > 0) parts.push(plural(r.reviewOpenWaiting, w.value.length));
-        const p = c.data.projects;
-        if (p.state === 'failed') parts.push(r.reviewProjectsUnavailable);
-        else if (p.state === 'ok' && p.value.rows.length > 0) parts.push(plural(r.reviewOpenProjects, p.value.rows.length));
-        if (p.state === 'ok' && p.value.unchecked > 0) parts.push(plural(r.reviewOpenUnchecked, p.value.unchecked));
-        if (c.data.agendas.state === 'failed') parts.push(r.reviewAgendasUnavailable);
+        const count = (n: number, text: string): void => { if (n > 0) parts.push(plural(text, n)); };
+        for (const step of steps) {
+            if (step === 'inbox') {
+                count(c.inbox?.total ?? 0, r.reviewOpenInbox);
+                if ((c.inbox?.failed.length ?? 0) > 0) parts.push(r.reviewInboxUnavailable);
+            } else if (step === 'setAside') {
+                count(c.snap.setAside.length, r.reviewOpenSetAside);
+            } else if (step === 'meetings') {
+                if (meetingsError(c.snap)) parts.push(r.reviewMeetingsUnavailable);
+                else count(meetingsToDecide(c.snap).length, r.reviewOpenMeetings);
+            } else if (step === 'waiting') {
+                const w = c.data.waiting;
+                if (w.state === 'failed') parts.push(r.reviewWaitingUnchecked);
+                else if (w.state === 'ok') count(w.value.length, r.reviewOpenWaiting);
+            } else if (step === 'projects') {
+                const p = c.data.projects;
+                if (p.state === 'failed') parts.push(r.reviewProjectsUnavailable);
+                else if (p.state === 'ok') {
+                    count(p.value.rows.length, r.reviewOpenProjects);
+                    count(p.value.unchecked, r.reviewOpenUnchecked);
+                    // Without the report some of the rows may have a next action there: said, as the step says it.
+                    if (p.value.reportFailed) parts.push(r.reviewProjectsReportUnavailable);
+                }
+            } else {
+                const a = c.data.agendas;
+                if (a.state === 'failed') parts.push(r.reviewAgendasUnavailable);
+                else if (a.state === 'ok') count(a.value.length, r.reviewOpenAgendas);
+            }
+        }
         // Two things are counted here, so "nothing is open" is never said: the heading already says it is everything.
         if (parts.length > 0) say(r.reviewStillOpen.replace('{parts}', () => parts.join(', ')));
     }

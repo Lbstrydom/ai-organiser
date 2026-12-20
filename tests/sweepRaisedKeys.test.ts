@@ -45,6 +45,27 @@ describe('in the sweep queue', () => {
         expect((await addRaisedItemKeys(failing as never, 'a.md', keys)).ok).toBe(false);
         expect(failing.settings.sweepReportedItems).toEqual({});
     });
+    it.each([['first then second', ['r1', 'r2']], ['second then first', ['r2', 'r1']]])('two raises of one identity: the keys stay while one of them is still raised (%s)', async (_name, order) => {
+        const p = plugin();
+        p.settings.sweepReportedItems = { 'a.md': ['q|keep'] };
+        const one = await addRaisedItemKeys(p as never, 'a.md', keys, 'r1');
+        const two = await addRaisedItemKeys(p as never, 'a.md', keys, 'r2');
+        expect(one).toEqual({ ok: true, value: keys });
+        expect(two).toEqual({ ok: true, value: [] });
+        const given = (id: string): string[] => (id === 'r1' ? keys : []);
+        expect((await removeRaisedItemKeys(p as never, 'a.md', given(order[0]), order[0])).ok).toBe(true);
+        expect(p.settings.sweepReportedItems['a.md']).toEqual(['q|keep', ...keys]);
+        expect((await removeRaisedItemKeys(p as never, 'a.md', given(order[1]), order[1])).ok).toBe(true);
+        // The last one takes them back, and the baseline key is never touched.
+        expect(p.settings.sweepReportedItems).toEqual({ 'a.md': ['q|keep'] });
+    });
+    it('a key that was already reported before any raise is never taken back by an Undo', async () => {
+        const p = plugin();
+        p.settings.sweepReportedItems = { 'a.md': keys };
+        expect(await addRaisedItemKeys(p as never, 'a.md', keys, 'r1')).toEqual({ ok: true, value: [] });
+        expect((await removeRaisedItemKeys(p as never, 'a.md', [], 'r1')).ok).toBe(true);
+        expect(p.settings.sweepReportedItems).toEqual({ 'a.md': keys });
+    });
     it('Undo of keys that are not under the path writes nothing and says so', async () => {
         const p = plugin();
         p.settings.sweepReportedItems = { 'b.md': keys };

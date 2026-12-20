@@ -26,7 +26,7 @@ import type { InboxCounts } from './inboxStrip';
 import { isInsideOrEqual as inside } from '../../core/protectedPaths';
 
 /** The review's own folder guard, by path only (tags, properties and terms need the text, which the page never reads). */
-function pathExcluder(plugin: AIOrganiserPlugin): (path: string) => boolean {
+export function pathExcluder(plugin: AIOrganiserPlugin): (path: string) => boolean {
     const policy = meetingGuardPolicy(plugin);
     const protectedFolders = resolveProtectedFolders(policy.protectedFolders);
     const excluded = policy.excludedFolders.map(normalisePath).filter(Boolean);
@@ -37,7 +37,7 @@ function pathExcluder(plugin: AIOrganiserPlugin): (path: string) => boolean {
 }
 
 /** Protected folders only, by path (a due note there is listed to open, never written). */
-function protectedTester(plugin: AIOrganiserPlugin): (path: string) => boolean {
+export function protectedTester(plugin: AIOrganiserPlugin): (path: string) => boolean {
     const folders = resolveProtectedFolders(meetingGuardPolicy(plugin).protectedFolders);
     return (path) => { const norm = normalisePath(path); return folders.some((f) => isInsideOrEqual(norm, f)); };
 }

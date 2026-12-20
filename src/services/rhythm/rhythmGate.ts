@@ -20,14 +20,15 @@ export const laterOn = (settings: RhythmSettings): boolean => noteFilingOn(setti
 /**
  * How many notes hold a return date that stops working when the switch goes off: with filing still on, notes outside the inbox folders (a
  * date inside them still counts); with filing off too, every dated note. People files are not counted. A date that cannot be read is counted: with the
- * switch on it counts as due, so it stops doing so too.
+ * switch on it counts as due, so it stops doing so too. `listed`: whether the page would list a note at all; a note in a left-out folder never came back
+ * with the switch on either, so it is not counted (a protected folder's note is listed, to open, and is counted).
  */
-export function countDatedNotes(files: ReadonlyArray<{ path: string; frontmatter: Record<string, unknown> | undefined }>, inboxFolders: readonly string[], filingStillOn: boolean): number {
+export function countDatedNotes(files: ReadonlyArray<{ path: string; frontmatter: Record<string, unknown> | undefined }>, inboxFolders: readonly string[], filingStillOn: boolean, listed: (path: string) => boolean = () => true): number {
     const folders = inboxFolders.map(normalisePath).filter(Boolean);
     let n = 0;
     for (const f of files) {
         const held = f.frontmatter?.[LATER_KEY];
-        if (isPeopleFile(f.path) || held === undefined || held === null) continue;
+        if (isPeopleFile(f.path) || held === undefined || held === null || !listed(f.path)) continue;
         if (filingStillOn && folders.some((x) => isInsideOrEqual(normalisePath(f.path), x))) continue;
         n++;
     }

@@ -122,6 +122,8 @@ export function undoMove(plugin: AIOrganiserPlugin, receipt: Receipt, deps: Fili
     return runExclusive(async () => {
         try {
             const { vault } = plugin.app;
+            // As filing is: a note the pipeline is writing is not moved from under it.
+            if (deps.busy(receipt.to)) return fail('filing-in-progress');
             // Any later rename of the note, even back to the same place, makes the receipt invalid (the filing's own move is the one allowed).
             if (vault.getAbstractFileByPath(receipt.to) !== receipt.file || vault.getAbstractFileByPath(receipt.from) || renamesOf(receipt.file) > receipt.renames + 1) return fail('filing-undo-unavailable');
             const back = await moveNoteToFolder(plugin, receipt.file, receipt.from.slice(0, Math.max(0, receipt.from.lastIndexOf('/'))), null);

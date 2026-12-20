@@ -22,8 +22,10 @@ export interface MeetingsBlockDeps {
 const PAGE = 10;
 const CLASS = 'ai-organiser-person-meetings';
 
-/** What each person's note last drew, by path: a redraw is only asked for when this changes. */
-const drawn = new Map<string, string>();
+/** On every drawn block: what it shows. A view is compared by its own blocks, so two panes on one note never take each other's word for it. */
+const KEY_ATTR = 'data-ai-key';
+/** What each open view was last asked to draw, for a view whose block is not in its page; gone with the view. */
+const asked = new WeakMap<object, string>();
 
 /** What the block of this note would show now, as a string; 'none' when it shows nothing, null when the note is no person's. */
 export function blockKey(deps: MeetingsBlockDeps, path: string): string | null {
@@ -57,10 +59,10 @@ function link(doc: Document, m: MeetingOf, open: (p: string) => void): HTMLEleme
 export function renderMeetingsBlock(doc: Document, deps: MeetingsBlockDeps, path: string): HTMLElement | null {
     if (!deps.isPerson(path)) return null;
     const data = blockData(deps.meetings(path), deps.today());
-    drawn.set(path, blockKey(deps, path) ?? 'none');
     if (!data) return null;
     const root = doc.createElement('div');
     root.className = CLASS;
+    root.setAttribute(KEY_ATTR, blockKey(deps, path) ?? 'none');
     if (data.last?.day) {
         const line = doc.createElement('div');
         line.className = `${CLASS}-last`;
@@ -114,6 +116,18 @@ export function personMeetingsPostProcessor(deps: MeetingsBlockDeps) {
 const refreshBlock = StateEffect.define<null>();
 
 /**
+ * Whether this view's own page shows something other than what is due: a block that is drawn and now should not be (the switch went off, the
+ * people folder changed), a block with other data, or none where one is due and none was asked for yet.
+ */
+function viewNeedsRedraw(view: MarkdownView, key: string | null): boolean {
+    const root = (view as unknown as { containerEl?: HTMLElement }).containerEl;
+    const blocks = root && typeof root.getElementsByClassName === 'function' ? Array.from(root.getElementsByClassName(CLASS)) : [];
+    if (key === null || key === 'none') return blocks.length > 0;
+    if (blocks.length > 0) return blocks.some((b) => b.getAttribute(KEY_ATTR) !== key);
+    return asked.get(view) !== key;
+}
+
+/**
  * Only the open notes of people whose block now shows something else are drawn again: a Reading view that is not one of them is never
  * rerendered (a rerender loses the scroll place and stops audio). Returns how many leaves were redrawn.
  */
@@ -126,8 +140,9 @@ export function refreshMeetingBlocksNow(app: App, deps: MeetingsBlockDeps): numb
         if (!path) continue;
         let key: string | null;
         try { key = blockKey(deps, path); } catch { continue; }
-        if (key === null || (drawn.get(path) ?? 'none') === key) continue;
+        if (!viewNeedsRedraw(view, key)) continue;
         n++;
+        asked.set(view, key ?? 'none');
         try { (view.editor as unknown as { cm?: EditorView } | null)?.cm?.dispatch({ effects: refreshBlock.of(null) }); } catch { /* an editor mid-update: the next change redraws */ }
         try { (view as unknown as { previewMode?: { rerender(full?: boolean): void } }).previewMode?.rerender(true); } catch { /* not in Reading view */ }
     }
@@ -163,7 +178,6 @@ export function personMeetingsExtension(deps: MeetingsBlockDeps): Extension {
         const builder = new RangeSetBuilder<Decoration>();
         const path = state.field(editorInfoField, false)?.file?.path;
         if (path && state.field(editorLivePreviewField, false) === true && deps.isPerson(path)) {
-            drawn.set(path, blockKey(deps, path) ?? 'none');
             const at = afterProperties(state.doc);
             const data = at === null ? null : blockData(deps.meetings(path), deps.today());
             if (at !== null && data) builder.add(at, at, Decoration.widget({ widget: new BlockWidget(deps, path, JSON.stringify([data.last?.path, data.all.map((m) => [m.path, m.title, m.day])])), side: 1, block: true }));

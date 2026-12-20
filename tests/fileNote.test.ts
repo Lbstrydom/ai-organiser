@@ -127,6 +127,16 @@ describe('fileNote: one filing, one result', () => {
         expect(deps.moved).toHaveBeenLastCalledWith('2 Areas/Health/a.md', '0 Inbox/a.md');
     });
 
+    it('undo is refused while the pipeline is working on the note, as filing is', async () => {
+        const r = await fileNote(plugin() as never, { path: '0 Inbox/a.md', to: { type: 'move', folder: '2 Areas/Health' } }, deps);
+        if (!r.ok || r.value.kind !== 'moved') throw new Error('not moved');
+        renameFile.mockClear();
+        deps.busy = (path: string) => path === '2 Areas/Health/a.md';
+        const u = await undoMove(plugin() as never, r.value.receipt, deps);
+        expect(u).toEqual({ ok: false, error: 'filing-in-progress' });
+        expect(renameFile).not.toHaveBeenCalled();
+    });
+
     it('undo is refused when another note took its place or the old name was taken', async () => {
         const r = await fileNote(plugin() as never, { path: '0 Inbox/a.md', to: { type: 'move', folder: '2 Areas/Health' } }, deps);
         if (!r.ok || r.value.kind !== 'moved') throw new Error('not moved');

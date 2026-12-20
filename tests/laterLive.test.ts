@@ -6,7 +6,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { MarkdownView } from 'obsidian';
 import { createTFile, createTFolder } from './mocks/obsidian';
 import { getTranslations } from '../src/i18n';
-import { setLater, bringBack } from '../src/services/filing/laterNote';
+import { setLater, bringBack, changedCount } from '../src/services/filing/laterNote';
 import { fileNote, undoMove, filingDeps } from '../src/services/filing/fileNote';
 import { buildSnapshot } from '../src/services/inboxSweep/noteSnapshot';
 
@@ -67,7 +67,7 @@ describe('an open note whose editor is ahead of the file', () => {
         w.open('0 Inbox/a.md');
         w.editor!.buffer = NOTE; // typed, not saved yet
         const r = await bringBack(w.plugin() as never, ['0 Inbox/a.md']);
-        expect(r).toEqual({ ok: true, value: 1 });
+        expect([changedCount(r), r.errors.length]).toEqual([1, 0]);
         expect(w.live('0 Inbox/a.md')).toBe('---\ntitle: Call\n---\nPlain D.\n\nLine.\n');
     });
 
@@ -80,7 +80,7 @@ describe('an open note whose editor is ahead of the file', () => {
         expect(set).toEqual({ ok: true, value: null });
         expect(w.live('0 Inbox/a.md')).toContain(`aio-later: "${FAR}"`);
         const back = await bringBack(p, ['0 Inbox/a.md'], null);
-        expect(back).toEqual({ ok: true, value: 1 });
+        expect([changedCount(back), back.errors.length]).toEqual([1, 0]);
         expect(w.live('0 Inbox/a.md')).toBe(original);
     });
 
@@ -151,12 +151,25 @@ describe('results are true', () => {
         w.open('0 Inbox/a.md');
         w.editor!.swallow = true;
         const r = await bringBack(w.plugin() as never, ['0 Inbox/a.md']);
-        expect(r.ok).toBe(false);
+        expect(r.errors).toEqual([{ source: '0 Inbox/a.md', error: 'filing-failed' }]);
+        expect(changedCount(r)).toBe(0);
     });
 
     it('a note with no date is nothing changed: zero, never a success to announce', async () => {
         w.add('0 Inbox/a.md', '---\ntitle: Call\n---\nbody\n');
-        expect(await bringBack(w.plugin() as never, ['0 Inbox/a.md'])).toEqual({ ok: true, value: 0 });
+        const r = await bringBack(w.plugin() as never, ['0 Inbox/a.md']);
+        expect([changedCount(r), r.errors.length, r.items[0].state]).toEqual([0, 0, 'unchanged']);
+    });
+
+    it('a batch says what each note did: a missing note and a failed write are each their own outcome, in order', async () => {
+        w.add('0 Inbox/a.md', NOTE);
+        w.open('0 Inbox/a.md');
+        w.editor!.swallow = true;
+        const r = await bringBack(w.plugin() as never, ['0 Inbox/gone.md', '0 Inbox/a.md']);
+        expect(r.items.map((i) => i.state)).toEqual(['missing', 'failed']);
+        const ok = await bringBack(w.plugin() as never, ['0 Inbox/gone.md']);
+        expect(ok.items).toEqual([{ path: '0 Inbox/gone.md', state: 'missing' }]);
+        expect(ok.errors).toEqual([]);
     });
 });
 
@@ -167,7 +180,7 @@ describe('the whole path with the note closed (vault.process)', () => {
         const p = w.plugin() as never;
         expect((await setLater(p, '0 Inbox/a.md', FAR)).ok).toBe(true);
         expect(w.disk.get('0 Inbox/a.md')).toBe(`---\ntitle: Call\naio-later: "${FAR}"\n---\nPlain D.\n\nLine.\n`);
-        expect(await bringBack(p, ['0 Inbox/a.md'], null)).toEqual({ ok: true, value: 1 });
+        expect(changedCount(await bringBack(p, ['0 Inbox/a.md'], null))).toBe(1);
         expect(w.disk.get('0 Inbox/a.md')).toBe(original);
     });
 
