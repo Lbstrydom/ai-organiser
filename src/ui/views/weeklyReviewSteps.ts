@@ -16,7 +16,7 @@ import { plural } from '../../utils/plural';
 /** What step 1 says: what waits besides the meetings of step 3, by kind, each thing once. `failed` names a group that could not be read. */
 export interface ReviewInbox { parts: string[]; failed: string[]; total: number }
 
-const WAIT_GROUPS = ['recordings', 'captures', 'handbacks', 'held', 'filing', 'backToday'] as const;
+const WAIT_GROUPS = ['recordings', 'meetings', 'captures', 'handbacks', 'held', 'filing', 'backToday'] as const;
 
 /**
  * Everything that waits except the meetings: the page's groups by their own words, plus what the inbox folders hold that no group lists
@@ -30,9 +30,17 @@ export function inboxWaiting(snap: WaitingSnapshot, t: Translations): ReviewInbo
     const failed: string[] = [];
     let total = 0;
     const add = (n: number, text: string): void => { if (n > 0) { parts.push(plural(text, n)); total += n; } };
+    const filingPaths = new Set((snap.groups.find((x) => x.group === 'filing')?.items ?? []).map((i) => i.path).filter(Boolean));
     for (const g of present) {
-        if (snap.groups.find((x) => x.group === g)?.error) failed.push(t.process.groups[g]);
-        else add(snap.parts[g], t.process.statusParts[g]);
+        const group = snap.groups.find((x) => x.group === g);
+        if (group?.error) { failed.push(t.process.groups[g]); continue; }
+        if (g !== 'meetings') { add(snap.parts[g], t.process.statusParts[g]); continue; }
+        // The meetings that step 3 does not show (it shows those waiting for a decision on their actions), by what each waits for. A note
+        // the "notes to file" group already lists is counted there, once.
+        const rest = (group?.items ?? []).filter((i) => i.uncounted !== true && i.route.type !== 'meeting-review' && !(i.path && filingPaths.has(i.path)));
+        add(rest.filter((i) => i.route.type === 'names').length, t.meetingPipeline.namesWaiting);
+        add(rest.filter((i) => i.route.type === 'file-note').length, t.process.statusParts.filing);
+        add(rest.filter((i) => i.route.type !== 'names' && i.route.type !== 'file-note').length, t.process.inboxMeetings);
     }
     if (snap.inbox) {
         add(snap.inbox.captures, t.process.inboxCaptures);

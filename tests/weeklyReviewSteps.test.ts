@@ -121,9 +121,9 @@ describe('the steps', () => {
 
     it('a step whose source does not exist is left out and the numbers count what is there', async () => {
         data = goodData({ waiting: { state: 'absent' }, agendas: { state: 'absent' } });
-        const { el } = await open({ inbox: null });
+        const { el } = await open({ inbox: null, groups: [] });
         await press(el, 'Start weekly review');
-        expect(el.textContent).toContain('Step 1 of 3');
+        expect(el.textContent).toContain('Step 1 of 2');
         expect(heading(el)).toBe('Set aside');
     });
 
@@ -328,7 +328,7 @@ describe('cluster G review fixes', () => {
         await press(a.el, 'Start weekly review');
         expect(heading(a.el)).toBe('Inbox');
         document.body.replaceChildren();
-        const b = await open({ inbox: null });
+        const b = await open({ inbox: null, groups: [] });
         await press(b.el, 'Start weekly review');
         expect(heading(b.el)).toBe('Set aside');
     });
@@ -355,5 +355,43 @@ describe('cluster G review fixes', () => {
         await press(el, 'Open note');
         expect(calls.open.at(-1)).toEqual(['Note 1.md', undefined]);
         expect(calls.created).toEqual([]);
+    });
+});
+
+describe('step 1 counts the meetings that step 3 does not show', () => {
+    const row = (id: string, route: ProcessItem['route'], o: Partial<ProcessItem> = {}): ProcessItem => ({ sourceId: id, group: 'meetings', title: id, actions: ['open'], route, ...o });
+    const startAt1 = async (read: Partial<WaitingRead>) => {
+        const { el } = await open({ inbox: null, ...read });
+        await press(el, 'Start weekly review');
+        return { el, body: el.querySelector('.ai-organiser-review-body')!.textContent!, step: heading(el) };
+    };
+    it('a meeting waiting for names is counted, not "empty"', async () => {
+        const r = await startAt1({ groups: [{ group: 'meetings', items: [row('n1', { type: 'names', meetingId: 'm1' })] }] });
+        expect(r.step).toBe('Inbox');
+        expect(r.body).toContain('1 meeting waiting for names');
+        expect(r.body).not.toContain('Your inbox is empty');
+        expect(buttons(r.el)).toContain('Go through them');
+    });
+    it('a meeting to file is counted', async () => {
+        const r = await startAt1({ groups: [{ group: 'meetings', items: [row('f1', { type: 'file-note', path: 'x.md' }, { path: 'x.md' })] }] });
+        expect(r.body).toContain('1 note to file');
+        expect(buttons(r.el)).toContain('Go through them');
+    });
+    it('a meeting listed twice (open note) is counted', async () => {
+        const r = await startAt1({ groups: [{ group: 'meetings', items: [row('o1', { type: 'open-note', path: 'a.md' }), row('o2', { type: 'open-note', path: 'b.md' })] }] });
+        expect(r.body).toContain('2 meeting notes');
+        expect(buttons(r.el)).toContain('Go through them');
+    });
+    it('rows step 3 shows, uncounted rows and notes the filing group lists are not counted again', async () => {
+        const r = await startAt1({ groups: [
+            { group: 'meetings', items: [row('d1', { type: 'meeting-review', path: 'd.md' }), row('u1', { type: 'names', meetingId: 'u' }, { uncounted: true }), row('f1', { type: 'file-note', path: 'x.md' }, { path: 'x.md' })] },
+            { group: 'filing', items: [{ sourceId: 'x', group: 'filing', title: 'x', actions: ['file'], route: { type: 'file-note', path: 'x.md' }, path: 'x.md' }] },
+        ] });
+        expect(r.body).toBe('Waiting: 1 note to file.Go through them');
+    });
+    it('a failed meetings group is not "empty" in step 1', async () => {
+        const r = await startAt1({ groups: [{ group: 'meetings', items: [], error: 'unknown' }] });
+        expect(r.body).not.toContain('Your inbox is empty');
+        expect(r.body).toContain('Meetings: could not be checked');
     });
 });
