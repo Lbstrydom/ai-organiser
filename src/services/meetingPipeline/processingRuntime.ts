@@ -40,6 +40,7 @@ import { BRIEF_STORE_UNREADABLE, isExecBriefStore, refreshFromStore, withStoredB
 import { generateMeetingContent, generateVoiceContent, normText, summaryBudgetChars, type GenerateMeetingPorts, type LlmReply } from './generateMeetingContent';
 import { MEETING_CSS_CLASS, replaceOwnedBlocks, writeMeetingNote, type WriterPorts } from './meetingNoteWriter';
 import { isMeetingNote } from './meetingClaim';
+import { removePropertyText } from '../../utils/frontmatterBlock';
 import { dueFor, fencedLines, withoutMinutesTitle, type Layout, type MeetingAction, type NoteContent } from './meetingNoteFormat';
 import { isGlanceV2 } from './glanceSections';
 import { ADDED_PROPERTY, transcriptText as ownText, type AddedTranscript } from './addedTranscript';
@@ -186,7 +187,11 @@ export class ProcessingRuntime {
     /** Meetings whose last reading for a brief was paid for but no note content was made from it: a remake may use it once */
     private readonly readingUnused = new Set<string>();
     /** The last text that was made but not written because its actions had changed */
-    private unwritten: { key: string; content: NoteContent; until: number } | null = null;
+    private unwritten: { key: string; content: NoteContent; until: number; inputs: string } | null = null;
+    /** Digest of what the last generation read besides the transcript: the person's notes, agenda, documents and the settings it follows */
+    private generatedWith: { meetingId: string; digest: string } | null = null;
+    /** Notes whose inputs are only being digested: a problem found then is told by the making that follows, not twice. By note, so another meeting's problem is still told. */
+    private readonly quiet = new Map<string, number>();
     private started = false;
     /** Data save only: a full saveSettings would rebuild the LLM service between naming and generation. */
     private readonly rememberPeople = knownPeopleRemember({
@@ -268,7 +273,8 @@ export class ProcessingRuntime {
             if (!text.ok || text.value === null || isMeetingNote(text.value)?.meetingId !== e.meetingId) continue; // only this entry's own claim
             const done = await applyNoteEdit(this.plugin, {
                 kind: 'composite', filePath: e.notePath, baseline: text.value,
-                recompute: (current) => ok({ content: stripClaim(current) }),
+                // Checked again on the text being written: the note may have been replaced by another meeting's since it was read.
+                recompute: (current) => (isMeetingNote(current)?.meetingId === e.meetingId ? ok({ content: stripClaim(current) }) : err('plaud-process-note-changed')),
             }, { review: false });
             if (!done.ok) logger.warn('MeetingPipeline', `Could not finish releasing ${e.notePath} (${done.error})`);
         }
@@ -703,7 +709,8 @@ export class ProcessingRuntime {
         this.deps.emit();
         const edited = await applyNoteEdit(this.plugin, {
             kind: 'composite', filePath: entry.notePath, baseline: text.value,
-            recompute: (current) => ok({ content: stripClaim(current) }),
+            // Checked on the text being written, not only when it was read: a note that now belongs to another meeting is left alone.
+            recompute: (current) => (isMeetingNote(current)?.meetingId === entry.meetingId ? ok({ content: stripClaim(current) }) : err('plaud-process-note-changed')),
         });
         if (!edited.ok) {
             const back = this.store.get();
@@ -767,7 +774,11 @@ export class ProcessingRuntime {
         const reviewed = (names && answer && request) || this.plugin.settings.meetingReadWhole !== true ? null : await this.deps.actions().decided(entry.meetingId);
         const written = reviewed?.ok ? await readWrittenLines(this.recordPorts().files, entry.meetingId) : null;
         const untouched = reviewed?.ok ? untouchedActions(text.value, this.plugin.settings.meetingMyNames, reviewed.value, written) : null;
-        const made = sameText !== null && this.unwritten?.key === sameText && Date.now() < this.unwritten.until && this.added.counts(entry.meetingId, usedOf(this.unwritten.content)) && layoutOfContent(this.unwritten.content) === plan.target ? ok(this.unwritten.content) : await this.generate(entry, named, signal, new MinutesService(this.plugin), answer?.present, true, untouched === null, plan.target);
+        // What generation reads besides the transcript must be what it was when the text was made: a changed note of the person's, agenda,
+        // document or setting makes the text stale, however soon the person tries again.
+        const keep = this.unwritten;
+        const reuse = sameText !== null && keep?.key === sameText && Date.now() < keep.until && this.added.counts(entry.meetingId, usedOf(keep.content)) && layoutOfContent(keep.content) === plan.target && keep.inputs === await this.inputsDigest(entry, signal);
+        const made = reuse && keep ? ok(keep.content) : await this.generate(entry, named, signal, new MinutesService(this.plugin), answer?.present, true, untouched === null, plan.target);
         if (!made.ok) return err(made.error);
         const used = usedOf(made.value);
         const added = await this.added.refresh(meeting);
@@ -791,7 +802,7 @@ export class ProcessingRuntime {
             }
             if (done.ok && layout.brief && plan.target === 'brief') await this.keepBrief(entry.meetingId, opts.writeId, layout.brief);
             if (done.ok && used !== undefined) await this.noteMade(entry, used, answer, done.value.left === undefined ? undefined : text.value);
-            this.unwritten = !done.ok && done.error === ACTIONS_CHANGED && sameText !== null ? { key: sameText, content: made.value, until: Date.now() + UNWRITTEN_MS } : null;
+            this.unwritten = !done.ok && done.error === ACTIONS_CHANGED && sameText !== null ? { key: sameText, content: made.value, until: Date.now() + UNWRITTEN_MS, inputs: reuse && keep ? keep.inputs : (this.generatedWith?.meetingId === entry.meetingId ? this.generatedWith.digest : '') } : null;
             return done;
         }
         const myNames = this.plugin.settings.meetingMyNames;
@@ -972,6 +983,8 @@ export class ProcessingRuntime {
                 recompute: (current) => {
                     const late = names.answerCounts(meetingId, answer) ?? w.addedCounts?.() ?? null;
                     if (late !== null) return err(late);
+                    // The note on disk is still this meeting's: one replaced by another meeting's while the edit waited is left alone.
+                    if (isMeetingNote(current)?.meetingId !== meetingId) return err('plaud-process-note-changed');
                     // Moving actions or remaking: a note that does not say clearly which heading holds its actions is not changed.
                     if (!layoutGuard(current).ok) return err('meeting-note-layout-unclear');
                     const finish = (out: string): Result<{ content: string }> => {
@@ -1238,8 +1251,15 @@ export class ProcessingRuntime {
                 const wav = await convertToWav(bytes);
                 if (signal.aborted) return err('plaud-process-transcribe-failed');
                 if (wav.ok) {
+                    // The permission is checked again just before this send: the conversion took time and the recipient may have changed.
+                    const still = await this.checkEgress('diarization');
+                    if (!still.ok) return err(still.error);
+                    if (signal.aborted) return err('plaud-process-transcribe-failed');
                     const wavName = `${name.replace(/\.[^.]+$/, '')}.wav`;
-                    const again = await provider.transcribeWithDiarization(plugin.app, bytesOf(wav.value), { signal, filename: wavName, mimeType: 'audio/wav', phraseNames: spelling });
+                    // Made anew, so the copy goes to the recipient that was just checked, not to one chosen before the conversion.
+                    const now = await resolveDiarizationFor(plugin);
+                    if (now.kind !== 'available') return err('plaud-process-consent-stale');
+                    const again = await createDiarizationProviderFor(plugin, now.providerName).transcribeWithDiarization(plugin.app, bytesOf(wav.value), { signal, filename: wavName, mimeType: 'audio/wav', phraseNames: spelling });
                     if (again.ok) return ok(heardOf(again.value));
                     logger.warn('MeetingPipeline', `Speaker transcription of the WAV copy failed: ${String(again.error)}`);
                     if (NO_SPEECH.test(String(again.error))) return err('plaud-process-no-speech');
@@ -1250,9 +1270,9 @@ export class ProcessingRuntime {
                 const allowed = await this.checkEgress('transcription');
                 if (!allowed.ok) return err(allowed.error);
                 if (signal.aborted) return err('plaud-process-transcribe-failed');
-                return await this.transcribePlain(plainRoute, bytes, entry, name);
+                return await this.transcribePlain(plainRoute, bytes, entry, name, signal);
             }
-            return await this.transcribePlain(route, bytes, entry, name);
+            return await this.transcribePlain(route, bytes, entry, name, signal);
         } catch (e) {
             logger.warn('MeetingPipeline', 'Transcription failed', e);
             return err('plaud-process-transcribe-failed');
@@ -1260,10 +1280,11 @@ export class ProcessingRuntime {
     }
 
     /** The plain lane: one provider call over the bytes, or the vault file with FFmpeg chunking for a large file. */
-    private async transcribePlain(route: Route, bytes: Uint8Array, entry: JournalEntry, name: string): Promise<Result<Heard>> {
+    private async transcribePlain(route: Route, bytes: Uint8Array, entry: JournalEntry, name: string, signal: AbortSignal): Promise<Result<Heard>> {
         const plugin = this.plugin;
         const cfg = await getAudioTranscriptionApiKey(plugin);
-        if (!cfg) return err('plaud-process-transcribe-failed');
+        // Stopped while the key was read: nothing is sent.
+        if (!cfg || signal.aborted) return err('plaud-process-transcribe-failed');
         const opts: TranscriptionOptions = { provider: cfg.provider, apiKey: cfg.key, ...(cfg.azureEndpoint ? { azureEndpoint: cfg.azureEndpoint } : {}), extension: name.split('.').pop()?.toLowerCase() };
         let result;
         if (route === 'plain-chunked') {
@@ -1520,8 +1541,34 @@ export class ProcessingRuntime {
         return ok(notes);
     }
 
+    /** Everything a generation reads besides the transcript, as one digest: a text made from other inputs is not reused. */
+    private async inputsDigest(entry: JournalEntry, signal: AbortSignal): Promise<string> {
+        const plugin = this.plugin;
+        const records = plugin.settings.meetingReadWhole === true;
+        const functions = records && entry.kind === 'meeting' && meetingFunctionsOn(plugin.settings);
+        this.quiet.set(entry.notePath, (this.quiet.get(entry.notePath) ?? 0) + 1);
+        try {
+            const noteNow = functions ? await this.vault.readText(entry.notePath) : null;
+            const noteText = noteNow?.ok ? noteNow.value : null;
+            const agenda = functions ? await this.agendaOf(entry.notePath, noteText, signal) : [];
+            const documents = functions ? await this.documentsOf(entry.notePath, noteText, signal) : [];
+            const read = records ? await this.notesOf(entry) : ok<MyNoteEntry[]>([]);
+            return await this.digestOf(agenda, documents.length > 0 ? wordsOf(documents) : [], read.ok ? read.value : read.error);
+        } finally {
+            const left = (this.quiet.get(entry.notePath) ?? 1) - 1;
+            if (left > 0) this.quiet.set(entry.notePath, left); else this.quiet.delete(entry.notePath);
+        }
+    }
+
+    private digestOf(agenda: unknown, words: unknown, notes: unknown): Promise<string> {
+        // The settings a generation follows; the people the app remembers change as the meeting is named, so they are not part of it.
+        const settings = Object.entries(this.plugin.settings as unknown as Record<string, unknown>).filter(([k]) => (k.startsWith('meeting') && k !== 'meetingKnownPeople') || k === 'summaryLanguage').sort(([a], [b]) => (a < b ? -1 : 1));
+        return hashText(JSON.stringify([agenda, words, notes, settings]));
+    }
+
     /** The first problem of a making is kept for the window; each is told once. */
     private tellProblem(notePath: string, problem: AgendaProblem): void {
+        if (this.quiet.has(notePath)) return;
         if (!this.agendaProblems.has(notePath)) this.agendaProblems.set(notePath, problem);
         this.deps.agendaProblem?.(notePath, problem);
     }
@@ -1581,14 +1628,20 @@ export class ProcessingRuntime {
         // Notes that are there but cannot be read stop the making: a note made without them would drop what the person saved.
         if (!read.ok) return err(read.error);
         const notes = read.value;
+        this.generatedWith = { meetingId: entry.meetingId, digest: await this.digestOf(agenda, words, notes) };
         const language = getLanguageNameForPrompt(plugin.settings.summaryLanguage) || 'American English';
         const ports: GenerateMeetingPorts = {
             callLlm: async (prompt: string, maxTokens: number, sig: AbortSignal): Promise<Result<LlmReply>> => {
+                // Before each send, not only before the operation: the reading and naming before it took time.
+                const allowed = await this.checkEgress('llm');
+                if (!allowed.ok) return err(allowed.error);
                 const r = await summarizeText(pluginContext(plugin), prompt, { maxTokens, disableThinking: true, signal: sig, timeoutMs: 120_000 });
                 return r.success && r.content ? ok({ text: r.content, truncated: r.truncated === true }) : err('plaud-process-generate-failed');
             },
             minutes: async (ls: readonly TranscriptLine[], sig: AbortSignal): Promise<Result<{ actions: MeetingAction[]; markdown: string; lean?: LeanMinutes; brief?: BriefInput }>> => {
                 try {
+                    const allowed = await this.checkEgress('llm');
+                    if (!allowed.ok) return err(allowed.error);
                     // The day it was RECORDED: relative words in the talk ("by Friday") and the minutes header are about that day, not today.
                     const date = this.recordedOf(entry);
                     const text = ls.map((l) => `[${formatClock(l.at)}] ${l.speaker ? `${l.speaker}: ` : ''}${l.text}`).join('\n');
@@ -1691,13 +1744,12 @@ const withDue = ({ due: _, ...a }: MeetingAction, due: string | undefined): Meet
 
 const usedOf = (c: NoteContent): string | undefined => (c.kind === 'meeting' ? c.added : undefined);
 
-/** Remove the pipeline's keys from the OPENING frontmatter block only: the person's own text, fenced examples included, is never touched. */
+/** Remove the pipeline's keys from the OPENING frontmatter block only: the person's own text, fenced examples included, is never touched. Each property goes whole, a block list under it included. */
 function stripClaim(current: string): string {
-    const m = /^---\r?\n([\s\S]*?\r?\n)---(?:\r?\n|$)/.exec(current);
-    if (!m) return current;
-    const fm = m[1].replace(/^["']?(aio-meeting-id|aio-note-type|aio-actions)["']?[ \t]*:.*\r?\n/gm, '');
-    return current.slice(0, m.index) + m[0].replace(m[1], fm) + current.slice(m.index + m[0].length);
+    return CLAIM_KEYS.reduce((text, key) => removePropertyText(text, key), current);
 }
+
+const CLAIM_KEYS = ['aio-meeting-id', 'aio-note-type', 'aio-actions'] as const;
 
 export function isNoteContent(v: unknown): v is NoteContent {
     if (typeof v !== 'object' || v === null) return false;

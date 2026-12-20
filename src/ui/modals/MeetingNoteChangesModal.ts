@@ -20,6 +20,7 @@ import type { BottomKept } from '../../services/meetingPipeline/execBriefFinish'
 import { splitNote } from '../../services/meetingPipeline/noteChanges/myNotes';
 import { SAID_MAX, type End } from '../../services/meetingPipeline/noteChanges/readChanges';
 import { REPAIR_FAILED, repairAvailability, repairLayoutKey } from '../../services/meetingPipeline/layoutRepair';
+import { nameContainer } from '../utils/domUtils';
 
 type Phase = 'write' | 'reading' | 'cards' | 'saving' | 'done';
 type Choice = 'accept' | 'skip';
@@ -286,7 +287,8 @@ export class MeetingNoteChangesModal extends Modal {
     }
 
     private group(title: string): { head: HTMLElement; list: HTMLElement } {
-        const section = this.cardsEl.createDiv({ cls: `${CLS}-group`, attr: { role: 'group', 'aria-label': title } });
+        const section = this.cardsEl.createDiv({ cls: `${CLS}-group`, attr: { role: 'group' } });
+        nameContainer(section, title);
         const head = section.createDiv({ cls: `${CLS}-group-head` });
         head.createEl('h4', { text: title });
         return { head, list: section.createDiv({ cls: `${CLS}-list` }) };

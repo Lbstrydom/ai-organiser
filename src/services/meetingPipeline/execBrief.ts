@@ -408,10 +408,15 @@ export function buildBrief(input: BriefInput, reply: BriefReply | null): Result<
     const points = worthRows.filter((r) => r.kind === 'inform-point' || r.kind === 'consult-point');
     const pickedIds = [...new Set(reply?.worth ?? [])].filter((id) => points.some((p) => p.id === id));
     const picked = pickedIds.map((id) => points.find((p) => p.id === id)!);
-    const priority = [...nexts.slice(0, 1), ...told, ...picked];
+    // A point that tells the matter of a Still open line, in other words, does not stand in Worth knowing as well: it goes to Also discussed
+    // (the same comparison that decides whether a bullet tells a row), and the place it frees goes to the next row ranked.
+    const openTexts = open.map((o) => o.text).filter((t) => t !== '');
+    const repeatsOpen = (r: { kind: string; text: string }): boolean => (r.kind === 'inform-point' || r.kind === 'consult-point') && openTexts.some((t) => tellsMatter(r.text, t));
+    const ranked = [...nexts.slice(0, 1), ...told, ...picked];
+    const priority = ranked.filter((r) => !repeatsOpen(r));
     const max = WORTH_KNOWING_MAX;
     const shownWorth = priority.slice(0, max);
-    const overflow = [...priority.slice(max), ...nexts.slice(1), ...points.filter((p) => !pickedIds.includes(p.id))];
+    const overflow = [...ranked.filter((r) => repeatsOpen(r)), ...priority.slice(max), ...nexts.slice(1), ...points.filter((p) => !pickedIds.includes(p.id))];
     let worth = shownWorth.map((r) => lineOf(r, reader));
     const alsoDiscussed = overflow.map((r) => lineOf(r, reader));
     const dropped = home('detail').filter((r) => r.kind === 'dropped').map((r) => lineOf(r, reader));

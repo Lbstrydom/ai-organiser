@@ -9,6 +9,7 @@ import type { CardRemovalBlock, KeptAction, KeptCard, KeptEntry } from '../../se
 import { formatFileSize } from '../../services/embedScanService';
 import { plural } from '../../utils/plural';
 import { listen } from '../utils/domUtils';
+import { nameContainer } from '../utils/domUtils';
 
 export interface KeptPanelHandlers {
     open(path: string): void;
@@ -85,8 +86,9 @@ export function renderKeptPanel(
 
     const region = container.createDiv({
         cls: 'ai-organiser-embed-scan-kept',
-        attr: { role: 'region', 'aria-label': es.keptPanelLabel },
+        attr: { role: 'region' },
     });
+    nameContainer(region, es.keptPanelLabel);
     const heading = region.createDiv({ cls: 'ai-organiser-embed-scan-kept-title' });
     setIcon(heading.createSpan({ cls: 'ai-organiser-embed-scan-orphan-icon' }), 'alert-triangle');
     heading.createSpan({ text: es.keptReasonsTitle });

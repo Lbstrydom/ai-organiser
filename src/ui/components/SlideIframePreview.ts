@@ -11,6 +11,7 @@
 
 import type { DomFix, QualityResult, ReliabilityTier } from '../../services/chat/presentationTypes';
 import { SLIDE_WIDTH, SLIDE_HEIGHT, DECK_CLASSES } from '../../services/chat/presentationConstants';
+import { nameContainer } from '../utils/domUtils';
 
 // ── CSS Sanitisation for DOM Fixes ──────────────────────────────────────────
 
@@ -293,8 +294,9 @@ export class SlideIframePreview {
 
         const wrapper = this.container.createEl('div', {
             cls: 'ai-organiser-pres-preview',
-            attr: { role: 'region', 'aria-label': 'Slide preview' },
+            attr: { role: 'region' },
         });
+        nameContainer(wrapper, 'Slide preview');
 
         // H3: Reset per-iframe flags so new iframes get their own styles
         this.navStylesInjected = false;

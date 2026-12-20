@@ -12,6 +12,7 @@
 
 import { listen } from '../utils/domUtils';
 import { logger } from '../../utils/logger';
+import { nameContainer } from '../utils/domUtils';
 
 export interface SlideFilmstripOptions {
     getCount: () => number;
@@ -63,8 +64,9 @@ export class SlideFilmstrip {
         // buttons' native semantics for assistive tech; audit H2/M16).
         const strip = this.container.createEl('div', {
             cls: 'ai-organiser-pres-filmstrip',
-            attr: { role: 'group', 'aria-label': this.options.groupLabel ?? 'Slide thumbnails' },
+            attr: { role: 'group' },
         });
+        nameContainer(strip, this.options.groupLabel ?? 'Slide thumbnails');
         // Vertical keyboard model for the thumbnail group (audit a11y).
         this.cleanups.push(listen(strip, 'keydown', (e) => this.onStripKey(e)));
 

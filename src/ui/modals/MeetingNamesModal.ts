@@ -30,6 +30,11 @@ import { ADD_CANCELLED, type SourcePick } from '../../services/meetingPipeline/a
 import { madeFromTranscript } from '../../services/meetingPipeline/callPorts';
 import type { AddedState, CallTranscripts } from '../../services/meetingPipeline/callTranscripts';
 import { AddTranscriptModal } from './AddTranscriptModal';
+import { describeShortDay } from '../../services/rhythm/bringBackOn';
+import { whenReviewOpens } from '../reviewEvents';
+import { titleWithoutDay } from '../../utils/dateInTitle';
+import { unnamedLabels, joinLabels } from '../../services/meetingPipeline/people/unnamedLabels';
+import { nameContainer } from '../utils/domUtils';
 
 /** The rows this window can do something with; the others only say what they wait for. */
 const ACTIONABLE: ReadonlySet<NamesRow['state']> = new Set(['waiting', 'answer-missing', 'two-answers', 'without-names', 'rewrite', 'note-missing']);
@@ -490,7 +495,9 @@ export class MeetingNamesModal extends Modal {
         // It takes minutes: with call transcripts on, the message stays until the note is written.
         const stays = addCallTranscriptOn(plugin.settings);
         const notice = onlyActions ? null : new Notice(stays ? plugin.t.callTranscript.rewriting : t.rewriting, stays ? 0 : 6000);
-        void names.rewrite(id, request, summaryToo).finally(() => { if (stays) notice?.hide(); }).then((r) => {
+        // The Review changes window waits for an answer: the message that the note is being written goes when it opens.
+        const stopListening = whenReviewOpens(() => notice?.hide());
+        void names.rewrite(id, request, summaryToo).finally(() => { stopListening(); if (stays) notice?.hide(); }).then((r) => {
             if (!r.ok) {
                 const text = formatGuidance(describeError(plugin.t, r.error));
                 if (r.error === ACTIONS_CHANGED) noticeWithAction(text, plugin.t.meetingPipeline.namesOpen, () => openMeetingNames(plugin, id)); else new Notice(text, 9000);
@@ -610,7 +617,7 @@ export class MeetingNamesModal extends Modal {
     private drawError(el: HTMLElement, code: string): void {
         const id = this.queue[this.at];
         const row = this.names.list().find((r) => r.meetingId === id);
-        if (row) el.createEl('p', { text: [row.title, row.recorded].filter((x) => x !== '').join(' · ') });
+        if (row) el.createEl('p', { text: [row.title, describeShortDay(row.recorded, Date.now())].filter((x) => x !== '').join(' · ') });
         el.createEl('p', { cls: 'ai-organiser-plaud-error', text: this.say(code) });
         const actions = el.createDiv({ cls: 'ai-organiser-plaud-actions' });
         if (code === 'meeting-names-note-missing' && row?.state === 'note-missing') {
@@ -625,8 +632,9 @@ export class MeetingNamesModal extends Modal {
     private drawMeeting(el: HTMLElement, v: NamesView): void {
         const t = this.t;
         const head = el.createDiv({ cls: 'ai-organiser-names-head' });
-        head.createEl('strong', { text: v.title });
-        if (v.recorded !== '') head.createSpan({ cls: 'ai-organiser-text-muted', text: ` · ${v.recorded}` });
+        // A title that already begins with the day is shown without it, so the day is not said twice.
+        head.createEl('strong', { text: titleWithoutDay(v.title, v.recorded.slice(0, 10)) });
+        if (v.recorded !== '') head.createSpan({ cls: 'ai-organiser-text-muted', text: ` · ${describeShortDay(v.recorded, Date.now())}` });
         if (this.canAdd() || this.plugin.settings.azureSpeechPhraseHints) this.drawOrigin(el, v);
         if (this.problem !== null) el.createEl('p', { cls: 'ai-organiser-plaud-error', text: this.say(this.problem), attr: { role: 'alert' } });
         if (v.missing) el.createEl('p', { cls: 'ai-organiser-plaud-warning', text: this.say('meeting-names-answer-missing') });
@@ -697,7 +705,8 @@ export class MeetingNamesModal extends Modal {
     private drawFolders(el: HTMLElement, v: NamesView): void {
         if (v.folders.length === 0) return;
         const t = this.t;
-        const row = el.createDiv({ cls: 'ai-organiser-names-folders', attr: { role: 'group', 'aria-label': t.whichMeeting } });
+        const row = el.createDiv({ cls: 'ai-organiser-names-folders', attr: { role: 'group' } });
+        nameContainer(row, t.whichMeeting);
         row.createSpan({ cls: 'setting-item-description', text: t.whichMeeting });
         const choose = (f: string | null): void => { this.folder = this.folder === f ? null : f; this.people.sort(this.folder, this.present()); this.render(); };
         const first = v.folders.slice(0, MeetingNamesService.foldersShown);
@@ -719,7 +728,8 @@ export class MeetingNamesModal extends Modal {
     private drawSpeakers(el: HTMLElement, v: NamesView, panel: PanelState | null): void {
         const t = this.t;
         if (v.speakers.length === 0) return;
-        const list = el.createDiv({ attr: { role: 'radiogroup', 'aria-label': t.speakersHeading } });
+        const list = el.createDiv({ attr: { role: 'radiogroup' } });
+        nameContainer(list, t.speakersHeading);
         const radio = (row: HTMLElement, value: string | null, text: string): HTMLElement => {
             const label = row.createEl('label', { cls: 'ai-organiser-names-slot' });
             const input = label.createEl('input', { type: 'radio', attr: { name: 'ai-organiser-names-speaker', 'data-control': `speaker-${value ?? 'none'}` } });
@@ -857,6 +867,8 @@ export class MeetingNamesModal extends Modal {
             confirm.disabled = v.readOnly || this.looking || this.busy;
             again.toggleClass('ai-organiser-hidden', this.ahead === null || this.ahead.do === 'rewrite');
             for (const text of this.sayAhead(v)) says.createEl('p', { cls: 'setting-item-description', text });
+            const unnamed = unnamedLabels(v.speakers.map((s) => s.label), this.slots);
+            if (unnamed.length > 0 && !v.readOnly) says.createEl('p', { cls: 'setting-item-description', text: (unnamed.length === 1 ? t.noNameOne : t.noNameMany).replace('{labels}', joinLabels(unnamed)) });
             if (this.ahead) confirm.setAttribute('aria-describedby', says.id); else confirm.removeAttribute('aria-describedby');
         };
         this.drawAhead();

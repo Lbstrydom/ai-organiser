@@ -65,6 +65,22 @@ describe('Worth knowing', () => {
 });
 
 describe('the agenda line', () => {
+    it('a point that tells a Still open line in other words is not also Worth knowing: it moves to Also discussed', () => {
+        const made = buildBrief(input({ rows: [
+            { id: 'Q1', kind: 'question', text: 'Whether the supplier contract covers shipping insurance costs', agenda: 1 },
+            { id: 'N1', kind: 'inform-point', text: 'Shipping insurance costs are possibly covered by the supplier contract' },
+            { id: 'N2', kind: 'inform-point', text: 'The warehouse reopens after the holiday closure' },
+        ] }), reply({ worth: ['N1', 'N2'] }));
+        expect(made.ok).toBe(true);
+        if (!made.ok) return;
+        const b = made.value.brief;
+        expect(b.sections.open.map((l) => l.id)).toEqual(['Q1']);
+        expect(b.sections.worth.map((l) => l.id)).not.toContain('N1');
+        expect(b.detail.alsoDiscussed.map((l) => l.id)).toContain('N1');
+        const ids = [...b.sections.decided, ...b.sections.open, ...b.sections.worth, ...b.detail.alsoDiscussed].flatMap((l) => (l.id ? [l.id] : []));
+        expect(ids.sort()).toEqual(['N1', 'N2', 'Q1']);
+        expect(b.sections.worth.map((l) => l.id)).toEqual(['N2']);
+    });
     it('counts only a decision or an action as covered; what was put off is still to cover', () => {
         const made = codeOnlyBrief(input());
         expect(made.ok && made.value.agenda).toEqual({ covered: 1, total: 3, none: ['Budget', 'Pricing'] });

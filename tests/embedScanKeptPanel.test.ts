@@ -45,7 +45,7 @@ describe('Kept panel', () => {
 	it('is a named region that names the blocking note and its line, with Open note and Remove the link and delete', () => {
 		const { host, h } = render([referenced()]);
 		const region = host.querySelector('[role="region"]');
-		expect(region?.getAttribute('aria-label')).toBe(en.embedScan.keptPanelLabel);
+		expect(host.querySelector(`#${region?.getAttribute('aria-labelledby')}`)?.textContent).toBe(en.embedScan.keptPanelLabel);
 		expect(host.textContent).toContain('meeting.m4a');
 		expect(host.textContent).toContain('Used in 2026-01 standup, line 4');
 		const buttons = Array.from(host.querySelectorAll('button'));

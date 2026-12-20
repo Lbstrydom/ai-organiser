@@ -27,6 +27,20 @@ describe('readReportItems', () => {
         const r = readReportItems(`${'x'.repeat(2 * 1024 * 1024 + 1)}\n`);
         expect(r).toEqual({ ok: false, error: 'sweep-report-too-large' });
     });
+    it('a malformed 1 MB line is read in linear time, and a good line beside it still reads', () => {
+        const bad = `- [ ] ${' ([['.repeat(250_000)} <!-- aio:task id=${id(5)} -->`;
+        const bad2 = `- [ ] ${' (source: '.repeat(100_000)} <!-- aio:task id=${id(6)} -->`;
+        const text = section('2026-12-01', bad, bad2, task(1, 'Fine', false, '[[A.md]]'));
+        const started = Date.now();
+        const r = readReportItems(text);
+        expect(Date.now() - started).toBeLessThan(2000);
+        expect(r.ok && r.value.map((i) => i.id)).toEqual([id(1)]);
+    });
+    it('the forms of the line tail read as before', () => {
+        const forms = section('2026-12-01', `- [ ] words (source: a note) <!-- aio:task id=${id(1)} -->`, task(2, 'x ([[odd]] y', false, '[[B|alias#h]]'), `- [ ] w ([[]]) <!-- aio:task id=${id(3)} -->`, `- [ ] w (source: a) b) <!-- aio:task id=${id(4)} -->`);
+        const r = readReportItems(forms);
+        expect(r.ok && r.value.map((i) => [i.id, i.text, i.source])).toEqual([[id(1), 'words', null], [id(2), 'x ([[odd]] y', 'B']]);
+    });
     it('reads a CRLF report', () => {
         const r = readReportItems(report.replace(/\n/g, '\r\n'));
         expect(r.ok && r.value).toHaveLength(3);
@@ -92,5 +106,14 @@ describe('the name in a new sweep line (switch on)', () => {
     it('the new line reads back as the same name from the report text', () => {
         const line = sweepLineText(item('send it', 'Anna Berg'), true);
         expect(waitingNameOf(sanitizeInline(line))).toBe('Anna Berg');
+    });
+});
+
+describe('a literal source delimiter inside the words', () => {
+    it('does not outrank the whole trailing link', () => {
+        const id = 'aio-12345678-1234-1234-1234-123456789abc';
+        const text = ['<!-- aio:sweep run=r1 -->', '## Sweep 2026-12-18', `- [ ] Waiting for Anna: Discuss (source: draft ([[Meetings/Anna]]) <!-- aio:task id=${id} -->`, '<!-- /aio:sweep -->'].join('\n');
+        const r = readReportItems(text);
+        expect(r.ok && r.value.map((x) => x.source)).toEqual(['Meetings/Anna']);
     });
 });

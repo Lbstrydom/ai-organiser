@@ -248,3 +248,22 @@ describe('sweep row', () => {
         expect(topics()).toContain(LINE);
     });
 });
+
+describe('an Undo that has to be taken back', () => {
+    it('two raises of one sweep item: when the last Undo cannot remove its line, the item stays reported', async () => {
+        const keys = itemKeys({ text: 'Agree the budget', evidence: 'We agree the budget' });
+        const note = '0 Inbox/Meeting.md';
+        (p.settings as unknown as { sweepReportedItems: Record<string, string[]> }).sweepReportedItems = {};
+        const svc = service();
+        const one = await raiseSweepItem(p as never, note, keys, req());
+        const two = await raiseSweepItem(p as never, note, keys, req({ text: 'Agree the budget again' }));
+        if (!one.ok || !two.ok) throw new Error('raise');
+        expect((await undoRaise(p as never, svc as never, one.value)).ok).toBe(true);
+        w.failProcess = true;
+        expect((await undoRaise(p as never, svc as never, two.value)).ok).toBe(false);
+        expect((p.settings as unknown as { sweepReportedItems: Record<string, string[]> }).sweepReportedItems[note]).toEqual(keys);
+        w.failProcess = false;
+        expect((await undoRaise(p as never, svc as never, two.value)).ok).toBe(true);
+        expect((p.settings as unknown as { sweepReportedItems: Record<string, string[]> }).sweepReportedItems[note] ?? []).toEqual([]);
+    });
+});

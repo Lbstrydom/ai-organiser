@@ -5,7 +5,7 @@
  */
 import { TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
-import { Result, ok, err } from '../../core/result';
+import { Result, BatchResult, ok, err } from '../../core/result';
 import { applyNoteEdit } from '../noteEdit/applyNoteEdit';
 import { readFrontmatterRecord } from '../../utils/frontmatterKeys';
 import { runExclusive } from '../inboxSweep/sweepCommit';
@@ -68,17 +68,28 @@ export function setLater(plugin: AIOrganiserPlugin, path: string, day: string, n
     });
 }
 
+/** What happened to one note of a Bring back: its date was changed, it had none, it is not there, or the write did not take. */
+export interface BringBackItem { path: string; state: 'changed' | 'unchanged' | 'missing' | 'failed' }
+
+/** How many notes really changed. */
+export const changedCount = (r: BatchResult<BringBackItem>): number => r.items.filter((i) => i.state === 'changed').length;
+/** The first failure of a batch, as a stable code; null when nothing failed. */
+/** The first thing that went wrong: an error, or a note that was gone (nothing changed, so it is never reported as done). */
+export const firstFailure = (r: BatchResult<BringBackItem>): string | null => r.errors[0]?.error ?? (r.items.some((i) => i.state === 'missing') ? 'filing-gone' : null);
+
 /**
- * Take `aio-later` off one or more notes (Bring back, and Undo of Later), or put `restore` back. The count is how many really changed: a note
- * that had no date is not counted, and one whose write did not take is an error.
+ * Take `aio-later` off one or more notes (Bring back, and Undo of Later), or put `restore` back. Every note has its own outcome: one that had no
+ * date is `unchanged`, one that is gone `missing`, and one whose write did not take `failed` (an error). A failure never hides what the other notes
+ * of the batch did, so a caller can say how far it got.
  */
-export function bringBack(plugin: AIOrganiserPlugin, paths: readonly string[], restore?: string | null): Promise<Result<number>> {
+export function bringBack(plugin: AIOrganiserPlugin, paths: readonly string[], restore?: string | null): Promise<BatchResult<BringBackItem>> {
     return runExclusive(async () => {
-        let changed = 0;
-        let failed = 0;
+        const items: BringBackItem[] = [];
+        const errors: BatchResult<BringBackItem>['errors'] = [];
+        const warnings: string[] = [];
         for (const path of paths) {
             const file = plugin.app.vault.getAbstractFileByPath(path);
-            if (!(file instanceof TFile)) continue;
+            if (!(file instanceof TFile)) { items.push({ path, state: 'missing' }); warnings.push(`${path}: not found`); continue; }
             let had = false;
             const wanted = restore === undefined || restore === null ? undefined : restore;
             const done = await editLive(plugin, file, (cur) => {
@@ -86,9 +97,9 @@ export function bringBack(plugin: AIOrganiserPlugin, paths: readonly string[], r
                 if (!had) return ok(cur);
                 return wanted === undefined ? removeLaterChecked(cur) : setLaterText(cur, wanted);
             }, (live) => (wanted === undefined ? laterOf(live) === undefined : writtenDay(laterOf(live)) === wanted));
-            if (!done.ok) failed++;
-            else if (had) changed++;
+            if (!done.ok) { items.push({ path, state: 'failed' }); errors.push({ source: path, error: 'filing-failed' }); }
+            else items.push({ path, state: had ? 'changed' : 'unchanged' });
         }
-        return failed > 0 ? err('filing-failed') : ok(changed);
+        return { items, errors, warnings, isPartial: errors.length > 0 && errors.length < items.length };
     });
 }

@@ -3,7 +3,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { DEFAULT_SETTINGS, migrateOldSettings } from '../src/core/settings';
-import { isProtectionPaused } from '../src/core/protectedPaths';
+import { hasRejectedEntries, isProtectionPaused } from '../src/core/protectedPaths';
 import { sweepBlocker } from '../src/commands/inboxSweepCommands';
 import { captureBlocker } from '../src/services/captureInbox/captureConfig';
 
@@ -44,6 +44,16 @@ describe('protected list: reading the stored value', () => {
         expect(s.protectedFolders).toEqual(['A']);
         expect(s.protectedListUnreadable).toBe(false);
         expect(s.protectedListRejected).toEqual(['A', null]);
+    });
+
+    it('a partly readable list stays flagged for the person across every later load, until they reconcile', () => {
+        const first = load(['A', { folder: 'B' }]);
+        const second = load(first.protectedFolders as never);
+        Object.assign(second, { protectedListRejected: first.protectedListRejected });
+        migrateOldSettings(second as never);
+        migrateOldSettings(second as never);
+        expect(second.protectedFolders).toEqual(['A']);
+        expect(hasRejectedEntries(second)).toBe(true);
     });
 
     it('stays paused across later loads, until the user reconciles', () => {

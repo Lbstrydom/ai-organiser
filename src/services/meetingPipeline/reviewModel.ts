@@ -61,6 +61,12 @@ export interface ReviewModel { meetings: ReviewMeeting[]; pending: number }
 
 const claimedIn = (l: MeetingActionsLedger, key: string): boolean => currentRevision(l, key)?.claimed === true;
 
+/** A row in one of these states is still "to review" in the window: the one rule for the window's count and for any line that counts the same. */
+export const isPendingState = (s: RowState): boolean => s === 'open' || s === 'failed' || s === 'changed' || s === 'needs-id' || s === 'quarantined' || s === 'unknown';
+
+/** An action line that is not ticked and not another person's waits for the person's decision; another person's is only tracked on request. */
+export const waitsForDecision = (line: { ticked: boolean; ownerKind: string }): boolean => !line.ticked && line.ownerKind !== 'other';
+
 /** The send state of a queued/failed revision from the outbox task that carries its export id. */
 function outboxState(task: ApprovedTask | undefined): { state: 'queued' | 'sent' | 'failed' | 'unknown'; code?: string } {
     if (!task) return { state: 'queued' };
@@ -104,10 +110,10 @@ export async function buildReviewModel(meetings: readonly ScannedMeeting[], ledg
             }
             // open: a ticked line with no decision is done (completion is a review state, not a send)
             if (line.ticked) { rows.push({ ...base, state: 'done', selectable: false }); continue; }
-            if (ownerKind === 'other') { rows.push({ ...base, state: 'other-person', selectable: false }); continue; }
+            if (!waitsForDecision(line)) { rows.push({ ...base, state: 'other-person', selectable: false }); continue; }
             rows.push({ ...base, state: 'open', selectable: true });
         }
-        const pending = rows.filter((r) => r.state === 'open' || r.state === 'failed' || r.state === 'changed' || r.state === 'needs-id' || r.state === 'quarantined' || r.state === 'unknown').length;
+        const pending = rows.filter((r) => isPendingState(r.state)).length;
         if (rows.length === 0) continue;
         out.push({ notePath: m.notePath, title: m.title, recorded: m.recorded, meetingId: m.meetingId, rows, pending, needsId: m.meetingId === null || rows.some((r) => r.state === 'needs-id'), ...(m.relabels ? { relabels: m.relabels } : {}) });
     }

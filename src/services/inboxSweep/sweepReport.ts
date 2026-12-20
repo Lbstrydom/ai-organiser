@@ -17,6 +17,7 @@ import { Result, ok, err } from '../../core/result';
 import { assertWritable, normalisePath, type ProtectedSource } from '../../core/protectedPaths';
 import { nonBodyLines } from '../../utils/markdownRegions';
 import { DEFAULT_SWEEP_CONTEXTS } from './sweepContexts';
+import { parseSweepLine } from './sweepLineForm';
 
 export const RUN_ID_PATTERN = /^run-[0-9a-z]{6,24}$/;
 export const TASK_ID_PATTERN = /^aio-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -237,13 +238,41 @@ const validDay = (day: string): boolean => {
  * every name.
  */
 export function waitingNameOf(text: string): string | null {
-    const m = /^Waiting for (.+?): /.exec(text);
-    if (!m) return null;
-    const name = m[1].replace(/\\(.)/g, '$1').replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, '$1').replace(/[[\]\\]/g, '').trim();
+    const form = parseSweepLine(text);
+    if (form.kind !== 'waiting_for' || form.name === null) return null;
+    const name = form.name.replace(/\\(.)/g, '$1').replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, '$1').replace(/[[\]\\]/g, '').trim();
     return name === '' ? null : name;
 }
 
-const SOURCE_TAIL = /^(.*?) \((?:\[\[([^\]]+)\]\]|source: [^)]*)\) <!-- aio:task id=(aio-[0-9a-f-]{36}) -->$/;
+const ID_TAIL = / <!-- aio:task id=(aio-[0-9a-f-]{36}) -->$/;
+const LINK_OPEN = ' ([[';
+const SOURCE_OPEN = ' (source: ';
+
+/**
+ * Split `<words> ([[<note>]]) <!-- aio:task id=... -->` (or `(source: ...)` in place of the link) into its parts. One pass from the end, a few
+ * delimiter searches: a line of any length, however malformed, costs about its own length (a pattern with a lazy prefix tried every opening
+ * again and scanned on from each).
+ */
+function splitTaskLine(text: string): { words: string; link: string | undefined; id: string } | null {
+    const tail = ID_TAIL.exec(text.length > 80 ? text.slice(-80) : text);
+    if (!tail) return null;
+    const head = text.slice(0, text.length - tail[0].length);
+    if (!head.endsWith(')')) return null;
+    const candidates: Array<{ at: number; link?: string }> = [];
+    // The link form: the note's name holds no `]`, so only the last opening can reach the end.
+    const link = head.lastIndexOf(LINK_OPEN);
+    if (link >= 0 && head.endsWith(']])')) {
+        const name = head.slice(link + LINK_OPEN.length, head.length - 3);
+        if (name.length > 0 && !name.includes(']')) candidates.push({ at: link, link: name });
+    }
+    // The text form holds no `)`: again only the last opening can reach the end.
+    const source = head.lastIndexOf(SOURCE_OPEN);
+    if (source >= 0 && !head.slice(source + SOURCE_OPEN.length, head.length - 1).includes(')')) candidates.push({ at: source });
+    if (candidates.length === 0) return null;
+    // The link form is what this plugin writes for a note; a `(source: ` inside the words must not outrank a whole trailing link.
+    const first = candidates.find((c) => c.link !== undefined) ?? candidates[0];
+    return { words: head.slice(0, first.at), link: first.link, id: tail[1] };
+}
 
 /**
  * Every well-formed task line of every dated sweep section: id, words, tick, section day, source note and (waiting lines) the name. Only lines in
@@ -263,13 +292,13 @@ export function readReportItems(text: string): Result<ReportItem[]> {
         if (/^#{1,6} /.test(line)) { day = null; return; }
         if (day === null) return;
         const box = /^- \[([ xX])\] (.*)$/.exec(line);
-        const m = box ? SOURCE_TAIL.exec(box[2]) : null;
-        if (!box || !m || !TASK_ID_PATTERN.test(m[3])) return;
+        const m = box ? splitTaskLine(box[2]) : null;
+        if (!box || !m || !TASK_ID_PATTERN.test(m.id)) return;
         // The context (`@home`) is not part of the words.
-        const words = m[1].replace(/ @[A-Za-z0-9_-]+$/, '');
-        const source = m[2] ? m[2].split('|')[0].split('#')[0] : null;
-        const isWaiting = /^Waiting(?: for [^:\n]{1,200})?: /.test(words);
-        out.push({ id: m[3], text: words, ticked: box[1] !== ' ', day, source, waiting: isWaiting ? { name: waitingNameOf(words) } : null, line: i });
+        const words = m.words.replace(/ @[A-Za-z0-9_-]+$/, '');
+        const source = m.link ? m.link.split('|')[0].split('#')[0] : null;
+        const isWaiting = parseSweepLine(words).kind === 'waiting_for';
+        out.push({ id: m.id, text: words, ticked: box[1] !== ' ', day, source, waiting: isWaiting ? { name: waitingNameOf(words) } : null, line: i });
     });
     return ok(out);
 }

@@ -21,6 +21,16 @@ import { logger } from '../utils/logger';
 
 export interface RaiseEntry { raised: Raised; person: string; personPath: string; offerNext: boolean; note: string }
 
+/**
+ * "Next meeting…" is shown once for a person in a window. While a raised row of that person offers it, the person's agenda block below does not;
+ * with no raised row (or after its Undo) the agenda block offers it as before.
+ */
+export function agendaOffersNext(agendaOffers: boolean, entries: ReadonlyMap<string, Pick<RaiseEntry, 'personPath' | 'offerNext'>>, personPath: string): boolean {
+    if (!agendaOffers) return false;
+    for (const e of entries.values()) if (e.personPath === personPath && e.offerNext) return false;
+    return true;
+}
+
 const nameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/, '');
 
 export class RaiseHost {

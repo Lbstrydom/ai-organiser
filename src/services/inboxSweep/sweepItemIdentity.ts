@@ -4,6 +4,7 @@
  * See docs/features/inbox-sweep.md ("The same item is never added twice").
  */
 import { remap, type ApprovalRecord, type ApprovedTask } from './sweepLedger';
+import { parseSweepLine } from './sweepLineForm';
 
 /** Source path -> the identity keys of the items already reported from it. */
 export type ReportedItems = Record<string, string[]>;
@@ -36,17 +37,15 @@ export function itemKeys(parts: { text: string; evidence: string; edited?: strin
     return [...new Set(wordings.map((w) => `${quote}${KEY_SEPARATOR}${w}`))];
 }
 
-/** `Waiting for <name>: ` is the form the weekly rhythm writes; `Waiting: ` is the old one. Every reader takes both. */
-const KIND_PREFIX = /^(?:waiting(?: for [^:\n]{1,200})?|project|someday):\s*/i;
-
 /**
  * Keys for a task recorded before keys existed: its stored text (no quote is known) without the kind prefix.
  * The review appended " (who)" only to waiting-for items, so only for those is a trailing parenthesis also
  * tried off; a parenthesis the user wrote in another task stays part of its wording.
  */
 export function legacyTaskKeys(text: string): string[] {
-    const waiting = /^waiting(?: for [^:\n]{1,200})?:\s*/i.test(text);
-    const body = text.replace(KIND_PREFIX, '');
+    const form = parseSweepLine(text);
+    const waiting = form.kind === 'waiting_for';
+    const body = form.body;
     const wordings = [body, ...(waiting ? [body.replace(/\s*\([^()]*\)\s*$/, '')] : [])].map(normaliseItemText);
     return [...new Set(wordings.filter(Boolean).map((w) => `${KEY_SEPARATOR}${w}`))];
 }

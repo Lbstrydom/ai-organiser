@@ -2633,6 +2633,8 @@ export interface Translations {
             statsAdded: string;
             statsRemoved: string;
             statsUnchanged: string;
+            foldedLines: string;
+            onlyMarkers: string;
             noChanges: string;
             settingName: string;
             settingDesc: string;
@@ -4807,6 +4809,12 @@ export interface Translations {
         reviewStillOpen: string;
         reviewOpenWaiting: string;
         reviewOpenProjects: string;
+        reviewOpenInbox: string;
+        reviewOpenSetAside: string;
+        reviewOpenMeetings: string;
+        reviewOpenAgendas: string;
+        reviewInboxUnavailable: string;
+        reviewProjectsReportUnavailable: string;
         reviewWaitingUnchecked: string;
         linkEarlierTitle: string;
         linkEarlierIntro: string;
@@ -5310,6 +5318,8 @@ export interface Translations {
         skip: string;
         skipSays: string;
         skipNoLabels: string;
+        noNameOne: string;
+        noNameMany: string;
         useSuggested: string;
         suggestedSays: string;
         suggestedFills: string;

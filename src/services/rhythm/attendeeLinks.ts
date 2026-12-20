@@ -14,6 +14,7 @@ import { addListItem, removeListItem } from '../../utils/frontmatterBlock';
 import { logger } from '../../utils/logger';
 import { applyNoteEdit } from '../noteEdit/applyNoteEdit';
 import { readLive } from '../filing/liveText';
+import { ownNameMatcher } from './ownName';
 import { isMeetingNote } from '../meetingPipeline/meetingClaim';
 import { normaliseName, personIndex, type PersonEntry, type PersonIndex } from './personNotes';
 import { raiseAvailable } from './raiseChoices';
@@ -24,21 +25,32 @@ export const ATTENDEES_KEY = 'aio-attendees';
 export const attendeeLink = (personPath: string): string => `[[${personPath.replace(/\.md$/i, '')}]]`;
 
 /**
+ * Can a wikilink name this note? `#`, `^` and `|` change what a link means (a heading, a block, a label) and `[` `]` end it, so a path holding one
+ * would be written as a link to something else, or as none. Such a person is not linked, and is said not to be, rather than given a broken link.
+ * Every ordinary path is unaffected: its link is the one `attendeeLink` always made.
+ */
+export const isLinkablePath = (personPath: string): boolean => !/[#^|[\]]/.test(personPath);
+
+/**
  * `known`: people the caller has just made or given an alias to, by the name that was confirmed. The metadata cache may not have caught up with the
  * write, so the index does not know them yet; they are used only when the index finds nobody under that name (never when it finds one, and never
  * when several notes answer to the name).
  */
-export interface AttendeeChange { add?: readonly string[]; remove?: readonly string[]; known?: ReadonlyMap<string, PersonEntry> }
+export interface AttendeeChange {
+    add?: readonly string[]; remove?: readonly string[]; known?: ReadonlyMap<string, PersonEntry>;
+    /** People the person already chose by their note (a ticked row): they are linked as chosen, not looked up again by a name. */
+    resolved?: readonly PersonEntry[];
+}
 export interface AttendeePlan { add: PersonEntry[]; remove: PersonEntry[] }
 
 /** The people a change is about: confirmed names that are not the person's own and that one note answers to. Everyone else is left out, never guessed. */
 export function planAttendees(index: PersonIndex, myNames: readonly string[], change: AttendeeChange): AttendeePlan {
-    const mine = new Set(myNames.map(normaliseName));
     const known = change.known;
+    const isMe = ownNameMatcher(myNames, [...(change.add ?? []), ...(change.remove ?? []), ...(change.resolved ?? []).map((p) => p.name), ...[...(known?.values() ?? [])].map((p) => p.name)]);
     const pick = (names: readonly string[] | undefined): PersonEntry[] => {
         const out = new Map<string, PersonEntry>();
         for (const n of names ?? []) {
-            if (mine.has(normaliseName(n))) continue;
+            if (isMe(n)) continue;
             const key = normaliseName(n);
             const hits = index.byName.get(key) ?? [];
             const p = hits.length === 1 ? hits[0] : hits.length === 0 ? known?.get(key) ?? null : null;
@@ -46,7 +58,8 @@ export function planAttendees(index: PersonIndex, myNames: readonly string[], ch
         }
         return [...out.values()];
     };
-    const add = pick(change.add);
+    const chosen = (change.resolved ?? []).filter((p) => !isMe(p.name));
+    const add = [...new Map([...pick(change.add), ...chosen].filter((p) => isLinkablePath(p.path)).map((p) => [p.path, p])).values()];
     return { add, remove: pick(change.remove).filter((p) => !add.some((a) => a.path === p.path)) };
 }
 
@@ -87,10 +100,12 @@ export async function linkAttendees(plugin: AIOrganiserPlugin, notePath: string 
         const index = personIndex(plugin);
         if (!index.ok) return err(index.error);
         const plan = planAttendees(index.value, plugin.settings.meetingMyNames, change);
+        // A person chosen by their note whose path cannot be a link is said not to be linked, never silently left out.
+        if (!opts.quiet) for (const p of (change.resolved ?? []).filter((r) => !isLinkablePath(r.path))) new Notice(plugin.t.rhythm.attendeeLinkFailed.replace('{name}', () => p.name), 8000);
         if (plan.add.length + plan.remove.length === 0) return ok(plan);
         const done = await writeAttendees(plugin, notePath, plan);
         if (!done.ok) {
-            for (const p of plan.add) new Notice(plugin.t.rhythm.attendeeLinkFailed.replace('{name}', () => p.name), 8000);
+            if (!opts.quiet) for (const p of plan.add) new Notice(plugin.t.rhythm.attendeeLinkFailed.replace('{name}', () => p.name), 8000);
             return err(done.error);
         }
         return ok(plan);

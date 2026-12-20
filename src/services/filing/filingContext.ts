@@ -2,6 +2,7 @@
  * What the filing window knows about one note, gathered from the metadata cache and the plugin's settings (no note is read): the folders it may
  * go to, the archive, the project's folder, and where earlier meetings were filed. The window hands the result to `planFiling`.
  */
+import { waitsForDecision } from '../meetingPipeline/reviewModel';
 import type { TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { normalisePath, isInsideOrEqual } from '../../core/protectedPaths';
@@ -72,7 +73,8 @@ export async function standingFor(plugin: AIOrganiserPlugin, file: TFile): Promi
     for (const l of lines) {
         const st = status.value.get(l.blockId!);
         if (st?.sent) sent = true;
-        if (!l.ticked && !st?.final) undecided++;
+        // The count the review window shows as "to review": another person's action is not in it.
+        if (waitsForDecision(l) && !st?.final) undecided++;
     }
     return { undecided, sentTasks: sent && plugin.settings.meetingActionsNoteLink === true };
 }

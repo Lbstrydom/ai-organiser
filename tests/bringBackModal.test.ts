@@ -19,7 +19,7 @@ vi.mock('obsidian', async () => {
 const notices: unknown[] = [];
 const setLaterMock = vi.fn();
 const bringBackMock = vi.fn();
-vi.mock('../src/services/filing/laterNote', () => ({ setLater: (...a: unknown[]) => setLaterMock(...a), bringBack: (...a: unknown[]) => bringBackMock(...a) }));
+vi.mock('../src/services/filing/laterNote', () => ({ setLater: (...a: unknown[]) => setLaterMock(...a), bringBack: (...a: unknown[]) => bringBackMock(...a), firstFailure: (r: { errors: Array<{ error: string }> }) => r.errors[0]?.error ?? null }));
 let liveText = 'Body';
 vi.mock('../src/services/filing/liveText', () => ({ readLive: async () => liveText }));
 vi.mock('../src/ui/views/processRefresh', () => ({ refreshProcessViews: vi.fn() }));
@@ -74,7 +74,7 @@ describe('Bring back on…', () => {
 
     it('a note with a date says when it comes back and can remove it', async () => {
         liveText = '---\naio-later: "2027-03-01"\n---\nBody';
-        bringBackMock.mockResolvedValue({ ok: true, value: 1 });
+        bringBackMock.mockResolvedValue({ items: [{ path: 'Projects/plan.md', state: 'changed' }], errors: [], warnings: [], isPartial: false });
         const { el, modal } = open();
         await vi.waitFor(() => expect(el.textContent).toContain('Comes back on 1 March 2027'));
         named(el, 'Remove the date')!.click();

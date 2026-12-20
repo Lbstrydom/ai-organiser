@@ -45,6 +45,7 @@ import { VaultUpkeepSettingsSection } from './VaultUpkeepSettingsSection';
 import { AgentConnectorsSettingsSection } from './AgentConnectorsSettingsSection';
 import { SECTION_FEATURE, INFRA_SECTIONS, FEATURE_BY_ID, type FeatureId } from '../../core/features';
 import { isFeatureEnabled } from '../../services/featureService';
+import { nameContainer } from '../utils/domUtils';
 
 /** Sub-sections with no feature switch of their own, and the feature whose stage they share (stage chips only). */
 const SECTION_HOSTED_STAGE_FEATURE: Readonly<Partial<Record<string, FeatureId>>> = {
@@ -567,8 +568,9 @@ export class AIOrganiserSettingTab extends PluginSettingTab {
         this.noMatchEl = box.createDiv({ cls: 'ai-organiser-settings-search-empty ai-organiser-hidden' });
         this.stageChipsEl = box.createDiv({
             cls: 'ai-organiser-picker-stage-chips ai-organiser-settings-stage-chips',
-            attr: { role: 'group', 'aria-label': t.stageFilterLabel },
+            attr: { role: 'group' },
         });
+        nameContainer(this.stageChipsEl, t.stageFilterLabel);
         this.renderStageChips();
         input.addEventListener('input', () => {
             this.searchDraft = input.value;

@@ -31,7 +31,7 @@ export interface Raised {
     /** This raise put the line there (it was not on the agenda before) */
     added: boolean;
     raiseId: string;
-    how: { kind: 'meeting'; sel: Selection; receipt: DecisionReceipt } | { kind: 'sweep'; notePath: string; keys: string[] };
+    how: { kind: 'meeting'; sel: Selection; receipt: DecisionReceipt } | { kind: 'sweep'; notePath: string; /** Every key of the item, so an Undo that has to be taken back restores all of it; which of them Undo may remove is decided by the raise's claim */ keys: string[] };
 }
 
 const input = (r: RaiseRequest): RaiseInput => ({ person: r.person, text: r.text, source: { path: r.sourcePath }, raiseId: r.raiseId, windowId: r.windowId });
@@ -51,9 +51,9 @@ export async function raiseMeetingAction(plugin: AIOrganiserPlugin, service: Pic
 export async function raiseSweepItem(plugin: AIOrganiserPlugin, notePath: string, keys: readonly string[], r: RaiseRequest): Promise<Result<Raised>> {
     const topic = await raiseTopic(plugin, input(r));
     if (!topic.ok) return err(topic.error);
-    const saved = await addRaisedItemKeys(plugin, notePath, keys);
+    const saved = await addRaisedItemKeys(plugin, notePath, keys, r.raiseId);
     if (!saved.ok) return err(saved.error);
-    return ok({ path: topic.value.path, line: topic.value.line, added: topic.value.added, raiseId: r.raiseId, how: { kind: 'sweep', notePath, keys: saved.value } });
+    return ok({ path: topic.value.path, line: topic.value.line, added: topic.value.added, raiseId: r.raiseId, how: { kind: 'sweep', notePath, keys: [...keys] } });
 }
 
 /**
@@ -73,7 +73,7 @@ export async function undoRaise(plugin: AIOrganiserPlugin, service: Pick<Meeting
         const reopened = await service!.undoRaise(how.sel, how.receipt);
         if (!reopened.ok) return err(reopened.error);
     } else {
-        const freed = await removeRaisedItemKeys(plugin, sweepNotePath ?? how.notePath, how.keys);
+        const freed = await removeRaisedItemKeys(plugin, sweepNotePath ?? how.notePath, how.keys, raised.raiseId);
         if (!freed.ok) return err(freed.error);
     }
     // 3. Remove the line last. Several raises can rest on it: the line goes with the last one, and never when a closed window's raise is final.
@@ -85,7 +85,7 @@ export async function undoRaise(plugin: AIOrganiserPlugin, service: Pick<Meeting
         if (!again.ok) return err('raise-undo-failed');
         how.receipt = again.value;
     } else {
-        const again = await addRaisedItemKeys(plugin, sweepNotePath ?? how.notePath, how.keys);
+        const again = await addRaisedItemKeys(plugin, sweepNotePath ?? how.notePath, how.keys, raised.raiseId);
         if (!again.ok) return err('raise-undo-failed');
     }
     return err(removed.error);

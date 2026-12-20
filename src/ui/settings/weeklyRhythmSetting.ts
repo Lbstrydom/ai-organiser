@@ -3,6 +3,7 @@ import type AIOrganiserPlugin from '../../main';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { filingFeedActive, noteFilingOn } from '../../services/filing/filingGate';
 import { countDatedNotes } from '../../services/rhythm/rhythmGate';
+import { pathExcluder, protectedTester } from '../../services/process/waitingSources';
 import { validatePeopleFolder } from '../../services/rhythm/personNotes';
 import { reloadSelf } from '../../services/pluginLifecycle';
 import { plural } from '../../utils/plural';
@@ -56,7 +57,9 @@ export function renderWeeklyRhythmSetting(el: HTMLElement, plugin: AIOrganiserPl
         if (!value) {
             const { vault, metadataCache } = plugin.app;
             const files = vault.getMarkdownFiles().map((f) => ({ path: f.path, frontmatter: metadataCache.getFileCache(f)?.frontmatter as Record<string, unknown> | undefined }));
-            const n = countDatedNotes(files, plugin.settings.sweepInboxFolders, noteFilingOn(plugin.settings));
+            const excluded = pathExcluder(plugin);
+            const isProtected = protectedTester(plugin);
+            const n = countDatedNotes(files, plugin.settings.sweepInboxFolders, noteFilingOn(plugin.settings), (path) => !excluded(path) || isProtected(path));
             if (n > 0) new Notice(plural(t.rhythm.switchedOff, n), 10000);
         }
         plugin.featureReloadPending = true;

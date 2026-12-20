@@ -14,6 +14,7 @@
  */
 import type { SweepItemKind } from '../prompts/sweepPrompts';
 import { isRecord } from '../../utils/typeGuards';
+import { parseSweepLine } from './sweepLineForm';
 
 export type Destination =
     | { type: 'list'; listId: string }
@@ -143,11 +144,9 @@ export function resolveDestination(rules: readonly RoutingRule[], item: Routable
     return main ? { type: 'list', listId: main.id } : { type: 'report-only' };
 }
 
-const KIND_PREFIX: Array<[RegExp, SweepItemKind]> = [[/^waiting(?: for [^:\n]{1,200})?:\s*/i, 'waiting_for'], [/^project:\s*/i, 'project'], [/^someday:\s*/i, 'someday_maybe']];
-
 /** The kind of a record written before `kind` was stored: the text prefix the review applied. */
 export function kindOfText(text: string): SweepItemKind {
-    return KIND_PREFIX.find(([re]) => re.test(text))?.[1] ?? 'next_action';
+    return parseSweepLine(text).kind;
 }
 
 /** A real calendar date `YYYY-MM-DD`. */

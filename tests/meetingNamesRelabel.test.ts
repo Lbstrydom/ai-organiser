@@ -284,6 +284,22 @@ describe('sending and correcting at the same time', () => {
         expect(c.settings.sweepApprovals.flatMap((x) => x.tasks)).toHaveLength(1);
     });
 
+    it('sent before the write, then an input of the generation changes: the unwritten text is not reused', async () => {
+        const { c, r } = await finished('names');
+        await r.actions.claimReviewer();
+        const one = await pick(r, 'Send the figures');
+        model.duringSummary = async () => { model.duringSummary = async () => undefined; expect(await r.actions.send([one])).toEqual({ ok: true, value: { sent: 1 } }); };
+        const first = await correct(r, 'Bo Lund', 'Anna Holm');
+        expect(first.done).toEqual({ ok: false, error: ACTIONS_CHANGED });
+        const calls = model.calls.prompts.length;
+        // A setting the generation follows changes before the second try.
+        c.settings.summaryLanguage = 'fr' as never;
+        const v = await open(r);
+        const plan = r.names.planActions(v, speakers('Bo Lund', 'Anna Holm'), noChoices)!;
+        expect((await r.names.rewrite(idOf(1), plan)).ok).toBe(true);
+        expect(model.calls.prompts.length).toBeGreaterThan(calls);
+    });
+
     it('asked for during the write, or from a window opened before it: refused, then sent once from a fresh one', async () => {
         const { c, r } = await finished('names');
         await r.actions.claimReviewer();

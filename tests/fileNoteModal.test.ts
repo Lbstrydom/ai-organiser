@@ -25,7 +25,7 @@ vi.mock('../src/services/filing/filingContext', () => ({ planInputFor: (...a: un
 vi.mock('../src/services/filing/otherFolders', () => ({ otherFolders: () => ['1 Projects/Scoring', '2 Areas/Partners', 'Work/Clients/Acme'] }));
 vi.mock('../src/services/inboxSweep/sweepFiling', () => ({ filingFoldersFor: () => ['1 Projects/Scoring', '2 Areas/Partners'] }));
 const bringBackMock = vi.fn();
-vi.mock('../src/services/filing/laterNote', () => ({ setLater: vi.fn(async () => ({ ok: true, value: null })), bringBack: (...a: unknown[]) => bringBackMock(...a) }));
+vi.mock('../src/services/filing/laterNote', () => ({ setLater: vi.fn(async () => ({ ok: true, value: null })), bringBack: (...a: unknown[]) => bringBackMock(...a), firstFailure: (r: { errors: Array<{ error: string }> }) => r.errors[0]?.error ?? null, changedCount: (r: { items: Array<{ state: string }> }) => r.items.filter((i) => i.state === 'changed').length }));
 vi.mock('../src/ui/views/processRefresh', () => ({ refreshProcessViews: vi.fn() }));
 
 import { TFile } from 'obsidian';
@@ -124,7 +124,7 @@ describe('review: failures are not hidden, and the window is clear', () => {
     });
 
     it('6. Undo of Later says Put back only when it worked', async () => {
-        bringBackMock.mockResolvedValue({ ok: false, error: 'filing-failed' });
+        bringBackMock.mockResolvedValue({ items: [{ path: 'x', state: 'failed' }], errors: [{ source: 'x', error: 'filing-failed' }], warnings: [], isPartial: false });
         const { el } = open();
         named(el, 'Tomorrow').click();
         await vi.waitFor(() => expect(notices).toHaveLength(1));
@@ -132,7 +132,7 @@ describe('review: failures are not hidden, and the window is clear', () => {
         (Array.from(frag.querySelectorAll('button')).find((b) => b.textContent === 'Undo') as HTMLButtonElement).click();
         await vi.waitFor(() => expect(notices).toHaveLength(2));
         expect(String(notices[1])).not.toBe('Put back.');
-        bringBackMock.mockResolvedValue({ ok: true, value: 1 });
+        bringBackMock.mockResolvedValue({ items: [{ path: 'x', state: 'changed' }], errors: [], warnings: [], isPartial: false });
     });
 
     it('12. Pick a date adds one row, directly under Later, however often it is clicked', () => {

@@ -1,7 +1,7 @@
 import { App, Modal, Notice } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
-import { bringBack, setLater } from '../../services/filing/laterNote';
+import { bringBack, firstFailure, setLater } from '../../services/filing/laterNote';
 import { laterChoices } from '../../services/filing/laterDate';
 import { describeDay, readLaterDay } from '../../services/rhythm/bringBackOn';
 import { renderLaterChoices } from '../components/LaterChoices';
@@ -99,7 +99,8 @@ export class BringBackModal extends Modal {
         this.lock(true);
         try {
             const r = await bringBack(this.plugin, [this.path]);
-            if (!r.ok) { this.lock(false); this.say(formatGuidance(describeError(this.plugin.t, r.error))); return; }
+            const failed = firstFailure(r);
+            if (failed !== null) { this.lock(false); this.say(formatGuidance(describeError(this.plugin.t, failed))); return; }
             new Notice(this.plugin.t.rhythm.removed, 6000);
             refreshProcessViews(this.app);
             this.close();
