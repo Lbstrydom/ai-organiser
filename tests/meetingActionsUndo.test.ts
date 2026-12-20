@@ -37,6 +37,33 @@ function world(reviewer: 'this' | 'other' = 'this') {
     return { s, rowOf, data: () => data, files };
 }
 
+describe('nothing to track in a meeting, then Undo', () => {
+    it('dismisses every action at once, an unassigned one without making it the person\'s own, and Undo reopens them all', async () => {
+        const { s, rowOf } = world();
+        await s.store.load();
+        const sels = [await rowOf('aio-aaaaaa'), await rowOf('aio-dddddd')];
+        const done = await s.dismissAll(sels);
+        if (!done.ok) throw new Error(done.error);
+        expect(done.value.map((d) => d.receipt.blockId)).toEqual(['aio-aaaaaa', 'aio-dddddd']);
+        expect((await buildReviewModel(scan(), s.store.get(), [])).pending).toBe(0);
+        expect(currentRevision(s.store.get(), `${MEETING}#aio-dddddd`)).toMatchObject({ state: 'dismissed' });
+        expect(currentRevision(s.store.get(), `${MEETING}#aio-dddddd`)!.claimed).toBeUndefined();
+        expect((await s.undoDismissed(done.value)).ok).toBe(true);
+        const back = await buildReviewModel(scan(), s.store.get(), []);
+        expect(back.meetings[0].rows.map((r) => [r.state, r.ownerKind])).toEqual([['open', 'mine'], ['open', 'unassigned']]);
+    });
+
+    it('Undo reopens none when one was decided again since', async () => {
+        const { s, rowOf } = world();
+        await s.store.load();
+        const done = await s.dismissAll([await rowOf('aio-aaaaaa'), await rowOf('aio-dddddd')]);
+        if (!done.ok) throw new Error(done.error);
+        await s.undoRaise(done.value[1].sel, done.value[1].receipt);
+        expect(await s.undoDismissed(done.value)).toEqual(err(STATUS_CHANGED));
+        expect(currentRevision(s.store.get(), `${MEETING}#aio-aaaaaa`)!.state).toBe('dismissed');
+    });
+});
+
 describe('raise, then Undo', () => {
     it('settles the action, and Undo reopens it as an ordinary open row', async () => {
         const { s, rowOf } = world();

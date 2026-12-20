@@ -11,7 +11,7 @@ import { startsWithDate } from '../../utils/dateInTitle';
 import { plural } from '../../utils/plural';
 import { logger } from '../../utils/logger';
 import { runSendApproved } from '../../commands/inboxSweepCommands';
-import { ACTIONS_CHANGED, type MeetingActionsService, type Selection } from '../../services/meetingPipeline/meetingActionsService';
+import { ACTIONS_CHANGED, type Dismissed, type MeetingActionsService, type Selection } from '../../services/meetingPipeline/meetingActionsService';
 import type { ReviewMeeting, ReviewModel, ReviewRow, RowState } from '../../services/meetingPipeline/reviewModel';
 import { plainLine } from '../../services/meetingPipeline/meetingNoteFormat';
 import type { ActionKind } from '../../services/meetingPipeline/meetingActionsLedger';
@@ -38,7 +38,6 @@ const AGENDA_BATCH = 20;
 export class MeetingActionsReviewModal extends Modal {
     private model: ReviewModel | null = null;
     private readonly ticked = new Set<string>();
-    private readonly claimed = new Set<string>();
     private readonly waiting = new Set<string>();
     private error: string | null = null;
     private busy = false;
@@ -51,6 +50,8 @@ export class MeetingActionsReviewModal extends Modal {
     private readonly raise: RaiseHost;
     /** Meetings whose `reviewed` mark waits for this window to close */
     private readonly heldPaths = new Set<string>();
+    /** Meetings the person said need no tracking, in this window: each can be undone until it closes. By note path. */
+    private readonly cleared = new Map<string, { title: string; done: Dismissed[] }>();
     /** The agenda of the people at each meeting, read after the window is drawn */
     private agendas = new Map<string, Array<AgendaFacts & { offerNext: boolean }>>();
     private closed = false;
@@ -152,7 +153,7 @@ export class MeetingActionsReviewModal extends Modal {
             for (const row of meeting.rows) {
                 if (!this.ticked.has(row.key)) continue;
                 const kind: ActionKind = this.waiting.has(row.key) ? 'waiting_for' : 'next_action';
-                out.push({ meeting, row, kind, claimed: this.claimed.has(row.key) });
+                out.push({ meeting, row, kind });
             }
         }
         return out;
@@ -180,14 +181,16 @@ export class MeetingActionsReviewModal extends Modal {
             el.createEl('p', { cls: 'setting-item-description', text: t.reviewSendingTo.replace('{list}', dest.title || this.plugin.t.meetingPipeline.listMain) });
         }
         // A meeting whose last open action was raised stays on screen, with its raised row, until the window closes.
-        const meetings = [...this.model.meetings];
+        // One the person cleared is shown as a line with Undo instead, unless it still has something to decide.
+        const meetings = this.model.meetings.filter((m) => m.pending > 0 || !this.cleared.has(m.notePath));
         for (const e of this.raise.entries.values()) {
             const path = (e.raised.how.kind === 'meeting' ? e.raised.how.sel.meeting.notePath : '');
             if (path !== '' && !meetings.some((x) => x.notePath === path) && e.raised.how.kind === 'meeting') meetings.push({ ...e.raised.how.sel.meeting, rows: [], pending: 0 });
         }
+        for (const [path, c] of this.cleared) this.renderCleared(el, path, c);
         if (meetings.length === 0) { el.createEl('p', { text: t.reviewEmpty }); return; }
         const here = meetings.filter((m) => m.notePath === this.focusPath);
-        if (this.focusPath !== undefined && here.length === 0) el.createEl('p', { text: t.reviewNoneHere });
+        if (this.focusPath !== undefined && here.length === 0 && !this.cleared.has(this.focusPath)) el.createEl('p', { text: t.reviewNoneHere });
         [...here, ...meetings.filter((x) => x.notePath !== this.focusPath)].forEach((m, i) => this.renderMeeting(el, m, reviewer === 'this', i));
         this.renderFooter(this.contentEl, reviewer === 'this');
     }
@@ -196,7 +199,7 @@ export class MeetingActionsReviewModal extends Modal {
         const t = this.plugin.t.meetingPipeline;
         const details = el.createEl('details', { cls: 'ai-organiser-meeting-group' });
         // One meeting is open at a time: the first (or the one asked for), and opening another folds the rest. Ticks are kept in this window, not in the folds.
-        details.open = this.unfolded.get(m.notePath) ?? (this.focusPath === undefined || !this.model?.meetings.some((x) => x.notePath === this.focusPath) ? index === 0 : m.notePath === this.focusPath);
+        details.open = this.unfolded.get(m.notePath) ?? (this.focusPath === undefined || this.cleared.has(this.focusPath) || !this.model?.meetings.some((x) => x.notePath === this.focusPath) ? index === 0 : m.notePath === this.focusPath);
         details.addEventListener('toggle', () => {
             this.unfolded.set(m.notePath, details.open);
             if (!details.open) return;
@@ -209,14 +212,21 @@ export class MeetingActionsReviewModal extends Modal {
         const ticks = summary.createSpan({ cls: 'ai-organiser-meeting-count ai-organiser-meeting-ticked' });
         this.drawn.push({ m, details, ticks });
         this.showTicks();
-        const mine = m.rows.filter((r) => r.state === 'open' && (r.ownerKind === 'mine' || this.claimed.has(r.key)));
-        if (canAct && mine.length > 0) {
-            const all = details.createEl('label', { cls: 'ai-organiser-meeting-all' });
+        // What waits for a decision here, another person's tracked action left out
+        const open = m.rows.filter((r) => r.state === 'open' && r.ownerKind !== 'other');
+        const bar = details.createDiv({ cls: 'ai-organiser-meeting-all' });
+        if (canAct && open.length > 0) {
+            const all = bar.createEl('label');
             const box = all.createEl('input', { type: 'checkbox' });
-            box.checked = mine.every((r) => this.ticked.has(r.key));
-            box.addEventListener('change', () => { for (const r of mine) { if (box.checked) this.ticked.add(r.key); else this.ticked.delete(r.key); } this.render(); });
-            all.createSpan({ text: ` ${t.selectAllMine}` });
+            box.checked = open.every((r) => this.ticked.has(r.key));
+            box.addEventListener('change', () => { for (const r of open) { if (box.checked) this.ticked.add(r.key); else this.ticked.delete(r.key); } this.render(); });
+            all.createSpan({ text: ` ${t.selectAll}` });
+            const none = bar.createEl('button', { cls: 'clickable-icon', text: t.nothingToTrack, attr: { title: t.nothingToTrackHint } });
+            none.addEventListener('click', () => { void this.clearMeeting(m, open); });
         }
+        bar.createEl('button', { cls: 'clickable-icon', text: t.openNote }).addEventListener('click', () => {
+            void openExistingNote(this.app, m.notePath, this.plugin.t.process.noteMissing).then((opened) => { if (opened) this.close(); });
+        });
         // A note whose actions could not be read says why, and what to do, instead of showing no rows
         if (m.blocked) details.createEl('p', { cls: 'ai-organiser-meeting-error', text: formatGuidance(describeError(this.plugin.t, m.blocked)) });
         const list = details.createEl('ul', { cls: 'ai-organiser-meeting-rows' });
@@ -269,14 +279,53 @@ export class MeetingActionsReviewModal extends Modal {
         });
     }
 
+    /** "Nothing to track here": every open action of one meeting is dismissed in one write. The lines in the note stay as they are. */
+    private async clearMeeting(m: ReviewMeeting, open: readonly ReviewRow[]): Promise<void> {
+        if (this.busy) return;
+        this.busy = true;
+        try {
+            // Undo is offered until the window closes, so the mark `reviewed` waits until then.
+            if (!this.heldPaths.has(m.notePath)) { this.heldPaths.add(m.notePath); this.service.holdReviewed(m.notePath); }
+            const done = await this.service.dismissAll(open.map((row) => ({ meeting: m, row })));
+            if (!done.ok) { new Notice(formatGuidance(describeError(this.plugin.t, done.error)), 9000); if (done.error !== ACTIONS_CHANGED) return; } else {
+                this.cleared.set(m.notePath, { title: m.title, done: [...(this.cleared.get(m.notePath)?.done ?? []), ...done.value] });
+                for (const r of m.rows) { this.ticked.delete(r.key); this.waiting.delete(r.key); }
+                // The next meeting opens by itself
+                this.unfolded.clear();
+            }
+        } finally {
+            this.busy = false;
+        }
+        await this.refresh();
+    }
+
+    private renderCleared(el: HTMLElement, path: string, c: { title: string; done: Dismissed[] }): void {
+        const t = this.plugin.t.meetingPipeline;
+        const line = el.createDiv({ cls: 'ai-organiser-meeting-cleared' });
+        line.createSpan({ text: t.clearedLine.replace('{title}', () => c.title) });
+        line.createEl('button', { cls: 'clickable-icon', text: t.clearedUndo }).addEventListener('click', () => { void this.undoCleared(path, c.done); });
+    }
+
+    private async undoCleared(path: string, done: readonly Dismissed[]): Promise<void> {
+        if (this.busy) return;
+        this.busy = true;
+        try {
+            const back = await this.service.undoDismissed(done);
+            if (!back.ok) { new Notice(formatGuidance(describeError(this.plugin.t, back.error)), 9000); return; }
+            this.cleared.delete(path);
+            this.unfolded.clear();
+            this.unfolded.set(path, true);
+        } finally {
+            this.busy = false;
+        }
+        await this.refresh();
+    }
+
     private renderRow(list: HTMLElement, m: ReviewMeeting, row: ReviewRow, canAct: boolean): void {
         const t = this.plugin.t.meetingPipeline;
         if (this.raise.entries.has(row.key)) { this.renderRaisedItem(list, row.key, row.line.text); return; }
         const li = list.createEl('li', { cls: `ai-organiser-meeting-row ai-organiser-meeting-row-${row.state}` });
-        const claimable = canAct && row.state === 'open' && row.ownerKind === 'unassigned';
-        // An unassigned line becomes tickable only once it is claimed; claiming and waiting-for never tick it for the person.
-        const tickable = row.selectable && !(claimable && !this.claimed.has(row.key));
-        if (canAct && tickable) {
+        if (canAct && row.selectable) {
             const box = li.createEl('input', { type: 'checkbox' });
             box.checked = this.ticked.has(row.key);
             box.addEventListener('change', () => { if (box.checked) this.ticked.add(row.key); else this.ticked.delete(row.key); this.renderFooterOnly(); });
@@ -290,16 +339,13 @@ export class MeetingActionsReviewModal extends Modal {
         if (owner !== '') body.createSpan({ cls: 'ai-organiser-meeting-state', text: ` · ${t.forOwner.replace('{name}', () => owner)}` });
         const label = row.state === 'other-person' && owner !== '' ? '' : this.stateLabel(row.state);
         if (label !== '') body.createSpan({ cls: 'ai-organiser-meeting-state', text: ` · ${label}` });
+        if (row.ownerKind === 'unassigned' && row.state === 'open') body.createSpan({ cls: 'ai-organiser-meeting-state', text: ` · ${t.noOwner}` });
         if (row.inList) body.createSpan({ cls: 'ai-organiser-meeting-in-list', text: ` · ${(row.inList.tool === 'planner' ? t.inPlanner : t.inSharedList).replace('{task}', () => row.inList?.task ?? '')}` });
         if (row.code) body.createDiv({ cls: 'ai-organiser-meeting-error', text: formatGuidance(describeError(this.plugin.t, row.code)) });
         if (row.state === 'other-person') text.addClass('ai-organiser-meeting-muted');
         if (!canAct) return;
         const actions = body.createSpan({ cls: 'ai-organiser-meeting-row-actions' });
         const act = (label2: string, fn: () => void): void => { actions.createEl('button', { cls: 'clickable-icon', text: label2 }).addEventListener('click', fn); };
-        if (claimable) {
-            if (this.claimed.has(row.key)) actions.createSpan({ cls: 'ai-organiser-meeting-state', text: t.claimedLabel });
-            else act(t.claimAction, () => { this.claimed.add(row.key); this.render(); });
-        }
         if (row.state === 'other-person' && row.key !== '') act(t.trackWaiting, () => { this.waiting.add(row.key); row.selectable = true; row.state = 'open'; this.render(); });
         if (this.raise.available() && row.key !== '' && !this.waiting.has(row.key) && meetingRowChoice(row) === 'raise') {
             act(this.plugin.t.rhythm.raiseWith, () => { this.raise.picking.add(row.key); this.render(); });
@@ -315,7 +361,7 @@ export class MeetingActionsReviewModal extends Modal {
         }
         if (row.state === 'failed') act(t.sendAsNew, () => { void this.run([{ meeting: m, row, kind: 'next_action' }], 'send'); });
         if (this.raise.picking.has(row.key)) {
-            const sel: Selection = { meeting: m, row, claimed: this.claimed.has(row.key) };
+            const sel: Selection = { meeting: m, row };
             const there = m.meetingId ? this.plugin.plaudImport?.names.presentNames(m.meetingId) ?? [] : [];
             this.raise.drawPicker(body, row.key, there, async (target) => {
                 // The mark `reviewed` waits for this window to close, from the first raise on.
@@ -369,7 +415,8 @@ export class MeetingActionsReviewModal extends Modal {
         this.busy = true;
         try {
             if (what === 'send') {
-                const res = await this.service.send(sel);
+                // Sending an action nobody was named for takes it on: it is recorded as the person's own.
+                const res = await this.service.send(sel.map((x) => (x.row.ownerKind === 'unassigned' ? { ...x, claimed: true } : x)));
                 if (!res.ok) { if (refused(res.error)) return; } else {
                     new Notice(plural(t.sentNotice, res.value.sent), 5000);
                     await runSendApproved(this.plugin);
@@ -380,7 +427,6 @@ export class MeetingActionsReviewModal extends Modal {
                 if (!res.ok) { if (refused(res.error)) return; } else new Notice(plural(t.settledNotice, sel.length), 4000);
             }
             this.ticked.clear();
-            this.claimed.clear();
             this.waiting.clear();
         } finally {
             this.busy = false;
