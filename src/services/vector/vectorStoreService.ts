@@ -132,6 +132,9 @@ const ATTACHMENT_CHUNK_INDEX_BASE = 1_000_000;
 /**
  * Service for managing vector store operations
  */
+/** `stopped`: the index was emptied or a newer rebuild took over, so the counts are not those of a whole index. */
+export interface IndexRunResult { indexed: number; failed: number; stopped?: boolean }
+
 export class VectorStoreService implements AttachmentConsumer {
     private static readonly METADATA_PREFIX_MAX_CHARS = 200;
     private static readonly BULK_RENAME_THRESHOLD = 10;
@@ -142,7 +145,11 @@ export class VectorStoreService implements AttachmentConsumer {
     private settings: AIOrganiserSettings;
     /** Lazily-built document extractor for attachment text (Phase 1). */
     private documentExtractor: DocumentExtractionService | null = null;
-    private isIndexing = false;
+    /** The index or rebuild run under way; there is never more than one. */
+    private bulk: { kind: 'index' | 'rebuild'; epoch: number; done: Promise<IndexRunResult> } | null = null;
+    /** Raised when the index is emptied or given another embedding service: a run or an embedding that started before writes nothing after. */
+    private indexEpoch = 0;
+    private get isIndexing(): boolean { return this.bulk !== null; }
     private searchCache = new SearchCache();
     private fileEventRefs: EventRef[] = [];
     private loadPromise: Promise<void> | null = null;
@@ -255,12 +262,17 @@ export class VectorStoreService implements AttachmentConsumer {
     ): Promise<void> {
         this.embeddingService = embeddingService;
         if (shouldClear && this.vectorStore) {
-            await this.vectorStore.clear();
-            // Stale SearchResults from the OLD embeddings (different model/
-            // dimensions) must not survive the swap — clear the query cache too.
-            this.searchCache.clear();
+            await this.clearIndex();
             this.hasWarnedIndexVersion = false;
         }
+    }
+
+    /** Empty the index. A run under way stops, and embeddings it already asked for are dropped instead of written into the empty index. */
+    public async clearIndex(): Promise<void> {
+        this.indexEpoch++;
+        await this.vectorStore?.clear();
+        // Stale SearchResults (perhaps of another model or size) must not survive: clear the query cache too.
+        this.searchCache.clear();
     }
 
     /**
@@ -367,6 +379,7 @@ export class VectorStoreService implements AttachmentConsumer {
      * (file events) returns as soon as the work is enqueued.
      */
     private async indexNoteInternal(file: TFile, awaitCompletion: boolean, force = false): Promise<boolean> {
+        const epoch = this.indexEpoch;
         try {
             if (Platform.isMobile && this.settings.mobileIndexingMode !== 'full') {
                 return false;
@@ -506,7 +519,7 @@ export class VectorStoreService implements AttachmentConsumer {
             // note hash + cache. Runs only AFTER a successful embed so a failed
             // embed never marks the note up-to-date.
             const persist = async (embeddings: number[][]): Promise<void> => {
-                if (!this.vectorStore) return;
+                if (!this.vectorStore || epoch !== this.indexEpoch) return;
                 for (let i = 0; i < documents.length; i++) {
                     documents[i].embedding = embeddings[i] || [];
                 }
@@ -576,24 +589,44 @@ export class VectorStoreService implements AttachmentConsumer {
     /**
      * Shared indexing loop. Both indexVault() and rebuildVault() use this.
      */
-    private async indexAllNotes(): Promise<{ indexed: number; failed: number }> {
+    private async indexAllNotes(epoch: number): Promise<IndexRunResult> {
         const excludedFolders = this.getEffectiveExcludedFolders();
         const files = this.app.vault.getMarkdownFiles().filter(notPeopleFile);
         let indexed = 0, failed = 0;
         for (const file of files) {
+            if (epoch !== this.indexEpoch) return { indexed, failed, stopped: true };
             if (excludedFolders.some((folder: string) => file.path.startsWith(folder))) continue;
             // Await the queue's per-batch completion (R3-H2) so a rebuild only
             // reports done once every note has actually drained.
             const success = await this.indexNoteInternal(file, true);
             if (success) indexed++; else failed++;
         }
-        return { indexed, failed };
+        return epoch === this.indexEpoch ? { indexed, failed } : { indexed, failed, stopped: true };
+    }
+
+    /**
+     * Start a run, or join the one that already does this. An update joins any current run. A rebuild joins a current rebuild and stops
+     * anything else: side by side, one run would empty what the other had just paid to embed.
+     */
+    private runAlone(kind: 'index' | 'rebuild', work: (epoch: number) => Promise<IndexRunResult>): Promise<IndexRunResult> {
+        const now = this.bulk;
+        if (now && now.epoch === this.indexEpoch && (kind === 'index' || now.kind === 'rebuild')) return now.done;
+        if (kind === 'rebuild') this.indexEpoch++;
+        const epoch = this.indexEpoch;
+        const done = (async (): Promise<IndexRunResult> => {
+            // Its failure belongs to whoever started it.
+            if (now) await now.done.catch(() => undefined);
+            if (epoch !== this.indexEpoch) return { indexed: 0, failed: 0, stopped: true };
+            return work(epoch);
+        })().finally(() => { if (this.bulk?.done === done) this.bulk = null; });
+        this.bulk = { kind, epoch, done };
+        return done;
     }
 
     /**
      * Incremental index — skips unchanged files via hash check.
      */
-    public async indexVault(): Promise<{ indexed: number; failed: number }> {
+    public async indexVault(): Promise<IndexRunResult> {
         if (!this.vectorStore) {
             logger.warn('Search', 'Vector store not initialized');
             return { indexed: 0, failed: 0 };
@@ -603,19 +636,16 @@ export class VectorStoreService implements AttachmentConsumer {
             return { indexed: 0, failed: 0 };
         }
 
-        this.isIndexing = true;
-        try {
+        return this.runAlone('index', async (epoch) => {
             await this.ensureIndexLoaded();
-            return await this.indexAllNotes();
-        } finally {
-            this.isIndexing = false;
-        }
+            return this.indexAllNotes(epoch);
+        });
     }
 
     /**
      * Full rebuild — clears index, re-embeds all files, stamps version.
      */
-    public async rebuildVault(): Promise<{ indexed: number; failed: number }> {
+    public async rebuildVault(): Promise<IndexRunResult> {
         if (!this.vectorStore || !this.embeddingService) {
             return { indexed: 0, failed: 0 };
         }
@@ -624,21 +654,19 @@ export class VectorStoreService implements AttachmentConsumer {
             return { indexed: 0, failed: 0 };
         }
 
-        this.isIndexing = true;
-        try {
+        return this.runAlone('rebuild', async (epoch) => {
             // Must wait for any in-progress load (mobile deferred load) before clearing
             await this.ensureIndexLoaded();
+            if (epoch !== this.indexEpoch || !this.vectorStore) return { indexed: 0, failed: 0, stopped: true };
             // Clear everything — index data, change tracker, version
             await this.vectorStore.clear();
             this.searchCache.clear();
             // After clear(), FileChangeTracker is empty → every indexNote() re-embeds
-            const result = await this.indexAllNotes();
+            const result = await this.indexAllNotes(epoch);
             // Version is already stamped by upsert() inside indexNote()
-            this.hasWarnedIndexVersion = false;
+            if (!result.stopped) this.hasWarnedIndexVersion = false;
             return result;
-        } finally {
-            this.isIndexing = false;
-        }
+        });
     }
 
     /**
@@ -832,7 +860,7 @@ export class VectorStoreService implements AttachmentConsumer {
         // runs on settings re-init and would permanently kill the queue).
         this.unregisterFileEventHandlers();
         this.searchCache.clear();
-        this.isIndexing = false;
+        this.indexEpoch++;
         if (this.vectorStore) {
             // Save before disposing
             try {
@@ -916,7 +944,7 @@ export class VectorStoreService implements AttachmentConsumer {
                 new Notice('Index outdated — rebuilding automatically...', 4000);
                 // Run rebuild in background so it doesn't block the current operation
                 void this.rebuildVault().then(result => {
-                    if (result.indexed > 0) {
+                    if (result.indexed > 0 && !result.stopped) {
                         new Notice(`Index rebuilt: ${result.indexed} notes indexed`, 4000);
                     }
                 }).catch(err => {

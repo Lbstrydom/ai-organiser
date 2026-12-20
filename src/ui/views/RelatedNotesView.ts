@@ -40,6 +40,7 @@ export class RelatedNotesView extends ItemView {
         scopePinned: false
     };
     private debounceTimer: number | null = null;
+    private searchToken = 0;
     private readonly DEBOUNCE_MS = 500;
     private resultContainer: HTMLElement | null = null;
     private headerContainer: HTMLElement | null = null;
@@ -51,6 +52,7 @@ export class RelatedNotesView extends ItemView {
     }
 
     private initializeRAGService(): void {
+        this.ragService = null;
         if (this.plugin.vectorStore && isFeatureEnabled(this.plugin.settings, 'semantic-search')) {
             this.ragService = new RAGService(
                 this.plugin.vectorStore,
@@ -315,10 +317,13 @@ export class RelatedNotesView extends ItemView {
     }
 
     private async updateRelatedNotes(forceRefresh: boolean = false): Promise<void> {
-        // Try to re-initialize RAG service if not available
-        if (!this.ragService) {
-            this.initializeRAGService();
-        }
+        // Only the newest search may draw: an older one that ends later would put another note's list here.
+        const mine = ++this.searchToken;
+        const wasLoading = this.state.isLoading;
+        this.state.isLoading = false;
+
+        // Built for each search: the settings can have replaced the embedding service since the last one.
+        this.initializeRAGService();
 
         // Check prerequisites with detailed messages
         if (!isFeatureEnabled(this.plugin.settings, 'semantic-search')) {
@@ -352,7 +357,7 @@ export class RelatedNotesView extends ItemView {
         if (!forceRefresh
             && this.state.currentFilePath === currentFile.path
             && this.state.lastFetchedScope === this.state.folderScope
-            && !this.state.isLoading) {
+            && !wasLoading) {
             return;
         }
 
@@ -364,6 +369,7 @@ export class RelatedNotesView extends ItemView {
 
             // Read file content
             const content = toModelText(await this.app.vault.cachedRead(currentFile), currentFile.path);
+            if (mine !== this.searchToken) return;
 
             if (!content.trim()) {
                 const tEmpty = this.plugin.t?.modals?.relatedNotes;
@@ -373,16 +379,18 @@ export class RelatedNotesView extends ItemView {
 
             // Get related notes with folder scope
             const limit = this.plugin.settings.relatedNotesCount || 15;
+            const scope = this.state.folderScope;
             const results = await this.ragService.getRelatedNotes(
                 currentFile,
                 content,
                 limit,
-                { folderScope: this.state.folderScope }
+                { folderScope: scope }
             );
+            if (mine !== this.searchToken) return;
 
             this.state.results = results;
             this.state.timestamp = Date.now();
-            this.state.lastFetchedScope = this.state.folderScope;
+            this.state.lastFetchedScope = scope;
 
             // Decide which render path based on results + scope
             if (results.length === 0 && this.state.folderScope !== null) {
@@ -392,10 +400,11 @@ export class RelatedNotesView extends ItemView {
             }
         } catch (error) {
             logger.error('UI', 'Error fetching related notes:', error);
+            if (mine !== this.searchToken) return;
             this.state.error = (error instanceof Error ? error.message : String(error)) || 'Failed to fetch related notes';
             this.renderErrorState();
         } finally {
-            this.state.isLoading = false;
+            if (mine === this.searchToken) this.state.isLoading = false;
         }
     }
 

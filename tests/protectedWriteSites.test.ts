@@ -128,7 +128,7 @@ const MANIFEST: Record<string, Entry> = {
 	'src/services/notebooklm/registry.ts': { count: 3, cls: 'plugin-data', reason: 'registry file in the plugin data folder' },
 	'src/services/vector/voyVectorStore.ts': { count: 3, cls: 'plugin-data', reason: 'index files in the plugin data folder' },
 	'src/services/visualEmbedding/visualIndexRepository.ts': { count: 5, cls: 'plugin-data', reason: 'visual index in the plugin data folder' },
-	'src/ui/settings/ConfigurationSettingsSection.ts': { count: 3, cls: 'plugin-data', reason: 'config file maintenance under the plugin config folder' },
+	'src/ui/settings/ConfigurationSettingsSection.ts': { count: 1, cls: 'plugin-data', reason: 'config file maintenance under the plugin config folder' },
 
 	// ── Attachment helper (guarded in this plan's Phase 2) ──────────────────────────────────
 	'src/ui/modals/EmbedScanResultsModal.ts': { count: 1, cls: 'guarded', reason: 'trash goes through attachmentEligibility and assertWritable' },

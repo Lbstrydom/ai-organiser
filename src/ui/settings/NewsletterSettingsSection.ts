@@ -511,11 +511,15 @@ export class NewsletterSettingsSection extends BaseSettingSection {
                     btn.setDisabled(true);
                     btn.setButtonText(nl?.fetching || 'Fetching...');
                     try {
-                        const service = new NewsletterService(this.plugin);
-                        await service.loadSeenIds();
-                        const result = await service.fetchAndProcess();
-                        showNewsletterFetchResultNotice(result, this.plugin);
-                        await this.plugin.updateNewsletterLastFetchTime();
+                        const ran = await this.plugin.runNewsletterFetchAlone(async () => {
+                            const service = new NewsletterService(this.plugin);
+                            await service.loadSeenIds();
+                            const result = await service.fetchAndProcess();
+                            showNewsletterFetchResultNotice(result, this.plugin);
+                            await this.plugin.updateNewsletterLastFetchTime();
+                            return true;
+                        });
+                        if (ran === null) new Notice(this.plugin.t.settings.newsletter.alreadyFetching);
                     } catch (e) {
                         const msg = e instanceof Error ? e.message : String(e);
                         new Notice((nl?.fetchError || 'Failed to fetch: {error}').replace('{error}', msg));
@@ -540,13 +544,21 @@ export class NewsletterSettingsSection extends BaseSettingSection {
                 .onClick(async () => {
                     btn.setDisabled(true);
                     try {
-                        await updatePluginData(this.plugin, (data) => {
-                            delete data[SEEN_DATA_KEY];
-                            delete data[LAST_FETCH_DATA_KEY];
-                            return { changed: true };
+                        // Not during a fetch: it would write its own list of seen emails back over the cleared one.
+                        const ran = await this.plugin.runNewsletterFetchAlone(async () => {
+                            await updatePluginData(this.plugin, (data) => {
+                                delete data[SEEN_DATA_KEY];
+                                delete data[LAST_FETCH_DATA_KEY];
+                                return { changed: true };
+                            });
+                            this.plugin.newsletterSeenIds = [];
+                            this.plugin.newsletterLastFetchTime = 0;
+                            return true;
                         });
-                        this.plugin.newsletterSeenIds = [];
-                        this.plugin.newsletterLastFetchTime = 0;
+                        if (ran === null) {
+                            new Notice(this.plugin.t.settings.newsletter.alreadyFetching);
+                            return;
+                        }
                         new Notice(nl?.resetHistoryDone || 'Import history cleared');
                         this.settingTab.display();
                     } finally {

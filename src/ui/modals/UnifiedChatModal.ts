@@ -200,7 +200,11 @@ export class UnifiedChatModal extends Modal {
             onModelChange: (model: string) => {
                 this.compactionService?.updateModel(model);
             },
-            onProjectIndexRequest: (req) => { void this.handleProjectIndexRequest(req); },
+            // In turn: two documents that end together would each ask for a project and make one.
+            onProjectIndexRequest: (req) => {
+                this.projectIndexing = this.projectIndexing.then(() => this.handleProjectIndexRequest(req))
+                    .catch((e: unknown) => logger.warn('Chat', 'An indexed document could not be saved to the project', e));
+            },
         });
         if (this.plugin.embeddingService) {
             this.freeChatHandler.setEmbeddingService(this.plugin.embeddingService);
@@ -753,6 +757,8 @@ export class UnifiedChatModal extends Modal {
             }
         }
     }
+
+    private projectIndexing: Promise<void> = Promise.resolve();
 
     private async handleProjectIndexRequest(req: { fileName: string; extractedText: string; chunkCount: number }): Promise<void> {
         if (!this.projectService) return;

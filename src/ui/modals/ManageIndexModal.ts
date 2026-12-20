@@ -1,6 +1,6 @@
 import { App, Modal, Notice, Setting } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
-import { INDEX_SCHEMA_VERSION } from '../../services/vector/vectorStoreService';
+import { INDEX_SCHEMA_VERSION, type IndexRunResult } from '../../services/vector/vectorStoreService';
 import { isFeatureEnabled } from '../../services/featureService';
 import { noticeWithSettingsLink } from '../../utils/noticeUtils';
 
@@ -106,6 +106,14 @@ export class ManageIndexModal extends Modal {
         this.statusEl.className = `ai-organiser-index-status ai-organiser-index-status-${type}`;
     }
 
+    private showRunResult(result: IndexRunResult): void {
+        const t = this.plugin.t.messages;
+        const msg = result.stopped ? t.indexBuildStopped
+            : t.indexBuildComplete.replace('{indexed}', String(result.indexed)).replace('{failed}', String(result.failed));
+        this.setStatus(msg, result.stopped ? 'info' : 'success');
+        new Notice(msg);
+    }
+
     private async handleBuildIndex(): Promise<void> {
         if (!this.ensureIndexingAvailable() || !this.plugin.vectorStoreService) {
             return;
@@ -119,11 +127,7 @@ export class ManageIndexModal extends Modal {
         this.setStatus(this.plugin.t.messages.buildingIndex);
         try {
             const result = await this.plugin.vectorStoreService.rebuildVault();
-            const msg = this.plugin.t.messages.indexBuildComplete
-                .replace('{indexed}', String(result.indexed))
-                .replace('{failed}', String(result.failed));
-            this.setStatus(msg, 'success');
-            new Notice(msg);
+            this.showRunResult(result);
         } catch (error) {
             const msg = `${this.plugin.t.messages.indexBuildFailed}: ${(error instanceof Error ? error.message : String(error))}`;
             this.setStatus(msg, 'error');
@@ -144,11 +148,7 @@ export class ManageIndexModal extends Modal {
         this.setStatus(this.plugin.t.messages.updatingIndex);
         try {
             const result = await this.plugin.vectorStoreService.indexVault();
-            const msg = this.plugin.t.messages.indexBuildComplete
-                .replace('{indexed}', String(result.indexed))
-                .replace('{failed}', String(result.failed));
-            this.setStatus(msg, 'success');
-            new Notice(msg);
+            this.showRunResult(result);
         } catch (error) {
             const msg = `${this.plugin.t.messages.indexUpdateFailed}: ${(error instanceof Error ? error.message : String(error))}`;
             this.setStatus(msg, 'error');
@@ -157,7 +157,7 @@ export class ManageIndexModal extends Modal {
     }
 
     private async handleClearIndex(): Promise<void> {
-        if (!this.ensureIndexingAvailable() || !this.plugin.vectorStore) {
+        if (!this.ensureIndexingAvailable() || !this.plugin.vectorStoreService) {
             return;
         }
 
@@ -170,7 +170,7 @@ export class ManageIndexModal extends Modal {
 
         const statusNotice = new Notice(this.plugin.t.messages.clearingIndex, 0);
         try {
-            await this.plugin.vectorStore.clear();
+            await this.plugin.vectorStoreService.clearIndex();
             statusNotice.hide();
             new Notice(this.plugin.t.messages.indexCleared);
             await this.onOpen();

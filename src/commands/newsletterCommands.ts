@@ -346,7 +346,7 @@ export function registerNewsletterCommands(plugin: AIOrganiserPlugin): void {
 
             type FetchPhase = 'fetching' | 'triaging';
             const tp = t.progress;
-            const r = await withProgress<NewsletterFetchResult, FetchPhase>(
+            const r = await plugin.runNewsletterFetchAlone(() => withProgress<NewsletterFetchResult, FetchPhase>(
                 {
                     plugin,
                     initialPhase: { key: 'fetching' },
@@ -374,7 +374,11 @@ export function registerNewsletterCommands(plugin: AIOrganiserPlugin): void {
                     });
                     return result;
                 },
-            );
+            ));
+            if (r === null) {
+                new Notice(t.settings.newsletter.alreadyFetching);
+                return;
+            }
             if (r.ok) {
                 showNewsletterFetchResultNotice(r.value, plugin);
                 await plugin.updateNewsletterLastFetchTime();

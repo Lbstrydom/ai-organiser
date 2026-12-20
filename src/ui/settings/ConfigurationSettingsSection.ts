@@ -1,4 +1,4 @@
-import { Setting, Notice, Modal, App } from 'obsidian';
+import { Setting, Notice, Modal, App, TFile } from 'obsidian';
 import { logger } from '../../utils/logger';
 import { BaseSettingSection } from './BaseSettingSection';
 import { getConfigFolderFullPath } from '../../core/settings';
@@ -1308,12 +1308,10 @@ export class ConfigurationSettingsSection extends BaseSettingSection {
             }
 
             const file = this.plugin.app.vault.getAbstractFileByPath(taxonomyPath);
-            if (!file) {
+            if (!(file instanceof TFile)) {
                 new Notice('Could not find or create taxonomy file');
                 return;
             }
-
-            let content = await this.plugin.app.vault.read(file as import('obsidian').TFile);
 
             // Find and replace the themes section
             const themesTableRegex = /(## Themes[\s\S]*?\| Name \| Description \| Use When \|\n\|[-|]+\|\n)([\s\S]*?)(\n---|\n## |$)/;
@@ -1322,27 +1320,24 @@ export class ConfigurationSettingsSection extends BaseSettingSection {
                 `| ${t.name} | ${t.description} | ${t.useWhen} |`
             ).join('\n');
 
-            if (themesTableRegex.test(content)) {
-                content = content.replace(themesTableRegex, (_m: string, head: string, _body: string, tail: string) => `${head}${newThemesTable}\n${tail}`);
-            } else {
+            await this.plugin.configService.editTaxonomyFile(file, (content) => {
+                if (themesTableRegex.test(content)) {
+                    return content.replace(themesTableRegex, (_m: string, head: string, _body: string, tail: string) => `${head}${newThemesTable}\n${tail}`);
+                }
                 // Themes section should come before disciplines
                 const disciplinesIdx = content.indexOf('## Disciplines');
                 if (disciplinesIdx > -1) {
                     const themesSection = `## Themes\n\nTop-level categories for organizing all your notes.\n\n| Name | Description | Use When |\n|------|-------------|----------|\n${newThemesTable}\n\n`;
-                    content = content.slice(0, disciplinesIdx) + themesSection + content.slice(disciplinesIdx);
-                } else {
-                    content += `\n\n## Themes\n\nTop-level categories for organizing all your notes.\n\n| Name | Description | Use When |\n|------|-------------|----------|\n${newThemesTable}\n`;
+                    return content.slice(0, disciplinesIdx) + themesSection + content.slice(disciplinesIdx);
                 }
-            }
-
-            await this.plugin.app.vault.modify(file as import('obsidian').TFile, content);
-            this.plugin.configService.invalidateCache();
+                return `${content}\n\n## Themes\n\nTop-level categories for organizing all your notes.\n\n| Name | Description | Use When |\n|------|-------------|----------|\n${newThemesTable}\n`;
+            });
 
             new Notice(`Updated taxonomy with ${themes.length} themes`);
 
             const leaf = this.plugin.app.workspace.getLeaf(false);
             if (leaf) {
-                await leaf.openFile(file as import('obsidian').TFile);
+                await leaf.openFile(file);
             }
 
         } catch (error) {
@@ -1682,12 +1677,10 @@ export class ConfigurationSettingsSection extends BaseSettingSection {
 
             // Read current taxonomy
             const file = this.plugin.app.vault.getAbstractFileByPath(taxonomyPath);
-            if (!file) {
+            if (!(file instanceof TFile)) {
                 new Notice('Could not find or create taxonomy file');
                 return;
             }
-
-            let content = await this.plugin.app.vault.read(file as import('obsidian').TFile);
 
             // Find and replace the disciplines section
             const disciplinesTableRegex = /(## Disciplines[\s\S]*?\| Name \| Description \| Use When \|\n\|[-|]+\|\n)([\s\S]*?)(\n---|\n## |$)/;
@@ -1696,25 +1689,19 @@ export class ConfigurationSettingsSection extends BaseSettingSection {
                 `| ${d.name} | ${d.description} | ${d.useWhen} |`
             ).join('\n');
 
-            if (disciplinesTableRegex.test(content)) {
+            await this.plugin.configService.editTaxonomyFile(file, (content) => {
                 // Replace existing disciplines table
-                content = content.replace(disciplinesTableRegex, (_m: string, head: string, _body: string, tail: string) => `${head}${newDisciplinesTable}\n${tail}`);
-            } else {
+                if (disciplinesTableRegex.test(content)) return content.replace(disciplinesTableRegex, (_m: string, head: string, _body: string, tail: string) => `${head}${newDisciplinesTable}\n${tail}`);
                 // Append disciplines section if not found
-                content += `\n\n## Disciplines\n\nSecond-level tags representing academic or professional fields.\n\n| Name | Description | Use When |\n|------|-------------|----------|\n${newDisciplinesTable}\n`;
-            }
-
-            await this.plugin.app.vault.modify(file as import('obsidian').TFile, content);
-
-            // Invalidate cache so new disciplines are loaded
-            this.plugin.configService.invalidateCache();
+                return `${content}\n\n## Disciplines\n\nSecond-level tags representing academic or professional fields.\n\n| Name | Description | Use When |\n|------|-------------|----------|\n${newDisciplinesTable}\n`;
+            });
 
             new Notice(`Updated taxonomy with ${disciplines.length} disciplines`);
 
             // Open the taxonomy file
             const leaf = this.plugin.app.workspace.getLeaf(false);
             if (leaf) {
-                await leaf.openFile(file as import('obsidian').TFile);
+                await leaf.openFile(file);
             }
 
         } catch (error) {

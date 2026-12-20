@@ -19,6 +19,8 @@ import { bringBack, firstFailure } from '../src/services/filing/laterNote';
 import { undoMove, type FilingDeps, type Receipt } from '../src/services/filing/fileNote';
 import { ProcessingRuntime } from '../src/services/meetingPipeline/processingRuntime';
 import { ok } from '../src/core/result';
+import { VectorStoreService } from '../src/services/vector/vectorStoreService';
+import { RelatedNotesView } from '../src/ui/views/RelatedNotesView';
 import { transcribeAudioFromData, transcribeChunkedAudio } from '../src/services/audioTranscriptionService';
 
 const send = requestUrl as unknown as ReturnType<typeof vi.fn>;
@@ -58,7 +60,7 @@ describe('two tagging runs at the same time', () => {
     it('both write their disciplines to the taxonomy file', async () => {
         const files = new Map<string, unknown>();
         let text = '## Disciplines\n\n| Name | Description | Use When |\n|---|---|---|\n| Law | d | u |\n';
-        const app = { vault: { getAbstractFileByPath: (p: string) => files.get(p) ?? null, read: async () => { const now = text; await tick(); return now; }, modify: async (_f: unknown, next: string) => { await tick(); text = next; } } };
+        const app = { vault: { getAbstractFileByPath: (p: string) => files.get(p) ?? null, read: async () => { const now = text; await tick(); return now; }, process: async (_f: unknown, fn: (c: string) => string) => { await tick(); text = fn(text); return text; } } };
         const service = new ConfigurationService(app as never, 'AI-Organiser/Config');
         files.set((service as unknown as { getConfigPaths(): { taxonomyFile: string } }).getConfigPaths().taxonomyFile, createTFile('AI-Organiser/Config/taxonomy.md'));
         await Promise.all(['Botany', 'Geology'].map((name) => service.appendDisciplines([{ name, description: 'd', useWhen: 'u' }])));
@@ -231,5 +233,116 @@ describe('records of a meeting note', () => {
         expect(write).not.toHaveBeenCalled();
         await proto.keepBrief.call(make(async () => '{"v":1,'), 'm', 'w', {});
         expect(write).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('building the search index', () => {
+    const make = () => {
+        const app = new App();
+        app.vault.getMarkdownFiles = vi.fn().mockReturnValue(['a.md', 'b.md', 'c.md'].map((p) => createTFile(p)));
+        const service = new VectorStoreService(app as never, { ...DEFAULT_SETTINGS }, {} as never);
+        const clear = vi.fn(async () => undefined);
+        const steps: Array<() => void> = [];
+        const seen: string[] = [];
+        Object.assign(service, { vectorStore: { clear, save: async () => undefined, dispose: async () => undefined, getMetadata: async () => null }, embeddingService: {}, loadPromise: null, hasWarnedIndexVersion: true, ensureIndexLoaded: async () => undefined,
+            indexNoteInternal: (f: { path: string }) => { seen.push(f.path); return new Promise<boolean>((r) => { steps.push(() => r(true)); }); } });
+        const drain = async (): Promise<void> => { await tick(); while (steps.length > 0) { steps.shift()!(); await tick(); } };
+        return { service, clear, steps, seen, drain };
+    };
+    it('a second Build joins the one that runs', async () => {
+        const { service, clear, seen, drain } = make();
+        const both = Promise.all([service.rebuildVault(), service.rebuildVault()]);
+        await drain();
+        expect(await both).toEqual([{ indexed: 3, failed: 0 }, { indexed: 3, failed: 0 }]);
+        expect(clear).toHaveBeenCalledTimes(1);
+        expect(seen).toHaveLength(3);
+        expect(service.isCurrentlyIndexing()).toBe(false);
+    });
+    it('a rebuild after the model changed stops the old one and covers every note', async () => {
+        const { service, seen, steps, drain } = make();
+        const old = service.rebuildVault();
+        await tick();
+        steps.shift()!();
+        await tick();
+        await service.updateEmbeddingService({} as never, true);
+        const fresh = service.rebuildVault();
+        await drain();
+        expect(await old).toMatchObject({ stopped: true });
+        expect(await fresh).toEqual({ indexed: 3, failed: 0 });
+        expect(seen).toEqual(['a.md', 'b.md', 'a.md', 'b.md', 'c.md']);
+        expect(service.isCurrentlyIndexing()).toBe(false);
+    });
+    it('a run that fails does not block the next one', async () => {
+        const { service, drain } = make();
+        Object.assign(service, { ensureIndexLoaded: vi.fn().mockRejectedValueOnce(new Error('x')).mockResolvedValue(undefined) });
+        await expect(service.rebuildVault()).rejects.toThrow('x');
+        const next = service.rebuildVault();
+        await drain();
+        expect(await next).toEqual({ indexed: 3, failed: 0 });
+    });
+    it('emptying the index stops the run', async () => {
+        const { service, seen, drain } = make();
+        const run = service.indexVault();
+        await tick();
+        await service.clearIndex();
+        await drain();
+        expect(await run).toMatchObject({ stopped: true });
+        expect(seen).toHaveLength(1);
+    });
+});
+
+describe('fetching newsletters', () => {
+    it('a second fetch does not start while one runs, and can afterwards, also after a failure', async () => {
+        const plugin = makePlugin();
+        const held = gate();
+        const first = plugin.runNewsletterFetchAlone(async () => { await held.wait; return 1; });
+        const second = vi.fn(async () => 2);
+        expect(await plugin.runNewsletterFetchAlone(second)).toBeNull();
+        expect(second).not.toHaveBeenCalled();
+        held.open();
+        expect(await first).toBe(1);
+        await expect(plugin.runNewsletterFetchAlone(async () => { throw new Error('x'); })).rejects.toThrow('x');
+        expect(await plugin.runNewsletterFetchAlone(second)).toBe(2);
+    });
+});
+
+describe('related notes', () => {
+    it('a slow search for the note before does not replace the list of the open one', async () => {
+        const held = gate();
+        let active = note('a.md');
+        active.extension = 'md';
+        const b = Object.assign(note('b.md'), { extension: 'md' });
+        const drawn: string[] = [];
+        const self = Object.assign(Object.create(RelatedNotesView.prototype) as object, {
+            searchToken: 0, state: { results: [] as string[], isLoading: false, folderScope: null, scopePinned: false },
+            plugin: { settings: { ...DEFAULT_SETTINGS, featureFlags: { 'semantic-search': true } }, embeddingService: {}, vectorStore: {}, t: {} },
+            app: { workspace: { getActiveFile: () => active }, vault: { cachedRead: async () => 'words' } },
+            initializeRAGService(this: { ragService: unknown }) { this.ragService = { getRelatedNotes: async (f: TFile) => { if (f.path === 'a.md') await held.wait; return [`for ${f.path}`]; } }; },
+            renderLoadingState: () => undefined, renderScopedEmptyState: () => undefined, renderEmptyState: () => undefined, renderDisabledState: (m: string) => { drawn.push(m); }, renderErrorState: () => { drawn.push('error'); },
+            renderResults(this: { state: { results: string[] } }) { drawn.push(...this.state.results); },
+        }) as unknown as { updateRelatedNotes(force?: boolean): Promise<void>; state: { isLoading: boolean } };
+        const first = self.updateRelatedNotes();
+        await tick();
+        active = b;
+        await self.updateRelatedNotes();
+        held.open();
+        await first;
+        expect(drawn).toEqual(['for b.md']);
+        expect(self.state.isLoading).toBe(false);
+    });
+});
+
+describe('the settings files', () => {
+    it('a load that a change overtook does not become the cache', async () => {
+        const service = new ConfigurationService({ vault: { getAbstractFileByPath: () => null } } as never, 'C');
+        const held = gate();
+        let n = 0;
+        Object.assign(service, { loadTaxonomyFromFile: async () => { const mine = ++n; if (mine === 1) await held.wait; return { themes: [], disciplines: [{ name: `v${mine}` }] }; } });
+        const stale = service.getTaxonomy();
+        await tick();
+        service.invalidateCache();
+        held.open();
+        await stale;
+        expect((await service.getTaxonomy()).disciplines[0].name).toBe('v2');
     });
 });

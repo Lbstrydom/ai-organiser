@@ -411,7 +411,7 @@ export default class AIOrganiserPlugin extends Plugin {
             if (this.settings.autoIndexNewNotes && this.vectorStoreService && this.embeddingService) {
                 logger.debug('Core', 'Embedding settings changed — auto-rebuilding index...');
                 void this.vectorStoreService.rebuildVault().then(result => {
-                    if (result.indexed > 0) {
+                    if (result.indexed > 0 && !result.stopped) {
                         new Notice(`Index rebuilt: ${result.indexed} notes indexed`);
                     }
                 });
@@ -1738,14 +1738,24 @@ export default class AIOrganiserPlugin extends Plugin {
         }
     }
 
+    /**
+     * Every newsletter fetch (timer, command, settings button) goes through here, one at a time: two at once would both take the same
+     * emails as new and pay for them twice. Null: one is already running, and nothing was done.
+     */
+    public async runNewsletterFetchAlone<T>(run: () => Promise<T>): Promise<T | null> {
+        if (this.newsletterFetching) return null;
+        this.newsletterFetching = true;
+        try {
+            return await run();
+        } finally {
+            this.newsletterFetching = false;
+        }
+    }
+
     /** Runs a fetch only if enough time has passed since the last one. */
     private async runScheduledNewsletterFetch(): Promise<void> {
         if (!isFeatureEnabled(this.settings, 'newsletter') || !this.settings.newsletterScriptUrl?.trim()) {
             logger.debug('Newsletter', `Scheduled fetch skipped: feature=${isFeatureEnabled(this.settings, 'newsletter')}, hasUrl=${!!this.settings.newsletterScriptUrl?.trim()}`);
-            return;
-        }
-        if (this.newsletterFetching) {
-            logger.debug('Newsletter', 'Scheduled fetch skipped: already fetching');
             return;
         }
         const intervalMs = this.settings.newsletterAutoFetchIntervalMins * 60 * 1000;
@@ -1756,22 +1766,23 @@ export default class AIOrganiserPlugin extends Plugin {
         }
         logger.debug('Newsletter', 'Auto-fetch starting...');
 
-        this.newsletterFetching = true;
         try {
-            const service = new NewsletterService(this);
-            await service.loadSeenIds();
-            const result = await service.fetchAndProcess();
-            await this.updateNewsletterLastFetchTime();
-            // Only surface a notice when something happened
-            if (result.totalNew > 0 || result.errors.length > 0) {
-                showNewsletterFetchResultNotice(result, this);
-            }
-            await runSmartDailyAfterFetch(this);
-            this.refreshCatchUpStatus();
+            const ran = await this.runNewsletterFetchAlone(async () => {
+                const service = new NewsletterService(this);
+                await service.loadSeenIds();
+                const result = await service.fetchAndProcess();
+                await this.updateNewsletterLastFetchTime();
+                // Only surface a notice when something happened
+                if (result.totalNew > 0 || result.errors.length > 0) {
+                    showNewsletterFetchResultNotice(result, this);
+                }
+                await runSmartDailyAfterFetch(this);
+                this.refreshCatchUpStatus();
+                return true;
+            });
+            if (ran === null) logger.debug('Newsletter', 'Scheduled fetch skipped: already fetching');
         } catch (e) {
             logger.error('Newsletter', 'Auto-fetch failed', e);
-        } finally {
-            this.newsletterFetching = false;
         }
     }
 
