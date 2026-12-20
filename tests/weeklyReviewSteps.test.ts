@@ -6,7 +6,11 @@ vi.mock('obsidian', async () => {
     const m = await import('./mocks/obsidian');
     class DomItemView {
         contentEl: HTMLElement = document.createElement('div');
-        app = { workspace: { openLinkText: (...a: unknown[]) => { calls.open.push(a); } } };
+        app = {
+            workspace: { openLinkText: (...a: unknown[]) => { calls.created.push(a); }, getLeaf: () => ({ openFile: (f: { path: string }, st?: unknown) => { calls.open.push([f.path, st]); return Promise.resolve(); } }) },
+            vault: { getAbstractFileByPath: (p: string) => (existing.has(p) ? Object.assign(new m.TFile(), { path: p }) : null) },
+            metadataCache: { getFirstLinkpathDest: (link: string) => (existing.has(`${link}.md`) ? { path: `${link}.md` } : null) },
+        };
         constructor(public leaf: unknown) {}
         register(): void { /* no-op */ }
         registerEvent(): void { /* no-op */ }
@@ -14,7 +18,8 @@ vi.mock('obsidian', async () => {
     return { ...m, ItemView: DomItemView };
 });
 
-const calls = { open: [] as unknown[][], tick: [] as string[], bring: [] as string[], load: 0, writes: 0 };
+const existing = new Set<string>();
+const calls = { created: [] as unknown[][], open: [] as unknown[][], tick: [] as string[], bring: [] as string[], load: 0, writes: 0 };
 let rhythm = true;
 let data: unknown;
 vi.mock('../src/services/rhythm/rhythmGate', () => ({ weeklyRhythmOn: () => rhythm }));
@@ -49,9 +54,13 @@ const goodData = (o: Record<string, unknown> = {}) => ({
     ...o,
 });
 
+let lastStore: WaitingStore | null = null;
+let readNow: WaitingRead | null = null;
 async function open(read?: Partial<WaitingRead>) {
     const full: WaitingRead = { groups: [{ group: 'meetings', items: [meeting(1)] }], ...base, setAside: [{ path: '2 Areas/Later.md', title: 'Later note', until: '2027-01-10' }], inbox: { meetings: 1, captures: 0, other: 2 }, ...read };
-    const store = new WaitingStore({ read: () => Promise.resolve(full), timers: { set: (fn) => { fn(); return 1; }, clear: () => undefined } });
+    readNow = full;
+    const store = new WaitingStore({ read: () => Promise.resolve(readNow as WaitingRead), timers: { set: (fn) => { fn(); return 1; }, clear: () => undefined } });
+    lastStore = store;
     const view = new ProcessView({} as never, { t: getTranslations('en'), waitingStore: store, settings: {} } as never);
     await view.onOpen();
     await flush();
@@ -63,7 +72,7 @@ const press = async (el: HTMLElement, label: string): Promise<void> => { (Array.
 const buttons = (el: HTMLElement): string[] => Array.from(el.querySelectorAll('button')).map((b) => b.textContent ?? '');
 const heading = (el: HTMLElement): string => el.querySelector('.ai-organiser-review-heading')?.textContent ?? '';
 
-beforeEach(() => { rhythm = true; data = goodData(); calls.open = []; calls.tick = []; calls.bring = []; calls.load = 0; calls.writes = 0; document.body.replaceChildren(); });
+beforeEach(() => { existing.clear(); calls.created = []; rhythm = true; data = goodData(); calls.open = []; calls.tick = []; calls.bring = []; calls.load = 0; calls.writes = 0; document.body.replaceChildren(); });
 
 describe('off', () => {
     it('the page has no review button and loads nothing', async () => {
@@ -134,9 +143,9 @@ describe('the steps', () => {
         await press(el, 'Start weekly review');
         for (let i = 0; i < 3; i++) await press(el, 'Next');
         expect(el.querySelectorAll('ul li')).toHaveLength(5);
-        await press(el, 'Show 5 more');
+        await press(el, 'Show 2 more');
         expect(el.querySelectorAll('ul li')).toHaveLength(7);
-        expect(buttons(el)).not.toContain('Show 5 more');
+        expect(buttons(el).some((b) => b.startsWith('Show '))).toBe(false);
     });
 });
 
@@ -229,8 +238,9 @@ describe('rows', () => {
         // Agendas: the person with a date first, then the one with none
         expect(Array.from(el.querySelectorAll('.ai-organiser-action-row-title')).map((e) => e.textContent)).toEqual(['Anna Berg: 2 topics to raise', 'Ben Olsen: 1 topic to raise']);
         expect(Array.from(el.querySelectorAll('.ai-organiser-action-row .setting-item-description')).map((e) => e.textContent)).toEqual(['Next meeting 30 December', 'No date yet']);
+        existing.add('5 People/Anna Berg.md');
         await press(el, 'Open');
-        expect(calls.open.at(-1)).toEqual(['5 People/Anna Berg.md#Agenda', '']);
+        expect(calls.open.at(-1)).toEqual(['5 People/Anna Berg.md', { eState: { subpath: '#Agenda' } }]);
     });
     it('Go through them shows the ordinary page and Back to the review returns to the same step', async () => {
         const { el } = await open();
@@ -240,5 +250,110 @@ describe('rows', () => {
         expect(el.querySelector('ul[aria-label="Meetings"]')).not.toBeNull();
         await press(el, 'Back to the review');
         expect(heading(el)).toBe('Inbox');
+    });
+});
+
+describe('cluster G review fixes', () => {
+    it('1: the focus request is used up once: a later snapshot keeps the focused button and the scroll place', async () => {
+        const { el, view } = await open();
+        await press(el, 'Start weekly review');
+        await press(el, 'Next');
+        expect(document.activeElement).toBe(el.querySelector('.ai-organiser-review-heading'));
+        const next = Array.from(el.querySelectorAll('button')).find((b) => b.textContent === 'Next') as HTMLButtonElement;
+        next.focus();
+        el.scrollTop = 120;
+        view.refresh();
+        await flush();
+        expect((document.activeElement as HTMLElement).dataset.reviewKey).toBe('nav|next');
+        expect(document.activeElement?.textContent).toBe('Next');
+        expect(el.scrollTop).toBe(120);
+        void lastStore;
+    });
+    it('1: a focused row button stays on the same row and button after a background redraw', async () => {
+        const { el, view } = await open();
+        await press(el, 'Start weekly review');
+        await press(el, 'Next');
+        const b = el.querySelectorAll('ul li')[0].querySelectorAll('button')[1] as HTMLButtonElement;
+        b.focus();
+        view.refresh();
+        await flush();
+        expect(document.activeElement?.textContent).toBe('Bring back now');
+    });
+    it('2: a failed meetings group shows the failure with Try again and the end says it could not be checked', async () => {
+        const { el } = await open({ groups: [{ group: 'meetings', items: [], error: 'unknown' }] });
+        await press(el, 'Start weekly review');
+        for (let i = 0; i < 2; i++) await press(el, 'Next');
+        expect(heading(el)).toBe('Meetings to decide');
+        expect(el.textContent).toContain('Your meetings could not be read.');
+        expect(el.textContent).not.toContain('No meeting is waiting');
+        expect(buttons(el)).toContain('Try again');
+        for (let i = 0; i < 4; i++) await press(el, 'Next');
+        expect(el.textContent).toContain('Meetings: could not be checked');
+    });
+    it('3: the step is kept by what it is: a step that appears before it does not move the person, one that goes moves to the next', async () => {
+        const { el, view } = await open({ groups: [] });
+        await press(el, 'Start weekly review');
+        for (let i = 0; i < 2; i++) await press(el, 'Next');
+        expect(heading(el)).toBe('Waiting for others');
+        expect(el.textContent).toContain('Step 3 of 5');
+        // Meetings appear before it after a read: still on Waiting for others, now step 4 of 6.
+        readNow = { groups: [{ group: 'meetings', items: [meeting(1)] }], ...base, setAside: [], inbox: { meetings: 0, captures: 0, other: 0 } };
+        view.refresh();
+        await flush();
+        expect(heading(el)).toBe('Waiting for others');
+        expect(el.textContent).toContain('Step 4 of 6');
+        // The waiting step goes: the next step that exists is shown.
+        data = goodData({ waiting: { state: 'absent' } });
+        view.refresh();
+        await flush();
+        expect(heading(el)).toBe('Projects with no next action in your notes');
+    });
+    it('4: step 1 says what waits by kind, counts nothing twice, and offers Go through them; failed groups are said', async () => {
+        const hb = (i: number): ProcessItem => ({ sourceId: `h${i}`, group: 'handbacks', title: `H${i}`, actions: ['review'], route: { type: 'handback', path: `h${i}.md` } });
+        const { el } = await open({
+            groups: [{ group: 'meetings', items: [meeting(1)] }, { group: 'handbacks', items: [hb(1), hb(2)] }, { group: 'held', items: [], error: 'unknown' }],
+            inbox: { meetings: 3, captures: 0, other: 0 },
+        });
+        await press(el, 'Start weekly review');
+        const body = el.querySelector('.ai-organiser-review-body')!.textContent!;
+        expect(body).toContain('2 AI hand-backs');
+        expect(body).not.toContain('meeting');
+        expect(body).toContain('Held tasks: could not be checked');
+        expect(body).not.toContain('Your inbox is empty');
+        expect(buttons(el)).toContain('Go through them');
+    });
+    it('4: the step exists without an inbox folder when those groups exist, and is left out when nothing is there to look at', async () => {
+        const hb = (i: number): ProcessItem => ({ sourceId: `h${i}`, group: 'handbacks', title: `H${i}`, actions: ['review'], route: { type: 'handback', path: `h${i}.md` } });
+        const a = await open({ inbox: null, groups: [{ group: 'meetings', items: [meeting(1)] }, { group: 'handbacks', items: [hb(1)] }] });
+        await press(a.el, 'Start weekly review');
+        expect(heading(a.el)).toBe('Inbox');
+        document.body.replaceChildren();
+        const b = await open({ inbox: null });
+        await press(b.el, 'Start weekly review');
+        expect(heading(b.el)).toBe('Set aside');
+    });
+    it('5: the end screen never says nothing is open: with nothing counted and nothing failed it says only that it is everything', async () => {
+        data = goodData({ waiting: { state: 'ok', value: [] }, projects: { state: 'ok', value: { rows: [], reportFailed: false, unchecked: 0 } } });
+        const { el } = await open();
+        await press(el, 'Start weekly review');
+        for (let i = 0; i < 6; i++) await press(el, 'Next');
+        expect(heading(el)).toBe('That is everything.');
+        expect(el.querySelector('.ai-organiser-review-body')!.textContent).toBe('');
+    });
+    it('6: Open on a missing note creates nothing and a note that exists opens; a report link resolves first', async () => {
+        const { el } = await open();
+        await press(el, 'Start weekly review');
+        await press(el, 'Next');
+        await press(el, 'Open note');
+        expect(calls.open).toEqual([]);
+        expect(calls.created).toEqual([]);
+        existing.add('2 Areas/Later.md');
+        await press(el, 'Open note');
+        expect(calls.open.at(-1)).toEqual(['2 Areas/Later.md', undefined]);
+        for (let i = 0; i < 2; i++) await press(el, 'Next');
+        existing.add('Note 1.md');
+        await press(el, 'Open note');
+        expect(calls.open.at(-1)).toEqual(['Note 1.md', undefined]);
+        expect(calls.created).toEqual([]);
     });
 });

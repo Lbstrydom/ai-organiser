@@ -23,7 +23,8 @@ import { titleWithoutDay } from '../../utils/dateInTitle';
 import { weeklyRhythmOn } from '../../services/rhythm/rhythmGate';
 import { loadReview, type ReviewData } from '../../services/rhythm/weeklyReviewService';
 import { STEP_ROWS, type StepId } from '../../services/rhythm/weeklyReviewModel';
-import { renderReview, reviewSteps, type ReviewInbox } from './weeklyReviewSteps';
+import { inboxWaiting, renderReview, resolveStep, reviewSteps, type ReviewInbox } from './weeklyReviewSteps';
+import { openExistingNote, openLinkedNote } from '../utils/openExistingNote';
 import { logger } from '../../utils/logger';
 
 export { PROCESS_VIEW_TYPE };
@@ -46,7 +47,8 @@ export class ProcessView extends ItemView {
     private wantInbox = false;
     /** The weekly review: a mode of this page. Its step lives only in this open page, so leaving to a note and coming back keeps it. */
     private reviewing = false;
-    private reviewAt = 0;
+    /** The step shown, by what it is: a step that appears or goes after a reload must not move the person to another one */
+    private reviewStep: StepId | 'end' = 'inbox';
     private reviewData: ReviewData | null = null;
     private reviewLoad = 0;
     private reviewLoadFailed = false;
@@ -102,6 +104,7 @@ export class ProcessView extends ItemView {
         const t = this.plugin.t.process;
         // A snapshot that arrives while a button has the focus keeps it on the same row and button (read before the page is emptied).
         const focused = activeDocument.activeElement as HTMLElement | null;
+        const heldReview = focused && this.contentEl.contains(focused) ? focused.dataset?.reviewKey : undefined;
         const held = focused && this.contentEl.contains(focused) ? focused.dataset?.waitingKey : undefined;
         // A redraw empties the page: what is saved here (the scroll place, the focus on the inbox heading) is put back at the end.
         const place = this.contentEl.scrollTop;
@@ -119,7 +122,7 @@ export class ProcessView extends ItemView {
         if (rhythm && !this.reviewing) this.cleanups.push(listen(head.createEl('button', { text: this.plugin.t.rhythm.reviewStart }), 'click', () => this.startReview()));
         if (rhythm && this.reviewing) this.cleanups.push(listen(head.createEl('button', { text: this.plugin.t.rhythm.reviewClose }), 'click', () => this.closeReview()));
         if (rhythm && this.reviewing && this.reviewPage) this.cleanups.push(listen(head.createEl('button', { text: this.plugin.t.rhythm.reviewBackToReview }), 'click', () => { this.reviewPage = false; this.draw(this.snapshot); }));
-        if (rhythm && this.reviewing && !this.reviewPage && this.drawReview(el, snap)) return;
+        if (rhythm && this.reviewing && !this.reviewPage && this.drawReview(el, snap, { place, held: heldReview })) return;
 
         if (!this.plugin.waitingStore) { el.createDiv({ text: t.nothingEnabled, cls: 'setting-item-description' }); return; }
         // The request is used up by the first completed draw after it, strip or not: a later refresh must not scroll or take the focus.
@@ -180,7 +183,7 @@ export class ProcessView extends ItemView {
         if (!weeklyRhythmOn(this.plugin.settings)) return;
         this.reviewing = true;
         this.reviewPage = false;
-        this.reviewAt = 0;
+        this.reviewStep = 'inbox';
         this.reviewShown.clear();
         this.reviewData = null;
         this.reviewFocus = { row: null, heading: true };
@@ -216,13 +219,11 @@ export class ProcessView extends ItemView {
     }
 
     private reviewInbox(snap: WaitingSnapshot): ReviewInbox | null {
-        const strip = this.stripFor(snap);
-        if (!snap.inbox) return null;
-        return { summary: strip?.summary ?? this.plugin.t.process.inboxEmpty, total: snap.inbox.meetings + snap.inbox.captures + snap.inbox.other };
+        return inboxWaiting(snap, this.plugin.t);
     }
 
     /** Draws the review in place of the groups; false when it cannot (no snapshot yet), so the page draws as usual. */
-    private drawReview(el: HTMLElement, snap: WaitingSnapshot | null): boolean {
+    private drawReview(el: HTMLElement, snap: WaitingSnapshot | null, again: { place: number; held: string | undefined }): boolean {
         if (!snap) return false;
         const r = this.plugin.t.rhythm;
         const data = this.reviewData;
@@ -233,18 +234,21 @@ export class ProcessView extends ItemView {
         }
         if (!data) { el.createDiv({ text: r.reviewLooking, cls: 'setting-item-description', attr: { role: 'status' } }); return true; }
         const inbox = this.reviewInbox(snap);
-        const total = reviewSteps(snap, data, inbox).length;
-        this.reviewAt = Math.min(this.reviewAt, total);
-        const go = (at: number, heading = true): void => { this.reviewAt = at; this.reviewFocus = { row: null, heading }; this.draw(this.snapshot); };
+        const steps = reviewSteps(snap, data, inbox);
+        const at = resolveStep(steps, this.reviewStep);
+        this.reviewStep = steps[at] ?? 'end';
+        const go = (to: number): void => { this.reviewStep = steps[Math.max(0, to)] ?? 'end'; this.reviewFocus = { row: null, heading: true }; this.draw(this.snapshot); };
         const asOf = (): void => { this.reviewFocus = { row: null, heading: false }; this.loadReviewData(); };
         const view = renderReview(el, {
-            t: this.plugin.t, snap, data, inbox, at: this.reviewAt, shown: this.reviewShown, now: Date.now(), focusRow: this.reviewFocus.row,
+            t: this.plugin.t, snap, data, inbox, at, describe: (e) => formatGuidance(describeError(this.plugin.t, e)), shown: this.reviewShown, now: Date.now(), focusRow: this.reviewFocus.row,
             act: {
-                next: () => go(this.reviewAt + 1), back: () => go(this.reviewAt - 1), finish: () => this.closeReview(),
+                next: () => go(at + 1), back: () => go(at - 1), finish: () => this.closeReview(),
                 showMore: (id) => { this.reviewShown.set(id, (this.reviewShown.get(id) ?? STEP_ROWS) + STEP_ROWS); this.reviewFocus = { row: null, heading: false }; this.draw(this.snapshot); },
                 goPage: () => { this.reviewPage = true; this.draw(this.snapshot); },
                 tryAgain: () => { this.reviewFocus = { row: null, heading: false }; this.loadReviewData(); },
-                open: (path, heading) => { void this.app.workspace.openLinkText(heading ? `${path}#${heading}` : path, ''); },
+                retryPage: () => { this.reviewFocus = { row: null, heading: false }; this.refresh(); },
+                openPath: (path, heading) => { void openExistingNote(this.app, path, this.plugin.t.process.noteMissing, heading); },
+                openSource: (link) => { void openLinkedNote(this.app, link, this.plugin.settings.sweepReportPath ?? '', this.plugin.t.process.noteMissing); },
                 bringNow: (path) => { void bringBack(this.plugin, [path]).then((res) => { if (!res.ok) new Notice(formatGuidance(describeError(this.plugin.t, res.error)), 8000); }).finally(() => { this.refresh(); asOf(); }); },
                 later: (path) => { new BringBackModal(this.app, this.plugin, path).open(); },
                 reviewActions: (item) => { void this.go(item, 'reviewActions'); },
@@ -255,9 +259,16 @@ export class ProcessView extends ItemView {
             },
         });
         this.cleanups.push(view.release);
-        // After Next and Back the heading has the focus; after Done the focus goes to the row now at the same place.
-        if (this.reviewFocus.heading) view.heading.focus({ preventScroll: false });
-        else if (this.reviewFocus.row !== null) el.querySelector<HTMLElement>('[data-review-focus]')?.focus({ preventScroll: true });
+        // An explicit move (Next, Back, Start, Done) is used up once: the heading or the row takes the focus. Any other redraw (a new
+        // snapshot, a finished read) keeps the scroll place and the button that had the focus.
+        const request = this.reviewFocus;
+        this.reviewFocus = { row: null, heading: false };
+        if (request.heading) { view.heading.focus({ preventScroll: false }); el.scrollTop = 0; }
+        else if (request.row !== null) el.querySelector<HTMLElement>('[data-review-focus]')?.focus({ preventScroll: true });
+        else {
+            el.scrollTop = again.place;
+            if (again.held) el.querySelector<HTMLElement>(`[data-review-key="${again.held.replace(/"/g, '')}"]`)?.focus({ preventScroll: true });
+        }
         return true;
     }
 
@@ -315,7 +326,7 @@ export class ProcessView extends ItemView {
     /** The waiting lines behind "waiting for N": Open (the note it came from) and Done (ticks that line in the sweep report only). */
     private agendaFold(el: HTMLElement, item: ProcessItem): () => void {
         const r = this.plugin.t.rhythm;
-        return renderWaitingFold(el, item.agenda?.waiting ?? [], { open: r.agendaOpen, done: r.agendaDone, waitingFold: r.agendaWaitingFold, nextMeeting: r.agendaNextMeeting }, (source) => { void this.app.workspace.openLinkText(source, ''); }, (line) => {
+        return renderWaitingFold(el, item.agenda?.waiting ?? [], { open: r.agendaOpen, done: r.agendaDone, waitingFold: r.agendaWaitingFold, nextMeeting: r.agendaNextMeeting }, (source) => { void openLinkedNote(this.app, source, this.plugin.settings.sweepReportPath ?? '', this.plugin.t.process.noteMissing); }, (line) => {
             void tickReportItem(this.plugin, line.id).then((res) => { new Notice(res.ok ? r.agendaDoneNotice : res.error === 'report-line-gone' ? r.agendaLineGone : formatGuidance(describeError(this.plugin.t, res.error)), 6000); }).finally(() => this.refresh());
         });
     }
@@ -331,7 +342,7 @@ export class ProcessView extends ItemView {
     private async go(item: ProcessItem, action: ProcessAction): Promise<void> {
         const route = item.route;
         try {
-            if (action === 'open' && item.path && item.agenda) { await this.app.workspace.openLinkText(`${item.path}#Agenda`, ''); return; }
+            if (action === 'open' && item.path && item.agenda) { await openExistingNote(this.app, item.path, this.plugin.t.process.noteMissing, 'Agenda'); return; }
             if (action === 'open' && item.path) { await this.openNote(item.path); return; }
             if (action === 'file' && item.path) { this.fileNote(item.path); return; }
             if (action === 'later' && item.path) { new BringBackModal(this.app, this.plugin, item.path).open(); return; }

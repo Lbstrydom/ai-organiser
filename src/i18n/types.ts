@@ -4760,6 +4760,10 @@ export interface Translations {
         agendaUnreadable: string;
         peopleFolderName: string;
         peopleFolderDesc: string;
+        reviewMeetingsFailed: string;
+        reviewMeetingsUnavailable: string;
+        reviewInboxWaits: string;
+        reviewInboxFailedPart: string;
         reviewOpenUnchecked: string;
         reviewLoadFailed: string;
         reviewProjectsFailed: string;
@@ -4801,7 +4805,6 @@ export interface Translations {
         reviewBringNow: string;
         reviewEnd: string;
         reviewStillOpen: string;
-        reviewNothingOpen: string;
         reviewOpenWaiting: string;
         reviewOpenProjects: string;
         reviewWaitingUnchecked: string;
