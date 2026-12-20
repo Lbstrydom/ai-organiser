@@ -68,6 +68,18 @@ describe('two tagging runs at the same time', () => {
         expect(text).toContain('| Botany |');
         expect(text).toContain('| Geology |');
     });
+
+    it('a row the person adds during the lookup is not added twice', async () => {
+        const files = new Map<string, unknown>();
+        let text = '## Disciplines\n\n| Name | Description | Use When |\n|---|---|---|\n| Law | d | u |\n';
+        const app = { vault: { getAbstractFileByPath: (p: string) => files.get(p) ?? null, read: async () => text, process: async (_f: unknown, fn: (c: string) => string) => { text += '| Botany | mine | u |\n'; text = fn(text); return text; } } };
+        const service = new ConfigurationService(app as never, 'AI-Organiser/Config');
+        files.set((service as unknown as { getConfigPaths(): { taxonomyFile: string } }).getConfigPaths().taxonomyFile, createTFile('AI-Organiser/Config/taxonomy.md'));
+        const added = await service.appendDisciplines(['botany', 'Geology'].map((name) => ({ name, description: 'd', useWhen: 'u' })));
+        expect(added).toBe(1);
+        expect(text.toLowerCase().split('| botany |')).toHaveLength(2);
+        expect(text).toContain('| Geology |');
+    });
 });
 
 describe('the fast tagging service', () => {
@@ -85,6 +97,19 @@ describe('the fast tagging service', () => {
         await inner(plugin).disposeAzureTriageService();
         held.open();
         expect(await run).toBe(inner(plugin).azureTriageService);
+        expect(inner(plugin).azureTriageIdentity?.route).toContain('fast-new');
+    });
+
+    it('also when the settings are changed but not applied yet', async () => {
+        const plugin = makePlugin();
+        azure(plugin, 'fast-old');
+        const held = gate();
+        key.read = async () => { await held.wait; return 'k'; };
+        const run = inner(plugin).getTaggingService();
+        await tick();
+        azure(plugin, 'fast-new');
+        held.open();
+        await run;
         expect(inner(plugin).azureTriageIdentity?.route).toContain('fast-new');
     });
 
@@ -133,6 +158,21 @@ describe('saving a setting that changes again while it is saved', () => {
         expect(await c).toBe('failed');
         expect(plugin.settings.peopleNotesFolder).toBe('B');
     });
+    it('two different settings take turns, so neither saves a value the other is about to put back', async () => {
+        const held = gate();
+        const onDisk: Array<Record<string, unknown>> = [];
+        let calls = 0;
+        const settings = { a: 1, b: 1 };
+        const plugin = { settings, saveSettings: async () => { if (++calls === 1) { await held.wait; throw new Error('disk'); } onDisk.push({ ...settings }); } } as never;
+        const first = saveSetting(plugin, 'a' as never, 2 as never);
+        const second = saveSetting(plugin, 'b' as never, 2 as never);
+        await tick();
+        held.open();
+        expect(await Promise.all([first, second])).toEqual(['failed', 'saved']);
+        expect(onDisk).toEqual([{ a: 1, b: 2 }]);
+        expect(settings).toEqual({ a: 1, b: 2 });
+    });
+
     it('a change that was overtaken before its turn is never saved', async () => {
         const { plugin, saves } = world();
         const all = ['B', 'C', 'D'].map((v) => saveSetting(plugin as never, 'peopleNotesFolder', v));
@@ -234,6 +274,11 @@ describe('records of a meeting note', () => {
         expect(write).not.toHaveBeenCalled();
         await proto.keepBrief.call(make(async () => '{"v":1,'), 'm', 'w', {});
         expect(write).toHaveBeenCalledTimes(1);
+        // One read only: a read that fails can never be followed by a write that starts an empty store.
+        write.mockClear();
+        let reads = 0;
+        await proto.keepBrief.call(make(async () => { if (reads++ === 0) throw new Error('locked'); return 'x'; }), 'm', 'w', {});
+        expect(write).not.toHaveBeenCalled();
     });
 });
 
@@ -366,13 +411,24 @@ describe('settings that belong together', () => {
 });
 
 describe('leaving research while it reads the sources', () => {
+    it('starts no source once stopped, not even in the same group, and no paid try after the free one', async () => {
+        const stop = new AbortController();
+        const orch = new ResearchOrchestrator({ getProvider: () => null } as never, { settings: {}, secretStorageService: { getSecret: vi.fn() } } as never);
+        const paid = vi.fn(async () => '<p>x</p>');
+        const free = vi.fn(async () => { stop.abort(); return null; });
+        Object.assign(orch, { fetchWithReadability: free, webUnlocker: { isConfigured: async () => true, fetchHTML: paid }, scrapingBrowser: { isConfigured: async () => true, fetchHTML: paid } });
+        await orch.extractSources(['1', '2', '3'], [], 'q', undefined, undefined, async () => true, stop.signal);
+        expect(free).toHaveBeenCalledTimes(1);
+        expect(paid).not.toHaveBeenCalled();
+    });
+
     it('reads no further source', async () => {
         const stop = new AbortController();
         const orch = new ResearchOrchestrator({ getProvider: () => null } as never, { settings: {}, secretStorageService: { getSecret: vi.fn() } } as never);
         const fetched: string[] = [];
         Object.assign(orch, { fetchContent: async (url: string) => { fetched.push(url); stop.abort(); return { content: 'words', method: 'readability' }; } });
         const out = await orch.extractSources(['1', '2', '3', '4', '5'], [], 'q', undefined, undefined, undefined, stop.signal);
-        expect(fetched).toEqual(['1', '2', '3']);
+        expect(fetched).toEqual(['1']);
         expect(out).toEqual([]);
     });
 });

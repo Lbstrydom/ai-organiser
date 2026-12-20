@@ -186,12 +186,12 @@ export class AgentConnectorsModal extends Modal {
         const input = folderRow.createEl('input', { type: 'text', value: s.agentConnectorFolder, attr: { placeholder: t.folderPlaceholder, 'aria-label': t.folderName } });
         const save = folderRow.createEl('button', { text: t.saveFolder });
         save.addEventListener('click', () => {
-            const previous = s.agentConnectorFolder;
-            void saveSetting(this.plugin, 'agentConnectorFolder', input.value.trim()).then((saved) => {
+            const next = input.value.trim();
+            // Results made for another folder no longer describe this one. Decided at the click, so a second click on the same folder cannot hide it.
+            if (next !== s.agentConnectorFolder) { this.ops.reset('files'); this.ops.reset('selftest'); }
+            void saveSetting(this.plugin, 'agentConnectorFolder', next).then((saved) => {
                 if (saved === 'overtaken') return;
                 if (saved === 'failed') new Notice(formatGuidance(describeError(this.plugin.t, 'setting-not-saved')), 8000);
-                // Results made for another folder no longer describe this one.
-                else if (previous !== s.agentConnectorFolder) { this.ops.reset('files'); this.ops.reset('selftest'); }
                 this.render();
             });
         });

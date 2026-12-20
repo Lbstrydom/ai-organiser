@@ -97,7 +97,16 @@ export interface ConnectOutcome {
  * settings as they were. Lists the script approves fill an empty list setup, so a device whose settings did not sync is ready too.
  * Never approves or changes a list. Never throws.
  */
-export async function connectDevice(plugin: AIOrganiserPlugin, raw: string, linkField: string, transport?: ScriptTransport): Promise<Result<ConnectOutcome>> {
+export function connectDevice(plugin: AIOrganiserPlugin, raw: string, linkField: string, transport?: ScriptTransport): Promise<Result<ConnectOutcome>> {
+    // One at a time: link and secret belong together, and a connection that fails must not put back half of what the next one replaced.
+    const run = (connecting.get(plugin) ?? Promise.resolve()).then(() => connectNow(plugin, raw, linkField, transport));
+    connecting.set(plugin, run.catch(() => undefined));
+    return run;
+}
+
+const connecting = new WeakMap<object, Promise<unknown>>();
+
+async function connectNow(plugin: AIOrganiserPlugin, raw: string, linkField: string, transport?: ScriptTransport): Promise<Result<ConnectOutcome>> {
     const parsed = parseConnectionInput(raw, linkField);
     if (!parsed.ok) return err(parsed.error);
     const { url, secret } = parsed.value;
@@ -149,6 +158,8 @@ export async function connectDevice(plugin: AIOrganiserPlugin, raw: string, link
             if (before.done === undefined) delete s.featureSetupCompletedAt['google-tasks']; else s.featureSetupCompletedAt['google-tasks'] = before.done;
         }
         try {
+            // A secret that was replaced meanwhile, from the setup window for example, stays.
+            if ((await secrets.getSecret(PLUGIN_SECRET_IDS.GOOGLE_TASKS)) !== secret) return err('tasks-connect-save-failed');
             if (previous) await secrets.setSecret(PLUGIN_SECRET_IDS.GOOGLE_TASKS, previous); else await secrets.removeSecret(PLUGIN_SECRET_IDS.GOOGLE_TASKS);
         } catch {
             logger.warn('Sweep', 'Could not restore the earlier secret');

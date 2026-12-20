@@ -1481,13 +1481,17 @@ ${persona.prompt}
         if (!file || !(file instanceof TFile)) return 0;
 
         try {
-            const newRows = novel.map(d =>
-                `| ${d.name} | ${d.description} | ${d.useWhen} |`
-            ).join('\n');
+            let added = 0;
 
             // Find the end of the disciplines table and append
             const disciplinesTableRegex = /(## Disciplines[\s\S]*?\| Name \| Description \| Use When \|\n\|[-| ]+\|\n)([\s\S]*?)(\n---|\n## |$)/;
             await this.editTaxonomyFile(file, (content) => {
+                // Looked up again in the text being changed: a row the person added in the meantime is not added twice.
+                const present = new Set(this.parseTaxonomyContent(content).disciplines.map(d => this.normalizeName(d.name)));
+                const missing = novel.filter(d => !present.has(this.normalizeName(d.name)));
+                added = missing.length;
+                if (added === 0) return content;
+                const newRows = missing.map(d => `| ${d.name} | ${d.description} | ${d.useWhen} |`).join('\n');
                 const match = disciplinesTableRegex.exec(content);
                 if (match) {
                     const existingTable = match[2].trimEnd();
@@ -1499,7 +1503,7 @@ ${persona.prompt}
                 return `${content}\n\n## Disciplines\n\nSecond-level tags representing academic or professional fields.\n\n| Name | Description | Use When |\n|------|-------------|----------|\n${newRows}\n`;
             });
 
-            return novel.length;
+            return added;
         } catch (error) {
             logger.error('Core', 'Failed to append disciplines:', error);
             return 0;

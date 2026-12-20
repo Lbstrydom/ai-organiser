@@ -1132,7 +1132,8 @@ export default class AIOrganiserPlugin extends Plugin {
         // Unloaded while we were waiting: publish nothing new.
         if (this.unloaded) return this.llmService;
         // The settings changed while the key was read: this route is the old one, so start again with the new settings.
-        if (epoch !== this.azureTriageEpoch) return this.getTaggingService();
+        const current = resolveAzureTriageRoute(this.settings);
+        if (epoch !== this.azureTriageEpoch || !current || triageRouteKey(current) !== triageRouteKey(route)) return this.getTaggingService();
         // From here to the end nothing waits, so two callers cannot build over each other.
         if (!apiKey) {
             this.retireAzureTriageService();

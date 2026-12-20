@@ -32,7 +32,8 @@ export function inTurn<T>(plugin: AIOrganiserPlugin, key: string, change: () => 
 export function saveSetting<K extends keyof AIOrganiserSettings>(plugin: AIOrganiserPlugin, key: K, value: AIOrganiserSettings[K]): Promise<SettingSaved> {
     const line = lineOf(plugin, key);
     const mine = ++line.latest;
-    const run = line.tail.then(async (): Promise<SettingSaved> => {
+    // All settings are saved as one file, so changes of different settings take turns too: otherwise one could save the other's value that is about to be put back.
+    const run = inTurn(plugin, '', async (): Promise<SettingSaved> => {
         if (mine !== line.latest) return 'overtaken';
         const before = plugin.settings[key];
         plugin.settings[key] = value;
@@ -45,6 +46,5 @@ export function saveSetting<K extends keyof AIOrganiserSettings>(plugin: AIOrgan
             return mine === line.latest ? 'failed' : 'overtaken';
         }
     });
-    line.tail = run;
     return run;
 }

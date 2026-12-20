@@ -332,6 +332,7 @@ export class ResearchOrchestrator {
             const batch = urls.slice(i, i + EXTRACTION_CONCURRENCY);
             const batchResults = await Promise.all(
                 batch.map(async (url, batchIdx) => {
+                    if (signal?.aborted) return null;
                     onProgress?.(i + batchIdx + 1, urls.length, url);
                     return this.extractSingleSource(url, searchResults, question, language, onEscalation, signal);
                 }),
@@ -353,7 +354,7 @@ export class ResearchOrchestrator {
         const result = searchResults.find(r => r.url === url);
         const title = result?.title || url;
 
-        const { content, method } = await this.fetchContent(url, result, onEscalation);
+        const { content, method } = await this.fetchContent(url, result, onEscalation, signal);
         if (signal?.aborted) return null;
 
         if (!content) {
@@ -388,6 +389,7 @@ export class ResearchOrchestrator {
         url: string,
         result: SearchResult | undefined,
         onEscalation?: EscalationConsentFn,
+        signal?: AbortSignal,
     ): Promise<{ content: string | null; method: SourceExtraction['extractionMethod'] }> {
         // Tier 0: Tavily pre-extracted content
         if (result?.extractedContent) {
@@ -399,11 +401,11 @@ export class ResearchOrchestrator {
         if (tier1) return { content: tier1, method: 'readability' };
 
         // Tier 2: Web Unlocker (if configured and consent given)
-        const tier2 = await this.fetchWithEscalation(url, 'web-unlocker', this.webUnlocker, onEscalation);
+        const tier2 = await this.fetchWithEscalation(url, 'web-unlocker', this.webUnlocker, onEscalation, signal);
         if (tier2) return { content: tier2, method: 'web-unlocker' };
 
         // Tier 3: Scraping Browser (if configured and consent given)
-        const tier3 = await this.fetchWithEscalation(url, 'scraping-browser', this.scrapingBrowser, onEscalation);
+        const tier3 = await this.fetchWithEscalation(url, 'scraping-browser', this.scrapingBrowser, onEscalation, signal);
         if (tier3) return { content: tier3, method: 'scraping-browser' };
 
         return { content: null, method: 'readability' };
@@ -423,7 +425,9 @@ export class ResearchOrchestrator {
         tier: 'web-unlocker' | 'scraping-browser',
         fetcher: { isConfigured(): Promise<boolean>; fetchHTML(url: string): Promise<string> },
         onEscalation?: EscalationConsentFn,
+        signal?: AbortSignal,
     ): Promise<string | null> {
+        if (signal?.aborted) return null;
         if (!await fetcher.isConfigured()) return null;
 
         // Phase 3: check budget before paid operation
@@ -433,7 +437,8 @@ export class ResearchOrchestrator {
         }
 
         const consent = onEscalation ? await onEscalation(url, tier) : false;
-        if (!consent) return null;
+        // The paid step: not for a chat that was left while the question or the first try ran.
+        if (!consent || signal?.aborted) return null;
         try {
             const html = await fetcher.fetchHTML(url);
             // Phase 3: record paid operation

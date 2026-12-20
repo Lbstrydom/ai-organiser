@@ -1333,9 +1333,8 @@ export class ProcessingRuntime {
             logger.warn('MeetingPipeline', 'Could not read the stored briefs', e);
             return err(BRIEF_STORE_UNREADABLE);
         }
-        let parsed: unknown;
-        try { parsed = JSON.parse(text); } catch { return err(BRIEF_STORE_UNREADABLE); }
-        return isExecBriefStore(parsed) && parsed.meetingId === meetingId ? ok(parsed) : err(BRIEF_STORE_UNREADABLE);
+        const store = parseBriefStore(text, meetingId);
+        return store ? ok(store) : err(BRIEF_STORE_UNREADABLE);
     }
 
     /**
@@ -1346,11 +1345,11 @@ export class ProcessingRuntime {
         try {
             const dir = `${this.plugin.manifest.dir ?? ''}/plaud-processing`;
             if (!(await this.plugin.app.vault.adapter.exists(dir))) await this.plugin.app.vault.adapter.mkdir(dir);
-            const old = await this.briefStore(meetingId);
+            const path = this.briefStorePath(meetingId);
             // Damaged content is replaced: it could serve no write. A file that only could not be read this time throws here and keeps its older briefs.
-            if (!old.ok) await this.plugin.app.vault.adapter.read(this.briefStorePath(meetingId));
-            const next = withStoredBrief(old.ok ? old.value : null, meetingId, writeId, brief);
-            await this.plugin.app.vault.adapter.write(this.briefStorePath(meetingId), JSON.stringify(next));
+            const old = (await this.plugin.app.vault.adapter.exists(path)) ? parseBriefStore(await this.plugin.app.vault.adapter.read(path), meetingId) : null;
+            const next = withStoredBrief(old, meetingId, writeId, brief);
+            await this.plugin.app.vault.adapter.write(path, JSON.stringify(next));
         } catch (e) {
             logger.warn('MeetingPipeline', 'Could not keep the brief the note was written with', e);
         }
@@ -1783,3 +1782,13 @@ export function isNoteContent(v: unknown): v is NoteContent {
 }
 
 export { MEETING_CSS_CLASS };
+
+/** The stored briefs in this text, or null when it does not parse or is not this meeting's store. */
+function parseBriefStore(text: string, meetingId: string): ExecBriefStoreV1 | null {
+    try {
+        const parsed: unknown = JSON.parse(text);
+        return isExecBriefStore(parsed) && parsed.meetingId === meetingId ? parsed : null;
+    } catch {
+        return null;
+    }
+}
