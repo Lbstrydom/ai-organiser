@@ -16,6 +16,7 @@ import type { MinutesItem } from './leanMinutes';
 import { secondsOf } from './meetingFunctions';
 import { cleanTitle } from './meetingNoteFormat';
 import { linesToPrompt, type TranscriptLine } from './transcriptFile';
+import { isRecord } from '../../utils/typeGuards';
 
 /** Characters a token may hold at the least (languages other than English take more tokens): the output cap errs on the large side. */
 export const CHARS_PER_TOKEN = 2;
@@ -156,7 +157,6 @@ export function briefRequest(input: BriefInput, lines: readonly TranscriptLine[]
 // ---- the reply ---------------------------------------------------------------------------------------------------------------
 
 const MAX_REPLY_CHARS = 60_000;
-const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
 /**
  * The first `cap` entries of a list the reply gave, for inspection; every entry past them, and a value that is no list, is counted as
  * dropped, so the count covers everything the reply asked for and did not get.
@@ -184,16 +184,16 @@ export function bulletGrounded(text: string, ids: readonly string[], byId: Reado
 /** The reply, or null when it is no JSON object. `rows`: the items that were sent; nothing outside them is kept. */
 export function parseBriefReply(text: string, lines: readonly TranscriptLine[], rows: readonly Row[], caps: BriefLimits = FULL_CAPS): BriefReply | null {
     const raw = tryExtractJson(text.slice(0, MAX_REPLY_CHARS));
-    if (!isObj(raw)) return null;
+    if (!isRecord(raw)) return null;
     const c: Counter = { dropped: 0 };
     const byId = new Map(rows.filter((r) => !r.twice).map((r) => [r.id, r]));
     const home = (id: string): string | undefined => { const r = byId.get(id); return r ? KIND_SECTION[r.kind] : undefined; };
 
     const bullets: BriefBullet[] = [];
     for (const b of bounded(raw.bullets, caps.bullets * 4, c)) {
-        const kind = isObj(b) ? b.kind : undefined;
-        const said = isObj(b) ? safeText(b.text, B.bulletChars) : '';
-        const ids = isObj(b) && Array.isArray(b.ids) ? [...new Set(b.ids.filter((x): x is string => typeof x === 'string').map((x) => x.trim()))] : [];
+        const kind = isRecord(b) ? b.kind : undefined;
+        const said = isRecord(b) ? safeText(b.text, B.bulletChars) : '';
+        const ids = isRecord(b) && Array.isArray(b.ids) ? [...new Set(b.ids.filter((x): x is string => typeof x === 'string').map((x) => x.trim()))] : [];
         const fits = (kind === 'upshot' && ids.every((id) => ['decided', 'open', 'worth'].includes(home(id) ?? '')))
             || (kind === 'blocking' && ids.every((id) => home(id) === 'open'));
         const ok = said !== '' && fits && ids.length >= 1 && ids.length <= B.bulletIds && !bullets.some((x) => x.kind === kind)
@@ -213,7 +213,7 @@ export function parseBriefReply(text: string, lines: readonly TranscriptLine[], 
     const figures: Figure[] = [];
     for (const f of bounded(raw.figures, caps.figures * 2 + 2, c)) {
         // A figure says where it was said: one without a time is never grounded against a window the model did not point at.
-        const fig = isObj(f) && typeof f.at === 'string' && f.at.trim() !== '' ? parseFigure(f, 0, ix, c) : (c.dropped++, null);
+        const fig = isRecord(f) && typeof f.at === 'string' && f.at.trim() !== '' ? parseFigure(f, 0, ix, c) : (c.dropped++, null);
         if (fig && figures.length < caps.figures) figures.push(fig);
         else if (fig) c.dropped++;
     }

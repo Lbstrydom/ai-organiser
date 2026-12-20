@@ -475,6 +475,8 @@ export const GUIDANCE_CODES = [
     'filing-later-invalid',
     'filing-undo-unavailable',
     'filing-undo-date',
+    'filing-undo-newer-date',
+    'newsletter-reset-failed',
     'setting-not-saved',
     'settings-unsaved',
     'filing-undecided-actions',

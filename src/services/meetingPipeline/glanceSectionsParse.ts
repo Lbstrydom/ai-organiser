@@ -19,6 +19,7 @@ import {
 import { cleanTitle, plainLine } from './meetingNoteFormat';
 import { formatClock, parseClock, type TranscriptLine } from './transcriptFile';
 import type { MinutesItem } from './leanMinutes';
+import { isRecord } from '../../utils/typeGuards';
 
 const B = SECTIONS_BOUNDS;
 const MAX_REPLY_CHARS = 60_000;
@@ -26,7 +27,6 @@ const MAX_CANDIDATE_SECTIONS = 10;
 const SECTION_WINDOW_S = 60;
 const FIGURE_WINDOW_S = 60;
 
-const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
 const asList = (v: unknown, cap: number): unknown[] => (Array.isArray(v) ? v.slice(0, cap) : []);
 
 // ---- safe text --------------------------------------------------------------------------------------------------------------
@@ -179,7 +179,7 @@ const longWords = (s: string): string[] => s.toLowerCase().match(/[\p{L}\p{N}]{5
 /** The fields of a section that the note shows */
 const SHOWN = new Set(['heading', 'text', 'points', 'options', 'name', 'pros', 'cons', 'steps', 'title', 'detail', 'figures', 'label']);
 /** The text of those fields, however deep */
-const textIn = (v: unknown): string[] => (typeof v === 'string' ? [v] : Array.isArray(v) ? v.flatMap(textIn) : isObj(v) ? Object.entries(v).flatMap(([k, x]) => (SHOWN.has(k) ? textIn(x) : [])) : []);
+const textIn = (v: unknown): string[] => (typeof v === 'string' ? [v] : Array.isArray(v) ? v.flatMap(textIn) : isRecord(v) ? Object.entries(v).flatMap(([k, x]) => (SHOWN.has(k) ? textIn(x) : [])) : []);
 
 /** Where a section was talked about: a model may write `50:39` for `1:50:39`. It moves only when at least two more of its words were said there. */
 function hourOfSection(sec: number, raw: unknown, ix: Index): number {
@@ -205,7 +205,7 @@ export interface Counter { dropped: number }
 const ITEM_ID = /^[A-Z]\d+$/;
 
 export function parseFigure(raw: unknown, sectionSec: number, ix: Index, c: Counter): Figure | null {
-    if (!isObj(raw)) { c.dropped++; return null; }
+    if (!isRecord(raw)) { c.dropped++; return null; }
     const label = prose(raw.label, B.figures.label, ix);
     // The section's time is inherited only when the figure gives none: a supplied time that is malformed or not near a transcript
     // line drops the figure, so its quantity is never grounded against a window the model did not point at.
@@ -235,7 +235,7 @@ export function parseFigure(raw: unknown, sectionSec: number, ix: Index, c: Coun
 }
 
 export function parseOption(raw: unknown, ix: Index, c: Counter): GlanceOption | null {
-    if (!isObj(raw)) { c.dropped++; return null; }
+    if (!isRecord(raw)) { c.dropped++; return null; }
     const name = prose(raw.name, B.options.name, ix);
     if (name === '') { c.dropped++; return null; }
     const items = (v: unknown): string[] => asList(v, B.options.prosCons * 2)
@@ -244,7 +244,7 @@ export function parseOption(raw: unknown, ix: Index, c: Counter): GlanceOption |
 }
 
 function parseStep(raw: unknown, ix: Index, c: Counter): GlanceStep | null {
-    if (!isObj(raw)) { c.dropped++; return null; }
+    if (!isRecord(raw)) { c.dropped++; return null; }
     const title = prose(raw.title, B.steps.title, ix);
     if (title === '') { c.dropped++; return null; }
     const detail = prose(raw.detail, B.steps.detail, ix);
@@ -281,7 +281,7 @@ function placedItems(raw: Record<string, unknown>, kind: SectionKind, items: rea
 interface Placing { items: readonly MinutesItem[]; /** the items each section shows */ of: Map<GlanceSection, string[]> }
 
 function parseSection(raw: unknown, ix: Index, c: Counter, placing: Placing): GlanceSection | null {
-    if (!isObj(raw) || typeof raw.kind !== 'string' || !SECTION_ORDER.includes(raw.kind as SectionKind)) { c.dropped++; return null; }
+    if (!isRecord(raw) || typeof raw.kind !== 'string' || !SECTION_ORDER.includes(raw.kind as SectionKind)) { c.dropped++; return null; }
     const kind = raw.kind as SectionKind;
     if (kind === 'quote') { c.dropped++; return null; }
     const placed = placedItems(raw, kind, placing.items, new Set([...placing.of.values()].flat()));
@@ -347,7 +347,7 @@ export function arrangeSections(sections: readonly GlanceSection[], subtitleChar
  */
 export function parseSections(text: string, lines: readonly TranscriptLine[], items: readonly MinutesItem[] = []): { glance: GlanceV2; dropped: number; title?: string; said: ReadonlySet<string> } | null {
     const raw = tryExtractJson(text.slice(0, MAX_REPLY_CHARS));
-    if (!isObj(raw)) return null;
+    if (!isRecord(raw)) return null;
     const ix = buildIndex(lines, items);
     const c: Counter = { dropped: 0 };
     const subtitle = prose(raw.subtitle, B.subtitle, ix);

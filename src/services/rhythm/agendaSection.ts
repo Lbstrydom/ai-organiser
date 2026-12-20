@@ -4,6 +4,7 @@
  * Every function reads the text it is given and returns text: nothing here knows a vault, so a write can recompute on the live text.
  */
 import { nonBodyLines } from '../../utils/markdownRegions';
+import { eolOf } from '../../utils/smallHelpers';
 
 export interface AgendaTopic {
     /** Zero-based line index in the text */
@@ -63,7 +64,6 @@ export function topicsEqual(text: string, raw: string): AgendaTopic[] {
     return read.found ? read.topics.filter((t) => t.raw === raw) : [];
 }
 
-const eolOf = (text: string): string => (text.includes('\r\n') ? '\r\n' : '\n');
 
 /**
  * The text with one more open topic: after the last topic of the Agenda section (and the lines indented under it), else at the top of an

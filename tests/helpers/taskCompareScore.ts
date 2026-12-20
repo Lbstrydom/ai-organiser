@@ -6,6 +6,7 @@ import type { TaskRow } from '../../src/services/meetingPipeline/meetingDocs/tas
 import type { Change, ListResult, TaskResult } from '../../src/services/meetingPipeline/meetingDocs/taskVerdict';
 import { FILLER, NOISE, type MadeMeeting } from '../fixtures/taskCompare/meetings';
 import { task } from './taskListRows';
+import { pad2 } from '../../src/utils/smallHelpers';
 
 const linesOf = (s: string): string[] => s.split('\n').map((l) => l.trim()).filter((l) => l !== '');
 export interface Cell { name: string; who: string; due: string; state: 'o' | 'p' | 'd'; bucket: string }
@@ -53,8 +54,7 @@ export interface Score {
     tasks: number; shown: number; realChanges: number; mentions: number;
     right: number; wrongChange: string[]; wrongMatch: string[]; missedChange: string[]; missedMention: string[]; /** Left open in the talk, and neither asked nor stated. */ missedQuestion: string[]; questions: string[]; wrongInList: string[]; missedInList: string[]; /** Not there exactly once. */ miscounted: string[];
 }
-const two = (n: number): string => String(n).padStart(2, '0');
-const stated = (c: Change): string => (c.kind === 'date' ? `date ${c.day?.y}-${two(c.day?.m ?? 0)}-${two(c.day?.d ?? 0)}` : c.kind === 'owner' ? `owner ${c.owner ?? ''}` : c.kind);
+const stated = (c: Change): string => (c.kind === 'date' ? `date ${c.day?.y}-${pad2(c.day?.m ?? 0)}-${pad2(c.day?.d ?? 0)}` : c.kind === 'owner' ? `owner ${c.owner ?? ''}` : c.kind);
 /** A first name alone is enough when only one person of the meeting has it. */
 function equalIn(people: readonly string[]): (said: string, right: string) => boolean {
     const who = (v: string): string => { const key = nameKey(v.slice(6)); const fits = people.filter((p) => p === key || p.split(' ')[0] === key); return fits.length === 1 ? fits[0] : key; };

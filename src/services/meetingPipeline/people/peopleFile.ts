@@ -6,6 +6,7 @@
  * names do not turn up in search, the graph or a model's context. That is encoding, not encryption.
  */
 import { Result, err, ok } from '../../../core/result';
+import { isRecord } from '../../../utils/typeGuards';
 
 export { isPeopleFile, peopleFileId } from '../../../core/peopleFiles';
 
@@ -134,7 +135,6 @@ export async function decodePeopleFile(text: string, sha256: Sha256): Promise<Re
 // ---- shape ----------------------------------------------------------------------------------------------------------------------
 
 type Raw = Record<string, unknown>;
-const isRecord = (v: unknown): v is Raw => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isId = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/.test(v);
 const isHash = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{64}$/.test(v);
 const isN = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;

@@ -23,10 +23,10 @@ import {
     parseEpisodeName,
 } from './catchUpCoverage';
 import { CATCHUP_FOLDER, EPISODE_FM, type CoverageMap, type EpisodeMeta } from './catchUpTypes';
+import { pad2 } from '../../../utils/smallHelpers';
 
 // ── Identity ─────────────────────────────────────────────────────────────────
 
-const pad2 = (n: number) => String(n).padStart(2, '0');
 
 /** Collision-resistant operation id: local time to the second plus 4 random hex digits. */
 export function generateOpId(now: Date = new Date(), random: () => number = Math.random): string {

@@ -298,8 +298,11 @@ export class MinutesService {
     private plugin: AIOrganiserPlugin;
     /** Where progress messages go while a generation runs (set per call; one service instance runs one generation at a time) */
     private notify: (message: string, durationMs?: number) => void = (m, ms) => { new Notice(m, ms); };
-    /** Set only on the view that makes one meeting that asked to be read whole: no call runs past `end` or a cancel. Never on the service itself. */
-    private bounds: { end: number; signal?: AbortSignal } | null = null;
+    /**
+     * Set only on the view that makes one meeting: no call runs past a cancel or, when the meeting asked to be read whole, past `end`.
+     * Never on the service itself.
+     */
+    private bounds: { end?: number; signal?: AbortSignal } | null = null;
 
     constructor(plugin: AIOrganiserPlugin) {
         this.plugin = plugin;
@@ -358,6 +361,8 @@ export class MinutesService {
         }
 
         const content = await this.generateMinutesContent(input, { notify: (m, ms) => { new Notice(m, ms); }, preprocessedTranscript: transcriptText });
+        // Stopped during the last step: nothing is stored.
+        if (input.abortSignal?.aborted) throw this.cancelled();
         const parsed = { json: content.json };
         const markdown = content.markdown;
 
@@ -391,14 +396,15 @@ export class MinutesService {
      * `notify` that logs, so no notice appears for work the person did not start.
      */
     async generateMinutesContent(input: MinutesGenerationInput, hooks: MinutesContentHooks): Promise<MinutesContent> {
-        if (!hooks.whole) {
+        if (!hooks.whole && !input.abortSignal) {
             this.notify = hooks.notify;
             return this.makeMinutesContent(input, hooks);
         }
-        // A view of this service with an end time and a cancel of its own, so two meetings made at once never share them.
+        // A view of this service with a cancel (and, read whole, an end time) of its own, so two meetings made at once never share them.
         const own = Object.create(this) as MinutesService;
         own.notify = hooks.notify;
-        own.bounds = { end: Date.now() + WHOLE_MINUTES_MS, ...(hooks.whole.signal ? { signal: hooks.whole.signal } : {}) };
+        const signal = hooks.whole ? hooks.whole.signal : input.abortSignal;
+        own.bounds = { ...(hooks.whole ? { end: Date.now() + WHOLE_MINUTES_MS } : {}), ...(signal ? { signal } : {}) };
         return own.makeMinutesContent(input, hooks);
     }
 
@@ -416,7 +422,8 @@ export class MinutesService {
                     this.plugin,
                     transcriptText,
                     participants,
-                    input.metadata.meetingContext
+                    input.metadata.meetingContext,
+                    this.bounds?.signal
                 );
                 transcriptText = labellingResult.labelledTranscript;
                 // Overwrite input.transcript so downstream chunking/prompts use labelled text
@@ -428,6 +435,8 @@ export class MinutesService {
             }
         }
 
+        this.stopIfCancelled();
+
         const outputLanguage = this.getOutputLanguage(input.languageOverride);
         let minutesStyle: MinutesStyle = input.minutesStyle || this.plugin.settings.minutesStyle || 'standard';
         const useGTD = input.useGTD ?? false;
@@ -438,6 +447,7 @@ export class MinutesService {
         let styleGuide: string | undefined;
         if (input.styleReference && input.styleReference.trim().length > 0) {
             styleGuide = await this.extractStyleGuide(input.styleReference);
+            this.stopIfCancelled();
         }
 
         // If raw context documents are provided, distill them into a concise reference
@@ -446,6 +456,7 @@ export class MinutesService {
         let contextSummary: string | undefined;
         if (input.contextDocuments && input.contextDocuments.trim().length > 0) {
             contextSummary = await this.extractContextSummary(input.contextDocuments);
+            this.stopIfCancelled();
         }
 
         let settled = hooks.whole ? await this.readWholeMeeting(input, hooks.whole, outputLanguage, minutesStyle, useGTD, styleGuide, contextSummary) : null;
@@ -662,14 +673,21 @@ export class MinutesService {
         if (this.bounds?.signal?.aborted) throw this.cancelled();
     }
 
-    /** The options of one call, kept inside the end time and the cancel of a meeting that asked to be read whole; else untouched. */
+    /** The options of one call, kept inside the cancel of the meeting and the end time of one that asked to be read whole; else untouched. */
     private bounded(options?: SummarizeOptions): SummarizeOptions | undefined {
         if (!this.bounds) return options;
         this.stopIfCancelled();
         const { end, signal } = this.bounds;
+        if (end === undefined) return this.stoppable(options);
         const left = end - Date.now();
         if (left <= 0) throw new Error('Minutes generation ran out of time.');
         return { ...options, timeoutMs: Math.min(options?.timeoutMs ?? left, left), ...(signal ? { signal } : {}) };
+    }
+
+    /** The options with the meeting's cancel, when it has one: for a call that has no end time of its own. */
+    private stoppable(options?: SummarizeOptions): SummarizeOptions | undefined {
+        const signal = this.bounds?.signal;
+        return signal ? { ...options, signal } : options;
     }
 
     /** Normalise and validate the transcript text (notices through `notify`). */
@@ -704,7 +722,7 @@ export class MinutesService {
             this.notify(this.plugin.t.minutes?.extractingStyle || 'Extracting style from reference...', 2000);
             const prompt = buildStyleExtractionPrompt(referenceDocument);
             const response = await withBusyIndicator(this.plugin, () =>
-                summarizeText(pluginContext(this.plugin), prompt, STYLE_EXTRACTION_OPTIONS)
+                summarizeText(pluginContext(this.plugin), prompt, this.stoppable(STYLE_EXTRACTION_OPTIONS))
             );
 
             if (!response.success || !response.content) {
@@ -740,7 +758,7 @@ export class MinutesService {
             this.notify(this.plugin.t.minutes?.extractingContext || 'Extracting key facts from documents...', 2000);
             const prompt = buildContextExtractionPrompt(contextDocuments);
             const response = await withBusyIndicator(this.plugin, () =>
-                summarizeText(pluginContext(this.plugin), prompt, CONTEXT_EXTRACTION_OPTIONS)
+                summarizeText(pluginContext(this.plugin), prompt, this.stoppable(CONTEXT_EXTRACTION_OPTIONS))
             );
 
             if (!response.success || !response.content) {

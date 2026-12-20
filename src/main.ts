@@ -1766,9 +1766,9 @@ export default class AIOrganiserPlugin extends Plugin {
         const on = isFeatureEnabled(this.settings, 'vault-upkeep');
         const key = JSON.stringify([on, this.settings.upkeepInterval, this.settings.upkeepCustomMinutes]);
         if (key === this.lastUpkeepKey) return;
+        if (on) this.ensureUpkeep()?.start(); else this.upkeep?.stop();
+        // Remembered once it worked, so a start that failed is tried again at the next save.
         this.lastUpkeepKey = key;
-        if (!on) { this.upkeep?.stop(); return; }
-        this.ensureUpkeep()?.start();
     }
 
     /** The scheduler, created on first use while the feature is on; null while it is off. */
@@ -2731,9 +2731,10 @@ export default class AIOrganiserPlugin extends Plugin {
             if (options?.signal?.aborted) {
                 return { success: false, message: 'Tagging cancelled' };
             }
+            const stop = options?.signal ? { signal: options.signal } : {};
             const response = await withBusyIndicator(this, () => options?.cacheTagPrefix
-                ? taggingService.generateTags(parts.prompt, { stablePrefix: parts.stablePrefix, label: 'tagging' })
-                : taggingService.generateTags(joinPromptParts(parts.stablePrefix, parts.prompt), { label: 'tagging' }));
+                ? taggingService.generateTags(parts.prompt, { stablePrefix: parts.stablePrefix, label: 'tagging', ...stop })
+                : taggingService.generateTags(joinPromptParts(parts.stablePrefix, parts.prompt), { label: 'tagging', ...stop }));
 
             if (!response.success || !response.tags) {
                 return { success: false, message: response.error || 'Failed to generate tags' };
@@ -2756,8 +2757,11 @@ export default class AIOrganiserPlugin extends Plugin {
                     return { success: false, message: 'Tagging cancelled' };
                 }
                 const guardrailResult = await this.taxonomyGuardrailService.validateTags(
-                    tags, taxonomy, this.llmService
+                    tags, taxonomy, this.llmService, options?.signal
                 );
+                if (options?.signal?.aborted) {
+                    return { success: false, message: 'Tagging cancelled' };
+                }
 
                 if (!guardrailResult.success) {
                     logger.debug('Core', 'Guardrail failed:', guardrailResult.error);

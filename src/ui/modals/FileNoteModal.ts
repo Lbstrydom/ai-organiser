@@ -244,11 +244,11 @@ export class FileNoteModal extends Modal {
         await this.run(() => setLater(this.plugin, file.path, day), (before) => {
             this.finish();
             const undo = async (): Promise<void> => {
-                const back = await bringBack(this.plugin, [file.path], before);
+                const back = await bringBack(this.plugin, [file.path], before, day);
                 // "Put back." only when a note really changed: zero changed is not an undo.
                 const failed = firstFailure(back);
-                // A protected or deleted note stays that way: no second Undo that can only fail again.
-                if (failed !== null && failed !== 'filing-protected' && failed !== 'protected-path' && failed !== 'filing-gone') doneNotice(formatGuidance(describeError(this.plugin.t, failed)), undo, t.undo, undefined, t.next);
+                // A protected or deleted note, or one with a newer date, stays that way: no second Undo that can only fail again.
+                if (failed !== null && failed !== 'filing-protected' && failed !== 'protected-path' && failed !== 'filing-gone' && failed !== 'filing-undo-newer-date') doneNotice(formatGuidance(describeError(this.plugin.t, failed)), undo, t.undo, undefined, t.next);
                 else new Notice(failed === null && changedCount(back) > 0 ? t.undone : formatGuidance(describeError(this.plugin.t, failed ?? 'filing-undo-unavailable')), 6000);
                 refreshProcessViews(this.app);
             };

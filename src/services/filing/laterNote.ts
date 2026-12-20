@@ -72,20 +72,21 @@ export function setLater(plugin: AIOrganiserPlugin, path: string, day: string, n
     });
 }
 
-/** What happened to one note of a Bring back: its date was changed, it had none, it is not there, or the write did not take. */
-export interface BringBackItem { path: string; state: 'changed' | 'unchanged' | 'missing' | 'failed' }
+/** What happened to one note of a Bring back: its date was changed, it had none, it has a newer date that stays, it is not there, or the write did not take. */
+export interface BringBackItem { path: string; state: 'changed' | 'unchanged' | 'newer' | 'missing' | 'failed' }
 
 /** How many notes really changed. */
 export const changedCount = (r: BatchResult<BringBackItem>): number => r.items.filter((i) => i.state === 'changed').length;
 /** The first thing that went wrong: an error, or a note that was gone (nothing changed, so it is never reported as done). */
-export const firstFailure = (r: BatchResult<BringBackItem>): string | null => r.errors[0]?.error ?? (r.items.some((i) => i.state === 'missing') ? 'filing-gone' : null);
+export const firstFailure = (r: BatchResult<BringBackItem>): string | null => r.errors[0]?.error 
+    ?? (r.items.some((i) => i.state === 'missing') ? 'filing-gone' : r.items.some((i) => i.state === 'newer') ? 'filing-undo-newer-date' : null);
 
 /**
  * Take `aio-later` off one or more notes (Bring back, and Undo of Later), or put `restore` back, also on a note that has lost its date since. Every
  * note has its own outcome: one that already is as asked is `unchanged`, one that is gone `missing`, and one whose write did not take `failed` (an error). A failure never hides what the other notes
- * of the batch did, so a caller can say how far it got.
+ * of the batch did, so a caller can say how far it got. `undoing` is the date an Undo takes back: a note that has another date by now keeps it (`newer`).
  */
-export function bringBack(plugin: AIOrganiserPlugin, paths: readonly string[], restore?: string | null): Promise<BatchResult<BringBackItem>> {
+export function bringBack(plugin: AIOrganiserPlugin, paths: readonly string[], restore?: string | null, undoing?: string): Promise<BatchResult<BringBackItem>> {
     return runExclusive(async () => {
         const items: BringBackItem[] = [];
         const errors: BatchResult<BringBackItem>['errors'] = [];
@@ -94,15 +95,17 @@ export function bringBack(plugin: AIOrganiserPlugin, paths: readonly string[], r
             const file = plugin.app.vault.getAbstractFileByPath(path);
             if (!(file instanceof TFile)) { items.push({ path, state: 'missing' }); warnings.push(`${path}: not found`); continue; }
             let changed = false;
+            let newer = false;
             const wanted = restore === undefined || restore === null ? undefined : restore;
             const done = await editLive(plugin, file, (cur) => {
                 const value = laterOf(cur);
                 changed = wanted === undefined ? value !== undefined : writtenDay(value) !== wanted;
-                if (!changed) return ok(cur);
+                newer = changed && undoing !== undefined && value !== undefined && writtenDay(value) !== undoing;
+                if (!changed || newer) return ok(cur);
                 return wanted === undefined ? removeLaterChecked(cur) : setLaterText(cur, wanted);
-            }, (live) => (wanted === undefined ? laterOf(live) === undefined : writtenDay(laterOf(live)) === wanted));
+            }, (live) => newer || (wanted === undefined ? laterOf(live) === undefined : writtenDay(laterOf(live)) === wanted));
             if (!done.ok) { items.push({ path, state: 'failed' }); errors.push({ source: path, error: done.error === PROTECTED_PATH_ERROR ? PROTECTED_PATH_ERROR : 'filing-failed' }); }
-            else items.push({ path, state: changed ? 'changed' : 'unchanged' });
+            else items.push({ path, state: newer ? 'newer' : changed ? 'changed' : 'unchanged' });
         }
         return { items, errors, warnings, isPartial: errors.length > 0 && errors.length < items.length };
     });

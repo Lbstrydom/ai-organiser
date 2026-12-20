@@ -255,7 +255,7 @@ export class LocalLLMService extends BaseLLMService implements SummarizableLLMSe
                 ],
                 ...this.samplingFields()
             })
-        }, this.getRequestTimeoutMs());
+        }, this.getRequestTimeoutMs(), options?.signal);
 
         if (response.status < 200 || response.status >= 300) {
             const errorText = response.text;

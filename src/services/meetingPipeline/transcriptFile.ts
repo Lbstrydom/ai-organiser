@@ -5,6 +5,7 @@
  *
  * The file carries `aio-transcript-of`, never `aio-meeting-id`: a transcript is not a meeting note.
  */
+import { oneLine } from '../../utils/smallHelpers';
 export interface TranscriptLine {
     /** seconds from the start */
     at: number;
@@ -45,7 +46,6 @@ export function parseClock(text: string): number | null {
     return Number(m[1] ?? 0) * 3600 + Number(m[2]) * 60 + Number(m[3]);
 }
 
-const oneLine = (t: string): string => t.replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
 
 /** Set only for a recording transcribed in parts: the frontmatter then says so, and how far the speaker joins can be trusted. */
 export interface TranscriptMeta {

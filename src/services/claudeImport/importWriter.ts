@@ -8,6 +8,7 @@ import type AIOrganiserPlugin from '../../main';
 import { Result, ok, err } from '../../core/result';
 import { assertWritable } from '../../core/protectedPaths';
 import { logger } from '../../utils/logger';
+import { bufferOf } from '../../utils/smallHelpers';
 
 export interface ImportVaultPort {
     /** The bytes of the file at `path`; 'none' when nothing is there; 'other' when it is a folder or cannot be read */
@@ -18,7 +19,6 @@ export interface ImportVaultPort {
     createBinary(path: string, bytes: Uint8Array): Promise<Result<void>>;
 }
 
-const toArrayBuffer = (bytes: Uint8Array): ArrayBuffer => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
 
 /** The Obsidian-backed port. */
 export function createImportVaultPort(plugin: AIOrganiserPlugin): ImportVaultPort {
@@ -67,7 +67,7 @@ export function createImportVaultPort(plugin: AIOrganiserPlugin): ImportVaultPor
                 return err('claude-import-copy-failed');
             }
             try {
-                await app.vault.createBinary(path, toArrayBuffer(bytes));
+                await app.vault.createBinary(path, bufferOf(bytes));
                 return ok(undefined);
             } catch (e) {
                 if (app.vault.getAbstractFileByPath(path) !== null) return err('exists');

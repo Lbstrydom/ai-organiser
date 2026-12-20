@@ -11,6 +11,7 @@ import type { LineRef, SpellingFix, SplitLine, Where } from './transcriptDiff';
 import type { TranscriptPlatform } from './meetingTranscriptParse';
 import { cleanSpeakerName, isGenericSpeaker, transcriptPeople } from './speakerLabels';
 import { formatClock, parseClock, readLine, renderLines, type TranscriptLine } from './transcriptFile';
+import { oneLine } from '../../utils/smallHelpers';
 
 export interface AddedSource {
     /** Its file name, or what the window calls a pasted one */
@@ -55,7 +56,6 @@ const readRef = (clock: string, nth: string | undefined): LineRef | null => {
     const n = nth === undefined ? undefined : Number(nth);
     return at === null || (n !== undefined && n < 2) ? null : { at, ...(n === undefined ? {} : { nth: n }) };
 };
-const oneLine = (t: string): string => t.replace(/\s+/g, ' ').trim();
 const ARROW = ' -> ';
 /** What the file can carry, and what can be read back from it */
 export const usableFix = (f: SpellingFix): boolean => [f.from, f.to].every((t) => oneLine(t) !== '' && !t.includes(ARROW.trim()) && !/^\[/.test(oneLine(t)));

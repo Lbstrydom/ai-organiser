@@ -7,6 +7,7 @@ import { BRIEF_HEADING, YOUR_MOVE_PREFIX } from './execBriefShape';
 import { dayName } from './leanMinutes';
 import { layoutOf, parseMeetingActions } from './meetingActions';
 import { GLANCE_CLOSE, GLANCE_OPEN, fencedLines, plainLine, sectionEnd } from './meetingNoteFormat';
+import { isRecord } from '../../utils/typeGuards';
 
 // ---- Your move -----------------------------------------------------------------------------------------------------------------
 
@@ -87,10 +88,9 @@ export interface ExecBriefStoreV1 { v: 1; meetingId: string; briefs: Array<{ wri
 /** Writes kept: the newest, and two before it for a note that was not replaced after all */
 export const BRIEF_STORE_KEEP = 3;
 
-const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
 export function isExecBriefStore(v: unknown): v is ExecBriefStoreV1 {
-    return isObj(v) && v.v === 1 && typeof v.meetingId === 'string' && Array.isArray(v.briefs)
-        && v.briefs.every((b) => isObj(b) && typeof b.writeId === 'string' && b.writeId !== '' && isStoredExecBrief(b.brief));
+    return isRecord(v) && v.v === 1 && typeof v.meetingId === 'string' && Array.isArray(v.briefs)
+        && v.briefs.every((b) => isRecord(b) && typeof b.writeId === 'string' && b.writeId !== '' && isStoredExecBrief(b.brief));
 }
 /** The store with this write's brief first, any older entry of the same write replaced, and at most BRIEF_STORE_KEEP kept */
 export function withStoredBrief(store: ExecBriefStoreV1 | null, meetingId: string, writeId: string, brief: ExecBriefV1): ExecBriefStoreV1 {

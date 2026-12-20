@@ -10,8 +10,8 @@ import type { PlaudRuntime } from '../../plaudImport/plaudRuntime';
 import { NoteChangesService, CHANGES_CANCELLED, CHANGES_INCOMPLETE, CHANGES_READ_FAILED, type NoteChangesPorts } from './noteChangesService';
 import { KNOWN_MAX } from './readChanges';
 import { getModelOutputLimit } from '../../tokenLimits';
+import { randomId } from '../../../utils/smallHelpers';
 
-const randomId = (): string => Array.from({ length: 6 }, () => Math.floor(Math.random() * 36).toString(36)).join('');
 const localDay = (d: Date): string => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 export function noteChangesPorts(plugin: AIOrganiserPlugin, runtime: PlaudRuntime): NoteChangesPorts {

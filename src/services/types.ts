@@ -75,6 +75,8 @@ export interface GenerateTagsOptions {
     stablePrefix?: string;
     /** Logical call label for the per-call cache usage log. Default `'tagging'`. */
     label?: string;
+    /** Stops the request, its retries and the waits between them. */
+    signal?: AbortSignal;
 }
 
 export interface LLMService {

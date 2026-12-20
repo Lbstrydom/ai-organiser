@@ -8,6 +8,7 @@ import { addOwnedPart, checksum, findOwned, harmless, linesOf, partHeading, putO
 import { dayText } from './taskDates';
 import { listSays } from './taskList';
 import type { ActionResult, Change, Question, Said, TaskResult } from './taskVerdict';
+import { countOf } from '../../../utils/smallHelpers';
 
 /** Planner only when the file has Planner's own headings; everything else is "the shared list". */
 export type Tool = 'planner' | null;
@@ -105,17 +106,16 @@ export interface TaskPart {
     noActions: boolean;
 }
 
-const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 /** The file does not hold everything, so "not yet on the list" cannot be said. */
 export const mayHaveMore = (c: Pick<TaskCoverage, 'picture' | 'hiddenRows' | 'keptOut' | 'unnamed'>): boolean => c.picture || c.hiddenRows > 0 || c.keptOut > 0 || c.unnamed > 0;
 
 export function taskCoverageLine(tool: Tool, c: TaskCoverage): string {
-    const out = [`Compared on ${c.on} with ${count(c.compared, 'task', 'tasks')}${c.sheet === undefined ? '' : ` of the sheet "${harmless(c.sheet)}"`}.`];
+    const out = [`Compared on ${c.on} with ${countOf(c.compared, 'task', 'tasks')}${c.sheet === undefined ? '' : ` of the sheet "${harmless(c.sheet)}"`}.`];
     if (c.picture) out.push('The list was read by AI from the picture, which may not show all of it.');
     const left = ([[c.completed, 'completed', 'completed'], [c.otherBuckets, 'in a bucket not chosen', 'in buckets not chosen'], [c.keptOut, 'with a keep-out word', 'with a keep-out word'], [c.hiddenRows, 'hidden row', 'hidden rows'], [c.unnamed, 'row without a task', 'rows without a task']] as const)
-        .filter(([n]) => n > 0).map(([n, one, many]) => count(n, one, many));
+        .filter(([n]) => n > 0).map(([n, one, many]) => countOf(n, one, many));
     if (left.length > 0) out.push(`Left out: ${left.join(', ')}.`);
-    if (c.noState > 0) out.push(`For ${count(c.noState, 'task', 'tasks')} the list does not show whether it is completed.`);
+    if (c.noState > 0) out.push(`For ${countOf(c.noState, 'task', 'tasks')} the list does not show whether it is completed.`);
     if (c.twoWays) out.push('The dates of this file are written in two ways; only the certain ones were used.');
     out.push(phrasesOf(tool).untouched);
     return out.join(' ');
@@ -149,23 +149,23 @@ export function renderTaskPart(p: TaskPart): string {
     const missing = p.actions.filter((a): a is Extract<ActionResult, { is: 'not-in-list' }> => a.is === 'not-in-list');
     if (missing.length > 0) {
         body.push('', `**${mayHaveMore(p.coverage) ? NOT_AMONG : words.notYet} (${missing.length})**`, '',
-            `Actions of this note without a task among the ${count(p.coverage.all, 'task', 'tasks')} that were read. A hint for updating the shared list.`, '',
+            `Actions of this note without a task among the ${countOf(p.coverage.all, 'task', 'tasks')} that were read. A hint for updating the shared list.`, '',
             ...missing.map((a) => `- ${actionLink(a)}${a.action.owner === '' ? '' : ` (${harmless(a.action.owner)})`}${a.completed ? `, similar to a completed task: ${harmless(a.completed.name)}` : ''}`));
     }
     const listed = p.actions.filter((a): a is Extract<ActionResult, { is: 'in-list' }> => a.is === 'in-list');
     if (listed.length > 0) body.push('', `**${words.already} (${listed.length})**`, '', ...listed.map((a) => `- ${actionLink(a)} = ${harmless(a.row.name)}`));
     if (p.noActions) body.push('', 'The note had no actions to compare with the list. After the summary, the list can be compared once more.');
     const partly = p.actions.filter((a): a is Extract<ActionResult, { is: 'partly' }> => a.is === 'partly');
-    if (partly.length > 0) body.push('', `> [!aio-tasks]- ${PARTLY}: ${count(partly.length, 'action', 'actions')}`, `> ${PARTLY_SAYS}`, '>', ...partly.map((a) => `> - ${actionLink(a)}: ${harmless(a.row.name)}`));
+    if (partly.length > 0) body.push('', `> [!aio-tasks]- ${PARTLY}: ${countOf(partly.length, 'action', 'actions')}`, `> ${PARTLY_SAYS}`, '>', ...partly.map((a) => `> - ${actionLink(a)}: ${harmless(a.row.name)}`));
     const unsure = of('not-sure');
     if (unsure.length > 0) body.push('', `**${NOT_SURE} (${unsure.length})**: ${unsure.map((t) => harmless(t.row.name)).join('; ')}`);
     const absent = of('not-found');
-    if (absent.length > 0) body.push('', `> [!aio-tasks]- ${NOT_FOUND}: ${count(absent.length, 'task', 'tasks')}`, ...absent.map((t) => `> - ${harmless(t.row.name)}`));
+    if (absent.length > 0) body.push('', `> [!aio-tasks]- ${NOT_FOUND}: ${countOf(absent.length, 'task', 'tasks')}`, ...absent.map((t) => `> - ${harmless(t.row.name)}`));
     for (const [title, rows] of [[UNDECIDED, p.undecided], [LEFT_OUT, p.leftOut]] as const) {
         const names = [...rows.tasks.map((t) => harmless(t.row.name)), ...rows.actions.map(actionLink)];
         if (names.length > 0) body.push('', `**${title} (${names.length})**: ${names.join('; ')}`);
     }
-    if (p.changedMeanwhile > 0) body.push('', `${count(p.changedMeanwhile, 'action', 'actions')} changed meanwhile and ${p.changedMeanwhile === 1 ? 'was' : 'were'} not compared.`);
+    if (p.changedMeanwhile > 0) body.push('', `${countOf(p.changedMeanwhile, 'action', 'actions')} changed meanwhile and ${p.changedMeanwhile === 1 ? 'was' : 'were'} not compared.`);
     // A lone half of a character pair cannot be encoded.
     if (listed.length > 0) body.push('', `<!-- aio:in-list v=1 tool=${p.tool ?? 'none'} ${listed.map((a) => `${a.action.blockId}:${inListKey(a.action.text)}:${encodeURIComponent(a.row.name.slice(0, MAX_NAME).replace(/[\ud800-\udfff]/gu, ''))}`).join(' ')} -->`);
     const below = body.join('\n');
