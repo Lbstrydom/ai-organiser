@@ -123,7 +123,12 @@ export interface TranscriptionOptions {
      * so every existing caller is unchanged.
      */
     extension?: string;
+    /** Once aborted nothing more is sent: no further part, retry or request. A request already out cannot be recalled; its answer is dropped. */
+    signal?: AbortSignal;
 }
+
+/** The result of a transcription that was stopped. */
+const STOPPED: Readonly<TranscriptionResult> = { success: false, error: 'Transcription stopped' };
 
 /**
  * Resolved transcription credentials returned by `getAudioTranscriptionApiKey`.
@@ -257,7 +262,7 @@ async function postTranscription(
         },
         body: buildMultipartFormData(audio, fileName, extension, options, boundary, shape),
         throw: false
-    }, limitMs);
+    }, limitMs, options.signal);
 
     if (options.provider !== 'azure') return send(endpoint);
 
@@ -333,6 +338,7 @@ export async function transcribeAudio(
 
         // Read the file as binary
         const arrayBuffer = await app.vault.readBinary(file);
+        if (options.signal?.aborted) return { ...STOPPED };
         const fileSize = arrayBuffer.byteLength;
 
         // Azure AI Speech Fast Transcription path (in-region; own size cap —
@@ -399,6 +405,7 @@ export async function transcribeAudioFromData(
     fileName: string,
     options: TranscriptionOptions
 ): Promise<TranscriptionResult> {
+    if (options.signal?.aborted) return { ...STOPPED };
     try {
         if (options.provider === 'azure-speech') {
             const exact = audioData.buffer.slice(
@@ -534,6 +541,7 @@ async function transcribeWithGptAudio(
     // Lazy import avoids a static cycle (gptAudioTtsEngine → apiKeyHelpers →
     // this module for ResolvedTranscriptionConfig).
     const { resolveGptAudioModel } = await import('./tts/gptAudioTtsEngine');
+    if (options.signal?.aborted) return { ...STOPPED };
     const body = {
         model: resolveGptAudioModel(),
         modalities: ['text'],
@@ -607,6 +615,7 @@ async function transcribeWithAzureSpeech(
         audioBytes,
         filename: fileName,
         locales: locale ? [locale] : undefined,
+        ...(options.signal ? { signal: options.signal } : {}),
         // diarization off — the diarized path goes through the adapter
     });
     if (!r.ok) {
@@ -1226,6 +1235,7 @@ export async function transcribeChunkedAudio(
     const useOverlapStitching = SEGMENT_OVERLAP_SECONDS > 0;
 
     for (let i = 0; i < chunks.length; i++) {
+        if (options.signal?.aborted) return { ...STOPPED };
         const chunk = chunks[i];
 
         // Report starting this chunk (chunkProgress = 0)
@@ -1276,6 +1286,7 @@ export async function transcribeChunkedAudio(
                 chunkOptions
             );
 
+            if (options.signal?.aborted) return { ...STOPPED };
             if (!result.success || !result.transcript) {
                 return {
                     success: false,
@@ -1332,6 +1343,7 @@ export async function transcribeChunkedAudio(
                     retryOptions
                 );
 
+                if (options.signal?.aborted) return { ...STOPPED };
                 if (retryResult.success && retryResult.transcript) {
                     const retryQuality = validateChunkQuality(retryResult.transcript, i, chunk.duration);
                     if (!retryQuality.hasRepetitionLoop) {
@@ -1473,6 +1485,7 @@ export async function transcribeAudioWithFullWorkflow(
 
     // Check if file needs chunking (long audio > 20 minutes)
     const chunkingCheck = await needsChunking(app, file);
+    if (options.signal?.aborted) return { ...STOPPED };
 
     if (chunkingCheck.needsChunking) {
         // CHUNKED PATH: For long audio files (20+ minutes)

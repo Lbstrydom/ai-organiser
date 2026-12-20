@@ -96,10 +96,11 @@ let chain: Promise<unknown> = Promise.resolve();
 
 function enqueue<T>(work: () => Promise<T>): Promise<T> {
     const run = chain.then(work, work);
-    // Store a settled tail so one failure cannot wedge persistence for everyone.
+    // Store a settled tail so one failure cannot wedge persistence for everyone. After a failure the next write waits until the owner of
+    // the failed one has put its value back: settings are written as one object, so it would otherwise store the value being undone.
     chain = run.then(
         () => undefined,
-        () => undefined,
+        () => new Promise<void>((resolve) => { window.setTimeout(resolve, 0); }),
     );
     return run;
 }

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
 import { __resetChainForTests } from '../src/core/pluginDataStore';
 import {
@@ -16,6 +16,8 @@ import {
     type Observer,
     type PlaybackStore,
 } from '../src/services/newsletter/catchUp/catchUpPlayback';
+
+vi.stubGlobal('window', globalThis);
 
 const ROOT = 'AI-Organiser/Newsletter Inbox';
 const EP = '20261023-120000-aaaa';

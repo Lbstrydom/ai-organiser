@@ -203,13 +203,14 @@ export class PlaudRuntime {
         const s = this.plugin.settings;
         if (s.plaudSetupVerifiedAt !== null || this.stopped || this.verifying) return;
         this.verifying = true;
-        s.plaudSetupVerifiedAt = new Date().toISOString();
+        const at = new Date().toISOString();
+        s.plaudSetupVerifiedAt = at;
         void this.plugin.saveSettings().then(
             () => { this.verifying = false; this.syncScheduler(); },
             (e: unknown) => {
                 // Not saved: forget it, so the next success tries again, and say why in the log.
                 logger.warn('PlaudImport', 'The verified marker could not be saved', e);
-                s.plaudSetupVerifiedAt = null;
+                if (s.plaudSetupVerifiedAt === at) s.plaudSetupVerifiedAt = null;
                 this.verifying = false;
             },
         );
@@ -415,12 +416,13 @@ export class PlaudRuntime {
     /** Make this computer the one that imports (the first manual run does it when there is no owner). */
     async claim(): Promise<Result<void>> {
         const before = this.plugin.settings.plaudImportDeviceId;
-        this.plugin.settings.plaudImportDeviceId = deviceId(this.plugin);
+        const mine = deviceId(this.plugin);
+        this.plugin.settings.plaudImportDeviceId = mine;
         try {
             await this.plugin.saveSettings();
         } catch (e) {
             logger.error('PlaudImport', 'Could not save which computer imports', e);
-            this.plugin.settings.plaudImportDeviceId = before;
+            if (this.plugin.settings.plaudImportDeviceId === mine) this.plugin.settings.plaudImportDeviceId = before;
             return err('plaud-import-failed');
         }
         this.syncScheduler();

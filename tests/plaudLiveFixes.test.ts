@@ -1,7 +1,7 @@
 /**
  * Findings of the live front-end test of the Plaud meeting pipeline: each one pinned so it cannot return.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import type { Plugin } from 'obsidian';
 import { DEFAULT_SETTINGS, type AIOrganiserSettings } from '../src/core/settings';
 import { meetingActionsDestination, meetingWaitingDestination } from '../src/services/meetingPipeline/meetingDestination';
@@ -10,6 +10,8 @@ import { encodeWav16, mixToMono } from '../src/utils/audioToWav';
 import { ProcessingJournalStore } from '../src/services/meetingPipeline/processingJournalStore';
 import { emptyJournal, type JournalEntry } from '../src/services/meetingPipeline/processingJournal';
 import { renderNoteBody } from '../src/services/meetingPipeline/meetingNoteFormat';
+
+vi.stubGlobal('window', globalThis);
 
 const lists = (over: Partial<AIOrganiserSettings>): Pick<AIOrganiserSettings, 'meetingActionsListId' | 'meetingWaitingListId' | 'tasksListId' | 'tasksLists'> => ({
     meetingActionsListId: '', meetingWaitingListId: '', tasksListId: 'MAIN', tasksLists: [{ id: 'INB', title: 'Inbox', needsDate: false }, { id: 'WAIT', title: 'Waiting Set Time', needsDate: true }], ...over,

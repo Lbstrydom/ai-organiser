@@ -8,6 +8,7 @@ import { normaliseShareFolders } from '../../services/aiWorkspaces/aiShareScope'
 import { SharingSaver } from '../../services/aiWorkspaces/sharingSaver';
 import { packFolderPath } from '../../services/aiWorkspaces/packStore';
 import { logger } from '../../utils/logger';
+import { saveSetting } from './saveSetting';
 import { isFeatureEnabled } from '../../services/featureService';
 import { importFolderForInstructions } from '../../services/claudeImport/importGate';
 import { buildWeeklyReviewTask, projectNameFromLivePack, weeklyReviewBatches, type WeeklyReviewProject } from '../../services/aiWorkspaces/weeklyReviewTask';
@@ -38,8 +39,6 @@ export function sharingSaverFor(plugin: AIOrganiserPlugin): SharingSaver {
 
 /** AI workspaces: which folders may be shared with AI apps (default none), the opt-in for the connector, and the pack folder. */
 export class AiWorkspacesSettingsSection extends BaseSettingSection {
-    private delayRevision = 0;
-    private delaySaved = 5;
 
     constructor(plugin: AIOrganiserPlugin, containerEl: HTMLElement, settingTab: AIOrganiserSettingTab) {
         super(plugin, containerEl, settingTab);
@@ -141,24 +140,16 @@ export class AiWorkspacesSettingsSection extends BaseSettingSection {
                         tx.setValue(s.aiWorkspaceLiveFolder);
                         return;
                     }
-                    const before = s.aiWorkspaceLiveFolder;
-                    s.aiWorkspaceLiveFolder = next;
                     // Not saved = not changed: the previous value comes back and the person is told.
-                    this.plugin.saveSettings().catch((e: unknown) => { logger.error('AiWorkspaces', 'Could not save the live pack folder', e); this.restore(() => { s.aiWorkspaceLiveFolder = before; }); });
+                    void saveSetting(this.plugin, 'aiWorkspaceLiveFolder', next).then((saved) => { if (saved === 'failed') this.restore(() => undefined); });
                 };
             })
             .addButton((b) => b.setButtonText(t.folderCheck).onClick(() => { void this.checkFolder(b); }));
 
-        this.delaySaved = s.aiWorkspaceLiveDelayMinutes;
         new Setting(this.containerEl).setName(t.delayName).setDesc(t.delayDesc)
             .addSlider((sl) => sl.setLimits(1, 60, 1).setValue(s.aiWorkspaceLiveDelayMinutes).setDynamicTooltip().onChange((v) => {
-                // The slider saves often: only the newest change may be undone, and only to the last value that really saved.
-                const mine = ++this.delayRevision;
-                s.aiWorkspaceLiveDelayMinutes = v;
-                this.plugin.saveSettings().then(() => { if (mine === this.delayRevision) this.delaySaved = v; }, (e: unknown) => {
-                    logger.error('AiWorkspaces', 'Could not save the live pack delay', e);
-                    if (mine === this.delayRevision) this.restore(() => { s.aiWorkspaceLiveDelayMinutes = this.delaySaved; });
-                });
+                // The slider saves often: only the newest change counts, and only that one is undone, to the last value that really saved.
+                void saveSetting(this.plugin, 'aiWorkspaceLiveDelayMinutes', v).then((saved) => { if (saved === 'failed') this.restore(() => undefined); });
             }));
 
         this.containerEl.createEl('h4', { text: t.statusHeading });

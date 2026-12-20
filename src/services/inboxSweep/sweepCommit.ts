@@ -141,10 +141,22 @@ export function mergeExportStates(current: ApprovalRecord | undefined, incoming:
 }
 
 async function saveRecord(plugin: AIOrganiserPlugin, record: ApprovalRecord): Promise<Result<void>> {
-    const before = [...plugin.settings.sweepApprovals];
+    const live = plugin.settings.sweepApprovals;
+    const before = [...live];
+    const earlier = live.find((r) => r.runId === record.runId);
     replaceRecord(plugin, record);
     const saved = await save(plugin);
-    if (!saved.ok) plugin.settings.sweepApprovals = before;
+    if (saved.ok) return saved;
+    // A note renamed during the save has put a list with the new paths here: that one stays, only without
+    // what was never saved: this record is as it was before, or gone when it is new.
+    if (plugin.settings.sweepApprovals === live) plugin.settings.sweepApprovals = before;
+    else plugin.settings.sweepApprovals = plugin.settings.sweepApprovals.flatMap((r) => {
+        if (r.runId !== record.runId) return [r];
+        if (!earlier) return [];
+        // The rename is kept: only the progress marks of the step that was not saved go back.
+        const paths = new Map(r.tasks.map((t) => [t.id, t.sourcePath]));
+        return [{ ...earlier, dispositions: r.dispositions, reportPath: r.reportPath, tasks: earlier.tasks.map((t) => ({ ...t, sourcePath: paths.get(t.id) ?? t.sourcePath })) }];
+    });
     return saved;
 }
 
@@ -442,11 +454,12 @@ async function tickDoneInReports(plugin: AIOrganiserPlugin): Promise<number> {
             // A line that was found (ticked now, or ticked by hand already) is done with; a line not in the note is left to a later read.
             const done = new Set(found);
             const before = plugin.settings.sweepApprovals;
-            plugin.settings.sweepApprovals = before.map((r) => (r.tasks.some((t) => done.has(t.id))
+            const marked = before.map((r) => (r.tasks.some((t) => done.has(t.id))
                 ? { ...r, tasks: r.tasks.map((t) => (done.has(t.id) ? { ...t, reportTicked: true as const } : t)) }
                 : r));
+            plugin.settings.sweepApprovals = marked;
             const saved = await save(plugin);
-            if (!saved.ok && plugin.settings.sweepApprovals !== before) plugin.settings.sweepApprovals = before;
+            if (!saved.ok && plugin.settings.sweepApprovals === marked) plugin.settings.sweepApprovals = before;
         } catch (e) {
             logger.error('Sweep', 'Could not tick done tasks in the report', e);
         }
@@ -513,9 +526,10 @@ export async function sendApproved(plugin: AIOrganiserPlugin, signal?: AbortSign
     }
     const finalSave = await runExclusive(async () => {
         const beforePrune = s.sweepApprovals;
-        s.sweepApprovals = pruneApprovals(s.sweepApprovals);
+        const pruned = pruneApprovals(s.sweepApprovals);
+        s.sweepApprovals = pruned;
         const saved = await save(plugin);
-        if (!saved.ok) s.sweepApprovals = beforePrune;
+        if (!saved.ok && s.sweepApprovals === pruned) s.sweepApprovals = beforePrune;
         return saved;
     });
     if (!finalSave.ok) return err(finalSave.error);

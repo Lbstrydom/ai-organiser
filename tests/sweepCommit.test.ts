@@ -14,7 +14,7 @@ vi.mock('../src/services/noteEdit/applyNoteEdit', () => ({
 import { checkSource, commitReview, finishRecord, repairApprovals, sendApproved, sweepPolicy } from '../src/services/inboxSweep/sweepCommit';
 import { DEFAULT_SETTINGS, migrateOldSettings } from '../src/core/settings';
 import { sweepBlocker } from '../src/commands/inboxSweepCommands';
-import { markReported, newApproval, type ApprovalRecord } from '../src/services/inboxSweep/sweepLedger';
+import { markReported, newApproval, renameApprovals, type ApprovalRecord } from '../src/services/inboxSweep/sweepLedger';
 import { findSection, renderSection } from '../src/services/inboxSweep/sweepReport';
 import { sha256Hex } from '../src/services/attachmentDuplicateService';
 import { en } from '../src/i18n/en';
@@ -125,6 +125,36 @@ describe('commits do not undo each other', () => {
 });
 
 describe('durability: the live settings only keep what was saved', () => {
+	it('a note renamed while a save fails keeps its new path, and the approval that was never saved is gone', async () => {
+		const h = makePlugin();
+		await commitReview(h.plugin, input(1));
+		const first = h.settings.sweepApprovals[0].runId;
+		(h.plugin as unknown as { saveSettings: () => Promise<void> }).saveSettings = async () => {
+			h.settings.sweepApprovals = renameApprovals(h.settings.sweepApprovals, 'Inbox/n0.md', 'Areas/n0.md').records;
+			throw new Error('disk full');
+		};
+		const out = await commitReview(h.plugin, input(1));
+		expect(out.error).toBeDefined();
+		expect(h.settings.sweepApprovals.map((r) => r.runId)).toEqual([first]);
+		expect(h.settings.sweepApprovals[0].tasks[0].sourcePath).toBe('Areas/n0.md');
+	});
+
+	it('a step that was not saved is not marked done when a note is renamed meanwhile', async () => {
+		const h = makePlugin();
+		let saves = 0;
+		(h.plugin as unknown as { saveSettings: () => Promise<void> }).saveSettings = async () => {
+			// The first save stores the approval; every later one fails while the note is renamed.
+			if (++saves === 1) return;
+			h.settings.sweepApprovals = renameApprovals(h.settings.sweepApprovals, 'Inbox/n0.md', 'Areas/n0.md').records;
+			throw new Error('disk full');
+		};
+		const out = await commitReview(h.plugin, input(1));
+		expect(out.error).toBeDefined();
+		expect(h.settings.sweepApprovals).toHaveLength(1);
+		expect(h.settings.sweepApprovals[0]).toMatchObject({ reportDone: false, ledgerDone: false });
+		expect(h.settings.sweepApprovals[0].tasks[0].sourcePath).toBe('Areas/n0.md');
+	});
+
 	it('puts the approvals back when the first save fails, so recovery never reads an unsaved checkpoint', async () => {
 		const h = makePlugin();
 		h.failNextSaves(1);

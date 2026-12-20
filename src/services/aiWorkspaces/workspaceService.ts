@@ -32,11 +32,14 @@ export async function saveWorkspace(plugin: AIOrganiserPlugin, record: Workspace
     if (!aiWorkspacesActive(plugin)) return err('unknown');
     const normalised = normaliseWorkspace(record);
     if (!normalised) return err('project-id-invalid');
+    const before = plugin.settings.aiWorkspaces;
+    const next = { ...before, [normalised.anchorId]: normalised };
+    plugin.settings.aiWorkspaces = next;
     try {
-        plugin.settings.aiWorkspaces = { ...plugin.settings.aiWorkspaces, [normalised.anchorId]: normalised };
         await plugin.saveSettings();
     } catch (e) {
         logger.error('AiWorkspaces', 'Could not save the workspace record', e);
+        if (plugin.settings.aiWorkspaces === next) plugin.settings.aiWorkspaces = before;
         return err('pack-write-failed');
     }
     return writeBlock(plugin, normalised);

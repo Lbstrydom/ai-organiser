@@ -97,7 +97,16 @@ export interface ConnectOutcome {
  * settings as they were. Lists the script approves fill an empty list setup, so a device whose settings did not sync is ready too.
  * Never approves or changes a list. Never throws.
  */
-export async function connectDevice(plugin: AIOrganiserPlugin, raw: string, linkField: string, transport?: ScriptTransport): Promise<Result<ConnectOutcome>> {
+export function connectDevice(plugin: AIOrganiserPlugin, raw: string, linkField: string, transport?: ScriptTransport): Promise<Result<ConnectOutcome>> {
+    // One at a time: link and secret belong together, and a connection that fails must not put back half of what the next one replaced.
+    const run = (connecting.get(plugin) ?? Promise.resolve()).then(() => connectNow(plugin, raw, linkField, transport));
+    connecting.set(plugin, run.catch(() => undefined));
+    return run;
+}
+
+const connecting = new WeakMap<object, Promise<unknown>>();
+
+async function connectNow(plugin: AIOrganiserPlugin, raw: string, linkField: string, transport?: ScriptTransport): Promise<Result<ConnectOutcome>> {
     const parsed = parseConnectionInput(raw, linkField);
     if (!parsed.ok) return err(parsed.error);
     const { url, secret } = parsed.value;
@@ -109,12 +118,24 @@ export async function connectDevice(plugin: AIOrganiserPlugin, raw: string, link
     const info = ping.value;
     const automatic = info.capabilities?.includes(LIST_CONFIG_CAPABILITY) === true;
     const before = { url: s.tasksScriptUrl, auto: s.tasksAutoLists, revision: s.tasksListsRevision, listId: s.tasksListId, listName: s.tasksListName, lists: s.tasksLists, lastTest: s.tasksLastTest, done: s.featureSetupCompletedAt['google-tasks'] };
-    let previous: string | null;
+    let previous: string | null = null;
+    let replaced = false;
+    /** The earlier secret again, unless it was replaced meanwhile, from the setup window for example. Never throws. */
+    const restoreSecret = async (): Promise<void> => {
+        try {
+            if (!replaced || (await secrets.getSecret(PLUGIN_SECRET_IDS.GOOGLE_TASKS)) !== secret) return;
+            if (previous) await secrets.setSecret(PLUGIN_SECRET_IDS.GOOGLE_TASKS, previous); else await secrets.removeSecret(PLUGIN_SECRET_IDS.GOOGLE_TASKS);
+        } catch {
+            logger.warn('Sweep', 'Could not restore the earlier secret');
+        }
+    };
     try {
         previous = await secrets.getSecret(PLUGIN_SECRET_IDS.GOOGLE_TASKS);
+        replaced = true;
         await secrets.setSecret(PLUGIN_SECRET_IDS.GOOGLE_TASKS, secret);
         if ((await secrets.getSecret(PLUGIN_SECRET_IDS.GOOGLE_TASKS)) !== secret) return err('tasks-connect-save-failed');
     } catch {
+        await restoreSecret();
         return err('tasks-connect-save-failed');
     }
     s.tasksScriptUrl = url;
@@ -132,23 +153,23 @@ export async function connectDevice(plugin: AIOrganiserPlugin, raw: string, link
         s.tasksLastTest = { ok: true, configHash: tasksConfigKey(url, s.tasksListId), at };
         s.featureSetupCompletedAt['google-tasks'] = at;
     }
+    const set = { url: s.tasksScriptUrl, auto: s.tasksAutoLists, revision: s.tasksListsRevision, listId: s.tasksListId, listName: s.tasksListName, lists: s.tasksLists, lastTest: s.tasksLastTest, done: s.featureSetupCompletedAt['google-tasks'] };
     try {
         await plugin.saveSettings();
     } catch (e) {
         logger.warn('Sweep', 'Could not save the device connection', e instanceof Error ? e.message.split(secret).join('[secret]') : 'unknown');
-        s.tasksScriptUrl = before.url;
-        s.tasksAutoLists = before.auto;
-        s.tasksListsRevision = before.revision;
-        s.tasksListId = before.listId;
-        s.tasksListName = before.listName;
-        s.tasksLists = before.lists;
-        s.tasksLastTest = before.lastTest;
-        if (before.done === undefined) delete s.featureSetupCompletedAt['google-tasks']; else s.featureSetupCompletedAt['google-tasks'] = before.done;
-        try {
-            if (previous) await secrets.setSecret(PLUGIN_SECRET_IDS.GOOGLE_TASKS, previous); else await secrets.removeSecret(PLUGIN_SECRET_IDS.GOOGLE_TASKS);
-        } catch {
-            logger.warn('Sweep', 'Could not restore the earlier secret');
+        // Only what this connection set, and only where nothing changed it since.
+        if (s.tasksScriptUrl === set.url) s.tasksScriptUrl = before.url;
+        if (s.tasksAutoLists === set.auto) s.tasksAutoLists = before.auto;
+        if (s.tasksListsRevision === set.revision) s.tasksListsRevision = before.revision;
+        if (s.tasksListId === set.listId) s.tasksListId = before.listId;
+        if (s.tasksListName === set.listName) s.tasksListName = before.listName;
+        if (s.tasksLists === set.lists) s.tasksLists = before.lists;
+        if (s.tasksLastTest === set.lastTest) s.tasksLastTest = before.lastTest;
+        if (s.featureSetupCompletedAt['google-tasks'] === set.done) {
+            if (before.done === undefined) delete s.featureSetupCompletedAt['google-tasks']; else s.featureSetupCompletedAt['google-tasks'] = before.done;
         }
+        await restoreSecret();
         return err('tasks-connect-save-failed');
     }
     return ok({ url, automatic, combined: info.combined === true });

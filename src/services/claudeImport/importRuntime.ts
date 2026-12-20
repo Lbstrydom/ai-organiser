@@ -157,13 +157,14 @@ export class ClaudeImportRuntime {
     /** The claim itself, inside the queue. A save that fails puts the previous owner back. */
     private async claimNow(): Promise<Result<void>> {
         const before = this.plugin.settings.claudeImportDeviceId;
-        this.plugin.settings.claudeImportDeviceId = deviceId(this.plugin);
+        const mine = deviceId(this.plugin);
+        this.plugin.settings.claudeImportDeviceId = mine;
         try {
             await this.plugin.saveSettings();
             return { ok: true, value: undefined };
         } catch (e) {
             logger.error('ClaudeImport', 'Could not save which computer imports', e);
-            this.plugin.settings.claudeImportDeviceId = before;
+            if (this.plugin.settings.claudeImportDeviceId === mine) this.plugin.settings.claudeImportDeviceId = before;
             return err('claude-import-failed');
         }
     }

@@ -314,6 +314,7 @@ export class MultiSourceOrchestrator {
                         apiKey: audioConfig.key,
                         azureEndpoint: audioConfig.azureEndpoint,
                         language: plugin.settings.summaryLanguage || undefined,
+                        signal: opts.signal,
                     },
                     (progress: AudioWorkflowProgress) => {
                         if (progress.stage === 'compressing') {
@@ -332,6 +333,9 @@ export class MultiSourceOrchestrator {
             if (!transcriptionResult.success || !transcriptionResult.transcript) {
                 return fail(transcriptionResult.error || 'Failed to transcribe audio');
             }
+
+            // Cancelled during the last part: nothing will be written, so the recording is not offered for deletion.
+            if (opts.signal?.aborted) return fail('aborted');
 
             // Post-transcription cleanup: offer keep / compress / delete. Passes the full
             // result so the cleanup can read compression savings (compressedData/size).

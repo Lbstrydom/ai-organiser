@@ -864,6 +864,7 @@ export interface Translations {
             autoTagDesc: string;
             fetchNow: string;
             fetching: string;
+            alreadyFetching: string;
             fetchSuccess: string;
             fetchEmpty: string;
             fetchError: string;
@@ -1747,6 +1748,7 @@ export interface Translations {
         noValidFlashcards: string;
         buildingIndex: string;
         indexBuildComplete: string;
+        indexBuildStopped: string;
         indexBuildFailed: string;
         updatingIndex: string;
         indexUpdateComplete: string;

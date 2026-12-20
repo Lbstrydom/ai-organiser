@@ -153,6 +153,8 @@ export default class AIOrganiserPlugin extends Plugin {
     /** Snapshot of the route the cached triage service was built for, so a
      *  settings change that alters the route rebuilds it. */
     private azureTriageIdentity: TriageServiceIdentity | null = null;
+    /** Raised whenever the cached service is invalidated */
+    private azureTriageEpoch = 0;
     /** Resolved, validated active-provider profile (D1 SSOT). Null pre-init. */
     public providerProfile: ProviderProfile | null = null;
     /** Listeners fired after `providerProfile` is recomputed (badge re-render, R2-M4). */
@@ -264,8 +266,6 @@ export default class AIOrganiserPlugin extends Plugin {
     private lastNewsletterConfig = { enabled: false, autoFetch: false, intervalMins: 60 };
     private readonly mermaidNoticeRateLimit = new Map<string, number>();
     private readonly taxonomyGuardrailService: TaxonomyGuardrailService;
-    /** Collector for novel disciplines discovered during batch tagging */
-    private novelDisciplineCollector: Set<string> | null = null;
 
     // ── Lazy singletons for stateless services ──
     private _visionService: VisionService | null = null;
@@ -375,7 +375,34 @@ export default class AIOrganiserPlugin extends Plugin {
         }
     }
 
-    public async saveSettings(onCommitted?: () => void): Promise<void> {
+    /**
+     * Save every setting and apply what changed. Rejects only when the settings were NOT written; the caller may then put its own value back.
+     * What is live after that is written once more a moment later, so a short hiccup (a file held by a sync program) loses nothing, also for
+     * the many controls that do not look at the result. Only when that fails too is the person told.
+     */
+    public async saveSettings(): Promise<void> {
+        if (this.saveAgainTimer !== undefined) window.clearTimeout(this.saveAgainTimer);
+        try {
+            await this.writeSettings();
+        } catch (e) {
+            if (!this.unloaded) this.saveAgainTimer = window.setTimeout(() => { void this.saveAgain(); }, 1000);
+            throw e;
+        }
+    }
+
+    private saveAgainTimer: number | undefined;
+
+    private async saveAgain(): Promise<void> {
+        if (this.unloaded) return;
+        try {
+            await this.writeSettings();
+        } catch (e) {
+            logger.error('Core', 'The settings could not be saved', e);
+            new Notice(formatGuidance(describeError(this.t, 'settings-unsaved')), 12000);
+        }
+    }
+
+    private async writeSettings(): Promise<void> {
         // Synchronous, before anything is awaited: a live pack write already queued sees that the settings changed.
         this.livePacks?.beforeSave();
         // An output-folder edit that would land inside a protected folder is undone here.
@@ -392,26 +419,73 @@ export default class AIOrganiserPlugin extends Plugin {
             this.settings.newsletterAutoFetchIntervalMins !== this.lastNewsletterConfig.intervalMins;
 
         await saveSettingsData(this, this.settings);
-        onCommitted?.();
+        await this.applySavedSettings(embeddingSettingsChanged, newsletterSettingsChanged);
+    }
+
+    /**
+     * One part of applying saved settings. The settings are on disk by now, so a service that would not start again is not a failed save,
+     * nothing may be put back for it, and it must not keep the parts after it from being applied.
+     */
+    private async applyPart(what: string, apply: () => void | Promise<void>): Promise<boolean> {
+        try {
+            await apply();
+            return true;
+        } catch (e) {
+            logger.error('Core', `Settings saved, but applying them failed: ${what}`, e);
+            return false;
+        }
+    }
+
+    private async applySavedSettings(embeddingSettingsChanged: boolean, newsletterSettingsChanged: boolean): Promise<void> {
         // The switch or the people folder may have changed: an open person's note shows "Last met" only while both hold.
-        this.refreshPersonBlocks?.();
+        await this.applyPart('people', () => this.refreshPersonBlocks?.());
         // Features and folders may have changed what waits.
-        this.waitingStore?.request();
-        this.livePacks?.afterSave();
-        this.claudeImport?.afterSave();
-        this.plaudImport?.afterSave();
-        await this.initializeLLMService();
+        await this.applyPart('waiting page', () => this.waitingStore?.request());
+        await this.applyPart('live packs', () => this.livePacks?.afterSave());
+        await this.applyPart('Import from Claude', () => this.claudeImport?.afterSave());
+        await this.applyPart('Plaud import', () => this.plaudImport?.afterSave());
+        await this.applyPart('AI provider', () => this.initializeLLMService());
         // Turning automatic replacement on starts a fresh observation; turning it off clears the memory.
         void this.catchUpPlayback?.onSettingsChanged();
 
-        if (embeddingSettingsChanged) {
+        const embeddingsApplied = await this.applyPart('search index', () => this.applyEmbeddingSettings(embeddingSettingsChanged));
+        // Remembered only when it worked: after a failure the next save tries again.
+        if (embeddingsApplied) {
+            this.lastEmbeddingConfig = {
+                provider: this.settings.embeddingProvider,
+                model: this.settings.embeddingModel,
+                // FT-11: snapshot the FEATURE state (semantic-search absorbed the legacy
+                // enableSemanticSearch master) so a feature toggle is detected as a change.
+                enabled: isFeatureEnabled(this.settings, 'semantic-search'),
+                allowLocalOnnx: this.settings.enableLocalOnnxEmbeddings
+            };
+        }
+        this.t = getTranslations(this.settings.interfaceLanguage);
+        const timerApplied = !newsletterSettingsChanged || await this.applyPart('newsletter timer', () => this.startNewsletterScheduler());
+        await this.applyPart('upkeep', () => this.syncUpkeep());
+        await this.applyPart('connector', () => this.syncConnectorScope());
+        // As above: a timer that was not restarted is tried again by the next save.
+        if (timerApplied) {
+            this.lastNewsletterConfig = {
+                // FT-11: snapshot the FEATURE state (newsletter absorbed newsletterEnabled).
+                enabled: isFeatureEnabled(this.settings, 'newsletter'),
+                autoFetch: this.settings.newsletterAutoFetch,
+                intervalMins: this.settings.newsletterAutoFetchIntervalMins,
+            };
+        }
+        // A mode, window or feature change alters what the status bar should say.
+        await this.applyPart('status bar', () => this.refreshCatchUpStatus());
+    }
+
+    private async applyEmbeddingSettings(changed: boolean): Promise<void> {
+        if (changed) {
             await this.initializeEmbeddingService();
 
             // Auto-rebuild index after embedding change clears it
             if (this.settings.autoIndexNewNotes && this.vectorStoreService && this.embeddingService) {
                 logger.debug('Core', 'Embedding settings changed — auto-rebuilding index...');
                 void this.vectorStoreService.rebuildVault().then(result => {
-                    if (result.indexed > 0) {
+                    if (result.indexed > 0 && !result.stopped) {
                         new Notice(`Index rebuilt: ${result.indexed} notes indexed`);
                     }
                 });
@@ -421,29 +495,6 @@ export default class AIOrganiserPlugin extends Plugin {
             // Same model, so the stored vectors stay valid: only the service is rebuilt.
             await this.initializeEmbeddingService(false);
         }
-
-        this.lastEmbeddingConfig = {
-            provider: this.settings.embeddingProvider,
-            model: this.settings.embeddingModel,
-            // FT-11: snapshot the FEATURE state (semantic-search absorbed the legacy
-            // enableSemanticSearch master) so a feature toggle is detected as a change.
-            enabled: isFeatureEnabled(this.settings, 'semantic-search'),
-            allowLocalOnnx: this.settings.enableLocalOnnxEmbeddings
-        };
-        this.t = getTranslations(this.settings.interfaceLanguage);
-        if (newsletterSettingsChanged) {
-            this.startNewsletterScheduler();
-        }
-        this.syncUpkeep();
-        this.syncConnectorScope();
-        this.lastNewsletterConfig = {
-            // FT-11: snapshot the FEATURE state (newsletter absorbed newsletterEnabled).
-            enabled: isFeatureEnabled(this.settings, 'newsletter'),
-            autoFetch: this.settings.newsletterAutoFetch,
-            intervalMins: this.settings.newsletterAutoFetchIntervalMins,
-        };
-        // A mode, window or feature change alters what the status bar should say.
-        this.refreshCatchUpStatus();
     }
 
     /**
@@ -472,20 +523,15 @@ export default class AIOrganiserPlugin extends Plugin {
             ).map((f) => f.id);
 
             this.settings.featureFlags = newFlags;
-            // Told by this call itself: another save finishing meanwhile says nothing about this one.
-            let committed = false;
             try {
-                await this.saveSettings(() => { committed = true; });
+                await this.saveSettings();
             } catch (err) {
-                if (!committed) {
-                    this.settings.featureFlags = prev; // full-snapshot revert (cascade-safe)
-                    logger.error('Core', 'Failed to persist feature flags — reverted', err);
-                    await this.settingTab?.render();
-                    new Notice(this.t.features.saveError, 6000);
-                    return;
-                }
-                // The flags are on disk; only re-initialising a service failed. Keep them and finish applying.
-                logger.error('Core', 'Feature flags saved, but re-initialising services failed', err);
+                // Full-snapshot revert (cascade-safe), unless something else has set the flags since.
+                if (this.settings.featureFlags === newFlags) this.settings.featureFlags = prev;
+                logger.error('Core', 'Failed to persist feature flags — reverted', err);
+                await this.settingTab?.render();
+                new Notice(this.t.features.saveError, 6000);
+                return;
             }
 
             for (const id of turnedOff) {
@@ -525,6 +571,8 @@ export default class AIOrganiserPlugin extends Plugin {
             this.teardownVisualLane(/*purge*/ true);
         } else if (id === 'semantic-search') {
             if (this.vectorStoreService) {
+                // Before disposal, as for the visual lane: a later edit of an attachment must not reach a closed index.
+                this.attachmentCoordinator?.unregister(this.vectorStoreService);
                 void this.vectorStoreService.dispose();
                 this.vectorStore = null;
                 this.vectorStoreService = null;
@@ -1115,9 +1163,10 @@ export default class AIOrganiserPlugin extends Plugin {
      * route changes; it is disposed on re-init + unload.
      */
     private async getTaggingService(): Promise<SummarizableLLMService> {
+        const epoch = this.azureTriageEpoch;
         const route = resolveAzureTriageRoute(this.settings);
         if (!route) {
-            await this.disposeAzureTriageService();
+            this.retireAzureTriageService();
             return this.llmService;
         }
 
@@ -1126,8 +1175,14 @@ export default class AIOrganiserPlugin extends Plugin {
         // closed (NullLLMService), so just fall back rather than build a broken
         // triage service.
         const apiKey = (await getAzureApiKey(this, route.type)) || '';
+        // Unloaded while we were waiting: publish nothing new.
+        if (this.unloaded) return this.llmService;
+        // The settings changed while the key was read: this route is the old one, so start again with the new settings.
+        const current = resolveAzureTriageRoute(this.settings);
+        if (epoch !== this.azureTriageEpoch || !current || triageRouteKey(current) !== triageRouteKey(route)) return this.getTaggingService();
+        // From here to the end nothing waits, so two callers cannot build over each other.
         if (!apiKey) {
-            await this.disposeAzureTriageService();
+            this.retireAzureTriageService();
             return this.llmService;
         }
 
@@ -1136,12 +1191,7 @@ export default class AIOrganiserPlugin extends Plugin {
             return this.azureTriageService;
         }
 
-        await this.disposeAzureTriageService();
-        // Unloaded while we were awaiting: publish nothing new.
-        if (this.unloaded) return this.llmService;
-        // A concurrent caller may have built one while we were disposing: reuse it, do not orphan it.
-        const built = this.azureTriageService;
-        if (built && isSameTriageIdentity(this.azureTriageIdentity, identity)) return built;
+        this.retireAzureTriageService();
         const svc = new CloudLLMService({
             endpoint: route.endpoint,
             apiKey,
@@ -1159,8 +1209,17 @@ export default class AIOrganiserPlugin extends Plugin {
         return svc;
     }
 
-    /** Dispose + clear the cached Azure triage service (re-init + unload). */
+    /** Clear the cached service at once and let it close on its own; a failure to close is not the caller's problem. */
+    private retireAzureTriageService(): void {
+        const svc = this.azureTriageService;
+        this.azureTriageService = null;
+        this.azureTriageIdentity = null;
+        void svc?.dispose().catch((e: unknown) => logger.warn('Core', 'The tagging service did not close cleanly', e));
+    }
+
+    /** Dispose + clear the cached Azure triage service (re-init + unload); a lookup under way starts again. */
     private async disposeAzureTriageService(): Promise<void> {
+        this.azureTriageEpoch++;
         const svc = this.azureTriageService;
         this.azureTriageService = null;
         this.azureTriageIdentity = null;
@@ -1692,7 +1751,7 @@ export default class AIOrganiserPlugin extends Plugin {
                     await saveSettingsData(this, this.settings);
                     this.connectorStalePersisted = stale;
                 } catch (e) {
-                    this.settings.agentConnectorScopeStale = previous;
+                    if (this.settings.agentConnectorScopeStale === stale) this.settings.agentConnectorScopeStale = previous;
                     throw e;
                 }
                 // One notice per healthy-to-stale change, decided where the change is committed.
@@ -1726,14 +1785,24 @@ export default class AIOrganiserPlugin extends Plugin {
         }
     }
 
+    /**
+     * Every newsletter fetch (timer, command, settings button) goes through here, one at a time: two at once would both take the same
+     * emails as new and pay for them twice. Null: one is already running, and nothing was done.
+     */
+    public async runNewsletterFetchAlone<T>(run: () => Promise<T>): Promise<T | null> {
+        if (this.newsletterFetching) return null;
+        this.newsletterFetching = true;
+        try {
+            return await run();
+        } finally {
+            this.newsletterFetching = false;
+        }
+    }
+
     /** Runs a fetch only if enough time has passed since the last one. */
     private async runScheduledNewsletterFetch(): Promise<void> {
         if (!isFeatureEnabled(this.settings, 'newsletter') || !this.settings.newsletterScriptUrl?.trim()) {
             logger.debug('Newsletter', `Scheduled fetch skipped: feature=${isFeatureEnabled(this.settings, 'newsletter')}, hasUrl=${!!this.settings.newsletterScriptUrl?.trim()}`);
-            return;
-        }
-        if (this.newsletterFetching) {
-            logger.debug('Newsletter', 'Scheduled fetch skipped: already fetching');
             return;
         }
         const intervalMs = this.settings.newsletterAutoFetchIntervalMins * 60 * 1000;
@@ -1744,22 +1813,23 @@ export default class AIOrganiserPlugin extends Plugin {
         }
         logger.debug('Newsletter', 'Auto-fetch starting...');
 
-        this.newsletterFetching = true;
         try {
-            const service = new NewsletterService(this);
-            await service.loadSeenIds();
-            const result = await service.fetchAndProcess();
-            await this.updateNewsletterLastFetchTime();
-            // Only surface a notice when something happened
-            if (result.totalNew > 0 || result.errors.length > 0) {
-                showNewsletterFetchResultNotice(result, this);
-            }
-            await runSmartDailyAfterFetch(this);
-            this.refreshCatchUpStatus();
+            const ran = await this.runNewsletterFetchAlone(async () => {
+                const service = new NewsletterService(this);
+                await service.loadSeenIds();
+                const result = await service.fetchAndProcess();
+                await this.updateNewsletterLastFetchTime();
+                // Only surface a notice when something happened
+                if (result.totalNew > 0 || result.errors.length > 0) {
+                    showNewsletterFetchResultNotice(result, this);
+                }
+                await runSmartDailyAfterFetch(this);
+                this.refreshCatchUpStatus();
+                return true;
+            });
+            if (ran === null) logger.debug('Newsletter', 'Scheduled fetch skipped: already fetching');
         } catch (e) {
             logger.error('Newsletter', 'Auto-fetch failed', e);
-        } finally {
-            this.newsletterFetching = false;
         }
     }
 
@@ -2309,8 +2379,8 @@ export default class AIOrganiserPlugin extends Plugin {
     }
 
     public async showTagNetwork(): Promise<void> {
+        const statusNotice = new Notice(this.t.messages.buildingTagNetwork, 0);
         try {
-            const statusNotice = new Notice(this.t.messages.buildingTagNetwork, 0);
 
             const files = this.getNonExcludedMarkdownFiles();
             await this.tagNetworkManager.buildTagNetwork(files);
@@ -2372,6 +2442,8 @@ export default class AIOrganiserPlugin extends Plugin {
         } catch (error) {
             logger.error('Core', 'Tag network error', error);
             new Notice(this.t.messages.failedToBuildNetwork + ': ' + (error instanceof Error ? error.message : String(error)), 4000);
+        } finally {
+            statusNotice.hide();
         }
     }
 
@@ -2491,7 +2563,8 @@ export default class AIOrganiserPlugin extends Plugin {
         if (files.length > 1 && this.refuseBulkWhilePaused()) return;
         if (!files?.length) return;
 
-        this.novelDisciplineCollector = new Set();
+        // New disciplines belong to this run: another tagging run may be going at the same time.
+        const novelDisciplines = new Set<string>();
 
         const t = this.t.smartTag;
         const budget = computeSmartTagBudget(files.length);
@@ -2534,7 +2607,7 @@ export default class AIOrganiserPlugin extends Plugin {
                     if (!content.trim()) { processed++; controller.recordProgress(processed); statusBar.update(processed, files.length, Date.now() - startedAt); continue; }
 
                     // A batch of 2+ notes repeats the same instruction head within the cache TTL.
-                    const result = await this.analyzeAndTagNote(file, content, { cacheTagPrefix: files.length >= 2, signal: abortController.signal });
+                    const result = await this.analyzeAndTagNote(file, content, { cacheTagPrefix: files.length >= 2, signal: abortController.signal, novelDisciplines });
                     // Cancelled while this note was with the provider: it is neither done nor failed.
                     if (!result.success && abortController.signal.aborted) { aborted = true; break; }
 
@@ -2554,7 +2627,7 @@ export default class AIOrganiserPlugin extends Plugin {
                     .replace('{total}', String(files.length));
                 new Notice(msg, 4000);
             } else {
-                await this.suggestBackNovelDisciplines();
+                await this.suggestBackNovelDisciplines(novelDisciplines);
                 const msg = (t?.complete || 'Tagging complete — {successful} of {total} tagged')
                     .replace('{successful}', String(successful))
                     .replace('{total}', String(files.length));
@@ -2563,7 +2636,6 @@ export default class AIOrganiserPlugin extends Plugin {
         } catch {
             new Notice('Failed to complete batch processing', 4000);
         } finally {
-            this.novelDisciplineCollector = null;
             controller.dispose();
             statusBar.dispose();
         }
@@ -2582,14 +2654,13 @@ export default class AIOrganiserPlugin extends Plugin {
             return;
         }
 
-        // Temporary collector for single-note novel disciplines
-        this.novelDisciplineCollector = new Set();
+        const novelDisciplines = new Set<string>();
         try {
-            const result = await this.analyzeAndTagNote(activeFile, content);
+            const result = await this.analyzeAndTagNote(activeFile, content, { novelDisciplines });
             this.handleTagUpdateResult(result);
 
             // Suggest-back novel disciplines
-            await this.suggestBackNovelDisciplines();
+            await this.suggestBackNovelDisciplines(novelDisciplines);
 
             // Show suggestion modal if there are title or folder suggestions
             if (result.success && (result.suggestedTitle || result.suggestedFolder)) {
@@ -2597,8 +2668,6 @@ export default class AIOrganiserPlugin extends Plugin {
             }
         } catch {
             new Notice('Failed to analyze note. Please check console for details.', 4000);
-        } finally {
-            this.novelDisciplineCollector = null;
         }
     }
 
@@ -2618,6 +2687,8 @@ export default class AIOrganiserPlugin extends Plugin {
             cacheTagPrefix?: boolean;
             /** Cancel or the batch's time budget: once aborted, nothing more is written. */
             signal?: AbortSignal;
+            /** Where this run collects disciplines that are not in the taxonomy yet. */
+            novelDisciplines?: Set<string>;
         }
     ): Promise<TagOperationResult> {
         const onProgress = options?.onProgress;
@@ -2696,8 +2767,8 @@ export default class AIOrganiserPlugin extends Plugin {
                 tags = guardrailResult.tags;
 
                 // Collect novel disciplines for batch suggest-back
-                if (guardrailResult.discipline.classification === 'novel' && this.novelDisciplineCollector) {
-                    this.novelDisciplineCollector.add(guardrailResult.discipline.resolved);
+                if (guardrailResult.discipline.classification === 'novel') {
+                    options?.novelDisciplines?.add(guardrailResult.discipline.resolved);
                 }
 
                 logger.debug('Core', 'Guardrail result:', {
@@ -2772,11 +2843,11 @@ export default class AIOrganiserPlugin extends Plugin {
      * Suggest-back novel disciplines: append unique new disciplines to taxonomy.md
      * Called after single-note or batch tagging completes.
      */
-    private async suggestBackNovelDisciplines(): Promise<void> {
-        if (!this.novelDisciplineCollector || this.novelDisciplineCollector.size === 0) return;
+    private async suggestBackNovelDisciplines(novel: ReadonlySet<string>): Promise<void> {
+        if (novel.size === 0) return;
         if (!this.settings.autoAddNovelDisciplines) return;
 
-        const entries = Array.from(this.novelDisciplineCollector).map(name => ({
+        const entries = Array.from(novel).map(name => ({
             name,
             description: `Auto-discovered from note content`,
             useWhen: `Content related to ${name}`
@@ -2785,8 +2856,8 @@ export default class AIOrganiserPlugin extends Plugin {
         const added = await this.configService.appendDisciplines(entries);
 
         if (added > 0) {
-            const names = Array.from(this.novelDisciplineCollector).slice(0, 3).join(', ');
-            const suffix = this.novelDisciplineCollector.size > 3 ? '...' : '';
+            const names = Array.from(novel).slice(0, 3).join(', ');
+            const suffix = novel.size > 3 ? '...' : '';
             new Notice(`${this.t.messages.novelDisciplinesAdded}: ${names}${suffix}`, 6000);
         }
     }

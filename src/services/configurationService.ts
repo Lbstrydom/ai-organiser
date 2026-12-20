@@ -534,6 +534,8 @@ export class ConfigurationService {
     private configFolder: string;
     private cachedConfig: ConfigContent | null = null;
     private lastLoadTime: number = 0;
+    /** Raised by every invalidation: a load that began before one does not become the cache. */
+    private cacheEpoch = 0;
     private readonly CACHE_TTL = 30000; // 30 seconds cache
 
     constructor(app: App, configFolder?: string) {
@@ -553,7 +555,7 @@ export class ConfigurationService {
      */
     setConfigFolder(folder: string): void {
         this.configFolder = folder;
-        this.cachedConfig = null; // Invalidate cache
+        this.invalidateCache();
     }
 
     /**
@@ -650,6 +652,7 @@ gantt
         }
 
         const paths = this.getConfigPaths();
+        const epoch = this.cacheEpoch;
 
         const [taxonomy, excludedTags, writingPersonas, summaryPersonas, minutesPersonas, basesTemplates] = await Promise.all([
             this.loadTaxonomyFromFile(paths.taxonomyFile),
@@ -660,7 +663,7 @@ gantt
             this.loadBasesTemplatesFromFile(paths.basesTemplates),
         ]);
 
-        this.cachedConfig = {
+        const loaded: ConfigContent = {
             taxonomy,
             excludedTags,
             personas: writingPersonas,
@@ -668,9 +671,13 @@ gantt
             minutesPersonas,
             basesTemplates,
         };
-        this.lastLoadTime = now;
+        // A file or the folder changed while these were read: the caller gets them, the next one reads again.
+        if (epoch === this.cacheEpoch) {
+            this.cachedConfig = loaded;
+            this.lastLoadTime = now;
+        }
 
-        return this.cachedConfig;
+        return loaded;
     }
 
     /**
@@ -1017,8 +1024,7 @@ Tags listed here will **never be suggested** by the AI when tagging your notes.
         await this.createFileIfNotExists(paths.minutesPersonas, minutesPersonasContent);
         await this.createFileIfNotExists(paths.basesTemplates, basesTemplatesContent);
 
-        // Invalidate cache after creating files
-        this.cachedConfig = null;
+        this.invalidateCache();
     }
 
     /**
@@ -1299,8 +1305,7 @@ ${personaSections}
             }
         }
 
-        // Invalidate cache after migration
-        this.cachedConfig = null;
+        this.invalidateCache();
     }
 
     /**
@@ -1408,6 +1413,7 @@ ${persona.prompt}
     invalidateCache(): void {
         this.cachedConfig = null;
         this.lastLoadTime = 0;
+        this.cacheEpoch++;
     }
 
     // ==========================================
@@ -1435,7 +1441,22 @@ ${persona.prompt}
      * Checks existing disciplines via normalized name matching.
      * @returns Count of newly added disciplines
      */
-    async appendDisciplines(disciplines: TaxonomyEntry[]): Promise<number> {
+    appendDisciplines(disciplines: TaxonomyEntry[]): Promise<number> {
+        // One at a time: two tagging runs that end together would each miss the other's rows.
+        const run = this.appendingDisciplines.then(() => this.appendDisciplinesNow(disciplines));
+        this.appendingDisciplines = run.catch(() => 0);
+        return run;
+    }
+
+    private appendingDisciplines: Promise<unknown> = Promise.resolve();
+
+    /** Change the taxonomy file from what is in it at that moment, so an edit made meanwhile is not written over. */
+    async editTaxonomyFile(file: TFile, edit: (content: string) => string): Promise<void> {
+        await this.app.vault.process(file, edit);
+        this.invalidateCache();
+    }
+
+    private async appendDisciplinesNow(disciplines: TaxonomyEntry[]): Promise<number> {
         if (disciplines.length === 0) return 0;
 
         const taxonomy = await this.getTaxonomy();
@@ -1460,30 +1481,29 @@ ${persona.prompt}
         if (!file || !(file instanceof TFile)) return 0;
 
         try {
-            let content = await this.app.vault.read(file);
-
-            const newRows = novel.map(d =>
-                `| ${d.name} | ${d.description} | ${d.useWhen} |`
-            ).join('\n');
+            let added = 0;
 
             // Find the end of the disciplines table and append
             const disciplinesTableRegex = /(## Disciplines[\s\S]*?\| Name \| Description \| Use When \|\n\|[-| ]+\|\n)([\s\S]*?)(\n---|\n## |$)/;
-            const match = content.match(disciplinesTableRegex);
-
-            if (match) {
-                const existingTable = match[2].trimEnd();
-                const separator = match[3];
-                const tableContent = existingTable ? `${existingTable}\n${newRows}` : newRows;
-                content = content.replace(disciplinesTableRegex, (_m: string, head: string) => `${head}${tableContent}\n${separator}`);
-            } else {
+            await this.editTaxonomyFile(file, (content) => {
+                // Looked up again in the text being changed: a row the person added in the meantime is not added twice.
+                const present = new Set(this.parseTaxonomyContent(content).disciplines.map(d => this.normalizeName(d.name)));
+                const missing = novel.filter(d => !present.has(this.normalizeName(d.name)));
+                added = missing.length;
+                if (added === 0) return content;
+                const newRows = missing.map(d => `| ${d.name} | ${d.description} | ${d.useWhen} |`).join('\n');
+                const match = disciplinesTableRegex.exec(content);
+                if (match) {
+                    const existingTable = match[2].trimEnd();
+                    const separator = match[3];
+                    const tableContent = existingTable ? `${existingTable}\n${newRows}` : newRows;
+                    return content.replace(disciplinesTableRegex, (_m: string, head: string) => `${head}${tableContent}\n${separator}`);
+                }
                 // No disciplines section — append one
-                content += `\n\n## Disciplines\n\nSecond-level tags representing academic or professional fields.\n\n| Name | Description | Use When |\n|------|-------------|----------|\n${newRows}\n`;
-            }
+                return `${content}\n\n## Disciplines\n\nSecond-level tags representing academic or professional fields.\n\n| Name | Description | Use When |\n|------|-------------|----------|\n${newRows}\n`;
+            });
 
-            await this.app.vault.modify(file, content);
-            this.invalidateCache();
-
-            return novel.length;
+            return added;
         } catch (error) {
             logger.error('Core', 'Failed to append disciplines:', error);
             return 0;

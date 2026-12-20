@@ -556,19 +556,22 @@ export class ResearchModeHandler implements ChatModeHandler {
             };
         }
 
-        // Non-streaming path
+        // Non-streaming path. Leaving the chat stops it before the next request; one already out cannot be recalled.
+        const stop = new AbortController();
+        this.streamAbortController = stop;
+        const stoppable = { ...searchOptions, signal: stop.signal };
         try {
             let result;
             if (isMultiTurn) {
                 const messages = [...this.conversationHistory, { role: 'user', content: query }];
-                result = await this.orchestrator.executeClaudeWebSearchMultiTurn(messages, searchOptions, {
+                result = await this.orchestrator.executeClaudeWebSearchMultiTurn(messages, stoppable, {
                     onPhaseChange: (phase) => {
                         this.setPhase(phase as ResearchPhase);
                         this.rerenderContextPanel();
                     },
                 });
             } else {
-                result = await this.orchestrator.executeClaudeWebSearch(query, searchOptions, {
+                result = await this.orchestrator.executeClaudeWebSearch(query, stoppable, {
                     onPhaseChange: (phase) => {
                         this.setPhase(phase as ResearchPhase);
                         this.rerenderContextPanel();
@@ -594,6 +597,8 @@ export class ResearchModeHandler implements ChatModeHandler {
             this.setPhase('idle');
             this.rerenderContextPanel();
             return { prompt: '', directResponse: `Search failed: ${(error as Error).message}` };
+        } finally {
+            if (this.streamAbortController === stop) this.streamAbortController = null;
         }
     }
 
@@ -784,6 +789,8 @@ export class ResearchModeHandler implements ChatModeHandler {
         this.setPhase('extracting');
         this.rerenderContextPanel();
         cb.showThinking(this.getPhaseMessage('extracting') ?? undefined);
+        const stop = new AbortController();
+        this.streamAbortController = stop;
         try {
             // Escalation consent callback — asks user before using paid Bright Data tiers
             const onEscalation: EscalationConsentFn = (url, tier) => {
@@ -801,6 +808,7 @@ export class ResearchModeHandler implements ChatModeHandler {
                 (_cur, _total, url) => cb.addSystemNotice((t.readingSource || 'Reading {url}...').replace('{url}', url)),
                 language,
                 onEscalation,
+                stop.signal,
             );
             for (const ext of extractions) {
                 if (ext.error) {
@@ -810,8 +818,10 @@ export class ResearchModeHandler implements ChatModeHandler {
                     cb.addAssistantMessage(`**${ext.title}**\n${ext.findings}`);
                 }
             }
-            this.setPhase('done');
+            // Stopped part way: what was read is kept, and the rest can still be asked for.
+            this.setPhase(stop.signal.aborted ? 'reviewing' : 'done');
         } finally {
+            if (this.streamAbortController === stop) this.streamAbortController = null;
             this.activeThinkingUpdater = null;
             cb.hideThinking();
             this.rerenderContextPanel();

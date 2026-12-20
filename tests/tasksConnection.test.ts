@@ -124,6 +124,20 @@ describe('connecting', () => {
     }
   });
 
+  it('a connection that fails to save does not touch the one made right after it', async () => {
+    const { plugin, settings, store, saveSettings } = device({}, OLD);
+    saveSettings.mockRejectedValueOnce(new Error('disk'));
+    const link = URL_OK;
+    const [a, b] = await Promise.all([
+      connectDevice(plugin, encodeConnectionCode(link, SECRET), '', transportFor(approvedWorld())),
+      connectDevice(plugin, encodeConnectionCode(link, SECRET), '', transportFor(approvedWorld())),
+    ]);
+    expect([a.ok, b.ok]).toEqual([false, true]);
+    expect(store.value).toBe(SECRET);
+    expect(settings.tasksScriptUrl).toBe(link);
+    expect(settings.tasksListId).toBe('LA');
+  });
+
   it('if the settings cannot be saved, the earlier secret and settings come back', async () => {
     const world = approvedWorld();
     for (const secret of [OLD, null]) {

@@ -6,6 +6,8 @@ import { App } from 'obsidian';
 import AIOrganiserPlugin from '../src/main';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
 
+vi.stubGlobal('window', globalThis);
+
 function makePlugin(): AIOrganiserPlugin {
     const app = new App();
     const plugin = new AIOrganiserPlugin(app as never, {
@@ -66,10 +68,8 @@ describe('AIOrganiserPlugin.applyFeatureFlags (FT-5/FT-12)', () => {
     it('keeps the flags and tears down when the save committed but re-initialising failed', async () => {
         const plugin = makePlugin();
         plugin.settings.featureFlags = { 'semantic-search': true };
-        vi.spyOn(plugin, 'saveSettings').mockImplementation(async (onCommitted?: () => void) => {
-            onCommitted?.();
-            throw new Error('embedding init failed');
-        });
+        // The real save: the write succeeds, applying the settings afterwards does not.
+        Object.assign(plugin, { loadData: async () => ({}), saveData: async () => undefined, initializeLLMService: async () => { throw new Error('init failed'); } });
         const teardownSpy = vi.spyOn(plugin as never as { teardownFeature: (id: string) => void }, 'teardownFeature')
             .mockImplementation(() => {});
 

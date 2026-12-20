@@ -27,6 +27,8 @@ import {
 } from '../src/services/newsletter/newsletterMemoryTypes';
 import { recallForCatchUp } from '../src/services/newsletter/catchUp/catchUpPrompts';
 
+vi.stubGlobal('window', globalThis);
+
 const D1 = '2026-10-19';
 const D2 = '2026-10-20';
 const D3 = '2026-10-21';
