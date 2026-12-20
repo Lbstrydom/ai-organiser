@@ -5474,11 +5474,16 @@ export interface Translations {
         reviewHere: string;
         reviewMeetingCount: string;
         reviewTickedCount: string;
-        selectAllMine: string;
+        selectAll: string;
+        nothingToTrack: string;
+        nothingToTrackHint: string;
+        openNote: string;
+        clearedLine: string;
+        clearedUndo: string;
+        noOwner: string;
         sendSelected: string;
         dismissSelected: string;
         notMineSelected: string;
-        claimAction: string;
         trackWaiting: string;
         giveId: string;
         needsIdLine: string;
@@ -5584,7 +5589,6 @@ export interface Translations {
         waitingListName: string;
         waitingListDesc: string;
         listAutomatic: string;
-        claimedLabel: string;
         inPlanner: string;
         inSharedList: string;
         waitingLabel: string;

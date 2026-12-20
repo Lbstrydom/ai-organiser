@@ -22,7 +22,7 @@ import { commitReview, newTaskId } from '../inboxSweep/sweepCommit';
 import type { ApprovedTask } from '../inboxSweep/sweepLedger';
 import { actionFingerprint, actionsForWrite, lineKey, type ActionLine, type ParsedActions } from './meetingActions';
 import { hasMeetingClaim, isMeetingNote } from './meetingClaim';
-import { appendRevision, applyResultByExportId, currentRevision, isFinal, reconcileQueued, type ActionKind, type Decision, type LogRecord, type MeetingActionsLedger, type Revision } from './meetingActionsLedger';
+import { appendRevision, applyResultByExportId, currentRevision, rowStatus, isFinal, reconcileQueued, type ActionKind, type Decision, type LogRecord, type MeetingActionsLedger, type Revision } from './meetingActionsLedger';
 import { MeetingActionsLedgerStore } from './meetingActionsLedgerStore';
 import { buildReviewModel, meetingTaskWire, type ReviewMeeting, type ReviewModel, type ReviewRow, type ScannedMeeting } from './reviewModel';
 
@@ -45,6 +45,8 @@ export interface NoteDecision {
 }
 /** A decision this save wrote: exactly that revision of that line */
 export interface DecisionReceipt { blockId: string; rev: number; fingerprint: string }
+/** An action that was dismissed, with what Undo needs to reopen it */
+export interface Dismissed { sel: Selection; receipt: DecisionReceipt }
 /**
  * What an affected line's record was when its card was made. `written`: on a retry, the revision this same save already wrote for it;
  * then only exactly that revision (number and fingerprint) is accepted, never another decision that happens to have the same state.
@@ -391,41 +393,66 @@ export class MeetingActionsService {
      * Raise an action on a person's agenda: the same final "dismiss" as `settle`, for one row, and the receipt of the revision it wrote, which
      * `undoRaise` needs. The topic is written BEFORE this is called, so a failure here leaves the matter on the agenda and the action open.
      */
-    dismissForRaise(sel: Selection): Promise<Result<DecisionReceipt>> {
+    async dismissForRaise(sel: Selection): Promise<Result<DecisionReceipt>> {
+        const done = await this.dismissAll([sel]);
+        return done.ok ? ok(done.value[0].receipt) : done;
+    }
+
+    /** Dismiss these actions in one write, with the receipt of each, so {@link undoDismissed} can reopen them together. */
+    dismissAll(selected: readonly Selection[]): Promise<Result<Dismissed[]>> {
         return this.serial(async () => {
             if (this.reviewer() !== 'this') return err('meeting-actions-other-device');
-            if (this.outdated([sel])) return err(ACTIONS_CHANGED);
-            const made = await this.record(sel, 'dismiss', 'dismissed');
-            if (!made || !sel.row.line.blockId) return err(STATUS_CHANGED);
-            const ledger = appendRevision(this.store.get(), made.log.key, made.log.revision, made.log.seq);
-            const saved = await this.store.save(ledger, [made.log]);
-            if (!saved.ok) return err(saved.error);
-            return ok({ blockId: sel.row.line.blockId, rev: currentRevision(ledger, made.log.key)!.rev, fingerprint: made.log.revision.fingerprint });
+            if (this.outdated(selected)) return err(ACTIONS_CHANGED);
+            let ledger = this.store.get();
+            const logs: LogRecord[] = [];
+            const done: Dismissed[] = [];
+            for (const sel of selected) {
+                // Only an action that is still open: one sent or decided on since the window read it keeps that decision, and nothing is written.
+                if (rowStatus(ledger, sel.row.key, sel.row.fingerprint) !== 'open') return err(STATUS_CHANGED);
+                const made = await this.record(sel, 'dismiss', 'dismissed');
+                if (!made || !sel.row.line.blockId) return err(STATUS_CHANGED);
+                ledger = appendRevision(ledger, made.log.key, made.log.revision, made.log.seq);
+                logs.push(made.log);
+                done.push({ sel, receipt: { blockId: sel.row.line.blockId, rev: currentRevision(ledger, made.log.key)!.rev, fingerprint: made.log.revision.fingerprint } });
+            }
+            if (done.length === 0) return err(STATUS_CHANGED);
+            const saved = await this.store.save(ledger, logs);
+            return saved.ok ? ok(done) : err(saved.error);
         });
     }
 
     /**
-     * Reopen an action that `dismissForRaise` dismissed. The record only grows (an older version of the plugin treats an unknown value as
+     * Reopen actions that `dismissAll` or `dismissForRaise` dismissed, all of them or none. The record only grows (an older version of the plugin treats an unknown value as
      * damage), so Undo adds one more entry in the existing shape: state `failed`, code `undone`, a fingerprint that matches no line. The row then
      * reads as open again, nothing reads it as a failed send (it has no export id), and the speaker-rename protection of the action is kept.
-     * Only when the latest entry is the one this raise made, with the same two refusals as `settle`.
+     * Only when the latest entry of each is the one that was made then, with the same two refusals as `settle`.
      */
-    undoRaise(sel: Selection, receipt: DecisionReceipt): Promise<Result<void>> {
+    undoDismissed(dismissed: readonly Dismissed[]): Promise<Result<void>> {
         return this.serial(async () => {
             if (this.reviewer() !== 'this') return err('meeting-actions-other-device');
-            if (this.outdated([sel])) return err(ACTIONS_CHANGED);
-            const key = sel.row.key;
-            const ledger = this.store.get();
-            const rev = currentRevision(ledger, key);
-            if (key === '' || !rev || ledger.quarantine.includes(key) || rev.rev !== receipt.rev || rev.fingerprint !== receipt.fingerprint || rev.state !== 'dismissed') return err(STATUS_CHANGED);
+            if (this.outdated(dismissed.map((d) => d.sel))) return err(ACTIONS_CHANGED);
+            let ledger = this.store.get();
             this.seq = Math.max(this.seq, ledger.lastSeq);
-            const log: LogRecord = {
-                seq: ++this.seq, key,
-                revision: { fingerprint: `undone:${rev.fingerprint}`, text: rev.text, decision: 'dismiss', state: 'failed', kind: rev.kind, code: 'undone', at: new Date().toISOString(), ...(rev.claimed ? { claimed: true as const } : {}) },
-            };
-            return this.store.save(appendRevision(ledger, key, log.revision, log.seq), [log]);
+            const logs: LogRecord[] = [];
+            for (const { sel, receipt } of dismissed) {
+                const key = sel.row.key;
+                const rev = currentRevision(ledger, key);
+                if (key === '' || !rev || ledger.quarantine.includes(key) || rev.rev !== receipt.rev || rev.fingerprint !== receipt.fingerprint || rev.state !== 'dismissed') return err(STATUS_CHANGED);
+                const log: LogRecord = {
+                    seq: ++this.seq, key,
+                    revision: { fingerprint: `undone:${rev.fingerprint}`, text: rev.text, decision: 'dismiss', state: 'failed', kind: rev.kind, code: 'undone', at: new Date().toISOString(), ...(rev.claimed ? { claimed: true as const } : {}) },
+                };
+                ledger = appendRevision(ledger, key, log.revision, log.seq);
+                logs.push(log);
+            }
+            return this.store.save(ledger, logs);
         });
     }
+
+    undoRaise(sel: Selection, receipt: DecisionReceipt): Promise<Result<void>> {
+        return this.undoDismissed([{ sel, receipt }]);
+    }
+
     /** Send the selected actions: ledger first (queued, with export ids), then the outbox commit, then the send. */
     send(selected: readonly Selection[], today = new Date().toISOString().slice(0, 10)): Promise<Result<{ sent: number }>> {
         return this.serial(() => this.sendNow(selected, today));
