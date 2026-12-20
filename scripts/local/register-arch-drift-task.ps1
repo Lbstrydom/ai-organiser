@@ -9,7 +9,7 @@
 
   The task runs as the current user, only while that user is logged on, so no password is stored.
   A run missed while the machine was off starts at the next opportunity (StartWhenAvailable).
-  Schedule: Mondays 10:50 local time, the slot the GitHub workflow used (09:50 UTC).
+  Schedule: Fridays 23:00 local time, so the long run stays out of the working day.
   Time limit: two hours. A full run took 46 minutes on 20 December 2026, and a run that Windows
   stops at the limit leaves no record.
 
@@ -46,14 +46,14 @@ $pwsh = (Get-Command pwsh).Source
 $action = New-ScheduledTaskAction -Execute $pwsh `
     -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -File `"$script`" -Worktree `"$Worktree`"" `
     -WorkingDirectory $Worktree
-$trigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday -At '10:50'
+$trigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Friday -At '23:00'
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 2) `
     -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
 $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
 
 Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings `
     -Principal $principal -Description 'ai-organiser weekly architectural drift sweep (scripts/local/arch-drift-local.ps1)' -Force | Out-Null
-Write-Host "Registered $TaskName (Mondays 10:50, $env:USERNAME, only when logged on)."
+Write-Host "Registered $TaskName (Fridays 23:00, $env:USERNAME, only when logged on)."
 
 if ($RunNow) {
     Start-ScheduledTask -TaskName $TaskName
