@@ -4475,6 +4475,7 @@ export const en: Translations = {
         "claude-import-reserved-property": { message: "The file has properties that only this plugin may set, such as a project ID.", nextStep: "Copy what you need by hand, or ask for the file again without those properties." },
         "claude-import-reserved-marker": { message: "The file contains markers that only this plugin may write.", nextStep: "Copy what you need by hand, or ask for the file again without them." },
         "claude-import-active-content": { message: "The file contains a code block that other plugins run when a note is shown.", nextStep: "Open the original in Drive and copy what you need by hand." },
+        "claude-import-unreadable": { message: "The file was settled but could not be read.", nextStep: "Open it in Drive to make sure it is available on this computer, then import again." },
         "claude-import-name-taken": { message: "A different note with that name is already in the vault folder.", nextStep: "Rename the file in Drive, or move the existing note, then import again." },
         "claude-import-copy-unverified": { message: "The copy could not be checked against the original.", nextStep: "Compare the note with the original in Drive before you rely on it." },
         "claude-import-copy-failed": { message: "The note could not be created in the vault folder.", nextStep: "Check the folder, then import again." },

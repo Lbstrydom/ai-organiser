@@ -625,7 +625,7 @@ async function createInMailbox(folder, stem, bytes, hooks) {
     const mine = await handle.stat({ bigint: true });
     const real = await realNative(staging);
     const there = await fsp.stat(real, { bigint: true });
-    if (path.dirname(real) !== folder || path.basename(real) !== stagingName || mine.ino !== there.ino || mine.dev !== there.dev || mine.nlink !== 1n) {
+    if (path.dirname(real) !== folder || path.basename(real) !== stagingName || mine.ino !== there.ino || mine.dev !== there.dev || mine.nlink > 1n) {
       reason = 'changed';
     } else {
       identity = { ino: mine.ino, dev: mine.dev };

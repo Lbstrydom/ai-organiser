@@ -22,7 +22,7 @@ import { en } from '../src/i18n/en';
 import { withoutDocuments } from '../src/services/meetingPipeline/meetingDocs/documentBlock';
 import { CUT_MARK, MAX_SCREENSHOT_CHARS, parsePictureAnswer } from '../src/services/meetingPipeline/meetingDocs/documentPictures';
 import { documentKindOf, readDocument, type ReaderPorts } from '../src/services/meetingPipeline/meetingDocs/documentReader';
-import { DocumentSources, suggestDocuments } from '../src/services/meetingPipeline/meetingDocs/documentSources';
+import { DocumentSources, MAX_PASTED_PICTURE_BYTES, suggestDocuments } from '../src/services/meetingPipeline/meetingDocs/documentSources';
 import { KEY_WIDTH, MAX_PIECES, MIN_PICTURE_SCALE, PIECE_HEIGHT, PIECE_WIDTH, planPieces } from '../src/services/meetingPipeline/meetingDocs/picturePieces';
 import type { SweepPolicy } from '../src/services/inboxSweep/sweepGuard';
 import { MeetingDocumentsModal, pastedName } from '../src/ui/modals/MeetingDocumentsModal';
@@ -94,6 +94,8 @@ describe('a picture as a document', () => {
         expect(suggestDocuments([{ path: 'in/board.png', name: 'board.png', mtime: 0 }], 0, new Set())).toHaveLength(1);
         const sources = new DocumentSources({} as never, () => null, () => ({}) as SweepPolicy, 10);
         expect(sources.fromBytes('a.png', new Uint8Array(11))).toMatchObject({ ok: false, error: 'meeting-docs-too-large' });
+        const roomy = new DocumentSources({} as never, () => null, () => ({}) as SweepPolicy);
+        expect(roomy.fromBytes('a.png', new Uint8Array(MAX_PASTED_PICTURE_BYTES + 1))).toMatchObject({ ok: false, error: 'meeting-docs-picture-too-large' });
         expect(sources.fromBytes('a.png', new Uint8Array(0))).toMatchObject({ ok: false, error: 'meeting-docs-picture-unreadable' });
     });
 });
@@ -223,6 +225,23 @@ describe('pasting in the window', () => {
         expect(w.state.pictures).toBe(0);
         modal.close();
         expect(paste(['image/png']).defaultPrevented).toBe(false);
+    });
+
+    it('turns away a pasted or dropped picture over the attachment ceiling without reading it', async () => {
+        const w = await world();
+        const modal = new MeetingDocumentsModal({} as never, { t: en } as never, w.service, NOTE);
+        modal.open();
+        await flush();
+        const read = vi.fn(async () => new ArrayBuffer(8));
+        const event = new Event('paste', { cancelable: true });
+        Object.defineProperty(event, 'clipboardData', {
+            value: { items: [{ kind: 'file', type: 'image/png', getAsFile: () => ({ type: 'image/png', size: MAX_PASTED_PICTURE_BYTES + 1, arrayBuffer: read }) }] },
+        });
+        document.dispatchEvent(event);
+        await flush();
+        expect(read).not.toHaveBeenCalled();
+        expect(document.body.querySelectorAll('strong')).toHaveLength(0);
+        expect(document.body.textContent).toContain(en.guidance['meeting-docs-picture-too-large'].message);
     });
 
     it('keeps the order of two pastes when the first is read more slowly', async () => {

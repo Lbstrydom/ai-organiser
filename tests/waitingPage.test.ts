@@ -39,12 +39,19 @@ async function open(read: WaitingRead) {
     await flush();
     return { view, el: (view as unknown as { contentEl: HTMLElement }).contentEl, store };
 }
+/** The list a heading names (by aria-labelledby, never an aria-label that Obsidian shows as a hint box). */
+const listNamed = (el: HTMLElement, name: string): HTMLElement => {
+    const heading = Array.from(el.querySelectorAll('h4')).find((h) => (h.textContent ?? '').startsWith(name))!;
+    const list = el.querySelector<HTMLElement>(`ul[aria-labelledby="${heading.id}"]`)!;
+    expect(list.hasAttribute('aria-label')).toBe(false);
+    return list;
+};
 const base = { newRecordings: 0, processing: 0, reading: 0, signedOut: false };
 
 describe('the waiting page', () => {
     it('lists each meeting as an item of a list named Meetings, with Review actions as the main button', async () => {
         const { el } = await open({ groups: [{ group: 'meetings', items: [meeting(1), meeting(2)] }], ...base });
-        const list = el.querySelector('ul[aria-label="Meetings"]')!;
+        const list = listNamed(el, 'Meetings');
         expect(list.querySelectorAll('li')).toHaveLength(2);
         expect(list.querySelector('li button')!.textContent).toBe('Review actions');
     });
@@ -67,7 +74,7 @@ describe('the waiting page', () => {
     it('every group has its own limit, so a long group never hides a later one', async () => {
         const handback = (i: number): ProcessItem => ({ sourceId: `h${i}`, group: 'handbacks', title: `H${i}`, actions: ['review'], route: { type: 'handback', path: `h${i}.md` } });
         const { el } = await open({ groups: [{ group: 'meetings', items: Array.from({ length: 80 }, (_, i) => meeting(i)) }, { group: 'handbacks', items: [handback(1)] }], ...base });
-        expect(el.querySelector('ul[aria-label="AI hand-backs"]')!.querySelectorAll('li')).toHaveLength(1);
+        expect(listNamed(el, 'AI hand-backs').querySelectorAll('li')).toHaveLength(1);
     });
 
     it('a group that could not be read says so while the others show', async () => {

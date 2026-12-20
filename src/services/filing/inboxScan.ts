@@ -70,7 +70,11 @@ export function scanInbox(files: readonly ScanFile[], o: ScanOptions): InboxScan
         if (o.excluded(f.path)) {
             // Only a due note in a protected folder is listed (to open); a left-out folder, or a date still ahead, is none of the page's business.
             const held = f.frontmatter?.[LATER_KEY];
-            if (o.rhythmOn === true && o.isProtected?.(f.path) === true && held !== undefined && held !== null && !isSetAside(held, o.now)) due.push({ path: f.path, title: f.basename, day: writtenDay(held) ?? '', protected: true });
+            if (o.rhythmOn === true && o.isProtected?.(f.path) === true && held !== undefined && held !== null) {
+                if (!isSetAside(held, o.now)) due.push({ path: f.path, title: f.basename, day: writtenDay(held) ?? '', protected: true });
+                // A date still ahead is not listed, but its day is on the timer: the note appears (to open) the moment it comes.
+                else later.push(held);
+            }
             continue;
         }
         const value = f.frontmatter?.[LATER_KEY];

@@ -34,7 +34,11 @@ export { PROCESS_VIEW_TYPE };
  * shows). The view keeps only what is its own: how many rows of each group are drawn. Opening it reads and draws; it starts no provider
  * call and no Google call, and never claims the reviewing computer.
  */
+/** Per view, so the heading ids of two open views never collide. */
+let processViews = 0;
+
 export class ProcessView extends ItemView {
+    private readonly uid = ++processViews;
     private asideLimit = 20;
     private cleanups: Array<() => void> = [];
     private unsubscribe: (() => void) | null = null;
@@ -51,6 +55,9 @@ export class ProcessView extends ItemView {
     private reviewStep: StepId | 'end' = 'inbox';
     private reviewData: ReviewData | null = null;
     private reviewLoad = 0;
+    /** A read of the review's sources is under way; one more read is asked for at most once while it is, so reads never pile up */
+    private reviewReading = false;
+    private reviewReadAgain = false;
     private reviewLoadFailed = false;
     private reviewShown = new Map<StepId, number>();
     /** "Go through them" shows the ordinary page; "Back to the review" returns */
@@ -75,7 +82,7 @@ export class ProcessView extends ItemView {
             this.snapshot = s;
             if (this.closed) return;
             // A change the page was told about (a date set, a note filed) also changes what the review shows: its sources are read again.
-            if (this.reviewing && this.reviewData) this.loadReviewData();
+            if (this.reviewing && (this.reviewData || this.reviewReading)) this.loadReviewData();
             this.draw(s);
         });
         // Opening the page reads now, not after the coalescing delay.
@@ -142,14 +149,15 @@ export class ProcessView extends ItemView {
             if (!found) continue;
             if (found.items.length === 0 && !found.error) continue;
             const total = snap.parts[group];
-            el.createEl('h4', { text: `${t.groups[group]}${total > 0 && !found.error ? ` (${total})` : ''}` });
+            const headingId = `ai-organiser-process-${this.uid}-${group}`;
+            el.createEl('h4', { text: `${t.groups[group]}${total > 0 && !found.error ? ` (${total})` : ''}`, attr: { id: headingId } });
             if (found.error) {
                 el.createDiv({ text: `${t.groupFailed} ${formatGuidance(describeError(this.plugin.t, found.error))}`, cls: 'setting-item-description ai-organiser-capture-warning' });
                 continue;
             }
             const limit = this.limits.get(group) ?? WAITING_PAGE_SIZE;
             const { shown, more } = sliceRows(found.items, limit);
-            const list = el.createEl('ul', { cls: 'ai-organiser-action-rows', attr: { 'aria-label': t.groups[group] } });
+            const list = el.createEl('ul', { cls: 'ai-organiser-action-rows', attr: { 'aria-labelledby': headingId } });
             shown.forEach((item, i) => {
                 this.cleanups.push(this.row(list, item));
                 list.lastElementChild?.querySelectorAll('button').forEach((b, bi) => { (b as HTMLElement).dataset.waitingKey = `${group}|${item.sourceId}|${bi}`; });
@@ -197,21 +205,32 @@ export class ProcessView extends ItemView {
         this.reviewPage = false;
         this.reviewData = null;
         this.reviewLoad++;
+        this.reviewReadAgain = false;
         this.draw(this.snapshot);
     }
 
     /** Reads the sources again; the screen keeps showing the old ones until the new ones are there. The newest read wins. */
     private loadReviewData(): void {
+        // One read at a time: a request that comes while one is under way is answered by a single read after it, with what is known by then.
+        if (this.reviewReading) { this.reviewReadAgain = true; return; }
         const run = ++this.reviewLoad;
         this.reviewLoadFailed = false;
+        this.reviewReading = true;
+        this.reviewReadAgain = false;
         const aside = (this.snapshot?.setAside ?? []).map((s) => s.path);
+        const settle = (): boolean => {
+            this.reviewReading = false;
+            if (this.closed || !this.reviewing) return false;
+            if (this.reviewReadAgain) { this.reviewReadAgain = false; this.loadReviewData(); return false; }
+            return run === this.reviewLoad;
+        };
         void loadReview(this.plugin, aside).then((data) => {
-            if (this.closed || !this.reviewing || run !== this.reviewLoad) return;
+            if (!settle()) return;
             this.reviewData = data;
             this.draw(this.snapshot);
         }).catch((e: unknown) => {
             logger.warn('Rhythm', 'The review could not be read', e);
-            if (this.closed || !this.reviewing || run !== this.reviewLoad) return;
+            if (!settle()) return;
             // Said so with Try again: never a screen that looks like it is still loading, and any data already shown is marked as possibly out of date.
             this.reviewLoadFailed = true;
             this.draw(this.snapshot);

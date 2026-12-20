@@ -9,7 +9,7 @@ import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { plural } from '../../utils/plural';
 import { AGENDA_STATES, lineLabel, placeWord } from '../../services/meetingPipeline/meetingDocs/documentBlock';
 import { MAX_REQUESTS_PER_RUN } from '../../services/meetingPipeline/meetingDocs/documentLinks';
-import { parseGoogleLink, PICTURE_EXTENSIONS, type GoogleDocument } from '../../services/meetingPipeline/meetingDocs/documentSources';
+import { MAX_PASTED_PICTURE_BYTES, parseGoogleLink, PICTURE_EXTENSIONS, type GoogleDocument } from '../../services/meetingPipeline/meetingDocs/documentSources';
 import type {
     Chosen, ComparisonRun, DocumentPick, FoundLink, FoundLinks, ListOptions, MeetingDocumentsService, Opened, PickedDocument, Preview,
     Named,
@@ -29,7 +29,7 @@ const keyOf = (pick: Pick): string => ('vaultPath' in pick ? pick.vaultPath : 'd
 const PASTED_TYPES: Readonly<Record<string, string>> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' };
 
 /** A picture from the clipboard or a drop, read when its turn comes. */
-interface Incoming { type: string; read: () => Promise<Uint8Array> }
+interface Incoming { type: string; /** Known before reading for a file; a larger one is never read. */ size?: number; read: () => Promise<Uint8Array> }
 const DATA_PICTURE = /<img\b[^>]*?\bsrc\s*=\s*["']data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=\s]+)["']/gi;
 
 /** At most this many pictures are taken from one copied text, and none larger than this (in its encoded form, about 30 MB). */
@@ -171,7 +171,7 @@ export class MeetingDocumentsModal extends Modal {
         if (isEditable(event.target) && textOf('text/plain').trim() !== '') return;
         const files: Incoming[] = Array.from(data?.items ?? [])
             .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
-            .flatMap((item) => { const file = item.getAsFile(); return file ? [{ type: file.type, read: async () => new Uint8Array(await file.arrayBuffer()) }] : []; });
+            .flatMap((item) => { const file = item.getAsFile(); return file ? [{ type: file.type, size: file.size, read: async () => new Uint8Array(await file.arrayBuffer()) }] : []; });
         // A copy that carries its pictures as files has them above; only without those are the ones inside its text taken.
         const inText = files.length > 0 ? { pictures: [], skipped: 0 } : picturesInHtml(textOf('text/html'));
         const all = [...files, ...inText.pictures];
@@ -186,7 +186,7 @@ export class MeetingDocumentsModal extends Modal {
         if (this.closed || this.phase !== 'choose' || !this.opened) return;
         const files: Incoming[] = Array.from(event.dataTransfer?.files ?? [])
             .filter((file) => file.type.startsWith('image/'))
-            .map((file) => ({ type: file.type, read: async () => new Uint8Array(await file.arrayBuffer()) }));
+            .map((file) => ({ type: file.type, size: file.size, read: async () => new Uint8Array(await file.arrayBuffer()) }));
         event.preventDefault();
         if (files.length === 0) { this.error = 'meeting-docs-picture-unreadable'; this.render(); return; }
         this.takePictures(files);
@@ -209,6 +209,8 @@ export class MeetingDocumentsModal extends Modal {
             for (const one of named) {
                 if (!one) continue;
                 let bytes: Uint8Array | null;
+                // Too large is said before it is read, so a huge file is never pulled into memory.
+                if ((one.file.size ?? 0) > MAX_PASTED_PICTURE_BYTES) { this.pasting.delete(one.name); this.error = 'meeting-docs-picture-too-large'; this.render(); continue; }
                 try { bytes = await one.file.read(); } catch (error: unknown) {
                     logger.warn('MeetingDocs', `Picture not read: ${error instanceof Error ? error.message : 'unknown'}`);
                     bytes = null;
@@ -217,6 +219,7 @@ export class MeetingDocumentsModal extends Modal {
                 this.pasting.delete(one.name);
                 // A picture that could not be read is said once and left out; the others still come.
                 if (bytes === null) { this.error = 'meeting-docs-picture-unreadable'; this.render(); continue; }
+                if (bytes.length > MAX_PASTED_PICTURE_BYTES) { this.error = 'meeting-docs-picture-too-large'; this.render(); continue; }
                 this.addPick({ pasted: { name: one.name, bytes } }, one.name);
             }
         }).catch((error: unknown) => {

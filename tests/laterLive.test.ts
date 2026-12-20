@@ -106,6 +106,17 @@ describe('an open note whose editor is ahead of the file', () => {
         expect(w.live('0 Inbox/a.md')).toContain('aio-later: "2098-01-01"');
     });
 
+    it('Undo of a filing keeps a date set on the note after it was filed', async () => {
+        w.add('0 Inbox/a.md', '---\ntitle: Call\naio-later: 2026-12-20\n---\nbody\n');
+        const p = w.plugin() as never;
+        const r = await fileNote(p, { path: '0 Inbox/a.md', to: { type: 'move', folder: '2 Areas/Health' } });
+        if (!r.ok || r.value.kind !== 'moved') throw new Error('not moved');
+        expect((await setLater(p, '2 Areas/Health/a.md', FAR)).ok).toBe(true);
+        expect((await undoMove(p, r.value.receipt)).ok).toBe(true);
+        expect(w.disk.get('0 Inbox/a.md')).toContain(FAR);
+        expect(w.disk.get('0 Inbox/a.md')).not.toContain('2026-12-20');
+    });
+
     it('Trash compares with the live text, so an unsaved edit is never thrown away', async () => {
         const f = w.add('0 Inbox/a.md', 'saved text');
         w.open('0 Inbox/a.md');

@@ -10993,6 +10993,10 @@
 
 /* Weekly rhythm, part 3: the weekly review, a mode of the waiting page */
 .ai-organiser-process-head { flex-wrap: wrap; }
+/* A line hidden from the eye, read by a screen reader as the name of the group it labels (no hint box, unlike aria-label) */
+.ai-organiser-visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+/* Room between the page head and the review's heading; the ordinary page has no review under its head, so it gets no extra gap */
+.ai-organiser-process-head + .ai-organiser-review { margin-top: var(--size-4-3); }
 .ai-organiser-review { display: flex; flex-direction: column; gap: var(--size-4-3); max-width: 100%; }
 .ai-organiser-review-top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--size-4-2); }
 .ai-organiser-review-heading { margin: 0; overflow-wrap: anywhere; }

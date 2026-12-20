@@ -3,7 +3,7 @@
  * in this module writes, renames, moves or deletes anything there (the originals in Drive are never touched).
  *
  * Safe-open contract for every read: the path's `lstat` must be a regular file; it is opened read-only (with O_NOFOLLOW where
- * the platform has it); the handle's `fstat` must be the SAME file (dev:ino), a single link, with the size and modified time
+ * the platform has it); the handle's `fstat` must be the SAME file (dev:ino), not hard-linked (more than one link is refused; Google Drive for desktop reports none, 0, which is fine), with the size and modified time
  * the listing saw; at most cap + 1 bytes are read; the handle is checked again after the read; it is closed in a finally.
  * Windows has no no-follow open: there, the identity comparison is the guard, and a swapped entry fails it (closed).
  *
@@ -128,7 +128,7 @@ async function readUnsafe(deps: NodeDeps, root: string, file: ListedFile, cap: n
         return { kind: 'failed' };
     }
     try {
-        const same = (s: BigStats): boolean => s.isFile() && s.nlink === 1n && identityOf(s) === file.fid && Number(s.size) === file.size && Number(s.mtimeMs) === file.mtimeMs;
+        const same = (s: BigStats): boolean => s.isFile() && s.nlink <= 1n && identityOf(s) === file.fid && Number(s.size) === file.size && Number(s.mtimeMs) === file.mtimeMs;
         if (!same(await handle.stat({ bigint: true }))) return { kind: 'changed' };
         const { bytes, over } = await readAtMost(handle, cap);
         if (over) return { kind: 'too-large' };

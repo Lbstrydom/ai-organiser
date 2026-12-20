@@ -38,7 +38,8 @@ export function orderMeetings(meetings: readonly MeetingOf[], today: string): { 
 /** The line "Last met 16 December: Budget sign-off" needs the newest past meeting; null when there is none. */
 export const lastMet = (meetings: readonly MeetingOf[], today: string): MeetingOf | null => orderMeetings(meetings, today).past[0] ?? null;
 
-interface Index { byPerson: Map<string, MeetingOf[]> }
+/** `paths`: the notes the index was made from; a change to any other note that is not a meeting leaves it as it is. */
+interface Index { byPerson: Map<string, MeetingOf[]>; paths: Set<string> }
 
 const states = new WeakMap<object, { index: Index | null; refs: EventRef[]; listeners: Set<() => void> }>();
 
@@ -51,7 +52,7 @@ function stateOf(plugin: AIOrganiserPlugin) {
     const { vault, metadataCache } = plugin.app;
     const md = (f: unknown): boolean => f instanceof TFile && f.extension === 'md';
     st.refs.push(
-        metadataCache.on('changed', (f) => { if (md(f) && (metadataCache.getFileCache(f)?.frontmatter?.['aio-meeting-id'] !== undefined || st.index?.byPerson.size)) drop(); }),
+        metadataCache.on('changed', (f) => { if (md(f) && (metadataCache.getFileCache(f)?.frontmatter?.['aio-meeting-id'] !== undefined || st.index?.paths.has(f.path))) drop(); }),
         metadataCache.on('resolved', drop),
     );
     for (const e of ['create', 'rename', 'delete'] as const) st.refs.push(vault.on(e as 'create', (f) => { if (md(f)) drop(); }));
@@ -78,12 +79,14 @@ function build(plugin: AIOrganiserPlugin): Index {
     const { vault, metadataCache } = plugin.app;
     const byPerson = new Map<string, MeetingOf[]>();
     const seen = new Set<string>();
+    const paths = new Set<string>();
     for (const f of vault.getMarkdownFiles()) {
         const fm = metadataCache.getFileCache(f)?.frontmatter as Record<string, unknown> | undefined;
         if (!fm) continue;
         const identity = meetingIdentityOf(fm);
         const raw = fm[ATTENDEES_KEY];
         if (!identity || identity.kind !== 'meeting' || !Array.isArray(raw)) continue;
+        paths.add(f.path);
         // One meeting id counts once, whichever note holds it.
         if (seen.has(identity.meetingId)) continue;
         seen.add(identity.meetingId);
@@ -96,7 +99,7 @@ function build(plugin: AIOrganiserPlugin): Index {
         }
         for (const p of people) { const list = byPerson.get(p) ?? []; list.push(meeting); byPerson.set(p, list); }
     }
-    return { byPerson };
+    return { byPerson, paths };
 }
 
 /** The meetings that name this person's note, in no order. */

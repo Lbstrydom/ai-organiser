@@ -12,7 +12,7 @@ export class World {
         const w = this;
         return {
             t: getTranslations('en'),
-            settings: { protectedFolders: [], paraRoots: [], sweepInboxFolders: ['0 Inbox'], outputRoot: 'AI-Organiser', pluginFolder: 'AI-Organiser', sweepApprovals: [], peopleNotesFolder: '5 People', ...over },
+            settings: { protectedFolders: [], paraRoots: [], sweepInboxFolders: ['0 Inbox'], outputRoot: 'AI-Organiser', pluginFolder: 'AI-Organiser', sweepApprovals: [], peopleNotesFolder: '5 People', weeklyRhythm: true, featureFlags: { 'inbox-sweep': true }, ...over },
             saveSettings: async () => undefined,
             app: {
                 vault: {

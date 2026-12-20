@@ -123,6 +123,10 @@ describe('the cache and the topics', () => {
         add('5 People/Big.md', '## Agenda\n', ['Agenda']);
         files.get('5 People/Big.md')!.stat.size = 1_000_001;
         expect(await readTopics(p, '5 People/Big.md')).toEqual({ state: 'unavailable' });
+        // Over 1 MB with headings that show no Agenda is still unavailable, never "no topics"
+        add('5 People/BigNotes.md', '## Notes\n', ['Notes']);
+        files.get('5 People/BigNotes.md')!.stat.size = 1_000_001;
+        expect(await readTopics(p, '5 People/BigNotes.md')).toEqual({ state: 'unavailable' });
     });
 });
 

@@ -24,14 +24,20 @@ export interface PersonPickerOptions {
 const fill = (s: string, name: string): string => s.replace('{name}', () => name);
 
 /** Draws the picker into `host`; the returned function removes its listeners. */
+/** Unique per picker, so two open never share an id. */
+let pickerDrawing = 0;
+
 export function renderPersonPicker(host: HTMLElement, o: PersonPickerOptions): () => void {
+    const labelId = `ai-organiser-person-picker-${++pickerDrawing}`;
     const cleanups: Array<() => void> = [];
     const button = (parent: HTMLElement, label: string, onClick: () => void, cls = ''): HTMLButtonElement => {
         const b = parent.createEl('button', { text: label, ...(cls ? { cls } : {}) });
         cleanups.push(listen(b, 'click', onClick));
         return b;
     };
-    const root = host.createDiv({ cls: 'ai-organiser-person-picker', attr: { role: 'group', 'aria-label': o.text.label } });
+    const root = host.createDiv({ cls: 'ai-organiser-person-picker', attr: { role: 'group', 'aria-labelledby': labelId } });
+    // The name of the group is read from a hidden line, not an aria-label, which Obsidian would show as a hint box over the whole picker.
+    root.createSpan({ text: o.text.label, cls: 'ai-organiser-visually-hidden', attr: { id: labelId } });
     let body: HTMLElement = root.createDiv();
 
     const reset = (): HTMLElement => { body.remove(); body = root.createDiv(); return body; };

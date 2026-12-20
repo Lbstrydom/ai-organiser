@@ -215,10 +215,16 @@ async function runUnsafe(env: ImportEnv, trigger: Trigger): Promise<Result<Impor
         // A read that did not answer may still be running: start no other this run, so stalled reads cannot pile up.
         if (stalled) { wait(); continue; }
         const { entry, file } = pick;
+        // Tried before on this very observation (the file has not changed since): a second failure is not "still settling".
+        const triedBefore = entry.attemptedAt !== undefined && entry.attemptedAt >= entry.at;
         entry.attemptedAt = env.now();
         const read = await readBounded(deps, root.value, file, cap, env.readDeadlineMs);
         if (read.kind === 'too-large') { refuse(file, 'too-large'); continue; }
         if (read.kind === 'timeout') stalled = true;
+        // A settled file that came back changed or failed again on a later run is said to be unreadable (it stays so until it changes or is
+        // looked at again), never counted as still settling for ever. The first miss may be a file still being written; a timeout (an
+        // online-only file) keeps waiting.
+        if ((read.kind === 'changed' || read.kind === 'failed') && triedBefore) { refuse(file, 'unreadable'); continue; }
         if (read.kind !== 'read') { wait(); continue; }
         entry.hash = read.sha256;
         entry.hashedAt = env.now();

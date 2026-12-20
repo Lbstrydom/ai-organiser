@@ -60,9 +60,12 @@ section, no runtime, no data key, and the AI workspace instructions, packs and l
    the cloud's older time). Empty files wait.
 6. **Size** before reading: over `claudeImportMaxKB` (default 512) is refused `too-large`, never read, never cut.
 7. **Read** at most 50 files per run, in a fair order (never attempted first, then least recently attempted), so every file
-   is reached and a failing read cannot hold the queue. Safe open: the handle's identity (`dev:ino`), link count, size and
-   modified time must equal the listing's, before and after the read; at most cap + 1 bytes; a 20 s deadline (an online-only
+   is reached and a failing read cannot hold the queue. Safe open: the handle's identity (`dev:ino`), size and
+   modified time must equal the listing's, before and after the read, and the file must not be hard-linked (**more than one link** is refused;
+   Google Drive for desktop reports a link count of 0, which is accepted, as `liveFileWriter` does); at most cap + 1 bytes; a 20 s deadline (an online-only
    Drive file can stall; it waits). Windows has no no-follow open, so the identity check is the guard there.
+   A settled file that comes back changed or failed again on a later run (same observation) is refused `unreadable` (`claude-import-unreadable`:
+   open it in Drive so it is on this computer), not counted as still settling for ever; a timeout keeps waiting.
 8. **Dedup** by sha256. The per-name cache is only an optimisation: a manual run reads every listed file again (within
    the bound), a background run at most daily, so an edit that kept the size and modified time is still found.
 9. **Admit** the exact bytes (refusals are reasons, not repairs): not UTF-8 or a NUL → `not-text`; properties that do not

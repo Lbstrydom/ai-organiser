@@ -256,8 +256,11 @@ export class InboxSweepReviewModal extends Modal {
         }
         if (this.quick || row.reported || !this.raise.available() || !sweepItemRaisable(row.item.kind)) return;
         if (this.raise.picking.has(key)) {
-            const keys = row.manual ? itemKeys({ text: row.text.trim(), evidence: '' }) : itemKeys({ text: row.item.text, evidence: row.item.evidence, edited: row.text.trim() });
-            this.raise.drawPicker(slot, key, [], (target) => raiseSweepItem(this.plugin, row.note.path, keys, { person: target, text: row.text.trim(), sourcePath: row.note.path, raiseId: key, windowId: this.raise.windowId }));
+            // The words and their keys are taken when a person is chosen, together: the row stays editable while the picker is open.
+            this.raise.drawPicker(slot, key, [], (target) => {
+                const keys = row.manual ? itemKeys({ text: row.text.trim(), evidence: '' }) : itemKeys({ text: row.item.text, evidence: row.item.evidence, edited: row.text.trim() });
+                return raiseSweepItem(this.plugin, row.note.path, keys, { person: target, text: row.text.trim(), sourcePath: row.note.path, raiseId: key, windowId: this.raise.windowId });
+            });
             return;
         }
         const button = slot.createEl('button', { text: this.plugin.t.rhythm.raiseWith });

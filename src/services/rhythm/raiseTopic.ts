@@ -18,6 +18,7 @@ import { sanitizeFileName } from '../../utils/minutesUtils';
 import { addAlias } from '../../utils/frontmatterBlock';
 import { insertTopic, removeOpenTopic, topicsEqual } from './agendaSection';
 import { validatePeopleFolder } from './personNotes';
+import { weeklyRhythmOn } from './rhythmGate';
 import { logger } from '../../utils/logger';
 
 export type RaiseTarget = { path: string; alias?: string } | { newName: string };
@@ -132,6 +133,8 @@ export function raiseTopic(plugin: AIOrganiserPlugin, input: RaiseInput): Promis
         try {
             const s = stateOf(plugin);
             if (s.closed.has(input.windowId)) return err('write-failed');
+            // A window that was open when the switch went off writes nothing: agendas do nothing while the switch is off.
+            if (!weeklyRhythmOn(plugin.settings)) return err('people-folder-missing');
             const folder = validatePeopleFolder(plugin.settings.peopleNotesFolder ?? '', plugin.settings, (p) => { const f = plugin.app.vault.getAbstractFileByPath(p); return !!f && (f as { children?: unknown }).children !== undefined; });
             if (!folder.ok || folder.value === '') return err(folder.ok ? 'people-folder-missing' : folder.error);
             let path: string;
@@ -142,8 +145,8 @@ export function raiseTopic(plugin: AIOrganiserPlugin, input: RaiseInput): Promis
                 const line = composeLine(plugin, input.text, path, input.source.path);
                 if (!line.ok) return err(line.error);
                 const before = s.lines.get(keyOf(path, line.value));
-                if (before?.adder === input.raiseId && plugin.app.vault.getAbstractFileByPath(path) instanceof TFile && !s.closed.has(input.windowId)) {
-                    // The same row again after its note was made: the earlier raise stands, nothing is written.
+                if (before?.adder === input.raiseId && plugin.app.vault.getAbstractFileByPath(path) instanceof TFile && !s.closed.has(input.windowId) && (await lookTopic(plugin, path, line.value)).ok) {
+                    // The same row again after its note was made, and its line still stands open: the earlier raise stands, nothing is written.
                     remember(s, input, path, line.value, true);
                     return ok({ path, added: true, line: line.value });
                 }

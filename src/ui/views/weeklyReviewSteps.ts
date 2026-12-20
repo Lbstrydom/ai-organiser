@@ -26,10 +26,11 @@ const WAIT_GROUPS = ['recordings', 'meetings', 'captures', 'handbacks', 'held', 
 export function inboxWaiting(snap: WaitingSnapshot, t: Translations): ReviewInbox | null {
     const present = WAIT_GROUPS.filter((g) => snap.groups.some((x) => x.group === g));
     if (!snap.inbox && present.length === 0) return null;
-    const parts: string[] = [];
     const failed: string[] = [];
     let total = 0;
-    const add = (n: number, text: string): void => { if (n > 0) { parts.push(plural(text, n)); total += n; } };
+    // Parts with the same wording are one count ("17 notes to file", not "1 note to file, 16 notes to file"); each thing is still counted once.
+    const counts = new Map<string, number>();
+    const add = (n: number, text: string): void => { if (n > 0) { counts.set(text, (counts.get(text) ?? 0) + n); total += n; } };
     const filingPaths = new Set((snap.groups.find((x) => x.group === 'filing')?.items ?? []).map((i) => i.path).filter(Boolean));
     for (const g of present) {
         const group = snap.groups.find((x) => x.group === g);
@@ -46,6 +47,7 @@ export function inboxWaiting(snap: WaitingSnapshot, t: Translations): ReviewInbo
         add(snap.inbox.captures, t.process.inboxCaptures);
         if (!present.includes('filing')) add(snap.inbox.other, t.process.inboxOther);
     }
+    const parts = [...counts].map(([text, n]) => plural(text, n));
     return { parts, failed, total };
 }
 
@@ -105,17 +107,21 @@ export function reviewSteps(snap: WaitingSnapshot, data: ReviewData, inbox: Revi
 const basename = (path: string): string => path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/i, '');
 
 /** Draws the current step (or the end screen). Returns what to release and the heading to focus. */
+/** Makes the heading ids of one drawing unique, so two open views never share one. */
+let reviewDrawing = 0;
+
 export function renderReview(el: HTMLElement, c: ReviewContext): { release: () => void; heading: HTMLElement } {
     const r = c.t.rhythm;
     const cleanups: Array<() => void> = [];
     const steps = reviewSteps(c.snap, c.data, c.inbox);
     const total = steps.length;
+    const headingId = `ai-organiser-review-heading-${++reviewDrawing}`;
     const root = el.createDiv({ cls: 'ai-organiser-review' });
     const top = root.createDiv({ cls: 'ai-organiser-review-top' });
     const end = c.at >= total;
     const id = end ? null : steps[Math.max(0, c.at)];
     const names: Record<StepId, string> = { inbox: r.reviewStepInbox, setAside: r.reviewStepSetAside, meetings: r.reviewStepMeetings, waiting: r.reviewStepWaiting, projects: r.reviewStepProjects, agendas: r.reviewStepAgendas };
-    const heading = top.createEl('h4', { text: id ? names[id] : r.reviewEnd, cls: 'ai-organiser-review-heading', attr: { tabindex: '-1' } });
+    const heading = top.createEl('h4', { text: id ? names[id] : r.reviewEnd, cls: 'ai-organiser-review-heading', attr: { tabindex: '-1', id: headingId } });
     if (id) top.createSpan({ text: r.reviewStepOf.replace('{n}', String(c.at + 1)).replace('{total}', String(total)), cls: 'ai-organiser-review-count', attr: { role: 'status' } });
     const body = root.createDiv({ cls: 'ai-organiser-review-body' });
     // Every button has a key, so a redraw that nobody asked for can put the focus back on the same button.
@@ -128,7 +134,7 @@ export function renderReview(el: HTMLElement, c: ReviewContext): { release: () =
     const say = (text: string, cls = ''): HTMLElement => body.createDiv({ text, cls: `setting-item-description ${cls}`.trim() });
     const rows = <T,>(list: readonly T[], step: StepId, draw: (item: T, at: number) => { title: string; detail?: string; actions: ActionRowButton[] }): void => {
         const { rows: shown, more } = stepSlice(list, c.shown.get(step) ?? STEP_ROWS);
-        const ul = body.createEl('ul', { cls: 'ai-organiser-action-rows', attr: { 'aria-label': names[step] } });
+        const ul = body.createEl('ul', { cls: 'ai-organiser-action-rows', attr: { 'aria-labelledby': headingId } });
         shown.forEach((item, at) => {
             cleanups.push(renderActionRow(ul, draw(item, at)));
             ul.lastElementChild?.querySelectorAll('button').forEach((b, bi) => { b.dataset.reviewKey = `${step}|${at}|${bi}`; });
@@ -183,11 +189,10 @@ export function renderReview(el: HTMLElement, c: ReviewContext): { release: () =
             body.createDiv({ text: r.reviewProjectsFailed, cls: 'setting-item-description ai-organiser-capture-warning', attr: { role: 'status' } });
             button(body, r.reviewTryAgain, () => c.act.tryAgain());
         } else if (p.state === 'ok') {
-            if (p.value.unchecked > 0) {
-                body.createDiv({ text: plural(r.reviewProjectsUnchecked, p.value.unchecked), cls: 'setting-item-description ai-organiser-capture-warning', attr: { role: 'status' } });
-                button(body, r.reviewTryAgain, () => c.act.tryAgain());
-            }
+            if (p.value.unchecked > 0) body.createDiv({ text: plural(r.reviewProjectsUnchecked, p.value.unchecked), cls: 'setting-item-description ai-organiser-capture-warning', attr: { role: 'status' } });
             if (p.value.reportFailed) body.createDiv({ text: r.reviewProjectsReportFailed, cls: 'setting-item-description ai-organiser-capture-warning', attr: { role: 'status' } });
+            // Every source that can fail offers Try again, whichever part of it failed.
+            if (p.value.unchecked > 0 || p.value.reportFailed) button(body, r.reviewTryAgain, () => c.act.tryAgain());
             if (p.value.rows.length === 0) say(r.reviewEmptyProjects);
             else rows(p.value.rows, 'projects', (project) => ({ title: basename(project.notePath), detail: project.folder, actions: [
                 { label: open, onClick: () => c.act.openPath(project.notePath) }, { label: c.t.process.actions.later, onClick: () => c.act.later(project.notePath) },

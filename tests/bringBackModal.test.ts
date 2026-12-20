@@ -54,6 +54,15 @@ const settle = () => new Promise((r) => setTimeout(r, 5));
 
 beforeEach(() => { setLaterMock.mockReset(); bringBackMock.mockReset(); notices.length = 0; liveText = 'Body'; });
 
+describe('Bring back on… closed while the note is read', () => {
+    it('draws nothing after the window is closed', async () => {
+        const { el, modal } = open();
+        modal.close();
+        await settle();
+        expect(buttons(el)).toHaveLength(0);
+    });
+});
+
 describe('Bring back on…', () => {
     it('a note with no date offers tomorrow, next week and a date, and no Remove', async () => {
         const { el } = open();

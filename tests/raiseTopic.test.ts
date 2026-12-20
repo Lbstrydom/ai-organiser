@@ -19,7 +19,7 @@ class World {
         const w = this;
         return {
             t: getTranslations('en'),
-            settings: { protectedFolders: [], paraRoots: [], sweepInboxFolders: ['0 Inbox'], outputRoot: 'AI-Organiser', pluginFolder: 'AI-Organiser', sweepApprovals: [], peopleNotesFolder: '5 People', ...over },
+            settings: { protectedFolders: [], paraRoots: [], sweepInboxFolders: ['0 Inbox'], outputRoot: 'AI-Organiser', pluginFolder: 'AI-Organiser', sweepApprovals: [], peopleNotesFolder: '5 People', weeklyRhythm: true, featureFlags: { 'inbox-sweep': true }, ...over },
             saveSettings: async () => undefined,
             app: {
                 vault: {
@@ -159,6 +159,23 @@ describe('making a person note', () => {
         const again = await raiseTopic(p as never, input({ person: { newName: 'Ben Olsen' } }));
         expect(again).toEqual({ ok: false, error: 'person-note-exists' });
         expect(w.created).toEqual(['5 People/Ben Olsen.md']);
+    });
+
+    it('the same row again after its line was removed is not reported as raised', async () => {
+        const row = input({ person: { newName: 'Ben' } });
+        expect((await raiseTopic(p as never, row)).ok).toBe(true);
+        w.disk.set('5 People/Ben.md', '## Agenda\n\n');
+        const again = await raiseTopic(p as never, row);
+        expect(again.ok).toBe(false);
+    });
+
+    it('writes nothing while the switch is off', async () => {
+        w.add('5 People/Anna.md', ANNA);
+        const off = w.plugin({ weeklyRhythm: false });
+        expect((await raiseTopic(off as never, input())).ok).toBe(false);
+        expect((await raiseTopic(off as never, input({ person: { newName: 'Ben' } }))).ok).toBe(false);
+        expect(w.disk.get('5 People/Anna.md')).toBe(ANNA);
+        expect(w.created).toEqual([]);
     });
 
     it('two presses at once make one note', async () => {

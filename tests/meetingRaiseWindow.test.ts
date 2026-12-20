@@ -92,7 +92,7 @@ describe('raise and Undo in the window', () => {
         const { modal } = setup();
         await flush();
         await click(en.rhythm.raiseWith);
-        expect(document.querySelector('[aria-label="Raise with"]')).not.toBeNull();
+        expect(document.querySelector('.ai-organiser-person-picker[aria-labelledby]')).not.toBeNull();
         await click('Anna Berg');
         expect(w.disk.get('5 People/Anna Berg.md')).toContain('- [ ] Agree the budget [[0 Inbox/Meeting]]');
         const status = Array.from(document.querySelectorAll('[role="status"]')).map((e) => e.textContent);

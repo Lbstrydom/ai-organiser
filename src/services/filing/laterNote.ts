@@ -47,9 +47,12 @@ export async function takeLaterLive(plugin: AIOrganiserPlugin, file: TFile, keep
     return done.ok ? ok(old) : err(done.error);
 }
 
-/** Put `aio-later` back: inside a filing or an undo, which already hold the lock. */
+/**
+ * Put `aio-later` back: inside a filing or an undo, which already hold the lock. A date the note has by now (set by hand, or Bring back on, after
+ * it was filed) is newer than the one being restored and is never overwritten.
+ */
 export function putLaterLive(plugin: AIOrganiserPlugin, file: TFile, day: string): Promise<Result<void>> {
-    return editLive(plugin, file, (cur) => setLaterText(cur, day), (live) => writtenDay(laterOf(live)) === day);
+    return editLive(plugin, file, (cur) => (laterOf(cur) === undefined ? setLaterText(cur, day) : ok(cur)), (live) => laterOf(live) !== undefined);
 }
 
 /** Set the note aside until `day` (a real day after today). Returns what `aio-later` was before (null when it had none), for Undo. */

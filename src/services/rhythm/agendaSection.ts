@@ -83,7 +83,19 @@ export function insertTopic(text: string, raw: string): { text: string; line: nu
     const last = read.topics.at(-1);
     if (last) {
         at = last.line + 1;
-        while (at < read.end && /^[ \t]+\S/.test(stripCr(lines[at]))) at++;
+        // Lines indented under the topic, and any code block among them (its blank lines included), stay with it.
+        const hidden = nonBodyLines(lines.map(stripCr));
+        let under = false;
+        while (at < read.end) {
+            if (/^[ \t]+\S/.test(stripCr(lines[at]))) under = true;
+            else if (under && stripCr(lines[at]) === '') {
+                // A blank line between two indented paragraphs of the same topic stays inside it.
+                let next = at + 1;
+                while (next < read.end && stripCr(lines[next]) === '') next++;
+                if (!(next < read.end && /^[ \t]+\S/.test(stripCr(lines[next])))) break;
+            } else if (!(under && hidden[at])) break;
+            at++;
+        }
     } else if (at < read.end && stripCr(lines[at]) === '') at++;
     const cr = eol === '\r\n' ? '\r' : '';
     const out = [...lines];
