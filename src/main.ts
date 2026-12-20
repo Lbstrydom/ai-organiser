@@ -2364,6 +2364,8 @@ export default class AIOrganiserPlugin extends Plugin {
                         view.updateNetworkData(networkData);
                     }
                 }
+                // The leaf just made, not the one looked up before it existed.
+                leaf = createdLeaf ?? newLeaf;
             }
 
             void this.app.workspace.revealLeaf(leaf);

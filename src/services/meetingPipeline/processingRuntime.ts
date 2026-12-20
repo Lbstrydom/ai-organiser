@@ -190,8 +190,8 @@ export class ProcessingRuntime {
     private unwritten: { key: string; content: NoteContent; until: number; inputs: string } | null = null;
     /** Digest of what the last generation read besides the transcript: the person's notes, agenda, documents and the settings it follows */
     private generatedWith: { meetingId: string; digest: string } | null = null;
-    /** Above zero while the inputs are only being digested: problems found then are told by the making that follows, not twice */
-    private quiet = 0;
+    /** Notes whose inputs are only being digested: a problem found then is told by the making that follows, not twice. By note, so another meeting's problem is still told. */
+    private readonly quiet = new Map<string, number>();
     private started = false;
     /** Data save only: a full saveSettings would rebuild the LLM service between naming and generation. */
     private readonly rememberPeople = knownPeopleRemember({
@@ -1256,7 +1256,10 @@ export class ProcessingRuntime {
                     if (!still.ok) return err(still.error);
                     if (signal.aborted) return err('plaud-process-transcribe-failed');
                     const wavName = `${name.replace(/\.[^.]+$/, '')}.wav`;
-                    const again = await provider.transcribeWithDiarization(plugin.app, bytesOf(wav.value), { signal, filename: wavName, mimeType: 'audio/wav', phraseNames: spelling });
+                    // Made anew, so the copy goes to the recipient that was just checked, not to one chosen before the conversion.
+                    const now = await resolveDiarizationFor(plugin);
+                    if (now.kind !== 'available') return err('plaud-process-consent-stale');
+                    const again = await createDiarizationProviderFor(plugin, now.providerName).transcribeWithDiarization(plugin.app, bytesOf(wav.value), { signal, filename: wavName, mimeType: 'audio/wav', phraseNames: spelling });
                     if (again.ok) return ok(heardOf(again.value));
                     logger.warn('MeetingPipeline', `Speaker transcription of the WAV copy failed: ${String(again.error)}`);
                     if (NO_SPEECH.test(String(again.error))) return err('plaud-process-no-speech');
@@ -1267,9 +1270,9 @@ export class ProcessingRuntime {
                 const allowed = await this.checkEgress('transcription');
                 if (!allowed.ok) return err(allowed.error);
                 if (signal.aborted) return err('plaud-process-transcribe-failed');
-                return await this.transcribePlain(plainRoute, bytes, entry, name);
+                return await this.transcribePlain(plainRoute, bytes, entry, name, signal);
             }
-            return await this.transcribePlain(route, bytes, entry, name);
+            return await this.transcribePlain(route, bytes, entry, name, signal);
         } catch (e) {
             logger.warn('MeetingPipeline', 'Transcription failed', e);
             return err('plaud-process-transcribe-failed');
@@ -1277,10 +1280,11 @@ export class ProcessingRuntime {
     }
 
     /** The plain lane: one provider call over the bytes, or the vault file with FFmpeg chunking for a large file. */
-    private async transcribePlain(route: Route, bytes: Uint8Array, entry: JournalEntry, name: string): Promise<Result<Heard>> {
+    private async transcribePlain(route: Route, bytes: Uint8Array, entry: JournalEntry, name: string, signal: AbortSignal): Promise<Result<Heard>> {
         const plugin = this.plugin;
         const cfg = await getAudioTranscriptionApiKey(plugin);
-        if (!cfg) return err('plaud-process-transcribe-failed');
+        // Stopped while the key was read: nothing is sent.
+        if (!cfg || signal.aborted) return err('plaud-process-transcribe-failed');
         const opts: TranscriptionOptions = { provider: cfg.provider, apiKey: cfg.key, ...(cfg.azureEndpoint ? { azureEndpoint: cfg.azureEndpoint } : {}), extension: name.split('.').pop()?.toLowerCase() };
         let result;
         if (route === 'plain-chunked') {
@@ -1542,7 +1546,7 @@ export class ProcessingRuntime {
         const plugin = this.plugin;
         const records = plugin.settings.meetingReadWhole === true;
         const functions = records && entry.kind === 'meeting' && meetingFunctionsOn(plugin.settings);
-        this.quiet++;
+        this.quiet.set(entry.notePath, (this.quiet.get(entry.notePath) ?? 0) + 1);
         try {
             const noteNow = functions ? await this.vault.readText(entry.notePath) : null;
             const noteText = noteNow?.ok ? noteNow.value : null;
@@ -1550,7 +1554,10 @@ export class ProcessingRuntime {
             const documents = functions ? await this.documentsOf(entry.notePath, noteText, signal) : [];
             const read = records ? await this.notesOf(entry) : ok<MyNoteEntry[]>([]);
             return await this.digestOf(agenda, documents.length > 0 ? wordsOf(documents) : [], read.ok ? read.value : read.error);
-        } finally { this.quiet--; }
+        } finally {
+            const left = (this.quiet.get(entry.notePath) ?? 1) - 1;
+            if (left > 0) this.quiet.set(entry.notePath, left); else this.quiet.delete(entry.notePath);
+        }
     }
 
     private digestOf(agenda: unknown, words: unknown, notes: unknown): Promise<string> {
@@ -1561,7 +1568,7 @@ export class ProcessingRuntime {
 
     /** The first problem of a making is kept for the window; each is told once. */
     private tellProblem(notePath: string, problem: AgendaProblem): void {
-        if (this.quiet > 0) return;
+        if (this.quiet.has(notePath)) return;
         if (!this.agendaProblems.has(notePath)) this.agendaProblems.set(notePath, problem);
         this.deps.agendaProblem?.(notePath, problem);
     }

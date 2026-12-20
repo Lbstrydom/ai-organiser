@@ -31,7 +31,7 @@ export interface Raised {
     /** This raise put the line there (it was not on the agenda before) */
     added: boolean;
     raiseId: string;
-    how: { kind: 'meeting'; sel: Selection; receipt: DecisionReceipt } | { kind: 'sweep'; notePath: string; keys: string[] };
+    how: { kind: 'meeting'; sel: Selection; receipt: DecisionReceipt } | { kind: 'sweep'; notePath: string; /** Every key of the item, so an Undo that has to be taken back restores all of it; which of them Undo may remove is decided by the raise's claim */ keys: string[] };
 }
 
 const input = (r: RaiseRequest): RaiseInput => ({ person: r.person, text: r.text, source: { path: r.sourcePath }, raiseId: r.raiseId, windowId: r.windowId });
@@ -53,7 +53,7 @@ export async function raiseSweepItem(plugin: AIOrganiserPlugin, notePath: string
     if (!topic.ok) return err(topic.error);
     const saved = await addRaisedItemKeys(plugin, notePath, keys, r.raiseId);
     if (!saved.ok) return err(saved.error);
-    return ok({ path: topic.value.path, line: topic.value.line, added: topic.value.added, raiseId: r.raiseId, how: { kind: 'sweep', notePath, keys: saved.value } });
+    return ok({ path: topic.value.path, line: topic.value.line, added: topic.value.added, raiseId: r.raiseId, how: { kind: 'sweep', notePath, keys: [...keys] } });
 }
 
 /**
