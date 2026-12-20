@@ -7,7 +7,8 @@
  */
 import { Result, err, ok } from '../../core/result';
 import { tryExtractJson } from '../../utils/responseParser';
-import { getMaxContentCharsForModel } from '../tokenLimits';
+import { oneLine } from '../../utils/smallHelpers';
+import { getMaxContentCharsForModel, truncateAtBoundary } from '../tokenLimits';
 import { GLANCE_BOUNDS, buildMeetingGlancePrompt, buildMeetingSectionsPrompt } from '../prompts/meetingGlancePrompts';
 import { SECTIONS_OUT_CHARS } from './glanceSections';
 import { parseSections } from './glanceSectionsParse';
@@ -64,7 +65,19 @@ export function summaryBudgetChars(provider: string, model?: string): number {
     return Math.min(SUMMARY_BUDGET_MAX, Math.max(SUMMARY_BUDGET_MIN, Math.floor(getMaxContentCharsForModel(provider, model) / 2)));
 }
 
-const cap = (s: unknown, n: number): string => (typeof s === 'string' ? s.replace(/\s+/g, ' ').trim().slice(0, n).trim() : '');
+/** One line of at most `n` characters. A longer text ends at a sentence, else at a word with an ellipsis, never inside a word. */
+const cap = (s: unknown, n: number): string => {
+    const t = typeof s === 'string' ? oneLine(s) : '';
+    if (t.length <= n) return t;
+    const cut = truncateAtBoundary(t, n - 1, '').trim();
+    return /[.!?]$/.test(cut) ? cut : `${cut}…`;
+};
+/** The summaries of a note read in parts as one of at most `n` characters. When they do not fit, each part gets the same room, so the end of the note is not the part that is lost. */
+const joinSummaries = (parts: readonly string[], n: number): string => {
+    const said = parts.filter((x) => x !== '');
+    const all = said.join(' ');
+    return all.length <= n ? all : said.map((x) => cap(x, Math.floor((n - said.length + 1) / said.length))).join(' ');
+};
 const asList = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 const tokensFor = (chars: number): number => Math.ceil((chars / 3.5) * 1.25) + 64;
 
@@ -303,7 +316,7 @@ export async function generateVoiceContent(lines: readonly TranscriptLine[], p: 
         results.push(one.value);
     }
     if (results.length === 0) return err('plaud-process-generate-failed');
-    const summary = results.map((r) => r.summary).filter((x) => x !== '').join(' ').slice(0, b.summary).trim();
+    const summary = joinSummaries(results.map((r) => r.summary), b.summary);
     const ideas: string[] = [];
     const seenIdeas = new Set<string>();
     for (const i of results.flatMap((r) => r.ideas)) { const k = normText(i); if (k !== '' && !seenIdeas.has(k)) { seenIdeas.add(k); ideas.push(i); } }

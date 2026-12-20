@@ -137,6 +137,28 @@ describe('a brief meeting note', () => {
         expect(layoutGuard(note(c))).toEqual({ ok: true, value: 'brief' });
         expect(actionSet(note(c))).toEqual(actionSet(before));
     });
+    it('leaves a voice note a voice note: a remake renews its summary and keeps its actions', async () => {
+        const said = (summary: string) => reply({ title: 'Garden thoughts', summary, ideas: ['Plant a hedge'], actions: [{ text: 'Order the hedge plants', at: '00:20' }] });
+        ai.answer = () => said('The first summary.');
+        const c = make(ON);
+        const { notePath } = await seedMeeting(c, 1, LINES, { kind: 'voice' });
+        c.files.set(notePath, c.files.get(notePath)!.replace('aio-note-type: meeting', 'aio-note-type: voice'));
+        const r = new ProcessingRuntime(c.plugin, ports());
+        await r.start(); await rest(r);
+        expect(c.journal().rec1.stage).toBe('written');
+        const before = note(c);
+        expect(before).toContain('The first summary.');
+        ai.answer = () => said('The second summary.');
+        const again = await r.regenerate(c.journal().rec1.notePath);
+        r.stop();
+        expect(again.ok).toBe(true);
+        const text = note(c);
+        expect(text).toContain('The second summary.');
+        expect(text).not.toContain('The first summary.');
+        expect(text).not.toContain('aio-layout');
+        expect(text).toMatch(/^## Actions$/m);
+        expect(actionSet(text)).toEqual(actionSet(before));
+    });
     it('is not remade without the reading it needs, nor when its layout is unclear', async () => {
         const { c, r, path } = await written();
         const text = note(c);
