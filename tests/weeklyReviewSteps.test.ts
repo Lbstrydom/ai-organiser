@@ -1,0 +1,204 @@
+// @vitest-environment happy-dom
+/** The weekly review on the waiting page: off changes nothing, six steps with a fixed number, heading focus, one-line empties, failed sources, nothing written by walking. */
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('obsidian', async () => {
+    const m = await import('./mocks/obsidian');
+    class DomItemView {
+        contentEl: HTMLElement = document.createElement('div');
+        app = { workspace: { openLinkText: (...a: unknown[]) => { calls.open.push(a); } } };
+        constructor(public leaf: unknown) {}
+        register(): void { /* no-op */ }
+        registerEvent(): void { /* no-op */ }
+    }
+    return { ...m, ItemView: DomItemView };
+});
+
+const calls = { open: [] as unknown[][], tick: [] as string[], bring: [] as string[], load: 0, writes: 0 };
+let rhythm = true;
+let data: unknown;
+vi.mock('../src/services/rhythm/rhythmGate', () => ({ weeklyRhythmOn: () => rhythm }));
+vi.mock('../src/services/rhythm/weeklyReviewService', () => ({ loadReview: vi.fn(async () => { calls.load++; return data; }) }));
+vi.mock('../src/services/rhythm/reportItems', () => ({ tickReportItem: vi.fn(async (_p: unknown, id: string) => { calls.tick.push(id); return { ok: true, value: undefined }; }) }));
+vi.mock('../src/services/filing/laterNote', () => ({ bringBack: vi.fn(async (_p: unknown, paths: string[]) => { calls.bring.push(...paths); return { ok: true, value: undefined }; }), setLater: vi.fn(async () => { calls.writes++; return { ok: true, value: undefined }; }) }));
+
+import { ProcessView } from '../src/ui/views/ProcessView';
+import { WaitingStore, type WaitingRead } from '../src/services/process/waitingStore';
+import { getTranslations } from '../src/i18n';
+import type { ProcessItem } from '../src/services/process/processProjection';
+
+type Opts = { text?: string; cls?: string; attr?: Record<string, string> };
+const proto = HTMLElement.prototype as unknown as Record<string, unknown>;
+proto.createEl = function (this: HTMLElement, tag: string, o: Opts = {}) { const e = document.createElement(tag); if (o.text) e.textContent = o.text; if (o.cls) e.className = o.cls; for (const [k, v] of Object.entries(o.attr ?? {})) e.setAttribute(k, v); this.appendChild(e); return e; };
+proto.createDiv = function (this: HTMLElement, o: Opts = {}) { return (this as unknown as { createEl(t: string, o: Opts): HTMLElement }).createEl('div', o); };
+proto.createSpan = function (this: HTMLElement, o: Opts = {}) { return (this as unknown as { createEl(t: string, o: Opts): HTMLElement }).createEl('span', o); };
+proto.empty = function (this: HTMLElement) { this.replaceChildren(); };
+proto.addClass = function (this: HTMLElement, c: string) { this.classList.add(c); };
+proto.setText = function (this: HTMLElement, t: string) { this.textContent = t; };
+(globalThis as unknown as { activeDocument: Document }).activeDocument = document;
+
+const flush = async (): Promise<void> => { for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0)); };
+const meeting = (i: number): ProcessItem => ({ sourceId: `m${i}`, group: 'meetings', title: `Meeting ${i}`, actions: ['reviewActions', 'open'], route: { type: 'meeting-review', path: `0 Inbox/m${i}.md` }, path: `0 Inbox/m${i}.md` });
+const base = { newRecordings: 0, processing: 0, reading: 0, signedOut: false };
+const line = (n: number, day = '2026-12-01') => ({ id: `aio-${n}`, text: `Waiting for Anna Berg: thing ${n}`, ticked: false, day, source: `Note ${n}`, waiting: { name: 'Anna Berg' }, line: n });
+const goodData = (o: Record<string, unknown> = {}) => ({
+    today: '2026-12-20',
+    waiting: { state: 'ok', value: [line(1), line(2)] },
+    projects: { state: 'ok', value: { rows: [{ aioId: 'i1', notePath: '1 Projects/Alpha/Alpha.md', folder: '1 Projects/Alpha' }], reportFailed: false } },
+    agendas: { state: 'ok', value: [{ path: '5 People/Anna Berg.md', name: 'Anna Berg', text: 'Anna Berg: 2 topics to raise', day: '2026-12-30' }, { path: '5 People/Ben Olsen.md', name: 'Ben Olsen', text: 'Ben Olsen: 1 topic to raise', day: null }] },
+    ...o,
+});
+
+async function open(read?: Partial<WaitingRead>) {
+    const full: WaitingRead = { groups: [{ group: 'meetings', items: [meeting(1)] }], ...base, setAside: [{ path: '2 Areas/Later.md', title: 'Later note', until: '2027-01-10' }], inbox: { meetings: 1, captures: 0, other: 2 }, ...read };
+    const store = new WaitingStore({ read: () => Promise.resolve(full), timers: { set: (fn) => { fn(); return 1; }, clear: () => undefined } });
+    const view = new ProcessView({} as never, { t: getTranslations('en'), waitingStore: store, settings: {} } as never);
+    await view.onOpen();
+    await flush();
+    const el = (view as unknown as { contentEl: HTMLElement }).contentEl;
+    document.body.append(el);
+    return { view, el };
+}
+const press = async (el: HTMLElement, label: string): Promise<void> => { (Array.from(el.querySelectorAll('button')).find((b) => b.textContent === label) as HTMLButtonElement).click(); await flush(); };
+const buttons = (el: HTMLElement): string[] => Array.from(el.querySelectorAll('button')).map((b) => b.textContent ?? '');
+const heading = (el: HTMLElement): string => el.querySelector('.ai-organiser-review-heading')?.textContent ?? '';
+
+beforeEach(() => { rhythm = true; data = goodData(); calls.open = []; calls.tick = []; calls.bring = []; calls.load = 0; calls.writes = 0; document.body.replaceChildren(); });
+
+describe('off', () => {
+    it('the page has no review button and loads nothing', async () => {
+        rhythm = false;
+        const { el } = await open();
+        expect(buttons(el)).not.toContain('Start weekly review');
+        expect(el.querySelector('.ai-organiser-review')).toBeNull();
+        expect(calls.load).toBe(0);
+    });
+});
+
+describe('the steps', () => {
+    it('six steps with their number, ending with Finish; the heading has the focus after Next and Back', async () => {
+        const { el } = await open();
+        await press(el, 'Start weekly review');
+        expect(heading(el)).toBe('Inbox');
+        expect(el.textContent).toContain('Step 1 of 6');
+        const seen = [heading(el)];
+        for (let i = 2; i <= 6; i++) {
+            await press(el, 'Next');
+            expect(document.activeElement).toBe(el.querySelector('.ai-organiser-review-heading'));
+            expect(el.textContent).toContain(`Step ${i} of 6`);
+            seen.push(heading(el));
+        }
+        expect(seen).toEqual(['Inbox', 'Set aside', 'Meetings to decide', 'Waiting for others', 'Projects with no next action in your notes', 'Agendas']);
+        await press(el, 'Next');
+        expect(heading(el)).toBe('That is everything.');
+        expect(el.textContent).toContain('Still open: 2 things you wait for, 1 project with no next action in your notes.');
+        await press(el, 'Back');
+        expect(heading(el)).toBe('Agendas');
+        await press(el, 'Next');
+        await press(el, 'Finish');
+        expect(el.querySelector('.ai-organiser-review')).toBeNull();
+        expect(buttons(el)).toContain('Start weekly review');
+    });
+
+    it('walking every step, Back and Finish write nothing and call nothing', async () => {
+        const { el } = await open();
+        await press(el, 'Start weekly review');
+        for (let i = 0; i < 6; i++) await press(el, 'Next');
+        await press(el, 'Back');
+        await press(el, 'Next');
+        await press(el, 'Finish');
+        expect(calls).toMatchObject({ tick: [], bring: [], writes: 0, open: [] });
+    });
+
+    it('a step whose source does not exist is left out and the numbers count what is there', async () => {
+        data = goodData({ waiting: { state: 'absent' }, agendas: { state: 'absent' } });
+        const { el } = await open({ inbox: null });
+        await press(el, 'Start weekly review');
+        expect(el.textContent).toContain('Step 1 of 3');
+        expect(heading(el)).toBe('Set aside');
+    });
+
+    it('an empty step is one line and no list', async () => {
+        data = goodData({ waiting: { state: 'ok', value: [] } });
+        const { el } = await open({ inbox: { meetings: 0, captures: 0, other: 0 }, setAside: [] });
+        await press(el, 'Start weekly review');
+        expect(el.querySelector('.ai-organiser-review-body')!.textContent).toBe('Your inbox is empty.');
+        expect(el.querySelector('ul')).toBeNull();
+        await press(el, 'Next');
+        expect(el.querySelector('.ai-organiser-review-body')!.textContent).toBe('Nothing is set aside.');
+    });
+
+    it('five rows, then Show 5 more', async () => {
+        data = goodData({ waiting: { state: 'ok', value: Array.from({ length: 7 }, (_, i) => line(i + 1)) } });
+        const { el } = await open();
+        await press(el, 'Start weekly review');
+        for (let i = 0; i < 3; i++) await press(el, 'Next');
+        expect(el.querySelectorAll('ul li')).toHaveLength(5);
+        await press(el, 'Show 5 more');
+        expect(el.querySelectorAll('ul li')).toHaveLength(7);
+        expect(buttons(el)).not.toContain('Show 5 more');
+    });
+});
+
+describe('sources that fail', () => {
+    it('a failed report is said so with Try again, never an empty list; the end says it could not be checked', async () => {
+        data = goodData({ waiting: { state: 'failed', error: 'sweep-report-too-large' }, projects: { state: 'ok', value: { rows: [], reportFailed: true } } });
+        const { el } = await open();
+        await press(el, 'Start weekly review');
+        for (let i = 0; i < 3; i++) await press(el, 'Next');
+        expect(el.textContent).toContain('Your sweep report could not be read.');
+        expect(el.querySelector('ul')).toBeNull();
+        const before = calls.load;
+        data = goodData();
+        await press(el, 'Try again');
+        expect(calls.load).toBe(before + 1);
+        expect(el.querySelectorAll('ul li')).toHaveLength(2);
+    });
+    it('projects say the report could not be read; the end says waiting could not be checked', async () => {
+        data = goodData({ waiting: { state: 'failed', error: 'x' }, projects: { state: 'ok', value: { rows: [], reportFailed: true } } });
+        const { el } = await open();
+        await press(el, 'Start weekly review');
+        for (let i = 0; i < 4; i++) await press(el, 'Next');
+        expect(el.textContent).toContain('Your sweep report could not be read, so some of these may have a next action there.');
+        await press(el, 'Next');
+        await press(el, 'Next');
+        expect(el.textContent).toContain('Still open: Waiting for others: could not be checked.');
+    });
+});
+
+describe('rows', () => {
+    it('Done ticks that line, reads again and keeps the focus in the list', async () => {
+        const { el } = await open();
+        await press(el, 'Start weekly review');
+        for (let i = 0; i < 3; i++) await press(el, 'Next');
+        const before = calls.load;
+        data = goodData({ waiting: { state: 'ok', value: [line(2)] } });
+        await press(el, 'Done');
+        expect(calls.tick).toEqual(['aio-1']);
+        expect(calls.load).toBe(before + 1);
+        expect(el.querySelectorAll('ul li')).toHaveLength(1);
+        expect(document.activeElement).toBe(el.querySelector('ul li button'));
+    });
+    it('Open goes to the source note; an agenda opens at its heading; Bring back now acts on that note', async () => {
+        const { el } = await open();
+        await press(el, 'Start weekly review');
+        await press(el, 'Next');
+        await press(el, 'Bring back now');
+        expect(calls.bring).toEqual(['2 Areas/Later.md']);
+        await press(el, 'Next'); await press(el, 'Next'); await press(el, 'Next'); await press(el, 'Next');
+        // Agendas: the person with a date first, then the one with none
+        expect(Array.from(el.querySelectorAll('.ai-organiser-action-row-title')).map((e) => e.textContent)).toEqual(['Anna Berg: 2 topics to raise', 'Ben Olsen: 1 topic to raise']);
+        expect(Array.from(el.querySelectorAll('.ai-organiser-action-row .setting-item-description')).map((e) => e.textContent)).toEqual(['Next meeting 30 December', 'No date yet']);
+        await press(el, 'Open');
+        expect(calls.open.at(-1)).toEqual(['5 People/Anna Berg.md#Agenda', '']);
+    });
+    it('Go through them shows the ordinary page and Back to the review returns to the same step', async () => {
+        const { el } = await open();
+        await press(el, 'Start weekly review');
+        await press(el, 'Go through them');
+        expect(el.querySelector('.ai-organiser-review')).toBeNull();
+        expect(el.querySelector('ul[aria-label="Meetings"]')).not.toBeNull();
+        await press(el, 'Back to the review');
+        expect(heading(el)).toBe('Inbox');
+    });
+});

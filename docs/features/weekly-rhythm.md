@@ -85,12 +85,28 @@ raise rows, Undo, Next meeting, the dated person row) are part 2.
 - **Note text seams** (`tests/noteTextSeams.test.ts`): `toModelText` removes `aio-attendees` from the opening properties only (same string for a note without it); every caller of `toModelText`
   is listed with its class. Copy for the team and the Word export never contain the property. The agent index lists links, so the setting's text says once that the names of those notes can be seen.
 
+## Weekly review (Cluster G)
+
+**Start weekly review** (`weekly-review`, Ctrl+P and the picker, search-only in the menu, icon `calendar-check`; gated by `weeklyRhythmOn`) opens the waiting page in review mode. The page head has **Start weekly review**,
+and **Close review** while reviewing; with the switch off the head is what it always was. The mode and the step live in the open `ProcessView` only (`startReview`, `reviewAt`).
+
+- **Model** (`src/services/rhythm/weeklyReviewModel.ts`, pure): `planSteps` (a step with no source is left out and the numbers count what is there), `oldWaitingLines` (unticked waiting lines, with or without a name, of report sections
+  older than 14 days, oldest first), `projectsWithoutNextAction` (every rule of plan 2c: archive root or folder, duplicated id, set aside with a date, closed status, own unticked checkbox, a report line from its folder),
+  `projectsMoving` (each source resolved once; a project or someday report line is not a next action, a waiting-for line is), `orderAgendas`, `stepSlice` (5 rows, then Show 5 more). Constants, not settings.
+- **Readers** (`weeklyReviewService.ts`): `loadReview` returns one `Source` per step 4 to 6 (`loading | absent | failed(code) | ok`), never an empty list for a failure. The report is read once (`readReport`, cached by mtime); projects come from the project
+  service and the metadata cache (`listItems` for checkboxes; `projectServiceActive` has this consumer); agenda notes are read once each through `agendaFactsFor`, 25 at a time with the screen given back between groups. Nothing is written.
+- **Steps** (`src/ui/views/weeklyReviewSteps.ts`): Inbox (the page's own strip line, **Go through them** shows the ordinary page with **Back to the review**), Set aside (Open, Bring back now, Later), Meetings to decide (Review actions, Later),
+  Waiting for others (Open, Done through `tickReportItem`), **Projects with no next action in your notes** (Open, Later; says that only notes and the sweep report are looked at), Agendas (Open at its Agenda heading, Next meeting…). The end screen
+  says what is still open by number ("could not be checked" for a failed report) with **Finish**; no date is kept of when it was done. The heading takes the focus after Next and Back; after Done the focus goes to the row now at that place.
+- **Writes**: going through the review writes nothing; only a row button does, for that row (`laterNote`, `tickReportItem`, the existing windows). None of steps 4 to 6 adds to the waiting count.
+
 ## Not in this part
 
-The weekly review mode (G).
+Nothing: the weekly rhythm (E, F, G) is complete.
 
 ## Tripwires
 
+- A new step is one entry in `STEP_ORDER` plus its draw branch in `weeklyReviewSteps.ts`; a step whose source can fail must show the failure and **Try again**, never an empty list. The review's readers write nothing (`tests/weeklyReviewService.test.ts` counts vault writes).
 - A new reader of `aio-later` must ask `laterOn`/`weeklyRhythmOn`, never `noteFilingOn` alone, and must leave out people files (`tests/peopleFileReaders.test.ts`).
 - Any write of the property goes through `laterNote.ts` (`applyNoteEdit`, live text, verified) and honours protected folders.
 - Off must stay byte-identical: add to the golden tests, not only a new test beside them.

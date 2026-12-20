@@ -6,9 +6,12 @@ import { isFeatureEnabled } from '../services/featureService';
 import { logger } from '../utils/logger';
 
 /** Show the page: the open one when there is one, a new tab otherwise. Also what the status item does. `at: 'inbox'` brings the inbox strip into view. */
-export function openWaitingPage(plugin: AIOrganiserPlugin, at?: 'inbox'): void {
+export function openWaitingPage(plugin: AIOrganiserPlugin, at?: 'inbox' | 'review'): void {
     const { workspace } = plugin.app;
-    const showInbox = (leaf: { view: unknown }): void => { if (at === 'inbox' && leaf.view instanceof ProcessView) leaf.view.showInbox(); };
+    const showInbox = (leaf: { view: unknown }): void => {
+        if (at === 'inbox' && leaf.view instanceof ProcessView) leaf.view.showInbox();
+        if (at === 'review' && leaf.view instanceof ProcessView) leaf.view.startReview();
+    };
     const existing = workspace.getLeavesOfType(PROCESS_VIEW_TYPE)[0];
     void (async () => {
         if (existing) { await workspace.revealLeaf(existing); showInbox(existing); return; }
