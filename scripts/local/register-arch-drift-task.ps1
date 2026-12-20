@@ -10,6 +10,8 @@
   The task runs as the current user, only while that user is logged on, so no password is stored.
   A run missed while the machine was off starts at the next opportunity (StartWhenAvailable).
   Schedule: Mondays 10:50 local time, the slot the GitHub workflow used (09:50 UTC).
+  Time limit: two hours. A full run took 46 minutes on 20 December 2026, and a run that Windows
+  stops at the limit leaves no record.
 
     pwsh -File scripts/local/register-arch-drift-task.ps1            # register / update
     pwsh -File scripts/local/register-arch-drift-task.ps1 -RunNow    # and start one run now
@@ -45,7 +47,7 @@ $action = New-ScheduledTaskAction -Execute $pwsh `
     -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -File `"$script`" -Worktree `"$Worktree`"" `
     -WorkingDirectory $Worktree
 $trigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday -At '10:50'
-$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 1) `
+$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 2) `
     -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
 $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
 
