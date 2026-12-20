@@ -33,6 +33,20 @@ describe('when a thing without a time of its own was said', () => {
         expect(t.at('Conference sponsorship was discussed.')).toBeNull();
         expect(t.at('Something about quarterly budgets, forecasts and hiring.')).toBeNull();
     });
+    it('gives no time when the same words stand in two stretches that are close together', () => {
+        const lines = filler(120);
+        lines[30] = { at: 600, text: 'The turbine gearbox failed inspection and supplier Wartburg promised a replacement.' };
+        lines[34] = { at: 690, text: 'The turbine gearbox failed inspection and supplier Wartburg promised a replacement.' };
+        expect(talkTimes(lines).at('The turbine gearbox failed inspection at supplier Wartburg.')).toBeNull();
+        // Unrelated talk before them changes nothing
+        expect(talkTimes([{ at: 0, text: 'Opening remarks about nothing.' }, ...lines]).at('The turbine gearbox failed inspection at supplier Wartburg.')).toBeNull();
+    });
+    it('stays fast on a talk whose lines share one time', () => {
+        const lines: TranscriptLine[] = Array.from({ length: 6000 }, (_, i) => ({ at: 0, text: i % 2 === 0 ? 'The turbine gearbox failed inspection at Wartburg supplier today.' : 'Well then, number ' + i }));
+        const t0 = Date.now();
+        talkTimes(lines).at('The turbine gearbox failed inspection at Wartburg supplier today, again.');
+        expect(Date.now() - t0).toBeLessThan(2000);
+    });
     it('gives no time without a talk', () => {
         expect(talkTimes([]).at('The turbine gearbox failed inspection at Wartburg.')).toBeNull();
     });
