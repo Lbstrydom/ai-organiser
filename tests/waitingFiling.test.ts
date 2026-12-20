@@ -4,9 +4,6 @@ import { meetingItems, buildSnapshot } from '../src/services/process/waitingMode
 import { WaitingStore } from '../src/services/process/waitingStore';
 
 const NOW = new Date('2026-12-17T12:00:00').getTime();
-const file = (path: string, fm: Record<string, unknown> | undefined = {}, over: Partial<ScanFile> = {}): ScanFile => ({
-    path, basename: path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/, ''), ctime: NOW - 86400000, mtime: NOW - 86400000, frontmatter: fm, hasHandoff: false, ...over,
-});
 const opts = (over = {}) => ({ inboxFolders: ['0 Inbox'], now: NOW, filingOn: true, claimed: new Set<string>(), excluded: () => false, ...over });
 
 describe('scanInbox: notes to file and notes set aside', () => {
@@ -136,6 +133,7 @@ describe('the day timer', () => {
 });
 
 import { filingOrder, nextToFile } from '../src/services/filing/nextNote';
+import { scanFile as file } from './helpers/raiseFixtures';
 
 describe('Next after filing follows the whole list', () => {
     const row = (path: string, actions = ['file']) => ({ sourceId: path, group: 'filing' as const, title: path, actions: actions as never, route: { type: 'file-note' as const, path }, path });

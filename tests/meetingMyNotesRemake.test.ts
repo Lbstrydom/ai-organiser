@@ -28,6 +28,7 @@ import type { TranscriptLine } from '../src/services/meetingPipeline/transcriptF
 import { matterOnly, rejoinEvidence, settleEvidence, type NoteSource } from '../src/services/minutes/minutesEvidence';
 import { myNotesSection } from '../src/services/minutesService';
 import { computer, freeze, model, resetModel, seedMeeting, type Computer } from './helpers/meetingNamesWorld';
+import { rest, modelReply as reply, isWhole, isGlance, wholeComputer as make, startRuntime as start } from './helpers/wholeMeetingWorld';
 
 const LINES: TranscriptLine[] = [
     { at: 0, speaker: 'Anna', text: 'Shall we plan the hedge and the garden party today?' },
@@ -345,17 +346,9 @@ describe('reading the notes', () => {
 
 // ---- the remake, in the pipeline -------------------------------------------------------------------------------------------------
 
-const isWhole = (o: any): boolean => o?.label === 'minutes-whole';
-const isGlance = (o: any): boolean => o?.timeoutMs === 120_000;
-const reply = (v: unknown) => ({ success: true, content: JSON.stringify(v) });
 const GLANCE = { title: 'Garden party', purpose: 'Plan it', core_issue: 'Plants', key_facts: [], options: [], next_steps: [] };
 const ID = '00000001-1111-4111-8111-111111111111';
 
-const make = (over: Partial<AIOrganiserSettings> = {}): Computer => computer('alpha', { serviceType: 'cloud', cloudServiceType: 'azure-claude', cloudModel: 'claude-sonnet-5-5', meetingNameSpeakers: true, meetingReadWhole: true, ...over });
-const start = (c: Computer): ProcessingRuntime => new ProcessingRuntime(c.plugin, {
-    actions: () => ({ decided: async () => ({ ok: true, value: new Set<string>() }), relabel: async (_: string, edit: (d: unknown) => Promise<{ result: unknown }>) => (await edit({ ok: true, value: () => new Set<string>() })).result }) as never, plaudLedger: () => ({ v: 1, entries: {}, pending: {} }) as never, sidecarFolder: () => 'AI-Organiser/Transcripts/Plaud', importFolder: () => '0 Inbox', ownsImport: () => true, emit: () => undefined,
-});
-async function rest(r: ProcessingRuntime): Promise<void> { for (let i = 0; i < 12; i++) { await r.whenIdle(); await new Promise((f) => setTimeout(f, 0)); } }
 
 beforeEach(() => {
     resetModel(); freeze(); vi.useFakeTimers({ now: Date.parse('2026-12-15T10:00:00Z'), toFake: ['Date'] });

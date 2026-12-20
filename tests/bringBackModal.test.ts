@@ -30,6 +30,7 @@ import { describeDay } from '../src/services/rhythm/bringBackOn';
 import { validateLaterDay } from '../src/services/filing/laterDate';
 import { getTranslations } from '../src/i18n';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
+import { buttonsIn as buttons } from './helpers/testUtils';
 
 type Opts = { text?: string; cls?: string; attr?: Record<string, string>; type?: string };
 const proto = HTMLElement.prototype as unknown as Record<string, unknown>;
@@ -48,7 +49,6 @@ function open() {
     modal.open();
     return { modal, el: (modal as unknown as { contentEl: HTMLElement }).contentEl };
 }
-const buttons = (el: HTMLElement): HTMLButtonElement[] => Array.from(el.querySelectorAll('button'));
 const named = (el: HTMLElement, label: string): HTMLButtonElement | undefined => buttons(el).find((b) => b.textContent === label);
 const settle = () => new Promise((r) => setTimeout(r, 5));
 

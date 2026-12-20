@@ -16,10 +16,10 @@ vi.mock('../src/services/meetingPipeline/meetingEgress', async (orig) => {
 import type { AnswerValue } from '../src/services/meetingPipeline/people/meetingNamesService';
 import type { PlaudRuntime } from '../src/services/plaudImport/plaudRuntime';
 import { computer, launch, model, owner, resetModel, rest, seedMeeting, stubWindow, type Computer } from './helpers/meetingNamesWorld';
+import { idOf } from './helpers/testUtils';
 
 vi.setConfig({ testTimeout: 30_000 });
 const running: PlaudRuntime[] = [];
-const idOf = (n: number): string => `${String(n).padStart(8, '0')}-1111-4111-8111-111111111111`;
 const noteOf = (c: Computer): string => [...c.files].find(([p, t]) => !p.includes('transcript') && t.includes(`aio-meeting-id: ${idOf(1)}`))![1];
 const named = (one: string, two: string): AnswerValue => ({ present: [], labels: [{ label: 'Speaker 1', person: { name: one } }, { label: 'Speaker 2', person: { name: two } }] });
 const importer = (over: object = {}): Computer => {

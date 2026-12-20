@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { DocumentSources, MAX_DOCUMENT_BYTES, parseGoogleLink, parsePointer, suggestDocuments, type DiskPort } from '../src/services/meetingPipeline/meetingDocs/documentSources';
 import type { SweepPolicy } from '../src/services/inboxSweep/sweepGuard';
+import { neverStopped as signal } from './helpers/testUtils';
 
 const disk: DiskPort = {
     realpath: (p) => new Promise((ok, no) => realpath.native(p, (e, r) => (e ? no(e) : ok(r)))),
@@ -19,7 +20,6 @@ let root: string;
 let vault: string;
 const reads: string[] = [];
 const policy = { protectedFolders: ['Private'], excludedFolders: ['Kept', 'Linked'], excludedTags: [], excludedProperties: [], excludedTerms: [], maxNoteChars: 1e9 } as unknown as SweepPolicy;
-const signal = (): AbortSignal => new AbortController().signal;
 
 const sources = (port: DiskPort = disk): DocumentSources => new DocumentSources({
     basePath: () => vault,

@@ -25,20 +25,20 @@ import { buildReviewModel, type ReviewModel } from '../src/services/meetingPipel
 import { MeetingActionsReviewModal } from '../src/ui/modals/MeetingActionsReviewModal';
 import { installObsidianDomShims } from './helpers/obsidianDom';
 import { ACTIONS } from './helpers/taskListOffCases';
+import { flush } from './helpers/testUtils';
 
 const NOTE = `# Plan\n\n${ACTIONS}`;
 const model = (n: number): Promise<ReviewModel> => buildReviewModel(Array.from({ length: n }, (_, i) => ({
     notePath: `m${i}.md`, title: `Meeting ${i}`, recorded: '2027-01-12', meetingId: `11111111-2222-4333-8444-${String(i).padStart(12, '0')}`, voice: false, parsed: parseMeetingActions(NOTE, ['Louis'], false),
 })), emptyLedger(), []);
-const flush = async (): Promise<void> => { for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0)); };
 async function open(n: number, focusPath?: string): Promise<void> {
     const service = { open: async () => ({ ok: true, value: await model(n) }), reviewer: () => 'this', canSend: () => true, send: async () => ({ ok: true, value: { sent: 0 } }), afterSend: async () => undefined };
     new MeetingActionsReviewModal({} as never, { t: en, settings: DEFAULT_SETTINGS } as never, service as never, focusPath).open();
-    await flush();
+    await flush(20);
 }
 const groups = (): HTMLDetailsElement[] => Array.from(document.querySelectorAll<HTMLDetailsElement>('details.ai-organiser-meeting-group'));
 const openOnes = (): number[] => groups().flatMap((g, i) => g.open ? [i] : []);
-async function unfold(i: number): Promise<void> { groups()[i].open = true; groups()[i].dispatchEvent(new Event('toggle')); await flush(); }
+async function unfold(i: number): Promise<void> { groups()[i].open = true; groups()[i].dispatchEvent(new Event('toggle')); await flush(20); }
 const send = (): HTMLButtonElement => document.querySelector<HTMLButtonElement>('button.mod-cta')!;
 
 beforeEach(() => { installObsidianDomShims(); });

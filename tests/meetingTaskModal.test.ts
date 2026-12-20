@@ -26,19 +26,13 @@ import { installObsidianDomShims } from './helpers/obsidianDom';
 import { answer, before, listWorld, PLAN, ROWS, type ListWorld } from './helpers/taskListWorld';
 import { action, task } from './helpers/taskListRows';
 import { ListChoices } from '../src/ui/components/TaskListPanel';
+import { pageText as text, pageButtons as buttons, pageButton as button } from './helpers/testUtils';
 
 const t = en.meetingDocs.tasks;
 const flush = async (): Promise<void> => { for (let i = 0; i < 60; i++) await new Promise((r) => setTimeout(r, 0)); };
-const buttons = (): HTMLButtonElement[] => Array.from(document.body.querySelectorAll('button'));
-const button = (name: string | RegExp): HTMLButtonElement => {
-    const found = buttons().find((b) => (typeof name === 'string' ? b.textContent === name : name.test(b.textContent ?? '')));
-    if (!found) throw new Error(`no button ${String(name)} in ${buttons().map((b) => b.textContent).join(' | ')}`);
-    return found;
-};
 const boxes = (name: string | RegExp): HTMLInputElement[] => Array.from(document.body.querySelectorAll('label'))
     .filter((l) => (typeof name === 'string' ? l.textContent === name : name.test(l.textContent ?? ''))).flatMap((l) => Array.from(l.querySelectorAll<HTMLInputElement>('input[type=checkbox]')));
 const box = (name: string | RegExp): HTMLInputElement => { const [b] = boxes(name); if (!b) throw new Error(`no checkbox ${String(name)}`); return b; };
-const text = (): string => document.body.textContent ?? '';
 const status = (): string => document.body.querySelector('[role=status]')?.textContent ?? '';
 /** The heading above the row with this name. */
 const groupOf = (name: string): string => boxes(name)[0]?.closest('.ai-organiser-task-list-group')?.querySelector('h5')?.textContent ?? '';

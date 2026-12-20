@@ -30,6 +30,7 @@ import { err, ok } from '../src/core/result';
 import { Notice, TFile } from 'obsidian';
 import { PlaudPickerModal } from '../src/ui/modals/PlaudPickerModal';
 import { installObsidianDomShims } from './helpers/obsidianDom';
+import { pageText as text } from './helpers/testUtils';
 
 const flush = async (): Promise<void> => { for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 0)); };
 const control = (name: string): HTMLButtonElement[] => Array.from(document.body.querySelectorAll<HTMLButtonElement>(`button[data-control="${name}"]`));
@@ -85,7 +86,6 @@ it('ignores only the row whose button was pressed, whatever is ticked', async ()
     expect(service.declineMany.mock.calls.map(([l]) => l.map((r) => r.id))).toEqual([['b']]);
 });
 
-const text = (): string => document.body.textContent ?? '';
 const journal = (stage: string, notePath = 'Inbox/old.md') => ({ plaudId: 'a', meetingId: 'm', kind: 'meeting', notePath, audioPath: 'Audio/a.ogg', stage, attempts: 0, at: '' });
 
 it('lets nothing else start on the rows while they are being ignored', async () => {

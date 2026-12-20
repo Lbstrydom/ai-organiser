@@ -3,8 +3,8 @@ import { readReportItems, waitingNameOf, tickDone, sanitizeInline } from '../src
 import { kindOfText } from '../src/services/inboxSweep/tasksRouting';
 import { legacyTaskKeys } from '../src/services/inboxSweep/sweepItemIdentity';
 import { sweepLineText } from '../src/services/inboxSweep/sweepLineText';
+import { repeatedId as id } from './helpers/testUtils';
 
-const id = (n: number): string => `aio-${String(n).repeat(8)}-1111-1111-1111-${String(n).repeat(12)}`;
 const task = (n: number, text: string, ticked = false, src = '[[0 Inbox/Call.md]]'): string => `- [${ticked ? 'x' : ' '}] ${text} (${src}) <!-- aio:task id=${id(n)} -->`;
 const section = (day: string, ...lines: string[]): string => ['<!-- aio:sweep run=run-abc123 -->', `## Sweep ${day}`, ...lines, '<!-- /aio:sweep -->'].join('\n');
 

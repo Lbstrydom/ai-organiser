@@ -17,6 +17,7 @@ import { ProcessView } from '../src/ui/views/ProcessView';
 import { WaitingStore, type WaitingRead } from '../src/services/process/waitingStore';
 import { getTranslations } from '../src/i18n';
 import type { ProcessItem } from '../src/services/process/processProjection';
+import { microtasks as flush } from './helpers/testUtils';
 
 // Obsidian's element helpers, as the real app adds them to every element.
 type Opts = { text?: string; cls?: string; attr?: Record<string, string> };
@@ -29,7 +30,6 @@ proto.addClass = function (this: HTMLElement, c: string) { this.classList.add(c)
 (globalThis as unknown as { activeDocument: Document }).activeDocument = document;
 
 const meeting = (i: number): ProcessItem => ({ sourceId: `m${i}`, group: 'meetings', title: `Meeting ${i}`, actions: ['reviewActions', 'open'], route: { type: 'meeting-review', path: `m${i}.md` } });
-const flush = async (): Promise<void> => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
 
 async function open(read: WaitingRead) {
     const store = new WaitingStore({ read: () => Promise.resolve(read), timers: { set: (fn) => { fn(); return 1; }, clear: () => undefined } });

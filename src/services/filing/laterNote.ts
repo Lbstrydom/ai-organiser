@@ -78,7 +78,7 @@ export interface BringBackItem { path: string; state: 'changed' | 'unchanged' | 
 /** How many notes really changed. */
 export const changedCount = (r: BatchResult<BringBackItem>): number => r.items.filter((i) => i.state === 'changed').length;
 /** The first thing that went wrong: an error, or a note that was gone (nothing changed, so it is never reported as done). */
-export const firstFailure = (r: BatchResult<BringBackItem>): string | null => r.errors[0]?.error 
+export const firstFailure = (r: BatchResult<BringBackItem>): string | null => r.errors[0]?.error
     ?? (r.items.some((i) => i.state === 'missing') ? 'filing-gone' : r.items.some((i) => i.state === 'newer') ? 'filing-undo-newer-date' : null);
 
 /**

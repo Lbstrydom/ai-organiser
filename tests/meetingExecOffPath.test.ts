@@ -34,6 +34,8 @@ import type { TranscriptLine } from '../src/services/meetingPipeline/transcriptF
 import { linesAsWritten } from '../src/services/meetingPipeline/writtenActions';
 import { reviewButtonLine } from '../src/ui/meetingActionsButton';
 import { computer, freeze, model, resetModel, seedMeeting, type Computer } from './helpers/meetingNamesWorld';
+import { rest, modelReply as reply, isWhole, isGlance, firstNote as note, annasComputer as make, agendaPorts as ports } from './helpers/wholeMeetingWorld';
+import { sha256Of as hash } from './helpers/testUtils';
 
 const FIXTURE = resolve(__dirname, 'fixtures/meetingExecOffPath.golden.json');
 const recorded = (existsSync(FIXTURE) ? JSON.parse(readFileSync(FIXTURE, 'utf8')) : {}) as Record<string, unknown>;
@@ -56,7 +58,6 @@ function golden(name: string, value: unknown, write = true): void {
     if (writeBase !== null && write) { recorded._base = writeBase; recorded[name] = now; writeFileSync(FIXTURE, `${JSON.stringify(recorded, null, 1)}\n`); }
     expect(now).toEqual(recorded[name]);
 }
-const hash = (s: string): string => createHash('sha256').update(s).digest('hex');
 
 const LINES: TranscriptLine[] = [
     { at: 0, speaker: 'Speaker 1', text: 'Shall we plan the hedge and the garden party today?' },
@@ -80,18 +81,7 @@ const TODAY = { ...REST, decisions: [], actions: [{ id: 'A1', text: "From today'
 const GLANCE = { title: 'Garden party', purpose: 'Plan it', core_issue: 'Plants', key_facts: [], options: [], next_steps: [] };
 const SECTIONS = { title: 'Garden party', subtitle: 'The party is in the garden.', sections: [] };
 
-const isWhole = (o: any): boolean => o?.label === 'minutes-whole';
-const isGlance = (o: any): boolean => o?.timeoutMs === 120_000;
-const reply = (v: unknown) => ({ success: true, content: JSON.stringify(v) });
 
-const note = (c: Computer): string => c.files.get(c.journal().rec1.notePath)!;
-const make = (over: Partial<AIOrganiserSettings>): Computer => computer('alpha', { serviceType: 'cloud', cloudServiceType: 'azure-claude', cloudModel: 'claude-sonnet-5-5', meetingNameSpeakers: true, meetingReadWhole: true, meetingMyNames: ['Anna'], ...over } as Partial<AIOrganiserSettings>);
-const ports = () => ({
-    actions: () => ({ decided: async () => ({ ok: true, value: new Set<string>() }), relabel: async (_: string, edit: (d: unknown) => Promise<{ result: unknown }>) => (await edit({ ok: true, value: () => new Set<string>() })).result }) as never,
-    plaudLedger: () => ({ v: 1, entries: {}, pending: {} }) as never, sidecarFolder: () => 'AI-Organiser/Transcripts/Plaud', importFolder: () => '0 Inbox', ownsImport: () => true, emit: () => undefined,
-    agendaPoints: async () => ok(['Hedge', 'Party place', 'Parking']),
-});
-async function rest(r: ProcessingRuntime): Promise<void> { for (let i = 0; i < 12; i++) { await r.whenIdle(); await new Promise((f) => setTimeout(f, 0)); } }
 
 /** Every request, as hashes of what is sent and the options without the abort signal. */
 const requests = (): unknown[] => ai.calls.map(({ prompt, options }) => {

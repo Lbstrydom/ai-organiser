@@ -9,8 +9,8 @@ import { MAX_WRITE_CHARS, decodePeopleFile, emptyPeopleFile, encodePeopleFile, i
 import { createMeetingPeopleStore, watchPeopleFiles, type MeetingPeopleStore } from '../src/services/meetingPipeline/people/meetingPeopleStore';
 import { createTFile, TFolder } from './mocks/obsidian';
 import { computer, type Computer } from './helpers/meetingNamesWorld';
+import { sha256Later as sha } from './helpers/testUtils';
 
-const sha = async (t: string): Promise<string> => createHash('sha256').update(t).digest('hex');
 const S = 'f'.repeat(64);
 const start = (c: Computer, host = c.name): MeetingPeopleStore => createMeetingPeopleStore(c.plugin, () => host);
 const peoplePaths = (c: Computer): string[] => [...c.files.keys()].filter(isPeopleFile).sort();

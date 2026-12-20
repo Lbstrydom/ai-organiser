@@ -14,6 +14,7 @@ import { agendaSummary } from '../src/services/meetingPipeline/execBriefRender';
 import type { TranscriptLine } from '../src/services/meetingPipeline/transcriptFile';
 import { generateBrief, generateMeetingContent, type GenerateMeetingPorts } from '../src/services/meetingPipeline/generateMeetingContent';
 import { err, ok } from '../src/core/result';
+import { briefReply as reply } from './helpers/briefFixtures';
 
 const rows: Row[] = [
     { id: 'D1', kind: 'decision', text: 'Ship the pilot to Gabon in March', at: '04:10', agenda: 1 },
@@ -30,7 +31,6 @@ const input = (over: Partial<BriefInput> = {}): BriefInput => ({
     rows, later: [], agenda: ['Pilot', 'Budget', 'Pricing'], header: { attendees: ['Louis', 'Anna'], apologies: [], documents: [] },
     checks: '', shape: '', reader: ['Louis'], ...over,
 });
-const reply = (over: Partial<BriefReply> = {}): BriefReply => ({ bullets: [], worth: [], figures: [], options: [], dropped: 0, ...over });
 
 describe('every item has one home', () => {
     it('every kind has a section in the table', () => {

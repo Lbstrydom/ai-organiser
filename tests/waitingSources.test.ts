@@ -3,8 +3,8 @@ import { DEFAULT_SETTINGS } from '../src/core/settings';
 import { getTranslations } from '../src/i18n';
 import { readWaiting } from '../src/services/process/waitingSources';
 import { processViewActive } from '../src/services/process/processGate';
+import { uuidEndingIn as ID } from './helpers/testUtils';
 
-const ID = (n: number): string => `3f2b8a4e-1c6d-4e5f-9a7b-${String(n).padStart(12, '0')}`;
 const fm = (n: number, extra: Record<string, unknown> = {}) => ({ 'aio-meeting-id': ID(n), 'aio-note-type': 'meeting', ...extra });
 
 /** A plugin whose Plaud runtime refuses every call except the read-only ones the page may make. */

@@ -17,9 +17,9 @@ vi.mock('obsidian', async () => {
 import { MinutesService, type MinutesGenerationInput } from '../src/services/minutesService';
 import { getStyleSystemPrompt } from '../src/services/prompts/minutesPrompts';
 import { App, createTFile } from './mocks/obsidian';
+import { sha256Of as hash } from './helpers/testUtils';
 
 const GOLDEN = 'tests/fixtures/minutesOffPath.golden.json';
-const hash = (s: string): string => createHash('sha256').update(s).digest('hex');
 
 const ANSWER = JSON.stringify({
     metadata: { title: 'Garden plan', date: '2026-03-04', start_time: '', end_time: '', timezone: '', meeting_context: 'internal', output_audience: 'internal', confidentiality_level: 'internal', chair: '', minute_taker: '', location: '', quorum_present: null },

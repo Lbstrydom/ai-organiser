@@ -8,12 +8,10 @@ import { PROCESS_GROUPS } from '../src/services/process/processProjection';
 import { readWaiting } from '../src/services/process/waitingSources';
 import { getTranslations } from '../src/i18n';
 import { WaitingStore } from '../src/services/process/waitingStore';
+import { scanFile as file } from './helpers/raiseFixtures';
 
 const NOW = new Date('2026-12-17T12:00:00').getTime();
 const sets = (flags: Record<string, boolean>, over: Record<string, unknown> = {}) => ({ ...DEFAULT_SETTINGS, featureFlags: flags, ...over }) as never;
-const file = (path: string, fm: Record<string, unknown> | undefined = {}, over: Partial<ScanFile> = {}): ScanFile => ({
-    path, basename: path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/, ''), ctime: NOW - 86400000, mtime: NOW - 86400000, frontmatter: fm, hasHandoff: false, ...over,
-});
 const opts = (over = {}) => ({ inboxFolders: ['0 Inbox'], now: NOW, filingOn: false, rhythmOn: true, claimed: new Set<string>(), excluded: () => false, isProtected: () => false, ...over });
 
 afterEach(() => { vi.useRealTimers(); });

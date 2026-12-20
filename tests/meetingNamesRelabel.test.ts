@@ -25,14 +25,13 @@ import type { TranscribePorts } from '../src/services/meetingPipeline/transcribe
 import { diarizedLimit, planSplit } from '../src/services/azure/speechLimits';
 import { newSplitRecord } from '../src/services/meetingPipeline/longRecording';
 import type { PlaudRuntime } from '../src/services/plaudImport/plaudRuntime';
-import { computer, copy, launch, model, owner, resetModel, rest, review, seedMeeting, stubWindow, TWO_SPEAKERS, type Computer } from './helpers/meetingNamesWorld';
+import { computer, copy, launch, model, owner, resetModel, rest, review, seedMeeting, stubWindow, TWO_SPEAKERS, type Computer, importer, launcher } from './helpers/meetingNamesWorld';
+import { idOf } from './helpers/testUtils';
 
 vi.setConfig({ testTimeout: 30_000 });
 
 const running: PlaudRuntime[] = [];
-const go = async (c: Computer): Promise<PlaudRuntime> => { const r = await launch(c); running.push(r); return r; };
-const importer = (over: object = {}): Computer => owner(computer('alpha', { meetingNamesFirst: true, meetingNameSpeakers: false, ...over }));
-const idOf = (n: number): string => `${String(n).padStart(8, '0')}-1111-4111-8111-111111111111`;
+const go = launcher(running);
 const pathOf = (c: Computer): string => [...c.files].find(([p, t]) => !p.includes('transcript') && t.includes(`aio-meeting-id: ${idOf(1)}`))![0];
 const note = (c: Computer): string => c.files.get(pathOf(c))!;
 const open = async (r: PlaudRuntime): Promise<NamesView> => { const v = await r.names.open(idOf(1)); if (!v.ok) throw new Error(v.error); return v.value; };

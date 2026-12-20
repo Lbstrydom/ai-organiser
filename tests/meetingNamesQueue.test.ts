@@ -20,16 +20,15 @@ import type { PlaudRuntime } from '../src/services/plaudImport/plaudRuntime';
 import { renderTranscriptFile, type TranscriptLine } from '../src/services/meetingPipeline/transcriptFile';
 import { noticeWithAction } from '../src/utils/noticeUtils';
 import { parseMeetingDocument } from '../src/services/meetingPipeline/meetingDocument';
-import { TWO_SPEAKERS, computer, copy, isPeople, launch, model, owner, peopleOf, resetModel, rest, review, seedMeeting, stubWindow, type Computer } from './helpers/meetingNamesWorld';
+import { TWO_SPEAKERS, computer, copy, isPeople, launch, model, owner, peopleOf, resetModel, rest, review, seedMeeting, stubWindow, type Computer, importer, launcher } from './helpers/meetingNamesWorld';
+import { idOf } from './helpers/testUtils';
 
 const TEAMS: TranscriptLine[] = [{ at: 0, speaker: 'Maria Lind', text: 'We start with the budget.' }, { at: 8, speaker: 'Peter Holm', text: 'I send the figures.' }];
 // The first test also loads the whole pipeline
 vi.setConfig({ testTimeout: 30_000 });
 
 const running: PlaudRuntime[] = [];
-const go = async (c: Computer): Promise<PlaudRuntime> => { const r = await launch(c); running.push(r); return r; };
-const importer = (over: object = {}): Computer => owner(computer('alpha', { meetingNamesFirst: true, meetingNameSpeakers: false, ...over }));
-const idOf = (n: number): string => `${String(n).padStart(8, '0')}-1111-4111-8111-111111111111`;
+const go = launcher(running);
 const note = (c: Computer, n: number): string => [...c.files].find(([p, t]) => !p.includes('transcript') && t.includes(`aio-meeting-id: ${idOf(n)}`))![1];
 const open = async (r: PlaudRuntime, n: number): Promise<NamesView> => { const v = await r.names.open(idOf(n)); if (!v.ok) throw new Error(v.error); return v.value; };
 const named = (one: string, two?: string, extra: string[] = []): AnswerValue => ({

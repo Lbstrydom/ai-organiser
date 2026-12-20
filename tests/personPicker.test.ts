@@ -8,7 +8,6 @@ import { en } from '../src/i18n/en';
 
 beforeAll(() => installObsidianDomShims());
 
-const person = (path: string, aliases: string[] = []): PersonEntry => ({ path, name: path.split('/').pop()!.replace(/\.md$/, ''), aliases, folder: path.slice(0, path.lastIndexOf('/')) });
 const index = buildPersonIndex([person('5 People/Anna Berg.md', ['Anna']), person('5 People/Ben Olsen.md'), person('5 People/Cara.md', ['Sam']), person('5 People/Team/Dan.md', ['Sam'])]);
 const r = en.rhythm;
 const text = { label: r.raisePickerLabel, present: r.raisePresent, searchLabel: r.raiseSearchLabel, whichNote: r.raiseWhichNote, several: r.raiseSeveral, makeNote: r.raiseMakeNote, useNote: r.raiseUseNote, cancel: r.raiseCancel, noPeople: r.raiseNoPeople, nameLabel: r.raiseNameLabel };
@@ -124,6 +123,7 @@ describe('raised row', () => {
 });
 
 import { renderActionRow } from '../src/ui/components/ActionRow';
+import { personEntry as person } from './helpers/raiseFixtures';
 describe('rows with a detail of several lines', () => {
     it('are drawn as separate lines; a one-line detail is one element, as before', () => {
         const host = document.createElement('ul');

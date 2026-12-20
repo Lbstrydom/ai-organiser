@@ -47,7 +47,8 @@ import { plural } from '../src/utils/plural';
 import { en } from '../src/i18n/en';
 import { playSample } from '../src/ui/components/playSample';
 import { installObsidianDomShims } from './helpers/obsidianDom';
-import { TWO_SPEAKERS, computer, copy, launch, model, owner, resetModel, rest, seedMeeting, type Computer } from './helpers/meetingNamesWorld';
+import { TWO_SPEAKERS, computer, copy, launch, model, owner, resetModel, rest, seedMeeting, type Computer, importer, launcher } from './helpers/meetingNamesWorld';
+import { idOf } from './helpers/testUtils';
 
 installObsidianDomShims();
 // The first test also loads the whole pipeline
@@ -56,9 +57,7 @@ vi.setConfig({ testTimeout: 30_000 });
 const running: PlaudRuntime[] = [];
 const windows: MeetingNamesModal[] = [];
 const HELD = { stage: 'kept-out', code: 'meeting-names-waiting' } as const;
-const idOf = (n: number): string => `${String(n).padStart(8, '0')}-1111-4111-8111-111111111111`;
-const go = async (c: Computer): Promise<PlaudRuntime> => { const r = await launch(c); running.push(r); return r; };
-const importer = (over: object = {}): Computer => owner(computer('alpha', { meetingNamesFirst: true, meetingNameSpeakers: false, ...over }));
+const go = launcher(running);
 const settle = async (...r: PlaudRuntime[]): Promise<void> => { await new Promise((res) => setTimeout(res, 320)); await rest(...r); };
 const show = async (c: Computer, r: PlaudRuntime, only: string | null = null): Promise<MeetingNamesModal> => { const w = new MeetingNamesModal(c.plugin.app, c.plugin, r.names, only); windows.push(w); w.open(); await settle(r); return w; };
 const text = (w: MeetingNamesModal): string => w.contentEl.textContent ?? '';

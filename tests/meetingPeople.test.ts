@@ -9,8 +9,8 @@ import {
 } from '../src/services/meetingPipeline/people/meetingPeople';
 import { canonical, decodePeopleFile, emptyPeopleFile, encodePeopleFile, isPeopleFile, peopleFileId, type PeopleFile } from '../src/services/meetingPipeline/people/peopleFile';
 import { applyAnswer, needsNames, participantsWith, pickQuotes, speakersKey, speakersOfActions } from '../src/services/meetingPipeline/people/namesForMeeting';
+import { sha256Later as sha } from './helpers/testUtils';
 
-const sha = async (t: string): Promise<string> => createHash('sha256').update(t).digest('hex');
 const S = 'f'.repeat(64);
 const id = (n: number): string => n.toString(16).padStart(12, '0');
 const file = (n: number, over: Partial<PeopleFile> = {}): PeopleFile => ({ ...emptyPeopleFile(id(n)), ...over });

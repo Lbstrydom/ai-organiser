@@ -31,6 +31,8 @@ import type { RelabelRequest } from '../src/services/meetingPipeline/people/rela
 import { MEETING_BRIEF_HEAD } from '../src/services/prompts/meetingBriefPrompts';
 import type { TranscriptLine } from '../src/services/meetingPipeline/transcriptFile';
 import { computer, freeze, model, resetModel, seedMeeting, type Computer } from './helpers/meetingNamesWorld';
+import { rest, modelReply as reply, isWhole, firstNote as note, annasComputer as make, agendaPorts as ports } from './helpers/wholeMeetingWorld';
+import { sha256Of as hash } from './helpers/testUtils';
 
 const LINES: TranscriptLine[] = [
     { at: 0, speaker: 'Speaker 1', text: 'Shall we plan the hedge and the garden party today?' },
@@ -54,20 +56,9 @@ const TODAY = { ...REST, decisions: [], actions: [{ id: 'A1', text: "From today'
 const SECTIONS = { title: 'Garden party', subtitle: 'The party is in the garden.', sections: [] };
 const BRIEF = { title: 'Garden party plan', bullets: [{ kind: 'upshot', text: 'The hall stays free on the day', ids: ['D1'] }], worth: ['N1'] };
 
-const isWhole = (o: any): boolean => o?.label === 'minutes-whole';
-const reply = (v: unknown) => ({ success: true, content: JSON.stringify(v) });
-const hash = (s: string): string => createHash('sha256').update(s).digest('hex');
 const recorded = JSON.parse(readFileSync(resolve(__dirname, 'fixtures/meetingExecOffPath.golden.json'), 'utf8')) as Record<string, { requests: Array<{ prompt: string }> }>;
 
-const note = (c: Computer): string => c.files.get(c.journal().rec1.notePath)!;
 const ON = { meetingSummaryStyle: 'sections', meetingNoteFunctions: true, meetingExecLayout: true } as Partial<AIOrganiserSettings>;
-const make = (over: Partial<AIOrganiserSettings>): Computer => computer('alpha', { serviceType: 'cloud', cloudServiceType: 'azure-claude', cloudModel: 'claude-sonnet-5-5', meetingNameSpeakers: true, meetingReadWhole: true, meetingMyNames: ['Anna'], ...over } as Partial<AIOrganiserSettings>);
-const ports = () => ({
-    actions: () => ({ decided: async () => ({ ok: true, value: new Set<string>() }), relabel: async (_: string, edit: (d: unknown) => Promise<{ result: unknown }>) => (await edit({ ok: true, value: () => new Set<string>() })).result }) as never,
-    plaudLedger: () => ({ v: 1, entries: {}, pending: {} }) as never, sidecarFolder: () => 'AI-Organiser/Transcripts/Plaud', importFolder: () => '0 Inbox', ownsImport: () => true, emit: () => undefined,
-    agendaPoints: async () => ok(['Hedge', 'Party place', 'Parking']),
-});
-async function rest(r: ProcessingRuntime): Promise<void> { for (let i = 0; i < 12; i++) { await r.whenIdle(); await new Promise((f) => setTimeout(f, 0)); } }
 const actionSet = (text: string): unknown => parseMeetingActions(text, ['Anna'], false).lines.map((l) => [l.blockId, l.text, l.ticked]);
 
 async function written(over: Partial<AIOrganiserSettings> = ON): Promise<{ c: Computer; r: ProcessingRuntime; path: string }> {

@@ -12,6 +12,7 @@ import { MeetingProcessingQueue, type QueuePorts } from '../src/services/meeting
 import { planWrite } from '../src/services/meetingPipeline/meetingNoteWriter';
 import { isImporterName } from '../src/services/meetingPipeline/meetingNoteRename';
 import type { NoteContent } from '../src/services/meetingPipeline/meetingNoteFormat';
+import { enc } from './helpers/testUtils';
 
 const TEAMS_VTT = `WEBVTT
 
@@ -24,7 +25,6 @@ a/2-0
 <v Kenneth O'Brien>I'll send the revised numbers by Friday.</v>
 `;
 
-const enc = (t: string): Uint8Array => new TextEncoder().encode(t);
 const sha = (b: Uint8Array): Promise<string> => Promise.resolve(createHash('sha256').update(b).digest('hex'));
 
 interface World {

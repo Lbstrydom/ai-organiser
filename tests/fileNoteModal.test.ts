@@ -32,6 +32,7 @@ import { TFile } from 'obsidian';
 import { createTFile } from './mocks/obsidian';
 import { FileNoteModal } from '../src/ui/modals/FileNoteModal';
 import { getTranslations } from '../src/i18n';
+import { flush, buttonsIn as buttons } from './helpers/testUtils';
 
 type Opts = { text?: string; cls?: string; attr?: Record<string, string>; type?: string };
 const proto = HTMLElement.prototype as unknown as Record<string, unknown>;
@@ -54,7 +55,6 @@ function open(over = {}) {
     modal.open();
     return { modal, el: (modal as unknown as { contentEl: HTMLElement }).contentEl };
 }
-const buttons = (el: HTMLElement): HTMLButtonElement[] => Array.from(el.querySelectorAll('button'));
 const named = (el: HTMLElement, label: string): HTMLButtonElement => buttons(el).find((b) => b.textContent === label)!;
 
 beforeEach(() => { fileNoteMock.mockReset(); notices.length = 0; });
@@ -109,7 +109,6 @@ describe('the filing window', () => {
     });
 });
 
-const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
 
 describe('review: failures are not hidden, and the window is clear', () => {
     it('5. a window closed during a filing still gets the failure, as a notice', async () => {

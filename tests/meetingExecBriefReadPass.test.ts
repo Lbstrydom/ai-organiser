@@ -7,12 +7,8 @@ import { BRIEF_BOUNDS, buildBrief, figureSaid, isExecBrief, type BriefInput, typ
 import { agendaSummary, renderBriefBody } from '../src/services/meetingPipeline/execBriefRender';
 import { clausePoint } from '../src/services/meetingPipeline/meetingFunctions';
 import type { Figure } from '../src/services/meetingPipeline/glanceSections';
+import { briefReply as reply, briefInput as input, figure as fig } from './helpers/briefFixtures';
 
-const input = (rows: Row[], over: Partial<BriefInput> = {}): BriefInput => ({
-    rows, later: [], agenda: [], header: { attendees: [], apologies: [], documents: [] }, checks: '', shape: '', reader: ['Louis'], ...over,
-});
-const reply = (over: Partial<BriefReply> = {}): BriefReply => ({ bullets: [], worth: [], figures: [], options: [], dropped: 0, ...over });
-const fig = (label: string, value: string): Figure => ({ label, value, at: '01:00' });
 const brief = (i: BriefInput, r: BriefReply | null) => {
     const made = buildBrief(i, r);
     if (!made.ok) throw new Error(made.error);
