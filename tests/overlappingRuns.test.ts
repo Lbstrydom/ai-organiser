@@ -4,6 +4,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('obsidian', async () => ({ ...(await import('./mocks/obsidian')), requestUrl: vi.fn() }));
 vi.mock('../src/utils/desktopRequire', async (orig) => ({ ...(await orig<typeof import('../src/utils/desktopRequire')>()), getFs: () => ({ readFileSync: () => Buffer.from('audio'), existsSync: () => false }) }));
+const statusBar = vi.hoisted(() => ({ onCancel: (_f: () => void): void => undefined }));
+vi.mock('../src/ui/components/TagProgressStatusBar', async (orig) => ({ ...(await orig<object>()), createTagProgressStatusBar: (_p: unknown, cancel: () => void) => { statusBar.onCancel(cancel); return { update: () => undefined, dispose: () => undefined }; } }));
 const key = vi.hoisted(() => ({ read: async (): Promise<string> => 'k' }));
 vi.mock('../src/services/apiKeyHelpers', async (orig) => ({ ...(await orig<typeof import('../src/services/apiKeyHelpers')>()), getAzureApiKey: () => key.read() }));
 
@@ -526,5 +528,16 @@ describe('tagging several notes', () => {
         clearMockNotices();
         await plugin.analyzeAndTagFiles([note('good.md'), note('bad.md')]);
         expect(mockNotices.at(-1)).toContain('1 not tagged. The first reason: The key was refused');
+    });
+
+    it('a stop during the last note adds no disciplines afterwards', async () => {
+        const plugin = makePlugin();
+        const suggest = vi.fn(async () => undefined);
+        let stop = (): void => undefined;
+        statusBar.onCancel = (f) => { stop = f; };
+        Object.assign(plugin, { analyzeAndTagNote: async () => { stop(); return { success: true, message: 'ok' }; }, handleTagUpdateResult: () => undefined, suggestBackNovelDisciplines: suggest });
+        plugin.app.vault.read = vi.fn(async () => 'words') as never;
+        await plugin.analyzeAndTagFiles([note('last.md')]);
+        expect(suggest).not.toHaveBeenCalled();
     });
 });

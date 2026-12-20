@@ -2637,7 +2637,8 @@ export default class AIOrganiserPlugin extends Plugin {
                 statusBar.update(processed, files.length, Date.now() - startedAt);
             }
 
-            if (aborted) {
+            // Also when the stop came during the last note: nothing more is written.
+            if (aborted || abortController.signal.aborted) {
                 const msg = (t?.cancelled || 'Tagging cancelled — {done} of {total} done')
                     .replace('{done}', String(processed))
                     .replace('{total}', String(files.length));
