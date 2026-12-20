@@ -27,12 +27,12 @@ import { weeklyRhythmOn } from '../rhythm/rhythmGate';
 
 export type FileRequest = { path: string; to: { type: 'move'; folder: string } | { type: 'trash'; expectedHash: string } };
 
-export interface Receipt { file: TFile; from: string; to: string; later: string | null; /** Renames of the file before this filing */ renames: number }
+export interface Receipt { file: TFile; from: string; to: string; later: string | null; /** Renames of the file before this filing */ renames: number; /** An Undo moved the note back but could not write its date: the next Undo does only that. */ dateOwed?: boolean }
 
 export type Filed = { kind: 'moved'; receipt: Receipt } | { kind: 'trashed' };
 
 export type FilingCode = 'filing-changed' | 'filing-protected' | 'filing-name-taken' | 'filing-folder-gone' | 'filing-gone' | 'filing-failed'
-    | 'filing-in-progress' | 'filing-left-out' | 'filing-undo-unavailable' | 'filing-undecided-actions';
+    | 'filing-in-progress' | 'filing-left-out' | 'filing-undo-unavailable' | 'filing-undo-date' | 'filing-undecided-actions';
 
 /** What filing needs from the rest of the plugin; the real ones are `filingDeps(plugin)`. */
 export interface FilingDeps {
@@ -74,6 +74,12 @@ export function filingDeps(plugin: AIOrganiserPlugin): FilingDeps {
 }
 
 const fail = (code: FilingCode): Result<never> => err(code);
+
+/** The last step of an Undo. A failure is kept on the receipt, so trying again does this step and not the move. */
+async function putDateBack(receipt: Receipt, deps: FilingDeps): Promise<Result<void>> {
+    receipt.dateOwed = receipt.later !== null && !(await deps.putLater(receipt.file, receipt.later));
+    return receipt.dateOwed ? fail('filing-undo-date') : ok(undefined);
+}
 
 export function fileNote(plugin: AIOrganiserPlugin, req: FileRequest, deps: FilingDeps = filingDeps(plugin)): Promise<Result<Filed>> {
     return runExclusive(async () => {
@@ -117,11 +123,19 @@ export function fileNote(plugin: AIOrganiserPlugin, req: FileRequest, deps: Fili
     });
 }
 
-/** Put a filed note back where it was: only when the entry at its new path is still that same note and the old name is free. */
+/**
+ * Put a filed note back where it was: only when the entry at its new path is still that same note and the old name is free. Its date comes back
+ * after the move; when that fails the note is back without it (`filing-undo-date`), and Undo with the same receipt finishes the job.
+ */
 export function undoMove(plugin: AIOrganiserPlugin, receipt: Receipt, deps: FilingDeps = filingDeps(plugin)): Promise<Result<void>> {
     return runExclusive(async () => {
         try {
             const { vault } = plugin.app;
+            if (receipt.dateOwed) {
+                if (deps.busy(receipt.from)) return fail('filing-in-progress');
+                if (vault.getAbstractFileByPath(receipt.from) !== receipt.file) return fail('filing-undo-unavailable');
+                return await putDateBack(receipt, deps);
+            }
             // As filing is: a note the pipeline is writing is not moved from under it.
             if (deps.busy(receipt.to)) return fail('filing-in-progress');
             // Any later rename of the note, even back to the same place, makes the receipt invalid (the filing's own move is the one allowed).
@@ -129,8 +143,7 @@ export function undoMove(plugin: AIOrganiserPlugin, receipt: Receipt, deps: Fili
             const back = await moveNoteToFolder(plugin, receipt.file, receipt.from.slice(0, Math.max(0, receipt.from.lastIndexOf('/'))), null);
             if (back.kind !== 'moved') return fail('filing-undo-unavailable');
             await deps.moved(receipt.to, receipt.from).catch((e: unknown) => logger.warn('Filing', 'The meeting records could not follow the undo', e));
-            if (receipt.later !== null && !(await deps.putLater(receipt.file, receipt.later))) return fail('filing-failed');
-            return ok(undefined);
+            return await putDateBack(receipt, deps);
         } catch (e) {
             logger.error('Filing', 'Undo failed', e);
             return fail('filing-failed');

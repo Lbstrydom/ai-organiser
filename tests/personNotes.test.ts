@@ -96,8 +96,15 @@ describe('the cache and the topics', () => {
     });
     it('a note whose headings show no Agenda is not read', async () => {
         add('5 People/A.md', '## Agenda\n- [ ] x\n', ['Notes']);
+        files.get('5 People/A.md')!.stat.mtime = Date.now() - 60_000;
         expect(await readTopics(plugin(), '5 People/A.md')).toEqual({ state: 'ok', open: [] });
         expect(readCounter.reads).toBe(0);
+    });
+    it('a note changed a moment ago is read itself: its headings can still be the old ones', async () => {
+        add('5 People/A.md', '## Agenda\n- [ ] x\n', ['Notes']);
+        files.get('5 People/A.md')!.stat.mtime = Date.now();
+        const r = await readTopics(plugin(), '5 People/A.md');
+        expect(r.state === 'ok' && r.open.map((t) => t.text)).toEqual(['x']);
     });
     it('a note is read once per change, and again after it changed', async () => {
         add('5 People/A.md', '## Agenda\n- [ ] x\n- [x] y\n', ['Agenda']);

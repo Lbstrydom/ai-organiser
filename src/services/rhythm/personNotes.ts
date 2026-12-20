@@ -130,13 +130,17 @@ const MAX_TOPIC_MEMO = 500;
  * The open topics of one person's note. Read with `cachedRead` and parsed once per change (modified time and size); a note whose headings
  * show no Agenda is not read at all.
  */
+const HEADINGS_SETTLE_MS = 10_000;
+
 export async function readTopics(plugin: AIOrganiserPlugin, path: string): Promise<PersonTopics> {
     const file = plugin.app.vault.getAbstractFileByPath(path);
     if (!(file instanceof TFile)) return { state: 'unavailable' };
     // Too large is said first: such a note is never reported as having no topics.
     if (file.stat.size > MAX_AGENDA_BYTES) return { state: 'unavailable' };
     const cache = plugin.app.metadataCache.getFileCache(file);
-    if (cache && !(cache.headings ?? []).some((h) => h.heading.trim().toLowerCase() === 'agenda')) return { state: 'ok', open: [] };
+    // Obsidian reads a changed note a moment after it is saved: until then its headings are the old ones, so a note just changed is read itself.
+    const settled = Date.now() - file.stat.mtime > HEADINGS_SETTLE_MS;
+    if (settled && cache && !(cache.headings ?? []).some((h) => h.heading.trim().toLowerCase() === 'agenda')) return { state: 'ok', open: [] };
     const memo = caches.get(plugin) ?? new Map<string, Cached>();
     caches.set(plugin, memo);
     const held = memo.get(path);

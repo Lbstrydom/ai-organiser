@@ -7,7 +7,7 @@ import { pathExcluder, protectedTester } from '../../services/process/waitingSou
 import { validatePeopleFolder } from '../../services/rhythm/personNotes';
 import { reloadSelf } from '../../services/pluginLifecycle';
 import { plural } from '../../utils/plural';
-import { logger } from '../../utils/logger';
+import { saveSetting } from './saveSetting';
 
 /**
  * "Weekly review, return dates and agendas": one switch, drawn by each feature that fills an inbox (next to "Help me file notes"), so the person
@@ -37,21 +37,19 @@ export function renderWeeklyRhythmSetting(el: HTMLElement, plugin: AIOrganiserPl
         });
     };
     if (plugin.featureReloadPending) showReload();
+    let drawingBack = false;
     setting.addToggle((tg) => tg.setValue(plugin.settings.weeklyRhythm).onChange(async (value) => {
-        const before = plugin.settings.weeklyRhythm;
-        // The rollback below sets the toggle back, which can call this again: nothing to do when it already is what was asked.
-        if (value === before) return;
-        plugin.settings.weeklyRhythm = value;
-        try {
-            await plugin.saveSettings();
-        } catch (e) {
+        // Drawing the switch back below can call this again: nothing to do then.
+        if (drawingBack) return;
+        const saved = await saveSetting(plugin, 'weeklyRhythm', value);
+        if (saved === 'failed') {
             // Not saved: the running plugin goes back to what is on disk, and the switch is drawn as it was.
-            logger.warn('Rhythm', 'The switch could not be saved', e);
-            plugin.settings.weeklyRhythm = before;
-            tg.setValue(before);
-            new Notice(formatGuidance(describeError(t, 'filing-failed')), 8000);
-            return;
+            drawingBack = true;
+            tg.setValue(plugin.settings.weeklyRhythm);
+            drawingBack = false;
+            new Notice(formatGuidance(describeError(t, 'setting-not-saved')), 8000);
         }
+        if (saved !== 'saved') return;
         plugin.waitingStore?.request({ immediate: true });
         plugin.app.workspace.updateOptions();
         if (!value) {
@@ -81,17 +79,9 @@ function renderPeopleFolderSetting(el: HTMLElement, plugin: AIOrganiserPlugin): 
                 // Typing goes through half-written names: only a complete folder that can hold the notes is saved; the reason is said when the field is left.
                 const checked = validatePeopleFolder(value, plugin.settings, exists);
                 if (!checked.ok) return;
-                const before = plugin.settings.peopleNotesFolder;
-                if (checked.value === before) return;
-                plugin.settings.peopleNotesFolder = checked.value;
-                try {
-                    await plugin.saveSettings();
-                } catch (e) {
-                    logger.warn('Rhythm', 'The people folder could not be saved', e);
-                    plugin.settings.peopleNotesFolder = before;
-                    text.setValue(before);
-                    new Notice(formatGuidance(describeError(t, 'filing-failed')), 8000);
-                }
+                if (await saveSetting(plugin, 'peopleNotesFolder', checked.value) !== 'failed') return;
+                text.setValue(plugin.settings.peopleNotesFolder);
+                new Notice(formatGuidance(describeError(t, 'setting-not-saved')), 8000);
             });
             text.inputEl.addEventListener('blur', () => {
                 const checked = validatePeopleFolder(text.getValue(), plugin.settings, exists);

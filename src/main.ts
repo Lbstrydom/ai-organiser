@@ -153,6 +153,8 @@ export default class AIOrganiserPlugin extends Plugin {
     /** Snapshot of the route the cached triage service was built for, so a
      *  settings change that alters the route rebuilds it. */
     private azureTriageIdentity: TriageServiceIdentity | null = null;
+    /** Raised whenever the cached service is invalidated */
+    private azureTriageEpoch = 0;
     /** Resolved, validated active-provider profile (D1 SSOT). Null pre-init. */
     public providerProfile: ProviderProfile | null = null;
     /** Listeners fired after `providerProfile` is recomputed (badge re-render, R2-M4). */
@@ -264,8 +266,6 @@ export default class AIOrganiserPlugin extends Plugin {
     private lastNewsletterConfig = { enabled: false, autoFetch: false, intervalMins: 60 };
     private readonly mermaidNoticeRateLimit = new Map<string, number>();
     private readonly taxonomyGuardrailService: TaxonomyGuardrailService;
-    /** Collector for novel disciplines discovered during batch tagging */
-    private novelDisciplineCollector: Set<string> | null = null;
 
     // ── Lazy singletons for stateless services ──
     private _visionService: VisionService | null = null;
@@ -525,6 +525,8 @@ export default class AIOrganiserPlugin extends Plugin {
             this.teardownVisualLane(/*purge*/ true);
         } else if (id === 'semantic-search') {
             if (this.vectorStoreService) {
+                // Before disposal, as for the visual lane: a later edit of an attachment must not reach a closed index.
+                this.attachmentCoordinator?.unregister(this.vectorStoreService);
                 void this.vectorStoreService.dispose();
                 this.vectorStore = null;
                 this.vectorStoreService = null;
@@ -1115,9 +1117,10 @@ export default class AIOrganiserPlugin extends Plugin {
      * route changes; it is disposed on re-init + unload.
      */
     private async getTaggingService(): Promise<SummarizableLLMService> {
+        const epoch = this.azureTriageEpoch;
         const route = resolveAzureTriageRoute(this.settings);
         if (!route) {
-            await this.disposeAzureTriageService();
+            this.retireAzureTriageService();
             return this.llmService;
         }
 
@@ -1126,8 +1129,13 @@ export default class AIOrganiserPlugin extends Plugin {
         // closed (NullLLMService), so just fall back rather than build a broken
         // triage service.
         const apiKey = (await getAzureApiKey(this, route.type)) || '';
+        // Unloaded while we were waiting: publish nothing new.
+        if (this.unloaded) return this.llmService;
+        // The settings changed while the key was read: this route is the old one, so start again with the new settings.
+        if (epoch !== this.azureTriageEpoch) return this.getTaggingService();
+        // From here to the end nothing waits, so two callers cannot build over each other.
         if (!apiKey) {
-            await this.disposeAzureTriageService();
+            this.retireAzureTriageService();
             return this.llmService;
         }
 
@@ -1136,12 +1144,7 @@ export default class AIOrganiserPlugin extends Plugin {
             return this.azureTriageService;
         }
 
-        await this.disposeAzureTriageService();
-        // Unloaded while we were awaiting: publish nothing new.
-        if (this.unloaded) return this.llmService;
-        // A concurrent caller may have built one while we were disposing: reuse it, do not orphan it.
-        const built = this.azureTriageService;
-        if (built && isSameTriageIdentity(this.azureTriageIdentity, identity)) return built;
+        this.retireAzureTriageService();
         const svc = new CloudLLMService({
             endpoint: route.endpoint,
             apiKey,
@@ -1159,8 +1162,17 @@ export default class AIOrganiserPlugin extends Plugin {
         return svc;
     }
 
-    /** Dispose + clear the cached Azure triage service (re-init + unload). */
+    /** Clear the cached service at once and let it close on its own; a failure to close is not the caller's problem. */
+    private retireAzureTriageService(): void {
+        const svc = this.azureTriageService;
+        this.azureTriageService = null;
+        this.azureTriageIdentity = null;
+        void svc?.dispose().catch((e: unknown) => logger.warn('Core', 'The tagging service did not close cleanly', e));
+    }
+
+    /** Dispose + clear the cached Azure triage service (re-init + unload); a lookup under way starts again. */
     private async disposeAzureTriageService(): Promise<void> {
+        this.azureTriageEpoch++;
         const svc = this.azureTriageService;
         this.azureTriageService = null;
         this.azureTriageIdentity = null;
@@ -2309,8 +2321,8 @@ export default class AIOrganiserPlugin extends Plugin {
     }
 
     public async showTagNetwork(): Promise<void> {
+        const statusNotice = new Notice(this.t.messages.buildingTagNetwork, 0);
         try {
-            const statusNotice = new Notice(this.t.messages.buildingTagNetwork, 0);
 
             const files = this.getNonExcludedMarkdownFiles();
             await this.tagNetworkManager.buildTagNetwork(files);
@@ -2372,6 +2384,8 @@ export default class AIOrganiserPlugin extends Plugin {
         } catch (error) {
             logger.error('Core', 'Tag network error', error);
             new Notice(this.t.messages.failedToBuildNetwork + ': ' + (error instanceof Error ? error.message : String(error)), 4000);
+        } finally {
+            statusNotice.hide();
         }
     }
 
@@ -2491,7 +2505,8 @@ export default class AIOrganiserPlugin extends Plugin {
         if (files.length > 1 && this.refuseBulkWhilePaused()) return;
         if (!files?.length) return;
 
-        this.novelDisciplineCollector = new Set();
+        // New disciplines belong to this run: another tagging run may be going at the same time.
+        const novelDisciplines = new Set<string>();
 
         const t = this.t.smartTag;
         const budget = computeSmartTagBudget(files.length);
@@ -2534,7 +2549,7 @@ export default class AIOrganiserPlugin extends Plugin {
                     if (!content.trim()) { processed++; controller.recordProgress(processed); statusBar.update(processed, files.length, Date.now() - startedAt); continue; }
 
                     // A batch of 2+ notes repeats the same instruction head within the cache TTL.
-                    const result = await this.analyzeAndTagNote(file, content, { cacheTagPrefix: files.length >= 2, signal: abortController.signal });
+                    const result = await this.analyzeAndTagNote(file, content, { cacheTagPrefix: files.length >= 2, signal: abortController.signal, novelDisciplines });
                     // Cancelled while this note was with the provider: it is neither done nor failed.
                     if (!result.success && abortController.signal.aborted) { aborted = true; break; }
 
@@ -2554,7 +2569,7 @@ export default class AIOrganiserPlugin extends Plugin {
                     .replace('{total}', String(files.length));
                 new Notice(msg, 4000);
             } else {
-                await this.suggestBackNovelDisciplines();
+                await this.suggestBackNovelDisciplines(novelDisciplines);
                 const msg = (t?.complete || 'Tagging complete — {successful} of {total} tagged')
                     .replace('{successful}', String(successful))
                     .replace('{total}', String(files.length));
@@ -2563,7 +2578,6 @@ export default class AIOrganiserPlugin extends Plugin {
         } catch {
             new Notice('Failed to complete batch processing', 4000);
         } finally {
-            this.novelDisciplineCollector = null;
             controller.dispose();
             statusBar.dispose();
         }
@@ -2582,14 +2596,13 @@ export default class AIOrganiserPlugin extends Plugin {
             return;
         }
 
-        // Temporary collector for single-note novel disciplines
-        this.novelDisciplineCollector = new Set();
+        const novelDisciplines = new Set<string>();
         try {
-            const result = await this.analyzeAndTagNote(activeFile, content);
+            const result = await this.analyzeAndTagNote(activeFile, content, { novelDisciplines });
             this.handleTagUpdateResult(result);
 
             // Suggest-back novel disciplines
-            await this.suggestBackNovelDisciplines();
+            await this.suggestBackNovelDisciplines(novelDisciplines);
 
             // Show suggestion modal if there are title or folder suggestions
             if (result.success && (result.suggestedTitle || result.suggestedFolder)) {
@@ -2597,8 +2610,6 @@ export default class AIOrganiserPlugin extends Plugin {
             }
         } catch {
             new Notice('Failed to analyze note. Please check console for details.', 4000);
-        } finally {
-            this.novelDisciplineCollector = null;
         }
     }
 
@@ -2618,6 +2629,8 @@ export default class AIOrganiserPlugin extends Plugin {
             cacheTagPrefix?: boolean;
             /** Cancel or the batch's time budget: once aborted, nothing more is written. */
             signal?: AbortSignal;
+            /** Where this run collects disciplines that are not in the taxonomy yet. */
+            novelDisciplines?: Set<string>;
         }
     ): Promise<TagOperationResult> {
         const onProgress = options?.onProgress;
@@ -2696,8 +2709,8 @@ export default class AIOrganiserPlugin extends Plugin {
                 tags = guardrailResult.tags;
 
                 // Collect novel disciplines for batch suggest-back
-                if (guardrailResult.discipline.classification === 'novel' && this.novelDisciplineCollector) {
-                    this.novelDisciplineCollector.add(guardrailResult.discipline.resolved);
+                if (guardrailResult.discipline.classification === 'novel') {
+                    options?.novelDisciplines?.add(guardrailResult.discipline.resolved);
                 }
 
                 logger.debug('Core', 'Guardrail result:', {
@@ -2772,11 +2785,11 @@ export default class AIOrganiserPlugin extends Plugin {
      * Suggest-back novel disciplines: append unique new disciplines to taxonomy.md
      * Called after single-note or batch tagging completes.
      */
-    private async suggestBackNovelDisciplines(): Promise<void> {
-        if (!this.novelDisciplineCollector || this.novelDisciplineCollector.size === 0) return;
+    private async suggestBackNovelDisciplines(novel: ReadonlySet<string>): Promise<void> {
+        if (novel.size === 0) return;
         if (!this.settings.autoAddNovelDisciplines) return;
 
-        const entries = Array.from(this.novelDisciplineCollector).map(name => ({
+        const entries = Array.from(novel).map(name => ({
             name,
             description: `Auto-discovered from note content`,
             useWhen: `Content related to ${name}`
@@ -2785,8 +2798,8 @@ export default class AIOrganiserPlugin extends Plugin {
         const added = await this.configService.appendDisciplines(entries);
 
         if (added > 0) {
-            const names = Array.from(this.novelDisciplineCollector).slice(0, 3).join(', ');
-            const suffix = this.novelDisciplineCollector.size > 3 ? '...' : '';
+            const names = Array.from(novel).slice(0, 3).join(', ');
+            const suffix = novel.size > 3 ? '...' : '';
             new Notice(`${this.t.messages.novelDisciplinesAdded}: ${names}${suffix}`, 6000);
         }
     }

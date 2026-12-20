@@ -4432,6 +4432,8 @@ export const en: Translations = {
         "filing-later-invalid": { message: "That date cannot be used.", nextStep: "Pick a day after today." },
         "filing-undecided-actions": { message: "This meeting still has actions you have not decided on, so it cannot be moved to the trash.", nextStep: "Review its actions first, or file it into a folder instead." },
         "filing-undo-unavailable": { message: "The note cannot be put back: it was moved or renamed again, or its old name is taken.", nextStep: "Move it by hand if you still want it there." },
+        "filing-undo-date": { message: "The note is back, but its return date could not be written.", nextStep: "Click Undo again, or set the date with Bring back on." },
+        "setting-not-saved": { message: "The setting could not be saved, so the old one is back.", nextStep: "Try again, and check that the disk is not full." },
         "filing-busy": { message: "Another filing is still running.", nextStep: "Wait a moment and try again." },
         "people-folder-missing": { message: "The folder with the notes about people is not set, or is no longer there.", nextStep: "Choose the folder again in settings, under weekly review." },
         "people-folder-invalid": { message: "That folder cannot hold the notes about people: it is an inbox folder, a folder the plugin writes to, or it holds one.", nextStep: "Choose another folder." },

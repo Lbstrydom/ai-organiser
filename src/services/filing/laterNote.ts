@@ -11,12 +11,16 @@ import { readFrontmatterRecord } from '../../utils/frontmatterKeys';
 import { runExclusive } from '../inboxSweep/sweepCommit';
 import { LATER_KEY, isSetAside, removeLaterChecked, setLaterText, validateLaterDay, writtenDay } from './laterDate';
 import { readLive } from './liveText';
+import { assertWritable, PROTECTED_PATH_ERROR } from '../../core/protectedPaths';
 import { logger } from '../../utils/logger';
 
 const laterOf = (text: string): unknown => readFrontmatterRecord(text)?.[LATER_KEY];
 
 /** One edit of one note: `change` on the live text, then `verify` on the live text after the write. */
 async function editLive(plugin: AIOrganiserPlugin, file: TFile, change: (current: string) => Result<string>, verify: (live: string) => boolean): Promise<Result<void>> {
+    // Said here, before anything is read; the write seam checks again at the write itself.
+    const allowed = assertWritable(plugin.settings.protectedFolders, 'modify', file.path);
+    if (!allowed.ok) return allowed;
     try {
         const baseline = await readLive(plugin, file);
         const done = await applyNoteEdit(plugin, {
@@ -73,13 +77,12 @@ export interface BringBackItem { path: string; state: 'changed' | 'unchanged' | 
 
 /** How many notes really changed. */
 export const changedCount = (r: BatchResult<BringBackItem>): number => r.items.filter((i) => i.state === 'changed').length;
-/** The first failure of a batch, as a stable code; null when nothing failed. */
 /** The first thing that went wrong: an error, or a note that was gone (nothing changed, so it is never reported as done). */
 export const firstFailure = (r: BatchResult<BringBackItem>): string | null => r.errors[0]?.error ?? (r.items.some((i) => i.state === 'missing') ? 'filing-gone' : null);
 
 /**
- * Take `aio-later` off one or more notes (Bring back, and Undo of Later), or put `restore` back. Every note has its own outcome: one that had no
- * date is `unchanged`, one that is gone `missing`, and one whose write did not take `failed` (an error). A failure never hides what the other notes
+ * Take `aio-later` off one or more notes (Bring back, and Undo of Later), or put `restore` back, also on a note that has lost its date since. Every
+ * note has its own outcome: one that already is as asked is `unchanged`, one that is gone `missing`, and one whose write did not take `failed` (an error). A failure never hides what the other notes
  * of the batch did, so a caller can say how far it got.
  */
 export function bringBack(plugin: AIOrganiserPlugin, paths: readonly string[], restore?: string | null): Promise<BatchResult<BringBackItem>> {
@@ -90,15 +93,16 @@ export function bringBack(plugin: AIOrganiserPlugin, paths: readonly string[], r
         for (const path of paths) {
             const file = plugin.app.vault.getAbstractFileByPath(path);
             if (!(file instanceof TFile)) { items.push({ path, state: 'missing' }); warnings.push(`${path}: not found`); continue; }
-            let had = false;
+            let changed = false;
             const wanted = restore === undefined || restore === null ? undefined : restore;
             const done = await editLive(plugin, file, (cur) => {
-                had = laterOf(cur) !== undefined;
-                if (!had) return ok(cur);
+                const value = laterOf(cur);
+                changed = wanted === undefined ? value !== undefined : writtenDay(value) !== wanted;
+                if (!changed) return ok(cur);
                 return wanted === undefined ? removeLaterChecked(cur) : setLaterText(cur, wanted);
             }, (live) => (wanted === undefined ? laterOf(live) === undefined : writtenDay(laterOf(live)) === wanted));
-            if (!done.ok) { items.push({ path, state: 'failed' }); errors.push({ source: path, error: 'filing-failed' }); }
-            else items.push({ path, state: had ? 'changed' : 'unchanged' });
+            if (!done.ok) { items.push({ path, state: 'failed' }); errors.push({ source: path, error: done.error === PROTECTED_PATH_ERROR ? PROTECTED_PATH_ERROR : 'filing-failed' }); }
+            else items.push({ path, state: changed ? 'changed' : 'unchanged' });
         }
         return { items, errors, warnings, isPartial: errors.length > 0 && errors.length < items.length };
     });

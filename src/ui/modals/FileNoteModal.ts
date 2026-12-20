@@ -228,11 +228,14 @@ export class FileNoteModal extends Modal {
             this.finish();
             if (filed.kind !== 'moved') return;
             const receipt: Receipt = filed.receipt;
-            doneNotice(t.filedIn.replace('{folder}', folder), async () => {
+            const undo = async (): Promise<void> => {
                 const u = await undoMove(this.plugin, receipt);
-                new Notice(u.ok ? t.undone : formatGuidance(describeError(this.plugin.t, u.error)), 6000);
+                // Back, but without its date: the same Undo is offered again and does only that.
+                if (!u.ok && receipt.dateOwed) doneNotice(formatGuidance(describeError(this.plugin.t, u.error)), undo, t.undo, undefined, t.next);
+                else new Notice(u.ok ? t.undone : formatGuidance(describeError(this.plugin.t, u.error)), 6000);
                 refreshProcessViews(this.app);
-            }, t.undo, this.nextIfAny(), t.next);
+            };
+            doneNotice(t.filedIn.replace('{folder}', folder), undo, t.undo, this.nextIfAny(), t.next);
         });
     }
 

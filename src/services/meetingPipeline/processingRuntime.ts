@@ -295,8 +295,17 @@ export class ProcessingRuntime {
             // The record follows the note that carries this meeting, whatever now sits at the old path (the person may have reused it).
             const atOld = await this.vault.readText(recorded.path);
             const atNew = await this.vault.readText(e.notePath);
-            if (!atOld.ok || !atNew.ok || atNew.value === null || isMeetingNote(atNew.value)?.meetingId !== e.meetingId) continue;
-            if (atOld.value !== null && isMeetingNote(atOld.value)?.meetingId === e.meetingId) continue;
+            if (!atOld.ok || !atNew.ok) continue;
+            const here = (text: string | null): boolean => text !== null && isMeetingNote(text)?.meetingId === e.meetingId;
+            // A filing whose journal could not be saved: the note and the record are at the new place and only the journal is behind.
+            if (here(atOld.value) && !here(atNew.value)) {
+                const j = this.store.get();
+                j.entries[e.plaudId] = { ...e, notePath: recorded.path };
+                const saved = await this.store.save(j);
+                if (!saved.ok) logger.warn('MeetingPipeline', `The journal still names the old note path (${saved.error})`);
+                continue;
+            }
+            if (!here(atNew.value) || here(atOld.value)) continue;
             try { await this.deps.notePathMoved(e.plaudId, recorded.path, e.notePath); } catch (err2) { logger.warn('MeetingPipeline', 'The import record could not follow a renamed note', err2); }
         }
     }
@@ -1285,7 +1294,7 @@ export class ProcessingRuntime {
         const cfg = await getAudioTranscriptionApiKey(plugin);
         // Stopped while the key was read: nothing is sent.
         if (!cfg || signal.aborted) return err('plaud-process-transcribe-failed');
-        const opts: TranscriptionOptions = { provider: cfg.provider, apiKey: cfg.key, ...(cfg.azureEndpoint ? { azureEndpoint: cfg.azureEndpoint } : {}), extension: name.split('.').pop()?.toLowerCase() };
+        const opts: TranscriptionOptions = { provider: cfg.provider, apiKey: cfg.key, ...(cfg.azureEndpoint ? { azureEndpoint: cfg.azureEndpoint } : {}), extension: name.split('.').pop()?.toLowerCase(), signal };
         let result;
         if (route === 'plain-chunked') {
             const file = plugin.app.vault.getAbstractFileByPath(entry.audioPath);
@@ -1337,8 +1346,9 @@ export class ProcessingRuntime {
         try {
             const dir = `${this.plugin.manifest.dir ?? ''}/plaud-processing`;
             if (!(await this.plugin.app.vault.adapter.exists(dir))) await this.plugin.app.vault.adapter.mkdir(dir);
-            // A store that cannot be read is replaced: it could not serve any write anyway
             const old = await this.briefStore(meetingId);
+            // Damaged content is replaced: it could serve no write. A file that only could not be read this time throws here and keeps its older briefs.
+            if (!old.ok) await this.plugin.app.vault.adapter.read(this.briefStorePath(meetingId));
             const next = withStoredBrief(old.ok ? old.value : null, meetingId, writeId, brief);
             await this.plugin.app.vault.adapter.write(this.briefStorePath(meetingId), JSON.stringify(next));
         } catch (e) {

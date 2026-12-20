@@ -1,0 +1,235 @@
+// @vitest-environment happy-dom
+/** Two things at once, and a step that fails half way: each run keeps its own state, the newest choice wins, and what is left can be finished. */
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+vi.mock('obsidian', async () => ({ ...(await import('./mocks/obsidian')), requestUrl: vi.fn() }));
+vi.mock('../src/utils/desktopRequire', async (orig) => ({ ...(await orig<typeof import('../src/utils/desktopRequire')>()), getFs: () => ({ readFileSync: () => Buffer.from('audio'), existsSync: () => false }) }));
+const key = vi.hoisted(() => ({ read: async (): Promise<string> => 'k' }));
+vi.mock('../src/services/apiKeyHelpers', async (orig) => ({ ...(await orig<typeof import('../src/services/apiKeyHelpers')>()), getAzureApiKey: () => key.read() }));
+
+import { App, Notice, TFile, requestUrl } from 'obsidian';
+import AIOrganiserPlugin from '../src/main';
+import { DEFAULT_SETTINGS } from '../src/core/settings';
+import { createTFile, createTFolder } from './mocks/obsidian';
+import { World } from './helpers/raiseWorld';
+import { ConfigurationService } from '../src/services/configurationService';
+import { TagUtils } from '../src/utils/tagUtils';
+import { saveSetting } from '../src/ui/settings/saveSetting';
+import { bringBack, firstFailure } from '../src/services/filing/laterNote';
+import { undoMove, type FilingDeps, type Receipt } from '../src/services/filing/fileNote';
+import { ProcessingRuntime } from '../src/services/meetingPipeline/processingRuntime';
+import { ok } from '../src/core/result';
+import { transcribeAudioFromData, transcribeChunkedAudio } from '../src/services/audioTranscriptionService';
+
+const send = requestUrl as unknown as ReturnType<typeof vi.fn>;
+const makePlugin = (): AIOrganiserPlugin => {
+    const plugin = new AIOrganiserPlugin(new App() as never, { id: 't', version: '1.0.0', name: 'T', author: 'T', minAppVersion: '0.0.0', description: 'T' });
+    plugin.settings = { ...DEFAULT_SETTINGS };
+    return plugin;
+};
+const note = (path: string): TFile => Object.assign(new TFile(), { path, basename: path.replace('.md', '') });
+const gate = (): { wait: Promise<void>; open: () => void } => { let open = (): void => undefined; const wait = new Promise<void>((r) => { open = r; }); return { wait, open }; };
+const tick = async (): Promise<void> => { for (let i = 0; i < 30; i++) await Promise.resolve(); };
+
+beforeEach(() => { vi.clearAllMocks(); key.read = async () => 'k'; });
+
+describe('two tagging runs at the same time', () => {
+    it('each reports only its own new disciplines, whichever ends first', async () => {
+        const plugin = makePlugin();
+        const slow = gate();
+        const appended: string[][] = [];
+        Object.assign(plugin, {
+            settings: { ...DEFAULT_SETTINGS, enableTaxonomyGuardrail: true, autoAddNovelDisciplines: true },
+            configService: { getTaxonomyForPrompt: async () => 'x', getExcludedTags: async () => [], getTaxonomy: async () => ({ themes: [], disciplines: [] }), appendDisciplines: async (d: Array<{ name: string }>) => { appended.push(d.map((e) => e.name)); return d.length; } },
+            getTaggingService: async () => ({ generateTags: async (prompt: string) => { if (prompt.includes('SLOW')) await slow.wait; return { success: true, tags: ['t', prompt.includes('SLOW') ? 'geology' : 'botany'] }; } }),
+            taxonomyGuardrailService: { validateTags: async (tags: string[]) => ({ success: true, tags, theme: {}, discipline: { classification: 'novel', resolved: tags[1] } }), enforceTagConstraints: (tags: string[]) => ({ data: tags, issues: [] }) },
+            handleTagUpdateResult: () => undefined,
+        });
+        vi.spyOn(TagUtils, 'updateNoteTags').mockResolvedValue({ success: true, message: 'ok' });
+        plugin.app.vault.read = vi.fn(async (f: TFile) => (f.path === 'slow.md' ? 'SLOW words' : 'quick words')) as never;
+        const first = plugin.analyzeAndTagFiles([note('slow.md')]);
+        await tick();
+        await plugin.analyzeAndTagFiles([note('quick.md')]);
+        slow.open();
+        await first;
+        expect(appended).toEqual([['botany'], ['geology']]);
+    });
+
+    it('both write their disciplines to the taxonomy file', async () => {
+        const files = new Map<string, unknown>();
+        let text = '## Disciplines\n\n| Name | Description | Use When |\n|---|---|---|\n| Law | d | u |\n';
+        const app = { vault: { getAbstractFileByPath: (p: string) => files.get(p) ?? null, read: async () => { const now = text; await tick(); return now; }, modify: async (_f: unknown, next: string) => { await tick(); text = next; } } };
+        const service = new ConfigurationService(app as never, 'AI-Organiser/Config');
+        files.set((service as unknown as { getConfigPaths(): { taxonomyFile: string } }).getConfigPaths().taxonomyFile, createTFile('AI-Organiser/Config/taxonomy.md'));
+        await Promise.all(['Botany', 'Geology'].map((name) => service.appendDisciplines([{ name, description: 'd', useWhen: 'u' }])));
+        expect(text).toContain('| Botany |');
+        expect(text).toContain('| Geology |');
+    });
+});
+
+describe('the fast tagging service', () => {
+    const azure = (plugin: AIOrganiserPlugin, model: string): void => { Object.assign(plugin.settings, { cloudServiceType: 'azure-openai', serviceType: 'cloud', azureOpenAIEndpoint: 'https://r.openai.azure.com', azureFastModel: { openai: model } }); };
+    const inner = (plugin: AIOrganiserPlugin) => plugin as unknown as { getTaggingService(): Promise<unknown>; disposeAzureTriageService(): Promise<void>; azureTriageIdentity: { route: string } | null; azureTriageService: unknown };
+
+    it('a lookup that a settings change overtook serves the new deployment, not the old one', async () => {
+        const plugin = makePlugin();
+        azure(plugin, 'fast-old');
+        const held = gate();
+        key.read = async () => { await held.wait; return 'k'; };
+        const run = inner(plugin).getTaggingService();
+        await tick();
+        azure(plugin, 'fast-new');
+        await inner(plugin).disposeAzureTriageService();
+        held.open();
+        expect(await run).toBe(inner(plugin).azureTriageService);
+        expect(inner(plugin).azureTriageIdentity?.route).toContain('fast-new');
+    });
+
+    it('two callers at once share one service', async () => {
+        const plugin = makePlugin();
+        azure(plugin, 'fast');
+        const [a, b] = await Promise.all([inner(plugin).getTaggingService(), inner(plugin).getTaggingService()]);
+        expect(a).toBe(b);
+    });
+});
+
+describe('the tag network', () => {
+    it('takes its "building" notice away when building fails', async () => {
+        const plugin = makePlugin();
+        const hide = vi.spyOn(Notice.prototype, 'hide');
+        Object.assign(plugin, { getNonExcludedMarkdownFiles: () => [], tagNetworkManager: { buildTagNetwork: async () => { throw new Error('x'); } } });
+        await plugin.showTagNetwork();
+        expect(hide).toHaveBeenCalled();
+    });
+});
+
+describe('saving a setting that changes again while it is saved', () => {
+    const world = () => { const saves: Array<{ value: string; ok: () => void; fail: () => void }> = []; const plugin = { settings: { peopleNotesFolder: 'A' }, saveSettings: () => new Promise<void>((resolve, reject) => { saves.push({ value: plugin.settings.peopleNotesFolder, ok: () => resolve(), fail: () => reject(new Error('disk')) }); }) }; return { plugin, saves }; };
+
+    it('an older save that fails leaves the newer choice', async () => {
+        const { plugin, saves } = world();
+        const b = saveSetting(plugin as never, 'peopleNotesFolder', 'B');
+        await tick();
+        const c = saveSetting(plugin as never, 'peopleNotesFolder', 'C');
+        saves[0].fail();
+        expect(await b).toBe('overtaken');
+        await tick();
+        saves[1].ok();
+        expect(await c).toBe('saved');
+        expect(plugin.settings.peopleNotesFolder).toBe('C');
+    });
+    it('a newer save that fails goes back to the older one that was saved', async () => {
+        const { plugin, saves } = world();
+        const b = saveSetting(plugin as never, 'peopleNotesFolder', 'B');
+        await tick();
+        const c = saveSetting(plugin as never, 'peopleNotesFolder', 'C');
+        saves[0].ok();
+        await b;
+        await tick();
+        saves[1].fail();
+        expect(await c).toBe('failed');
+        expect(plugin.settings.peopleNotesFolder).toBe('B');
+    });
+    it('a change that was overtaken before its turn is never saved', async () => {
+        const { plugin, saves } = world();
+        const all = ['B', 'C', 'D'].map((v) => saveSetting(plugin as never, 'peopleNotesFolder', v));
+        await tick();
+        while (saves.length > 0) { saves.shift()!.ok(); await tick(); }
+        expect(await Promise.all(all)).toEqual(['overtaken', 'overtaken', 'saved']);
+        expect(plugin.settings.peopleNotesFolder).toBe('D');
+    });
+});
+
+describe('a return date', () => {
+    it('Undo puts it back on a note that has lost it since', async () => {
+        const w = new World();
+        w.add('0 Inbox/a.md', '---\ntitle: A\n---\nx\n');
+        const r = await bringBack(w.plugin() as never, ['0 Inbox/a.md'], '2099-01-05');
+        expect(r.items).toEqual([{ path: '0 Inbox/a.md', state: 'changed' }]);
+        expect(w.disk.get('0 Inbox/a.md')).toMatch(/aio-later: "?2099-01-05/);
+    });
+    it('a protected note says it is protected, not that filing failed', async () => {
+        const w = new World();
+        w.add('Private/a.md', '---\naio-later: 2099-01-05\n---\nx\n');
+        const r = await bringBack(w.plugin({ protectedFolders: ['Private'] }) as never, ['Private/a.md']);
+        expect(firstFailure(r)).toBe('protected-path');
+        expect(w.disk.get('Private/a.md')).toContain('aio-later');
+    });
+    it('an Undo that could not write it is finished by a second Undo, without moving the note again', async () => {
+        const f = createTFile('2 Areas/a.md') as { path: string };
+        const files = new Map<string, unknown>([['2 Areas/a.md', f], ['0 Inbox', createTFolder('0 Inbox')]]);
+        const renameFile = vi.fn(async (_f: unknown, to: string) => { files.delete(f.path); f.path = to; files.set(to, f); });
+        const plugin = { settings: { protectedFolders: [], paraRoots: [], sweepInboxFolders: [], outputRoot: 'x' }, app: { vault: { getAbstractFileByPath: (p: string) => files.get(p) ?? null, read: async () => '' }, fileManager: { renameFile, trashFile: vi.fn() }, metadataCache: { resolvedLinks: {} } } };
+        const putLater = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
+        const deps: FilingDeps = { busy: () => false, leftOut: async () => false, undecided: async () => false, takeLater: async () => ({ ok: true, value: null }), putLater, moved: async () => undefined };
+        const receipt: Receipt = { file: f as never, from: '0 Inbox/a.md', to: '2 Areas/a.md', later: '2099-01-01', renames: 0 };
+        expect(await undoMove(plugin as never, receipt, deps)).toEqual({ ok: false, error: 'filing-undo-date' });
+        expect(f.path).toBe('0 Inbox/a.md');
+        expect((await undoMove(plugin as never, receipt, deps)).ok).toBe(true);
+        expect(renameFile).toHaveBeenCalledTimes(1);
+        expect(putLater).toHaveBeenCalledTimes(2);
+        // Done: a third one is an ordinary refusal.
+        expect((await undoMove(plugin as never, receipt, deps)).ok).toBe(false);
+    });
+});
+
+describe('stopping a plain transcription', () => {
+    const chunks = [0, 1, 2].map((i) => ({ path: `c${i}.mp3`, index: i, duration: 60, startTime: i * 60 }));
+    const answer = { status: 200, headers: {}, json: { text: 'one two three four five six seven eight nine ten' }, text: '' };
+    it('sends no further part once stopped', async () => {
+        const stop = new AbortController();
+        send.mockImplementation(async () => { stop.abort(); return answer; });
+        const r = await transcribeChunkedAudio(chunks as never, { provider: 'openai', apiKey: 'k', signal: stop.signal });
+        expect(r.success).toBe(false);
+        expect(send).toHaveBeenCalledTimes(1);
+    });
+    it('sends nothing when it was stopped before', async () => {
+        const r = await transcribeAudioFromData(new Uint8Array(10), 'a.mp3', { provider: 'openai', apiKey: 'k', signal: AbortSignal.abort() });
+        expect(r.success).toBe(false);
+        expect(send).not.toHaveBeenCalled();
+    });
+    it('without a signal every part is sent, as before', async () => {
+        send.mockResolvedValue(answer);
+        expect((await transcribeChunkedAudio(chunks as never, { provider: 'openai', apiKey: 'k' })).success).toBe(true);
+        expect(send).toHaveBeenCalledTimes(3);
+    });
+});
+
+describe('switching semantic search off', () => {
+    it('attachment changes no longer reach the closed index', () => {
+        const plugin = makePlugin();
+        const store = { dispose: vi.fn(async () => undefined) };
+        const unregister = vi.fn();
+        Object.assign(plugin, { vectorStoreService: store, attachmentCoordinator: { unregister } });
+        plugin.app.workspace.detachLeavesOfType = vi.fn() as never;
+        (plugin as unknown as { teardownFeature(id: string): void }).teardownFeature('semantic-search');
+        expect(unregister).toHaveBeenCalledWith(store);
+    });
+});
+
+describe('records of a meeting note', () => {
+    const proto = ProcessingRuntime.prototype as unknown as { settleRenames(this: unknown): Promise<void>; keepBrief(this: unknown, id: string, w: string, b: unknown): Promise<void>; briefStore(this: unknown, id: string): Promise<unknown>; briefStorePath(this: unknown, id: string): string };
+    const meeting = (id: string): string => `---\naio-note-type: meeting\naio-meeting-id: ${id}\n---\nx\n`;
+
+    it('a filing whose journal could not be saved is put right at the next start', async () => {
+        const id = '5a6c7129-3898-49d1-9037-84f268a5ddb5';
+        const journal = { v: 1, entries: { p1: { plaudId: 'p1', meetingId: id, stage: 'written', notePath: '0 Inbox/a.md' } } };
+        const save = vi.fn(async () => ok(undefined));
+        const followed = vi.fn();
+        const files: Record<string, string> = { '2 Areas/a.md': meeting(id) };
+        const self = { renamePorts: () => ({}), entries: () => Object.values(journal.entries), store: { get: () => journal, save }, deps: { notePathMoved: followed, plaudLedger: () => ({ entries: { p1: { state: 'imported', path: '2 Areas/a.md' } } }) }, vault: { readText: async (p: string) => ok(files[p] ?? null) } };
+        await proto.settleRenames.call(self);
+        expect(journal.entries.p1.notePath).toBe('2 Areas/a.md');
+        expect(save).toHaveBeenCalledTimes(1);
+        expect(followed).not.toHaveBeenCalled();
+    });
+
+    it('stored briefs that cannot be read right now are not overwritten; damaged ones are replaced', async () => {
+        const write = vi.fn(async () => undefined);
+        const make = (read: () => Promise<string>) => ({ briefStore: proto.briefStore, briefStorePath: proto.briefStorePath, plugin: { manifest: { dir: 'p' }, app: { vault: { adapter: { exists: async () => true, read, write } } } } });
+        await proto.keepBrief.call(make(async () => { throw new Error('locked'); }), 'm', 'w', {});
+        expect(write).not.toHaveBeenCalled();
+        await proto.keepBrief.call(make(async () => '{"v":1,'), 'm', 'w', {});
+        expect(write).toHaveBeenCalledTimes(1);
+    });
+});

@@ -1435,7 +1435,16 @@ ${persona.prompt}
      * Checks existing disciplines via normalized name matching.
      * @returns Count of newly added disciplines
      */
-    async appendDisciplines(disciplines: TaxonomyEntry[]): Promise<number> {
+    appendDisciplines(disciplines: TaxonomyEntry[]): Promise<number> {
+        // One at a time: two tagging runs that end together would each write the file they read and lose the other's rows.
+        const run = this.appendingDisciplines.then(() => this.appendDisciplinesNow(disciplines));
+        this.appendingDisciplines = run.catch(() => 0);
+        return run;
+    }
+
+    private appendingDisciplines: Promise<unknown> = Promise.resolve();
+
+    private async appendDisciplinesNow(disciplines: TaxonomyEntry[]): Promise<number> {
         if (disciplines.length === 0) return 0;
 
         const taxonomy = await this.getTaxonomy();
