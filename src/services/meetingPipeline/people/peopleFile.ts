@@ -134,7 +134,6 @@ export async function decodePeopleFile(text: string, sha256: Sha256): Promise<Re
 
 // ---- shape ----------------------------------------------------------------------------------------------------------------------
 
-type Raw = Record<string, unknown>;
 const isId = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/.test(v);
 const isHash = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{64}$/.test(v);
 const isN = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
