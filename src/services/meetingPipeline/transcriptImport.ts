@@ -15,7 +15,7 @@ import { isMeetingNote } from './meetingClaim';
 import { formatOfExtension, parseMeetingTranscript, type ParsedMeetingTranscript, type TranscriptFormat, type TranscriptPlatform } from './meetingTranscriptParse';
 import { MAX_AUTO_ATTEMPTS, advance, hasAutoAttempts, type JournalEntry, type ProcessingJournal, type TranscriptSource } from './processingJournal';
 import { parseTranscriptFile, renderTranscriptFile } from './transcriptFile';
-import { pad2 } from '../../utils/smallHelpers';
+import { pad2, isoDay } from '../../utils/smallHelpers';
 
 /** An export larger than this is not a meeting transcript (a two-hour Teams VTT is well under 1 MB). */
 export const TRANSCRIPT_MAX_BYTES = 20 * 1024 * 1024;
@@ -80,7 +80,6 @@ export const transcriptKey = (sha256: string): string => `tx_${sha256.slice(0, 3
 export const isTranscriptKey = (id: string): boolean => /^tx_[0-9a-f]{32}$/.test(id);
 
 const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
-const localDate = (ms: number): string => { const d = new Date(ms); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; };
 /** A day that exists, or null */
 export const isoOf = (y: string, m: string, d: string): string | null => {
     const mm = Number(m), dd = Number(d), yy = Number(y);
@@ -109,7 +108,7 @@ export function titleAndDate(basename: string, text: string, mtime: number, plat
         const spoken = new RegExp(`\\b(${MONTHS.join('|')})\\s+(\\d{1,2}),?\\s+(\\d{4})\\b`, 'i').exec(head);
         if (spoken) recorded = isoOf(spoken[3], String(MONTHS.indexOf(spoken[1].toLowerCase()) + 1), spoken[2]);
     }
-    return { title: name === '' ? PLATFORM_TITLE[platform] : name, recorded: recorded ?? localDate(mtime) };
+    return { title: name === '' ? PLATFORM_TITLE[platform] : name, recorded: recorded ?? isoDay(new Date(mtime)) };
 }
 
 /** The note the import creates: claimed from its first byte (the capture inbox and the sweep leave it alone), a heading and nothing else. */

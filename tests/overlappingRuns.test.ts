@@ -12,7 +12,7 @@ import AIOrganiserPlugin from '../src/main';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
 import { __resetChainForTests } from '../src/core/pluginDataStore';
 import { putBack } from '../src/core/settingsRollback';
-import { createTFile, createTFolder } from './mocks/obsidian';
+import { clearMockNotices, createTFile, createTFolder, mockNotices } from './mocks/obsidian';
 import { World } from './helpers/raiseWorld';
 import { ConfigurationService } from '../src/services/configurationService';
 import { TagUtils } from '../src/utils/tagUtils';
@@ -515,5 +515,16 @@ describe('every setting, saved the ordinary way', () => {
         const s = { ...DEFAULT_SETTINGS, maxTags: 9, debugMode: true };
         putBack(s, { maxTags: 8, debugMode: true }, { maxTags: 5, debugMode: false });
         expect(s).toMatchObject({ maxTags: 9, debugMode: false });
+    });
+});
+
+describe('tagging several notes', () => {
+    it('says how many were not tagged and why', async () => {
+        const plugin = makePlugin();
+        Object.assign(plugin, { analyzeAndTagNote: async (f: TFile) => (f.path === 'bad.md' ? { success: false, message: 'The key was refused' } : { success: true, message: 'ok' }), handleTagUpdateResult: () => undefined, suggestBackNovelDisciplines: async () => undefined });
+        plugin.app.vault.read = vi.fn(async () => 'words') as never;
+        clearMockNotices();
+        await plugin.analyzeAndTagFiles([note('good.md'), note('bad.md')]);
+        expect(mockNotices.at(-1)).toContain('1 not tagged. The first reason: The key was refused');
     });
 });

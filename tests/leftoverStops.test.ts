@@ -12,6 +12,13 @@ vi.mock('../src/services/audioTranscriptionService', async (orig) => ({
     transcribeAudioWithFullWorkflow: async () => { sent.plain++; return { success: true, transcript: 'words' }; },
 }));
 
+const speaker = vi.hoisted(() => ({ name: 'deepgram' }));
+vi.mock('../src/services/diarization/diarizationSelection', async (orig) => ({
+    ...(await orig<typeof import('../src/services/diarization/diarizationSelection')>()),
+    resolveDiarizationFor: async () => ({ kind: 'available', providerName: speaker.name }),
+    createDiarizationProviderFor: () => ({ transcribeWithDiarization: async () => { sent.diarized++; return { ok: false, error: 'x' }; } }),
+}));
+
 import { App, requestUrl } from 'obsidian';
 import AIOrganiserPlugin from '../src/main';
 import { CloudLLMService } from '../src/services/cloudService';
@@ -89,21 +96,34 @@ describe('stopping ordinary minutes', () => {
 
 describe('the permission to send a recording', () => {
     const entry = { audioPath: '0 Inbox/a.mp3', meetingId: 'm' };
-    const proto = ProcessingRuntime.prototype as unknown as {
-        transcribeProvider(this: unknown, r: string, b: Uint8Array, e: unknown, s: AbortSignal): Promise<{ ok: boolean; error?: string }>;
-        transcribePlain(this: unknown, r: string, b: Uint8Array, e: unknown, n: string, s: AbortSignal): Promise<{ ok: boolean; error?: string }>;
+    const proto = ProcessingRuntime.prototype as unknown as Record<'transcribeProvider' | 'transcribePlain', (this: unknown, ...a: unknown[]) => Promise<{ ok: boolean; error?: string }>> & { agreedTo: unknown };
+    const agreed = (stt: string, host: string) => ({ recipients: { transcription: { provider: stt, host, deployment: '' }, diarization: { provider: 'deepgram', host: 'api.deepgram.com', deployment: '' }, llm: null } });
+    const openai = agreed('openai', 'api.openai.com');
+    const self = (consent: unknown, names: (s: { plaudAutoProcessConsent: unknown }) => void = () => undefined) => {
+        const settings = { plaudAutoProcessConsent: consent };
+        return { plugin: { settings, app: {} }, agreedTo: proto.agreedTo, phraseNamesFor: async () => { names(settings); return { names: [], people: null }; } };
     };
-    const withdrawn = { ok: false, error: 'plaud-process-consent-stale' };
-    it('withdrawn while the names were worked out stops the speaker transcription', async () => {
-        let agreed = true;
-        const self = { plugin: { settings: {} }, phraseNamesFor: async () => { agreed = false; return { names: [], people: null }; }, checkEgress: async () => (agreed ? { ok: true } : withdrawn) };
-        expect(await proto.transcribeProvider.call(self, 'diarized', new Uint8Array(1), entry, new AbortController().signal)).toEqual(withdrawn);
+    const speakers = (me: unknown) => proto.transcribeProvider.call(me, 'diarized', new Uint8Array(1), entry, new AbortController().signal);
+    const plain = (me: unknown) => proto.transcribePlain.call(me, 'plain', new Uint8Array(1), entry, 'a.mp3', new AbortController().signal);
+    beforeEach(() => { speaker.name = 'deepgram'; });
+
+    it('given for this recipient, the recording is sent', async () => {
+        await speakers(self(openai));
+        await plain(self(openai));
+        expect(sent).toEqual({ diarized: 1, plain: 1 });
     });
-    it('withdrawn while the key was read stops the plain transcription', async () => {
-        let agreed = true;
-        key.read = async () => { agreed = false; return { provider: 'openai', key: 'k' }; };
-        const self = { plugin: { settings: {} }, checkEgress: async () => (agreed ? { ok: true } : withdrawn) };
-        expect(await proto.transcribePlain.call(self, 'plain', new Uint8Array(1), entry, 'a.mp3', new AbortController().signal)).toEqual(withdrawn);
+    it('withdrawn while the names were worked out stops the speaker transcription', async () => {
+        expect((await speakers(self(openai, (s) => { s.plaudAutoProcessConsent = null; }))).error).toBe('plaud-process-consent-needed');
+        expect(sent.diarized).toBe(0);
+    });
+    it('covers only the recipient that was approved, also when the choice changed while the names were worked out', async () => {
+        expect((await speakers(self(openai, () => { speaker.name = 'azure-speech'; }))).error).toBe('plaud-process-consent-stale');
+        expect(sent.diarized).toBe(0);
+    });
+    it('given to another recipient while the key was read does not cover the key that was read', async () => {
+        const me = self(openai);
+        key.read = async () => { me.plugin.settings.plaudAutoProcessConsent = agreed('groq', 'api.groq.com'); return { provider: 'openai', key: 'k' }; };
+        expect((await plain(me)).error).toBe('plaud-process-consent-stale');
         expect(sent.plain).toBe(0);
     });
 });

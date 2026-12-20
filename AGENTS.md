@@ -46,6 +46,10 @@ so treat them as more than style.
 - **A misconfigured Azure provider installs `NullLLMService`** — a separate fail-closed
   class with no network path, not a flag on the real service.
 
+**One home per helper**
+- **Don't copy a function into a second file, however small.** Look in `src/utils/` (`smallHelpers.ts`, `typeGuards.ts`) and `tests/helpers/` first,
+  because a fix to one copy misses the others. A red `npm run arch:drift` is cleared, never left. -> [build-and-deploy](docs/features/build-and-deploy.md#architecture-drift-what-red-means)
+
 **Opt-in discipline**
 - **A new capability ships default-off and byte-identical when off.** "Whisper stays
   forever": the existing path stays reachable and unchanged. Prove it with a test that

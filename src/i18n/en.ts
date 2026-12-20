@@ -3762,6 +3762,7 @@ export const en: Translations = {
         softBudgetNotice: "Still tagging — {elapsed} elapsed (hard cap {hardMinutes}m)",
         hardCapped: "Tagging exceeded the {budgetMinutes}-minute budget; stopped after {done} of {total} files",
         complete: "Tagging complete — {successful} of {total} tagged",
+        failedReason: '{failed} not tagged. The first reason: {reason}',
     },
     integration: {
         resolveEmbeds: "Resolve pending embeds",

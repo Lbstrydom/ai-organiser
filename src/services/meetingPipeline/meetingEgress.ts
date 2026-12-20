@@ -8,7 +8,7 @@
 import type AIOrganiserPlugin from '../../main';
 import { getAudioTranscriptionApiKey } from '../apiKeyHelpers';
 import { AZURE_SPEECH_MAI_MODEL } from '../../core/azureDefaults';
-import { resolveDiarizationFor } from '../diarization/diarizationSelection';
+import { resolveDiarizationFor, type DiarizationSelection } from '../diarization/diarizationSelection';
 import { sameRecipient, type EgressKind, type MeetingConsent, type Recipient } from './meetingConsent';
 
 const FIXED_HOSTS: Record<string, string> = {
@@ -36,18 +36,23 @@ export function describeLlm(s: Pick<AIOrganiserPlugin['settings'], 'serviceType'
     return { provider: s.cloudServiceType, host: hostOf(s.cloudEndpoint) || '', deployment: s.cloudModel };
 }
 
-export async function resolveMeetingEgress(plugin: AIOrganiserPlugin): Promise<ResolvedEgress> {
-    const stt = await getAudioTranscriptionApiKey(plugin);
-    const transcription: Recipient | null = stt
-        ? { provider: stt.provider, host: hostOf(stt.azureEndpoint) || FIXED_HOSTS[stt.provider] || '', deployment: '' }
-        : null;
-    const selection = await resolveDiarizationFor(plugin);
-    const s = plugin.settings;
+/** Who a plain transcription with this key and endpoint goes to (pure). */
+export function transcriptionRecipient(stt: { provider: string; azureEndpoint?: string } | null): Recipient | null {
+    return stt ? { provider: stt.provider, host: hostOf(stt.azureEndpoint) || FIXED_HOSTS[stt.provider] || '', deployment: '' } : null;
+}
+
+/** Who a speaker transcription with this choice goes to, from the settings as they are now (pure). */
+export function diarizationRecipient(selection: DiarizationSelection, s: Pick<AIOrganiserPlugin['settings'], 'azureSpeechEndpoint' | 'azureSpeechRegion' | 'azureSpeechModel'>): Recipient | null {
     // Azure Speech goes to the person's own resource: its endpoint (or, failing that, its region) is the recipient, so changing either re-asks.
     const speechHost = hostOf(s.azureSpeechEndpoint) || (s.azureSpeechRegion ? `region:${s.azureSpeechRegion.trim().toLowerCase()}` : '');
-    const diarization: Recipient | null = selection.kind === 'available'
+    return selection.kind === 'available'
         ? { provider: selection.providerName, host: selection.providerName === 'azure-speech' ? speechHost : FIXED_HOSTS[selection.providerName] ?? '', deployment: selection.providerName === 'azure-speech' && s.azureSpeechModel === 'mai-transcribe' ? AZURE_SPEECH_MAI_MODEL : '' }
         : null;
+}
+
+export async function resolveMeetingEgress(plugin: AIOrganiserPlugin): Promise<ResolvedEgress> {
+    const transcription = transcriptionRecipient(await getAudioTranscriptionApiKey(plugin));
+    const diarization = diarizationRecipient(await resolveDiarizationFor(plugin), plugin.settings);
     return { transcription, diarization, llm: describeLlm(plugin.settings) };
 }
 

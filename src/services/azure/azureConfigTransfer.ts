@@ -98,7 +98,7 @@ const isBoolean = (v: unknown): v is boolean => typeof v === 'boolean';
  */
 function applyClaudeSettings(settings: AIOrganiserSettings, raw: Record<string, unknown>, applied: string[]): void {
     const tasks = isRecord(raw.taskModels) ? raw.taskModels : {};
-    const deployment = [raw.azureClaudeDeployment, tasks.chat, tasks.tagging]
+    const deployment = [raw.azureClaudeDeployment, tasks.chat, tasks.tagging, tasks.summarization, tasks.mermaid]
         .find((v): v is string => isString(v) && !!v.trim());
     const chatBefore = settings.cloudModel;
     if (deployment) {

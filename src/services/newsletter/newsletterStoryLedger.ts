@@ -25,6 +25,7 @@ import {
     type ParsedStory,
     type StoryLedger,
 } from './newsletterMemoryTypes';
+import { isoDay } from '../../utils/smallHelpers';
 
 export const STORY_LEDGER_DATA_KEY = 'newsletter-story-ledger';
 
@@ -234,9 +235,7 @@ export function pruneLedger(
 export function shiftDateStr(dateStr: string, days: number): string {
     const [y, m, d] = dateStr.split('-').map(Number);
     const dt = new Date(y, m - 1, d + days);
-    const mm = String(dt.getMonth() + 1).padStart(2, '0');
-    const dd = String(dt.getDate()).padStart(2, '0');
-    return `${dt.getFullYear()}-${mm}-${dd}`;
+    return isoDay(dt);
 }
 
 /** Coerce whatever is on disk into a valid ledger. Unknown version = discard. */

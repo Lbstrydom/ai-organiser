@@ -30,6 +30,7 @@ import { hasLinkTable, trackChanges } from './catchUpCleanup';
 import { findEpisodeByOpId, isInsideOutputRoot, trashOwnedFile } from './catchUpEpisode';
 import { runExclusive } from './catchUpService';
 import type { TidyFile } from './catchUpTypes';
+import { isoDay } from '../../../utils/smallHelpers';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -140,7 +141,7 @@ async function tidy(deps: TidyDeps, consented: readonly TidyFile[], episodeId: s
         const byDay = new Map<string, TidyFile[]>();
         for (const f of consented) byDay.set(f.date, [...(byDay.get(f.date) ?? []), f]);
         const today = (deps.now ?? (() => new Date()))();
-        const stamp = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+        const stamp = isoDay(today);
 
         for (const [date, files] of [...byDay].sort(([a], [b]) => (a < b ? -1 : 1))) {
             if (tracker.isDirty()) { report.halted = 'changed-during-tidy'; for (const f of files) bump(report, f, 'unreadable'); continue; }

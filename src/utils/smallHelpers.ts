@@ -6,6 +6,9 @@
 /** `7` becomes `07`: the hours, minutes, days and months of a written date. */
 export const pad2 = (n: number): string => String(n).padStart(2, '0');
 
+/** The local day of a date, as `2026-12-20`. */
+export const isoDay = (d: Date): string => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+
 /** The line ending a text already uses, so a line added to it looks like the others. */
 export const eolOf = (text: string): string => (text.includes('\r\n') ? '\r\n' : '\n');
 

@@ -6,7 +6,7 @@
  * doubt (a date that does not parse, a project that cannot be resolved) keeps the hold.
  */
 import { normalisePath, rewriteOnRename } from './protectedPaths';
-import { pad2 } from '../utils/smallHelpers';
+import { isoDay } from '../utils/smallHelpers';
 
 export interface FolderHold {
     /** New on create and on every change of an end condition or review: a stale action compares it. */
@@ -38,7 +38,7 @@ export function isCalendarDate(value: string): boolean {
 
 /** Today in the device's local time, `YYYY-MM-DD`. */
 export function localDate(now: Date): string {
-    return `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
+    return isoDay(now);
 }
 
 /** A stored `YYYY-MM-DD` as "27 Dec 2026" in the device's locale; anything else is shown as stored. */

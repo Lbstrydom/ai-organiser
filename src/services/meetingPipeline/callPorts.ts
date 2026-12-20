@@ -11,15 +11,14 @@ import { TRANSCRIPT_EXTENSIONS } from './meetingTranscriptParse';
 import { parseCorrections } from './transcriptCorrections';
 import { TRANSCRIPT_MAX_BYTES, isTranscriptKey, isoOf } from './transcriptImport';
 import { transcriptText } from './transcriptSourceText';
-import { bufferOf } from '../../utils/smallHelpers';
+import { bufferOf, isoDay } from '../../utils/smallHelpers';
 
 /** What `source` says in a note that was made from a transcript */
 const FROM_TRANSCRIPT = new Set(['teams', 'zoom', 'meet', 'transcript']);
-const localDay = (ms: number): string => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 /** The day in a file's name (`2026-12-10`, `20261210_100000`), else the day it was changed */
 function dayOf(f: TFile): string {
     const m = /(20\d\d)-?([01]\d)-?([0-3]\d)(?!\d)/.exec(f.basename);
-    return (m && isoOf(m[1], m[2], m[3])) ?? localDay(f.stat.mtime);
+    return (m && isoOf(m[1], m[2], m[3])) ?? isoDay(new Date(f.stat.mtime));
 }
 
 export const madeFromTranscript = (frontmatter: Record<string, unknown> | undefined): boolean => typeof frontmatter?.source === 'string' && FROM_TRANSCRIPT.has(frontmatter.source);

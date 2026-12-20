@@ -36,6 +36,7 @@ import { createMeetingPeopleStore, watchPeopleFiles, type MeetingPeopleStore, ty
 import { applyAnswer, labelsWith, needsNames, pickQuotes, speakersKey, speakersOfActions, speakersToName, type AppliedNames, type NamedLines, type Quote } from './namesForMeeting';
 import { linkAttendees } from '../../rhythm/attendeeLinks';
 import { LIMITS, type Answer, type AnswerKind, type AnswerLabel, type MeetingId, type OpenWaiting, type PersonId, type PersonRecord, type WaitingRecord } from './peopleFile';
+import { isoDay } from '../../../utils/smallHelpers';
 
 export type NamesState =
     | 'waiting' | 'two-answers' | 'answer-missing' | 'other-computer' | 'processing-off' | 'no-transcript'
@@ -633,7 +634,7 @@ export class MeetingNamesService {
         const c = this.store.get();
         const index = this.vaultIndex();
         const now = new Date();
-        const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+        const today = isoDay(now);
         const key = JSON.stringify([folder, today]);
         if (!this.orderCache || this.orderCache.c !== c || this.orderCache.index !== index || this.orderCache.key !== key) {
             this.orderCache = { c, index, key, ids: orderPeople(c, (m) => index.notes.get(m)?.folder, folder, today) };

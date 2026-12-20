@@ -28,6 +28,7 @@ import {
     type PendingRunKind,
     type UnresolvedEntry,
 } from './catchUpTypes';
+import { shiftDateStr } from '../newsletterStoryLedger';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 /** Average characters per spoken English word, spaces included — for cost previews only. */
@@ -36,13 +37,7 @@ const CHARS_PER_WORD = 6;
 // ── Dates ────────────────────────────────────────────────────────────────────
 
 /** Shift a YYYY-MM-DD by whole days using LOCAL calendar arithmetic (matches the bucket keys). */
-export function shiftDate(dateStr: string, days: number): string {
-    const [y, m, d] = dateStr.split('-').map(Number);
-    const dt = new Date(y, m - 1, d + days);
-    const mm = String(dt.getMonth() + 1).padStart(2, '0');
-    const dd = String(dt.getDate()).padStart(2, '0');
-    return `${dt.getFullYear()}-${mm}-${dd}`;
-}
+export const shiftDate = shiftDateStr;
 
 export function isDateStr(value: unknown): value is string {
     return typeof value === 'string' && DATE_RE.test(value);

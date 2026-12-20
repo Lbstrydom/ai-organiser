@@ -17,7 +17,7 @@ import { TWO_SPEAKERS, computer, freeze, resetModel, seedMeeting } from './helpe
 beforeEach(() => { resetModel(); freeze(); vi.useFakeTimers({ now: Date.parse('2026-12-15T10:00:00Z'), toFake: ['Date'] }); });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
-async function minutesDate(origin: Partial<JournalEntry>): Promise<string | undefined> {
+async function minutesInput(origin: Partial<JournalEntry>) {
     const c = computer('alpha', {});
     await seedMeeting(c, 1, TWO_SPEAKERS, { notePath: '0 Inbox/Weekly sync.md', ...origin });
     const asked = vi.spyOn(MinutesService.prototype, 'generateMinutesContent');
@@ -27,8 +27,9 @@ async function minutesDate(origin: Partial<JournalEntry>): Promise<string | unde
     await runtime.start();
     for (let i = 0; i < 50; i++) { await runtime.whenIdle(); await new Promise((r) => setTimeout(r, 0)); }
     runtime.stop();
-    return asked.mock.calls[0]?.[0].metadata.date;
+    return asked.mock.calls[0]?.[0];
 }
+const minutesDate = async (origin: Partial<JournalEntry>): Promise<string | undefined> => (await minutesInput(origin))?.metadata.date;
 
 describe('the date of the minutes', () => {
     it('is the day a transcript file gives, also when the note is renamed without a date', async () => {
@@ -38,4 +39,8 @@ describe('the date of the minutes', () => {
     it('is the day of a recording from the meeting inbox folder', async () => {
         expect(await minutesDate({ inbox: { title: 'Weekly sync', recorded: '2026-12-02', size: 3, mtime: 0 } })).toBe('2026-12-02');
     });
+});
+
+it('ordinary minutes get the stop signal of the queue', async () => {
+    expect((await minutesInput({}))?.abortSignal).toBeInstanceOf(AbortSignal);
 });

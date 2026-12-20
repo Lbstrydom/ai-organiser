@@ -5,6 +5,7 @@
  */
 import { laterChoices, isSetAside } from './laterDate';
 import { suggestFolders, type Suggestion } from './suggestFolders';
+import { isoDay } from '../../utils/smallHelpers';
 
 /** A note that was set aside and has waited longer than this shows the archive first. */
 export const STALE_DAYS = 14;
@@ -42,7 +43,7 @@ export function planFiling(i: PlanInput): FilingPlan {
     const old = i.now - i.created > STALE_DAYS * DAY_MS;
     const archiveFirst = cameBack && old && i.archive !== null;
     const d = new Date(i.created);
-    const waitedSince = archiveFirst ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` : null;
+    const waitedSince = archiveFirst ? isoDay(d) : null;
     return {
         suggestions: suggestFolders({ title: i.title, projectFolder: i.projectFolder, earlier: i.earlier, folders: i.folders, ...(i.archive ? { archive: i.archive } : {}) }),
         archive: i.archive,

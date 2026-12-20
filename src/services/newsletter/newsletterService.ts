@@ -51,6 +51,7 @@ import { resolveNewsletterTts } from './resolveNewsletterTts';
 import { updateAIOMetadata, createSummaryHook } from '../../utils/frontmatterUtils';
 import { SourceType } from '../../core/constants';
 import { getLanguageNameForPrompt } from '../languages';
+import { isoDay } from '../../utils/smallHelpers';
 
 const TRIAGE_MAX_CHARS = 6000;
 const MAX_SEEN_IDS = 500;
@@ -1432,10 +1433,7 @@ export function getBucketDateStr(when: Date | string, cutoffHour: number, cutoff
     if (d.getHours() * 60 + d.getMinutes() < cutoffHour * 60 + cutoffMinute) {
         d.setDate(d.getDate() - 1);
     }
-    const yyyy = d.getFullYear();
-    const mm = String(d.getMonth() + 1).padStart(2, '0');
-    const dd = String(d.getDate()).padStart(2, '0');
-    return `${yyyy}-${mm}-${dd}`;
+    return isoDay(d);
 }
 
 /**
@@ -1494,12 +1492,7 @@ export function digestBucketForPath(outputRoot: string, path: string): string | 
  *  local-time fetch the day before cutoff still maps to the correct
  *  bucket. Exported so the recovery-sweep tests can build deterministic
  *  date strings without timezone confusion. */
-export function formatLocalYmd(d: Date): string {
-    const yyyy = d.getFullYear();
-    const mm = String(d.getMonth() + 1).padStart(2, '0');
-    const dd = String(d.getDate()).padStart(2, '0');
-    return `${yyyy}-${mm}-${dd}`;
-}
+export const formatLocalYmd = isoDay;
 
 /** True when the digest already has an audio embed line. The recovery
  *  sweep uses this to avoid regenerating audio for already-podcasted
