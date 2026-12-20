@@ -69,15 +69,16 @@ npm run build && cp main.js manifest.json styles.css "<vault>/.obsidian/plugins/
 
 ## Architecture drift: what red means
 
-`npm run arch:refresh` and then `npm run arch:drift` compare every function in the repo and score the near-identical ones
-(`npm run arch:duplicates` lists them). Run both on `main` in the main checkout after a change that adds helpers, and at least before a release.
-Agreed with the owner of the tooling (2026-12-20):
+`npm run arch:refresh` and then `npm run arch:drift` look for functions that were copied (`npm run arch:duplicates` lists near-copies too).
+Run both on `main` in the main checkout after a change that adds helpers, and at least before a release. A scheduled task runs them every
+Friday at 23:00 (`scripts/local/register-arch-drift-task.ps1`).
 
-- **A red result is cleared, never left.** Each repeated function is merged into one home, or carries a written reason above it:
+- **Red means a new exact copy in production code:** the same function, with the same name, of six lines or more in two files, or of any
+  size in three files. Too many layering violations are red as well. Tests never count, and the score is only a trend.
+- **A red result is cleared, never left.** Each copy is merged into one home, or carries a written reason above it:
   `// @duplicate-justification: target=<file>:<symbol> reason=<why>`.
-- **In `src/` size does not matter.** A copied one-liner is merged too, because a fix to one copy misses the others. Small shared helpers live in
-  `src/utils/smallHelpers.ts`, value checks in `src/utils/typeGuards.ts`.
-- **Copies only between tests matter from six lines up.** Shorter ones may stay, but look in `tests/helpers/` first. The tool cannot judge
-  `src/` and tests apart yet, so a red score made of short test helpers alone is named as such in the report.
-- **The threshold is not raised to get a green result.** That is the repo owner's decision.
+- **The list of accepted copies is `.audit-loop/duplicate-copies.json`, and it started empty.** `npm run arch:drift -- --update-copies-list`
+  only shrinks it. Adding a copy by hand to get a green result is the repo owner's decision.
+- **Green does not mean that nothing is repeated.** The check misses renamed copies, nested functions, and short ones in two files, so look
+  first in `src/utils/smallHelpers.ts`, `src/utils/typeGuards.ts` and `tests/helpers/`, and merge a short copy in `src/` too.
 - **A run that could not measure is a failure to report**, not a pass.
