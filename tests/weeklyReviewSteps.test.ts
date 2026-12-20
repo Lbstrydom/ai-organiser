@@ -44,7 +44,7 @@ const line = (n: number, day = '2026-12-01') => ({ id: `aio-${n}`, text: `Waitin
 const goodData = (o: Record<string, unknown> = {}) => ({
     today: '2026-12-20',
     waiting: { state: 'ok', value: [line(1), line(2)] },
-    projects: { state: 'ok', value: { rows: [{ aioId: 'i1', notePath: '1 Projects/Alpha/Alpha.md', folder: '1 Projects/Alpha' }], reportFailed: false } },
+    projects: { state: 'ok', value: { rows: [{ aioId: 'i1', notePath: '1 Projects/Alpha/Alpha.md', folder: '1 Projects/Alpha' }], reportFailed: false, unchecked: 0 } },
     agendas: { state: 'ok', value: [{ path: '5 People/Anna Berg.md', name: 'Anna Berg', text: 'Anna Berg: 2 topics to raise', day: '2026-12-30' }, { path: '5 People/Ben Olsen.md', name: 'Ben Olsen', text: 'Ben Olsen: 1 topic to raise', day: null }] },
     ...o,
 });
@@ -142,7 +142,7 @@ describe('the steps', () => {
 
 describe('sources that fail', () => {
     it('a failed report is said so with Try again, never an empty list; the end says it could not be checked', async () => {
-        data = goodData({ waiting: { state: 'failed', error: 'sweep-report-too-large' }, projects: { state: 'ok', value: { rows: [], reportFailed: true } } });
+        data = goodData({ waiting: { state: 'failed', error: 'sweep-report-too-large' }, projects: { state: 'ok', value: { rows: [], reportFailed: true, unchecked: 0 } } });
         const { el } = await open();
         await press(el, 'Start weekly review');
         for (let i = 0; i < 3; i++) await press(el, 'Next');
@@ -155,7 +155,7 @@ describe('sources that fail', () => {
         expect(el.querySelectorAll('ul li')).toHaveLength(2);
     });
     it('projects say the report could not be read; the end says waiting could not be checked', async () => {
-        data = goodData({ waiting: { state: 'failed', error: 'x' }, projects: { state: 'ok', value: { rows: [], reportFailed: true } } });
+        data = goodData({ waiting: { state: 'failed', error: 'x' }, projects: { state: 'ok', value: { rows: [], reportFailed: true, unchecked: 0 } } });
         const { el } = await open();
         await press(el, 'Start weekly review');
         for (let i = 0; i < 4; i++) await press(el, 'Next');
@@ -163,6 +163,46 @@ describe('sources that fail', () => {
         await press(el, 'Next');
         await press(el, 'Next');
         expect(el.textContent).toContain('Still open: Waiting for others: could not be checked.');
+    });
+});
+
+describe('failures of the other sources and of the whole read', () => {
+    it('failed projects and failed agendas say so with Try again, and the end screen does not claim nothing is open', async () => {
+        data = goodData({ waiting: { state: 'ok', value: [] }, projects: { state: 'failed', error: 'unknown' }, agendas: { state: 'failed', error: 'people-folder-missing' } });
+        const { el } = await open();
+        await press(el, 'Start weekly review');
+        for (let i = 0; i < 4; i++) await press(el, 'Next');
+        expect(heading(el)).toBe('Projects with no next action in your notes');
+        expect(el.textContent).toContain('Your projects could not be read.');
+        expect(buttons(el)).toContain('Try again');
+        expect(el.querySelector('ul')).toBeNull();
+        await press(el, 'Next');
+        expect(el.textContent).toContain('Your people notes could not be read.');
+        expect(buttons(el)).toContain('Try again');
+        await press(el, 'Next');
+        expect(el.textContent).toContain('Still open: Projects: could not be checked, Agendas: could not be checked.');
+        expect(el.textContent).not.toContain('Nothing is still open');
+    });
+    it('projects that could not be checked are said so and counted at the end, never listed as having no next action', async () => {
+        data = goodData({ waiting: { state: 'ok', value: [] }, projects: { state: 'ok', value: { rows: [], reportFailed: false, unchecked: 2 } } });
+        const { el } = await open();
+        await press(el, 'Start weekly review');
+        for (let i = 0; i < 4; i++) await press(el, 'Next');
+        expect(el.textContent).toContain('2 projects could not be checked yet');
+        expect(buttons(el)).toContain('Try again');
+        await press(el, 'Next'); await press(el, 'Next');
+        expect(el.textContent).toContain('2 projects not checked');
+    });
+    it('a read that throws shows a failure with Try again instead of looking for ever', async () => {
+        const { view, el } = await open();
+        const svc = await import('../src/services/rhythm/weeklyReviewService');
+        (svc.loadReview as unknown as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('boom'));
+        await press(el, 'Start weekly review');
+        expect(el.textContent).toContain('The review could not be read.');
+        expect(el.textContent).not.toContain('Looking');
+        await press(el, 'Try again');
+        expect(heading(el)).toBe('Inbox');
+        void view;
     });
 });
 

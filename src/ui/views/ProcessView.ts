@@ -49,6 +49,7 @@ export class ProcessView extends ItemView {
     private reviewAt = 0;
     private reviewData: ReviewData | null = null;
     private reviewLoad = 0;
+    private reviewLoadFailed = false;
     private reviewShown = new Map<StepId, number>();
     /** "Go through them" shows the ordinary page; "Back to the review" returns */
     private reviewPage = false;
@@ -68,7 +69,13 @@ export class ProcessView extends ItemView {
         if (!store) { this.draw(null); return Promise.resolve(); }
         this.snapshot = store.snapshot();
         this.draw(this.snapshot);
-        this.unsubscribe = store.subscribe((s) => { this.snapshot = s; if (!this.closed) this.draw(s); });
+        this.unsubscribe = store.subscribe((s) => {
+            this.snapshot = s;
+            if (this.closed) return;
+            // A change the page was told about (a date set, a note filed) also changes what the review shows: its sources are read again.
+            if (this.reviewing && this.reviewData) this.loadReviewData();
+            this.draw(s);
+        });
         // Opening the page reads now, not after the coalescing delay.
         store.request({ immediate: true });
         return Promise.resolve();
@@ -193,12 +200,19 @@ export class ProcessView extends ItemView {
     /** Reads the sources again; the screen keeps showing the old ones until the new ones are there. The newest read wins. */
     private loadReviewData(): void {
         const run = ++this.reviewLoad;
+        this.reviewLoadFailed = false;
         const aside = (this.snapshot?.setAside ?? []).map((s) => s.path);
         void loadReview(this.plugin, aside).then((data) => {
             if (this.closed || !this.reviewing || run !== this.reviewLoad) return;
             this.reviewData = data;
             this.draw(this.snapshot);
-        }).catch((e: unknown) => logger.warn('Rhythm', 'The review could not be read', e));
+        }).catch((e: unknown) => {
+            logger.warn('Rhythm', 'The review could not be read', e);
+            if (this.closed || !this.reviewing || run !== this.reviewLoad) return;
+            // Said so with Try again: never a screen that looks like it is still loading, and any data already shown is marked as possibly out of date.
+            this.reviewLoadFailed = true;
+            this.draw(this.snapshot);
+        });
     }
 
     private reviewInbox(snap: WaitingSnapshot): ReviewInbox | null {
@@ -212,6 +226,11 @@ export class ProcessView extends ItemView {
         if (!snap) return false;
         const r = this.plugin.t.rhythm;
         const data = this.reviewData;
+        if (this.reviewLoadFailed) {
+            el.createDiv({ text: r.reviewLoadFailed, cls: 'setting-item-description ai-organiser-capture-warning', attr: { role: 'status' } });
+            this.cleanups.push(listen(el.createEl('button', { text: r.reviewTryAgain }), 'click', () => { this.reviewFocus = { row: null, heading: false }; this.loadReviewData(); this.draw(this.snapshot); }));
+            if (!data) return true;
+        }
         if (!data) { el.createDiv({ text: r.reviewLooking, cls: 'setting-item-description', attr: { role: 'status' } }); return true; }
         const inbox = this.reviewInbox(snap);
         const total = reviewSteps(snap, data, inbox).length;

@@ -4760,6 +4760,13 @@ export interface Translations {
         agendaUnreadable: string;
         peopleFolderName: string;
         peopleFolderDesc: string;
+        reviewOpenUnchecked: string;
+        reviewLoadFailed: string;
+        reviewProjectsFailed: string;
+        reviewProjectsUnchecked: string;
+        reviewAgendasFailed: string;
+        reviewProjectsUnavailable: string;
+        reviewAgendasUnavailable: string;
         reviewStart: string;
         reviewClose: string;
         reviewTitle: string;

@@ -19,7 +19,7 @@ import {
 /** Agenda notes are read this many at a time, and the screen is given back between the groups. */
 export const AGENDA_CHUNK = 25;
 
-export interface ProjectsStep { rows: ProjectCandidate[]; /** The report could not be read, so a project may have a next action there */ reportFailed: boolean }
+export interface ProjectsStep { rows: ProjectCandidate[]; /** The report could not be read, so a project may have a next action there */ reportFailed: boolean; /** Projects whose note could not be read from the cache, so nothing is claimed about them */ unchecked: number }
 
 export interface ReviewData {
     today: string;
@@ -43,15 +43,19 @@ function projectsSource(plugin: AIOrganiserPlugin, report: ReportState, setAside
         const index = service.index();
         if (index.projects.length === 0) return { state: 'absent' };
         const { metadataCache, vault } = plugin.app;
-        const candidates: ProjectCandidate[] = index.projects.map((p) => {
+        let unchecked = 0;
+        const candidates: ProjectCandidate[] = [];
+        for (const p of index.projects) {
             const file = vault.getAbstractFileByPath(p.notePath);
             const cache = file ? metadataCache.getFileCache(file as never) : null;
-            return {
+            // A note or cache that is not there says nothing about its checkboxes: it is counted, never listed as "no next action".
+            if (!cache) { unchecked++; continue; }
+            candidates.push({
                 aioId: p.aioId, notePath: p.notePath, folder: p.folder, rootKind: p.rootKind, status: p.status,
                 duplicate: index.duplicates.has(p.aioId), setAside: setAside.has(p.notePath),
-                ownOpenCheckbox: (cache?.listItems ?? []).some((li) => li.task === ' '),
-            };
-        });
+                ownOpenCheckbox: (cache.listItems ?? []).some((li) => li.task === ' '),
+            });
+        }
         const reportPath = (plugin.settings.sweepReportPath ?? '').trim();
         const moving = report.state === 'ok'
             ? projectsMoving(report.items, (source) => {
@@ -61,7 +65,7 @@ function projectsSource(plugin: AIOrganiserPlugin, report: ReportState, setAside
                 return found.kind === 'project' ? found.aioId : null;
             })
             : new Set<string>();
-        return { state: 'ok', value: { rows: projectsWithoutNextAction(candidates, moving), reportFailed: report.state === 'failed' } };
+        return { state: 'ok', value: { rows: projectsWithoutNextAction(candidates, moving), reportFailed: report.state === 'failed', unchecked } };
     } catch (e) {
         logger.warn('Rhythm', 'The projects of the review could not be read', e);
         return { state: 'failed', error: 'unknown' };
@@ -98,11 +102,12 @@ async function agendasSource(plugin: AIOrganiserPlugin): Promise<Source<AgendaCa
  */
 export async function loadReview(plugin: AIOrganiserPlugin, setAside: readonly string[], now = Date.now()): Promise<ReviewData> {
     const today = dayString(new Date(now));
-    const report = await readReport(plugin);
+    // The agendas do not depend on the report: both are read at once.
+    const [report, agendas] = await Promise.all([readReport(plugin), agendasSource(plugin)]);
     return {
         today,
         waiting: waitingSource(report, today),
         projects: projectsSource(plugin, report, new Set(setAside)),
-        agendas: await agendasSource(plugin),
+        agendas,
     };
 }

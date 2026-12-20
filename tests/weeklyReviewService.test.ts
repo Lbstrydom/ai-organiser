@@ -29,7 +29,7 @@ function plugin(over: Record<string, unknown> = {}) {
         modify: () => { writes.push('modify'); }, process: () => { writes.push('process'); }, create: () => { writes.push('create'); },
     };
     const metadataCache = {
-        getFileCache: (f: { path: string }) => cache.get(f.path),
+        getFileCache: (f: { path: string }) => (cache.has(f.path) ? cache.get(f.path) : {}),
         getFirstLinkpathDest: (link: string) => (link === 'Plan' ? { path: '1 Projects/Alpha/Plan.md' } : null),
     };
     return { writes, cache, p: { settings: { sweepReportPath: 'Report.md', peopleNotesFolder: '5 People', ...over }, t: { rhythm: {} }, app: { vault, metadataCache } } as never };
@@ -41,6 +41,28 @@ beforeEach(() => {
     state.report = { state: 'ok', items: [] }; state.reads = 0; state.chunks = [];
     state.service = { index: () => ({ projects: [project(1), project(2)], duplicates: new Map() }), resolveSourceProject: () => ({ kind: 'none' }) };
     state.index = { ok: true, value: { people: [{ path: '5 People/Anna Berg.md', name: 'Anna Berg' }] } };
+});
+
+describe('loadReview: audit fixes', () => {
+    it('a project note whose file or cache is unavailable is not claimed to have no next action: it is left out and counted as unchecked', async () => {
+        const { p, cache } = plugin();
+        cache.set('1 Projects/P1/P1.md', null);
+        const r = await loadReview(p, [], NOW);
+        expect(r.projects).toMatchObject({ state: 'ok', value: { unchecked: 1 } });
+        const rows = (r.projects as { value: { rows: Array<{ notePath: string }> } }).value.rows;
+        expect(rows.map((x) => x.notePath)).toEqual(['1 Projects/P2/P2.md']);
+    });
+    it('the report and the agendas are read at the same time, not one after the other', async () => {
+        const order: string[] = [];
+        const reports = (await import('../src/services/rhythm/reportItems')).readReport as unknown as ReturnType<typeof vi.fn>;
+        const agendas = (await import('../src/services/rhythm/agendaRows')).agendaFactsFor as unknown as ReturnType<typeof vi.fn>;
+        let releaseReport: () => void = () => undefined;
+        reports.mockImplementationOnce(() => new Promise((res) => { order.push('report'); releaseReport = () => res({ state: 'ok', items: [] }); }));
+        agendas.mockImplementationOnce(async (_p: unknown, _i: unknown, people: Array<{ path: string; name: string }>) => { order.push('agendas'); releaseReport(); return people.map((x) => ({ path: x.path, name: x.name, text: 't', waiting: [] })); });
+        const r = await loadReview(plugin().p, [], NOW);
+        expect(order).toEqual(['report', 'agendas']);
+        expect(r.agendas.state).toBe('ok');
+    });
 });
 
 describe('loadReview', () => {

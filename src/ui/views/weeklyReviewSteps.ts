@@ -111,7 +111,14 @@ export function renderReview(el: HTMLElement, c: ReviewContext): { release: () =
     } else if (id === 'projects') {
         const p = c.data.projects;
         say(r.reviewProjectsNote);
-        if (p.state === 'ok') {
+        if (p.state === 'failed') {
+            body.createDiv({ text: r.reviewProjectsFailed, cls: 'setting-item-description ai-organiser-capture-warning', attr: { role: 'status' } });
+            button(body, r.reviewTryAgain, () => c.act.tryAgain());
+        } else if (p.state === 'ok') {
+            if (p.value.unchecked > 0) {
+                body.createDiv({ text: plural(r.reviewProjectsUnchecked, p.value.unchecked), cls: 'setting-item-description ai-organiser-capture-warning', attr: { role: 'status' } });
+                button(body, r.reviewTryAgain, () => c.act.tryAgain());
+            }
             if (p.value.reportFailed) body.createDiv({ text: r.reviewProjectsReportFailed, cls: 'setting-item-description ai-organiser-capture-warning', attr: { role: 'status' } });
             if (p.value.rows.length === 0) say(r.reviewEmptyProjects);
             else rows(p.value.rows, 'projects', (project) => ({ title: basename(project.notePath), detail: project.folder, actions: [
@@ -120,7 +127,10 @@ export function renderReview(el: HTMLElement, c: ReviewContext): { release: () =
         }
     } else if (id === 'agendas') {
         const a = c.data.agendas;
-        if (a.state === 'ok') {
+        if (a.state === 'failed') {
+            body.createDiv({ text: r.reviewAgendasFailed, cls: 'setting-item-description ai-organiser-capture-warning', attr: { role: 'status' } });
+            button(body, r.reviewTryAgain, () => c.act.tryAgain());
+        } else if (a.state === 'ok') {
             if (a.value.length === 0) say(r.reviewEmptyAgendas);
             else rows(a.value, 'agendas', (person) => ({ title: person.text, detail: person.day ? r.reviewDated.replace('{date}', describeShortDay(person.day, c.now)) : r.reviewNoDate, actions: [
                 { label: r.agendaOpen, onClick: () => c.act.open(person.path, 'Agenda') }, { label: r.agendaNextMeeting, onClick: () => c.act.later(person.path) },
@@ -133,7 +143,10 @@ export function renderReview(el: HTMLElement, c: ReviewContext): { release: () =
         if (w.state === 'failed') parts.push(r.reviewWaitingUnchecked);
         else if (w.state === 'ok' && w.value.length > 0) parts.push(plural(r.reviewOpenWaiting, w.value.length));
         const p = c.data.projects;
-        if (p.state === 'ok' && p.value.rows.length > 0) parts.push(plural(r.reviewOpenProjects, p.value.rows.length));
+        if (p.state === 'failed') parts.push(r.reviewProjectsUnavailable);
+        else if (p.state === 'ok' && p.value.rows.length > 0) parts.push(plural(r.reviewOpenProjects, p.value.rows.length));
+        if (p.state === 'ok' && p.value.unchecked > 0) parts.push(plural(r.reviewOpenUnchecked, p.value.unchecked));
+        if (c.data.agendas.state === 'failed') parts.push(r.reviewAgendasUnavailable);
         say(parts.length > 0 ? r.reviewStillOpen.replace('{parts}', () => parts.join(', ')) : r.reviewNothingOpen);
     }
 
