@@ -540,4 +540,15 @@ describe('tagging several notes', () => {
         await plugin.analyzeAndTagFiles([note('last.md')]);
         expect(suggest).not.toHaveBeenCalled();
     });
+
+    it('a stop that ends the request with an error is not reported as a failure', async () => {
+        const plugin = makePlugin();
+        let stop = (): void => undefined;
+        statusBar.onCancel = (f) => { stop = f; };
+        Object.assign(plugin, { analyzeAndTagNote: async () => { stop(); throw new Error('Aborted'); } });
+        plugin.app.vault.read = vi.fn(async () => 'words') as never;
+        clearMockNotices();
+        await plugin.analyzeAndTagFiles([note('last.md')]);
+        expect(mockNotices.filter((n) => n.startsWith('Error processing'))).toEqual([]);
+    });
 });

@@ -313,9 +313,10 @@ export async function labelSpeakersTimed(
     plugin: AIOrganiserPlugin,
     timed: TimedTranscript,
     participants: string[],
-    meetingContext?: string
+    meetingContext?: string,
+    signal?: AbortSignal
 ): Promise<LabelledTimedTranscript> {
-    const labellingResult = await labelSpeakers(plugin, timed.text, participants, meetingContext);
+    const labellingResult = await labelSpeakers(plugin, timed.text, participants, meetingContext, signal);
     const perSegmentSpeakers = mapLabelledTextToSegments(timed, labellingResult.labelledTranscript);
     return toLabelledTimedTranscript(timed, perSegmentSpeakers);
 }

@@ -2629,6 +2629,8 @@ export default class AIOrganiserPlugin extends Plugin {
                     if (result.success) { successful++; } else { failed(file, result.message || 'Unknown error'); }
                     this.handleTagUpdateResult(result, true);
                 } catch (e) {
+                    // Stopped while this note was with the provider: not a failure.
+                    if (abortController.signal.aborted) { aborted = true; break; }
                     failed(file, e instanceof Error ? e.message : String(e));
                     new Notice(`Error processing ${file.path}`, 4000);
                 }

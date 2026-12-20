@@ -403,7 +403,7 @@ export class MinutesService {
         // A view of this service with a cancel (and, read whole, an end time) of its own, so two meetings made at once never share them.
         const own = Object.create(this) as MinutesService;
         own.notify = hooks.notify;
-        const signal = hooks.whole ? hooks.whole.signal : input.abortSignal;
+        const signal = hooks.whole?.signal ?? input.abortSignal;
         own.bounds = { ...(hooks.whole ? { end: Date.now() + WHOLE_MINUTES_MS } : {}), ...(signal ? { signal } : {}) };
         return own.makeMinutesContent(input, hooks);
     }
