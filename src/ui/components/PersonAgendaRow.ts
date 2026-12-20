@@ -7,6 +7,7 @@
 import type { ReportItem } from '../../services/inboxSweep/sweepReport';
 import { renderLaterChoices, type LaterChoicesText } from './LaterChoices';
 import { listen } from '../utils/domUtils';
+import { plural } from '../../utils/plural';
 
 export interface PersonAgendaRowText { open: string; done: string; waitingFold: string; nextMeeting: string }
 
@@ -53,7 +54,7 @@ export function renderWaitingFold(host: HTMLElement, waiting: readonly ReportIte
     if (waiting.length === 0) return () => undefined;
     const cleanups: Array<() => void> = [];
     const fold = host.createEl('details', { cls: 'ai-organiser-person-agenda-waiting' });
-    fold.createEl('summary', { text: `${labels.waitingFold} ${waiting.length}` });
+    fold.createEl('summary', { text: plural(labels.waitingFold, waiting.length) });
     const list = fold.createEl('ul');
     for (const item of waiting) {
         const li = list.createEl('li');

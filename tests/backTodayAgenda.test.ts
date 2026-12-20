@@ -23,7 +23,7 @@ describe('Back today agendas', () => {
     it('a due person note gets the one text; a note with nothing to say and a note that is no person\'s are unchanged', async () => {
         const items = [...due('5 People/Anna Berg.md'), ...due('5 People/Cara Dale.md'), ...due('0 Inbox/Plan.md')];
         const out = await withAgendas(plug(), items);
-        expect(out[0].agenda?.text).toBe('Anna Berg: 2 topics to raise');
+        expect(out[0].agenda?.text).toBe('2 topics to raise');
         expect(out[1]).toEqual(items[1]);
         expect(out[2]).toEqual(items[2]);
     });

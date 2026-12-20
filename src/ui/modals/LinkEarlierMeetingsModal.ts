@@ -7,6 +7,7 @@ import { dropMeetingIndex } from '../../services/rhythm/personMeetings';
 import { listen } from '../utils/domUtils';
 import { logger } from '../../utils/logger';
 import { plural } from '../../utils/plural';
+import { titleWithoutDay } from '../../utils/dateInTitle';
 
 /**
  * "Link earlier meetings": a list of meeting notes whose confirmed attendees have a note of their own and no link yet. Opens only when the
@@ -49,7 +50,7 @@ export class LinkEarlierMeetingsModal extends Modal {
             const box = label.createEl('input', { type: 'checkbox' });
             box.checked = this.ticked.has(i);
             this.cleanups.push(listen(box, 'change', () => { if (box.checked) this.ticked.add(i); else this.ticked.delete(i); this.footer(foot); }));
-            label.createSpan({ text: `${r.day ? `${describeShortDay(r.day, Date.now())}: ` : ''}${r.title} — ${r.person.name}` });
+            label.createSpan({ text: `${r.day ? `${describeShortDay(r.day, Date.now())}: ` : ''}${titleWithoutDay(r.title, r.day)} — ${r.person.name}` });
         });
         const foot = el.createDiv({ cls: 'ai-organiser-modal-buttons' });
         this.footer(foot);

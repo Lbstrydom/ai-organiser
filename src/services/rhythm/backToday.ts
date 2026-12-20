@@ -43,7 +43,7 @@ export async function withAgendas(plugin: AIOrganiserPlugin, items: ProcessItem[
         const byPath = new Map(index.value.people.map((p) => [p.path, p]));
         const people = items.flatMap((i) => (i.path && !i.uncounted && byPath.has(i.path) ? [byPath.get(i.path)!] : []));
         if (people.length === 0) return items;
-        const facts = new Map((await agendaFactsFor(plugin, index.value, people, plugin.t.rhythm)).map((f) => [f.path, f]));
+        const facts = new Map((await agendaFactsFor(plugin, index.value, people, plugin.t.rhythm, false)).map((f) => [f.path, f]));
         const today = dayString(new Date(now));
         return items.map((i) => {
             const f = i.path ? facts.get(i.path) : undefined;
