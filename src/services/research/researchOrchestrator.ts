@@ -323,17 +323,20 @@ export class ResearchOrchestrator {
         onProgress?: (current: number, total: number, url: string) => void,
         language?: string,
         onEscalation?: EscalationConsentFn,
+        /** Once aborted no further source is fetched or read; those already read are returned. */
+        signal?: AbortSignal,
     ): Promise<SourceExtraction[]> {
         const extractions: SourceExtraction[] = [];
         for (let i = 0; i < urls.length; i += EXTRACTION_CONCURRENCY) {
+            if (signal?.aborted) break;
             const batch = urls.slice(i, i + EXTRACTION_CONCURRENCY);
             const batchResults = await Promise.all(
                 batch.map(async (url, batchIdx) => {
                     onProgress?.(i + batchIdx + 1, urls.length, url);
-                    return this.extractSingleSource(url, searchResults, question, language, onEscalation);
+                    return this.extractSingleSource(url, searchResults, question, language, onEscalation, signal);
                 }),
             );
-            extractions.push(...batchResults);
+            extractions.push(...batchResults.filter((r): r is SourceExtraction => r !== null));
         }
 
         return extractions;
@@ -345,11 +348,13 @@ export class ResearchOrchestrator {
         question: string,
         language?: string,
         onEscalation?: EscalationConsentFn,
-    ): Promise<SourceExtraction> {
+        signal?: AbortSignal,
+    ): Promise<SourceExtraction | null> {
         const result = searchResults.find(r => r.url === url);
         const title = result?.title || url;
 
         const { content, method } = await this.fetchContent(url, result, onEscalation);
+        if (signal?.aborted) return null;
 
         if (!content) {
             return { url, title, findings: '', extractionMethod: method, error: `Could not read ${url}` };

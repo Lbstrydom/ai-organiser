@@ -41,7 +41,7 @@ function doneNotice(text: string, undo: (() => Promise<void>) | null, undoLabel:
     const button = (label: string, cls = ''): HTMLButtonElement => { const b = doc.createElement('button'); b.textContent = label; if (cls) b.className = cls; row.appendChild(b); return b; };
     if (undo) {
         const b = button(undoLabel);
-        b.addEventListener('click', () => { b.disabled = true; void undo().finally(() => notice.hide()); });
+        b.addEventListener('click', () => { b.disabled = true; void undo().catch((e: unknown) => logger.error('Filing', 'Undo failed', e)).finally(() => notice.hide()); });
     }
     if (next) {
         const b = button(nextLabel, 'mod-cta');
@@ -230,8 +230,8 @@ export class FileNoteModal extends Modal {
             const receipt: Receipt = filed.receipt;
             const undo = async (): Promise<void> => {
                 const u = await undoMove(this.plugin, receipt);
-                // Back, but without its date: the same Undo is offered again and does only that.
-                if (!u.ok && receipt.dateOwed) doneNotice(formatGuidance(describeError(this.plugin.t, u.error)), undo, t.undo, undefined, t.next);
+                // A step that can work in a moment (the note is busy, its date could not be written) is offered again; a name that is taken is not.
+                if (!u.ok && u.error !== 'filing-undo-unavailable') doneNotice(formatGuidance(describeError(this.plugin.t, u.error)), undo, t.undo, undefined, t.next);
                 else new Notice(u.ok ? t.undone : formatGuidance(describeError(this.plugin.t, u.error)), 6000);
                 refreshProcessViews(this.app);
             };
@@ -243,13 +243,15 @@ export class FileNoteModal extends Modal {
         const t = this.plugin.t.filing;
         await this.run(() => setLater(this.plugin, file.path, day), (before) => {
             this.finish();
-            doneNotice(t.filedLater.replace('{date}', describeShortDay(day, Date.now())), async () => {
+            const undo = async (): Promise<void> => {
                 const back = await bringBack(this.plugin, [file.path], before);
                 // "Put back." only when a note really changed: zero changed is not an undo.
                 const failed = firstFailure(back);
-                new Notice(failed === null && changedCount(back) > 0 ? t.undone : formatGuidance(describeError(this.plugin.t, failed ?? 'filing-undo-unavailable')), 6000);
+                if (failed !== null) doneNotice(formatGuidance(describeError(this.plugin.t, failed)), undo, t.undo, undefined, t.next);
+                else new Notice(changedCount(back) > 0 ? t.undone : formatGuidance(describeError(this.plugin.t, 'filing-undo-unavailable')), 6000);
                 refreshProcessViews(this.app);
-            }, t.undo, this.nextIfAny(), t.next);
+            };
+            doneNotice(t.filedLater.replace('{date}', describeShortDay(day, Date.now())), undo, t.undo, this.nextIfAny(), t.next);
         });
     }
 

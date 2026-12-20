@@ -8,6 +8,7 @@ import { normaliseShareFolders } from '../../services/aiWorkspaces/aiShareScope'
 import { SharingSaver } from '../../services/aiWorkspaces/sharingSaver';
 import { packFolderPath } from '../../services/aiWorkspaces/packStore';
 import { logger } from '../../utils/logger';
+import { saveSetting } from './saveSetting';
 import { isFeatureEnabled } from '../../services/featureService';
 import { importFolderForInstructions } from '../../services/claudeImport/importGate';
 import { buildWeeklyReviewTask, projectNameFromLivePack, weeklyReviewBatches, type WeeklyReviewProject } from '../../services/aiWorkspaces/weeklyReviewTask';
@@ -141,10 +142,8 @@ export class AiWorkspacesSettingsSection extends BaseSettingSection {
                         tx.setValue(s.aiWorkspaceLiveFolder);
                         return;
                     }
-                    const before = s.aiWorkspaceLiveFolder;
-                    s.aiWorkspaceLiveFolder = next;
                     // Not saved = not changed: the previous value comes back and the person is told.
-                    this.plugin.saveSettings().catch((e: unknown) => { logger.error('AiWorkspaces', 'Could not save the live pack folder', e); this.restore(() => { s.aiWorkspaceLiveFolder = before; }); });
+                    void saveSetting(this.plugin, 'aiWorkspaceLiveFolder', next).then((saved) => { if (saved === 'failed') this.restore(() => undefined); });
                 };
             })
             .addButton((b) => b.setButtonText(t.folderCheck).onClick(() => { void this.checkFolder(b); }));

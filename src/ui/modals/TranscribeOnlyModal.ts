@@ -76,6 +76,8 @@ export class TranscribeOnlyModal extends Modal {
     private isOpenFlag = false;
     /** Whether transcription is currently in flight (drives toggle.disabled). */
     private transcribing = false;
+    /** Ends with the window: nothing is kept without Save, so after Cancel no more of the recording is sent. */
+    private stop = new AbortController();
     /** DiarizationResult from the diarized path — used to write provider/cost frontmatter. */
     private diarizationResult: DiarizationResult | null = null;
     /** Conversation name suggestions for the review panel (empty unless the setting is on). */
@@ -95,6 +97,7 @@ export class TranscribeOnlyModal extends Modal {
     }
 
     onOpen(): void {
+        this.stop = new AbortController();
         const { contentEl } = this;
         contentEl.empty();
         contentEl.addClass('ai-organiser-transcribe-only-modal');
@@ -156,6 +159,7 @@ export class TranscribeOnlyModal extends Modal {
 
     onClose(): void {
         this.isOpenFlag = false;
+        this.stop.abort();
         this.speakerHandle?.destroy();
         this.speakerHandle = null;
         this.audioHandle?.destroy();
@@ -277,6 +281,7 @@ export class TranscribeOnlyModal extends Modal {
                 'Configure OpenAI or Groq API key for transcription'));
             return;
         }
+        const stop = this.stop;
         this.setTranscribing(true);
         this.setStatus(this.plugin.t.minutes.transcribing || 'Transcribing…');
 
@@ -289,9 +294,11 @@ export class TranscribeOnlyModal extends Modal {
                     apiKey: apiKeyResult.key,
                     azureEndpoint: apiKeyResult.azureEndpoint,
                     language: undefined,
+                    signal: stop.signal,
                 },
                 (progress) => this.setStatus(progress.message)
             );
+            if (stop.signal.aborted) return;
             if (!result.success || !result.transcript) {
                 throw new Error(result.error || 'Transcription failed');
             }
@@ -303,6 +310,7 @@ export class TranscribeOnlyModal extends Modal {
             this.refreshSaveButtonGate();
             this.setStatus(this.plugin.t.minutes.transcriptionComplete || 'Transcription complete');
         } catch (err) {
+            if (stop.signal.aborted) return;
             const message = err instanceof Error ? err.message : String(err);
             logger.warn('TranscribeOnly', `transcription threw: ${message}`);
             new Notice(`${this.plugin.t.minutes.transcriptionFailed || 'Transcription failed'}: ${message}`);
@@ -318,6 +326,7 @@ export class TranscribeOnlyModal extends Modal {
             new Notice(this.plugin.t.diarization.failedNotice.replace('{error}', 'no-api-key'));
             return;
         }
+        const stop = this.stop;
         this.setTranscribing(true);
         this.setStatus(this.plugin.t.minutes.transcribing || 'Transcribing…');
 
@@ -326,7 +335,8 @@ export class TranscribeOnlyModal extends Modal {
             displayName: this.audioDisplayName,
             itemState: 'pending' as const,
         };
-        const result = await this.coordinator.transcribeDiarized(item);
+        const result = await this.coordinator.transcribeDiarized(item, stop.signal);
+        if (stop.signal.aborted) return;
 
         if (!result.ok) {
             const msg = this.plugin.t.diarization.failedNotice.replace('{error}', result.error);

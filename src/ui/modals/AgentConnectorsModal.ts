@@ -23,6 +23,7 @@ import { findExistingConnectorFiles, saveConnectorFiles, savePluginPackage, type
 import { runConnectorSelfTest, SELF_TEST_LIMIT_MS, type SelfTestResult } from '../../services/agentConnectors/connectorSelfTest';
 import { desktopRequire } from '../../utils/desktopRequire';
 import { logger } from '../../utils/logger';
+import { saveSetting } from '../settings/saveSetting';
 import { plural } from '../../utils/plural';
 
 type RouteTab = 'readonly' | 'claude' | 'codex' | 'cli' | 'chat';
@@ -186,20 +187,13 @@ export class AgentConnectorsModal extends Modal {
         const save = folderRow.createEl('button', { text: t.saveFolder });
         save.addEventListener('click', () => {
             const previous = s.agentConnectorFolder;
-            s.agentConnectorFolder = input.value.trim();
-            void this.plugin.saveSettings().then(
-                () => {
-                    // Results made for another folder no longer describe this one.
-                    if (previous !== s.agentConnectorFolder) { this.ops.reset('files'); this.ops.reset('selftest'); }
-                    this.render();
-                },
-                (e: unknown) => {
-                    s.agentConnectorFolder = previous;
-                    logger.error('Connector', 'Could not save the folder', e);
-                    new Notice(formatGuidance(describeError(this.plugin.t, 'write-failed')), 8000);
-                    this.render();
-                },
-            );
+            void saveSetting(this.plugin, 'agentConnectorFolder', input.value.trim()).then((saved) => {
+                if (saved === 'overtaken') return;
+                if (saved === 'failed') new Notice(formatGuidance(describeError(this.plugin.t, 'setting-not-saved')), 8000);
+                // Results made for another folder no longer describe this one.
+                else if (previous !== s.agentConnectorFolder) { this.ops.reset('files'); this.ops.reset('selftest'); }
+                this.render();
+            });
         });
         const folder = connectorFolderPath(s.agentConnectorFolder, s.protectedFolders);
         if (!folder.ok && s.agentConnectorFolder.trim() !== '') this.failure(folderRow, folder.error);

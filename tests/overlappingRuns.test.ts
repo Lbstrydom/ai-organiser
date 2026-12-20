@@ -14,7 +14,8 @@ import { createTFile, createTFolder } from './mocks/obsidian';
 import { World } from './helpers/raiseWorld';
 import { ConfigurationService } from '../src/services/configurationService';
 import { TagUtils } from '../src/utils/tagUtils';
-import { saveSetting } from '../src/ui/settings/saveSetting';
+import { ResearchOrchestrator } from '../src/services/research/researchOrchestrator';
+import { inTurn, saveSetting } from '../src/ui/settings/saveSetting';
 import { bringBack, firstFailure } from '../src/services/filing/laterNote';
 import { undoMove, type FilingDeps, type Receipt } from '../src/services/filing/fileNote';
 import { ProcessingRuntime } from '../src/services/meetingPipeline/processingRuntime';
@@ -344,5 +345,34 @@ describe('the settings files', () => {
         held.open();
         await stale;
         expect((await service.getTaxonomy()).disciplines[0].name).toBe('v2');
+    });
+});
+
+describe('settings that belong together', () => {
+    it('a change waits for the one before it, also when that one fails', async () => {
+        const plugin = {} as never;
+        const held = gate();
+        const steps: string[] = [];
+        const first = inTurn(plugin, 'k', async () => { steps.push('first'); await held.wait; steps.push('first back'); throw new Error('disk'); });
+        const second = inTurn(plugin, 'k', async () => { steps.push('second'); });
+        const failed = expect(first).rejects.toThrow('disk');
+        await tick();
+        expect(steps).toEqual(['first']);
+        held.open();
+        await failed;
+        await second;
+        expect(steps).toEqual(['first', 'first back', 'second']);
+    });
+});
+
+describe('leaving research while it reads the sources', () => {
+    it('reads no further source', async () => {
+        const stop = new AbortController();
+        const orch = new ResearchOrchestrator({ getProvider: () => null } as never, { settings: {}, secretStorageService: { getSecret: vi.fn() } } as never);
+        const fetched: string[] = [];
+        Object.assign(orch, { fetchContent: async (url: string) => { fetched.push(url); stop.abort(); return { content: 'words', method: 'readability' }; } });
+        const out = await orch.extractSources(['1', '2', '3', '4', '5'], [], 'q', undefined, undefined, undefined, stop.signal);
+        expect(fetched).toEqual(['1', '2', '3']);
+        expect(out).toEqual([]);
     });
 });

@@ -314,6 +314,7 @@ export class MultiSourceOrchestrator {
                         apiKey: audioConfig.key,
                         azureEndpoint: audioConfig.azureEndpoint,
                         language: plugin.settings.summaryLanguage || undefined,
+                        signal: opts.signal,
                     },
                     (progress: AudioWorkflowProgress) => {
                         if (progress.stage === 'compressing') {

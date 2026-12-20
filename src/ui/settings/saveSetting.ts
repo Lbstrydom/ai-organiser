@@ -13,11 +13,24 @@ export type SettingSaved = 'saved' | 'failed' | 'overtaken';
 interface Line { latest: number; tail: Promise<unknown> }
 const lines = new WeakMap<object, Map<string, Line>>();
 
-export function saveSetting<K extends keyof AIOrganiserSettings>(plugin: AIOrganiserPlugin, key: K, value: AIOrganiserSettings[K]): Promise<SettingSaved> {
+function lineOf(plugin: AIOrganiserPlugin, key: string): Line {
     const own = lines.get(plugin) ?? new Map<string, Line>();
     lines.set(plugin, own);
     const line = own.get(key) ?? { latest: 0, tail: Promise.resolve() };
     own.set(key, line);
+    return line;
+}
+
+/** A change of several settings that belong together: it starts when the one before it has been saved or put back. */
+export function inTurn<T>(plugin: AIOrganiserPlugin, key: string, change: () => Promise<T>): Promise<T> {
+    const line = lineOf(plugin, key);
+    const run = line.tail.then(change);
+    line.tail = run.catch(() => undefined);
+    return run;
+}
+
+export function saveSetting<K extends keyof AIOrganiserSettings>(plugin: AIOrganiserPlugin, key: K, value: AIOrganiserSettings[K]): Promise<SettingSaved> {
+    const line = lineOf(plugin, key);
     const mine = ++line.latest;
     const run = line.tail.then(async (): Promise<SettingSaved> => {
         if (mine !== line.latest) return 'overtaken';

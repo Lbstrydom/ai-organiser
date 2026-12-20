@@ -132,18 +132,22 @@ export async function connectDevice(plugin: AIOrganiserPlugin, raw: string, link
         s.tasksLastTest = { ok: true, configHash: tasksConfigKey(url, s.tasksListId), at };
         s.featureSetupCompletedAt['google-tasks'] = at;
     }
+    const set = { url: s.tasksScriptUrl, auto: s.tasksAutoLists, revision: s.tasksListsRevision, listId: s.tasksListId, listName: s.tasksListName, lists: s.tasksLists, lastTest: s.tasksLastTest, done: s.featureSetupCompletedAt['google-tasks'] };
     try {
         await plugin.saveSettings();
     } catch (e) {
         logger.warn('Sweep', 'Could not save the device connection', e instanceof Error ? e.message.split(secret).join('[secret]') : 'unknown');
-        s.tasksScriptUrl = before.url;
-        s.tasksAutoLists = before.auto;
-        s.tasksListsRevision = before.revision;
-        s.tasksListId = before.listId;
-        s.tasksListName = before.listName;
-        s.tasksLists = before.lists;
-        s.tasksLastTest = before.lastTest;
-        if (before.done === undefined) delete s.featureSetupCompletedAt['google-tasks']; else s.featureSetupCompletedAt['google-tasks'] = before.done;
+        // Only what this connection set, and only where nothing changed it since.
+        if (s.tasksScriptUrl === set.url) s.tasksScriptUrl = before.url;
+        if (s.tasksAutoLists === set.auto) s.tasksAutoLists = before.auto;
+        if (s.tasksListsRevision === set.revision) s.tasksListsRevision = before.revision;
+        if (s.tasksListId === set.listId) s.tasksListId = before.listId;
+        if (s.tasksListName === set.listName) s.tasksListName = before.listName;
+        if (s.tasksLists === set.lists) s.tasksLists = before.lists;
+        if (s.tasksLastTest === set.lastTest) s.tasksLastTest = before.lastTest;
+        if (s.featureSetupCompletedAt['google-tasks'] === set.done) {
+            if (before.done === undefined) delete s.featureSetupCompletedAt['google-tasks']; else s.featureSetupCompletedAt['google-tasks'] = before.done;
+        }
         try {
             if (previous) await secrets.setSecret(PLUGIN_SECRET_IDS.GOOGLE_TASKS, previous); else await secrets.removeSecret(PLUGIN_SECRET_IDS.GOOGLE_TASKS);
         } catch {

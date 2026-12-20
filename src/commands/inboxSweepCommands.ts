@@ -626,7 +626,7 @@ export function openTasksSetup(plugin: AIOrganiserPlugin, onDone?: () => void): 
                 const lists = chosenLists();
                 const approved = await approveLists({
                     ...ep.value, main: draft.listId, ids: lists.map((l) => l.id), knownRevision: s.tasksListsRevision,
-                    onStale: async (remote) => { s.tasksListsRevision = remote; await plugin.saveSettings(); },
+                    onStale: async (remote) => { s.tasksListsRevision = remote; await plugin.saveSettings(); before.revision = remote; },
                 });
                 if (!approved.ok) return err(approved.error);
                 s.tasksLists = lists;
@@ -641,6 +641,7 @@ export function openTasksSetup(plugin: AIOrganiserPlugin, onDone?: () => void): 
             s.tasksListName = set.listName;
             s.tasksLastTest = set.lastTest;
             s.featureSetupCompletedAt['google-tasks'] = set.done;
+            const listsSet = { lists: s.tasksLists, auto: s.tasksAutoLists, revision: s.tasksListsRevision };
             try {
                 await plugin.saveSettings();
             } catch (e) {
@@ -650,9 +651,9 @@ export function openTasksSetup(plugin: AIOrganiserPlugin, onDone?: () => void): 
                 if (s.tasksListId === set.listId) s.tasksListId = before.listId;
                 if (s.tasksListName === set.listName) s.tasksListName = before.listName;
                 if (s.tasksLastTest === set.lastTest) s.tasksLastTest = before.lastTest;
-                s.tasksLists = before.lists;
-                s.tasksAutoLists = before.auto;
-                s.tasksListsRevision = before.revision;
+                if (s.tasksLists === listsSet.lists) s.tasksLists = before.lists;
+                if (s.tasksAutoLists === listsSet.auto) s.tasksAutoLists = before.auto;
+                if (s.tasksListsRevision === listsSet.revision) s.tasksListsRevision = before.revision;
                 if (s.featureSetupCompletedAt['google-tasks'] === set.done) {
                     if (before.done === undefined) delete s.featureSetupCompletedAt['google-tasks']; else s.featureSetupCompletedAt['google-tasks'] = before.done;
                 }

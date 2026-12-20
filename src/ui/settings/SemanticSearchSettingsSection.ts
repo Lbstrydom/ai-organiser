@@ -7,6 +7,7 @@ import { classifyEmbeddingAvailability } from '../../services/embeddings/embeddi
 import { isAzureMode } from '../../services/azure/endpointResolver';
 import { LocalOnnxConsentModal } from '../modals/LocalOnnxConsentModal';
 import { logger } from '../../utils/logger';
+import { inTurn } from './saveSetting';
 
 export class SemanticSearchSettingsSection extends BaseSettingSection {
     private sectionEl: HTMLElement | null = null;
@@ -602,7 +603,12 @@ export class SemanticSearchSettingsSection extends BaseSettingSection {
      * save leaves both the in-memory settings and the rendered UI exactly
      * as they were before the mutation — not a partial, inconsistent state.
      */
-    private async applyLocalOnnxConsentChange(plugin: AIOrganiserPlugin, mutator: () => void): Promise<void> {
+    private applyLocalOnnxConsentChange(plugin: AIOrganiserPlugin, mutator: () => void): Promise<void> {
+        // In turn: the rollback of one change must never bring back a consent the next one has just taken away.
+        return inTurn(plugin, 'local-onnx-consent', () => this.applyLocalOnnxConsentNow(plugin, mutator));
+    }
+
+    private async applyLocalOnnxConsentNow(plugin: AIOrganiserPlugin, mutator: () => void): Promise<void> {
         const snapshot = {
             enableLocalOnnxEmbeddings: plugin.settings.enableLocalOnnxEmbeddings,
             embeddingProvider: plugin.settings.embeddingProvider,
