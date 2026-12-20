@@ -319,8 +319,10 @@ export class RelatedNotesView extends ItemView {
     private async updateRelatedNotes(forceRefresh: boolean = false): Promise<void> {
         // Only the newest search may draw: an older one that ends later would put another note's list here.
         const mine = ++this.searchToken;
-        const wasLoading = this.state.isLoading;
+        // The note whose list is on screen; none while a search runs, or once anything else is drawn.
+        const shown = this.state.isLoading ? undefined : this.state.currentFilePath;
         this.state.isLoading = false;
+        this.state.currentFilePath = undefined;
 
         // Built for each search: the settings can have replaced the embedding service since the last one.
         this.initializeRAGService();
@@ -355,9 +357,9 @@ export class RelatedNotesView extends ItemView {
 
         // Cache key: same file + same scope = skip (unless forced)
         if (!forceRefresh
-            && this.state.currentFilePath === currentFile.path
-            && this.state.lastFetchedScope === this.state.folderScope
-            && !wasLoading) {
+            && shown === currentFile.path
+            && this.state.lastFetchedScope === this.state.folderScope) {
+            this.state.currentFilePath = shown;
             return;
         }
 

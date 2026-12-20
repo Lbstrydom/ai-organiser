@@ -126,12 +126,13 @@ export const readCounter = { reads: 0 };
 /** The most notes whose topics are remembered; the oldest read is forgotten first. */
 const MAX_TOPIC_MEMO = 500;
 
+/** How long after a change the headings Obsidian holds of a note may still be the old ones. */
+const HEADINGS_SETTLE_MS = 10_000;
+
 /**
  * The open topics of one person's note. Read with `cachedRead` and parsed once per change (modified time and size); a note whose headings
  * show no Agenda is not read at all.
  */
-const HEADINGS_SETTLE_MS = 10_000;
-
 export async function readTopics(plugin: AIOrganiserPlugin, path: string): Promise<PersonTopics> {
     const file = plugin.app.vault.getAbstractFileByPath(path);
     if (!(file instanceof TFile)) return { state: 'unavailable' };

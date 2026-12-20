@@ -76,7 +76,7 @@ export class TranscribeOnlyModal extends Modal {
     private isOpenFlag = false;
     /** Whether transcription is currently in flight (drives toggle.disabled). */
     private transcribing = false;
-    /** Ends with the window: nothing is kept without Save, so after Cancel no more of the recording is sent. */
+    /** The running transcription. Ends with the window or with another recording: nothing is kept without Save, so no more of it is sent. */
     private stop = new AbortController();
     /** DiarizationResult from the diarized path — used to write provider/cost frontmatter. */
     private diarizationResult: DiarizationResult | null = null;
@@ -97,7 +97,6 @@ export class TranscribeOnlyModal extends Modal {
     }
 
     onOpen(): void {
-        this.stop = new AbortController();
         const { contentEl } = this;
         contentEl.empty();
         contentEl.addClass('ai-organiser-transcribe-only-modal');
@@ -243,7 +242,10 @@ export class TranscribeOnlyModal extends Modal {
         }
         this.audioFile = imported.value.file;
         this.audioDisplayName = imported.value.originalName;
-        // Reset any previous transcription state.
+        // Reset any previous transcription state, and stop one that still runs: its words belong to the other recording.
+        this.stop.abort();
+        this.transcribing = false;
+        this.setStatus('');
         this.labelled = null;
         this.speakerHints = {};
         this.speakerReview = { kind: 'not-required' };
@@ -281,7 +283,9 @@ export class TranscribeOnlyModal extends Modal {
                 'Configure OpenAI or Groq API key for transcription'));
             return;
         }
-        const stop = this.stop;
+        // Closed while the key was read: nothing is sent.
+        if (!this.isOpenFlag) return;
+        const stop = this.stop = new AbortController();
         this.setTranscribing(true);
         this.setStatus(this.plugin.t.minutes.transcribing || 'Transcribing…');
 
@@ -303,7 +307,9 @@ export class TranscribeOnlyModal extends Modal {
                 throw new Error(result.error || 'Transcription failed');
             }
             const timed = transcriptionResultToTimedTranscript(result, result.language || 'und');
-            this.labelled = await labelSpeakersTimed(this.plugin, timed, []);
+            const labelled = await labelSpeakersTimed(this.plugin, timed, []);
+            if (stop.signal.aborted) return;
+            this.labelled = labelled;
             this.diarizationResult = null;
             this.speakerHints = {};
             this.transitionSpeakerReview();
@@ -316,7 +322,7 @@ export class TranscribeOnlyModal extends Modal {
             new Notice(`${this.plugin.t.minutes.transcriptionFailed || 'Transcription failed'}: ${message}`);
             this.setStatus(this.plugin.t.minutes.transcriptionFailed || 'Transcription failed');
         } finally {
-            this.setTranscribing(false);
+            if (!stop.signal.aborted) this.setTranscribing(false);
         }
     }
 
@@ -326,7 +332,9 @@ export class TranscribeOnlyModal extends Modal {
             new Notice(this.plugin.t.diarization.failedNotice.replace('{error}', 'no-api-key'));
             return;
         }
-        const stop = this.stop;
+        // Closed while the key was read: nothing is sent.
+        if (!this.isOpenFlag) return;
+        const stop = this.stop = new AbortController();
         this.setTranscribing(true);
         this.setStatus(this.plugin.t.minutes.transcribing || 'Transcribing…');
 
@@ -335,26 +343,30 @@ export class TranscribeOnlyModal extends Modal {
             displayName: this.audioDisplayName,
             itemState: 'pending' as const,
         };
-        const result = await this.coordinator.transcribeDiarized(item, stop.signal);
-        if (stop.signal.aborted) return;
-
-        if (!result.ok) {
-            const msg = this.plugin.t.diarization.failedNotice.replace('{error}', result.error);
-            new Notice(msg, 6000);
+        const failed = (error: string): void => {
+            new Notice(this.plugin.t.diarization.failedNotice.replace('{error}', error), 6000);
             this.setStatus(this.plugin.t.minutes.transcriptionFailed || 'Transcription failed');
-            this.setTranscribing(false);
-            return;
-        }
+        };
+        try {
+            const result = await this.coordinator.transcribeDiarized(item, stop.signal);
+            if (stop.signal.aborted) return;
+            if (!result.ok) { failed(result.error); return; }
 
-        this.diarizationResult = result.value;
-        this.labelled = result.value.labelled;
-        this.speakerHints = await collectSpeakerHints(
-            this.plugin, result.value.provider, result.value.labelled, []
-        );
-        this.transitionSpeakerReview();
-        this.refreshSaveButtonGate();
-        this.setStatus(this.plugin.t.minutes.transcriptionComplete || 'Transcription complete');
-        this.setTranscribing(false);
+            const hints = await collectSpeakerHints(this.plugin, result.value.provider, result.value.labelled, []);
+            if (stop.signal.aborted) return;
+            this.diarizationResult = result.value;
+            this.labelled = result.value.labelled;
+            this.speakerHints = hints;
+            this.transitionSpeakerReview();
+            this.refreshSaveButtonGate();
+            this.setStatus(this.plugin.t.minutes.transcriptionComplete || 'Transcription complete');
+        } catch (e) {
+            if (stop.signal.aborted) return;
+            logger.warn('TranscribeOnly', 'Transcription with speakers failed', e);
+            failed(e instanceof Error ? e.message : String(e));
+        } finally {
+            if (!stop.signal.aborted) this.setTranscribing(false);
+        }
     }
 
     private setTranscribing(value: boolean): void {

@@ -143,13 +143,20 @@ export function mergeExportStates(current: ApprovalRecord | undefined, incoming:
 async function saveRecord(plugin: AIOrganiserPlugin, record: ApprovalRecord): Promise<Result<void>> {
     const live = plugin.settings.sweepApprovals;
     const before = [...live];
-    const known = live.some((r) => r.runId === record.runId);
+    const earlier = live.find((r) => r.runId === record.runId);
     replaceRecord(plugin, record);
     const saved = await save(plugin);
     if (saved.ok) return saved;
-    // A note renamed during the save has put a list with the new paths here: that one stays, only without a record that was never saved.
+    // A note renamed during the save has put a list with the new paths here: that one stays, only without
+    // what was never saved: this record is as it was before, or gone when it is new.
     if (plugin.settings.sweepApprovals === live) plugin.settings.sweepApprovals = before;
-    else if (!known) plugin.settings.sweepApprovals = plugin.settings.sweepApprovals.filter((r) => r.runId !== record.runId);
+    else plugin.settings.sweepApprovals = plugin.settings.sweepApprovals.flatMap((r) => {
+        if (r.runId !== record.runId) return [r];
+        if (!earlier) return [];
+        // The rename is kept: only the progress marks of the step that was not saved go back.
+        const paths = new Map(r.tasks.map((t) => [t.id, t.sourcePath]));
+        return [{ ...earlier, dispositions: r.dispositions, reportPath: r.reportPath, tasks: earlier.tasks.map((t) => ({ ...t, sourcePath: paths.get(t.id) ?? t.sourcePath })) }];
+    });
     return saved;
 }
 

@@ -118,12 +118,24 @@ async function connectNow(plugin: AIOrganiserPlugin, raw: string, linkField: str
     const info = ping.value;
     const automatic = info.capabilities?.includes(LIST_CONFIG_CAPABILITY) === true;
     const before = { url: s.tasksScriptUrl, auto: s.tasksAutoLists, revision: s.tasksListsRevision, listId: s.tasksListId, listName: s.tasksListName, lists: s.tasksLists, lastTest: s.tasksLastTest, done: s.featureSetupCompletedAt['google-tasks'] };
-    let previous: string | null;
+    let previous: string | null = null;
+    let replaced = false;
+    /** The earlier secret again, unless it was replaced meanwhile, from the setup window for example. Never throws. */
+    const restoreSecret = async (): Promise<void> => {
+        try {
+            if (!replaced || (await secrets.getSecret(PLUGIN_SECRET_IDS.GOOGLE_TASKS)) !== secret) return;
+            if (previous) await secrets.setSecret(PLUGIN_SECRET_IDS.GOOGLE_TASKS, previous); else await secrets.removeSecret(PLUGIN_SECRET_IDS.GOOGLE_TASKS);
+        } catch {
+            logger.warn('Sweep', 'Could not restore the earlier secret');
+        }
+    };
     try {
         previous = await secrets.getSecret(PLUGIN_SECRET_IDS.GOOGLE_TASKS);
+        replaced = true;
         await secrets.setSecret(PLUGIN_SECRET_IDS.GOOGLE_TASKS, secret);
         if ((await secrets.getSecret(PLUGIN_SECRET_IDS.GOOGLE_TASKS)) !== secret) return err('tasks-connect-save-failed');
     } catch {
+        await restoreSecret();
         return err('tasks-connect-save-failed');
     }
     s.tasksScriptUrl = url;
@@ -157,13 +169,7 @@ async function connectNow(plugin: AIOrganiserPlugin, raw: string, linkField: str
         if (s.featureSetupCompletedAt['google-tasks'] === set.done) {
             if (before.done === undefined) delete s.featureSetupCompletedAt['google-tasks']; else s.featureSetupCompletedAt['google-tasks'] = before.done;
         }
-        try {
-            // A secret that was replaced meanwhile, from the setup window for example, stays.
-            if ((await secrets.getSecret(PLUGIN_SECRET_IDS.GOOGLE_TASKS)) !== secret) return err('tasks-connect-save-failed');
-            if (previous) await secrets.setSecret(PLUGIN_SECRET_IDS.GOOGLE_TASKS, previous); else await secrets.removeSecret(PLUGIN_SECRET_IDS.GOOGLE_TASKS);
-        } catch {
-            logger.warn('Sweep', 'Could not restore the earlier secret');
-        }
+        await restoreSecret();
         return err('tasks-connect-save-failed');
     }
     return ok({ url, automatic, combined: info.combined === true });

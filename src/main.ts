@@ -461,15 +461,18 @@ export default class AIOrganiserPlugin extends Plugin {
             };
         }
         this.t = getTranslations(this.settings.interfaceLanguage);
-        if (newsletterSettingsChanged) await this.applyPart('newsletter timer', () => this.startNewsletterScheduler());
+        const timerApplied = !newsletterSettingsChanged || await this.applyPart('newsletter timer', () => this.startNewsletterScheduler());
         await this.applyPart('upkeep', () => this.syncUpkeep());
         await this.applyPart('connector', () => this.syncConnectorScope());
-        this.lastNewsletterConfig = {
-            // FT-11: snapshot the FEATURE state (newsletter absorbed newsletterEnabled).
-            enabled: isFeatureEnabled(this.settings, 'newsletter'),
-            autoFetch: this.settings.newsletterAutoFetch,
-            intervalMins: this.settings.newsletterAutoFetchIntervalMins,
-        };
+        // As above: a timer that was not restarted is tried again by the next save.
+        if (timerApplied) {
+            this.lastNewsletterConfig = {
+                // FT-11: snapshot the FEATURE state (newsletter absorbed newsletterEnabled).
+                enabled: isFeatureEnabled(this.settings, 'newsletter'),
+                autoFetch: this.settings.newsletterAutoFetch,
+                intervalMins: this.settings.newsletterAutoFetchIntervalMins,
+            };
+        }
         // A mode, window or feature change alters what the status bar should say.
         await this.applyPart('status bar', () => this.refreshCatchUpStatus());
     }

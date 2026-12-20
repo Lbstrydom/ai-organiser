@@ -211,6 +211,11 @@ describe('a return date', () => {
         expect(putLater).toHaveBeenCalledTimes(2);
         // Done: a third one is an ordinary refusal.
         expect((await undoMove(plugin as never, receipt, deps)).ok).toBe(false);
+        // A date chosen between the two tries is not written over.
+        receipt.dateOwed = true;
+        plugin.app.vault.read = async () => '---\naio-later: 2099-05-05\n---\n';
+        expect((await undoMove(plugin as never, receipt, deps)).ok).toBe(true);
+        expect(putLater).toHaveBeenCalledTimes(2);
     });
 });
 
@@ -373,6 +378,14 @@ describe('related notes', () => {
         await first;
         expect(drawn).toEqual(['for b.md']);
         expect(self.state.isLoading).toBe(false);
+        // Something that is not a note, then back: the list is drawn again instead of "no note open" staying.
+        active = Object.assign(note('c.canvas'), { extension: 'canvas' });
+        await self.updateRelatedNotes();
+        active = b;
+        await self.updateRelatedNotes();
+        expect(drawn).toEqual(['for b.md', 'for b.md']);
+        await self.updateRelatedNotes();
+        expect(drawn).toHaveLength(2);
     });
 });
 
@@ -491,6 +504,11 @@ describe('every setting, saved the ordinary way', () => {
         expect(disk.now).toMatchObject({ maxTags: 8 });
         // The parts after it are applied all the same.
         expect(timer).toHaveBeenCalledTimes(1);
+        // A timer that did not restart is tried again by the next save, and then no more.
+        plugin.settings.newsletterAutoFetchIntervalMins += 1;
+        timer.mockImplementationOnce(() => { throw new Error('timer'); });
+        for (let i = 0; i < 3; i++) await plugin.saveSettings();
+        expect(timer).toHaveBeenCalledTimes(3);
     });
 
     it('putting back leaves alone what someone else changed since', () => {

@@ -139,6 +139,22 @@ describe('durability: the live settings only keep what was saved', () => {
 		expect(h.settings.sweepApprovals[0].tasks[0].sourcePath).toBe('Areas/n0.md');
 	});
 
+	it('a step that was not saved is not marked done when a note is renamed meanwhile', async () => {
+		const h = makePlugin();
+		let saves = 0;
+		(h.plugin as unknown as { saveSettings: () => Promise<void> }).saveSettings = async () => {
+			// The first save stores the approval; every later one fails while the note is renamed.
+			if (++saves === 1) return;
+			h.settings.sweepApprovals = renameApprovals(h.settings.sweepApprovals, 'Inbox/n0.md', 'Areas/n0.md').records;
+			throw new Error('disk full');
+		};
+		const out = await commitReview(h.plugin, input(1));
+		expect(out.error).toBeDefined();
+		expect(h.settings.sweepApprovals).toHaveLength(1);
+		expect(h.settings.sweepApprovals[0]).toMatchObject({ reportDone: false, ledgerDone: false });
+		expect(h.settings.sweepApprovals[0].tasks[0].sourcePath).toBe('Areas/n0.md');
+	});
+
 	it('puts the approvals back when the first save fails, so recovery never reads an unsaved checkpoint', async () => {
 		const h = makePlugin();
 		h.failNextSaves(1);

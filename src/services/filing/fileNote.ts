@@ -23,6 +23,7 @@ import { followNoteMove } from './followMove';
 import { renamesOf } from './renameLog';
 import { putLaterLive, takeLaterLive } from './laterNote';
 import { readLive } from './liveText';
+import { readLaterDay } from '../rhythm/bringBackOn';
 import { weeklyRhythmOn } from '../rhythm/rhythmGate';
 
 export type FileRequest = { path: string; to: { type: 'move'; folder: string } | { type: 'trash'; expectedHash: string } };
@@ -134,6 +135,9 @@ export function undoMove(plugin: AIOrganiserPlugin, receipt: Receipt, deps: Fili
             if (receipt.dateOwed) {
                 if (deps.busy(receipt.from)) return fail('filing-in-progress');
                 if (vault.getAbstractFileByPath(receipt.from) !== receipt.file) return fail('filing-undo-unavailable');
+                // A date chosen since the first try is the newer choice and stays; the Undo has nothing left to do.
+                const now = await readLaterDay(plugin, receipt.from);
+                if (now.ok && now.value !== null) { receipt.dateOwed = false; return ok(undefined); }
                 return await putDateBack(receipt, deps);
             }
             // As filing is: a note the pipeline is writing is not moved from under it.

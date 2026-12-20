@@ -1,7 +1,7 @@
 /**
  * Findings of the live front-end test of the Plaud meeting pipeline: each one pinned so it cannot return.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import type { Plugin } from 'obsidian';
 import { DEFAULT_SETTINGS, type AIOrganiserSettings } from '../src/core/settings';
 import { meetingActionsDestination, meetingWaitingDestination } from '../src/services/meetingPipeline/meetingDestination';

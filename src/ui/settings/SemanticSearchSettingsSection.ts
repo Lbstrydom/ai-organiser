@@ -8,6 +8,7 @@ import { isAzureMode } from '../../services/azure/endpointResolver';
 import { LocalOnnxConsentModal } from '../modals/LocalOnnxConsentModal';
 import { logger } from '../../utils/logger';
 import { inTurn } from './saveSetting';
+import { putBack } from '../../core/settingsRollback';
 
 export class SemanticSearchSettingsSection extends BaseSettingSection {
     private sectionEl: HTMLElement | null = null;
@@ -609,18 +610,21 @@ export class SemanticSearchSettingsSection extends BaseSettingSection {
     }
 
     private async applyLocalOnnxConsentNow(plugin: AIOrganiserPlugin, mutator: () => void): Promise<void> {
-        const snapshot = {
+        const state = () => ({
             enableLocalOnnxEmbeddings: plugin.settings.enableLocalOnnxEmbeddings,
             embeddingProvider: plugin.settings.embeddingProvider,
             embeddingModel: plugin.settings.embeddingModel,
-        };
+        });
+        const before = state();
         mutator();
+        const set = state();
         try {
             await plugin.saveSettings();
         } catch (err) {
-            plugin.settings.enableLocalOnnxEmbeddings = snapshot.enableLocalOnnxEmbeddings;
-            plugin.settings.embeddingProvider = snapshot.embeddingProvider;
-            plugin.settings.embeddingModel = snapshot.embeddingModel;
+            // Together or not at all: a provider or model chosen since stays, with the rest as it is.
+            const untouched = plugin.settings.embeddingProvider === set.embeddingProvider && plugin.settings.embeddingModel === set.embeddingModel;
+            if (untouched) putBack(plugin.settings, set, before);
+            else if (plugin.settings.enableLocalOnnxEmbeddings === set.enableLocalOnnxEmbeddings) plugin.settings.enableLocalOnnxEmbeddings = before.enableLocalOnnxEmbeddings;
             logger.error('Search', `Failed to save local-ONNX consent change: ${err instanceof Error ? err.message : String(err)}`);
             new Notice(plugin.t.settings.semanticSearch.localOnnxConsentSaveFailed);
         }

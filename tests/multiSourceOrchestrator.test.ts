@@ -235,6 +235,21 @@ describe('MultiSourceOrchestrator', () => {
         expect(onAudioCleanup).toHaveBeenCalledWith(audioFile, expect.objectContaining({ transcript: 'TRANSCRIPT' }));
     });
 
+    it('does not offer to delete the recording when it was cancelled during the last part', async () => {
+        const app = new App();
+        const onAudioCleanup = vi.fn(async () => {});
+        const summarizeContent = vi.fn(async () => 'S');
+        const deps = makeDeps(app, { onAudioCleanup, summarizeContent });
+        app.metadataCache.getFirstLinkpathDest = vi.fn(() => createTFile('rec.mp3'));
+        mocks.getAudioTranscriptionApiKey.mockResolvedValue({ provider: 'openai', key: 'k', azureEndpoint: undefined });
+        const stop = new AbortController();
+        mocks.transcribeAudioWithFullWorkflow.mockImplementation(async () => { stop.abort(); return { success: true, transcript: 'TRANSCRIPT' }; });
+        await new MultiSourceOrchestrator(deps).run([{ kind: 'audio', path: 'rec.mp3', isVaultFile: true }], { ...baseOpts(), signal: stop.signal });
+        expect(mocks.transcribeAudioWithFullWorkflow).toHaveBeenCalled();
+        expect(onAudioCleanup).not.toHaveBeenCalled();
+        expect(summarizeContent).not.toHaveBeenCalled();
+    });
+
     it('fails audio when no transcription key is configured', async () => {
         const app = new App();
         const deps = makeDeps(app);
