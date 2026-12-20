@@ -61,6 +61,23 @@ describe('insertTopic', () => {
     });
 });
 
+describe('insertTopic after a topic with an indented code block', () => {
+    it('goes after the whole block, never inside it, even where the block has a blank line', () => {
+        const note = '## Agenda\n\n- [ ] First\n  ```\n  one\n\n  two\n  ```\n\n## Notes\n';
+        const r = insertTopic(note, '- [ ] New');
+        expect(r.text).toBe('## Agenda\n\n- [ ] First\n  ```\n  one\n\n  two\n  ```\n- [ ] New\n\n## Notes\n');
+        expect(openTopics(r.text).map((t) => t.raw)).toEqual(['- [ ] First', '- [ ] New']);
+    });
+    it('a blank line between two indented paragraphs of the topic stays inside the topic', () => {
+        const note = '## Agenda\n- [ ] Existing\n    First paragraph\n\n    Second paragraph\n\n## Notes\n';
+        expect(insertTopic(note, '- [ ] New').text).toBe('## Agenda\n- [ ] Existing\n    First paragraph\n\n    Second paragraph\n- [ ] New\n\n## Notes\n');
+    });
+    it('a code block that is not under the topic does not move the new line', () => {
+        const note = '## Agenda\n\n- [ ] First\n```\ncode\n```\n';
+        expect(insertTopic(note, '- [ ] New').text).toBe('## Agenda\n\n- [ ] First\n- [ ] New\n```\ncode\n```\n');
+    });
+});
+
 describe('removeOpenTopic', () => {
     it('removes the one open line that reads exactly the same', () => {
         expect(removeOpenTopic(NOTE, '- [ ] First')).toBe(NOTE.replace('- [ ] First\n', ''));

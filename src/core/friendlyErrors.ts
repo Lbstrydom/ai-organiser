@@ -245,6 +245,7 @@ export const GUIDANCE_CODES = [
     'claude-import-reserved-marker',
     'claude-import-active-content',
     'claude-import-name-taken',
+    'claude-import-unreadable',
     'claude-import-copy-unverified',
     'claude-import-copy-failed',
     'claude-import-failed',

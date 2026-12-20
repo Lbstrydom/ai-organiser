@@ -17,6 +17,7 @@ export const REFUSAL_REASONS = [
     'active-content',
     'unsupported-name',
     'name-taken',
+    'unreadable',
 ] as const;
 export type RefusalReason = (typeof REFUSAL_REASONS)[number];
 

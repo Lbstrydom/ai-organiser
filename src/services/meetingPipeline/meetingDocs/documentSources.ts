@@ -3,6 +3,7 @@
  * it was reached (another letter case, a link or a junction). Files outside the vault come from the system dialog only and are
  * read, never written, moved or copied. A Google link is only turned into the address the person's browser opens.
  */
+import { CAPTURE_MAX_ATTACHMENT_MB_CEILING } from '../../captureInbox/captureConfig';
 import { err, ok, type Result } from '../../../core/result';
 import { resolveProtectedFolders } from '../../../core/protectedPaths';
 import { desktopRequire } from '../../../utils/desktopRequire';
@@ -10,6 +11,8 @@ import { pathExclusion } from '../../captureInbox/capturePolicy';
 import type { SweepPolicy } from '../../inboxSweep/sweepGuard';
 
 export const MAX_DOCUMENT_BYTES = 100 * 1024 * 1024;
+/** A pasted or dropped picture: the same ceiling as a capture-inbox attachment (25 MB). A bigger one is turned away before it is read. */
+export const MAX_PASTED_PICTURE_BYTES = CAPTURE_MAX_ATTACHMENT_MB_CEILING * 1024 * 1024;
 export const PICTURE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp'];
 export const DOCUMENT_EXTENSIONS = ['pptx', 'docx', 'pdf', 'xlsx', ...PICTURE_EXTENSIONS];
 export const POINTER_EXTENSIONS = ['gslides', 'gdoc'];
@@ -203,6 +206,7 @@ export class DocumentSources {
     /** A pasted picture: held in memory only, never written anywhere. */
     fromBytes(name: string, bytes: Uint8Array): Result<SourceFile> {
         if (bytes.length > this.maxBytes) return err('meeting-docs-too-large');
+        if (bytes.length > MAX_PASTED_PICTURE_BYTES) return err('meeting-docs-picture-too-large');
         if (bytes.length === 0) return err('meeting-docs-picture-unreadable');
         return ok({ name, bytes });
     }

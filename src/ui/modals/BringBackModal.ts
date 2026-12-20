@@ -18,6 +18,7 @@ export class BringBackModal extends Modal {
     private cleanups: Array<() => void> = [];
     private buttons: HTMLButtonElement[] = [];
     private busy = false;
+    private closed = false;
     private status: HTMLElement | null = null;
 
     constructor(app: App, private readonly plugin: AIOrganiserPlugin, private readonly path: string) {
@@ -27,6 +28,8 @@ export class BringBackModal extends Modal {
     onOpen(): void {
         this.titleEl.setText(this.plugin.t.rhythm.windowTitle);
         void readLaterDay(this.plugin, this.path).then((r) => {
+            // The window was closed while the note was being read: nothing is drawn (its controls would have no one to clean them up).
+            if (this.closed) return;
             // A note that cannot be read is said so, never shown as one without a date.
             this.draw(r.ok ? r.value : null);
             if (!r.ok) this.say(formatGuidance(describeError(this.plugin.t, r.error)));
@@ -34,6 +37,7 @@ export class BringBackModal extends Modal {
     }
 
     onClose(): void {
+        this.closed = true;
         for (const c of this.cleanups.splice(0)) c();
         this.buttons = [];
         this.contentEl.empty();

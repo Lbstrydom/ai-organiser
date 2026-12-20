@@ -2,7 +2,7 @@
 /** Last met and the meetings of a person: drawn from the cache, never written; earlier meetings linked only when asked and only when sure. */
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createTFile } from './mocks/obsidian';
-import { dayOfMeeting, lastMet, meetingsOf, orderMeetings, type MeetingOf } from '../src/services/rhythm/personMeetings';
+import { dayOfMeeting, lastMet, meetingsOf, onMeetingsChanged, orderMeetings, type MeetingOf } from '../src/services/rhythm/personMeetings';
 import { blockData, renderMeetingsBlock, type MeetingsBlockDeps } from '../src/ui/personMeetingsBlock';
 import { earlierMeetingRows, linkEarlierMeetings } from '../src/services/rhythm/earlierMeetings';
 import { World } from './helpers/raiseWorld';
@@ -68,6 +68,34 @@ describe('what is drawn', () => {
 });
 
 const ID = (n: number): string => `11111111-2222-4333-8444-55555555555${n}`;
+describe('the meeting index is not rebuilt for notes that are not meetings', () => {
+    it('an edit to an unrelated note keeps it; one to a meeting it holds drops it', () => {
+        const handlers: Record<string, (f: unknown) => void> = {};
+        const anna = createTFile('5 People/Anna Berg.md');
+        const one = createTFile('0 Inbox/One.md');
+        const other = createTFile('Notes/Other.md');
+        const frontmatter = { 'aio-meeting-id': ID(1), 'aio-note-type': 'meeting', recorded: '2026-12-11', 'aio-attendees': ['[[Anna Berg]]'] };
+        const plugin = {
+            registerEvent: () => undefined,
+            app: {
+                vault: { getMarkdownFiles: () => [one, other], on: () => ({}) },
+                metadataCache: {
+                    getFileCache: (f: { path: string }) => (f.path === one.path ? { frontmatter } : { frontmatter: {} }),
+                    getFirstLinkpathDest: () => anna,
+                    on: (name: string, fn: (f: unknown) => void) => { handlers[name] = fn; return {}; },
+                },
+            },
+        } as never;
+        let drops = 0;
+        onMeetingsChanged(plugin, () => { drops++; });
+        expect(meetingsOf(plugin, anna.path)).toHaveLength(1);
+        handlers.changed(other);
+        expect(drops).toBe(0);
+        handlers.changed(one);
+        expect(drops).toBe(1);
+    });
+});
+
 describe('the index and the earlier meetings', () => {
     let w: World;
     const meeting = (path: string, n: number, extra = '') => { w.add(path, `---\naio-meeting-id: ${ID(n)}\naio-note-type: meeting\nrecorded: 2026-12-1${n}\n${extra}---\n# M\n`); };

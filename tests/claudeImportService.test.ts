@@ -364,6 +364,30 @@ describe('claude import run', () => {
         expect(r.waiting).toBe(1);
     });
 
+    it('a file that reports no links at all (Google Drive for desktop) is imported', async () => {
+        src.put('a.md', 'AAAA', 1_000, { nlink: 0 });
+        const r = await run();
+        expect(r.imported.map((i) => i.name)).toEqual(['a.md']);
+    });
+
+    it('a file with a second hard link is still refused', async () => {
+        src.put('a.md', 'AAAA', 1_000, { nlink: 2 });
+        const r = await run();
+        expect(r.imported).toEqual([]);
+        expect(vault.created).toEqual([]);
+    });
+
+    it('a settled file that cannot be read on a later run is said to be unreadable, not still settling', async () => {
+        src.put('a.md', 'AAAA', 1_000, { fail: true });
+        const first = await run();
+        expect(first.waiting).toBe(1);
+        expect(first.outstanding).toEqual([]);
+        clock += 60_000;
+        const again = await run();
+        expect(again.waiting).toBe(0);
+        expect(again.newRefusals).toEqual([{ name: 'a.md', reason: 'unreadable' }]);
+    });
+
     it('reaches every file within ceil(N / limit) manual runs, even behind failing reads and imported files', async () => {
         for (let i = 0; i < 50; i++) src.put(`old-${String(i).padStart(3, '0')}.md`, `old ${i}`, 10);
         await run('manual', { maxReads: 50 });

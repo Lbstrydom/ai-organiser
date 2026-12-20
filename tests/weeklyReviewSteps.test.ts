@@ -23,7 +23,9 @@ const calls = { created: [] as unknown[][], open: [] as unknown[][], tick: [] as
 let rhythm = true;
 let data: unknown;
 vi.mock('../src/services/rhythm/rhythmGate', () => ({ weeklyRhythmOn: () => rhythm }));
-vi.mock('../src/services/rhythm/weeklyReviewService', () => ({ loadReview: vi.fn(async () => { calls.load++; return data; }) }));
+let gate: Promise<void> | null = null;
+const asides: string[][] = [];
+vi.mock('../src/services/rhythm/weeklyReviewService', () => ({ loadReview: vi.fn(async (_p: unknown, aside: string[]) => { calls.load++; asides.push(aside); if (gate) await gate; return data; }) }));
 vi.mock('../src/services/rhythm/reportItems', () => ({ tickReportItem: vi.fn(async (_p: unknown, id: string) => { calls.tick.push(id); return { ok: true, value: undefined }; }) }));
 vi.mock('../src/services/filing/laterNote', () => ({ bringBack: vi.fn(async (_p: unknown, paths: string[]) => { calls.bring.push(...paths); return { ok: true, value: undefined }; }), setLater: vi.fn(async () => { calls.writes++; return { ok: true, value: undefined }; }) }));
 
@@ -247,7 +249,11 @@ describe('rows', () => {
         await press(el, 'Start weekly review');
         await press(el, 'Go through them');
         expect(el.querySelector('.ai-organiser-review')).toBeNull();
-        expect(el.querySelector('ul[aria-label="Meetings"]')).not.toBeNull();
+        const list = el.querySelector('ul.ai-organiser-action-rows');
+        expect(list).not.toBeNull();
+        // Named by its heading, not by aria-label (Obsidian shows that as a hint box over the whole list)
+        expect(list?.hasAttribute('aria-label')).toBe(false);
+        expect(document.getElementById(list?.getAttribute('aria-labelledby') ?? '')?.textContent).toContain('Meetings');
         await press(el, 'Back to the review');
         expect(heading(el)).toBe('Inbox');
     });
@@ -393,5 +399,53 @@ describe('step 1 counts the meetings that step 3 does not show', () => {
         const r = await startAt1({ groups: [{ group: 'meetings', items: [], error: 'unknown' }] });
         expect(r.body).not.toContain('Your inbox is empty');
         expect(r.body).toContain('Meetings: could not be checked');
+    });
+});
+
+
+describe('a project source that failed in part', () => {
+    it('a report that could not be read still offers Try again', async () => {
+        data = goodData({ projects: { state: 'ok', value: { rows: [], reportFailed: true, unchecked: 0 } } });
+        const { el } = await open();
+        await press(el, 'Start weekly review');
+        for (let i = 0; i < 4; i++) await press(el, 'Next');
+        expect(heading(el)).toBe('Projects with no next action in your notes');
+        expect(buttons(el)).toContain('Try again');
+    });
+});
+
+describe('reading the review while snapshots keep arriving', () => {
+    it('reads one at a time: snapshots during a read ask for one more read, which sees the newest set-aside notes', async () => {
+        const { el, view } = await open();
+        asides.length = 0; calls.load = 0;
+        let release!: () => void;
+        gate = new Promise<void>((r) => { release = r; });
+        await press(el, 'Start weekly review');
+        expect(calls.load).toBe(1);
+        // Three snapshots while the first read is still under way (the first read has not finished: no data yet)
+        for (const until of ['2027-01-11', '2027-01-12', '2027-01-13']) { readNow = { ...(readNow as WaitingRead), setAside: [{ path: `2 Areas/${until}.md`, title: until, until }] }; lastStore!.request({ immediate: true }); await flush(); }
+        expect(calls.load).toBe(1);
+        gate = null;
+        release();
+        await flush();
+        expect(calls.load).toBe(2);
+        expect(asides.at(-1)).toEqual(['2 Areas/2027-01-13.md']);
+        expect((view as unknown as { reviewReading: boolean }).reviewReading).toBe(false);
+    });
+});
+
+describe('the inbox line of the review', () => {
+    it('adds up parts that use the same words, each thing counted once', async () => {
+        const { inboxWaiting } = await import('../src/ui/views/weeklyReviewSteps');
+        const filingItems = Array.from({ length: 16 }, (_, i) => ({ sourceId: `f${i}`, group: 'filing', title: `F${i}`, actions: [], route: { type: 'file-note', path: `0 Inbox/f${i}.md` }, path: `0 Inbox/f${i}.md` }));
+        const meetingToFile = { sourceId: 'm1', group: 'meetings', title: 'M', actions: [], route: { type: 'file-note', path: '0 Inbox/m1.md' }, path: '0 Inbox/m1.md' };
+        const snap = {
+            groups: [{ group: 'meetings', items: [meetingToFile] }, { group: 'filing', items: filingItems }],
+            parts: { recordings: 0, meetings: 1, captures: 0, handbacks: 0, held: 0, filing: 16, backToday: 0 },
+            inbox: null,
+        };
+        const out = inboxWaiting(snap as never, getTranslations('en'));
+        expect(out?.parts).toEqual(['17 notes to file']);
+        expect(out?.total).toBe(17);
     });
 });

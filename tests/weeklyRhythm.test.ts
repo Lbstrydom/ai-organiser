@@ -66,7 +66,10 @@ describe('the scan with the rhythm on', () => {
         ], opts({ excluded: (p: string) => p.startsWith('Locked/') || p.startsWith('Left/'), isProtected: (p: string) => p.startsWith('Locked/') }));
         expect(out.due.map((d) => [d.path, d.protected])).toEqual([['Locked/a.md', true]]);
         expect(out.setAside).toEqual([]);
-        expect(out.dueAt).toBeNull();
+        // The protected note's day is still on the timer, so it appears the moment it comes; a left-out folder never is
+        expect(out.dueAt).toBe(new Date('2026-12-30T00:00:00').getTime());
+        const onlyLeftOut = scanInbox([file('Left/c.md', { 'aio-later': '2026-12-30' })], opts({ excluded: (p: string) => p.startsWith('Left/') }));
+        expect(onlyLeftOut.dueAt).toBeNull();
     });
 
     it('with filing on as well, inbox notes are still listed to file, exactly as before', () => {

@@ -133,9 +133,10 @@ const MAX_TOPIC_MEMO = 500;
 export async function readTopics(plugin: AIOrganiserPlugin, path: string): Promise<PersonTopics> {
     const file = plugin.app.vault.getAbstractFileByPath(path);
     if (!(file instanceof TFile)) return { state: 'unavailable' };
+    // Too large is said first: such a note is never reported as having no topics.
+    if (file.stat.size > MAX_AGENDA_BYTES) return { state: 'unavailable' };
     const cache = plugin.app.metadataCache.getFileCache(file);
     if (cache && !(cache.headings ?? []).some((h) => h.heading.trim().toLowerCase() === 'agenda')) return { state: 'ok', open: [] };
-    if (file.stat.size > MAX_AGENDA_BYTES) return { state: 'unavailable' };
     const memo = caches.get(plugin) ?? new Map<string, Cached>();
     caches.set(plugin, memo);
     const held = memo.get(path);

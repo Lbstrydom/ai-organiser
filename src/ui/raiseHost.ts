@@ -114,7 +114,8 @@ export class RaiseHost {
                     handle.hideNext();
                     refreshProcessViews(this.plugin.app);
                     this.afterNext?.();
-                }).finally(() => { this.busy = false; handle.setBusy(false); });
+                }).catch((err: unknown) => { logger.error('Rhythm', 'Next meeting failed', err); handle.say(formatGuidance(describeError(this.plugin.t, 'unknown'))); })
+                    .finally(() => { this.busy = false; handle.setBusy(false); });
             },
         });
         if (e.note) handle.say(e.note);

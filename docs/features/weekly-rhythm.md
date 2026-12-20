@@ -114,3 +114,12 @@ Nothing: the weekly rhythm (E, F, G) is complete.
 - A new reader of a waiting line takes both `Waiting: ` and `Waiting for <name>: `; add it to the parity test in `tests/reportItems.test.ts`.
 - Anything that reads a meeting note's text for a model or an index goes through `toModelText` or is classified in `tests/noteTextSeams.test.ts`; a new writer of `aio-attendees` is one of the four events or does not exist.
 - `RaiseHost` draws and the window decides: do not add a raise step to a row without an Undo that takes it back in the reverse order.
+
+## Combined audit fixes (after weekly G)
+
+- `raiseTopic` checks `weeklyRhythmOn` itself, so a window left open when the switch goes off writes nothing; the retry of a new person's note reports success only while its topic still stands open.
+- The review reads its sources one at a time (`reviewReading`): a snapshot that arrives during a read asks for one more read with the newest set-aside notes, so reads never pile up.
+- The person-meetings index is dropped only for a note that carries a meeting id or is one the index was made from, not for every edit in the vault.
+- Undo of a filing never overwrites a return date set on the note after it was filed. A protected note's future return date is on the day timer.
+- Lists are named by their heading (`aria-labelledby`), never `aria-label`, which Obsidian shows as a hint box over the whole list.
+- A pasted or dropped meeting picture over the capture-attachment ceiling (25 MB) is turned away before it is read (`meeting-docs-picture-too-large`).

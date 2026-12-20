@@ -85,3 +85,5 @@ Tests: `claudeImportWriteBack` (the real server run against a save folder outsid
 ## Claude plugin package (Cluster C)
 
 `buildClaudePluginPackage` (`claudePluginPackage.ts`, pure) makes `ai-organiser-claude-plugin.zip`: `.claude-plugin/plugin.json`, both skills (imported from `docs/skills/**/SKILL.md`, one source, byte-compared in `tests/claudePluginPackage.test.ts`), `.mcp.json` and the connector under `server/` (never a top-level `bin/`, which claude.ai and Cowork refuse). It has its own action `savePluginPackage` and button, so the two-file save keeps its bytes and contract; replaced only over a file carrying the package marker. The vault path is inside the generated file (the screen says not to share it), the connector in it needs Node.js, and the guide offers the extension **or** the plugin, never both (duplicate tools). The plugin never edits Claude's configuration.
+
+- The save folder's staging file is refused when it has **more than one** link (`nlink > 1n`), not when the count is not 1: Google Drive for desktop reports 0, which a vault inside a Drive folder or a Drive save folder would otherwise always trip.

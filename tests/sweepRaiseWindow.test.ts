@@ -103,6 +103,22 @@ describe('raise, then Undo', () => {
         expect(results).toEqual([null]);
     });
 
+    it('words edited while the picker is open: the topic and its keys are the edited words', async () => {
+        const { el, plugin } = open();
+        const first = el.querySelector('.ai-organiser-sweep-item') as HTMLElement;
+        await click(el, en.rhythm.raiseWith, first);
+        const words = first.querySelector(`input[aria-label="${'Item text'}"]`) ?? first.querySelector('input[type="text"]:not([aria-label="Search all people"])') as HTMLInputElement;
+        (words as HTMLInputElement).value = 'Agree the smaller budget';
+        words.dispatchEvent(new Event('input'));
+        const input = first.querySelector('input[type="text"][aria-label="Search all people"]') as HTMLInputElement;
+        input.value = 'anna';
+        input.dispatchEvent(new Event('input'));
+        await click(el, 'Anna Berg (5 People)', first);
+        const settings = (plugin as unknown as { settings: { sweepReportedItems: Record<string, string[]> } }).settings;
+        expect(w.disk.get('5 People/Anna Berg.md')).toContain('- [ ] Agree the smaller budget [[0 Inbox/Call]]');
+        expect(settings.sweepReportedItems['0 Inbox/Call.md']).toEqual(itemKeys({ text: 'Agree the budget', evidence: 'we must agree the budget', edited: 'Agree the smaller budget' }));
+    });
+
     it('a raised row is not lost by closing, and is never in what is added', async () => {
         const { el, results, modal } = open();
         const first = el.querySelector('.ai-organiser-sweep-item') as HTMLElement;
