@@ -144,3 +144,21 @@ describe('raise, then Undo', () => {
         expect(model.meetings[0].rows.map((x) => x.state)).toEqual(['open', 'open']);
     });
 });
+
+describe('a meeting with a raised row is not marked reviewed until its window closes', () => {
+    it('held: the note is not touched, however often the window reads; released: it is looked at again', async () => {
+        const { s } = world();
+        await s.store.load();
+        const looked: string[] = [];
+        const priv = s as unknown as { markReviewed(scanned: unknown[], model: unknown): Promise<void> };
+        const scanned = [{ notePath: 'n.md', actionsStatus: 'pending', meetingId: MEETING, parsed: { lines: [{}] } }];
+        const model = { meetings: [{ notePath: 'n.md', pending: 0, rows: [] }] };
+        (s as unknown as { plugin: { app: { vault: { getAbstractFileByPath: (p: string) => null } } } }).plugin.app.vault = { ...(s as never as { plugin: { app: { vault: object } } }).plugin.app.vault, getMarkdownFiles: () => [], getAbstractFileByPath: (p: string) => { looked.push(p); return null; } } as never;
+        s.holdReviewed('n.md');
+        await priv.markReviewed(scanned, model);
+        expect(looked).toEqual([]);
+        await s.releaseReviewed(['n.md']);
+        await priv.markReviewed(scanned, model);
+        expect(looked).toEqual(['n.md']);
+    });
+});

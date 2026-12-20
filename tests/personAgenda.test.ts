@@ -133,3 +133,29 @@ describe('a file that changes while it is read is not remembered', () => {
         expect(reportReads.count).toBe(2);
     });
 });
+
+describe('the facts behind the rows', () => {
+    it('one text for the same facts, a person with nothing to say left out, a name two notes answer to joins nobody', async () => {
+        const { agendaFactsFor, peopleForNames } = await import('../src/services/rhythm/agendaRows');
+        const files = new Map<string, { f: ReturnType<typeof createTFile>; text: string }>();
+        const add = (path: string, text: string) => { files.set(path, { f: createTFile(path), text }); };
+        add('5 People/Anna Berg.md', '## Agenda\n\n- [ ] One\n- [ ] Two\n');
+        add('5 People/Ben.md', '# Ben\n');
+        add('5 People/Sam A.md', '# Sam\n');
+        add('5 People/Sam B.md', '# Sam\n');
+        add('Inbox sweep report.md', REPORT(line(1, 'Waiting for Anna Berg: the offer'), line(2, 'Waiting for Sam: x'), line(3, 'Waiting for Ben: a')));
+        const plugin = {
+            settings: { sweepReportPath: 'Inbox sweep report.md', protectedFolders: [] },
+            app: {
+                metadataCache: { getFileCache: () => null },
+                vault: { getAbstractFileByPath: (p: string) => files.get(p)?.f ?? null, cachedRead: async (f: { path: string }) => files.get(f.path)!.text },
+            },
+        } as never;
+        const index = buildPersonIndex([person('5 People/Anna Berg.md', ['Anna']), person('5 People/Ben.md'), person('5 People/Sam A.md', ['Sam']), person('5 People/Sam B.md', ['Sam'])]);
+        const people = peopleForNames(index, ['Anna', 'anna berg', 'Sam', 'Zoe', 'Ben']);
+        expect(people.map((p) => p.name)).toEqual(['Anna Berg', 'Ben']);
+        const facts = await agendaFactsFor(plugin, index, index.people, words);
+        expect(facts.map((f) => f.text)).toEqual(['Anna Berg: 2 topics to raise, waiting for 1 thing', 'Ben: waiting for 1 thing']);
+        expect(facts[0].waiting.map((w) => w.id)).toEqual([id(1)]);
+    });
+});

@@ -15,6 +15,21 @@ import { ACTIONS_CHANGED, type MeetingActionsService, type Selection } from '../
 import type { ReviewMeeting, ReviewModel, ReviewRow, RowState } from '../../services/meetingPipeline/reviewModel';
 import { plainLine } from '../../services/meetingPipeline/meetingNoteFormat';
 import type { ActionKind } from '../../services/meetingPipeline/meetingActionsLedger';
+import { RaiseHost } from '../raiseHost';
+import { meetingRowChoice, presentOthers } from '../../services/rhythm/raiseChoices';
+import { raiseMeetingAction, undoRaise } from '../../services/rhythm/raiseFlow';
+import { agendaFactsFor, peopleForNames, type AgendaFacts } from '../../services/rhythm/agendaRows';
+import { personIndex } from '../../services/rhythm/personNotes';
+import { readLaterDay } from '../../services/rhythm/bringBackOn';
+import { setLater } from '../../services/filing/laterNote';
+import { laterChoices, dayString } from '../../services/filing/laterDate';
+import { tickReportItem } from '../../services/rhythm/reportItems';
+import { renderPersonAgendaRow } from '../components/PersonAgendaRow';
+import { normaliseName, type PersonEntry } from '../../services/rhythm/personNotes';
+import { linkAttendees } from '../../services/rhythm/attendeeLinks';
+import { earlierMeetingRows } from '../../services/rhythm/earlierMeetings';
+import { LinkEarlierMeetingsModal } from './LinkEarlierMeetingsModal';
+import { ConfirmationModal } from './ConfirmationModal';
 
 export class MeetingActionsReviewModal extends Modal {
     private model: ReviewModel | null = null;
@@ -28,8 +43,18 @@ export class MeetingActionsReviewModal extends Modal {
     /** The meetings drawn now, with the part of their heading that counts ticks, so one ticked line updates its meeting without a redraw */
     private drawn: { m: ReviewMeeting; details: HTMLDetailsElement; ticks: HTMLElement }[] = [];
 
+    /** "Raise with…": the window's id, the picker and the raised rows. Nothing exists while the rhythm is off or no people folder is set. */
+    private readonly raise: RaiseHost;
+    /** Meetings whose `reviewed` mark waits for this window to close */
+    private readonly heldPaths = new Set<string>();
+    /** The agenda of the people at each meeting, read after the window is drawn */
+    private agendas = new Map<string, Array<AgendaFacts & { offerNext: boolean }>>();
+    private closed = false;
+    private agendaRun = 0;
+
     constructor(app: App, private readonly plugin: AIOrganiserPlugin, private readonly service: MeetingActionsService, private readonly focusPath?: string) {
         super(app);
+        this.raise = new RaiseHost(plugin, () => { void this.refresh(); });
     }
 
     onOpen(): void {
@@ -38,7 +63,13 @@ export class MeetingActionsReviewModal extends Modal {
         void this.refresh();
     }
 
-    onClose(): void { this.contentEl.empty(); }
+    onClose(): void {
+        this.closed = true;
+        this.contentEl.empty();
+        // Its raises are final now; only then may a meeting with a raised row be marked reviewed.
+        const paths = [...this.heldPaths];
+        void this.raise.close().then(() => (paths.length > 0 ? this.service.releaseReviewed(paths) : undefined)).catch((e: unknown) => logger.warn('MeetingPipeline', 'Could not release the review mark', e));
+    }
 
     private async refresh(): Promise<void> {
         try {
@@ -52,6 +83,37 @@ export class MeetingActionsReviewModal extends Modal {
             this.error = 'unknown';
         }
         this.render();
+        void this.readAgendas();
+    }
+
+    /** Anna's agenda under the meeting she was at: one exact note, something to say. Read after the window is drawn, so opening it does not wait. */
+    private async readAgendas(): Promise<void> {
+        if (!this.raise.available() || !this.model) return;
+        // The newest read wins: an older one that finishes later is dropped.
+        const run = ++this.agendaRun;
+        try {
+            const index = personIndex(this.plugin);
+            if (!index.ok) return;
+            const names = this.plugin.plaudImport?.names;
+            const next = new Map<string, Array<AgendaFacts & { offerNext: boolean }>>();
+            for (const m of this.model.meetings.slice(0, 20)) {
+                const there = m.meetingId && names ? names.presentNames(m.meetingId) : [];
+                const owners = m.rows.filter((r) => r.ownerKind === 'other').map((r) => plainLine(r.line.heading).trim());
+                const people = peopleForNames(index.value, presentOthers([...there, ...owners], this.plugin.settings.meetingMyNames));
+                if (people.length === 0) continue;
+                const facts = await agendaFactsFor(this.plugin, index.value, people, this.plugin.t.rhythm);
+                const today = dayString(new Date());
+                const withNext: Array<AgendaFacts & { offerNext: boolean }> = [];
+                for (const f of facts) { const d = await readLaterDay(this.plugin, f.path); withNext.push({ ...f, offerNext: d.ok && (d.value === null || d.value <= today) }); }
+                if (withNext.length > 0) next.set(m.notePath, withNext);
+            }
+            if (this.closed || run !== this.agendaRun) return;
+            const had = this.agendas.size > 0;
+            this.agendas = next;
+            if (next.size > 0 || had) this.render();
+        } catch (e) {
+            logger.warn('MeetingPipeline', 'Could not read the agendas', e);
+        }
     }
 
     private stateLabel(state: RowState): string {
@@ -75,6 +137,7 @@ export class MeetingActionsReviewModal extends Modal {
     private render(): void {
         const t = this.plugin.t.meetingPipeline;
         this.contentEl.empty();
+        this.raise.reset();
         this.drawn = [];
         this.footer = null;
         // Everything but the buttons scrolls; the buttons stay at the bottom of the window.
@@ -92,10 +155,16 @@ export class MeetingActionsReviewModal extends Modal {
             const dest = meetingActionsDestination(this.plugin.settings);
             el.createEl('p', { cls: 'setting-item-description', text: t.reviewSendingTo.replace('{list}', dest.title || this.plugin.t.meetingPipeline.listMain) });
         }
-        if (this.model.meetings.length === 0) { el.createEl('p', { text: t.reviewEmpty }); return; }
-        const here = this.model.meetings.filter((m) => m.notePath === this.focusPath);
+        // A meeting whose last open action was raised stays on screen, with its raised row, until the window closes.
+        const meetings = [...this.model.meetings];
+        for (const e of this.raise.entries.values()) {
+            const path = (e.raised.how.kind === 'meeting' ? e.raised.how.sel.meeting.notePath : '');
+            if (path !== '' && !meetings.some((x) => x.notePath === path) && e.raised.how.kind === 'meeting') meetings.push({ ...e.raised.how.sel.meeting, rows: [], pending: 0 });
+        }
+        if (meetings.length === 0) { el.createEl('p', { text: t.reviewEmpty }); return; }
+        const here = meetings.filter((m) => m.notePath === this.focusPath);
         if (this.focusPath !== undefined && here.length === 0) el.createEl('p', { text: t.reviewNoneHere });
-        [...here, ...this.model.meetings.filter((x) => x.notePath !== this.focusPath)].forEach((m, i) => this.renderMeeting(el, m, reviewer === 'this', i));
+        [...here, ...meetings.filter((x) => x.notePath !== this.focusPath)].forEach((m, i) => this.renderMeeting(el, m, reviewer === 'this', i));
         this.renderFooter(this.contentEl, reviewer === 'this');
     }
 
@@ -128,10 +197,57 @@ export class MeetingActionsReviewModal extends Modal {
         if (m.blocked) details.createEl('p', { cls: 'ai-organiser-meeting-error', text: formatGuidance(describeError(this.plugin.t, m.blocked)) });
         const list = details.createEl('ul', { cls: 'ai-organiser-meeting-rows' });
         for (const row of m.rows) this.renderRow(list, m, row, canAct);
+        // Raised rows whose action is no longer in the list (it was decided for the agenda) stay, so Undo is there until the window closes.
+        for (const [key, e] of this.raise.entries) {
+            if (e.raised.how.kind !== 'meeting' || e.raised.how.sel.meeting.notePath !== m.notePath || m.rows.some((r) => r.key === key)) continue;
+            this.renderRaisedItem(list, key, e.raised.how.sel.row.line.text);
+        }
+        for (const facts of this.agendas.get(m.notePath) ?? []) this.renderAgenda(details, facts);
+    }
+
+    /** A person's note was made or an alias ticked from a meeting's window: link them in this meeting (when they were there), then ask about earlier ones. */
+    private async afterPersonNote(notePath: string, personPath: string, name: string, there: readonly string[]): Promise<void> {
+        try {
+            if (!there.some((n) => n.trim().toLowerCase() === name.trim().toLowerCase())) return;
+            // The person is known here already: the cache may not show the new note or alias yet.
+            const base = personPath.slice(personPath.lastIndexOf('/') + 1).replace(/\.md$/i, '');
+            const entry: PersonEntry = { path: personPath, name: base, aliases: [name], folder: personPath.includes('/') ? personPath.slice(0, personPath.lastIndexOf('/')) : '' };
+            const known = new Map([[normaliseName(name), entry]]);
+            const linked = await linkAttendees(this.plugin, notePath, { add: [name], known }).catch((e: unknown) => { logger.warn('MeetingPipeline', 'The attendee link failed', e); return null; });
+            if (linked === null) return;
+            const rows = earlierMeetingRows(this.plugin, personPath, known);
+            if (!rows.ok || rows.value.length === 0) return;
+            const t = this.plugin.t.rhythm;
+            new ConfirmationModal(this.app, t.linkEarlierTitle, t.linkEarlierAsk.replace('{name}', () => name), () => new LinkEarlierMeetingsModal(this.app, this.plugin, personPath).open(), this.plugin).open();
+        } catch (e) {
+            logger.warn('MeetingPipeline', 'The meeting could not be linked to the person', e);
+        }
+    }
+
+    private renderRaisedItem(list: HTMLElement, key: string, text: string): void {
+        const li = list.createEl('li', { cls: 'ai-organiser-meeting-row ai-organiser-meeting-row-raised' });
+        const body = li.createDiv({ cls: 'ai-organiser-meeting-body' });
+        body.createSpan({ cls: 'ai-organiser-meeting-text', text });
+        this.raise.drawRaised(body, key, (raised) => undoRaise(this.plugin, this.service, raised), () => { void this.refresh(); });
+    }
+
+    private renderAgenda(host: HTMLElement, facts: AgendaFacts & { offerNext: boolean }): void {
+        const r = this.plugin.t.rhythm;
+        const f = this.plugin.t.filing;
+        const now = Date.now();
+        renderPersonAgendaRow(host, {
+            text: facts.text, waiting: facts.waiting,
+            labels: { open: r.agendaOpen, done: r.agendaDone, waitingFold: r.agendaWaitingFold, nextMeeting: r.agendaNextMeeting },
+            onOpen: () => { void this.app.workspace.openLinkText(`${facts.path}#Agenda`, ''); },
+            onOpenSource: (source) => { void this.app.workspace.openLinkText(source, ''); },
+            onDone: (item) => { void tickReportItem(this.plugin, item.id).then((res) => { new Notice(res.ok ? r.agendaDoneNotice : res.error === 'report-line-gone' ? r.agendaLineGone : formatGuidance(describeError(this.plugin.t, res.error)), 6000); return this.readAgendas(); }); },
+            next: facts.offerNext ? { later: { later: f.later, tomorrow: f.laterTomorrow, nextWeek: f.laterNextWeek, pick: f.laterPick, pickLabel: f.laterPickLabel, pickConfirm: f.laterPickConfirm }, choices: laterChoices(now), min: laterChoices(now).tomorrow, onPick: (day) => { void setLater(this.plugin, facts.path, day).then((res) => { if (!res.ok) new Notice(formatGuidance(describeError(this.plugin.t, res.error)), 8000); return this.readAgendas(); }); } } : null,
+        });
     }
 
     private renderRow(list: HTMLElement, m: ReviewMeeting, row: ReviewRow, canAct: boolean): void {
         const t = this.plugin.t.meetingPipeline;
+        if (this.raise.entries.has(row.key)) { this.renderRaisedItem(list, row.key, row.line.text); return; }
         const li = list.createEl('li', { cls: `ai-organiser-meeting-row ai-organiser-meeting-row-${row.state}` });
         const claimable = canAct && row.state === 'open' && row.ownerKind === 'unassigned';
         // An unassigned line becomes tickable only once it is claimed; claiming and waiting-for never tick it for the person.
@@ -161,6 +277,9 @@ export class MeetingActionsReviewModal extends Modal {
             else act(t.claimAction, () => { this.claimed.add(row.key); this.render(); });
         }
         if (row.state === 'other-person' && row.key !== '') act(t.trackWaiting, () => { this.waiting.add(row.key); row.selectable = true; row.state = 'open'; this.render(); });
+        if (this.raise.available() && row.key !== '' && !this.waiting.has(row.key) && meetingRowChoice(row) === 'raise') {
+            act(this.plugin.t.rhythm.raiseWith, () => { this.raise.picking.add(row.key); this.render(); });
+        }
         if (row.state === 'open' && this.waiting.has(row.key)) actions.createSpan({ cls: 'ai-organiser-meeting-state', text: t.waitingLabel });
         if (row.state === 'needs-id') act(t.giveId, () => { void this.service.giveId(m.notePath, row.line.text).then((r) => { if (!r.ok) new Notice(formatGuidance(describeError(this.plugin.t, r.error)), 8000); else new Notice(t.idStamped, 3000); return this.refresh(); }); });
         if (row.state === 'changed') {
@@ -171,6 +290,18 @@ export class MeetingActionsReviewModal extends Modal {
             act(t.notSentButton, () => { void this.run([{ meeting: m, row }], 'dismiss'); });
         }
         if (row.state === 'failed') act(t.sendAsNew, () => { void this.run([{ meeting: m, row, kind: 'next_action' }], 'send'); });
+        if (this.raise.picking.has(row.key)) {
+            const sel: Selection = { meeting: m, row, claimed: this.claimed.has(row.key) };
+            const there = m.meetingId ? this.plugin.plaudImport?.names.presentNames(m.meetingId) ?? [] : [];
+            this.raise.drawPicker(body, row.key, there, async (target) => {
+                // The mark `reviewed` waits for this window to close, from the first raise on.
+                if (!this.heldPaths.has(m.notePath)) { this.heldPaths.add(m.notePath); this.service.holdReviewed(m.notePath); }
+                const done = await raiseMeetingAction(this.plugin, this.service, sel, { person: target, text: row.line.text, sourcePath: m.notePath, raiseId: row.key, windowId: this.raise.windowId });
+                // Event 3: a note made for a person, or an alias ticked, links that person to this meeting only; then the earlier meetings are asked about.
+                if (done.ok && ('newName' in target || target.alias !== undefined)) void this.afterPersonNote(m.notePath, done.value.path, 'newName' in target ? target.newName : (target.alias as string), there);
+                return done;
+            });
+        }
     }
 
     private footer: HTMLElement | null = null;

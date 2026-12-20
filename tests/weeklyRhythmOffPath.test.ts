@@ -87,6 +87,13 @@ describe('the commands and the saved settings', () => {
         expect(run({ ...DEFAULT_SETTINGS, weeklyRhythm: true, featureFlags: flags })).toContain('bring-back-on');
     });
 
+    it('Link earlier meetings follows the same switch: no command with it off, and it is search-only in the menu', () => {
+        const flags = { 'inbox-sweep': true, provider: true };
+        expect(run({ ...DEFAULT_SETTINGS, featureFlags: flags })).not.toContain('link-earlier-meetings');
+        expect(run({ ...DEFAULT_SETTINGS, weeklyRhythm: true, featureFlags: flags })).toContain('link-earlier-meetings');
+        expect(ACTION_BY_ID.get('link-earlier-meetings')!.menu).toBe('search-only');
+    });
+
     it('the settings gain one key, off, and the folder for the notes about people, empty', () => {
         expect(Object.keys(DEFAULT_SETTINGS).filter((k) => /rhythm/i.test(k))).toEqual(['weeklyRhythm']);
         expect(DEFAULT_SETTINGS.weeklyRhythm).toBe(false);

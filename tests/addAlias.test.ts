@@ -60,4 +60,19 @@ describe('addAlias', () => {
             expect(r).toEqual({ ok: false, error: 'frontmatter-list-unwritable' });
         });
     }
+
+    it('a comment inside the person\'s own alias list is never dropped silently: the write is refused and the text is left as it is', () => {
+        for (const text of [
+            `---\naliases:\n  - Ann # my pet name\n  - Annie\n---\n${BODY}`,
+            `---\naliases:\n  # nicknames\n  - Ann\n---\n${BODY}`,
+            `---\naliases: [Ann, Annie] # two\n---\n${BODY}`,
+        ]) {
+            expect(addAlias(text, 'Anna B')).toEqual({ ok: false, error: 'frontmatter-list-unwritable' });
+        }
+    });
+    it('a comment on another property does not matter, and a # inside a word is not a comment (the item is quoted when written again)', () => {
+        const t = `---\ntitle: Anna # mine\naliases:\n  - Ann#1\n---\n${BODY}`;
+        const r = addAlias(t, 'Anna B');
+        expect(r.ok && r.value).toBe(`---\ntitle: Anna # mine\naliases:\n  - "Ann#1"\n  - Anna B\n---\n${BODY}`);
+    });
 });

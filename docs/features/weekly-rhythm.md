@@ -59,10 +59,35 @@ raise rows, Undo, Next meeting, the dated person row) are part 2.
   Old report lines are never rewritten. Every reader of the old form takes both: `kindOfText` (`tasksRouting.ts`), `legacyTaskKeys` / its prefix (`sweepItemIdentity.ts`), `readReportItems`, the
   report's Done (`tickDone` works by id); `tests/reportItems.test.ts` gives both forms to each. The setting's text says a Tasks query of your own on "Waiting:" has to look for "Waiting".
 
+## Agendas, part 2 (Cluster F, Phases 5 and 6: the windows and the links between meetings and people)
+
+- **Where "Raise with…" is** (`MeetingActionsReviewModal`, `InboxSweepReviewModal`; shared parts in `ui/raiseHost.ts`, `PersonPicker.ts`, `RaisedRow.ts`): only with the switch on, an inbox feature
+  on and a people folder set (`raiseAvailable`). In the meeting window on an open action that is the person's own or unassigned (`meetingRowChoice`); another person's action only has Track waiting.
+  In the sweep window on a next action, a project or a someday item that is new, never in quick mode, never on a waiting item. Raising replaces the task and sends or changes nothing in Google Tasks.
+- **Order** (`raiseFlow.ts`): Raise = topic first, then the decision (meeting) or the saved keys (sweep); pressing again with the same `raiseId` finds the topic. Undo = look, reopen / remove keys,
+  remove the line last; if the removal fails the second step is taken back, and if that fails too the code is `raise-undo-failed` (the matter is in both places, never in neither). The window
+  owns this order; `RaiseHost` only draws.
+- **`aio-actions: reviewed` waits** (`holdReviewed` / `releaseReviewed` on `MeetingActionsService`): a meeting with a raised row is not marked reviewed until its window closes; closing makes the raises final.
+- **Back today and under a meeting** (`backToday.ts` `withAgendas`, `agendaRows.ts`, `PersonAgendaRow.ts`): a due person's note carries the one text with a fold of waiting lines (Open, Done =
+  `tickReportItem`); under a recorded meeting the same row for the people who were there (and the owners of other people's actions), read after the window is drawn. Next meeting… writes
+  `aio-later` through `setLater` only when the person's note has no future date.
+- **`aio-attendees`** (`attendeeLinks.ts`): quoted `[[links]]` to the notes of the confirmed attendees, written in one `applyNoteEdit` edit with `addListItem` / `removeListItem`. Only confirmed
+  names, only a person with exactly one note under that name, never the user's own names, only a note that has `aio-meeting-id`. **Four events only**: (1) a summary with confirmed names is
+  written (`MeetingNamesService.writeEnded`), (2) the names of a finished note are confirmed or corrected (`answer`; only the people who changed), (3) a person's note is made or an alias ticked
+  from a meeting's window (that meeting only, then the question about earlier ones), (4) the person confirms Link earlier meetings. Never at start, after a sync, in the background or when the
+  switch is turned on. A failed link says so in one line and never undoes the summary, the names or the topic. A remake keeps the property (`withMeetingFrontmatter` keeps what is there).
+- **Link earlier meetings** (`earlierMeetings.ts`, `LinkEarlierMeetingsModal`, command `link-earlier-meetings`, search-only; the tasks menu group is unchanged): the list is read from the metadata
+  cache and the people files; a box starts ticked only when the name is two words or more and is the note's own file name. One edit per meeting; the summary says how many were linked and
+  how many were refused ("in a protected folder").
+- **Last met** (`personMeetings.ts`, `ui/personMeetingsBlock.ts`): drawn, never written, in Reading view (post-processor) and Live Preview (block widget below the properties), and as a line in the
+  Back today row. The newest meeting dated today or earlier; future and undated meetings are listed last and never count; one meeting id counts once. The index is dropped when a meeting note
+  changes, a markdown file is made, renamed or deleted, or links resolve again.
+- **Note text seams** (`tests/noteTextSeams.test.ts`): `toModelText` removes `aio-attendees` from the opening properties only (same string for a note without it); every caller of `toModelText`
+  is listed with its class. Copy for the team and the Word export never contain the property. The agent index lists links, so the setting's text says once that the names of those notes can be seen.
+
 ## Not in this part
 
-The person picker, the raised rows with Undo and Next meeting, the dated person row on Back today (F part 2: Phases 5 and 6, the links between meetings and people) and the weekly review mode (G).
-`aio-actions: reviewed` for a note with a raised row waits until the window closes: that is the window's job (part 2).
+The weekly review mode (G).
 
 ## Tripwires
 
@@ -71,3 +96,5 @@ The person picker, the raised rows with Undo and Next meeting, the dated person 
 - Off must stay byte-identical: add to the golden tests, not only a new test beside them.
 - A person's note is the user's own text: change only the Agenda section and the `aliases` property, through `applyNoteEdit`, and write nothing when the properties cannot be read safely.
 - A new reader of a waiting line takes both `Waiting: ` and `Waiting for <name>: `; add it to the parity test in `tests/reportItems.test.ts`.
+- Anything that reads a meeting note's text for a model or an index goes through `toModelText` or is classified in `tests/noteTextSeams.test.ts`; a new writer of `aio-attendees` is one of the four events or does not exist.
+- `RaiseHost` draws and the window decides: do not add a raise step to a row without an Undo that takes it back in the reverse order.

@@ -51,7 +51,6 @@ export type PersonLookup =
 
 const firstWord = (s: string): string => normaliseName(s.trim().split(/\s+/)[0] ?? '');
 
-/** One exact match (file name or alias, case and spaces ignored) is found; several are asked, listed with their folders; none is asked, same first name first. */
 /** The exact match alone: one person, or nothing. No suggestions are built, so a long list of names stays a lookup each. */
 export function findPerson(index: PersonIndex, name: string): PersonEntry | null {
     const key = normaliseName(name);
@@ -59,6 +58,7 @@ export function findPerson(index: PersonIndex, name: string): PersonEntry | null
     return hits.length === 1 ? hits[0] : null;
 }
 
+/** One exact match (file name or alias, case and spaces ignored) is found; several are asked, listed with their folders; none is asked, same first name first. */
 export function lookupPerson(index: PersonIndex, name: string): PersonLookup {
     const key = normaliseName(name);
     const hits = key === '' ? [] : index.byName.get(key) ?? [];
@@ -123,12 +123,13 @@ const caches = new WeakMap<object, Map<string, Cached>>();
 /** How many times a note was really read (for the tests that count work). */
 export const readCounter = { reads: 0 };
 
+/** The most notes whose topics are remembered; the oldest read is forgotten first. */
+const MAX_TOPIC_MEMO = 500;
+
 /**
  * The open topics of one person's note. Read with `cachedRead` and parsed once per change (modified time and size); a note whose headings
  * show no Agenda is not read at all.
  */
-const MAX_TOPIC_MEMO = 500;
-
 export async function readTopics(plugin: AIOrganiserPlugin, path: string): Promise<PersonTopics> {
     const file = plugin.app.vault.getAbstractFileByPath(path);
     if (!(file instanceof TFile)) return { state: 'unavailable' };

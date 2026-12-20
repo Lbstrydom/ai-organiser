@@ -1,6 +1,7 @@
 /**
  * The readers behind the waiting store: one pass over the metadata cache for meetings, the owners' own state for the rest. Nothing
- * here starts a provider call or a Google call, claims a role, or reads a vault file: opening the page only looks.
+ * here starts a provider call or a Google call or claims a role: opening the page only looks. The one place that reads vault files is Back today's agenda
+ * (`withAgendas`: person notes and the sweep report, only with a people folder set).
  */
 import { TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
@@ -19,7 +20,7 @@ import { collectMeetingNotes, meetingItems, recordingItems } from './waitingMode
 import type { WaitingRead } from './waitingStore';
 import { noteFilingOn } from '../filing/filingGate';
 import { weeklyRhythmOn } from '../rhythm/rhythmGate';
-import { backTodayItems } from '../rhythm/backToday';
+import { backTodayItems, withAgendas } from '../rhythm/backToday';
 import { isPlainInboxNote, scanInbox, type InboxScan, type ScanFile } from '../filing/inboxScan';
 import type { InboxCounts } from './inboxStrip';
 import { isInsideOrEqual as inside } from '../../core/protectedPaths';
@@ -158,7 +159,7 @@ export async function readWaiting(plugin: AIOrganiserPlugin): Promise<WaitingRea
             // A capture's id is its note's path: it is listed in Captures, so Back today leaves it there.
             if (i.group === 'captures') taken.add(i.sourceId);
         }
-        groups.push({ group: 'backToday', items: backTodayItems(scan.due, taken, Date.now()) });
+        groups.push({ group: 'backToday', items: await withAgendas(plugin, backTodayItems(scan.due, taken, Date.now())) });
     }
     return { groups, ...(scan ? { setAside: scan.setAside, dueAt: scan.dueAt } : {}), newRecordings, processing, reading: toRead, signedOut, inbox };
 }

@@ -446,3 +446,10 @@ note's headings, first names ambiguous unless unique, dates real) and the window
 ## Where things live
 
 `src/services/meetingPipeline/` (Plaud's transcript: `plaudTranscript.ts`; transcript import: `meetingTranscriptParse.ts`, `transcriptImport.ts`, `transcriptSourceText.ts`; names and people: `people/`; meeting inbox folder: `meetingInboxGate.ts`, `meetingInboxScan.ts`, `inboxRecording.ts`; journal, queue, runtime, egress, transcribe, generate, glance sections contract and parser, note format and writer, actions parser, ledger, review model, service, team copy), `src/services/plaudImport/plaudCheckScheduler.ts`, `src/ui/modals/MeetingActionsReviewModal.ts`, `MeetingTranscriptChooserModal.ts`, `PlaudAutoProcessConsentModal.ts`, `src/ui/components/PlaudStatusBar.ts`, `src/ui/utils/richClipboard.ts`.
+
+### People links and Raise with… (weekly rhythm, Cluster F part 2)
+
+The meeting note gains one optional property, `aio-attendees` (quoted links to the notes of the confirmed attendees), written only at four events (a summary with confirmed names is written, the names of a
+finished note are confirmed or corrected, a person's note is made from the meeting's window, Link earlier meetings is confirmed). It is removed by `toModelText` wherever note text goes to a model or an
+index, and never appears in Copy for the team or the Word export. In Review meeting actions an open action that is the person's own or unassigned can be raised on a person's agenda; the meeting is not
+marked `aio-actions: reviewed` until the window closes (`holdReviewed` / `releaseReviewed`). Details: [weekly-rhythm](weekly-rhythm.md).

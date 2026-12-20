@@ -3,6 +3,8 @@ import type AIOrganiserPlugin from '../main';
 import { actionName } from '../core/actionRegistry';
 import { weeklyRhythmOn } from '../services/rhythm/rhythmGate';
 import { BringBackModal } from '../ui/modals/BringBackModal';
+import { LinkEarlierMeetingsModal } from '../ui/modals/LinkEarlierMeetingsModal';
+import { raiseAvailable } from '../services/rhythm/raiseChoices';
 
 /** Open "Bring back on…" for one note (the command and anything that wants the same window come here). */
 export function openBringBackOn(plugin: AIOrganiserPlugin, path: string): void {
@@ -23,6 +25,17 @@ export function registerRhythmCommands(plugin: AIOrganiserPlugin): void {
             const file = plugin.app.workspace.getActiveFile();
             if (!(file instanceof TFile) || file.extension !== 'md' || !weeklyRhythmOn(plugin.settings)) return false;
             if (!checking) openBringBackOn(plugin, file.path);
+            return true;
+        },
+    });
+    // Search-only (the tasks menu group is full). Needs the people folder as well, so without one the command is not offered.
+    plugin.addCommand({
+        id: 'link-earlier-meetings',
+        name: actionName(plugin.t, 'link-earlier-meetings'),
+        icon: 'link-2',
+        checkCallback: (checking) => {
+            if (!raiseAvailable(plugin.settings)) return false;
+            if (!checking) new LinkEarlierMeetingsModal(plugin.app, plugin).open();
             return true;
         },
     });

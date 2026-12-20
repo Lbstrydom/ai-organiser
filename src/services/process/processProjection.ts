@@ -12,6 +12,7 @@ import type { CaptureJournal } from '../captureInbox/captureTypes';
 import { buildQueue } from '../captureInbox/captureQueueModel';
 import type { HandbackRecord } from '../aiWorkspaces/handbackJournal';
 import type { ApprovalRecord } from '../inboxSweep/sweepLedger';
+import type { ReportItem } from '../inboxSweep/sweepReport';
 
 export type ProcessGroup = 'recordings' | 'meetings' | 'captures' | 'handbacks' | 'held' | 'filing' | 'backToday';
 export const PROCESS_GROUPS: readonly ProcessGroup[] = ['recordings', 'meetings', 'captures', 'handbacks', 'held', 'filing', 'backToday'];
@@ -43,6 +44,8 @@ export interface ProcessItem {
     path?: string;
     /** Listed but not counted as waiting (a note in a protected folder with a return date: the person changes it in the note itself) */
     uncounted?: boolean;
+    /** A person's agenda, on the day of their next meeting (Back today): the one text, and the waiting lines it counts */
+    agenda?: { text: string; waiting: ReportItem[]; /** The newest meeting up to today, drawn (never written) */ lastMet?: { day: string; title: string } };
 }
 
 export interface ProcessGroupResult {

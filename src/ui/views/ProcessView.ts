@@ -15,6 +15,8 @@ import { bringBack } from '../../services/filing/laterNote';
 import { inboxStrip } from '../../services/process/inboxStrip';
 import { isFeatureEnabled } from '../../services/featureService';
 import { renderActionRow } from '../components/ActionRow';
+import { renderWaitingFold } from '../components/PersonAgendaRow';
+import { tickReportItem } from '../../services/rhythm/reportItems';
 import { listen } from '../utils/domUtils';
 import { plural } from '../../utils/plural';
 import { logger } from '../../utils/logger';
@@ -190,9 +192,18 @@ export class ProcessView extends ItemView {
         const detail = item.group === 'handbacks' && item.detail ? (item.detail === 'new' ? t.handbackNew : plural(t.handbackWaiting, Number(item.detail))) : item.group === 'backToday' && item.detail ? t.backSince.replace('{date}', describeShortDay(item.detail, Date.now())) : item.detail;
         return renderActionRow(list, {
             title: item.title,
-            ...(detail ? { detail } : {}),
+            ...(detail || item.agenda ? { detail: [detail, item.agenda?.text, item.agenda?.lastMet ? `${this.plugin.t.rhythm.lastMetLine.replace('{date}', describeShortDay(item.agenda.lastMet.day, Date.now()))} ${item.agenda.lastMet.title}` : ''].filter(Boolean).join('\n') } : {}),
+            ...(item.agenda && item.agenda.waiting.length > 0 ? { extra: (el: HTMLElement) => this.agendaFold(el, item) } : {}),
             ...(item.heldReason ? { held: this.heldText(item.heldReason) } : {}),
             actions: item.actions.map((a) => ({ label: label[a], onClick: () => { void this.go(item, a); } })),
+        });
+    }
+
+    /** The waiting lines behind "waiting for N": Open (the note it came from) and Done (ticks that line in the sweep report only). */
+    private agendaFold(el: HTMLElement, item: ProcessItem): () => void {
+        const r = this.plugin.t.rhythm;
+        return renderWaitingFold(el, item.agenda?.waiting ?? [], { open: r.agendaOpen, done: r.agendaDone, waitingFold: r.agendaWaitingFold, nextMeeting: r.agendaNextMeeting }, (source) => { void this.app.workspace.openLinkText(source, ''); }, (line) => {
+            void tickReportItem(this.plugin, line.id).then((res) => { new Notice(res.ok ? r.agendaDoneNotice : res.error === 'report-line-gone' ? r.agendaLineGone : formatGuidance(describeError(this.plugin.t, res.error)), 6000); }).finally(() => this.refresh());
         });
     }
 
@@ -207,6 +218,7 @@ export class ProcessView extends ItemView {
     private async go(item: ProcessItem, action: ProcessAction): Promise<void> {
         const route = item.route;
         try {
+            if (action === 'open' && item.path && item.agenda) { await this.app.workspace.openLinkText(`${item.path}#Agenda`, ''); return; }
             if (action === 'open' && item.path) { await this.openNote(item.path); return; }
             if (action === 'file' && item.path) { this.fileNote(item.path); return; }
             if (action === 'later' && item.path) { new BringBackModal(this.app, this.plugin, item.path).open(); return; }

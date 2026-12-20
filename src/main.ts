@@ -3,6 +3,12 @@ import { createLivePackRuntime, type LivePackRuntime } from './services/aiWorksp
 import { createClaudeImportRuntime, type ClaudeImportRuntime } from './services/claudeImport/importRuntime';
 import { meetingFieldsPostProcessor } from './ui/meetingFieldsPostProcessor';
 import { dropPeopleFromAgentIndex } from './services/agentIndex/agentIndexService';
+import { personMeetingsExtension, personMeetingsPostProcessor, refreshMeetingBlocks, type MeetingsBlockDeps } from './ui/personMeetingsBlock';
+import { meetingsOf, onMeetingsChanged } from './services/rhythm/personMeetings';
+import { raiseAvailable } from './services/rhythm/raiseChoices';
+import { describeShortDay } from './services/rhythm/bringBackOn';
+import { dayString } from './services/filing/laterDate';
+import { isInsideOrEqual, normalisePath } from './core/protectedPaths';
 import { meetingActionsButtonExtension, meetingActionsButtonPostProcessor, type ActionsButtonDeps } from './ui/meetingActionsButton';
 import { plaudImportActive } from './services/plaudImport/plaudGate';
 import { noteFilingOn } from './services/filing/filingGate';
@@ -1326,6 +1332,21 @@ export default class AIOrganiserPlugin extends Plugin {
         };
         this.registerMarkdownPostProcessor(meetingActionsButtonPostProcessor(actionsButton));
         this.registerEditorExtension([meetingActionsButtonExtension(actionsButton)]);
+        // "Last met" at the top of a person's note: drawn, never written. Nothing is drawn with the switch off or without a people folder.
+        let blockWatched = false;
+        const meetingsBlock: MeetingsBlockDeps = {
+            isPerson: (path) => raiseAvailable(this.settings) && isInsideOrEqual(normalisePath(path), normalisePath(this.settings.peopleNotesFolder.trim())) && path.toLowerCase().endsWith('.md'),
+            meetings: (path) => {
+                if (!blockWatched) { blockWatched = true; this.register(onMeetingsChanged(this, () => refreshMeetingBlocks(this.app, meetingsBlock))); }
+                return meetingsOf(this, path);
+            },
+            today: () => dayString(new Date()),
+            describe: (day) => describeShortDay(day, Date.now()),
+            open: (path) => { void this.app.workspace.openLinkText(path, ''); },
+            text: { lastMet: this.t.rhythm.lastMetLine, all: this.t.rhythm.lastMetAll, more: this.t.rhythm.lastMetMore },
+        };
+        this.registerMarkdownPostProcessor(personMeetingsPostProcessor(meetingsBlock));
+        this.registerEditorExtension([personMeetingsExtension(meetingsBlock)]);
         this.app.workspace.onLayoutReady(() => this.plaudImport?.start());
         // People files that an older version put in the agent index leave it, whatever is switched on now.
         // Once the note index of Obsidian is complete, because the index is made from it.
