@@ -6,6 +6,7 @@
  * context, one quote). The code, not the model, decides their order. Everything stored here has already been grounded in the
  * transcript and made safe by the parser; `isGlanceV2` re-checks it without changing it, so a stored file that fails is regenerated.
  */
+import { isRecord } from '../../utils/typeGuards';
 
 export const GLANCE_TAGS = [
     'Decision', 'Schedule risk', 'Cost', 'Commercial', 'Technical', 'Regulatory', 'Dependency',
@@ -83,7 +84,6 @@ export function isSafeText(s: string, heading = false): boolean {
 
 /** A time exactly as `formatClock` writes it: `mm:ss`, or `h:mm:ss` with no leading zero on the hour. */
 const CLOCK = /^(?:[1-9]\d*:)?[0-5]\d:[0-5]\d$/;
-const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
 const str = (x: unknown, max: number, heading = false): x is string => typeof x === 'string' && x.length <= max && isSafeText(x, heading);
 const optStr = (x: unknown, max: number): boolean => x === undefined || str(x, max);
 const list = (x: unknown, min: number, max: number): x is unknown[] => Array.isArray(x) && x.length >= min && x.length <= max;
@@ -103,7 +103,7 @@ export function visibleChars(s: GlanceSection): number {
 }
 
 function isFigure(f: unknown): boolean {
-    if (!isObj(f) || !str(f.label, B.figures.label) || typeof f.at !== 'string' || !CLOCK.test(f.at)) return false;
+    if (!isRecord(f) || !str(f.label, B.figures.label) || typeof f.at !== 'string' || !CLOCK.test(f.at)) return false;
     if (f.value !== undefined) return f.from === undefined && f.to === undefined && str(f.value, B.figures.value);
     return str(f.from, B.figures.value) && str(f.to, B.figures.value);
 }
@@ -114,7 +114,7 @@ const KEYS: Record<SectionKind, readonly string[]> = {
 };
 
 function isSection(s: unknown): s is GlanceSection {
-    if (!isObj(s) || typeof s.at !== 'string' || !CLOCK.test(s.at)) return false;
+    if (!isRecord(s) || typeof s.at !== 'string' || !CLOCK.test(s.at)) return false;
     const kind = s.kind as SectionKind;
     if (!SECTION_ORDER.includes(kind)) return false;
     const allowed = new Set(['kind', 'at', ...(kind === 'quote' ? [] : ['heading', 'tag']), ...KEYS[kind]]);
@@ -125,9 +125,9 @@ function isSection(s: unknown): s is GlanceSection {
         case 'decision': return strList(s.points, B.points.min, B.points.max, B.points.chars);
         case 'risk': case 'context': return str(s.text, B.text);
         case 'figures': return list(s.figures, B.figures.min, B.figures.max) && s.figures.every(isFigure);
-        case 'options': return list(s.options, B.options.min, B.options.max) && s.options.every((o) => isObj(o) && str(o.name, B.options.name)
+        case 'options': return list(s.options, B.options.min, B.options.max) && s.options.every((o) => isRecord(o) && str(o.name, B.options.name)
             && strList(o.pros, 0, B.options.prosCons, B.options.chars) && strList(o.cons, 0, B.options.prosCons, B.options.chars));
-        case 'sequence': return list(s.steps, B.steps.min, B.steps.max) && s.steps.every((t) => isObj(t) && str(t.title, B.steps.title) && optStr(t.detail, B.steps.detail));
+        case 'sequence': return list(s.steps, B.steps.min, B.steps.max) && s.steps.every((t) => isRecord(t) && str(t.title, B.steps.title) && optStr(t.detail, B.steps.detail));
         default: return false;
     }
 }
@@ -138,7 +138,7 @@ function isSection(s: unknown): s is GlanceSection {
  * least one section or a subtitle.
  */
 export function isGlanceV2(v: unknown): v is GlanceV2 {
-    if (!isObj(v) || v.schemaVersion !== 2 || !optStr(v.subtitle, B.subtitle)) return false;
+    if (!isRecord(v) || v.schemaVersion !== 2 || !optStr(v.subtitle, B.subtitle)) return false;
     if (!list(v.sections, 0, B.sections) || !v.sections.every(isSection)) return false;
     const sections = v.sections;
     if (sections.filter((s) => s.kind === 'quote').length > 1) return false;

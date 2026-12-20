@@ -3759,6 +3759,7 @@ export interface Translations {
         softBudgetNotice: string;       // "Still running — {elapsed} elapsed (hard cap {hardMinutes}m)"
         hardCapped: string;             // "Tagging exceeded {budgetMinutes}-min budget; stopped after {done} of {total}"
         complete: string;               // "Tagging complete — {successful} of {total} tagged"
+        failedReason: string;           // added to `complete` when notes failed: {failed}, {reason}
     };
     integration: {
         resolveEmbeds: string;

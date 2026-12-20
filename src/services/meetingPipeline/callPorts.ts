@@ -11,15 +11,14 @@ import { TRANSCRIPT_EXTENSIONS } from './meetingTranscriptParse';
 import { parseCorrections } from './transcriptCorrections';
 import { TRANSCRIPT_MAX_BYTES, isTranscriptKey, isoOf } from './transcriptImport';
 import { transcriptText } from './transcriptSourceText';
+import { bufferOf, isoDay } from '../../utils/smallHelpers';
 
 /** What `source` says in a note that was made from a transcript */
 const FROM_TRANSCRIPT = new Set(['teams', 'zoom', 'meet', 'transcript']);
-const bytesOf = (b: Uint8Array): ArrayBuffer => b.slice().buffer;
-const localDay = (ms: number): string => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 /** The day in a file's name (`2026-12-10`, `20261210_100000`), else the day it was changed */
 function dayOf(f: TFile): string {
     const m = /(20\d\d)-?([01]\d)-?([0-3]\d)(?!\d)/.exec(f.basename);
-    return (m && isoOf(m[1], m[2], m[3])) ?? localDay(f.stat.mtime);
+    return (m && isoOf(m[1], m[2], m[3])) ?? isoDay(new Date(f.stat.mtime));
 }
 
 export const madeFromTranscript = (frontmatter: Record<string, unknown> | undefined): boolean => typeof frontmatter?.source === 'string' && FROM_TRANSCRIPT.has(frontmatter.source);
@@ -49,7 +48,7 @@ export function callPorts(plugin: AIOrganiserPlugin, runtime: () => Pick<PlaudRu
         readText: (path) => runtime().processing.readText(path),
         allowed: (path) => runtime().processing.readAllowed(path),
         wordText: (bytes, format) => transcriptText(bytes, format),
-        sha256: (bytes) => sha256Hex(bytesOf(bytes)),
+        sha256: (bytes) => sha256Hex(bufferOf(bytes)),
         get pasted() { return plugin.t.callTranscript.pasted; },
         transcriptOf: (id) => runtime().names.transcriptOf(id),
         readAdded: (m) => runtime().processing.added.read(m),
@@ -59,7 +58,7 @@ export function callPorts(plugin: AIOrganiserPlugin, runtime: () => Pick<PlaudRu
             return [...runtime().names.keptNames(), ...meetingMyNames, ...(azureSpeechGlossary ?? []), ...parseCorrections(meetingTranscriptCorrections ?? []).hints];
         },
         textAllowed: (path, text) => runtime().processing.readAllowed(path, text),
-        sha: (text) => sha256Hex(bytesOf(new TextEncoder().encode(text))),
+        sha: (text) => sha256Hex(bufferOf(new TextEncoder().encode(text))),
         recordings: () => runtime().processing.entries().flatMap((e) => (e.source || e.kind !== 'meeting' || !e.transcriptPath ? [] : [{ meetingId: e.meetingId, day: runtime().processing.recordedOf(e) }])),
         addedTo: (key) => app.vault.getMarkdownFiles().flatMap((f) => {
             const fm = frontmatter(f);

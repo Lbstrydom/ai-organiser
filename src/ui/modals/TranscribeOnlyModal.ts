@@ -276,23 +276,25 @@ export class TranscribeOnlyModal extends Modal {
     }
 
     private async handleTranscribeWhisper(): Promise<void> {
-        if (!this.audioFile) return;
+        const file = this.audioFile;
+        if (!file) return;
+        this.stop.abort();
+        const stop = this.stop = new AbortController();
         const apiKeyResult = await getAudioTranscriptionApiKey(this.plugin);
+        // Closed, started again, or another recording chosen while the key was read: nothing is sent.
+        if (stop.signal.aborted || stop !== this.stop || !this.isOpenFlag) return;
         if (!apiKeyResult) {
             new Notice(await transcriptionUnavailableMessage(this.plugin, this.plugin.t.minutes.noTranscriptionProvider ||
                 'Configure OpenAI or Groq API key for transcription'));
             return;
         }
-        // Closed while the key was read: nothing is sent.
-        if (!this.isOpenFlag) return;
-        const stop = this.stop = new AbortController();
         this.setTranscribing(true);
         this.setStatus(this.plugin.t.minutes.transcribing || 'Transcribing…');
 
         try {
             const result = await transcribeAudioWithFullWorkflow(
                 this.app,
-                this.audioFile,
+                file,
                 {
                     provider: apiKeyResult.provider,
                     apiKey: apiKeyResult.key,
@@ -307,7 +309,7 @@ export class TranscribeOnlyModal extends Modal {
                 throw new Error(result.error || 'Transcription failed');
             }
             const timed = transcriptionResultToTimedTranscript(result, result.language || 'und');
-            const labelled = await labelSpeakersTimed(this.plugin, timed, []);
+            const labelled = await labelSpeakersTimed(this.plugin, timed, [], undefined, stop.signal);
             if (stop.signal.aborted) return;
             this.labelled = labelled;
             this.diarizationResult = null;
@@ -334,6 +336,7 @@ export class TranscribeOnlyModal extends Modal {
         }
         // Closed while the key was read: nothing is sent.
         if (!this.isOpenFlag) return;
+        this.stop.abort();
         const stop = this.stop = new AbortController();
         this.setTranscribing(true);
         this.setStatus(this.plugin.t.minutes.transcribing || 'Transcribing…');

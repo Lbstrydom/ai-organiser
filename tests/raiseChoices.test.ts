@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { raiseAvailable, meetingRowChoice, sweepItemRaisable, presentOthers, stepForName, searchPeople } from '../src/services/rhythm/raiseChoices';
 import { buildPersonIndex, type PersonEntry } from '../src/services/rhythm/personNotes';
+import { personEntry as person } from './helpers/raiseFixtures';
 
-const person = (path: string, aliases: string[] = []): PersonEntry => ({ path, name: path.split('/').pop()!.replace(/\.md$/, ''), aliases, folder: path.slice(0, path.lastIndexOf('/')) });
 const index = buildPersonIndex([person('5 People/Anna Berg.md', ['Anna']), person('5 People/Ben Olsen.md'), person('5 People/Cara.md', ['Sam']), person('5 People/Team/Dan.md', ['Sam']), person('5 People/Anja Lund.md')]);
 
 describe('where Raise with… exists', () => {

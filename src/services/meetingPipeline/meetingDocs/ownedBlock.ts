@@ -5,6 +5,7 @@
 import { err, ok, type Result } from '../../../core/result';
 import { actionsBounds, actionsHeadingOf } from '../meetingActions';
 import { GLANCE_CLOSE, VOICE_CLOSE } from '../meetingNoteFormat';
+import { eolOf } from '../../../utils/smallHelpers';
 
 export interface BlockKind {
     open: string;
@@ -109,7 +110,6 @@ export function findOwned(kind: BlockKind, lines: readonly string[]): FoundBlock
     return start >= 0 && end >= 0 && !open ? { state: 'ok', start, end, parts } : { state: 'broken' };
 }
 
-const eolOf = (text: string): string => (text.includes('\r\n') ? '\r\n' : '\n');
 export const linesOf = (text: string): string[] => text.split(/\r?\n/);
 
 /** `block` set into `lines` with one empty line around it: behind the line it belongs to, or after "At a glance", else before the actions, else at the end. */

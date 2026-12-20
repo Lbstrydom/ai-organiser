@@ -13,6 +13,7 @@ import { isAioId } from '../projects/projectIndex';
 import { PACK_FILE_NAME } from './aiShareScope';
 import { MAX_PACKS_KEPT, type PackEntry } from './workspaceRecord';
 import { ensureFolderTree } from '../../utils/ensureFolderTree';
+import { pad2 } from '../../utils/smallHelpers';
 
 const PACK_FILE = PACK_FILE_NAME;
 
@@ -27,11 +28,10 @@ export function packFolderPath(raw: string, protectedFolders: Parameters<typeof 
     return ok(dir);
 }
 
-const pad = (n: number): string => String(n).padStart(2, '0');
 
 /** `pack-YYYYMMDD-HHmmss-<hash12>.md` (local time, like the rest of the plugin's file names). */
 export function packFileName(now: Date, digest: string): string {
-    return `pack-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}-${digest.slice(0, 12)}.md`;
+    return `pack-${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}-${pad2(now.getHours())}${pad2(now.getMinutes())}${pad2(now.getSeconds())}-${digest.slice(0, 12)}.md`;
 }
 
 /** The name of a pack in `dir` that already holds exactly these bytes, or null. */

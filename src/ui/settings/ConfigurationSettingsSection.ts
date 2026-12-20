@@ -5,6 +5,7 @@ import { getConfigFolderFullPath } from '../../core/settings';
 import { TaxonomySuggestionService, SuggestedDiscipline, SuggestedTheme, TaxonomyChange } from '../../services/taxonomySuggestionService';
 import { withBusyIndicator } from '../../utils/busyIndicator';
 import { addFolderPicker } from './components/FolderSuggest';
+import { taxonomyRow } from '../../services/configurationService';
 
 /**
  * Existing item with potential suggested change
@@ -1316,9 +1317,7 @@ export class ConfigurationSettingsSection extends BaseSettingSection {
             // Find and replace the themes section
             const themesTableRegex = /(## Themes[\s\S]*?\| Name \| Description \| Use When \|\n\|[-|]+\|\n)([\s\S]*?)(\n---|\n## |$)/;
 
-            const newThemesTable = themes.map(t =>
-                `| ${t.name} | ${t.description} | ${t.useWhen} |`
-            ).join('\n');
+            const newThemesTable = themes.map(taxonomyRow).join('\n');
 
             await this.plugin.configService.editTaxonomyFile(file, (content) => {
                 if (themesTableRegex.test(content)) {
@@ -1685,9 +1684,7 @@ export class ConfigurationSettingsSection extends BaseSettingSection {
             // Find and replace the disciplines section
             const disciplinesTableRegex = /(## Disciplines[\s\S]*?\| Name \| Description \| Use When \|\n\|[-|]+\|\n)([\s\S]*?)(\n---|\n## |$)/;
 
-            const newDisciplinesTable = disciplines.map(d =>
-                `| ${d.name} | ${d.description} | ${d.useWhen} |`
-            ).join('\n');
+            const newDisciplinesTable = disciplines.map(taxonomyRow).join('\n');
 
             await this.plugin.configService.editTaxonomyFile(file, (content) => {
                 // Replace existing disciplines table

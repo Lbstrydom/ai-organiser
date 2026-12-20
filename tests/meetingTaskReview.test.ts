@@ -30,6 +30,7 @@ import { MeetingActionsReviewModal } from '../src/ui/modals/MeetingActionsReview
 import { installObsidianDomShims } from './helpers/obsidianDom';
 import { ACTIONS } from './helpers/taskListOffCases';
 import { task } from './helpers/taskListRows';
+import { flush } from './helpers/testUtils';
 
 const NOTE = `# Plan\n\n${ACTIONS}`;
 const texts = ['Draft the training plan', 'Ask the printer for a quote', 'Send the price list'];
@@ -51,19 +52,18 @@ const modelOf = (note: string, on = true): Promise<ReviewModel> => buildReviewMo
 /** Without what is only shown: the label, and the line numbers that a block above moves. */
 const plain = (v: unknown): unknown => JSON.parse(JSON.stringify(v, (k, x: unknown) => (k === 'inList' || k === 'line' && typeof x === 'number' ? undefined : x)));
 
-const flush = async (): Promise<void> => { for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0)); };
 async function review(model: ReviewModel) {
     const sent: Selection[][] = [];
     const service = { open: async () => ({ ok: true, value: model }), reviewer: () => 'this', canSend: () => true, send: async (s: Selection[]) => { sent.push(s); return { ok: true, value: { sent: s.length } }; }, afterSend: async () => undefined };
     new MeetingActionsReviewModal({} as never, { t: en, settings: DEFAULT_SETTINGS } as never, service as never, 'n.md').open();
-    await flush();
+    await flush(20);
     const boxes = (): boolean[] => Array.from(document.querySelectorAll<HTMLInputElement>('li input[type=checkbox]')).map((b) => b.checked);
     const opened = { text: document.body.textContent ?? '', boxes: boxes() };
     document.querySelector<HTMLInputElement>('.ai-organiser-meeting-all input')?.click();
-    await flush();
+    await flush(20);
     const selected = boxes();
     document.querySelector<HTMLButtonElement>('button.mod-cta')?.click();
-    await flush();
+    await flush(20);
     document.body.replaceChildren();
     return { ...opened, selected, sent };
 }

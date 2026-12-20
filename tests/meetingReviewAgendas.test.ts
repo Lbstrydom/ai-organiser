@@ -24,9 +24,9 @@ import { World } from './helpers/raiseWorld';
 import { installObsidianDomShims } from './helpers/obsidianDom';
 import { MeetingActionsReviewModal } from '../src/ui/modals/MeetingActionsReviewModal';
 import type { ReviewMeeting, ReviewModel, ReviewRow } from '../src/services/meetingPipeline/reviewModel';
+import { flush } from './helpers/testUtils';
+import { reviewRow as row } from './helpers/raiseFixtures';
 
-const flush = async (): Promise<void> => { for (let i = 0; i < 25; i++) await new Promise((r) => setTimeout(r, 0)); };
-const row = (key: string, text: string, state: string, ownerKind: string, heading = 'Louis'): ReviewRow => ({ key, line: { text, heading, blockId: key } as never, fingerprint: key, state: state as never, ownerKind: ownerKind as never, selectable: state === 'open' });
 const MEETING = (n: number): string => `${String(n).padStart(8, '0')}-2222-4333-8444-555555555555`;
 
 let w: World;
@@ -54,7 +54,7 @@ afterEach(() => { document.body.replaceChildren(); });
 describe('the agendas of the meetings', () => {
     it('are read for every meeting, not only the first twenty', async () => {
         setup(25);
-        await flush();
+        await flush(25);
         const groups = Array.from(document.querySelectorAll('details.ai-organiser-meeting-group'));
         expect(groups).toHaveLength(25);
         expect(groups.filter((g) => g.querySelector(':scope > .ai-organiser-person-agenda'))).toHaveLength(25);
@@ -62,7 +62,7 @@ describe('the agendas of the meetings', () => {
 
     it('arrive without drawing the window again: an open picker, an unfolded meeting and the focus stay', async () => {
         const modal = setup(25) as unknown as { readAgendas(): Promise<void> };
-        await flush();
+        await flush(25);
         const groups = Array.from(document.querySelectorAll('details.ai-organiser-meeting-group')) as HTMLDetailsElement[];
         // The person unfolds a meeting further down and opens the picker on its action.
         groups[3].open = true;
@@ -75,7 +75,7 @@ describe('the agendas of the meetings', () => {
         expect(document.activeElement).toBe(focused);
         const picker = nodes[3].querySelector('input, select, [role="listbox"]');
         await modal.readAgendas();
-        await flush();
+        await flush(25);
         expect(Array.from(document.querySelectorAll('details.ai-organiser-meeting-group'))).toEqual(nodes);
         expect((nodes[3] as HTMLDetailsElement).open).toBe(true);
         expect(document.activeElement).toBe(focused);

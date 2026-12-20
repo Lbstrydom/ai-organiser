@@ -5,6 +5,7 @@
  */
 import * as yaml from 'js-yaml';
 import { Result, ok, err } from '../core/result';
+import { eolOf } from './smallHelpers';
 
 const OPENER = /^---[ \t]*\r?\n/;
 const CLOSER_LINE = /^(?:---|\.\.\.)[ \t]*\r?$/;
@@ -25,7 +26,6 @@ function findFrontmatter(text: string): Region | 'unclosed' | null {
     return 'unclosed';
 }
 
-const eolOf = (text: string): string => (text.includes('\r\n') ? '\r\n' : '\n');
 
 /** A YAML-safe scalar: anything YAML would type as a non-string, or that holds `:`/`#`, is quoted. */
 export function yamlScalar(value: string): string {

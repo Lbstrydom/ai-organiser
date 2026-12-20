@@ -48,4 +48,30 @@ describe('initializeEmbeddingService: the latest call wins', () => {
         expect(plugin.embeddingService).toBeNull();
         expect(created[0].service.dispose).toHaveBeenCalled();
     });
+
+    it('remembers what the service was built for, not what was chosen while it was built', async () => {
+        const plugin = make();
+        const inner = plugin as never as { initializeEmbeddingService(): Promise<void>; lastEmbeddingConfig: { model: string } };
+        plugin.settings.embeddingModel = 'model-a';
+        const run = inner.initializeEmbeddingService();
+        await tick();
+        plugin.settings.embeddingModel = 'model-b';
+        created[0].release();
+        await run;
+        expect(inner.lastEmbeddingConfig.model).toBe('model-a');
+    });
+
+    it('a call that a newer one overtook is not remembered as applied', async () => {
+        const plugin = make();
+        const inner = plugin as never as { initializeEmbeddingService(): Promise<void>; lastEmbeddingConfig: { model: string } };
+        inner.lastEmbeddingConfig = { model: 'before' };
+        plugin.settings.embeddingModel = 'model-a';
+        const first = inner.initializeEmbeddingService();
+        await tick();
+        void inner.initializeEmbeddingService();
+        await tick();
+        created[0].release();
+        await first;
+        expect(inner.lastEmbeddingConfig.model).toBe('before');
+    });
 });

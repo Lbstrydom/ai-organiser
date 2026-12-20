@@ -19,6 +19,7 @@ import {
     amountCountOf, clauseAt, holdsInOrder, isHedge, labelDirection, lineWordsOf, joinDirection, quantitiesOf, readValue, sameWord, subjectCovered, subjectWordsOf,
 } from './execBriefFigure';
 import { BRIEF_HEADING, DEFAULT_EMPHASIS, WORTH_KNOWING_MAX, YOUR_MOVE_PREFIX, topIds, type BriefEmphasis, type ExecBriefV1, type Line, type SectionId } from './execBriefShape';
+import { isRecord } from '../../utils/typeGuards';
 
 export { BRIEF_HEADING, DEFAULT_EMPHASIS, WORTH_KNOWING_MAX, topIds, type BriefEmphasis, type ExecBriefV1, type Line, type SectionId };
 
@@ -552,7 +553,6 @@ export function codeOnlyBrief(input: BriefInput): Result<ExecBriefV1> {
 
 // ---- the stored validator ------------------------------------------------------------------------------------------------------
 
-const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
 /** Model words: one safe plain line (they could open structure otherwise) */
 const text = (x: unknown, max: number): boolean => typeof x === 'string' && x.length <= max && isSafeText(x);
 /** The reading's own words, made one plain line by plainLine: no line break, no owned-block marker, no block id */
@@ -561,7 +561,7 @@ const CLOCK = /^(?:\d+:)?\d{1,2}:\d{2}$/;
 const ID = /^[A-Z]\d+$/;
 
 function isLine(x: unknown, depth = 0): x is Line {
-    if (!isObj(x)) return false;
+    if (!isRecord(x)) return false;
     if (Object.keys(x).some((k) => !['id', 'label', 'text', 'at', 'under'].includes(k))) return false;
     if (x.id !== undefined && !(typeof x.id === 'string' && ID.test(x.id))) return false;
     if (x.label !== undefined && !plain(x.label, BRIEF_BOUNDS.line)) return false;
@@ -582,25 +582,25 @@ export const isExecBrief = (v: unknown): v is ExecBriefV1 => isStoredExecBrief(v
  * because its note is compared with it and its content was paid for.
  */
 export function isStoredExecBrief(v: unknown): v is ExecBriefV1 {
-    if (!isObj(v) || v.v !== 1 || v.emphasis !== 'default') return false;
+    if (!isRecord(v) || v.v !== 1 || v.emphasis !== 'default') return false;
     if (!Array.isArray(v.bottom) || v.bottom.length === 0 || v.bottom.length > BRIEF_BOUNDS.bullets) return false;
     for (const b of v.bottom) {
-        if (!isObj(b) || (b.by !== 'model' && b.by !== 'code') || !Array.isArray(b.ids) || !b.ids.every((id) => typeof id === 'string' && ID.test(id))) return false;
+        if (!isRecord(b) || (b.by !== 'model' && b.by !== 'code') || !Array.isArray(b.ids) || !b.ids.every((id) => typeof id === 'string' && ID.test(id))) return false;
         if (b.by === 'model' ? !text(b.text, BRIEF_BOUNDS.bulletChars) || b.ids.length === 0 || b.ids.length > BRIEF_BOUNDS.bulletIds : !plain(b.text, BRIEF_BOUNDS.bulletChars) || b.ids.length > 0) return false;
     }
     if (v.bottom.some((b) => (b as { by: string }).by === 'code') && v.bottom.length !== 1) return false;
     const s = v.sections;
-    if (!isObj(s) || !lines(s.decided) || !lines(s.open) || !lines(s.worth) || !lines(s.added)) return false;
+    if (!isRecord(s) || !lines(s.decided) || !lines(s.open) || !lines(s.worth) || !lines(s.added)) return false;
     if (s.worth.filter((l) => l.id !== undefined).length > BRIEF_BOUNDS.worth) return false;
     if (s.worth.filter((l) => l.id === undefined).length > BRIEF_BOUNDS.figures) return false;
-    if (!Array.isArray(v.aboutActions) || !v.aboutActions.every((a) => isObj(a) && plain(a.action, BRIEF_BOUNDS.actionRef) && isLine(a.later, 1))) return false;
+    if (!Array.isArray(v.aboutActions) || !v.aboutActions.every((a) => isRecord(a) && plain(a.action, BRIEF_BOUNDS.actionRef) && isLine(a.later, 1))) return false;
     if (v.agenda !== undefined) {
         const a = v.agenda;
-        if (!isObj(a) || !Number.isInteger(a.covered) || !Number.isInteger(a.total) || (a.covered as number) < 0 || (a.total as number) < 1 || (a.covered as number) > (a.total as number)) return false;
+        if (!isRecord(a) || !Number.isInteger(a.covered) || !Number.isInteger(a.total) || (a.covered as number) < 0 || (a.total as number) < 1 || (a.covered as number) > (a.total as number)) return false;
         if (!Array.isArray(a.none) || a.none.length !== (a.total as number) - (a.covered as number) || !a.none.every((p) => plain(p, BRIEF_BOUNDS.line))) return false;
     }
     const d = v.detail;
-    if (!isObj(d) || !Array.isArray(d.header) || !d.header.every((h) => typeof h === 'string' && !/[\r\n]/.test(h)) || !lines(d.byPoint) || !lines(d.alsoDiscussed) || !lines(d.dropped) || !lines(d.small) || typeof d.checks !== 'string' || typeof d.shape !== 'string' || /[\r\n]/.test(d.shape)) return false;
+    if (!isRecord(d) || !Array.isArray(d.header) || !d.header.every((h) => typeof h === 'string' && !/[\r\n]/.test(h)) || !lines(d.byPoint) || !lines(d.alsoDiscussed) || !lines(d.dropped) || !lines(d.small) || typeof d.checks !== 'string' || typeof d.shape !== 'string' || /[\r\n]/.test(d.shape)) return false;
     // Owned-block markers in the free text would end a block early
     if (/<!--|-->/.test(d.checks) || /<!--|-->/.test(d.shape) || d.header.some((h) => /<!--|-->/.test(h as string))) return false;
     const placed = [s.decided, s.open, s.worth, d.alsoDiscussed, d.dropped, d.small].flat().flatMap((l) => (l.id === undefined ? [] : [l.id]));

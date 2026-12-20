@@ -148,3 +148,11 @@ describe('Azure config transfer — Claude model', () => {
         expect(settings.azureClaudeModel).toBe('claude-opus-5-5');
     });
 });
+
+it('a shared setup that names only the summary or diagram deployment is taken over', () => {
+    for (const taskModels of [{ summarization: 'team-claude' }, { mermaid: 'team-claude' }]) {
+        const settings = makeSettings({ cloudServiceType: 'azure-claude', taskModels: {} } as Partial<AIOrganiserSettings>);
+        expect(applyAzureConfigImport(settings, { taskModels }).ok).toBe(true);
+        expect(settings.taskModels).toMatchObject({ chat: 'team-claude', summarization: 'team-claude', mermaid: 'team-claude' });
+    }
+});

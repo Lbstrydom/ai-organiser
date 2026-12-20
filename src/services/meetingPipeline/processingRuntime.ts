@@ -34,7 +34,8 @@ import { displayTitle } from '../plaudImport/plaudParse';
 import { parseDurationSec } from '../plaudImport/plaudTypes';
 import type { ImportClaim, ImportHooks } from '../plaudImport/plaudService';
 import type { PlaudLedger } from '../plaudImport/plaudLedger';
-import { egressMismatch, resolveMeetingEgress } from './meetingEgress';
+import { diarizationRecipient, egressMismatch, resolveMeetingEgress, transcriptionRecipient } from './meetingEgress';
+import type { Recipient } from './meetingConsent';
 import { isStoredExecBrief, briefInputOf, type BriefInput, type ExecBriefV1 } from './execBrief';
 import { BRIEF_STORE_UNREADABLE, isExecBriefStore, refreshFromStore, withStoredBrief, type BottomKept, type ExecBriefStoreV1 } from './execBriefFinish';
 import { generateMeetingContent, generateVoiceContent, normText, summaryBudgetChars, type GenerateMeetingPorts, type LlmReply } from './generateMeetingContent';
@@ -85,6 +86,8 @@ import { addCallTranscriptOn, noteChangesOn } from '../plaudImport/plaudGate';
 import type { SameCall } from './callTranscripts';
 import { transcriptText } from './transcriptSourceText';
 import { checkImportFolder, meetingDocumentsOn, meetingTaskListOn } from '../plaudImport/plaudGate';
+import { isRecord } from '../../utils/typeGuards';
+import { bufferOf, isoDay } from '../../utils/smallHelpers';
 
 /** A remake with saved names that replaces an untouched Actions list; `committed` is the note as written. */
 interface NamedSwap { untouched: string; written: ReadonlyArray<{ person: string; line: string }> | null; committed?: string }
@@ -137,8 +140,7 @@ export interface ProcessingDeps {
 /** Why an agenda gave no agenda line, or a document named with the meeting could not be read; each is a guidance code. */
 export type AgendaProblem = 'meeting-agenda-unreadable' | 'meeting-agenda-empty' | 'meeting-agenda-too-long' | 'meeting-documents-unreadable' | 'meeting-documents-list-invalid' | 'meeting-docs-kept-out';
 
-const bytesOf = (b: Uint8Array): ArrayBuffer => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
-const hashBytes = (b: Uint8Array): Promise<string> => sha256Hex(bytesOf(b));
+const hashBytes = (b: Uint8Array): Promise<string> => sha256Hex(bufferOf(b));
 const hashText = (t: string): Promise<string> => hashBytes(new TextEncoder().encode(t));
 const baseName = (path: string): string => path.slice(path.lastIndexOf('/') + 1).replace(/\.[^.]+$/, '');
 
@@ -455,7 +457,7 @@ export class ProcessingRuntime {
         if (/^\d{4}-\d{2}-\d{2}$/.test(day)) return day;
         // The day here, not in Greenwich
         const d = new Date(entry.at);
-        return Number.isNaN(d.getTime()) ? entry.at.slice(0, 10) : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        return Number.isNaN(d.getTime()) ? entry.at.slice(0, 10) : isoDay(d);
     }
     whenIdle(): Promise<void> { return this.queue.whenIdle(); }
 
@@ -1047,10 +1049,16 @@ export class ProcessingRuntime {
     }
 
     private async checkEgress(kind: 'transcription' | 'diarization' | 'llm'): Promise<Result<void>> {
+        if (!this.plugin.settings.plaudAutoProcessConsent) return err('plaud-process-consent-needed');
+        const resolved = await resolveMeetingEgress(this.plugin);
+        return this.agreedTo(kind, resolved[kind]);
+    }
+
+    /** Whether the person approved exactly this recipient. Without a wait, so a send right after it goes to the recipient that was checked. */
+    private agreedTo(kind: 'transcription' | 'diarization' | 'llm', recipient: Recipient | null): Result<void> {
         const consent = this.plugin.settings.plaudAutoProcessConsent;
         if (!consent) return err('plaud-process-consent-needed');
-        const resolved = await resolveMeetingEgress(this.plugin);
-        return egressMismatch(consent, kind, resolved[kind]) === null ? ok(undefined) : err('plaud-process-consent-stale');
+        return egressMismatch(consent, kind, recipient) === null ? ok(undefined) : err('plaud-process-consent-stale');
     }
 
     private transcribePorts(): TranscribePorts {
@@ -1152,13 +1160,17 @@ export class ProcessingRuntime {
             cut: (src, i, startSec, lenSec, signal) => cutPart(src, i, startSec, lenSec, signal),
             transcribePart: async (bytes, i, signal, entry, refused) => {
                 try {
-                    const sel = await resolveDiarizationFor(plugin);
-                    if (sel.kind !== 'available') return err('plaud-process-transcribe-failed');
                     const bare = sendsHints(plugin.settings) && (entry.split?.hintsRefused === true || entry.split?.snapshot.phraseRules === undefined);
                     const names = bare ? [] : entry.split ? await this.splitPhrases(entry.split.snapshot) : phraseNames(plugin.settings);
                     if (names === null) return err('plaud-process-split-settings-changed');
+                    // Chosen after the names, which took time, and checked without another wait: the part goes to the recipient that was approved.
+                    const sel = await resolveDiarizationFor(plugin);
+                    if (sel.kind !== 'available') return err('plaud-process-transcribe-failed');
+                    const agreed = this.agreedTo('diarization', diarizationRecipient(sel, plugin.settings));
+                    if (!agreed.ok) return err(agreed.error);
+                    if (signal.aborted) return err('plaud-process-transcribe-failed');
                     const provider = createDiarizationProviderFor(plugin, sel.providerName);
-                    const res = await provider.transcribeWithDiarization(plugin.app, bytesOf(bytes), { signal, filename: `part-${i}.mp3`, mimeType: 'audio/mpeg', timestamps: 'word', timeoutMs: 20 * 60 * 1000, phraseNames: names,
+                    const res = await provider.transcribeWithDiarization(plugin.app, bufferOf(bytes), { signal, filename: `part-${i}.mp3`, mimeType: 'audio/mpeg', timestamps: 'word', timeoutMs: 20 * 60 * 1000, phraseNames: names,
                         withoutPhrases: bare, onPhrasesRefused: refused });
                     if (!res.ok) {
                         logger.warn('MeetingPipeline', `Part ${i} failed: ${String(res.error)}`);
@@ -1242,11 +1254,15 @@ export class ProcessingRuntime {
         if (signal.aborted) return err('plaud-process-transcribe-failed');
         try {
             if (route === 'diarized') {
+                const { names: spelling } = await this.phraseNamesFor(entry);
+                // Chosen after the names, which took time, and checked without another wait: the recording goes to the recipient that was approved.
                 const sel = await resolveDiarizationFor(plugin);
                 if (sel.kind !== 'available') return err('plaud-process-transcribe-failed');
+                const agreed = this.agreedTo('diarization', diarizationRecipient(sel, plugin.settings));
+                if (!agreed.ok) return err(agreed.error);
                 const provider = createDiarizationProviderFor(plugin, sel.providerName);
-                const { names: spelling } = await this.phraseNamesFor(entry);
-                const res = await provider.transcribeWithDiarization(plugin.app, bytesOf(bytes), { signal, filename: name, phraseNames: spelling });
+                if (signal.aborted) return err('plaud-process-transcribe-failed');
+                const res = await provider.transcribeWithDiarization(plugin.app, bufferOf(bytes), { signal, filename: name, phraseNames: spelling });
                 if (res.ok) return ok(heardOf(res.value));
                 // The stored guidance is generic; the real reason goes to the log so a failure can be diagnosed.
                 logger.warn('MeetingPipeline', `Speaker transcription failed: ${String(res.error)}`);
@@ -1261,14 +1277,14 @@ export class ProcessingRuntime {
                 if (signal.aborted) return err('plaud-process-transcribe-failed');
                 if (wav.ok) {
                     // The permission is checked again just before this send: the conversion took time and the recipient may have changed.
-                    const still = await this.checkEgress('diarization');
-                    if (!still.ok) return err(still.error);
-                    if (signal.aborted) return err('plaud-process-transcribe-failed');
                     const wavName = `${name.replace(/\.[^.]+$/, '')}.wav`;
-                    // Made anew, so the copy goes to the recipient that was just checked, not to one chosen before the conversion.
+                    // Chosen anew, so the copy goes to the recipient that is checked here, not to one chosen before the conversion.
                     const now = await resolveDiarizationFor(plugin);
                     if (now.kind !== 'available') return err('plaud-process-consent-stale');
-                    const again = await createDiarizationProviderFor(plugin, now.providerName).transcribeWithDiarization(plugin.app, bytesOf(wav.value), { signal, filename: wavName, mimeType: 'audio/wav', phraseNames: spelling });
+                    const still = this.agreedTo('diarization', diarizationRecipient(now, plugin.settings));
+                    if (!still.ok) return err(still.error);
+                    if (signal.aborted) return err('plaud-process-transcribe-failed');
+                    const again = await createDiarizationProviderFor(plugin, now.providerName).transcribeWithDiarization(plugin.app, bufferOf(wav.value), { signal, filename: wavName, mimeType: 'audio/wav', phraseNames: spelling });
                     if (again.ok) return ok(heardOf(again.value));
                     logger.warn('MeetingPipeline', `Speaker transcription of the WAV copy failed: ${String(again.error)}`);
                     if (NO_SPEECH.test(String(again.error))) return err('plaud-process-no-speech');
@@ -1294,6 +1310,9 @@ export class ProcessingRuntime {
         const cfg = await getAudioTranscriptionApiKey(plugin);
         // Stopped while the key was read: nothing is sent.
         if (!cfg || signal.aborted) return err('plaud-process-transcribe-failed');
+        // Reading the key took time: the permission is checked for exactly the key and endpoint this request uses.
+        const agreed = this.agreedTo('transcription', transcriptionRecipient(cfg));
+        if (!agreed.ok) return err(agreed.error);
         const opts: TranscriptionOptions = { provider: cfg.provider, apiKey: cfg.key, ...(cfg.azureEndpoint ? { azureEndpoint: cfg.azureEndpoint } : {}), extension: name.split('.').pop()?.toLowerCase(), signal };
         let result;
         if (route === 'plain-chunked') {
@@ -1661,7 +1680,7 @@ export class ProcessingRuntime {
                             meetingContext: 'internal', outputAudience: 'internal', confidentialityLevel: 'internal', chair: '', location: '',
                             agenda: [...agenda], dualOutput: false, obsidianTasksFormat: false, minuteTaker: '',
                         },
-                        participantsRaw: present.length > 0 ? participantsWith(ls, present) : namedParticipants(ls), transcript: text, outputFolder: '',
+                        participantsRaw: present.length > 0 ? participantsWith(ls, present) : namedParticipants(ls), transcript: text, outputFolder: '', abortSignal: sig,
                     }, {
                         notify: (m) => logger.debug('MeetingPipeline', m),
                         ...(records ? {
@@ -1763,9 +1782,8 @@ const CLAIM_KEYS = ['aio-meeting-id', 'aio-note-type', 'aio-actions'] as const;
 export function isNoteContent(v: unknown): v is NoteContent {
     if (typeof v !== 'object' || v === null) return false;
     const o = v as Record<string, unknown>;
-    const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
     const strings = (x: unknown): boolean => Array.isArray(x) && x.every((e) => typeof e === 'string');
-    const actionsOk = Array.isArray(o.actions) && o.actions.every((a) => isObj(a) && typeof a.text === 'string' && typeof a.owner === 'string' && (a.due === undefined || typeof a.due === 'string') && (a.at === undefined || typeof a.at === 'string'));
+    const actionsOk = Array.isArray(o.actions) && o.actions.every((a) => isRecord(a) && typeof a.text === 'string' && typeof a.owner === 'string' && (a.due === undefined || typeof a.due === 'string') && (a.at === undefined || typeof a.at === 'string'));
     const optText = (x: unknown): boolean => x === undefined || typeof x === 'string';
     // `title` arrived later: a sidecar written before it has none and is still rendered.
     if (!optText(o.title) || !optText(o.added) || !(o.lean === undefined || o.lean === true) || !(o.outline === undefined || strings(o.outline))) return false;
@@ -1774,8 +1792,8 @@ export function isNoteContent(v: unknown): v is NoteContent {
     if (o.kind === 'meeting') {
         const g = o.glance;
         // A sections glance is checked by its own canonical validator; anything else must be the classic shape, checked as before.
-        if (isObj(g) && 'schemaVersion' in g) return typeof o.minutes === 'string' && actionsOk && isGlanceV2(g);
-        return typeof o.minutes === 'string' && actionsOk && isObj(g) && optText(g.purpose) && optText(g.coreIssue) && Array.isArray(g.keyFacts) && g.keyFacts.every((k) => isObj(k) && typeof k.text === 'string' && typeof k.at === 'string') && strings(g.options) && strings(g.nextSteps);
+        if (isRecord(g) && 'schemaVersion' in g) return typeof o.minutes === 'string' && actionsOk && isGlanceV2(g);
+        return typeof o.minutes === 'string' && actionsOk && isRecord(g) && optText(g.purpose) && optText(g.coreIssue) && Array.isArray(g.keyFacts) && g.keyFacts.every((k) => isRecord(k) && typeof k.text === 'string' && typeof k.at === 'string') && strings(g.options) && strings(g.nextSteps);
     }
     if (o.kind === 'voice') return typeof o.summary === 'string' && actionsOk && strings(o.ideas);
     return false;

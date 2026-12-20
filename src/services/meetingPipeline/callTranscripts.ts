@@ -16,6 +16,7 @@ import { renderLines, type TranscriptLine } from './transcriptFile';
 import { MATCH, Stopped, matchCall, pacer, spoken } from './transcriptMatch';
 import { parseMeetingTranscript } from './meetingTranscriptParse';
 import type { NewTranscript } from './transcriptImport';
+import { noteNameOf } from '../../utils/smallHelpers';
 
 /** What the window holds for one meeting */
 export interface AddedState {
@@ -56,7 +57,6 @@ export const SAME_CALL = 'meeting-transcript-same-call';
 const NEAR_DAYS = 1;
 /** Recordings a new transcript is compared with */
 const MAX_COMPARED = 20;
-const nameOf = (path: string): string => (path.split('/').pop() ?? path).replace(/\.md$/i, '');
 export const MAX_CANDIDATES = 12;
 const daysApart = (a: string, b: string): number => Math.abs(Date.parse(`${a}T12:00:00Z`) - Date.parse(`${b}T12:00:00Z`)) / 86_400_000;
 
@@ -112,7 +112,7 @@ export class CallTranscripts {
 
     /** The note this call already has, before a transcript becomes a note of its own. Whatever goes wrong here means there is none. */
     async sameCall(t: NewTranscript, signal: AbortSignal = new AbortController().signal): Promise<SameCall | null> {
-        const at = (code: string, meetingId: string): SameCall | null => { const notePath = this.p.notePathOf(meetingId); return notePath === null ? null : { code, meetingId, notePath, name: nameOf(notePath) }; };
+        const at = (code: string, meetingId: string): SameCall | null => { const notePath = this.p.notePathOf(meetingId); return notePath === null ? null : { code, meetingId, notePath, name: noteNameOf(notePath) }; };
         try {
             for (const id of this.p.addedTo(t.key)) { const there = at(ALREADY_ADDED, id); if (there) return there; }
             const near = this.p.recordings().filter((r) => daysApart(r.day, t.recorded) <= NEAR_DAYS).sort((a, b) => b.day.localeCompare(a.day)).slice(0, MAX_COMPARED);

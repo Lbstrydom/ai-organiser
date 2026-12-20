@@ -28,6 +28,7 @@ import type { TranscriptLine } from '../src/services/meetingPipeline/transcriptF
 import { settleEvidence } from '../src/services/minutes/minutesEvidence';
 import { logger } from '../src/utils/logger';
 import { computer, freeze, model, resetModel, seedMeeting, type Computer } from './helpers/meetingNamesWorld';
+import { rest, modelReply as reply, isWhole, isGlance, firstNote as note, wholeComputer as make, startRuntime as start } from './helpers/wholeMeetingWorld';
 
 const LINES: TranscriptLine[] = [
     { at: 0, speaker: 'Speaker 1', text: 'Shall we plan the hedge and the garden party today?' },
@@ -51,10 +52,6 @@ const FOUND = {
 const TODAY = { ...REST, decisions: [], actions: [{ id: 'A1', text: "From today's way", owner: 'Anna', due_date: 'TBC', confidence: 'high' }] };
 const GLANCE = { title: 'Garden party', purpose: 'Plan it', core_issue: 'Plants', key_facts: [], options: [], next_steps: [] };
 
-const isWhole = (o: any): boolean => o?.label === 'minutes-whole';
-/** The summary is the pipeline's own call: it has a time limit of two minutes */
-const isGlance = (o: any): boolean => o?.timeoutMs === 120_000;
-const reply = (v: unknown) => ({ success: true, content: JSON.stringify(v) });
 const usual = (_p: string, o: any) => (isWhole(o) ? reply(FOUND) : isGlance(o) ? reply(GLANCE) : reply(TODAY));
 const count = (which: (o: any) => boolean): number => ai.calls.filter((c) => which(c.options)).length;
 
@@ -62,13 +59,7 @@ const DIR = '.obsidian/plugins/x/plaud-processing';
 const ID = '00000001-1111-4111-8111-111111111111';
 const RECORD = `${DIR}/${ID}.record.json`;
 const own = (c: Computer, kind: 'record' | 'written'): any => { const t = c.hidden.get(`${DIR}/${ID}.${kind}.json`); return t === undefined ? undefined : JSON.parse(t); };
-const note = (c: Computer): string => c.files.get(c.journal().rec1.notePath)!;
 
-const make = (over: Partial<AIOrganiserSettings> = {}): Computer => computer('alpha', { serviceType: 'cloud', cloudServiceType: 'azure-claude', cloudModel: 'claude-sonnet-5-5', meetingNameSpeakers: true, meetingReadWhole: true, ...over });
-const start = (c: Computer): ProcessingRuntime => new ProcessingRuntime(c.plugin, {
-    actions: () => ({ decided: async () => ({ ok: true, value: new Set<string>() }), relabel: async (_: string, edit: (d: unknown) => Promise<{ result: unknown }>) => (await edit({ ok: true, value: () => new Set<string>() })).result }) as never, plaudLedger: () => ({ v: 1, entries: {}, pending: {} }) as never, sidecarFolder: () => 'AI-Organiser/Transcripts/Plaud', importFolder: () => '0 Inbox', ownsImport: () => true, emit: () => undefined,
-});
-async function rest(r: ProcessingRuntime): Promise<void> { for (let i = 0; i < 12; i++) { await r.whenIdle(); await new Promise((f) => setTimeout(f, 0)); } }
 async function run(c: Computer): Promise<ProcessingRuntime> { const r = start(c); await r.start(); await rest(r); return r; }
 
 beforeEach(() => {

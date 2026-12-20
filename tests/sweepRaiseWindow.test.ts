@@ -24,8 +24,8 @@ import { InboxSweepReviewModal } from '../src/ui/modals/InboxSweepReviewModal';
 import type { NoteProposals } from '../src/services/inboxSweep/sweepService';
 import type { CommitInput } from '../src/services/inboxSweep/sweepCommit';
 import { itemKeys } from '../src/services/inboxSweep/sweepItemIdentity';
+import { flush } from './helpers/testUtils';
 
-const flush = async (): Promise<void> => { for (let i = 0; i < 25; i++) await new Promise((r) => setTimeout(r, 0)); };
 const note = (): NoteProposals => ({
     path: '0 Inbox/Call.md', contentHash: 'h1', dropped: 0, truncated: false, reported: [false, false, false],
     items: [
@@ -46,7 +46,7 @@ function open(over: Record<string, unknown> = {}, quick = false) {
     return { modal, el, results, plugin };
 }
 const rowButtons = (el: HTMLElement): string[][] => Array.from(el.querySelectorAll('.ai-organiser-sweep-item')).map((r) => Array.from(r.querySelectorAll('button')).map((b) => b.textContent ?? ''));
-const click = async (el: HTMLElement, label: string, within?: Element): Promise<void> => { (Array.from((within ?? el).querySelectorAll('button')).find((b) => b.textContent === label) as HTMLButtonElement).click(); await flush(); };
+const click = async (el: HTMLElement, label: string, within?: Element): Promise<void> => { (Array.from((within ?? el).querySelectorAll('button')).find((b) => b.textContent === label) as HTMLButtonElement).click(); await flush(25); };
 const boxes = (el: HTMLElement): HTMLInputElement[] => Array.from(el.querySelectorAll<HTMLInputElement>('.ai-organiser-sweep-item > input[type="checkbox"]'));
 
 beforeEach(() => {

@@ -35,6 +35,7 @@ import { settleEvidence, type NotedLater, type SettledMinutes } from '../../src/
 import { joinPromptParts } from '../../src/services/prompts/promptParts';
 import { getModelOutputLimit } from '../../src/services/tokenLimits';
 import { legacyBriefInput } from './legacyMinutes';
+import { isRecord } from '../../src/utils/typeGuards';
 
 /** Stamped in every output; a change to KIND_SECTION, the vocabulary or the bottom-line checks bumps it (C9) */
 export const EPOCH = 'exec-brief-v1';
@@ -238,10 +239,10 @@ const DISPATCH_STATE: Readonly<Record<Extract<JournalLine, { type: 'dispatch' }>
 };
 /** A whole entry of one of the kinds the harness writes or ever wrote. Part of one may be an attempt, so it must not pass as read. */
 export function isJournalLine(x: unknown): x is JournalLine {
-    if (!isObj(x) || !isNamed(x.epoch) || !isText(x.at) || Number.isNaN(Date.parse(x.at))) return false;
+    if (!isRecord(x) || !isNamed(x.epoch) || !isText(x.at) || Number.isNaN(Date.parse(x.at))) return false;
     if (x.type === 'run') {
         return (x.stage === 'A' || x.stage === 'B') && isText(x.mode) && (x.status === undefined || ['PASS', 'FAIL', 'INCOMPLETE'].includes(x.status as string))
-            && Array.isArray(x.sources) && x.sources.every((s) => isObj(s) && isNamed(s.path) && isNamed(s.sha256));
+            && Array.isArray(x.sources) && x.sources.every((s) => isRecord(s) && isNamed(s.path) && isNamed(s.sha256));
     }
     return x.type === 'dispatch' && isNamed(x.note) && isNamed(x.sources) && isFileToken(x.prompt) && Number.isInteger(x.attempt) && (x.attempt as number) >= 1
         && isText(x.state) && Object.prototype.hasOwnProperty.call(DISPATCH_STATE, x.state) && DISPATCH_STATE[x.state as keyof typeof DISPATCH_STATE](x);
@@ -314,7 +315,6 @@ export interface TrialMeeting {
 }
 export interface ControlFaults { duplicate: string; numberBullet: string; unplacedBullet: string; worth: string[]; overflow: number }
 
-const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
 
 /** The brief input and the actions from a checked reading, as `ports.minutes` makes them with whole reading and functions on */
 export function fromSettled(settled: SettledMinutes, lines: readonly TranscriptLine[], recorded: string, reader: readonly string[]): { input: BriefInput; actions: MeetingAction[] } {
@@ -355,8 +355,8 @@ export function fixtureMeeting(reader: SourceReader, path: string, replyPath: st
     const control = f.control === true;
     // A fixture names its own reader, so it reads the same whoever runs the trial
     names = Array.isArray(f.reader) ? f.reader.filter((x): x is string => typeof x === 'string') : names;
-    const base = { id, name: String(f.name), title, recorded, lines, control, files: [path, ...(replyPath !== null ? [replyPath] : [])], ...(reply !== undefined ? { reply } : {}), ...(isObj(f.planted) ? { planted: f.planted as unknown as ControlFaults } : {}) };
-    if (isObj(f.raw)) {
+    const base = { id, name: String(f.name), title, recorded, lines, control, files: [path, ...(replyPath !== null ? [replyPath] : [])], ...(reply !== undefined ? { reply } : {}), ...(isRecord(f.planted) ? { planted: f.planted as unknown as ControlFaults } : {}) };
+    if (isRecord(f.raw)) {
         const settled = settleEvidence(f.raw, lines, { day: recorded });
         if (Array.isArray(f.noted)) settled.noted = f.noted as NotedLater[];
         const { input, actions } = fromSettled(settled, lines, recorded, names);
@@ -409,7 +409,7 @@ export function vaultMeeting(reader: SourceReader, vault: string, pluginDir: str
     const record = reader.exists(recordPath) ? reader.read(recordPath) : null;
     if (record?.ok) {
         const r = JSON.parse(record.text) as Record<string, unknown>;
-        if (isObj(r.settled) && isObj((r.settled as Record<string, unknown>).json)) {
+        if (isRecord(r.settled) && isRecord((r.settled as Record<string, unknown>).json)) {
             const { input, actions } = fromSettled(r.settled as unknown as SettledMinutes, lines, recorded, names);
             return { ...base, source: 'record', approximate: false, input, actions };
         }
@@ -439,13 +439,13 @@ export interface Budget { provider: string; model?: string; language: string }
 export function auditBullets(replyText: string, lines: readonly TranscriptLine[], rows: readonly Row[], brief: ExecBriefV1): BulletAudit[] {
     let raw: unknown;
     try { raw = JSON.parse(replyText); } catch { return []; }
-    if (!isObj(raw) || !Array.isArray(raw.bullets)) return [];
+    if (!isRecord(raw) || !Array.isArray(raw.bullets)) return [];
     const byId = new Map(rows.filter((r) => !r.twice).map((r) => [r.id, r]));
     const top = topIds(brief.sections);
     const kept = new Set(brief.bottom.filter((b) => b.by === 'model').map((b) => b.text));
     const kinds = new Set<string>();
     return raw.bullets.map((b): BulletAudit => {
-        const o = isObj(b) ? b : {};
+        const o = isRecord(b) ? b : {};
         const text = typeof o.text === 'string' ? o.text : '';
         const kind = typeof o.kind === 'string' ? o.kind : '';
         const ids = Array.isArray(o.ids) ? o.ids.filter((x): x is string => typeof x === 'string') : [];
@@ -825,7 +825,7 @@ async function stageB(o: RunOptions, meetings: readonly TrialMeeting[], notes: N
             type Kept = { epoch?: unknown; note?: unknown; key?: unknown; text?: unknown };
             let parsed: unknown = null;
             try { parsed = kept === null ? null : JSON.parse(kept.toString('utf8')); } catch { parsed = null; }
-            const body: Kept | null = isObj(parsed) ? parsed : null;
+            const body: Kept | null = isRecord(parsed) ? parsed : null;
             const good = body !== null && typeof body.text === 'string' && body.epoch === EPOCH && body.note === m.id && JSON.stringify(body.key) === JSON.stringify(key) && sha256(body.text) === plan.replySha;
             if (!good) { n.stageB = { state: 'reply-missing-or-changed', attempt: plan.attempt }; continue; }
             text = body.text as string;
@@ -846,7 +846,7 @@ async function stageB(o: RunOptions, meetings: readonly TrialMeeting[], notes: N
                 text = r.text;
                 n.stageB = { state: 'done', attempt: plan.attempt, served: r.served ?? 'not reported', inputTokens: r.inputTokens ?? null, outputTokens: r.outputTokens ?? null, latencyMs };
             } catch (e) {
-                const code = isObj(e) && typeof e.code === 'string' ? e.code : 'failed';
+                const code = isRecord(e) && typeof e.code === 'string' ? e.code : 'failed';
                 o.writer.journal({ ...base, at: o.now().toISOString(), state: 'failed', code } satisfies JournalLine);
                 n.stageB = { state: `failed (${code})`, attempt: plan.attempt };
             }

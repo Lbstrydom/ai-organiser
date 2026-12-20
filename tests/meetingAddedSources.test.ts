@@ -9,9 +9,9 @@ import { transcriptKey } from '../src/services/meetingPipeline/transcriptImport'
 import { transcriptText } from '../src/services/meetingPipeline/transcriptSourceText';
 import { renderTranscriptFile } from '../src/services/meetingPipeline/transcriptFile';
 import { call, hear, named, ours, random } from './helpers/inventedCalls';
+import { enc } from './helpers/testUtils';
 
 const VTT = 'WEBVTT\n\n00:00:03.000 --> 00:00:05.000\n<v Anna Berg>First the budget.</v>\n\n00:00:09.000 --> 00:00:14.000\n<v Carl Ek>Good.</v>\n';
-const enc = (t: string): Uint8Array => new TextEncoder().encode(t);
 const go = (): AbortSignal => new AbortController().signal;
 const SHA = 'b'.repeat(64);
 const file = (bytes: Uint8Array, name = 'a.vtt'): never => ok({ name, path: name, bytes }) as never;

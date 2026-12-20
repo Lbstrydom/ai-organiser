@@ -21,6 +21,7 @@ import { logger } from '../../utils/logger';
 import { openVaultFilePicker, tryNativeFilePicker } from '../utils/filePickers';
 import { drawListOptions, drawListResult, ListChoices, type PanelTools } from '../components/TaskListPanel';
 import { nameContainer } from '../utils/domUtils';
+import { pad2 } from '../../utils/smallHelpers';
 
 export const SLOW_FILE_MS = 60_000;
 const EXTENSIONS = ['pptx', 'docx', 'pdf', 'xlsx', 'gslides', 'gdoc', 'ppt', 'doc', ...PICTURE_EXTENSIONS];
@@ -66,8 +67,7 @@ function isEditable(target: EventTarget | null): boolean {
 
 /** `Screenshot 2026-12-16 14.32.05.png`, the local time of the paste. */
 export function pastedName(at: Date, ext: string, taken: ReadonlySet<string>): string {
-    const two = (n: number): string => String(n).padStart(2, '0');
-    const stem = `Screenshot ${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())} ${two(at.getHours())}.${two(at.getMinutes())}.${two(at.getSeconds())}`;
+    const stem = `Screenshot ${at.getFullYear()}-${pad2(at.getMonth() + 1)}-${pad2(at.getDate())} ${pad2(at.getHours())}.${pad2(at.getMinutes())}.${pad2(at.getSeconds())}`;
     let name = `${stem}.${ext}`;
     for (let n = 2; taken.has(name); n++) name = `${stem} (${n}).${ext}`;
     return name;

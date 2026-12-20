@@ -287,3 +287,13 @@ export async function copy(from: Computer, to: Computer, reader: PlaudRuntime | 
     }
     if (reader) { await reader.names.refresh(); await rest(reader); }
 }
+
+/** The computer that imports, with names asked for first. */
+export const importer = (over: object = {}): Computer => owner(computer('alpha', { meetingNamesFirst: true, meetingNameSpeakers: false, ...over }));
+
+/** Starts a computer and remembers it in `running`, so the test can stop it afterwards. */
+export const launcher = (running: PlaudRuntime[]) => async (c: Computer): Promise<PlaudRuntime> => {
+    const r = await launch(c);
+    running.push(r);
+    return r;
+};

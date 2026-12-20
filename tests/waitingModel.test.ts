@@ -3,9 +3,9 @@ import { en } from '../src/i18n/en';
 import type { NamesRow } from '../src/services/meetingPipeline/people/meetingNamesService';
 import { buildSnapshot, collectMeetingNotes, meetingItems, recordingItems, sliceRows, WAITING_PAGE_SIZE, type MeetingNote } from '../src/services/process/waitingModel';
 import type { ProcessGroupResult, ProcessItem } from '../src/services/process/processProjection';
+import { uuidEndingIn as ID } from './helpers/testUtils';
 
 const t = en.process;
-const ID = (n: number): string => `3f2b8a4e-1c6d-4e5f-9a7b-${String(n).padStart(12, '0')}`;
 const note = (n: number, over: Partial<MeetingNote> = {}): MeetingNote => ({ path: `Inbox/m${n}.md`, meetingId: ID(n), recorded: `2026-12-${String(10 + (n % 9)).padStart(2, '0')}`, title: `Meeting ${n}`, actionsPending: true, ...over });
 const names = (n: number, state: NamesRow['state'] = 'waiting'): NamesRow => ({ meetingId: ID(n), state, title: `Meeting ${n}`, recorded: '2026-12-10', notePath: `Inbox/m${n}.md`, here: true, basis: { answerIds: [], speakersSha256: '' } } as unknown as NamesRow);
 const text = { states: en.meetingNames.states, actionsWaiting: t.meetingActionsWaiting, sharedId: t.meetingSharedId };

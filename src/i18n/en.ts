@@ -3762,6 +3762,7 @@ export const en: Translations = {
         softBudgetNotice: "Still tagging — {elapsed} elapsed (hard cap {hardMinutes}m)",
         hardCapped: "Tagging exceeded the {budgetMinutes}-minute budget; stopped after {done} of {total} files",
         complete: "Tagging complete — {successful} of {total} tagged",
+        failedReason: '{failed} not tagged. The first reason: {reason}',
     },
     integration: {
         resolveEmbeds: "Resolve pending embeds",
@@ -4435,6 +4436,8 @@ export const en: Translations = {
         "filing-undecided-actions": { message: "This meeting still has actions you have not decided on, so it cannot be moved to the trash.", nextStep: "Review its actions first, or file it into a folder instead." },
         "filing-undo-unavailable": { message: "The note cannot be put back: it was moved or renamed again, or its old name is taken.", nextStep: "Move it by hand if you still want it there." },
         "filing-undo-date": { message: "The note is back, but its return date could not be written.", nextStep: "Click Undo again, or set the date with Bring back on." },
+        "filing-undo-newer-date": { message: "The note has another return date by now, so it was left as it is.", nextStep: "Choose a new date for it if you want a different day." },
+        "newsletter-reset-failed": { message: "The newsletter import history could not be cleared.", nextStep: "Check that the disk is not full, then try again." },
         "settings-unsaved": { message: "Your settings could not be saved, so your last change may be gone after a restart.", nextStep: "Check that the disk is not full, then change any setting to save again." },
         "setting-not-saved": { message: "The setting could not be saved, so the old one is back.", nextStep: "Try again, and check that the disk is not full." },
         "filing-busy": { message: "Another filing is still running.", nextStep: "Wait a moment and try again." },

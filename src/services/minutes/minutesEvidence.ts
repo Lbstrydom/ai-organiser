@@ -10,6 +10,7 @@
 import type { Action, Decision, MinutesJSON } from '../prompts/minutesPrompts';
 import { dueFor, isMyName, isNobody, validDue } from '../meetingPipeline/meetingNoteFormat';
 import { formatClock, parseClock, type TranscriptLine } from '../meetingPipeline/transcriptFile';
+import { isRecord } from '../../utils/typeGuards';
 
 export type ActionState = 'agreed' | 'waiting';
 /** What the words say about the owner: their own promise, a question put to them (which proves no yes), or neither. */
@@ -137,7 +138,6 @@ const SENTENCE_END = /[.!?…。！？]$/;
 
 // ---- the transcript as one searchable text -------------------------------------------------------------------------------------
 
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const str = (v: unknown): string => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '');
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 /** Scripts written without spaces between words: a space there means nothing, and words cannot be counted by it. */
@@ -485,7 +485,7 @@ const agendaRef = (v: unknown): number | null => (typeof v === 'number' && Numbe
 
 /** Objects only, and text where text belongs: the validator and the renderer read these fields without asking. */
 function cleanList<T>(v: unknown, texts: readonly string[]): T[] {
-    return list(v).filter(isObj).filter((o) => str(o.text ?? o.name) !== '').map((o) => {
+    return list(v).filter(isRecord).filter((o) => str(o.text ?? o.name) !== '').map((o) => {
         const out: Record<string, unknown> = { ...o };
         for (const k of ['id', 'text', 'name', ...texts]) if (k in out && typeof out[k] !== 'string') out[k] = typeof out[k] === 'number' ? String(out[k]) : '';
         return out as T;
@@ -494,7 +494,7 @@ function cleanList<T>(v: unknown, texts: readonly string[]): T[] {
 
 function cleanJson(o: Record<string, unknown>): MinutesJSON {
     const texts = ['owner', 'impact', 'mitigation', 'reason', 'role', 'organisation', 'confidence'];
-    const metadata = isObj(o.metadata) ? { ...o.metadata } : {};
+    const metadata = isRecord(o.metadata) ? { ...o.metadata } : {};
     for (const k of ['title', 'date', 'start_time', 'end_time', 'timezone', 'chair', 'minute_taker', 'location', 'meeting_context', 'output_audience', 'confidentiality_level']) {
         if (typeof metadata[k] !== 'string') metadata[k] = '';
     }
@@ -509,15 +509,15 @@ function cleanJson(o: Record<string, unknown>): MinutesJSON {
         notable_points: cleanList(o.notable_points, texts),
         open_questions: cleanList(o.open_questions, texts),
         deferred_items: cleanList(o.deferred_items, texts),
-        ...(isObj(o.gtd_processing) ? { gtd_processing: o.gtd_processing as unknown as MinutesJSON['gtd_processing'] } : {}),
+        ...(isRecord(o.gtd_processing) ? { gtd_processing: o.gtd_processing as unknown as MinutesJSON['gtd_processing'] } : {}),
     };
 }
 
 function readSubjects(v: unknown): { purpose?: string; subjects: MeetingSubject[] } {
-    if (!isObj(v)) return { subjects: [] };
+    if (!isRecord(v)) return { subjects: [] };
     const seen = new Set<string>();
     const subjects: MeetingSubject[] = [];
-    for (const s of list(v.subjects).filter(isObj)) {
+    for (const s of list(v.subjects).filter(isRecord)) {
         const id = str(s.id);
         const title = str(s.title);
         if (id === '' || title === '' || seen.has(id)) continue;
@@ -576,8 +576,8 @@ function candidates(ix: Index, v: unknown, counts: SettledMinutes['counts'], o: 
     const byTwin = new Map<string, number[]>();
     const names = o.decisions ? null : heard(ix, o.people ?? []);
     for (const item of list(v)) {
-        const said = isObj(item) ? str(item.text) : '';
-        if (!isObj(item) || said === '') { counts.unusable++; continue; }
+        const said = isRecord(item) ? str(item.text) : '';
+        if (!isRecord(item) || said === '') { counts.unusable++; continue; }
         const given = stateOf(item.state);
         // A decision that nobody owns is no state of a decision.
         let state = o.decisions && given === 'unowned' ? null : given;
@@ -611,7 +611,7 @@ function candidates(ix: Index, v: unknown, counts: SettledMinutes['counts'], o: 
 
 /** `raw` is the model's answer as read. Never throws; what is not usable is left out or repaired, and counted. */
 export function settleEvidence(raw: unknown, lines: readonly TranscriptLine[], opts: EvidenceOptions = {}): SettledMinutes {
-    const o = isObj(raw) ? raw : {};
+    const o = isRecord(raw) ? raw : {};
     const ix = buildIndex(lines);
     const json = cleanJson(o);
     const { purpose, subjects } = readSubjects(o.understanding);
@@ -726,8 +726,8 @@ export function settleEvidence(raw: unknown, lines: readonly TranscriptLine[], o
     if (notesIx) {
         // What the notes added after the meeting: its words must stand in a note, and `about` must name a decision of these minutes.
         for (const n of list(o.added)) {
-            const text = isObj(n) ? str(n.text) : '';
-            if (text === '' || !isObj(n)) { out.counts.unusable++; continue; }
+            const text = isRecord(n) ? str(n.text) : '';
+            if (text === '' || !isRecord(n)) { out.counts.unusable++; continue; }
             const source = sourceOf(prove(ix, n.quote, n.source_timecodes), n.quote);
             // Words the meeting said are the meeting's, wherever the model put them: never an addition of the person.
             if (source.from === 'transcript') continue;

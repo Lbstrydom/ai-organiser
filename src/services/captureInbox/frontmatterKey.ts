@@ -6,6 +6,7 @@
 import * as yaml from 'js-yaml';
 import { Result, ok, err } from '../../core/result';
 import { CAPTURE_ID_KEY, CAPTURE_STATUS_KEY } from './captureTypes';
+import { eolOf } from '../../utils/smallHelpers';
 
 const OPENER = /^---[ \t]*\r?\n/;
 const CLOSER_LINE = /^(?:---|\.\.\.)[ \t]*\r?$/;
@@ -36,9 +37,6 @@ function findFrontmatter(text: string): FrontmatterRegion | 'unclosed' | null {
     return 'unclosed';
 }
 
-function eolOf(text: string): string {
-    return text.includes('\r\n') ? '\r\n' : '\n';
-}
 
 /** A YAML-safe scalar for the id (a vault path may contain `:` or `#`). */
 function scalar(value: string): string {

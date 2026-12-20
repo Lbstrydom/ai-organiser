@@ -25,6 +25,7 @@ import { normaliseParaRoots } from '../projects/paraRoots';
 import { filingReadiness, type ApprovalRecord, type Disposition } from './sweepLedger';
 import { runExclusive } from './sweepCommit';
 import { moveNoteToFolder, trashNoteIfUnchanged } from '../filing/moveCore';
+import { noteNameOf } from '../../utils/smallHelpers';
 
 /** The PARA kinds a note can be filed into (not back into the inbox). */
 const FILING_KINDS: readonly ParaKind[] = ['projects', 'areas', 'reference', 'archive'];
@@ -77,10 +78,9 @@ export function filingFoldersFor(plugin: AIOrganiserPlugin): string[] {
 
 type Outcome = { kind: 'moved' } | { kind: 'trashed' } | { kind: 'skipped'; reason: 'changed' | 'protected' | 'name-taken' | 'folder-gone' | 'blocked' | 'gone' | 'failed'; name: string; folder?: string };
 
-const nameOf = (path: string): string => (path.split('/').pop() ?? path).replace(/\.md$/i, '');
 
 async function fileOne(plugin: AIOrganiserPlugin, d: Disposition): Promise<Outcome> {
-    const name = nameOf(d.sourcePath);
+    const name = noteNameOf(d.sourcePath);
     const file = plugin.app.vault.getAbstractFileByPath(d.sourcePath);
     if (!(file instanceof TFile)) return { kind: 'skipped', reason: 'gone', name };
     const filing = d.filing!;
@@ -123,10 +123,10 @@ export function runPendingFiling(plugin: AIOrganiserPlugin): Promise<void> {
                     if (ready === 'none' || ready === 'wait') continue;
                     let out: Outcome;
                     try {
-                        out = ready === 'blocked' ? { kind: 'skipped', reason: 'blocked', name: nameOf(d.sourcePath) } : await fileOne(plugin, d);
+                        out = ready === 'blocked' ? { kind: 'skipped', reason: 'blocked', name: noteNameOf(d.sourcePath) } : await fileOne(plugin, d);
                     } catch (e) {
                         logger.error('Sweep', 'Filing failed', e);
-                        out = { kind: 'skipped', reason: 'failed', name: nameOf(d.sourcePath) };
+                        out = { kind: 'skipped', reason: 'failed', name: noteNameOf(d.sourcePath) };
                     }
                     markFiled(plugin, record.runId, index, out.kind === 'skipped' ? 'skipped' : 'done');
                     await plugin.saveSettings();

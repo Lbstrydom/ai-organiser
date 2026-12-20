@@ -12,6 +12,7 @@
 import { Result, err, ok } from '../../core/result';
 import { ACTIVE_MARKUP } from '../plaudImport/plaudParse';
 import type { TranscriptLine } from './transcriptFile';
+import { oneLine } from '../../utils/smallHelpers';
 
 export type TranscriptPlatform = 'teams' | 'zoom' | 'meet' | 'transcript';
 export type TranscriptFormat = 'vtt' | 'docx' | 'text';
@@ -50,7 +51,6 @@ export interface ReadOptions {
 }
 
 const normalise = (text: string): string => text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
-const oneLine = (t: string): string => t.replace(/\s+/g, ' ').trim();
 
 /** `hh:mm:ss.mmm` (or `mm:ss.mmm`) to whole seconds; null when it is not a cue time. */
 function cueSeconds(text: string): number | null {

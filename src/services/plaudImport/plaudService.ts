@@ -27,6 +27,7 @@ import { displayTitle, fileNameFor, renderAudioNote, renderNote } from './plaudP
 import { reconcileLedger } from './plaudReconcile';
 import { DAY_MS, PLAUD_AUDIO_MAX_BYTES, PLAUD_MAX_DAYS, PLAUD_MIN_DAYS, PLAUD_SEEN_ANCHOR_DAYS, isPlaudId, type ImportKind, type PlaudImportAs, type PlaudRecording } from './plaudTypes';
 import type { PlaudVaultPort } from './plaudWriter';
+import { sameJson, isoDay } from '../../utils/smallHelpers';
 
 /** What the service reads from settings and the rest of the plugin, at call time. */
 export interface PlaudEnv {
@@ -129,14 +130,13 @@ export type PendingAction = 'is-import' | 'forget' | 'keep-file';
 const FATAL = new Set(['plaud-audio-needs-capture', 'plaud-cli-missing', 'plaud-signed-out', 'plaud-desktop-only', 'plaud-cli-stuck', 'plaud-cancelled', 'plaud-ledger-corrupt', 'plaud-ledger-unsaved']);
 const dateString = (ms: number): string => {
     const d = new Date(ms);
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    return isoDay(d);
 };
 const dayStart = (isoDate: string): number | null => {
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
     return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime() : null;
 };
 const metaOf = (rec: PlaudRecording): { title: string; recorded: string; duration: string } => ({ title: rec.title, recorded: rec.recorded, duration: rec.duration });
-const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 export class PlaudService {
     private running = false;
@@ -239,7 +239,7 @@ export class PlaudService {
             ledger.seen[rec.id] ??= { ...metaOf(rec), firstSeenAt: now };
         }
         rows.sort((a, b) => b.recorded.localeCompare(a.recorded));
-        if (!same(before, ledger)) {
+        if (!sameJson(before, ledger)) {
             const saved = await this.env.ledger.save(ledger);
             if (!saved.ok) return err(saved.error);
             ledger = this.env.ledger.get();

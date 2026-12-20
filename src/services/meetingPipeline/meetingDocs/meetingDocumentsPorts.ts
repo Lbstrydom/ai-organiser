@@ -17,6 +17,7 @@ import { meetingFunctionsOn } from '../meetingFunctions';
 import { DocumentSources, nodeDisk } from './documentSources';
 import { drawPieces } from './picturePieces';
 import { inAnyFolder, MeetingDocumentsService, type DocumentsPorts } from './meetingDocumentsService';
+import { isoDay } from '../../../utils/smallHelpers';
 
 const services = new WeakMap<AIOrganiserPlugin, MeetingDocumentsService>();
 
@@ -35,7 +36,7 @@ const sha256 = (bytes: Uint8Array): Promise<string> => sha256Hex(bytes.slice().b
 
 const localDay = (): string => {
     const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    return isoDay(d);
 };
 
 export function documentsPorts(plugin: AIOrganiserPlugin): DocumentsPorts {

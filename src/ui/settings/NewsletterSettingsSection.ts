@@ -561,6 +561,9 @@ export class NewsletterSettingsSection extends BaseSettingSection {
                         }
                         new Notice(nl?.resetHistoryDone || 'Import history cleared');
                         this.settingTab.display();
+                    } catch (e) {
+                        logger.warn('Newsletter', 'The import history could not be cleared', e);
+                        new Notice(formatGuidance(describeError(this.plugin.t, 'newsletter-reset-failed')), 8000);
                     } finally {
                         btn.setDisabled(false);
                     }

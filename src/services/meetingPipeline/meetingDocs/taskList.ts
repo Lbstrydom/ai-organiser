@@ -5,6 +5,7 @@
 import { err, ok, type Result } from '../../../core/result';
 import type { Place, RowCell } from './documentTypes';
 import { dayText, readDates, type Day, type ListDate } from './taskDates';
+import { sameJson } from '../../../utils/smallHelpers';
 
 export const MAX_LIST_NOTES = 200;
 
@@ -90,7 +91,6 @@ export interface TaskList {
     hiddenColumns: number;
 }
 
-const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 /** Two rows with one task id are one task; a field in which they differ cannot be relied on. */
 function joinById(rows: TaskRow[]): TaskRow[] {
@@ -99,7 +99,7 @@ function joinById(rows: TaskRow[]): TaskRow[] {
     for (const row of rows) {
         const first = row.taskId === undefined ? undefined : byId.get(row.taskId);
         if (!first) { out.push(row); if (row.taskId !== undefined) byId.set(row.taskId, row); continue; }
-        const differ = <T>(a: Field<T>, b: Field<T>): Field<T> => (same(a, b) ? a : { form: 'unclear', text: [a, b].map((x) => ('text' in x ? x.text : '-')).join(' / ') });
+        const differ = <T>(a: Field<T>, b: Field<T>): Field<T> => (sameJson(a, b) ? a : { form: 'unclear', text: [a, b].map((x) => ('text' in x ? x.text : '-')).join(' / ') });
         if (first.name !== row.name) first.name = `${first.name} / ${row.name}`;
         first.owners = differ(first.owners, row.owners);
         first.due = differ(first.due, row.due);

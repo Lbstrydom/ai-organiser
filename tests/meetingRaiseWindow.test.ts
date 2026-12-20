@@ -24,9 +24,9 @@ import { World } from './helpers/raiseWorld';
 import { installObsidianDomShims } from './helpers/obsidianDom';
 import { MeetingActionsReviewModal } from '../src/ui/modals/MeetingActionsReviewModal';
 import type { ReviewMeeting, ReviewModel, ReviewRow } from '../src/services/meetingPipeline/reviewModel';
+import { flush } from './helpers/testUtils';
+import { reviewRow as row } from './helpers/raiseFixtures';
 
-const flush = async (): Promise<void> => { for (let i = 0; i < 25; i++) await new Promise((r) => setTimeout(r, 0)); };
-const row = (key: string, text: string, state: string, ownerKind: string, heading = 'Louis'): ReviewRow => ({ key, line: { text, heading, blockId: key } as never, fingerprint: key, state: state as never, ownerKind: ownerKind as never, selectable: state === 'open' });
 const MEETING = '11111111-2222-4333-8444-555555555555';
 
 let w: World;
@@ -51,7 +51,7 @@ function setup(over: Record<string, unknown> = {}, present: string[] = ['Anna Be
     return { modal, service };
 }
 const buttons = (): string[] => Array.from(document.querySelectorAll('li button')).map((b) => b.textContent ?? '');
-const click = async (label: string): Promise<void> => { (Array.from(document.querySelectorAll('button')).find((b) => b.textContent === label) as HTMLButtonElement).click(); await flush(); };
+const click = async (label: string): Promise<void> => { (Array.from(document.querySelectorAll('button')).find((b) => b.textContent === label) as HTMLButtonElement).click(); await flush(25); };
 
 beforeEach(() => {
     installObsidianDomShims();
@@ -68,7 +68,7 @@ afterEach(() => { document.body.replaceChildren(); });
 describe('where Raise with… exists', () => {
     it('on a mine and an unassigned open action, not on another person\'s, which only has Track as waiting for', async () => {
         setup();
-        await flush();
+        await flush(25);
         const raise = Array.from(document.querySelectorAll('li')).map((li) => Array.from(li.querySelectorAll('button')).map((b) => b.textContent));
         expect(raise[0]).toContain(en.rhythm.raiseWith);
         expect(raise[1]).toContain(en.rhythm.raiseWith);
@@ -81,7 +81,7 @@ describe('where Raise with… exists', () => {
         ['no inbox feature is on', { featureFlags: {} }],
     ])('nothing is offered when %s', async (_name, over) => {
         setup(over);
-        await flush();
+        await flush(25);
         expect(buttons().join('|')).not.toContain(en.rhythm.raiseWith);
         expect(document.body.textContent).not.toContain(en.rhythm.raisePickerLabel);
     });
@@ -90,7 +90,7 @@ describe('where Raise with… exists', () => {
 describe('raise and Undo in the window', () => {
     it('raises with a present name, says where the matter is, holds the review mark, and Undo gives the row back', async () => {
         const { modal } = setup();
-        await flush();
+        await flush(25);
         await click(en.rhythm.raiseWith);
         expect(document.querySelector('.ai-organiser-person-picker[aria-labelledby]')).not.toBeNull();
         await click('Anna Berg');
@@ -106,14 +106,14 @@ describe('raise and Undo in the window', () => {
         expect(calls.release).toEqual([]);
         // Closing: the mark may be made now, and not before.
         modal.close();
-        await flush();
+        await flush(25);
         expect(calls.release).toEqual(['0 Inbox/Meeting.md']);
     });
 
     it('the last open action raised: its meeting stays on screen with the raised row and Undo until the window closes', async () => {
         setup();
         model.meetings[0].rows = [model.meetings[0].rows[0]];
-        await flush();
+        await flush(25);
         await click(en.rhythm.raiseWith);
         await click('Anna Berg');
         expect(model.meetings[0].rows).toEqual([]);
@@ -124,7 +124,7 @@ describe('raise and Undo in the window', () => {
 
     it('the decision fails: the topic is written, the row is as it was, with the reason said and the picker still open', async () => {
         setup();
-        await flush();
+        await flush(25);
         failDismiss = true;
         await click(en.rhythm.raiseWith);
         await click('Anna Berg');
@@ -140,7 +140,7 @@ describe('raise and Undo in the window', () => {
 
     it('another person is picked by a name that matches no note: the question, with Make a note', async () => {
         setup({}, ['Eli Strand']);
-        await flush();
+        await flush(25);
         await click(en.rhythm.raiseWith);
         await click('Eli Strand');
         expect(document.body.textContent).toContain("Which note is Eli Strand's?");

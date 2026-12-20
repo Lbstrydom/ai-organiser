@@ -36,6 +36,7 @@ import { content, ID, options } from './helpers/meetingDocOffCases';
 import { NOTE, noteText, world } from './helpers/meetingDocWorld';
 import { installObsidianDomShims } from './helpers/obsidianDom';
 import { ACTIONS, plannerBook, TASK_BLOCK } from './helpers/taskListOffCases';
+import { flush } from './helpers/testUtils';
 
 const FIXTURE = resolve(__dirname, 'fixtures/meetingTaskOffPath.golden.json');
 const recorded = (existsSync(FIXTURE) ? JSON.parse(readFileSync(FIXTURE, 'utf8')) : {}) as Record<string, unknown>;
@@ -45,12 +46,11 @@ function golden(name: string, value: unknown): void {
     expect(now).toEqual(recorded[name]);
 }
 
-const flush = async (): Promise<void> => { for (let i = 0; i < 40; i++) await new Promise((r) => setTimeout(r, 0)); };
 const press = async (name: RegExp): Promise<void> => {
     const b = Array.from(document.body.querySelectorAll('button')).find((x) => name.test(x.textContent ?? ''));
     if (!b) throw new Error(`no button ${String(name)}`);
     b.click();
-    await flush();
+    await flush(40);
 };
 const html = (): string => document.body.innerHTML;
 
@@ -77,10 +77,10 @@ describe('shared task lists: off', () => {
         w.state.pictureReply = '{"pictures":[{"p":"P1","text":"Labels | Ben","complete":true}]}';
         w.state.reply = '{"links":[{"t":"T1","d":["D1.1"]}]}';
         new MeetingDocumentsModal({} as never, { t: en } as never, w.service, NOTE).open();
-        await flush();
+        await flush(40);
         await press(/^Choose a file$/);
         // On, the window has one more box for each file; a Planner export comes ticked, so the person takes the tick away.
-        if (on) { document.querySelector<HTMLInputElement>('input[data-ctl^="list-"]:checked')?.click(); await flush(); }
+        if (on) { document.querySelector<HTMLInputElement>('input[data-ctl^="list-"]:checked')?.click(); await flush(40); }
         const chosen = html();
         await press(/^Send to /);
         const found = html();
@@ -105,10 +105,10 @@ describe('shared task lists: off', () => {
         const model = await buildReviewModel([scanned], emptyLedger(), []);
         const service = { open: async () => ({ ok: true, value: model }), reviewer: () => 'this', canSend: () => true };
         new MeetingActionsReviewModal({} as never, { t: en, settings: DEFAULT_SETTINGS } as never, service as never, NOTE).open();
-        await flush();
+        await flush(40);
         const opened = html();
         (document.querySelector('.ai-organiser-meeting-all input') as HTMLInputElement).click();
-        await flush();
+        await flush(40);
         golden('review', { model, opened, selected: html(), ticked: Array.from(document.querySelectorAll<HTMLInputElement>('li input[type=checkbox]')).map((b) => b.checked) });
     });
 });

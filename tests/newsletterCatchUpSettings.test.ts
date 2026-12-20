@@ -4,7 +4,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const recorded = vi.hoisted(() => ({ items: [] as Array<{ name: string; desc?: string; heading: boolean; cls?: string; dropdown?: { options: Array<[string, string]>; value: string; change: (v: string) => void }; slider?: { min: number; max: number; step: number; value: number; change: (v: number) => void }; toggle?: { value: boolean; change: (v: boolean) => void } }> }));
+const recorded = vi.hoisted(() => ({ items: [] as Array<{ name: string; desc?: string; heading: boolean; cls?: string; dropdown?: { options: Array<[string, string]>; value: string; change: (v: string) => void }; slider?: { min: number; max: number; step: number; value: number; change: (v: number) => void }; toggle?: { value: boolean; change: (v: boolean) => void }; click?: () => Promise<void> }>, notices: [] as string[] }));
 
 vi.mock('obsidian', async () => {
     const base = await import('./mocks/obsidian');
@@ -51,11 +51,15 @@ vi.mock('obsidian', async () => {
         }
         // Components this test does not inspect accept any chained call.
         addText(cb: (t: unknown) => void) { cb(chain()); return this; }
-        addButton(cb: (b: unknown) => void) { cb(chain()); return this; }
+        addButton(cb: (b: unknown) => void) {
+            const api = { setButtonText: () => api, setWarning: () => api, setDestructive: () => api, setCta: () => api, setIcon: () => api, setTooltip: () => api, setDisabled: () => api, onClick: (f: () => Promise<void>) => { this.item.click = f; return api; } };
+            cb(api);
+            return this;
+        }
         addTextArea(cb: (t: unknown) => void) { cb(chain()); return this; }
         addExtraButton(cb: (b: unknown) => void) { cb(chain()); return this; }
     }
-    return { ...base, Setting: RecordingSetting };
+    return { ...base, Setting: RecordingSetting, Notice: class { constructor(m: string) { recorded.notices.push(m); } } };
 });
 
 import { NewsletterSettingsSection } from '../src/ui/settings/NewsletterSettingsSection';
@@ -356,5 +360,16 @@ describe('settings structure', () => {
         expect([sl.min, sl.max, sl.step, sl.value]).toEqual([0, 365, 1, 30]);
         sl.change(3);
         expect(plugin.settings.newsletterRetentionDays).toBe(3);
+    });
+});
+
+describe('resetting the import history', () => {
+    it('says so when it could not be done, and never reports it as done', async () => {
+        const { plugin } = render();
+        Object.assign(plugin, { runNewsletterFetchAlone: async () => { throw new Error('disk'); } });
+        recorded.notices.length = 0;
+        await expect(find(t.settings.newsletter.resetHistory)!.click!()).resolves.toBeUndefined();
+        expect(recorded.notices).toHaveLength(1);
+        expect(recorded.notices[0]).not.toBe(t.settings.newsletter.resetHistoryDone);
     });
 });

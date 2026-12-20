@@ -6,6 +6,7 @@
  * The files are written aside and renamed, so half a file never counts.
  */
 import type { SettledMinutes } from '../minutes/minutesEvidence';
+import { isRecord } from '../../utils/typeGuards';
 
 /** Raise it when the same answer would be settled differently: a record of another version is not used. */
 const RECORD_VERSION = 5;
@@ -51,19 +52,18 @@ export async function writeWhole(files: WorkFiles, name: string, text: string): 
     await files.rename(name + ASIDE, name);
 }
 
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 export function parseObject(text: string | null): Record<string, unknown> | null {
     if (text === null) return null;
-    try { const v = JSON.parse(text) as unknown; return isObj(v) ? v : null; } catch { return null; }
+    try { const v = JSON.parse(text) as unknown; return isRecord(v) ? v : null; } catch { return null; }
 }
 /** What went wrong, without its message: one could repeat what was read. */
 export const kindOf = (e: unknown): string => (e instanceof Error ? e.name : 'unknown');
 
 /** What the note is made from is there. The rest is covered by version and checksum. */
 function usable(v: unknown): v is SettledMinutes {
-    if (!isObj(v) || !isObj(v.json) || !isObj(v.evidence) || !isObj(v.apart)) return false;
+    if (!isRecord(v) || !isRecord(v.json) || !isRecord(v.evidence) || !isRecord(v.apart)) return false;
     const { json, apart } = v;
-    return Object.values(v.evidence).every(isObj) && [json.actions, json.decisions, apart.small, apart.proposed, apart.dropped, apart.open, apart.later].every((l) => Array.isArray(l) && l.every((x) => isObj(x) && typeof x.text === 'string'))
+    return Object.values(v.evidence).every(isRecord) && [json.actions, json.decisions, apart.small, apart.proposed, apart.dropped, apart.open, apart.later].every((l) => Array.isArray(l) && l.every((x) => isRecord(x) && typeof x.text === 'string'))
         && [v.unproven, v.unstated, v.ownerOpen, v.subjects].every(Array.isArray);
 }
 

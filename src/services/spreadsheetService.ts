@@ -10,6 +10,7 @@
  */
 
 import * as XLSX from 'xlsx';
+import { pad2 } from '../utils/smallHelpers';
 
 /** One parsed worksheet. */
 export interface SheetData {
@@ -360,8 +361,7 @@ function cellOf(cell: XLSX.CellObject, date1904: boolean): SheetCell | null {
     const format = typeof cell.z === 'string' ? cell.z : '';
     const parts = namesADay(format) && cell.v >= (date1904 ? 0 : 1) ? XLSX.SSF.parse_date_code(cell.v, { date1904 }) : null;
     if (!parts) return { text, number: true };
-    const two = (n: number): string => String(n).padStart(2, '0');
-    return { text, number: true, date: `${parts.y}-${two(parts.m)}-${two(parts.d)}` };
+    return { text, number: true, date: `${parts.y}-${pad2(parts.m)}-${pad2(parts.d)}` };
 }
 
 /**

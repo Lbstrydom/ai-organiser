@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { WaitingStore, type WaitingRead } from '../src/services/process/waitingStore';
 import type { ProcessGroupResult } from '../src/services/process/processProjection';
+import { microtasks as flush } from './helpers/testUtils';
 
 const read = (n: number, over: Partial<WaitingRead> = {}): WaitingRead => ({
     groups: [{ group: 'captures', items: Array.from({ length: n }, (_, i) => ({ sourceId: `c${i}`, group: 'captures' as const, title: 't', actions: ['review' as const], route: { type: 'command' as const, id: 'x' } })) }] as ProcessGroupResult[],
@@ -17,7 +18,6 @@ function fakeTimers() {
         size: () => pending.size,
     };
 }
-const flush = async (): Promise<void> => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
 
 describe('waitingStore', () => {
     it('publishes one snapshot to every subscriber, so page and status item cannot disagree', async () => {

@@ -16,13 +16,13 @@ import { ProcessingRuntime } from '../src/services/meetingPipeline/processingRun
 import { inboxKey } from '../src/services/meetingPipeline/inboxRecording';
 import { transcriptKey } from '../src/services/meetingPipeline/transcriptImport';
 import type { JournalEntry } from '../src/services/meetingPipeline/processingJournal';
+import { sha256Of as sha } from './helpers/testUtils';
 
 const ID = '123e4567-e89b-42d3-a456-426614174000';
 const entry = (over: Partial<JournalEntry> = {}): JournalEntry => ({
     plaudId: 'f_s_aaaaaaaa', meetingId: ID, kind: 'meeting', kindSource: 'guessed', notePath: 'Inbox/m.md', audioPath: 'a.mp3', audioSha256: 'audio',
     stage: 'queued', attempts: 0, at: '2026-01-01T00:00:00.000Z', ...over,
 });
-const sha = (b: Uint8Array): string => createHash('sha256').update(b).digest('hex');
 const PLAUD: TranscriptLine[] = [{ at: 1, speaker: 'Louis', text: 'Monday then.' }, { at: 13, speaker: 'Speaker 2', text: 'Fine.' }];
 
 interface World { p: TranscribePorts; calls: string[]; saved: JournalEntry[]; files: Map<string, string>; failSaveAt: number }

@@ -70,13 +70,14 @@ export class AzureSpeechDiarizationAdapter implements DiarizationProvider {
             return err(`file-too-large:${audioBytes.byteLength}:${DEEPGRAM_MAX_FILE_BYTES}`);
         }
 
-        const endpoint = getSpeechFastTranscriptionEndpoint(this.plugin.settings);
+        // Taken before the first wait: endpoint and model are those the caller checked, whatever changes while the key is read.
+        const settings = { ...this.plugin.settings };
+        const endpoint = getSpeechFastTranscriptionEndpoint(settings);
         if (!endpoint.ok) return err(endpoint.error);
         const cred = await resolveAzureSpeechCredential(this.plugin);
         if (!cred.ok) return err(cred.error);
 
         const locale = normalizeSpeechLocale(options.languageHint);
-        const settings = this.plugin.settings;
         const availability = getMaiAvailability(this.plugin);
         const generation = availability.observe(settings);
         const wanted = resolveSpeechModelRequest(settings, {

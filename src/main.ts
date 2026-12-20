@@ -448,18 +448,7 @@ export default class AIOrganiserPlugin extends Plugin {
         // Turning automatic replacement on starts a fresh observation; turning it off clears the memory.
         void this.catchUpPlayback?.onSettingsChanged();
 
-        const embeddingsApplied = await this.applyPart('search index', () => this.applyEmbeddingSettings(embeddingSettingsChanged));
-        // Remembered only when it worked: after a failure the next save tries again.
-        if (embeddingsApplied) {
-            this.lastEmbeddingConfig = {
-                provider: this.settings.embeddingProvider,
-                model: this.settings.embeddingModel,
-                // FT-11: snapshot the FEATURE state (semantic-search absorbed the legacy
-                // enableSemanticSearch master) so a feature toggle is detected as a change.
-                enabled: isFeatureEnabled(this.settings, 'semantic-search'),
-                allowLocalOnnx: this.settings.enableLocalOnnxEmbeddings
-            };
-        }
+        await this.applyPart('search index', () => this.applyEmbeddingSettings(embeddingSettingsChanged));
         this.t = getTranslations(this.settings.interfaceLanguage);
         const timerApplied = !newsletterSettingsChanged || await this.applyPart('newsletter timer', () => this.startNewsletterScheduler());
         await this.applyPart('upkeep', () => this.syncUpkeep());
@@ -609,12 +598,15 @@ export default class AIOrganiserPlugin extends Plugin {
         const old = this.embeddingService;
         this.embeddingService = null;
         await old?.dispose();
+        // What this call builds for: a change made while it waits belongs to the next save, not to this service.
+        let built = this.embeddingConfigOf(this.settings);
 
         // Only create if the semantic-search feature is enabled (FT-11/FT-12).
         if (isFeatureEnabled(this.settings, 'semantic-search')) {
             // Resolve API key from SecretStorage with inheritance chain
             const apiKey = await this.resolveEmbeddingApiKey();
             if (superseded()) return;
+            built = this.embeddingConfigOf(this.settings);
             const { service, unavailableReason } = await createEmbeddingServiceFromSettings(this.settings, apiKey || undefined, this.embeddingCooldown);
             // Abandoned: a newer call, an unload, or the feature turned off meanwhile. The service built for it is not left running.
             if (superseded() || !isFeatureEnabled(this.settings, 'semantic-search')) {
@@ -649,9 +641,23 @@ export default class AIOrganiserPlugin extends Plugin {
             if (this.vectorStoreService) {
                 await this.vectorStoreService.updateEmbeddingService(this.embeddingService, clearIndex);
             }
-            // Only a finished rebuild counts: after a failure the next save tries again.
+            if (superseded()) return;
             this.embeddingCredential = this.embeddingCredentialOf(apiKey);
         }
+        // Only a finished rebuild counts, and only the newest: after a failure the next save tries again.
+        if (!superseded()) this.lastEmbeddingConfig = built;
+    }
+
+    /** The settings an embedding service is built for, as `settings` has them. */
+    private embeddingConfigOf(settings: AIOrganiserPlugin['settings']): AIOrganiserPlugin['lastEmbeddingConfig'] {
+        return {
+            provider: settings.embeddingProvider,
+            model: settings.embeddingModel,
+            // FT-11: snapshot the FEATURE state (semantic-search absorbed the legacy
+            // enableSemanticSearch master) so a feature toggle is detected as a change.
+            enabled: isFeatureEnabled(settings, 'semantic-search'),
+            allowLocalOnnx: settings.enableLocalOnnxEmbeddings,
+        };
     }
 
     private embeddingCredentialOf(apiKey: string | null): string {
@@ -1324,9 +1330,16 @@ export default class AIOrganiserPlugin extends Plugin {
         if (isFeatureEnabled(this.settings, 'semantic-search')) {
             try {
                 // Resolve API key from SecretStorage with inheritance chain
+                const myEpoch = ++this.embeddingInitEpoch;
                 const embeddingApiKey = await this.resolveEmbeddingApiKey();
                 const embeddingResolution = await createEmbeddingServiceFromSettings(this.settings, embeddingApiKey || undefined, this.embeddingCooldown);
-                this.embeddingService = embeddingResolution.service;
+                // As initializeEmbeddingService: an unload, the feature turned off or a newer choice made meanwhile wins over this one.
+                if (myEpoch !== this.embeddingInitEpoch || this.unloaded || !isFeatureEnabled(this.settings, 'semantic-search')) {
+                    await embeddingResolution.service?.dispose();
+                    if (this.unloaded) return;
+                } else {
+                    this.embeddingService = embeddingResolution.service;
+                }
 
                 // Create vector store service
                 this.vectorStoreService = new VectorStoreService(
@@ -1766,9 +1779,9 @@ export default class AIOrganiserPlugin extends Plugin {
         const on = isFeatureEnabled(this.settings, 'vault-upkeep');
         const key = JSON.stringify([on, this.settings.upkeepInterval, this.settings.upkeepCustomMinutes]);
         if (key === this.lastUpkeepKey) return;
+        if (on) this.ensureUpkeep()?.start(); else this.upkeep?.stop();
+        // Remembered once it worked, so a start that failed is tried again at the next save.
         this.lastUpkeepKey = key;
-        if (!on) { this.upkeep?.stop(); return; }
-        this.ensureUpkeep()?.start();
     }
 
     /** The scheduler, created on first use while the feature is on; null while it is off. */
@@ -2598,6 +2611,8 @@ export default class AIOrganiserPlugin extends Plugin {
         });
 
         let processed = 0, successful = 0;
+        const failures: string[] = [];
+        const failed = (file: TFile, reason: string): void => { failures.push(reason); logger.warn('Tags', `${file.path} was not tagged: ${reason}`); };
         let aborted = false;
         try {
             for (const file of files) {
@@ -2611,9 +2626,12 @@ export default class AIOrganiserPlugin extends Plugin {
                     // Cancelled while this note was with the provider: it is neither done nor failed.
                     if (!result.success && abortController.signal.aborted) { aborted = true; break; }
 
-                    if (result.success) { successful++; }
+                    if (result.success) { successful++; } else { failed(file, result.message || 'Unknown error'); }
                     this.handleTagUpdateResult(result, true);
-                } catch {
+                } catch (e) {
+                    // Stopped while this note was with the provider: not a failure.
+                    if (abortController.signal.aborted) { aborted = true; break; }
+                    failed(file, e instanceof Error ? e.message : String(e));
                     new Notice(`Error processing ${file.path}`, 4000);
                 }
                 processed++;
@@ -2621,7 +2639,8 @@ export default class AIOrganiserPlugin extends Plugin {
                 statusBar.update(processed, files.length, Date.now() - startedAt);
             }
 
-            if (aborted) {
+            // Also when the stop came during the last note: nothing more is written.
+            if (aborted || abortController.signal.aborted) {
                 const msg = (t?.cancelled || 'Tagging cancelled — {done} of {total} done')
                     .replace('{done}', String(processed))
                     .replace('{total}', String(files.length));
@@ -2631,7 +2650,9 @@ export default class AIOrganiserPlugin extends Plugin {
                 const msg = (t?.complete || 'Tagging complete — {successful} of {total} tagged')
                     .replace('{successful}', String(successful))
                     .replace('{total}', String(files.length));
-                new Notice(msg, 4000);
+                const why = failures.length === 0 ? '' : ' ' + (t?.failedReason || '{failed} not tagged. The first reason: {reason}')
+                    .replace('{failed}', String(failures.length)).replace('{reason}', () => failures[0]);
+                new Notice(msg + why, why ? 10000 : 4000);
             }
         } catch {
             new Notice('Failed to complete batch processing', 4000);
@@ -2731,9 +2752,10 @@ export default class AIOrganiserPlugin extends Plugin {
             if (options?.signal?.aborted) {
                 return { success: false, message: 'Tagging cancelled' };
             }
+            const stop = options?.signal ? { signal: options.signal } : {};
             const response = await withBusyIndicator(this, () => options?.cacheTagPrefix
-                ? taggingService.generateTags(parts.prompt, { stablePrefix: parts.stablePrefix, label: 'tagging' })
-                : taggingService.generateTags(joinPromptParts(parts.stablePrefix, parts.prompt), { label: 'tagging' }));
+                ? taggingService.generateTags(parts.prompt, { stablePrefix: parts.stablePrefix, label: 'tagging', ...stop })
+                : taggingService.generateTags(joinPromptParts(parts.stablePrefix, parts.prompt), { label: 'tagging', ...stop }));
 
             if (!response.success || !response.tags) {
                 return { success: false, message: response.error || 'Failed to generate tags' };
@@ -2756,8 +2778,11 @@ export default class AIOrganiserPlugin extends Plugin {
                     return { success: false, message: 'Tagging cancelled' };
                 }
                 const guardrailResult = await this.taxonomyGuardrailService.validateTags(
-                    tags, taxonomy, this.llmService
+                    tags, taxonomy, this.llmService, options?.signal
                 );
+                if (options?.signal?.aborted) {
+                    return { success: false, message: 'Tagging cancelled' };
+                }
 
                 if (!guardrailResult.success) {
                     logger.debug('Core', 'Guardrail failed:', guardrailResult.error);

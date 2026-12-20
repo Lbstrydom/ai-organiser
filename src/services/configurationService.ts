@@ -529,6 +529,17 @@ export function personaVersionMarker(version: number): string {
 /** Regex to detect a persona version marker line and extract the version number. */
 export const PERSONA_VERSION_MARKER_RE = /^<!-- AI Organiser Persona Config v(\d+)/m;
 
+/** One row of a taxonomy table. A `|` inside a cell is escaped and a line break becomes a space, so neither breaks the table. */
+export function taxonomyRow(e: TaxonomyEntry): string {
+    const cell = (s: string): string => (s ?? '').replace(/\s*[\r\n]+\s*/g, ' ').replace(/\\?\|/g, '\\|');
+    return `| ${cell(e.name)} | ${cell(e.description)} | ${cell(e.useWhen)} |`;
+}
+
+/** The cells of a table row, with an escaped `\|` read as the character it stands for. */
+function splitTableRow(row: string): string[] {
+    return row.split('\\|').join('\u0000').split('|').map((c) => c.split('\u0000').join('|'));
+}
+
 export class ConfigurationService {
     private app: App;
     private configFolder: string;
@@ -742,7 +753,7 @@ gantt
                     if (!headerPassed) continue;
 
                     // Parse table row
-                    const cells = trimmed.split('|')
+                    const cells = splitTableRow(trimmed)
                         .map(c => c.trim())
                         .filter(c => c.length > 0);
 
@@ -1032,11 +1043,11 @@ Tags listed here will **never be suggested** by the AI when tagging your notes.
      */
     private generateTaxonomyFileContent(): string {
         const themesTable = DEFAULT_TAXONOMY.themes
-            .map(t => `| ${t.name} | ${t.description} | ${t.useWhen} |`)
+            .map(taxonomyRow)
             .join('\n');
 
         const disciplinesTable = DEFAULT_TAXONOMY.disciplines
-            .map(d => `| ${d.name} | ${d.description} | ${d.useWhen} |`)
+            .map(taxonomyRow)
             .join('\n');
 
         return `# Taxonomy
@@ -1491,7 +1502,7 @@ ${persona.prompt}
                 const missing = novel.filter(d => !present.has(this.normalizeName(d.name)));
                 added = missing.length;
                 if (added === 0) return content;
-                const newRows = missing.map(d => `| ${d.name} | ${d.description} | ${d.useWhen} |`).join('\n');
+                const newRows = missing.map(taxonomyRow).join('\n');
                 const match = disciplinesTableRegex.exec(content);
                 if (match) {
                     const existingTable = match[2].trimEnd();

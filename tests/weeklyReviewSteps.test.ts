@@ -33,6 +33,7 @@ import { ProcessView } from '../src/ui/views/ProcessView';
 import { WaitingStore, type WaitingRead } from '../src/services/process/waitingStore';
 import { getTranslations } from '../src/i18n';
 import type { ProcessItem } from '../src/services/process/processProjection';
+import { flush } from './helpers/testUtils';
 
 type Opts = { text?: string; cls?: string; attr?: Record<string, string> };
 const proto = HTMLElement.prototype as unknown as Record<string, unknown>;
@@ -44,7 +45,6 @@ proto.addClass = function (this: HTMLElement, c: string) { this.classList.add(c)
 proto.setText = function (this: HTMLElement, t: string) { this.textContent = t; };
 (globalThis as unknown as { activeDocument: Document }).activeDocument = document;
 
-const flush = async (): Promise<void> => { for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0)); };
 const meeting = (i: number): ProcessItem => ({ sourceId: `m${i}`, group: 'meetings', title: `Meeting ${i}`, actions: ['reviewActions', 'open'], route: { type: 'meeting-review', path: `0 Inbox/m${i}.md` }, path: `0 Inbox/m${i}.md` });
 const base = { newRecordings: 0, processing: 0, reading: 0, signedOut: false };
 const line = (n: number, day = '2026-12-01') => ({ id: `aio-${n}`, text: `Waiting for Anna Berg: thing ${n}`, ticked: false, day, source: `Note ${n}`, waiting: { name: 'Anna Berg' }, line: n });
@@ -65,12 +65,12 @@ async function open(read?: Partial<WaitingRead>) {
     lastStore = store;
     const view = new ProcessView({} as never, { t: getTranslations('en'), waitingStore: store, settings: {} } as never);
     await view.onOpen();
-    await flush();
+    await flush(20);
     const el = (view as unknown as { contentEl: HTMLElement }).contentEl;
     document.body.append(el);
     return { view, el };
 }
-const press = async (el: HTMLElement, label: string): Promise<void> => { (Array.from(el.querySelectorAll('button')).find((b) => b.textContent === label) as HTMLButtonElement).click(); await flush(); };
+const press = async (el: HTMLElement, label: string): Promise<void> => { (Array.from(el.querySelectorAll('button')).find((b) => b.textContent === label) as HTMLButtonElement).click(); await flush(20); };
 const buttons = (el: HTMLElement): string[] => Array.from(el.querySelectorAll('button')).map((b) => b.textContent ?? '');
 const heading = (el: HTMLElement): string => el.querySelector('.ai-organiser-review-heading')?.textContent ?? '';
 
@@ -269,7 +269,7 @@ describe('cluster G review fixes', () => {
         next.focus();
         el.scrollTop = 120;
         view.refresh();
-        await flush();
+        await flush(20);
         expect((document.activeElement as HTMLElement).dataset.reviewKey).toBe('nav|next');
         expect(document.activeElement?.textContent).toBe('Next');
         expect(el.scrollTop).toBe(120);
@@ -282,7 +282,7 @@ describe('cluster G review fixes', () => {
         const b = el.querySelectorAll('ul li')[0].querySelectorAll('button')[1] as HTMLButtonElement;
         b.focus();
         view.refresh();
-        await flush();
+        await flush(20);
         expect(document.activeElement?.textContent).toBe('Bring back now');
     });
     it('2: a failed meetings group shows the failure with Try again and the end says it could not be checked', async () => {
@@ -305,13 +305,13 @@ describe('cluster G review fixes', () => {
         // Meetings appear before it after a read: still on Waiting for others, now step 4 of 6.
         readNow = { groups: [{ group: 'meetings', items: [meeting(1)] }], ...base, setAside: [], inbox: { meetings: 0, captures: 0, other: 0 } };
         view.refresh();
-        await flush();
+        await flush(20);
         expect(heading(el)).toBe('Waiting for others');
         expect(el.textContent).toContain('Step 4 of 6');
         // The waiting step goes: the next step that exists is shown.
         data = goodData({ waiting: { state: 'absent' } });
         view.refresh();
-        await flush();
+        await flush(20);
         expect(heading(el)).toBe('Projects with no next action in your notes');
     });
     it('4: step 1 says what waits by kind, counts nothing twice, and offers Go through them; failed groups are said', async () => {
@@ -431,11 +431,11 @@ describe('reading the review while snapshots keep arriving', () => {
         await press(el, 'Start weekly review');
         expect(calls.load).toBe(1);
         // Three snapshots while the first read is still under way (the first read has not finished: no data yet)
-        for (const until of ['2027-01-11', '2027-01-12', '2027-01-13']) { readNow = { ...(readNow as WaitingRead), setAside: [{ path: `2 Areas/${until}.md`, title: until, until }] }; lastStore!.request({ immediate: true }); await flush(); }
+        for (const until of ['2027-01-11', '2027-01-12', '2027-01-13']) { readNow = { ...(readNow as WaitingRead), setAside: [{ path: `2 Areas/${until}.md`, title: until, until }] }; lastStore!.request({ immediate: true }); await flush(20); }
         expect(calls.load).toBe(1);
         gate = null;
         release();
-        await flush();
+        await flush(20);
         expect(calls.load).toBe(2);
         expect(asides.at(-1)).toEqual(['2 Areas/2027-01-13.md']);
         expect((view as unknown as { reviewReading: boolean }).reviewReading).toBe(false);

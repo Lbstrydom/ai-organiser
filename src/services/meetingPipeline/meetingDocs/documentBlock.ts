@@ -9,6 +9,7 @@ import type { AgendaPoint, AgendaState } from './agenda';
 import type { DocumentKind, PartKind } from './documentTypes';
 import { listItems } from './listItems';
 import { addOwnedPart, checksum, findOwned, harmless, partHeading, putOwned, removeOwnedPart, takeOwned, type BlockKind, type FoundBlock } from './ownedBlock';
+import { countOf } from '../../../utils/smallHelpers';
 
 export { checksum, harmless, type FoundBlock, type FoundPart } from './ownedBlock';
 
@@ -71,7 +72,7 @@ export const AGENDA_STATES: Readonly<Record<AgendaState, string>> = { settled: '
 
 /** Plain notes: the points under what became of them, with the time to find it back. The words behind each are shown in the window before it is added. */
 function agendaLines(agenda: NonNullable<DocPart['agenda']>, notRead: number): string[] {
-    const out: string[] = notRead > 0 ? [`Not read: ${count(notRead, 'picture or chart', 'pictures or charts')}.`] : [];
+    const out: string[] = notRead > 0 ? [`Not read: ${countOf(notRead, 'picture or chart', 'pictures or charts')}.`] : [];
     for (const state of Object.keys(AGENDA_STATES) as AgendaState[]) {
         const points = agenda.points.filter((p) => p.state === state);
         if (points.length === 0) continue;
@@ -105,11 +106,10 @@ const LABEL: Record<DocumentKind, Record<PartKind, string>> = {
 export const placeWord = (kind: DocumentKind, unnamedSections?: true): string => (kind === 'docx' && unnamedSections ? 'Part' : PLACE[kind]);
 export const lineLabel = (kind: DocumentKind, part: PartKind): string => LABEL[kind][part];
 
-const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
 /** Only what a reader must know: that words were read from a picture, and that something was not read. Empty when all is well. */
 export function coverageLine(kind: DocumentKind, c: Coverage): string {
-    const some = (list: Array<[number, string, string]>): string[] => list.filter(([n]) => n > 0).map(([n, one, many]) => count(n, one, many));
+    const some = (list: Array<[number, string, string]>): string[] => list.filter(([n]) => n > 0).map(([n, one, many]) => countOf(n, one, many));
     const s = c.sheets;
     const notRead = some([[c.notRead, 'picture or chart', 'pictures or charts'], ...(s ? [[s.rowsNotRead, 'row', 'rows'], [s.columnsNotRead, 'column', 'columns'], [s.sheetsNotRead, 'sheet', 'sheets'],
         [s.unreadCells, 'formula without a value', 'formulas without a value'], [s.mergesNotRead, 'merged value', 'merged values']] as Array<[number, string, string]> : [])]);
@@ -117,7 +117,7 @@ export function coverageLine(kind: DocumentKind, c: Coverage): string {
     if (kind === 'image') out.push('Read by AI from the picture.');
     if (!s && kind !== 'image' && c.compared < c.total - c.hiddenLeftOut) out.push(`Only the ${c.compared} of ${c.total} ${PLACES[kind]} closest to the talk were compared.`);
     if (notRead.length > 0) out.push(`Not read: ${notRead.join(', ')}.`);
-    if (s && s.shortenedCells > 0) out.push(`${count(s.shortenedCells, 'long cell was', 'long cells were')} shortened.`);
+    if (s && s.shortenedCells > 0) out.push(`${countOf(s.shortenedCells, 'long cell was', 'long cells were')} shortened.`);
     return out.join(' ');
 }
 

@@ -1,0 +1,31 @@
+/**
+ * Small pure helpers for text, bytes and numbers. Each was copied into several modules before (`arch:duplicates` names such copies); they
+ * have one home, so a change to one reaches every caller. A check on a value's type belongs in `typeGuards.ts`.
+ */
+
+/** `7` becomes `07`: the hours, minutes, days and months of a written date. */
+export const pad2 = (n: number): string => String(n).padStart(2, '0');
+
+/** The local day of a date, as `2026-12-20`. */
+export const isoDay = (d: Date): string => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+
+/** The line ending a text already uses, so a line added to it looks like the others. */
+export const eolOf = (text: string): string => (text.includes('\r\n') ? '\r\n' : '\n');
+
+/** The text on one line, with every run of spaces and line breaks as one space. */
+export const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim();
+
+/** The name of a note from its path: no folder, no `.md`. */
+export const noteNameOf = (path: string): string => (path.split('/').pop() ?? path).replace(/\.md$/i, '');
+
+/** `1 task`, `3 tasks`. */
+export const countOf = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+
+/** The same stored value: equal once written as JSON. */
+export const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/** Six random letters and digits, for an id that only has to differ from its neighbours. */
+export const randomId = (): string => Array.from({ length: 6 }, () => Math.floor(Math.random() * 36).toString(36)).join('');
+
+/** The bytes as a buffer of their own, without what else the array's buffer holds. */
+export const bufferOf = (b: Uint8Array): ArrayBuffer => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;

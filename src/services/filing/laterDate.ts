@@ -7,6 +7,7 @@
 import { Result, ok, err } from '../../core/result';
 import { bodyOf, propertiesWithout, removePropertyChecked, removePropertyText } from '../../utils/frontmatterBlock';
 import { insertFrontmatterKeys, readFrontmatterRecord, replaceFrontmatterScalar } from '../../utils/frontmatterKeys';
+import { isoDay } from '../../utils/smallHelpers';
 
 export const LATER_KEY = 'aio-later';
 
@@ -35,8 +36,7 @@ export function parseLaterDay(value: unknown): Day | null {
 
 const startOf = (d: Day): number => new Date(d.year, d.month - 1, d.day).getTime();
 
-const pad = (n: number): string => String(n).padStart(2, '0');
-export const dayString = (date: Date): string => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+export const dayString = isoDay;
 
 /** True for a note that is set aside right now: a readable day after today. Today and unreadable values are due. */
 export function isSetAside(value: unknown, now: number): boolean {

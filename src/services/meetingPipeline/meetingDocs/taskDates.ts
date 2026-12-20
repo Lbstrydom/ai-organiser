@@ -2,12 +2,12 @@
  * Dates of a shared task list and dates said in a meeting (pure). Nothing is guessed: a date that can be read two ways stays unclear,
  * and a spoken day without a year counts only when it can be no other one.
  */
+import { pad2 } from '../../../utils/smallHelpers';
 
 /** A day; without a year when the source shows none. */
 export interface Day { y?: number; m: number; d: number }
 
-const two = (n: number): string => String(n).padStart(2, '0');
-export const dayText = (x: Day): string => (x.y === undefined ? `${x.d} ${MONTHS[x.m - 1]}` : `${x.y}-${two(x.m)}-${two(x.d)}`);
+export const dayText = (x: Day): string => (x.y === undefined ? `${x.d} ${MONTHS[x.m - 1]}` : `${x.y}-${pad2(x.m)}-${pad2(x.d)}`);
 export const sameDay = (a: Day, b: Day): boolean => a.m === b.m && a.d === b.d && (a.y === undefined || b.y === undefined || a.y === b.y);
 const exists = (y: number, m: number, d: number): boolean => m >= 1 && m <= 12 && d >= 1 && d <= new Date(Date.UTC(y, m, 0)).getUTCDate();
 /** 2000 is a leap year, so 29 February exists while the year is not known. */

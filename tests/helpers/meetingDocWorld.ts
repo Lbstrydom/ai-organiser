@@ -5,11 +5,13 @@ import { MeetingDocumentsService, type DocumentsPorts } from '../../src/services
 import { renderTranscriptFile } from '../../src/services/meetingPipeline/transcriptFile';
 import type { SweepPolicy } from '../../src/services/inboxSweep/sweepGuard';
 import { deck, parseXml, PNG_1PX } from './meetingDocFixtures';
+import { neverStopped } from './testUtils';
+
+export { neverStopped as signal };
 
 export const ID = '11111111-2222-4333-8444-555555555555';
 export const NOTE = 'Meetings/plan.md';
 export const TALK = 'Transcripts/plan.md';
-export const signal = (): AbortSignal => new AbortController().signal;
 export const noteText = `---\naio-meeting-id: ${ID}\naio-note-type: meeting\n---\n# Plan\n`;
 export const talk = (words = 'we should take the phased rollout option today'): string =>
     renderTranscriptFile(ID, 'op1', [{ at: 760, text: words }]);

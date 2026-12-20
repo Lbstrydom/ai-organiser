@@ -17,9 +17,10 @@ import { PROVIDER_MODELS } from './adapters/modelRegistry';
 import { getCachedModels } from './adapters/dynamicModelService';
 import { getModelOutputLimit } from './tokenLimits';
 import { TaggingMode } from './prompts/types';
-import { App, requestUrl } from 'obsidian';
+import { App, requestUrl, type RequestUrlParam } from 'obsidian';
 import { logger } from '../utils/logger';
 import { abortableSleep } from '../utils/abortableSleep';
+import { abortableRequestUrl } from '../utils/abortableRequestUrl';
 import { withAzureLease, buildAzureClaudeDeploymentKey, buildAzureOpenAIDeploymentKey } from './azure/azureRequestPacer';
 import { parseAzureRateLimitHeaders, computeAzureBackoffMs, classifyTpm, estimateMinProcessedTokens, estimateMultimodalMinTokens, logAzureRateLimitHeaders } from './azure/azureRateLimitHeaders';
 import { AzureRateLimitError } from './azure/azureRateLimitError';
@@ -190,10 +191,12 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
                 headers: this.adapter.getHeaders(),
                 body: JSON.stringify(this.buildTagRequestBody(prompt, opts)),
                 throw: false
-            }, timeoutMs);
+            }, timeoutMs, opts?.signal);
             return response;
 
         } catch (error) {
+            // Stopped by the person, not by the clock.
+            if (opts?.signal?.aborted) throw error;
             if (error instanceof Error && error.name === 'AbortError') {
                 throw new Error('Request timed out');
             }
@@ -236,24 +239,23 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
      *  backoff), so a backing-off request never stalls the pool. Logs the Azure
      *  rate-limit headers (debug). Non-Azure: a plain timed request.
      *
-     *  `signal` propagation (audit H5): the summarize path threads the caller's
-     *  AbortSignal here so a queued acquire is cancellable. The tagging path
-     *  (`makeRequest`) has no caller signal today (tagging is not user-cancellable),
-     *  so it passes none — queued waiters are never permanently stranded: they drain
-     *  as the RPM window opens, and are rejected on `disposeAzurePacers()` at unload. */
+     *  `signal` propagation (audit H5): the summarize and tagging paths thread the
+     *  caller's AbortSignal here, so a queued acquire and a request under way both
+     *  end at once when the person stops. A caller without one passes none — queued waiters are
+     *  never permanently stranded: they drain as the RPM window opens, and are rejected on `disposeAzurePacers()` at unload. */
     private async pacedRequestUrl(
-        opts: Parameters<typeof requestUrl>[0],
+        opts: RequestUrlParam,
         timeoutMs: number,
         signal?: AbortSignal,
         pacerModel?: string,
     ): Promise<import('obsidian').RequestUrlResponse> {
         if (!this.isAzureAdapter()) {
-            return this.requestWithTimeout(requestUrl(opts), timeoutMs);
+            return this.requestWithTimeout(signal ? abortableRequestUrl(opts, { signal }) : requestUrl(opts), timeoutMs);
         }
         // Reuse the shared lease wrapper (azure-throttle-coverage audit M4) — one
         // acquire/finally-release lifecycle for every Azure egress, no duplication.
         return withAzureLease(this.azurePacerKey(pacerModel), signal, async () => {
-            const r = await this.requestWithTimeout(requestUrl(opts), timeoutMs);
+            const r = await this.requestWithTimeout(signal ? abortableRequestUrl(opts, { signal }) : requestUrl(opts), timeoutMs);
             logAzureRateLimitHeaders(parseAzureRateLimitHeaders(r.headers), this.adapterType);
             return r;
         });
@@ -478,7 +480,7 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
                     ? this.azureBackoffMs(response, attempt)
                     : this.rateLimitBackoffMs(response, attempt);
                 if (attempt < this.MAX_RETRIES - 1) {
-                    await new Promise(resolve => window.setTimeout(resolve, waitMs));
+                    await abortableSleep(waitMs, opts?.signal);
                 }
                 setLastError(new Error('Rate limit exceeded (429): too many requests'));
                 return null;
@@ -498,10 +500,11 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
         const setLastError = (e: Error): void => { lastError = e; };
 
         for (let i = 0; i < this.MAX_RETRIES; i++) {
+            if (opts?.signal?.aborted) throw new Error('Aborted');
             const response = await this.tryOneRequest(prompt, timeoutMs, i, setLastError, opts);
             if (response) return response;
             if (i < this.MAX_RETRIES - 1) {
-                await new Promise(resolve => window.setTimeout(resolve, this.RETRY_DELAY * Math.pow(2, i)));
+                await abortableSleep(this.RETRY_DELAY * Math.pow(2, i), opts?.signal);
             }
         }
 
@@ -1127,7 +1130,7 @@ export class CloudLLMService extends BaseLLMService implements MultimodalLLMServ
      *  an exhausted token-dim 429); otherwise returns the last response for the
      *  caller's normal status handling. */
     private async sendMultimodalAzure(
-        opts: Parameters<typeof requestUrl>[0],
+        opts: RequestUrlParam,
         timeoutMs: number,
         maxTokens?: number,
     ): Promise<import('obsidian').RequestUrlResponse> {

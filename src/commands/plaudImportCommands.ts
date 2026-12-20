@@ -29,6 +29,7 @@ import { MeetingTranscriptChooserModal } from '../ui/modals/MeetingTranscriptCho
 import { TRANSCRIPT_EXTENSIONS } from '../services/meetingPipeline/meetingTranscriptParse';
 import { plural } from '../utils/plural';
 import { currentNoteText, exportMeetingToWord } from './meetingWordExport';
+import { isoDay } from '../utils/smallHelpers';
 
 /** Open the picker. Shared by the command and the settings button. */
 export function importPlaudMeetings(plugin: AIOrganiserPlugin): Promise<void> {
@@ -143,7 +144,7 @@ function chooseForNewNote(plugin: AIOrganiserPlugin): void {
     new AddTranscriptModal(plugin.app, plugin, {
         title: actionName(plugin.t, 'import-meeting-transcript'),
         candidates: [],
-        newNote: { day: `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}` },
+        newNote: { day: isoDay(now) },
         run: (pick, about, signal) => {
             if ('paste' in pick) return makeNoteOf(plugin, { path: '', basename: '', extension: 'txt', mtime: now.getTime(), pasted: { bytes: new TextEncoder().encode(pick.paste), title: about.title, recorded: about.day } }, pick, { signal });
             const file = 'vaultPath' in pick ? plugin.app.vault.getFileByPath(pick.vaultPath) : null;

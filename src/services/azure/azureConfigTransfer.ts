@@ -12,6 +12,7 @@
 
 import type { AIOrganiserSettings } from '../../core/settings';
 import { applyAzureClaudeDeployment, applyAzureGptModel } from './azureModelSync';
+import { isRecord } from '../../utils/typeGuards';
 
 /** The exported shape. Keep in sync with the field list in both functions below. */
 export interface AzureConfigExport {
@@ -90,16 +91,14 @@ export interface AzureConfigImportResult {
 const isString = (v: unknown): v is string => typeof v === 'string';
 const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const isBoolean = (v: unknown): v is boolean => typeof v === 'boolean';
-const isPlainObject = (v: unknown): v is Record<string, unknown> =>
-    typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /**
  * The Claude deployment and the model behind it. Newer exports name the
  * deployment; older ones only carry the task models.
  */
 function applyClaudeSettings(settings: AIOrganiserSettings, raw: Record<string, unknown>, applied: string[]): void {
-    const tasks = isPlainObject(raw.taskModels) ? raw.taskModels : {};
-    const deployment = [raw.azureClaudeDeployment, tasks.chat, tasks.tagging]
+    const tasks = isRecord(raw.taskModels) ? raw.taskModels : {};
+    const deployment = [raw.azureClaudeDeployment, tasks.chat, tasks.tagging, tasks.summarization, tasks.mermaid]
         .find((v): v is string => isString(v) && !!v.trim());
     const chatBefore = settings.cloudModel;
     if (deployment) {
@@ -125,7 +124,7 @@ function applyClaudeSettings(settings: AIOrganiserSettings, raw: Record<string, 
  * so the caller can show the user exactly what changed.
  */
 export function applyAzureConfigImport(settings: AIOrganiserSettings, raw: unknown): AzureConfigImportResult {
-    if (!isPlainObject(raw)) return { ok: false, appliedFields: [], error: 'Not a valid config object' };
+    if (!isRecord(raw)) return { ok: false, appliedFields: [], error: 'Not a valid config object' };
     const applied: string[] = [];
 
     if (isString(raw.azureAIEndpoint)) { settings.azureAIEndpoint = raw.azureAIEndpoint; applied.push('azureAIEndpoint'); }
@@ -134,7 +133,7 @@ export function applyAzureConfigImport(settings: AIOrganiserSettings, raw: unkno
         settings.azureRoutingMode = raw.azureRoutingMode;
         applied.push('azureRoutingMode');
     }
-    if (isPlainObject(raw.azureDeployments)) {
+    if (isRecord(raw.azureDeployments)) {
         const chat = isString(raw.azureDeployments.chat) ? raw.azureDeployments.chat : settings.azureDeployments?.chat;
         const embeddings = isString(raw.azureDeployments.embeddings) ? raw.azureDeployments.embeddings : settings.azureDeployments?.embeddings;
         settings.azureDeployments = { chat, embeddings };
@@ -142,7 +141,7 @@ export function applyAzureConfigImport(settings: AIOrganiserSettings, raw: unkno
     }
     if (isString(raw.azureGPTModel) && raw.azureGPTModel.trim()) { applyAzureGptModel(settings, raw.azureGPTModel); applied.push('azureGPTModel'); }
     if (isString(raw.azureWhisperDeployment)) { settings.azureWhisperDeployment = raw.azureWhisperDeployment; applied.push('azureWhisperDeployment'); }
-    if (isPlainObject(raw.azureApiVersionOverride)) {
+    if (isRecord(raw.azureApiVersionOverride)) {
         const o = raw.azureApiVersionOverride;
         settings.azureApiVersionOverride = {
             whisper: isString(o.whisper) ? o.whisper : settings.azureApiVersionOverride?.whisper,
@@ -153,13 +152,13 @@ export function applyAzureConfigImport(settings: AIOrganiserSettings, raw: unkno
         applied.push('azureApiVersionOverride');
     }
     if (isBoolean(raw.azureClaudeViaOpenAIGateway)) { settings.azureClaudeViaOpenAIGateway = raw.azureClaudeViaOpenAIGateway; applied.push('azureClaudeViaOpenAIGateway'); }
-    if (isPlainObject(raw.azureCapabilities)) {
+    if (isRecord(raw.azureCapabilities)) {
         settings.azureCapabilities = raw.azureCapabilities as typeof settings.azureCapabilities;
         // An imported read aloud choice is deliberate: the old one-time flip must not undo it.
-        if (isPlainObject(raw.azureCapabilities.tts)) settings.azureTtsSeedV2 = true;
+        if (isRecord(raw.azureCapabilities.tts)) settings.azureTtsSeedV2 = true;
         applied.push('azureCapabilities');
     }
-    if (isPlainObject(raw.azurePerDeploymentRpm)) {
+    if (isRecord(raw.azurePerDeploymentRpm)) {
         const clean: Record<string, number> = {};
         for (const [k, v] of Object.entries(raw.azurePerDeploymentRpm)) {
             if (isNumber(v)) clean[k] = v;

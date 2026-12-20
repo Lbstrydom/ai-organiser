@@ -9,12 +9,8 @@ import {
 } from '../src/services/meetingPipeline/execBrief';
 import { renderBriefBody } from '../src/services/meetingPipeline/execBriefRender';
 import type { Figure } from '../src/services/meetingPipeline/glanceSections';
+import { briefReply as reply, briefInput as input, figure as fig } from './helpers/briefFixtures';
 
-const input = (rows: Row[], over: Partial<BriefInput> = {}): BriefInput => ({
-    rows, later: [], agenda: [], header: { attendees: [], apologies: [], documents: [] }, checks: '', shape: '', reader: ['Louis'], ...over,
-});
-const reply = (over: Partial<BriefReply> = {}): BriefReply => ({ bullets: [], worth: [], figures: [], options: [], dropped: 0, ...over });
-const fig = (label: string, value: string): Figure => ({ label, value, at: '01:00' });
 const change = (label: string, from: string, to: string): Figure => ({ label, from, to, at: '01:00' });
 const brief = (i: BriefInput, r: BriefReply | null): ExecBriefV1 => {
     const made = buildBrief(i, r);

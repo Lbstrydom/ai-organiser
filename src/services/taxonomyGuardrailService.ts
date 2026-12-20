@@ -185,13 +185,14 @@ export class TaxonomyGuardrailService {
         candidate: string,
         slotType: 'theme' | 'discipline',
         lookupMap: Map<string, string>,
-        llmService: SummarizableLLMService
+        llmService: SummarizableLLMService,
+        signal?: AbortSignal
     ): Promise<TaxonomySlotResult> {
         const availableOptions = Array.from(lookupMap.values());
         const prompt = buildTaxonomyRepairPrompt(candidate, slotType, availableOptions);
 
         try {
-            const response = await llmService.summarizeText(prompt);
+            const response = await (signal ? llmService.summarizeText(prompt, { signal }) : llmService.summarizeText(prompt));
             if (response.success && response.content) {
                 const repaired = response.content.trim();
 
@@ -244,7 +245,8 @@ export class TaxonomyGuardrailService {
     async validateTags(
         tags: string[],
         taxonomy: Taxonomy,
-        llmService?: SummarizableLLMService
+        llmService?: SummarizableLLMService,
+        signal?: AbortSignal
     ): Promise<GuardrailResult> {
         if (tags.length === 0) {
             return {
@@ -270,7 +272,7 @@ export class TaxonomyGuardrailService {
 
         // LLM repair for theme if needed
         if (themeResult.classification === 'missing' && themeCandidate && llmService) {
-            themeResult = await this.attemptLLMRepair(themeCandidate, 'theme', themeMap, llmService);
+            themeResult = await this.attemptLLMRepair(themeCandidate, 'theme', themeMap, llmService, signal);
             if (themeResult.matchMethod === 'llm-repair') {
                 usedLLMRepair = true;
             }

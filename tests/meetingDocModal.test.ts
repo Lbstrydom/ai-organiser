@@ -23,20 +23,13 @@ import { en } from '../src/i18n/en';
 import { MeetingDocumentsModal } from '../src/ui/modals/MeetingDocumentsModal';
 import { installObsidianDomShims } from './helpers/obsidianDom';
 import { NOTE, world } from './helpers/meetingDocWorld';
+import { flush, pageText as text, pageButtons as buttons, pageButton as button } from './helpers/testUtils';
 
-const flush = async (): Promise<void> => { for (let i = 0; i < 40; i++) await new Promise((r) => setTimeout(r, 0)); };
-const buttons = (): HTMLButtonElement[] => Array.from(document.body.querySelectorAll('button'));
-const button = (name: string | RegExp): HTMLButtonElement => {
-    const found = buttons().find((b) => (typeof name === 'string' ? b.textContent === name : name.test(b.textContent ?? '')));
-    if (!found) throw new Error(`no button ${String(name)} in ${buttons().map((b) => b.textContent).join(' | ')}`);
-    return found;
-};
 const checkbox = (name: RegExp): HTMLInputElement => {
     const label = Array.from(document.body.querySelectorAll('label')).find((l) => name.test(l.textContent ?? ''));
     if (!label) throw new Error(`no checkbox ${String(name)}`);
     return label.querySelector('input') as HTMLInputElement;
 };
-const text = (): string => document.body.textContent ?? '';
 
 async function open() {
     const w = await world();
@@ -44,9 +37,9 @@ async function open() {
     w.state.disk.set(picker.paths[0], w.bytes);
     const modal = new MeetingDocumentsModal({} as never, { t: en } as never, w.service, NOTE);
     modal.open();
-    await flush();
+    await flush(40);
     button(en.meetingDocs.chooseFile).click();
-    await flush();
+    await flush(40);
     return { w, modal };
 }
 
@@ -67,7 +60,7 @@ describe('the documents window', () => {
         const { w } = await open();
         w.state.reply = '{"links":[{"t":"T1","d":["D1.3"]}]}';
         button(/^Send to /).click();
-        await flush();
+        await flush(40);
         const picture = document.body.querySelector('img') as HTMLImageElement;
         expect(picture.alt).not.toBe('');
         expect(text()).toContain('Read by AI from a picture on the slide: Total 4.2 MEUR');
@@ -77,7 +70,7 @@ describe('the documents window', () => {
         expect(button('Add to note').disabled).toBe(true);
         (document.body.querySelector('input[type=checkbox]') as HTMLInputElement).click();
         button('Add to note').click();
-        await flush();
+        await flush(40);
         const note = w.state.files.get(NOTE) ?? '';
         expect(note).toContain('- Total 4.2 MEUR (read by AI from a picture)');
         expect(note).not.toContain('- Start in 2027');
@@ -87,7 +80,7 @@ describe('the documents window', () => {
         const { w, modal } = await open();
         const before = w.state.files.get(NOTE);
         button(/^Send to /).click();
-        await flush();
+        await flush(40);
         modal.close();
         expect(w.state.files.get(NOTE)).toBe(before);
     });
@@ -96,10 +89,10 @@ describe('the documents window', () => {
         const { w } = await open();
         w.state.pictureReply = 'no';
         button(/^Send to /).click();
-        await flush();
+        await flush(40);
         expect(document.body.querySelector('[role=alert]')?.textContent).toContain('pictures');
         button(en.meetingDocs.withoutPictures).click();
-        await flush();
+        await flush(40);
         expect(button('Add to note')).toBeTruthy();
     });
 
@@ -110,7 +103,7 @@ describe('the documents window', () => {
         expect(checkbox(/^Read pictures/).checked).toBe(false);
         expect(text()).toContain('1 slide or page, 0 pictures');
         button(/^Send to /).click();
-        await flush();
+        await flush(40);
         expect([w.state.pictures, w.state.texts.length]).toEqual([0, 1]);
     });
 
@@ -163,18 +156,18 @@ describe('an agenda read with the meeting', () => {
         const regenerate = vi.fn(async () => ({ ok: true, value: { newActions: 0 } }));
         const modal = new MeetingDocumentsModal({} as never, { t: en, plaudImport: { processing: { regenerate, agendaProblemOf: () => problem } } } as never, w.service, NOTE);
         modal.open();
-        await flush();
+        await flush(40);
         button(en.meetingDocs.chooseFile).click();
-        await flush();
+        await flush(40);
         if (!checkbox(new RegExp(en.meetingDocs.isAgenda)).checked) checkbox(new RegExp(en.meetingDocs.isAgenda)).click();
-        await flush();
+        await flush(40);
         const save = button(en.meetingDocs.agendaSave);
         save.click();
         save.click();
-        await flush();
+        await flush(40);
         expect(button(en.meetingDocs.agendaSave).disabled).toBe(true);
         release({ ok: true, value: undefined });
-        await flush();
+        await flush(40);
         expect(saved).toHaveBeenCalledTimes(1);
         expect(regenerate).toHaveBeenCalledTimes(1);
         expect(regenerate).toHaveBeenCalledWith(NOTE);
@@ -192,13 +185,13 @@ describe('an agenda that gives no line', () => {
         const regenerate = vi.fn(async () => ({ ok: true, value: { newActions: 0 } }));
         const modal = new MeetingDocumentsModal({} as never, { t: en, plaudImport: { processing: { regenerate, agendaProblemOf: () => 'meeting-agenda-too-long' } } } as never, w.service, NOTE);
         modal.open();
-        await flush();
+        await flush(40);
         button(en.meetingDocs.chooseFile).click();
-        await flush();
+        await flush(40);
         if (!checkbox(new RegExp(en.meetingDocs.isAgenda)).checked) checkbox(new RegExp(en.meetingDocs.isAgenda)).click();
-        await flush();
+        await flush(40);
         button(en.meetingDocs.agendaSave).click();
-        await flush();
+        await flush(40);
         expect(text()).toContain('more than 40 points');
         expect(text()).not.toContain(en.meetingDocs.agendaRemade);
     });
@@ -213,12 +206,12 @@ describe('a deck read with the meeting', () => {
         const regenerate = vi.fn(async () => ({ ok: true, value: { newActions: 0 } }));
         const modal = new MeetingDocumentsModal({} as never, { t: en, plaudImport: { processing: { regenerate, agendaProblemOf: () => null } } } as never, w.service, NOTE);
         modal.open();
-        await flush();
+        await flush(40);
         button(en.meetingDocs.chooseFile).click();
-        await flush();
+        await flush(40);
         expect(text()).toContain(en.meetingDocs.readWithMeeting);
         button(en.meetingDocs.documentsSave).click();
-        await flush();
+        await flush(40);
         expect(saved).toHaveBeenCalledTimes(1);
         const [, named] = saved.mock.calls[0] as unknown as [string, { agenda?: unknown; documents: unknown[] }];
         expect(named.agenda).toBeUndefined();

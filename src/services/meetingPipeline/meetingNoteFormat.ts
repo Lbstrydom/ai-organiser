@@ -13,6 +13,7 @@ import { SECTION_ORDER, type Figure, type GlanceSection, type GlanceV2 } from '.
 import type { ExecBriefV1 } from './execBriefShape';
 import { renderBriefBody } from './execBriefRender';
 import { ACTIONS_HEADING, NEXT_STEPS_HEADING } from './noteHeadings';
+import { randomId } from '../../utils/smallHelpers';
 
 export const GLANCE_OPEN = '<!-- aio:meeting-glance';
 export const GLANCE_CLOSE = '<!-- /aio:meeting-glance -->';
@@ -161,7 +162,6 @@ export function transcriptLinkLine(path: string | undefined): string {
     return `Transcript: [[${path.replace(/\.md$/i, '')}|Full transcript]]`;
 }
 
-const randomId = (): string => Array.from({ length: 6 }, () => Math.floor(Math.random() * 36).toString(36)).join('');
 
 /** One line of text with nothing that could open structure: no newline, no leading list or checkbox marker, no block id. */
 export function plainLine(text: string): string {

@@ -72,7 +72,8 @@ export async function labelSpeakers(
     plugin: AIOrganiserPlugin,
     transcript: string,
     participants: string[],
-    meetingContext?: string
+    meetingContext?: string,
+    signal?: AbortSignal
 ): Promise<SpeakerLabellingResult> {
     // Skip if transcript already has labels
     if (hasExistingSpeakerLabels(transcript)) {
@@ -85,7 +86,7 @@ export async function labelSpeakers(
 
     // Short transcript — single LLM call
     if (transcript.length <= LABELLING_SEGMENT_CHARS) {
-        return labelSegment(plugin, transcript, participants, meetingContext);
+        return labelSegment(plugin, transcript, participants, meetingContext, undefined, signal);
     }
 
     // Long transcript — segment and process sequentially
@@ -95,6 +96,8 @@ export async function labelSpeakers(
     let totalUnknown = 0;
 
     for (let i = 0; i < segments.length; i++) {
+        // Stopped: the rest is not sent. The caller decides what a stop means.
+        if (signal?.aborted) { labelledParts.push(...segments.slice(i)); break; }
         // Build context from tail of previous labelled output
         const prevContext = labelledParts.length > 0
             ? labelledParts[labelledParts.length - 1].slice(-500)
@@ -105,7 +108,8 @@ export async function labelSpeakers(
             segments[i],
             participants,
             meetingContext,
-            prevContext
+            prevContext,
+            signal
         );
 
         labelledParts.push(result.labelledTranscript);
@@ -128,7 +132,8 @@ async function labelSegment(
     segment: string,
     participants: string[],
     meetingContext?: string,
-    previousContext?: string
+    previousContext?: string,
+    signal?: AbortSignal
 ): Promise<SpeakerLabellingResult> {
     // Early return for empty segments — no point in LLM call
     if (!segment?.trim()) {
@@ -139,7 +144,7 @@ async function labelSegment(
 
     try {
         const response = await withBusyIndicator(plugin, () =>
-            summarizeText(pluginContext(plugin), prompt, LABELLING_OPTIONS)
+            summarizeText(pluginContext(plugin), prompt, signal ? { ...LABELLING_OPTIONS, signal } : LABELLING_OPTIONS)
         );
 
         if (!response.success || !response.content) {
@@ -308,9 +313,10 @@ export async function labelSpeakersTimed(
     plugin: AIOrganiserPlugin,
     timed: TimedTranscript,
     participants: string[],
-    meetingContext?: string
+    meetingContext?: string,
+    signal?: AbortSignal
 ): Promise<LabelledTimedTranscript> {
-    const labellingResult = await labelSpeakers(plugin, timed.text, participants, meetingContext);
+    const labellingResult = await labelSpeakers(plugin, timed.text, participants, meetingContext, signal);
     const perSegmentSpeakers = mapLabelledTextToSegments(timed, labellingResult.labelledTranscript);
     return toLabelledTimedTranscript(timed, perSegmentSpeakers);
 }

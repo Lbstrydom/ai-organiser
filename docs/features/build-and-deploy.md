@@ -66,3 +66,18 @@ If changes don't appear after Obsidian restart:
 npm run build && cp main.js manifest.json styles.css "<vault>/.obsidian/plugins/ai-organiser/"
 ```
 
+
+## Architecture drift: what red means
+
+`npm run arch:refresh` and then `npm run arch:drift` compare every function in the repo and score the near-identical ones
+(`npm run arch:duplicates` lists them). Run both on `main` in the main checkout after a change that adds helpers, and at least before a release.
+Agreed with the owner of the tooling (2026-12-20):
+
+- **A red result is cleared, never left.** Each repeated function is merged into one home, or carries a written reason above it:
+  `// @duplicate-justification: target=<file>:<symbol> reason=<why>`.
+- **In `src/` size does not matter.** A copied one-liner is merged too, because a fix to one copy misses the others. Small shared helpers live in
+  `src/utils/smallHelpers.ts`, value checks in `src/utils/typeGuards.ts`.
+- **Copies only between tests matter from six lines up.** Shorter ones may stay, but look in `tests/helpers/` first. The tool cannot judge
+  `src/` and tests apart yet, so a red score made of short test helpers alone is named as such in the report.
+- **The threshold is not raised to get a green result.** That is the repo owner's decision.
+- **A run that could not measure is a failure to report**, not a pass.

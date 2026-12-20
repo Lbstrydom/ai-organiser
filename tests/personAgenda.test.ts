@@ -5,6 +5,7 @@ import { personAgendaText } from '../src/services/rhythm/personAgenda';
 import { readReport, waitingByPerson, tickReportItem, reportReads } from '../src/services/rhythm/reportItems';
 import { buildPersonIndex, type PersonEntry } from '../src/services/rhythm/personNotes';
 import { readReportItems } from '../src/services/inboxSweep/sweepReport';
+import { repeatedId as id } from './helpers/testUtils';
 
 const words = getTranslations('en').rhythm;
 const open = (n: number) => ({ state: 'ok' as const, open: Array.from({ length: n }, (_, i) => ({ line: i, raw: `- [ ] t${i}`, text: `t${i}`, open: true })) });
@@ -30,7 +31,6 @@ describe('the one text for a person', () => {
     });
 });
 
-const id = (n: number): string => `aio-${String(n).repeat(8)}-1111-1111-1111-${String(n).repeat(12)}`;
 const line = (n: number, text: string, ticked = false): string => `- [${ticked ? 'x' : ' '}] ${text} ([[0 Inbox/Call.md]]) <!-- aio:task id=${id(n)} -->`;
 const REPORT = (...lines: string[]): string => ['<!-- aio:sweep run=run-abc123 -->', '## Sweep 2026-12-01', ...lines, '<!-- /aio:sweep -->', ''].join('\n');
 

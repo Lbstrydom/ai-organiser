@@ -5,6 +5,7 @@
 
 import type { Translations } from '../../../i18n/types';
 import { effectiveLookbackDays } from './catchUpCoverage';
+import { isoDay } from '../../../utils/smallHelpers';
 
 /** "3 days · 12 newsletters" / "1 day · 1 newsletter"; the days alone when no newsletter is counted (never "0 newsletters"). */
 export function formatPendingSummary(t: Translations, days: number, newsletters: number): string {
@@ -60,7 +61,7 @@ export function datesBetween(from: string, to: string): string[] {
     const [y, m, d] = from.split('-').map(Number);
     for (let i = 0; i < 400; i++) {
         const dt = new Date(y, m - 1, d + i);
-        const s = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+        const s = isoDay(dt);
         out.push(s);
         if (s >= to) break;
     }

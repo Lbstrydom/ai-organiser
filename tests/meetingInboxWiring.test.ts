@@ -11,8 +11,8 @@ import { ProcessingRuntime } from '../src/services/meetingPipeline/processingRun
 import { PlaudRuntime } from '../src/services/plaudImport/plaudRuntime';
 import type AIOrganiserPlugin from '../src/main';
 import { createTFile, TFolder, type TFile } from './mocks/obsidian';
+import { enc } from './helpers/testUtils';
 
-const enc = (t: string): Uint8Array => new TextEncoder().encode(t);
 const T0 = Date.parse('2026-12-15T10:00:00Z');
 const DEVICE = 'abcdef012345';
 const REC = 'Meeting inbox/Recording_20261214_093000.mp3';
