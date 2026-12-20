@@ -77,7 +77,7 @@ const button = (name: string | RegExp, within: ParentNode = document.body): HTML
     return b;
 };
 const box = (): HTMLTextAreaElement => document.querySelector<HTMLTextAreaElement>(`textarea[aria-label="${t.label}"]`)!;
-const group = (name: string): HTMLElement | null => document.querySelector<HTMLElement>(`[role=group][aria-label="${name}"]`);
+const group = (name: string): HTMLElement | null => Array.from(document.querySelectorAll<HTMLElement>('[role=group][aria-labelledby]')).find((g) => document.getElementById(g.getAttribute('aria-labelledby') ?? '')?.textContent === name) ?? null;
 const cards = (name: string): HTMLElement[] => Array.from(group(name)?.querySelectorAll<HTMLElement>('.ai-organiser-meeting-changes-card') ?? []);
 const text = (): string => dialog().textContent ?? '';
 

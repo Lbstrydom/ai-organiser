@@ -20,7 +20,9 @@ let nameCounter = 0;
  */
 export function nameContainer(container: HTMLElement, text: string): void {
     const id = `ai-organiser-name-${++nameCounter}`;
-    const span = container.ownerDocument.createElement('span');
+    const doc = container.ownerDocument;
+    if (!doc) return;
+    const span = doc.createElement('span');
     span.className = 'ai-organiser-visually-hidden';
     span.id = id;
     span.textContent = text;

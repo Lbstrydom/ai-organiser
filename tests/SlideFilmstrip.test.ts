@@ -194,6 +194,6 @@ describe('SlideFilmstrip', () => {
         const { opts } = makeOpts(2, { groupLabel: 'Diapositives' });
         new SlideFilmstrip(host, opts).render();
         const strip = host.querySelector('.ai-organiser-pres-filmstrip') as HTMLElement;
-        expect(strip.getAttribute('aria-label')).toBe('Diapositives');
+        expect(host.querySelector(`#${strip.getAttribute('aria-labelledby')}`)?.textContent).toBe('Diapositives');
     });
 });
