@@ -1626,7 +1626,7 @@ export class ProcessingRuntime {
                     const asApart = (s: SettledMinutes, appendix: boolean, kept = again): string => apartSections(s, { myNames: plugin.settings.meetingMyNames, again: kept, appendix, ...(functions ? { functions: true } : {}) });
                     // The standard style is our own layout. The others are a style the person chose, so they keep theirs.
                     if (settled && content.json.metadata?.style === 'standard') {
-                        const lean = leanMinutes(settled, asApart(settled, true, keeps), functions ? { agenda, endSeconds: ls.length > 0 ? ls[ls.length - 1].at : 0, myNames: plugin.settings.meetingMyNames, ...(agendaPath ? { agendaPath } : {}), ...(documents.length > 0 ? { documents: { docs: documents, lines: ls } } : {}) } : undefined);
+                        const lean = leanMinutes(settled, asApart(settled, true, keeps), functions ? { agenda, endSeconds: ls.length > 0 ? ls[ls.length - 1].at : 0, lines: ls, myNames: plugin.settings.meetingMyNames, ...(agendaPath ? { agendaPath } : {}), ...(documents.length > 0 ? { documents: { docs: documents, lines: ls } } : {}) } : undefined);
                         // The brief is made from the same checked reading; the request that read it is the same either way.
                         const brief = layout === 'brief' && functions && lean.parts ? briefInputOf(settled, lean.parts, agenda, plugin.settings.meetingMyNames) : undefined;
                         if (brief) this.readingUnused.add(entry.meetingId);

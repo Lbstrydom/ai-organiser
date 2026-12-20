@@ -136,15 +136,63 @@ describe('the agenda line counts what the body leaves out', () => {
 
 describe('how the meeting went', () => {
     const at = (m: number): string => `${m}:00`;
-    const run = (kind: EntryKind, from: number, to: number): Entry[] => Array.from({ length: 4 }, (_, i) => ({ kind, text: 'x', at: at(from + Math.floor(((to - from) * i) / 4)) }));
+    /** Four items spread over the minutes `from`..`to` */
+    const run = (kind: EntryKind, from: number, to: number, n = 4): Entry[] => Array.from({ length: n }, (_, i) => ({ kind, text: 'x', at: at(from + Math.floor(((to - from) * i) / n)) }));
     it('names the parts of a meeting that has a clear shape', () => {
         const entries = [...run('inform-point', 1, 14), ...run('question', 16, 29), ...run('decision', 31, 44)];
         expect(shapeLine(entries, 45 * 60)).toBe('**How it went:** updates 0–15 min · discussion 15–30 min · decisions 30–45 min');
     });
-    it('says nothing about a short meeting or one without a clear shape', () => {
+    it('says nothing about a short meeting, one with few timed items, or one thing throughout', () => {
         expect(shapeLine(run('decision', 1, 9), 10 * 60)).toBe('');
+        expect(shapeLine([...run('inform-point', 1, 29, 3), ...run('question', 31, 59, 2)], 60 * 60)).toBe('');
+        expect(shapeLine(run('inform-point', 1, 58, 12), 60 * 60)).toBe('');
+    });
+    it('calls a stretch that is not clearly one thing mixed, and does not drop the line', () => {
+        // Four parts; the third holds two updates and two next steps, and neither neighbour would make it clearly one thing
+        const entries = [...run('inform-point', 1, 14), ...run('question', 16, 29), ...run('inform-point', 31, 44, 2), ...run('next', 31, 44, 2), ...run('decision', 46, 59)];
+        expect(shapeLine(entries, 60 * 60)).toBe('**How it went:** updates 0–15 min · discussion 15–30 min · mixed 30–45 min · decisions 45–60 min');
+    });
+    it('joins an unclear stretch to a neighbour only when the joined stretch is clearly one thing', () => {
+        // The second part has no item at all and has updates on both sides: the three parts are one stretch of updates
+        const entries = [...run('inform-point', 1, 14), ...run('inform-point', 31, 44), ...run('question', 46, 59)];
+        expect(shapeLine(entries, 60 * 60)).toBe('**How it went:** updates 0–45 min · discussion 45–60 min');
+        // A part of one update and one question next to updates: the update agrees with its neighbour, the stretch is still mostly updates
+        const lean = [...run('inform-point', 1, 29, 8), ...run('inform-point', 31, 44, 1), ...run('question', 31, 44, 1), ...run('question', 46, 59)];
+        expect(shapeLine(lean, 60 * 60)).toBe('**How it went:** updates 0–45 min · discussion 45–60 min');
+    });
+    it('does not give an unclear stretch the name of a neighbour that outweighs it', () => {
+        const entries = [...run('inform-point', 1, 29, 8), ...run('question', 31, 59, 2), ...run('decision', 31, 59, 2)];
+        expect(shapeLine(entries, 60 * 60)).toBe('**How it went:** updates 0–30 min · mixed 30–60 min');
+    });
+    it('does not name a stretch from a single item', () => {
+        const entries = [...run('inform-point', 1, 29, 8), ...run('question', 31, 44, 1), ...run('decision', 46, 59, 1)];
+        expect(shapeLine(entries, 60 * 60)).toBe('**How it went:** updates 0–30 min · mixed 30–60 min');
+    });
+    it('does not name a stretch in which nothing was said', () => {
+        const entries = [...run('inform-point', 1, 29, 8), ...run('question', 46, 59)];
+        expect(shapeLine(entries, 60 * 60)).toBe('**How it went:** updates 0–30 min · discussion 45–60 min');
+    });
+    it('leaves the line out when little of the meeting would be clear', () => {
         const mixed = [...run('inform-point', 1, 58), ...run('decision', 1, 58), ...run('question', 1, 58)];
         expect(shapeLine(mixed, 60 * 60)).toBe('');
+        // Only the first quarter is clear
+        expect(shapeLine([...run('inform-point', 1, 14), ...run('inform-point', 16, 59, 3), ...run('decision', 16, 59, 3), ...run('question', 16, 59, 3)], 60 * 60)).toBe('');
+    });
+    it('does not count main actions, which are always timed', () => {
+        const entries = [...run('inform-point', 1, 29, 8), ...run('action', 31, 59, 8)];
+        expect(shapeLine(entries, 60 * 60)).toBe('');
+    });
+    it('says nothing when fewer than half of the items could be placed', () => {
+        const unplaced: Entry[] = Array.from({ length: 10 }, () => ({ kind: 'inform-point', text: 'x' }));
+        const entries = [...run('inform-point', 1, 14), ...run('question', 31, 44), ...unplaced];
+        expect(shapeLine(entries, 45 * 60)).toBe('');
+        expect(shapeLine(entries.slice(0, 8).concat(unplaced.slice(0, 4)), 45 * 60)).not.toBe('');
+    });
+    it('rounds the minutes so the line does not look more exact than it is', () => {
+        const entries = [...run('inform-point', 1, 15, 6), ...run('question', 17, 31, 6), ...run('decision', 33, 47, 6), ...run('question', 49, 62, 6)];
+        const line = shapeLine(entries, 63 * 60);
+        expect(line).toMatch(/^\*\*How it went:\*\* /);
+        for (const m of line.matchAll(/(\d+)–(\d+) min/g)) { expect(Number(m[1]) % 5).toBe(0); expect(Number(m[2]) % 5).toBe(0); }
     });
 });
 
