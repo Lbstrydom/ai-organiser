@@ -11,7 +11,7 @@
  * Cluster D critic resolves through `independent_critic` for a cross-family check.
  */
 import type { Result } from '../../core/result';
-import { ok } from '../../core/result';
+import { err, ok } from '../../core/result';
 import type { AdapterType } from '../adapters';
 import type { ProviderProfile } from '../providerProfile';
 import type { Fidelity } from '../types';
@@ -150,6 +150,11 @@ function mainResolution(profile: ProviderProfile, warning?: string, fellBackToMa
     };
 }
 
+/** The quality-tier model of a provider: its `latest-*` sentinel resolved against the live catalog. */
+function qualityModelFor(provider: AdapterType): string {
+    return resolveForProvider(provider, '') || PROVIDER_DEFAULT_MODEL[provider] || '';
+}
+
 /**
  * Resolve the provider + model for a presentation role. Never throws. Falls back
  * to Main (with a warning) when the chosen provider has no key. For a critic that
@@ -174,7 +179,7 @@ export function resolvePresentationRole(role: PresentationRole, ctx: RoleResolve
         return ok(mainResolution(ctx.profile, `No API key for ${provider} — using the main provider instead.`, true));
     }
 
-    const resolvedModel = resolveForProvider(provider, '') || PROVIDER_DEFAULT_MODEL[provider] || '';
+    const resolvedModel = qualityModelFor(provider);
     const result: ResolvedRole = {
         provider,
         resolvedModel,
@@ -198,4 +203,71 @@ export function resolvePresentationRole(role: PresentationRole, ctx: RoleResolve
     }
     if (warnings.length) result.warning = warnings.join(' ');
     return ok(result);
+}
+
+export interface ReviewerFamilyContext extends RoleResolveContext {
+    /** The policy member `reviewerFamily` (O9): 'other' = prefer the opposite model family; 'main' = today's behaviour. */
+    reviewerFamily: 'main' | 'other';
+    /** Is this Azure surface set up (endpoint and key)? Default: `hasKey`. */
+    azureConfigured?: (provider: 'azure-claude' | 'azure-openai') => boolean;
+    /** The user's configured Azure deployment for a surface. Default: the pinned default in `azureDefaults.ts`. */
+    azureDeployment?: (provider: 'azure-claude' | 'azure-openai') => string | undefined;
+}
+
+const AZURE_SURFACES: readonly AdapterType[] = ['azure-claude', 'azure-openai'];
+
+/**
+ * Resolve a presentation role with the reviewer-family rule (O9, plan §2.2 "Independence and
+ * models"). Only the critic roles are affected, and only when the user left `independentCritic`
+ * unset and the policy's `reviewerFamily` is `'other'`: the reviewer then runs on the first
+ * configured provider of the OPPOSITE family to the resolved generator (claude ↔ openai), in this
+ * order: the same Azure resource's other surface, then the direct provider with a stored key.
+ * Everything else is exactly `resolvePresentationRole` (an explicit choice wins; any other family
+ * has no fixed opposite). When no other-family provider is configured the result is the main
+ * provider with `fellBackToMain: true`, which the handler shows as `critic-model-unavailable`. Never throws.
+ */
+export function resolveReviewerFamily(role: PresentationRole, ctx: ReviewerFamilyContext): Result<ResolvedRole> {
+    // Never throws (audit B-r5 H3): the plain resolution is guarded too, and a failure there is an error result.
+    const plain = (): Result<ResolvedRole> => {
+        try { return resolvePresentationRole(role, ctx); } catch (e) { return err(e instanceof Error ? e.message : String(e)); }
+    };
+    if (settingForRole(role) !== 'independentCritic' || ctx.reviewerFamily !== 'other' || ctx.roles.independentCritic) return plain();
+    try {
+        const generator = resolvePresentationRole('storyboard_generator', ctx);
+        if (!generator.ok) return plain();
+        const gen = generator.value;
+        if (gen.family !== 'claude' && gen.family !== 'openai') return plain();
+        const wantClaude = gen.family === 'openai';
+        const azureConfigured = ctx.azureConfigured ?? ((p) => ctx.hasKey(p));
+        const candidates: AdapterType[] = [];
+        if (AZURE_SURFACES.includes(gen.provider as AdapterType)) {
+            const sibling = wantClaude ? 'azure-claude' : 'azure-openai';
+            if (gen.provider !== sibling && azureConfigured(sibling)) candidates.push(sibling);
+        }
+        const direct: AdapterType = wantClaude ? 'claude' : 'openai';
+        // In Azure mode there is no fallback to a personal key: an Azure generator gets an Azure reviewer
+        // or the main provider, never a direct one (final review B HIGH). Otherwise the main provider
+        // needs no key probe; any other provider needs a stored key (never a silent borrow).
+        const azureMode = AZURE_SURFACES.includes(gen.provider as AdapterType) || AZURE_SURFACES.includes(ctx.profile.provider as AdapterType);
+        if (!azureMode && (direct === ctx.profile.provider || ctx.hasKey(direct))) candidates.push(direct);
+        const provider = candidates[0];
+        if (!provider) {
+            return ok(mainResolution(ctx.profile, `No ${wantClaude ? 'Claude' : 'OpenAI'} provider is configured for an independent review — it runs on the main provider.`, true));
+        }
+        const isMain = provider === ctx.profile.provider;
+        const resolvedModel = AZURE_SURFACES.includes(provider)
+            ? ctx.azureDeployment?.(provider as 'azure-claude' | 'azure-openai') || PROVIDER_DEFAULT_MODEL[provider]
+            : qualityModelFor(provider);
+        const result: ResolvedRole = {
+            provider,
+            resolvedModel,
+            modelOverride: isMain ? resolvedModel : '',
+            crossProvider: !isMain,
+            family: familyOf(provider, resolvedModel),
+        };
+        if (isWeakTier(provider, resolvedModel)) result.warning = 'The chosen model is a low tier; a stronger model is recommended for this role.';
+        return ok(result);
+    } catch {
+        return plain();
+    }
 }

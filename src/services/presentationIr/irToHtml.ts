@@ -17,6 +17,8 @@
  * `sanitizePresentation → wrapInDocument → injectCSP` first (plan H1).
  */
 
+import { normalisePatternBlock, type PatternBlock } from './patternBlocks';
+import { layoutPattern, patternFonts, PATTERN_MAX_H, type LayoutItem, type PatternColor, type PatternFill, type LayoutShape } from './patternLayout';
 import type { Result } from '../../core/result';
 import { ok, err } from '../../core/result';
 import type { ExportTheme } from '../export/exportTheme';
@@ -269,24 +271,125 @@ function renderPyramidHtml(block: Extract<Block, { kind: 'pyramid' }>, theme: Ex
     return `<div style="display:flex;flex-direction:column;flex:1;justify-content:center;min-height:0;">${rows}${capHtml(block.caption, theme)}</div>`;
 }
 
+// ── Pattern blocks (plan §6.1): drawn from the shared `patternLayout` geometry ──
+
+/** Content width (inches) of a content slide in the preview: the canvas minus its 110 px side padding. */
+const HTML_CONTENT_W_IN = (SLIDE_W - 220) / PX_PER_IN;
+
+const PATTERN_TONE: Record<'pos' | 'neg' | 'warn' | 'grey' | 'rule' | 'neutral', string> = {
+    pos: '#2E7D32', neg: '#C62828', warn: '#B26A00', grey: '#757575', rule: '#CBD5E1', neutral: '#F1F5F9',
+};
+
+function patternColor(role: PatternColor, theme: ExportTheme): string {
+    switch (role) {
+        case 'primary': return hx(theme.primaryColor);
+        case 'accent': return hx(theme.accentColor);
+        case 'body': return hx(theme.bodyColor);
+        case 'white': return '#ffffff';
+        case 'onAccent': return hx(contrastTextColor(theme.accentColor));
+        default: return PATTERN_TONE[role];
+    }
+}
+
+function patternFill(role: PatternFill, theme: ExportTheme): string {
+    switch (role) {
+        case 'tint': return tint(theme.accentColor);
+        case 'white': return '#ffffff';
+        case 'neutral': return PATTERN_TONE.neutral;
+        case 'accent': return hx(theme.accentColor);
+        case 'primary': return hx(theme.primaryColor);
+        case 'none': return 'transparent';
+    }
+}
+
+const pxIn = (n: number): number => Math.round(n * PX_PER_IN);
+const absBox = (x: number, y: number, w: number, h: number): string =>
+    `position:absolute;left:${pxIn(x)}px;top:${pxIn(y)}px;width:${pxIn(w)}px;height:${pxIn(h)}px;`;
+
+/** A preset shape as inline SVG (polygon/circle/rect only — the sanitizer's SVG allowlist; no clip-path). */
+function patternShapeHtml(sh: LayoutShape, theme: ExportTheme): string {
+    const W = pxIn(sh.w); const H = pxIn(sh.h);
+    const c = patternColor(sh.color, theme);
+    const poly = (pts: Array<[number, number]>): string =>
+        `<polygon points="${pts.map(([x, y]) => `${x},${y}`).join(' ')}" fill="${c}"></polygon>`;
+    let body: string;
+    switch (sh.shape) {
+        case 'chevron': { const d = pxIn(sh.depth ?? 0.32); body = poly([[0, 0], [W - d, 0], [W, H / 2], [W - d, H], [0, H], [d, H / 2]]); break; }
+        case 'arrow': { const hd = H / 2; body = poly([[0, H * 0.25], [W - hd, H * 0.25], [W - hd, 0], [W, H / 2], [W - hd, H], [W - hd, H * 0.75], [0, H * 0.75]]); break; }
+        case 'triangle': body = poly([[W / 2, 0], [W, H], [0, H]]); break;
+        case 'diamond': body = poly([[W / 2, 0], [W, H / 2], [W / 2, H], [0, H / 2]]); break;
+        case 'square': body = `<rect x="0" y="0" width="${W}" height="${H}" fill="${c}"></rect>`; break;
+        case 'ring': body = `<circle cx="${W / 2}" cy="${H / 2}" r="${Math.max(1, W / 2 - 2)}" fill="none" stroke="${c}" stroke-width="3"></circle>`; break;
+        case 'circle': body = `<circle cx="${W / 2}" cy="${H / 2}" r="${W / 2}" fill="${c}"></circle>`; break;
+    }
+    return `<svg viewBox="0 0 ${W} ${H}" style="${absBox(sh.x, sh.y, sh.w, sh.h)}">${body}</svg>`;
+}
+
+function patternItemHtml(it: LayoutItem, theme: ExportTheme): string {
+    switch (it.k) {
+        case 'rect': {
+            const fill = it.fill === 'none' ? '' : `background-color:${patternFill(it.fill, theme)};`;
+            const line = it.line ? `border:${ptToPx(it.lineW)}px solid ${patternColor(it.line, theme)};` : '';
+            const radius = it.radius > 0 ? `border-radius:${pxIn(it.radius)}px;` : '';
+            return `<div style="${absBox(it.x, it.y, it.w, it.h)}box-sizing:border-box;${fill}${line}${radius}"></div>`;
+        }
+        case 'text': {
+            const px = ptToPx(it.pt);
+            const flex = `display:flex;align-items:${it.valign === 'middle' ? 'center' : 'flex-start'};justify-content:${it.align === 'center' ? 'center' : 'flex-start'};`;
+            const type = `font-size:${px}px;line-height:1.25;color:${patternColor(it.color, theme)};text-align:${it.align};${it.bold ? 'font-weight:700;' : ''}${it.numeric ? 'font-variant-numeric:tabular-nums;' : ''}`;
+            const inner = it.bullets
+                ? `<ul style="margin:0;padding-left:${pxIn(0.25)}px;">${it.lines.map((l) => `<li style="margin-bottom:${pxIn(0.04)}px;">${esc(l)}</li>`).join('')}</ul>`
+                // One block child, so the flex box keeps the lines stacked (a bare <br> is no flex item).
+                : `<div>${it.lines.map(esc).join('<br>')}</div>`;
+            return `<div style="${absBox(it.x, it.y, it.w, it.h)}box-sizing:border-box;${flex}${type}">${inner}</div>`;
+        }
+        case 'shape':
+            return patternShapeHtml(it, theme);
+        case 'table': {
+            const px = ptToPx(it.pt);
+            const pad = `padding:${pxIn(0.08)}px ${pxIn(0.12)}px;`;
+            const head = `<thead><tr>${it.headers.map((h, i) => `<th style="width:${pxIn(it.colW[i])}px;background-color:${hx(IR_RENDER_SPEC.tableHeaderFill(theme))};color:#ffffff;${pad}text-align:left;font-size:${px}px;font-weight:700;">${esc(h)}</th>`).join('')}</tr></thead>`;
+            const rows = it.rows.map((r, ri) => `<tr style="background-color:${ri % 2 ? '#f6f8fa' : '#ffffff'};">${r.map((c, ci) =>
+                `<td style="${pad}border-bottom:1px solid #e2e8f0;vertical-align:middle;font-size:${px}px;color:${hx(theme.bodyColor)};${it.boldFirstCol && ci === 0 ? 'font-weight:700;' : ''}">${esc(c)}</td>`).join('')}</tr>`).join('');
+            return `<table style="position:absolute;left:${pxIn(it.x)}px;top:${pxIn(it.y)}px;width:${pxIn(it.w)}px;border-collapse:collapse;">${head}<tbody>${rows}</tbody></table>`;
+        }
+    }
+}
+
+/** A pattern as one fixed-size positioned box, or null when its content does not fit at the floor sizes. */
+function renderPatternHtml(block: PatternBlock, theme: ExportTheme, widthIn: number): string | null {
+    const lay = layoutPattern(block, { w: widthIn, maxH: PATTERN_MAX_H, fonts: patternFonts(theme) });
+    if (!lay) return null;
+    const items = lay.items.map((it) => patternItemHtml(it, theme)).join('');
+    return `<div data-type="pattern-${lay.pattern}" style="position:relative;width:${pxIn(lay.w)}px;height:${pxIn(lay.height)}px;flex-shrink:0;">${items}</div>`;
+}
+
 /** Per-block isolation (audit M6) — a single throwing block is dropped + noticed
  *  instead of sinking the whole slide, matching the PPTX `flowBlocks` contract. */
-function renderBlockSafe(block: Block, slideIndex: number, theme: ExportTheme, notices: FidelityNotice[]): string {
+function renderBlockSafe(block: Block, slideIndex: number, theme: ExportTheme, notices: FidelityNotice[], widthIn: number = HTML_CONTENT_W_IN): string {
     try {
-        return renderBlock(block, slideIndex, theme, notices);
+        return renderBlock(block, slideIndex, theme, notices, widthIn);
     } catch (e) {
         notices.push({ slideIndex, blockKind: block.kind, severity: 'substantive', description: `block "${block.kind}" failed: ${e instanceof Error ? e.message : String(e)}` });
         return '';
     }
 }
 
-function renderBlock(block: Block, slideIndex: number, theme: ExportTheme, notices: FidelityNotice[]): string {
+function renderBlock(block: Block, slideIndex: number, theme: ExportTheme, notices: FidelityNotice[], widthIn: number = HTML_CONTENT_W_IN): string {
     const primary = hx(theme.primaryColor);
     const accent = hx(theme.accentColor);
     const body = hx(theme.bodyColor);
     const font = cssFont(theme);
 
     switch (block.kind) {
+        case 'pattern': {
+            // Its own layout when the content fits at the role-floor type sizes; otherwise the
+            // lossless fallback at normal size (split, never shrink — plan §6).
+            const norm = normalisePatternBlock(block);
+            const drawn = norm.pattern ? renderPatternHtml(norm.pattern, theme, widthIn) : null;
+            if (drawn !== null) return drawn;
+            return norm.fallback.map((b) => renderBlock(b, slideIndex, theme, notices, widthIn)).join('');
+        }
         case 'heading': {
             const size = ptToPx(IR_RENDER_SPEC.font.headingPt(block.level));
             return `<h${block.level} style="font-size:${size}px;font-weight:700;color:${primary};margin:0;">${esc(block.text)}</h${block.level}>`;
@@ -374,8 +477,9 @@ function renderBlock(block: Block, slideIndex: number, theme: ExportTheme, notic
             return `<div style="display:flex;justify-content:center;max-height:${inToPx(CONTENT_WIDTH * IR_RENDER_SPEC.geometry.media.svgAspect)}px;">${clean}</div>`;
         }
         case 'two-column': {
+            const colW = (HTML_CONTENT_W_IN - COL_GAP) / 2;
             const col = (blocks: LeafBlock[]): string =>
-                `<div class="ir-col" style="flex:1;display:flex;flex-direction:column;gap:${inToPx(IR_RENDER_SPEC.geometry.colSubGapIn)}px;min-width:0;">${blocks.map(b => renderBlockSafe(b, slideIndex, theme, notices)).join('')}</div>`;
+                `<div class="ir-col" style="flex:1;display:flex;flex-direction:column;gap:${inToPx(IR_RENDER_SPEC.geometry.colSubGapIn)}px;min-width:0;">${blocks.map(b => renderBlockSafe(b, slideIndex, theme, notices, colW)).join('')}</div>`;
             return `<div class="ir-cols" style="display:flex;gap:${inToPx(COL_GAP)}px;flex:1;min-height:0;">${col(block.left)}${col(block.right)}</div>`;
         }
         case 'custom': {

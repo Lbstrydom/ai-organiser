@@ -14,6 +14,8 @@
  * docs/plans/presentation-structured-ir.md
  */
 
+import { normalisePatternBlock } from './patternBlocks';
+import { layoutPattern, patternFonts, PATTERN_MAX_H, type PatternColor, type PatternFill, type PatternLayout, type ShapeKind } from './patternLayout';
 import type { Result } from '../../core/result';
 import { ok, err } from '../../core/result';
 import { logger } from '../../utils/logger';
@@ -374,6 +376,20 @@ function clampH(natural: number, box: Box, kind: Block['kind'], slideIndex: numb
 async function renderBlock(s: SlideLike, block: Block, box: Box, slideIndex: number, st: RenderState): Promise<number> {
     const { theme } = st;
     switch (block.kind) {
+        case 'pattern': {
+            // Its own native layout when the content fits at the role-floor type sizes; otherwise
+            // the lossless fallback at normal size (split, never shrink — plan §6).
+            const norm = normalisePatternBlock(block);
+            if (norm.pattern) {
+                const lay = layoutPattern(norm.pattern, { w: box.w, maxH: Math.min(PATTERN_MAX_H, st.footerY - box.y), fonts: patternFonts(theme) });
+                if (lay) return drawPattern(s, lay, box, st);
+            }
+            let used = 0;
+            for (const b of norm.fallback) {
+                used += await renderBlock(s, b, { ...box, y: box.y + used }, slideIndex, st) + IR_RENDER_SPEC.geometry.blockGapIn;
+            }
+            return Math.max(0, used - IR_RENDER_SPEC.geometry.blockGapIn);
+        }
         case 'heading': {
             const size = IR_RENDER_SPEC.font.headingPt(block.level);
             const h = clampH(estimateTextHeight(block.text, box.w, size), box, block.kind, slideIndex, st);
@@ -613,6 +629,87 @@ function renderBarChart(s: SlideLike, block: Extract<Block, { kind: 'bar-chart' 
         extra += 0.25;
     }
     return h + extra;
+}
+
+// ── Pattern blocks (plan §6.1): native shapes/text/tables from the shared `patternLayout` ──
+
+const PPTX_TONE = { pos: '2E7D32', neg: 'C62828', warn: 'B26A00', grey: '757575', rule: 'CBD5E1', neutral: 'F1F5F9' } as const;
+
+function patternColor(role: PatternColor, theme: ExportTheme): string {
+    switch (role) {
+        case 'primary': return hx(theme.primaryColor);
+        case 'accent': return hx(theme.accentColor);
+        case 'body': return hx(theme.bodyColor);
+        case 'white': return 'FFFFFF';
+        case 'onAccent': return contrastTextColor(theme.accentColor);
+        default: return PPTX_TONE[role];
+    }
+}
+
+function patternFill(role: PatternFill, theme: ExportTheme): string | null {
+    switch (role) {
+        case 'tint': return lighten(theme.accentColor);
+        case 'white': return 'FFFFFF';
+        case 'neutral': return PPTX_TONE.neutral;
+        case 'accent': return hx(theme.accentColor);
+        case 'primary': return hx(theme.primaryColor);
+        case 'none': return null;
+    }
+}
+
+const PRESET: Record<ShapeKind, string> = {
+    chevron: 'chevron', arrow: 'rightArrow', circle: 'ellipse', triangle: 'triangle', diamond: 'diamond', square: 'rect', ring: 'ellipse',
+};
+
+/** Draw a laid-out pattern as native, editable shapes, text boxes and tables (autofit off). */
+function drawPattern(s: SlideLike, lay: PatternLayout, box: Box, st: RenderState): number {
+    const { theme } = st;
+    for (const it of lay.items) {
+        const x = box.x + it.x; const y = box.y + it.y;
+        switch (it.k) {
+            case 'rect': {
+                const fill = patternFill(it.fill, theme);
+                s.addShape(it.radius > 0 ? 'roundRect' : 'rect', {
+                    x, y, w: it.w, h: it.h, rectRadius: it.radius > 0 ? it.radius : undefined,
+                    ...(fill ? { fill: { color: fill } } : {}),
+                    line: it.line ? { color: patternColor(it.line, theme), width: it.lineW } : { width: 0 },
+                });
+                break;
+            }
+            case 'shape': {
+                const c = patternColor(it.color, theme);
+                s.addShape(PRESET[it.shape], {
+                    x, y, w: it.w, h: it.h,
+                    ...(it.shape === 'chevron' && it.depth ? { rectRadius: it.depth } : {}),
+                    ...(it.shape === 'ring' ? { fill: { type: 'none' }, line: { color: c, width: 1.5 } } : { fill: { color: c }, line: { width: 0 } }),
+                });
+                break;
+            }
+            case 'text': {
+                const lines = it.bullets
+                    // With `align` set on the box, pptxgenjs starts a new paragraph only when the alignment
+                    // changes, so each bullet ends its own line explicitly (audit B-r1 H1).
+                    ? it.lines.map((t, i, all) => ({ text: t, options: { bullet: { indent: 18 }, ...(i < all.length - 1 ? { breakLine: true } : {}) } }))
+                    : it.lines.join('\n');
+                s.addText(lines, {
+                    x, y, w: it.w, h: it.h, margin: 0, fontFace: theme.fontFace, fontSize: it.pt, bold: Boolean(it.bold),
+                    color: patternColor(it.color, theme), align: it.align, valign: it.valign,
+                });
+                break;
+            }
+            case 'table': {
+                const head = it.headers.map((hh) => ({ text: hh, options: { bold: true, color: 'FFFFFF', fill: { color: hx(IR_RENDER_SPEC.tableHeaderFill(theme)) } } }));
+                const body = it.rows.map((r) => r.map((c, ci) => ({ text: c, options: { color: hx(theme.bodyColor), bold: it.boldFirstCol && ci === 0 } })));
+                s.addTable([head, ...body], {
+                    x, y, w: it.w, colW: it.colW, rowH: it.rowH,
+                    fontFace: theme.fontFace, fontSize: it.pt,
+                    border: { type: 'solid', pt: 0.5, color: 'DDDDDD' }, autoPage: false, valign: 'middle',
+                });
+                break;
+            }
+        }
+    }
+    return lay.height;
 }
 
 const TABLE_ROW_H = 0.35;

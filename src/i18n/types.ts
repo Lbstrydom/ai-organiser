@@ -1608,6 +1608,8 @@ export interface Translations {
 
     // Messages and notifications
     messages: {
+        keptSlideLabel: string;
+        keptSlidesMore: string;
         openNote: string;
         noContent: string;
         analyzing: string;

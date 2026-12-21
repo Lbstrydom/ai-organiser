@@ -14,6 +14,7 @@ import { IR_SCHEMA_VERSION, validateDeckIr, type SlideDeckIr } from './slideIr';
 import { buildIconReference } from './iconRegistry';
 import { buildVisualSelectionGuide } from './visualSelection';
 import { escapeForPrompt, jsonForPrompt } from '../../utils/promptSafe';
+import { patternPromptLines, type PatternId } from './patternBlocks';
 
 /**
  * One compact storyboard-slide → IR example. EVERY fact in the IR comes from the
@@ -52,12 +53,23 @@ IR (a bar's pct is its value ÷ the largest value × 100; the labels carry the r
 }
 </example>`;
 
+/** The pattern lines of the block list; empty (today's bytes) when no pattern is in the vocabulary. */
+function patternVocabulary(patterns: readonly PatternId[] | undefined): string {
+    return patterns && patterns.length > 0 ? `\n${patternPromptLines(patterns).join('\n')}` : '';
+}
+
+/** One selection rule for the patterns; empty (today's bytes) when none is in the vocabulary. */
+function patternRule(patterns: readonly PatternId[] | undefined): string {
+    if (!patterns || patterns.length === 0) return '';
+    return '- A "pattern" block shows a consulting layout: use it when the content has that shape (one headline number, KPIs with stated changes, ordered steps, current → target pairs, workstream statuses, options compared or recommended, pros and cons, next steps). Every text and number in it must come from the input. Keep to the item ranges; when content does not fit, use the ordinary blocks instead.\n';
+}
+
 /**
  * System prompt instructing the model to emit a `SlideDeckIr` JSON object.
  * Enumerates the exact block vocabulary + invariants the Zod schema enforces,
  * so the first attempt validates as often as possible.
  */
-export function buildIrSystemPrompt(options: { outputLanguage?: string; targetLength?: number } = {}): string {
+export function buildIrSystemPrompt(options: { outputLanguage?: string; targetLength?: number; patterns?: readonly PatternId[] } = {}): string {
     const langLine = options.outputLanguage ? `\nWrite all slide text in ${escapeForPrompt(options.outputLanguage)}.` : '';
     // Validate targetLength to a sane integer range before interpolation (D5 —
     // negative/NaN/fraction/huge values would produce impossible instructions).
@@ -96,13 +108,13 @@ Block (discriminated by "kind"):
 - { "kind": "two-column", "left": Block[], "right": Block[] }   // ONE level only — no nested two-column
 - { "kind": "table", "headers": string[], "rows": string[][] }  // every row length === headers length
 - { "kind": "callout", "text": string, "cite"?: string, "variant"?: "info"|"warn" }
-- { "kind": "caption", "text": string }
+- { "kind": "caption", "text": string }${patternVocabulary(options.patterns)}
 </output_format>
 
 <requirements>
 - Use the RIGHT block for the content. Headline figures (a few key numbers) → stat-grid; steps/pipeline → process-flow; side-by-side prose → two-column. Avoid walls of bullets.
 - ${buildVisualSelectionGuide('ir')}
-- If the input includes a storyboard, keep each slide's action title as its slide title and every figure as given. In every case add no facts, numbers or claims that are not in the input.
+${patternRule(options.patterns)}- If the input includes a storyboard, keep each slide's action title as its slide title and every figure as given. In every case add no facts, numbers or claims that are not in the input.
 - Every bar-chart MUST carry an "axisLabel" naming the metric + unit (charts with bare numbers are uninterpretable); cite a "source" when the figures have a provenance. Write a sub-headline as a "subhead" block, not as an emphasised paragraph.
 - Add an "icon" on a stat-grid card or process-flow step ONLY where it distinguishes one concept from another or makes the sequence clearer — not as decoration; leave it out when it adds nothing. Use ONLY names from the <icons> list below — never emoji or freeform text.
 - ${len ? `Produce EXACTLY ${len} slides total (title + content + closing) — match this count precisely.` : '6–10 slides for a normal deck unless the user asks for a specific count.'} One idea per slide.

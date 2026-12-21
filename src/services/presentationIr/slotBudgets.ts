@@ -23,6 +23,7 @@
 import { resolveTheme, type ExportTheme } from '../export/exportTheme';
 import { CONTENT_HEIGHT, CONTENT_WIDTH, gridColumns, splitColumns } from './irLayout';
 import { IR_RENDER_SPEC } from './irRenderSpec';
+import type { SlideDeckIr } from './slideIr';
 
 /** The reference theme the budgets are computed for: default scheme, 16 pt body (plan §5.2 core body). */
 const REF_THEME: ExportTheme = resolveTheme('navy-gold', '', '', 'Calibri', 16);
@@ -179,4 +180,10 @@ export function slideBodyBudget(irKind: string): number | undefined {
     const width = columns === 1 ? CONTENT_WIDTH : COL_W;
     const perColumn = charsPerLine(width, profile.pt) * linesIn(bodyHeightIn(), profile.pt);
     return Math.floor(perColumn * columns * profile.density);
+}
+
+/** FILL-* budget of an IR slide: by its main exhibit (the first block that is not text), else prose. */
+export function irSlideBudget(slide: SlideDeckIr['slides'][number]): number | undefined {
+    const exhibit = slide.blocks.find((b) => b.kind !== 'paragraph' && b.kind !== 'subhead' && b.kind !== 'heading' && b.kind !== 'caption');
+    return slideBodyBudget(exhibit?.kind ?? 'paragraph');
 }

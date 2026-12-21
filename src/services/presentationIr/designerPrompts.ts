@@ -15,6 +15,14 @@ function neutralise(s: string): string {
     return s.replace(/</g, '<\u200B');
 }
 
+/** How a pattern answer is filled (only while patterns are on, so the prefix is unchanged otherwise). */
+const PATTERN_RULES = `- A pattern answer fills each listed slot with entries {"itemRef": "<item id>"} for the slot's items, in the outline's order. Optional fields, each checked by code: "label" (a shorter label, as above), "status" (on a status card: one of on-track, at-risk, off-track, done, not-started, only when the item states it), "delta" and "direction" (on every KPI tile: a change the slide states, as written, and up, down or flat). For options-recommendation, the slot "recommended" holds the one option the title recommends. For pros-cons, every sentence goes once into "pros" or "cons".
+`;
+
+/** Repair rounds only: how to read a slide's <findings> (only while deck repair is on). */
+const REPAIR_RULE = `- A slide with <findings> was flagged by checks after your earlier answer. Choose the answer that fixes them within the same rules, or "keep" when nothing on the menu does.
+`;
+
 export function buildDesignerStablePrefix(policy: PresentationFeaturePolicy): string {
     return `<task>
 You are the slide designer for an approved deck outline. For each slide, choose how to SHOW its content: one entry from that slide's menu, or keep the outline's own visual. You never change the argument: the title, the points and the numbers are fixed.
@@ -28,7 +36,7 @@ You are the slide designer for an approved deck outline. For each slide, choose 
 - "split" is allowed only when the slide has more items than every menu entry can hold; name the item after which the slide splits.
 - An exhibit header (at most 60 characters) or unit and period line (at most 40) may only use numbers the slide states.
 - Prefer the entry whose "use when" matches what the slide's message is about. When nothing fits better than the outline's own visual, answer "keep".
-
+${policy.patterns ? PATTERN_RULES : ''}${policy.autoRepair === 'deck' || policy.autoRepair === 'both' ? REPAIR_RULE : ''}
 ${buildVisualSelectionGuide('ir', policy)}
 </requirements>
 
@@ -48,6 +56,8 @@ interface BodySlide {
     readonly slide: StoryboardSlide;
     readonly items: readonly SlideItem[];
     readonly menu: readonly MenuEntry[];
+    /** A repair round: what code found wrong with the slide's current design. */
+    readonly notes?: readonly string[];
 }
 
 function menuLine(m: MenuEntry): string {
@@ -57,7 +67,8 @@ function menuLine(m: MenuEntry): string {
 
 /** The volatile part: the slides, their items and their menus (after the cache marker). */
 export function buildDesignerBody(slides: readonly BodySlide[]): string {
-    const parts = slides.map(({ slide, items, menu }) => {
+    const parts = slides.map(({ slide, items, menu, notes }) => {
+        const findings = notes && notes.length > 0 ? `\n<findings>\n${notes.map((n) => `  - ${neutralise(n)}`).join('\n')}\n</findings>` : '';
         const itemLines = items.map((i) => `  - ${i.itemId} (${i.kind}): ${neutralise(i.text)}`).join('\n');
         return `<slide id="${neutralise(slide.id)}" outline_visual="${slide.visual_data.type}">
 <title>${neutralise(slide.action_title)}</title>
@@ -66,7 +77,7 @@ ${itemLines || '  (none)'}
 </items>
 <menu>
 ${menu.map(menuLine).join('\n')}
-</menu>
+</menu>${findings}
 </slide>`;
     });
     return `<slides>\n${parts.join('\n')}\n</slides>`;

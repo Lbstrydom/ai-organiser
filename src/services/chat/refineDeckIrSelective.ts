@@ -24,6 +24,7 @@ import { isContentTooLarge } from '../tokenLimits';
 import { tryExtractJson } from '../../utils/responseParser';
 import { summarizeText, getServiceType, type LLMFacadeContext, type LLMCallResult } from '../llmFacade';
 import { buildIrSystemPrompt } from '../presentationIr/irPrompts';
+import type { PatternId } from '../presentationIr/patternBlocks';
 import { storyboardMaxTokens } from '../presentationIr/storyboardService';
 import { REFINEMENT_HARD_BUDGET_MS } from './presentationConstants';
 import { logger } from '../../utils/logger';
@@ -48,6 +49,8 @@ export interface SelectiveRefineInput {
     deckWideFindings?: readonly QualityFinding[];
     outputLanguage?: string;
     signal?: AbortSignal;
+    /** Pattern blocks the model may write (plan §2.5); absent or empty = today's prompt. */
+    patterns?: readonly PatternId[];
 }
 
 /** Encode a typed code as the colon-prefix of the canonical Result error. */
@@ -93,7 +96,7 @@ export async function refineDeckIrSelective(
         // Assemble the exact prompt first so the budget guard measures the FULL
         // payload that goes on the wire — system prompt + scaffolding + minified
         // deck + selections — not just the deck (audit M1, gemini-gate r3 F2/F3).
-        const systemPrompt = buildIrSystemPrompt({ outputLanguage: options.outputLanguage });
+        const systemPrompt = buildIrSystemPrompt({ outputLanguage: options.outputLanguage, ...(options.patterns?.length ? { patterns: options.patterns } : {}) });
         const userPrompt = buildSelectivePrompt(options.currentDeck, options.selections, options.deckWideFindings ?? []);
         const fullPrompt = `${systemPrompt}\n\n${userPrompt}`;
 

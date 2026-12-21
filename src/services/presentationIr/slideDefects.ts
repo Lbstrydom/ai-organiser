@@ -1080,6 +1080,25 @@ export function runIrChecks(deck: SlideDeckIr, opts?: SlideCheckOptions<SlideIr>
     }
 }
 
+/**
+ * The quantity-key strings of one IR slide that can link it to another slide (§5.4 dependency
+ * groups): only keys with a stated scope and period, because an open key is comparable on one
+ * slide only (§4.5). Any slide type; pure; never throws.
+ */
+export function irSharedQuantityKeys(slide: SlideIr): string[] {
+    try {
+        const out = new Set<string>();
+        for (const occ of irView(slide).occurrences) {
+            const key = quantityKey(occ);
+            if (key && key.scope !== 'unscoped' && key.period !== 'unstated') out.add(quantityKeyString(key));
+        }
+        return [...out];
+    } catch (e) {
+        logger.debug('Presentation', `quantity-keys-skipped: ${e instanceof Error ? e.message : String(e)}`);
+        return [];
+    }
+}
+
 // ── Shared word helpers (exec-summary check) ─────────────────────────────────
 
 /** Lower-case, stemmed content words: no stop words, units, numbers or period tokens. */

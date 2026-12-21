@@ -13,6 +13,10 @@ vi.mock('../src/services/presentationIr/presentationModelResolver', async (orig)
         ...actual,
         resolvePresentationRole: (role: unknown, ctx: unknown) =>
             forcedRole ? ok(forcedRole) : (actual.resolvePresentationRole as (...a: unknown[]) => unknown)(role, ctx),
+        // The handler resolves roles through resolveReviewerFamily (O9), which is resolvePresentationRole
+        // whenever the reviewer family is 'main', as it is in these tests.
+        resolveReviewerFamily: (role: unknown, ctx: unknown) =>
+            forcedRole ? ok(forcedRole) : (actual.resolveReviewerFamily as (...a: unknown[]) => unknown)(role, ctx),
     };
 });
 let mockProfile: { provider: string; model: string };

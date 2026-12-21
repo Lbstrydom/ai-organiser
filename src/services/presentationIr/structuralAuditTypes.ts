@@ -4,8 +4,15 @@
  * higher chat/audit-service layer. These shared types live here so both the
  * serializer and `consultantAuditService` import DOWNWARD into one neutral module.
  */
+/** The closed argument-fault kinds of the sharper reviewer checklist (plan §4.6); asked for only with `criticChecklist` on. */
+export const ARGUMENT_FAULT_KINDS = [
+    'missing-what-has-to-be-true', 'title-overclaims-evidence', 'alternative-missing', 'figure-conflict', 'ranking-contradicts-values',
+] as const;
+export type ArgumentFaultKind = typeof ARGUMENT_FAULT_KINDS[number];
+
 export type StructuralDimension =
-    | 'grounding' | 'action-title' | 'one-message' | 'chart-appropriateness' | 'mece' | 'laddering';
+    | 'grounding' | 'action-title' | 'one-message' | 'chart-appropriateness' | 'mece' | 'laddering'
+    | ArgumentFaultKind;
 export type Severity = 'blocker' | 'major' | 'minor';
 
 export interface StructuralFinding {
@@ -13,6 +20,8 @@ export interface StructuralFinding {
     readonly dimension: StructuralDimension;
     readonly severity: Severity;
     readonly message: string;
+    /** Other slides the finding names (a `figure-conflict` names both slides). */
+    readonly relatedSlideIds?: readonly string[];
     /** Set on an independent-critic finding: whether the critic ran on a model different from the generator's (llm-option-fidelity D3). */
     readonly criticIndependence?: 'same' | 'different' | 'unknown';
 }

@@ -15,7 +15,7 @@ import { tryExtractJson } from '../../utils/responseParser';
 import { logger } from '../../utils/logger';
 import type { ConsultantStoryboard, EvidenceSpan, StoryboardSlide, VisualData } from './consultantStoryboard';
 import type { Block, SlideDeckIr, SlideIr } from './slideIr';
-import { validateDeckIr, IR_SCHEMA_VERSION } from './slideIr';
+import { validateDeckIr, IR_SCHEMA_VERSION_PATTERNS } from './slideIr';
 import { translateStoryboardToIr } from './storyboardService';
 import type { TranslateOptions } from './storyboardService';
 import type { PresentationFeaturePolicy } from './featurePolicy';
@@ -227,7 +227,7 @@ export function acceptAnswer(answer: DesignerAnswer | undefined, plan: SlidePlan
     if (answer.outcome === 'pattern') {
         const entry = plan.menu.find((m) => m.id === answer.entryId && m.kind === 'pattern');
         if (!entry) return { decision: { kind: 'keep' }, refused: 'off-menu' };
-        const res = acceptPatternAnswer(answer, entry, plan.items, numbers);
+        const res = acceptPatternAnswer(answer, entry, plan.items, numbers, plan.slide);
         if (!res.ok) return { decision: { kind: 'keep' }, refused: res.error };
         return { decision: { kind: 'pattern', entry, accepted: res.value } };
     }
@@ -356,7 +356,7 @@ export function designedStoryboardToIr(
         const parent = continuationParent.get(s.id);
         return parent ? { ...s, storyboard_slide_id: parent } : s;
     });
-    const deck: SlideDeckIr = { ...base.value, slides: withParents, ...(hasPattern ? { schemaVersion: IR_SCHEMA_VERSION } : {}) };
+    const deck: SlideDeckIr = { ...base.value, slides: withParents, ...(hasPattern ? { schemaVersion: IR_SCHEMA_VERSION_PATTERNS } : {}) };
     return validateDeckIr(deck);
 }
 
@@ -367,6 +367,10 @@ export interface DesignerPassOptions {
     readonly budget: CallBudget;
     readonly signal?: AbortSignal;
     readonly translate?: TranslateOptions;
+    /** A repair round (§2.2 step 10): only these slides are sent; every other slide keeps its outline visual. */
+    readonly only?: ReadonlySet<string>;
+    /** A repair round: the findings to fix, per slide, shown to the designer after the cache marker. */
+    readonly notes?: ReadonlyMap<string, readonly string[]>;
 }
 
 export interface DesignerPassResult {
@@ -392,7 +396,7 @@ function designerFinding(slideId: string, ruleId: string, detail: string): Findi
 
 /** One batch: call, one repair on an unreadable answer; err when both fail (the pass is then skipped). */
 async function runBatch(ids: readonly string[], byId: ReadonlyMap<string, SlidePlan>, prefix: string, opts: DesignerPassOptions): Promise<Result<DesignerAnswer[]>> {
-    const plans = ids.map((id) => byId.get(id)!);
+    const plans = ids.map((id) => ({ ...byId.get(id)!, notes: opts.notes?.get(id) }));
     const body = buildDesignerBody(plans);
     const maxTokens = Math.max(1024, plans.length * MAX_ANSWER_TOKENS);
     if (!opts.budget.take()) return err('designer: call budget exhausted');
@@ -421,7 +425,7 @@ export async function runDesignerPass(
 ): Promise<Result<DesignerPassResult>> {
     try {
         const plans = planSlides(storyboard, policy);
-        const batchPlan = planDesignerBatches(plans);
+        const batchPlan = planDesignerBatches(opts.only ? plans.filter((p) => opts.only!.has(p.slide.id)) : plans);
         // A slide admitted with a cut menu is sent, and judged, with that same cut menu.
         const byId = new Map(plans.map((p) => {
             const keep = batchPlan.cutMenus.get(p.slide.id);
