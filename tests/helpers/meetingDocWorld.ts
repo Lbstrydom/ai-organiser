@@ -29,7 +29,7 @@ export async function world(extra: Partial<DocumentsPorts> = {}) {
     const files = new Map<string, string>([[NOTE, noteText], [TALK, talk()]]);
     const state = {
         files, enabled: true, stale: false, provider: 'claude', terms: [] as string[], protectedFolders: [] as string[], corrections: [] as string[],
-        texts: [] as string[], pictures: 0, reply: '', pictureReply: '{"pictures":[{"p":"P1","text":"Total 4.2 MEUR"}]}', failNext: false, disk: new Map<string, Uint8Array>(), failEdit: false,
+        texts: [] as string[], pictures: 0, reply: '', pictureReply: '{"pictures":[{"p":"P1","text":"Total 4.2 MEUR"}]}', failNext: false, disk: new Map<string, Uint8Array>(), failEdit: false, failSave: false,
     };
     const policy = (): SweepPolicy => ({ protectedFolders: state.protectedFolders, excludedFolders: [], excludedTags: [], excludedProperties: [], excludedTerms: state.terms, maxNoteChars: 1e9 }) as unknown as SweepPolicy;
     const ports: DocumentsPorts = {
@@ -65,6 +65,12 @@ export async function world(extra: Partial<DocumentsPorts> = {}) {
             if (!next.ok) return next;
             files.set(path, next.value);
             return ok(undefined);
+        },
+        saveDocumentFile: async (near, name, text) => {
+            if (state.failSave) return err('meeting-docs-file-not-saved');
+            const path = `${near.replace(/[^/]*$/, '')}${name}`;
+            files.set(path, text);
+            return ok(path);
         },
         sha256: async (b) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', b.slice().buffer))].map((x) => x.toString(16).padStart(2, '0')).join(''),
         today: () => '2026-12-16',

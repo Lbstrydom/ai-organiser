@@ -170,11 +170,13 @@ describe('a run over a workbook', () => {
         expect(found.value.links.map((l) => l.row)).toEqual([2, 3]);
         expect((await w.service.add(confirmed.value, [1])).ok).toBe(true);
         const note = w.state.files.get(NOTE)!;
-        expect(note).toContain('**Sheet 1 · Tasks · Row 3** (');
-        expect(note).not.toContain('phased rollout; Owner');
-        expect(note).not.toContain('[[link]]');
-        expect(note).toContain('\\=HYPERLINK("x") \\[\\[link\\]\\] \\!\\[\\[embed\\]\\]');
-        expect(note).not.toMatch(/Left out|Compared/);
+        const own = [...w.state.files.entries()].filter(([path]) => path !== NOTE && path.startsWith('Transcripts/plan (')).map(([, text]) => text).join('\n');
+        expect(own).toContain('**Sheet 1 · Tasks · Row 3** (');
+        expect(own).not.toContain('phased rollout; Owner');
+        expect(own).not.toContain('[[link]]');
+        expect(own).toContain('\\=HYPERLINK("x") \\[\\[link\\]\\] \\!\\[\\[embed\\]\\]');
+        expect(own).not.toMatch(/Left out|Compared/);
+        expect(note).not.toMatch(/Row 3|HYPERLINK|Left out|Compared/);
         expect(withoutDocuments(note)).toBe(before);
     });
 

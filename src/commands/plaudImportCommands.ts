@@ -22,6 +22,7 @@ import { applyNoteEdit } from '../services/noteEdit/applyNoteEdit';
 import { err, ok } from '../core/result';
 import { openMeetingNoteChanges, type RemakeOffer } from '../ui/modals/MeetingNoteChangesModal';
 import type { NoteChangesService } from '../services/meetingPipeline/noteChanges/noteChangesService';
+import { meetingDocuments } from '../services/meetingPipeline/meetingDocs/meetingDocumentsPorts';
 import { noteChangesFor } from '../services/meetingPipeline/noteChanges/noteChangesPorts';
 import { AddTranscriptModal } from '../ui/modals/AddTranscriptModal';
 import { SameCallModal } from '../ui/modals/SameCallModal';
@@ -91,6 +92,11 @@ export async function regenerateMeetingSummary(plugin: AIOrganiserPlugin, clicke
         const meeting = NAMES_CODES.includes(res.error) ? runtime.names.meetingOf(file.path) : null;
         if (meeting !== null) openMeetingNames(plugin, meeting);
         return;
+    }
+    // With documents on, an earlier note's "documents" part is made the "Agenda check" now: the remake is where the note is made anew.
+    if (meetingDocumentsOn(plugin.settings)) {
+        const upgraded = await meetingDocuments(plugin).upgradeNote(file.path);
+        if (!upgraded.ok) new Notice(formatGuidance(describeError(plugin.t, upgraded.error)), 9000);
     }
     if (res.value.unchanged) { new Notice(upToDateText(plugin.t.meetingNames, res.value.unchanged), 8000); return; }
     new Notice([plural(plugin.t.meetingPipeline.regenerateDone, res.value.newActions), ...(res.value.named ? [plugin.t.meetingNames.namesInKeptActions] : []), ...(res.value.stayed ? [plural(plugin.t.meetingNames.actionsStayed, res.value.stayed)] : [])].join(' '), 8000);

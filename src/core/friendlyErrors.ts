@@ -380,6 +380,7 @@ export const GUIDANCE_CODES = [
     'meeting-docs-find-failed',
     'meeting-docs-run-ended',
     'meeting-docs-block-changed',
+    'meeting-docs-file-not-saved',
     'meeting-docs-no-sheet',
     'meeting-docs-picture-too-large',
     'meeting-docs-picture-unreadable',

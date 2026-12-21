@@ -1,0 +1,261 @@
+// @vitest-environment happy-dom
+/**
+ * The "Agenda check" section of a meeting note: the agenda points the meeting did not cover, one link line per document, after the
+ * Next steps. Names, words and files here are invented.
+ */
+import { describe, expect, it } from 'vitest';
+import { codeOnlyBrief, type BriefInput, type ExecBriefV1, type Row } from '../src/services/meetingPipeline/execBrief';
+import { layoutGuard, parseMeetingActions } from '../src/services/meetingPipeline/meetingActions';
+import type { BriefMeetingContent } from '../src/services/meetingPipeline/meetingNoteFormat';
+import { planWrite, replaceOwnedBlocks } from '../src/services/meetingPipeline/meetingNoteWriter';
+import { ALL_COVERED, cleanTitle, documentLabel, reflectedLines } from '../src/services/meetingPipeline/meetingDocs/agendaCheck';
+import {
+    addPart, convertEarlier, DOCS_OPEN, earlierParts, findBlock, renderPart, takeDocuments, type DocPart,
+} from '../src/services/meetingPipeline/meetingDocs/documentBlock';
+import type { AgendaPoint } from '../src/services/meetingPipeline/meetingDocs/agenda';
+import { checksum as checksumOf } from '../src/services/meetingPipeline/meetingDocs/ownedBlock';
+import { NOTE, signal, world } from './helpers/meetingDocWorld';
+import { NOTES, ID, content, options } from './helpers/meetingDocOffCases';
+
+const A = 'aaaaaaaaaaaa';
+const B = 'bbbbbbbbbbbb';
+const OLD_PAGE = 'On the page: Welcome / Budget review / Parking for visitors';
+const FILE = 'Meetings/Agenda (aaaaaa).md';
+
+const agendaPart = (points: AgendaPoint[], over: Partial<DocPart> = {}): DocPart => ({
+    id: A, talk: B, kind: 'pdf', name: 'App team meeting agenda (1).pdf', file: FILE,
+    coverage: { compared: 2, total: 2, notRead: 0, hiddenLeftOut: 0 }, extracts: [], agenda: { points, leftOut: 0 }, ...over,
+});
+const pt = (words: string, state: AgendaPoint['state']): AgendaPoint => ({ words, state });
+const lines = (part: DocPart, said: string[] = []): string[] => renderPart(part, said).split('\n').slice(1, -1);
+
+describe('what the check says about an agenda', () => {
+    it('has one line for each point that was not discussed or not agreed, and none for the others', () => {
+        const got = lines(agendaPart([
+            pt('Approve the quarterly budget', 'settled'), pt('Parking for visitors', 'not-discussed'), pt('Hiring plan for the autumn', 'open'),
+            pt('Book the offsite venue', 'taken-on'), pt('Server migration dates', 'unsure'),
+        ]));
+        expect(got).toEqual([
+            '- Parking for visitors: not discussed', '- Hiring plan for the autumn: not agreed', '- Server migration dates: not clear',
+            '[[Meetings/Agenda (aaaaaa).md|App team meeting agenda (2 pages)]]',
+        ]);
+    });
+
+    it('leaves out a point that Decided or Still open already say, but never one nobody discussed', () => {
+        const note = '## Decided\n- Budget approved for the quarter\n\n## Still open\n- Hiring plan for the autumn is not agreed\n\n## Next steps\n- Parking for visitors: Pat will check\n';
+        const said = reflectedLines(note);
+        expect(said).toEqual(['- Budget approved for the quarter', '- Hiring plan for the autumn is not agreed']);
+        const got = lines(agendaPart([pt('Hiring plan for the autumn', 'open'), pt('Budget approved for the quarter', 'not-discussed'), pt('Parking for visitors', 'not-discussed')]), said);
+        expect(got.slice(0, -1)).toEqual(['- Budget approved for the quarter: not discussed', '- Parking for visitors: not discussed']);
+    });
+
+    it('says in one line that every point was covered, and does not when one is not clear', () => {
+        expect(lines(agendaPart([pt('Approve the quarterly budget', 'settled'), pt('Book the offsite venue', 'taken-on')]))).toEqual([ALL_COVERED, expect.stringMatching(/^\[\[/)]);
+        expect(lines(agendaPart([pt('Approve the quarterly budget', 'settled'), pt('Book the offsite venue', 'unsure')]))[0]).toBe('- Book the offsite venue: not clear');
+    });
+
+    it('shows a document that is no agenda as its link alone', () => {
+        const slides: DocPart = {
+            id: B, talk: B, kind: 'pptx', name: 'Quarter results.pptx', file: 'Meetings/Quarter results (bbbbbb).md',
+            coverage: { compared: 3, total: 12, notRead: 1, hiddenLeftOut: 0 },
+            extracts: [{ place: 2, title: 'Revenue', lines: [{ kind: 'text', text: 'Revenue grew' }], said: [{ at: 760, text: 'revenue grew' }] }],
+        };
+        expect(lines(slides)).toEqual(['[[Meetings/Quarter results (bbbbbb).md|Quarter results (12 slides)]]']);
+    });
+
+    it('cleans the title of a file: no extension and no copy suffix', () => {
+        expect(cleanTitle('App team meeting agenda (1).pdf')).toBe('App team meeting agenda');
+        expect(cleanTitle('Notes (12).docx')).toBe('Notes');
+        expect(cleanTitle('Plan - Copy (2).pptx')).toBe('Plan');
+        expect(cleanTitle('Plan (final).pptx')).toBe('Plan (final)');
+        expect(cleanTitle('2026 (1).xlsx')).toBe('2026');
+        expect(documentLabel('Agenda (1).pdf', 'pdf', 2)).toBe('Agenda (2 pages)');
+        expect(documentLabel('Agenda.pdf', 'pdf', 1)).toBe('Agenda (1 page)');
+        expect(documentLabel('Board.png', 'image', 1)).toBe('Board (1 picture)');
+    });
+
+    it('keeps a name that could break a link harmless', () => {
+        const got = lines(agendaPart([], { name: 'a]]![[b|c.pdf', file: undefined }));
+        expect(got).toEqual(['a \\! b c (2 pages)']);
+    });
+});
+
+// ---- where it stands ------------------------------------------------------------------------------------------------------------
+
+const rows: Row[] = [
+    { id: 'D1', kind: 'decision', text: 'Ship the pilot in March', at: '04:10', agenda: 1 },
+    { id: 'Q1', kind: 'question', text: 'Who signs off the budget', at: '09:30', agenda: 2 },
+    { id: 'N1', kind: 'inform-point', text: 'The plant runs at 18 MW', at: '12:00' },
+];
+const input: BriefInput = { rows, later: [], agenda: ['Pilot', 'Budget'], header: { attendees: ['Louis', 'Anna'], apologies: [], documents: [] }, checks: '', shape: '', reader: ['Louis'] };
+const brief = (): ExecBriefV1 => { const b = codeOnlyBrief(input); if (!b.ok) throw new Error(b.error); return b.value; };
+const briefContent: BriefMeetingContent = { kind: 'meeting', layout: 'brief', brief: brief(), actions: [{ text: 'Draft the training plan', owner: 'Louis' }] };
+const meetingId = 'meet-1';
+const fresh = `---\naio-meeting-id: ${meetingId}\n---\n# Meeting\n`;
+
+const write = (note: string, c: unknown, documents: boolean, id = meetingId): string => {
+    const r = planWrite(note, { meetingId: id, kind: 'meeting' }, c as never, { writeId: 'w1', myNames: ['Louis'], ...(documents ? { documents: true } : {}) });
+    if (r.kind !== 'write') throw new Error(JSON.stringify(r));
+    return r.text;
+};
+const added = (note: string, part: DocPart): string => { const r = addPart(note, renderPart(part), part.id); if (!r.ok) throw new Error(r.error); return r.value; };
+
+describe('where the section stands', () => {
+    it('is after Next steps and before the minutes, in the brief layout, also when the summary comes after it', () => {
+        const part = agendaPart([pt('Parking for visitors', 'not-discussed')]);
+        const summary = write(fresh, briefContent, true);
+        const note = added(summary, part);
+        const order = ['## Next steps', DOCS_OPEN, '## Agenda check', 'aio:meeting-minutes'].map((s) => note.indexOf(s));
+        expect(order.every((i) => i > 0)).toBe(true);
+        expect(order).toEqual([...order].sort((a, b) => a - b));
+        expect(note).toContain('## Agenda check\n\n<!-- aio:meeting-doc');
+        // The actions are still read from their own section
+        expect(layoutGuard(note).ok).toBe(true);
+        expect(parseMeetingActions(note, ['Louis'], false).lines.map((l) => l.text)).toEqual(['Draft the training plan']);
+        // A block added before the summary stands in the same place once the summary is written
+        const ids = (t: string): string => t.replace(/\^aio-[a-z0-9]{6}/g, '^aio-id');
+        expect(ids(write(added(fresh, part), briefContent, true))).toBe(ids(note));
+        // A remake of the glance and the minutes keeps the section where it is
+        expect(ids(replaceOwnedBlocks(note, write(fresh, briefContent, false)) ?? '')).toBe(ids(note));
+    });
+
+    it('is after the actions and before the minutes in the classic layout', () => {
+        const base = write(NOTES.untouched, content(), true, ID);
+        const note = added(base, agendaPart([pt('Parking for visitors', 'not-discussed')]));
+        const order = ['## Actions', DOCS_OPEN, '## Minutes'].map((s) => note.indexOf(s));
+        expect(order.every((i) => i >= 0)).toBe(true);
+        expect(order).toEqual([...order].sort((a, b) => a - b));
+        expect(options('w').myNames).toEqual(['Louis']);
+        expect(ID).toBe('11111111-2222-4333-8444-555555555555');
+    });
+});
+
+// ---- notes of an earlier version -----------------------------------------------------------------------------------------------
+
+const callouts = (): string => `<!-- aio:meeting-docs -->
+## From the documents
+
+Text copied from files. It was not necessarily said in the meeting.
+
+<!-- aio:meeting-doc v=1 id=${A} talk=${B} sum=%SUM% -->
+### [[Docs/agenda.pdf|App team meeting agenda (1).pdf]]
+
+Compared on 2026-12-01 with 2 of 2 pages. 1 picture was read by AI.
+
+> [!aio-document] Page 1
+> ${OLD_PAGE}
+> Possibly meant at 13:59: we start with the budget
+<!-- /aio:meeting-doc -->
+<!-- /aio:meeting-docs -->`;
+/** An earlier note whose part is as that version wrote it (the checksum is the one the engine computes). */
+function earlierNote(): string {
+    const base = write(fresh, briefContent, false);
+    const raw = callouts();
+    const sum = findSum(raw);
+    const block = raw.replace('%SUM%', sum);
+    return base.replace('<!-- aio:meeting-minutes -->', `${block}\n\n<!-- aio:meeting-minutes -->`);
+}
+function findSum(raw: string): string {
+    // The engine's own checksum of the part below its heading
+    return checksumOf(raw.slice(raw.indexOf('### [['), raw.indexOf('<!-- /aio:meeting-doc -->')).split('\n').slice(1).join('\n'));
+}
+
+describe('a note of an earlier version', () => {
+    it('is read as earlier, and today\'s notes are not', () => {
+        const note = earlierNote();
+        expect(earlierParts(note)?.map((p) => p.id)).toEqual([A]);
+        expect(earlierParts(added(write(fresh, briefContent, true), agendaPart([])))).toBeNull();
+    });
+
+    it('is converted: the old section is replaced, nothing of its dump remains, and the extracts go to the file', () => {
+        const note = earlierNote();
+        const got = convertEarlier(note, new Map([[A, FILE]]));
+        if (got === null) throw new Error('not converted');
+        expect(got).toContain('## Agenda check');
+        expect(got).toContain('[[Meetings/Agenda (aaaaaa).md|App team meeting agenda (2 pages)]]');
+        for (const gone of ['From the documents', 'Text copied from files', 'On the page', OLD_PAGE, 'Possibly meant', 'Compared on', 'read by AI', '[!aio-document]', 'Page 1', 'agenda.pdf']) expect(got).not.toContain(gone);
+        expect(got.indexOf('## Next steps')).toBeLessThan(got.indexOf(DOCS_OPEN));
+        expect(got.indexOf(DOCS_OPEN)).toBeLessThan(got.indexOf('aio:meeting-minutes'));
+        expect(findBlock(got.split('\n'))).toMatchObject({ state: 'ok', parts: [{ id: A, changed: false }] });
+        expect(convertEarlier(got, new Map())).toBeNull();
+    });
+
+    it('turns the points of an earlier agenda check into the lines of today', () => {
+        const old = `<!-- aio:meeting-docs -->\n## Documents\n\nFiles that belong to this meeting. What they say was not necessarily said.\n\n<!-- aio:meeting-doc v=1 id=${A} talk=${B} sum=SUM -->\n### [[Docs/agenda.pdf|agenda.pdf]]\n\n**Settled**\n\n- Approve the budget (13:59)\n\n**Still open**\n\n- Hiring plan for the autumn (20:10)\n\n**Not discussed**\n\n- Parking for visitors\n<!-- /aio:meeting-doc -->\n<!-- /aio:meeting-docs -->`;
+        const body = old.slice(old.indexOf('### [['), old.indexOf('<!-- /aio:meeting-doc -->')).split('\n').slice(1).join('\n');
+        const note = write(fresh, briefContent, false).replace('<!-- aio:meeting-minutes -->', `${old.replace('SUM', checksumOf(body))}\n\n<!-- aio:meeting-minutes -->`);
+        const got = convertEarlier(note, new Map([[A, FILE]]));
+        expect(got).toContain('- Hiring plan for the autumn: not agreed\n- Parking for visitors: not discussed\n[[Meetings/Agenda (aaaaaa).md|agenda]]');
+        expect(got).not.toContain('Approve the budget');
+    });
+
+    it('is left as it is when the person changed a part', () => {
+        const note = earlierNote().replace('Page 1', 'Page 1 (mine)');
+        expect(earlierParts(note)).toBeNull();
+        expect(convertEarlier(note, new Map())).toBeNull();
+    });
+
+    it('is made today\'s at the next remake, with the extracts kept in the document\'s own file', async () => {
+        const w = await world();
+        w.state.files.set(NOTE, `---\naio-meeting-id: 11111111-2222-4333-8444-555555555555\naio-note-type: meeting\n---\n# Plan\n\n${callouts().replace('%SUM%', findSum(callouts()))}\n`);
+        const before = w.state.files.get(NOTE);
+        expect(await w.service.upgradeNote(NOTE)).toEqual({ ok: true, value: { converted: 1 } });
+        const note = w.state.files.get(NOTE) ?? '';
+        expect(note).toContain('## Agenda check');
+        expect(note).not.toMatch(/Possibly meant|On the page|Compared on|From the documents/);
+        const own = [...w.state.files.entries()].find(([path]) => path.startsWith('Transcripts/App team meeting agenda'));
+        expect(own?.[1]).toContain(OLD_PAGE);
+        expect(own?.[1]).toContain('Possibly meant at 13:59');
+        expect(note).toContain(`[[${own?.[0]}|App team meeting agenda (2 pages)]]`);
+        // Once is enough: the next remake changes nothing
+        const done = note;
+        expect(await w.service.upgradeNote(NOTE)).toEqual({ ok: true, value: { converted: 0 } });
+        expect(w.state.files.get(NOTE)).toBe(done);
+        expect(before).not.toBe(done);
+    });
+
+    it('is not touched, and nothing is read, while documents are off', async () => {
+        const w = await world();
+        w.state.enabled = false;
+        const old = `---\naio-meeting-id: 11111111-2222-4333-8444-555555555555\naio-note-type: meeting\n---\n# Plan\n\n${callouts().replace('%SUM%', findSum(callouts()))}\n`;
+        w.state.files.set(NOTE, old);
+        const size = w.state.files.size;
+        expect(await w.service.upgradeNote(NOTE)).toEqual({ ok: true, value: { converted: 0 } });
+        expect(w.state.files.get(NOTE)).toBe(old);
+        expect(w.state.files.size).toBe(size);
+    });
+
+    it('is not rewritten when the document\'s own file cannot be saved', async () => {
+        const w = await world();
+        const old = `---\naio-meeting-id: 11111111-2222-4333-8444-555555555555\naio-note-type: meeting\n---\n# Plan\n\n${callouts().replace('%SUM%', findSum(callouts()))}\n`;
+        w.state.files.set(NOTE, old);
+        w.state.failSave = true;
+        expect(await w.service.upgradeNote(NOTE)).toMatchObject({ ok: false, error: 'meeting-docs-file-not-saved' });
+        expect(w.state.files.get(NOTE)).toBe(old);
+    });
+
+    it('is made today\'s when a document is added to it, so the note never holds two kinds of part', async () => {
+        const w = await world();
+        w.state.files.set(NOTE, `---\naio-meeting-id: 11111111-2222-4333-8444-555555555555\naio-note-type: meeting\n---\n# Plan\n\n${callouts().replace('%SUM%', findSum(callouts()))}\n`);
+        const { run } = await w.start();
+        expect((await w.service.readPictures(run, signal(), () => {})).ok).toBe(true);
+        const found = await w.service.find(run, signal(), () => {});
+        if (!found.ok) throw new Error(found.error);
+        expect((await w.service.add(run, [0])).ok).toBe(true);
+        const note = w.state.files.get(NOTE) ?? '';
+        expect(note).toContain('## Agenda check');
+        expect(note).not.toMatch(/Possibly meant|On the page|### |From the documents/);
+        expect(findBlock(note.split('\n'))).toMatchObject({ state: 'ok', parts: [{ id: A }, { changed: false }] });
+    });
+});
+
+describe('the Word export', () => {
+    it('still reads the actions and the minutes with the section between them, and names it as the person\'s own text', async () => {
+        const { parseMeetingDocument } = await import('../src/services/meetingPipeline/meetingDocument');
+        const note = added(write(fresh, briefContent, true), agendaPart([pt('Parking for visitors', 'not-discussed')]));
+        const doc = parseMeetingDocument(note, { kind: 'meeting', basename: 'Meeting', myNames: ['Louis'] });
+        if (!doc.ok) throw new Error(doc.error);
+        expect(doc.value.sections.map((x) => x.id)).toContain('actions');
+        expect(doc.value.leftOut.map((l) => l.heading)).toContain('Agenda check');
+    });
+});

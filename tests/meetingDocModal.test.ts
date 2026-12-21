@@ -72,8 +72,12 @@ describe('the documents window', () => {
         button('Add to note').click();
         await flush(40);
         const note = w.state.files.get(NOTE) ?? '';
-        expect(note).toContain('- Total 4.2 MEUR (read by AI from a picture)');
-        expect(note).not.toContain('- Start in 2027');
+        // The note holds a link; what was read is in the document's own file
+        const own = [...w.state.files.entries()].filter(([path]) => path !== NOTE && path.startsWith('Transcripts/plan (')).map(([, text]) => text).join('\n');
+        expect(own).toContain('- Total 4.2 MEUR (read by AI from a picture)');
+        expect(own).not.toContain('- Start in 2027');
+        expect(note).not.toContain('Total 4.2 MEUR');
+        expect(note).toContain('plan (1 slide)');
     });
 
     it('changes nothing when closed with the links shown', async () => {

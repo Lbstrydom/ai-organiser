@@ -367,6 +367,25 @@ export class ProcessingRuntime {
         sha: hashText,
     });
 
+    /**
+     * A meeting document's own file (`Agenda (a1b2c3).md`) beside the transcript: created, or written again while it still is a file of
+     * this app (it names its document). A file of another kind at that path is never touched. Gives the vault path.
+     */
+    async saveDocumentFile(near: string, name: string, text: string): Promise<Result<string>> {
+        const path = near.includes('/') ? `${near.slice(0, near.lastIndexOf('/'))}/${name}` : name;
+        const now = await this.vault.readText(path);
+        if (!now.ok) return err('meeting-docs-file-not-saved');
+        if (now.value === null) {
+            const made = await this.vault.createNote(path, text);
+            return made.ok ? ok(path) : err('meeting-docs-file-not-saved');
+        }
+        if (now.value === text) return ok(path);
+        if (!/^aio-document-id:/m.test(now.value)) return err('meeting-docs-file-not-saved');
+        const baseline = now.value;
+        const r = await applyNoteEdit(this.plugin, { kind: 'composite', filePath: path, baseline, recompute: (current) => (current === baseline ? ok({ content: text }) : err('meeting-docs-file-not-saved')) }, { review: false });
+        return r.ok ? ok(path) : err('meeting-docs-file-not-saved');
+    }
+
     /** The person's own notes about a meeting, beside its transcript (`noteChanges/myNotes.ts`). Read and written only while that is on. */
     readonly myNotes = new MyNotesStore({
         readText: (path) => this.vault.readText(path),
