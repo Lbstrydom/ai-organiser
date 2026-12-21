@@ -173,6 +173,15 @@ export function capabilityFor(id: string): VisualCapability | undefined {
     return BY_ID.get(id);
 }
 
+const BY_PHASE1: ReadonlyMap<string, VisualCapability> = new Map(
+    VISUAL_CAPABILITIES.filter((c) => c.phase1Type !== undefined).map((c) => [c.phase1Type as string, c]),
+);
+
+/** The registry entry for an outline (storyboard) visual type, e.g. `bar` -> `bar-chart`. */
+export function capabilityForPhase1(type: string): VisualCapability | undefined {
+    return BY_PHASE1.get(type);
+}
+
 /** The entries a policy allows (one eligibility predicate, §2.1). */
 export function eligibleCapabilities(policy: PresentationFeaturePolicy): VisualCapability[] {
     return VISUAL_CAPABILITIES.filter((c) => isEligible(c.gate, policy));

@@ -70,6 +70,8 @@ export interface SlidePlan {
 export interface BatchPlan {
     readonly batches: readonly (readonly string[])[];
     readonly skipped: readonly { slideId: string; reason: 'designer-input-too-large' | 'nothing-to-design' }[];
+    /** Slides admitted only with their menu cut to its first entries: slideId -> entries kept (audit A-r1 M2). */
+    readonly cutMenus: ReadonlyMap<string, number>;
 }
 
 /** Characters the slide occupies in a designer body (the same function the body builder uses). */
@@ -94,6 +96,7 @@ export function planSlides(storyboard: ConsultantStoryboard, policy: Presentatio
 export function planDesignerBatches(plans: readonly SlidePlan[]): BatchPlan {
     const batches: string[][] = [];
     const skipped: { slideId: string; reason: 'designer-input-too-large' | 'nothing-to-design' }[] = [];
+    const cutMenus = new Map<string, number>();
     let current: string[] = [];
     let size = 0;
     for (const p of plans) {
@@ -103,6 +106,7 @@ export function planDesignerBatches(plans: readonly SlidePlan[]): BatchPlan {
             const cut = slideBodyChars(p.slide, p.items, p.menu.slice(0, MIN_MENU_FOR_SIZE_TEST));
             if (cut > MAX_BATCH_CHARS) { skipped.push({ slideId: p.slide.id, reason: 'designer-input-too-large' }); continue; }
             chars = cut;
+            cutMenus.set(p.slide.id, MIN_MENU_FOR_SIZE_TEST);
         }
         if (current.length > 0 && (current.length >= MAX_SLIDES_PER_BATCH || size + chars > MAX_BATCH_CHARS)) {
             batches.push(current);
@@ -113,7 +117,7 @@ export function planDesignerBatches(plans: readonly SlidePlan[]): BatchPlan {
         size += chars;
     }
     if (current.length > 0) batches.push(current);
-    return { batches, skipped };
+    return { batches, skipped, cutMenus };
 }
 
 /** Designer calls the plan may need: one per batch plus one unreadable-answer repair per batch. */
@@ -213,6 +217,8 @@ export function acceptAnswer(answer: DesignerAnswer | undefined, plan: SlidePlan
         const pos = sameKind.findIndex((i) => i.itemId === answer.splitAfterItemRef);
         // A split leaves at least one item of that kind on each side.
         if (pos < 0 || pos >= sameKind.length - 1) return { decision: { kind: 'keep' }, refused: 'bad-split' };
+        // A waterfall is cumulative: its second half would need a derived starting value, so it is not split (audit A-r1 H7).
+        if (kind === 'row' && plan.slide.visual_data.type === 'waterfall') return { decision: { kind: 'keep' }, refused: 'bad-split' };
         // Only when the items exceed every entry's capacity (§2.3).
         const fits = plan.menu.some((m) => m.itemKind === kind && sameKind.length <= m.maxItems);
         if (fits) return { decision: { kind: 'keep' }, refused: 'split-not-needed' };
@@ -230,7 +236,7 @@ export function acceptAnswer(answer: DesignerAnswer | undefined, plan: SlidePlan
 
 // ── From decisions to IR ────────────────────────────────────────────────────
 
-/** Rows of a visual kept by a split (lossless subset; the first half keeps the base of a waterfall). */
+/** Rows of a visual kept by a split (lossless subset). A waterfall is never split (see acceptAnswer). */
 function subsetVisual(v: VisualData, keep: (rowIndex: number) => boolean): VisualData {
     switch (v.type) {
         case 'bar': return { ...v, items: v.items.filter((_, i) => keep(i)) };
@@ -239,7 +245,6 @@ function subsetVisual(v: VisualData, keep: (rowIndex: number) => boolean): Visua
         case '2x2': return { ...v, items: v.items.filter((_, i) => keep(i)) };
         case 'harvey': return { ...v, rows: v.rows.filter((_, i) => keep(i)) };
         case 'pyramid': return { ...v, levels: v.levels.filter((_, i) => keep(i)) };
-        case 'waterfall': return { ...v, deltas: v.deltas.filter((_, i) => keep(i + 1)) };
         default: return v;
     }
 }
@@ -318,12 +323,15 @@ export function designedStoryboardToIr(
 ): Result<SlideDeckIr> {
     const used = new Set(storyboard.slides.map((s) => s.id));
     const expanded: StoryboardSlide[] = [];
+    const continuationParent = new Map<string, string>();
     const blockFor = new Map<string, { block: Block; consumesSentences: boolean }>();
     let hasPattern = false;
     for (const p of plans) {
         const d = decisions.get(p.slide.id) ?? { kind: 'keep' };
         if (d.kind === 'split') {
-            expanded.push(...splitSlide(p.slide, p.items, d.afterItemId, used));
+            const [first, second] = splitSlide(p.slide, p.items, d.afterItemId, used);
+            continuationParent.set(second.id, p.slide.id);
+            expanded.push(first, second);
             continue;
         }
         expanded.push(p.slide);
@@ -342,10 +350,11 @@ export function designedStoryboardToIr(
         if (!designed || s.id !== s.storyboard_slide_id) return s;
         return applyDesignedBlock(s, designed.block, designed.consumesSentences);
     });
-    // Split halves point back to their parent (debt C4).
+    // Split halves point back to their parent (debt C4), from the record made at the split,
+    // never inferred from an id's shape (audit A-r1 H5).
     const withParents = slides.map((s) => {
-        const m = /^(.*)~\d+$/.exec(s.id);
-        return m && used.has(s.id) && storyboard.slides.some((p) => p.id === m[1]) ? { ...s, storyboard_slide_id: m[1] } : s;
+        const parent = continuationParent.get(s.id);
+        return parent ? { ...s, storyboard_slide_id: parent } : s;
     });
     const deck: SlideDeckIr = { ...base.value, slides: withParents, ...(hasPattern ? { schemaVersion: IR_SCHEMA_VERSION } : {}) };
     return validateDeckIr(deck);
@@ -413,7 +422,11 @@ export async function runDesignerPass(
     try {
         const plans = planSlides(storyboard, policy);
         const batchPlan = planDesignerBatches(plans);
-        const byId = new Map(plans.map((p) => [p.slide.id, p] as const));
+        // A slide admitted with a cut menu is sent, and judged, with that same cut menu.
+        const byId = new Map(plans.map((p) => {
+            const keep = batchPlan.cutMenus.get(p.slide.id);
+            return [p.slide.id, keep === undefined ? p : { ...p, menu: p.menu.slice(0, keep) }] as const;
+        }));
         const prefix = buildDesignerStablePrefix(policy);
         const decisions = new Map<string, SlideDecision>();
         const accepted: { slideId: string; choice: string }[] = [];

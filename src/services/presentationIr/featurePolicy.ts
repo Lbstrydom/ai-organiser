@@ -185,6 +185,11 @@ function isOff(policy: Record<PolicyMember, unknown>, member: PolicyMember): boo
  * all off (overrides ignored). On → path defaults, then valid overrides, then the
  * prerequisite graph, then members not built yet. Never throws.
  */
+/** Own keys only: `toString` or `__proto__` from parsed JSON are unknown members, never prototype lookups. */
+function isPolicyMember(key: string): key is PolicyMember {
+    return Object.prototype.hasOwnProperty.call(MEMBER_DOMAIN, key);
+}
+
 export function resolvePolicy(settings: PolicySettings, ctx: PolicyContext): ResolvedPolicy {
     if (!settings.framework) return { policy: POLICY_ALL_OFF, disabled: [] };
     const disabled: DisabledMember[] = [];
@@ -193,8 +198,8 @@ export function resolvePolicy(settings: PolicySettings, ctx: PolicyContext): Res
     for (const [k, v] of Object.entries(defaults)) out[k as PolicyMember] = v;
 
     for (const [key, value] of Object.entries(settings.overrides ?? {})) {
-        if (!(key in MEMBER_DOMAIN)) { disabled.push({ member: key, reason: 'unknown-member' }); continue; }
-        const member = key as PolicyMember;
+        if (!isPolicyMember(key)) { disabled.push({ member: key, reason: 'unknown-member' }); continue; }
+        const member = key;
         if (!MEMBER_DOMAIN[member].includes(value)) { disabled.push({ member, reason: 'invalid-value' }); continue; }
         out[member] = value;
     }
@@ -244,8 +249,8 @@ export function reconcileStoredPolicy(stored: unknown, current: PresentationFeat
     const out: Record<PolicyMember, unknown> = { ...current } as unknown as Record<PolicyMember, unknown>;
     for (const [key, value] of Object.entries(stored as Record<string, unknown>)) {
         if (key === 'version') continue;
-        if (!(key in MEMBER_DOMAIN)) { disabled.push({ member: key, reason: 'unknown-member' }); continue; }
-        const member = key as PolicyMember;
+        if (!isPolicyMember(key)) { disabled.push({ member: key, reason: 'unknown-member' }); continue; }
+        const member = key;
         if (!MEMBER_DOMAIN[member].includes(value)) { disabled.push({ member, reason: 'invalid-value' }); continue; }
         if (CONTENT_MEMBERS.has(member)) out[member] = value;
         else if (value === offValue(member)) out[member] = value; // stored off wins

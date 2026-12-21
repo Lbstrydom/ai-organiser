@@ -12,7 +12,7 @@ import type { Block } from './slideIr';
 import type { PresentationFeaturePolicy } from './featurePolicy';
 import { isEligible } from './featurePolicy';
 import type { ItemKind, SlideItem } from './designerItems';
-import { VISUAL_CAPABILITIES, capabilityFor } from './visualCapabilities';
+import { VISUAL_CAPABILITIES, capabilityForPhase1 } from './visualCapabilities';
 import type { VisualCapability } from './visualCapabilities';
 
 export interface MenuSlot {
@@ -47,6 +47,8 @@ const ROW_KINDS: ReadonlySet<string> = new Set(['table', 'stat-grid']);
 /** A process built from sentences shows "Step n" as its title (fixed vocabulary) and the sentence as the
  *  step's detail, so the sentence must fit the detail line rather than the short title. */
 const PROCESS_DETAIL_MAX = 120;
+/** The IR table's column limit. */
+const TABLE_MAX_COLUMNS = 8;
 /** Outline visuals whose rows carry a value (a stat card needs one). */
 const VALUED: ReadonlySet<VisualData['type']> = new Set(['bar', 'waterfall']);
 
@@ -54,7 +56,7 @@ const VALUED: ReadonlySet<VisualData['type']> = new Set(['bar', 'waterfall']);
 function ownIrKind(v: VisualData['type']): string | undefined {
     // Prose visuals carry no payload: the translator shows them as the supporting paragraph.
     if (v === 'bullets' || v === 'stat-grid' || v === 'process-flow' || v === 'none') return 'paragraph';
-    return capabilityFor(v)?.irKind;
+    return capabilityForPhase1(v)?.irKind;
 }
 
 /** Pattern entries join the menu through `patternMenuEntry` once patterns ship (PR 3). */
@@ -73,6 +75,11 @@ function visualEntry(cap: VisualCapability, slide: StoryboardSlide, items: reado
     if (!itemKind) return null;
     if (cap.irKind === ownIrKind(slide.visual_data.type)) return null;
     if (cap.irKind === 'stat-grid' && !VALUED.has(slide.visual_data.type)) return null;
+    // A table is offered only when it holds every source value: no column is ever dropped.
+    if (cap.irKind === 'table') {
+        const t = rowCells(slide.visual_data);
+        if (!t || t.headers.length > TABLE_MAX_COLUMNS) return null;
+    }
     const pool = items.filter((i) => i.kind === itemKind);
     if (pool.length < cap.capacity.minItems || pool.length > cap.capacity.maxItems) return null;
     // Labels are the items' own text, so every item must fit the entry's label budget.
@@ -94,7 +101,7 @@ function visualEntry(cap: VisualCapability, slide: StoryboardSlide, items: reado
 /** The menu of one slide, ranked: entries sharing the outline visual's relationships first. Deterministic. */
 export function buildSlideMenu(slide: StoryboardSlide, items: readonly SlideItem[], policy: PresentationFeaturePolicy): MenuEntry[] {
     if (!policy.designerPass) return [];
-    const own = capabilityFor(slide.visual_data.type);
+    const own = capabilityForPhase1(slide.visual_data.type);
     const ranked: { entry: MenuEntry; score: number; order: number }[] = [];
     VISUAL_CAPABILITIES.forEach((cap, order) => {
         if (!isEligible(cap.gate, policy)) return;
@@ -147,7 +154,9 @@ export function buildEntryBlock(entry: MenuEntry, slide: StoryboardSlide, items:
             const t = rowCells(slide.visual_data);
             if (!t) return null;
             const headers = text.unitPeriod && t.headers.length === 2 ? [t.headers[0], text.unitPeriod] : t.headers;
-            return { kind: 'table', headers: headers.slice(0, 8), rows: t.rows.map((r) => r.slice(0, 8)), ...(text.exhibitHeader ? { caption: text.exhibitHeader } : {}) };
+            // Never drop a column: a table that cannot hold every value is not built (audit A-r1 H4).
+            if (headers.length > TABLE_MAX_COLUMNS) return null;
+            return { kind: 'table', headers, rows: t.rows, ...(text.exhibitHeader ? { caption: text.exhibitHeader } : {}) };
         }
         default:
             return null;

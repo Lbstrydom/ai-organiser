@@ -104,3 +104,14 @@ describe('settings for the framework', () => {
         expect((old.presentationModelRoles as Record<string, unknown>).slideDesigner).toBeNull();
     });
 });
+
+describe('audit A-r1 H2: prototype keys are unknown members', () => {
+    it('reports toString / constructor / __proto__ as unknown and never throws', () => {
+        const overrides = JSON.parse('{"toString":true,"constructor":"on","__proto__":{"x":1}}') as Record<string, unknown>;
+        const r = resolvePolicy({ framework: true, overrides }, { planMode: 'storyline' });
+        const proto = r.disabled.filter((d) => ['toString', 'constructor', '__proto__'].includes(d.member));
+        expect(proto).toHaveLength(3);
+        expect(proto.every((d) => d.reason === 'unknown-member')).toBe(true);
+        expect(() => reconcileStoredPolicy(overrides, r.policy)).not.toThrow();
+    });
+});

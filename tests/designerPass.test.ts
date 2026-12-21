@@ -184,3 +184,36 @@ describe('splitSentences (shared by the designer and the slide checks)', () => {
         expect(splitSentences('First point\nsecond point')).toEqual(['First point', 'second point']);
     });
 });
+
+describe('audit A-r1 regressions', () => {
+    it('keeps an original slide id that merely looks like a continuation (H5)', async () => {
+        const twin = { ...bars, id: 's2~2' };
+        const llm = llmReturning(JSON.stringify({ answers: [] }));
+        const r = await runDesignerPass(storyboard([steps, bars, twin]), catalog, on, { llm, budget: new CallBudget(2) });
+        expect(r.ok).toBe(true);
+        if (!r.ok) return;
+        const kept = r.value.deck.slides.find((s) => s.id === 's2~2');
+        expect(kept?.storyboard_slide_id).toBe('s2~2');
+    });
+
+    it('never splits a waterfall, whose second half would need a derived start (H7)', () => {
+        const fall: StoryboardSlide = {
+            id: 'w1', role: 'insight', action_title: 'Costs fell from 100 to 70', core_message: 'Costs fell.',
+            evidence_span_ids: ['e1'], suggested_visual: 'waterfall',
+            visual_data: { type: 'waterfall', unit: 'k', base: { label: 'Start', value: 100, evidence_span_id: 'e1' }, deltas: Array.from({ length: 12 }, (_, i) => ({ label: `D${i + 1}`, value: -1, evidence_span_id: 'e1' })) },
+        } as StoryboardSlide;
+        const [p] = planSlides(storyboard([fall]), on);
+        expect(acceptAnswer({ slideId: 'w1', outcome: 'split', reason: 'long', splitAfterItemRef: 'w1.r5' }, p).refused).toBe('bad-split');
+    });
+
+    it('offers no table that would drop a column (H4)', () => {
+        const xs = Array.from({ length: 10 }, (_, i) => `Q${i + 1}`);
+        const line: StoryboardSlide = {
+            id: 'l1', role: 'insight', action_title: 'North outgrew South in every quarter', core_message: 'North grew faster.',
+            evidence_span_ids: ['e1'], suggested_visual: 'line',
+            visual_data: { type: 'line', series: ['North', 'South'].map((label) => ({ label, points: xs.map((x, i) => ({ x, y: i, evidence_span_id: 'e1' })) })) },
+        } as StoryboardSlide;
+        const [p] = planSlides(storyboard([line]), on);
+        expect(p.menu.map((m) => m.irKind)).not.toContain('table');
+    });
+});

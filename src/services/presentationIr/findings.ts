@@ -158,12 +158,16 @@ export function actionsFor(f: Finding, policy: PresentationFeaturePolicy, planMo
     }
 }
 
+/**
+ * A pass contradicts a finding only on the SAME subject: same slide, field path, occurrence and
+ * region. A missing scope matches only a missing scope, so a pass on one part of a slide never
+ * dismisses a finding about another part (audit A-r1 H3).
+ */
 function sameSubject(a: FindingSubject, b: FindingSubject): boolean {
-    if ((a.slideId ?? '') !== (b.slideId ?? '')) return false;
-    // Occurrence- or region-scoped predicates must match on that scope too.
-    if (b.occurrence !== undefined && a.occurrence !== undefined && a.occurrence !== b.occurrence) return false;
-    if (b.region !== undefined && a.region !== undefined && a.region !== b.region) return false;
-    return true;
+    return (a.slideId ?? '') === (b.slideId ?? '')
+        && (a.path ?? '') === (b.path ?? '')
+        && (a.occurrence ?? '') === (b.occurrence ?? '')
+        && (a.region ?? '') === (b.region ?? '');
 }
 
 export interface ArbitrationResult {
@@ -194,19 +198,33 @@ export function arbitrate(findings: readonly Finding[], passes: readonly PassVer
     return { kept: dedupe(kept), dropped };
 }
 
-/** Merge findings that name the same `(slideId, ruleId)`; a code finding absorbs a reviewer one on the same proposition. */
+const SEVERITY_RANK: Record<FindingSeverity, number> = { blocker: 3, major: 2, minor: 1 };
+
+/** Which of two findings on the same proposition and subject carries the stronger signal. */
+function stronger(a: Finding, b: Finding): Finding {
+    if (a.source !== b.source) {
+        if (a.source === 'code') return a;
+        if (b.source === 'code') return b;
+    }
+    if (a.status !== b.status) return a.status === 'enforced' ? a : b;
+    return SEVERITY_RANK[b.severity] > SEVERITY_RANK[a.severity] ? b : a;
+}
+
+/**
+ * Merge findings that name the same proposition on the same subject (slide, path, occurrence,
+ * region). The kept finding is the strongest, independent of arrival order: code over reviewer,
+ * enforced over shadow, then the higher severity (audit A-r1 H6).
+ */
 export function dedupe(findings: readonly Finding[]): Finding[] {
-    const byKey = new Map<string, Finding>();
+    const byKey = new Map<string, number>();
     const out: Finding[] = [];
     for (const f of findings) {
         const ruleKey = f.source === 'reviewer' ? (verifyingPredicateFor(f.ruleId) ?? f.ruleId) : (f.predicate ?? f.ruleId);
-        const key = `${f.subject.slideId ?? ''}\u0000${ruleKey}`;
-        const prior = byKey.get(key);
-        if (!prior) { byKey.set(key, f); out.push(f); continue; }
-        if (prior.source === 'reviewer' && f.source === 'code') {
-            out[out.indexOf(prior)] = f;
-            byKey.set(key, f);
-        }
+        const s = f.subject;
+        const key = [s.slideId ?? '', s.path ?? '', s.occurrence ?? '', s.region ?? '', ruleKey].join('\u0000');
+        const at = byKey.get(key);
+        if (at === undefined) { byKey.set(key, out.length); out.push(f); continue; }
+        out[at] = stronger(out[at], f);
     }
     return out;
 }

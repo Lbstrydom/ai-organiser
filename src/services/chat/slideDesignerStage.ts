@@ -104,7 +104,8 @@ export async function buildStorylineDeck(
     const translate = policy.judgementVisuals === 'always' ? {} : { judgementVisuals: policy.judgementVisuals };
     if (policy.designerPass && options.designer) {
         const ceiling = designerCallsFor(storyboard, policy);
-        options.onCallCeiling?.(ceiling);
+        // A caller's notice must never break the build (audit A-r1 M3).
+        try { options.onCallCeiling?.(ceiling); } catch (e) { logger.debug('Presentation', `call-ceiling notice failed: ${String(e)}`); }
         const designed = await runDesignerPass(storyboard, catalog, policy, {
             llm: options.designer,
             budget: new CallBudget(ceiling),

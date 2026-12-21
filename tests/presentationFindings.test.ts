@@ -117,3 +117,25 @@ describe('finding helpers', () => {
         expect(boundDetail('x'.repeat(400))).toHaveLength(200);
     });
 });
+
+describe('audit A-r1 regressions', () => {
+    const pass = (subject: Finding['subject']) => ({ predicate: 'X-VALUE', subject });
+
+    it('a pass on an unscoped or different subject does not drop a scoped reviewer finding (H3)', () => {
+        const f = reviewer();
+        expect(arbitrate([f], [pass({ slideId: 's3' })]).kept).toHaveLength(1);
+        expect(arbitrate([f], [pass({ slideId: 's3', occurrence: 'other' })]).kept).toHaveLength(1);
+        expect(arbitrate([reviewer({ subject: { slideId: 's3', path: 'blocks.1' } })], [pass({ slideId: 's3', path: 'blocks.0' })]).kept).toHaveLength(1);
+        expect(arbitrate([f], [pass(f.subject)]).dropped).toHaveLength(1);
+    });
+
+    it('keeps the strongest duplicate whatever the arrival order (H6)', () => {
+        const minor = code({ id: 'a', severity: 'minor' });
+        const blocker = code({ id: 'b', severity: 'blocker' });
+        const shadow = code({ id: 'c', status: 'shadow', severity: 'blocker' });
+        expect(dedupe([minor, blocker]).map((f) => f.id)).toEqual(['b']);
+        expect(dedupe([blocker, minor]).map((f) => f.id)).toEqual(['b']);
+        expect(dedupe([shadow, minor]).map((f) => f.id)).toEqual(['a']);
+        expect(dedupe([reviewer(), minor]).map((f) => f.id)).toEqual(['a']);
+    });
+});
