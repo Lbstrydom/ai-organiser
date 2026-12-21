@@ -41,6 +41,7 @@ import { rememberOutlineCatalogue, outlineCatalogueFor } from '../../services/ch
 import { buildEvidenceCatalog } from '../../services/presentationIr/evidenceCatalog';
 import { runStoryboardStage, buildDeckFromStoryline, reviseStoryboard, looksLikeBuildCommand } from '../../services/chat/consultantStoryboardPipeline';
 import { buildStorylineDeck, checkDirectDeck, type StorylineBuildResult } from '../../services/chat/slideDesignerStage';
+import { keepIfBetter } from '../../services/presentationIr/keepIfBetter';
 import { irPatternVocabulary } from '../../services/presentationIr/patternBlocks';
 import { resolvePolicy, type PresentationFeaturePolicy, type PlanMode } from '../../services/presentationIr/featurePolicy';
 import { actionsFor, type Finding } from '../../services/presentationIr/findings';
@@ -48,7 +49,7 @@ import type { DesignerLlm } from '../../services/presentationIr/designerPass';
 import { maxStoryboardSlides } from '../../services/presentationIr/storyboardService';
 import { classifyStorylineNote } from '../../services/chat/storylineNote';
 import { applyNoteEdit } from '../../services/noteEdit/applyNoteEdit';
-import { resolvePresentationRole, settingForRole, type PresentationRole, type ResolvedRole, type Independence } from '../../services/presentationIr/presentationModelResolver';
+import { resolveReviewerFamily, settingForRole, type PresentationRole, type ResolvedRole, type Independence } from '../../services/presentationIr/presentationModelResolver';
 import { routeRole, type DowngradeReason } from '../../services/llm/optionCapabilities';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { assertWritable } from '../../core/protectedPaths';
@@ -789,7 +790,13 @@ export class PresentationModeHandler implements ChatModeHandler {
         const s = plugin.settings;
         const hasKey = (p: AdapterType) => !!(s.providerSettings?.[p]?.apiKey || (s.cloudServiceType === p && s.cloudApiKey));
         const profile = await resolveProviderProfile(plugin);
-        const resolved = resolvePresentationRole(role, { profile, roles: s.presentationModelRoles, hasKey });
+        // O9: with the framework's reviewerFamily 'other', an unset critic prefers the other model family;
+        // every other case (and every other role) is exactly resolvePresentationRole.
+        const resolved = resolveReviewerFamily(role, {
+            profile, roles: s.presentationModelRoles, hasKey,
+            reviewerFamily: this.deck?.featurePolicy?.reviewerFamily ?? 'main',
+            azureDeployment: (p) => s.providerSettings?.[p]?.model || undefined,
+        });
         if (!resolved.ok) return { context: r.llmCtx, modelOverride: '' };
         const resolvedRole = resolved.value;
         // A critic whose chosen provider could not be used ran on main: say so, never a silent swap (D3).
@@ -858,6 +865,25 @@ export class PresentationModeHandler implements ChatModeHandler {
         if (parts.length === 0) return;
         r.criticNoticeShown = true;
         new Notice(parts.join(' '), 10000);
+    }
+
+    /**
+     * Keep-if-better (§5.4) for a refine or polish the user asked for: a slide group the change made
+     * worse stays as it was, with the `kept-worse` notice. Off, or on any failure: the change as made.
+     */
+    private keepBetter(ctx: ModalContext, before: SlideDeckIr | null | undefined, after: SlideDeckIr): SlideDeckIr {
+        const policy = this.deck.featurePolicy;
+        if (!before || !policy?.keepIfBetter) return after;
+        const kept = keepIfBetter({ baseline: before, candidate: after, policy, planMode: 'storyline', explicitRequest: true });
+        if (!kept.ok) {
+            logger.warn('Presentation', `keep-if-better skipped: ${kept.error}`);
+            return after;
+        }
+        if (kept.value.kept.length > 0) {
+            logger.debug('Presentation', `kept as they were: ${kept.value.kept.map((k) => `${k.slideId} (${k.reason}: ${k.blockingRuleIds.join(',')})`).join('; ')}`);
+            new Notice(formatGuidance(describeError(ctx.plugin.t, 'kept-worse')), 8000);
+        }
+        return kept.value.deck;
     }
 
     /** The slide designer framework's policy for a build on `planMode` (all off while the switch is off). */
@@ -944,9 +970,12 @@ export class PresentationModeHandler implements ChatModeHandler {
      * resolved — the deterministic structural audit then stands alone.
      */
     private async buildCritic(r: RunContext, catalog: EvidenceSpan[]): Promise<StoryboardJudge> {
+        // The critic is a storyline step: its checklist and reviewer family come from the storyline policy.
+        this.featurePolicy(r.ctx, 'storyline');
         const critic = await this.resolveRoleRun(r, 'structural_critic');
         return buildStoryboardJudge(critic.context, catalog, {
             signal: r.abort.signal,
+            ...(this.deck.featurePolicy?.criticChecklist ? { criticChecklist: true } : {}),
             outputLanguage: r.ctx.fullPlugin.settings.summaryLanguage,
             ...(critic.modelOverride ? { modelOverride: critic.modelOverride } : {}),
             getGeneratorFidelity: () => r.generatorFidelity,
@@ -1229,13 +1258,14 @@ export class PresentationModeHandler implements ChatModeHandler {
             logger.error('Presentation', `[IR-polish] failed: ${refined.error}`);
             return err('polish-failed');
         }
-        const built = buildHtmlFromDeckIr(refined.value, exportTheme, theme.css, ctx.plugin.settings.summaryLanguage, ctx.plugin.t.progress.presentation.slideRenderFailed);
+        const polished = this.keepBetter(ctx, this.deck.deckIr, refined.value);
+        const built = buildHtmlFromDeckIr(polished, exportTheme, theme.css, ctx.plugin.settings.summaryLanguage, ctx.plugin.t.progress.presentation.slideRenderFailed);
         if (!built.ok) {
             logger.error('Presentation', `[IR-polish] IR→HTML failed: ${built.error}`);
             return err('polish-failed');
         }
         this.commitDeckMutation({
-            deckIr: refined.value,
+            deckIr: polished,
             html: built.value,
             versionLabel: ctx.plugin.t.modals.polishSelector.versionLabelAll,
             llmCtx,
@@ -1276,7 +1306,8 @@ export class PresentationModeHandler implements ChatModeHandler {
                 this.deck.lastError = refined.error;
                 return { finalContent: t.slideRefineFailed.replace('{error}', refined.error) };
             }
-            const built = buildHtmlFromDeckIr(refined.value, exportTheme, r.theme.css, r.ctx.plugin.settings.summaryLanguage, r.ctx.plugin.t.progress.presentation.slideRenderFailed);
+            const next = this.keepBetter(r.ctx, this.deck.deckIr, refined.value);
+            const built = buildHtmlFromDeckIr(next, exportTheme, r.theme.css, r.ctx.plugin.settings.summaryLanguage, r.ctx.plugin.t.progress.presentation.slideRenderFailed);
             if (!built.ok) {
                 logger.error('Presentation', `[IR-refine] IR→HTML failed: ${built.error}`);
                 this.setPhase('error');
@@ -1284,7 +1315,7 @@ export class PresentationModeHandler implements ChatModeHandler {
                 return { finalContent: t.slideRefineFailed.replace('{error}', built.error) };
             }
             this.commitDeckMutation({
-                deckIr: refined.value,
+                deckIr: next,
                 html: built.value,
                 versionLabel: r.originalQuery,
                 llmCtx: r.llmCtx,
@@ -1377,14 +1408,15 @@ export class PresentationModeHandler implements ChatModeHandler {
                 return { finalContent: t.slideEditFailed.replace('{error}', refined.error) };
             }
             const exportTheme = await this.themeResolver.resolve(r.ctx, this.brandEnabled);
-            const built = buildHtmlFromDeckIr(refined.value, exportTheme, r.theme.css, r.ctx.plugin.settings.summaryLanguage, r.ctx.plugin.t.progress.presentation.slideRenderFailed);
+            const next = this.keepBetter(r.ctx, this.deck.deckIr, refined.value);
+            const built = buildHtmlFromDeckIr(next, exportTheme, r.theme.css, r.ctx.plugin.settings.summaryLanguage, r.ctx.plugin.t.progress.presentation.slideRenderFailed);
             if (!built.ok) {
                 this.setPhase('error');
                 this.deck.lastError = built.error;
                 return { finalContent: t.slideEditFailed.replace('{error}', built.error) };
             }
             this.commitDeckMutation({
-                deckIr: refined.value,
+                deckIr: next,
                 html: built.value,
                 versionLabel: r.originalQuery,
                 llmCtx: r.llmCtx,
@@ -2324,9 +2356,10 @@ export class PresentationModeHandler implements ChatModeHandler {
                     return err(tSlice.errorByCode[code] ?? tSlice.errorByCode['unexpected-exception']);
                 }
                 const exportTheme = await this.themeResolver.resolve(ctx, this.brandEnabled);
-                const built = buildHtmlFromDeckIr(refined.value, exportTheme, theme.css, ctx.plugin.settings.summaryLanguage, ctx.plugin.t.progress.presentation.slideRenderFailed);
+                const next = this.keepBetter(ctx, this.deck.deckIr, refined.value);
+                const built = buildHtmlFromDeckIr(next, exportTheme, theme.css, ctx.plugin.settings.summaryLanguage, ctx.plugin.t.progress.presentation.slideRenderFailed);
                 if (!built.ok) return err(tSlice.errorByCode['invalid-deck-after-splice']);
-                return ok({ refined: refined.value, html: built.value });
+                return ok({ refined: next, html: built.value });
             },
         );
 
