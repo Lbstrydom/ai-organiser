@@ -134,13 +134,15 @@ export class FileNoteModal extends Modal {
         if (ahead) el.createDiv({ text: this.plugin.t.rhythm.keptByFiling.replace('{date}', describeDay(ahead)), cls: 'setting-item-description' });
         if (plan.chooseFoldersHint) el.createDiv({ text: t.noFolders, cls: 'setting-item-description' });
 
+        // The filing choices under their own heading, so they never read as part of the section above
+        el.createEl("h4", { text: t.whereHeading });
         const archiveButton = (parent: HTMLElement): void => {
             if (plan.archive) this.button(parent, t.archive, () => { void this.moveTo(file, plan.archive!); }, plan.archiveFirst ? 'mod-cta' : '');
         };
         if (plan.archiveFirst) archiveButton(el.createDiv({ cls: 'ai-organiser-filing-row' }));
 
         if (plan.suggestions.length > 0) {
-            el.createEl('h4', { text: t.suggestedHeading });
+            el.createDiv({ text: t.suggestedHeading, cls: 'setting-item-description' });
             const list = el.createEl('ul', { cls: 'ai-organiser-action-rows' });
             nameContainer(list, t.suggestedHeading);
             plan.suggestions.forEach((s, i) => {
@@ -164,7 +166,8 @@ export class FileNoteModal extends Modal {
         this.folderSearch(file, el.createDiv({ cls: 'ai-organiser-filing-search' }));
         if (plan.chooseFoldersHint) this.button(el.createDiv({ cls: 'ai-organiser-filing-row' }), t.chooseFolders, () => { this.close(); this.openFolderSetup(); });
 
-        const danger = el.createDiv({ cls: 'ai-organiser-filing-row' });
+        // Set apart: Trash is the one choice that does not keep the note, and must not read as the search box's button
+        const danger = el.createDiv({ cls: 'ai-organiser-filing-row ai-organiser-filing-danger' });
         if (plan.trashOffered) this.button(danger, t.trash, () => { void this.askTrash(file); }, 'mod-warning');
         else danger.createDiv({ text: t.trashUndecided, cls: 'setting-item-description' });
     }

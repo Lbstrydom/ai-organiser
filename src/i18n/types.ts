@@ -4873,6 +4873,7 @@ export interface Translations {
         settingDesc: string;
         windowTitle: string;
         working: string;
+        whereHeading: string;
         suggestedHeading: string;
         reasonProject: string;
         reasonEarlier: string;

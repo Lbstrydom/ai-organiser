@@ -5461,6 +5461,7 @@ export const en: Translations = {
         settingDesc: "Adds a File step for notes that are done with the inbox: your folders, the archive, later, or the trash. Links to a meeting note keep working after it moves. Off changes nothing.",
         windowTitle: "File this note",
         working: "Filing…",
+        whereHeading: "Where does it go?",
         suggestedHeading: "Suggested folders",
         reasonProject: "Its project's folder",
         reasonEarlier: "Where similar meetings went",
