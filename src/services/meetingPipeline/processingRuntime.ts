@@ -1016,8 +1016,9 @@ export class ProcessingRuntime {
             let bottomKept: BottomKept | undefined;
             let named = 0;
             let after: string | null = null;
-            // Decided actions that only differ by a speaker label: their record is re-keyed first (same lock), the note edit follows, and a
-            // failed edit re-keys back. Anything that does not check against the stored fingerprint keeps the label.
+            // Decided actions that only differ by a speaker label: the note is written FIRST, then their record is re-keyed (same lock). A
+            // re-key that fails or never runs is healed at the next read, which sees a line that is only a confirmed relabel of its record.
+            // Anything that does not check against the stored fingerprint keeps the label.
             let rekey: Renamed[] = [];
             const rekeyable = new Set<string>();
             if (decided.ok && w.rendered !== undefined && !w.swap) {
@@ -1025,7 +1026,8 @@ export class ProcessingRuntime {
                 const tried = nameKeptActions(w.baseline, answer.labels, mine, decided.value(), service.rekeyCandidates(meetingId)).renamed;
                 const checked = await service.rekeyVerified(meetingId, tried);
                 const plan = nameKeptActions(w.baseline, answer.labels, mine, decided.value(), checked).renamed;
-                if (plan.length > 0 && (await service.rekeyNow(meetingId, plan)).ok) { rekey = plan; for (const r of plan) rekeyable.add(r.blockId); }
+                rekey = plan;
+                for (const r of plan) rekeyable.add(r.blockId);
             }
             const edited = await applyNoteEdit(this.plugin, {
                 kind: 'composite', filePath: w.notePath, baseline: w.baseline,
@@ -1085,8 +1087,10 @@ export class ProcessingRuntime {
                 },
                 // With reviewed edits off there is nothing to show, and the result of the write is needed here.
             }, this.plugin.settings.enableReviewedEdits ? {} : { review: false });
-            // The note did not change: the record goes back to the old words, so nothing is left "changed".
-            if (!edited.ok && rekey.length > 0 && !(await this.deps.actions().rekeyNow(meetingId, rekey, true)).ok) logger.warn('MeetingPipeline', 'The actions record could not be put back after a failed relabel');
+            if (edited.ok && rekey.length > 0) {
+                const keyed = await this.deps.actions().rekeyNow(meetingId, rekey).catch((e: unknown) => err<void>(e instanceof Error ? e.message : 'rekey-failed'));
+                if (!keyed.ok) logger.warn('MeetingPipeline', `The actions record was not re-keyed after the relabel (${keyed.error}); the next read heals it`);
+            }
             const moved = !found || (!edited.ok && edited.error === 'rejected') ? 'no' : edited.ok ? 'yes' : 'maybe';
             const kept = bottomKept ? { bottomKept } : {};
             // Nothing the person can see changed (the write id of the glance block does not count): the remake says so.

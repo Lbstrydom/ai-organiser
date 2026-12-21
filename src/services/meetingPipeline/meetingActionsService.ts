@@ -21,7 +21,8 @@ import { taskNoteLink } from '../filing/noteLink';
 import { commitReview, newTaskId } from '../inboxSweep/sweepCommit';
 import type { ApprovedTask } from '../inboxSweep/sweepLedger';
 import { actionFingerprint, actionsForWrite, lineKey, type ActionLine, type ParsedActions } from './meetingActions';
-import type { Renamed } from './keptActionNames';
+import { namedLabels, relabelText, type Renamed } from './keptActionNames';
+import { ownerHeading } from './meetingNoteFormat';
 import { hasMeetingClaim, isMeetingNote } from './meetingClaim';
 import { appendRevision, applyResultByExportId, currentRevision, rekeyedRevision, rowStatus, isFinal, reconcileQueued, type ActionKind, type Decision, type LogRecord, type MeetingActionsLedger, type Revision } from './meetingActionsLedger';
 import { MeetingActionsLedgerStore } from './meetingActionsLedgerStore';
@@ -63,6 +64,8 @@ export class MeetingActionsService {
     private seq = 0;
     /** Decisions are made one at a time: two overlapping sends or settles must see each other's result */
     private lock: Promise<unknown> = Promise.resolve();
+    /** The names speakers were confirmed under, per meeting (set by the runtime that owns the names); none until then. */
+    confirmedNames: (meetingId: string) => ReadonlyArray<{ label: string; name: string }> = () => [];
     /** Per meeting: how often its actions were moved to other people. A window that was open before holds the old headings. */
     private readonly relabels = new Map<string, number>();
     private serial<T>(run: () => Promise<T>): Promise<T> {
@@ -173,6 +176,7 @@ export class MeetingActionsService {
         if (!synced.ok) return err(synced.error);
         this.seq = Math.max(this.seq, this.store.get().lastSeq);
         const scanned = await this.scan();
+        if (this.reviewer() === 'this') for (const m of scanned) if (m.meetingId !== null && m.blocked === undefined) await this.healRelabels(m.meetingId, m.parsed.lines);
         const model = await buildReviewModel(scanned, this.store.get(), this.meetingTasks());
         await this.markReviewed(scanned, model);
         return ok(model);
@@ -257,9 +261,52 @@ export class MeetingActionsService {
 
     // ---- re-keying for a pure speaker relabel -----------------------------------------------------------------------------------
     // Only inside `relabel` (the lock is held): a remake that names a speaker changes the heading and the words of actions that were
-    // already decided. Their record is keyed by a fingerprint of both, so it is re-keyed to the relabelled form, order: record first, then
-    // the note; a note edit that fails re-keys back. A crash between the two leaves the old note with the new fingerprint: those rows show
-    // "Changed since sent" (never re-sent silently), as for any edit of a decided line.
+    // already decided. Their record is keyed by a fingerprint of both, so it is re-keyed to the relabelled form AFTER the note is written.
+    // A failure or crash in between leaves a note that is a pure relabel of its record: `healRelabels` re-keys it at the next read, so a
+    // pure relabel is never "changed" and never offered again.
+
+    /**
+     * Self-heal: a decided action whose note line differs from its record only by speaker labels that were confirmed (Speaker N became
+     * the name, in its heading and/or words) is the same action: its record is re-keyed to the line as it is. Covers a remake whose
+     * re-key failed or never ran after the note was written, and a note relabelled by hand. Under the lock. Anything else, also a line
+     * the person edited, is left to the normal "Changed since sent".
+     */
+    private async healRelabels(meetingId: string, lines: ReadonlyArray<Pick<ActionLine, 'blockId' | 'text' | 'due' | 'heading' | 'ownerKind'>>): Promise<void> {
+        const confirmed = this.confirmedNames(meetingId);
+        if (confirmed.length === 0) return;
+        const mine = this.myNames();
+        let ledger = this.store.get();
+        const logs: LogRecord[] = [];
+        this.seq = Math.max(this.seq, ledger.lastSeq);
+        for (const line of lines) {
+            if (!line.blockId) continue;
+            const key = lineKey(meetingId, line.blockId);
+            const rev = currentRevision(ledger, key);
+            if (!rev) continue;
+            const now = await actionFingerprint(line, rev.kind, rev.claimed === true);
+            if (now === rev.fingerprint) continue;
+            // Each name this label had: the record may predate the latest one.
+            let healed: string | null = null;
+            for (const { label, name } of confirmed) {
+                const named = namedLabels([{ label, name }]);
+                if (named.size === 0 || relabelText(rev.text, named) !== line.text) continue;
+                const headings = new Set([line.heading, ...(ownerHeading(name, mine) === line.heading ? [label] : [])]);
+                for (const heading of headings) {
+                    if (await actionFingerprint({ ...line, text: rev.text, heading }, rev.kind, rev.claimed === true) === rev.fingerprint) { healed = heading; break; }
+                }
+                if (healed !== null) break;
+            }
+            if (healed === null) continue;
+            const revision = rekeyedRevision(ledger, key, rev.fingerprint, now, line.text, new Date().toISOString());
+            if (!revision) continue;
+            const log: LogRecord = { seq: ++this.seq, key, revision };
+            ledger = appendRevision(ledger, key, revision, log.seq);
+            logs.push(log);
+        }
+        if (logs.length === 0) return;
+        const saved = await this.store.save(ledger, logs);
+        if (!saved.ok) logger.warn('MeetingActions', 'A relabelled action could not be re-keyed now; it is tried again at the next read');
+    }
 
     /** Decided actions of a meeting whose current revision is settled, and so could be re-keyed. */
     rekeyCandidates(meetingId: string): Set<string> {
@@ -280,7 +327,7 @@ export class MeetingActionsService {
     }
 
     /** Re-key every item, in one save, or none of them (the first that does not check stops it). */
-    async rekeyNow(meetingId: string, items: readonly Renamed[], back = false): Promise<Result<void>> {
+    async rekeyNow(meetingId: string, items: readonly Renamed[]): Promise<Result<void>> {
         if (items.length === 0) return ok(undefined);
         let ledger = this.store.get();
         const logs: LogRecord[] = [];
@@ -289,7 +336,7 @@ export class MeetingActionsService {
             const key = lineKey(meetingId, it.blockId);
             const rev = currentRevision(ledger, key);
             if (!rev) return err(STATUS_CHANGED);
-            const [from, to] = [back ? it.after : it.before, back ? it.before : it.after];
+            const [from, to] = [it.before, it.after];
             const [oldPrint, newPrint] = [await actionFingerprint(from, rev.kind, rev.claimed === true), await actionFingerprint(to, rev.kind, rev.claimed === true)];
             const revision = rekeyedRevision(ledger, key, oldPrint, newPrint, to.text, new Date().toISOString());
             if (!revision) return err(STATUS_CHANGED);
@@ -314,6 +361,7 @@ export class MeetingActionsService {
 
     /** One pass over the outbox per call (a Set of this meeting's block ids), kept local so the next call sees the outbox as it is then. */
     private async statusesNow(meetingId: string, lines: ReadonlyArray<Pick<ActionLine, 'blockId' | 'text' | 'due' | 'heading' | 'ownerKind'>>): Promise<Map<string, LineStatus>> {
+        if (this.reviewer() === 'this') await this.healRelabels(meetingId, lines);
         const ledger = this.store.get();
         const outbox = new Set(this.meetingTasks().flatMap((t) => (t.meetingId === meetingId && t.blockId ? [t.blockId] : [])));
         const out = new Map<string, LineStatus>();

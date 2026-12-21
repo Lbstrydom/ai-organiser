@@ -31,7 +31,7 @@ describe('naming the kept actions', () => {
         expect(rows(r.text).map((l) => [l.blockId, l.ticked, l.due])).toEqual(rows(NOTE).map((l) => [l.blockId, l.ticked, l.due]));
     });
 
-    it('leaves a decided action, and the heading it stands under, as it is (the record keys on both)', () => {
+    it('leaves a decided action, and the heading it stands under, as it is unless the caller verified its record (it keys on both)', () => {
         const all = new Set(['aio-aaaaaa', 'aio-bbbbbb', 'aio-cccccc']);
         expect(nameKeptActions(NOTE, LABELS, ['Louis'], all).text).toBe(NOTE);
         // One decided action keeps its heading; the open one beside it still gets the name in its words
@@ -39,6 +39,18 @@ describe('naming the kept actions', () => {
         expect(some).toContain('### Speaker 1\n');
         expect(some).toContain('Send the plan to Speaker 1 and Speaker 10 [due:: 2026-12-30]');
         expect(some).toContain('(Bo Lund, Speaker 10)');
+    });
+
+    it('relabels a decided action that the caller verified, and says what changed for its record', () => {
+        const all = new Set(['aio-aaaaaa', 'aio-bbbbbb', 'aio-cccccc']);
+        const r = nameKeptActions(NOTE, LABELS, ['Louis'], all, new Set(['aio-aaaaaa', 'aio-bbbbbb']));
+        expect(r.text).toContain('### Bo Lund');
+        expect(r.renamed.map((x) => [x.blockId, x.before.heading, x.after.heading, x.after.text])).toEqual([
+            ['aio-aaaaaa', 'Speaker 1', 'Bo Lund', 'Send the plan to Bo Lund and Speaker 10'],
+            ['aio-bbbbbb', 'Speaker 1', 'Bo Lund', 'Ask Speaker 10 about the room (Bo Lund, Speaker 10)'],
+        ]);
+        // One decided line of the heading that is not verified keeps the whole heading
+        expect(nameKeptActions(NOTE, LABELS, ['Louis'], all, new Set(['aio-aaaaaa'])).text).toContain('### Speaker 1\n');
     });
 
     it('joins an existing heading of that name', () => {

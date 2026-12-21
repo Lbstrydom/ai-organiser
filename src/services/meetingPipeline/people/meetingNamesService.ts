@@ -413,6 +413,11 @@ export class MeetingNamesService {
         return { speakersOf: w?.speakersOf ?? {}, filed: w?.filed ?? [], said: saidIn(lines) };
     }
 
+    /** Every name each generic speaker label was confirmed under for this meeting (newest last), for the record's self-heal. */
+    confirmedLabels(meetingId: MeetingId): { label: string; name: string }[] {
+        return (this.store.get().written.get(meetingId)?.filed ?? []).flatMap((f) => f.names.map((name) => ({ label: f.label, name })));
+    }
+
     /** Before only the actions move: whose they are, and the names they are filed under from now on. True whether or not the note changes. */
     async keepActionNames(meetingId: MeetingId, names: AppliedNames, learned: RelabelRequest['learned']): Promise<Result<void>> {
         await this.store.refresh();

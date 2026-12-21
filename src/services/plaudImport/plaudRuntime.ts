@@ -115,6 +115,7 @@ export class PlaudRuntime {
                 noticeWithAction(plural(t.namesWaiting, n), t.namesOpen, () => this.openNames?.());
             },
         });
+        this.actions.confirmedNames = (id) => this.names.confirmedLabels(id);
         this.calls = new CallTranscripts(callPorts(plugin, () => this));
         this.processing = new ProcessingRuntime(plugin, {
             names: () => this.names,

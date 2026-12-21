@@ -329,6 +329,24 @@ describe('speaker names on the actions a remake keeps', () => {
         expect(await offered(r, 'Call the hotel')).toBe(false);
     });
 
+    it('a re-key that fails after the note was written is healed at the next read, and nothing is offered again', async () => {
+        const { c, r } = await generic();
+        await r.actions.claimReviewer();
+        expect(await r.actions.send([await pick(r, 'Call the hotel')])).toEqual({ ok: true, value: { sent: 1 } });
+        for (const t of c.settings.sweepApprovals.flatMap((a) => a.tasks)) { t.state = 'exported'; t.remoteTaskId = 'g-task-2'; }
+        await r.actions.open();
+        const before = recordOf(r, 'Call the hotel', c);
+        vi.spyOn(r.actions, 'rekeyNow').mockResolvedValueOnce({ ok: false, error: 'disk-full' } as never);
+        expect((await correct(r, 'Bo Lund', 'Anna Holm')).done.ok).toBe(true);
+        expect(under(note(c), 'Anna Holm')).toEqual(['Call the hotel']);
+        // The record still has the old key until it is read again
+        expect(recordOf(r, 'Call the hotel', c).fingerprint).toBe(before.fingerprint);
+        expect(await offered(r, 'Call the hotel')).toBe(false);
+        const after = recordOf(r, 'Call the hotel', c);
+        expect(after.fingerprint).not.toBe(before.fingerprint);
+        expect(after).toMatchObject({ state: 'sent', exportId: before.exportId, remoteTaskId: 'g-task-2' });
+    });
+
     it('a decided action the person edited does not check against its record and keeps its label', async () => {
         const { c, r } = await generic();
         await r.actions.claimReviewer();
@@ -339,7 +357,7 @@ describe('speaker names on the actions a remake keeps', () => {
         expect(under(note(c), 'Speaker 2')).toEqual(['Call the hotel today']);
     });
 
-    it('a note edit the person declines puts the record back, so nothing is left changed', async () => {
+    it('a note edit the person declines changes nothing: the record keeps its old key', async () => {
         const { c, r } = await generic();
         c.settings.enableReviewedEdits = true;
         await r.actions.claimReviewer();
