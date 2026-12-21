@@ -202,5 +202,11 @@ export function remadeNote(current: string, rendered: string, how: { layout: Rem
     return next === null ? err('plaud-process-note-changed') : finishRemake(current, next, how.layout, myNames);
 }
 
+/** Two notes the same to the eye: the glance write id and the invisible block ids (a renewed list gets new ones) are ignored. */
+export const sameBodyAndIds = (a: string, b: string): boolean => {
+    const plain = (t: string): string => withoutGlanceWriteId(t).replace(/ \^aio-\w+/g, '');
+    return plain(a) === plain(b);
+};
+
 /** The note as the person sees it: only the write id of the glance block's marker is ignored, so two writes of the same text are equal. */
 export const withoutGlanceWriteId = (note: string): string => note.split('\n').map((l) => (l.startsWith(GLANCE_OPEN) ? l.replace(/ write=[\w-]+/, ' write=') : l)).join('\n');

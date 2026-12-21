@@ -61,7 +61,7 @@ import type { Corrected, MeetingNamesService, Rewritten } from './people/meeting
 import { movesStillRight, planActions, type RelabelRequest } from './people/relabelActions';
 import { sameNameKey } from './people/meetingPeople';
 import { actionsForWrite, actionsHeadingFor, layoutGuard, moveActions, parseMeetingActions } from './meetingActions';
-import { withoutGlanceWriteId, finishRemake, planLayout, remadeNote, renderRemake, swapActions, untouchedActions, type RemakeLayout } from './remakeActions';
+import { sameBodyAndIds, withoutGlanceWriteId, finishRemake, planLayout, remadeNote, renderRemake, swapActions, untouchedActions, type RemakeLayout } from './remakeActions';
 import { ACTIONS_CHANGED, type MeetingActionsService } from './meetingActionsService';
 import { participantsWith, type NamedLines } from './people/namesForMeeting';
 import { advance, isWaitingForNames, MAX_AUTO_ATTEMPTS, MAX_PHRASE_PEOPLE, NAMES_WAITING, reconcileImports, reconcileOnStart, TERMINAL_STAGES, type JournalEntry, type SplitSnapshot } from './processingJournal';
@@ -1004,7 +1004,7 @@ export class ProcessingRuntime {
      */
     private async writeNamed(
         names: NamesPort, answer: NamedLines, meetingId: string, w: { notePath: string; baseline: string; rendered?: string; heard?: readonly TranscriptLine[]; request?: RelabelRequest; addedCounts?(): string | null; fixes?: readonly CorrectionRule[]; swap?: NamedSwap; layout?: RemakeLayout },
-    ): Promise<Result<{ left?: string; stayed?: number; bottomKept?: BottomKept; named?: number; unchanged?: true }>> {
+    ): Promise<Result<{ left?: string; stayed?: number; bottomKept?: BottomKept; named?: number; unchanged?: 'kept' | 'swapped' }>> {
         const mine = this.plugin.settings.meetingMyNames;
         const known = names.knownActions(meetingId, w.heard);
         // Actions moved without a remake: the brief the note was written with, read before the lock, makes "Your move" again
@@ -1094,7 +1094,7 @@ export class ProcessingRuntime {
             const moved = !found || (!edited.ok && edited.error === 'rejected') ? 'no' : edited.ok ? 'yes' : 'maybe';
             const kept = bottomKept ? { bottomKept } : {};
             // Nothing the person can see changed (the write id of the glance block does not count): the remake says so.
-            const extra = { ...(named > 0 ? { named } : {}), ...(w.rendered !== undefined && after !== null && withoutGlanceWriteId(after) === withoutGlanceWriteId(w.baseline) ? { unchanged: true as const } : {}) };
+            const extra = { ...(named > 0 ? { named } : {}), ...(w.rendered !== undefined && after !== null && (w.swap ? sameBodyAndIds(after, w.baseline) : withoutGlanceWriteId(after) === withoutGlanceWriteId(w.baseline)) ? { unchanged: w.swap ? 'swapped' as const : 'kept' as const } : {}) };
             return { moved, result: edited.ok ? ok(decided.ok ? { ...(stayed > 0 ? { stayed } : {}), ...kept, ...extra } : { left: decided.error, ...kept, ...extra }) : err(edited.error) };
         });
     }

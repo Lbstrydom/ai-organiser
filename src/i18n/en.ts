@@ -5988,6 +5988,7 @@ export const en: Translations = {
         rewriting: "The note is being rewritten.",
         rewritten: "The note has the new names.",
         upToDate: "The note is up to date. Its actions were already reviewed, so they were kept as they are.",
+        upToDateNow: "The note is already up to date.",
         namesInKeptActions: "Speaker names were added to the kept actions.",
         twoAnswers: "Two answers",
         useThisOne: "Use this one",

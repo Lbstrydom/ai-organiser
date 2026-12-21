@@ -125,7 +125,10 @@ export interface Corrected { words: number; decidedLeft: number; left?: string }
 /** `left`: why no action moved */
 /** `stayed`: actions that were not moved because whoever has them may be right */
 /** `named`: kept actions that got a speaker's name. `unchanged`: nothing in the note body changed (its actions were kept as they are). */
-export interface Rewritten { newActions: number; left?: string; stayed?: number; bottomKept?: BottomKept; named?: number; unchanged?: true }
+/** The notice for a remake that changed nothing the person can see: 'kept' = their reviewed actions were kept, 'swapped' = the untouched list was renewed and is the same. */
+export const upToDateText = (t: { upToDate: string; upToDateNow: string }, kind: 'kept' | 'swapped'): string => (kind === 'kept' ? t.upToDate : t.upToDateNow);
+
+export interface Rewritten { newActions: number; left?: string; stayed?: number; bottomKept?: BottomKept; named?: number; unchanged?: 'kept' | 'swapped' }
 
 interface Receipt { v: 1; meetingId: MeetingId; writeId: string; answers: string[]; actionIds: string[]; speakersOf: Record<string, string[]>; filed?: FiledNames }
 interface NoteInfo { path: string; folder: string; title: string; recorded: string; finished: boolean }

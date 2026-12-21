@@ -7,7 +7,7 @@ import type AIOrganiserPlugin from '../../main';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { logger } from '../../utils/logger';
 import { plural } from '../../utils/plural';
-import { MeetingNamesService, type AnswerValue, type AnswerView, type Corrected, type NamesRow, type NamesView, type NextStep } from '../../services/meetingPipeline/people/meetingNamesService';
+import { MeetingNamesService, upToDateText, type AnswerValue, type AnswerView, type Corrected, type NamesRow, type NamesView, type NextStep } from '../../services/meetingPipeline/people/meetingNamesService';
 import type { ActionMove, ActionPlan, RelabelRequest, SpeakerNames } from '../../services/meetingPipeline/people/relabelActions';
 import { ACTIONS_CHANGED } from '../../services/meetingPipeline/meetingActionsService';
 import { sameNameKey } from '../../services/meetingPipeline/people/meetingPeople';
@@ -503,7 +503,7 @@ export class MeetingNamesModal extends Modal {
                 if (r.error === ACTIONS_CHANGED) noticeWithAction(text, plugin.t.meetingPipeline.namesOpen, () => openMeetingNames(plugin, id)); else new Notice(text, 9000);
                 return;
             }
-            new Notice(onlyActions ? t.actionsMoved : r.value.unchanged ? t.upToDate : r.value.named ? `${t.rewritten} ${t.namesInKeptActions}` : t.rewritten, 9000);
+            new Notice(onlyActions ? t.actionsMoved : r.value.unchanged ? upToDateText(t, r.value.unchanged) : r.value.named ? `${t.rewritten} ${t.namesInKeptActions}` : t.rewritten, 9000);
             const mp = plugin.t.meetingPipeline;
             if (r.value.bottomKept) new Notice(r.value.bottomKept === 'edited' ? mp.bottomLineEdited : mp.bottomLineUnchecked, 9000);
             if (r.value.left !== undefined && request && request.moves.length > 0) new Notice(`${t.actionsLeft} ${formatGuidance(describeError(plugin.t, r.value.left))}`, 9000);

@@ -2,6 +2,7 @@
  * Import Plaud meetings: registered only while `plaud-import` is on. The importer runs on a desktop computer; on a phone the command
  * explains where it runs.
  */
+import { upToDateText } from '../services/meetingPipeline/people/meetingNamesService';
 import { MeetingActionsReviewModal } from '../ui/modals/MeetingActionsReviewModal';
 import { Notice, Platform, type TFile } from 'obsidian';
 import { addMenuProvider } from '../ui/pluginMenu';
@@ -86,7 +87,7 @@ export async function regenerateMeetingSummary(plugin: AIOrganiserPlugin, clicke
         if (meeting !== null) openMeetingNames(plugin, meeting);
         return;
     }
-    if (res.value.unchanged) { new Notice(plugin.t.meetingNames.upToDate, 8000); return; }
+    if (res.value.unchanged) { new Notice(upToDateText(plugin.t.meetingNames, res.value.unchanged), 8000); return; }
     new Notice([plural(plugin.t.meetingPipeline.regenerateDone, res.value.newActions), ...(res.value.named ? [plugin.t.meetingNames.namesInKeptActions] : []), ...(res.value.stayed ? [plural(plugin.t.meetingNames.actionsStayed, res.value.stayed)] : [])].join(' '), 8000);
 }
 
