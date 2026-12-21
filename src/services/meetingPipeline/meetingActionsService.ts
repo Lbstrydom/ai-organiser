@@ -398,6 +398,16 @@ export class MeetingActionsService {
         return done.ok ? ok(done.value[0].receipt) : done;
     }
 
+    /** "Nothing to track here" for one note: every action of its meeting that waits for the person, dismissed in one write. Hold the note's mark first while Undo is offered. */
+    async clearMeeting(notePath: string): Promise<Result<Dismissed[]>> {
+        const model = await this.open();
+        if (!model.ok) return err(model.error);
+        const m = model.value.meetings.find((x) => x.notePath === notePath);
+        const open = m ? m.rows.filter((r) => r.state === 'open' && r.ownerKind !== 'other') : [];
+        if (!m || open.length === 0) return err(STATUS_CHANGED);
+        return this.dismissAll(open.map((row) => ({ meeting: m, row })));
+    }
+
     /** Dismiss these actions in one write, with the receipt of each, so {@link undoDismissed} can reopen them together. */
     dismissAll(selected: readonly Selection[]): Promise<Result<Dismissed[]>> {
         return this.serial(async () => {

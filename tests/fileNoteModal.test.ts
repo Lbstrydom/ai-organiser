@@ -17,6 +17,7 @@ vi.mock('obsidian', async () => {
 });
 
 const notices: unknown[] = [];
+let noteText = 'text';
 const fileNoteMock = vi.fn();
 vi.mock('../src/services/filing/fileNote', () => ({ fileNote: (...a: unknown[]) => fileNoteMock(...a), undoMove: vi.fn() }));
 const planInput = vi.fn();
@@ -27,6 +28,8 @@ vi.mock('../src/services/inboxSweep/sweepFiling', () => ({ filingFoldersFor: () 
 const bringBackMock = vi.fn();
 vi.mock('../src/services/filing/laterNote', () => ({ setLater: vi.fn(async () => ({ ok: true, value: null })), bringBack: (...a: unknown[]) => bringBackMock(...a), firstFailure: (r: { errors: Array<{ error: string }> }) => r.errors[0]?.error ?? null, changedCount: (r: { items: Array<{ state: string }> }) => r.items.filter((i) => i.state === 'changed').length }));
 vi.mock('../src/ui/views/processRefresh', () => ({ refreshProcessViews: vi.fn() }));
+const reviewOpened: string[] = [];
+vi.mock('../src/ui/modals/MeetingActionsReviewModal', () => ({ MeetingActionsReviewModal: class { constructor(_a: unknown, _p: unknown, _s: unknown, private readonly path: string) {} open(): void { reviewOpened.push(this.path); } } }));
 
 import { TFile } from 'obsidian';
 import { createTFile } from './mocks/obsidian';
@@ -46,18 +49,18 @@ proto.setText = function (this: HTMLElement, t: string) { this.textContent = t; 
 
 const INPUT = { title: 'Scoring workshop', created: 0, later: undefined, now: new Date('2026-12-17T12:00:00').getTime(), projectFolder: null, earlier: [], folders: ['1 Projects/Scoring', '2 Areas/Partners'], archive: '4 Archive', undecidedActions: false, haveRoots: true };
 
-function open(over = {}) {
+function open(over = {}, actions?: unknown) {
     const file = createTFile('0 Inbox/Scoring workshop.md') as TFile & { stat: unknown };
     file.stat = { ctime: 0, mtime: 0, size: 1 };
     planInput.mockReturnValue({ ...INPUT, ...over });
-    const plugin = { t: getTranslations('en'), settings: {}, app: { vault: { getAbstractFileByPath: () => file, read: async () => 'text' } } };
+    const plugin = { t: getTranslations('en'), settings: {}, ...(actions ? { plaudImport: { actions } } : {}), app: { vault: { getAbstractFileByPath: () => file, read: async () => noteText } } };
     const modal = new FileNoteModal(plugin.app as never, plugin as never, file.path, {});
     modal.open();
     return { modal, el: (modal as unknown as { contentEl: HTMLElement }).contentEl };
 }
 const named = (el: HTMLElement, label: string): HTMLButtonElement => buttons(el).find((b) => b.textContent === label)!;
 
-beforeEach(() => { fileNoteMock.mockReset(); notices.length = 0; });
+beforeEach(() => { fileNoteMock.mockReset(); notices.length = 0; noteText = 'text'; });
 
 describe('the filing window', () => {
     it('offers the suggestion with its reason, the archive, later, and trash', () => {
@@ -194,5 +197,126 @@ describe('review: failures are not hidden, and the window is clear', () => {
         await flush();
         expect(again.el.textContent).not.toContain('not reviewed yet');
         expect(again.el.textContent).not.toContain('Earlier Google Tasks');
+    });
+});
+
+describe('a meeting with actions still open: clear them or review them from the filing window', () => {
+    const DISMISSED = [{ sel: { row: { key: 'k1' } }, receipt: { rev: 2 } }];
+    function service() {
+        const calls: string[] = [];
+        return {
+            calls,
+            holdReviewed: vi.fn((p: string) => { calls.push('hold ' + p); }),
+            releaseReviewed: vi.fn(async (p: string[]) => { calls.push('release ' + p.join()); return { ok: true, value: { meetings: [], pending: 0 } }; }),
+            clearMeeting: vi.fn(async (p: string) => { calls.push('clear ' + p); return { ok: true, value: DISMISSED }; }),
+            undoDismissed: vi.fn(async () => { calls.push('undo'); return { ok: true, value: undefined }; }),
+        };
+    }
+    const T = getTranslations('en');
+
+    it('offers both only for a meeting with actions waiting', async () => {
+        standing.mockResolvedValueOnce({ undecided: 2, sentTasks: false });
+        const { el } = open({ undecidedActions: true }, service());
+        await flush();
+        expect(named(el, T.meetingPipeline.nothingToTrack)).toBeDefined();
+        expect(named(el, T.filing.reviewThem)).toBeDefined();
+        standing.mockResolvedValueOnce({ undecided: 0, sentTasks: false });
+        const none = open({}, service());
+        await flush();
+        expect(named(none.el, T.meetingPipeline.nothingToTrack)).toBeUndefined();
+        standing.mockResolvedValueOnce({ undecided: 2, sentTasks: false });
+        const noPipeline = open({ undecidedActions: true });
+        await flush();
+        expect(named(noPipeline.el, T.meetingPipeline.nothingToTrack)).toBeUndefined();
+    });
+
+    it('clearing holds the mark, says so with Undo, and then offers Trash; Undo brings the actions and the block on Trash back', async () => {
+        const s = service();
+        standing.mockResolvedValueOnce({ undecided: 2, sentTasks: false });
+        const { el } = open({ undecidedActions: true }, s);
+        await flush();
+        expect(named(el, 'Trash')).toBeUndefined();
+        standing.mockResolvedValueOnce({ undecided: 0, sentTasks: false });
+        named(el, T.meetingPipeline.nothingToTrack).click();
+        await flush();
+        expect(s.calls).toEqual(['hold 0 Inbox/Scoring workshop.md', 'clear 0 Inbox/Scoring workshop.md']);
+        expect(el.textContent).toContain(T.filing.clearedHere);
+        expect(named(el, 'Trash')).toBeDefined();
+        expect(named(el, T.meetingPipeline.nothingToTrack)).toBeUndefined();
+        standing.mockResolvedValueOnce({ undecided: 2, sentTasks: false });
+        named(el, T.filing.undo).click();
+        await flush();
+        expect(s.undoDismissed).toHaveBeenCalledWith(DISMISSED);
+        expect(named(el, 'Trash')).toBeUndefined();
+        expect(el.textContent).not.toContain(T.filing.clearedHere);
+        expect(named(el, T.meetingPipeline.nothingToTrack)).toBeDefined();
+    });
+
+    it('a choice lets go of the mark before it files, and closing does once', async () => {
+        const s = service();
+        standing.mockResolvedValueOnce({ undecided: 2, sentTasks: false });
+        fileNoteMock.mockImplementation(async () => { s.calls.push('file'); return { ok: true, value: { kind: 'moved', receipt: { file: {}, from: 'a', to: 'b', later: null } } }; });
+        const { el } = open({ undecidedActions: true }, s);
+        await flush();
+        standing.mockResolvedValueOnce({ undecided: 0, sentTasks: false });
+        named(el, T.meetingPipeline.nothingToTrack).click();
+        await flush();
+        named(el, 'Archive').click();
+        await vi.waitFor(() => expect(s.calls).toContain('file'));
+        expect(s.calls.slice(2)).toEqual(['release 0 Inbox/Scoring workshop.md', 'file']);
+        await flush();
+        expect(s.releaseReviewed).toHaveBeenCalledTimes(1);
+    });
+
+    it('trash after a clear writes the mark before it asks, so the note is not found changed', async () => {
+        const s = service();
+        standing.mockResolvedValueOnce({ undecided: 1, sentTasks: false });
+        const { el } = open({ undecidedActions: true }, s);
+        await flush();
+        standing.mockResolvedValueOnce({ undecided: 0, sentTasks: false });
+        named(el, T.meetingPipeline.nothingToTrack).click();
+        await flush();
+        s.releaseReviewed.mockImplementation(async (p: string[]) => { s.calls.push('release ' + p.join()); noteText = 'aio-actions: reviewed'; return { ok: true, value: { meetings: [], pending: 0 } }; });
+        named(el, 'Trash').click();
+        await vi.waitFor(() => expect(el.textContent).toContain(T.filing.trashAsk));
+        expect(s.calls.at(-1)).toBe('release 0 Inbox/Scoring workshop.md');
+        fileNoteMock.mockResolvedValue({ ok: true, value: { kind: 'trashed' } });
+        named(el, T.filing.trashConfirm).click();
+        await vi.waitFor(() => expect(fileNoteMock).toHaveBeenCalled());
+        const { buildSnapshot } = await import('../src/services/inboxSweep/noteSnapshot');
+        const sent = fileNoteMock.mock.calls[0][1] as { to: { expectedHash: string } };
+        expect(sent.to.expectedHash).toBe((await buildSnapshot('0 Inbox/Scoring workshop.md', 'aio-actions: reviewed', '')).contentHash);
+    });
+
+    it('closing while a clear runs lets go of the mark only after the clear is written', async () => {
+        const s = service();
+        let finish!: () => void;
+        s.clearMeeting.mockImplementationOnce(() => new Promise((r) => { finish = () => { s.calls.push('clear done'); r({ ok: true, value: DISMISSED }); }; }) as never);
+        standing.mockResolvedValueOnce({ undecided: 2, sentTasks: false });
+        const { el, modal } = open({ undecidedActions: true }, s);
+        await flush();
+        named(el, T.meetingPipeline.nothingToTrack).click();
+        await flush();
+        modal.close();
+        await flush();
+        expect(s.releaseReviewed).not.toHaveBeenCalled();
+        finish();
+        await vi.waitFor(() => expect(s.releaseReviewed).toHaveBeenCalledTimes(1));
+        expect(s.calls.indexOf('clear done')).toBeLessThan(s.calls.indexOf('release 0 Inbox/Scoring workshop.md'));
+    });
+
+    it('a refused clear says why and changes nothing; Review them opens the review on this meeting', async () => {
+        const s = service();
+        s.clearMeeting.mockResolvedValueOnce({ ok: false, error: 'meeting-actions-other-device' } as never);
+        standing.mockResolvedValueOnce({ undecided: 2, sentTasks: false });
+        const { el, modal } = open({ undecidedActions: true }, s);
+        await flush();
+        named(el, T.meetingPipeline.nothingToTrack).click();
+        await flush();
+        expect(el.querySelector('[role="status"]')!.textContent).not.toBe('');
+        expect(named(el, 'Trash')).toBeUndefined();
+        named(el, T.filing.reviewThem).click();
+        expect(reviewOpened.at(-1)).toBe('0 Inbox/Scoring workshop.md');
+        expect((modal as unknown as { closed: boolean }).closed).toBe(true);
     });
 });

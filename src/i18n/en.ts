@@ -5490,6 +5490,8 @@ export const en: Translations = {
         noFolderMatches: "No folder matches.",
         undecidedOne: "1 action is not reviewed yet. It stays on your list.",
         undecidedMany: "{count} actions are not reviewed yet. They stay on your list.",
+        reviewThem: "Review them",
+        clearedHere: "Nothing to track from this meeting.",
         standingUnknown: "Could not check this meeting's actions. They may still be unreviewed.",
         oldLinks: "Earlier Google Tasks links to this note will stop working after it moves.",
         commandName: "File this note",

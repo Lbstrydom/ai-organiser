@@ -2,12 +2,12 @@
  * Raising a meeting action on a person's agenda settles it, and Undo reopens it. The record only grows, so Undo is one more entry in the
  * existing shape; these tests read it as the record is read today and as the log rebuilds it, and check no row shows it as a failed send.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { MeetingActionsService, STATUS_CHANGED, ACTIONS_CHANGED, type Selection } from '../src/services/meetingPipeline/meetingActionsService';
 import { parseMeetingActions } from '../src/services/meetingPipeline/meetingActions';
 import { buildReviewModel, type ScannedMeeting } from '../src/services/meetingPipeline/reviewModel';
 import { appendRevision, decodeLedger, replayLog, rowStatus, currentRevision } from '../src/services/meetingPipeline/meetingActionsLedger';
-import { err } from '../src/core/result';
+import { err, ok } from '../src/core/result';
 
 const MEETING = '123e4567-e89b-42d3-a456-426614174000';
 const MY = ['Louis Strydom'];
@@ -36,6 +36,19 @@ function world(reviewer: 'this' | 'other' = 'this') {
     };
     return { s, rowOf, data: () => data, files };
 }
+
+describe('clearing one note from the filing window', () => {
+    it('dismisses every open action of that note in one go, and refuses when none is open or the note is not a meeting', async () => {
+        const { s } = world();
+        await s.store.load();
+        vi.spyOn(s, 'open').mockImplementation(async () => ok(await buildReviewModel(scan(), s.store.get(), [])));
+        const done = await s.clearMeeting('n.md');
+        expect(done.ok && done.value.map((d) => d.sel.row.line.blockId)).toEqual(['aio-aaaaaa', 'aio-dddddd']);
+        expect(currentRevision(s.store.get(), done.ok ? done.value[0].sel.row.key : '')!.state).toBe('dismissed');
+        expect(await s.clearMeeting('n.md')).toEqual(err(STATUS_CHANGED));
+        expect(await s.clearMeeting('other.md')).toEqual(err(STATUS_CHANGED));
+    });
+});
 
 describe('nothing to track in a meeting, then Undo', () => {
     it('dismisses every action at once, an unassigned one without making it the person\'s own, and Undo reopens them all', async () => {

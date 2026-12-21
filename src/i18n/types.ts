@@ -4902,6 +4902,8 @@ export interface Translations {
         noFolderMatches: string;
         undecidedOne: string;
         undecidedMany: string;
+        reviewThem: string;
+        clearedHere: string;
         oldLinks: string;
         standingUnknown: string;
         commandName: string;

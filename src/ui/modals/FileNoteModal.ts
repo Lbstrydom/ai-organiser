@@ -17,6 +17,8 @@ import { describeDay, describeShortDay } from '../../services/rhythm/bringBackOn
 import { isSetAside, writtenDay } from '../../services/filing/laterDate';
 import { logger } from '../../utils/logger';
 import { nameContainer } from '../utils/domUtils';
+import type { Dismissed } from '../../services/meetingPipeline/meetingActionsService';
+import { MeetingActionsReviewModal } from './MeetingActionsReviewModal';
 
 export interface FileNoteOptions {
     /** Opened from the waiting page: the notice offers Next */
@@ -64,6 +66,11 @@ export class FileNoteModal extends Modal {
     private standing: Standing | null = null;
     private standingHost: HTMLElement | null = null;
     private input: ReturnType<typeof planInputFor> | null = null;
+    /** Actions cleared with "Nothing to track here" in this window, for Undo; the note's mark waits while they can come back. */
+    private cleared: Dismissed[] | null = null;
+    private held = false;
+    /** A clear still running: letting go of the mark waits for it, so a window closed meanwhile does not release between its read and its write. */
+    private clearing: Promise<void> | null = null;
 
     constructor(app: App, private readonly plugin: AIOrganiserPlugin, path: string, private readonly opts: FileNoteOptions = {}) {
         super(app);
@@ -83,6 +90,7 @@ export class FileNoteModal extends Modal {
 
     onClose(): void {
         this.closed = true;
+        void this.settle();
         for (const c of this.cleanups.splice(0)) c();
         this.buttons = [];
         this.contentEl.empty();
@@ -181,7 +189,82 @@ export class FileNoteModal extends Modal {
         host.empty();
         if (s.unknown) host.createDiv({ text: this.plugin.t.filing.standingUnknown, cls: 'setting-item-description' });
         if (s.undecided > 0) host.createDiv({ text: s.undecided === 1 ? t.undecidedOne : t.undecidedMany.replace('{count}', String(s.undecided)), cls: 'setting-item-description' });
+        const file = this.app.vault.getAbstractFileByPath(this.path);
+        const actions = this.plugin.plaudImport?.actions;
+        if (actions && file instanceof TFile) {
+            // A meeting that is done or tracked elsewhere is cleared here, with Undo while the window is open, or reviewed in its own window.
+            if (this.cleared) {
+                const row = host.createDiv({ cls: 'ai-organiser-filing-row' });
+                row.createSpan({ text: t.clearedHere, cls: 'setting-item-description' });
+                this.button(row, t.undo, () => { void this.undoClear(file); });
+            }
+            if (s.undecided > 0) {
+                const row = host.createDiv({ cls: 'ai-organiser-filing-row' });
+                this.button(row, this.plugin.t.meetingPipeline.nothingToTrack, () => { void this.clear(file); }).setAttribute('title', this.plugin.t.meetingPipeline.nothingToTrackHint);
+                this.button(row, t.reviewThem, () => { this.close(); new MeetingActionsReviewModal(this.app, this.plugin, actions, this.path).open(); });
+            }
+        }
         if (s.sentTasks) host.createDiv({ text: t.oldLinks, cls: 'setting-item-description' });
+    }
+
+    private async clear(file: TFile): Promise<void> {
+        const actions = this.plugin.plaudImport?.actions;
+        if (!actions) return;
+        this.lock(true);
+        try {
+            if (!this.held) { actions.holdReviewed(this.path); this.held = true; }
+            const running = actions.clearMeeting(this.path);
+            this.clearing = running.then(() => undefined, () => undefined);
+            const done = await running;
+            this.clearing = null;
+            if (!done.ok) { this.lock(false); this.say(formatGuidance(describeError(this.plugin.t, done.error))); return; }
+            this.cleared = [...(this.cleared ?? []), ...done.value];
+            await this.reread(file);
+        } catch (e) {
+            logger.error('Filing', 'Could not clear the meeting', e);
+            this.lock(false);
+            this.say(formatGuidance(describeError(this.plugin.t, 'filing-failed')));
+        }
+    }
+
+    private async undoClear(file: TFile): Promise<void> {
+        const actions = this.plugin.plaudImport?.actions;
+        if (!actions || !this.cleared) return;
+        this.lock(true);
+        try {
+            const back = await actions.undoDismissed(this.cleared);
+            if (!back.ok) { this.lock(false); this.say(formatGuidance(describeError(this.plugin.t, back.error))); return; }
+            this.cleared = null;
+            await this.reread(file);
+        } catch (e) {
+            logger.error('Filing', 'Could not undo the clear', e);
+            this.lock(false);
+            this.say(formatGuidance(describeError(this.plugin.t, 'filing-failed')));
+        }
+    }
+
+    /** After a clear or its Undo: what is open now, and Trash once nothing waits (the note's own mark follows when the window lets go of it). */
+    private async reread(file: TFile): Promise<void> {
+        this.standing = await standingFor(this.plugin, file);
+        if (this.input) this.plan = planFiling(this.input);
+        if (this.plan && this.cleared && this.standing.undecided === 0 && !this.standing.unknown) this.plan = { ...this.plan, trashOffered: true };
+        this.busy = false;
+        if (!this.closed) this.draw(file);
+        refreshProcessViews(this.app);
+    }
+
+    /**
+     * Lets go of the note's mark: from here a cleared meeting is final. Writing `reviewed` is best effort, as in the review window: a note
+     * still marked pending can be moved or set aside, the trash refuses it with guidance, and the next review pass marks it.
+     */
+    private async settle(): Promise<void> {
+        if (this.clearing) await this.clearing;
+        if (!this.held) return;
+        this.held = false;
+        this.cleared = null;
+        const r = await this.plugin.plaudImport?.actions.releaseReviewed([this.path]);
+        if (r && !r.ok) logger.warn('Filing', 'Could not mark the meeting reviewed (' + r.error + ')');
+        refreshProcessViews(this.app);
     }
 
     /** The plugin's own settings page, where the folders are chosen (never an unrelated page of Obsidian's settings). */
@@ -224,7 +307,7 @@ export class FileNoteModal extends Modal {
     private async moveTo(file: TFile, folder: string): Promise<void> {
         const t = this.plugin.t.filing;
         const req: FileRequest = { path: file.path, to: { type: 'move', folder } };
-        await this.run(() => fileNote(this.plugin, req), (filed) => {
+        await this.run(() => (this.held ? this.settle().then(() => fileNote(this.plugin, req)) : fileNote(this.plugin, req)), (filed) => {
             this.finish();
             if (filed.kind !== 'moved') return;
             const receipt: Receipt = filed.receipt;
@@ -241,7 +324,7 @@ export class FileNoteModal extends Modal {
 
     private async later(file: TFile, day: string): Promise<void> {
         const t = this.plugin.t.filing;
-        await this.run(() => setLater(this.plugin, file.path, day), (before) => {
+        await this.run(() => (this.held ? this.settle().then(() => setLater(this.plugin, file.path, day)) : setLater(this.plugin, file.path, day)), (before) => {
             this.finish();
             const undo = async (): Promise<void> => {
                 const back = await bringBack(this.plugin, [file.path], before, day);
@@ -262,6 +345,8 @@ export class FileNoteModal extends Modal {
         this.lock(true);
         let hash: string;
         try {
+            // The note's mark is written before its hash is taken, so the trash does not find it changed.
+            await this.settle();
             hash = (await buildSnapshot(file.path, await readLive(this.plugin, file), '')).contentHash;
         } catch {
             this.lock(false);
