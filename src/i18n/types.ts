@@ -1439,6 +1439,8 @@ export interface Translations {
         nameMeetingSpeakers: string;
         regenerateMeetingSummary: string;
         addMeetingDocuments: string;
+        shareMeeting: string;
+        addToMeeting: string;
         addCallTranscript: string;
         tellNoteChanges: string;
         updateMeetingNote: string;
@@ -3150,6 +3152,8 @@ export interface Translations {
                 exportMeetingDocx: string;
                 nameMeetingSpeakers: string;
                 addMeetingDocuments: string;
+                shareMeeting: string;
+                addToMeeting: string;
                 addCallTranscript: string;
                 tellNoteChanges: string;
                 updateMeetingNote: string;
@@ -5478,6 +5482,10 @@ export interface Translations {
         reviewTickedCount: string;
         selectAll: string;
         nothingToTrack: string;
+        shareCopy: string;
+        shareWord: string;
+        addDocuments: string;
+        addTranscript: string;
         nothingToTrackHint: string;
         openNote: string;
         clearedLine: string;

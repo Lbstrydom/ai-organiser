@@ -107,7 +107,8 @@ export function resolveAction(def: ActionDef, menu: ActionMenu, ports: MenuPorts
  * the file's declared order names (a meeting note's own items) takes its place in that order, whichever provider offered it first.
  */
 function planTop(ports: MenuPorts, onItem: ReadonlyMap<string, PlannedAction>): PlannedAction[] {
-    const order = MENU_FACTS.filter((f) => ports.facts.has(f)).flatMap((f) => (f === 'meeting' && onItem.has('file-note') ? TOP_MEETING_WITH_FILING : TOP_ACTIONS[f] ?? []));
+    // A meeting note's top items are its own: a slot it leaves free is not filled with what any note offers (summarize, enhance).
+    const order = MENU_FACTS.filter((f) => ports.facts.has(f) && !(f === 'note' && ports.facts.has('meeting'))).flatMap((f) => (f === 'meeting' && onItem.has('file-note') ? TOP_MEETING_WITH_FILING : TOP_ACTIONS[f] ?? []));
     const rank = (id: string): number => {
         const i = CURSOR_ORDER.indexOf(id);
         if (i >= 0) return i;
@@ -142,8 +143,10 @@ export function planMenu(live: MenuPorts, defs: readonly ActionDef[] = ACTIONS):
         const r = menu ? resolveAction(def, menu, ports) : null;
         return menu && r ? [{ ...r, menu }] : [];
     });
+    const onMeeting = ports.facts.has('meeting');
     const groups = MENU_GROUPS.flatMap(({ id, icon }) => {
-        const mine = resolved.filter((r) => r.menu.group === id);
+        // On a meeting note the Meetings group is this meeting's: recording, importing and making new notes stay in the picker.
+        const mine = resolved.filter((r) => r.menu.group === id && !(onMeeting && id === 'meetings' && !r.menu.on?.includes('meeting')));
         if (mine.length === 0) return [];
         const onItem = mine.filter((r) => r.onItem).map((r) => r.action).sort((a, b) => promotedRank(a) - promotedRank(b));
         return [{ id, icon, onItem, anywhere: mine.filter((r) => !r.onItem).map((r) => r.action) }];
