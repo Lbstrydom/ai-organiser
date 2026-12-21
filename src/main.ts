@@ -147,6 +147,8 @@ export default class AIOrganiserPlugin extends Plugin {
     };
     /** Key and endpoint the embedding service was built with; null until one has been built. Never logged or stored. */
     private embeddingCredential: string | null = null;
+    /** True while an enabled embedding service has not been built and published: the next save retries it. */
+    private embeddingRetryPending = false;
     public llmService: SummarizableLLMService;
     /** Dedicated Azure triage service for high-volume tagging, bound to the fast
      *  deployment (Phase 3). Lazily built, cached, and invalidated on every
@@ -413,7 +415,8 @@ export default class AIOrganiserPlugin extends Plugin {
             this.settings.embeddingProvider !== this.lastEmbeddingConfig.provider ||
             this.settings.embeddingModel !== this.lastEmbeddingConfig.model ||
             isFeatureEnabled(this.settings, 'semantic-search') !== this.lastEmbeddingConfig.enabled ||
-            this.settings.enableLocalOnnxEmbeddings !== this.lastEmbeddingConfig.allowLocalOnnx;
+            this.settings.enableLocalOnnxEmbeddings !== this.lastEmbeddingConfig.allowLocalOnnx ||
+            (this.embeddingRetryPending && isFeatureEnabled(this.settings, 'semantic-search'));
 
         const newsletterSettingsChanged =
             isFeatureEnabled(this.settings, 'newsletter') !== this.lastNewsletterConfig.enabled ||
@@ -469,7 +472,7 @@ export default class AIOrganiserPlugin extends Plugin {
 
     private async applyEmbeddingSettings(changed: boolean): Promise<void> {
         if (changed) {
-            await this.initializeEmbeddingService();
+            if (!await this.initializeEmbeddingService()) throw new Error('The search index service could not be built');
 
             // Auto-rebuild index after embedding change clears it
             if (this.settings.autoIndexNewNotes && this.vectorStoreService && this.embeddingService) {
@@ -483,7 +486,7 @@ export default class AIOrganiserPlugin extends Plugin {
         } else if (this.embeddingCredential !== null && isFeatureEnabled(this.settings, 'semantic-search')
             && await this.currentEmbeddingCredential() !== this.embeddingCredential) {
             // Same model, so the stored vectors stay valid: only the service is rebuilt.
-            await this.initializeEmbeddingService(false);
+            if (!await this.initializeEmbeddingService(false)) throw new Error('The search index service could not be rebuilt');
         }
     }
 
@@ -590,7 +593,7 @@ export default class AIOrganiserPlugin extends Plugin {
     /**
      * Initialize or reinitialize the embedding service based on current settings
      */
-    private async initializeEmbeddingService(clearIndex = true, surfaceDenials = true): Promise<void> {
+    private async initializeEmbeddingService(clearIndex = true, surfaceDenials = true): Promise<boolean> {
         // As initializeLLMService: claim an epoch; a later call that starts while this one waits wins, and this one publishes nothing.
         const myEpoch = ++this.embeddingInitEpoch;
         const superseded = (): boolean => myEpoch !== this.embeddingInitEpoch || this.unloaded;
@@ -599,20 +602,27 @@ export default class AIOrganiserPlugin extends Plugin {
         const old = this.embeddingService;
         this.embeddingService = null;
         await old?.dispose();
-        // What this call builds for: a change made while it waits belongs to the next save, not to this service.
-        let built = this.embeddingConfigOf(this.settings);
+        // ONE snapshot of the settings this call builds for: the key is resolved for THIS provider and the service is
+        // built from the same values, so a change made while it waits is never mixed in. It belongs to the next save.
+        const snap = { ...this.settings };
+        const built = this.embeddingConfigOf(snap);
+        const stale = (): boolean => superseded()
+            || JSON.stringify(this.embeddingConfigOf(this.settings)) !== JSON.stringify(built)
+            || this.embeddingCredentialOf(null, this.settings) !== this.embeddingCredentialOf(null, snap);
 
         // Only create if the semantic-search feature is enabled (FT-11/FT-12).
-        if (isFeatureEnabled(this.settings, 'semantic-search')) {
+        if (isFeatureEnabled(snap, 'semantic-search')) {
+            // Until a service is built and published, the next save tries again, even with unchanged settings.
+            this.embeddingRetryPending = true;
             // Resolve API key from SecretStorage with inheritance chain
-            const apiKey = await this.resolveEmbeddingApiKey();
-            if (superseded()) return;
-            built = this.embeddingConfigOf(this.settings);
-            const { service, unavailableReason } = await createEmbeddingServiceFromSettings(this.settings, apiKey || undefined, this.embeddingCooldown);
-            // Abandoned: a newer call, an unload, or the feature turned off meanwhile. The service built for it is not left running.
-            if (superseded() || !isFeatureEnabled(this.settings, 'semantic-search')) {
+            const apiKey = await this.resolveEmbeddingApiKey(snap);
+            // A different provider, model or endpoint now: abandon without publishing (the save that changed it re-inits).
+            if (stale()) return true;
+            const { service, unavailableReason } = await createEmbeddingServiceFromSettings(snap, apiKey || undefined, this.embeddingCooldown);
+            // Abandoned: a newer call, an unload, or the settings changed meanwhile. The service built for it is not left running.
+            if (stale()) {
                 await service?.dispose();
-                return;
+                return true;
             }
             this.embeddingService = service;
 
@@ -645,11 +655,17 @@ export default class AIOrganiserPlugin extends Plugin {
             if (this.vectorStoreService) {
                 await this.vectorStoreService.updateEmbeddingService(this.embeddingService, clearIndex);
             }
-            if (superseded()) return;
-            this.embeddingCredential = this.embeddingCredentialOf(apiKey);
+            if (stale()) return true;
+            // No service (any reason) is a failure: nothing is recorded, so the next save retries and the caller reports it.
+            if (!service) return false;
+            this.embeddingCredential = this.embeddingCredentialOf(apiKey, snap);
         }
-        // Only a finished rebuild counts, and only the newest: after a failure the next save tries again.
-        if (!superseded()) this.lastEmbeddingConfig = built;
+        // Only a built and published service (or the feature being off) counts, and only the newest.
+        if (!superseded()) {
+            this.lastEmbeddingConfig = built;
+            this.embeddingRetryPending = false;
+        }
+        return true;
     }
 
     /** The settings an embedding service is built for, as `settings` has them. */
@@ -664,16 +680,16 @@ export default class AIOrganiserPlugin extends Plugin {
         };
     }
 
-    private embeddingCredentialOf(apiKey: string | null): string {
-        let endpoint: unknown = this.settings.embeddingProvider === 'ollama' ? this.settings.localEndpoint : '';
-        if (this.settings.embeddingProvider === 'openai' && isAzureMode(this.settings)) {
+    private embeddingCredentialOf(apiKey: string | null, settings: AIOrganiserPlugin['settings'] = this.settings): string {
+        let endpoint: unknown = settings.embeddingProvider === 'ollama' ? settings.localEndpoint : '';
+        if (settings.embeddingProvider === 'openai' && isAzureMode(settings)) {
             try {
-                endpoint = getOpenAIEmbeddingsEndpoint(this.settings);
+                endpoint = getOpenAIEmbeddingsEndpoint(settings);
             } catch {
                 endpoint = '';
             }
         }
-        return JSON.stringify([apiKey ?? '', this.settings.embeddingApiKey ?? '', endpoint]);
+        return JSON.stringify([apiKey ?? '', settings.embeddingApiKey ?? '', endpoint]);
     }
 
     private async currentEmbeddingCredential(): Promise<string> {
@@ -683,15 +699,15 @@ export default class AIOrganiserPlugin extends Plugin {
     /**
      * Resolve embedding API key via SecretStorage inheritance chain
      */
-    private async resolveEmbeddingApiKey(): Promise<string | null> {
-        const provider = this.settings.embeddingProvider;
+    private async resolveEmbeddingApiKey(settings: AIOrganiserPlugin['settings'] = this.settings): Promise<string | null> {
+        const provider = settings.embeddingProvider;
 
         // Azure embeddings ride the `openai` provider but use the shared Azure
         // Foundry key (never the personal OpenAI key). Plan §3 — any azure-*
         // main provider routes openai-embeddings to Azure. No silent fallback:
         // in Azure mode return the Azure key (or null), never the personal-key
         // chain below — the factory surfaces "Azure embeddings not configured".
-        if (provider === 'openai' && isAzureMode(this.settings)) {
+        if (provider === 'openai' && isAzureMode(settings)) {
             return await getAzureApiKey(this, 'azure-openai');
         }
 
@@ -702,9 +718,9 @@ export default class AIOrganiserPlugin extends Plugin {
             providerFallback: secretId ? provider as AdapterType : undefined,
             useMainKeyFallback: true,
             plainTextFallback: {
-                primaryKey: this.settings.embeddingApiKey,
-                providerKey: this.settings.providerSettings?.[provider as keyof typeof this.settings.providerSettings]?.apiKey,
-                mainCloudKey: this.settings.cloudApiKey
+                primaryKey: settings.embeddingApiKey,
+                providerKey: settings.providerSettings?.[provider as keyof typeof settings.providerSettings]?.apiKey,
+                mainCloudKey: settings.cloudApiKey
             }
         });
     }
