@@ -607,7 +607,7 @@ export default class AIOrganiserPlugin extends Plugin {
         await old?.dispose();
         // ONE snapshot of the settings this call builds for: the key is resolved for THIS provider and the service is
         // built from the same values, so a change made while it waits is never mixed in. It belongs to the next save.
-        const snap = { ...this.settings };
+        const snap = { ...this.settings, providerSettings: { ...this.settings.providerSettings }, featureFlags: { ...this.settings.featureFlags } };
         const built = this.embeddingConfigOf(snap);
         const stale = (): boolean => superseded()
             || JSON.stringify(this.embeddingConfigOf(this.settings)) !== JSON.stringify(built)
@@ -659,8 +659,9 @@ export default class AIOrganiserPlugin extends Plugin {
                 await this.vectorStoreService.updateEmbeddingService(this.embeddingService, clearIndex);
             }
             if (stale()) return true;
-            // No service (any reason) is a failure: nothing is recorded, so the next save retries and the caller reports it.
-            if (!service) return false;
+            // A deliberate no-service state (not consented, no key, unsupported model) is "nothing to build": recorded, no
+            // retry, no notice. Only a genuine failure (load failed, factory threw) keeps the retry and is reported.
+            if (!service && (unavailableReason === 'local-onnx-load-failed' || unavailableReason === 'creation-failed')) return false;
             this.embeddingCredential = this.embeddingCredentialOf(apiKey, snap);
         }
         // Only a built and published service (or the feature being off) counts, and only the newest.

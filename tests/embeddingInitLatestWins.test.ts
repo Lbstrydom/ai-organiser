@@ -93,7 +93,7 @@ describe('initializeEmbeddingService: the latest call wins', () => {
         expect(inner.lastEmbeddingConfig.model).toBe('before');
         expect(inner.embeddingRetryPending).toBe(true);
 
-        vi.mocked(createEmbeddingServiceFromSettings).mockResolvedValueOnce({ service: null, unavailableReason: 'none' } as never);
+        vi.mocked(createEmbeddingServiceFromSettings).mockResolvedValueOnce({ service: null, unavailableReason: 'creation-failed' } as never);
         const { createApplyRunner } = await import('../src/core/settingsApply');
         const runner = createApplyRunner();
         await runner.part('search index', () => inner.applyEmbeddingSettings(true));
@@ -119,6 +119,40 @@ describe('initializeEmbeddingService: the latest call wins', () => {
         created[0].release();
         await first;
         expect(inner.lastEmbeddingConfig.model).toBe('before');
+    });
+
+    it.each(['local-onnx-not-consented', 'credentials-missing'])('a deliberate no-service state (%s) is nothing to build: no retry, no failure, recorded', async (reason) => {
+        const plugin = make();
+        const { createEmbeddingServiceFromSettings } = await import('../src/services/embeddings');
+        const inner = plugin as never as {
+            applyEmbeddingSettings(changed: boolean): Promise<void>;
+            lastEmbeddingConfig: { model: string };
+            embeddingRetryPending: boolean;
+            embeddingCredential: string | null;
+        };
+        inner.lastEmbeddingConfig = { model: 'before' };
+        plugin.settings.embeddingModel = 'model-a';
+        vi.mocked(createEmbeddingServiceFromSettings).mockResolvedValueOnce({ service: null, unavailableReason: reason } as never);
+        const { createApplyRunner } = await import('../src/core/settingsApply');
+        const runner = createApplyRunner();
+        await runner.part('search index', () => inner.applyEmbeddingSettings(true));
+        expect(runner.outcome().failed).toEqual([]);
+        expect(inner.embeddingRetryPending).toBe(false);
+        expect(inner.lastEmbeddingConfig.model).toBe('model-a');
+        expect(inner.embeddingCredential).not.toBeNull();
+    });
+
+    it('the snapshot copies providerSettings and featureFlags, so a later edit to them is not seen', async () => {
+        const plugin = make();
+        plugin.settings.providerSettings = { openai: { apiKey: 'a' } } as never;
+        const { createEmbeddingServiceFromSettings } = await import('../src/services/embeddings');
+        const run = (plugin as never as { initializeEmbeddingService(): Promise<boolean> }).initializeEmbeddingService();
+        await tick();
+        const seen = vi.mocked(createEmbeddingServiceFromSettings).mock.calls.at(-1)?.[0];
+        expect(seen?.providerSettings).not.toBe(plugin.settings.providerSettings);
+        expect(seen?.featureFlags).not.toBe(plugin.settings.featureFlags);
+        created[created.length - 1].release();
+        await run;
     });
 
     it('a pending retry rebuilds the service only: the persisted index is never cleared', async () => {
