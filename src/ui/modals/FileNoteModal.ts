@@ -226,10 +226,16 @@ export class FileNoteModal extends Modal {
         const actions = this.plugin.plaudImport?.actions;
         if (!actions || !this.cleared) return;
         this.lock(true);
-        const back = await actions.undoDismissed(this.cleared);
-        if (!back.ok) { this.lock(false); this.say(formatGuidance(describeError(this.plugin.t, back.error))); return; }
-        this.cleared = null;
-        await this.reread(file);
+        try {
+            const back = await actions.undoDismissed(this.cleared);
+            if (!back.ok) { this.lock(false); this.say(formatGuidance(describeError(this.plugin.t, back.error))); return; }
+            this.cleared = null;
+            await this.reread(file);
+        } catch (e) {
+            logger.error('Filing', 'Could not undo the clear', e);
+            this.lock(false);
+            this.say(formatGuidance(describeError(this.plugin.t, 'filing-failed')));
+        }
     }
 
     /** After a clear or its Undo: what is open now, and Trash once nothing waits (the note's own mark follows when the window lets go of it). */
@@ -242,7 +248,10 @@ export class FileNoteModal extends Modal {
         refreshProcessViews(this.app);
     }
 
-    /** Lets go of the note's mark: from here a cleared meeting is final, and the note says it is reviewed. */
+    /**
+     * Lets go of the note's mark: from here a cleared meeting is final. Writing `reviewed` is best effort, as in the review window: a note
+     * still marked pending can be moved or set aside, the trash refuses it with guidance, and the next review pass marks it.
+     */
     private async settle(): Promise<void> {
         if (!this.held) return;
         this.held = false;
