@@ -3,6 +3,7 @@
  * `## Resources` section of markdown links.
  */
 
+import { decodeHtmlEntities } from './smallHelpers';
 import { ok, type Result } from '../core/result';
 import type { ApplyOutcome } from '../services/noteEdit/noteWritePort';
 import { insertBeforeTrailingSectionsText } from '../services/noteEdit/noteMutation';
@@ -16,7 +17,7 @@ export interface ResourceLink {
 export const RESOURCES_HEADING = '## Resources';
 
 function cleanTitle(title: string): string {
-    return title.replace(/[[\]]/g, '').replace(/\s+/g, ' ').trim();
+    return decodeHtmlEntities(title).replace(/<[^>]*>/g, '').replace(/[[\]]/g, '').replace(/\s+/g, ' ').trim();
 }
 
 /** Parentheses and spaces would end a markdown destination early, so they are percent-encoded. */
@@ -118,8 +119,13 @@ export function addResourcesToContent(content: string, items: ResourceLink[]): R
         const lead = content.length === 0 ? '' : content.endsWith('\n') ? '\n' : '\n\n';
         return ok({ content: insertBeforeTrailingSectionsText(content, `${lead}${RESOURCES_HEADING}\n\n${lines}\n`) });
     }
-    const body = content.slice(section.start, section.end).replace(/\s+$/, '');
+    const text = content.slice(section.start, section.end);
+    // The note's closing rule (`---` before References) ends the list: new links go above it.
+    const rule = /\n+---[ \t]*\n*$/.exec(text);
+    const bodyTrim = (rule ? text.slice(0, rule.index) : text).replace(/\s+$/, '');
+    let trailing = text.slice(bodyTrim.length);
     const rest = content.slice(section.end);
-    const tail = rest.length > 0 ? `\n\n${rest.replace(/^\n+/, '')}` : '\n';
-    return ok({ content: `${content.slice(0, section.start)}${body}\n${lines}${tail}` });
+    if (rest.length > 0 && !trailing.endsWith('\n\n')) trailing = trailing.replace(/\n*$/, '') + '\n\n';
+    if (rest.length === 0 && !trailing.endsWith('\n')) trailing += '\n';
+    return ok({ content: `${content.slice(0, section.start)}${bodyTrim}\n${lines}${trailing}${rest}` });
 }

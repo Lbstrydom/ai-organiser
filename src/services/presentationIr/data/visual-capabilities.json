@@ -1,0 +1,855 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "gate": "none",
+      "archetypes": [],
+      "insights": [],
+      "requiredInputs": [
+        "one point per item"
+      ],
+      "forbiddenInterpretations": [
+        "ordered steps written as bullets (use a process)",
+        "a table of values written as bullets"
+      ],
+      "id": "bullets",
+      "phase1Type": "bullets",
+      "irKind": "bullets",
+      "intendedUse": "a short list of parallel points that need no exhibit",
+      "relationships": [
+        "text"
+      ],
+      "capacity": {
+        "minItems": 1,
+        "maxItems": 12,
+        "maxLabelChars": 90
+      },
+      "fallback": null,
+      "pickWhen": "the message is a handful of parallel points with no numbers to compare",
+      "neverReadAs": "a sequence or a ranking unless the list is marked ordered",
+      "ifItDoesNotFit": "split the slide at an item boundary"
+    },
+    {
+      "gate": "none",
+      "archetypes": [],
+      "insights": [],
+      "requiredInputs": [
+        "a core message"
+      ],
+      "forbiddenInterpretations": [],
+      "id": "none",
+      "phase1Type": "none",
+      "irKind": "paragraph",
+      "intendedUse": "no exhibit: the slide is carried by its title and one short statement",
+      "relationships": [
+        "text"
+      ],
+      "capacity": {
+        "minItems": 0,
+        "maxItems": 1,
+        "maxLabelChars": 240
+      },
+      "fallback": null,
+      "pickWhen": "the slide makes a single statement that no exhibit would improve",
+      "neverReadAs": "a slide with missing content",
+      "ifItDoesNotFit": "shorten the statement or split the slide"
+    },
+    {
+      "gate": "none",
+      "archetypes": [],
+      "insights": [],
+      "requiredInputs": [
+        "text"
+      ],
+      "forbiddenInterpretations": [
+        "a second slide title"
+      ],
+      "id": "heading",
+      "irKind": "heading",
+      "intendedUse": "a heading inside the content area",
+      "relationships": [
+        "text"
+      ],
+      "capacity": {
+        "minItems": 1,
+        "maxItems": 1,
+        "maxLabelChars": 80
+      },
+      "fallback": "paragraph",
+      "pickWhen": "a block of content needs a name",
+      "neverReadAs": "the slide title",
+      "ifItDoesNotFit": "shorten the heading"
+    },
+    {
+      "gate": "none",
+      "archetypes": [],
+      "insights": [],
+      "requiredInputs": [
+        "text"
+      ],
+      "forbiddenInterpretations": [
+        "a bold paragraph used as a sub-heading"
+      ],
+      "id": "subhead",
+      "irKind": "subhead",
+      "intendedUse": "one short kicker line that leads a slide or a group of content",
+      "relationships": [
+        "text"
+      ],
+      "capacity": {
+        "minItems": 1,
+        "maxItems": 1,
+        "maxLabelChars": 90
+      },
+      "fallback": "paragraph",
+      "pickWhen": "a lead-in line sets up what follows",
+      "neverReadAs": "a claim that needs evidence",
+      "ifItDoesNotFit": "shorten it to one line"
+    },
+    {
+      "gate": "none",
+      "archetypes": [],
+      "insights": [],
+      "requiredInputs": [
+        "text"
+      ],
+      "forbiddenInterpretations": [
+        "restating the exhibit values"
+      ],
+      "id": "paragraph",
+      "irKind": "paragraph",
+      "intendedUse": "running text that adds a driver, a caveat or a so-what",
+      "relationships": [
+        "text"
+      ],
+      "capacity": {
+        "minItems": 1,
+        "maxItems": 1,
+        "maxLabelChars": 400
+      },
+      "fallback": null,
+      "pickWhen": "the point needs a sentence of explanation next to an exhibit",
+      "neverReadAs": "a list of independent points",
+      "ifItDoesNotFit": "cut to the so-what or split the slide"
+    },
+    {
+      "gate": "none",
+      "archetypes": [],
+      "insights": [],
+      "requiredInputs": [
+        "text"
+      ],
+      "forbiddenInterpretations": [],
+      "id": "caption",
+      "irKind": "caption",
+      "intendedUse": "a short note under an exhibit",
+      "relationships": [
+        "text"
+      ],
+      "capacity": {
+        "minItems": 1,
+        "maxItems": 1,
+        "maxLabelChars": 120
+      },
+      "fallback": "paragraph",
+      "pickWhen": "an exhibit needs its unit, period or a qualifier",
+      "neverReadAs": "body copy",
+      "ifItDoesNotFit": "move the detail to a footnote"
+    },
+    {
+      "gate": "none",
+      "archetypes": [],
+      "insights": [],
+      "requiredInputs": [
+        "text"
+      ],
+      "forbiddenInterpretations": [
+        "a quote that is not in a cited source"
+      ],
+      "id": "callout",
+      "irKind": "callout",
+      "intendedUse": "one highlighted statement, quote or warning with an optional citation",
+      "relationships": [
+        "text"
+      ],
+      "capacity": {
+        "minItems": 1,
+        "maxItems": 1,
+        "maxLabelChars": 240
+      },
+      "fallback": "paragraph",
+      "pickWhen": "one statement deserves emphasis",
+      "neverReadAs": "the slide takeaway when the title says otherwise",
+      "ifItDoesNotFit": "shorten it or move it to a paragraph"
+    },
+    {
+      "gate": "none",
+      "archetypes": [],
+      "insights": [],
+      "requiredInputs": [
+        "a left and a right block"
+      ],
+      "forbiddenInterpretations": [
+        "nested columns"
+      ],
+      "id": "two-column",
+      "irKind": "two-column",
+      "intendedUse": "two blocks side by side",
+      "relationships": [
+        "text"
+      ],
+      "capacity": {
+        "minItems": 2,
+        "maxItems": 2,
+        "maxLabelChars": 90
+      },
+      "fallback": "bullets",
+      "pickWhen": "two groups of prose or an exhibit with its commentary sit together",
+      "neverReadAs": "a ranked pair",
+      "ifItDoesNotFit": "stack the blocks on two slides"
+    },
+    {
+      "gate": "none",
+      "archetypes": [],
+      "insights": [],
+      "requiredInputs": [
+        "an image data URI",
+        "alt text"
+      ],
+      "forbiddenInterpretations": [
+        "a chart whose values are not in the data"
+      ],
+      "id": "image",
+      "irKind": "image",
+      "intendedUse": "a raster picture the user supplied",
+      "relationships": [
+        "text"
+      ],
+      "capacity": {
+        "minItems": 1,
+        "maxItems": 1,
+        "maxLabelChars": 120
+      },
+      "fallback": "paragraph",
+      "pickWhen": "the user supplied a picture",
+      "neverReadAs": "evidence unless cited",
+      "ifItDoesNotFit": "keep the alt text as a paragraph"
+    },
+    {
+      "gate": "none",
+      "archetypes": [],
+      "insights": [],
+      "requiredInputs": [
+        "an svg string",
+        "alt text"
+      ],
+      "forbiddenInterpretations": [
+        "numbers drawn by hand that are not in the data"
+      ],
+      "id": "svg",
+      "irKind": "svg",
+      "intendedUse": "a sanitised vector drawing",
+      "relationships": [
+        "text"
+      ],
+      "capacity": {
+        "minItems": 1,
+        "maxItems": 1,
+        "maxLabelChars": 120
+      },
+      "fallback": "paragraph",
+      "pickWhen": "no native block draws the picture",
+      "neverReadAs": "a data-bound chart",
+      "ifItDoesNotFit": "use a native block instead"
+    },
+    {
+      "gate": "none",
+      "archetypes": [],
+      "insights": [],
+      "requiredInputs": [
+        "html or an image",
+        "fallback text"
+      ],
+      "forbiddenInterpretations": [],
+      "id": "custom",
+      "irKind": "custom",
+      "intendedUse": "a free-form block kept for compatibility",
+      "relationships": [
+        "text"
+      ],
+      "capacity": {
+        "minItems": 1,
+        "maxItems": 1,
+        "maxLabelChars": 240
+      },
+      "fallback": "paragraph",
+      "pickWhen": "only when no native block fits",
+      "neverReadAs": "a structured exhibit",
+      "ifItDoesNotFit": "fall back to the fallback text"
+    },
+    {
+      "gate": "none",
+      "archetypes": [],
+      "insights": [],
+      "requiredInputs": [
+        "a value and a label per card",
+        "unit and period in the label"
+      ],
+      "forbiddenInterpretations": [
+        "cards read as a ranking",
+        "figures with different units compared as one scale"
+      ],
+      "id": "stat-grid",
+      "phase1Type": "stat-grid",
+      "irKind": "stat-grid",
+      "intendedUse": "a few headline figures, each with a short label",
+      "relationships": [
+        "kpi"
+      ],
+      "capacity": {
+        "minItems": 1,
+        "maxItems": 6,
+        "maxLabelChars": 40
+      },
+      "fallback": "bullets",
+      "pickWhen": "the message is one to six headline numbers",
+      "neverReadAs": "a time series or a ranking",
+      "ifItDoesNotFit": "move the extra figures to a table"
+    },
+    {
+      "gate": "none",
+      "archetypes": [],
+      "insights": [
+        "comparison",
+        "composition",
+        "distribution",
+        "rank"
+      ],
+      "requiredInputs": [
+        "a label and a value per bar",
+        "the metric and its unit",
+        "evidence ids"
+      ],
+      "forbiddenInterpretations": [
+        "bars over categories that are really a time series",
+        "a causal reading of the order"
+      ],
+      "id": "bar-chart",
+      "phase1Type": "bar",
+      "irKind": "bar-chart",
+      "intendedUse": "a comparison of items on one measure, or shares of a whole",
+      "relationships": [
+        "item-comparison",
+        "component",
+        "distribution",
+        "ranking"
+      ],
+      "capacity": {
+        "minItems": 1,
+        "maxItems": 12,
+        "maxLabelChars": 24
+      },
+      "fallback": "table",
+      "pickWhen": "the message is which item is bigger, how items rank or what share each holds",
+      "neverReadAs": "a trend over time",
+      "ifItDoesNotFit": "show the top items and put the rest in a table"
+    },
+    {
+      "gate": "none",
+      "archetypes": [],
+      "insights": [
+        "trend"
+      ],
+      "requiredInputs": [
+        "ordered periods",
+        "a value per period",
+        "the unit",
+        "evidence ids"
+      ],
+      "forbiddenInterpretations": [
+        "a line over unordered categories",
+        "extrapolating beyond the last period"
+      ],
+      "id": "line-chart",
+      "phase1Type": "line",
+      "irKind": "line-chart",
+      "intendedUse": "how one or more values change over ordered periods",
+      "relationships": [
+        "time-series"
+      ],
+      "capacity": {
+        "minItems": 2,
+        "maxItems": 20,
+        "maxLabelChars": 16,
+        "maxSeries": 4
+      },
+      "fallback": "table",
+      "pickWhen": "the message is a trend over more than a few periods",
+      "neverReadAs": "a comparison of unrelated categories",
+      "ifItDoesNotFit": "keep the most important series and put the rest in a table"
+    },
+    {
+      "gate": "none",
+      "archetypes": [],
+      "insights": [
+        "composition"
+      ],
+      "requiredInputs": [
+        "a base with a value and unit",
+        "deltas with values and units",
+        "evidence ids"
+      ],
+      "forbiddenInterpretations": [
+        "deltas that are not additive",
+        "mixed units",
+        "a causal reading of the order"
+      ],
+      "id": "waterfall",
+      "phase1Type": "waterfall",
+      "irKind": "waterfall",
+      "intendedUse": "a bridge from a base to a total through additive deltas",
+      "relationships": [
+        "component",
+        "bridge"
+      ],
+      "capacity": {
+        "minItems": 1,
+        "maxItems": 10,
+        "maxLabelChars": 24
+      },
+      "fallback": "table",
+      "pickWhen": "the message is how a base becomes a total through additions and subtractions",
+      "neverReadAs": "a cause for each step",
+      "ifItDoesNotFit": "group the smallest deltas as \"Other\" or use a table"
+    },
+    {
+      "gate": "none",
+      "archetypes": [],
+      "insights": [
+        "decide"
+      ],
+      "requiredInputs": [
+        "levels in order from top to base",
+        "one label per level"
+      ],
+      "forbiddenInterpretations": [
+        "sizes read as quantities",
+        "a ranking by importance unless stated"
+      ],
+      "id": "pyramid",
+      "phase1Type": "pyramid",
+      "irKind": "pyramid",
+      "intendedUse": "a hierarchy from the broad base to the narrow top",
+      "relationships": [
+        "structure"
+      ],
+      "capacity": {
+        "minItems": 2,
+        "maxItems": 6,
+        "maxLabelChars": 30
+      },
+      "fallback": "bullets",
+      "pickWhen": "the message is a hierarchy such as an argument supported by pillars",
+      "neverReadAs": "proportional sizes",
+      "ifItDoesNotFit": "use bullets"
+    },
+    {
+      "gate": "none",
+      "archetypes": [],
+      "insights": [
+        "sequence",
+        "cycle"
+      ],
+      "requiredInputs": [
+        "steps in order",
+        "a short title per step"
+      ],
+      "forbiddenInterpretations": [
+        "parallel items read as a sequence",
+        "durations implied by step size"
+      ],
+      "id": "process-flow",
+      "phase1Type": "process-flow",
+      "irKind": "process-flow",
+      "intendedUse": "ordered steps from a start to an outcome",
+      "relationships": [
+        "sequence"
+      ],
+      "capacity": {
+        "minItems": 2,
+        "maxItems": 8,
+        "maxLabelChars": 24
+      },
+      "fallback": "bullets",
+      "pickWhen": "the message is a sequence of three or more steps",
+      "neverReadAs": "a timeline with dates",
+      "ifItDoesNotFit": "group steps into phases or split the slide"
+    },
+    {
+      "gate": "none",
+      "archetypes": [],
+      "insights": [
+        "comparison",
+        "relationship",
+        "status"
+      ],
+      "requiredInputs": [
+        "column headers",
+        "one row per item",
+        "the unit in the header"
+      ],
+      "forbiddenInterpretations": [
+        "a ragged row",
+        "mixed units in one column"
+      ],
+      "id": "table",
+      "phase1Type": "table",
+      "irKind": "table",
+      "intendedUse": "exact values, several attributes of the same items, or exceptions to inspect",
+      "relationships": [
+        "item-comparison",
+        "correlation",
+        "rating",
+        "text"
+      ],
+      "capacity": {
+        "minItems": 1,
+        "maxItems": 20,
+        "maxLabelChars": 40
+      },
+      "fallback": "bullets",
+      "pickWhen": "the reader must look up exact values or compare several attributes",
+      "neverReadAs": "a visual pattern",
+      "ifItDoesNotFit": "split the rows over two slides"
+    },
+    {
+      "gate": "judgement",
+      "archetypes": [],
+      "insights": [
+        "relationship"
+      ],
+      "requiredInputs": [
+        "two named axes with low and high labels",
+        "a quadrant per item",
+        "an evidence id per placement"
+      ],
+      "forbiddenInterpretations": [
+        "a cause between the axes",
+        "a placement not backed by a cited span"
+      ],
+      "id": "matrix-2x2",
+      "phase1Type": "2x2",
+      "irKind": "table",
+      "irStyle": "matrix-2x2",
+      "intendedUse": "items placed on two axes, each axis with a low and a high end",
+      "relationships": [
+        "correlation",
+        "structure"
+      ],
+      "capacity": {
+        "minItems": 1,
+        "maxItems": 16,
+        "maxLabelChars": 30
+      },
+      "fallback": "table",
+      "pickWhen": "the message is how items sit on two cited dimensions",
+      "neverReadAs": "a cause or a precise score",
+      "ifItDoesNotFit": "show a table of the items and their quadrant"
+    },
+    {
+      "gate": "judgement",
+      "archetypes": [],
+      "insights": [
+        "status"
+      ],
+      "requiredInputs": [
+        "criteria as columns",
+        "items as rows",
+        "a rating per cell",
+        "an evidence id per row"
+      ],
+      "forbiddenInterpretations": [
+        "ratings read as measured values",
+        "a rating not backed by a cited span"
+      ],
+      "id": "harvey",
+      "phase1Type": "harvey",
+      "irKind": "table",
+      "irStyle": "rating",
+      "intendedUse": "qualitative ratings of items against criteria on a 0 to 4 scale",
+      "relationships": [
+        "rating",
+        "item-comparison"
+      ],
+      "capacity": {
+        "minItems": 1,
+        "maxItems": 12,
+        "maxLabelChars": 30
+      },
+      "fallback": "table",
+      "pickWhen": "the message is a qualitative assessment of items against criteria",
+      "neverReadAs": "a measured score",
+      "ifItDoesNotFit": "show a table with the rating as words"
+    },
+    {
+      "gate": "pattern",
+      "archetypes": [],
+      "insights": [],
+      "requiredInputs": [
+        "a figure that is a storyboard number",
+        "a label"
+      ],
+      "forbiddenInterpretations": [
+        "a number not in the storyboard"
+      ],
+      "irKind": "pattern",
+      "id": "key-figure",
+      "patternId": "key-figure",
+      "intendedUse": "one headline number with a label and up to three supporting lines",
+      "relationships": [
+        "kpi"
+      ],
+      "capacity": {
+        "minItems": 1,
+        "maxItems": 4,
+        "maxLabelChars": 60
+      },
+      "fallback": "stat-grid",
+      "pickWhen": "one number dominates the message",
+      "neverReadAs": "a trend",
+      "ifItDoesNotFit": "use a stat-grid"
+    },
+    {
+      "gate": "pattern",
+      "archetypes": [],
+      "insights": [],
+      "requiredInputs": [
+        "a value per tile",
+        "a stated change per tile that is a storyboard number"
+      ],
+      "forbiddenInterpretations": [
+        "a change that is not stated",
+        "tiles with different periods compared"
+      ],
+      "irKind": "pattern",
+      "id": "kpi-row",
+      "patternId": "kpi-row",
+      "intendedUse": "three to five KPI tiles with a value, a label and the change against the prior period",
+      "relationships": [
+        "kpi"
+      ],
+      "capacity": {
+        "minItems": 3,
+        "maxItems": 5,
+        "maxLabelChars": 40
+      },
+      "fallback": "stat-grid",
+      "pickWhen": "three to five metrics each with a stated change",
+      "neverReadAs": "a ranking",
+      "ifItDoesNotFit": "use a stat-grid, or split over two slides"
+    },
+    {
+      "gate": "pattern",
+      "archetypes": [],
+      "insights": [
+        "sequence"
+      ],
+      "requiredInputs": [
+        "steps in the storyboard order",
+        "a label per step"
+      ],
+      "forbiddenInterpretations": [
+        "reordering the steps",
+        "durations implied by chevron size"
+      ],
+      "irKind": "pattern",
+      "id": "chevron-process",
+      "patternId": "chevron-process",
+      "intendedUse": "three to six ordered steps shown as chevrons",
+      "relationships": [
+        "sequence"
+      ],
+      "capacity": {
+        "minItems": 3,
+        "maxItems": 6,
+        "maxLabelChars": 24
+      },
+      "fallback": "process-flow",
+      "pickWhen": "the message is a sequence of three to six steps",
+      "neverReadAs": "a dated timeline",
+      "ifItDoesNotFit": "split the slide, or use process-flow"
+    },
+    {
+      "gate": "pattern",
+      "archetypes": [],
+      "insights": [],
+      "requiredInputs": [
+        "a from and a to per row, in the storyboard pairing"
+      ],
+      "forbiddenInterpretations": [
+        "a pairing the storyboard does not state"
+      ],
+      "irKind": "pattern",
+      "id": "from-to",
+      "patternId": "from-to",
+      "intendedUse": "two to five rows that each go from a current state to a target state",
+      "relationships": [
+        "structure",
+        "sequence"
+      ],
+      "capacity": {
+        "minItems": 2,
+        "maxItems": 5,
+        "maxLabelChars": 60
+      },
+      "fallback": "table",
+      "pickWhen": "the message is a change from one state to another",
+      "neverReadAs": "a causal chain",
+      "ifItDoesNotFit": "split the slide, or use a two-column table"
+    },
+    {
+      "gate": "pattern",
+      "archetypes": [],
+      "insights": [
+        "status"
+      ],
+      "requiredInputs": [
+        "a title per card",
+        "a status from the closed vocabulary that the item text supports"
+      ],
+      "forbiddenInterpretations": [
+        "a status the item text does not support",
+        "colour as the only signal"
+      ],
+      "irKind": "pattern",
+      "id": "status-cards",
+      "patternId": "status-cards",
+      "intendedUse": "two to six workstreams each with a status mark, a status word and a note",
+      "relationships": [
+        "rating"
+      ],
+      "capacity": {
+        "minItems": 2,
+        "maxItems": 6,
+        "maxLabelChars": 40
+      },
+      "fallback": "table",
+      "pickWhen": "the message is the status of several workstreams",
+      "neverReadAs": "a measured score",
+      "ifItDoesNotFit": "split the slide, or use a table with a status column"
+    },
+    {
+      "gate": "pattern",
+      "archetypes": [],
+      "insights": [],
+      "requiredInputs": [
+        "option names",
+        "a text cell per option and attribute"
+      ],
+      "forbiddenInterpretations": [
+        "numeric attributes compared as words"
+      ],
+      "irKind": "pattern",
+      "id": "comparison-columns",
+      "patternId": "comparison-columns",
+      "intendedUse": "two to four options side by side over two to six qualitative attributes",
+      "relationships": [
+        "item-comparison"
+      ],
+      "capacity": {
+        "minItems": 2,
+        "maxItems": 4,
+        "maxLabelChars": 60
+      },
+      "fallback": "table",
+      "pickWhen": "options are compared on two or more non-numeric attributes",
+      "neverReadAs": "a ranking",
+      "ifItDoesNotFit": "use a table, or split the attributes"
+    },
+    {
+      "gate": "pattern",
+      "archetypes": [],
+      "insights": [
+        "decide"
+      ],
+      "requiredInputs": [
+        "options with one to three points each",
+        "the recommended option, which is the slide's own recommendation"
+      ],
+      "forbiddenInterpretations": [
+        "recommending an option the storyboard does not recommend"
+      ],
+      "irKind": "pattern",
+      "id": "options-recommendation",
+      "patternId": "options-recommendation",
+      "intendedUse": "two to four options with one marked as recommended and a one-line rationale",
+      "relationships": [
+        "structure"
+      ],
+      "capacity": {
+        "minItems": 2,
+        "maxItems": 4,
+        "maxLabelChars": 40
+      },
+      "fallback": "table",
+      "pickWhen": "the slide asks the reader to choose between options",
+      "neverReadAs": "a scored ranking",
+      "ifItDoesNotFit": "split the slide, keeping the recommendation on the first"
+    },
+    {
+      "gate": "pattern",
+      "archetypes": [],
+      "insights": [],
+      "requiredInputs": [
+        "one to five points per side"
+      ],
+      "forbiddenInterpretations": [
+        "a points count read as a verdict"
+      ],
+      "irKind": "pattern",
+      "id": "pros-cons",
+      "patternId": "pros-cons",
+      "intendedUse": "two columns of advantages and drawbacks of one option",
+      "relationships": [
+        "structure"
+      ],
+      "capacity": {
+        "minItems": 2,
+        "maxItems": 10,
+        "maxLabelChars": 90
+      },
+      "fallback": "two-column",
+      "pickWhen": "the slide weighs a single option",
+      "neverReadAs": "a score",
+      "ifItDoesNotFit": "split the slide, or use two-column bullets"
+    },
+    {
+      "gate": "pattern",
+      "archetypes": [],
+      "insights": [],
+      "requiredInputs": [
+        "an action per row",
+        "owners and dates only as the storyboard states them"
+      ],
+      "forbiddenInterpretations": [
+        "a date or owner the storyboard does not state"
+      ],
+      "irKind": "pattern",
+      "id": "next-steps",
+      "patternId": "next-steps",
+      "intendedUse": "two to seven actions with an optional owner and date",
+      "relationships": [
+        "sequence"
+      ],
+      "capacity": {
+        "minItems": 2,
+        "maxItems": 7,
+        "maxLabelChars": 80
+      },
+      "fallback": "bullets",
+      "pickWhen": "the closing slide lists what happens next",
+      "neverReadAs": "commitments not made in the source",
+      "ifItDoesNotFit": "split the slide, or use bullets"
+    }
+  ]
+}

@@ -112,6 +112,17 @@ sweep or Plaud import on (AI workspaces alone do not offer it). One control, dra
 - **Suggestions** (`suggestFolders.ts`, `filingChoices.ts`): at most three, each with its reason (the project's folder; where earlier meetings with at least two
   shared meaningful title words went; a folder whose name is in the title); none when nothing matches; never a protected, left-out, inbox or archive folder.
   The archive is its own choice (first, with "This has waited since <date>", for a set-aside note that came back after more than 14 days).
+- **Suggest a folder** (`filingAiSuggest`, default off, off byte-identical: `tests/fileNoteModalAi.test.ts` holds the golden render and checks the index is
+  never read; gate `filingAiOn` in `aiFolderSuggest.ts`). Two groups in the window. **Suggested folders** adds, after the rules, the folders similar notes
+  agree on (`similarFolders.ts`): the note's OWN stored chunk embeddings, at most two bounded searches, at least 3 of the 10 nearest notes in one folder
+  (2 when no other folder has more than one); no embedding call, nothing sent; a note not indexed yet gets nothing. **Ask AI** (on a click only, optional
+  "Look in" scope = a projects, areas or reference root, applied to the AI only): the sweep's preconditions first (`filingAiBlocker`: protection paused,
+  keep-out not set, unreadable property rule, no provider, same codes), then the sweep guard on the live text, a re-check right before the one
+  `summarizeText` call, and the answer read against the candidate list (`parseFolderAnswer`), so the AI cannot name another folder. Sent: the guarded note
+  (6 000 characters at most) and up to 150 allowed folder paths (similar notes' folders first; never archive, inbox, Later, Feeds or a path holding an
+  excluded term). A new folder only when nothing fits, one level under a listed folder, accepted by `planNewFolder`, filed through `fileIntoNewFolder`
+  (Undo removes it while empty). A scope change or closing the window aborts the request; a late answer is dropped. The sweep's Then step does not use
+  it yet (the service takes no UI types).
 - **Later** (`laterDate.ts` is the one rule for `aio-later`, a local `YYYY-MM-DD`): tomorrow, next Monday, or a picked date; from the start of that day the note
   is due again; an unreadable date counts as due. `laterNote.ts` writes and removes the one frontmatter line through `applyNoteEdit`.
 - **Review fixes (PR 257).** `aio-later` is read as its written day by `writtenDay` (an unquoted date is a `Date` in js-yaml). Trash is also refused in the core while

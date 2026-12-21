@@ -163,6 +163,11 @@ describe('addResourcesToContent', () => {
         const r = addResourcesToContent(before, [link('B', 'https://b.example/y')]);
         expect(r.ok && r.value.content).toBe('# N\n\n## Resources\n\n- [A](https://a.example/x)\n- [B](https://b.example/y)\n\n## Notes\n\nText\n');
     });
+    it('adds above the closing rule when the section ends in one', () => {
+        const before = '# N\n\n---\n\n## Resources\n\n- [A](https://a.example/x)\n\n---\n\n## References\n';
+        const r = addResourcesToContent(before, [link('B', 'https://b.example/y')]);
+        expect(r.ok && r.value.content).toBe('# N\n\n---\n\n## Resources\n\n- [A](https://a.example/x)\n- [B](https://b.example/y)\n\n---\n\n## References\n');
+    });
     it('skips duplicates, ignoring the case of the host', () => {
         const before = '## Resources\n\n- [A](https://a.example/x)\n';
         expect(newResourceLinks(before, [link('A', 'https://A.example/x'), link('B', 'https://b.example/y'), link('B2', 'https://b.example/y')]).map(l => l.title)).toEqual(['B']);
@@ -197,8 +202,19 @@ describe('addResourcesToContent', () => {
         const before = '## Resources\n\n- [G](https://example.org/guide#installation)\n- [R](https://example.org/release!)\n- [S](https://example.org/s/)\n';
         expect(newResourceLinks(before, [link('1', 'https://example.org/guide#configuration'), link('2', 'https://example.org/release'), link('3', 'https://example.org/s'), link('4', 'https://example.org/guide#installation')]).map(l => l.title)).toEqual(['1', '2', '3']);
     });
+    it('writes titles without entities or tags', () => {
+        const r = addResourcesToContent('# N\n', [link('What are tides? - NOAA&#x27;s <b>Ocean</b> &amp; Co', 'https://b.example/y')]);
+        expect(r.ok && r.value.content).toContain("- [What are tides? - NOAA's Ocean & Co](https://b.example/y)");
+    });
     it('keeps a section open across a fenced heading', () => {
         const before = '## Resources\n\n```\n## Not a heading\n```\n- [A](https://a.example/x)\n\n## Next\n';
         expect(newResourceLinks(before, [link('A', 'https://a.example/x')])).toEqual([]);
+    });
+});
+
+describe('decodeHtmlEntities', () => {
+    it('decodes named, decimal and hex entities and leaves unknown ones', async () => {
+        const { decodeHtmlEntities } = await import('../src/utils/smallHelpers');
+        expect(decodeHtmlEntities('A &amp; B &#39;c&#39; &#x27;d&#x27; &bogus; &lt;')).toBe("A & B 'c' 'd' &bogus; <");
     });
 });

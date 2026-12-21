@@ -21,10 +21,10 @@ import { parseClaudeModel, parseGeminiModel, parseOpenAIModel } from '../adapter
 
 export type PresentationRole =
     | 'storyboard_generator' | 'storyboard_disambiguator' | 'storyboard_repair'
-    | 'structural_critic' | 'visual_critic';
+    | 'structural_critic' | 'visual_critic' | 'slide_designer';
 
-/** The 2 user-facing settings the 5 roles collapse onto (plan M8). */
-export type RoleSettingKey = 'storyboardGenerator' | 'independentCritic';
+/** The user-facing settings the roles collapse onto (plan M8; `slideDesigner` from the slide designer framework). */
+export type RoleSettingKey = 'storyboardGenerator' | 'independentCritic' | 'slideDesigner';
 
 export type ProviderFamily = 'claude' | 'openai' | 'gemini' | 'other';
 
@@ -32,6 +32,8 @@ export interface PresentationModelRoles {
     /** A provider id (CloudServiceType/AdapterType) or null = "Main" (configured provider). */
     storyboardGenerator: string | null;
     independentCritic: string | null;
+    /** The slide designer's provider; null/absent = the outline writer's resolved model (one creator voice, O9). */
+    slideDesigner?: string | null;
 }
 
 export interface RoleResolveContext {
@@ -59,7 +61,9 @@ export interface ResolvedRole {
 
 /** Map a logical role to its backing user setting (M8: generator-voice vs critic). */
 export function settingForRole(role: PresentationRole): RoleSettingKey {
-    return role === 'structural_critic' || role === 'visual_critic' ? 'independentCritic' : 'storyboardGenerator';
+    if (role === 'structural_critic' || role === 'visual_critic') return 'independentCritic';
+    if (role === 'slide_designer') return 'slideDesigner';
+    return 'storyboardGenerator';
 }
 
 /** Coarse, SAFE family map — only the unambiguous single-family providers; everything else is 'other' (won't false-match the independence check). */
@@ -154,6 +158,8 @@ function mainResolution(profile: ProviderProfile, warning?: string, fellBackToMa
 export function resolvePresentationRole(role: PresentationRole, ctx: RoleResolveContext): Result<ResolvedRole> {
     const key = settingForRole(role);
     const chosen = ctx.roles[key];
+    // The designer defaults to the outline writer's model, so a deck has one creator voice.
+    if (key === 'slideDesigner' && !chosen) return resolvePresentationRole('storyboard_generator', ctx);
 
     if (!chosen) return ok(mainResolution(ctx.profile)); // "Main"
 

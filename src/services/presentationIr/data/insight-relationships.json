@@ -1,0 +1,16 @@
+{
+  "$comment": "Total map: each chart insight (the chartKindFor vocabulary, plan §4.2) to exactly one relationship (the message vocabulary, plan §3). sequence and cycle both map to sequence.",
+  "version": 1,
+  "map": {
+    "comparison": "item-comparison",
+    "composition": "component",
+    "distribution": "distribution",
+    "relationship": "correlation",
+    "trend": "time-series",
+    "rank": "ranking",
+    "status": "rating",
+    "sequence": "sequence",
+    "cycle": "sequence",
+    "decide": "structure"
+  }
+}
