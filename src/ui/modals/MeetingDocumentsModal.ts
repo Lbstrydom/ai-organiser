@@ -687,7 +687,10 @@ export class MeetingDocumentsModal extends Modal {
         el.createEl('h4', { text: this.t.suggestions });
         for (const s of fresh) {
             const when = new Date(s.mtime).toLocaleDateString();
-            this.checkbox(el.createDiv(), `${s.name} (${when})`, `suggest-${s.path}`, false, () => this.addPick({ vaultPath: s.path }, s.name));
+            const row = el.createDiv({ cls: 'ai-organiser-meeting-docs-line' });
+            row.createSpan({ text: `${s.name} (${when})` });
+            const add = row.createEl('button', { text: this.t.suggestionAdd, attr: { 'data-ctl': `suggest-${s.path}`, 'aria-label': this.t.suggestionAddNamed.replace('{name}', () => s.name) } });
+            this.parts.push(listen(add, 'click', () => this.addPick({ vaultPath: s.path }, s.name)));
         }
     }
 

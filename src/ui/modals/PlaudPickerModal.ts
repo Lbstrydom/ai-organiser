@@ -159,6 +159,13 @@ export class PlaudPickerModal extends Modal {
         for (const row of visible.slice(0, this.shown)) this.drawRow(listEl.createEl('li'), row);
         if (visible.length > this.shown) this.button(el, t.showMore, () => { this.shown += PAGE; this.render(); }, 'more');
 
+        // What to do with the ticked recordings sits right under them, not after the sections below
+        const ticked = this.rows.filter((r) => this.selectable(r));
+        const actions = el.createDiv({ cls: 'ai-organiser-plaud-actions' });
+        const importBtn = this.button(actions, t.importN.replace('{count}', String(ticked.length)), () => void this.importTicked(), 'import', true);
+        importBtn.setDisabled(this.busy || ticked.length === 0);
+        this.button(actions, t.hideN.replace('{count}', String(ticked.length)), () => void this.hideRows(ticked), 'hide-ticked').setDisabled(this.busy || ticked.length === 0);
+
         if (visible.length > 0) el.createEl('p', { cls: 'setting-item-description', text: t.ignoreLine });
         if (list.hidden.length > 0) {
             const toggle = el.createEl('label', { cls: 'ai-organiser-plaud-toggle' });
@@ -176,11 +183,7 @@ export class PlaudPickerModal extends Modal {
         this.drawProcessing(el);
         this.drawHandled(el, list.handled);
 
-        const ticked = this.rows.filter((r) => this.selectable(r));
         const footer = el.createDiv({ cls: 'ai-organiser-plaud-actions' });
-        const importBtn = this.button(footer, t.importN.replace('{count}', String(ticked.length)), () => void this.importTicked(), 'import', true);
-        importBtn.setDisabled(this.busy || ticked.length === 0);
-        this.button(footer, t.hideN.replace('{count}', String(ticked.length)), () => void this.hideRows(ticked), 'hide-ticked').setDisabled(this.busy || ticked.length === 0);
         this.button(footer, t.close, () => this.close(), 'close');
     }
 

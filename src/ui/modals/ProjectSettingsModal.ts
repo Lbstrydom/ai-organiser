@@ -56,8 +56,10 @@ export class ProjectSettingsModal extends Modal {
 
         // Actions
         const actions = contentEl.createDiv({ cls: 'ai-organiser-project-settings-actions' });
-        const deleteBtn = actions.createEl('button', { text: this.t.projectDelete, cls: 'mod-warning' });
         const saveBtn = actions.createEl('button', { text: 'Save', cls: 'mod-cta' });
+        // Set apart and last: the one button that loses the project must not read as part of the pinned files
+        const danger = contentEl.createDiv({ cls: 'ai-organiser-project-settings-actions ai-organiser-danger-zone' });
+        const deleteBtn = danger.createEl('button', { text: this.t.projectDelete, cls: 'mod-warning' });
 
         this.cleanups.push(listen(deleteBtn, 'click', () => {
             new ConfirmationModal(

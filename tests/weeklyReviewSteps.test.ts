@@ -230,11 +230,11 @@ describe('rows', () => {
         expect(el.querySelectorAll('ul li')).toHaveLength(1);
         expect(document.activeElement).toBe(el.querySelector('ul li button'));
     });
-    it('Open goes to the source note; an agenda opens at its heading; Bring back now acts on that note', async () => {
+    it('Open goes to the source note; an agenda opens at its heading; Bring back acts on that note', async () => {
         const { el } = await open();
         await press(el, 'Start weekly review');
         await press(el, 'Next');
-        await press(el, 'Bring back now');
+        await press(el, 'Bring back');
         expect(calls.bring).toEqual(['2 Areas/Later.md']);
         await press(el, 'Next'); await press(el, 'Next'); await press(el, 'Next'); await press(el, 'Next');
         // Agendas: the person with a date first, then the one with none
@@ -283,7 +283,7 @@ describe('cluster G review fixes', () => {
         b.focus();
         view.refresh();
         await flush(20);
-        expect(document.activeElement?.textContent).toBe('Bring back now');
+        expect(document.activeElement?.textContent).toBe('Bring back');
     });
     it('2: a failed meetings group shows the failure with Try again and the end says it could not be checked', async () => {
         const { el } = await open({ groups: [{ group: 'meetings', items: [], error: 'unknown' }] });

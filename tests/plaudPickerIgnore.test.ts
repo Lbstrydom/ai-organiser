@@ -152,3 +152,12 @@ it('waits for a check that is already running, then opens the list by itself; cl
     await new Promise((r) => setTimeout(r, 1300));
     expect(other.listNew).toHaveBeenCalledTimes(asked);
 });
+
+it('puts Import and Ignore right under the recordings, before the sections below them; Close stays last', async () => {
+    await open();
+    const all = Array.from(document.body.querySelectorAll<HTMLElement>('ul.ai-organiser-plaud-list, button[data-control="import"], button[data-control="close"]'));
+    const list = all.findIndex((n) => n.matches('ul.ai-organiser-plaud-list'));
+    const importAt = all.findIndex((n) => n.matches('button[data-control="import"]'));
+    expect(importAt).toBe(list + 1);
+    expect(all.at(-1)!.matches('button[data-control="close"]')).toBe(true);
+});

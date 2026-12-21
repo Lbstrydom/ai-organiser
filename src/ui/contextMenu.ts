@@ -119,7 +119,7 @@ export function editorContributions(plugin: AIOrganiserPlugin, editor: Editor, f
             out.push({ id: 'translate-selection', title: t.contextMenu.translate || 'Translate', icon: 'languages', priority: 'cursor', run: () => { translateSelectionFromMenu(plugin, editor); } });
         }
         if (isFeatureEnabled(plugin.settings, 'smart-note')) {
-            out.push({ id: 'drop-selection-pending', title: t.contextMenu.addToPending || 'Add to pending', icon: 'inbox', priority: 'cursor', run: () => { dropSelectionToPending(plugin, editor); } });
+            out.push({ id: 'drop-selection-pending', title: t.contextMenu.addToPending || 'Send selection to pending', icon: 'inbox', priority: 'cursor', run: () => { dropSelectionToPending(plugin, editor); } });
         }
     }
     if (cursorOnImageEmbed(editor) && isFeatureEnabled(plugin.settings, 'digitisation')) {
