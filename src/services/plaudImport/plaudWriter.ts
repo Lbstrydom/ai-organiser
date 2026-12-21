@@ -10,6 +10,7 @@ import { Result, ok, err } from '../../core/result';
 import { assertWritable } from '../../core/protectedPaths';
 import { logger } from '../../utils/logger';
 import { applyNoteEdit } from '../noteEdit/applyNoteEdit';
+import { readLive } from '../filing/liveText';
 
 export interface PlaudNoteRef {
     path: string;
@@ -77,7 +78,9 @@ export function createPlaudVaultPort(plugin: AIOrganiserPlugin): PlaudVaultPort 
             }
             if (!(f instanceof TFile)) return err('plaud-note-unreadable');
             try {
-                return ok(await app.vault.read(f));
+                // As the person sees it: a note open in an editor is saved about two seconds after a change, and an edit this plugin just
+                // made through the editor (the agenda named with the meeting) must be read by the remake that follows it.
+                return ok(await readLive(plugin, f));
             } catch {
                 return err('plaud-note-unreadable');
             }

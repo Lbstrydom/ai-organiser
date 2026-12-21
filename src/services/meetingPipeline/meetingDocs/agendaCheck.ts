@@ -4,7 +4,7 @@
  */
 import type { AgendaPoint, AgendaState } from './agenda';
 import type { DocumentKind } from './documentTypes';
-import { clausePoint } from '../meetingFunctions';
+import { clausePoint, MAX_AGENDA_POINTS, type EntryKind } from '../meetingFunctions';
 import { checksum, harmless } from './ownedBlock';
 import { countOf } from '../../../utils/smallHelpers';
 
@@ -53,6 +53,30 @@ export function agendaCheckLines(points: readonly AgendaPoint[], said: readonly 
     });
     if (missing.length > 0) return missing;
     return points.length > 0 && points.every((p) => NOT_SAID[p.state] === undefined) ? [ALL_COVERED] : [];
+}
+
+/** What an item the reading tied to a point says about that point; the strongest wins (`STRENGTH`). */
+const ITEM_STATE: Readonly<Record<EntryKind, AgendaState>> = {
+    decision: 'settled', announced: 'settled', dropped: 'settled', action: 'taken-on', small: 'taken-on',
+    later: 'open', question: 'open', proposed: 'open', 'consult-point': 'open',
+    'inform-point': 'settled', told: 'settled', risk: 'settled', next: 'settled',
+};
+/** A decision outweighs a promise, a promise an open question, and an open question a point that was only told: the meeting informed it. */
+const STRENGTH: ReadonlyArray<(kind: EntryKind) => boolean> = [
+    (k) => k === 'decision' || k === 'announced' || k === 'dropped', (k) => ITEM_STATE[k] === 'taken-on', (k) => ITEM_STATE[k] === 'open', () => true,
+];
+
+/**
+ * The points of an agenda read with the meeting (`aio-agenda`), each with what became of it, from the items the meeting's own reading tied
+ * to it (`agenda`, 1 is the first). A point no item names is "not clear", never "not discussed": the reading names what was said, not what
+ * was not. No model call: the same reading that wrote Decided and Still open decides it.
+ */
+export function meetingAgendaPoints(points: readonly string[], items: readonly { kind: EntryKind; agenda?: number }[]): AgendaPoint[] {
+    return points.slice(0, MAX_AGENDA_POINTS).map((words, i) => {
+        const its = items.filter((x) => x.agenda === i + 1).map((x) => x.kind);
+        const strongest = STRENGTH.map((test) => its.find(test)).find((k) => k !== undefined);
+        return { words, state: strongest === undefined ? 'unsure' : ITEM_STATE[strongest] };
+    });
 }
 
 /** The file's name without its extension and without a trailing " (1)" or " - Copy" style suffix a download or a copy adds. */

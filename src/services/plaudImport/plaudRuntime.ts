@@ -145,6 +145,7 @@ export class PlaudRuntime {
                 const doc = await meetingDocuments(plugin).readNamed(path, false, signal);
                 return doc.ok ? agendaPointsOf(doc.value) : err(doc.error);
             },
+            agendaCheck: (notePath, path, points, signal) => meetingDocuments(plugin).agendaFromMeeting(notePath, path, points, signal),
             notePathMoved: async (id, from, to) => {
                 const moved = await this.service.moveNotePath(id, from, to);
                 if (!moved.ok) logger.warn('PlaudImport', `The import record still names the old note path (${moved.error})`);

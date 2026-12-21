@@ -843,12 +843,49 @@ export class MeetingDocumentsService {
      */
     async readNamed(vaultPath: string, notes: boolean, signal: AbortSignal): Promise<Result<ReadDocument>> {
         return guard(async () => {
-            const picked = await this.read({ vaultPath }, { notes, hidden: false, signal });
+            const picked = await this.readNamedFile(vaultPath, notes, signal);
+            return picked.ok ? ok(picked.value.doc) : picked;
+        });
+    }
+
+    private async readNamedFile(vaultPath: string, notes: boolean, signal: AbortSignal): Promise<Result<PickedDocument>> {
+        const picked = await this.read({ vaultPath }, { notes, hidden: false, signal });
+        if (!picked.ok) return err(picked.error);
+        const text = picked.value.doc.places.filter((p) => p.hidden !== true).flatMap((p) => [p.title, ...p.parts.map((x) => x.text)]).join('\n');
+        // A leading line break: a document's own text is never read as frontmatter.
+        if (exclusionReason(vaultPath, `\n${picked.value.name}\n${text}`, this.d.policy()) !== null) return err('meeting-docs-kept-out');
+        return picked;
+    }
+
+    /**
+     * The agenda the note names (`aio-agenda`), with what became of each point as the meeting's own reading said it, written as the agenda's
+     * part of the Agenda check: the same part, file and rules as an agenda compared in this window (its id is the file's checksum, so it
+     * takes the place of an earlier check of the same file). Called after a remake was written, so the points that Decided and Still open
+     * already say are left out. Nothing is sent. The document's own file is written first; a part the person changed is never replaced.
+     */
+    async agendaFromMeeting(notePath: string, agendaPath: string, points: readonly AgendaPoint[], signal: AbortSignal): Promise<Result<void>> {
+        return guard(async () => {
+            if (!this.d.enabled()) return ok(undefined);
+            const note = await this.readNote(notePath);
+            if (!note.ok) return note;
+            const picked = await this.readNamedFile(agendaPath, false, signal);
             if (!picked.ok) return err(picked.error);
-            const text = picked.value.doc.places.filter((p) => p.hidden !== true).flatMap((p) => [p.title, ...p.parts.map((x) => x.text)]).join('\n');
-            // A leading line break: a document's own text is never read as frontmatter.
-            if (exclusionReason(vaultPath, `\n${picked.value.name}\n${text}`, this.d.policy()) !== null) return err('meeting-docs-kept-out');
-            return ok(picked.value.doc);
+            const { doc, name, hash } = picked.value;
+            const part: DocPart = {
+                id: hex12(hash), talk: note.value.talk, kind: doc.kind, name, extracts: [], link: agendaPath,
+                agenda: { points: [...points], leftOut: 0 },
+                coverage: { compared: doc.counts.total, total: doc.counts.total, notRead: 0, hiddenLeftOut: 0 },
+            };
+            const made = await this.saveFile(name, part.id, note.value.meetingId, note.value.transcript, documentBody(part), agendaPath);
+            if (!made.ok) return made;
+            if (made.value !== undefined) part.file = made.value;
+            const earlier = await this.saveEarlier(note.value.text, note.value.meetingId, note.value.transcript, new Set([part.id]));
+            if (!earlier.ok) return earlier;
+            return this.writeNote(notePath, note.value.text, (current) => {
+                if (isMeetingNote(current)?.meetingId !== note.value.meetingId) return err('meeting-docs-not-meeting');
+                const text = convertEarlier(current, earlier.value) ?? current;
+                return addPart(text, renderPart(part, reflectedLines(text)), part.id);
+            });
         });
     }
 
