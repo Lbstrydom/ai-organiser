@@ -69,6 +69,23 @@ describe('overflow policy (plan §5.2)', () => {
         expect(r.slides).toBe(1);
     });
 
+    it('reflow measures wrapped rows: long cells move to a continuation instead of overflowing (audit C r1 H4)', async () => {
+        const long = 'A detailed explanation of the regional result that wraps over several lines in its cell. '.repeat(8);
+        const d = { schemaVersion: 1, slides: [{ id: 's1', type: 'content', title: 'Sales by region', blocks: [{ kind: 'table', headers: ['Region', 'Notes'], rows: Array.from({ length: 8 }, (_, i) => [`Region ${i + 1}`, long]) }] }] } as unknown as SlideDeckIr;
+        const r = await render(d, 'reflow');
+        expect(r.slides).toBeGreaterThan(1);
+        expect(bodyRows(r.calls).map((x) => x[0])).toEqual(Array.from({ length: 8 }, (_, i) => `Region ${i + 1}`));
+    });
+
+    it('reflow keeps a long footer at full height and reports it when it cannot fit (audit C r1 H1)', async () => {
+        const many = Array.from({ length: 40 }, (_, i) => `Source document number ${i + 1} with a long descriptive title`);
+        const d = { schemaVersion: 1, slides: [{ id: 's1', type: 'content', title: 'Sales', footnotes: many, blocks: [{ kind: 'paragraph', text: 'Body' }] }] } as unknown as SlideDeckIr;
+        const r = await render(d, 'reflow');
+        expect(r.notices.some((n) => n.description.startsWith('core-text-overfull'))).toBe(true);
+        const legacy = await render(d);
+        expect(legacy.notices.some((n) => n.description.startsWith('core-text-overfull'))).toBe(false);
+    });
+
     it('the type scale floors core text at 14 and everything at 12, raised to the brand minimum', () => {
         expect(reflowFloorPt('core', theme)).toBe(14);
         expect(reflowFloorPt('secondary', theme, 'footer')).toBe(12);

@@ -48,7 +48,11 @@ export function runHouseRules(deck: SlideDeckIr, opts: HouseRuleOptions): Findin
     if (!opts.policy.statusColours) return out;
     try {
         deck.slides.forEach((slide) => {
-            slide.blocks.forEach((b, bi) => {
+            // Two-column children are checked like top-level blocks, at their own path.
+            const leaves = slide.blocks.flatMap((b, bi) => b.kind === 'two-column'
+                ? [...b.left.map((x, i) => ({ b: x, at: `${bi}.left.${i}` })), ...b.right.map((x, i) => ({ b: x, at: `${bi}.right.${i}` }))]
+                : [{ b, at: String(bi) }]);
+            leaves.forEach(({ b, at: bi }) => {
                 if (b.kind === 'bar-chart') {
                     const accents = new Set(b.bars.map((x) => x.color?.replace('#', '').toLowerCase()).filter((c): c is string => !!c && !isNeutral(c)));
                     if (accents.size > 1) {

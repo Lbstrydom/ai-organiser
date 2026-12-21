@@ -61,3 +61,16 @@ describe('precisionConflicts', () => {
         expect(precisionConflicts([occ('p1', '12.5', 12.5, 'a'), occ('p2', '99.25', 99.25, 'b')], bindings)).toEqual([]);
     });
 });
+
+describe('decimalsOf in both conventions (audit C r1 H3)', () => {
+    it('reads the decimal mark, not a thousands mark', async () => {
+        const { decimalsOf, formatNumber } = await import('../src/services/presentationIr/numberFormat');
+        expect(decimalsOf(formatNumber(1234.5, { locale: 'de', decimals: 1 }))).toBe(1);
+        expect(decimalsOf(formatNumber(1234.5, { locale: 'de', decimals: 2 }))).toBe(2);
+        expect(decimalsOf('1,234.56')).toBe(2);
+        expect(decimalsOf('1,234')).toBe(0);
+        expect(decimalsOf('4,25 %')).toBe(2);
+        expect(decimalsOf('1.234.567')).toBe(0);
+        expect(decimalsOf('12.5%')).toBe(1);
+    });
+});

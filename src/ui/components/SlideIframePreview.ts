@@ -203,8 +203,9 @@ export class SlideIframePreview {
             const doc = iframe.contentDocument;
             if (!doc) return false;
             await doc.fonts?.ready;
-            await Promise.all(Array.from(doc.images).map((img) => img.decode().catch(() => undefined)));
-            return true;
+            // A broken image is not ready: the checks would measure a layout the user does not see.
+            const decoded = await Promise.all(Array.from(doc.images).map((img) => img.decode().then(() => true, () => false)));
+            return decoded.every(Boolean);
         })().catch(() => false);
         let timer: number | undefined;
         let onAbort: (() => void) | undefined;

@@ -79,3 +79,27 @@ describe('one precision per metric under numberFormat (R11)', () => {
         expect(checkDirectDeck(d, frameworkOnly).some((f) => f.ruleId === 'NUM-PRECISION')).toBe(false);
     });
 });
+
+describe('audit C r1 medium fixes', () => {
+    it('checks a chart inside a two-column block at its own path (M15)', () => {
+        const d = deck([{ kind: 'two-column', left: [{ kind: 'paragraph', text: 'Context' }], right: [bars(['C62828', '2E7D32'])] }]);
+        expect(runHouseRules(d, { policy: on }).map((f) => f.subject.path)).toEqual(['blocks.0.right.0']);
+    });
+
+    it('valueMatches follows half-up rounding (M7)', async () => {
+        const { valueMatches } = await import('../src/services/presentationIr/numberFormat');
+        expect(valueMatches(13, 0, 12.5)).toBe(true);
+        expect(valueMatches(12, 0, 12.5)).toBe(false);
+        expect(valueMatches(4.2, 1, 4.24)).toBe(true);
+    });
+
+    it('a period stated in a footnote counts as shown (M2)', async () => {
+        const { irOccurrences, validateOccurrences } = await import('../src/services/presentationIr/occurrences');
+        const d = {
+            schemaVersion: 2,
+            bindings: { r: { id: 'r', value: 120, unit: '$m', metric: 'revenue', period: 'FY24', op: 'identity', operands: ['e1#0'], state: 'verified' } },
+            slides: [{ id: 's1', type: 'content', title: 'Revenue grew', footnotes: ['All figures are for FY24'], blocks: [{ kind: 'stat-grid', cards: [{ value: '$120m', label: 'Revenue', bindingId: 'r' }] }] }],
+        } as unknown as SlideDeckIr;
+        expect(validateOccurrences(irOccurrences(d), (d as unknown as { bindings: never }).bindings).map((f) => f.ruleId)).not.toContain('OCC-PERIOD-DROPPED');
+    });
+});

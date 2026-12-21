@@ -27,14 +27,30 @@ export function roundHalfUp(x: number, decimals: number): number {
 }
 
 /** Decimal places in a displayed number string ("1,234.50" -> 2, "12,5" is read as en: 0). */
+/**
+ * Decimals shown in a number as written, in either convention: with both separators the
+ * last one is the decimal mark ("1,234.5", "1.234,5"); a lone separator followed by exactly
+ * three digits is a thousands mark ("1,234", "1.234"), otherwise a decimal mark ("4,25").
+ */
 export function decimalsOf(displayed: string): number {
-    const m = displayed.match(/\d\.(\d+)/);
-    return m ? m[1].length : 0;
+    const m = displayed.match(/\d[\d.,\u00a0\u202f ]*\d|\d/);
+    if (!m) return 0;
+    const num = m[0].replace(/[\u00a0\u202f ]/g, '');
+    const lastDot = num.lastIndexOf('.');
+    const lastComma = num.lastIndexOf(',');
+    const mark = Math.max(lastDot, lastComma);
+    if (mark < 0) return 0;
+    const tail = num.slice(mark + 1);
+    const both = lastDot >= 0 && lastComma >= 0;
+    const repeated = num.split(num[mark]).length > 2;
+    if (!both && (repeated || tail.length === 3)) return 0;
+    return tail.length;
 }
 
 /** Does a displayed value equal the bound value at the displayed precision? */
+/** A shown value matches its bound value when it IS the half-up rounding of it at the shown decimals. */
 export function valueMatches(displayedValue: number, displayedDecimals: number, boundValue: number): boolean {
-    return Math.abs(displayedValue - boundValue) <= 0.5 * 10 ** -displayedDecimals + 1e-9;
+    return Math.abs(roundHalfUp(boundValue, displayedDecimals) - displayedValue) <= 1e-9 * Math.max(1, Math.abs(displayedValue));
 }
 
 function defaultDecimals(value: number, percent: boolean): number {

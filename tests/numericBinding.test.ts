@@ -67,10 +67,19 @@ describe('checkBinding', () => {
         const third = b({ op: 'share', unit: '%', operands: ['e2#1', 'e2#2'], metric: 'accounts', period: undefined });
         expect(checkBinding({ ...third, value: 25, rounding: { decimals: 0, mode: 'half-up' } }, catalog).state).toBe('verified');
         const pc = b({ op: 'percent-change', unit: '%', operands: ['e1#1', 'e1#0'], period: undefined });
-        expect(checkBinding({ ...pc, value: 20.04, rounding: { decimals: 1, mode: 'half-up' } }, catalog).state).toBe('verified');
+        expect(checkBinding({ ...pc, value: 20, rounding: { decimals: 1, mode: 'half-up' } }, catalog).state).toBe('verified');
+        // near the result is not enough: the value must BE its rounding at the stated decimals
+        expect(checkBinding({ ...pc, value: 20.04, rounding: { decimals: 1, mode: 'half-up' } }, catalog).state).toBe('invalid');
+        expect(checkBinding({ ...pc, value: 20.1, rounding: { decimals: 1, mode: 'half-up' } }, catalog).state).toBe('invalid');
         expect(checkBinding({ ...pc, value: 20.6, rounding: { decimals: 1, mode: 'half-up' } }, catalog).state).toBe('invalid');
         // without rounding, exact is required
         expect(checkBinding({ ...pc, value: 20.04 }, catalog).state).toBe('invalid');
+    });
+    it('a ratio carries no currency unit, and a stated population must be in the cited text', () => {
+        const base = b({ op: 'ratio', unit: '', operands: ['e1#0', 'e1#1'], period: undefined, value: 1.2, rounding: { decimals: 1, mode: 'half-up' } });
+        expect(checkBinding({ ...base, unit: '$m' }, catalog).state).toBe('invalid');
+        expect(checkBinding({ ...base, unit: 'x' }, catalog).state).toBe('verified');
+        expect(checkBinding({ ...base, population: 'Atlantis' }, catalog)).toMatchObject({ state: 'inferential', reason: expect.stringContaining('population') });
     });
     it('zero denominator is invalid', () => {
         const z = b({ op: 'ratio', unit: '', operands: ['e1#0', 'e3#0'], value: 1 });

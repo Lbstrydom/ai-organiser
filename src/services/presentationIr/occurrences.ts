@@ -75,6 +75,8 @@ export function irOccurrences(deck: SlideDeckIr): Occurrence[] {
     for (const [si, slide] of deck.slides.entries()) {
         const texts: string[] = [slide.title ?? '', slide.subtitle ?? ''];
         strings(slide.blocks, texts);
+        // Footnotes and sources are on the slide too ("All figures are FY24").
+        texts.push(...(slide.footnotes ?? []), ...(slide.sources ?? []));
         const slideText = texts.join(' ').slice(0, MAX_SLIDE_TEXT);
         const base = `slides.${si}`;
 
@@ -160,6 +162,11 @@ function unitState(boundUnit: string, tokenUnit: string, context: string): 'show
     const u = normaliseUnit(boundUnit);
     if (!u) return 'shown';
     const tu = tokenUnit;
+    // A unit component written on the token that contradicts the bound one is a changed value,
+    // whatever the context says ("$120b" for a "$m" binding).
+    const sym = (x: string): string => x.replace(/[^$€£%]/g, '');
+    const mag = (x: string): string => x.replace(/[$€£%\s]/g, '').toLowerCase();
+    if ((sym(tu) && sym(u) && sym(tu) !== sym(u)) || (mag(tu) && mag(u) && mag(tu) !== mag(u))) return 'changed';
     let missing = false;
     for (const [component, shown] of UNIT_SHOWN) {
         if (!component.test(u)) continue;
@@ -168,7 +175,6 @@ function unitState(boundUnit: string, tokenUnit: string, context: string): 'show
     }
     if (!missing) return 'shown';
     // A token that carries a different unit symbol is a changed value, not a dropped unit.
-    const sym = (x: string): string => x.replace(/[^$€£%]/g, '');
     return sym(tu) && sym(tu) !== sym(u) ? 'changed' : 'dropped';
 }
 

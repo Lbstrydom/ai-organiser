@@ -93,3 +93,17 @@ describe('validateOccurrences', () => {
         expect(rules(deck([{ kind: 'stat-grid', cards: [{ value: '9', label: 'X', bindingId: 'nope' }] }]))).toEqual([]);
     });
 });
+
+describe('an explicit unit on the token wins over the context (audit C r1 H7)', () => {
+    it('reports "$120b" for a "$m" binding as a changed value even when the label says $m', async () => {
+        const { irOccurrences, validateOccurrences } = await import('../src/services/presentationIr/occurrences');
+        const deck = {
+            schemaVersion: 2,
+            bindings: { r: { id: 'r', value: 120, unit: '$m', metric: 'revenue', op: 'identity', operands: ['e1#0'], state: 'verified' } },
+            slides: [{ id: 's1', type: 'content', title: 'Revenue grew', blocks: [{ kind: 'stat-grid', cards: [{ value: '$120b', label: 'Revenue ($m)', bindingId: 'r' }] }] }],
+        } as never;
+        const rules = validateOccurrences(irOccurrences(deck), (deck as { bindings: never }).bindings).map((f) => f.ruleId);
+        expect(rules).toContain('OCC-VALUE-CHANGED');
+        expect(rules).not.toContain('OCC-UNIT-DROPPED');
+    });
+});

@@ -2834,23 +2834,33 @@ export class PresentationModeHandler implements ChatModeHandler {
      * Advisory unless `renderChecksScored`; a newer render or a changed result discards the run.
      */
     private async runRenderChecksWhenReady(policy: PresentationFeaturePolicy, structure: QualityFinding[], auditViolationCount: number): Promise<void> {
+        // Freshness is the preview revision and the deck HTML, not the result object: the fast
+        // scan may legitimately replace that object while we wait (audit C r1 M3).
+        const html = this.deck.html;
+        const startRevision = this.canvas.renderRevision;
+        const superseded = (): boolean => this.deck.html !== html || this.canvas.renderRevision !== startRevision || !this.deck.qualityResult;
+        let render: QualityFinding[];
         try {
-            const base = this.deck.qualityResult;
-            const { revision, ready } = await this.canvas.whenReady();
-            if (!ready || revision !== this.canvas.renderRevision || this.deck.qualityResult !== base || !base) return;
-            const doc = this.canvas.getIframeDocument();
-            if (!doc) return;
-            const result = runRenderChecks({ doc });
-            if (result.outcome === 'unavailable') { logger.debug('Presentation', 'render checks unavailable for this preview'); return; }
-            const render = toQualityFindings(result.findings, policy.titleRules);
-            if (render.length === 0) return;
-            const extra = base.findings.slice(structure.length);
-            this.deck.qualityResult = policy.renderChecksScored
-                ? { ...computeQualityScore([...structure, ...render], auditViolationCount), findings: [...structure, ...render, ...extra] }
-                : { ...base, findings: [...base.findings, ...render] };
+            const { ready } = await this.canvas.whenReady();
+            if (superseded()) return;
+            const doc = ready ? this.canvas.getIframeDocument() : null;
+            const result = doc ? runRenderChecks({ doc }) : null;
+            if (!result || result.outcome === 'unavailable') {
+                // Never a silent pass: say the layout was not measured (audit C r1 M8).
+                render = [{ category: 'structure', severity: 'LOW', issue: 'Layout checks could not measure this preview.', suggestion: 'Reopen the preview once fonts and images have loaded to check the layout.' }];
+            } else {
+                render = toQualityFindings(result.findings, policy.titleRules);
+            }
         } catch (e) {
             logger.debug('Presentation', `render checks skipped: ${e instanceof Error ? e.message : String(e)}`);
+            return;
         }
+        const current = this.deck.qualityResult;
+        if (superseded() || !current || render.length === 0) return;
+        const others = current.findings.slice(structure.length);
+        this.deck.qualityResult = policy.renderChecksScored
+            ? { ...computeQualityScore([...structure, ...render], auditViolationCount), findings: [...structure, ...render, ...others] }
+            : { ...current, findings: [...current.findings, ...render] };
     }
 
 }

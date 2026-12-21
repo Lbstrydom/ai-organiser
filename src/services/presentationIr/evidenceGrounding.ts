@@ -408,6 +408,10 @@ export function checkBinding(binding: NumericBinding | null | undefined, catalog
     if ((binding.op === 'share' || binding.op === 'percent-change') && bu !== '%') {
         return { state: 'invalid', reason: `${binding.op} must carry unit %` };
     }
+    // A ratio of like units is unitless (shown bare or as a multiple, "5x").
+    if (binding.op === 'ratio' && bu !== '' && bu !== 'x') {
+        return { state: 'invalid', reason: `ratio of "${first}" values cannot carry unit "${bu}"` };
+    }
 
     const result = compute(binding.op, operands.map((o) => o.value));
     if (result === null) return { state: 'invalid', reason: 'zero denominator' };
@@ -416,8 +420,8 @@ export function checkBinding(binding: NumericBinding | null | undefined, catalog
     let ok: boolean;
     if (binding.rounding) {
         const d = Math.max(0, Math.floor(binding.rounding.decimals));
-        const rounded = roundHalfUp(result, d);
-        ok = Math.abs(rounded - binding.value) <= 0.5 * 10 ** -d + 1e-9 && Math.abs(result - binding.value) <= 0.5 * 10 ** -d + 1e-9;
+        // The shown value must BE the half-up rounding of the recomputed result, not merely near it.
+        ok = Math.abs(roundHalfUp(result, d) - binding.value) <= 1e-9 * Math.max(1, Math.abs(binding.value));
     } else {
         ok = Math.abs(result - binding.value) <= 1e-9 * Math.max(1, Math.abs(result));
     }
@@ -429,5 +433,6 @@ export function checkBinding(binding: NumericBinding | null | undefined, catalog
     const text = [...spans].map((s) => s.text ?? '').join(' ');
     if (!phraseShown(binding.metric ?? '', text)) return { state: 'inferential', reason: 'metric not confirmed in the cited text' };
     if (binding.period && !periodShown(binding.period, text)) return { state: 'inferential', reason: 'period not confirmed in the cited text' };
+    if (binding.population && !phraseShown(binding.population, text)) return { state: 'inferential', reason: 'population not confirmed in the cited text' };
     return { state: 'verified' };
 }
