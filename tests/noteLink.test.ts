@@ -4,10 +4,15 @@ import { buildNoteLink, parseNoteLink, resolveNoteLink } from '../src/services/f
 const ID = '3f2b8a4e-1c6d-4e5f-9a7b-0c1d2e3f4a5b';
 
 describe('the link a meeting task carries', () => {
-    it('is the plugin\'s own address with the vault, the id and the path', () => {
-        const link = buildNoteLink('My Vault', ID, '0 Inbox/2026-12-15 Scoring.md');
-        expect(link).toBe(`obsidian://ai-organiser-note?vault=My%20Vault&id=${ID}&file=0%20Inbox%2F2026-12-15%20Scoring.md`);
-        expect(parseNoteLink(Object.fromEntries(new URL(link).searchParams))).toEqual({ id: ID, file: '0 Inbox/2026-12-15 Scoring.md' });
+    it('is the plugin\'s own address with the vault and the id only, so it stays short', () => {
+        const link = buildNoteLink('My Vault', ID);
+        expect(link).toBe(`obsidian://ai-organiser-note?vault=My%20Vault&id=${ID}`);
+        expect(parseNoteLink(Object.fromEntries(new URL(link).searchParams))).toEqual({ id: ID, file: '' });
+    });
+
+    it('a link made before, with the path, is still read', () => {
+        const old = `obsidian://ai-organiser-note?vault=My%20Vault&id=${ID}&file=0%20Inbox%2F2026-12-15%20Scoring.md`;
+        expect(parseNoteLink(Object.fromEntries(new URL(old).searchParams))).toEqual({ id: ID, file: '0 Inbox/2026-12-15 Scoring.md' });
     });
 
     it('only a well-formed id is accepted', () => {
@@ -40,7 +45,7 @@ describe('the link a new task carries', () => {
         expect(taskNoteLink(o)).toBe('obsidian://open?vault=My%20Vault&file=0%20Inbox%2Fa%20b.md');
     });
     it('with filing on it finds the note by its id', () => {
-        expect(taskNoteLink({ ...o, filingOn: true })).toContain('obsidian://ai-organiser-note?');
+        expect(taskNoteLink({ ...o, filingOn: true })).toBe(`obsidian://ai-organiser-note?vault=My%20Vault&id=${ID}`);
     });
     it('with links off there is none, whatever filing says', () => {
         expect(taskNoteLink({ ...o, linkOn: false, filingOn: true })).toBeNull();
