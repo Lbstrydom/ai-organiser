@@ -4933,6 +4933,7 @@ export interface Translations {
         noFolderMatches: string;
         newFolder: string;
         browseTop: string;
+        browseFolders: string;
         browsePath: string;
         browseOpen: string;
         browseEmpty: string;

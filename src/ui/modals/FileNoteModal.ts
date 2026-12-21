@@ -79,6 +79,8 @@ export class FileNoteModal extends Modal {
     private pathIndex: PathIndex | null = null;
     /** The folder the browser is open on (null: the top), kept while the person types a search and clears it */
     private browseAt: string | null = null;
+    /** Whether the folder browser is unfolded (set when the window draws: folded unless nothing else is offered), kept while the person types a search */
+    private browseOpen = false;
     private standing: Standing | null = null;
     private standingHost: HTMLElement | null = null;
     private input: ReturnType<typeof planInputFor> | null = null;
@@ -187,6 +189,8 @@ export class FileNoteModal extends Modal {
 
         // Suggestions, then the other-folder search, then the archive (first only when the note has waited long: `archiveFirst`)
         if (plan.archiveFirst) el.createDiv({ cls: 'ai-organiser-filing-row' });
+        // Folded unless nothing else is offered: then the browser is the main way to file
+        this.browseOpen = plan.suggestions.length === 0 && !plan.archive;
         this.folderSearch(file, el.createDiv({ cls: 'ai-organiser-filing-search' }));
         if (!plan.archiveFirst) archiveButton(el.createDiv({ cls: 'ai-organiser-filing-row' }));
         if (plan.chooseFoldersHint) this.button(el.createDiv({ cls: 'ai-organiser-filing-row' }), t.chooseFolders, () => { this.close(); this.openFolderSetup(); });
@@ -209,18 +213,27 @@ export class FileNoteModal extends Modal {
     private folderSearch(file: TFile, host: HTMLElement): void {
         const t = this.plugin.t.filing;
         host.createEl('h4', { text: t.otherFolder });
-        const input = host.createEl('input', { type: 'text', attr: { placeholder: t.otherFolderPlaceholder, 'aria-label': t.otherFolder } });
+        const line = host.createDiv({ cls: 'ai-organiser-filing-search-line' });
+        const input = line.createEl('input', { type: 'text', attr: { placeholder: t.otherFolderPlaceholder, 'aria-label': t.otherFolder } });
+        const toggle = this.button(line, '', () => { this.browseOpen = !this.browseOpen; if (this.browseOpen && input.value.trim() === '') this.focusAfter = { kind: 'first' }; show(); if (!this.browseOpen) toggle.focus(); }, 'ai-organiser-filing-search-toggle');
         const browser = host.createDiv({ cls: 'ai-organiser-filing-browser' });
         const list = host.createEl('ul', { cls: 'ai-organiser-action-rows ai-organiser-filing-search-list' });
         const all = otherFolders(this.plugin);
         const tree = buildFolderTree(all);
         const show = (): void => {
             list.empty();
+            toggle.empty();
+            setIcon(toggle, this.browseOpen ? 'chevron-down' : 'chevron-right');
+            toggle.createSpan({ text: t.browseFolders });
+            toggle.setAttribute('aria-expanded', String(this.browseOpen));
             const q = input.value.trim().toLowerCase();
-            // Nothing typed: the browser, at the level it was left on. Text typed: the matching folders by full path, and no browser.
-            if (q === '') { list.hidden = true; this.drawBrowser(file, browser, tree, show); return; }
+            // Nothing typed: the browser (when unfolded), at the level it was left on. Text typed: the matching folders by full path, and no browser.
+            if (q === '' && this.browseOpen) { list.hidden = true; browser.hidden = false; this.drawBrowser(file, browser, tree, show); return; }
             this.clearBrowser();
             browser.empty();
+            browser.hidden = true;
+            this.focusAfter = null;
+            if (q === '') { list.hidden = true; return; }
             list.hidden = false;
             const hits = all.filter((f) => f.toLowerCase().includes(q)).slice(0, MAX_LISTED);
             for (const folder of hits) {
