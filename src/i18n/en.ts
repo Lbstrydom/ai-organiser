@@ -648,6 +648,8 @@ export const en: Translations = {
             presentationBrandGuidelinesDesc: "Vault path to your brand guidelines Markdown file (leave empty for default)",
             refinementPassesTitle: "Polish passes",
             refinementPassesDesc: 'Number of auto-polish passes (1 = quick, 2 = thorough)',
+            refinementPassesQuick: "1 (quick)",
+            refinementPassesThorough: "2 (thorough)",
             brandToggleDefaultTitle: "Brand toggle default",
             brandToggleDefaultDesc: "Whether the on-brand toggle starts on for new slides",
             groundWebSearchTitle: "Ground web search in attached notes",

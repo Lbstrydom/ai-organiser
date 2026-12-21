@@ -419,7 +419,7 @@ export class AIOrganiserSettingTab extends PluginSettingTab {
             await new AIChatSettingsSection(this.plugin, content, this).display();
             // Slides: folder, brand link, polish, web search and models, in one section, shown while slides are on.
             if (isFeatureEnabled(this.plugin.settings, 'presentation')) {
-                const slides = this.createSubCollapsibleSection(content, 'sub-pres-models', this.plugin.t.presentationModels?.settingsTitle || 'Slides', 'presentation');
+                const slides = this.createSubCollapsibleSection(content, 'sub-pres-models', this.plugin.t.presentationModels.settingsTitle, 'presentation');
                 new SlidesSettingsSection(this.plugin, slides, this).display();
             }
         });

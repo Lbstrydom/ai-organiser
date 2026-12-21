@@ -614,6 +614,8 @@ export interface Translations {
             presentationBrandGuidelinesDesc: string;
             refinementPassesTitle: string;
             refinementPassesDesc: string;
+            refinementPassesQuick: string;
+            refinementPassesThorough: string;
             brandToggleDefaultTitle: string;
             brandToggleDefaultDesc: string;
             groundWebSearchTitle: string;

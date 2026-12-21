@@ -81,8 +81,8 @@ export class SlidesSettingsSection extends BaseSettingSection {
             .setName(chat.refinementPassesTitle)
             .setDesc(chat.refinementPassesDesc)
             .addDropdown(dd => dd
-                .addOption('1', '1 (Quick)')
-                .addOption('2', '2 (Thorough)')
+                .addOption('1', chat.refinementPassesQuick)
+                .addOption('2', chat.refinementPassesThorough)
                 .setValue(String(plugin.settings.aichatRefinementPasses))
                 .onChange(value => {
                     plugin.settings.aichatRefinementPasses = value === '2' ? 2 : 1;
