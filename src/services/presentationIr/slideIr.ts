@@ -363,7 +363,7 @@ function normalisePatterns(value: unknown): unknown {
         const fixed = fixList(blocks);
         if (fixed === blocks) return s;
         changed = true;
-        return { ...(s as object), blocks: fixed };
+        return { ...(s), blocks: fixed };
     });
     return changed ? { ...deck, slides } : value;
 }
