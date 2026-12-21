@@ -6098,7 +6098,7 @@ export const en: Translations = {
         shareCopy: "Copy actions for the team",
         shareWord: "Save as a Word file",
         addDocuments: "Slides or documents",
-        addTranscript: "The call's transcript from Teams, Zoom or Meet",
+        addTranscript: "The Teams, Zoom or Meet transcript of the call",
         nothingToTrackHint: "Takes every action of this meeting that waits for you off the list. The actions stay in the note, and nothing is sent.",
         openNote: "Open note",
         clearedLine: "Nothing to track from “{title}”.",

@@ -34,7 +34,7 @@ describe('pickAndRun', () => {
         const [copy, word] = [option('Copy'), option('Word')];
         pickAndRun({} as never, 'Share', [copy, word]);
         const el = opened.at(-1)!;
-        const buttons = [...el.querySelectorAll('button')];
+        const buttons = Array.from(el.querySelectorAll('button'));
         expect(buttons.map((b) => b.textContent)).toEqual(['CopyCopy does this', 'WordWord does this']);
         buttons[1].click();
         expect(word.run).toHaveBeenCalledTimes(1);
