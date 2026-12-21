@@ -4931,6 +4931,10 @@ export interface Translations {
         fileHere: string;
         fileHereIn: string;
         noFolderMatches: string;
+        newFolder: string;
+        createAndFile: string;
+        folderLeft: string;
+        createAndFileIn: string;
         undecidedOne: string;
         undecidedMany: string;
         reviewThem: string;

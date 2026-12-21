@@ -89,6 +89,7 @@ const MANIFEST: Record<string, Entry> = {
 	'src/services/operations/operationIndex.ts': { count: 3, cls: 'plugin-data', reason: 'operation summaries and their folder live in the plugin folder; nothing is written to a note' },
 	'src/services/offload/offloadJournal.ts': { count: 9, cls: 'plugin-data', reason: 'the offload journal and its temp files live in the plugin folder' },
 
+	'src/services/filing/newFolderFiling.ts': { count: 2, cls: 'guarded', reason: 'File into a new folder: createFolder only for a missing level inside a PARA root, after assertWritable(create) and the pure rules (not protected, inbox, Later or Feeds); trashFile only of a folder this action created and only while it is empty, after assertWritable(delete)' },
 	'src/ui/chat/PresentationModeHandler.ts': { count: 2, cls: 'guarded', reason: 'storyline notes: the folder create and the note create each assert writability first (the saved-note update goes through applyNoteEdit)' },
 	'src/ui/chat/presentation/presentationExporter.ts': { count: 2, cls: 'guarded', reason: 'deck HTML export: writability is asserted before the folder create and again for the final path' },
 	// ── Plugin output roots (validated disjoint from protected folders) ─────────────────────
