@@ -43,8 +43,10 @@ export function decimalsOf(displayed: string, parsedValue?: number): number {
     const tail = num.slice(mark + 1);
     const both = lastDot >= 0 && lastComma >= 0;
     const repeated = num.split(num[mark]).length > 2;
-    // "4.125" is three decimals when the parser read it as a fraction (audit C r2 H3).
-    if (!both && !repeated && tail.length === 3 && parsedValue !== undefined && !Number.isInteger(parsedValue)) return 3;
+    // "4.125" or "4.000" is three decimals when the parser did not read the mark as grouping
+    // (audit C r2 H3, r3 H4): its value then differs from the digits run together.
+    if (!both && !repeated && tail.length === 3 && parsedValue !== undefined
+        && Math.abs(parsedValue - Number(num.replace(/[.,]/g, ''))) > 1e-9) return 3;
     if (!both && (repeated || tail.length === 3)) return 0;
     return tail.length;
 }

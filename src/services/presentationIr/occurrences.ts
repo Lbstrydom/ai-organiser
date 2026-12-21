@@ -161,7 +161,8 @@ const UNIT_SHOWN: Array<[RegExp, RegExp]> = [
 function unitState(boundUnit: string, tokenUnit: string, context: string): 'shown' | 'dropped' | 'changed' {
     const u = normaliseUnit(boundUnit);
     // A plain bound number shown with a currency or percent sign is a different quantity (audit C r2 H2).
-    if (!u) return /[$€£%]/.test(tokenUnit) ? 'changed' : 'shown';
+    // ...and so is one with a magnitude ("60k" for 60) (audit C r3 H3).
+    if (!u) return normaliseUnit(tokenUnit) ? 'changed' : 'shown';
     const tu = tokenUnit;
     // A unit component written on the token that contradicts the bound one is a changed value,
     // whatever the context says ("$120b" for a "$m" binding).

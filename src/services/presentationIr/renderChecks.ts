@@ -231,6 +231,8 @@ class SlideMeasure {
         let smallest = Number.POSITIVE_INFINITY;
         for (let n = walker.nextNode(); n; n = walker.nextNode()) {
             if (!n.textContent?.trim() || !n.parentElement) continue;
+            // Text inside a nested marked element is measured under its own role (audit C r3 M1/M7).
+            if (n.parentElement.closest('[data-aio-role]') !== el) continue;
             const fs = Number.parseFloat(view.getComputedStyle(n.parentElement).fontSize);
             if (Number.isFinite(fs) && fs < smallest) smallest = fs;
         }

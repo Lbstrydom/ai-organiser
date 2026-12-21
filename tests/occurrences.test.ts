@@ -118,4 +118,13 @@ describe('audit C r2 H2', () => {
         } as never;
         expect(validateOccurrences(irOccurrences(deck), (deck as { bindings: never }).bindings).map((f) => f.ruleId)).toContain('OCC-VALUE-CHANGED');
     });
+    it('so is one shown with a magnitude (audit C r3 H3)', async () => {
+        const { irOccurrences, validateOccurrences } = await import('../src/services/presentationIr/occurrences');
+        const deck = {
+            schemaVersion: 2,
+            bindings: { c: { id: 'c', value: 60, unit: '', metric: 'customers', op: 'identity', operands: ['e1#0'], state: 'verified' } },
+            slides: [{ id: 's1', type: 'content', title: 'Customers grew', blocks: [{ kind: 'stat-grid', cards: [{ value: '60k', label: 'Customers', bindingId: 'c' }] }] }],
+        } as never;
+        expect(validateOccurrences(irOccurrences(deck), (deck as { bindings: never }).bindings).map((f) => f.ruleId)).toContain('OCC-VALUE-CHANGED');
+    });
 });

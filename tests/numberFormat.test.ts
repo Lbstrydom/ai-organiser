@@ -82,3 +82,12 @@ describe('audit C r2 H3', () => {
         expect(decimalsOf('4,125', 4125)).toBe(0);
     });
 });
+
+describe('audit C r3 H4', () => {
+    it('"4.000" read as four keeps its three decimals', async () => {
+        const { decimalsOf, valueMatches } = await import('../src/services/presentationIr/numberFormat');
+        expect(decimalsOf('4.000', 4)).toBe(3);
+        expect(decimalsOf('4,000', 4000)).toBe(0);
+        expect(valueMatches(4, decimalsOf('4.000', 4), 4.4)).toBe(false);
+    });
+});

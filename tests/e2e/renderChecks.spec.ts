@@ -224,6 +224,15 @@ test.describe('font-below-minimum', () => {
         expect(rules(await check(page, undefined, { footnote: px - 1 }))).toEqual([]);
         expect(rules(await check(page, undefined, { footnote: px + 4 }))).toContain('font-below-minimum');
     });
+
+    test('a nested marked label is measured under its own role, not its block (audit C r3 M1)', async ({ page }) => {
+        await mount(page, markedHtml(deck()));
+        const setup = `const b = document.querySelector('[data-aio-role="block"]'); b.style.fontSize = '30px';
+            const l = document.createElement('span'); l.setAttribute('data-aio-role', 'chart-label'); l.textContent = 'Axis label'; l.style.fontSize = '12px'; b.appendChild(l);`;
+        expect(rules(await check(page, setup, { body: 20, footnote: 10 }))).toEqual([]);
+        await mount(page, markedHtml(deck()));
+        expect(rules(await check(page, setup, { body: 20, footnote: 14 }))).toContain('font-below-minimum');
+    });
 });
 
 test.describe('block-collision', () => {

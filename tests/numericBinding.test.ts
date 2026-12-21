@@ -154,3 +154,11 @@ describe('deck bindings in the IR', () => {
         if (r.ok) expect(JSON.stringify(r.value)).toBe(JSON.stringify(deck));
     });
 });
+
+describe('audit C r3 H2', () => {
+    it('an inherited property name is an unknown op, never a crash', () => {
+        for (const op of ['toString', '__proto__', 'constructor']) {
+            expect(checkBinding({ id: 'x', value: 1, unit: '', metric: 'm', op: op as never, operands: [] }, [])).toMatchObject({ state: 'invalid' });
+        }
+    });
+});

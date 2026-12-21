@@ -381,7 +381,8 @@ export function checkBinding(binding: NumericBinding | null | undefined, catalog
     if (!binding) return { state: 'legacy' };
     if (!Number.isFinite(binding.value)) return { state: 'invalid', reason: 'binding value is not finite' };
     const ids = Array.isArray(binding.operands) ? binding.operands : [];
-    const arity = OP_ARITY[binding.op];
+    // Own keys only: "toString" or "__proto__" are unknown ops, never prototype lookups (audit C r3 H2).
+    const arity = Object.prototype.hasOwnProperty.call(OP_ARITY, binding.op) ? OP_ARITY[binding.op] : undefined;
     if (!arity) return { state: 'invalid', reason: `unknown op "${String(binding.op)}"` };
     if (!arity(ids.length)) return { state: 'invalid', reason: `op ${binding.op} cannot take ${ids.length} operand(s)` };
 

@@ -759,8 +759,11 @@ function reflowRowHeight(cells: readonly string[], colW: readonly number[], pt: 
     return Math.max(TABLE_ROW_H, ...cells.map((c, i) => estimateTextHeight(c ?? '', Math.max(0.3, (colW[i] ?? 1) - 0.2), pt)));
 }
 
-/** How many body rows fit under the header by their measured heights; at least one, so a page always advances. */
-function reflowRowsThatFit(block: Extract<Block, { kind: 'table' }>, width: number, pt: number, available: number): number {
+/**
+ * How many body rows fit under the header by their measured heights. At least one, so a page
+ * always advances; `overfull` says that one row does not fit even alone (reported, audit C r3 H1).
+ */
+function reflowRowsThatFit(block: Extract<Block, { kind: 'table' }>, width: number, pt: number, available: number): { n: number; overfull: boolean } {
     const colW = tableColumnWidths(block.headers, block.rows, width);
     let used = reflowRowHeight(block.headers, colW, pt);
     let n = 0;
@@ -769,7 +772,7 @@ function reflowRowsThatFit(block: Extract<Block, { kind: 'table' }>, width: numb
         if (used > available) break;
         n++;
     }
-    return Math.max(1, n);
+    return { n: Math.max(1, n), overfull: n === 0 && block.rows.length > 0 };
 }
 
 function renderTable(s: SlideLike, block: Extract<Block, { kind: 'table' }>, box: Box, slideIndex: number, st: RenderState): number {
@@ -781,8 +784,12 @@ function renderTable(s: SlideLike, block: Extract<Block, { kind: 'table' }>, box
     // Slice rows to those that actually fit (G3) — drawing N rows into a
     // too-small height squashes them illegibly. +1 for the header row.
     const pt = st.reflow ? Math.max(IR_RENDER_SPEC.font.tablePt(theme), reflowFloorPt('secondary', theme, 'table')) : IR_RENDER_SPEC.font.tablePt(theme);
-    const shown = st.reflow
-        ? block.rows.slice(0, reflowRowsThatFit(block, box.w, pt, available))
+    const fit = st.reflow ? reflowRowsThatFit(block, box.w, pt, available) : null;
+    if (fit?.overfull) {
+        st.notices.push({ slideIndex, blockKind: 'table', severity: 'substantive', description: 'core-text-overfull: a table row does not fit the space left on the slide at the minimum font.' });
+    }
+    const shown = fit
+        ? block.rows.slice(0, fit.n)
         : block.rows.slice(0, Math.max(1, Math.floor(available / TABLE_ROW_H) - 1));
     if (shown.length < block.rows.length && st.reflow) {
         // Lossless: the rest continues on its own slide with the header repeated (plan §7.3).

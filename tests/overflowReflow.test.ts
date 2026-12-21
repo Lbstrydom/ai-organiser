@@ -101,6 +101,13 @@ describe('overflow policy (plan §5.2)', () => {
         expect(py - ty).toBeGreaterThan(3 * 0.35 + 0.2);
     });
 
+    it('reflow reports a single row too tall for the slide (audit C r3 H1)', async () => {
+        const huge = 'A very long cell that wraps over many lines at the minimum font size. '.repeat(120);
+        const d = { schemaVersion: 1, slides: [{ id: 's1', type: 'content', title: 'Notes', blocks: [{ kind: 'table', headers: ['Item', 'Notes'], rows: [['One', huge]] }] }] } as unknown as SlideDeckIr;
+        const r = await render(d, 'reflow');
+        expect(r.notices.some((n) => n.description.startsWith('core-text-overfull'))).toBe(true);
+    });
+
     it('the type scale floors core text at 14 and everything at 12, raised to the brand minimum', () => {
         expect(reflowFloorPt('core', theme)).toBe(14);
         expect(reflowFloorPt('secondary', theme, 'footer')).toBe(12);
