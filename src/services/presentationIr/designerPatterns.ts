@@ -1,16 +1,30 @@
 /**
  * Pattern answers of the designer pass (slide-designer-framework plan §2.3, §6.1).
- * The designer fills a pattern's slots BY REFERENCE; code resolves each reference to
- * the item's own text (or a permitted shortening) and builds the `pattern` block.
  *
- * Patterns ship in PR 3 of the plan; until then no pattern entry is ever on a menu
- * (the `patterns` member is not built), and any pattern answer is refused.
+ * Code lays out a pattern from the slide's own items, in the outline's order and using
+ * every item exactly once; the designer only CHOOSES the pattern and may add, by item
+ * reference, what the pattern needs and code can check: a shorter label (its words and
+ * numbers come from the item), a status from the closed vocabulary (stated in the item),
+ * a KPI change (a number the slide states) and which option is recommended (named in the
+ * title). Coverage, multiplicity and order therefore hold by construction; anything the
+ * designer writes beyond that is refused, and the slide keeps its outline visual.
+ *
+ * Pure module.
  */
 import type { Result } from '../../core/result';
-import { err } from '../../core/result';
+import { ok, err } from '../../core/result';
+import type { StoryboardSlide } from './consultantStoryboard';
 import type { Block } from './slideIr';
 import type { SlideItem } from './designerItems';
-import type { MenuEntry } from './designerMenu';
+import { numberTokens } from './designerItems';
+import type { MenuEntry, MenuSlot } from './designerMenu';
+import { registerPatternEntryBuilder } from './designerMenu';
+import type { VisualCapability } from './visualCapabilities';
+import { budgetFor } from './slotBudgets';
+import { contentWords } from './slideDefects';
+import type { Direction, PatternBlock, PatternId, PatternText, StatusWord } from './patternBlocks';
+import { DIRECTIONS, STATUS_WORDS, isPatternId, parsePatternBlock } from './patternBlocks';
+import synonymsJson from './data/status-synonyms.json';
 
 export interface DesignerPatternAnswer {
     readonly slideId: string;
@@ -25,11 +39,379 @@ export interface PatternAcceptance {
     readonly consumesSentences: boolean;
 }
 
-export function acceptPatternAnswer(
-    _answer: DesignerPatternAnswer,
-    _entry: MenuEntry,
-    _items: readonly SlideItem[],
-    _numbers: ReadonlySet<string>,
-): Result<PatternAcceptance> {
-    return err('patterns-not-built');
+// ── Item views ──────────────────────────────────────────────────────────────
+
+/** Slot budgets of the patterns (§2.3 c); the fallback only guards a registry gap. */
+const FALLBACK_CAP = 40;
+const cap = (pattern: PatternId, slotName: string): number => budgetFor(pattern, slotName) ?? FALLBACK_CAP;
+
+const sentencesOf = (items: readonly SlideItem[]): SlideItem[] => items.filter((i) => i.kind === 'sentence');
+const rowsOf = (items: readonly SlideItem[]): SlideItem[] => items.filter((i) => i.kind === 'row');
+
+/** Outline visuals with no payload: a sentence pattern replaces nothing but the paragraph. */
+const PROSE_VISUALS: ReadonlySet<string> = new Set(['bullets', 'stat-grid', 'process-flow', 'none']);
+
+function tableOf(slide: StoryboardSlide): { columns: string[]; rows: string[][] } | null {
+    const v = slide.visual_data;
+    if (v.type !== 'table') return null;
+    return { columns: v.columns, rows: v.rows.map((r) => r.cells.map((c) => c.value ?? c.text)) };
 }
+
+const isNumeric = (s: string): boolean => /^[\s$€£~≈<>+-]*\d[\d,.]*\s*(?:%|[kmbt]n?|bn|x)?\s*$/i.test(s);
+
+const SYNONYMS: Record<StatusWord, readonly string[]> = (() => {
+    const raw = (synonymsJson as { synonyms?: Record<string, unknown> }).synonyms ?? {};
+    const out = {} as Record<StatusWord, readonly string[]>;
+    for (const w of STATUS_WORDS) {
+        const list = raw[w];
+        out[w] = Array.isArray(list) ? list.filter((x): x is string => typeof x === 'string').map((x) => x.toLowerCase()) : [w.replace('-', ' ')];
+    }
+    return out;
+})();
+
+/** The status is stated in the item: the word itself or a declared synonym, as whole words. */
+export function statusStated(status: StatusWord, text: string): boolean {
+    const hay = ` ${text.toLowerCase().replace(/[^a-z0-9]+/g, ' ')} `;
+    return [status.replace('-', ' '), ...SYNONYMS[status]].some((w) => hay.includes(` ${w} `));
+}
+
+// ── Menu entries (eligibility by item shape) ────────────────────────────────
+
+const slot = (name: string, min: number, max: number, maxChars: number, from?: 'sentence' | 'row'): MenuSlot => ({ name, min, max, maxChars, ...(from ? { from } : {}) });
+
+interface Shape {
+    readonly itemKind: 'sentence' | 'row';
+    readonly slots: readonly MenuSlot[];
+    /** How many items the pattern takes (for the menu line). */
+    readonly count: number;
+}
+
+/** The shape a pattern takes on this slide, or null when the slide's items do not fit it. */
+function shapeFor(id: PatternId, slide: StoryboardSlide, items: readonly SlideItem[]): Shape | null {
+    const s = sentencesOf(items);
+    const r = rowsOf(items);
+    const prose = PROSE_VISUALS.has(slide.visual_data.type);
+    const table = tableOf(slide);
+    switch (id) {
+        case 'key-figure': {
+            if (r.length !== 1 || !r[0].value || r[0].value.length > cap('key-figure', 'value') || s.length > 3) return null;
+            return { itemKind: 'row', count: 1, slots: [slot('figure', 1, 1, cap('key-figure', 'label'), 'row')] };
+        }
+        case 'kpi-row': {
+            if (r.length < 3 || r.length > 5 || r.some((x) => !x.value || x.value.length > cap('kpi-row', 'value'))) return null;
+            // A change must be a number the slide states beyond the tiles' own values.
+            const own = new Set(r.flatMap((x) => numberTokens(x.value ?? '')));
+            const others = [...numberTokens(slide.action_title), ...s.flatMap((x) => numberTokens(x.text))].filter((n) => !own.has(n));
+            if (others.length === 0) return null;
+            return { itemKind: 'row', count: r.length, slots: [slot('tiles', r.length, r.length, cap('kpi-row', 'label'), 'row')] };
+        }
+        case 'chevron-process':
+            if (!prose || s.length < 3 || s.length > 6) return null;
+            return { itemKind: 'sentence', count: s.length, slots: [slot('steps', s.length, s.length, cap('chevron-process', 'label'), 'sentence')] };
+        case 'from-to':
+            if (!table || table.columns.length !== 2 || table.rows.length < 2 || table.rows.length > 5) return null;
+            if (table.rows.some((row) => row.some((c) => c.length > cap('from-to', 'side')))) return null;
+            return { itemKind: 'row', count: table.rows.length, slots: [] };
+        case 'status-cards': {
+            if (!prose || s.length < 2 || s.length > 6) return null;
+            if (s.filter((x) => STATUS_WORDS.some((w) => statusStated(w, x.text))).length < 2) return null;
+            return { itemKind: 'sentence', count: s.length, slots: [slot('cards', s.length, s.length, cap('status-cards', 'title'), 'sentence')] };
+        }
+        case 'comparison-columns': {
+            if (!table || table.columns.length < 3 || table.columns.length > 5 || table.rows.length < 2 || table.rows.length > 6) return null;
+            const cells = table.rows.flatMap((row) => row.slice(1));
+            if (cells.some((c) => c.length > cap('comparison-columns', 'cell'))) return null;
+            // Qualitative: numeric comparisons belong in a table or a bar chart.
+            if (cells.filter(isNumeric).length * 2 > cells.length) return null;
+            return { itemKind: 'row', count: table.rows.length, slots: [] };
+        }
+        case 'options-recommendation': {
+            if (!table || table.rows.length < 2 || table.rows.length > 4 || table.columns.length < 2 || table.columns.length > 4) return null;
+            if (table.rows.some((row) => row[0].length > cap('options-recommendation', 'name') || row.slice(1).some((c) => c.length > cap('options-recommendation', 'point')))) return null;
+            if (!table.rows.some((row) => namedIn(row[0], slide.action_title))) return null;
+            return { itemKind: 'row', count: table.rows.length, slots: [slot('recommended', 1, 1, cap('options-recommendation', 'name'), 'row')] };
+        }
+        case 'pros-cons':
+            if (!prose || s.length < 2 || s.length > 10) return null;
+            return { itemKind: 'sentence', count: s.length, slots: [slot('pros', 1, 5, cap('pros-cons', 'point'), 'sentence'), slot('cons', 1, 5, cap('pros-cons', 'point'), 'sentence')] };
+        case 'next-steps':
+            if (!prose || slide.role !== 'recommendation' || s.length < 2 || s.length > 7) return null;
+            return { itemKind: 'sentence', count: s.length, slots: [slot('steps', s.length, s.length, cap('next-steps', 'action'), 'sentence')] };
+    }
+}
+
+/** An option is "named in" the title when its content words all appear there. */
+function namedIn(name: string, title: string): boolean {
+    const want = contentWords(name);
+    if (want.size === 0) return false;
+    const have = contentWords(title);
+    return [...want].every((w) => have.has(w));
+}
+
+/** The menu entry for a pattern registry entry, or null when this slide's items do not fit it. */
+export function buildPatternEntry(cap: VisualCapability, slide: StoryboardSlide, items: readonly SlideItem[]): MenuEntry | null {
+    if (!cap.patternId || !isPatternId(cap.patternId)) return null;
+    const shape = shapeFor(cap.patternId, slide, items);
+    if (!shape) return null;
+    return {
+        id: cap.id,
+        kind: 'pattern',
+        irKind: 'pattern',
+        patternId: cap.patternId,
+        itemKind: shape.itemKind,
+        minItems: shape.count,
+        maxItems: shape.count,
+        maxLabelChars: cap.capacity.maxLabelChars,
+        use: cap.pickWhen ?? cap.intendedUse,
+        ...(cap.neverReadAs ? { never: cap.neverReadAs } : {}),
+        slots: shape.slots,
+    };
+}
+
+// ── Answer acceptance ───────────────────────────────────────────────────────
+
+interface SlotEntry {
+    readonly itemRef: string;
+    readonly label?: string;
+    readonly status?: string;
+    readonly delta?: string;
+    readonly direction?: string;
+}
+
+function readSlot(slots: Record<string, unknown>, name: string): SlotEntry[] | null {
+    const raw = slots[name];
+    if (raw === undefined) return [];
+    if (!Array.isArray(raw)) return null;
+    const out: SlotEntry[] = [];
+    for (const e of raw) {
+        if (!e || typeof e !== 'object') return null;
+        const o = e as Record<string, unknown>;
+        if (typeof o.itemRef !== 'string') return null;
+        const str = (k: string): string | undefined => (typeof o[k] === 'string' && (o[k]).trim() ? (o[k]).trim() : undefined);
+        out.push({ itemRef: o.itemRef, label: str('label'), status: str('status'), delta: str('delta'), direction: str('direction') });
+    }
+    return out;
+}
+
+/**
+ * A label may only shorten its item (§2.3 b): its content words are among the item's and
+ * every number in it is one of the item's. Returns the refusal reason or null.
+ */
+function labelRefusal(label: string, item: SlideItem, maxChars: number): string | null {
+    if (label.length > maxChars) return 'over-budget';
+    const itemNums = new Set(numberTokens(item.text));
+    if (numberTokens(label).some((n) => !itemNums.has(n))) return 'invented-number';
+    const have = contentWords(item.text);
+    if ([...contentWords(label)].some((w) => !have.has(w))) return 'new-wording';
+    return null;
+}
+
+const txt = (item: SlideItem, text: string = item.text): PatternText => ({
+    text,
+    itemId: item.itemId,
+    ...(item.evidenceIds.length > 0 ? { evidenceIds: [...item.evidenceIds] } : {}),
+});
+
+/**
+ * One entry per item of `pool`, in order, each referenced exactly once. Returns the entries
+ * aligned with the pool, or the refusal reason.
+ */
+function alignToPool(entries: readonly SlotEntry[], pool: readonly SlideItem[]): (SlotEntry | undefined)[] | string {
+    const byRef = new Map<string, SlotEntry>();
+    for (const e of entries) {
+        if (!pool.some((i) => i.itemId === e.itemRef)) return 'foreign-item';
+        if (byRef.has(e.itemRef)) return 'duplicate-item';
+        byRef.set(e.itemRef, e);
+    }
+    const order = entries.map((e) => pool.findIndex((i) => i.itemId === e.itemRef));
+    if (order.some((v, k) => k > 0 && v < order[k - 1])) return 'reordered';
+    return pool.map((i) => byRef.get(i.itemId));
+}
+
+/**
+ * A display text for an item: its own text when it fits `max`, else the designer's label
+ * (checked). `detailMax` > 0 keeps the full text as a detail line when a label shortened it.
+ */
+function labelled(item: SlideItem, e: SlotEntry | undefined, max: number): Result<{ label: PatternText; shortened: boolean }> {
+    if (e?.label !== undefined && e.label !== item.text) {
+        const why = labelRefusal(e.label, item, max);
+        if (why) return err(why);
+        return ok({ label: txt(item, e.label), shortened: true });
+    }
+    if (item.text.length > max) return err('over-budget');
+    return ok({ label: txt(item), shortened: false });
+}
+
+function finish(block: PatternBlock, consumesSentences: boolean): Result<PatternAcceptance> {
+    // The strict pattern shape is the last word: anything outside it is refused, never trimmed.
+    const parsed = parsePatternBlock(block);
+    return parsed ? ok({ block: parsed as unknown as Block, consumesSentences }) : err('pattern-shape');
+}
+
+export function acceptPatternAnswer(
+    answer: DesignerPatternAnswer,
+    entry: MenuEntry,
+    items: readonly SlideItem[],
+    numbers: ReadonlySet<string>,
+    slide?: StoryboardSlide,
+): Result<PatternAcceptance> {
+    try {
+        if (!slide || !entry.patternId || !isPatternId(entry.patternId)) return err('pattern-unknown');
+        const slots = answer.slots ?? {};
+        const known = new Set((entry.slots ?? []).map((s) => s.name));
+        if (Object.keys(slots).some((k) => !known.has(k))) return err('unknown-slot');
+        return build(entry.patternId, slots, slide, items, numbers);
+    } catch {
+        return err('pattern-error');
+    }
+}
+
+function build(id: PatternId, slots: Record<string, unknown>, slide: StoryboardSlide, items: readonly SlideItem[], numbers: ReadonlySet<string>): Result<PatternAcceptance> {
+    const s = sentencesOf(items);
+    const r = rowsOf(items);
+    const read = (name: string): SlotEntry[] | string => readSlot(slots, name) ?? 'bad-slot';
+    switch (id) {
+        case 'key-figure': {
+            const fig = read('figure');
+            if (typeof fig === 'string') return err(fig);
+            const aligned = alignToPool(fig, r);
+            if (typeof aligned === 'string') return err(aligned);
+            const row = r[0];
+            const lab = labelled({ ...row, text: row.label ?? row.text }, aligned[0], 60);
+            if (!lab.ok) return lab;
+            return finish({ kind: 'pattern', pattern: 'key-figure', figure: { value: txt(row, row.value ?? row.text), label: lab.value.label }, lines: s.map((x) => txt(x)) }, s.length > 0);
+        }
+        case 'kpi-row': {
+            const tiles = read('tiles');
+            if (typeof tiles === 'string') return err(tiles);
+            const aligned = alignToPool(tiles, r);
+            if (typeof aligned === 'string') return err(aligned);
+            const out: PatternOf<'kpi-row'>['tiles'] = [];
+            for (let k = 0; k < r.length; k++) {
+                const row = r[k];
+                const e = aligned[k];
+                // No change for every tile -> a stat grid is the honest exhibit (§6.1).
+                if (!e?.delta) return err('missing-delta');
+                const nums = numberTokens(e.delta);
+                if (nums.length !== 1 || !numbers.has(nums[0]) || e.delta.length > cap('kpi-row', 'delta')) return err('invented-number');
+                if (!e.direction || !(DIRECTIONS as readonly string[]).includes(e.direction)) return err('bad-direction');
+                const lab = labelled({ ...row, text: row.label ?? row.text }, e, cap('kpi-row', 'label'));
+                if (!lab.ok) return lab;
+                out.push({ value: txt(row, row.value ?? row.text), label: lab.value.label, delta: { text: e.delta }, direction: e.direction as Direction });
+            }
+            return finish({ kind: 'pattern', pattern: 'kpi-row', tiles: out }, false);
+        }
+        case 'chevron-process': {
+            const steps = read('steps');
+            if (typeof steps === 'string') return err(steps);
+            const aligned = alignToPool(steps, s);
+            if (typeof aligned === 'string') return err(aligned);
+            const out: PatternOf<'chevron-process'>['steps'] = [];
+            for (let k = 0; k < s.length; k++) {
+                const lab = labelled(s[k], aligned[k], cap('chevron-process', 'label'));
+                if (!lab.ok) return lab;
+                if (lab.value.shortened && s[k].text.length > cap('chevron-process', 'detail')) return err('over-budget');
+                out.push({ label: lab.value.label, ...(lab.value.shortened ? { detail: txt(s[k]) } : {}) });
+            }
+            return finish({ kind: 'pattern', pattern: 'chevron-process', steps: out }, true);
+        }
+        case 'from-to': {
+            const table = tableOf(slide);
+            if (!table) return err('pattern-shape');
+            return finish({
+                kind: 'pattern', pattern: 'from-to',
+                header: { from: { text: table.columns[0] }, to: { text: table.columns[1] } },
+                rows: table.rows.map((row, k) => ({ from: txt(r[k], row[0]), to: txt(r[k], row[1]) })),
+            }, false);
+        }
+        case 'status-cards': {
+            const cards = read('cards');
+            if (typeof cards === 'string') return err(cards);
+            const aligned = alignToPool(cards, s);
+            if (typeof aligned === 'string') return err(aligned);
+            const out: PatternOf<'status-cards'>['cards'] = [];
+            for (let k = 0; k < s.length; k++) {
+                const e = aligned[k];
+                const lab = labelled(s[k], e, cap('status-cards', 'title'));
+                if (!lab.ok) return lab;
+                let status: StatusWord | undefined;
+                if (e?.status !== undefined) {
+                    if (!(STATUS_WORDS as readonly string[]).includes(e.status) || !statusStated(e.status as StatusWord, s[k].text)) return err('invented-status');
+                    status = e.status as StatusWord;
+                }
+                if (lab.value.shortened && s[k].text.length > cap('status-cards', 'note')) return err('over-budget');
+                out.push({ title: lab.value.label, ...(status ? { status } : {}), ...(lab.value.shortened ? { note: txt(s[k]) } : {}) });
+            }
+            return finish({ kind: 'pattern', pattern: 'status-cards', cards: out }, true);
+        }
+        case 'comparison-columns': {
+            const table = tableOf(slide);
+            if (!table) return err('pattern-shape');
+            return finish({
+                kind: 'pattern', pattern: 'comparison-columns',
+                options: table.columns.slice(1).map((c) => ({ text: c })),
+                attributes: table.rows.map((row, k) => ({ label: txt(r[k], row[0]), cells: row.slice(1).map((c) => txt(r[k], c)) })),
+            }, false);
+        }
+        case 'options-recommendation': {
+            const table = tableOf(slide);
+            if (!table) return err('pattern-shape');
+            const rec = read('recommended');
+            if (typeof rec === 'string') return err(rec);
+            if (rec.length !== 1) return err('missing-recommendation');
+            const k = r.findIndex((x) => x.itemId === rec[0].itemRef);
+            if (k < 0) return err('foreign-item');
+            // The recommended option must be the slide's own recommendation (§6.1 row 7).
+            if (!namedIn(table.rows[k][0], slide.action_title)) return err('not-the-recommendation');
+            return finish({
+                kind: 'pattern', pattern: 'options-recommendation',
+                options: table.rows.map((row, j) => ({ name: txt(r[j], row[0]), points: row.slice(1).filter((c) => c.trim() && c.trim() !== '—').map((c) => txt(r[j], c)), ...(j === k ? { recommended: true } : {}) })),
+            }, false);
+        }
+        case 'pros-cons': {
+            const pros = read('pros');
+            const cons = read('cons');
+            if (typeof pros === 'string') return err(pros);
+            if (typeof cons === 'string') return err(cons);
+            const refs = [...pros, ...cons].map((e) => e.itemRef);
+            if (refs.some((ref) => !s.some((i) => i.itemId === ref))) return err('foreign-item');
+            if (new Set(refs).size !== refs.length) return err('duplicate-item');
+            if (refs.length !== s.length) return err('missing-item');
+            const side = (entries: readonly SlotEntry[]): Result<PatternText[]> => {
+                const order = entries.map((e) => s.findIndex((i) => i.itemId === e.itemRef));
+                if (order.some((v, j) => j > 0 && v < order[j - 1])) return err('reordered');
+                const out: PatternText[] = [];
+                for (const e of entries) {
+                    const item = s.find((i) => i.itemId === e.itemRef)!;
+                    const lab = labelled(item, e, cap('pros-cons', 'point'));
+                    if (!lab.ok) return lab;
+                    out.push(lab.value.shortened ? txt(item) : lab.value.label);
+                }
+                return ok(out);
+            };
+            const p = side(pros);
+            if (!p.ok) return p;
+            const c = side(cons);
+            if (!c.ok) return c;
+            return finish({ kind: 'pattern', pattern: 'pros-cons', pros: p.value, cons: c.value }, true);
+        }
+        case 'next-steps': {
+            const steps = read('steps');
+            if (typeof steps === 'string') return err(steps);
+            const aligned = alignToPool(steps, s);
+            if (typeof aligned === 'string') return err(aligned);
+            const out: PatternOf<'next-steps'>['steps'] = [];
+            for (let k = 0; k < s.length; k++) {
+                const lab = labelled(s[k], aligned[k], cap('next-steps', 'action'));
+                if (!lab.ok) return lab;
+                out.push({ action: lab.value.label });
+            }
+            return finish({ kind: 'pattern', pattern: 'next-steps', steps: out }, true);
+        }
+    }
+}
+
+type PatternOf<P extends PatternId> = Extract<PatternBlock, { pattern: P }>;
+
+// The menu builder learns pattern entries from this module (designerMenu cannot import it: cycle).
+registerPatternEntryBuilder(buildPatternEntry);

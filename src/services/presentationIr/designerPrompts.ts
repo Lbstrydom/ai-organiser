@@ -15,6 +15,10 @@ function neutralise(s: string): string {
     return s.replace(/</g, '<\u200B');
 }
 
+/** How a pattern answer is filled (only while patterns are on, so the prefix is unchanged otherwise). */
+const PATTERN_RULES = `- A pattern answer fills each listed slot with entries {"itemRef": "<item id>"} for the slot's items, in the outline's order. Optional fields, each checked by code: "label" (a shorter label, as above), "status" (on a status card: one of on-track, at-risk, off-track, done, not-started, only when the item states it), "delta" and "direction" (on every KPI tile: a change the slide states, as written, and up, down or flat). For options-recommendation, the slot "recommended" holds the one option the title recommends. For pros-cons, every sentence goes once into "pros" or "cons".
+`;
+
 export function buildDesignerStablePrefix(policy: PresentationFeaturePolicy): string {
     return `<task>
 You are the slide designer for an approved deck outline. For each slide, choose how to SHOW its content: one entry from that slide's menu, or keep the outline's own visual. You never change the argument: the title, the points and the numbers are fixed.
@@ -28,7 +32,7 @@ You are the slide designer for an approved deck outline. For each slide, choose 
 - "split" is allowed only when the slide has more items than every menu entry can hold; name the item after which the slide splits.
 - An exhibit header (at most 60 characters) or unit and period line (at most 40) may only use numbers the slide states.
 - Prefer the entry whose "use when" matches what the slide's message is about. When nothing fits better than the outline's own visual, answer "keep".
-
+${policy.patterns ? PATTERN_RULES : ''}
 ${buildVisualSelectionGuide('ir', policy)}
 </requirements>
 

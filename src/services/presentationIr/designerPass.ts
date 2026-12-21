@@ -227,7 +227,7 @@ export function acceptAnswer(answer: DesignerAnswer | undefined, plan: SlidePlan
     if (answer.outcome === 'pattern') {
         const entry = plan.menu.find((m) => m.id === answer.entryId && m.kind === 'pattern');
         if (!entry) return { decision: { kind: 'keep' }, refused: 'off-menu' };
-        const res = acceptPatternAnswer(answer, entry, plan.items, numbers);
+        const res = acceptPatternAnswer(answer, entry, plan.items, numbers, plan.slide);
         if (!res.ok) return { decision: { kind: 'keep' }, refused: res.error };
         return { decision: { kind: 'pattern', entry, accepted: res.value } };
     }
