@@ -135,8 +135,7 @@ Invariants:
   and without a copy suffix like " (1)"), to the document's **own file** beside the meeting's transcript (`Agenda (a1b2c3).md`, `aio-document-of`, written
   by `saveDocumentFile`, the one write port, which creates it or rewrites it only while it still is the app's own). Everything else the note used to carry (page
   extracts, "Possibly meant at" quotes, the coverage line) is in that file, with a `Source:` link back to the file in the vault; nothing explains itself in the note.
-  A point that Decided or Still open already say (`reflected`: two thirds of its words, at least two, in one line there) gets no line, except a point nobody
-  discussed; when every point was settled or taken on the one line is "All agenda points were covered." (never while a point is not clear); a document that
+  A point that Decided or Still open already say (`reflected`: the exact normalised text of one line there, whatever the point's state) gets no line; when every point was settled or taken on the one line is "All agenda points were covered." (never while a point is not clear); a document that
   is no agenda has the link alone. The sidecar is written before the note edit, and a failed save changes nothing (`meeting-docs-file-not-saved`).
   **Earlier notes** keep their markers (`aio:meeting-docs`, `aio:meeting-doc`), so they still parse. A block of an earlier version (its heading and sentence
   are `EARLIER`, and no part changed by hand) is converted by `convertEarlier`, never silently: at **Regenerate meeting summary** (`regenerateMeetingSummary`, which

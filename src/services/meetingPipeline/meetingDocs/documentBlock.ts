@@ -2,7 +2,7 @@
  * The block of a meeting note that holds what was copied from documents (pure). One outer block, one part per file. Every source
  * text is made harmless, a part the person changed by hand is never replaced or removed, and nothing outside the block is rewritten.
  */
-import type { Result } from '../../../core/result';
+import { err, type Result } from '../../../core/result';
 import { MINUTES_OPEN } from '../meetingNoteFormat';
 import { formatClock } from '../transcriptFile';
 import type { AgendaPoint, AgendaState } from './agenda';
@@ -170,8 +170,19 @@ export function assemblePart(id: string, talk: string, lines: readonly string[])
 // ---- reading the block in a note ---------------------------------------------------------------------------------------------
 
 export const findBlock = (lines: readonly string[]): FoundBlock => findOwned(DOCS_BLOCK, lines);
-export const addPart = (note: string, part: string, id: string, replaceId?: string): Result<string> => addOwnedPart(DOCS_BLOCK, note, part, id, replaceId);
-export const removePart = (note: string, id: string): Result<string> => removeOwnedPart(DOCS_BLOCK, note, id);
+/**
+ * A block of an earlier version that cannot be made today's (a part was changed by hand, or the person's text stands in it) is never
+ * written into: today's part would stand in a block that keeps its old heading.
+ */
+function stuckEarlier(note: string): boolean {
+    const lines = linesOf(note);
+    const block = findBlock(lines);
+    if (block.state !== 'ok') return false;
+    const old = EARLIER.some(([heading, sentence]) => lines[block.start + 1]?.trim() === heading && lines[block.start + 3]?.trim() === sentence) || block.parts.some((p) => p.legacy);
+    return old && earlierParts(note) === null;
+}
+export const addPart = (note: string, part: string, id: string, replaceId?: string): Result<string> => (stuckEarlier(note) ? err('meeting-docs-block-changed') : addOwnedPart(DOCS_BLOCK, note, part, id, replaceId));
+export const removePart = (note: string, id: string): Result<string> => (stuckEarlier(note) ? err('meeting-docs-block-changed') : removeOwnedPart(DOCS_BLOCK, note, id));
 export const takeDocuments = (body: string): { rest: string; block: string } => takeOwned(DOCS_BLOCK, body);
 export const putDocuments = (note: string, block: string): string => putOwned(DOCS_BLOCK, note, block);
 

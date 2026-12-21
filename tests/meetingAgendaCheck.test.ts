@@ -246,19 +246,16 @@ describe('a note of an earlier version', () => {
         expect(next.ok).toBe(true);
     });
 
-    it('keeps the rule of each part when only one is updated: the others are not taken for hand-edited', () => {
-        const note = twoOld();
-        const updated = addPart(note, renderPart(agendaPart([pt('Parking for visitors', 'open')])), A);
-        if (!updated.ok) throw new Error(updated.error);
-        // The block still has an old part, so it keeps its old fixed lines and its old part reads as its own format
-        expect(findBlock(updated.value.split('\n'))).toMatchObject({ state: 'ok', parts: [{ id: A, changed: false, legacy: false }, { id: C, changed: false, legacy: true }] });
-        // The remaining old part can still be updated, and converted later; today's part stays as it stands
-        expect(addPart(updated.value, renderPart(agendaPart([], { id: C })), C).ok).toBe(true);
-        const done = convertEarlier(updated.value, new Map());
-        if (done === null) throw new Error('not converted');
-        expect(done).toContain('- Parking for visitors: not agreed');
-        expect(done).toContain('- Hiring plan for the autumn: not agreed');
-        expect(findBlock(done.split('\n'))).toMatchObject({ state: 'ok', parts: [{ changed: false, legacy: false }, { changed: false, legacy: false }] });
+    it('refuses to add or remove a part in an earlier block that cannot be made today\'s, so no block holds two kinds of part', () => {
+        const edited = twoOld().replace('- Hiring plan for the autumn (20:10)', '- Hiring plan for the autumn (20:10) mine');
+        expect(earlierParts(edited)).toBeNull();
+        expect(convertEarlier(edited, new Map())).toBeNull();
+        expect(addPart(edited, renderPart(agendaPart([pt('Parking for visitors', 'open')])), A)).toMatchObject({ ok: false, error: 'meeting-docs-block-changed' });
+        expect(addPart(edited, renderPart(agendaPart([], { id: 'dddddddddddd' })), 'dddddddddddd')).toMatchObject({ ok: false, error: 'meeting-docs-block-changed' });
+        expect(removePart(edited, A)).toMatchObject({ ok: false, error: 'meeting-docs-block-changed' });
+        // Text of the person's outside the parts holds it back the same way
+        const text = twoOld().replace('<!-- /aio:meeting-docs -->', 'My remark.\n<!-- /aio:meeting-docs -->');
+        expect(addPart(text, renderPart(agendaPart([])), A)).toMatchObject({ ok: false, error: 'meeting-docs-block-changed' });
     });
 
     it('is left as it is when the person changed a part', () => {
@@ -480,6 +477,31 @@ describe('the remake command', () => {
         expect(order).toEqual(['upgrade']);
         expect(regenerate).toHaveBeenCalledTimes(1);
         vi.doUnmock('../src/services/meetingPipeline/meetingDocs/meetingDocumentsPorts');
+    });
+
+    it('tells the person the code the upgrade returned when it has guidance, else the general line', async () => {
+        const { DEFAULT_SETTINGS } = await import('../src/core/settings');
+        const told: string[] = [];
+        let upgraded: { ok: boolean; error?: string } = { ok: false, error: 'meeting-docs-kept-out' };
+        vi.doMock('../src/services/meetingPipeline/meetingDocs/meetingDocumentsPorts', () => ({ meetingDocuments: () => ({ upgradeNote: async () => upgraded }) }));
+        vi.doMock('../src/core/friendlyErrors', async (orig) => {
+            const real = await orig<typeof import('../src/core/friendlyErrors')>();
+            return { ...real, describeError: (tr: never, code: string) => { told.push(code); return real.describeError(tr, code); } };
+        });
+        const file = { path: 'M/a.md', extension: 'md' };
+        const regenerate = vi.fn(async () => ({ ok: true, value: { newActions: 0 } }));
+        const plugin = { t: en, settings: { ...DEFAULT_SETTINGS, meetingDocuments: true, featureFlags: { ...DEFAULT_SETTINGS.featureFlags, 'plaud-import': true } }, app: { workspace: { getActiveFile: () => file } }, plaudImport: { processing: { regenerate }, names: { meetingOf: () => null } } };
+        vi.resetModules();
+        const fresh3 = await import('../src/commands/plaudImportCommands');
+        await fresh3.regenerateMeetingSummary(plugin as never, file as never);
+        upgraded = { ok: false, error: 'meeting-docs-file-not-saved' };
+        await fresh3.regenerateMeetingSummary(plugin as never, file as never);
+        upgraded = { ok: false, error: 'some-unknown-code' };
+        await fresh3.regenerateMeetingSummary(plugin as never, file as never);
+        expect(told).toEqual(['meeting-docs-kept-out', 'meeting-docs-file-not-saved', 'meeting-docs-agenda-check-not-updated']);
+        expect(regenerate).not.toHaveBeenCalled();
+        vi.doUnmock('../src/services/meetingPipeline/meetingDocs/meetingDocumentsPorts');
+        vi.doUnmock('../src/core/friendlyErrors');
     });
 });
 

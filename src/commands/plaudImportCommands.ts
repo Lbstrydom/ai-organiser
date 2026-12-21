@@ -11,7 +11,7 @@ import { isMeetingNote, meetingIdentityOf } from '../services/meetingPipeline/me
 import { writeRichClipboard } from '../ui/utils/richClipboard';
 import type AIOrganiserPlugin from '../main';
 import { actionName } from '../core/actionRegistry';
-import { describeError, formatGuidance } from '../core/friendlyErrors';
+import { describeError, formatGuidance, isGuidanceCode } from '../core/friendlyErrors';
 import { openSettingsSection } from '../utils/noticeUtils';
 import { openMeetingNames } from '../ui/modals/MeetingNamesModal';
 import { openMeetingDocuments } from '../ui/modals/MeetingDocumentsModal';
@@ -88,7 +88,7 @@ export async function regenerateMeetingSummary(plugin: AIOrganiserPlugin, clicke
     // changes. When that fails the person is told and nothing else is changed, the summary included.
     if (meetingDocumentsOn(plugin.settings)) {
         const upgraded = await meetingDocuments(plugin).upgradeNote(file.path);
-        if (!upgraded.ok) { new Notice(formatGuidance(describeError(plugin.t, 'meeting-docs-agenda-check-not-updated')), 9000); return; }
+        if (!upgraded.ok) { new Notice(formatGuidance(describeError(plugin.t, isGuidanceCode(upgraded.error) ? upgraded.error : 'meeting-docs-agenda-check-not-updated')), 9000); return; }
     }
     // Today's remake is called exactly as before; only the parts window asks to reuse the reading
     const res = how.reuse ? await runtime.processing.regenerate(file.path, undefined, how) : await runtime.processing.regenerate(file.path);
