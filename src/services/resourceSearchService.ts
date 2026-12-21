@@ -3,6 +3,7 @@
  * Searches for resources using DuckDuckGo and YouTube APIs
  */
 
+import { decodeHtmlEntities } from '../utils/smallHelpers';
 import { requestUrl } from 'obsidian';
 import { normalizeUrl } from '../utils/urlUtils';
 import { logger } from '../utils/logger';
@@ -61,7 +62,11 @@ export async function searchResources(
     const uniqueResults = removeDuplicates(results);
 
     // Limit total results
-    return uniqueResults.slice(0, 10);
+    return uniqueResults.slice(0, 10).map(r => ({
+        ...r,
+        title: decodeHtmlEntities(r.title),
+        description: decodeHtmlEntities(r.description),
+    }));
 }
 
 /**
