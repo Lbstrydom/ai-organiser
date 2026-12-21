@@ -132,6 +132,7 @@ The plugin is distributed through the Obsidian community store, which reads `man
 1. `npm version <x.y.z> --no-git-tag-version` (runs `version-bump.mjs`; updates `package.json`, `manifest.json`, `versions.json`), commit via PR to `main`.
 2. Tag the merge commit **without a `v` prefix** and push it: `git tag x.y.z && git push origin x.y.z`.
 3. `.github/workflows/release.yml` (`npm ci` → `build:quick` → provenance attestation) publishes `main.js`, `manifest.json`, `styles.css` on the release. The store picks it up from there; merging to `main` alone ships nothing to users.
+4. Check that the store took the release on the plugin's community page, [community.obsidian.md/account/plugins/ai-organiser](https://community.obsidian.md/account/plugins/ai-organiser) (needs the owner's sign-in).
 
 **Merging is not releasing — releases are batched, and only the owner decides.** Obsidian offers users an update only when a GitHub release carries a higher `manifest.json` version, and `release.yml` runs only on a pushed version tag. Community users must not be updated every few minutes, so:
 - Branches, PRs, CI and merges to `main` are ordinary work and reach no user.
