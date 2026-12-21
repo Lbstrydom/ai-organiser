@@ -56,6 +56,7 @@ export function carryForward(settled: SettledMinutes, prior: readonly PriorMatte
     const json = { ...settled.json, decisions: [...settled.json.decisions], risks: [...settled.json.risks] };
     const apart = { ...settled.apart, open: [...settled.apart.open], proposed: [...settled.apart.proposed], later: [...settled.apart.later] };
     const decisionTimes = { ...settled.decisionTimes };
+    const riskTimes = { ...(settled.riskTimes ?? {}) };
     const carried: PriorMatter[] = [];
     const dropped: PriorMatter[] = [];
     for (const m of prior) {
@@ -72,6 +73,7 @@ export function carryForward(settled: SettledMinutes, prior: readonly PriorMatte
         } else if (m.kind === 'risk') {
             const risk: Risk = { id: `R${nextNumber(json.risks.map((r) => r.id), 'R')}`, text: m.text, impact: '', mitigation: '', owner: '', confidence: 'medium' };
             json.risks.push(risk);
+            riskTimes[risk.id] = time;
         } else if (m.kind === 'question') apart.open.push(item);
         else if (m.kind === 'proposed') apart.proposed.push(item);
         // A put-off line keeps the reason it was shown with, in its own words: it is no deferred item of the new reading, so no reason of theirs pairs with it
@@ -80,21 +82,26 @@ export function carryForward(settled: SettledMinutes, prior: readonly PriorMatte
         carried.push(m);
     }
     if (carried.length === 0) return { settled, carried, dropped };
-    return { settled: { ...settled, json, apart, decisionTimes }, carried, dropped };
+    return { settled: { ...settled, json, apart, decisionTimes, ...(Object.keys(riskTimes).length > 0 ? { riskTimes } : {}) }, carried, dropped };
 }
 
 /** Where a line is split into the clauses that must each be found: brackets, semicolons, a reason, a dash between words. */
 const CLAUSE_BREAK = /[()[\];]|\s(?:because|since)\s|\s[-–—]\s/i;
 
+/** The clauses of one line must be found this close together: one stretch of talk, never a reason found somewhere else in the meeting */
+const ONE_STRETCH_SECONDS = 180;
+
 /**
- * When the talk holds the whole line: the time of its first clause, when every clause of it is found by itself (`talkTimes`). A clause with
- * no word to find it by is not found, so a line with such a clause is not held: never a line held on the strength of part of it.
+ * When the talk holds the whole line: the time of its first clause, when every clause of it is found by itself (`talkTimes`) and all of
+ * them within one stretch of talk (`ONE_STRETCH_SECONDS`). A clause with no word to find it by is not found, so a line with such a clause is
+ * not held: never a line held on the strength of part of it, nor on words said apart.
  */
 export function wholeLineAt(text: string, clock: TalkTimes): number | null {
     const clauses = text.split(CLAUSE_BREAK).map((c) => c.replace(/^[\s,.:]+|[\s,.:]+$/g, '')).filter((c) => /[\p{L}\p{N}]/u.test(c));
     if (clauses.length === 0) return null;
     const times = clauses.map((c) => clock.at(c));
-    return times.every((s): s is number => s !== null) ? times[0] : null;
+    if (!times.every((s): s is number => s !== null)) return null;
+    return Math.max(...times) - Math.min(...times) <= ONE_STRETCH_SECONDS ? times[0] : null;
 }
 
 /** `tellsMatter` needs three words of substance; a matter with fewer cannot be told apart from a reworded one, so it is not carried. */

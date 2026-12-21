@@ -19,6 +19,8 @@ export const PAUSING_CODES: readonly string[] = ['plaud-process-consent-stale', 
 export type NamesDecision = { do: 'auto' } | { do: 'wait' } | { do: 'go'; named: NamedLines };
 /** The write found that the answer it was made with is no longer the one that counts. */
 export const ANSWER_CHANGED = 'meeting-names-answer-changed';
+/** The content was made for settings that changed before it was written (an agenda made for the Agenda check with the documents now off): made again */
+export const MADE_FOR_OTHER_SETTINGS = 'meeting-made-for-other-settings';
 
 export interface QueuePorts {
     journal: { get(): ProcessingJournal; save(next: ProcessingJournal): Promise<Result<void>> };
@@ -42,7 +44,8 @@ export interface QueuePorts {
     saveContent(entry: JournalEntry, content: NoteContent): Promise<Result<string>>;
     loadContent(entry: JournalEntry): Promise<Result<NoteContent | null>>;
     readTranscript(entry: JournalEntry): Promise<Result<TranscriptLine[]>>;
-    write(entry: JournalEntry, content: NoteContent): Promise<Result<JournalEntry>>;
+    /** `signal`: the run's own, for any step after the note is written (the Agenda check of an agenda named with the meeting) */
+    write(entry: JournalEntry, content: NoteContent, signal: AbortSignal): Promise<Result<JournalEntry>>;
     now(): Date;
     /** Remove the kept long-recording parts of an entry (best effort). */
     discardParts?(entry: JournalEntry): Promise<void>;
@@ -275,9 +278,10 @@ export class MeetingProcessingQueue {
                 content = loaded.value;
             }
             if (this.halted(signal)) return;
-            const written = await this.p.write(entry, content);
-            if (!written.ok && written.error === ANSWER_CHANGED) {
-                // Nothing was written. Back to the transcript: `names` goes on with the new answer, or holds the meeting again.
+            const written = await this.p.write(entry, content, signal);
+            if (!written.ok && (written.error === ANSWER_CHANGED || written.error === MADE_FOR_OTHER_SETTINGS)) {
+                // Nothing was written. Back to the transcript: `names` goes on with the new answer, or holds the meeting again; content made
+                // for other settings is made again under today's.
                 const at = this.p.journal.get().entries[entry.plaudId] ?? entry;
                 await this.step(advance(at, 'transcribed', this.p.now(), { contentSha256: undefined, writeId: undefined }));
                 return;

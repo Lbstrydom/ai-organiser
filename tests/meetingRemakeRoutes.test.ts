@@ -146,9 +146,12 @@ describe('an agenda named with the meeting, with Add documents to this meeting o
         const { c, r, path } = await written(ports);
         ports.names = () => NAMES_GO;
         const seen = { reads: 0, generate: [] as unknown[], digest: [] as unknown[] };
-        const vault = (r as unknown as { vault: { readText(p: string): Promise<unknown> } }).vault;
-        const read = vault.readText.bind(vault);
-        vault.readText = (p: string) => { if (p === path) seen.reads++; return read(p); };
+        // Every read of the note, the editor's text or the file's
+        const vault = (r as unknown as { vault: { readText(p: string): Promise<unknown>; readLive(p: string): Promise<unknown> } }).vault;
+        for (const how of ['readText', 'readLive'] as const) {
+            const read = vault[how].bind(vault);
+            vault[how] = (p: string) => { if (p === path) seen.reads++; return read(p); };
+        }
         const inner = r as unknown as Record<string, (...a: unknown[]) => unknown>;
         const generate = inner.generate.bind(r);
         const digest = inner.inputsDigest.bind(r);
@@ -161,6 +164,48 @@ describe('an agenda named with the meeting, with Add documents to this meeting o
         expect((await r.regenerate(path, request)).ok).toBe(true);
         r.stop();
         expect(seen).toEqual({ reads: 2, generate: [before], digest: [before] });
+    });
+    it('the first write hands the Agenda check the run\'s own signal: stopping the run stops it', async () => {
+        const seen: AbortSignal[] = [];
+        const holder: { r?: ProcessingRuntime } = {};
+        const ports: ProcessingDeps = { ...portsWith([]), agendaCheck: async (_n, _c, signal) => { holder.r?.stop(); seen.push(signal); return ok(undefined); } };
+        const c = make(ON);
+        await seedMeeting(c, 1, LINES);
+        const path = c.journal().rec1.notePath;
+        c.files.set(path, withAgendaPath(c.files.get(path)!, 'Agendas/garden.md')!);
+        holder.r = new ProcessingRuntime(c.plugin, ports);
+        await holder.r.start(); await rest(holder.r);
+        expect(seen).toHaveLength(1);
+        expect(seen[0].aborted).toBe(true);
+    });
+    it('documents turned off while the note was made: the queue makes it again, with the agenda in the note the old way', async () => {
+        const asked: Asked = [];
+        const c = make(ON);
+        // Turned off after the reading began, so the content was made for the Agenda check
+        const was = ai.answer;
+        let turned = false;
+        ai.answer = (p, o) => { if (isWhole(o) && !turned) { turned = true; c.plugin.settings.meetingDocuments = false; } return was(p, o); };
+        await seedMeeting(c, 1, LINES);
+        const path = c.journal().rec1.notePath;
+        c.files.set(path, withAgendaPath(c.files.get(path)!, 'Agendas/garden.md')!);
+        const r = new ProcessingRuntime(c.plugin, portsWith(asked));
+        await r.start(); await rest(r);
+        r.stop();
+        expect(c.journal().rec1.stage).toBe('written');
+        expect(asked).toEqual([]);
+        expect(note(c)).toMatch(/^## Agenda$/m);
+        expect(ai.calls.filter((x) => isWhole(x.options)).length).toBeGreaterThan(1);
+    });
+    it('documents turned off while a remake was made: the note is written and the person is told the agenda is not shown', async () => {
+        const asked: Asked = [];
+        const { c, r, path } = await written(portsWith(asked));
+        expect(asked).toHaveLength(1);
+        const was = ai.answer;
+        ai.answer = (p, o) => { if (isWhole(o)) c.plugin.settings.meetingDocuments = false; return was(p, o); };
+        expect((await r.regenerate(path)).ok).toBe(true);
+        r.stop();
+        expect(asked).toHaveLength(1);
+        expect(r.agendaProblemOf(path)).toBe('meeting-agenda-not-shown');
     });
     for (const code of ['meeting-docs-block-changed', 'meeting-agenda-changed'] as const) {
         it(`tells the person when the Agenda check could not take it (${code}), and the note stays written`, async () => {

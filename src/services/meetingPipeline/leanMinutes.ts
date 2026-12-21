@@ -161,7 +161,7 @@ function discussion(points: readonly MinutesJSON['notable_points'][number][], ag
 }
 
 type Point = MinutesJSON['notable_points'][number] & { id: string };
-type RiskItem = { id: string; text: string; agenda?: unknown };
+type RiskItem = { id: string; text: string; agenda?: unknown; at?: string };
 /** The items of a reading, numbered as every prompt numbers them, and those another line tells whole. */
 interface ReadItems {
     all: MinutesItem[]; twice: Set<string>; points: Point[]; risks: RiskItem[];
@@ -170,7 +170,7 @@ interface ReadItems {
 function readItems(settled: SettledMinutes): ReadItems {
     const { json, apart, decisionTimes } = settled;
     const points = json.notable_points.map((p, i) => ({ ...p, id: `N${i + 1}` })).filter((p) => plainLine(p.text) !== '');
-    const risks = json.risks.map((r, i) => ({ id: `R${i + 1}`, text: r.text, agenda: (r as unknown as { agenda_item_ref?: unknown }).agenda_item_ref })).filter((r) => plainLine(r.text) !== '');
+    const risks = json.risks.map((r, i) => ({ id: `R${i + 1}`, text: r.text, agenda: (r as unknown as { agenda_item_ref?: unknown }).agenda_item_ref, ...(settled.riskTimes?.[r.id] ? { at: settled.riskTimes[r.id] } : {}) })).filter((r) => plainLine(r.text) !== '');
     const list = (from: readonly SetApart[], letter: string): Array<SetApart & { id: string }> => from.map((x, i) => ({ ...x, id: `${letter}${i + 1}` })).filter((x) => plainLine(x.text) !== '');
     const open = list(apart.open, 'Q');
     const later = list(apart.later, 'P');
@@ -261,7 +261,7 @@ function rowsOf(
         const fn = (p as unknown as { function?: unknown }).function;
         add({ kind: NEXT_MEETING.test(p.text) ? 'next' : fn === 'consult' ? 'consult-point' : 'inform-point', id: p.id, text: p.text, ...(refOf(p.agenda_item_ref) ? { agenda: refOf(p.agenda_item_ref) } : {}) });
     }
-    for (const r of risks) { const ref = refOf(r.agenda); add({ kind: 'risk', id: r.id, text: r.text, ...(ref ? { agenda: ref } : {}) }); }
+    for (const r of risks) { const ref = refOf(r.agenda); add({ kind: 'risk', id: r.id, text: r.text, ...(r.at ? { at: r.at } : {}), ...(ref ? { agenda: ref } : {}) }); }
     // Not in the summary's items, so never taken by a card: they are always here.
     listed('small', 'S', apart.small);
     listed('proposed', 'O', apart.proposed);

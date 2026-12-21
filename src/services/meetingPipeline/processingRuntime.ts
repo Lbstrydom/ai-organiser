@@ -59,7 +59,7 @@ import { NOTES_PROPERTY, notesForReading, type MyNoteEntry } from './noteChanges
 import { renameAfterWrite, settleRenameIntent, type RenamePorts } from './meetingNoteRename';
 import { confirmedSpeakers, knownPeopleRemember, nameSpeakersInLines, namedParticipants, namingHints, transcriptPeople } from './speakerLabels';
 import { saveSettingsData } from '../../core/pluginDataStore';
-import { ANSWER_CHANGED, PROCESSING_CONCURRENCY, MeetingProcessingQueue, type NamesDecision, type QueuePorts } from './processingQueue';
+import { ANSWER_CHANGED, MADE_FOR_OTHER_SETTINGS, PROCESSING_CONCURRENCY, MeetingProcessingQueue, type NamesDecision, type QueuePorts } from './processingQueue';
 import type { Corrected, MeetingNamesService, Rewritten } from './people/meetingNamesService';
 import { movesStillRight, planActions, type RelabelRequest } from './people/relabelActions';
 import { sameNameKey } from './people/meetingPeople';
@@ -156,7 +156,7 @@ export interface ProcessingDeps {
 /** Why an agenda gave no agenda line, or a document named with the meeting could not be read; each is a guidance code. */
 export type AgendaProblem = 'meeting-agenda-unreadable' | 'meeting-agenda-empty' | 'meeting-agenda-too-long' | 'meeting-documents-unreadable' | 'meeting-documents-list-invalid' | 'meeting-docs-kept-out'
     /** The note's Agenda check could not show the agenda: its part was changed by hand, its file was not saved, or the agenda changed meanwhile */
-    | 'meeting-docs-block-changed' | 'meeting-docs-file-not-saved' | 'meeting-agenda-changed';
+    | 'meeting-docs-block-changed' | 'meeting-docs-file-not-saved' | 'meeting-agenda-changed' | 'meeting-agenda-not-shown';
 
 const hashBytes = (b: Uint8Array): Promise<string> => sha256Hex(bufferOf(b));
 const hashText = (t: string): Promise<string> => hashBytes(new TextEncoder().encode(t));
@@ -794,7 +794,8 @@ export class ProcessingRuntime {
 
     /** `opts.reuse`: the remake only changes which parts are told in full, so the meeting's last reading serves again when nothing else changed. */
     async regenerate(notePath: string, request?: RelabelRequest, how: { reuse?: true } = {}): Promise<Result<Rewritten>> {
-        const text = await this.vault.readText(notePath);
+        // The one snapshot of the note for this remake, as the person sees it: an agenda just named through the editor is in it
+        const text = await (this.vault.readLive ?? this.vault.readText).call(this.vault, notePath);
         if (!text.ok || text.value === null) return err('plaud-process-note-changed');
         const identity = isMeetingNote(text.value);
         if (!identity) return err('plaud-process-note-changed');
@@ -843,7 +844,7 @@ export class ProcessingRuntime {
         // What generation reads besides the transcript must be what it was when the text was made: a changed note of the person's, agenda,
         // document or setting makes the text stale, however soon the person tries again.
         const keep = this.unwritten;
-        const reuse = sameText !== null && keep?.key === sameText && Date.now() < keep.until && this.added.counts(entry.meetingId, usedOf(keep.content)) && layoutOfContent(keep.content) === plan.target && keep.inputs === await this.inputsDigest(entry, signal, text.value);
+        const reuse = sameText !== null && keep?.key === sameText && Date.now() < keep.until && this.added.counts(entry.meetingId, usedOf(keep.content)) && layoutOfContent(keep.content) === plan.target && !(keep.content.kind === 'meeting' && keep.content.agendaCheck && !meetingDocumentsOn(this.plugin.settings)) && keep.inputs === await this.inputsDigest(entry, signal, text.value);
         this.partsMade.delete(entry.meetingId);
         const made = reuse && keep ? ok(keep.content) : await this.generate(entry, named, signal, new MinutesService(this.plugin), answer?.present, true, untouched === null, plan.target, how.reuse === true, text.value);
         if (!made.ok) return err(made.error);
@@ -1538,13 +1539,15 @@ export class ProcessingRuntime {
                 }
             },
             loadContent: (entry) => this.storedContent(entry),
-            write: async (entry, content) => {
+            write: async (entry, content, signal) => {
+                // An agenda made for the Agenda check while the documents are now off would be lost: the note is made again, with the agenda in it
+                if (content.kind === 'meeting' && content.agendaCheck && !meetingDocumentsOn(plugin.settings)) return err(MADE_FOR_OTHER_SETTINGS);
                 const written = await this.writeNote(entry, content);
                 if (!written.ok || !written.value.writeId) return written;
                 await this.keepWritten(written.value, content);
                 if (content.kind === 'meeting' && content.layout === 'brief') await this.keepBrief(entry.meetingId, written.value.writeId, content.brief);
                 // The agenda named with the meeting goes into the Agenda check of the note as written, before it is renamed
-                await this.writeAgendaCheck(written.value.notePath, content, new AbortController().signal);
+                await this.writeAgendaCheck(written.value.notePath, content, signal);
                 // The note is written and valid; renaming it to its title is a separate, fail-open step.
                 const recorded = this.deps.plaudLedger().entries[entry.plaudId];
                 const own = entry.source ?? entry.inbox;
@@ -1681,6 +1684,8 @@ export class ProcessingRuntime {
     private async writeAgendaCheck(notePath: string, content: NoteContent, signal: AbortSignal): Promise<void> {
         const check = content.kind === 'meeting' ? content.agendaCheck : undefined;
         if (!check || !this.deps.agendaCheck) return;
+        // The documents were turned off while this note was made: its agenda has no place now, and that is told, never lost without a word
+        if (!meetingDocumentsOn(this.plugin.settings)) { this.tellProblem(notePath, 'meeting-agenda-not-shown'); return; }
         const written = await this.deps.agendaCheck(notePath, check, signal).catch((): Result<void> => err('meeting-agenda-unreadable'));
         if (written.ok) return;
         logger.warn('MeetingPipeline', 'The agenda could not be written into the Agenda check', written.error);

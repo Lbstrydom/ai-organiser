@@ -4657,6 +4657,7 @@ export const en: Translations = {
         "meeting-docs-folder-stuck": { message: "This folder does not answer.", nextStep: "Wait, or restart Obsidian." },
         "meeting-docs-unreadable": { message: "The file could not be read.", nextStep: "Open it once to make sure it is downloaded, then try again." },
         "meeting-agenda-unreadable": { message: "The agenda saved with this meeting could not be read, so the note has no agenda line.", nextStep: "Check that the agenda file is still in the vault, then regenerate the meeting summary." },
+        "meeting-agenda-not-shown": { message: "The agenda saved with this meeting is not shown in the note, because adding documents to meetings was turned off while the note was being made.", nextStep: "Regenerate the meeting summary to show the agenda in the note." },
         "meeting-agenda-changed": { message: "The agenda saved with this meeting changed while the note was being made, so the agenda check was not updated.", nextStep: "Regenerate the meeting summary to read the agenda as it is now." },
         "meeting-agenda-empty": { message: "No agenda points were found in the agenda saved with this meeting, so the note has no agenda line.", nextStep: "Put each point on its own line or list item, then regenerate the meeting summary." },
         "meeting-agenda-too-long": { message: "The agenda saved with this meeting has more than 40 points, so the note has no agenda line.", nextStep: "Save a shorter agenda with the meeting, then regenerate the meeting summary." },

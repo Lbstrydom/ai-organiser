@@ -20,6 +20,7 @@ const LINES = [
     { at: 335, speaker: 'Cleo', text: 'The hardware budget for decorations is exhausted already.' },
     { at: 420, speaker: 'Anna', text: 'I will phone the florist tomorrow morning.' },
     { at: 520, speaker: 'Ben', text: 'The pond repair waits for next year.' },
+    { at: 3900, speaker: 'Cleo', text: 'The treasurer refused to sign the invoices for the stage.' },
 ];
 const RAW = {
     metadata: { title: 'Garden', date: '2026-12-16' },
@@ -51,6 +52,8 @@ describe('a remake that passed over earlier matters', () => {
         // Each carried matter has the time its words were found at
         expect(out.settled.decisionTimes[out.settled.json.decisions[0].id]).toBe('02:00');
         expect(out.settled.apart.open[0].at).toBe('03:40');
+        // A carried risk keeps its time too, as the minutes show it
+        expect(minutesRows(out.settled).find((r) => r.kind === 'risk')).toMatchObject({ text: MARQUEE.text, at: '00:20' });
     });
 
     it('drops a line whose first part the talk holds and whose reason it does not, and never trims it to the part found', () => {
@@ -64,6 +67,10 @@ describe('a remake that passed over earlier matters', () => {
         expect(wholeLineAt('Postpone the lantern purchase until spring since the treasurer refused to sign the invoices', clock)).toBeNull();
         expect(wholeLineAt('Postpone the lantern purchase until spring - the treasurer refused to sign the invoices', clock)).toBeNull();
         expect(wholeLineAt('Postpone the lantern purchase until spring; it rains', clock)).toBeNull();
+        // Each clause is said, but an hour apart: no one stretch of talk holds the line
+        expect(wholeLineAt('The treasurer refused to sign the invoices', clock)).toBe(3900);
+        expect(wholeLineAt('Postpone the lantern purchase until spring (the treasurer refused to sign the invoices)', clock)).toBeNull();
+        expect(carryForward(reading(), [LANTERN_WRONG], LINES).dropped).toEqual([LANTERN_WRONG]);
     });
 
     it('adds nothing twice: a matter the new reading tells in other words stays as the new reading says it', () => {

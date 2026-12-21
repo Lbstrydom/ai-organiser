@@ -144,7 +144,11 @@ Invariants:
   name and pages (`readAgenda`, `AgendaRead`), and the part is written only while the file still has that checksum; an agenda that
   changed meanwhile writes nothing and is told (`meeting-agenda-changed`: make the note again). What became of each point travels with the
   generated content (`agendaCheck` on the meeting content, kept in its sidecar), so a write of kept content (the queue after a restart, the
-  retry of a remake refused because an action was decided meanwhile) writes the same part. Points that come without their read keep the agenda line. The states come from the meeting's own
+  retry of a remake refused because an action was decided meanwhile) writes the same part. Points that come without their read keep the agenda line.
+  Documents turned off between making and writing: the queue makes the note again under today's settings (`MADE_FOR_OTHER_SETTINGS`, the agenda
+  then in the note the old way), a remake does not reuse such kept content, and a remake made while they were turned off is written and the
+  person is told (`meeting-agenda-not-shown`); the agenda is never lost without a word. The queue's write hands the part its run's own signal.
+  A carried risk keeps the time its words were found at (`riskTimes`, by the risk's id; a risk of a reading has none), as decisions do. The states come from the meeting's own
   reading, not a second call: `meetingAgendaPoints` (`agendaCheck.ts`) takes the strongest item the reading tied to each point (decided, told or
   dropped = settled; an action = taken on; put off, open, a proposal or a risk = not agreed, since a risk tied to a point was discussed and is not
   resolved) and calls a point no item names "not clear", never "not discussed". It is made from the checked reading in every minutes style.
@@ -381,7 +385,7 @@ model or the call fails, today's way runs.
     that the note names in its own frontmatter (`aio-agenda: "[[path]]"`, `agendaLink.ts`), so every computer finds the same file. The line is
     output only and is never read back. In **Add documents to this meeting**, the agenda tick then saves the file with the meeting in one
     write (`useAgenda`, which also removes an earlier, unchanged agenda check of that file) and sends nothing; then the window makes the note again (the Regenerate path, actions kept), which reads the agenda with the meeting. If that remake fails, the note only names its agenda and the next remake reads it.
-    The remake reads the note as the editor shows it (`readLive` in the Plaud vault port's `readText`): the agenda name is written into the open
+    The remake's one snapshot of the note is read as the editor shows it (the Plaud vault port's `readLive`; every other reader, link baselines, hashes and change checks included, keeps `readText`, the file): the agenda name is written into the open
     editor, and the file on disk follows about two seconds later, so a remake that read the file never saw the agenda (the defect of 2026-12-21).
     With Add documents to this meeting on, the agenda then lands in the Agenda check rather than this line (see above).
     The file must be in the vault (`meeting-docs-agenda-not-in-vault`) and outside every protected folder. It may have at most 40 points
@@ -496,7 +500,7 @@ style; guided is read as standard). A long meeting is told part by part, and the
   kept; never a substring). A line taken out stays out, even when its words stand elsewhere in the note, and a line the person changed ("Do not
   approve: …", "… — dismissed", "Rejected alternative: …") is theirs: the old matter is not carried over it. Each one the new reading already tells
   (`tellsMatter` either way against every row) is left to the new reading. Any other comes back, as its own kind and in its own words, only when the
-  transcript holds the whole line: every clause (split at brackets, semicolons, "because", "since" and a dash) is found by itself by `talkTimes`
+  transcript holds the whole line: every clause (split at brackets, semicolons, "because", "since" and a dash) is found by itself by `talkTimes`, all of them within three minutes of each other (one stretch of talk)
   (`wholeLineAt`). One clause not found drops the whole matter; a line is never trimmed to the part found, and nothing is invented. A put-off line
   keeps the reason it was shown with; the brief pairs a deferred item's reason with its row by the row's words, never by its place in the list. Too short to judge: left to the new reading. A remake reads the note once: `regenerate` passes that
   snapshot to the making and to the check of its inputs (`inputsDigest`), and the agenda, documents, kept parts and earlier matters all come from it. No stored brief or a store that cannot be read: the remake reads as before. Classic notes
