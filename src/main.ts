@@ -415,8 +415,7 @@ export default class AIOrganiserPlugin extends Plugin {
             this.settings.embeddingProvider !== this.lastEmbeddingConfig.provider ||
             this.settings.embeddingModel !== this.lastEmbeddingConfig.model ||
             isFeatureEnabled(this.settings, 'semantic-search') !== this.lastEmbeddingConfig.enabled ||
-            this.settings.enableLocalOnnxEmbeddings !== this.lastEmbeddingConfig.allowLocalOnnx ||
-            (this.embeddingRetryPending && isFeatureEnabled(this.settings, 'semantic-search'));
+            this.settings.enableLocalOnnxEmbeddings !== this.lastEmbeddingConfig.allowLocalOnnx;
 
         const newsletterSettingsChanged =
             isFeatureEnabled(this.settings, 'newsletter') !== this.lastNewsletterConfig.enabled ||
@@ -481,11 +480,15 @@ export default class AIOrganiserPlugin extends Plugin {
                     if (result.indexed > 0 && !result.stopped) {
                         new Notice(`Index rebuilt: ${result.indexed} notes indexed`);
                     }
+                }).catch((e: unknown) => {
+                    logger.error('Core', 'Automatic index rebuild failed', e);
+                    new Notice(formatGuidance(describeError(this.t, 'index-rebuild-failed')), 12000);
                 });
             }
-        } else if (this.embeddingCredential !== null && isFeatureEnabled(this.settings, 'semantic-search')
-            && await this.currentEmbeddingCredential() !== this.embeddingCredential) {
-            // Same model, so the stored vectors stay valid: only the service is rebuilt.
+        } else if (isFeatureEnabled(this.settings, 'semantic-search') && (this.embeddingRetryPending
+            || (this.embeddingCredential !== null && await this.currentEmbeddingCredential() !== this.embeddingCredential))) {
+            // A retry or a new key or endpoint is not a change of vector identity: the stored vectors stay valid,
+            // so only the service is rebuilt and the persisted index is never cleared or rebuilt.
             if (!await this.initializeEmbeddingService(false)) throw new Error('The search index service could not be rebuilt');
         }
     }

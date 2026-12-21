@@ -1732,10 +1732,17 @@ export function getPluginManagedFolders(settings: AIOrganiserSettings): string[]
         getNotebookLMExportFullPath(settings),
         getSketchOutputFullPath(settings),
         getResearchOutputFullPath(settings),
+        getPresentationOutputFullPath(settings),
         getOutputSubfolderPath(settings, DEFAULT_RECORDING_FOLDER),
         getOutputSubfolderPath(settings, SWEEP_ARCHIVE_FOLDER),
         ...packs,
     ])];
+}
+
+/** Where decks and storylines are written: a subfolder of the plugin folder, whatever the output root is. */
+export function getPresentationOutputFullPath(settings: AIOrganiserSettings): string {
+    const pluginFolder = normalizeFolderSegment(settings.pluginFolder, DEFAULT_PLUGIN_FOLDER);
+    return `${pluginFolder}/${normalizeFolderSegment(settings.presentationOutputFolder, 'Presentations')}`;
 }
 
 /** Output subfolder the inbox sweep archives into. */

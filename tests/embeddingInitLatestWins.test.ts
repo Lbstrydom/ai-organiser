@@ -120,4 +120,35 @@ describe('initializeEmbeddingService: the latest call wins', () => {
         await first;
         expect(inner.lastEmbeddingConfig.model).toBe('before');
     });
+
+    it('a pending retry rebuilds the service only: the persisted index is never cleared', async () => {
+        const plugin = make();
+        const update = vi.fn(async (_service: unknown, _clear: boolean) => undefined);
+        const inner = plugin as never as { vectorStoreService: unknown; embeddingRetryPending: boolean; applyEmbeddingSettings(c: boolean): Promise<void> };
+        inner.vectorStoreService = { updateEmbeddingService: update, rebuildVault: vi.fn() };
+        inner.embeddingRetryPending = true;
+        const run = inner.applyEmbeddingSettings(false);
+        await tick();
+        created[0].release();
+        await run;
+        expect(update).toHaveBeenCalledTimes(1);
+        expect(update.mock.calls[0][1]).toBe(false);
+        expect((inner.vectorStoreService as { rebuildVault: ReturnType<typeof vi.fn> }).rebuildVault).not.toHaveBeenCalled();
+    });
+
+    it('a failed automatic rebuild is logged and does not escape as a rejection', async () => {
+        const { logger } = await import('../src/utils/logger');
+        const err = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+        const plugin = make();
+        plugin.settings.autoIndexNewNotes = true;
+        const inner = plugin as never as { vectorStoreService: unknown; applyEmbeddingSettings(c: boolean): Promise<void> };
+        inner.vectorStoreService = { updateEmbeddingService: vi.fn(async () => undefined), rebuildVault: vi.fn(async () => { throw new Error('boom'); }) };
+        const run = inner.applyEmbeddingSettings(true);
+        await tick();
+        created[0].release();
+        await run;
+        await tick();
+        expect(err).toHaveBeenCalledWith('Core', 'Automatic index rebuild failed', expect.any(Error));
+        err.mockRestore();
+    });
 });

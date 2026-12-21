@@ -4444,6 +4444,7 @@ export const en: Translations = {
         "newsletter-reset-failed": { message: "The newsletter import history could not be cleared.", nextStep: "Check that the disk is not full, then try again." },
         "settings-unsaved": { message: "Your settings could not be saved, so your last change may be gone after a restart.", nextStep: "Check that the disk is not full, then change any setting to save again." },
         "settings-not-applied": { message: "Your settings were saved, but part of the plugin could not start with them.", nextStep: "Check the settings section you changed, or restart Obsidian." },
+        "index-rebuild-failed": { message: "The search index could not be rebuilt after your change.", nextStep: "Check the search settings and your embedding key, then rebuild the index from the command palette." },
         "setting-not-saved": { message: "The setting could not be saved, so the old one is back.", nextStep: "Try again, and check that the disk is not full." },
         "filing-busy": { message: "Another filing is still running.", nextStep: "Wait a moment and try again." },
         "people-folder-missing": { message: "The folder with the notes about people is not set, or is no longer there.", nextStep: "Choose the folder again in settings, under weekly review." },

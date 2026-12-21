@@ -9,4 +9,9 @@ describe('managed folders keep presentation exports out of tagging', () => {
 		const deckFolder = `${s.pluginFolder}/${s.presentationOutputFolder}`;
 		expect(managed.some((f) => deckFolder === f || deckFolder.startsWith(`${f}/`))).toBe(true);
 	});
+
+	it('lists the presentation output folder itself in the split-root branch', () => {
+		const s = { ...structuredClone(DEFAULT_SETTINGS), pluginFolder: 'AI-Organiser', outputRootFolder: 'Generated', presentationOutputFolder: 'Decks' };
+		expect(getPluginManagedFolders(s)).toContain('AI-Organiser/Decks');
+	});
 });
