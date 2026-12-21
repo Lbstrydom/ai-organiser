@@ -69,6 +69,8 @@ export class FileNoteModal extends Modal {
     /** Actions cleared with "Nothing to track here" in this window, for Undo; the note's mark waits while they can come back. */
     private cleared: Dismissed[] | null = null;
     private held = false;
+    /** A clear still running: letting go of the mark waits for it, so a window closed meanwhile does not release between its read and its write. */
+    private clearing: Promise<void> | null = null;
 
     constructor(app: App, private readonly plugin: AIOrganiserPlugin, path: string, private readonly opts: FileNoteOptions = {}) {
         super(app);
@@ -211,7 +213,10 @@ export class FileNoteModal extends Modal {
         this.lock(true);
         try {
             if (!this.held) { actions.holdReviewed(this.path); this.held = true; }
-            const done = await actions.clearMeeting(this.path);
+            const running = actions.clearMeeting(this.path);
+            this.clearing = running.then(() => undefined, () => undefined);
+            const done = await running;
+            this.clearing = null;
             if (!done.ok) { this.lock(false); this.say(formatGuidance(describeError(this.plugin.t, done.error))); return; }
             this.cleared = [...(this.cleared ?? []), ...done.value];
             await this.reread(file);
@@ -253,6 +258,7 @@ export class FileNoteModal extends Modal {
      * still marked pending can be moved or set aside, the trash refuses it with guidance, and the next review pass marks it.
      */
     private async settle(): Promise<void> {
+        if (this.clearing) await this.clearing;
         if (!this.held) return;
         this.held = false;
         this.cleared = null;

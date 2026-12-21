@@ -288,6 +288,23 @@ describe('a meeting with actions still open: clear them or review them from the 
         expect(sent.to.expectedHash).toBe((await buildSnapshot('0 Inbox/Scoring workshop.md', 'aio-actions: reviewed', '')).contentHash);
     });
 
+    it('closing while a clear runs lets go of the mark only after the clear is written', async () => {
+        const s = service();
+        let finish!: () => void;
+        s.clearMeeting.mockImplementationOnce(() => new Promise((r) => { finish = () => { s.calls.push('clear done'); r({ ok: true, value: DISMISSED }); }; }) as never);
+        standing.mockResolvedValueOnce({ undecided: 2, sentTasks: false });
+        const { el, modal } = open({ undecidedActions: true }, s);
+        await flush();
+        named(el, T.meetingPipeline.nothingToTrack).click();
+        await flush();
+        modal.close();
+        await flush();
+        expect(s.releaseReviewed).not.toHaveBeenCalled();
+        finish();
+        await vi.waitFor(() => expect(s.releaseReviewed).toHaveBeenCalledTimes(1));
+        expect(s.calls.indexOf('clear done')).toBeLessThan(s.calls.indexOf('release 0 Inbox/Scoring workshop.md'));
+    });
+
     it('a refused clear says why and changes nothing; Review them opens the review on this meeting', async () => {
         const s = service();
         s.clearMeeting.mockResolvedValueOnce({ ok: false, error: 'meeting-actions-other-device' } as never);
