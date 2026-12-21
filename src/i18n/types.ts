@@ -4947,6 +4947,11 @@ export interface Translations {
         aiWhy: string;
         aiNone: string;
         aiNewFolder: string;
+        aiAskNew: string;
+        aiDeeper: string;
+        aiDeeperNone: string;
+        aiNoNew: string;
+        aiAlreadyHere: string;
         archive: string;
         otherFolder: string;
         otherFolderPlaceholder: string;
