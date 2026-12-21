@@ -199,8 +199,13 @@ export async function runDeckRepair(input: DeckRepairInput): Promise<Result<{ de
         const storyIds = new Set(input.storyboard.slides.map((s) => s.id));
         while (rounds < max) {
             const flaggedSlides = new Map(deck.slides.map((s) => [s.id, storyboardIdOf(s)] as const));
+            // A redesign replaces every part of an outline slide, so one edited part protects them all (audit B-r2 H5).
+            const protectedStory = new Set([...(input.excluded ?? [])].map((id) => flaggedSlides.get(id) ?? id));
             const targets = repairTargets(checked.findings, input.policy, input.excluded)
-                .filter((f) => f.subject.slideId && storyIds.has(flaggedSlides.get(f.subject.slideId) ?? ''));
+                .filter((f) => {
+                    const sid = f.subject.slideId ? flaggedSlides.get(f.subject.slideId) : undefined;
+                    return sid !== undefined && storyIds.has(sid) && !protectedStory.has(sid);
+                });
             if (targets.length === 0) { end = rounds === 0 ? 'none' : 'converged'; break; }
             const ids = new Set<string>();
             for (const f of targets) {
@@ -221,7 +226,10 @@ export async function runDeckRepair(input: DeckRepairInput): Promise<Result<{ de
             if (!redesigned.ok) { end = input.budget.remaining === 0 ? 'capped' : 'stalled'; break; }
             const candidate = spliceSlides(deck, redesigned.value.deck, ids);
             const kept = keepIfBetter({ baseline: deck, candidate, policy: input.policy, planMode: 'storyline', targeted: targets, explicitRequest: false, check: (d) => { const c = input.check(d); return { findings: [...c.findings], passes: [...c.passes] }; } });
-            if (!kept.ok || kept.value.accepted.length === 0) { end = 'stalled'; break; }
+            // `accepted` also lists slides the round never touched; only a redesigned slide kept counts (audit B-r2 M1).
+            const keptIds = new Set(kept.ok ? kept.value.accepted : []);
+            const progressed = kept.ok && kept.value.deck.slides.some((sl) => keptIds.has(sl.id) && ids.has(storyboardIdOf(sl)));
+            if (!kept.ok || !progressed) { end = 'stalled'; break; }
             const after = input.check(kept.value.deck);
             last = classifyTargets(targets, after);
             const grew = newEnforced(checked, after);

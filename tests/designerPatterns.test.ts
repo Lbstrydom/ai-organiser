@@ -275,3 +275,23 @@ describe('loose pattern fallback (audit B-r1 H3/H7/H14)', () => {
         expect(JSON.stringify(opts.fallback)).toContain('Lease — Fast — recommended');
     });
 });
+
+describe('KPI change for the right tile (audit B-r2 H1)', () => {
+    it('does not lend one tile another tile\'s change through a shared word', () => {
+        const slide: StoryboardSlide = {
+            ...base, id: 's7', role: 'proof', action_title: 'North revenue led the quarter', suggested_visual: 'bar',
+            core_message: 'North revenue grew 5%. South revenue was flat. Costs fell 2%.',
+            visual_data: { type: 'bar', unit: 'm', items: [
+                { label: 'North revenue', value: 40, evidence_span_id: 'e1' },
+                { label: 'South revenue', value: 30, evidence_span_id: 'e1' },
+                { label: 'Costs', value: 20, evidence_span_id: 'e1' },
+            ] },
+        };
+        const res = accept(slide, 'kpi-row', { tiles: [
+            { itemRef: 's7.r1', delta: '+5%', direction: 'up' },
+            { itemRef: 's7.r2', delta: '+5%', direction: 'up' },
+            { itemRef: 's7.r3', delta: '-2%', direction: 'down' },
+        ] });
+        expect(res).toEqual({ ok: false, error: 'unstated-change' });
+    });
+});

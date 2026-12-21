@@ -149,3 +149,15 @@ describe('reviewerFindingToFinding', () => {
         expect(reviewerFindingToFinding({ dimension: 'alternative-missing', severity: 'minor', message: 'y' })?.subject).toEqual({});
     });
 });
+
+describe('checklist payload (audit B-r2 H4)', () => {
+    it('shows the critic each slide message and exhibit only with the checklist on', async () => {
+        vi.mocked(summarizeText).mockReset();
+        const on = await promptOf({ criticChecklist: true });
+        vi.mocked(summarizeText).mockReset();
+        const off = await promptOf();
+        expect(on).toContain('message: ');
+        expect(on).toContain('exhibit: ');
+        expect(off).not.toContain('exhibit: ');
+    });
+});

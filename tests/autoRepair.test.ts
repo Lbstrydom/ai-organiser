@@ -185,3 +185,19 @@ describe('audit B-r1 regressions', () => {
         expect(res.unverified).toEqual(['a']);
     });
 });
+
+describe('audit B-r2 regressions', () => {
+    it('does not redesign an outline slide one of whose parts the user edited (H5)', async () => {
+        const d = buildDeckFromStoryboard(storyboard(), []);
+        if (!d.ok) throw new Error(d.error);
+        const s1 = d.value.slides.find((s) => s.id === 's1')!;
+        const split: SlideDeckIr = { ...d.value, slides: [{ ...s1, id: 's1a', storyboard_slide_id: 's1' }, { ...s1, id: 's1b', storyboard_slide_id: 's1' }, ...d.value.slides.filter((s) => s.id !== 's1')] };
+        const llm = vi.fn() as unknown as DesignerLlm & ReturnType<typeof vi.fn>;
+        const r = await runDeckRepair({
+            storyboard: storyboard(), catalog: [], policy: on, deck: split, llm, budget: new CallBudget(4), excluded: new Set(['s1a']),
+            check: () => ({ findings: [finding({ subject: { slideId: 's1b' } })], passes: [] }),
+        });
+        expect(llm).not.toHaveBeenCalled();
+        expect(r.ok && r.value.report.end).toBe('none');
+    });
+});

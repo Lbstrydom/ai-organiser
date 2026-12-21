@@ -53,9 +53,20 @@ const CHECKLIST_TASKS = `4. MISSING CONDITION: does the recommendation rest on a
 7. FIGURE CONFLICT: do two slides state one quantity differently? Flag it (dimension "figure-conflict", severity "major", slideId = the first slide, otherSlideId = the second slide; the message must name the quantity).
 8. RANKING: does a title's ranking contradict the values shown on its own slide? Flag it (dimension "ranking-contradicts-values", severity "major", slideId = the slide; the message must name the item and the value).`;
 
+const CHECKLIST_DETAIL_MAX = 600;
+
+/** A slide's message and exhibit data for the checklist, bounded. */
+function checklistDetail(s: ConsultantStoryboard['slides'][number]): string {
+    const data = JSON.stringify(s.visual_data);
+    const shown = data.length > CHECKLIST_DETAIL_MAX ? `${data.slice(0, CHECKLIST_DETAIL_MAX)}…` : data;
+    return `\n   message: ${neutralise(s.core_message)}\n   exhibit: ${neutralise(shown)}`;
+}
+
 function buildCriticPrompt(storyboard: ConsultantStoryboard, inferential: readonly ClaimCheck[], catalog: readonly EvidenceSpan[], outputLanguage?: string, checklist = false): string {
     const langLine = outputLanguage && outputLanguage !== 'en' ? `\nWrite all messages in ${neutralise(outputLanguage)}.` : '';
-    const slides = storyboard.slides.map((s, i) => `${i + 1}. [${s.role}] id=${s.id} — ${neutralise(s.action_title)}`).join('\n');
+    // With the checklist the critic compares titles with what the slides show, so it sees each slide's
+    // message and exhibit data (audit B-r2 H4); without it the payload is today's.
+    const slides = storyboard.slides.map((s, i) => `${i + 1}. [${s.role}] id=${s.id} — ${neutralise(s.action_title)}${checklist ? checklistDetail(s) : ''}`).join('\n');
     const claims = inferential.map((c, i) => {
         const p = buildGroundingAuditPayload(c, catalog);
         return `N${i + 1} (slide ${c.slideId}): claim="${neutralise(p.claim)}" | cited_sources=${neutralise(JSON.stringify(p.cited_spans))}`;

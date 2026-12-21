@@ -21,7 +21,7 @@ import { runStoryboardChecks, runIrChecks } from '../presentationIr/slideDefects
 import { runExecSummaryCheck } from '../presentationIr/execSummaryCheck';
 import { slideBodyBudget, irSlideBudget } from '../presentationIr/slotBudgets';
 import { deckRepairCalls, roundsAllowed, runDeckRepair, runStorylineRepair, type RepairReport, type StorylineRepairInput } from '../presentationIr/autoRepair';
-import { arbitrate, reviewerFindingToFinding, type PassVerdict } from '../presentationIr/findings';
+import { arbitrate, dedupe, reviewerFindingToFinding, type PassVerdict } from '../presentationIr/findings';
 import type { StructuralFinding } from '../presentationIr/structuralAuditTypes';
 import { buildDeckFromStoryboard } from './consultantStoryboardPipeline';
 
@@ -139,7 +139,6 @@ export async function buildStorylineDeck(
             translate,
         });
         if (designed.ok) {
-            const findings = [...designed.value.outcome.findings, ...checkStoryline(storyboard, policy)];
             let deck = designed.value.deck;
             let repair: RepairReport | undefined;
             // §2.2 step 10: deck rounds over the slides code flags, kept only where better (§5.4).
@@ -152,7 +151,15 @@ export async function buildStorylineDeck(
                 deck = repaired.value.deck;
                 repair = repaired.value.report;
             }
-            return ok({ deck, designer: designed.value.outcome, findings, ...(repair ? { repair } : {}) });
+            // After a repair the designer's code findings describe the old deck: measure the final one (audit B-r2 M10).
+            const designerFindings = repair
+                ? [...designed.value.outcome.findings.filter((f) => f.source !== 'code'), ...runIrChecks(deck, { budgetFor: irSlideBudget }).findings]
+                : designed.value.outcome.findings;
+            const findings = [...designerFindings, ...checkStoryline(storyboard, policy)];
+            // The final deck's own checks join the outline's, so a defect the chosen exhibit brings is
+            // seen whether or not a repair round ran (audit B-r2 H6).
+            const deckFindings = policy.slideChecks === 'off' ? [] : checkDirectDeck(deck, policy).map((f) => ({ ...f, path: 'storyline' as const }));
+            return ok({ deck, designer: designed.value.outcome, findings: dedupe([...findings, ...deckFindings]), ...(repair ? { repair } : {}) });
         }
         if (options.signal?.aborted) return designed;
         const fallback = buildDeckFromStoryboard(storyboard, catalog, translate);

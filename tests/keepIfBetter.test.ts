@@ -3,7 +3,7 @@ import { keepIfBetter, KEEP_REASON } from '../src/services/presentationIr/keepIf
 import type { KeepCheckResult } from '../src/services/presentationIr/keepIfBetter';
 import { POLICY_ALL_OFF } from '../src/services/presentationIr/featurePolicy';
 import type { PresentationFeaturePolicy } from '../src/services/presentationIr/featurePolicy';
-import type { Finding, FindingStatus } from '../src/services/presentationIr/findings';
+import type { Finding, FindingStatus, PassVerdict } from '../src/services/presentationIr/findings';
 import type { SlideDeckIr } from '../src/services/presentationIr/slideIr';
 
 const ON: PresentationFeaturePolicy = { ...POLICY_ALL_OFF, keepIfBetter: true, slideChecks: 'shown' };
@@ -24,12 +24,14 @@ function finding(ruleId: string, slideId: string, status: FindingStatus = 'enfor
 function fakeCheck(extra?: (d: SlideDeckIr) => Finding[]) {
     return vi.fn((d: SlideDeckIr): KeepCheckResult => {
         const findings: Finding[] = [];
+        const passes: PassVerdict[] = [];
+        // Like the real checks: a rule that ran and did not fire records a pass on that slide.
         for (const s of d.slides) {
-            if ((s.title ?? '').startsWith('Topic')) findings.push(finding('TI-TOPIC', s.id));
-            if ((s.title ?? '').includes('BAD')) findings.push(finding('X-BAD', s.id));
+            if ((s.title ?? '').startsWith('Topic')) findings.push(finding('TI-TOPIC', s.id)); else passes.push({ predicate: 'TI-TOPIC', subject: { slideId: s.id } });
+            if ((s.title ?? '').includes('BAD')) findings.push(finding('X-BAD', s.id)); else passes.push({ predicate: 'X-BAD', subject: { slideId: s.id } });
         }
         if (extra) findings.push(...extra(d));
-        return { findings, passes: [] };
+        return { findings, passes };
     });
 }
 const ids = (d: SlideDeckIr): string[] => d.slides.map((s) => s.id);
@@ -295,5 +297,15 @@ describe('keepIfBetter: audit B-r1 regressions', () => {
         const check = vi.fn((d: SlideDeckIr): KeepCheckResult => ({ findings: d.slides.length < 2 ? [deckWide] : [], passes: [] }));
         const r = keepIfBetter({ baseline, candidate, policy: ON, planMode: 'storyline', explicitRequest: true, check });
         expect(r.ok && ids(r.value.deck)).toEqual(['s1', 's2']);
+    });
+});
+
+describe('keepIfBetter: a vanished target is not proof (audit B-r2 H3)', () => {
+    it('keeps the slide when its targeted finding is gone but no pass shows it fixed', () => {
+        const baseline = deck([{ id: 's1', title: 'Topic one' }]);
+        const candidate = deck([{ id: 's1', title: 'Unmeasurable now' }]);
+        const check = vi.fn((d: SlideDeckIr): KeepCheckResult => ({ findings: d.slides[0].title === 'Topic one' ? [finding('TI-TOPIC', 's1')] : [], passes: [] }));
+        const r = keepIfBetter({ baseline, candidate, policy: ON, planMode: 'storyline', targeted: [finding('TI-TOPIC', 's1')], check });
+        expect(r.ok && titleOf(r.value.deck, 's1')).toBe('Topic one');
     });
 });

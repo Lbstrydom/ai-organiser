@@ -214,7 +214,8 @@ function changeStatement(label: string, num: string, texts: readonly string[]): 
     for (const text of texts) {
         if (!numberTokens(text).map((n) => n.replace(/^-/, '')).includes(num)) continue;
         const have = contentWords(text);
-        if (want.size > 0 && ![...want].some((w) => have.has(w))) continue;
+        // Every word of the tile's label, so "South revenue" never borrows "North revenue grew 5%" (audit B-r2 H1).
+        if (want.size > 0 && ![...want].every((w) => have.has(w))) continue;
         const up = UP_WORDS.test(text);
         const down = DOWN_WORDS.test(text);
         if (up && !down) return 'up';

@@ -200,6 +200,14 @@ function mixDeck(baseline: SlideDeckIr, candidate: SlideDeckIr, keptIds: Readonl
     return { ...candidate, slides: result };
 }
 
+/** A pass of the finding's deciding predicate on the same slide and occurrence. */
+function provenFixed(f: Finding, passes: readonly PassVerdict[]): boolean {
+    const pred = f.source === 'code' ? f.predicate : verifyingPredicateFor(f.ruleId);
+    return passes.some((p) => p.predicate === pred
+        && (p.subject.slideId ?? '') === (f.subject.slideId ?? '')
+        && (f.subject.occurrence === undefined || p.subject.occurrence === f.subject.occurrence));
+}
+
 /** A finding naming no slide is deck-wide: it touches every group, so a deck-wide defect vetoes every change (audit B-r1 H8). */
 function touches(f: Finding, ids: ReadonlySet<string>): boolean {
     const slides = slidesOf(f);
@@ -239,8 +247,9 @@ export function keepIfBetter(input: KeepIfBetterInput): Result<KeepOutcome> {
             const mine = targeted.filter((f) => touches(f, ids));
             const notCleared = mine.filter((f) => {
                 const now = candCounts.get(findingKey(f));
-                if (!now || now.length === 0) return false;
-                return !now.every((n) => SEVERITY_RANK[n.severity] < SEVERITY_RANK[f.severity]);
+                if (now && now.length > 0) return !now.every((n) => SEVERITY_RANK[n.severity] < SEVERITY_RANK[f.severity]);
+                // Gone is not proof: the check must have PASSED on the same subject (audit B-r2 H3).
+                return !provenFixed(f, candRun.passes);
             });
             if (notCleared.length > 0) { kept.set(String(gi), { reason: KEEP_REASON.notCleared, rules: notCleared.map((f) => f.ruleId) }); return; }
             if (mine.length === 0 && !input.explicitRequest) { kept.set(String(gi), { reason: KEEP_REASON.notRequested, rules: [] }); return; }

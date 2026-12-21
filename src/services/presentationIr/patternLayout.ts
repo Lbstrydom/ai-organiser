@@ -245,8 +245,10 @@ function statusCards(b: Of<'status-cards'>, env: PatternEnv): PatternLayout | nu
     const cols = n <= 3 ? n : n === 4 ? 2 : 3;
     const rows = Math.ceil(n / cols);
     const cw = (w - GAP * (cols - 1)) / cols; const inner = cw - 2 * PAD;
+    // The status line is measured like any text, so a large brand size never overflows it (audit B-r2 H2).
+    const statusH = (c: typeof b.cards[number]): number => (c.status ? Math.max(0.26, textH(statusLabel(c.status), inner - 0.3, fonts.small)) + 0.04 : 0);
     const heights = b.cards.map((c) =>
-        PAD + (c.status ? 0.3 : 0) + textH(c.title.text, inner, fonts.body) + (c.note ? 0.06 + textH(c.note.text, inner, fonts.small) : 0) + PAD);
+        PAD + statusH(c) + textH(c.title.text, inner, fonts.body) + (c.note ? 0.06 + textH(c.note.text, inner, fonts.small) : 0) + PAD);
     const ch = Math.max(...heights);
     const items: LayoutItem[] = [];
     b.cards.forEach((c, i) => {
@@ -256,8 +258,9 @@ function statusCards(b: Of<'status-cards'>, env: PatternEnv): PatternLayout | nu
         if (c.status) {
             const m = statusMark(c.status);
             items.push({ k: 'shape', shape: m.shape, x: x + PAD, y: cy + 0.03, w: 0.2, h: 0.2, color: m.color });
-            items.push(text(x + PAD + 0.3, cy, inner - 0.3, 0.26, [statusLabel(c.status)], fonts.small, 'body', { bold: true, valign: 'middle' }));
-            cy += 0.3;
+            const sh = statusH(c) - 0.04;
+            items.push(text(x + PAD + 0.3, cy, inner - 0.3, sh, [statusLabel(c.status)], fonts.small, 'body', { bold: true, valign: 'middle' }));
+            cy += sh + 0.04;
         }
         const th = textH(c.title.text, inner, fonts.body);
         items.push(text(x + PAD, cy, inner, th, [c.title.text], fonts.body, 'primary', { bold: true }));
@@ -295,7 +298,10 @@ function optionsRecommendation(b: Of<'options-recommendation'>, env: PatternEnv)
     const n = b.options.length;
     const cw = (w - GAP * (n - 1)) / n; const inner = cw - 2 * PAD; const bulletW = inner - 0.25;
     const anyRec = b.options.some((o) => o.recommended);
-    const labelH = anyRec ? 0.34 : 0;
+    // The badge is measured at its own width and size (audit B-r2 H2).
+    const badgeW = Math.min(inner, 1.55);
+    const badgeH = Math.max(0.26, textH(PATTERN_WORDS.recommended, badgeW - 0.1, fonts.small) + 0.06);
+    const labelH = anyRec ? badgeH + 0.08 : 0;
     const heights = b.options.map((o) =>
         PAD + labelH + textH(o.name.text, inner, fonts.sub) + 0.08
         + o.points.reduce((a, p) => a + textH(p.text, bulletW, fonts.body) + 0.04, 0) + PAD);
@@ -306,8 +312,8 @@ function optionsRecommendation(b: Of<'options-recommendation'>, env: PatternEnv)
         items.push(rect(x, 0, cw, ch, 'white', o.recommended ? 'accent' : 'rule', o.recommended ? 3 : 1, RADIUS));
         let y = PAD;
         if (o.recommended) {
-            items.push(rect(x + PAD, y, Math.min(inner, 1.55), 0.26, 'accent', null, 0, 0.04));
-            items.push(text(x + PAD, y, Math.min(inner, 1.55), 0.26, [PATTERN_WORDS.recommended], fonts.small, 'onAccent', { bold: true, align: 'center', valign: 'middle' }));
+            items.push(rect(x + PAD, y, badgeW, badgeH, 'accent', null, 0, 0.04));
+            items.push(text(x + PAD, y, badgeW, badgeH, [PATTERN_WORDS.recommended], fonts.small, 'onAccent', { bold: true, align: 'center', valign: 'middle' }));
         }
         y += labelH;
         const nh = textH(o.name.text, inner, fonts.sub);
