@@ -29,7 +29,7 @@ import { meetingIdentityOf } from '../../services/meetingPipeline/meetingClaim';
 import { plural } from '../../utils/plural';
 import { mergeSuggestions, type Suggestion } from '../../services/filing/suggestFolders';
 import { similarNotesFor, voteFolders, type FolderVote } from '../../services/filing/similarFolders';
-import { childFolders, filingAiOn, filingScopes, filingTargets, suggestFolderWithAi, type AiFolders } from '../../services/filing/aiFolderSuggest';
+import { childFolders, holdsExcludedTerm, filingAiOn, filingScopes, filingTargets, suggestFolderWithAi, type AiFolders } from '../../services/filing/aiFolderSuggest';
 import { isInsideOrEqual } from '../../core/protectedPaths';
 
 type AiState = { state: 'idle' } | { state: 'asking' } | { state: 'done'; result: AiFolders; kind: 'pick' | 'new' } | { state: 'failed'; error: string };
@@ -328,7 +328,7 @@ export class FileNoteModal extends Modal {
             if (n === parts.length) crumbs.createSpan({ text: parts[n - 1], cls: 'ai-organiser-filing-chip', attr: { 'aria-current': 'true' } });
             else this.button(crumbs, parts[n - 1], () => this.setScope(file, path), 'ai-organiser-filing-chip');
         }
-        const inside = childFolders(this.aiTargets(), scope);
+        const inside = childFolders(this.aiTargets(), scope).filter((c) => !holdsExcludedTerm(c, this.plugin.settings.sweepExcludedTerms ?? []));
         let select: HTMLSelectElement | null = null;
         if (inside.length > 0) {
             select = host.createEl('select', { cls: 'dropdown', attr: { 'aria-label': t.aiDeeper } });

@@ -80,6 +80,12 @@ export function scopeAllowed(plugin: AIOrganiserPlugin, targets: readonly string
     return roots.some((r) => r.path === scope) || (targets.includes(scope) && roots.some((r) => isInsideOrEqual(scope, r.path)));
 }
 
+/** Whether a folder path (and so any of its parents) holds one of the excluded terms: such a path is never sent or offered */
+export function holdsExcludedTerm(path: string, excludedTerms: readonly string[]): boolean {
+    const p = path.toLowerCase();
+    return excludedTerms.some((t) => { const term = t.trim().toLowerCase(); return term !== '' && p.includes(term); });
+}
+
 /** The allowed folders directly inside `parent`, by name */
 export function childFolders(targets: readonly string[], parent: string): string[] {
     return targets.filter((t) => folderOf(t) === parent).sort((a, b) => a.localeCompare(b));
@@ -220,7 +226,7 @@ const oneLine = (raw: unknown): string => (typeof raw === 'string' ? shortenLine
  * Read the AI's answer. A folder not on the list is dropped; the vault's spelling is used. A new folder is taken only when no folder was
  * picked, its parent is on the list, its name is one level, and `planNew` accepts it (returns the folder's full path, or null).
  */
-export function parseFolderAnswer(answer: string, candidates: readonly string[], planNew: (typed: string) => string | null): Result<AiFolders> {
+export function parseFolderAnswer(answer: string, candidates: readonly string[], planNew: (typed: string) => string | null, siblingsOf: (parent: string) => readonly string[] = () => []): Result<AiFolders> {
     const start = answer.indexOf('{');
     const end = answer.lastIndexOf('}');
     if (start === -1 || end <= start) return err('filing-ai-no-answer');
@@ -245,9 +251,15 @@ export function parseFolderAnswer(answer: string, candidates: readonly string[],
         const parent = typeof n.parent === 'string' ? byLower.get(normalisePath(n.parent).toLowerCase()) : undefined;
         const name = typeof n.name === 'string' ? n.name.trim() : '';
         if (parent && name !== '' && !/[\\/]/.test(name) && name.length <= 80) {
-            const typed = `${parent}/${name}`;
-            const path = planNew(typed);
-            if (path !== null) newFolder = { path, typed, why: oneLine(n.why) };
+            // A near twin of a folder already inside the parent is that folder (a pick when it was listed), never a new one.
+            const twin = nearSibling(name, siblingsOf(parent));
+            const listed = twin === null ? undefined : byLower.get(twin.toLowerCase());
+            if (listed) picks.push({ folder: listed, why: oneLine(n.why) });
+            if (twin === null) {
+                const typed = `${parent}/${name}`;
+                const path = planNew(typed);
+                if (path !== null) newFolder = { path, typed, why: oneLine(n.why) };
+            }
         }
     }
     return ok({ picks, newFolder });
@@ -313,10 +325,12 @@ async function suggestUnguarded(plugin: AIOrganiserPlugin, req: AiRequest): Prom
     // A new folder is made inside a chosen level only, never at the top.
     if (req.kind === 'new' && req.scope === null) return err('filing-ai-no-folders');
     const scope = req.scope;
-    const terms = policy.excludedTerms.map((t) => t.trim().toLowerCase()).filter((t) => t !== '');
-    // Every sub-folder of the level guards against a twin; only those without an excluded term, within the budgets, are sent and offered.
+    // A level whose path holds an excluded term is never sent (its name would be); a changed rule is caught by the revision re-check below.
+    if (scope !== null && holdsExcludedTerm(scope, policy.excludedTerms)) return err('filing-ai-kept-out');
+    // Every sub-folder of the level guards against a twin; those without an excluded term may be offered; of them, those within the budgets are sent.
     const siblings = scope === null ? [] : childFolders(targets, scope);
-    const children = withinBudget(siblings.filter((c) => !terms.some((t) => c.toLowerCase().includes(t))));
+    const offerable = siblings.filter((c) => !holdsExcludedTerm(c, policy.excludedTerms));
+    const children = withinBudget(offerable);
     const near = req.kind === 'new' ? [] : plugin.settings.enableSemanticSearch ? (await similarNotesFor(plugin.vectorStore, file.path, new Set(targets))).map((n) => folderOf(n.path)) : [];
     const candidates = candidateFolders({ targets, near: [...new Set(near)], scope, excludedTerms: policy.excludedTerms });
     if (req.kind !== 'new' && candidates.length === 0) return err('filing-ai-no-folders');
@@ -337,5 +351,5 @@ async function suggestUnguarded(plugin: AIOrganiserPlugin, req: AiRequest): Prom
         const planned = planNewFolder(typed, rules);
         return planned.ok && planned.plan.missing.length === 1 ? planned.plan.path : null;
     };
-    return req.kind === 'new' && scope !== null ? parseNewFolderAnswer(res.content, scope, siblings, children, planNew) : parseFolderAnswer(res.content, candidates, planNew);
+    return req.kind === 'new' && scope !== null ? parseNewFolderAnswer(res.content, scope, siblings, offerable, planNew) : parseFolderAnswer(res.content, candidates, planNew, (parent) => childFolders(targets, parent));
 }

@@ -260,7 +260,24 @@ describe('the level the person is at, and a new folder there', () => {
         const sent = (summarize.mock.calls[0][1] as string).split('<existing>\n')[1].split('\n</existing>')[0];
         expect(sent.length).toBeLessThanOrEqual(MAX_CANDIDATE_CHARS);
         expect(sent).not.toContain('Research projects');
-        expect(r).toEqual({ ok: true, value: { picks: [], newFolder: null } });
+        // Left out of the prompt only by the budget: still the person's folder, so it is offered instead of a twin
+        expect(r).toEqual({ ok: true, value: { picks: [{ folder: '2 Areas/Infra/zz Research projects', why: 'x' }], newFolder: null } });
+        exists.clear();
+    });
+
+    it('a level whose path holds an excluded term is never sent, for either request', async () => {
+        for (const kind of ['pick', 'new'] as const) {
+            const r = await suggestFolderWithAi(plugin({ sweepExcludedTerms: ['infra'] }) as never, { path: NOTE, scope: '2 Areas/Infra/Sites', kind });
+            expect(r, kind).toEqual({ ok: false, error: 'filing-ai-kept-out' });
+        }
+        expect(summarize).not.toHaveBeenCalled();
+    });
+
+    it('in an ordinary request, a new folder that is a near twin of one inside its parent is that folder, never a new one', async () => {
+        exists.clear();
+        for (const f of ['2 Areas', '2 Areas/Infra']) exists.add(f.toLowerCase());
+        summarize.mockResolvedValue({ success: true, content: '{"folders":[],"newFolder":{"parent":"2 Areas/Infra","name":"Site","why":"Places"}}' });
+        expect(await suggestFolderWithAi(plugin() as never, { path: NOTE, scope: null })).toEqual({ ok: true, value: { picks: [{ folder: '2 Areas/Infra/Sites', why: 'Places' }], newFolder: null } });
         exists.clear();
     });
 
