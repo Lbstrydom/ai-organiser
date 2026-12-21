@@ -589,7 +589,7 @@ export default class AIOrganiserPlugin extends Plugin {
     /**
      * Initialize or reinitialize the embedding service based on current settings
      */
-    private async initializeEmbeddingService(clearIndex = true): Promise<void> {
+    private async initializeEmbeddingService(clearIndex = true, surfaceDenials = true): Promise<void> {
         // As initializeLLMService: claim an epoch; a later call that starts while this one waits wins, and this one publishes nothing.
         const myEpoch = ++this.embeddingInitEpoch;
         const superseded = (): boolean => myEpoch !== this.embeddingInitEpoch || this.unloaded;
@@ -618,7 +618,10 @@ export default class AIOrganiserPlugin extends Plugin {
             // This is the settings-change reinit path (vs. plugin-load) — the
             // one place a newly-introduced denial should be surfaced visibly,
             // since it's the direct result of the user's own action.
-            if (!service && unavailableReason === 'local-onnx-not-consented') {
+            // At plugin load nothing is surfaced: the person did not just make this choice.
+            if (!surfaceDenials) {
+                // no notice
+            } else if (!service && unavailableReason === 'local-onnx-not-consented') {
                 new Notice(this.t.messages.localOnnxNotConsented);
             } else if (!service && unavailableReason === 'local-onnx-load-failed') {
                 // audit-caught (M7): this is a DIFFERENT failure than not-consented
@@ -1329,51 +1332,46 @@ export default class AIOrganiserPlugin extends Plugin {
         // semantic-search absorbed the legacy enableSemanticSearch master switch).
         if (isFeatureEnabled(this.settings, 'semantic-search')) {
             try {
-                // Resolve API key from SecretStorage with inheritance chain
-                const myEpoch = ++this.embeddingInitEpoch;
-                const embeddingApiKey = await this.resolveEmbeddingApiKey();
-                const embeddingResolution = await createEmbeddingServiceFromSettings(this.settings, embeddingApiKey || undefined, this.embeddingCooldown);
-                // As initializeEmbeddingService: an unload, the feature turned off or a newer choice made meanwhile wins over this one.
-                if (myEpoch !== this.embeddingInitEpoch || this.unloaded || !isFeatureEnabled(this.settings, 'semantic-search')) {
-                    await embeddingResolution.service?.dispose();
-                    if (this.unloaded) return;
-                } else {
-                    this.embeddingService = embeddingResolution.service;
-                }
+                // The one embedding lifecycle (creation, epoch checks, publication, credential tracking), without the
+                // denial notices a settings change shows. No vector store exists yet, so it has none to update.
+                await this.initializeEmbeddingService(false, false);
+                // An unload, or the feature turned off meanwhile, wins: nothing more is built for it.
+                if (this.unloaded) return;
+                // Turned off meanwhile: no vector store is built for it (the service was already disposed).
+                if (isFeatureEnabled(this.settings, 'semantic-search')) {
+                    // Create vector store service
+                    this.vectorStoreService = new VectorStoreService(
+                        this.app,
+                        this.settings,
+                        this.embeddingService,
+                        this.embeddingQueue
+                    );
+                    this.vectorStore = await this.vectorStoreService.createVectorStore();
 
-                // Create vector store service
-                this.vectorStoreService = new VectorStoreService(
-                    this.app,
-                    this.settings,
-                    this.embeddingService,
-                    this.embeddingQueue
-                );
-                this.vectorStore = await this.vectorStoreService.createVectorStore();
-                this.embeddingCredential = this.embeddingCredentialOf(embeddingApiKey);
+                    // Register file event handlers for auto-indexing
+                    if (this.settings.autoIndexNewNotes) {
+                        this.vectorStoreService.registerFileEventHandlers();
+                    }
 
-                // Register file event handlers for auto-indexing
-                if (this.settings.autoIndexNewNotes) {
-                    this.vectorStoreService.registerFileEventHandlers();
-                }
+                    // Attachment lifecycle (C16): the single attachment-event ingress. The text
+                    // consumer self-gates on `indexAttachmentText`; Phase 6 registers the visual
+                    // consumer on the SAME coordinator. Created whenever semantic-search is on so
+                    // attachment events reach whichever lanes are enabled.
+                    this.attachmentCoordinator = new AttachmentLifecycleCoordinator(
+                        () => this.vectorStoreService?.getLinkSource() ?? { resolvedLinks: {}, unresolvedLinks: {} },
+                    );
+                    this.attachmentCoordinator.register(this.vectorStoreService);
+                    this.registerAttachmentEventHandlers();
 
-                // Attachment lifecycle (C16): the single attachment-event ingress. The text
-                // consumer self-gates on `indexAttachmentText`; Phase 6 registers the visual
-                // consumer on the SAME coordinator. Created whenever semantic-search is on so
-                // attachment events reach whichever lanes are enabled.
-                this.attachmentCoordinator = new AttachmentLifecycleCoordinator(
-                    () => this.vectorStoreService?.getLinkSource() ?? { resolvedLinks: {}, unresolvedLinks: {} },
-                );
-                this.attachmentCoordinator.register(this.vectorStoreService);
-                this.registerAttachmentEventHandlers();
+                    // Visual-search lane (Phase 6): second consumer on the SAME coordinator
+                    // (C16); self-gates on the visual-search flag + a ready backend (DP-2).
+                    await this.initVisualLane();
 
-                // Visual-search lane (Phase 6): second consumer on the SAME coordinator
-                // (C16); self-gates on the visual-search flag + a ready backend (DP-2).
-                await this.initVisualLane();
-
-                if (this.embeddingService) {
-                    logger.debug('Core', `Semantic search initialized with ${this.settings.embeddingProvider}/${this.settings.embeddingModel}`);
-                } else {
-                    logger.debug('Core', 'Vector store initialized without embedding service - configure API key in settings');
+                    if (this.embeddingService) {
+                        logger.debug('Core', `Semantic search initialized with ${this.settings.embeddingProvider}/${this.settings.embeddingModel}`);
+                    } else {
+                        logger.debug('Core', 'Vector store initialized without embedding service - configure API key in settings');
+                    }
                 }
             } catch (error) {
                 logger.error('Core', 'Failed to initialize vector store', error);
