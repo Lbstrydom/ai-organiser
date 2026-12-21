@@ -4932,6 +4932,12 @@ export interface Translations {
         fileHereIn: string;
         noFolderMatches: string;
         newFolder: string;
+        browseTop: string;
+        browsePath: string;
+        browseOpen: string;
+        browseEmpty: string;
+        newFolderHere: string;
+        newFolderName: string;
         createAndFile: string;
         folderLeft: string;
         createAndFileIn: string;
