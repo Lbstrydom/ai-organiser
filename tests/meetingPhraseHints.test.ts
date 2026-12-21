@@ -45,8 +45,8 @@ const answer = { status: 200, text: JSON.stringify(FIXTURE), json: FIXTURE, head
 const refusal = (body: string): object => ({ status: 400, text: body, json: null, headers: {}, arrayBuffer: new ArrayBuffer(0) });
 const definitions = (): string[] => mockRequestUrl.mock.calls.map((call) => call[0] as { body: ArrayBuffer }).map((c) => /name="definition"\r\nContent-Type: application\/json\r\n\r\n(\{.*?\})\r\n/s.exec(new TextDecoder().decode(c.body))![1]);
 const BARE = '{"locales":["en-US"],"diarization":{"enabled":true,"maxSpeakers":4}}';
-const WITH = `${BARE.slice(0, -1)},"phraseList":{"phrases":["Mia Strom","Louis","Orinko"]}}`;
-const ON = { azureSpeechPhraseHints: true, azureSpeechGlossary: ['Orinko'], meetingMyNames: ['Louis'] };
+const WITH = `${BARE.slice(0, -1)},"phraseList":{"phrases":["Mia Strom","Louis","Talinko"]}}`;
+const ON = { azureSpeechPhraseHints: true, azureSpeechGlossary: ['Talinko'], meetingMyNames: ['Louis'] };
 
 function adapter(over: object = {}): AzureSpeechDiarizationAdapter {
     return new AzureSpeechDiarizationAdapter({
@@ -94,7 +94,7 @@ describe('what is sent', () => {
         expect(buildStandardPhrases(many)).toEqual({ phrases: many.slice(0, 500), left: 1 });
     });
     it('cleans, and keeps the first of a repeat', () => {
-        expect(buildStandardPhrases(['  Anna‑Lena (Berg)  ', "O'Neil", '***', '', 'orinko', 'Orinko', 'Zoë', 7 as never]).phrases).toEqual(['Anna Lena Berg', "O'Neil", 'orinko', 'Zoë']);
+        expect(buildStandardPhrases(['  Anna‑Lena (Berg)  ', "O'Neil", '***', '', 'talinko', 'Talinko', 'Zoë', 7 as never]).phrases).toEqual(['Anna Lena Berg', "O'Neil", 'talinko', 'Zoë']);
         expect(resolveSpeechModelRequest({ ...ON, azureSpeechModel: 'default', azureSpeechGlossary: ['y'.repeat(61)] })).toEqual({ phrases: ['Louis'], left: 1 });
     });
 });
@@ -200,9 +200,9 @@ describe('a recording in parts', () => {
         const made = await ports.makeSnapshot(entry);
         expect(made.phraseRules).toBe(1);
         expect(await ports.snapshotAllowed(made)).toEqual({ ok: true, value: undefined });
-        c.settings.azureSpeechGlossary = ['Orinko', 'Sjtam'];
+        c.settings.azureSpeechGlossary = ['Talinko', 'Sjtam'];
         expect(await ports.snapshotAllowed(made)).toEqual({ ok: false, error: 'plaud-process-split-settings-changed' });
-        c.settings.azureSpeechGlossary = ['Orinko'];
+        c.settings.azureSpeechGlossary = ['Talinko'];
         c.settings.azureSpeechPhraseHints = false;
         expect(await ports.snapshotAllowed(made)).toEqual({ ok: false, error: 'plaud-process-split-settings-changed' });
     });
@@ -210,7 +210,7 @@ describe('a recording in parts', () => {
         const { c, entry, ports } = await long({ azureSpeechGlossary: [], meetingMyNames: [] });
         const made = await ports.makeSnapshot(entry);
         expect([made.phraseRules, made.phrasesSha256]).toEqual([1, null]);
-        c.settings.azureSpeechGlossary = ['Orinko'];
+        c.settings.azureSpeechGlossary = ['Talinko'];
         expect((await ports.snapshotAllowed(made)).ok).toBe(false);
     });
 });

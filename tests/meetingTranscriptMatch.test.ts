@@ -218,7 +218,7 @@ describe('names and numbers that differ', () => {
     const rowsOf = async (a: TranscriptLine[], b: TranscriptLine[]) => { const r = (await compare(a, b))!; return differences(r.mine, r.files); };
 
     it('lists a misspelt name once, with its places, for the whole meeting', async () => {
-        for (const [from, to] of [['orenko', 'Orinko'], ['Selmar', 'Sélma'], ['Marrit', 'Marit']]) {
+        for (const [from, to] of [['talenko', 'Talinko'], ['Selmar', 'Sélma'], ['Marrit', 'Marit']]) {
             const at = places(1);
             const { a, b } = seeded(1, insert(at, from), insert(at, to));
             const rows = await rowsOf(a, b);

@@ -74,8 +74,8 @@ describe('people you meet', () => {
         expect((kept as unknown as { meetingKnownPeople: string[] }).meetingKnownPeople).toEqual(['Thorsten']);
     });
     it('people I meet join the phrase list only when a caller passes them; the settings list alone changes nothing', () => {
-        const base = { azureSpeechModel: 'mai-transcribe' as const, azureSpeechGlossary: ['Wartsila'], meetingMyNames: ['Louis'] };
-        expect(resolveSpeechModelRequest(base, { extraNames: ['Thorsten'] }).phrases).toEqual(['Louis', 'Thorsten', 'Wartsila']);
+        const base = { azureSpeechModel: 'mai-transcribe' as const, azureSpeechGlossary: ['Makela'], meetingMyNames: ['Louis'] };
+        expect(resolveSpeechModelRequest(base, { extraNames: ['Thorsten'] }).phrases).toEqual(['Louis', 'Thorsten', 'Makela']);
         expect(resolveSpeechModelRequest(base, { extraNames: [] })).toEqual(resolveSpeechModelRequest(base));
         const withList = { ...base, meetingKnownPeople: ['Thorsten'] } as typeof base;
         expect(resolveSpeechModelRequest(withList)).toEqual(resolveSpeechModelRequest(base));

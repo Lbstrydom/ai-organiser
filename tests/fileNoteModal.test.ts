@@ -337,42 +337,61 @@ describe('spellings corrected in a meeting note', () => {
         const plugin = { t: getTranslations('en'), settings: {}, plaudImport: { processing: { editedSpellings: vi.fn(async () => found) }, names }, app: { vault: { getAbstractFileByPath: () => file, read: async () => noteText }, metadataCache: { getFileCache: () => ({ frontmatter: { 'aio-meeting-id': ID, 'aio-note-type': 'meeting' } }) } } };
         const modal = new FileNoteModal(plugin.app as never, plugin as never, file.path, {});
         modal.open();
-        return { el: (modal as unknown as { contentEl: HTMLElement }).contentEl, remember, plugin };
+        return { el: (modal as unknown as { contentEl: HTMLElement }).contentEl, remember, plugin, modal };
     }
-    const boxes = (el: HTMLElement): HTMLInputElement[] => Array.from(el.querySelectorAll('input[type="checkbox"]'));
-
-    it('offers each wrong spelling unticked, leaves out a name, and remembers only what is ticked', async () => {
+    it('offers each wrong spelling as one button, leaves out a name, and remembers the one clicked', async () => {
         const { el, remember } = openMeeting(PAIRS);
         await flush();
         expect(el.textContent).toContain('Spellings you corrected');
-        expect(el.textContent).toContain('Always correct Kelvaro to Kalvero');
-        expect(el.textContent).toContain('Always correct Kelvero to Kalvero');
         expect(el.textContent).toContain('3 places in this note');
         expect(el.textContent).not.toContain('Bruno');
-        expect(boxes(el).map((b) => b.checked)).toEqual([false, false]);
-        const button = named(el, 'Remember for later meetings');
-        expect(button.disabled).toBe(true);
-        boxes(el)[1].checked = true;
-        boxes(el)[1].dispatchEvent(new Event('change'));
-        expect(button.disabled).toBe(false);
-        button.click();
+        expect(el.querySelectorAll('input[type="checkbox"]')).toHaveLength(0);
+        // Nothing is remembered until a button is clicked
+        expect(remember).not.toHaveBeenCalled();
+        named(el, 'Always correct Kelvero to Kalvero').click();
         await flush();
+        expect(remember).toHaveBeenCalledTimes(1);
         expect(remember).toHaveBeenCalledWith([PAIRS[1]], new Set(['Kelvero']), ['Bruno Lind']);
-        expect(el.textContent).toContain('Remembered. Later meetings use these spellings.');
-        // Only what was ticked is remembered: the other stays on offer
-        expect(boxes(el)).toHaveLength(1);
-        expect(el.textContent).toContain('Always correct Kelvaro to Kalvero');
+        expect(el.textContent).toContain('Later meetings say Kalvero for Kelvero.');
+        // The other stays on offer
+        expect(named(el, 'Always correct Kelvaro to Kalvero').disabled).toBe(false);
         expect(el.textContent).not.toContain('Always correct Kelvero to Kalvero');
     });
 
-    it('says so when they could not be remembered', async () => {
+    it('says so when one could not be remembered, and the button can be tried again', async () => {
         const { el } = openMeeting(PAIRS, vi.fn(async () => ({ ok: false, error: 'unknown' })));
         await flush();
-        boxes(el)[0].checked = true;
-        boxes(el)[0].dispatchEvent(new Event('change'));
-        named(el, 'Remember for later meetings').click();
+        const button = named(el, 'Always correct Kelvaro to Kalvero');
+        button.click();
         await flush();
-        expect(el.textContent).toContain('The spellings were not remembered. The note is not affected.');
+        expect(el.textContent).toContain('Not remembered. The note is not affected.');
+        expect(button.disabled).toBe(false);
+    });
+
+    it('a note gone since the window opened says it was not remembered', async () => {
+        const { el, remember, plugin } = openMeeting(PAIRS);
+        await flush();
+        plugin.app.vault.getAbstractFileByPath = () => null as never;
+        named(el, 'Always correct Kelvaro to Kalvero').click();
+        await flush();
+        expect(remember).not.toHaveBeenCalled();
+        expect(el.textContent).toContain('Not remembered. The note is not affected.');
+    });
+
+    it('a redraw while one saves keeps it saving, and shows how it ended', async () => {
+        let finish: (r: { ok: boolean }) => void = () => undefined;
+        const remember = vi.fn(() => new Promise<{ ok: boolean }>((r) => { finish = r; }));
+        const { el, modal } = openMeeting(PAIRS, remember as never);
+        await flush();
+        named(el, 'Always correct Kelvaro to Kalvero').click();
+        await flush();
+        (FileNoteModal.prototype as unknown as { drawSpellings: () => void }).drawSpellings.call(modal);
+        expect(named(el, 'Always correct Kelvaro to Kalvero').disabled).toBe(true);
+        named(el, 'Always correct Kelvaro to Kalvero').click();
+        finish({ ok: true });
+        await flush();
+        expect(remember).toHaveBeenCalledTimes(1);
+        expect(el.textContent).toContain('Later meetings say Kalvero for Kelvaro.');
     });
 
     it('with nothing corrected the window is as it was', async () => {

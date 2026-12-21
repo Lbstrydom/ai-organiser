@@ -14,7 +14,7 @@ import { buildMeetingGlancePrompt, buildMeetingSectionsPrompt } from '../src/ser
 import type { TranscriptLine } from '../src/services/meetingPipeline/transcriptFile';
 
 const lines: TranscriptLine[] = [
-    { at: 10, speaker: 'Louis (Speaker 1)', text: 'Welcome, this is the Gabon delivery review.' },
+    { at: 10, speaker: 'Louis (Speaker 1)', text: 'Welcome, this is the Bolivia delivery review.' },
     { at: 190, speaker: 'Speaker 2', text: 'The committed window was 2028-2029 but the best indication is now 2030.' },
     { at: 340, speaker: 'Randa (Speaker 3)', text: 'The total requirement is 140 MW and fuel costs 70 EUR per unit.' },
     { at: 400, speaker: 'Randa (Speaker 3)', text: 'The sponsors believe they can find financial solutions, but could no longer deliver the plant physically on the schedule promised.' },
@@ -25,11 +25,11 @@ const lines: TranscriptLine[] = [
 
 const reply = (o: unknown): string => JSON.stringify(o);
 const full = {
-    title: 'Gabon power delivery review',
+    title: 'Bolivia power delivery review',
     subtitle: 'Sponsors weigh delivery moving to 2030 against financing options.',
     sections: [
         { kind: 'quote', at: '06:40', text: 'could no longer deliver the plant physically on the schedule promised' },
-        { kind: 'context', heading: 'Gabon power need', tag: 'Context', at: '05:40', text: 'The plant must supply the processing facility.' },
+        { kind: 'context', heading: 'Bolivia power need', tag: 'Context', at: '05:40', text: 'The plant must supply the processing facility.' },
         { kind: 'options', heading: 'Engine alternatives', tag: 'technical', at: '08:20', options: [
             { name: 'Interim 9L32 engines', pros: ['Available earlier'], cons: ['Cannot convert to gas'] },
             { name: 'Phased deployment', pros: ['30-40 MW early'], cons: [] },
@@ -53,7 +53,7 @@ const parse = (o: unknown): NonNullable<ReturnType<typeof parseSections>> => {
 describe('parsing and order', () => {
     it('keeps grounded sections, in the fixed kind order, at most five', () => {
         const r = parse(full);
-        expect(r.title).toBe('Gabon power delivery review');
+        expect(r.title).toBe('Bolivia power delivery review');
         expect(r.glance.subtitle).toBe(full.subtitle);
         expect(r.glance.sections.map((s) => s.kind)).toEqual(['decision', 'risk', 'figures', 'options', 'sequence']);
         expect(r.dropped).toBeGreaterThanOrEqual(2); // the quote is never kept; context is cut by the five-section cap
@@ -388,7 +388,7 @@ describe('generation', () => {
         expect(seen.prompt!.startsWith(buildMeetingSectionsPrompt('', 'English').slice(0, 200))).toBe(true);
         expect(seen.max).toBe(Math.ceil((SECTIONS_OUT_CHARS / 3.5) * 1.25) + 64);
         expect(made.ok && made.value.layout !== 'brief' && 'schemaVersion' in made.value.glance && made.value.glance.schemaVersion).toBe(2);
-        expect(made.ok && made.value.title).toBe('Gabon power delivery review');
+        expect(made.ok && made.value.title).toBe('Bolivia power delivery review');
     });
     it('an unusable sections reply is the existing generation error', async () => {
         const made = await generateMeetingContent(lines, ports({}, '{"sections":[]}', 'sections'), new AbortController().signal);

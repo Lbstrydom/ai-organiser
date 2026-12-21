@@ -17,7 +17,7 @@ import { err, ok } from '../src/core/result';
 import { briefReply as reply } from './helpers/briefFixtures';
 
 const rows: Row[] = [
-    { id: 'D1', kind: 'decision', text: 'Ship the pilot to Gabon in March', at: '04:10', agenda: 1 },
+    { id: 'D1', kind: 'decision', text: 'Ship the pilot to Bolivia in March', at: '04:10', agenda: 1 },
     { id: 'Q1', kind: 'question', text: 'Who signs off the budget', at: '09:30', agenda: 2 },
     { id: 'A1', kind: 'action', text: 'Draft the training plan', owner: 'Louis', agenda: 1 },
     { id: 'L1', kind: 'later', text: 'Pricing for phase two', agenda: 3 },
@@ -186,7 +186,7 @@ describe('the reply', () => {
     const lines: TranscriptLine[] = [{ at: 250, text: 'We ship the pilot in March, 18 MW' }, { at: 720, text: 'The output is 18 MW today' }];
     it('keeps a grounded bullet and drops one with a number nobody said, an unknown id, or an action id', () => {
         const r = parseBriefReply(JSON.stringify({
-            title: 'Gabon pilot review',
+            title: 'Bolivia pilot review',
             bullets: [
                 { kind: 'upshot', text: 'The 18 MW pilot ships in March', ids: ['D1'] },
                 { kind: 'blocking', text: 'Budget of 40 million unsigned', ids: ['Q1'] },
@@ -196,7 +196,7 @@ describe('the reply', () => {
             worth: ['N2', 'D1', 'N2'],
         }), lines, rows);
         expect(r).not.toBeNull();
-        expect(r!.title).toBe('Gabon pilot review');
+        expect(r!.title).toBe('Bolivia pilot review');
         expect(r!.bullets).toEqual([{ kind: 'upshot', text: 'The 18 MW pilot ships in March', ids: ['D1'] }]);
         expect(r!.worth).toEqual(['N2']);
         expect(r!.dropped).toBe(5);

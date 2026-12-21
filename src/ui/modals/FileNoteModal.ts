@@ -77,6 +77,8 @@ export class FileNoteModal extends Modal {
     /** Spellings the person corrected in the note, offered to be remembered (none until the note was compared) */
     private spellings: EditedSpelling[] = [];
     private spellingsHost: HTMLElement | null = null;
+    /** Each spelling's save, kept on the window so a redraw (after Nothing to track here or Undo) shows it, not a fresh button */
+    private spellingState = new Map<EditedSpelling, 'saving' | 'failed' | 'done'>();
 
     constructor(app: App, private readonly plugin: AIOrganiserPlugin, path: string, private readonly opts: FileNoteOptions = {}) {
         super(app);
@@ -134,13 +136,15 @@ export class FileNoteModal extends Modal {
         if (ahead) el.createDiv({ text: this.plugin.t.rhythm.keptByFiling.replace('{date}', describeDay(ahead)), cls: 'setting-item-description' });
         if (plan.chooseFoldersHint) el.createDiv({ text: t.noFolders, cls: 'setting-item-description' });
 
+        // The filing choices under their own heading, so they never read as part of the section above
+        el.createEl("h4", { text: t.whereHeading });
         const archiveButton = (parent: HTMLElement): void => {
             if (plan.archive) this.button(parent, t.archive, () => { void this.moveTo(file, plan.archive!); }, plan.archiveFirst ? 'mod-cta' : '');
         };
         if (plan.archiveFirst) archiveButton(el.createDiv({ cls: 'ai-organiser-filing-row' }));
 
         if (plan.suggestions.length > 0) {
-            el.createEl('h4', { text: t.suggestedHeading });
+            el.createDiv({ text: t.suggestedHeading, cls: 'setting-item-description' });
             const list = el.createEl('ul', { cls: 'ai-organiser-action-rows' });
             nameContainer(list, t.suggestedHeading);
             plan.suggestions.forEach((s, i) => {
@@ -164,7 +168,8 @@ export class FileNoteModal extends Modal {
         this.folderSearch(file, el.createDiv({ cls: 'ai-organiser-filing-search' }));
         if (plan.chooseFoldersHint) this.button(el.createDiv({ cls: 'ai-organiser-filing-row' }), t.chooseFolders, () => { this.close(); this.openFolderSetup(); });
 
-        const danger = el.createDiv({ cls: 'ai-organiser-filing-row' });
+        // Set apart: Trash is the one choice that does not keep the note, and must not read as the search box's button
+        const danger = el.createDiv({ cls: 'ai-organiser-filing-row ai-organiser-filing-danger' });
         if (plan.trashOffered) this.button(danger, t.trash, () => { void this.askTrash(file); }, 'mod-warning');
         else danger.createDiv({ text: t.trashUndecided, cls: 'setting-item-description' });
     }
@@ -247,46 +252,40 @@ export class FileNoteModal extends Modal {
         host.empty();
         host.createEl('h4', { text: t.spellingsHeading });
         host.createDiv({ text: t.spellingsSays, cls: 'setting-item-description' });
-        const ticked = new Set<EditedSpelling>();
         const list = host.createEl('ul', { cls: 'ai-organiser-action-rows' });
         nameContainer(list, t.spellingsHeading);
-        let remember: HTMLButtonElement | null = null;
+        // One click per spelling: the button is the choice, so nothing is chosen until it is clicked
         for (const s of this.spellings) {
-            const label = list.createEl('li', { cls: 'ai-organiser-action-row' }).createEl('label', { cls: 'ai-organiser-spelling-row' });
-            const box = label.createEl('input', { type: 'checkbox' });
-            const text = label.createDiv({ cls: 'ai-organiser-action-row-text' });
-            text.createDiv({ text: t.spellingAlways.replace('{from}', () => s.from).replace('{to}', () => s.to), cls: 'ai-organiser-action-row-title' });
-            text.createDiv({ text: plural(t.spellingPlaces, s.count), cls: 'setting-item-description' });
-            this.cleanups.push(listen(box, 'change', () => { if (box.checked) ticked.add(s); else ticked.delete(s); if (remember) remember.disabled = ticked.size === 0; }));
+            const state = this.spellingState.get(s);
+            const row = list.createEl('li', { cls: 'ai-organiser-action-row ai-organiser-spelling-row' });
+            if (state === 'done') {
+                row.createSpan({ text: t.spellingRemembered.replace('{from}', () => s.from).replace('{to}', () => s.to), cls: 'setting-item-description', attr: { role: 'status' } });
+                continue;
+            }
+            // Not one of the filing buttons: a filing choice that unlocks the window must not re-enable it mid-save
+            const button = row.createEl('button', { text: t.spellingAlways.replace('{from}', () => s.from).replace('{to}', () => s.to) });
+            button.disabled = state === 'saving';
+            row.createSpan({ text: state === 'failed' ? t.spellingsNotRemembered : plural(t.spellingPlaces, s.count), cls: 'setting-item-description', attr: { role: 'status', 'aria-live': 'polite' } });
+            this.cleanups.push(listen(button, 'click', () => { void this.rememberSpelling(s); }));
         }
-        const row = host.createDiv({ cls: 'ai-organiser-filing-row' });
-        // Not one of the filing buttons: a filing choice that unlocks the window must not enable it with nothing ticked
-        remember = row.createEl('button', { text: t.spellingsRemember });
-        this.cleanups.push(listen(remember, 'click', () => { void this.rememberSpellings([...ticked], remember, boxes, said); }));
-        remember.disabled = true;
-        const said = row.createSpan({ cls: 'setting-item-description', attr: { role: 'status', 'aria-live': 'polite' } });
-        const boxes = Array.from(list.querySelectorAll('input'));
     }
 
-    /** While it saves, nothing can be ticked or sent twice. A failure keeps the ticks for another try; a save removes only what it remembered. */
-    private async rememberSpellings(ticked: EditedSpelling[], button: HTMLButtonElement, boxes: HTMLInputElement[], said: HTMLElement): Promise<void> {
+    /** While it saves the button cannot be clicked twice. A failure keeps the button for another try. */
+    private async rememberSpelling(spelling: EditedSpelling): Promise<void> {
+        if (this.spellingState.get(spelling) === 'saving' || this.spellingState.get(spelling) === 'done') return;
         const file = this.app.vault.getAbstractFileByPath(this.path);
         const names = this.plugin.plaudImport?.names;
         const meeting = file instanceof TFile ? this.meetingOf(file) : null;
-        if (!names || !meeting || ticked.length === 0) return;
-        const lock = (on: boolean): void => { button.disabled = on; for (const b of boxes) b.disabled = on; };
-        lock(true);
-        const done = await names.remember(ticked, new Set(ticked.map((s) => s.from)), meeting.there).catch((e: unknown) => {
-            logger.warn('Filing', 'Could not remember the spellings', e);
+        // A note moved or no longer a meeting since the window opened: say so, like any failed save
+        if (!names || !meeting) { this.spellingState.set(spelling, 'failed'); this.drawSpellings(); return; }
+        this.spellingState.set(spelling, 'saving');
+        this.drawSpellings();
+        const done = await names.remember([spelling], new Set([spelling.from]), meeting.there).catch((e: unknown) => {
+            logger.warn('Filing', 'Could not remember the spelling', e);
             return { ok: false as const, error: 'unknown' };
         });
-        if (this.closed) return;
-        if (!done.ok) { lock(false); said.setText(this.plugin.t.filing.spellingsNotRemembered); return; }
-        this.spellings = this.spellings.filter((s) => !ticked.includes(s));
-        const host = this.spellingsHost!;
-        host.empty();
-        if (this.spellings.length > 0) this.drawSpellings();
-        host.createDiv({ text: this.plugin.t.filing.spellingsRemembered, cls: 'setting-item-description', attr: { role: 'status' } });
+        this.spellingState.set(spelling, done.ok ? 'done' : 'failed');
+        if (!this.closed) this.drawSpellings();
     }
 
     private async clear(file: TFile): Promise<void> {
