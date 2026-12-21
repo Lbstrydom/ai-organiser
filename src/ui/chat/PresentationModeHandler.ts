@@ -39,7 +39,11 @@ import { markdownToStoryboard } from '../../services/presentationIr/dotDashParse
 import { outlineTitle } from '../../services/presentationIr/outlineTitle';
 import { rememberOutlineCatalogue, outlineCatalogueFor } from '../../services/chat/outlineCatalogStore';
 import { buildEvidenceCatalog } from '../../services/presentationIr/evidenceCatalog';
-import { runStoryboardStage, buildDeckFromStoryboard, buildDeckFromStoryline, reviseStoryboard, looksLikeBuildCommand } from '../../services/chat/consultantStoryboardPipeline';
+import { runStoryboardStage, buildDeckFromStoryline, reviseStoryboard, looksLikeBuildCommand } from '../../services/chat/consultantStoryboardPipeline';
+import { buildStorylineDeck, checkDirectDeck, type StorylineBuildResult } from '../../services/chat/slideDesignerStage';
+import { resolvePolicy, type PresentationFeaturePolicy, type PlanMode } from '../../services/presentationIr/featurePolicy';
+import { actionsFor, type Finding } from '../../services/presentationIr/findings';
+import type { DesignerLlm } from '../../services/presentationIr/designerPass';
 import { maxStoryboardSlides } from '../../services/presentationIr/storyboardService';
 import { classifyStorylineNote } from '../../services/chat/storylineNote';
 import { applyNoteEdit } from '../../services/noteEdit/applyNoteEdit';
@@ -65,7 +69,7 @@ import { PresentationSourceService, DEFAULT_CREATION_CONFIG } from '../../servic
 import { CreationSourceController } from '../../services/chat/creationSourceController';
 import { computeSourceBudgetChars } from '../../services/chat/presentationSourceBudget';
 import { parseSearchCommand } from '../../services/chat/searchCommand';
-import type { CreationConfig, PromptSource } from '../../services/chat/presentationTypes';
+import type { CreationConfig, PromptSource, QualityFinding } from '../../services/chat/presentationTypes';
 import { runFastScan, deduplicateFindings } from '../../services/chat/presentationQualityService';
 import { sanitizePresentation } from '../../services/chat/presentationSanitizer';
 import { LongRunningOpController } from '../../services/longRunningOp/progressController';
@@ -120,6 +124,9 @@ interface RoleRun {
 
 /** The saved storyline note no longer holds what was written to it. */
 const STORYLINE_EDITED = 'storyline-edited';
+
+/** One designer batch call (8 slides at most); the same order as an IR refine. */
+const DESIGNER_TIMEOUT_MS = 180_000;
 
 /** What the chat window lends the handler (all optional, so tests can build it bare). */
 export interface PresentationHandlerHooks {
@@ -224,6 +231,10 @@ export class PresentationModeHandler implements ChatModeHandler {
     // `.md` is materialized only on an explicit Save / Create-deck choice
     // (storyline-deferred-materialization). `savedNotePath` is set once Save has
     // written a file, so a later Save / revision updates it in place.
+    /** Code slide-check findings of the current deck (slide designer framework); shadow ones are never shown. */
+    private slideFindings: readonly Finding[] = [];
+    private slideFindingsMode: PlanMode = 'storyline';
+
     private pendingStoryline: {
         catalog: EvidenceSpan[];
         storyboard: ConsultantStoryboard;
@@ -680,6 +691,11 @@ export class PresentationModeHandler implements ChatModeHandler {
                 }
             }
             if (r.abort.signal.aborted) return { finalContent: t.generationCancelled };
+            // Straight to slides: the code checks run once on the finished IR (§2.5); they never change it.
+            if (irResult.ok && !fromOutline && this.creationConfig.planMode !== 'storyline') {
+                this.slideFindings = checkDirectDeck(irResult.value, this.featurePolicy(r.ctx, 'direct'));
+                this.slideFindingsMode = 'direct';
+            }
             if (!irResult.ok) {
                 logger.error('Presentation', `[IR-gen] generation failed: ${irResult.error}`);
                 this.setPhase('error');
@@ -759,6 +775,12 @@ export class PresentationModeHandler implements ChatModeHandler {
      * endpoint) degrades gracefully to Main. Never throws.
      */
     private async resolveRoleRun(r: RunContext, role: PresentationRole): Promise<RoleRun> {
+        return this.resolveRoleRunFor(r.ctx, r.llmCtx, role);
+    }
+
+    /** `resolveRoleRun` for a build that has no RunContext (the Create slides button, a note rebuild). */
+    private async resolveRoleRunFor(ctx: ModalContext, llmCtx: LLMFacadeContext, role: PresentationRole): Promise<RoleRun> {
+        const r = { ctx, llmCtx };
         const plugin = r.ctx.fullPlugin;
         const s = plugin.settings;
         const hasKey = (p: AdapterType) => !!(s.providerSettings?.[p]?.apiKey || (s.cloudServiceType === p && s.cloudApiKey));
@@ -774,7 +796,7 @@ export class PresentationModeHandler implements ChatModeHandler {
         // A critic with a chosen model is routed by the capability table (llm-option-fidelity D3);
         // the generator and an unchosen ("Main") critic keep the legacy path below.
         if (settingForRole(role) === 'independentCritic' && (resolvedRole.modelOverride || resolvedRole.crossProvider)) {
-            return this.routeCritic(r, resolvedRole, profile);
+            return this.routeCritic(r.ctx, r.llmCtx, resolvedRole, profile);
         }
         if (!resolvedRole.crossProvider) return { context: r.llmCtx, modelOverride: resolvedRole.modelOverride };
         if (resolvedRole.provider === 'local') return { context: r.llmCtx, modelOverride: '' };
@@ -792,7 +814,8 @@ export class PresentationModeHandler implements ChatModeHandler {
      * carries the model in its own config, or an explicit downgrade onto main. Never a
      * silent swap (llm-option-fidelity D3). The decision is read from the capability table.
      */
-    private routeCritic(r: RunContext, resolvedRole: ResolvedRole, profile: { provider: string; model: string }): RoleRun {
+    private routeCritic(ctx: ModalContext, llmCtx: LLMFacadeContext, resolvedRole: ResolvedRole, profile: { provider: string; model: string }): RoleRun {
+        const r = { ctx, llmCtx };
         const s = r.ctx.fullPlugin.settings;
         const downgrade = (reason: DowngradeReason): RoleRun => ({
             context: r.llmCtx, modelOverride: '', downgrade: { reason, ranOn: 'main', provider: profile.provider, model: profile.model },
@@ -831,6 +854,66 @@ export class PresentationModeHandler implements ChatModeHandler {
         if (parts.length === 0) return;
         r.criticNoticeShown = true;
         new Notice(parts.join(' '), 10000);
+    }
+
+    /** The slide designer framework's policy for a build on `planMode` (all off while the switch is off). */
+    private featurePolicy(ctx: ModalContext, planMode: PlanMode): PresentationFeaturePolicy {
+        const s = ctx.fullPlugin.settings;
+        const resolved = resolvePolicy({ framework: s.presentationDesignerFramework === true, overrides: s.presentationDesignerOverrides }, { planMode });
+        for (const d of resolved.disabled) logger.debug('Presentation', `designer framework: ${d.member} off (${d.reason})`);
+        this.deck.featurePolicy = resolved.policy;
+        return resolved.policy;
+    }
+
+    /** The designer's model call: the slide_designer role (default: the outline writer's model), cached prefix. */
+    private async designerLlm(ctx: ModalContext, llmCtx: LLMFacadeContext, signal: AbortSignal | undefined): Promise<DesignerLlm> {
+        const role = await this.resolveRoleRunFor(ctx, llmCtx, 'slide_designer');
+        return async (stablePrefix, body, opts) => {
+            const res = await summarizeText(role.context, body, {
+                stablePrefix,
+                maxTokens: opts.maxTokens,
+                label: opts.label,
+                signal,
+                timeoutMs: DESIGNER_TIMEOUT_MS,
+                disableThinking: true,
+                ...(role.modelOverride ? { modelOverride: role.modelOverride } : {}),
+            });
+            if (!res.success || !res.content) return err(res.error || 'designer: empty response');
+            return ok(res.content);
+        };
+    }
+
+    /**
+     * Build the slides from an approved outline under the framework policy: today's
+     * deterministic build while it is off; the designer pass (with its call ceiling said
+     * up front) and the code checks when it is on. A skipped designer says so once.
+     */
+    private async buildOutlineDeck(
+        ctx: ModalContext,
+        llmCtx: LLMFacadeContext,
+        storyboard: ConsultantStoryboard,
+        catalog: readonly EvidenceSpan[],
+        signal: AbortSignal | undefined,
+    ): Promise<Result<StorylineBuildResult>> {
+        const policy = this.featurePolicy(ctx, 'storyline');
+        const t = ctx.plugin.t.modals.unifiedChat;
+        const designer = policy.designerPass ? await this.designerLlm(ctx, llmCtx, signal) : undefined;
+        const built = await buildStorylineDeck(storyboard, catalog, policy, {
+            designer,
+            signal,
+            onCallCeiling: (calls) => {
+                if (calls > 0) new Notice(t.designerCallCeiling.replace('{count}', String(calls)), 6000);
+            },
+        });
+        if (built.ok) {
+            this.slideFindings = built.value.findings;
+            this.slideFindingsMode = 'storyline';
+            if (built.value.designerSkipped) {
+                logger.warn('Presentation', `designer pass skipped: ${built.value.designerSkipped}`);
+                new Notice(formatGuidance(describeError(ctx.plugin.t, 'designer-pass-skipped')), 8000);
+            }
+        }
+        return built;
     }
 
     /**
@@ -981,13 +1064,14 @@ export class PresentationModeHandler implements ChatModeHandler {
         if (looksLikeBuildCommand(request)) {
             // BUILD from the working outline (with the note's edits) and the kept catalogue.
             // Write the note copy (best-effort; the build still succeeds if it fails).
-            const deck = buildDeckFromStoryboard(pending.storyboard, pending.catalog);
-            if (!deck.ok) return err(t.storylineBuildFailed.replace('{error}', deck.error));
+            const built = await this.buildOutlineDeck(r.ctx, r.llmCtx, pending.storyboard, pending.catalog, r.abort.signal);
+            if (r.abort.signal.aborted) return { early: t.generationCancelled };
+            if (!built.ok) return err(t.storylineBuildFailed.replace('{error}', built.error));
             // The outline stays pending until the slides are committed, so a cancel or a
             // failed render leaves it in review rather than losing it.
             await this.saveStorylineNote(r.ctx, pending).catch((e) =>
                 logger.warn('Presentation', `[storyline] provenance copy failed: ${e instanceof Error ? e.message : String(e)}`));
-            return ok(deck.value);
+            return ok(built.value.deck);
         }
 
         // REVISE the working outline, re-post, and stay in review. The change comes from
@@ -1549,11 +1633,12 @@ export class PresentationModeHandler implements ChatModeHandler {
         // The note read is async: Clear or another run may have started meanwhile.
         if (this.pendingStoryline !== pending) return;
         if (this.run.isLocked()) { callbacks.notify(t.presentationBusy); return; }
-        const deck = buildDeckFromStoryboard(pending.storyboard, pending.catalog);
-        if (!deck.ok) { callbacks.notify(t.storylineBuildFailed.replace('{error}', deck.error)); return; }
-        const held = this.run.begin(() => { /* deterministic build — no thinking sink */ }, t);
+        const held = this.run.begin(() => { /* the designer pass, when on, is the only model call */ }, t);
         try {
-            if (!(await this.commitBuiltDeck(ctx, deck.value, pending.deckName, held))) return;
+            const deck = await this.buildOutlineDeck(ctx, this.getLLMContext(ctx), pending.storyboard, pending.catalog, this.run.signal ?? undefined);
+            if (!this.run.owns(held)) return;
+            if (!deck.ok) { callbacks.notify(t.storylineBuildFailed.replace('{error}', deck.error)); return; }
+            if (!(await this.commitBuiltDeck(ctx, deck.value.deck, pending.deckName, held))) return;
             // Provenance .md copy (best-effort — the deck is already committed).
             await this.saveStorylineNote(ctx, pending).catch((e) =>
                 logger.warn('Presentation', `[storyline] provenance copy failed: ${e instanceof Error ? e.message : String(e)}`));
@@ -1568,6 +1653,7 @@ export class PresentationModeHandler implements ChatModeHandler {
 
     onClear(): void {
         this.cancelActiveOperation();
+        this.slideFindings = [];
         this.canvas.clearNavigateTimeout();  // F5
         this.deck.html = null;
         this.deck.deckIr = null;
@@ -2486,9 +2572,17 @@ export class PresentationModeHandler implements ChatModeHandler {
                 // The kept catalogue gives the slides their sources: this chat's, or one kept
                 // for the note earlier in this session. Without one the slides have none, as before.
                 const catalog = this.pendingStoryline?.savedNotePath === file.path ? this.pendingStoryline.catalog : outlineCatalogueFor(file.path);
-                const built = buildDeckFromStoryline(md, catalog, ctx.plugin.settings.summaryLanguage);
+                const policy = this.featurePolicy(ctx, 'storyline');
+                const built = buildDeckFromStoryline(md, catalog, ctx.plugin.settings.summaryLanguage,
+                    policy.judgementVisuals === 'always' ? {} : { judgementVisuals: policy.judgementVisuals });
                 if (!built.ok) { new Notice(t.storylineParseFailed.replace('{error}', built.error)); return; }
-                if (await this.commitBuiltDeck(ctx, built.value.deck, file.basename, held)) {
+                // With the designer on, the outline read from the note is designed like any other build.
+                const designed = policy.designerPass
+                    ? await this.buildOutlineDeck(ctx, this.getLLMContext(ctx), built.value.storyboard, catalog, this.run.signal ?? undefined)
+                    : null;
+                if (!this.run.owns(held)) return;
+                const deckIr = designed?.ok ? designed.value.deck : built.value.deck;
+                if (await this.commitBuiltDeck(ctx, deckIr, file.basename, held)) {
                     this.pendingStoryline = null;   // Gemini-G2: resync the live chat gate
                     new Notice(t.storylineRebuiltFromSavedNote);
                 }
@@ -2604,6 +2698,25 @@ export class PresentationModeHandler implements ChatModeHandler {
         }
     }
 
+    /** Code slide-check findings of the current deck that `actionsFor` lets show, as quality findings. */
+    private shownSlideFindings(): QualityFinding[] {
+        const policy = this.deck.featurePolicy;
+        if (!policy || this.slideFindings.length === 0) return [];
+        const ids = this.deck.deckIr?.slides.map((sl) => sl.id) ?? [];
+        return this.slideFindings
+            .filter((f) => actionsFor(f, policy, this.slideFindingsMode).display)
+            .map((f) => {
+                const idx = f.subject.slideId ? ids.findIndex((id) => id === f.subject.slideId) : -1;
+                return {
+                    ...(idx >= 0 ? { slideIndex: idx } : {}),
+                    category: 'structure' as const,
+                    issue: f.evidence.detail,
+                    suggestion: f.fixHint ?? f.ruleId,
+                    severity: f.severity === 'blocker' ? 'HIGH' as const : f.severity === 'major' ? 'MEDIUM' as const : 'LOW' as const,
+                };
+            });
+    }
+
     private runQualityCheck(auditViolationCount = 0): void {
         if (!this.deck.html || !this.canvas.isReady()) {
             this.deck.qualityResult = null;
@@ -2614,6 +2727,10 @@ export class PresentationModeHandler implements ChatModeHandler {
         const slides = extractSlideInfo(doc);
         const findings = runStructureChecks(slides);
         this.deck.qualityResult = computeQualityScore(findings, auditViolationCount);
+        // Slide checks add advisory findings only once a code is promoted and checks are shown;
+        // they never change the score (plan §2.2: no v2 member changes today's score).
+        const shown = this.shownSlideFindings();
+        if (shown.length > 0) this.deck.qualityResult = { ...this.deck.qualityResult, findings: [...this.deck.qualityResult.findings, ...shown] };
     }
 
 }

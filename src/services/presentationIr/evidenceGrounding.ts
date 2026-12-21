@@ -52,7 +52,7 @@ export interface GroundingReport {
 //    so a negative value keeps its sign and can't false-match a positive source
 //  • a `(?<![a-z])` lookbehind that skips letter-prefixed IDENTIFIERS ("Q3","FY24","v2") — R2
 //  • a trailing %/percent or magnitude word/letter (the magnitudeKey gate) — R1
-const NUMERIC_RE = /(?<![a-z])-?\s*[$€£]?\s*(?:\d[\d,]*(?:\.\d+)?|\.\d+)\s*(?:%|percent|million|billion|trillion|thousand|bn|[kmbt](?![a-z]))?/gi;
+export const NUMERIC_RE = /(?<![a-z])-?\s*[$€£]?\s*(?:\d[\d,]*(?:\.\d+)?|\.\d+)\s*(?:%|percent|million|billion|trillion|thousand|bn|[kmbt](?![a-z]))?/gi;
 
 /**
  * Magnitude key of a numeric token (audit, consolidated gate H1): '$50 billion' →

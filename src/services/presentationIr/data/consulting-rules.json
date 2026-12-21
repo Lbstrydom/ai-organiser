@@ -1,0 +1,398 @@
+{
+  "version": 1,
+  "rules": [
+    {
+      "id": "R1",
+      "title": "Horizontal logic: the titles alone tell the argument",
+      "phase": [
+        "storyboard"
+      ],
+      "enforcement": "ai",
+      "check": "critic-laddering",
+      "promptText": "Read alone, the slide titles must tell the whole argument in order.",
+      "severity": "major",
+      "status": "enforced"
+    },
+    {
+      "id": "R2",
+      "title": "Vertical logic: each slide's evidence supports its title",
+      "phase": [
+        "storyboard",
+        "designer"
+      ],
+      "enforcement": "code",
+      "check": "grounding",
+      "promptText": "Every slide's evidence must support its title; keep the evidence next to the claim it backs.",
+      "severity": "major",
+      "status": "enforced"
+    },
+    {
+      "id": "R3",
+      "title": "One primary message per slide",
+      "phase": [
+        "storyboard",
+        "designer"
+      ],
+      "enforcement": "code",
+      "check": "one-message",
+      "promptText": "One primary message per slide and one primary exhibit.",
+      "severity": "major",
+      "status": "enforced"
+    },
+    {
+      "id": "R4",
+      "title": "Titles are short action titles",
+      "phase": [
+        "storyboard",
+        "render"
+      ],
+      "enforcement": "code",
+      "check": "title-rows",
+      "promptText": "Write each title as a claim with a verb that fits on two lines; avoid topic labels such as \"Overview\".",
+      "severity": "minor",
+      "status": "enforced"
+    },
+    {
+      "id": "R5",
+      "title": "Fact, interpretation and recommendation stay distinct",
+      "phase": [
+        "storyboard"
+      ],
+      "enforcement": "code",
+      "check": "claim-type",
+      "promptText": "Keep facts, interpretations and recommendations distinct; a recommendation rests on a fact or an interpretation stated on another slide.",
+      "severity": "major",
+      "status": "shadow"
+    },
+    {
+      "id": "R6",
+      "title": "SCQA where it fits",
+      "phase": [
+        "storyboard"
+      ],
+      "enforcement": "advice",
+      "promptText": "Use situation, complication and question only when the material has them; never force it.",
+      "severity": "minor",
+      "status": "enforced"
+    },
+    {
+      "id": "R7",
+      "title": "MECE where it fits",
+      "phase": [
+        "storyboard"
+      ],
+      "enforcement": "ai",
+      "check": "critic-mece",
+      "promptText": "When a slide breaks a topic into parts, make the parts mutually exclusive and together complete.",
+      "severity": "major",
+      "status": "enforced"
+    },
+    {
+      "id": "R8",
+      "title": "Numbers keep their metric, unit, period and transformation",
+      "phase": [
+        "storyboard",
+        "designer",
+        "render"
+      ],
+      "enforcement": "code",
+      "check": "numeric-binding",
+      "promptText": "State the metric, unit and period next to every number.",
+      "severity": "major",
+      "status": "shadow"
+    },
+    {
+      "id": "R9",
+      "title": "Chart kind follows the relationship",
+      "phase": [
+        "storyboard"
+      ],
+      "enforcement": "code",
+      "check": "chart-kind-for",
+      "promptText": "The chart kind follows from the message; do not pick a chart the data shape does not support.",
+      "severity": "major",
+      "status": "enforced"
+    },
+    {
+      "id": "R10",
+      "title": "Colour is for emphasis",
+      "phase": [
+        "designer",
+        "render"
+      ],
+      "enforcement": "code",
+      "check": "emphasis-colour",
+      "severity": "minor",
+      "status": "shadow"
+    },
+    {
+      "id": "R11",
+      "title": "One number format per deck",
+      "phase": [
+        "render"
+      ],
+      "enforcement": "code",
+      "check": "number-format",
+      "severity": "minor",
+      "status": "shadow"
+    },
+    {
+      "id": "R12",
+      "title": "Reading order matches visual order",
+      "phase": [
+        "render"
+      ],
+      "enforcement": "code",
+      "check": "reading-order",
+      "severity": "minor",
+      "status": "shadow"
+    },
+    {
+      "id": "R13",
+      "title": "A source line whenever numbers are shown",
+      "phase": [
+        "designer",
+        "render"
+      ],
+      "enforcement": "code",
+      "check": "source-line",
+      "promptText": "A slide that shows numbers names where they come from.",
+      "severity": "major",
+      "status": "enforced"
+    },
+    {
+      "id": "R14",
+      "title": "The tracker is computed by code",
+      "phase": [
+        "render"
+      ],
+      "enforcement": "code",
+      "check": "tracker",
+      "severity": "minor",
+      "status": "shadow"
+    },
+    {
+      "id": "R15",
+      "title": "No invented structure",
+      "phase": [
+        "designer"
+      ],
+      "enforcement": "code",
+      "check": "no-invented-structure",
+      "promptText": "Add no rating, quadrant position, arrow or number that the storyboard does not state.",
+      "severity": "blocker",
+      "status": "enforced"
+    },
+    {
+      "id": "TI-TOPIC",
+      "title": "A topic label as the title",
+      "phase": [
+        "storyboard"
+      ],
+      "enforcement": "code",
+      "check": "TI-TOPIC",
+      "severity": "minor",
+      "status": "shadow",
+      "fixTransform": "rewrite-as-claim"
+    },
+    {
+      "id": "TI-UNQUANT",
+      "title": "The slide shows figures but its title states none",
+      "phase": [
+        "storyboard"
+      ],
+      "enforcement": "code",
+      "check": "TI-UNQUANT",
+      "severity": "minor",
+      "status": "shadow",
+      "fixTransform": "add-key-figure"
+    },
+    {
+      "id": "BODY-RESTATE",
+      "title": "Body prose repeats the exhibit's own values",
+      "phase": [
+        "storyboard",
+        "designer"
+      ],
+      "enforcement": "code",
+      "check": "BODY-RESTATE",
+      "severity": "minor",
+      "status": "shadow",
+      "fixTransform": "cut-to-so-what"
+    },
+    {
+      "id": "BODY-MULTI",
+      "title": "Two unrelated messages on one slide",
+      "phase": [
+        "storyboard"
+      ],
+      "enforcement": "code",
+      "check": "BODY-MULTI",
+      "severity": "major",
+      "status": "shadow",
+      "fixTransform": "split"
+    },
+    {
+      "id": "PROCESS-AS-TEXT",
+      "title": "Ordered steps written as bullets",
+      "phase": [
+        "storyboard",
+        "designer"
+      ],
+      "enforcement": "code",
+      "check": "PROCESS-AS-TEXT",
+      "severity": "minor",
+      "status": "shadow",
+      "fixTransform": "use-process-or-timeline"
+    },
+    {
+      "id": "FILL-LOW",
+      "title": "Content far under the layout budget",
+      "phase": [
+        "designer"
+      ],
+      "enforcement": "code",
+      "check": "FILL-LOW",
+      "severity": "minor",
+      "status": "shadow",
+      "fixTransform": "enrich"
+    },
+    {
+      "id": "FILL-HIGH",
+      "title": "Content far over the layout budget",
+      "phase": [
+        "designer"
+      ],
+      "enforcement": "code",
+      "check": "FILL-HIGH",
+      "severity": "major",
+      "status": "shadow",
+      "fixTransform": "split"
+    },
+    {
+      "id": "DIVERSITY-LOW",
+      "title": "More than half the body slides use the same primitive",
+      "phase": [
+        "designer"
+      ],
+      "enforcement": "code",
+      "check": "DIVERSITY-LOW",
+      "severity": "minor",
+      "status": "shadow",
+      "fixTransform": "vary-exhibit"
+    },
+    {
+      "id": "X-COUNT",
+      "title": "A count word disagrees with its list",
+      "phase": [
+        "storyboard",
+        "designer"
+      ],
+      "enforcement": "code",
+      "check": "X-COUNT",
+      "severity": "major",
+      "status": "shadow",
+      "fixTransform": "fix-count"
+    },
+    {
+      "id": "X-VALUE",
+      "title": "One metric stated with two different values",
+      "phase": [
+        "storyboard",
+        "designer"
+      ],
+      "enforcement": "code",
+      "check": "X-VALUE",
+      "severity": "major",
+      "status": "shadow",
+      "fixTransform": "reconcile-value"
+    },
+    {
+      "id": "X-PART-WHOLE",
+      "title": "A part larger than its stated total",
+      "phase": [
+        "storyboard",
+        "designer"
+      ],
+      "enforcement": "code",
+      "check": "X-PART-WHOLE",
+      "severity": "major",
+      "status": "shadow",
+      "fixTransform": "reconcile-value"
+    },
+    {
+      "id": "X-RANK",
+      "title": "A title's ranking contradicts the scores shown",
+      "phase": [
+        "storyboard",
+        "designer"
+      ],
+      "enforcement": "code",
+      "check": "X-RANK",
+      "severity": "major",
+      "status": "shadow",
+      "fixTransform": "reorder-or-retitle"
+    },
+    {
+      "id": "V-LINE-UNORDERED",
+      "title": "A line chart over categories not ordered in time",
+      "phase": [
+        "designer"
+      ],
+      "enforcement": "code",
+      "check": "V-LINE-UNORDERED",
+      "severity": "major",
+      "status": "shadow",
+      "fixTransform": "use-bar"
+    },
+    {
+      "id": "V-SHARE-SUM",
+      "title": "Shares of one whole that do not sum to 100",
+      "phase": [
+        "storyboard",
+        "designer"
+      ],
+      "enforcement": "code",
+      "check": "V-SHARE-SUM",
+      "severity": "major",
+      "status": "shadow",
+      "fixTransform": "fix-shares"
+    },
+    {
+      "id": "ES-UNMAPPED",
+      "title": "A summary line maps to no body slide",
+      "phase": [
+        "storyboard"
+      ],
+      "enforcement": "code",
+      "check": "ES-UNMAPPED",
+      "severity": "minor",
+      "status": "shadow",
+      "fixTransform": "map-or-cut-line"
+    },
+    {
+      "id": "ES-NUMBER-ABSENT",
+      "title": "A summary number appears on no body slide it maps to",
+      "phase": [
+        "storyboard"
+      ],
+      "enforcement": "code",
+      "check": "ES-NUMBER-ABSENT",
+      "severity": "major",
+      "status": "shadow",
+      "fixTransform": "reconcile-value"
+    },
+    {
+      "id": "ES-GAP",
+      "title": "A body section is not mentioned in the summary",
+      "phase": [
+        "storyboard"
+      ],
+      "enforcement": "code",
+      "check": "ES-GAP",
+      "severity": "minor",
+      "status": "shadow",
+      "fixTransform": "add-summary-line"
+    }
+  ]
+}
