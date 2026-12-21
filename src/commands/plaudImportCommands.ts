@@ -15,7 +15,11 @@ import { describeError, formatGuidance } from '../core/friendlyErrors';
 import { openSettingsSection } from '../utils/noticeUtils';
 import { openMeetingNames } from '../ui/modals/MeetingNamesModal';
 import { openMeetingDocuments } from '../ui/modals/MeetingDocumentsModal';
-import { addCallTranscriptOn, meetingDocumentsOn, noteChangesOn } from '../services/plaudImport/plaudGate';
+import { addCallTranscriptOn, meetingDocumentsOn, noteChangesOn, partCoverageOn } from '../services/plaudImport/plaudGate';
+import type { PartsOffer } from '../ui/modals/meetingPartsSection';
+import { PartChoices } from '../services/meetingPipeline/noteChanges/partChoices';
+import { applyNoteEdit } from '../services/noteEdit/applyNoteEdit';
+import { err, ok } from '../core/result';
 import { openMeetingNoteChanges, type RemakeOffer } from '../ui/modals/MeetingNoteChangesModal';
 import type { NoteChangesService } from '../services/meetingPipeline/noteChanges/noteChangesService';
 import { noteChangesFor } from '../services/meetingPipeline/noteChanges/noteChangesPorts';
@@ -75,11 +79,12 @@ export function nameMeetingSpeakers(plugin: AIOrganiserPlugin, file?: TFile): vo
 }
 
 /** Rewrite the summary and minutes blocks of the open meeting note from its transcript (reviewed; the person's Actions are kept). */
-export async function regenerateMeetingSummary(plugin: AIOrganiserPlugin, clicked?: TFile): Promise<void> {
+export async function regenerateMeetingSummary(plugin: AIOrganiserPlugin, clicked?: TFile, how: { reuse?: true } = {}): Promise<void> {
     const file = clicked ?? plugin.app.workspace.getActiveFile();
     const runtime = plugin.plaudImport;
     if (!file || !runtime) { new Notice(plugin.t.meetingPipeline.regenerateNotMeeting, 6000); return; }
-    const res = await runtime.processing.regenerate(file.path);
+    // Today's remake is called exactly as before; only the parts window asks to reuse the reading
+    const res = how.reuse ? await runtime.processing.regenerate(file.path, undefined, how) : await runtime.processing.regenerate(file.path);
     if (!res.ok) {
         new Notice(formatGuidance(describeError(plugin.t, res.error)), 9000);
         // Two answers, or an answer for other speakers: the window is where that is settled.
@@ -217,7 +222,30 @@ export function updateMeetingNote(plugin: AIOrganiserPlugin, notePath: string): 
     const runtime = plugin.plaudImport;
     if (!runtime) return;
     const service = noteChangesFor(plugin, runtime);
-    openMeetingNoteChanges(plugin, service, notePath, remakeOfferFor(plugin, notePath, service));
+    openMeetingNoteChanges(plugin, service, notePath, remakeOfferFor(plugin, notePath, service), partCoverageOn(plugin.settings) ? partsOfferFor(plugin, notePath) : undefined);
+}
+
+/**
+ * Full or brief by part in the window: the choices are kept in the note through the write seam (protected folders refuse), then the
+ * remake runs with the meeting's last reading when nothing else changed.
+ */
+export function partsOfferFor(plugin: AIOrganiserPlugin, notePath: string): PartsOffer | undefined {
+    const runtime = plugin.plaudImport;
+    if (!runtime) return undefined;
+    const { processing, names } = runtime;
+    const service = new PartChoices({
+        readNote: (path) => processing.readText(path),
+        meetingOf: (path) => names.meetingOf(path),
+        readingParts: (meetingId) => processing.readingParts(meetingId),
+        editNote: (path, baseline, recompute) => applyNoteEdit(plugin, {
+            kind: 'composite', filePath: path, baseline,
+            recompute: (current) => { const r = recompute(current); return r.ok ? ok({ content: r.value }) : err(r.error); },
+        }, { review: false }),
+    });
+    return {
+        service,
+        remake: () => { const file = plugin.app.vault.getFileByPath(notePath); if (file) void regenerateMeetingSummary(plugin, file, { reuse: true }); },
+    };
 }
 
 /** The remake the window offers: today's "Regenerate meeting summary" for this note, the same code with its review and names windows. */

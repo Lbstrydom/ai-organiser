@@ -6,7 +6,7 @@ import { err, ok, type Result } from '../core/result';
 import { assertWritable } from '../core/protectedPaths';
 import type { MultiSegmentInput } from './minutes/minutesTypes';
 import { runMultiSegmentExtraction } from './minutes/multiSegmentMinutes';
-import { decodeMinutes, modelRoom, readWhole } from './minutes/wholeReading';
+import { decodeMinutes, modelRoom, partsRoom, readWhole } from './minutes/wholeReading';
 import { stampsFor } from './meetingPipeline/transcriptFile';
 import { rejoinEvidence, settleEvidence, withDecisionTimes, type NoteSource, type SettledMinutes } from './minutes/minutesEvidence';
 import { presentOwners } from './minutes/presentOwners';
@@ -258,6 +258,8 @@ export interface WholeMinutesRequest {
     meaning: boolean;
     /** Ask what the meeting did with each matter (see FUNCTIONS_SECTION) */
     functions?: true;
+    /** Ask for the parts of the meeting and the part of every item (see PARTS_SECTION); absent: the reading is exactly as without it */
+    parts?: true;
     /** Names, terms and figures from the meeting's documents, only to spell what was said; after the cached part of the prompt */
     words?: readonly string[];
     /** The person's notes after the meeting (`myNotesSection`); absent or empty: the reading is made exactly as without them */
@@ -625,6 +627,7 @@ export class MinutesService {
             evidence: true,
             ...(whole.meaning ? { meaning: true as const } : {}),
             ...(whole.functions ? { functions: true as const } : {}),
+            ...(whole.parts ? { parts: true as const } : {}),
         });
         const transcript = typeof input.transcript === 'string' ? stampsFor(input.transcript).text : input.transcript;
         const user = buildMinutesUserPrompt(input.metadata, people, input.participantsRaw, transcript, contextSummary, input.dictionaryContent) + meetingCalendar(input.metadata.date) + documentWords(whole.words) + myNotesSection(whole.notes);
@@ -638,6 +641,7 @@ export class MinutesService {
             system,
             user,
             transcriptChars,
+            ...(whole.parts ? { extraRoom: partsRoom(transcriptChars) } : {}),
             model: serviceType === 'cloud' ? modelRoom(cloudServiceType, cloudModel) : null,
             call: (prompt, options) => withBusyIndicator(this.plugin, () => summarizeText(pluginContext(this.plugin), prompt, options)),
             decode: decodeMinutes,
@@ -657,6 +661,7 @@ export class MinutesService {
             ...(whole.myNames ? { myNames: whole.myNames } : {}),
             day: input.metadata.date,
             ...(notes ? { notes } : {}),
+            ...(whole.parts ? { parts: true as const } : {}),
         });
         logger.debug('Minutes', 'Whole reading', settled.counts);
         this.stopIfCancelled();

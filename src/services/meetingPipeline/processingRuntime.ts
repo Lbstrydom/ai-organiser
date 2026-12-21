@@ -85,7 +85,9 @@ import { distinctSpeakers, formatClock, parseTranscriptFile, type TranscriptLine
 import { plaudTranscriptSource } from './plaudTranscript';
 import { correctLines, parseCorrections, type CorrectionRule } from './transcriptCorrections';
 import { importMeetingTranscript, reconcileTranscriptImports, type TranscriptFileInfo, type TranscriptImported, type NewTranscript, type TranscriptImportPorts } from './transcriptImport';
-import { addCallTranscriptOn, noteChangesOn } from '../plaudImport/plaudGate';
+import { addCallTranscriptOn, noteChangesOn, partCoverageOn } from '../plaudImport/plaudGate';
+import { partsOf, reconcile, storedOf, type MeetingPart, type StoredParts } from './meetingParts';
+import { coverageView } from './partCoverage';
 import type { SameCall } from './callTranscripts';
 import { transcriptText } from './transcriptSourceText';
 import { checkImportFolder, meetingDocumentsOn, meetingTaskListOn } from '../plaudImport/plaudGate';
@@ -192,9 +194,11 @@ export class ProcessingRuntime {
     /** Meetings whose last reading for a brief was paid for but no note content was made from it: a remake may use it once */
     private readonly readingUnused = new Set<string>();
     /** The last text that was made but not written because its actions had changed */
-    private unwritten: { key: string; content: NoteContent; until: number; inputs: string } | null = null;
+    private unwritten: { key: string; content: NoteContent; until: number; inputs: string; parts?: RemakeLayout['parts'] } | null = null;
     /** Digest of what the last generation read besides the transcript: the person's notes, agenda, documents and the settings it follows */
     private generatedWith: { meetingId: string; digest: string } | null = null;
+    /** The parts the last generation reconciled against the note's kept ones, for the remake to write back; only with Full or brief by part */
+    private readonly partsMade = new Map<string, NonNullable<RemakeLayout['parts']>>();
     /** Notes whose inputs are only being digested: a problem found then is told by the making that follows, not twice. By note, so another meeting's problem is still told. */
     private readonly quiet = new Map<string, number>();
     private started = false;
@@ -763,7 +767,8 @@ export class ProcessingRuntime {
         }
     }
 
-    async regenerate(notePath: string, request?: RelabelRequest): Promise<Result<Rewritten>> {
+    /** `opts.reuse`: the remake only changes which parts are told in full, so the meeting's last reading serves again when nothing else changed. */
+    async regenerate(notePath: string, request?: RelabelRequest, how: { reuse?: true } = {}): Promise<Result<Rewritten>> {
         const text = await this.vault.readText(notePath);
         if (!text.ok || text.value === null) return err('plaud-process-note-changed');
         const identity = isMeetingNote(text.value);
@@ -814,7 +819,8 @@ export class ProcessingRuntime {
         // document or setting makes the text stale, however soon the person tries again.
         const keep = this.unwritten;
         const reuse = sameText !== null && keep?.key === sameText && Date.now() < keep.until && this.added.counts(entry.meetingId, usedOf(keep.content)) && layoutOfContent(keep.content) === plan.target && keep.inputs === await this.inputsDigest(entry, signal);
-        const made = reuse && keep ? ok(keep.content) : await this.generate(entry, named, signal, new MinutesService(this.plugin), answer?.present, true, untouched === null, plan.target);
+        this.partsMade.delete(entry.meetingId);
+        const made = reuse && keep ? ok(keep.content) : await this.generate(entry, named, signal, new MinutesService(this.plugin), answer?.present, true, untouched === null, plan.target, how.reuse === true);
         if (!made.ok) return err(made.error);
         const used = usedOf(made.value);
         const added = await this.added.refresh(meeting);
@@ -823,7 +829,9 @@ export class ProcessingRuntime {
         const opts = { writeId: crypto.randomUUID(), myNames: this.plugin.settings.meetingMyNames };
         if (layoutOfContent(made.value) !== plan.target) return err('plaud-process-note-changed');
         const rendered = renderRemake(made.value, plan, opts);
-        const layout: RemakeLayout = { plan, settingOn, ...(made.value.kind === 'meeting' && made.value.layout === 'brief' ? { brief: made.value.brief } : {}) };
+        // The parts belong to the content they were made with: a retry of kept content writes back the same ones
+        const parts = reuse && keep ? keep.parts : this.partsFor(entry.meetingId);
+        const layout: RemakeLayout = { plan, settingOn, ...(made.value.kind === 'meeting' && made.value.layout === 'brief' ? { brief: made.value.brief } : {}), ...(parts ? { parts } : {}) };
         const existing = new Set(text.value.split(/\r?\n/).filter((l) => /^\s*- \[[ xX]\]/.test(l)).map((l) => normText(l.replace(/^\s*- \[[ xX]\]\s*/, '').replace(/\s*\[(?:due|at):: [^\]]*\]/g, '').replace(/\s*\^aio-\w+\s*$/, ''))));
         // A brief note is always lean: its actions section never carries the guidance line
         const lean = made.value.kind === 'meeting' && (made.value.layout === 'brief' || made.value.lean === true);
@@ -838,7 +846,7 @@ export class ProcessingRuntime {
             }
             if (done.ok && layout.brief && plan.target === 'brief') await this.keepBrief(entry.meetingId, opts.writeId, layout.brief);
             if (done.ok && used !== undefined) await this.noteMade(entry, used, answer, done.value.left === undefined ? undefined : text.value);
-            this.unwritten = !done.ok && done.error === ACTIONS_CHANGED && sameText !== null ? { key: sameText, content: made.value, until: Date.now() + UNWRITTEN_MS, inputs: reuse && keep ? keep.inputs : (this.generatedWith?.meetingId === entry.meetingId ? this.generatedWith.digest : '') } : null;
+            this.unwritten = !done.ok && done.error === ACTIONS_CHANGED && sameText !== null ? { key: sameText, content: made.value, until: Date.now() + UNWRITTEN_MS, inputs: reuse && keep ? keep.inputs : (this.generatedWith?.meetingId === entry.meetingId ? this.generatedWith.digest : ''), ...(layout.parts ? { parts: layout.parts } : {}) } : null;
             return done;
         }
         const myNames = this.plugin.settings.meetingMyNames;
@@ -1644,17 +1652,44 @@ export class ProcessingRuntime {
             const agenda = functions ? await this.agendaOf(entry.notePath, noteText, signal) : [];
             const documents = functions ? await this.documentsOf(entry.notePath, noteText, signal) : [];
             const read = records ? await this.notesOf(entry) : ok<MyNoteEntry[]>([]);
-            return await this.digestOf(agenda, documents.length > 0 ? wordsOf(documents) : [], read.ok ? read.value : read.error);
+            const parts = records && entry.kind === 'meeting' && partCoverageOn(plugin.settings) ? (await this.storedParts(entry.notePath)) ?? 'unreadable' : null;
+            return await this.digestOf(agenda, documents.length > 0 ? wordsOf(documents) : [], read.ok ? read.value : read.error, parts);
         } finally {
             const left = (this.quiet.get(entry.notePath) ?? 1) - 1;
             if (left > 0) this.quiet.set(entry.notePath, left); else this.quiet.delete(entry.notePath);
         }
     }
 
-    private digestOf(agenda: unknown, words: unknown, notes: unknown): Promise<string> {
+    /**
+     * `parts`: the parts the note keeps, only while Full or brief by part is on; null leaves the digest as it always was. The setting
+     * itself counts only while it is on, so adding it changed no digest of a note made without it.
+     */
+    private digestOf(agenda: unknown, words: unknown, notes: unknown, parts: StoredParts | 'unreadable' | null = null): Promise<string> {
         // The settings a generation follows; the people the app remembers change as the meeting is named, so they are not part of it.
-        const settings = Object.entries(this.plugin.settings as unknown as Record<string, unknown>).filter(([k]) => (k.startsWith('meeting') && k !== 'meetingKnownPeople') || k === 'summaryLanguage').sort(([a], [b]) => (a < b ? -1 : 1));
-        return hashText(JSON.stringify([agenda, words, notes, settings]));
+        const settings = Object.entries(this.plugin.settings as unknown as Record<string, unknown>)
+            .filter(([k, v]) => ((k.startsWith('meeting') && k !== 'meetingKnownPeople') || k === 'summaryLanguage') && !(k === 'meetingPartCoverage' && v !== true))
+            .sort(([a], [b]) => (a < b ? -1 : 1));
+        return hashText(JSON.stringify([agenda, words, notes, settings, ...(parts !== null ? [parts] : [])]));
+    }
+
+    /** The parts of the meeting as its last reading on this computer gave them (the Update window lists them); null without one. */
+    readingParts(meetingId: string): Promise<MeetingPart[] | null> {
+        return new MeetingRecords(this.recordPorts()).readingParts(meetingId);
+    }
+
+    /** The parts the last generation made for this meeting, to write back with its remake. */
+    private partsFor(meetingId: string): NonNullable<RemakeLayout['parts']> | undefined {
+        // Taken once, by the remake of this meeting that made them: another meeting's remake never touches them
+        const parts = this.partsMade.get(meetingId);
+        this.partsMade.delete(meetingId);
+        return parts;
+    }
+
+    /** The parts the note keeps with the person's choices: none while there is no note yet; null when it cannot be read (which says nothing about the choices). */
+    private async storedParts(notePath: string): Promise<StoredParts | null> {
+        const r = await this.vault.readText(notePath);
+        if (!r.ok) return null;
+        return r.value === null ? { kind: 'absent' } : partsOf(r.value);
     }
 
     /** The first problem of a making is kept for the window; each is told once. */
@@ -1694,7 +1729,7 @@ export class ProcessingRuntime {
      * `target`: the layout a remake decided for the note (plan D6). Absent for a note written for the first time: then the brief layout
      * when it is wanted and the note as read has no Next steps heading of the person's own, else the classic one from the same reading.
      */
-    private async generate(entry: JournalEntry, named: TranscriptLine[], signal: AbortSignal, minutes: MinutesService, answered?: readonly string[], again = false, keeps = again, target?: Layout): Promise<Result<NoteContent>> {
+    private async generate(entry: JournalEntry, named: TranscriptLine[], signal: AbortSignal, minutes: MinutesService, answered?: readonly string[], again = false, keeps = again, target?: Layout, reuseReading = false): Promise<Result<NoteContent>> {
         const plugin = this.plugin;
         const { transcriptPath } = entry;
         const present = answered ?? [];
@@ -1719,7 +1754,12 @@ export class ProcessingRuntime {
         // Notes that are there but cannot be read stop the making: a note made without them would drop what the person saved.
         if (!read.ok) return err(read.error);
         const notes = read.value;
-        this.generatedWith = { meetingId: entry.meetingId, digest: await this.digestOf(agenda, words, notes) };
+        // Full or brief by part: the reading lists the parts, and the note's kept choices are applied to it. Off: nothing of it is read.
+        const coverage = records !== null && entry.kind === 'meeting' && partCoverageOn(plugin.settings);
+        const stored: StoredParts | null = coverage ? await this.storedParts(entry.notePath) : null;
+        // Choices that cannot be read now are not taken as none: the note is not made without them
+        if (coverage && stored === null) return err('plaud-process-note-changed');
+        this.generatedWith = { meetingId: entry.meetingId, digest: await this.digestOf(agenda, words, notes, stored) };
         const language = getLanguageNameForPrompt(plugin.settings.summaryLanguage) || 'American English';
         const ports: GenerateMeetingPorts = {
             callLlm: async (prompt: string, maxTokens: number, sig: AbortSignal): Promise<Result<LlmReply>> => {
@@ -1749,6 +1789,7 @@ export class ProcessingRuntime {
                         ...(records ? {
                             whole: {
                                 ...(functions ? { functions: true as const } : {}),
+                                ...(coverage ? { parts: true as const } : {}),
                                 ...(words.length > 0 ? { words } : {}),
                                 ...(notes.length > 0 ? { notes } : {}),
                                 lines: ls, confirmedSpeakers: confirmedSpeakers(ls, { answered: answered !== undefined, platform: entry.source !== undefined }), myNames: plugin.settings.meetingMyNames, meaning: true,
@@ -1756,12 +1797,21 @@ export class ProcessingRuntime {
                                 // Without it the model passes over what was promised in half a sentence, however the prompt asks for it
                                 thinking: 'adaptive' as const, signal: sig,
                                 // Regenerate always reads anew, whatever is on file, unless the last one failed after its reading was paid for
-                                record: { take: (input) => (again && !this.readingUnused.has(entry.meetingId) ? Promise.resolve(null) : records.take(entry.meetingId, input)), keep: (input, found) => records.keep(entry.meetingId, input, found) },
+                                // A remake that only changes which parts are told in full takes the last reading when its input is the same.
+                                record: { take: (input) => (again && !this.readingUnused.has(entry.meetingId) && !reuseReading ? Promise.resolve(null) : records.take(entry.meetingId, input, reuseReading ? { done: true } : {})), keep: (input, found) => records.keep(entry.meetingId, input, found) },
                             },
                         } : {}),
                     });
-                    const { settled } = content;
-                    const actions: MeetingAction[] = (content.json.actions ?? []).map((a) => {
+                    const reading = content.settled;
+                    // The note uses the reading without its parts; with kept choices, each part told as chosen. Off: the reading as it is.
+                    // Only the standard layout is drawn from the reading by code; another style keeps its own text, so it is told in full.
+                    const standard = content.json.metadata?.style === 'standard';
+                    const reconciled = coverage && standard && reading?.parts ? reconcile(stored?.kind === 'valid' ? stored.parts : null, reading.parts) : null;
+                    const settled = coverage && reading ? coverageView(reading, stored?.kind === 'valid' ? reconciled : null) : reading;
+                    // Only after a reading that gave its parts, and only over a valid kept list: what the person chose is never lost to a failed one.
+                    if (reconciled && stored?.kind === 'valid') this.partsMade.set(entry.meetingId, { from: stored.parts, to: storedOf(reconciled) });
+                    const shown = settled && reading !== settled ? new Set(settled.json.actions.map((a) => a.id)) : null;
+                    const actions: MeetingAction[] = (content.json.actions ?? []).filter((a) => shown === null || shown.has(a.id)).map((a) => {
                         const due = dueFor(a.due_date, date);
                         const at = a.source_timecodes?.[0];
                         const evidence = settled?.evidence[a.id];

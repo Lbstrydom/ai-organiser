@@ -45,6 +45,15 @@ export function noteChangesOn(settings: FlagSettings & Pick<AIOrganiserSettings,
 }
 
 /**
+ * Full or brief by part is on here: the Update window is (its section lives there), its own setting, and the standard minutes style,
+ * whose note the code lays out from the reading (guided is read as standard). Off: no request, file or note differs.
+ */
+export function partCoverageOn(settings: FlagSettings & Pick<AIOrganiserSettings, 'meetingReadWhole' | 'meetingNoteChanges' | 'meetingPartCoverage' | 'minutesStyle'>): boolean {
+    const standard = settings.minutesStyle === undefined || settings.minutesStyle === 'standard' || settings.minutesStyle === 'guided';
+    return noteChangesOn(settings) && settings.meetingPartCoverage === true && standard;
+}
+
+/**
  * The scheduled check may run: the feature is on, the setting is on (its default) AND the connection has proved itself once. A fresh
  * install that never set Plaud up therefore never ticks, and a feature that is off ticks never.
  */

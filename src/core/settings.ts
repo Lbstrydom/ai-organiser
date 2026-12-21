@@ -538,6 +538,8 @@ export interface AIOrganiserSettings {
     meetingAddTranscript: boolean;
     /** Meeting pipeline, with meetingReadWhole: say what changed after a meeting (owners, dates, done, new actions, notes to keep). Default off. */
     meetingNoteChanges: boolean;
+    /** Meeting pipeline, with meetingNoteChanges: each part of a meeting can be told in full or in brief, chosen in the Update window (`meetingParts.ts`). Default off. */
+    meetingPartCoverage: boolean;
     /**
      * Plaud meeting pipeline: use Plaud's own transcript when it has one, and transcribe the audio only when it has none. Default off. The
      * text goes to the already-consented LLM; no speech provider is asked.
@@ -1288,6 +1290,7 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     meetingTaskList: false,
     meetingAddTranscript: false,
     meetingNoteChanges: false,
+    meetingPartCoverage: false,
     meetingKnownPeople: [],
     meetingTranscriptCorrections: [],
     meetingTranscriptImport: false,
@@ -1904,6 +1907,7 @@ export function migrateOldSettings(oldSettings: Record<string, unknown> | null):
         if (typeof o.meetingTaskList !== 'boolean') o.meetingTaskList = false;
         if (typeof o.meetingAddTranscript !== 'boolean') o.meetingAddTranscript = false;
         if (o.meetingNoteChanges !== true) o.meetingNoteChanges = false;
+        if (o.meetingPartCoverage !== true) o.meetingPartCoverage = false;
         if (!Array.isArray(o.meetingKnownPeople) || !o.meetingKnownPeople.every((n) => typeof n === 'string')) o.meetingKnownPeople = [];
         if (!Array.isArray(o.meetingTranscriptCorrections) || !o.meetingTranscriptCorrections.every((n) => typeof n === 'string')) o.meetingTranscriptCorrections = [];
         if (typeof o.meetingTranscriptImport !== 'boolean') o.meetingTranscriptImport = false;

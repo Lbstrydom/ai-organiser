@@ -7,6 +7,7 @@
  */
 import type { SettledMinutes } from '../minutes/minutesEvidence';
 import { isRecord } from '../../utils/typeGuards';
+import { partsOfReading, type MeetingPart } from './meetingParts';
 
 /** Raise it when the same answer would be settled differently: a record of another version is not used. */
 const RECORD_VERSION = 5;
@@ -79,14 +80,27 @@ export interface RecordPorts {
 export class MeetingRecords {
     constructor(private readonly p: RecordPorts) {}
 
-    /** What was found for this very input, when the content was not made from it yet. `input`: everything the model was given. */
-    async take(meetingId: string, input: string): Promise<SettledMinutes | null> {
+    /**
+     * What was found for this very input, when the content was not made from it yet. `input`: everything the model was given. `done`:
+     * also when content was made from it (a remake that only changes which parts are told in full: the same reading serves again).
+     */
+    async take(meetingId: string, input: string, opts: { done?: true } = {}): Promise<SettledMinutes | null> {
         try {
             const r = parseObject(await this.p.files.read(recordName(meetingId)));
-            if (!r || r.v !== RECORD_VERSION || r.state !== 'open' || r.input !== (await this.p.sha(input)) || !usable(r.settled)) return null;
+            const states = opts.done ? ['open', 'done'] : ['open'];
+            if (!r || r.v !== RECORD_VERSION || !states.includes(String(r.state)) || r.input !== (await this.p.sha(input)) || !usable(r.settled)) return null;
             // Exactly what was written here, or nothing
             if (r.sha256 !== (await this.p.sha(JSON.stringify(r.settled)))) return null;
             return r.settled;
+        } catch (e) { this.p.log(`The meeting record could not be read (${kindOf(e)})`); return null; }
+    }
+
+    /** The parts of the meeting as its last reading gave them, whatever its state; null when there is no intact record or it has none. */
+    async readingParts(meetingId: string): Promise<MeetingPart[] | null> {
+        try {
+            const r = parseObject(await this.p.files.read(recordName(meetingId)));
+            if (!r || r.v !== RECORD_VERSION || !usable(r.settled) || r.sha256 !== (await this.p.sha(JSON.stringify(r.settled)))) return null;
+            return partsOfReading(r.settled.parts) ?? null;
         } catch (e) { this.p.log(`The meeting record could not be read (${kindOf(e)})`); return null; }
     }
 
