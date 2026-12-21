@@ -195,7 +195,7 @@ export function createEmbeddingService(config: NonLocalEmbeddingServiceConfig): 
  *  reason, since neither stores it anywhere shared. */
 export interface EmbeddingServiceResolution {
     service: IEmbeddingService | null;
-    unavailableReason: 'none' | 'credentials-missing' | 'local-onnx-not-consented' | 'local-onnx-load-failed' | 'local-onnx-model-unsupported';
+    unavailableReason: 'none' | 'credentials-missing' | 'local-onnx-not-consented' | 'local-onnx-load-failed' | 'local-onnx-model-unsupported' | 'creation-failed';
 }
 
 /**
@@ -320,7 +320,7 @@ export async function createEmbeddingServiceFromSettings(
         return { service, unavailableReason: 'none' };
     } catch (error) {
         logger.error('Search', 'Failed to create embedding service:', error);
-        return unavailable('credentials-missing');
+        return unavailable('creation-failed');
     }
 }
 

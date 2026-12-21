@@ -96,6 +96,8 @@ import { ForegroundGate } from './services/foregroundGate';
 import { UpkeepController } from './services/upkeep/upkeepRuntime';
 import { ScopePublisher } from './services/agentConnectors/connectorScope';
 import { describeError, formatGuidance } from './core/friendlyErrors';
+import { createApplyRunner, describeFailedParts, type ApplyOutcome, type ApplyRunner } from './core/settingsApply';
+import { isLikelyLocalEndpoint } from './utils/smallHelpers';
 import { EmbeddingCooldown } from './services/embeddings/embeddingCooldown';
 import { EmbeddingQueue, GenericEmbeddingQueue } from './services/vector/embeddingQueue';
 import { PdfHandlePool } from './services/pdf/pdfHandlePool';
@@ -147,6 +149,8 @@ export default class AIOrganiserPlugin extends Plugin {
     };
     /** Key and endpoint the embedding service was built with; null until one has been built. Never logged or stored. */
     private embeddingCredential: string | null = null;
+    /** True while an enabled embedding service has not been built and published: the next save retries it. */
+    private embeddingRetryPending = false;
     public llmService: SummarizableLLMService;
     /** Dedicated Azure triage service for high-volume tagging, bound to the fast
      *  deployment (Phase 3). Lazily built, cached, and invalidated on every
@@ -424,40 +428,38 @@ export default class AIOrganiserPlugin extends Plugin {
             this.settings.newsletterAutoFetchIntervalMins !== this.lastNewsletterConfig.intervalMins;
 
         await saveSettingsData(this, this.settings);
-        await this.applySavedSettings(embeddingSettingsChanged, newsletterSettingsChanged);
+        const outcome = await this.applySavedSettings(embeddingSettingsChanged, newsletterSettingsChanged);
+        if (outcome.failed.length > 0 && !this.unloaded) {
+            new Notice(`${formatGuidance(describeError(this.t, 'settings-not-applied'))} (${describeFailedParts(outcome)})`, 12000);
+        }
     }
 
     /**
      * One part of applying saved settings. The settings are on disk by now, so a service that would not start again is not a failed save,
      * nothing may be put back for it, and it must not keep the parts after it from being applied.
      */
-    private async applyPart(what: string, apply: () => void | Promise<void>): Promise<boolean> {
-        try {
-            await apply();
-            return true;
-        } catch (e) {
-            logger.error('Core', `Settings saved, but applying them failed: ${what}`, e);
-            return false;
-        }
+    private async applyPart(what: string, apply: () => void | Promise<void>, runner: ApplyRunner): Promise<boolean> {
+        return runner.part(what, apply);
     }
 
-    private async applySavedSettings(embeddingSettingsChanged: boolean, newsletterSettingsChanged: boolean): Promise<void> {
+    private async applySavedSettings(embeddingSettingsChanged: boolean, newsletterSettingsChanged: boolean): Promise<ApplyOutcome> {
+        const runner = createApplyRunner();
         // The switch or the people folder may have changed: an open person's note shows "Last met" only while both hold.
-        await this.applyPart('people', () => this.refreshPersonBlocks?.());
+        await this.applyPart('people', () => this.refreshPersonBlocks?.(), runner);
         // Features and folders may have changed what waits.
-        await this.applyPart('waiting page', () => this.waitingStore?.request());
-        await this.applyPart('live packs', () => this.livePacks?.afterSave());
-        await this.applyPart('Import from Claude', () => this.claudeImport?.afterSave());
-        await this.applyPart('Plaud import', () => this.plaudImport?.afterSave());
-        await this.applyPart('AI provider', () => this.initializeLLMService());
+        await this.applyPart('waiting page', () => this.waitingStore?.request(), runner);
+        await this.applyPart('live packs', () => this.livePacks?.afterSave(), runner);
+        await this.applyPart('Import from Claude', () => this.claudeImport?.afterSave(), runner);
+        await this.applyPart('Plaud import', () => this.plaudImport?.afterSave(), runner);
+        await this.applyPart('AI provider', () => this.initializeLLMService(), runner);
         // Turning automatic replacement on starts a fresh observation; turning it off clears the memory.
-        void this.catchUpPlayback?.onSettingsChanged();
+        await this.applyPart('newsletter playback', () => this.catchUpPlayback?.onSettingsChanged(), runner);
 
-        await this.applyPart('search index', () => this.applyEmbeddingSettings(embeddingSettingsChanged));
+        await this.applyPart('search index', () => this.applyEmbeddingSettings(embeddingSettingsChanged), runner);
         this.t = getTranslations(this.settings.interfaceLanguage);
-        const timerApplied = !newsletterSettingsChanged || await this.applyPart('newsletter timer', () => this.startNewsletterScheduler());
-        await this.applyPart('upkeep', () => this.syncUpkeep());
-        await this.applyPart('connector', () => this.syncConnectorScope());
+        const timerApplied = !newsletterSettingsChanged || await this.applyPart('newsletter timer', () => this.startNewsletterScheduler(), runner);
+        await this.applyPart('upkeep', () => this.syncUpkeep(), runner);
+        await this.applyPart('connector', () => this.syncConnectorScope(), runner);
         // As above: a timer that was not restarted is tried again by the next save.
         if (timerApplied) {
             this.lastNewsletterConfig = {
@@ -468,12 +470,13 @@ export default class AIOrganiserPlugin extends Plugin {
             };
         }
         // A mode, window or feature change alters what the status bar should say.
-        await this.applyPart('status bar', () => this.refreshCatchUpStatus());
+        await this.applyPart('status bar', () => this.refreshCatchUpStatus(), runner);
+        return runner.outcome();
     }
 
     private async applyEmbeddingSettings(changed: boolean): Promise<void> {
         if (changed) {
-            await this.initializeEmbeddingService();
+            if (!await this.initializeEmbeddingService()) throw new Error('The search index service could not be built');
 
             // Auto-rebuild index after embedding change clears it
             if (this.settings.autoIndexNewNotes && this.vectorStoreService && this.embeddingService) {
@@ -482,12 +485,16 @@ export default class AIOrganiserPlugin extends Plugin {
                     if (result.indexed > 0 && !result.stopped) {
                         new Notice(`Index rebuilt: ${result.indexed} notes indexed`);
                     }
+                }).catch((e: unknown) => {
+                    logger.error('Core', 'Automatic index rebuild failed', e);
+                    new Notice(formatGuidance(describeError(this.t, 'index-rebuild-failed')), 12000);
                 });
             }
-        } else if (this.embeddingCredential !== null && isFeatureEnabled(this.settings, 'semantic-search')
-            && await this.currentEmbeddingCredential() !== this.embeddingCredential) {
-            // Same model, so the stored vectors stay valid: only the service is rebuilt.
-            await this.initializeEmbeddingService(false);
+        } else if (isFeatureEnabled(this.settings, 'semantic-search') && (this.embeddingRetryPending
+            || (this.embeddingCredential !== null && await this.currentEmbeddingCredential() !== this.embeddingCredential))) {
+            // A retry or a new key or endpoint is not a change of vector identity: the stored vectors stay valid,
+            // so only the service is rebuilt and the persisted index is never cleared or rebuilt.
+            if (!await this.initializeEmbeddingService(false)) throw new Error('The search index service could not be rebuilt');
         }
     }
 
@@ -594,7 +601,7 @@ export default class AIOrganiserPlugin extends Plugin {
     /**
      * Initialize or reinitialize the embedding service based on current settings
      */
-    private async initializeEmbeddingService(clearIndex = true): Promise<void> {
+    private async initializeEmbeddingService(clearIndex = true, surfaceDenials = true): Promise<boolean> {
         // As initializeLLMService: claim an epoch; a later call that starts while this one waits wins, and this one publishes nothing.
         const myEpoch = ++this.embeddingInitEpoch;
         const superseded = (): boolean => myEpoch !== this.embeddingInitEpoch || this.unloaded;
@@ -603,27 +610,37 @@ export default class AIOrganiserPlugin extends Plugin {
         const old = this.embeddingService;
         this.embeddingService = null;
         await old?.dispose();
-        // What this call builds for: a change made while it waits belongs to the next save, not to this service.
-        let built = this.embeddingConfigOf(this.settings);
+        // ONE snapshot of the settings this call builds for: the key is resolved for THIS provider and the service is
+        // built from the same values, so a change made while it waits is never mixed in. It belongs to the next save.
+        const snap = { ...this.settings, providerSettings: { ...this.settings.providerSettings }, featureFlags: { ...this.settings.featureFlags } };
+        const built = this.embeddingConfigOf(snap);
+        const stale = (): boolean => superseded()
+            || JSON.stringify(this.embeddingConfigOf(this.settings)) !== JSON.stringify(built)
+            || this.embeddingCredentialOf(null, this.settings) !== this.embeddingCredentialOf(null, snap);
 
         // Only create if the semantic-search feature is enabled (FT-11/FT-12).
-        if (isFeatureEnabled(this.settings, 'semantic-search')) {
+        if (isFeatureEnabled(snap, 'semantic-search')) {
+            // Until a service is built and published, the next save tries again, even with unchanged settings.
+            this.embeddingRetryPending = true;
             // Resolve API key from SecretStorage with inheritance chain
-            const apiKey = await this.resolveEmbeddingApiKey();
-            if (superseded()) return;
-            built = this.embeddingConfigOf(this.settings);
-            const { service, unavailableReason } = await createEmbeddingServiceFromSettings(this.settings, apiKey || undefined, this.embeddingCooldown);
-            // Abandoned: a newer call, an unload, or the feature turned off meanwhile. The service built for it is not left running.
-            if (superseded() || !isFeatureEnabled(this.settings, 'semantic-search')) {
+            const apiKey = await this.resolveEmbeddingApiKey(snap);
+            // A different provider, model or endpoint now: abandon without publishing (the save that changed it re-inits).
+            if (stale()) return true;
+            const { service, unavailableReason } = await createEmbeddingServiceFromSettings(snap, apiKey || undefined, this.embeddingCooldown);
+            // Abandoned: a newer call, an unload, or the settings changed meanwhile. The service built for it is not left running.
+            if (stale()) {
                 await service?.dispose();
-                return;
+                return true;
             }
             this.embeddingService = service;
 
             // This is the settings-change reinit path (vs. plugin-load) — the
             // one place a newly-introduced denial should be surfaced visibly,
             // since it's the direct result of the user's own action.
-            if (!service && unavailableReason === 'local-onnx-not-consented') {
+            // At plugin load nothing is surfaced: the person did not just make this choice.
+            if (!surfaceDenials) {
+                // no notice
+            } else if (!service && unavailableReason === 'local-onnx-not-consented') {
                 new Notice(this.t.messages.localOnnxNotConsented);
             } else if (!service && unavailableReason === 'local-onnx-load-failed') {
                 // audit-caught (M7): this is a DIFFERENT failure than not-consented
@@ -646,11 +663,18 @@ export default class AIOrganiserPlugin extends Plugin {
             if (this.vectorStoreService) {
                 await this.vectorStoreService.updateEmbeddingService(this.embeddingService, clearIndex);
             }
-            if (superseded()) return;
-            this.embeddingCredential = this.embeddingCredentialOf(apiKey);
+            if (stale()) return true;
+            // A deliberate no-service state (not consented, no key, unsupported model) is "nothing to build": recorded, no
+            // retry, no notice. Only a genuine failure (load failed, factory threw) keeps the retry and is reported.
+            if (!service && (unavailableReason === 'local-onnx-load-failed' || unavailableReason === 'creation-failed')) return false;
+            this.embeddingCredential = this.embeddingCredentialOf(apiKey, snap);
         }
-        // Only a finished rebuild counts, and only the newest: after a failure the next save tries again.
-        if (!superseded()) this.lastEmbeddingConfig = built;
+        // Only a built and published service (or the feature being off) counts, and only the newest.
+        if (!superseded()) {
+            this.lastEmbeddingConfig = built;
+            this.embeddingRetryPending = false;
+        }
+        return true;
     }
 
     /** The settings an embedding service is built for, as `settings` has them. */
@@ -665,16 +689,16 @@ export default class AIOrganiserPlugin extends Plugin {
         };
     }
 
-    private embeddingCredentialOf(apiKey: string | null): string {
-        let endpoint: unknown = this.settings.embeddingProvider === 'ollama' ? this.settings.localEndpoint : '';
-        if (this.settings.embeddingProvider === 'openai' && isAzureMode(this.settings)) {
+    private embeddingCredentialOf(apiKey: string | null, settings: AIOrganiserPlugin['settings'] = this.settings): string {
+        let endpoint: unknown = settings.embeddingProvider === 'ollama' ? settings.localEndpoint : '';
+        if (settings.embeddingProvider === 'openai' && isAzureMode(settings)) {
             try {
-                endpoint = getOpenAIEmbeddingsEndpoint(this.settings);
+                endpoint = getOpenAIEmbeddingsEndpoint(settings);
             } catch {
                 endpoint = '';
             }
         }
-        return JSON.stringify([apiKey ?? '', this.settings.embeddingApiKey ?? '', endpoint]);
+        return JSON.stringify([apiKey ?? '', settings.embeddingApiKey ?? '', endpoint]);
     }
 
     private async currentEmbeddingCredential(): Promise<string> {
@@ -684,15 +708,15 @@ export default class AIOrganiserPlugin extends Plugin {
     /**
      * Resolve embedding API key via SecretStorage inheritance chain
      */
-    private async resolveEmbeddingApiKey(): Promise<string | null> {
-        const provider = this.settings.embeddingProvider;
+    private async resolveEmbeddingApiKey(settings: AIOrganiserPlugin['settings'] = this.settings): Promise<string | null> {
+        const provider = settings.embeddingProvider;
 
         // Azure embeddings ride the `openai` provider but use the shared Azure
         // Foundry key (never the personal OpenAI key). Plan §3 — any azure-*
         // main provider routes openai-embeddings to Azure. No silent fallback:
         // in Azure mode return the Azure key (or null), never the personal-key
         // chain below — the factory surfaces "Azure embeddings not configured".
-        if (provider === 'openai' && isAzureMode(this.settings)) {
+        if (provider === 'openai' && isAzureMode(settings)) {
             return await getAzureApiKey(this, 'azure-openai');
         }
 
@@ -703,9 +727,9 @@ export default class AIOrganiserPlugin extends Plugin {
             providerFallback: secretId ? provider as AdapterType : undefined,
             useMainKeyFallback: true,
             plainTextFallback: {
-                primaryKey: this.settings.embeddingApiKey,
-                providerKey: this.settings.providerSettings?.[provider as keyof typeof this.settings.providerSettings]?.apiKey,
-                mainCloudKey: this.settings.cloudApiKey
+                primaryKey: settings.embeddingApiKey,
+                providerKey: settings.providerSettings?.[provider as keyof typeof settings.providerSettings]?.apiKey,
+                mainCloudKey: settings.cloudApiKey
             }
         });
     }
@@ -1022,16 +1046,6 @@ export default class AIOrganiserPlugin extends Plugin {
         return endpoint;
     }
 
-    private isLikelyLocalEndpoint(endpoint: string): boolean {
-        try {
-            const url = new URL(endpoint);
-            const host = url.hostname.toLowerCase();
-            return host === 'localhost' || host === '127.0.0.1' || host === '0.0.0.0' || host === '::1';
-        } catch {
-            return false;
-        }
-    }
-
     private async initializeLLMService(): Promise<void> {
         // H5: claim an epoch up front. If a later init starts while this one is
         // awaiting (secret lookups, profile resolution), the stale call bails
@@ -1080,7 +1094,7 @@ export default class AIOrganiserPlugin extends Plugin {
                 serviceType = 'local';
                 localEndpoint = this.settings.mobileCustomEndpoint || this.settings.localEndpoint;
                 localModel = this.settings.mobileFallbackModel || this.settings.localModel;
-            } else if (this.settings.serviceType === 'local' && this.isLikelyLocalEndpoint(this.settings.localEndpoint)) {
+            } else if (this.settings.serviceType === 'local' && isLikelyLocalEndpoint(this.settings.localEndpoint)) {
                 serviceType = 'cloud';
                 cloudType = fallbackProvider;
                 cloudModel = fallbackModel;
@@ -1334,51 +1348,46 @@ export default class AIOrganiserPlugin extends Plugin {
         // semantic-search absorbed the legacy enableSemanticSearch master switch).
         if (isFeatureEnabled(this.settings, 'semantic-search')) {
             try {
-                // Resolve API key from SecretStorage with inheritance chain
-                const myEpoch = ++this.embeddingInitEpoch;
-                const embeddingApiKey = await this.resolveEmbeddingApiKey();
-                const embeddingResolution = await createEmbeddingServiceFromSettings(this.settings, embeddingApiKey || undefined, this.embeddingCooldown);
-                // As initializeEmbeddingService: an unload, the feature turned off or a newer choice made meanwhile wins over this one.
-                if (myEpoch !== this.embeddingInitEpoch || this.unloaded || !isFeatureEnabled(this.settings, 'semantic-search')) {
-                    await embeddingResolution.service?.dispose();
-                    if (this.unloaded) return;
-                } else {
-                    this.embeddingService = embeddingResolution.service;
-                }
+                // The one embedding lifecycle (creation, epoch checks, publication, credential tracking), without the
+                // denial notices a settings change shows. No vector store exists yet, so it has none to update.
+                await this.initializeEmbeddingService(false, false);
+                // An unload, or the feature turned off meanwhile, wins: nothing more is built for it.
+                if (this.unloaded) return;
+                // Turned off meanwhile: no vector store is built for it (the service was already disposed).
+                if (isFeatureEnabled(this.settings, 'semantic-search')) {
+                    // Create vector store service
+                    this.vectorStoreService = new VectorStoreService(
+                        this.app,
+                        this.settings,
+                        this.embeddingService,
+                        this.embeddingQueue
+                    );
+                    this.vectorStore = await this.vectorStoreService.createVectorStore();
 
-                // Create vector store service
-                this.vectorStoreService = new VectorStoreService(
-                    this.app,
-                    this.settings,
-                    this.embeddingService,
-                    this.embeddingQueue
-                );
-                this.vectorStore = await this.vectorStoreService.createVectorStore();
-                this.embeddingCredential = this.embeddingCredentialOf(embeddingApiKey);
+                    // Register file event handlers for auto-indexing
+                    if (this.settings.autoIndexNewNotes) {
+                        this.vectorStoreService.registerFileEventHandlers();
+                    }
 
-                // Register file event handlers for auto-indexing
-                if (this.settings.autoIndexNewNotes) {
-                    this.vectorStoreService.registerFileEventHandlers();
-                }
+                    // Attachment lifecycle (C16): the single attachment-event ingress. The text
+                    // consumer self-gates on `indexAttachmentText`; Phase 6 registers the visual
+                    // consumer on the SAME coordinator. Created whenever semantic-search is on so
+                    // attachment events reach whichever lanes are enabled.
+                    this.attachmentCoordinator = new AttachmentLifecycleCoordinator(
+                        () => this.vectorStoreService?.getLinkSource() ?? { resolvedLinks: {}, unresolvedLinks: {} },
+                    );
+                    this.attachmentCoordinator.register(this.vectorStoreService);
+                    this.registerAttachmentEventHandlers();
 
-                // Attachment lifecycle (C16): the single attachment-event ingress. The text
-                // consumer self-gates on `indexAttachmentText`; Phase 6 registers the visual
-                // consumer on the SAME coordinator. Created whenever semantic-search is on so
-                // attachment events reach whichever lanes are enabled.
-                this.attachmentCoordinator = new AttachmentLifecycleCoordinator(
-                    () => this.vectorStoreService?.getLinkSource() ?? { resolvedLinks: {}, unresolvedLinks: {} },
-                );
-                this.attachmentCoordinator.register(this.vectorStoreService);
-                this.registerAttachmentEventHandlers();
+                    // Visual-search lane (Phase 6): second consumer on the SAME coordinator
+                    // (C16); self-gates on the visual-search flag + a ready backend (DP-2).
+                    await this.initVisualLane();
 
-                // Visual-search lane (Phase 6): second consumer on the SAME coordinator
-                // (C16); self-gates on the visual-search flag + a ready backend (DP-2).
-                await this.initVisualLane();
-
-                if (this.embeddingService) {
-                    logger.debug('Core', `Semantic search initialized with ${this.settings.embeddingProvider}/${this.settings.embeddingModel}`);
-                } else {
-                    logger.debug('Core', 'Vector store initialized without embedding service - configure API key in settings');
+                    if (this.embeddingService) {
+                        logger.debug('Core', `Semantic search initialized with ${this.settings.embeddingProvider}/${this.settings.embeddingModel}`);
+                    } else {
+                        logger.debug('Core', 'Vector store initialized without embedding service - configure API key in settings');
+                    }
                 }
             } catch (error) {
                 logger.error('Core', 'Failed to initialize vector store', error);

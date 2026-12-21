@@ -1808,10 +1808,17 @@ export function getPluginManagedFolders(settings: AIOrganiserSettings): string[]
         getNotebookLMExportFullPath(settings),
         getSketchOutputFullPath(settings),
         getResearchOutputFullPath(settings),
+        getPresentationOutputFullPath(settings),
         getOutputSubfolderPath(settings, DEFAULT_RECORDING_FOLDER),
         getOutputSubfolderPath(settings, SWEEP_ARCHIVE_FOLDER),
         ...packs,
     ])];
+}
+
+/** Where decks and storylines are written: a subfolder of the plugin folder, whatever the output root is. */
+export function getPresentationOutputFullPath(settings: AIOrganiserSettings): string {
+    const pluginFolder = normalizeFolderSegment(settings.pluginFolder, DEFAULT_PLUGIN_FOLDER);
+    return `${pluginFolder}/${normalizeFolderSegment(settings.presentationOutputFolder, 'Presentations')}`;
 }
 
 /** Output subfolder the inbox sweep archives into. */
@@ -2364,8 +2371,8 @@ export function migrateProtectedAndAttachmentSettings(old: Record<string, unknow
         : stored !== undefined && stored !== null && !(typeof stored === 'string' && stored.trim() === '');
     if (damaged) old.protectedListRejected = stored;
     else if (old.protectedListRejected === undefined) old.protectedListRejected = null;
-    // Sticky: by the next load the list reads as [], so only the user's own reconciliation clears it.
-    old.protectedListUnreadable = old.protectedListUnreadable === true || (damaged && readable.length === 0);
+    // Sticky, and set for ANY damage (even when some entries read): a partly lost list is a lost restriction. Only the user's own reconciliation clears it.
+    old.protectedListUnreadable = old.protectedListUnreadable === true || damaged;
     old.protectedFolders = readable;
     old.folderHolds = normaliseFolderHolds(old.folderHolds);
 

@@ -12,6 +12,7 @@
  *                any → empty (discard / clear)
  */
 
+import { getPresentationOutputFullPath } from '../../core/settings';
 import { Notice, TFile } from 'obsidian';
 import type { Translations } from '../../i18n/types';
 import type {
@@ -1009,8 +1010,7 @@ export class PresentationModeHandler implements ChatModeHandler {
 
     /** Write the dot-dash storyline `.md` to the presentation output folder + open it. */
     private async writeStorylineNote(ctx: ModalContext, markdown: string, title: string): Promise<string> {
-        const sub = ctx.plugin.settings.presentationOutputFolder || 'Presentations';
-        const folder = `${ctx.plugin.settings.pluginFolder}/${sub}`;
+        const folder = getPresentationOutputFullPath(ctx.plugin.settings);
         // The folder setting is user text: check it before creating anything.
         this.assertStorylineWritable(ctx, 'create', `${folder}/x`);
         if (!ctx.app.vault.getAbstractFileByPath(folder)) await ctx.app.vault.createFolder(folder);
