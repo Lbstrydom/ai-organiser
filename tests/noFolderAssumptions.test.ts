@@ -6,15 +6,10 @@
 import { describe, it, expect } from 'vitest';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
 import { en } from '../src/i18n/en';
+import { stringLeaves as strings } from '../src/utils/smallHelpers';
 
 const PARA_WORDS = /\bPARA\b|\bAreas\b|\bProjects\b|\bResources\b|\bArchive\b/;
 
-function strings(value: unknown, out: string[] = []): string[] {
-	if (typeof value === 'string') out.push(value);
-	else if (Array.isArray(value)) value.forEach((v) => strings(v, out));
-	else if (value && typeof value === 'object') Object.values(value).forEach((v) => strings(v, out));
-	return out;
-}
 
 // Sections added for the vault-hygiene features. Later phases append their section names here.
 const NEW_SECTIONS = ['setup', 'guidance', 'protectedFolders'] as const;

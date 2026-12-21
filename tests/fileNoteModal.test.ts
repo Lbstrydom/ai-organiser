@@ -320,3 +320,67 @@ describe('a meeting with actions still open: clear them or review them from the 
         expect((modal as unknown as { closed: boolean }).closed).toBe(true);
     });
 });
+
+describe('spellings corrected in a meeting note', () => {
+    const ID = '11111111-2222-4333-8444-555555555555';
+    const PAIRS = [{ from: 'Kelvaro', to: 'Kalvero', count: 3 }, { from: 'Kelvero', to: 'Kalvero', count: 3 }, { from: 'Bruno', to: 'Carla', count: 1 }];
+    function openMeeting(found: unknown[], remember = vi.fn(async () => ({ ok: true }))) {
+        const file = createTFile('0 Inbox/Scoring workshop.md') as TFile & { stat: unknown };
+        file.stat = { ctime: 0, mtime: 0, size: 1 };
+        planInput.mockReturnValue(INPUT);
+        const names = {
+            presentNames: () => ['Bruno Lind'],
+            // As the corrections list decides: a word in somebody's name is never corrected everywhere
+            rememberable: (fixes: Array<{ from: string; to: string }>) => ({ rows: fixes.map((f) => ({ ...f, state: f.from === 'Bruno' ? 'name' : 'free' })), lines: [] }),
+            remember,
+        };
+        const plugin = { t: getTranslations('en'), settings: {}, plaudImport: { processing: { editedSpellings: vi.fn(async () => found) }, names }, app: { vault: { getAbstractFileByPath: () => file, read: async () => noteText }, metadataCache: { getFileCache: () => ({ frontmatter: { 'aio-meeting-id': ID, 'aio-note-type': 'meeting' } }) } } };
+        const modal = new FileNoteModal(plugin.app as never, plugin as never, file.path, {});
+        modal.open();
+        return { el: (modal as unknown as { contentEl: HTMLElement }).contentEl, remember, plugin };
+    }
+    const boxes = (el: HTMLElement): HTMLInputElement[] => Array.from(el.querySelectorAll('input[type="checkbox"]'));
+
+    it('offers each wrong spelling unticked, leaves out a name, and remembers only what is ticked', async () => {
+        const { el, remember } = openMeeting(PAIRS);
+        await flush();
+        expect(el.textContent).toContain('Spellings you corrected');
+        expect(el.textContent).toContain('Always correct Kelvaro to Kalvero');
+        expect(el.textContent).toContain('Always correct Kelvero to Kalvero');
+        expect(el.textContent).toContain('3 places in this note');
+        expect(el.textContent).not.toContain('Bruno');
+        expect(boxes(el).map((b) => b.checked)).toEqual([false, false]);
+        const button = named(el, 'Remember for later meetings');
+        expect(button.disabled).toBe(true);
+        boxes(el)[1].checked = true;
+        boxes(el)[1].dispatchEvent(new Event('change'));
+        expect(button.disabled).toBe(false);
+        button.click();
+        await flush();
+        expect(remember).toHaveBeenCalledWith([PAIRS[1]], new Set(['Kelvero']), ['Bruno Lind']);
+        expect(el.textContent).toContain('Remembered. Later meetings use these spellings.');
+        // Only what was ticked is remembered: the other stays on offer
+        expect(boxes(el)).toHaveLength(1);
+        expect(el.textContent).toContain('Always correct Kelvaro to Kalvero');
+        expect(el.textContent).not.toContain('Always correct Kelvero to Kalvero');
+    });
+
+    it('says so when they could not be remembered', async () => {
+        const { el } = openMeeting(PAIRS, vi.fn(async () => ({ ok: false, error: 'unknown' })));
+        await flush();
+        boxes(el)[0].checked = true;
+        boxes(el)[0].dispatchEvent(new Event('change'));
+        named(el, 'Remember for later meetings').click();
+        await flush();
+        expect(el.textContent).toContain('The spellings were not remembered. The note is not affected.');
+    });
+
+    it('with nothing corrected the window is as it was', async () => {
+        const without = open().el.innerHTML;
+        const { el } = openMeeting([]);
+        await flush();
+        expect(el.textContent).not.toContain('Spellings you corrected');
+        const ids = (h: string): string => h.replace(/ai-organiser-name-\d+/g, 'id');
+        expect(ids(el.innerHTML)).toBe(ids(without));
+    });
+});

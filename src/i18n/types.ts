@@ -4864,6 +4864,13 @@ export interface Translations {
     };
     filing: {
         settingName: string;
+        spellingsHeading: string;
+        spellingsSays: string;
+        spellingAlways: string;
+        spellingPlaces: string;
+        spellingsRemember: string;
+        spellingsRemembered: string;
+        spellingsNotRemembered: string;
         settingDesc: string;
         windowTitle: string;
         working: string;

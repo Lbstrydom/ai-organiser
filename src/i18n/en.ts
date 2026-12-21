@@ -5451,6 +5451,13 @@ export const en: Translations = {
         agendaNextMeeting: "Next meeting…",
     },
     filing: {
+        spellingsHeading: "Spellings you corrected",
+        spellingsSays: "Tick the ones to correct in every later meeting. Leave out a name that somebody else may have.",
+        spellingAlways: "Always correct {from} to {to}",
+        spellingPlaces: "{count} place[s] in this note",
+        spellingsRemember: "Remember for later meetings",
+        spellingsRemembered: "Remembered. Later meetings use these spellings.",
+        spellingsNotRemembered: "The spellings were not remembered. The note is not affected.",
         settingName: "Help me file notes",
         settingDesc: "Adds a File step for notes that are done with the inbox: your folders, the archive, later, or the trash. Links to a meeting note keep working after it moves. Off changes nothing.",
         windowTitle: "File this note",

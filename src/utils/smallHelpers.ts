@@ -15,6 +15,14 @@ export const eolOf = (text: string): string => (text.includes('\r\n') ? '\r\n' :
 /** The text on one line, with every run of spaces and line breaks as one space. */
 export const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim();
 
+/** Every string inside a value, however deeply it is held in arrays and objects, in order. */
+export function stringLeaves(value: unknown, out: string[] = []): string[] {
+    if (typeof value === 'string') out.push(value);
+    else if (Array.isArray(value)) value.forEach((v) => stringLeaves(v, out));
+    else if (typeof value === 'object' && value !== null) Object.values(value).forEach((v) => stringLeaves(v, out));
+    return out;
+}
+
 /** The name of a note from its path: no folder, no `.md`. */
 export const noteNameOf = (path: string): string => (path.split('/').pop() ?? path).replace(/\.md$/i, '');
 

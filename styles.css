@@ -11025,3 +11025,7 @@
 .ai-organiser-pick-action { display: flex; align-items: flex-start; gap: var(--size-4-3); width: 100%; height: auto; padding: var(--size-4-2) var(--size-4-3); text-align: start; white-space: normal; }
 .ai-organiser-pick-action .ai-organiser-action-row-text { display: flex; flex-direction: column; gap: var(--size-2-1); }
 .ai-organiser-pick-action-icon { flex: none; padding-top: var(--size-2-1); }
+
+/* File this note: a spelling the person corrected, with its tick */
+.ai-organiser-spelling-row { display: flex; align-items: flex-start; gap: var(--size-4-2); width: 100%; cursor: pointer; }
+.ai-organiser-spelling-row input { margin-top: var(--size-2-2); flex: none; }
