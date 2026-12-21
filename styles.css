@@ -10946,6 +10946,7 @@
 .ai-organiser-filing-title { font-weight: var(--font-semibold); margin-bottom: var(--size-4-2); }
 .ai-organiser-filing-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--size-4-2); margin-block: var(--size-4-2); }
 .ai-organiser-filing-search input { width: 100%; }
+.ai-organiser-filing-danger { border-top: 1px solid var(--background-modifier-border); padding-top: var(--size-4-3); margin-top: var(--size-4-4); }
 .ai-organiser-filing-notice { display: flex; flex-wrap: wrap; gap: var(--size-4-2); margin-top: var(--size-4-2); }
 .ai-organiser-filing-aside { margin: var(--size-2-1) 0; padding-inline-start: var(--size-4-4); }
 .ai-organiser-meeting-file-button { margin-inline-start: var(--size-2-1); }
@@ -11027,5 +11028,4 @@
 .ai-organiser-pick-action-icon { flex: none; padding-top: var(--size-2-1); }
 
 /* File this note: a spelling the person corrected, with its tick */
-.ai-organiser-spelling-row { display: flex; align-items: flex-start; gap: var(--size-4-2); width: 100%; cursor: pointer; }
-.ai-organiser-spelling-row input { margin-top: var(--size-2-2); flex: none; }
+.ai-organiser-spelling-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--size-4-2); }

@@ -4868,12 +4868,12 @@ export interface Translations {
         spellingsSays: string;
         spellingAlways: string;
         spellingPlaces: string;
-        spellingsRemember: string;
-        spellingsRemembered: string;
+        spellingRemembered: string;
         spellingsNotRemembered: string;
         settingDesc: string;
         windowTitle: string;
         working: string;
+        whereHeading: string;
         suggestedHeading: string;
         reasonProject: string;
         reasonEarlier: string;

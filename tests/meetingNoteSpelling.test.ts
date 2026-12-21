@@ -34,54 +34,54 @@ vi.setConfig({ testTimeout: 60_000 });
 
 const t = en.callTranscript;
 const none = new Set<string>();
-const RULES = [{ from: 'Orenko', to: 'Orinko' }, { from: 'Tom Stam', to: 'Tom Sjtam' }];
+const RULES = [{ from: 'Talenko', to: 'Talinko' }, { from: 'Tom Stam', to: 'Tom Sjtam' }];
 
 const NOTE = `---
-title: Orenko
+title: Talenko
 aio-meeting-id: 00000001-1111-4111-8111-111111111111
 ---
 
-# Meeting with Orenko
+# Meeting with Talenko
 
-My own line about Orenko.
+My own line about Talenko.
 
 ${GLANCE_OPEN} write=1 -->
-> [!abstract] Orenko at a glance
-> - **Orenko** asked for the plan, see [[Orenko|the Orenko note]] and [Orenko](https://orenko.example/Orenko) (12:34)
-> - Tom Stam agreed #Orenko \`Orenko\` <span title="Orenko">orenko's</span>
+> [!abstract] Talenko at a glance
+> - **Talenko** asked for the plan, see [[Talenko|the Talenko note]] and [Talenko](https://talenko.example/Talenko) (12:34)
+> - Tom Stam agreed #Talenko \`Talenko\` <span title="Talenko">talenko's</span>
 ${GLANCE_CLOSE}
 
 ## Actions
 
-### Orenko
+### Talenko
 
-- [ ] Call Orenko about the plan [due:: 2026-12-18] [at:: 12:34] ^aio-aaaaa1
-- [ ] Send Orenko the figures ^aio-aaaaa2
-- [x] Thank Orenko ^aio-aaaaa3
-- [ ] My own task for Orenko
+- [ ] Call Talenko about the plan [due:: 2026-12-18] [at:: 12:34] ^aio-aaaaa1
+- [ ] Send Talenko the figures ^aio-aaaaa2
+- [x] Thank Talenko ^aio-aaaaa3
+- [ ] My own task for Talenko
 
 ${MINUTES_OPEN}
 > [!note]- Minutes
-> ### Orenko
+> ### Talenko
 > | Who | What |
 > | --- | --- |
-> | Orenko | Tom
+> | Talenko | Tom
 > Stam |
 >
 > \`\`\`
-> Orenko
+> Talenko
 > \`\`\`
-> Orenkos stays, Orenko does not. <!-- Orenko --> mail orenko@orenko.example
+> Talenkos stays, Talenko does not. <!-- Talenko --> mail talenko@talenko.example
 ${MINUTES_CLOSE}
 
 ## Mine
 
-Orenko again.
+Talenko again.
 `;
 const WANT = NOTE
-    .replace('[!abstract] Orenko at', '[!abstract] Orinko at').replace('**Orenko** asked', '**Orinko** asked').replace('[Orenko](https', '[Orinko](https')
-    .replace('Tom Stam agreed', 'Tom Sjtam agreed').replace("orenko's", "Orinko's")
-    .replace('Call Orenko', 'Call Orinko').replace('> ### Orenko', '> ### Orinko').replace('| Orenko | Tom', '| Orinko | Tom').replace('stays, Orenko does', 'stays, Orinko does');
+    .replace('[!abstract] Talenko at', '[!abstract] Talinko at').replace('**Talenko** asked', '**Talinko** asked').replace('[Talenko](https', '[Talinko](https')
+    .replace('Tom Stam agreed', 'Tom Sjtam agreed').replace("talenko's", "Talinko's")
+    .replace('Call Talenko', 'Call Talinko').replace('> ### Talenko', '> ### Talinko').replace('| Talenko | Tom', '| Talinko | Tom').replace('stays, Talenko does', 'stays, Talinko does');
 
 describe('the words of a note', () => {
     it('changes the summary, the minutes and open actions, and nothing else', () => {
@@ -93,7 +93,7 @@ describe('the words of a note', () => {
     });
     it('leaves every action when the decisions are not known', () => {
         const r = correctNoteText(NOTE, RULES, null);
-        expect(r.ok && r.value.text).toBe(WANT.replace('Call Orinko', 'Call Orenko'));
+        expect(r.ok && r.value.text).toBe(WANT.replace('Call Talinko', 'Call Talenko'));
     });
     it('keeps Windows line ends', () => {
         const r = correctNoteText(NOTE.replace(/\n/g, '\r\n'), RULES, new Set(['aio-aaaaa2']));
@@ -101,7 +101,7 @@ describe('the words of a note', () => {
     });
     it('refuses a rule that would change the structure', () => {
         for (const to of ['a | b', 'x ^aio-aaaaa9', '[due:: 2026-01-01]', 'a\nb', '<!-- x -->', '[[x]]', '#x']) {
-            const r = correctNoteText(NOTE, [{ from: 'Orenko', to }], none);
+            const r = correctNoteText(NOTE, [{ from: 'Talenko', to }], none);
             expect([to, r.ok ? 'changed' : r.error]).toEqual([to, SPELLING_REFUSED]);
         }
     });
@@ -112,25 +112,25 @@ describe('the words of a note', () => {
     });
     it('the transcript gets the same words as the note', () => {
         const rules = [{ from: '30', to: '45' }, ...RULES];
-        const line = 'Rene\u0301: 30 at 10:30, Orenko';
-        expect(correctText(line, rules)).toBe('Rene\u0301: 45 at 10:30, Orinko');
+        const line = 'Rene\u0301: 30 at 10:30, Talenko';
+        expect(correctText(line, rules)).toBe('Rene\u0301: 45 at 10:30, Talinko');
         expect(correctLines([{ at: 0, text: line }], rules)[0].text).toBe(correctText(line, rules));
     });
     it('leaves code in two backticks and the other kinds of links', () => {
-        const line = 'Orenko ``a `Orenko` b`` [Orenko][] [plan][Orenko] end';
-        expect(inMinutes(line, RULES)).toBe(line.replace('Orenko', 'Orinko'));
-        expect(inMinutes('[Orenko]: https://x.example/Orenko "Orenko"', RULES)).toBe('[Orenko]: https://x.example/Orenko "Orenko"');
+        const line = 'Talenko ``a `Talenko` b`` [Talenko][] [plan][Talenko] end';
+        expect(inMinutes(line, RULES)).toBe(line.replace('Talenko', 'Talinko'));
+        expect(inMinutes('[Talenko]: https://x.example/Talenko "Talenko"', RULES)).toBe('[Talenko]: https://x.example/Talenko "Talenko"');
     });
     it('leaves other words exactly as they are, also with letters written in two signs', () => {
         const two = 'Rene\u0301 and Zoe\u0308';
-        expect(inMinutes(`${two} met Orenko, ${two}`, RULES)).toBe(`${two} met Orinko, ${two}`);
+        expect(inMinutes(`${two} met Talenko, ${two}`, RULES)).toBe(`${two} met Talinko, ${two}`);
         const han = '\u1100\u1161\u11a8 \uac00\u11a8';
-        expect(inMinutes(`${han} Orenko ${han}`, RULES)).toBe(`${han} Orinko ${han}`);
+        expect(inMinutes(`${han} Talenko ${han}`, RULES)).toBe(`${han} Talinko ${han}`);
         expect(inMinutes(`${two} left`, [{ from: 'Ren\u00e9', to: 'Renate' }])).toBe('Renate and Zoe\u0308 left');
     });
     it('finds the open actions that still have a spelling', () => {
-        expect(openActionsWith(parseMeetingActions(NOTE, [], false), new Set(['aio-aaaaa2']), 'orenko')).toBe(1);
-        expect(openActionsWith(parseMeetingActions(NOTE, [], false), none, 'Orenko')).toBe(2);
+        expect(openActionsWith(parseMeetingActions(NOTE, [], false), new Set(['aio-aaaaa2']), 'talenko')).toBe(1);
+        expect(openActionsWith(parseMeetingActions(NOTE, [], false), none, 'Talenko')).toBe(2);
     });
     it('is quick enough for the window', () => {
         const rules = (n: number): Array<{ from: string; to: string }> => Array.from({ length: n }, (_x, i) => ({ from: `Wrong${i}xa`, to: `Right${i}xa` }));
@@ -145,7 +145,7 @@ describe('the words of a note', () => {
 });
 
 describe('what Confirm has to do', () => {
-    const A: Applied = { namesSha256: 'n', restSha256: 'r', fixes: [{ from: 'Orenko', to: 'Orinko' }] };
+    const A: Applied = { namesSha256: 'n', restSha256: 'r', fixes: [{ from: 'Talenko', to: 'Talinko' }] };
     const more = (from: string, to: string): Applied => ({ ...A, fixes: [...A.fixes, { from, to }] });
     const what = (a: Applied | undefined, b: Applied, stale = false): string => { const p = planConfirm(a, b, stale); return p.do === 'rewrite' ? p.reason : p.do; };
     it('corrects only when nothing but new, separate spellings is missing', () => {
@@ -158,26 +158,26 @@ describe('what Confirm has to do', () => {
         expect(planConfirm(A, { ...A, fixes: [] }, false)).toEqual({ do: 'rewrite', reason: 'taken-away', gone: A.fixes });
     });
     it('writes again when one spelling touches another', () => {
-        expect(what(A, more('orinko', 'Orinka'))).toBe('overlap');
-        expect(what(A, more('Orinka', 'Orenko'))).toBe('overlap');
-        expect(what(A, more('Tom Orenko', 'Tom Falk'))).toBe('overlap');
+        expect(what(A, more('talinko', 'Talinka'))).toBe('overlap');
+        expect(what(A, more('Talinka', 'Talenko'))).toBe('overlap');
+        expect(what(A, more('Tom Talenko', 'Tom Falk'))).toBe('overlap');
         expect(what(A, more('Tom Stam', 'Tom Sjtam'))).toBe('overlap');
-        expect(what(A, { ...A, fixes: [{ from: 'Orenko', to: 'Oranko' }] })).toBe('taken-away');
+        expect(what(A, { ...A, fixes: [{ from: 'Talenko', to: 'Talanko' }] })).toBe('taken-away');
         const none = { ...A, fixes: [] };
-        expect(what(none, { ...A, fixes: [{ from: 'Orenko', to: 'Orinko' }, { from: 'orenko', to: 'Oranko' }] })).toBe('overlap');
+        expect(what(none, { ...A, fixes: [{ from: 'Talenko', to: 'Talinko' }, { from: 'talenko', to: 'Talanko' }] })).toBe('overlap');
         expect(what(none, { ...A, fixes: [{ from: 'Anna', to: 'Hanna' }, { from: 'Hanna', to: 'Johanna' }] })).toBe('overlap');
-        expect(what(none, { ...A, fixes: [{ from: 'Orenko', to: 'Orinko' }, { from: 'Orinca', to: 'Orinko' }] })).toBe('correct');
+        expect(what(none, { ...A, fixes: [{ from: 'Talenko', to: 'Talinko' }, { from: 'Talinca', to: 'Talinko' }] })).toBe('correct');
     });
     it('gives in two steps what one step gives', () => {
-        const said = 'Orenko and Stam met Orenko, Stam said.';
-        const [a, b] = [{ from: 'Orenko', to: 'Orinko' }, { from: 'Stam', to: 'Sjtam' }];
+        const said = 'Talenko and Stam met Talenko, Stam said.';
+        const [a, b] = [{ from: 'Talenko', to: 'Talinko' }, { from: 'Stam', to: 'Sjtam' }];
         expect(corrector([b])!(corrector([a])!(said).text).text).toBe(corrector([a, b])!(said).text);
     });
 });
 
 describe('what the note was made with, in the file', () => {
-    const added: AddedTranscript = { meetingId: '00000001-1111-4111-8111-111111111111', transcriptSha256: 'a'.repeat(64), fixes: [{ from: 'Orenko', to: 'Orinko' }], splits: [], lines: [], sources: [{ label: 'Pasted', key: 'k1', platform: 'teams', lines: [{ at: 1, speaker: 'Anna Berg', text: 'Hello.' }] }] };
-    const applied: Applied = { namesSha256: 'b'.repeat(64), restSha256: 'c'.repeat(64), fixes: [{ from: 'Orenko\n---', to: "O'r: \u2028 %" }] };
+    const added: AddedTranscript = { meetingId: '00000001-1111-4111-8111-111111111111', transcriptSha256: 'a'.repeat(64), fixes: [{ from: 'Talenko', to: 'Talinko' }], splits: [], lines: [], sources: [{ label: 'Pasted', key: 'k1', platform: 'teams', lines: [{ at: 1, speaker: 'Anna Berg', text: 'Hello.' }] }] };
+    const applied: Applied = { namesSha256: 'b'.repeat(64), restSha256: 'c'.repeat(64), fixes: [{ from: 'Talenko\n---', to: "O'r: \u2028 %" }] };
     it('comes back as it was, and the file is otherwise the same', () => {
         const plain = renderAdded(added);
         const full = renderAdded({ ...added, applied });
@@ -202,7 +202,7 @@ describe('what the note was made with, in the file', () => {
     });
 });
 
-const TERMS: Term[] = [{ right: 'Orinko', wrong: ['Orenko'], times: 8 }, { right: 'Hoppela', wrong: ['Hopeler'], times: 5 }];
+const TERMS: Term[] = [{ right: 'Talinko', wrong: ['Talenko'], times: 8 }, { right: 'Hoppela', wrong: ['Hopeler'], times: 5 }];
 const SAID = withTerms(call(random(21), 20, 3), TERMS);
 const OURS = spelled(hear(random(22), SAID, { wrong: 0.06, name: ours }), TERMS, 'wrong');
 const TEAMS = vtt(spelled(hear(random(23), SAID, { wrong: 0.04, name: named }), TERMS, 'right'));
@@ -221,7 +221,7 @@ async function ready(): Promise<World> {
     await run(w, 'add-call-transcript', entry(w).notePath);
     await paste(w, TEAMS);
     await press(w, t.useAll);
-    await tick(w, box('Orenko'));
+    await tick(w, box('Talenko'));
     await confirm(w);
     expect(made()).toBe(2);
     // The invented summary never has these words, so they are put where the model would have them.
@@ -239,7 +239,7 @@ describe('in the window', () => {
         const w = await start(await seeded());
         await run(w, 'add-call-transcript', entry(w).notePath);
         await paste(w, TEAMS);
-        await tick(w, box('Orenko'));
+        await tick(w, box('Talenko'));
         expect(text()).toContain(t.why['first-time']);
         expect(text()).not.toContain('Nothing is sent');
         await confirm(w);

@@ -14,7 +14,7 @@
   },
   "lines": [
     { "at": 0, "speaker": "Louis", "text": "Welcome, today we cover the pilot, the budget and the supplier." },
-    { "at": 30, "speaker": "Anna", "text": "We decided to ship the pilot to Gabon in March." },
+    { "at": 30, "speaker": "Anna", "text": "We decided to ship the pilot to Bolivia in March." },
     { "at": 60, "speaker": "Ben", "text": "Who signs off the budget is still open." },
     { "at": 90, "speaker": "Anna", "text": "We heard the supplier may be late with the pumps in spring." },
     { "at": 120, "speaker": "Ben", "text": "The plant ran at 18 megawatts last week." },
@@ -33,7 +33,7 @@
     "participants": [{ "name": "Louis" }, { "name": "Anna" }, { "name": "Ben" }],
     "agenda": ["Pilot", "Budget", "Supplier"],
     "decisions": [
-      { "text": "The pilot ships to Gabon in March.", "quote": "We decided to ship the pilot to Gabon in March", "source_timecodes": ["00:30"], "state": "agreed", "made": "here", "agenda_item_ref": 1 }
+      { "text": "The pilot ships to Bolivia in March.", "quote": "We decided to ship the pilot to Bolivia in March", "source_timecodes": ["00:30"], "state": "agreed", "made": "here", "agenda_item_ref": 1 }
     ],
     "actions": [
       { "text": "Send the slides to everyone", "owner": "Louis", "quote": "I will send the slides to everyone today", "source_timecodes": ["05:30"], "state": "agreed", "weight": "main" },

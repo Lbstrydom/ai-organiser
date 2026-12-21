@@ -303,7 +303,7 @@ describe('no second note by accident', () => {
 
 describe('what is written differently', () => {
     const TERMS: Term[] = [
-        { right: 'Orinko', wrong: ['Orenko', 'Orinca'], times: 12 }, // misheard in two ways
+        { right: 'Talinko', wrong: ['Talenko', 'Talinca'], times: 12 }, // misheard in two ways
         { right: 'Marieke', wrong: ['Marika'], times: 5 }, // kept
         { right: 'Velden', wrong: ['Felden'], times: 5 }, // a term of the glossary
         { right: 'Hoppela Bay', wrong: ['Hopeler Bay'], times: 5 }, // in the corrections list
@@ -315,7 +315,7 @@ describe('what is written differently', () => {
     const mine = spelled(hear(random(32), said, { wrong: 0.04, name: ours }), TERMS, 'wrong');
     const theirs = vtt(spelled(hear(random(33), said, { wrong: 0.03, name: named }), TERMS, 'right'));
     const rows = (): string[] => Array.from(top().querySelectorAll('label')).filter((l) => l.querySelector('[data-control^="call-fix-"]')).map((l) => l.querySelector('span')!.textContent ?? '');
-    const LIKELY = ['Enna → Anna', 'Felden → Velden', 'Hopeler → Hoppela', 'Marika → Marieke', 'Orenko → Orinko', 'Orinca → Orinko'];
+    const LIKELY = ['Enna → Anna', 'Felden → Velden', 'Hopeler → Hoppela', 'Marika → Marieke', 'Talenko → Talinko', 'Talinca → Talinko'];
 
     it('shows first what is known or was misheard in two ways; the rest is one click away; nothing is ticked', async () => {
         const c = importer({ azureSpeechGlossary: ['Velden terminal'], meetingTranscriptCorrections: ['Hoppela Bay'] });
@@ -346,6 +346,6 @@ describe('what is written differently', () => {
         const w = await start(c);
         await run(w, 'add-call-transcript', entry(w).notePath);
         await paste(w, theirs);
-        expect(rows().sort()).toEqual(['Enna → Anna', 'Orenko → Orinko', 'Orinca → Orinko']);
+        expect(rows().sort()).toEqual(['Enna → Anna', 'Talenko → Talinko', 'Talinca → Talinko']);
     });
 });

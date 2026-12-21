@@ -7,14 +7,14 @@ import type { TranscriptLine } from '../src/services/meetingPipeline/transcriptF
 
 const SHA = 'a'.repeat(64);
 const RAW: TranscriptLine[] = [
-    { at: 0, speaker: 'Speaker 1', text: 'Orenko sends about 50 boxes.' },
-    { at: 10, speaker: 'Speaker 2', text: 'Orenko told me the same.' },
+    { at: 0, speaker: 'Speaker 1', text: 'Talenko sends about 50 boxes.' },
+    { at: 10, speaker: 'Speaker 2', text: 'Talenko told me the same.' },
     { at: 10, speaker: 'Speaker 2', text: 'And 50 more in May.' },
     { at: 30, speaker: 'Speaker 1', text: 'Good.' },
 ];
 const ADDED: AddedTranscript = {
     meetingId: 'm1', transcriptSha256: SHA,
-    fixes: [{ from: 'Orenko', to: 'Orinko' }, { from: 'about 50', to: 'about 15', in: { at: 0 } }, { from: 'And 50', to: 'And 60', in: { at: 10, nth: 2 } }],
+    fixes: [{ from: 'Talenko', to: 'Talinko' }, { from: 'about 50', to: 'about 15', in: { at: 0 } }, { from: 'And 50', to: 'And 60', in: { at: 10, nth: 2 } }],
     splits: [{ in: { at: 10, nth: 2 }, label: 'Speaker 2', speaker: 'Anna Berg' }],
     lines: [
         { where: 'during', lines: [{ at: 20, speaker: 'Carl Ek', text: 'I can take that.' }, { at: 30, speaker: 'Speaker 1', text: 'Thank you.' }] },
@@ -45,13 +45,13 @@ describe('the file', () => {
     it('is refused as a whole when anything in it is not understood', () => {
         const text = renderAdded(ADDED);
         for (const bad of [
-            '', 'x', text.replace('aio-added-version: 1', 'aio-added-version: 2'), text.replace(SHA, 'b'), text.replace('## Who said it', '## Who'), text.replace('- Orenko -> Orinko', '- Orenko'),
+            '', 'x', text.replace('aio-added-version: 1', 'aio-added-version: 2'), text.replace(SHA, 'b'), text.replace('## Who said it', '## Who'), text.replace('- Talenko -> Talinko', '- Talenko'),
             text.replace('[00:20]', '[00:2]'), `${text}loose words\n`, text.replace('tx_1 tx_2', 'tx_1'), text.replace('Transcript 2', 'Transcript 3'), text.replace('(meet)', '(other)'),
-            text.replace('- Orenko -> Orinko', '- Orenko -> Orinko\n- orenko -> Orenka'), text.replace('[00:10 #2] And', '[00:10 #1] And'), text.replace('## Who said it', '## Use these spellings'),
+            text.replace('- Talenko -> Talinko', '- Talenko -> Talinko\n- talenko -> Talenka'), text.replace('[00:10 #2] And', '[00:10 #1] And'), text.replace('## Who said it', '## Use these spellings'),
         ]) expect(parseAdded(bad), bad.slice(0, 400)).toBeNull();
     });
     it('gives the keep-out rules every text that goes to the model', () => {
-        for (const t of ['Orinko', 'about 15', 'Anna Berg', 'I can take that.', 'Is everybody here?', 'Bye.']) expect(addedText(ADDED)).toContain(t);
+        for (const t of ['Talinko', 'about 15', 'Anna Berg', 'I can take that.', 'Is everybody here?', 'Bye.']) expect(addedText(ADDED)).toContain(t);
     });
 });
 
@@ -60,8 +60,8 @@ describe('what a summary is made from', () => {
     it('has the spellings, who said it and the added lines in their places', () => {
         expect(applyAdded(ADDED, RAW, named)).toEqual([
             { at: 0, speaker: 'Carl Ek', text: 'Is everybody here?' },
-            { at: 0, speaker: 'Mia Lund (Speaker 1)', text: 'Orinko sends about 15 boxes.' },
-            { at: 10, speaker: 'Speaker 2', text: 'Orinko told me the same.' },
+            { at: 0, speaker: 'Mia Lund (Speaker 1)', text: 'Talinko sends about 15 boxes.' },
+            { at: 10, speaker: 'Speaker 2', text: 'Talinko told me the same.' },
             { at: 10, speaker: 'Anna Berg', text: 'And 60 more in May.' },
             { at: 20, speaker: 'Carl Ek', text: 'I can take that.' },
             { at: 30, speaker: 'Mia Lund (Speaker 1)', text: 'Thank you.' },
@@ -75,8 +75,8 @@ describe('what a summary is made from', () => {
         expect(applyAdded(a, RAW, RAW)).toEqual(RAW);
     });
     it('keeps what the own corrections of the person made of it', () => {
-        const mine = correctLines([...RAW], [{ from: 'Orenko', to: 'ORINKO' }]);
-        expect(applyAdded({ ...ADDED, lines: [], splits: [] }, RAW, mine)[0].text).toBe('ORINKO sends about 15 boxes.');
+        const mine = correctLines([...RAW], [{ from: 'Talenko', to: 'TALINKO' }]);
+        expect(applyAdded({ ...ADDED, lines: [], splits: [] }, RAW, mine)[0].text).toBe('TALINKO sends about 15 boxes.');
     });
 });
 
@@ -169,7 +169,7 @@ describe('the store', () => {
         expect(s.counts('m1', undefined)).toBe(true);
     });
     it('refuses a file with a spelling that could not be written again', async () => {
-        const text = renderAdded(await value()).replace('- Orenko -> Orinko', '- [Orenko] -> Orinko');
+        const text = renderAdded(await value()).replace('- Talenko -> Talinko', '- [Talenko] -> Talinko');
         expect(await world({ [PATH]: text }).s.read(M)).toEqual(err(ADDED_UNREADABLE));
     });
     it('lets no summary start and no note be written while it changes', async () => {
