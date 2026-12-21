@@ -8,12 +8,14 @@ import { codeOnlyBrief, type BriefInput, type ExecBriefV1, type Row } from '../s
 import { layoutGuard, parseMeetingActions } from '../src/services/meetingPipeline/meetingActions';
 import type { BriefMeetingContent } from '../src/services/meetingPipeline/meetingNoteFormat';
 import { planWrite, replaceOwnedBlocks } from '../src/services/meetingPipeline/meetingNoteWriter';
-import { ALL_COVERED, cleanTitle, documentLabel, reflectedLines } from '../src/services/meetingPipeline/meetingDocs/agendaCheck';
+import { ALL_COVERED, cleanTitle, documentFileText, documentLabel, reflected, reflectedLines } from '../src/services/meetingPipeline/meetingDocs/agendaCheck';
 import {
     addPart, convertEarlier, DOCS_OPEN, earlierParts, findBlock, renderPart, takeDocuments, type DocPart,
 } from '../src/services/meetingPipeline/meetingDocs/documentBlock';
 import type { AgendaPoint } from '../src/services/meetingPipeline/meetingDocs/agenda';
 import { checksum as checksumOf } from '../src/services/meetingPipeline/meetingDocs/ownedBlock';
+import { err, ok, type Result } from '../src/core/result';
+import { saveDocumentFile } from '../src/services/meetingPipeline/meetingDocs/documentFileWriter';
 import { NOTE, signal, world } from './helpers/meetingDocWorld';
 import { NOTES, ID, content, options } from './helpers/meetingDocOffCases';
 
@@ -41,12 +43,21 @@ describe('what the check says about an agenda', () => {
         ]);
     });
 
-    it('leaves out a point that Decided or Still open already say, but never one nobody discussed', () => {
+    it('leaves out a point that Decided or Still open already say, also one nobody discussed', () => {
         const note = '## Decided\n- Budget approved for the quarter\n\n## Still open\n- Hiring plan for the autumn is not agreed\n\n## Next steps\n- Parking for visitors: Pat will check\n';
         const said = reflectedLines(note);
         expect(said).toEqual(['- Budget approved for the quarter', '- Hiring plan for the autumn is not agreed']);
         const got = lines(agendaPart([pt('Hiring plan for the autumn', 'open'), pt('Budget approved for the quarter', 'not-discussed'), pt('Parking for visitors', 'not-discussed')]), said);
-        expect(got.slice(0, -1)).toEqual(['- Budget approved for the quarter: not discussed', '- Parking for visitors: not discussed']);
+        expect(got.slice(0, -1)).toEqual(['- Parking for visitors: not discussed']);
+    });
+
+    it('does not take a line for the point when a word differs, or when only stop words and one word are shared', () => {
+        const said = ['- Reject the budget'];
+        expect(lines(agendaPart([pt('Approve the budget', 'not-discussed')]), said)[0]).toBe('- Approve the budget: not discussed');
+        expect(reflected('Approve the budget', ['- Approve the budget for this year'])).toBe(true);
+        expect(reflected('The plan for the team', ['- the team will be in the plan'])).toBe(true);
+        expect(reflected('Budget', ['- Budget approved'])).toBe(false);
+        expect(reflected('Hiring plan', ['- the plan is to hire'])).toBe(false);
     });
 
     it('says in one line that every point was covered, and does not when one is not clear', () => {
@@ -257,5 +268,93 @@ describe('the Word export', () => {
         if (!doc.ok) throw new Error(doc.error);
         expect(doc.value.sections.map((x) => x.id)).toContain('actions');
         expect(doc.value.leftOut.map((l) => l.heading)).toContain('Agenda check');
+    });
+});
+
+describe('the document\'s own file is never written over', () => {
+    const text = (id = A, body = ['- Start 2027'], of = meetingId): string => documentFileText(of, id, 'Agenda', body, 'Docs/agenda.pdf');
+    const vault = (initial: Record<string, string> = {}) => {
+        const files = new Map(Object.entries(initial));
+        const ports = {
+            readText: async (path: string) => ok(files.get(path) ?? null),
+            create: async (path: string, body: string) => { files.set(path, body); return ok(undefined); },
+            rewrite: async (path: string, baseline: string, body: string): Promise<Result<void>> => { if (files.get(path) !== baseline) return err('stale'); files.set(path, body); return ok(undefined); },
+        };
+        return { files, save: (body: string) => saveDocumentFile(ports, 'Transcripts/plan.md', 'Agenda (aaaaaa).md', body) };
+    };
+    const P = 'Transcripts/Agenda (aaaaaa).md';
+
+    it('creates it, keeps it when nothing changed, and writes its own earlier text again', async () => {
+        const v = vault();
+        expect(await v.save(text())).toEqual(ok(P));
+        expect(await v.save(text())).toEqual(ok(P));
+        expect(await v.save(text(A, ['- Start 2028']))).toEqual(ok(P));
+        expect(v.files.get(P)).toContain('Start 2028');
+        expect(v.files.size).toBe(1);
+    });
+
+    it('uses the next free name for another document, another meeting or an edited file', async () => {
+        const other = vault({ [P]: text('cccccccccccc') });
+        expect(await other.save(text())).toEqual(ok('Transcripts/Agenda (aaaaaa) (2).md'));
+        expect(other.files.get(P)).toBe(text('cccccccccccc'));
+        const meeting = vault({ [P]: text(A, ['- x'], 'meet-2') });
+        expect(await meeting.save(text())).toEqual(ok('Transcripts/Agenda (aaaaaa) (2).md'));
+        const mine = text();
+        const edited = vault({ [P]: mine.replace('- Start 2027', '- Start 2027, my remark') });
+        expect(await edited.save(text(A, ['- Start 2028']))).toEqual(ok('Transcripts/Agenda (aaaaaa) (2).md'));
+        expect(edited.files.get(P)).toContain('my remark');
+        // the same again lands on the same name
+        expect(await edited.save(text(A, ['- Start 2028']))).toEqual(ok('Transcripts/Agenda (aaaaaa) (2).md'));
+        expect(edited.files.size).toBe(2);
+    });
+
+    it('does not trust a line of text that only looks like the property', async () => {
+        const fake = `# Notes\n\n\`\`\`\naio-document-id: ${A}\naio-document-of: ${meetingId}\n\`\`\`\n`;
+        const v = vault({ [P]: fake });
+        expect(await v.save(text())).toEqual(ok('Transcripts/Agenda (aaaaaa) (2).md'));
+        expect(v.files.get(P)).toBe(fake);
+        const inBody = vault({ [P]: `---\ntitle: x\n---\n\naio-document-id: ${A}\naio-document-of: ${meetingId}\naio-document-sum: 000000000000\n` });
+        expect(await inBody.save(text())).toEqual(ok('Transcripts/Agenda (aaaaaa) (2).md'));
+    });
+
+    it('is not saved when the text is not a document file', async () => {
+        expect(await vault().save('plain')).toMatchObject({ ok: false, error: 'meeting-docs-file-not-saved' });
+    });
+});
+
+describe('when the note cannot be made today\'s', () => {
+    const old = (): string => `---\naio-meeting-id: 11111111-2222-4333-8444-555555555555\naio-note-type: meeting\n---\n# Plan\n\n${callouts().replace('%SUM%', findSum(callouts()))}\n`;
+
+    it('changes nothing and says so when the port that saves the file is missing', async () => {
+        const w = await world({ saveDocumentFile: undefined });
+        w.state.files.set(NOTE, old());
+        expect(await w.service.upgradeNote(NOTE)).toMatchObject({ ok: false, error: 'meeting-docs-file-not-saved' });
+        expect(w.state.files.get(NOTE)).toBe(old());
+        const { run } = await w.start();
+        await w.service.readPictures(run, signal(), () => {});
+        const found = await w.service.find(run, signal(), () => {});
+        if (!found.ok) throw new Error(found.error);
+        expect(await w.service.add(run, [0])).toMatchObject({ ok: false, error: 'meeting-docs-file-not-saved' });
+        expect(w.state.files.get(NOTE)).toBe(old());
+    });
+
+    it('is an error when the note cannot be read', async () => {
+        const w = await world();
+        expect(await w.service.upgradeNote('Meetings/none.md')).toMatchObject({ ok: false, error: 'meeting-docs-not-meeting' });
+        const failing = await world({ readText: async () => err('meeting-docs-unreadable') });
+        expect(await failing.service.upgradeNote(NOTE)).toMatchObject({ ok: false, error: 'meeting-docs-unreadable' });
+    });
+
+    it('leaves a block alone that holds text of the person outside its parts', () => {
+        const base = earlierNote();
+        for (const edited of [
+            base.replace('<!-- /aio:meeting-docs -->', 'My remark.\n<!-- /aio:meeting-docs -->'),
+            base.replace('<!-- aio:meeting-doc v=1', 'My remark.\n\n<!-- aio:meeting-doc v=1'),
+            base.replace('<!-- /aio:meeting-doc -->', '<!-- /aio:meeting-doc -->\n\nMy remark between.'),
+        ]) {
+            expect(earlierParts(edited)).toBeNull();
+            expect(convertEarlier(edited, new Map())).toBeNull();
+        }
+        expect(earlierParts(base)).not.toBeNull();
     });
 });

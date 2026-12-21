@@ -784,7 +784,8 @@ export class MeetingDocumentsService {
     }
 
     private async saveFile(name: string, id: string, meetingId: string, near: string, body: readonly string[], source?: string): Promise<Result<string | undefined>> {
-        if (!this.d.saveDocumentFile) return ok(undefined);
+        // Without the port the note would say less than it did and nothing would hold the rest: nothing is changed.
+        if (!this.d.saveDocumentFile) return err('meeting-docs-file-not-saved');
         return this.d.saveDocumentFile(near, documentFileName(name, id), documentFileText(meetingId, id, cleanTitle(name), body, source));
     }
 
@@ -808,7 +809,9 @@ export class MeetingDocumentsService {
             if (!this.d.enabled() || !this.d.writable(notePath)) return ok({ converted: 0 });
             const text = await this.d.readText(notePath);
             const identity = text.ok && text.value !== null ? isMeetingNote(text.value) : null;
-            if (!text.ok || text.value === null || !identity) return ok({ converted: 0 });
+            if (!text.ok) return err(text.error);
+            if (text.value === null) return err('meeting-docs-not-meeting');
+            if (!identity) return ok({ converted: 0 });
             const parts = earlierParts(text.value);
             if (parts === null) return ok({ converted: 0 });
             const near = this.d.journalTranscript(identity.meetingId) ?? this.d.transcriptPaths(identity.meetingId)[0] ?? notePath;

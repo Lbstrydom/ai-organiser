@@ -51,6 +51,7 @@ import { correctActions, correctNoteText, openActionsWith, type NoteCorrection }
 import { editedSpellings, writtenTexts, type EditedSpelling } from './editedSpellings';
 import { kindOf } from './meetingRecord';
 import { AddedTranscriptStore } from './addedTranscriptStore';
+import { saveDocumentFile as saveDocumentFileVia } from './meetingDocs/documentFileWriter';
 import { MyNotesStore } from './noteChanges/myNotesStore';
 import { NOTES_PROPERTY, notesForReading, type MyNoteEntry } from './noteChanges/myNotes';
 import { renameAfterWrite, settleRenameIntent, type RenamePorts } from './meetingNoteRename';
@@ -367,23 +368,16 @@ export class ProcessingRuntime {
         sha: hashText,
     });
 
-    /**
-     * A meeting document's own file (`Agenda (a1b2c3).md`) beside the transcript: created, or written again while it still is a file of
-     * this app (it names its document). A file of another kind at that path is never touched. Gives the vault path.
-     */
-    async saveDocumentFile(near: string, name: string, text: string): Promise<Result<string>> {
-        const path = near.includes('/') ? `${near.slice(0, near.lastIndexOf('/'))}/${name}` : name;
-        const now = await this.vault.readText(path);
-        if (!now.ok) return err('meeting-docs-file-not-saved');
-        if (now.value === null) {
-            const made = await this.vault.createNote(path, text);
-            return made.ok ? ok(path) : err('meeting-docs-file-not-saved');
-        }
-        if (now.value === text) return ok(path);
-        if (!/^aio-document-id:/m.test(now.value)) return err('meeting-docs-file-not-saved');
-        const baseline = now.value;
-        const r = await applyNoteEdit(this.plugin, { kind: 'composite', filePath: path, baseline, recompute: (current) => (current === baseline ? ok({ content: text }) : err('meeting-docs-file-not-saved')) }, { review: false });
-        return r.ok ? ok(path) : err('meeting-docs-file-not-saved');
+    /** A meeting document's own file beside the transcript; never overwrites anything but the app's own unedited file (`documentFileWriter.ts`). */
+    saveDocumentFile(near: string, name: string, text: string): Promise<Result<string>> {
+        return saveDocumentFileVia({
+            readText: (path) => this.vault.readText(path),
+            create: (path, body) => this.vault.createNote(path, body),
+            rewrite: async (path, baseline, body) => {
+                const r = await applyNoteEdit(this.plugin, { kind: 'composite', filePath: path, baseline, recompute: (current) => (current === baseline ? ok({ content: body }) : err('stale')) }, { review: false });
+                return r.ok ? ok(undefined) : err(r.error);
+            },
+        }, near, name, text);
     }
 
     /** The person's own notes about a meeting, beside its transcript (`noteChanges/myNotes.ts`). Read and written only while that is on. */

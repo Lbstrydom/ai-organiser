@@ -94,9 +94,10 @@ export async function regenerateMeetingSummary(plugin: AIOrganiserPlugin, clicke
         return;
     }
     // With documents on, an earlier note's "documents" part is made the "Agenda check" now: the remake is where the note is made anew.
+    // A conversion that failed is the one outcome told: the summary was remade, the Agenda check was not brought up to date.
     if (meetingDocumentsOn(plugin.settings)) {
         const upgraded = await meetingDocuments(plugin).upgradeNote(file.path);
-        if (!upgraded.ok) new Notice(formatGuidance(describeError(plugin.t, upgraded.error)), 9000);
+        if (!upgraded.ok) { new Notice(formatGuidance(describeError(plugin.t, 'meeting-docs-agenda-check-not-updated')), 9000); return; }
     }
     if (res.value.unchanged) { new Notice(upToDateText(plugin.t.meetingNames, res.value.unchanged), 8000); return; }
     new Notice([plural(plugin.t.meetingPipeline.regenerateDone, res.value.newActions), ...(res.value.named ? [plugin.t.meetingNames.namesInKeptActions] : []), ...(res.value.stayed ? [plural(plugin.t.meetingNames.actionsStayed, res.value.stayed)] : [])].join(' '), 8000);

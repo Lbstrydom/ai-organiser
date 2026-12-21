@@ -5,7 +5,7 @@
 import type { AgendaPoint, AgendaState } from './agenda';
 import type { DocumentKind } from './documentTypes';
 import { clausePoint } from '../meetingFunctions';
-import { harmless } from './ownedBlock';
+import { checksum, harmless } from './ownedBlock';
 import { countOf } from '../../../utils/smallHelpers';
 
 export const ALL_COVERED = 'All agenda points were covered.';
@@ -17,19 +17,23 @@ const PAGES: Record<DocumentKind, [string, string]> = {
     pptx: ['slide', 'slides'], docx: ['section', 'sections'], pdf: ['page', 'pages'], image: ['picture', 'pictures'], xlsx: ['sheet', 'sheets'],
 };
 
-/** The words of a line that say something: three letters or more, so "the", "of" and "to" never make a line "the same". */
+/** Words that never make a line "the same" as another. */
+const STOP_WORDS: ReadonlySet<string> = new Set(['the', 'and', 'for', 'with', 'a', 'an', 'of', 'to', 'in', 'on', 'by', 'be', 'is', 'are', 'will', 'this', 'that']);
+
+/** The words of a line that say something: three letters or more, and no stop word. */
 function wordsOf(text: string): string[] {
-    return (text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []);
+    return (text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []).filter((w) => !STOP_WORDS.has(w));
 }
 
 /**
- * Whether one line of `lines` already says the point: the line holds two thirds of the point's words (at least two), or the whole of a
- * point of one word. Decided and Still open already say it, so the check does not say it a second time.
+ * Whether one line of `lines` already says the point: the line holds at least two of the point's content words and two thirds of them.
+ * A point of one content word is never taken as said, and neither is one that differs in a word ("Reject" for "Approve"). Decided and
+ * Still open already say it, so the check does not say it a second time.
  */
 export function reflected(point: string, lines: readonly string[]): boolean {
     const own = [...new Set(wordsOf(point))];
     if (own.length === 0) return false;
-    const need = own.length === 1 ? 1 : Math.max(2, Math.ceil((own.length * 2) / 3));
+    const need = Math.max(2, Math.ceil((own.length * 2) / 3));
     return lines.some((line) => {
         const there = new Set(wordsOf(line));
         return own.filter((w) => there.has(w)).length >= need;
@@ -57,8 +61,8 @@ export function agendaCheckLines(points: readonly AgendaPoint[], said: readonly 
         const word = NOT_SAID[p.state];
         if (word === undefined) return [];
         const point = clausePoint(p.words);
-        // A point that is not settled but is already in Decided or Still open is told there; one nobody discussed is told here.
-        return p.state !== 'not-discussed' && reflected(point, said) ? [] : [`- ${harmless(point)}: ${word}`];
+        // A point that Decided or Still open already say is told there.
+        return reflected(point, said) ? [] : [`- ${harmless(point)}: ${word}`];
     });
     if (missing.length > 0) return missing;
     return points.length > 0 && points.every((p) => NOT_SAID[p.state] === undefined) ? [ALL_COVERED] : [];
@@ -94,7 +98,20 @@ export function documentFileName(fileName: string, id: string): string {
 /** The text of a document's file: where it belongs, the file it was read from when that is in the vault, then everything the note used to carry. */
 export function documentFileText(meetingId: string, id: string, title: string, body: readonly string[], source?: string): string {
     const from = source !== undefined && !/[[\]|#^\r\n<>]/.test(source) ? `Source: [[${source}]]\n\n` : '';
-    return `---\naio-document-of: ${meetingId}\naio-document-id: ${id}\n---\n\n# ${title.replace(/[\r\n]+/g, ' ')}\n\n${from}${body.join('\n').replace(/^\n+|\n+$/g, '')}\n`;
+    const rest = `\n# ${title.replace(/[\r\n]+/g, ' ')}\n\n${from}${body.join('\n').replace(/^\n+|\n+$/g, '')}\n`;
+    return `---\naio-document-of: ${meetingId}\naio-document-id: ${id}\naio-document-sum: ${checksum(rest)}\n---\n${rest}`;
+}
+
+/** The properties of a document file read as frontmatter (the first block only), and whether its text still is what the app wrote. */
+export function readDocumentFile(text: string): { id: string; of: string; whole: boolean } | null {
+    const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/.exec(text);
+    if (!m) return null;
+    const prop = (k: string): string | undefined => new RegExp(`^${k}:[ \\t]*(\\S+)[ \\t]*$`, 'm').exec(m[1])?.[1];
+    const id = prop('aio-document-id');
+    const of = prop('aio-document-of');
+    const sum = prop('aio-document-sum');
+    if (id === undefined || of === undefined || sum === undefined) return null;
+    return { id, of, whole: checksum(`\n${text.slice(m[0].length)}`) === sum };
 }
 
 // ---- an earlier note's part -------------------------------------------------------------------------------------------------------

@@ -381,6 +381,7 @@ export const GUIDANCE_CODES = [
     'meeting-docs-run-ended',
     'meeting-docs-block-changed',
     'meeting-docs-file-not-saved',
+    'meeting-docs-agenda-check-not-updated',
     'meeting-docs-no-sheet',
     'meeting-docs-picture-too-large',
     'meeting-docs-picture-unreadable',

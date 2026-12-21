@@ -193,6 +193,12 @@ export function earlierParts(note: string): EarlierPart[] | null {
     const block = findBlock(lines);
     if (block.state !== 'ok' || block.parts.length === 0 || block.parts.some((p) => p.changed)) return null;
     if (!EARLIER.some(([heading, sentence]) => lines[block.start + 1]?.trim() === heading && lines[block.start + 3]?.trim() === sentence)) return null;
+    // Text of the person's between the fixed lines, the parts and the closing marker: the block is theirs too, so it is left alone.
+    const fixed = new Set([block.start + 1, block.start + 3]);
+    for (let i = block.start + 1; i < block.end; i++) {
+        if (fixed.has(i) || block.parts.some((p) => i >= p.start && i <= p.end)) continue;
+        if (lines[i].trim() !== '') return null;
+    }
     return block.parts.map((p) => {
         const inside = lines.slice(p.start + 1, p.end);
         const head = inside.findIndex((l) => l.startsWith('### '));
@@ -212,14 +218,12 @@ export function convertEarlier(note: string, files: ReadonlyMap<string, string>)
     const lines = linesOf(note);
     const block = findBlock(lines);
     if (block.state !== 'ok') return null;
+    const said = reflectedLines(note);
     const fresh = parts.map((p) => {
         const points = oldAgendaPoints(p.body);
         const places = oldPlaceCount(p.body);
-        const said = reflectedAround(lines);
         return assemblePart(p.id, p.talk, [...(points ? agendaCheckLines(points, said) : []), linkLine(documentLabel(p.name, places?.kind, places?.n), files.get(p.id))]);
     });
     const own = [DOCS_OPEN, DOCS_HEADING, '', ...fresh.flatMap((x, i) => (i === 0 ? [x] : ['', x])), DOCS_CLOSE];
     return putOwned(DOCS_BLOCK, takeOwned(DOCS_BLOCK, note).rest, own.join('\n'));
 }
-
-const reflectedAround = (lines: readonly string[]): string[] => reflectedLines(lines.join('\n'));
