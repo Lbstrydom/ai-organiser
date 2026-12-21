@@ -94,6 +94,7 @@ import { ForegroundGate } from './services/foregroundGate';
 import { UpkeepController } from './services/upkeep/upkeepRuntime';
 import { ScopePublisher } from './services/agentConnectors/connectorScope';
 import { describeError, formatGuidance } from './core/friendlyErrors';
+import { createApplyRunner, describeFailedParts, type ApplyOutcome, type ApplyRunner } from './core/settingsApply';
 import { EmbeddingCooldown } from './services/embeddings/embeddingCooldown';
 import { EmbeddingQueue, GenericEmbeddingQueue } from './services/vector/embeddingQueue';
 import { PdfHandlePool } from './services/pdf/pdfHandlePool';
@@ -419,40 +420,38 @@ export default class AIOrganiserPlugin extends Plugin {
             this.settings.newsletterAutoFetchIntervalMins !== this.lastNewsletterConfig.intervalMins;
 
         await saveSettingsData(this, this.settings);
-        await this.applySavedSettings(embeddingSettingsChanged, newsletterSettingsChanged);
+        const outcome = await this.applySavedSettings(embeddingSettingsChanged, newsletterSettingsChanged);
+        if (outcome.failed.length > 0 && !this.unloaded) {
+            new Notice(`${formatGuidance(describeError(this.t, 'settings-not-applied'))} (${describeFailedParts(outcome)})`, 12000);
+        }
     }
 
     /**
      * One part of applying saved settings. The settings are on disk by now, so a service that would not start again is not a failed save,
      * nothing may be put back for it, and it must not keep the parts after it from being applied.
      */
-    private async applyPart(what: string, apply: () => void | Promise<void>): Promise<boolean> {
-        try {
-            await apply();
-            return true;
-        } catch (e) {
-            logger.error('Core', `Settings saved, but applying them failed: ${what}`, e);
-            return false;
-        }
+    private async applyPart(what: string, apply: () => void | Promise<void>, runner: ApplyRunner): Promise<boolean> {
+        return runner.part(what, apply);
     }
 
-    private async applySavedSettings(embeddingSettingsChanged: boolean, newsletterSettingsChanged: boolean): Promise<void> {
+    private async applySavedSettings(embeddingSettingsChanged: boolean, newsletterSettingsChanged: boolean): Promise<ApplyOutcome> {
+        const runner = createApplyRunner();
         // The switch or the people folder may have changed: an open person's note shows "Last met" only while both hold.
-        await this.applyPart('people', () => this.refreshPersonBlocks?.());
+        await this.applyPart('people', () => this.refreshPersonBlocks?.(), runner);
         // Features and folders may have changed what waits.
-        await this.applyPart('waiting page', () => this.waitingStore?.request());
-        await this.applyPart('live packs', () => this.livePacks?.afterSave());
-        await this.applyPart('Import from Claude', () => this.claudeImport?.afterSave());
-        await this.applyPart('Plaud import', () => this.plaudImport?.afterSave());
-        await this.applyPart('AI provider', () => this.initializeLLMService());
+        await this.applyPart('waiting page', () => this.waitingStore?.request(), runner);
+        await this.applyPart('live packs', () => this.livePacks?.afterSave(), runner);
+        await this.applyPart('Import from Claude', () => this.claudeImport?.afterSave(), runner);
+        await this.applyPart('Plaud import', () => this.plaudImport?.afterSave(), runner);
+        await this.applyPart('AI provider', () => this.initializeLLMService(), runner);
         // Turning automatic replacement on starts a fresh observation; turning it off clears the memory.
-        void this.catchUpPlayback?.onSettingsChanged();
+        await this.applyPart('newsletter playback', () => this.catchUpPlayback?.onSettingsChanged(), runner);
 
-        await this.applyPart('search index', () => this.applyEmbeddingSettings(embeddingSettingsChanged));
+        await this.applyPart('search index', () => this.applyEmbeddingSettings(embeddingSettingsChanged), runner);
         this.t = getTranslations(this.settings.interfaceLanguage);
-        const timerApplied = !newsletterSettingsChanged || await this.applyPart('newsletter timer', () => this.startNewsletterScheduler());
-        await this.applyPart('upkeep', () => this.syncUpkeep());
-        await this.applyPart('connector', () => this.syncConnectorScope());
+        const timerApplied = !newsletterSettingsChanged || await this.applyPart('newsletter timer', () => this.startNewsletterScheduler(), runner);
+        await this.applyPart('upkeep', () => this.syncUpkeep(), runner);
+        await this.applyPart('connector', () => this.syncConnectorScope(), runner);
         // As above: a timer that was not restarted is tried again by the next save.
         if (timerApplied) {
             this.lastNewsletterConfig = {
@@ -463,7 +462,8 @@ export default class AIOrganiserPlugin extends Plugin {
             };
         }
         // A mode, window or feature change alters what the status bar should say.
-        await this.applyPart('status bar', () => this.refreshCatchUpStatus());
+        await this.applyPart('status bar', () => this.refreshCatchUpStatus(), runner);
+        return runner.outcome();
     }
 
     private async applyEmbeddingSettings(changed: boolean): Promise<void> {
