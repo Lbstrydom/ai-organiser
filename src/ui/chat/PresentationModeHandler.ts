@@ -2839,6 +2839,7 @@ export class PresentationModeHandler implements ChatModeHandler {
         const html = this.deck.html;
         const startRevision = this.canvas.renderRevision;
         const superseded = (): boolean => this.deck.html !== html || this.canvas.renderRevision !== startRevision || !this.deck.qualityResult;
+        const notMeasured: QualityFinding[] = [{ category: 'structure', severity: 'LOW', issue: 'Layout checks could not measure this preview.', suggestion: 'Reopen the preview once fonts and images have loaded to check the layout.' }];
         let render: QualityFinding[];
         try {
             const { ready } = await this.canvas.whenReady();
@@ -2847,13 +2848,13 @@ export class PresentationModeHandler implements ChatModeHandler {
             const result = doc ? runRenderChecks({ doc }) : null;
             if (!result || result.outcome === 'unavailable') {
                 // Never a silent pass: say the layout was not measured (audit C r1 M8).
-                render = [{ category: 'structure', severity: 'LOW', issue: 'Layout checks could not measure this preview.', suggestion: 'Reopen the preview once fonts and images have loaded to check the layout.' }];
+                render = notMeasured;
             } else {
                 render = toQualityFindings(result.findings, policy.titleRules);
             }
         } catch (e) {
-            logger.debug('Presentation', `render checks skipped: ${e instanceof Error ? e.message : String(e)}`);
-            return;
+            logger.debug('Presentation', `render checks failed: ${e instanceof Error ? e.message : String(e)}`);
+            render = notMeasured;
         }
         const current = this.deck.qualityResult;
         if (superseded() || !current || render.length === 0) return;
@@ -2861,6 +2862,7 @@ export class PresentationModeHandler implements ChatModeHandler {
         this.deck.qualityResult = policy.renderChecksScored
             ? { ...computeQualityScore([...structure, ...render], auditViolationCount), findings: [...structure, ...render, ...others] }
             : { ...current, findings: [...current.findings, ...render] };
+        this.canvas.setQuality(this.deck.qualityResult);
     }
 
 }

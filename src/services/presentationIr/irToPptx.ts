@@ -791,10 +791,14 @@ function renderTable(s: SlideLike, block: Extract<Block, { kind: 'table' }>, box
     } else if (shown.length < block.rows.length) {
         st.notices.push({ slideIndex, blockKind: 'table', severity: 'substantive', description: `table truncated to ${shown.length}/${block.rows.length} rows to fit the slide.` });
     }
-    const colW = tableColumnWidths(block.headers, shown, box.w);
+    // Reflow measures rows at the widths of the whole table, so it renders at those same widths.
+    const colW = tableColumnWidths(block.headers, st.reflow ? block.rows : shown, box.w);
     const header = block.headers.map(hh => ({ text: hh, options: { bold: true, color: 'FFFFFF', fill: { color: hx(IR_RENDER_SPEC.tableHeaderFill(theme)) } } }));
     const body = shown.map(r => r.map(c => ({ text: c, options: { color: hx(theme.bodyColor) } })));
-    const h = Math.min(available, (body.length + 1) * TABLE_ROW_H);
+    // Reflow reports the measured height, so the blocks below start under the real table (audit C r2 H1).
+    const h = st.reflow
+        ? Math.min(available, [block.headers, ...shown].reduce((acc, r) => acc + reflowRowHeight(r, colW, pt), 0))
+        : Math.min(available, (body.length + 1) * TABLE_ROW_H);
     s.addTable([header, ...body], {
         x: box.x, y: box.y, w: box.w, colW,
         // Shrink-to-fit (body − 3, hard floor 9), lower-bounded at the table floor; under reflow

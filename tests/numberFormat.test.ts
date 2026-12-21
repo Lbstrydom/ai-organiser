@@ -74,3 +74,11 @@ describe('decimalsOf in both conventions (audit C r1 H3)', () => {
         expect(decimalsOf('12.5%')).toBe(1);
     });
 });
+
+describe('audit C r2 H3', () => {
+    it('reads "4.125" as three decimals when it was parsed as a fraction', async () => {
+        const { decimalsOf } = await import('../src/services/presentationIr/numberFormat');
+        expect(decimalsOf('4.125', 4.125)).toBe(3);
+        expect(decimalsOf('4,125', 4125)).toBe(0);
+    });
+});

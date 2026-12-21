@@ -86,6 +86,21 @@ describe('overflow policy (plan §5.2)', () => {
         expect(legacy.notices.some((n) => n.description.startsWith('core-text-overfull'))).toBe(false);
     });
 
+    it('reflow starts the next block under the measured table (audit C r2 H1)', async () => {
+        const long = 'A detailed explanation that wraps over several lines in its cell. '.repeat(4);
+        const d = { schemaVersion: 1, slides: [{ id: 's1', type: 'content', title: 'Sales', blocks: [
+            { kind: 'table', headers: ['Region', 'Notes'], rows: [['North', long], ['South', long]] },
+            { kind: 'paragraph', text: 'After the table' },
+        ] }] } as unknown as SlideDeckIr;
+        const r = await render(d, 'reflow');
+        const table = r.calls.find((c) => c.method === 'addTable');
+        const para = r.calls.find((c) => c.method === 'addText' && JSON.stringify(c.args[0]).includes('After the table'));
+        const ty = (table?.args[1] as { y: number }).y;
+        const py = (para?.args[1] as { y: number }).y;
+        // two wrapped rows plus the header are clearly taller than three fixed 0.35 in rows
+        expect(py - ty).toBeGreaterThan(3 * 0.35 + 0.2);
+    });
+
     it('the type scale floors core text at 14 and everything at 12, raised to the brand minimum', () => {
         expect(reflowFloorPt('core', theme)).toBe(14);
         expect(reflowFloorPt('secondary', theme, 'footer')).toBe(12);

@@ -143,7 +143,7 @@ class SlideMeasure {
         const view0 = this.doc.defaultView;
         // Text cut inside the element: a descendant that clips (overflow not visible) and holds more than it shows.
         if (view0) {
-            for (const d of Array.from(el.querySelectorAll<HTMLElement>('*'))) {
+            for (const d of [el, ...Array.from(el.querySelectorAll<HTMLElement>('*'))]) {
                 const dcs = view0.getComputedStyle(d);
                 if (dcs.overflowX === 'visible' && dcs.overflowY === 'visible') continue;
                 if (d.clientHeight > 0 && (d.scrollHeight > d.clientHeight + scrollSlack(view0, d) || d.scrollWidth > d.clientWidth + 1)) {
@@ -186,6 +186,13 @@ class SlideMeasure {
         const b = this.box(el);
         if (b.r - b.l <= 0 || b.b - b.t <= 0) { hidden('not visible'); return; }
         if (b.l < -TOL || b.t < -TOL || b.r > RENDER_SLIDE_W + TOL || b.b > RENDER_SLIDE_H + TOL) { hidden('outside the slide'); return; }
+        // Laid out and hit-testable is not painted: an invisible or fully transparent line, or one
+        // inside a transparent ancestor, is hidden too (audit C r2 H4).
+        const own = view.getComputedStyle(el);
+        if (own.visibility !== 'visible' || /rgba\([^)]*,\s*0\)$|transparent/.test(own.color)) { hidden('not painted'); return; }
+        for (let a: HTMLElement | null = el; a; a = a.parentElement) {
+            if (parseFloat(view.getComputedStyle(a).opacity) <= 0.01) { hidden('not painted'); return; }
+        }
 
         const origX = view.scrollX; const origY = view.scrollY;
         try {

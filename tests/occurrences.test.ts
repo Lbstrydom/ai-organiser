@@ -107,3 +107,15 @@ describe('an explicit unit on the token wins over the context (audit C r1 H7)', 
         expect(rules).not.toContain('OCC-UNIT-DROPPED');
     });
 });
+
+describe('audit C r2 H2', () => {
+    it('a plain bound count shown as a percentage is a changed value', async () => {
+        const { irOccurrences, validateOccurrences } = await import('../src/services/presentationIr/occurrences');
+        const deck = {
+            schemaVersion: 2,
+            bindings: { c: { id: 'c', value: 60, unit: '', metric: 'customers', op: 'identity', operands: ['e1#0'], state: 'verified' } },
+            slides: [{ id: 's1', type: 'content', title: 'Customers grew', blocks: [{ kind: 'stat-grid', cards: [{ value: '60%', label: 'Customers', bindingId: 'c' }] }] }],
+        } as never;
+        expect(validateOccurrences(irOccurrences(deck), (deck as { bindings: never }).bindings).map((f) => f.ruleId)).toContain('OCC-VALUE-CHANGED');
+    });
+});

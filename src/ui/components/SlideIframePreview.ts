@@ -188,6 +188,7 @@ export class SlideIframePreview {
         const revision = this.revision;
         const iframe = this.iframe;
         if (!iframe || signal?.aborted) return { revision, ready: false };
+        let detach: (() => void) | undefined;
         const work = (async (): Promise<boolean> => {
             const loaded = (): Document | null => {
                 const d = iframe.contentDocument;
@@ -196,6 +197,8 @@ export class SlideIframePreview {
             if (!loaded()) {
                 await new Promise<void>((resolve) => {
                     const done = (): void => { iframe.removeEventListener('load', done); resolve(); };
+                    // A timeout or abort detaches the listener too, so repeated waits leave nothing behind.
+                    detach = (): void => { iframe.removeEventListener('load', done); resolve(); };
                     iframe.addEventListener('load', done);
                     if (loaded()) done();
                 });
@@ -217,6 +220,7 @@ export class SlideIframePreview {
         const ok = await Promise.race([work, limit]);
         if (timer !== undefined) window.clearTimeout(timer);
         if (onAbort) signal?.removeEventListener('abort', onAbort);
+        detach?.();
         return { revision, ready: ok && this.revision === revision && this.iframe === iframe && iframe.isConnected };
     }
 

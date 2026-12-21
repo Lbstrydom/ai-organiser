@@ -73,10 +73,10 @@ function tokens(text: string): Array<{ displayed: string; value: number; unit: s
 export function irOccurrences(deck: SlideDeckIr): Occurrence[] {
     const out: Occurrence[] = [];
     for (const [si, slide] of deck.slides.entries()) {
-        const texts: string[] = [slide.title ?? '', slide.subtitle ?? ''];
+        // Footnotes and sources are on the slide too ("All figures are FY24"); they go first so
+        // the length cap never cuts them off.
+        const texts: string[] = [...(slide.footnotes ?? []), ...(slide.sources ?? []), slide.title ?? '', slide.subtitle ?? ''];
         strings(slide.blocks, texts);
-        // Footnotes and sources are on the slide too ("All figures are FY24").
-        texts.push(...(slide.footnotes ?? []), ...(slide.sources ?? []));
         const slideText = texts.join(' ').slice(0, MAX_SLIDE_TEXT);
         const base = `slides.${si}`;
 
@@ -160,7 +160,8 @@ const UNIT_SHOWN: Array<[RegExp, RegExp]> = [
 /** Is every component of the bound unit shown by the token itself or by the text around it? */
 function unitState(boundUnit: string, tokenUnit: string, context: string): 'shown' | 'dropped' | 'changed' {
     const u = normaliseUnit(boundUnit);
-    if (!u) return 'shown';
+    // A plain bound number shown with a currency or percent sign is a different quantity (audit C r2 H2).
+    if (!u) return /[$€£%]/.test(tokenUnit) ? 'changed' : 'shown';
     const tu = tokenUnit;
     // A unit component written on the token that contradicts the bound one is a changed value,
     // whatever the context says ("$120b" for a "$m" binding).

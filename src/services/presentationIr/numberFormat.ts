@@ -32,7 +32,7 @@ export function roundHalfUp(x: number, decimals: number): number {
  * last one is the decimal mark ("1,234.5", "1.234,5"); a lone separator followed by exactly
  * three digits is a thousands mark ("1,234", "1.234"), otherwise a decimal mark ("4,25").
  */
-export function decimalsOf(displayed: string): number {
+export function decimalsOf(displayed: string, parsedValue?: number): number {
     const m = displayed.match(/\d[\d.,\u00a0\u202f ]*\d|\d/);
     if (!m) return 0;
     const num = m[0].replace(/[\u00a0\u202f ]/g, '');
@@ -43,6 +43,8 @@ export function decimalsOf(displayed: string): number {
     const tail = num.slice(mark + 1);
     const both = lastDot >= 0 && lastComma >= 0;
     const repeated = num.split(num[mark]).length > 2;
+    // "4.125" is three decimals when the parser read it as a fraction (audit C r2 H3).
+    if (!both && !repeated && tail.length === 3 && parsedValue !== undefined && !Number.isInteger(parsedValue)) return 3;
     if (!both && (repeated || tail.length === 3)) return 0;
     return tail.length;
 }
@@ -94,7 +96,7 @@ export function precisionConflicts(
     for (const o of occurrences) {
         if (o.value === null) continue;
         const ids = o.bindingId ? [o.bindingId] : (o.bindingIds ?? []);
-        const decimals = decimalsOf(o.displayed);
+        const decimals = decimalsOf(o.displayed, o.value);
         for (const id of ids) {
             const b = Object.prototype.hasOwnProperty.call(bindings, id) ? bindings[id] : undefined;
             if (!b || !valueMatches(o.value, decimals, b.value)) continue;

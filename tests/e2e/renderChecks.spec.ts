@@ -157,6 +157,18 @@ test.describe('source-hidden', () => {
         expect(rules(r)).toEqual(['source-hidden']);
     });
 
+    test('fires when the source or an ancestor is transparent, or it is invisible (audit C r2 H4)', async ({ page }) => {
+        for (const css of [
+            `document.querySelector('[data-aio-role="source"]').style.opacity = '0';`,
+            `document.querySelector('[data-aio-role="source"]').parentElement.style.opacity = '0';`,
+            `document.querySelector('[data-aio-role="source"]').style.visibility = 'hidden';`,
+            `document.querySelector('[data-aio-role="source"]').style.color = 'transparent';`,
+        ]) {
+            await mount(page, markedHtml(deck()));
+            expect(rules(await check(page, css))).toEqual(['source-hidden']);
+        }
+    });
+
     test('fires when the source is outside the slide', async ({ page }) => {
         await mount(page, markedHtml(deck()));
         const r = await check(page, `const s = document.querySelector('[data-aio-role="source"]'); s.style.position='relative'; s.style.top='900px';`);
