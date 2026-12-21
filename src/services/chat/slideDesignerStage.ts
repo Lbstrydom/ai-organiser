@@ -20,6 +20,9 @@ import { CallBudget, runDesignerPass, planSlides, planDesignerBatches, designerC
 import { runStoryboardChecks, runIrChecks } from '../presentationIr/slideDefects';
 import { runExecSummaryCheck } from '../presentationIr/execSummaryCheck';
 import { slideBodyBudget, irSlideBudget } from '../presentationIr/slotBudgets';
+import { deckRepairCalls, roundsAllowed, runDeckRepair, runStorylineRepair, type RepairReport, type StorylineRepairInput } from '../presentationIr/autoRepair';
+import { arbitrate, reviewerFindingToFinding, type PassVerdict } from '../presentationIr/findings';
+import type { StructuralFinding } from '../presentationIr/structuralAuditTypes';
 import { buildDeckFromStoryboard } from './consultantStoryboardPipeline';
 
 export interface StorylineBuildOptions {
@@ -35,6 +38,8 @@ export interface StorylineBuildResult {
     /** Set when the designer was meant to run but was skipped (`designer-pass-skipped`). */
     readonly designerSkipped?: string;
     readonly designer?: DesignOutcome;
+    /** The deck repair rounds, when they ran (§2.2 step 10). */
+    readonly repair?: RepairReport;
     /** Code findings on the built deck (shadow ones included; `actionsFor` decides what shows). */
     readonly findings: readonly Finding[];
 }
@@ -42,7 +47,7 @@ export interface StorylineBuildResult {
 /** Model calls the designer pass of this outline may make (for the "up to N calls" notice). */
 export function designerCallsFor(storyboard: ConsultantStoryboard, policy: PresentationFeaturePolicy): number {
     if (!policy.designerPass) return 0;
-    return designerCallCeiling(planDesignerBatches(planSlides(storyboard, policy)));
+    return designerCallCeiling(planDesignerBatches(planSlides(storyboard, policy))) + deckRepairCalls(policy);
 }
 
 /** FILL-* budget of a storyboard slide: the body text its outline visual leaves room for. */
@@ -63,6 +68,39 @@ export function checkStoryline(storyboard: ConsultantStoryboard, policy: Present
         logger.debug('Presentation', `slide-checks-skipped: ${e instanceof Error ? e.message : String(e)}`);
         return [];
     }
+}
+
+/** Outline checks with their passing verdicts, for repair verification and arbitration. Never throws. */
+export function checkStorylineWithPasses(storyboard: ConsultantStoryboard, policy: PresentationFeaturePolicy): { findings: Finding[]; passes: PassVerdict[] } {
+    if (policy.slideChecks === 'off') return { findings: [], passes: [] };
+    try {
+        const r = runStoryboardChecks(storyboard, { budgetFor: storyboardBudget });
+        const findings = [...r.findings];
+        if (policy.execSummaryCheck) findings.push(...runExecSummaryCheck(storyboard).findings);
+        return { findings, passes: [...r.passes] };
+    } catch (e) {
+        logger.debug('Presentation', `slide-checks-skipped: ${e instanceof Error ? e.message : String(e)}`);
+        return { findings: [], passes: [] };
+    }
+}
+
+/**
+ * The storyline round (§2.2 step 4): the outline's code findings plus the reviewer's findings
+ * that survive arbitration, repaired by one author call through `revise`. Returns the outline
+ * to keep (the original when the round did not improve it). Never throws.
+ */
+export async function repairStoryline(
+    storyboard: ConsultantStoryboard,
+    reviewer: readonly StructuralFinding[],
+    policy: PresentationFeaturePolicy,
+    revise: StorylineRepairInput['revise'],
+): Promise<ConsultantStoryboard> {
+    if (roundsAllowed(policy, 'storyline') === 0) return storyboard;
+    const checked = checkStorylineWithPasses(storyboard, policy);
+    const mapped = reviewer.map((f, i) => reviewerFindingToFinding(f, i)).filter((f): f is Finding => f !== null);
+    const merged = arbitrate([...checked.findings, ...mapped], checked.passes).kept;
+    const res = await runStorylineRepair({ storyboard, policy, findings: merged, revise, check: (sb) => checkStorylineWithPasses(sb, policy) });
+    return res.ok ? res.value.storyboard : storyboard;
 }
 
 /** Code checks on a finished IR deck (direct path, §2.5 item 2). Never throws, never changes the deck. */
@@ -101,15 +139,28 @@ export async function buildStorylineDeck(
         const ceiling = designerCallsFor(storyboard, policy);
         // A caller's notice must never break the build (audit A-r1 M3).
         try { options.onCallCeiling?.(ceiling); } catch (e) { logger.debug('Presentation', `call-ceiling notice failed: ${String(e)}`); }
+        const budget = new CallBudget(ceiling);
         const designed = await runDesignerPass(storyboard, catalog, policy, {
             llm: options.designer,
-            budget: new CallBudget(ceiling),
+            budget,
             signal: options.signal,
             translate,
         });
         if (designed.ok) {
             const findings = [...designed.value.outcome.findings, ...checkStoryline(storyboard, policy)];
-            return ok({ deck: designed.value.deck, designer: designed.value.outcome, findings });
+            let deck = designed.value.deck;
+            let repair: RepairReport | undefined;
+            // §2.2 step 10: deck rounds over the slides code flags, kept only where better (§5.4).
+            if (roundsAllowed(policy, 'deck') > 0 && policy.slideChecks !== 'off') {
+                const repaired = await runDeckRepair({
+                    storyboard, catalog, policy, deck, llm: options.designer, budget, signal: options.signal, translate,
+                    check: (d) => runIrChecks(d, { budgetFor: irSlideBudget }),
+                });
+                if (!repaired.ok) return repaired;
+                deck = repaired.value.deck;
+                repair = repaired.value.report;
+            }
+            return ok({ deck, designer: designed.value.outcome, findings, ...(repair ? { repair } : {}) });
         }
         if (options.signal?.aborted) return designed;
         const fallback = buildDeckFromStoryboard(storyboard, catalog, translate);

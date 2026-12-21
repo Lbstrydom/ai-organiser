@@ -40,7 +40,9 @@ import { outlineTitle } from '../../services/presentationIr/outlineTitle';
 import { rememberOutlineCatalogue, outlineCatalogueFor } from '../../services/chat/outlineCatalogStore';
 import { buildEvidenceCatalog } from '../../services/presentationIr/evidenceCatalog';
 import { runStoryboardStage, buildDeckFromStoryline, reviseStoryboard, looksLikeBuildCommand } from '../../services/chat/consultantStoryboardPipeline';
-import { buildStorylineDeck, checkDirectDeck, type StorylineBuildResult } from '../../services/chat/slideDesignerStage';
+import { buildStorylineDeck, checkDirectDeck, repairStoryline, type StorylineBuildResult } from '../../services/chat/slideDesignerStage';
+import { roundsAllowed } from '../../services/presentationIr/autoRepair';
+import type { StoryboardStageResult } from '../../services/chat/consultantStoryboardPipeline';
 import { keepIfBetter } from '../../services/presentationIr/keepIfBetter';
 import { irPatternVocabulary } from '../../services/presentationIr/patternBlocks';
 import { resolvePolicy, type PresentationFeaturePolicy, type PlanMode } from '../../services/presentationIr/featurePolicy';
@@ -1025,18 +1027,42 @@ export class PresentationModeHandler implements ChatModeHandler {
             ),
         });
         if (!stage.ok) return err(stage.error);
+        const stageValue = await this.repairOutline(r, gen, catalog, stage.value);
 
         // The outline lives IN MEMORY (conversation state) until the person Saves it or
         // creates the slides; it is posted in the chat for review. Straight to slides is
         // the way to skip the review, so an outline is always reviewed.
         this.pendingStoryline = {
             catalog,
-            storyboard: stage.value.storyboard,
-            storylineMarkdown: stage.value.storylineMarkdown,
+            storyboard: stageValue.storyboard,
+            storylineMarkdown: stageValue.storylineMarkdown,
             deckName: outlineTitle(r.originalQuery),
         };
         this.setPhase('storyline-review');
-        return { early: this.outlineForChat(t, stage.value.storyboard, stage.value.audit) };
+        return { early: this.outlineForChat(t, stageValue.storyboard, stageValue.audit) };
+    }
+
+    /**
+     * The storyline round (§2.2 step 4), only with `autoRepair` including storyline: one author
+     * call fixes the verifiable findings, kept only if code finds it better. The revised outline's
+     * checks are re-run without the reviewer (it is not re-called to verify a repair).
+     */
+    private async repairOutline(r: RunContext, gen: RoleRun, catalog: EvidenceSpan[], value: StoryboardStageResult): Promise<StoryboardStageResult> {
+        const policy = this.featurePolicy(r.ctx, 'storyline');
+        if (roundsAllowed(policy, 'storyline') === 0) return value;
+        let revisedStage: StoryboardStageResult | undefined;
+        const kept = await repairStoryline(value.storyboard, value.audit.findings, policy, async (sb, request, comments) => {
+            const rv = await reviseStoryboard(gen.context, sb, request, comments, catalog, {
+                outputLanguage: r.ctx.fullPlugin.settings.summaryLanguage,
+                signal: r.abort.signal,
+                intro: r.ctx.plugin.t.modals.unifiedChat.outlineNoteIntro,
+                modelOverride: this.resolveStoryboardModel(r, gen),
+            });
+            if (!rv.ok) return rv;
+            revisedStage = rv.value;
+            return ok(rv.value.storyboard);
+        });
+        return revisedStage && kept === revisedStage.storyboard ? revisedStage : value;
     }
 
     /** The outline as the chat shows it: the chat's own instructions, the same slides and checks as the note. */

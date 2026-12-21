@@ -10,6 +10,7 @@ import type { DesignerLlm } from '../src/services/presentationIr/designerPass';
 import { buildDesignerStablePrefix } from '../src/services/presentationIr/designerPrompts';
 import { slideItems, splitSentences } from '../src/services/presentationIr/designerItems';
 import { buildStorylineDeck } from '../src/services/chat/slideDesignerStage';
+import { deckRepairCalls } from '../src/services/presentationIr/autoRepair';
 import { buildDeckFromStoryboard } from '../src/services/chat/consultantStoryboardPipeline';
 import { ok, err } from '../src/core/result';
 
@@ -167,7 +168,8 @@ describe('buildStorylineDeck', () => {
         const onCallCeiling = vi.fn();
         const r = await buildStorylineDeck(sb, catalog, on, { designer: llmReturning('x', 'y'), onCallCeiling });
         expect(r.ok && r.value.designerSkipped).toBeTruthy();
-        expect(onCallCeiling).toHaveBeenCalledWith(2);
+        // One batch + its repair, plus two deck repair rounds of at most two calls each (autoRepair on).
+        expect(onCallCeiling).toHaveBeenCalledWith(2 + deckRepairCalls(on));
         const base = buildDeckFromStoryboard(sb, catalog, { judgementVisuals: 'grounded-only' });
         expect(r.ok && JSON.stringify(r.value.deck)).toBe(base.ok && JSON.stringify(base.value));
     });

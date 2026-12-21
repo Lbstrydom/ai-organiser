@@ -137,6 +137,7 @@ export const POLICY_MEMBERS: readonly PolicyMember[] = Object.keys(MEMBER_DOMAIN
 // Grows with each PR of the plan (§9); a member resolves on only once its code ships.
 export const BUILT_MEMBERS: ReadonlySet<PolicyMember> = new Set<PolicyMember>([
     'capabilityGuide', 'computedVisuals', 'judgementVisuals', 'designerPass', 'slideChecks', 'execSummaryCheck', 'patterns',
+    'criticChecklist', 'keepIfBetter', 'autoRepair', 'reviewerFamily',
 ]);
 
 export type DisableReason =
