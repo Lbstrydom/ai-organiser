@@ -3,7 +3,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { editorInfoField, editorLivePreviewField } from 'obsidian';
-import { registerPlaudImportCommands } from '../src/commands/plaudImportCommands';
+import { addOptions, registerPlaudImportCommands, shareOptions } from '../src/commands/plaudImportCommands';
 import { menuProviders } from '../src/ui/pluginMenu';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
 import { en } from '../src/i18n/en';
@@ -89,29 +89,49 @@ describe('the right-click items of a meeting note', () => {
         registerPlaudImportCommands(plugin as never);
         return menuProviders(plugin).flatMap((p) => p({ kind, file, editor: {}, selection: '' } as never)).map((c) => c.id);
     };
+    /** Whether the call transcript is one of the choices of "Add to this meeting…" for this note. */
+    const transcriptOffered = (fm: Record<string, unknown>, _kind: 'file' | 'editor', runtime: unknown, settings: Record<string, unknown>): boolean => {
+        const plugin = { t: en, settings, plaudImport: runtime, app: { metadataCache: { getFileCache: () => ({ frontmatter: fm }) } } };
+        return addOptions(plugin as never, { path: 'Inbox/M.md', extension: 'md' } as never).some((o) => o.label === en.meetingPipeline.addTranscript);
+    };
     const id = '11111111-2222-4333-8444-555555555555';
     it('start with the review, from the file list and from the text, for meeting and voice notes', () => {
         for (const type of ['meeting', 'voice']) for (const kind of ['file', 'editor'] as const) {
-            expect(items({ 'aio-meeting-id': id, 'aio-note-type': type }, kind).slice(0, 3)).toEqual(['review-meeting-actions', 'copy-meeting-actions', 'export-meeting-docx']);
+            expect(items({ 'aio-meeting-id': id, 'aio-note-type': type }, kind).slice(0, 2)).toEqual(['review-meeting-actions', 'share-meeting']);
         }
     });
     it('naming the speakers comes after them, and only where names are in use', () => {
         const names = { wanted: () => true, meetingOf: () => id };
         const meeting = { 'aio-meeting-id': id, 'aio-note-type': 'meeting' };
-        for (const kind of ['file', 'editor'] as const) expect(items(meeting, kind, { names })).toEqual(['review-meeting-actions', 'copy-meeting-actions', 'export-meeting-docx', 'regenerate-meeting-summary', 'name-meeting-speakers']);
+        for (const kind of ['file', 'editor'] as const) expect(items(meeting, kind, { names })).toEqual(['review-meeting-actions', 'share-meeting', 'regenerate-meeting-summary', 'name-meeting-speakers']);
         expect(items({ ...meeting, 'aio-note-type': 'voice' }, 'file', { names })).not.toContain('name-meeting-speakers');
         expect(items(meeting)).not.toContain('name-meeting-speakers');
+    });
+    it('Share this meeting offers the copy for the team and the Word file', () => {
+        expect(shareOptions({ t: en } as never, { path: 'Inbox/M.md' } as never).map((o) => o.label)).toEqual([en.meetingPipeline.shareCopy, en.meetingPipeline.shareWord]);
+    });
+    it('one item adds documents or the call transcript, offered while either of their settings is on', () => {
+        const names = { wanted: () => false, meetingOf: () => id };
+        const meeting = { 'aio-meeting-id': id, 'aio-note-type': 'meeting', source: 'plaud' };
+        const on = { ...DEFAULT_SETTINGS, featureFlags: { ...DEFAULT_SETTINGS.featureFlags, 'plaud-import': true } };
+        for (const s of [{ meetingAddTranscript: true }, { meetingDocuments: true }, { meetingAddTranscript: true, meetingDocuments: true }]) {
+            const listed = items(meeting, 'file', { names }, { ...on, ...s });
+            expect(listed.filter((x) => x === 'add-to-meeting')).toHaveLength(1);
+            expect(listed).not.toContain('add-meeting-documents');
+            expect(listed).not.toContain('add-call-transcript');
+        }
+        expect(items(meeting, 'file', { names }, on)).not.toContain('add-to-meeting');
     });
     it('a call transcript is offered for a recorded meeting, and only while its setting is on', () => {
         const names = { wanted: () => false, meetingOf: () => id };
         const meeting = { 'aio-meeting-id': id, 'aio-note-type': 'meeting', source: 'plaud' };
         const on = { ...DEFAULT_SETTINGS, meetingAddTranscript: true, featureFlags: { ...DEFAULT_SETTINGS.featureFlags, 'plaud-import': true } };
         for (const kind of ['file', 'editor'] as const) {
-            expect(items(meeting, kind, { names }, on)).toContain('add-call-transcript');
-            expect(items(meeting, kind, { names }, { ...on, meetingAddTranscript: false })).not.toContain('add-call-transcript');
+            expect(transcriptOffered(meeting, kind, { names }, on)).toBe(true);
+            expect(transcriptOffered(meeting, kind, { names }, { ...on, meetingAddTranscript: false })).toBe(false);
         }
-        expect(items({ ...meeting, 'aio-note-type': 'voice' }, 'file', { names }, on)).not.toContain('add-call-transcript');
-        expect(items({ ...meeting, source: 'teams' }, 'file', { names }, on)).not.toContain('add-call-transcript');
+        expect(transcriptOffered({ ...meeting, 'aio-note-type': 'voice' }, 'file', { names }, on)).toBe(false);
+        expect(transcriptOffered({ ...meeting, source: 'teams' }, 'file', { names }, on)).toBe(false);
     });
     it('are absent without a valid meeting id, and the review is absent where it cannot run', () => {
         expect(items({ 'aio-note-type': 'meeting' })).not.toContain('review-meeting-actions');

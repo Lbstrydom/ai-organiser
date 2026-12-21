@@ -48,11 +48,11 @@ describe('File this note takes its place among a meeting note\'s top items, with
         return planMenu(ports).top.map((a) => a.id);
     };
     const meeting = { 'aio-meeting-id': id, 'aio-note-type': 'meeting' };
-    it('a meeting note in the inbox: review, file, update, copy', () => {
-        expect(top('Inbox/M.md', meeting)).toEqual(['review-meeting-actions', 'file-note', 'update-meeting-note', 'copy-meeting-actions']);
+    it('a meeting note in the inbox: review, file, update, share', () => {
+        expect(top('Inbox/M.md', meeting)).toEqual(['review-meeting-actions', 'file-note', 'update-meeting-note', 'share-meeting']);
     });
     it('a meeting note outside the inbox, and filing off, keep the order they had', () => {
-        const before = ['update-meeting-note', 'review-meeting-actions', 'copy-meeting-actions', 'export-meeting-docx'];
+        const before = ['update-meeting-note', 'review-meeting-actions', 'share-meeting'];
         expect(top('Projects/M.md', meeting)).toEqual(before);
         expect(top('Inbox/M.md', meeting, false)).toEqual(before);
     });

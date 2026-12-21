@@ -118,12 +118,24 @@ describe('what cannot run is not there', () => {
     });
 });
 
+describe('a meeting note keeps its Meetings group to this meeting', () => {
+    const NEW = ['record-audio', 'import-plaud-meetings', 'import-meeting-transcript', 'create-meeting-minutes', 'transcribe-audio'];
+    it('leaves out what starts a new meeting on a meeting note, and keeps it everywhere else', () => {
+        const meeting = ids(all(planMenu(ports({ facts: ['meeting', 'note'], isOpenFile: true, contributions: [offer('review-meeting-actions')] }).p)));
+        for (const id of NEW) expect(meeting, id).not.toContain(id);
+        expect(meeting).toContain('review-meeting-actions');
+        const note = ids(group(planMenu(ports({ facts: ['note'], isOpenFile: true }).p), 'meetings')!.anywhere);
+        expect(note).toContain('record-audio');
+        expect(note).toContain('import-plaud-meetings');
+    });
+});
+
 describe('order and limits', () => {
     it('a meeting note: its four actions first, the meeting review in its one group', () => {
-        const cs = ['review-meeting-actions', 'copy-meeting-actions', 'export-meeting-docx', 'regenerate-meeting-summary'].map((id) => offer(id));
+        const cs = ['review-meeting-actions', 'share-meeting', 'regenerate-meeting-summary'].map((id) => offer(id));
         const plan = planMenu(ports({ facts: ['meeting', 'adoptable', 'note'], isOpenFile: true, contributions: cs, offered: (d) => d.id !== 'file-note' }).p);
         expect(ids(plan.top)).toEqual(ids(cs));
-        expect(ids(group(plan, 'meetings')!.onItem).slice(0, 3)).toEqual(['review-meeting-actions', 'copy-meeting-actions', 'regenerate-meeting-summary']);
+        expect(ids(group(plan, 'meetings')!.onItem).slice(0, 3)).toEqual(['review-meeting-actions', 'share-meeting', 'regenerate-meeting-summary']);
         expect(ids(group(plan, 'tasks')!.onItem)).not.toContain('review-meeting-actions');
     });
     it('a meeting note with "Update this meeting note" on: it comes first, and the remake is in it', () => {

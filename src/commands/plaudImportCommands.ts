@@ -30,6 +30,7 @@ import { TRANSCRIPT_EXTENSIONS } from '../services/meetingPipeline/meetingTransc
 import { plural } from '../utils/plural';
 import { currentNoteText, exportMeetingToWord } from './meetingWordExport';
 import { isoDay } from '../utils/smallHelpers';
+import { pickAndRun, type PickOption } from '../ui/modals/PickActionModal';
 
 /** Open the picker. Shared by the command and the settings button. */
 export function importPlaudMeetings(plugin: AIOrganiserPlugin): Promise<void> {
@@ -58,7 +59,8 @@ const NAMES_CODES: readonly string[] = ['meeting-transcript-added-stale', 'meeti
 
 /**
  * "Ask who was there" is on, a meeting still waits, or people were named before: only then is there a command and a menu item. Also while
- * the transcript of a call can be added: that is done in the same window, and the right-click menu has no room for an item of its own.
+ * the transcript of a call can be added: that is done in the same window, which "Add to this meeting…" opens from the menu and which stays
+ * reachable by its own command for the meetings that wait.
  */
 const namesOn = (plugin: AIOrganiserPlugin): boolean => !!plugin.plaudImport && (plugin.plaudImport.names.wanted() || addCallTranscriptOn(plugin.settings));
 
@@ -160,6 +162,43 @@ function recordedMeeting(plugin: AIOrganiserPlugin, file: TFile | null): string 
     return fm?.['aio-note-type'] !== 'meeting' || madeFromTranscript(fm) ? null : plugin.plaudImport?.names.meetingOf(file.path) ?? null;
 }
 
+/** A meeting or voice note: the same identity test as the note's own button and the review window. */
+function isMeetingFile(plugin: AIOrganiserPlugin, file: TFile): boolean {
+    if (file.extension !== 'md') return false;
+    const fm = plugin.app.metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
+    return !!fm && meetingIdentityOf(fm) !== null;
+}
+
+/** What "Add to this meeting…" offers for this note: documents and the call's transcript, each only while its own setting is on. */
+export function addOptions(plugin: AIOrganiserPlugin, file: TFile | null): PickOption[] {
+    if (!file) return [];
+    const t = plugin.t;
+    const out: PickOption[] = [];
+    if (meetingDocumentsOn(plugin.settings) && isMeetingFile(plugin, file)) {
+        out.push({ label: t.meetingPipeline.addDocuments, desc: t.modals.commandPicker.descriptions.addMeetingDocuments, icon: 'paperclip', run: () => openMeetingDocuments(plugin, file.path) });
+    }
+    const meeting = recordedMeeting(plugin, file);
+    if (meeting !== null) out.push({ label: t.meetingPipeline.addTranscript, desc: t.modals.commandPicker.descriptions.addCallTranscript, icon: 'captions', run: () => openMeetingNames(plugin, meeting, true) });
+    return out;
+}
+
+export function addToMeeting(plugin: AIOrganiserPlugin, file: TFile): void {
+    pickAndRun(plugin.app, actionName(plugin.t, 'add-to-meeting'), addOptions(plugin, file));
+}
+
+/** What "Share this meeting…" offers: the actions for a Teams or Outlook invite, and the Word file. */
+export function shareOptions(plugin: AIOrganiserPlugin, file: TFile): PickOption[] {
+    const t = plugin.t;
+    return [
+        { label: t.meetingPipeline.shareCopy, desc: t.modals.commandPicker.descriptions.copyMeetingActions, icon: 'clipboard-copy', run: () => { void copyMeetingActions(plugin, file); } },
+        { label: t.meetingPipeline.shareWord, desc: t.modals.commandPicker.descriptions.exportMeetingDocx, icon: 'file-down', run: () => { void exportMeetingToWord(plugin, file); } },
+    ];
+}
+
+export function shareMeeting(plugin: AIOrganiserPlugin, file: TFile): void {
+    pickAndRun(plugin.app, actionName(plugin.t, 'share-meeting'), shareOptions(plugin, file));
+}
+
 /** The meeting note "Update this meeting note" works on, or null: only while it is on, for a meeting note with a transcript. */
 function changesNote(plugin: AIOrganiserPlugin, file: TFile | null): string | null {
     if (file?.extension !== 'md' || !noteChangesOn(plugin.settings)) return null;
@@ -224,8 +263,7 @@ export function registerPlaudImportCommands(plugin: AIOrganiserPlugin): void {
         if (!fm || meetingIdentityOf(fm) === null) return [];
         return [
             ...(plugin.plaudImport ? [{ id: 'review-meeting-actions', title: actionName(plugin.t, 'review-meeting-actions'), icon: 'list-checks', priority: 'cursor' as const, run: () => reviewMeetingActions(plugin, file.path) }] : []),
-            { id: 'copy-meeting-actions', title: actionName(plugin.t, 'copy-meeting-actions'), icon: 'clipboard-copy', priority: 'cursor' as const, run: () => copyMeetingActions(plugin, file) },
-            { id: 'export-meeting-docx', title: actionName(plugin.t, 'export-meeting-docx'), icon: 'file-output', priority: 'cursor' as const, run: () => exportMeetingToWord(plugin, file) },
+            { id: 'share-meeting', title: actionName(plugin.t, 'share-meeting'), icon: 'share-2', priority: 'cursor' as const, run: () => shareMeeting(plugin, file) },
             // Where "Update this meeting note" is offered for this file, the remake is in it; elsewhere it stays as it was.
             ...(plugin.plaudImport && changesNote(plugin, file) === null ? [{ id: 'regenerate-meeting-summary', title: actionName(plugin.t, 'regenerate-meeting-summary'), icon: 'refresh-ccw', priority: 'cursor' as const, run: () => regenerateMeetingSummary(plugin, file) }] : []),
         ];
@@ -246,10 +284,29 @@ export function registerPlaudImportCommands(plugin: AIOrganiserPlugin): void {
     });
     addMenuProvider(plugin, (target) => {
         const file = target.kind === 'file' || target.kind === 'editor' ? target.file : null;
-        if (file?.extension !== 'md' || !meetingDocumentsOn(plugin.settings)) return [];
-        const fm = plugin.app.metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
-        if (!fm || meetingIdentityOf(fm) === null) return [];
-        return [{ id: 'add-meeting-documents', title: actionName(plugin.t, 'add-meeting-documents'), icon: 'paperclip', priority: 'cursor' as const, run: () => openMeetingDocuments(plugin, file.path) }];
+        return addOptions(plugin, file).length === 0 || !file ? [] : [{ id: 'add-to-meeting', title: actionName(plugin.t, 'add-to-meeting'), icon: 'file-plus', priority: 'cursor' as const, run: () => addToMeeting(plugin, file) }];
+    });
+    plugin.addCommand({
+        id: 'add-to-meeting',
+        name: actionName(plugin.t, 'add-to-meeting'),
+        icon: 'file-plus',
+        checkCallback: (checking) => {
+            const file = plugin.app.workspace.getActiveFile();
+            if (!file || addOptions(plugin, file).length === 0) return false;
+            if (!checking) addToMeeting(plugin, file);
+            return true;
+        },
+    });
+    plugin.addCommand({
+        id: 'share-meeting',
+        name: actionName(plugin.t, 'share-meeting'),
+        icon: 'share-2',
+        checkCallback: (checking) => {
+            const file = plugin.app.workspace.getActiveFile();
+            if (!file || !isMeetingFile(plugin, file)) return false;
+            if (!checking) shareMeeting(plugin, file);
+            return true;
+        },
     });
     plugin.addCommand({
         id: 'add-call-transcript',
@@ -261,10 +318,6 @@ export function registerPlaudImportCommands(plugin: AIOrganiserPlugin): void {
             if (!checking) openMeetingNames(plugin, meeting, true);
             return true;
         },
-    });
-    addMenuProvider(plugin, (target) => {
-        const meeting = recordedMeeting(plugin, target.kind === 'file' || target.kind === 'editor' ? target.file : null);
-        return meeting === null ? [] : [{ id: 'add-call-transcript', title: actionName(plugin.t, 'add-call-transcript'), icon: 'captions', priority: 'cursor' as const, run: () => openMeetingNames(plugin, meeting, true) }];
     });
     // Only while its setting is on: off, there is no command and no menu item.
     plugin.addCommand({

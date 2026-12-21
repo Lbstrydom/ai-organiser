@@ -11020,3 +11020,8 @@
 /* On a phone every button of the plugin is at least 44 px high, the people chips and every other button list included. */
 .is-mobile [class*="ai-organiser-"] button:not(.clickable-icon):not(.ai-organiser-no-touch-target),
 .is-mobile .ai-organiser-names-chips button { min-height: 44px; }
+
+/* "Share this meeting…" and "Add to this meeting…": one choice per row, icon, name and what it does */
+.ai-organiser-pick-action { display: flex; align-items: flex-start; gap: var(--size-4-3); width: 100%; height: auto; padding: var(--size-4-2) var(--size-4-3); text-align: start; white-space: normal; }
+.ai-organiser-pick-action .ai-organiser-action-row-text { display: flex; flex-direction: column; gap: var(--size-2-1); }
+.ai-organiser-pick-action-icon { flex: none; padding-top: var(--size-2-1); }

@@ -61,7 +61,7 @@ export type MenuChoice = ActionMenu | 'search-only';
 /** The items above the groups, per fact, in order. Only actions that run on the clicked item are ever taken. */
 export const TOP_ACTIONS: Readonly<Partial<Record<MenuFact, readonly string[]>>> = Object.freeze({
     // "Update this meeting note" is offered only while it is on, and then the remake is in it: the remake is offered only while it is off.
-    meeting: ['update-meeting-note', 'review-meeting-actions', 'copy-meeting-actions', 'export-meeting-docx', 'regenerate-meeting-summary'],
+    meeting: ['update-meeting-note', 'review-meeting-actions', 'share-meeting', 'regenerate-meeting-summary'],
     minutes: ['export-minutes-docx', 'make-google-task'],
     storyline: ['build-presentation-from-storyline'],
     brief: ['newsletter-mark-brief-read'],
@@ -74,7 +74,7 @@ export const TOP_ACTIONS: Readonly<Partial<Record<MenuFact, readonly string[]>>>
 });
 
 /** A meeting note's top items while filing is on: the actions come first, then File this note. With filing off `TOP_ACTIONS.meeting` stands as it was. */
-export const TOP_MEETING_WITH_FILING: readonly string[] = Object.freeze(['review-meeting-actions', 'file-note', 'update-meeting-note', 'copy-meeting-actions', 'export-meeting-docx', 'regenerate-meeting-summary']);
+export const TOP_MEETING_WITH_FILING: readonly string[] = Object.freeze(['review-meeting-actions', 'file-note', 'update-meeting-note', 'share-meeting', 'regenerate-meeting-summary']);
 
 /**
  * Cursor items in the order they win a place above the groups: what is under the cursor, then

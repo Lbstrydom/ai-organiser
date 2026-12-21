@@ -18,7 +18,8 @@ describe.each([['add-meeting-documents', 'meetingDocuments'], ['add-call-transcr
         expect(picker(false, true)).not.toContain(ID);
         expect(picker(false, false)).not.toContain(ID);
         expect(picker(true, true)).toContain(ID);
-        expect(picker(false, true)).toEqual(picker(true, true).filter((x) => x !== ID));
+        // "Add to this meeting…" stands for both and goes with them: with only this setting on, it is there too.
+        expect(picker(false, true)).toEqual(picker(true, true).filter((x) => x !== ID && x !== 'add-to-meeting'));
     });
 
     it('is not announced when its feature is turned on', () => {

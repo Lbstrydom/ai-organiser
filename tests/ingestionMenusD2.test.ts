@@ -62,7 +62,7 @@ describe('File this note is offered only where it runs', () => {
     });
     it('a filed meeting note has the same top items as with filing off; the inbox case is in ingestionMenusD3.test.ts with the real provider priorities', () => {
         const outside = planMenu(ports([]));
-        expect(outside.top.map((a) => a.id)).toEqual(['review-meeting-actions', 'copy-meeting-actions', 'export-meeting-docx', 'regenerate-meeting-summary']);
+        expect(outside.top.map((a) => a.id)).toEqual(['review-meeting-actions', 'regenerate-meeting-summary']);
         expect(outside.groups.flatMap((g) => g.onItem.map((a) => a.id))).not.toContain('file-note');
     });
     it('the action is bound to its contribution, and Ctrl+P keeps it', () => {
