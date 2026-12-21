@@ -5480,6 +5480,7 @@ export interface Translations {
         removeTitle: string;
         removeAsk: string;
         editPeople: string;
+        draftNotKept: string;
         donePeople: string;
         renameFor: string;
         removeFor: string;

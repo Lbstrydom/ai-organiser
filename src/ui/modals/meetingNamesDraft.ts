@@ -4,6 +4,7 @@
  * names are settled.
  */
 import { isRecord } from '../../utils/typeGuards';
+import { logger } from '../../utils/logger';
 
 export const DRAFT_KEY = 'ai-organiser-names-draft';
 const MAX_DRAFTS = 20;
@@ -26,9 +27,10 @@ const person = (v: unknown): DraftPerson | null => {
     return typeof v.id === 'string' ? { id: v.id, name: v.name } : { name: v.name };
 };
 
-function readAll(p: DraftPorts): Record<string, Draft> {
+/** `null`: the storage could not be read. That is not "no drafts": nothing may be written over what could not be read. */
+function readAll(p: DraftPorts): Record<string, Draft> | null {
     let raw: unknown = null;
-    try { raw = p.load(); } catch { raw = null; }
+    try { raw = p.load(); } catch (e) { logger.warn('MeetingNames', `The naming drafts could not be read (${e instanceof Error ? e.message : 'unknown'})`); return null; }
     const out: Record<string, Draft> = {};
     if (!isRecord(raw)) return out;
     const now = p.now();
@@ -44,27 +46,32 @@ function readAll(p: DraftPorts): Record<string, Draft> {
     return out;
 }
 
-function writeAll(p: DraftPorts, all: Record<string, Draft>): void {
+/** false: it could not be stored */
+function writeAll(p: DraftPorts, all: Record<string, Draft>): boolean {
     const newest = Object.entries(all).sort(([, a], [, b]) => b.at - a.at).slice(0, MAX_DRAFTS);
-    try { p.save(newest.length === 0 ? null : Object.fromEntries(newest)); } catch { /* local storage is not there: the draft is simply not kept */ }
+    try { p.save(newest.length === 0 ? null : Object.fromEntries(newest)); return true; } catch (e) {
+        logger.warn('MeetingNames', `The naming draft could not be kept (${e instanceof Error ? e.message : 'unknown'})`);
+        return false;
+    }
 }
 
 export function loadDraft(p: DraftPorts, meeting: string, sha: string): Draft | null {
-    const d = readAll(p)[meeting];
+    const d = readAll(p)?.[meeting];
     return d && d.sha === sha ? d : null;
 }
 
-/** Nothing chosen is no draft. */
-export function saveDraft(p: DraftPorts, meeting: string, sha: string, slots: Array<[string, DraftPerson]>, ticked: DraftPerson[]): void {
+/** Nothing chosen is no draft. false: it could not be kept (the storage cannot be read or written). */
+export function saveDraft(p: DraftPorts, meeting: string, sha: string, slots: Array<[string, DraftPerson]>, ticked: DraftPerson[]): boolean {
     const all = readAll(p);
+    if (all === null) return false;
     if (slots.length === 0 && ticked.length === 0) delete all[meeting];
     else all[meeting] = { sha, at: p.now(), slots: slots.slice(0, MAX_ITEMS), ticked: ticked.slice(0, MAX_ITEMS) };
-    writeAll(p, all);
+    return writeAll(p, all);
 }
 
 export function clearDraft(p: DraftPorts, meeting: string): void {
     const all = readAll(p);
-    if (!(meeting in all)) return;
+    if (all === null || !(meeting in all)) return;
     delete all[meeting];
     writeAll(p, all);
 }

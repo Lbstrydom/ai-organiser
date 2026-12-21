@@ -125,15 +125,18 @@ export class MeetingNamesModal extends Modal {
         const saved = v.current;
         const same = (x: Choice, id: string | undefined): boolean => id !== undefined && x.key === `id:${id}`;
         if (saved && this.slots.size === saved.labels.filter((l) => l.personId !== undefined).length && [...this.slots].every(([l, c]) => saved.labels.some((x) => x.label === l && same(c, x.personId)))
-            && this.ticked.size === 0 && saved.present.every((p) => this.present().some((c) => same(c, p.id))) && this.present().length === saved.present.length) return;
+            && this.ticked.size === 0 && saved.present.every((p) => this.present().some((c) => same(c, p.id))) && this.present().length === saved.present.length) { clearDraft(this.draftPorts(), v.meetingId); return; }
         const one = (c: Choice): DraftPerson => ('id' in c.ref ? { id: c.ref.id, name: c.name } : { name: c.name });
-        saveDraft(this.draftPorts(), v.meetingId, v.basis.speakersSha256 ?? '', [...this.slots].map(([l, c]) => [l, one(c)]), [...this.ticked.values()].map(one));
+        if (!saveDraft(this.draftPorts(), v.meetingId, v.basis.speakersSha256 ?? '', [...this.slots].map(([l, c]) => [l, one(c)]), [...this.ticked.values()].map(one))) new Notice(this.t.draftNotKept, 6000);
     }
 
     /** The draft of this meeting, when the speakers are the same. People removed since are left out; renamed ones carry their new name. */
     private restoreDraft(v: NamesView): void {
         const d = loadDraft(this.draftPorts(), v.meetingId, v.basis.speakersSha256 ?? '');
         if (!d) return;
+        // The draft is what the window looked like when it was closed: a cleared assignment stays cleared.
+        this.slots = new Map();
+        this.ticked = new Map();
         const c = this.names.store.get();
         const back = (x: DraftPerson): Choice | null => {
             if (x.id === undefined) return typed(x.name);

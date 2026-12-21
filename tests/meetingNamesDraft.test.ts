@@ -27,4 +27,16 @@ describe('naming draft', () => {
         expect(loadDraft(m.p, 'n29', 's')).not.toBeNull();
         expect(loadDraft(m.p, 'n0', 's')).toBeNull();
     });
+    it('a failed read is not "no drafts": nothing is written over it', () => {
+        let wrote = 0;
+        const p: DraftPorts = { load: () => { throw new Error('no storage'); }, save: () => { wrote++; }, now: () => 5 };
+        expect(saveDraft(p, 'm1', 's', [], [{ name: 'X' }])).toBe(false);
+        clearDraft(p, 'm1');
+        expect(loadDraft(p, 'm1', 's')).toBeNull();
+        expect(wrote).toBe(0);
+    });
+    it('a failed write says so', () => {
+        const p: DraftPorts = { load: () => null, save: () => { throw new Error('full'); }, now: () => 5 };
+        expect(saveDraft(p, 'm1', 's', [], [{ name: 'X' }])).toBe(false);
+    });
 });
