@@ -4772,6 +4772,7 @@ export interface Translations {
         laterFolderName: string;
         laterFolderDesc: string;
         laterFolderPlaceholder: string;
+        laterFolderNotEmpty: string;
         laterFolderOff: string;
         laterOwnerThis: string;
         laterOwnerOther: string;

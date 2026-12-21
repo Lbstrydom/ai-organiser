@@ -420,7 +420,7 @@ export class FileNoteModal extends Modal {
                 refreshProcessViews(this.app);
             };
             const date = describeShortDay(day, Date.now());
-            doneNotice(receipt.parkRefused ? t.filedLaterStayed.replace('{date}', date) : t.filedLater.replace('{date}', date), undo, t.undo, this.nextIfAny(), t.next);
+            doneNotice(receipt.parkRefused ? `${t.filedLaterStayed.replace('{date}', date)} ${describeError(this.plugin.t, receipt.parkRefused).message}` : t.filedLater.replace('{date}', date), undo, t.undo, this.nextIfAny(), t.next);
         });
     }
 

@@ -90,7 +90,9 @@ describe('the filing window', () => {
         const { el } = open();
         named(el, 'Tomorrow').click();
         await vi.waitFor(() => expect(notices).toHaveLength(1));
-        expect((notices[0] as DocumentFragment).textContent).toContain('It stayed in the inbox because it could not be moved.');
+        const said = (notices[0] as DocumentFragment).textContent;
+        expect(said).toContain('It stayed in the inbox.');
+        expect(said).toContain('already has a note with the same name');
     });
 
     it('with an action still to decide there is no Trash, and it says why', () => {

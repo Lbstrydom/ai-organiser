@@ -131,3 +131,12 @@ describe('the return job', () => {
         expect(refresh).not.toContain('laterReturn');
     });
 });
+
+describe('a stopped job', () => {
+    it('says nothing when its run rejects after unload', async () => {
+        const job = new LaterReturnJob(plugin(), () => clock);
+        returnDueMock.mockImplementationOnce(async () => { job.stop(); throw new Error('late'); });
+        await job.run();
+        expect(notices).toEqual([]);
+    });
+});

@@ -79,7 +79,7 @@ export function scanInbox(files: readonly ScanFile[], o: ScanOptions): InboxScan
         }
         const value = f.frontmatter?.[LATER_KEY];
         if (value !== undefined) later.push(value);
-        if (isSetAside(value, o.now)) { setAside.push({ path: f.path, title: f.basename, until: String(value) }); continue; }
+        if (isSetAside(value, o.now)) { setAside.push({ path: f.path, title: f.basename, until: writtenDay(value) ?? String(value) }); continue; }
         // An unreadable date counts as due (day ''), so a typo never hides a note.
         if (o.rhythmOn === true && isDue(value, o.now)) due.push({ path: f.path, title: f.basename, day: writtenDay(value) ?? '', protected: false });
         if (!o.filingOn) continue;

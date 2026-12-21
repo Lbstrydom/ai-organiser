@@ -1,0 +1,57 @@
+/** Audit round 2 of the Later folder: synced settings, a re-check after every await, Later never failing after the date, the folder change refusal, a YAML date in the list. */
+import { describe, it, expect, vi } from 'vitest';
+import { applySyncedLaterSettings } from '../src/core/syncedLaterSettings';
+import { scanInbox } from '../src/services/filing/inboxScan';
+import { changeLaterFolder } from '../src/services/filing/laterFolder';
+import { DEFAULT_SETTINGS } from '../src/core/settings';
+
+describe('synced Later settings', () => {
+    it('copies only well-formed values and leaves the rest alone', () => {
+        const target = { laterFolder: 'Later', laterDeviceId: 'a', feedsFolder: '', weeklyRhythm: true, sweepInboxFolders: ['0 Inbox'] };
+        applySyncedLaterSettings(target, { laterFolder: 'Parked', laterDeviceId: 'b', feedsFolder: 7, weeklyRhythm: false, sweepInboxFolders: ['1 In', 'x'] });
+        expect(target).toEqual({ laterFolder: 'Parked', laterDeviceId: 'b', feedsFolder: '', weeklyRhythm: false, sweepInboxFolders: ['1 In', 'x'] });
+        applySyncedLaterSettings(target, { weeklyRhythm: 'yes', sweepInboxFolders: [1] });
+        applySyncedLaterSettings(target, null);
+        expect(target.weeklyRhythm).toBe(false);
+        expect(target.sweepInboxFolders).toEqual(['1 In', 'x']);
+    });
+});
+
+describe('the set-aside list', () => {
+    it('writes a YAML date as the day, not as a Date string', () => {
+        const file = { path: '2 Areas/plan.md', basename: 'plan', ctime: 0, mtime: 0, hasHandoff: false, frontmatter: { 'aio-later': new Date('2099-01-05T00:00:00Z') } };
+        const scan = scanInbox([file], { inboxFolders: ['0 Inbox'], now: new Date('2026-12-21T12:00:00').getTime(), filingOn: true, claimed: new Set(), excluded: () => false });
+        expect(scan.setAside[0].until).toBe('2099-01-05');
+    });
+});
+
+describe('changing the Later folder setting', () => {
+    const plugin = (laterFolder: string, notes: string[]) => ({
+        settings: { ...DEFAULT_SETTINGS, featureFlags: { 'inbox-sweep': true }, weeklyRhythm: true, sweepInboxFolders: ['0 Inbox'], laterFolder, laterDeviceId: '' },
+        saveSettings: async () => undefined,
+        app: { vault: { getAbstractFileByPath: (p: string) => (p === laterFolder ? { children: notes.map((n) => ({ extension: 'md', path: `${laterFolder}/${n}`, name: n })) } : null) }, loadLocalStorage: () => 'aaaa1111-2222', saveLocalStorage: () => undefined },
+    });
+    it('is refused, changing nothing, while the old folder still holds notes — also when clearing it', async () => {
+        const { TFolder, TFile } = await import('./mocks/obsidian');
+        const p = plugin('Later', []);
+        const folder = Object.assign(new TFolder(), { path: 'Later', children: [Object.assign(new TFile(), { path: 'Later/a.md', name: 'a.md', extension: 'md' })] });
+        (p.app.vault as { getAbstractFileByPath: (x: string) => unknown }).getAbstractFileByPath = (x: string) => (x === 'Later' ? folder : null);
+        const save = vi.fn(async () => 'saved' as const);
+        expect(await changeLaterFolder(p as never, 'Parked', save)).toEqual({ kind: 'not-empty', count: 1, folder: 'Later' });
+        expect(await changeLaterFolder(p as never, '', save)).toEqual({ kind: 'not-empty', count: 1, folder: 'Later' });
+        expect(save).not.toHaveBeenCalled();
+        folder.children = [];
+        expect(await changeLaterFolder(p as never, 'Parked', save)).toEqual({ kind: 'saved', claimFailed: false });
+        expect(save).toHaveBeenCalledWith('Parked');
+    });
+    it('an unchanged value and an invalid folder save nothing; the first folder claims the return', async () => {
+        const p = plugin('', []);
+        const save = vi.fn(async () => 'saved' as const);
+        expect(await changeLaterFolder(p as never, '  ', save)).toEqual({ kind: 'unchanged' });
+        expect(await changeLaterFolder(p as never, '0 Inbox/Later', save)).toEqual({ kind: 'invalid', code: 'later-folder-invalid' });
+        expect(save).not.toHaveBeenCalled();
+        expect(await changeLaterFolder(p as never, 'Later', save)).toEqual({ kind: 'saved', claimFailed: false });
+        expect(p.settings.laterDeviceId).toBe('aaaa1111-2222');
+        expect(await changeLaterFolder(p as never, 'Other', async () => 'failed')).toEqual({ kind: 'failed' });
+    });
+});

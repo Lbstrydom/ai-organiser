@@ -2,6 +2,7 @@ import { PlaudStatusBar } from './ui/components/PlaudStatusBar';
 import { createLivePackRuntime, type LivePackRuntime } from './services/aiWorkspaces/livePackRuntime';
 import { createClaudeImportRuntime, type ClaudeImportRuntime } from './services/claudeImport/importRuntime';
 import { LaterReturnJob } from './services/filing/laterReturn';
+import { applySyncedLaterSettings } from './core/syncedLaterSettings';
 import { meetingFieldsPostProcessor } from './ui/meetingFieldsPostProcessor';
 import { dropPeopleFromAgentIndex } from './services/agentIndex/agentIndexService';
 import { personMeetingsExtension, personMeetingsPostProcessor, refreshMeetingBlocks, type MeetingsBlockDeps } from './ui/personMeetingsBlock';
@@ -2053,6 +2054,12 @@ export default class AIOrganiserPlugin extends Plugin {
      * to its consent fields: a turn-off asked for on another device must replace the file written here. Nothing else is reloaded.
      */
     public async onExternalSettingsChange(): Promise<void> {
+        // First, and whatever the live pack does: who brings notes back from the Later folder (and its gate) changes at once.
+        try {
+            applySyncedLaterSettings(this.settings, migrateOldSettings(await this.loadData()));
+        } catch (e) {
+            logger.warn('Filing', 'Could not read the synced Later folder settings', e);
+        }
         if (!this.livePacks) return;
         const runtime = this.livePacks;
         try {
@@ -2064,8 +2071,6 @@ export default class AIOrganiserPlugin extends Plugin {
                 const s = this.settings;
                 s.aiWorkspaces = (fresh.aiWorkspaces as typeof s.aiWorkspaces | undefined) ?? s.aiWorkspaces;
                 s.aiWorkspaceLiveRevocations = (fresh.aiWorkspaceLiveRevocations as typeof s.aiWorkspaceLiveRevocations | undefined) ?? s.aiWorkspaceLiveRevocations;
-                // A synced change of who brings notes back from the Later folder (or where it is) reaches a run at once: it re-reads these before each note.
-                for (const key of ['laterFolder', 'laterDeviceId', 'feedsFolder'] as const) if (typeof fresh[key] === 'string') s[key] = fresh[key];
                 runtime.service.bumpEpoch();
             });
             runtime.externalChange();

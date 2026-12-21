@@ -5,7 +5,7 @@ import { filingFeedActive, noteFilingOn } from '../../services/filing/filingGate
 import { countDatedNotes } from '../../services/rhythm/rhythmGate';
 import { pathExcluder, protectedTester } from '../../services/process/waitingSources';
 import { validatePeopleFolder } from '../../services/rhythm/personNotes';
-import { claimLaterDevice, emptyLaterFolder, laterFolderCount, laterFolderState, laterOwnership } from '../../services/filing/laterFolder';
+import { changeLaterFolder, claimLaterDevice, emptyLaterFolder, laterFolderCount, laterFolderState, laterOwnership } from '../../services/filing/laterFolder';
 import { weeklyRhythmOn } from '../../services/rhythm/rhythmGate';
 import { reloadSelf } from '../../services/pluginLifecycle';
 import { plural } from '../../utils/plural';
@@ -139,28 +139,19 @@ function renderLaterFolderSetting(el: HTMLElement, plugin: AIOrganiserPlugin): v
         .setName(t.rhythm.laterFolderName)
         .setDesc(t.rhythm.laterFolderDesc)
         .addText((text) => {
-            text.setPlaceholder(t.rhythm.laterFolderPlaceholder).setValue(plugin.settings.laterFolder).onChange(async (value) => {
-                // Typing goes through half-written names: only an empty value or a folder that passes every check is saved; the reason is said when the field is left.
-                const checked = laterFolderState({ ...plugin.settings, laterFolder: value });
-                if ('ok' in checked && !checked.ok) return;
-                const first = plugin.settings.laterFolder.trim() === '' && value.trim() !== '' && plugin.settings.laterDeviceId === '';
-                if (await saveSetting(plugin, 'laterFolder', value.trim()) === 'failed') {
-                    text.setValue(plugin.settings.laterFolder);
-                    new Notice(formatGuidance(describeError(t, 'setting-not-saved')), 8000);
-                    return;
-                }
-                // The computer where the folder is first set is the one that brings notes back; another can take over with Use this computer.
-                if (first) await claimWithNotice(plugin);
+            text.setPlaceholder(t.rhythm.laterFolderPlaceholder).setValue(plugin.settings.laterFolder);
+            // Saved when the person is done (leaves the field or presses Enter), not on every keystroke.
+            const commit = async (): Promise<void> => {
+                const out = await changeLaterFolder(plugin, text.getValue(), (v) => saveSetting(plugin, 'laterFolder', v));
+                if (out.kind === 'not-empty') new Notice(plural(t.rhythm.laterFolderNotEmpty, out.count).replace('{folder}', out.folder), 8000);
+                else if (out.kind === 'invalid') new Notice(formatGuidance(describeError(t, out.code)), 6000);
+                else if (out.kind === 'failed') new Notice(formatGuidance(describeError(t, 'setting-not-saved')), 8000);
+                else if (out.kind === 'saved' && out.claimFailed) new Notice(formatGuidance(describeError(t, 'later-claim-failed')), 8000);
+                if (out.kind !== 'saved' && out.kind !== 'unchanged') text.setValue(plugin.settings.laterFolder);
                 draw();
-            });
-            text.inputEl.addEventListener('blur', () => {
-                const checked = laterFolderState({ ...plugin.settings, laterFolder: text.getValue() });
-                if ('ok' in checked && !checked.ok) {
-                    new Notice(formatGuidance(describeError(t, checked.code)), 6000);
-                    text.setValue(plugin.settings.laterFolder);
-                }
-                draw();
-            });
+            };
+            text.inputEl.addEventListener('blur', () => { void commit(); });
+            text.inputEl.addEventListener('keydown', (e: KeyboardEvent) => { if (e.key === 'Enter') text.inputEl.blur(); });
         });
     el.appendChild(status);
     draw();

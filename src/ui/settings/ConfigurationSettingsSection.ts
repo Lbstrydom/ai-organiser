@@ -902,7 +902,9 @@ export class ConfigurationSettingsSection extends BaseSettingSection {
                 while (sanitized.startsWith('/')) sanitized = sanitized.slice(1);
                 while (sanitized.endsWith('/')) sanitized = sanitized.slice(0, -1);
                 this.plugin.settings.feedsFolder = sanitized;
-                void this.plugin.saveSettings().then(sayFeeds);
+                this.plugin.saveSettings()
+                    .catch((e: unknown) => { logger.warn('Settings', 'The Feeds folder could not be saved', e); new Notice(formatGuidance(describeError(t, 'setting-not-saved')), 8000); })
+                    .finally(sayFeeds);
             },
             this.plugin.t.settings.configuration.feedsFolder,
         );

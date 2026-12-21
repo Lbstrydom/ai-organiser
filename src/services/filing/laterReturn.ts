@@ -74,7 +74,7 @@ export class LaterReturnJob {
             }
         } catch (e) {
             logger.error('Filing', 'The return from the Later folder failed', e);
-            this.sayFailed();
+            if (!this.stopped) this.sayFailed();
         } finally {
             this.running = false;
         }

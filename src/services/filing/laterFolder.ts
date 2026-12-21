@@ -107,6 +107,8 @@ export function setLaterAndPark(plugin: AIOrganiserPlugin, path: string, day: st
             const set = await setLaterLive(plugin, path, day, now);
             if (!set.ok) return err(set.error);
             const receipt: LaterReceipt = { file, from: path, to: null, dayBefore: set.value, daySet: day };
+            // From here the date is written: nothing below may turn this into a failure, only into a note that stayed (`parkRefused`).
+            try {
             const gate = activeLaterFolder(plugin.settings);
             if (!gate || !insideInbox(plugin.settings, normalisePath(path))) return ok(receipt);
             if (deps.busy(path)) { receipt.parkRefused = 'filing-in-progress'; return ok(receipt); }
@@ -124,6 +126,11 @@ export function setLaterAndPark(plugin: AIOrganiserPlugin, path: string, day: st
             if (!out.same) await deps.moved(out.from, out.to).catch((e: unknown) => logger.warn('Filing', 'The meeting records could not follow the move', e));
             receipt.to = out.to;
             return ok(receipt);
+            } catch (e) {
+                logger.error('Filing', 'The note could not be moved to the Later folder', e);
+                receipt.parkRefused = 'filing-failed';
+                return ok(receipt);
+            }
         } catch (e) {
             logger.error('Filing', 'Later failed', e);
             return err('filing-failed');
@@ -256,7 +263,11 @@ export async function returnDue(plugin: AIOrganiserPlugin, now: number = Date.no
                 const live = plugin.app.vault.getAbstractFileByPath(candidate.path);
                 if (!(live instanceof TFile) || !isInsideOrEqual(live.path, gate.folder)) return;
                 if (!isDue(readFrontmatterRecord(await readLive(plugin, live))?.[LATER_KEY], now)) return;
-                const moved = await moveHome(plugin, live, gate.home, deps);
+                // After the await: the owner, the switch, the folder and `home` are read again, right before the move.
+                const again = activeLaterFolder(plugin.settings);
+                if (!again || laterOwnership(plugin) !== 'this' || ctl.stopped()) { stop = true; return; }
+                if (plugin.app.vault.getAbstractFileByPath(candidate.path) !== live || !isInsideOrEqual(live.path, again.folder)) return;
+                const moved = await moveHome(plugin, live, again.home, deps);
                 if (moved.ok) result.items.push(moved.value);
                 else { result.errors.push({ source: candidate.path, error: moved.error }); logger.warn('Filing', `${candidate.path} could not come back (${moved.error})`); }
               });
@@ -299,4 +310,26 @@ export async function emptyLaterFolder(plugin: AIOrganiserPlugin, deps: FilingDe
         }
     }
     return finish(result);
+}
+
+export type LaterFolderChange = { kind: 'unchanged' } | { kind: 'saved'; claimFailed: boolean } | { kind: 'not-empty'; count: number; folder: string } | { kind: 'invalid'; code: LaterFolderCode } | { kind: 'failed' };
+
+/**
+ * The person's committed edit of the Later folder setting. A change (or clearing) is refused, nothing changed, while the old folder still holds
+ * notes: they would be stranded with no way back. A new folder that fails the checks is refused too. The first folder set on a computer with
+ * no owner makes it the owner.
+ */
+export async function changeLaterFolder(plugin: AIOrganiserPlugin, value: string, save: (v: string) => Promise<'saved' | 'failed' | 'overtaken'>): Promise<LaterFolderChange> {
+    const old = plugin.settings.laterFolder ?? '';
+    const next = value.trim();
+    if (normalisePath(next) === normalisePath(old)) return { kind: 'unchanged' };
+    const oldFolder = normalisePath(old);
+    const count = oldFolder === '' ? 0 : getNotesInScope(plugin.app, oldFolder).length;
+    if (count > 0) return { kind: 'not-empty', count, folder: oldFolder };
+    const checked = laterFolderState({ ...plugin.settings, laterFolder: next });
+    if ('ok' in checked && !checked.ok) return { kind: 'invalid', code: checked.code };
+    const first = old.trim() === '' && next !== '' && !plugin.settings.laterDeviceId;
+    if (await save(next) !== 'saved') return { kind: 'failed' };
+    const claimed = first ? await claimLaterDevice(plugin) : null;
+    return { kind: 'saved', claimFailed: claimed !== null && !claimed.ok };
 }

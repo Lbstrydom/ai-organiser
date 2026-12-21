@@ -509,5 +509,24 @@ describe('audit round 1', () => {
         const r = await bringBackNow(w.plugin(), ['0 Inbox/Private/a.md']);
         expect(r.errors[0].error).toBe('protected-path');
     });
+    it('Later never fails after the date is written: a throwing leftOut, busy check or move leaves the note in the inbox', async () => {
+        w.add('0 Inbox/a.md', PLAIN);
+        const deps = { busy: () => false, leftOut: async () => { throw new Error('boom'); }, undecided: async () => false, takeLater: async () => ({ ok: true as const, value: null }), putLater: async () => true, moved: async () => undefined };
+        const r = await setLaterAndPark(w.plugin(), '0 Inbox/a.md', TOMORROW, NOW, deps);
+        expect(r.ok && [r.value.to, r.value.parkRefused]).toEqual([null, 'filing-failed']);
+        expect(w.text('0 Inbox/a.md')).toContain(TOMORROW);
+        w.add('0 Inbox/b.md', PLAIN);
+        const r2 = await setLaterAndPark(w.plugin(), '0 Inbox/b.md', TOMORROW, NOW, { ...deps, busy: () => { throw new Error('boom'); } });
+        expect(r2.ok && r2.value.parkRefused).toBe('filing-failed');
+    });
+    it('the return checks owner and home again after reading the note', async () => {
+        w.add('Later/a.md', DATED(PAST));
+        const p = w.plugin() as { app: { vault: { read: (f: { path: string }) => Promise<string>; cachedRead: (f: { path: string }) => Promise<string> } } };
+        const read = p.app.vault.cachedRead;
+        p.app.vault.cachedRead = async (f) => { w.settings.laterDeviceId = 'bbbb9999-0000'; return read(f); };
+        p.app.vault.read = p.app.vault.cachedRead;
+        const r = await returnDue(w.plugin(), NOW);
+        expect(r.items).toEqual([]);
+        expect(w.renameFile).not.toHaveBeenCalled();
+    });
 });
-
