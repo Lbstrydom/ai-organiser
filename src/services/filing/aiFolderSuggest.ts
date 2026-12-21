@@ -14,7 +14,7 @@ import { pluginContext, summarizeText } from '../llmFacade';
 import { normaliseParaRoots } from '../projects/paraRoots';
 import { buildSnapshot } from '../inboxSweep/noteSnapshot';
 import { guardSnapshot, keepOutBlocker, policyRevisionOf, stillAllowed, type KeepOutBlock } from '../inboxSweep/sweepGuard';
-import { shortenLine } from '../../utils/smallHelpers';
+import { editDistance, shortenLine } from '../../utils/smallHelpers';
 import { sweepPolicy } from '../inboxSweep/sweepCommit';
 import { pluginArchiveFolder } from '../inboxSweep/sweepFiling';
 import { noteFilingOn, type GateSettings } from './filingGate';
@@ -87,17 +87,6 @@ export function childFolders(targets: readonly string[], parent: string): string
 
 const nameKey = (name: string): string => name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '').replace(/s$/, '');
 
-/** Edits (insert, delete, change) between two short names */
-function editDistance(a: string, b: string): number {
-    let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
-    for (let i = 1; i <= a.length; i++) {
-        const row = [i];
-        for (let j = 1; j <= b.length; j++) row[j] = Math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-        prev = row;
-    }
-    return prev[b.length];
-}
-
 /** An existing sub-folder whose name is the same as `name` or nearly (one edit from 5 letters, two from 8; case, spaces, punctuation and a plural ignored); null when none */
 export function nearSibling(name: string, siblings: readonly string[]): string | null {
     const key = nameKey(name);
@@ -109,6 +98,19 @@ export function nearSibling(name: string, siblings: readonly string[]): string |
         if (other === key || (allowed > 0 && editDistance(key, other) <= allowed)) return s;
     }
     return null;
+}
+
+/** The first folders that fit the count and character budgets for folder paths sent in one request */
+export function withinBudget(folders: readonly string[]): string[] {
+    const out: string[] = [];
+    let chars = 0;
+    for (const f of folders) {
+        if (f.length > MAX_PATH_CHARS) continue;
+        if (out.length >= MAX_CANDIDATES || chars + f.length + 1 > MAX_CANDIDATE_CHARS) break;
+        out.push(f);
+        chars += f.length + 1;
+    }
+    return out;
 }
 
 export interface CandidateInput {
@@ -246,10 +248,11 @@ export function parseFolderAnswer(answer: string, candidates: readonly string[],
 }
 
 /**
- * Read the answer to "a new folder here". A name that matches an existing sub-folder (or is one letter away) is that folder, offered as a
- * pick, so no near twin is made. Otherwise the new folder is one level inside `parent` and only when `planNew` accepts it.
+ * Read the answer to "a new folder here". A name that matches a sub-folder already there, or nearly (`nearSibling`, checked against ALL of
+ * `siblings`, not only those sent), is that folder: offered as a pick when it is in `offerable`, otherwise nothing; no near twin is made.
+ * Otherwise the new folder is one level inside `parent` and only when `planNew` accepts it.
  */
-export function parseNewFolderAnswer(answer: string, parent: string, children: readonly string[], planNew: (typed: string) => string | null): Result<AiFolders> {
+export function parseNewFolderAnswer(answer: string, parent: string, siblings: readonly string[], offerable: readonly string[], planNew: (typed: string) => string | null): Result<AiFolders> {
     const start = answer.indexOf('{');
     const end = answer.lastIndexOf('}');
     if (start === -1 || end <= start) return err('filing-ai-no-answer');
@@ -260,8 +263,8 @@ export function parseNewFolderAnswer(answer: string, parent: string, children: r
     if (typeof d.name !== 'string') return err('filing-ai-no-answer');
     const name = d.name.trim();
     const why = oneLine(d.why);
-    const twin = nearSibling(name, children);
-    if (twin !== null) return ok({ picks: [{ folder: twin, why }], newFolder: null });
+    const twin = nearSibling(name, siblings);
+    if (twin !== null) return ok({ picks: offerable.includes(twin) ? [{ folder: twin, why }] : [], newFolder: null });
     if (name === '' || /[\\/]/.test(name) || name.length > 80) return ok({ picks: [], newFolder: null });
     const typed = `${parent}/${name}`;
     const path = planNew(typed);
@@ -305,7 +308,9 @@ async function suggestUnguarded(plugin: AIOrganiserPlugin, req: AiRequest): Prom
     if (req.kind === 'new' && req.scope === null) return err('filing-ai-no-folders');
     const scope = req.scope;
     const terms = policy.excludedTerms.map((t) => t.trim().toLowerCase()).filter((t) => t !== '');
-    const children = scope === null ? [] : childFolders(targets, scope).filter((c) => !terms.some((t) => c.toLowerCase().includes(t))).slice(0, MAX_CANDIDATES);
+    // Every sub-folder of the level guards against a twin; only those without an excluded term, within the budgets, are sent and offered.
+    const siblings = scope === null ? [] : childFolders(targets, scope);
+    const children = withinBudget(siblings.filter((c) => !terms.some((t) => c.toLowerCase().includes(t))));
     const near = req.kind === 'new' ? [] : plugin.settings.enableSemanticSearch ? (await similarNotesFor(plugin.vectorStore, file.path, new Set(targets))).map((n) => folderOf(n.path)) : [];
     const candidates = candidateFolders({ targets, near: [...new Set(near)], scope, excludedTerms: policy.excludedTerms });
     if (req.kind !== 'new' && candidates.length === 0) return err('filing-ai-no-folders');
@@ -326,5 +331,5 @@ async function suggestUnguarded(plugin: AIOrganiserPlugin, req: AiRequest): Prom
         const planned = planNewFolder(typed, rules);
         return planned.ok && planned.plan.missing.length === 1 ? planned.plan.path : null;
     };
-    return req.kind === 'new' && scope !== null ? parseNewFolderAnswer(res.content, scope, children, planNew) : parseFolderAnswer(res.content, candidates, planNew);
+    return req.kind === 'new' && scope !== null ? parseNewFolderAnswer(res.content, scope, siblings, children, planNew) : parseFolderAnswer(res.content, candidates, planNew);
 }
