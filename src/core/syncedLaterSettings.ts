@@ -30,6 +30,8 @@ export class SyncedLaterReader {
 
     async apply(read: () => Promise<Partial<Record<keyof Synced, unknown>> | null>): Promise<void> {
         const mine = ++this.generation;
+        // Pessimistic: no return while a read is pending; only the newest read that applies a good snapshot lifts it.
+        this.job()?.setSyncUnsure(true);
         try {
             const disk = await read();
             if (mine !== this.generation) return;

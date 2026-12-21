@@ -572,5 +572,16 @@ describe('audit round 1', () => {
         expect(laterFolderState({ ...w.settings, sweepInboxFolders: [''] })).toEqual({ ok: false, code: 'later-folder-invalid' });
         expect(laterFolderState({ ...w.settings, sweepInboxFolders: ['0 Inbox', '/'] })).toEqual({ ok: false, code: 'later-folder-invalid' });
     });
+    it('blocks the rescue when the Later folder overlaps the Feeds folder or an output folder', async () => {
+        w.add('Later/a.md', DATED(FAR));
+        w.settings.feedsFolder = 'Later';
+        let r = await emptyLaterFolder(w.plugin());
+        expect([r.items, r.errors.map((e) => e.error)]).toEqual([[], ['later-folder-invalid']]);
+        w.settings.feedsFolder = '';
+        w.settings.pluginFolder = 'Later/Output';
+        r = await emptyLaterFolder(w.plugin());
+        expect(r.errors.map((e) => e.error)).toEqual(['later-folder-invalid']);
+        expect(w.text('Later/a.md')).toBe(DATED(FAR));
+    });
 });
 

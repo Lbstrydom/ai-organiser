@@ -74,9 +74,9 @@ describe('reading the synced settings', () => {
         const reader = new SyncedLaterReader(() => t, () => ({ setSyncUnsure: (u) => { calls.push(u); } }));
         await reader.apply(async () => { throw new Error('unreadable'); });
         await reader.apply(async () => { throw new Error('unreadable'); });
-        expect(calls).toEqual([true, true]);
+        expect(calls).toEqual([true, true, true, true]);
         await reader.apply(async () => ({ laterDeviceId: 'b' }));
-        expect(calls).toEqual([true, true, false]);
+        expect(calls).toEqual([true, true, true, true, true, false]);
         expect(t.laterDeviceId).toBe('b');
     });
     it('a read with no snapshot or no readable owner is unsure and clears nothing', async () => {
@@ -86,10 +86,29 @@ describe('reading the synced settings', () => {
         await reader.apply(async () => null);
         await reader.apply(async () => ({ laterFolder: 'X' }));
         await reader.apply(async () => ({ laterDeviceId: 5 }));
-        expect(calls).toEqual([true, true, true]);
+        expect(calls).toEqual([true, true, true, true, true, true]);
         expect(t.laterFolder).toBe('Later');
         await reader.apply(async () => ({ laterDeviceId: '' }));
-        expect(calls[3]).toBe(false);
+        expect(calls.slice(6)).toEqual([true, false]);
+    });
+    it('pauses the return while a read is pending, and only a newest good read resumes it', async () => {
+        const t = target();
+        const calls: boolean[] = [];
+        const reader = new SyncedLaterReader(() => t, () => ({ setSyncUnsure: (u) => { calls.push(u); } }));
+        let finish!: (v: { laterDeviceId: string }) => void;
+        const first = reader.apply(() => new Promise((r) => { finish = r; }));
+        expect(calls).toEqual([true]);
+        finish({ laterDeviceId: 'b' });
+        await first;
+        expect(calls).toEqual([true, false]);
+        // a superseded read leaves the state to the newer one
+        let slow!: (v: { laterDeviceId: string }) => void;
+        const old = reader.apply(() => new Promise((r) => { slow = r; }));
+        const newer = reader.apply(async () => { throw new Error('x'); });
+        slow({ laterDeviceId: 'old' });
+        await Promise.all([old, newer]);
+        expect(calls.slice(2)).toEqual([true, true, true]);
+        expect(t.laterDeviceId).toBe('b');
     });
 });
 

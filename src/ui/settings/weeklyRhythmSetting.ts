@@ -124,7 +124,7 @@ function renderLaterFolderSetting(el: HTMLElement, plugin: AIOrganiserPlugin): v
         }
         const rescueState = laterRescueState(plugin);
         if (rescueState.count > 0) {
-            if (rescueState.kind === 'blocked' && rescueState.code === 'later-folder-protected') status.createDiv({ cls: 'setting-item-description', text: formatGuidance(describeError(t, rescueState.code)), attr: { role: 'status' } });
+            if (rescueState.kind === 'blocked') status.createDiv({ cls: 'setting-item-description', text: formatGuidance(describeError(t, rescueState.code)), attr: { role: 'status' } });
             else if (rescueState.kind === 'ready') {
                 const rescue = new Setting(status).setDesc(plural(t.rhythm.laterCount, rescueState.count));
                 rescue.addButton((b) => b.setButtonText(t.rhythm.bringAllBack).onClick(() => {

@@ -239,7 +239,7 @@ export function laterFolderCount(plugin: AIOrganiserPlugin): number {
 export type RescueState =
     | { kind: 'off'; count: 0 }
     | { kind: 'ready'; folder: string; home: string; count: number }
-    | { kind: 'blocked'; code: 'later-folder-protected' | 'later-folder-no-inbox'; count: number };
+    | { kind: 'blocked'; code: 'later-folder-protected' | 'later-folder-invalid' | 'later-folder-no-inbox'; count: number };
 
 /**
  * What the rescue can do, by the CONFIGURED folder and whatever else is valid, independent of why the folder stopped being usable (an inbox list
@@ -252,6 +252,9 @@ export function laterRescueState(plugin: AIOrganiserPlugin): RescueState {
     if (folder === '' || /^[a-zA-Z]:/.test(raw) || raw.split(/[\\/]/).includes('..')) return { kind: 'off', count: 0 };
     const count = getNotesInScope(plugin.app, folder).length;
     if (resolveProtectedFolders(plugin.settings).some((p) => clashes(folder, p))) return { kind: 'blocked', code: 'later-folder-protected', count };
+    // Feeds and plugin output folders are never emptied into or around: an overlap in either direction blocks the rescue.
+    const owned = [...feedsConfiguredPaths(plugin.settings), ...getPluginManagedFolders(plugin.settings)].map(normalisePath).filter(Boolean);
+    if (owned.some((o) => clashes(folder, o))) return { kind: 'blocked', code: 'later-folder-invalid', count };
     const home = (plugin.settings.sweepInboxFolders ?? []).map(normalisePath).find((f) => f !== '' && !clashes(folder, f));
     return home === undefined ? { kind: 'blocked', code: 'later-folder-no-inbox', count } : { kind: 'ready', folder, home, count };
 }
