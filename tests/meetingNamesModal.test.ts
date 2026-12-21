@@ -617,27 +617,28 @@ describe('a long list of people', () => {
         await seedMeeting(c, 2);
         const r = await go(c);
         const chips = (w: MeetingNamesModal): string[] => Array.from(w.contentEl.querySelectorAll('.ai-organiser-names-person')).map((b) => b.textContent ?? '');
-        await know(r, 1, Array.from({ length: 12 }, (_, i) => `An Person ${i + 10}`));
+        await know(r, 1, Array.from({ length: 60 }, (_, i) => `An Person ${i + 10}`));
         const w = await show(c, r);
-        expect(chips(w)).toHaveLength(12);
+        expect(chips(w)).toHaveLength(60);
         expect(buttons(w).some((b) => b.textContent === 'More')).toBe(false);
+        // Added last in the alphabet: it is beyond the first page, but it is not lost.
         type(w, 'Zed New');
         key(filter(w), 'Enter');
-        expect(chips(w)).toHaveLength(12);
+        expect(chips(w)).toHaveLength(60);
         button(w, 'More').click();
-        expect(chips(w)).toHaveLength(13);
-        expect(document.activeElement?.textContent).toBe(chips(w)[12]);
+        expect(chips(w)).toHaveLength(61);
+        expect(document.activeElement?.textContent).toBe(chips(w)[60]);
         w.close();
-        await know(r, 1, Array.from({ length: 45 }, (_, i) => `An Person ${i + 10}`));
+        await know(r, 1, Array.from({ length: 150 }, (_, i) => `An Person ${i + 10}`));
         const again = await show(c, r, idOf(2));
         type(again, 'An');
-        expect(chips(again)).toHaveLength(37);
+        expect(chips(again)).toHaveLength(121);
         button(again, 'More').click();
-        expect(chips(again)).toHaveLength(46);
+        expect(chips(again)).toHaveLength(151);
         expect(button(again, /^Add .An.$/)).toBeTruthy();
         // A pick clears the filter: the list starts with its first people again.
         (again.contentEl.querySelector('.ai-organiser-names-person') as HTMLElement).click();
-        expect(chips(again)).toHaveLength(12);
+        expect(chips(again)).toHaveLength(60);
     });
 });
 
@@ -838,5 +839,185 @@ describe('who was there, from the recordings list', () => {
         await settle(r);
         expect(Object.keys(importMany.mock.calls[0][1] as object)).toEqual(['kinds']);
         w.close();
+    });
+});
+
+describe('the people list: order and edit', () => {
+    const names = (w: MeetingNamesModal): string[] => Array.from(w.contentEl.querySelectorAll('.ai-organiser-names-chips button[data-control^="person-"]')).map((b) => b.textContent ?? '');
+    const row = (w: MeetingNamesModal, name: string): HTMLElement => Array.from(w.contentEl.querySelectorAll<HTMLElement>('.ai-organiser-names-edit-row')).find((r) => r.textContent?.includes(name))!;
+    const edit = (w: MeetingNamesModal): void => w.contentEl.querySelector<HTMLButtonElement>('[data-control="edit-people"]')!.click();
+    const rename = async (w: MeetingNamesModal, r: PlaudRuntime, from: string, to: string): Promise<void> => {
+        row(w, from).querySelector<HTMLButtonElement>('[data-control="rename"]')!.click();
+        const f = w.contentEl.querySelector<HTMLInputElement>('[data-control="rename-field"]')!;
+        f.value = to;
+        key(f, 'Enter');
+        await settle(r);
+    };
+    /** Meeting 2 is known with `kept`; meeting 1 is waiting */
+    const world = async (kept: string[]): Promise<{ c: Computer; r: PlaudRuntime; w: MeetingNamesModal }> => {
+        const c = importer();
+        await seedMeeting(c, 2);
+        const r = await go(c);
+        await know(r, 2, kept);
+        await seedMeeting(c, 1);
+        r.stop();
+        const again = await go(c);
+        return { c, r: again, w: await show(c, again, idOf(1)) };
+    };
+
+    it('is A to Z by the name as shown, ignoring case and accents, and a click does not move anybody', async () => {
+        const { w } = await world(['zoe Ek', 'Åsa Berg', 'anna Cole', 'Bo Lund', 'Edda Fox']);
+        const order = ['anna Cole', 'Åsa Berg', 'Bo Lund', 'Edda Fox', 'zoe Ek'];
+        expect(names(w)).toEqual(order);
+        button(w, 'zoe Ek').click();
+        button(w, 'Bo Lund').click();
+        expect(names(w)).toEqual(order);
+    });
+
+    it('renames a person: the list, the slot and the tick follow, and nobody else changes', async () => {
+        const { r, w } = await world(['Marc Dahl', 'Ida Roe']);
+        button(w, 'Marc Dahl').click();
+        edit(w);
+        await rename(w, r, 'Marc Dahl', 'Mark Dahl');
+        expect(names(w).length).toBe(0);
+        edit(w);
+        expect(names(w)).toEqual(['Ida Roe', 'Mark Dahl']);
+        expect(slot(w, 'Speaker 1')).toBe('Mark Dahl');
+        expect(r.names.people(null).map((p) => p.name).sort()).toEqual(['Ida Roe', 'Mark Dahl']);
+    });
+
+    it('a name that is somebody else\'s makes one person, and the chosen one is the survivor', async () => {
+        const { r, w } = await world(['Marc Dahl', 'mark dahl']);
+        button(w, 'Marc Dahl').click();
+        edit(w);
+        await rename(w, r, 'Marc Dahl', 'Mark Dahl');
+        const survivor = r.names.people(null);
+        expect(survivor).toHaveLength(1);
+        // The person typed over is the one who was already kept: their spelling and identity stay.
+        expect(survivor[0].name).toBe('mark dahl');
+        edit(w);
+        expect(names(w)).toEqual(['mark dahl']);
+        expect(slot(w, 'Speaker 1')).toBe('mark dahl');
+        expect(w.contentEl.querySelector(`[data-control="person-id:${survivor[0].id}"]`)?.getAttribute('aria-pressed')).toBe('true');
+    });
+
+    it('one edit at a time: while one is under way the other buttons and the toggle are off', async () => {
+        const { r, w } = await world(['Ida Roe', 'Lars Vik']);
+        edit(w);
+        row(w, 'Ida Roe').querySelector<HTMLButtonElement>('[data-control="rename"]')!.click();
+        const f = w.contentEl.querySelector<HTMLInputElement>('[data-control="rename-field"]')!;
+        f.value = 'Ida Rowe';
+        key(f, 'Enter');
+        expect(w.contentEl.querySelector<HTMLButtonElement>('[data-control="edit-people"]')!.disabled).toBe(true);
+        expect(Array.from(w.contentEl.querySelectorAll<HTMLButtonElement>('.ai-organiser-names-edit-row button')).every((b) => b.disabled)).toBe(true);
+        await settle(r);
+        expect(w.contentEl.querySelector<HTMLButtonElement>('[data-control="edit-people"]')!.disabled).toBe(false);
+    });
+
+    it('a failed rename keeps what was typed in the field', async () => {
+        const { r, w } = await world(['Ida Roe']);
+        edit(w);
+        row(w, 'Ida Roe').querySelector<HTMLButtonElement>('[data-control="rename"]')!.click();
+        vi.spyOn(r.names, 'renameOrMerge').mockResolvedValue({ ok: false, error: 'meeting-people-not-saved' });
+        const f = w.contentEl.querySelector<HTMLInputElement>('[data-control="rename-field"]')!;
+        f.value = 'Ida Rowe';
+        key(f, 'Enter');
+        await settle(r);
+        expect(w.contentEl.querySelector('[role="alert"]')).not.toBeNull();
+        expect(w.contentEl.querySelector<HTMLInputElement>('[data-control="rename-field"]')!.value).toBe('Ida Rowe');
+    });
+
+    it('removes a person from the list and from what is chosen', async () => {
+        const { r, w } = await world(['Ida Roe', 'Lars Vik']);
+        button(w, 'Ida Roe').click();
+        edit(w);
+        row(w, 'Ida Roe').querySelector<HTMLButtonElement>('[data-control="remove"]')!.click();
+        await settle(r);
+        expect(r.names.people(null).map((p) => p.name)).toEqual(['Lars Vik']);
+        // The row is gone: focus goes to the next person's Rename (here the only one left).
+        expect((document.activeElement as HTMLElement).dataset.control).toBe('rename');
+        expect(document.activeElement?.getAttribute('aria-label')).toContain('Lars Vik');
+        expect(slot(w, 'Speaker 1')).toBe('No name yet');
+    });
+});
+
+describe('closing the window by accident', () => {
+    it('keeps what was chosen for a meeting, and opens with it again; Confirm clears it; another meeting does not see it', async () => {
+        const c = importer();
+        await seedMeeting(c, 3);
+        const r0 = await go(c);
+        await know(r0, 3, ['Anna Berg', 'Bo Lund']);
+        await seedMeeting(c, 1);
+        await seedMeeting(c, 2);
+        r0.stop();
+        const r = await go(c);
+        const w = await show(c, r, idOf(1));
+        button(w, 'Anna Berg').click();
+        speaker(w, 'Speaker 2');
+        button(w, 'Bo Lund').click();
+        w.close();
+        const again = await show(c, r, idOf(1));
+        expect([slot(again, 'Speaker 1'), slot(again, 'Speaker 2')]).toEqual(['Anna Berg', 'Bo Lund']);
+        const other = await show(c, r, idOf(2));
+        expect(slot(other, 'Speaker 1')).toBe('No name yet');
+        other.close();
+        button(again, 'Confirm').click();
+        await settle(r);
+        again.close();
+        const settled = await show(c, r, idOf(1));
+        expect(settled.contentEl.querySelector('[data-slot="Speaker 1"]')?.textContent ?? 'No name yet').not.toBe('');
+        settled.close();
+        const store = c.plugin.app.loadLocalStorage('ai-organiser-names-draft') as Record<string, unknown> | null;
+        expect(store === null || !(idOf(1) in store)).toBe(true);
+    });
+});
+
+describe('a draft and the saved answer', () => {
+    const FIRST = 'Anna Berg';
+    const make = async (): Promise<{ c: Computer; r: PlaudRuntime }> => {
+        const c = importer();
+        await seedMeeting(c, 1);
+        const r = await go(c);
+        const v = await r.names.open(idOf(1));
+        if (!v.ok) throw new Error(v.error);
+        expect((await r.names.answer(idOf(1), 'named', { labels: [{ label: 'Speaker 1', person: { name: FIRST } }, { label: 'Speaker 2', person: { name: 'Bo Lund' } }], present: [] }, v.value.basis)).ok).toBe(true);
+        await rest(r);
+        return { c, r };
+    };
+    const stored = (c: Computer): Record<string, unknown> => (c.plugin.app.loadLocalStorage('ai-organiser-names-draft') as Record<string, unknown> | null) ?? {};
+
+    it('a cleared assignment stays cleared when the window is opened again', async () => {
+        const { c, r } = await make();
+        const w = await show(c, r, idOf(1));
+        w.contentEl.querySelector<HTMLButtonElement>('[data-control="clear-Speaker 1"]')!.click();
+        w.close();
+        const again = await show(c, r, idOf(1));
+        expect(slot(again, 'Speaker 1')).toBe('No name yet');
+        expect(slot(again, 'Speaker 2')).toBe('Bo Lund');
+    });
+
+    it('everything cleared over a saved answer is a draft too: reopened, it is still all cleared', async () => {
+        const { c, r } = await make();
+        const w = await show(c, r, idOf(1));
+        w.contentEl.querySelector<HTMLButtonElement>('[data-control="clear-Speaker 1"]')!.click();
+        w.contentEl.querySelector<HTMLButtonElement>('[data-control="clear-Speaker 2"]')!.click();
+        w.close();
+        expect(idOf(1) in stored(c)).toBe(true);
+        const again = await show(c, r, idOf(1));
+        expect([slot(again, 'Speaker 1'), slot(again, 'Speaker 2')]).toEqual(['No name yet', 'No name yet']);
+        expect(button(again, FIRST).getAttribute('aria-pressed')).toBe('false');
+    });
+
+    it('choices that equal the saved answer delete an earlier draft', async () => {
+        const { c, r } = await make();
+        const w = await show(c, r, idOf(1));
+        w.contentEl.querySelector<HTMLButtonElement>('[data-control="clear-Speaker 1"]')!.click();
+        w.close();
+        expect(idOf(1) in stored(c)).toBe(true);
+        const again = await show(c, r, idOf(1));
+        speaker(again, 'Speaker 1');
+        button(again, FIRST).click();
+        again.close();
+        expect(idOf(1) in stored(c)).toBe(false);
     });
 });
