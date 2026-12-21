@@ -24,15 +24,21 @@ const UNITS: Readonly<Record<string, number>> = {
 const TENS: Readonly<Record<string, number>> = { twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
 const SCALES: Readonly<Record<string, number>> = { thousand: 1e3, million: 1e6, billion: 1e9 };
 const isNumberWord = (w: string): boolean => w in UNITS || w in TENS || w === 'hundred' || w in SCALES;
+const isNumber = (w: string): boolean => /^\d/.test(w);
+/** A number as digits, a fraction kept to six places ("1.5" stays 1.5; 1.5 million is 1500000) */
+const asDigits = (n: number): string => String(Math.round(n * 1e6) / 1e6);
 
 /**
  * Number words read as the number they make together, everything else as it was. Only a sequence that is one number joins: "twenty five"
  * and "twenty-five" are 25, "one hundred and five" is 105, "two thousand" is 2000; "ten fifteen" and "one two" are two numbers each, so a
- * range said in words stays a range.
+ * range said in words stays a range. Digits before a scale word join the same way: "2 million" is "two million" is 2000000, "1.5 million"
+ * is 1500000.
  */
 function joinNumbers(tokens: readonly string[]): string[] {
     const out: string[] = [];
     for (let i = 0; i < tokens.length;) {
+        const scale = tokens[i + 1] === 'hundred' ? 100 : SCALES[tokens[i + 1] ?? ''];
+        if (isNumber(tokens[i]) && scale !== undefined) { out.push(asDigits(Number(tokens[i]) * scale)); i += 2; continue; }
         if (!isNumberWord(tokens[i])) { out.push(tokens[i]); i++; continue; }
         let total = 0;
         let current = 0;
@@ -69,7 +75,6 @@ function tokensOf(text: string): string[] {
 
 /** The words of a text as they are compared (`tokensOf`), without signs */
 export const plainWordsOf = (text: string): string[] => tokensOf(text).filter((t) => t !== '%');
-const isNumber = (w: string): boolean => /^\d/.test(w);
 /** The words a line is held by: numbers, and words of four letters or more that say something */
 export const matterWordsOf = (text: string): string[] => [...new Set(plainWordsOf(text).filter((w) => isNumber(w) || (w.length >= 4 && !FILLER.has(w))))];
 
@@ -108,11 +113,12 @@ interface Clause { numbers: string[]; words: string[]; negated: boolean }
  * null. Every clause of the line (`CLAUSE_BREAK`) must be held in the same stretch of `ONE_STRETCH_SECONDS`, each by two tests apart:
  * every one of its numbers, and three in five of its other words (two at least, by stem), one of them a word that is not everywhere in
  * the talk. A clause of numbers only is held by its numbers. The speaker of a line counts as said in it. A clause that says the opposite of
- * the talk is not held: a negation just before the clause's words in a line of the stretch, and none in the clause. (A negated clause is
- * not asked to find its negation: the talk often says it another way, "we keep that apart".) A clause with
- * nothing to hold it by is not held, so a line with one is never held; a line held only in part is not held.
+ * the talk is not held: a negation just before the clause's words in a line of the stretch must stand there exactly when the clause has
+ * one ("not", "no", "never", "without", "n't"; a line that opens with "no" answers what came before it). A clause with nothing to hold
+ * it by is not held, so a line with one is never held; a line held only in part is not held.
  *
- * One pass over the talk: the stretch slides on, and the words in it are counted as lines come in and go out.
+ * One pass over the talk: the stretch slides on, and its words, and the words a negation stands before, are counted as lines come in and
+ * go out.
  */
 export function heldAt(text: string, lines: readonly TranscriptLine[]): number | null {
     const clauses: Clause[] = text.split(CLAUSE_BREAK).filter((c) => /[\p{L}\p{N}]/u.test(c)).map((c) => {
@@ -121,15 +127,21 @@ export function heldAt(text: string, lines: readonly TranscriptLine[]): number |
     });
     if (clauses.length === 0 || clauses.some((c) => c.numbers.length === 0 && c.words.length === 0)) return null;
     const talk = [...lines].filter((l) => l.text.trim() !== '').sort((a, b) => a.at - b.at).map((l) => {
-        const seq = [...plainWordsOf(l.text), ...plainWordsOf(l.speaker ?? '')];
-        return { at: l.at, seq, words: new Set(seq) };
+        const seq = plainWordsOf(l.text);
+        // The words a negation stands just before (a line that opens with "no" answers what came before it, and turns nothing around)
+        const turned = new Set(seq.flatMap((w, at) => (NEGATION.has(w) && !(at === 0 && w === 'no') ? seq.slice(at + 1, at + 1 + NEGATION_REACH) : [])));
+        return { at: l.at, words: new Set([...seq, ...plainWordsOf(l.speaker ?? '')]), turned };
     });
     if (talk.length === 0) return null;
     const df = new Map<string, number>();
     for (const l of talk) for (const w of l.words) df.set(w, (df.get(w) ?? 0) + 1);
     const common = Math.max(3, Math.floor(talk.length * COMMON_PART));
     const inStretch = new Map<string, number>();
-    const add = (k: number, by: 1 | -1): void => { for (const w of talk[k].words) { const n = (inStretch.get(w) ?? 0) + by; if (n > 0) inStretch.set(w, n); else inStretch.delete(w); } };
+    const turnedInStretch = new Map<string, number>();
+    const count = (m: Map<string, number>, words: ReadonlySet<string>, by: 1 | -1): void => {
+        for (const w of words) { const n = (m.get(w) ?? 0) + by; if (n > 0) m.set(w, n); else m.delete(w); }
+    };
+    const add = (k: number, by: 1 | -1): void => { count(inStretch, talk[k].words, by); count(turnedInStretch, talk[k].turned, by); };
     let end = -1;
     for (let i = 0; i < talk.length; i++) {
         if (i > 0) add(i - 1, -1);
@@ -140,15 +152,9 @@ export function heldAt(text: string, lines: readonly TranscriptLine[]): number |
             if (c.numbers.some((n) => !inStretch.has(n))) return false;
             const got = c.words.map(found).filter((h): h is string => h !== undefined);
             if (c.words.length > 0 && (got.length < Math.min(2, c.words.length) || got.length < Math.ceil(c.words.length * HELD_PART) || !got.some((h) => (df.get(h) ?? 0) <= common))) return false;
-            // The talk says it the other way round: a negation near the clause's own words in a line of the stretch, and none in the clause
-            const hits = new Set([...got, ...c.numbers]);
-            let negatedThere = false;
-            for (let k = i; k <= end && !negatedThere; k++) {
-                const seq = talk[k].seq;
-                // A line that opens with "no" answers what was said before it; it does not turn its own words around
-                negatedThere = seq.some((w, at) => NEGATION.has(w) && !(at === 0 && w === 'no') && seq.slice(at + 1, at + 1 + NEGATION_REACH).some((x) => hits.has(x)));
-            }
-            return c.negated || !negatedThere;
+            // The talk says it the same way round: a negation just before one of the clause's words in the stretch exactly when the clause has one
+            const negatedThere = [...got, ...c.numbers].some((h) => turnedInStretch.has(h));
+            return negatedThere === c.negated;
         };
         if (!clauses.every(holds)) continue;
         // The time of the first line of the stretch that says a word of the line that is not everywhere, not where the stretch was begun

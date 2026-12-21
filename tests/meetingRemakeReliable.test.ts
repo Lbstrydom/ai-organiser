@@ -14,6 +14,7 @@ import { clausePoint } from '../src/services/meetingPipeline/meetingFunctions';
 import { agendaCheckLines, meetingAgendaPoints } from '../src/services/meetingPipeline/meetingDocs/agendaCheck';
 import { carryForward, priorMattersOf, type PriorMatter } from '../src/services/meetingPipeline/priorMatters';
 import { settleEvidence } from '../src/services/minutes/minutesEvidence';
+import { oneAtATimeByKey } from '../src/utils/smallHelpers';
 import { getStyleSystemPrompt } from '../src/services/prompts/minutesPrompts';
 import { briefReply as reply, briefInput as input, builtBrief as built } from './helpers/briefFixtures';
 
@@ -23,7 +24,7 @@ const LINES = [
     { at: 30, speaker: 'Speaker 2', text: 'The boat shed roof leaks again near the slipway door.' },
     { at: 95, speaker: 'Speaker 1', text: 'For the crane we keep the old hook until spring, nobody wants to pay for the new one now.' },
     { at: 140, speaker: 'Speaker 3', text: 'The crane inspection is due anyway, the insurer asks for it every year.' },
-    { at: 600, speaker: 'Speaker 2', text: 'The members group for the berths, we do not tie that one to any harbour, it covers all of them.' },
+    { at: 600, speaker: 'Speaker 2', text: 'The members group for the berths, it is not tied to one harbour, it covers all of them.' },
     { at: 640, speaker: 'Speaker 1', text: 'Fine, one members group across every harbour then.' },
     { at: 900, speaker: 'Speaker 3', text: 'Usage of the crane is tiny, maybe three percent of its hours.' },
     { at: 930, speaker: 'Speaker 1', text: 'Let us look at the crane hours again in a month or two, and when it reaches sixty or seventy percent we talk about a second crane.' },
@@ -226,7 +227,8 @@ describe('audit round 1', () => {
         expect(plainWordsOf('one hundred and five boats')).toEqual(['105', 'boats']);
         expect(plainWordsOf('two thousand euros')).toEqual(['2000', 'euros']);
         expect(plainWordsOf('a hundred boats')).toEqual(['a', '100', 'boats']);
-        expect(plainWordsOf('1.5 million and 1,500 boats')).toEqual(['1.5', 'million', 'and', '1500', 'boats']);
+        expect(plainWordsOf('1.5 million and 1,500 boats and 2.25')).toEqual(['1500000', 'and', '1500', 'boats', 'and', '2.25']);
+        expect(plainWordsOf('million boats')).toEqual(['million', 'boats']);
         expect(plainWordsOf('ten fifteen people, sixty or seventy percent, 60-70%')).toEqual(['10', '15', 'people', '60', 'or', '70', 'percent', '60', '70']);
         // "twenty-one" is 21, never 20 and 1
         expect(figureSaid({ label: 'Crane lifts per week', values: ['20 lifts'] }, ['Crane lifts reached twenty-one per week.'])).toBe(false);
@@ -257,3 +259,38 @@ describe('audit round 1', () => {
         expect(priorMattersOf(brief, note)).toEqual([]);
     });
 });
+
+describe('audit round 2', () => {
+    it('H1/M3: digits before a scale word are one number, the same as the words', () => {
+        expect(plainWordsOf('2 million')).toEqual(plainWordsOf('two million'));
+        expect(plainWordsOf('2 million')).toEqual(['2000000']);
+        expect(numbersWithUnits('1.5 million euros')).toEqual([{ n: '1500000', unit: 'eur' }]);
+        expect(numbersWithUnits('3 hundred ms')).toEqual([{ n: '300', unit: 'ms' }]);
+        const talk = [{ at: 0, speaker: 'Speaker 1', text: 'The crane fund reached two million euros this year.' }];
+        expect(heldAt('The crane fund reached 2 million euros', talk)).toBe(0);
+    });
+
+    it('M2: the talk must say a line the same way round, both ways', () => {
+        const yes = [{ at: 0, speaker: 'Speaker 1', text: 'We keep the old crane hook until spring.' }];
+        const no = [{ at: 0, speaker: 'Speaker 1', text: 'We will not keep the old crane hook until spring.' }];
+        expect(heldAt('Do not keep the old crane hook until spring', no)).toBe(0);
+        expect(heldAt('Do not keep the old crane hook until spring', yes)).toBeNull();
+        expect(heldAt('Keep the old crane hook until spring', no)).toBeNull();
+    });
+
+    it('M4: a label that fits still never ends on a hanging word', () => {
+        expect(clausePoint('Items to agree on')).toBe('Items to agree');
+        expect(clausePoint('Budget for the')).toBe('Budget');
+        expect(clausePoint('Version 2.5')).toBe('Version 2.5');
+    });
+
+    it('M5: one turn at a time per key, and keys do not wait for each other', async () => {
+        const turns = oneAtATimeByKey();
+        const order: string[] = [];
+        const job = (name: string, ms: number) => () => new Promise<string>((done) => setTimeout(() => { order.push(name); done(name); }, ms));
+        const failing = turns('a', () => Promise.reject(new Error('boom')));
+        await Promise.all([turns('a', job('a1', 20)), turns('a', job('a2', 1)), turns('b', job('b1', 5)), failing.catch(() => 'failed')]);
+        expect(order).toEqual(['b1', 'a1', 'a2']);
+    });
+});
+

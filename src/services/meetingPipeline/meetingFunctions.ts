@@ -92,6 +92,12 @@ const shortPoint = (point: string): string => clausePoint(point);
 const DANGLING: ReadonlySet<string> = new Set(('a an the and or but nor of to in on at by for with from into onto as than that which who whose '
     + 'is are was were be been being will would can could may might must shall should its their our your his her after before until while '
     + 'including such like via per about over under between during within without').split(' '));
+/** The text without the words it would dangle on at its end ("Items to agree on" is "Items to agree"); the rest as it was */
+const withoutDangling = (t: string): string => {
+    const words = t.split(/\s+/);
+    while (words.length > 1 && DANGLING.has(words[words.length - 1].toLowerCase().replace(/[^\p{L}]/gu, ''))) words.pop();
+    return words.join(' ');
+};
 /** The words up to the end, without a word it would dangle on and without trailing punctuation */
 const endAtWord = (t: string): string => {
     const words = t.replace(/[\s,;:.!?-]+$/, '').split(/\s+/);
@@ -101,13 +107,13 @@ const endAtWord = (t: string): string => {
 
 /**
  * An agenda point as a short label from its own words, never cut inside a word and never marked with "…" (the agenda's own file has the
- * whole point): whole when it fits, without a full stop at its end; else up to its first clause break ("; ", ": ", ". ", ", " or
+ * whole point): whole when it fits, without a full stop or a hanging word at its end; else up to its first clause break ("; ", ": ", ". ", ", " or
  * " - ") when that leaves a word within the limit; else up to the last whole word within it. It never ends on a word that
  * would leave it hanging ("and", "of the", "are"). One first word longer than the limit is kept whole.
  */
 export function clausePoint(point: string, max = POINT_CHARS): string {
     const t = pointWords(point).trim();
-    if (t.length <= max) return t.replace(/(?<![.\d])[.;:,]+$/, '');
+    if (t.length <= max) return withoutDangling(t).replace(/(?<![.\d])[.;:,]+$/, '');
     const brk = /[;:.,](?=\s)|\s[-–—]\s/.exec(t);
     const clause = brk ? endAtWord(t.slice(0, brk.index)) : '';
     if (/\p{L}/u.test(clause) && clause.length <= max) return clause;
