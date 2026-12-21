@@ -1,0 +1,6 @@
+{
+  "schemaVersion": 1,
+  "skip": [
+    { "path": "src/i18n/*.ts", "reason": "Translation string tables: one object literal per language, no functions to compare; en.ts is over the 500 KB read limit." }
+  ]
+}
