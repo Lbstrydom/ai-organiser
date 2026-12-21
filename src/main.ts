@@ -1,6 +1,7 @@
 import { PlaudStatusBar } from './ui/components/PlaudStatusBar';
 import { createLivePackRuntime, type LivePackRuntime } from './services/aiWorkspaces/livePackRuntime';
 import { createClaudeImportRuntime, type ClaudeImportRuntime } from './services/claudeImport/importRuntime';
+import { LaterReturnJob } from './services/filing/laterReturn';
 import { meetingFieldsPostProcessor } from './ui/meetingFieldsPostProcessor';
 import { dropPeopleFromAgentIndex } from './services/agentIndex/agentIndexService';
 import { personMeetingsExtension, personMeetingsPostProcessor, refreshMeetingBlocks, type MeetingsBlockDeps } from './ui/personMeetingsBlock';
@@ -234,6 +235,8 @@ export default class AIOrganiserPlugin extends Plugin {
     /** Import from Claude (desktop, while the feature is on); null otherwise. */
     public claudeImport: ClaudeImportRuntime | null = null;
     public plaudImport: PlaudRuntime | null = null;
+    /** Brings due notes back from the Later folder (does nothing unless the folder is set, valid, and this computer owns the return) */
+    public laterReturn: LaterReturnJob | null = null;
     /** The one owner of what is waiting; exists only while a feature that feeds the waiting page is on */
     public waitingStore: WaitingStore | null = null;
     private lastUpkeepKey = '';
@@ -1406,6 +1409,8 @@ export default class AIOrganiserPlugin extends Plugin {
         this.claudeImport = createClaudeImportRuntime(this);
         this.app.workspace.onLayoutReady(() => this.claudeImport?.start());
         this.plaudImport = createPlaudRuntime(this);
+        this.laterReturn = new LaterReturnJob(this);
+        this.app.workspace.onLayoutReady(() => this.laterReturn?.start());
         registerNoteLinkHandler(this);
         registerFollowRenames(this);
         registerRenameLog(this);
@@ -2073,6 +2078,7 @@ export default class AIOrganiserPlugin extends Plugin {
     public onunload(): void {
         this.livePacks?.stop();
         this.claudeImport?.stop();
+        this.laterReturn?.stop();
         this.unloaded = true;
         this.plaudImport?.stop();
         // Invalidate any read-signal session that already qualified, so it cannot commit after unload.

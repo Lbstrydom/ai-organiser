@@ -23,7 +23,7 @@ import {
     rewriteOnRename,
     setActiveProtection,
     type OutputRootConflict, hasRejectedEntries, isProtectionPaused, PROTECTION_UNREADABLE_ERROR } from '../core/protectedPaths';
-import { getPluginManagedFolders, OUTPUT_ROOT_SETTING_KEYS } from '../core/settings';
+import { feedsConfiguredPaths, getPluginManagedFolders, OUTPUT_ROOT_SETTING_KEYS } from '../core/settings';
 import { GuidedSetupModal } from '../ui/modals/GuidedSetupModal';
 import { describeError, formatGuidance } from '../core/friendlyErrors';
 import { FolderListEditor, countNotesInFolder } from '../ui/setup/FolderListEditor';
@@ -43,7 +43,9 @@ export function refreshProtectedFolderBadge(): void {
 
 /** Output folders (plugin-managed) that collide with the given protected list. */
 export function outputConflicts(plugin: AIOrganiserPlugin, protectedFolders: readonly string[]): OutputRootConflict[] {
-    const roots = getPluginManagedFolders(plugin.settings).map((path, i) => ({ label: path || `output ${i + 1}`, path }));
+    // The Feeds folder and its destinations are always checked once one is set, valid or not: an overlap with a protected folder must be reported.
+    const paths = [...new Set([...getPluginManagedFolders(plugin.settings), ...feedsConfiguredPaths(plugin.settings)])];
+    const roots = paths.map((path, i) => ({ label: path || `output ${i + 1}`, path }));
     return findOutputRootConflicts(protectedFolders, roots);
 }
 

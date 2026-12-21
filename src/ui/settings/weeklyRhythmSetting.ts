@@ -5,6 +5,8 @@ import { filingFeedActive, noteFilingOn } from '../../services/filing/filingGate
 import { countDatedNotes } from '../../services/rhythm/rhythmGate';
 import { pathExcluder, protectedTester } from '../../services/process/waitingSources';
 import { validatePeopleFolder } from '../../services/rhythm/personNotes';
+import { claimLaterDevice, emptyLaterFolder, laterFolderCount, laterFolderState, laterOwnership } from '../../services/filing/laterFolder';
+import { weeklyRhythmOn } from '../../services/rhythm/rhythmGate';
 import { reloadSelf } from '../../services/pluginLifecycle';
 import { plural } from '../../utils/plural';
 import { saveSetting } from './saveSetting';
@@ -65,6 +67,8 @@ export function renderWeeklyRhythmSetting(el: HTMLElement, plugin: AIOrganiserPl
         onChange?.();
     }));
     if (plugin.settings.weeklyRhythm) renderPeopleFolderSetting(el, plugin);
+    // Also while the switch is off but a folder is still set: notes may be waiting in it, and the way to bring them back is here.
+    if (plugin.settings.weeklyRhythm || plugin.settings.laterFolder.trim() !== '') renderLaterFolderSetting(el, plugin);
 }
 
 /** The folder with a note for each person, below the switch and only while it is on. A folder that cannot hold them is said and not saved. */
@@ -90,4 +94,68 @@ function renderPeopleFolderSetting(el: HTMLElement, plugin: AIOrganiserPlugin): 
                 text.setValue(plugin.settings.peopleNotesFolder);
             });
         });
+}
+
+/**
+ * The Later folder, with what it is doing: why it is not used (the switch is off, or the check that fails), which computer brings notes back
+ * (with Use this computer), and, while notes wait in it, the button that brings them all back whatever the switch says.
+ */
+function renderLaterFolderSetting(el: HTMLElement, plugin: AIOrganiserPlugin): void {
+    const t = plugin.t;
+    const status = el.createDiv({ cls: 'ai-organiser-later-folder-status' });
+    const draw = (): void => {
+        status.empty();
+        const state = laterFolderState(plugin.settings);
+        if ('off' in state) return;
+        if (!state.ok) status.createDiv({ cls: 'setting-item-description', text: formatGuidance(describeError(t, state.code)), attr: { role: 'status' } });
+        else if (!weeklyRhythmOn(plugin.settings)) status.createDiv({ cls: 'setting-item-description', text: t.rhythm.laterFolderOff, attr: { role: 'status' } });
+        const owner = laterOwnership(plugin);
+        if (state.ok) {
+            const row = new Setting(status).setDesc(owner === 'this' ? t.rhythm.laterOwnerThis : owner === 'other' ? t.rhythm.laterOwnerOther : t.rhythm.laterOwnerNone);
+            if (owner !== 'this') row.addButton((b) => b.setButtonText(t.rhythm.useThisComputer).onClick(() => {
+                void claimLaterDevice(plugin).then((r) => { if (!r.ok) new Notice(formatGuidance(describeError(t, r.error)), 8000); draw(); });
+            }));
+            const waiting = laterFolderCount(plugin);
+            if (waiting > 0) {
+                const rescue = new Setting(status).setDesc(plural(t.rhythm.laterCount, waiting));
+                rescue.addButton((b) => b.setButtonText(t.rhythm.bringAllBack).onClick(() => {
+                    b.setDisabled(true);
+                    void emptyLaterFolder(plugin).then((out) => {
+                        new Notice(plural(t.rhythm.emptiedDone, out.items.length) + (out.errors.length > 0 ? ` ${plural(t.rhythm.emptiedLeft, out.errors.length)} ${formatGuidance(describeError(t, out.errors[0].error))}` : ''), 10000);
+                        plugin.waitingStore?.request({ immediate: true });
+                        draw();
+                    });
+                }));
+            }
+        }
+    };
+    new Setting(el)
+        .setName(t.rhythm.laterFolderName)
+        .setDesc(t.rhythm.laterFolderDesc)
+        .addText((text) => {
+            text.setPlaceholder(t.rhythm.laterFolderPlaceholder).setValue(plugin.settings.laterFolder).onChange(async (value) => {
+                // Typing goes through half-written names: only an empty value or a folder that passes every check is saved; the reason is said when the field is left.
+                const checked = laterFolderState({ ...plugin.settings, laterFolder: value });
+                if ('ok' in checked && !checked.ok) return;
+                const first = plugin.settings.laterFolder.trim() === '' && value.trim() !== '' && plugin.settings.laterDeviceId === '';
+                if (await saveSetting(plugin, 'laterFolder', value.trim()) === 'failed') {
+                    text.setValue(plugin.settings.laterFolder);
+                    new Notice(formatGuidance(describeError(t, 'setting-not-saved')), 8000);
+                    return;
+                }
+                // The computer where the folder is first set is the one that brings notes back; another can take over with Use this computer.
+                if (first) await claimLaterDevice(plugin);
+                draw();
+            });
+            text.inputEl.addEventListener('blur', () => {
+                const checked = laterFolderState({ ...plugin.settings, laterFolder: text.getValue() });
+                if ('ok' in checked && !checked.ok) {
+                    new Notice(formatGuidance(describeError(t, checked.code)), 6000);
+                    text.setValue(plugin.settings.laterFolder);
+                }
+                draw();
+            });
+        });
+    el.appendChild(status);
+    draw();
 }

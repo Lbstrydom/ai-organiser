@@ -61,15 +61,18 @@ export function putLaterLive(plugin: AIOrganiserPlugin, file: TFile, day: string
 
 /** Set the note aside until `day` (a real day after today). Returns what `aio-later` was before (null when it had none), for Undo. */
 export function setLater(plugin: AIOrganiserPlugin, path: string, day: string, now: number = Date.now()): Promise<Result<string | null>> {
-    return runExclusive(async () => {
-        const valid = validateLaterDay(day, now);
-        if (!valid.ok) return err('filing-later-invalid');
-        const file = plugin.app.vault.getAbstractFileByPath(path);
-        if (!(file instanceof TFile)) return err('filing-gone');
-        let before: string | null = null;
-        const done = await editLive(plugin, file, (cur) => { before = writtenDay(laterOf(cur)); return setLaterText(cur, day); }, (live) => writtenDay(laterOf(live)) === day);
-        return done.ok ? ok(before) : err(done.error);
-    });
+    return runExclusive(() => setLaterLive(plugin, path, day, now));
+}
+
+/** `setLater` inside a filing, an undo or a return, which already hold the lock (the lock is not re-entrant). */
+export async function setLaterLive(plugin: AIOrganiserPlugin, path: string, day: string, now: number = Date.now()): Promise<Result<string | null>> {
+    const valid = validateLaterDay(day, now);
+    if (!valid.ok) return err('filing-later-invalid');
+    const file = plugin.app.vault.getAbstractFileByPath(path);
+    if (!(file instanceof TFile)) return err('filing-gone');
+    let before: string | null = null;
+    const done = await editLive(plugin, file, (cur) => { before = writtenDay(laterOf(cur)); return setLaterText(cur, day); }, (live) => writtenDay(laterOf(live)) === day);
+    return done.ok ? ok(before) : err(done.error);
 }
 
 /** What happened to one note of a Bring back: its date was changed, it had none, it has a newer date that stays, it is not there, or the write did not take. */
@@ -87,26 +90,29 @@ export const firstFailure = (r: BatchResult<BringBackItem>): string | null => r.
  * of the batch did, so a caller can say how far it got. `undoing` is the date an Undo takes back: a note that has another date by now keeps it (`newer`).
  */
 export function bringBack(plugin: AIOrganiserPlugin, paths: readonly string[], restore?: string | null, undoing?: string): Promise<BatchResult<BringBackItem>> {
-    return runExclusive(async () => {
-        const items: BringBackItem[] = [];
-        const errors: BatchResult<BringBackItem>['errors'] = [];
-        const warnings: string[] = [];
-        for (const path of paths) {
-            const file = plugin.app.vault.getAbstractFileByPath(path);
-            if (!(file instanceof TFile)) { items.push({ path, state: 'missing' }); warnings.push(`${path}: not found`); continue; }
-            let changed = false;
-            let newer = false;
-            const wanted = restore === undefined || restore === null ? undefined : restore;
-            const done = await editLive(plugin, file, (cur) => {
-                const value = laterOf(cur);
-                changed = wanted === undefined ? value !== undefined : writtenDay(value) !== wanted;
-                newer = changed && undoing !== undefined && value !== undefined && writtenDay(value) !== undoing;
-                if (!changed || newer) return ok(cur);
-                return wanted === undefined ? removeLaterChecked(cur) : setLaterText(cur, wanted);
-            }, (live) => newer || (wanted === undefined ? laterOf(live) === undefined : writtenDay(laterOf(live)) === wanted));
-            if (!done.ok) { items.push({ path, state: 'failed' }); errors.push({ source: path, error: done.error === PROTECTED_PATH_ERROR ? PROTECTED_PATH_ERROR : 'filing-failed' }); }
-            else items.push({ path, state: newer ? 'newer' : changed ? 'changed' : 'unchanged' });
-        }
-        return { items, errors, warnings, isPartial: errors.length > 0 && errors.length < items.length };
-    });
+    return runExclusive(() => bringBackLive(plugin, paths, restore, undoing));
+}
+
+/** `bringBack` inside an undo, a return or a bring-back that already hold the lock (the lock is not re-entrant). */
+export async function bringBackLive(plugin: AIOrganiserPlugin, paths: readonly string[], restore?: string | null, undoing?: string): Promise<BatchResult<BringBackItem>> {
+    const items: BringBackItem[] = [];
+    const errors: BatchResult<BringBackItem>['errors'] = [];
+    const warnings: string[] = [];
+    for (const path of paths) {
+        const file = plugin.app.vault.getAbstractFileByPath(path);
+        if (!(file instanceof TFile)) { items.push({ path, state: 'missing' }); warnings.push(`${path}: not found`); continue; }
+        let changed = false;
+        let newer = false;
+        const wanted = restore === undefined || restore === null ? undefined : restore;
+        const done = await editLive(plugin, file, (cur) => {
+            const value = laterOf(cur);
+            changed = wanted === undefined ? value !== undefined : writtenDay(value) !== wanted;
+            newer = changed && undoing !== undefined && value !== undefined && writtenDay(value) !== undoing;
+            if (!changed || newer) return ok(cur);
+            return wanted === undefined ? removeLaterChecked(cur) : setLaterText(cur, wanted);
+        }, (live) => newer || (wanted === undefined ? laterOf(live) === undefined : writtenDay(laterOf(live)) === wanted));
+        if (!done.ok) { items.push({ path, state: 'failed' }); errors.push({ source: path, error: done.error === PROTECTED_PATH_ERROR ? PROTECTED_PATH_ERROR : 'filing-failed' }); }
+        else items.push({ path, state: newer ? 'newer' : changed ? 'changed' : 'unchanged' });
+    }
+    return { items, errors, warnings, isPartial: errors.length > 0 && errors.length < items.length };
 }
