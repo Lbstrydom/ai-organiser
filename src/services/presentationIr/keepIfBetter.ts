@@ -94,7 +94,8 @@ function ruleKeyOf(f: Finding): string {
 }
 
 /** Same rule on the same subject. The IR field path is left out: a rewrite shifts block indexes without changing the problem. */
-function findingKey(f: Finding): string {
+/** A finding's subject identity: rule, slide, related slides, occurrence, region. Shared with deck repair. */
+export function findingKey(f: Finding): string {
     const s = f.subject;
     return [ruleKeyOf(f), s.slideId ?? '', [...(s.relatedSlideIds ?? [])].sort().join(','), s.occurrence ?? '', s.region ?? ''].join('\u0000');
 }

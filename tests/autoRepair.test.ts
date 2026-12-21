@@ -216,3 +216,18 @@ describe('audit B-r3 regressions', () => {
         expect(r.ok && r.value.storyboard.slides[0].core_message.startsWith('FIXED')).toBe(false);
     });
 });
+
+describe('audit B-r4 regressions', () => {
+    it('counts a second finding of the same kind on the same slide as new (H2)', async () => {
+        const target = finding({ id: 'a', subject: { slideId: 's1' } });
+        const topic = finding({ id: 't', ruleId: 'TI-TOPIC', predicate: 'TI-TOPIC', subject: { slideId: 's2' } });
+        const revised: ConsultantStoryboard = { ...storyboard(), slides: storyboard().slides.map((s) => ({ ...s, core_message: `FIXED ${s.core_message}` })) };
+        const r = await runStorylineRepair({
+            storyboard: storyboard(), policy: on, findings: [target, topic], revise: async () => ok(revised),
+            check: (sb) => (sb.slides[0].core_message.startsWith('FIXED')
+                ? { findings: [topic, { ...topic, id: 't2' }], passes: [pass()] }
+                : { findings: [target, topic], passes: [] }),
+        });
+        expect(r.ok && r.value.storyboard.slides[0].core_message.startsWith('FIXED')).toBe(false);
+    });
+});

@@ -84,6 +84,13 @@ export function statusStated(status: StatusWord, text: string): boolean {
 /** Words that negate, reject or set aside what follows them. */
 const NEGATORS = new Set(['not', 'no', 'never', 'nor', 'isn', 'aren', 'wasn', 'weren', 'isnt', 'arent', 'without', 'longer', 'reject', 'rejecting', 'rejected', 'avoid', 'avoiding', 'drop', 'dropping', 'against', 'instead', 'rather', 'than', 'over', 'versus', 'vs', 'unlike', 'except']);
 
+const AFTER_NEGATORS = new Set(['not', 'no', 'never', 'isn', 'isnt', 'rejected', 'dropped', 'excluded', 'ruled']);
+
+/** True when one of the next three words after a name negates it. */
+function negatedAfter(words: readonly string[]): boolean {
+    return words.some((w) => AFTER_NEGATORS.has(w));
+}
+
 /** True when one of the last three words before a phrase negates or sets it aside. */
 function negatedBefore(prefix: string): boolean {
     const words = prefix.trim().split(/\s+/).filter(Boolean).slice(-3);
@@ -176,7 +183,8 @@ export function recommendedOption(names: readonly string[], title: string): numb
         const first = [...contentWords(name)][0];
         const words = hay.trim().split(' ');
         const at = words.findIndex((w) => contentWords(w).has(first));
-        if (at >= 0 && !negatedBefore(words.slice(Math.max(0, at - 3), at).join(' '))) hits.push(i);
+        // Negated before ("not Alpha") or after ("Alpha is not recommended") (audit B-r4 H3).
+        if (at >= 0 && !negatedBefore(words.slice(Math.max(0, at - 3), at).join(' ')) && !negatedAfter(words.slice(at + 1, at + 4))) hits.push(i);
     });
     return hits.length === 1 ? hits[0] : null;
 }
@@ -209,10 +217,22 @@ const DOWN_WORDS = /\b(?:down|fell|fall|falling|drop(?:ped|s)?|declined?|declini
  * content words) and holding the number. Returns the direction the wording gives ('up' / 'down'),
  * 'any' when it gives none (or the sign decides it), or null when no such statement exists.
  */
+/** "A grew 5% and B grew 2%" is two claims; "revenue and margin grew 5%" is one: a part with no number joins the next. */
+function splitOnAnd(clause: string): string[] {
+    const out: string[] = [];
+    let carry = '';
+    for (const part of clause.split(/\band\b/i)) {
+        const joined = carry ? `${carry} and ${part}` : part;
+        if (numberTokens(part).length > 0) { out.push(joined); carry = ''; } else carry = joined;
+    }
+    if (carry) { if (out.length > 0) out[out.length - 1] = `${out[out.length - 1]} and ${carry}`; else out.push(carry); }
+    return out;
+}
+
 function changeStatement(label: string, num: string, texts: readonly string[]): Direction | 'any' | null {
     const want = contentWords(label);
     // One claim at a time: "North grew 5%, while South grew 2%" lends South nothing (audit B-r3 H1).
-    const clauses = texts.flatMap((t) => t.split(/[,;:]|\b(?:while|whereas|but|although|though)\b/i)).map((c) => c.trim()).filter(Boolean);
+    const clauses = texts.flatMap((t) => t.split(/[,;:]|\b(?:while|whereas|but|although|though)\b/i).flatMap(splitOnAnd)).map((c) => c.trim()).filter(Boolean);
     for (const text of clauses) {
         if (!numberTokens(text).map((n) => n.replace(/^-/, '')).includes(num)) continue;
         const have = contentWords(text);

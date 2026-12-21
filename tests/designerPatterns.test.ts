@@ -326,3 +326,29 @@ describe('loose fallback line length (audit B-r3 H2)', () => {
         expect(items.every((t) => t.length <= 2048)).toBe(true);
     });
 });
+
+describe('audit B-r4 regressions', () => {
+    it('reads "A grew 5% and B grew 2%" as two claims (H1)', () => {
+        const slide: StoryboardSlide = {
+            ...base, id: 's9', role: 'proof', action_title: 'North revenue led the quarter', suggested_visual: 'bar',
+            core_message: 'North revenue grew 5% and South revenue grew 2%. Cost fell 1%.',
+            visual_data: { type: 'bar', unit: 'm', items: [
+                { label: 'North revenue', value: 40, evidence_span_id: 'e1' },
+                { label: 'South revenue', value: 30, evidence_span_id: 'e1' },
+                { label: 'Cost', value: 20, evidence_span_id: 'e1' },
+            ] },
+        };
+        const res = accept(slide, 'kpi-row', { tiles: [
+            { itemRef: 's9.r1', delta: '+5%', direction: 'up' },
+            { itemRef: 's9.r2', delta: '+5%', direction: 'up' },
+            { itemRef: 's9.r3', delta: '-1%', direction: 'down' },
+        ] });
+        expect(res).toEqual({ ok: false, error: 'unstated-change' });
+    });
+
+    it('does not take a name followed by a negation as the recommendation (H3)', async () => {
+        const { recommendedOption } = await import('../src/services/presentationIr/designerPatterns');
+        expect(recommendedOption(['Alpha', 'Beta'], 'Alpha is not recommended')).toBeNull();
+        expect(recommendedOption(['Alpha', 'Beta'], 'Beta is the better route; Alpha was rejected')).toBe(1);
+    });
+});

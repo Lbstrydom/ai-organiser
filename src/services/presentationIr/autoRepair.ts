@@ -22,7 +22,7 @@ import type { StorylineComment } from './storyboardPrompts';
 import type { TranslateOptions } from './storyboardService';
 import type { CallBudget, DesignerLlm } from './designerPass';
 import { runDesignerPass } from './designerPass';
-import { keepIfBetter } from './keepIfBetter';
+import { findingKey, keepIfBetter } from './keepIfBetter';
 
 export type RepairKind = 'storyline' | 'deck';
 export type RoundEnd = 'none' | 'converged' | 'stalled' | 'capped';
@@ -85,16 +85,20 @@ export function classifyTargets(targets: readonly Finding[], after: CheckResult)
     return out;
 }
 
-function findingKey(f: Finding): string {
-    return `${f.ruleId}|${f.subject.slideId ?? ''}|${f.subject.occurrence ?? ''}|${[...(f.subject.relatedSlideIds ?? [])].sort().join(',')}`;
-}
-
 /** An enforced code finding after the round that was not there before it. */
 function newEnforced(before: CheckResult, after: CheckResult): boolean {
     // Same key as keep-if-better: an escalation or a newly enforced finding is new (audit B-r3 H3).
+    // Counted, not a set: a second finding of the same kind on the same subject is new too (audit B-r4 H2).
     const key = (f: Finding): string => `${findingKey(f)}\u0000${f.severity}\u0000${f.status}`;
-    const had = new Set(before.findings.map(key));
-    return after.findings.some((f) => f.source === 'code' && f.status === 'enforced' && !had.has(key(f)));
+    const had = new Map<string, number>();
+    for (const f of before.findings) had.set(key(f), (had.get(key(f)) ?? 0) + 1);
+    for (const f of after.findings) {
+        if (f.source !== 'code' || f.status !== 'enforced') continue;
+        const n = had.get(key(f)) ?? 0;
+        if (n === 0) return true;
+        had.set(key(f), n - 1);
+    }
+    return false;
 }
 
 /** A finding as a line the creator can act on (data, after the cache marker). */
