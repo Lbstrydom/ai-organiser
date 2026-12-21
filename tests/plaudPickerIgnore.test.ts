@@ -154,10 +154,23 @@ it('waits for a check that is already running, then opens the list by itself; cl
 });
 
 it('puts Import and Ignore right under the recordings, before the sections below them; Close stays last', async () => {
-    await open();
-    const all = Array.from(document.body.querySelectorAll<HTMLElement>('ul.ai-organiser-plaud-list, button[data-control="import"], button[data-control="close"]'));
-    const list = all.findIndex((n) => n.matches('ul.ai-organiser-plaud-list'));
-    const importAt = all.findIndex((n) => n.matches('button[data-control="import"]'));
-    expect(importAt).toBe(list + 1);
-    expect(all.at(-1)!.matches('button[data-control="close"]')).toBe(true);
+    const handled = [{ id: 'h0', entry: { state: 'imported', title: 'H0', recorded: '', duration: '', path: 'Inbox/h.md', sidecar: 'T/words.md' } }];
+    const w = await open({ handled });
+    // A hidden recording, with the hidden list shown, so every section below the recordings is on the page
+    await w.modal['hideRows']([w.modal['rows'][0]]);
+    await flush();
+    const show = document.body.querySelector<HTMLInputElement>('input[data-control="show-hidden"]')!;
+    show.click();
+    await flush();
+    const before = (a: Element, b: Element): boolean => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    const list = document.body.querySelector('ul.ai-organiser-plaud-list')!;
+    const below = [show, ...Array.from(document.body.querySelectorAll('h4, details, .ai-organiser-plaud-row-handled'))];
+    expect(below.length).toBeGreaterThan(2);
+    for (const name of ['import', 'hide-ticked']) {
+        const button = control(name)[0];
+        expect(before(list, button), name).toBe(true);
+        for (const section of below) expect(before(button, section), `${name} before ${section.textContent?.slice(0, 30)}`).toBe(true);
+    }
+    const close = control('close')[0];
+    for (const n of [...below, control('import')[0]]) expect(before(n, close)).toBe(true);
 });
