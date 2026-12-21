@@ -337,7 +337,7 @@ describe('spellings corrected in a meeting note', () => {
         const plugin = { t: getTranslations('en'), settings: {}, plaudImport: { processing: { editedSpellings: vi.fn(async () => found) }, names }, app: { vault: { getAbstractFileByPath: () => file, read: async () => noteText }, metadataCache: { getFileCache: () => ({ frontmatter: { 'aio-meeting-id': ID, 'aio-note-type': 'meeting' } }) } } };
         const modal = new FileNoteModal(plugin.app as never, plugin as never, file.path, {});
         modal.open();
-        return { el: (modal as unknown as { contentEl: HTMLElement }).contentEl, remember, plugin };
+        return { el: (modal as unknown as { contentEl: HTMLElement }).contentEl, remember, plugin, modal };
     }
     it('offers each wrong spelling as one button, leaves out a name, and remembers the one clicked', async () => {
         const { el, remember } = openMeeting(PAIRS);
@@ -376,6 +376,22 @@ describe('spellings corrected in a meeting note', () => {
         await flush();
         expect(remember).not.toHaveBeenCalled();
         expect(el.textContent).toContain('Not remembered. The note is not affected.');
+    });
+
+    it('a redraw while one saves keeps it saving, and shows how it ended', async () => {
+        let finish: (r: { ok: boolean }) => void = () => undefined;
+        const remember = vi.fn(() => new Promise<{ ok: boolean }>((r) => { finish = r; }));
+        const { el, modal } = openMeeting(PAIRS, remember as never);
+        await flush();
+        named(el, 'Always correct Kelvaro to Kalvero').click();
+        await flush();
+        (FileNoteModal.prototype as unknown as { drawSpellings: () => void }).drawSpellings.call(modal);
+        expect(named(el, 'Always correct Kelvaro to Kalvero').disabled).toBe(true);
+        named(el, 'Always correct Kelvaro to Kalvero').click();
+        finish({ ok: true });
+        await flush();
+        expect(remember).toHaveBeenCalledTimes(1);
+        expect(el.textContent).toContain('Later meetings say Kalvero for Kelvaro.');
     });
 
     it('with nothing corrected the window is as it was', async () => {

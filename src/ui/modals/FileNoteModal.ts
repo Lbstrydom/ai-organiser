@@ -77,6 +77,8 @@ export class FileNoteModal extends Modal {
     /** Spellings the person corrected in the note, offered to be remembered (none until the note was compared) */
     private spellings: EditedSpelling[] = [];
     private spellingsHost: HTMLElement | null = null;
+    /** Each spelling's save, kept on the window so a redraw (after Nothing to track here or Undo) shows it, not a fresh button */
+    private spellingState = new Map<EditedSpelling, 'saving' | 'failed' | 'done'>();
 
     constructor(app: App, private readonly plugin: AIOrganiserPlugin, path: string, private readonly opts: FileNoteOptions = {}) {
         super(app);
@@ -254,31 +256,36 @@ export class FileNoteModal extends Modal {
         nameContainer(list, t.spellingsHeading);
         // One click per spelling: the button is the choice, so nothing is chosen until it is clicked
         for (const s of this.spellings) {
+            const state = this.spellingState.get(s);
             const row = list.createEl('li', { cls: 'ai-organiser-action-row ai-organiser-spelling-row' });
+            if (state === 'done') {
+                row.createSpan({ text: t.spellingRemembered.replace('{from}', () => s.from).replace('{to}', () => s.to), cls: 'setting-item-description', attr: { role: 'status' } });
+                continue;
+            }
             // Not one of the filing buttons: a filing choice that unlocks the window must not re-enable it mid-save
             const button = row.createEl('button', { text: t.spellingAlways.replace('{from}', () => s.from).replace('{to}', () => s.to) });
-            const said = row.createSpan({ text: plural(t.spellingPlaces, s.count), cls: 'setting-item-description', attr: { role: 'status', 'aria-live': 'polite' } });
-            this.cleanups.push(listen(button, 'click', () => { void this.rememberSpelling(s, button, said); }));
+            button.disabled = state === 'saving';
+            row.createSpan({ text: state === 'failed' ? t.spellingsNotRemembered : plural(t.spellingPlaces, s.count), cls: 'setting-item-description', attr: { role: 'status', 'aria-live': 'polite' } });
+            this.cleanups.push(listen(button, 'click', () => { void this.rememberSpelling(s); }));
         }
     }
 
     /** While it saves the button cannot be clicked twice. A failure keeps the button for another try. */
-    private async rememberSpelling(spelling: EditedSpelling, button: HTMLButtonElement, said: HTMLElement): Promise<void> {
+    private async rememberSpelling(spelling: EditedSpelling): Promise<void> {
+        if (this.spellingState.get(spelling) === 'saving' || this.spellingState.get(spelling) === 'done') return;
         const file = this.app.vault.getAbstractFileByPath(this.path);
         const names = this.plugin.plaudImport?.names;
         const meeting = file instanceof TFile ? this.meetingOf(file) : null;
         // A note moved or no longer a meeting since the window opened: say so, like any failed save
-        if (!names || !meeting) { said.setText(this.plugin.t.filing.spellingsNotRemembered); return; }
-        button.disabled = true;
+        if (!names || !meeting) { this.spellingState.set(spelling, 'failed'); this.drawSpellings(); return; }
+        this.spellingState.set(spelling, 'saving');
+        this.drawSpellings();
         const done = await names.remember([spelling], new Set([spelling.from]), meeting.there).catch((e: unknown) => {
             logger.warn('Filing', 'Could not remember the spelling', e);
             return { ok: false as const, error: 'unknown' };
         });
-        if (this.closed) return;
-        if (!done.ok) { button.disabled = false; said.setText(this.plugin.t.filing.spellingsNotRemembered); return; }
-        this.spellings = this.spellings.filter((s) => s !== spelling);
-        button.remove();
-        said.setText(this.plugin.t.filing.spellingRemembered.replace('{from}', () => spelling.from).replace('{to}', () => spelling.to));
+        this.spellingState.set(spelling, done.ok ? 'done' : 'failed');
+        if (!this.closed) this.drawSpellings();
     }
 
     private async clear(file: TFile): Promise<void> {
