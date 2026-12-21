@@ -78,10 +78,11 @@ export function fitsWhole(req: WholeRequest, model: ModelRoom | null): AnswerRoo
     if (!model || req.transcriptChars > MAX_TRANSCRIPT_CHARS) return null;
     const extra = req.extraRoom ?? 0;
     const ceiling = ROOM_MAX + extra;
-    const first = (req.firstRoom ?? Math.min(ROOM_MAX, Math.max(ROOM_MIN, ROOM_BASE + Math.ceil(req.transcriptChars / 5)))) + extra;
-    if (first > model.maxOutputTokens) return null;
+    const base = req.firstRoom ?? Math.min(ROOM_MAX, Math.max(ROOM_MIN, ROOM_BASE + Math.ceil(req.transcriptChars / 5)));
     const left = model.windowTokens - cautiousTokens(req.system) - cautiousTokens(req.user) - SPARE_TOKENS;
-    if (first > left) return null;
+    if (base > model.maxOutputTokens || base > left) return null;
+    // The extra room is a wish: a meeting that fits without it still fits, with as much of it as the model allows
+    const first = Math.min(base + extra, model.maxOutputTokens, left);
     const second = Math.min(first * 2, ceiling, model.maxOutputTokens, left);
     return second - first >= MIN_MORE ? { first, second } : { first };
 }

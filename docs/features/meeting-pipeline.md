@@ -427,7 +427,7 @@ style; guided is read as standard). A long meeting is told part by part, and the
   A brief part keeps a line `**Title** — short version` among the points, in meeting order, the decisions made in it, and the real
   commitments (a named owner, clear and agreed). Its points, risks, open questions, put-off items, small follow-ups, ideas, dropped and
   told items, and decisions only announced there are left out. The note says nothing about how it was made.
-- **A new reading finds the parts again by time** (`reconcile`): the same part shares half of the shorter one and at least 30 seconds;
+- **A new reading finds the parts again by time** (`reconcile`): the same part shares half of the shorter one and at least 30 seconds (or all of a shorter one);
   a part that holds full talk, or talk no brief part covered, is Full. The remake writes the list back with the new spans, and refuses the
   whole edit when the note's choices changed meanwhile.
 - **A remake that only changes the choices reuses the reading** (`regenerate(path, request, { reuse: true })`: `take` with `done`), so a

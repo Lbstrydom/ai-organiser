@@ -1652,10 +1652,11 @@ export class ProcessingRuntime {
         return parts;
     }
 
-    /** The parts the note keeps with the person's choices; null when the note cannot be read (which says nothing about the choices). */
+    /** The parts the note keeps with the person's choices: none while there is no note yet; null when it cannot be read (which says nothing about the choices). */
     private async storedParts(notePath: string): Promise<StoredParts | null> {
         const r = await this.vault.readText(notePath);
-        return r.ok && r.value !== null ? partsOf(r.value) : null;
+        if (!r.ok) return null;
+        return r.value === null ? { kind: 'absent' } : partsOf(r.value);
     }
 
     /** The first problem of a making is kept for the window; each is told once. */

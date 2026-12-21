@@ -9,7 +9,7 @@ import { logger } from '../../utils/logger';
 import { listen, nameContainer } from '../utils/domUtils';
 import { formatClock } from '../../services/meetingPipeline/transcriptFile';
 import type { PartChoice, ReconciledPart } from '../../services/meetingPipeline/meetingParts';
-import { PARTS_UNREADABLE, type PartChoices, type PartsView } from '../../services/meetingPipeline/noteChanges/partChoices';
+import { PARTS_SAVE_FAILED, PARTS_UNREADABLE, type PartChoices, type PartsView } from '../../services/meetingPipeline/noteChanges/partChoices';
 
 /** What the window needs to offer the parts: the service, and the remake with the saved choices. */
 export interface PartsOffer { service: Pick<PartChoices, 'load' | 'save' | 'startOver'>; remake(): void }
@@ -33,7 +33,7 @@ export class MeetingPartsSection {
 
     /**
      * `remake`: closes the window and runs the remake; false when the window cannot run it now (a reading or a save of its own is going
-     * on), then the choices are not saved either.
+     * on). The choices are not saved while `ready` is false; ones saved just before stay in the note and the button applies them later.
      */
     constructor(parent: HTMLElement, private readonly plugin: AIOrganiserPlugin, private readonly offer: PartsOffer, private readonly notePath: string, private readonly remake: () => boolean, private readonly ready: () => boolean) {
         const t = this.t;
@@ -166,7 +166,10 @@ export class MeetingPartsSection {
         this.say(null);
         this.render();
         this.body.createDiv({ cls: 'setting-item-description', text: this.t.partsSaving, attr: { role: 'status' } });
-        const saved = await this.offer.service.save(this.notePath, view, this.draft);
+        const saved = await this.offer.service.save(this.notePath, view, this.draft).catch((e: unknown) => {
+            logger.warn('MeetingPipeline', 'Could not save the choices for the parts', e);
+            return { ok: false as const, error: PARTS_SAVE_FAILED };
+        });
         if (this.gone) return;
         this.busy = false;
         if (!saved.ok) { this.render(); this.say(saved.error); return; }
@@ -176,7 +179,10 @@ export class MeetingPartsSection {
     private async startOver(): Promise<void> {
         if (this.busy) return;
         this.busy = true;
-        const done = await this.offer.service.startOver(this.notePath);
+        const done = await this.offer.service.startOver(this.notePath).catch((e: unknown) => {
+            logger.warn('MeetingPipeline', 'Could not start the parts over', e);
+            return { ok: false as const, error: PARTS_SAVE_FAILED };
+        });
         if (this.gone) return;
         this.busy = false;
         if (!done.ok) { this.say(done.error); return; }

@@ -75,8 +75,8 @@ export function overlapOf(a: readonly Span[], b: readonly Span[]): number {
     return n;
 }
 
-/** Words with a dot inside or a few known short forms: "e.g", "i.e", "approx", "vs", "etc", "no", "Mr" */
-const ABBREVIATION = /^(?:\p{L}\.)+\p{L}?$|^(?:approx|vs|etc|no|nr|mr|mrs|ms|dr|st|ca|cf|incl|excl|approx)$/iu;
+/** Words with a dot inside or a few known short forms that are never words of their own: "e.g", "i.e", "approx", "vs", "etc", "Mr" */
+const ABBREVIATION = /^(?:\p{L}\.)+\p{L}?$|^(?:approx|vs|etc|mr|mrs|ms|dr|cf|incl|excl)$/iu;
 
 /**
  * One or two complete sentences, whole or not at all: a sentence is never cut, since a cut can drop a "not". More than two sentences,
@@ -87,7 +87,8 @@ export function briefOf(v: unknown): string | null {
     if (text === '' || text.length > MAX_BRIEF || !/[.!?…。！？]["')\]」』]*$/u.test(text)) return null;
     // A sentence ends at . ! ? … and a space before the next word, whatever its case, or at 。！？ anywhere; a short abbreviation
     // ("e.g. this", "approx. 5") does not end one. In doubt it counts: a part with more sentences is not briefable, so it stays full.
-    const ends = [...text.matchAll(/(\S*)[.!?…]["')\]]*\s+(?=\S)/gu)].filter((m) => !ABBREVIATION.test(m[1])).length
+    // Only a full stop can follow a short form: "no!" or "no?" always ends a sentence
+    const ends = [...text.matchAll(/(\S*?)([.!?…])["')\]]*\s+(?=\S)/gu)].filter((m) => m[2] !== '.' || !ABBREVIATION.test(m[1])).length
         + (text.slice(0, -1).match(/[。！？]/gu)?.length ?? 0);
     return ends <= 1 ? text : null;
 }

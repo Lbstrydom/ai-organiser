@@ -49,6 +49,8 @@ describe('the parts the reading lists', () => {
         expect(briefOf('Approx. 5 people came. They agreed.')).toBe('Approx. 5 people came. They agreed.');
         // Sentences are counted whatever the case of the next word, and in languages that end them with 。
         expect(briefOf('costs rose. the plan was kept. nothing else.')).toBeNull();
+        expect(briefOf('The answer was no. Budget is approved. Work starts.')).toBeNull();
+        expect(briefOf('Is it vs. the plan? Yes. It is.')).toBeNull();
         expect(briefOf('费用上涨了。计划不变。没有别的。')).toBeNull();
         expect(briefOf('费用上涨了。计划不变。')).toBe('费用上涨了。计划不变。');
         expect(briefOf('One. Two. Three.')).toBeNull();
@@ -209,6 +211,11 @@ describe('room for the parts in the answer', () => {
         const extra = partsRoom(50_000);
         expect(extra).toBe(6_000 + Math.ceil(0.15 * 18_000));
         expect(fitsWhole({ ...req, extraRoom: extra }, model)).toEqual({ first: 18_000 + extra, second: Math.min(2 * (18_000 + extra), 49_152 + extra) });
+    });
+    it('the parts room never makes a meeting that fits today not fit: it takes what the model allows', () => {
+        const small = { windowTokens: 1_000_000, maxOutputTokens: 20_000 };
+        expect(fitsWhole(req, small)?.first).toBe(18_000);
+        expect(fitsWhole({ ...req, extraRoom: partsRoom(50_000) }, small)?.first).toBe(20_000);
     });
     it('a given first room is raised by the parts room too', () => {
         expect(fitsWhole({ ...req, firstRoom: 8_000 }, model)?.first).toBe(8_000);
