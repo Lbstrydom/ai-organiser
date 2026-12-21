@@ -1481,12 +1481,7 @@ export interface Translations {
     presentationModels: {
         settingsTitle: string;
         settingsDescription: string;
-        consultantModeName: string;
-        consultantModeDesc: string;
-        storylineGateName: string;
-        storylineGateDesc: string;
-        storylineGateReview: string;
-        storylineGateAutoBuild: string;
+        modelsHeading: string;
         mainOption: string;
         generatorName: string;
         generatorDesc: string;
@@ -2852,6 +2847,10 @@ export interface Translations {
             introPresentation: string;
             placeholderPresentation: string;
             placeholderPresentationRefine: string;
+            placeholderPresentationOutline: string;
+            placeholderPresentationOutlineReview: string;
+            sendDraftOutline: string;
+            sendMakeSlides: string;
             presentationUnavailable: string;
             // Targeted slide editing (slide-authoring-editing plan).
             // Templates with `{n}` / `{end}` / `{kind}` placeholders.
@@ -2895,6 +2894,10 @@ export interface Translations {
             slideCreatePlanLabel: string;
             slideCreatePlanStoryline: string;
             slideCreatePlanDirect: string;
+            slideCreatePlanStorylineDesc: string;
+            slideCreatePlanDirectDesc: string;
+            slideCreateSavedPresentations: string;
+            slideCreateNoSavedPresentations: string;
             slideCreateSourcesLabel: string;
             slideCreateSourcesAddNote: string;
             slideCreateSourcesAddWeb: string;
@@ -2938,11 +2941,27 @@ export interface Translations {
             slideSearchHintStoryline: string;
             slideSearchHintDeck: string;
             slideGenerateFailed: string;            // "Failed to generate: {error}"
-            storylineReady: string;                 // consultant mode: storyline note written for review
-            storylineRevised: string;               // consultant mode: storyline revised, still in review
-            storylineReadyInChat: string;           // consultant mode: storyline drafted in-memory (Save / Create-deck choice)
-            storylineRevisedInChat: string;         // consultant mode: in-memory storyline revised, still in review
             storylineSaved: string;                 // consultant mode: storyline materialized to a .md ({name})
+            outlineChatIntro: string;
+            outlineNoteIntro: string;
+            outlineNoteEditsUsed: string;
+            outlineNoteUnreadable: string;
+            slidesCreated: string;
+            actionSaveOutline: string;
+            actionSaveOutlineTooltip: string;
+            actionOpenOutline: string;
+            actionOpenOutlineTooltip: string;
+            actionCreateSlides: string;
+            actionCreateSlidesTooltip: string;
+            actionExportSlides: string;
+            actionExportSlidesTooltip: string;
+            actionExportHtml: string;
+            actionExportPptx: string;
+            actionCheckBrand: string;
+            actionCheckBrandTooltip: string;
+            actionPolish: string;
+            actionPolishTooltip: string;
+            polishOpenFailed: string;
             storylineWriteFailed: string;           // consultant mode: storyline note write failed
             storylineEditsKept: string;             // saved note was edited by hand: {name} kept, {newName} written
             storylineBuildFailed: string;           // consultant mode: build-from-storyline failed
@@ -3104,6 +3123,7 @@ export interface Translations {
             requiresChipVault: string;
             requiresChipSemanticSearch: string;
             requiresChipMp3: string;
+            requiresChipOutline: string;
             requiresChipDesktop: string;
             requiresChipUnknown: string;
             requiresReasonNote: string;
@@ -3112,6 +3132,7 @@ export interface Translations {
             requiresReasonSemanticSearchDisabled: string;
             requiresReasonSemanticSearchUnindexed: string;
             requiresReasonMp3: string;
+            requiresReasonOutline: string;
             requiresReasonDesktop: string;
             requiresReasonUnknown: string;
             descriptions: {

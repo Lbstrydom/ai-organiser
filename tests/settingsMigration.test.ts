@@ -707,13 +707,30 @@ describe('migrateOldSettings', () => {
         });
     });
 
-    describe('per-deck Plan default (storyline vs direct)', () => {
-        it('global consultant-mode default is OFF (new decks default to direct)', () => {
-            expect(DEFAULT_SETTINGS.presentationConsultantMode).toBe(false);
+    describe('remembered Plan choice (Outline first vs Straight to slides)', () => {
+        it('new installs start Straight to slides', () => {
+            expect(DEFAULT_SETTINGS.presentationPlanMode).toBe('direct');
+            expect('presentationConsultantMode' in DEFAULT_SETTINGS).toBe(false);
+            expect('presentationStorylineGate' in DEFAULT_SETTINGS).toBe(false);
         });
-        it('leaves a user-set consultant mode untouched (it only seeds the per-deck Plan pill)', () => {
-            expect(migrateOldSettings({ presentationConsultantMode: true })!.presentationConsultantMode).toBe(true);
-            expect(migrateOldSettings({ presentationConsultantMode: false })!.presentationConsultantMode).toBe(false);
+        it('seeds the remembered choice from the retired Consultant-quality toggle, then drops it and the review gate', () => {
+            const on = migrateOldSettings({ presentationConsultantMode: true, presentationStorylineGate: 'auto-build' })!;
+            expect(on.presentationPlanMode).toBe('storyline');
+            expect('presentationConsultantMode' in on).toBe(false);
+            expect('presentationStorylineGate' in on).toBe(false);
+            expect(migrateOldSettings({ presentationConsultantMode: false })!.presentationPlanMode).toBe('direct');
+            expect(migrateOldSettings({})!.presentationPlanMode).toBe('direct');
+        });
+        it('is idempotent and keeps a choice the person already made', () => {
+            const once = migrateOldSettings({ presentationConsultantMode: true })!;
+            const twice = migrateOldSettings({ ...once })!;
+            expect(twice).toEqual(once);
+            // A leftover toggle never overrides a remembered choice.
+            expect(migrateOldSettings({ presentationPlanMode: 'direct', presentationConsultantMode: true })!.presentationPlanMode).toBe('direct');
+            expect(migrateOldSettings({ presentationPlanMode: 'storyline' })!.presentationPlanMode).toBe('storyline');
+        });
+        it('coerces an unknown stored choice from the toggle, or to Straight to slides', () => {
+            expect(migrateOldSettings({ presentationPlanMode: 'bogus' })!.presentationPlanMode).toBe('direct');
         });
     });
 

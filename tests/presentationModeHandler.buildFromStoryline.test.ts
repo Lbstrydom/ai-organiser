@@ -28,6 +28,7 @@ import { buildDeckFromStoryline } from '../src/services/chat/consultantStoryboar
 import { TFile, mockNotices, clearMockNotices } from './mocks/obsidian';
 import { en } from '../src/i18n/en';
 import { ok, err } from '../src/core/result';
+import { rememberOutlineCatalogue, outlineCatalogueFor, clearOutlineCatalogues } from '../src/services/chat/outlineCatalogStore';
 
 const buildDeckMock = buildDeckFromStoryline as unknown as ReturnType<typeof vi.fn>;
 
@@ -67,6 +68,7 @@ function makeHandler(): PresentationModeHandler {
 }
 
 beforeEach(() => {
+    clearOutlineCatalogues();
     clearMockNotices();
     buildDeckMock.mockReset();
     buildDeckMock.mockImplementation(async () => undefined);
@@ -108,4 +110,41 @@ describe('B3 buildFromStorylineNote', () => {
         await h.buildFromStorylineNote(makeCtx(STORYLINE_MD, null), 'gone.md');
         expect(mockNotices).toContain(en.modals.unifiedChat.storylineNoteRequired);
     });
+it('builds with the evidence kept for this outline, so the slides keep their sources', async () => {
+        buildDeckMock.mockReturnValue(err('stop'));
+        const file = makeFile();
+        const kept = [{ id: 'e1', text: 'EMEA grew 60%' }] as never;
+        rememberOutlineCatalogue(file.path, kept);
+        await makeHandler().buildFromStorylineNote(makeCtx(STORYLINE_MD, file), file.path);
+        expect(buildDeckMock.mock.calls[0][1]).toBe(kept);
+    });
+
+    it('prefers this chat\'s own catalogue when the note is the one it saved', async () => {
+        buildDeckMock.mockReturnValue(err('stop'));
+        const file = makeFile();
+        rememberOutlineCatalogue(file.path, [{ id: 'old' }] as never);
+        const mine = [{ id: 'e9' }];
+        const h = makeHandler();
+        (h as unknown as { pendingStoryline: unknown }).pendingStoryline = { catalog: mine, savedNotePath: file.path, deckName: 'D' };
+        await h.buildFromStorylineNote(makeCtx(STORYLINE_MD, file), file.path);
+        expect(buildDeckMock.mock.calls[0][1]).toBe(mine);
+    });
+
+    it('with no kept catalogue builds without sources, as before', async () => {
+        buildDeckMock.mockReturnValue(err('stop'));
+        const file = makeFile();
+        await makeHandler().buildFromStorylineNote(makeCtx(STORYLINE_MD, file), file.path);
+        expect(buildDeckMock.mock.calls[0][1]).toEqual([]);
+    });
 });
+
+describe('the outline catalogue store', () => {
+    it('keeps the catalogues of the eight newest outlines', () => {
+        for (let i = 0; i < 9; i++) rememberOutlineCatalogue(`n${i}.md`, [{ id: String(i) }] as never);
+        expect(outlineCatalogueFor('n0.md')).toEqual([]);
+        expect(outlineCatalogueFor('n8.md')).toEqual([{ id: '8' }]);
+        clearOutlineCatalogues();
+        expect(outlineCatalogueFor('n8.md')).toEqual([]);
+    });
+});
+

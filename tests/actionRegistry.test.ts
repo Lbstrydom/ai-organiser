@@ -229,7 +229,8 @@ describe('migration oracle: the Phase 1 actions plus the enumerated additions, u
         'process-capture-inbox': { name: 'Read new captures' },
         'sweep-inbox': { name: 'Find tasks in inbox' },
         'adopt-project': { name: 'Make this note a project' },
-        'presentation-chat': { name: 'Create slides with AI chat' },
+        'presentation-chat': { name: 'Create slides or a presentation' },
+        'build-presentation-from-storyline': { name: 'Create slides from this outline', requires: 'storyline-note' },
     };
     const phase1Ids = new Set(phase1.filter((r) => r.category !== 'pinned').map((r) => r.id));
 

@@ -30,6 +30,9 @@ import { App, TFile } from './mocks/obsidian';
 import { coffeeDeckIr } from './fixtures/coffeeDeckIr';
 import { en } from '../src/i18n/en';
 import { ok, err } from '../src/core/result';
+import { sb } from './helpers/storyboardFixtures';
+import { storyboardToMarkdown } from '../src/services/presentationIr/dotDashSerializer';
+import { clearOutlineCatalogues, outlineCatalogueFor } from '../src/services/chat/outlineCatalogStore';
 
 const reviseMock = reviseStoryboard as unknown as ReturnType<typeof vi.fn>;
 const refineMock = refineDeckIr as unknown as ReturnType<typeof vi.fn>;
@@ -66,28 +69,40 @@ function memoryVault() {
     return { vault, files };
 }
 
-const FIRST = '# Deck\n\n## First title';
-const SECOND = '# Deck\n\n## Revised title';
-const NOTE = 'AI-Organiser/Presentations/My Deck — storyline.md';
+const board = (title: string) => sb({
+    schemaVersion: 1,
+    thesis: 'Growth was regionally concentrated',
+    slides: [{
+        id: 's1', role: 'insight', action_title: title, core_message: 'EMEA led every region',
+        evidence_span_ids: ['e1'], suggested_visual: 'bar',
+        visual_data: { type: 'bar', unit: '%', items: [{ label: 'EMEA', value: 60, evidence_span_id: 'e1' }] },
+    }],
+});
+const FIRST = storyboardToMarkdown(board('First title'));
+const SECOND = storyboardToMarkdown(board('Revised title'));
+const CATALOG = [{ id: 'e1', source_ref: 'Notes/Regional sales.md', text: 'EMEA grew 60% in Q3.' }];
+const NOTE = 'AI-Organiser/Presentations/My deck — outline.md';
 
 async function savedStoryline() {
     const { vault, files } = memoryVault();
     const handler = new PresentationModeHandler() as any;
     const settings = { pluginFolder: 'AI-Organiser', presentationOutputFolder: 'Presentations', summaryLanguage: 'en' };
     const ctx = { app: { vault }, plugin: { t: en, settings }, fullPlugin: { app: { vault, workspace: { getLeavesOfType: () => [] } }, t: en, settings } } as any;
-    handler.pendingStoryline = { catalog: [], storyboard: {}, storylineMarkdown: FIRST, deckName: 'My Deck' };
+    handler.pendingStoryline = { catalog: CATALOG, storyboard: board('First title'), storylineMarkdown: FIRST, deckName: 'My deck' };
     await handler.saveStorylineNote(ctx, handler.pendingStoryline);
     vi.spyOn(handler, 'resolveRoleRun').mockResolvedValue({ context: {}, modelOverride: '' });
     vi.spyOn(handler, 'buildCritic').mockResolvedValue(undefined);
     vi.spyOn(handler, 'resolveStoryboardModel').mockReturnValue('');
-    reviseMock.mockResolvedValue(ok({ storyboard: {}, storylineMarkdown: SECOND }));
-    const revise = () => handler.handlePendingStoryline({
-        ctx, originalQuery: 'make the title sharper', abort: new AbortController(), llmCtx: {},
+    reviseMock.mockResolvedValue(ok({ storyboard: board('Revised title'), storylineMarkdown: SECOND, audit: { bySlide: new Map() } }));
+    const send = (originalQuery: string) => handler.handlePendingStoryline({
+        ctx, originalQuery, abort: new AbortController(), llmCtx: {},
     });
-    return { handler, ctx, files, revise };
+    return { handler, ctx, files, send, revise: () => send('make the title sharper') };
 }
 
-describe('revising a saved storyline', () => {
+describe('a saved outline note is the source of truth', () => {
+    beforeEach(() => clearOutlineCatalogues());
+
     it('updates the note in place when nobody edited it', async () => {
         const { files, revise } = await savedStoryline();
         await revise();
@@ -95,22 +110,67 @@ describe('revising a saved storyline', () => {
         expect(files.get(NOTE)!.text).toBe(SECOND);
     });
 
-    it('keeps hand edits and writes the revision to a new note', async () => {
-        const { handler, files, revise } = await savedStoryline();
-        files.get(NOTE)!.text = `${FIRST}\n- my own point`;
-        await revise();
-        expect(files.get(NOTE)!.text).toBe(`${FIRST}\n- my own point`);
-        const other = handler.pendingStoryline.savedNotePath;
-        expect(other).not.toBe(NOTE);
-        expect(files.get(other)!.text).toBe(SECOND);
-        expect(notices.join(' ')).toContain('My Deck — storyline.md');
+    it('names the note by a short title, not the raw request', async () => {
+        const { vault, files } = memoryVault();
+        const handler = new PresentationModeHandler() as any;
+        const settings = { pluginFolder: 'AI-Organiser', presentationOutputFolder: 'Presentations' };
+        const ctx = { app: { vault }, plugin: { t: en, settings } } as any;
+        handler.pendingStoryline = { catalog: [], storyboard: board('First title'), storylineMarkdown: FIRST,
+            deckName: 'Create a presentation about regional growth for the board, focusing on the three biggest markets and what to do next' };
+        await handler.saveStorylineNote(ctx, handler.pendingStoryline);
+        expect([...files.keys()]).toEqual(['AI-Organiser/Presentations/Regional growth for the board, focusing on the — outline.md']);
     });
 
-    it('keeps hand edits on a second Save', async () => {
+    it('takes edits made in the note into the revision, then updates the note in place', async () => {
+        const { handler, files, revise } = await savedStoryline();
+        files.get(NOTE)!.text = FIRST.replace('## First title', '## Hand-written title');
+        const reply = await revise();
+        expect(reviseMock.mock.calls[0][1].slides[0].action_title).toBe('Hand-written title');
+        expect([...files.keys()]).toEqual([NOTE]);
+        expect(files.get(NOTE)!.text).toBe(SECOND);
+        expect(handler.pendingStoryline.savedNotePath).toBe(NOTE);
+        expect(reply.early).toContain('Used your edits from "My deck — outline"');
+    });
+
+    it('builds from the note with its edits and the kept catalogue (no second note)', async () => {
+        const { handler, files, send } = await savedStoryline();
+        files.get(NOTE)!.text = FIRST.replace('## First title', '## Hand-written title');
+        const built = await send('build');
+        expect(built.ok).toBe(true);
+        expect(JSON.stringify(built.value)).toContain('Hand-written title');
+        // The catalogue gives the figure slide its source.
+        expect(JSON.stringify(built.value)).toContain('Regional sales');
+        expect([...files.keys()]).toEqual([NOTE]);
+        expect(files.get(NOTE)!.text).toBe(FIRST.replace('## First title', '## Hand-written title'));
+        expect(handler.pendingStoryline).toBeNull();
+        expect(reviseMock).not.toHaveBeenCalled();
+    });
+
+    it('an approval word revises instead of building', async () => {
+        const { handler, send } = await savedStoryline();
+        await send('looks good');
+        expect(reviseMock).toHaveBeenCalledOnce();
+        expect(handler.pendingStoryline).not.toBeNull();
+    });
+
+    it('stops on a note it cannot read, leaving the note and the outline as they are', async () => {
+        const { handler, files, revise } = await savedStoryline();
+        files.get(NOTE)!.text = 'rewritten by hand, no outline left';
+        const reply = await revise();
+        expect(reply.early).toContain('could not be read');
+        expect(reviseMock).not.toHaveBeenCalled();
+        expect(files.get(NOTE)!.text).toBe('rewritten by hand, no outline left');
+        expect(handler.pendingStoryline.storyboard.slides[0].action_title).toBe('First title');
+    });
+
+    it('Save takes edits in first and never overwrites them', async () => {
         const { handler, ctx, files } = await savedStoryline();
-        files.get(NOTE)!.text = 'rewritten by hand';
-        await handler.saveStorylineNote(ctx, handler.pendingStoryline);
-        expect(files.get(NOTE)!.text).toBe('rewritten by hand');
+        const edited = FIRST.replace('## First title', '## Hand-written title');
+        files.get(NOTE)!.text = edited;
+        await handler.handleSaveStorylineNote(ctx, { notify: (m: string) => notices.push(m), rerenderActions: () => {} });
+        expect(files.get(NOTE)!.text).toBe(edited);
+        expect(handler.pendingStoryline.storyboard.slides[0].action_title).toBe('Hand-written title');
+        expect(notices.join(' ')).toContain('Open note');
     });
 
     it('ignores a line-ending difference', async () => {
@@ -118,6 +178,12 @@ describe('revising a saved storyline', () => {
         files.get(NOTE)!.text = FIRST.replace(/\n/g, '\r\n');
         await revise();
         expect([...files.keys()]).toEqual([NOTE]);
+        expect(reviseMock.mock.calls[0][1].slides[0].action_title).toBe('First title');
+    });
+
+    it('keeps the catalogue for the note, so a later build from the note keeps its sources', async () => {
+        await savedStoryline();
+        expect(outlineCatalogueFor(NOTE)).toEqual(CATALOG);
     });
 
     it('remembers what it wrote across a restored session', async () => {

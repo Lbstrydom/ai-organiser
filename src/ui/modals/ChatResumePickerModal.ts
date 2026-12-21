@@ -32,15 +32,21 @@ export class ChatResumePickerModal extends Modal {
         private readonly projectService: ProjectService,
         private readonly settings: AIOrganiserSettings,
         private readonly t: Translations['modals']['unifiedChat'],
+        /** Show only saved presentations (opened from the slides create panel). */
+        private readonly presentationsOnly = false,
     ) {
         super(app);
     }
 
     async onOpen(): Promise<void> {
         const { contentEl, titleEl } = this;
-        titleEl.setText(this.t.resumeTitle);
+        titleEl.setText(this.presentationsOnly ? this.t.slideCreateSavedPresentations : this.t.resumeTitle);
         contentEl.addClass('ai-organiser-resume-picker-modal');
         contentEl.empty();
+        if (this.presentationsOnly) {
+            await this.renderPresentationsOnly(contentEl);
+            return;
+        }
 
         const [projects, conversations] = await Promise.all([
             this.projectService.listProjects(),
@@ -128,6 +134,17 @@ export class ChatResumePickerModal extends Modal {
         }
 
         // Keyboard navigation
+        this.setupKeyboardNav(contentEl);
+    }
+
+    /** The saved presentations alone, open; choosing one resumes it, Escape keeps the current chat. */
+    private async renderPresentationsOnly(contentEl: HTMLElement): Promise<void> {
+        const saved = (await this.persistenceService.listRecent(20)).filter((c) => c.mode === 'presentation');
+        if (saved.length === 0) {
+            contentEl.createEl('p', { cls: 'setting-item-description', text: this.t.slideCreateNoSavedPresentations });
+            return;
+        }
+        for (const conv of saved) this.renderConversationRow(contentEl, conv);
         this.setupKeyboardNav(contentEl);
     }
 

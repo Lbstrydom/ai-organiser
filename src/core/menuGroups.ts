@@ -63,7 +63,7 @@ export const TOP_ACTIONS: Readonly<Partial<Record<MenuFact, readonly string[]>>>
     // "Update this meeting note" is offered only while it is on, and then the remake is in it: the remake is offered only while it is off.
     meeting: ['update-meeting-note', 'review-meeting-actions', 'share-meeting', 'regenerate-meeting-summary'],
     minutes: ['export-minutes-docx', 'make-google-task'],
-    storyline: ['build-presentation-from-storyline'],
+    // An outline note's own action is shown once, in Slides and diagrams below Create slides, not also up here.
     brief: ['newsletter-mark-brief-read'],
     episode: ['newsletter-mark-catchup-listened'],
     handback: ['review-ai-handback'],

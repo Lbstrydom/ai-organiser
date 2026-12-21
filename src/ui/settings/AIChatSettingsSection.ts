@@ -4,7 +4,6 @@ import type { AIOrganiserSettingTab } from './AIOrganiserSettingTab';
 import { BaseSettingSection } from './BaseSettingSection';
 import { GlobalMemoryService } from '../../services/chat/globalMemoryService';
 import { GlobalMemoryModal } from '../modals/GlobalMemoryModal';
-import { addFolderPicker } from './components/FolderSuggest';
 import { plural } from '../../utils/plural';
 
 export class AIChatSettingsSection extends BaseSettingSection {
@@ -89,64 +88,6 @@ export class AIChatSettingsSection extends BaseSettingSection {
                         plugin.t.modals.unifiedChat,
                         () => { void this.display(); },
                     ).open();
-                }));
-
-        // === Presentation Settings ===
-        this.createSectionHeader(t.presentationOutputFolderTitle, 'presentation', 2);
-
-        addFolderPicker(
-            new Setting(containerEl)
-                .setName(t.presentationOutputFolderTitle)
-                .setDesc(t.presentationOutputFolderDesc),
-            plugin.app,
-            () => plugin.settings.presentationOutputFolder || 'Presentations',
-            (value) => {
-                plugin.settings.presentationOutputFolder = value.trim() || 'Presentations';
-                void plugin.saveSettings();
-            },
-            'Presentations',
-        );
-
-        // Brand path moved to the dedicated Brand section (Plan B). Leave a pointer.
-        new Setting(containerEl)
-            .setName(t.presentationBrandGuidelinesTitle)
-            .setDesc(t.brandConfigMoved);
-
-        // Export-engine toggle retired (2026-06): the structured-IR engine is
-        // now the only path (legacy HTML generation is being removed). Any
-        // stored 'html-legacy' value is coerced to 'structured-ir' on load by
-        // migrateOldSettings().
-
-        new Setting(containerEl)
-            .setName(t.refinementPassesTitle)
-            .setDesc(t.refinementPassesDesc)
-            .addDropdown(dd => dd
-                .addOption('1', '1 (Quick)')
-                .addOption('2', '2 (Thorough)')
-                .setValue(String(plugin.settings.aichatRefinementPasses))
-                .onChange(value => {
-                    plugin.settings.aichatRefinementPasses = value === '2' ? 2 : 1;
-                    void plugin.saveSettings();
-                }));
-
-        new Setting(containerEl)
-            .setName(t.brandToggleDefaultTitle)
-            .setDesc(t.brandToggleDefaultDesc)
-            .addToggle(toggle => toggle
-                .setValue(plugin.settings.aichatBrandToggleDefault)
-                .onChange(value => {
-                    plugin.settings.aichatBrandToggleDefault = value;
-                    void plugin.saveSettings();
-                }));
-
-        new Setting(containerEl)
-            .setName(t.groundWebSearchTitle)
-            .setDesc(t.groundWebSearchDesc)
-            .addToggle(toggle => toggle
-                .setValue(plugin.settings.presentationGroundWebSearch)
-                .onChange(value => {
-                    plugin.settings.presentationGroundWebSearch = value;
-                    void plugin.saveSettings();
                 }));
     }
 }

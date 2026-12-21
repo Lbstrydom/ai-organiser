@@ -174,8 +174,7 @@ export interface AIOrganiserSettings {
     aichatRefinementPasses: 1 | 2;       // Number of refinement passes in presentation build
     aichatBrandToggleDefault: boolean;   // Whether brand toggle is on by default
     presentationGroundWebSearch: boolean; // LLM-ground presentation web-search queries in attached notes + prompt (sends note-derived terms to the search provider)
-    presentationConsultantMode: boolean; // DEFAULT for the per-deck "Plan" pill: when true a new presentation defaults to storyline-first (dot-dash) instead of straight-to-slides. The actual per-deck choice lives in CreationConfig.planMode; this is only the seed.
-    presentationStorylineGate: 'review' | 'auto-build'; // When the deck's Plan = storyline: 'review' writes the dot-dash storyline note for sign-off first; 'auto-build' goes straight to slides
+    presentationPlanMode: 'storyline' | 'direct'; // The create panel's last Plan choice: 'storyline' drafts an outline to review first, 'direct' makes the slides straight away. Remembered per user.
     // Per-role model selection for the consultant pipeline (plan Cluster B). Each value is a
     // provider id (CloudServiceType) or null = "Main" (use the configured main provider). The
     // concrete model resolves via the capability resolver + latest-* sentinel (so it can't rot).
@@ -1042,8 +1041,7 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     aichatRefinementPasses: 1,
     aichatBrandToggleDefault: false,
     presentationGroundWebSearch: true,   // Automatic per user request; toggle gives privacy-conscious users an off switch
-    presentationConsultantMode: false,   // Per-deck "Plan" pill default: false = new decks start "Straight to slides"; user picks "Storyline first" per deck (or flips this to default new decks to storyline)
-    presentationStorylineGate: 'review', // When a deck's Plan = storyline, default to the storyline sign-off step (the consulting workflow)
+    presentationPlanMode: 'direct',     // New users start Straight to slides; the panel remembers the last choice
     presentationModelRoles: { storyboardGenerator: null, independentCritic: null }, // null = "Main" for both roles
     presentationOutputFolder: 'Presentations',
     presentationBrandGuidelinesPath: '',
@@ -1962,13 +1960,14 @@ export function migrateOldSettings(oldSettings: Record<string, unknown> | null):
         oldSettings.presentationExportEngine = 'structured-ir';
     }
 
-    // Consultant-quality storyline gate: coerce any out-of-range stored value to
-    // the safe default ('review' = storyline sign-off first). Absent → DEFAULT_SETTINGS fills it.
-    if (oldSettings.presentationStorylineGate !== undefined
-        && oldSettings.presentationStorylineGate !== 'review'
-        && oldSettings.presentationStorylineGate !== 'auto-build') {
-        oldSettings.presentationStorylineGate = 'review';
+    // The Plan choice is remembered in the create panel (2026-12). Seed it once from the retired
+    // Consultant-quality toggle, then drop that toggle and the storyline gate: an outline is always
+    // reviewed, and Straight to slides is the way to skip the review. Idempotent.
+    if (oldSettings.presentationPlanMode !== 'storyline' && oldSettings.presentationPlanMode !== 'direct') {
+        oldSettings.presentationPlanMode = oldSettings.presentationConsultantMode === true ? 'storyline' : 'direct';
     }
+    delete oldSettings.presentationConsultantMode;
+    delete oldSettings.presentationStorylineGate;
 
     // Per-role model selection (plan Cluster B): ensure the object + both keys exist
     // (default null = "Main"). Coerce a malformed stored value to the safe default.

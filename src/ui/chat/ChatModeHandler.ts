@@ -144,6 +144,8 @@ export interface ActionDescriptor {
     isEnabled: boolean;
     requiresEditor?: boolean;
     isDefault?: boolean;
+    /** A button that opens a short menu of choices; each choice runs `handleAction(id)`. */
+    menu?: ReadonlyArray<{ id: string; labelKey: string }>;
 }
 
 export interface ActionCallbacks {
@@ -163,6 +165,8 @@ export interface ActionCallbacks {
     rerenderContext?(): void;
     getEditor(): Editor | null;
     notify(message: string): void;
+    /** Close the chat window (its conversation is kept as usual). Optional. */
+    closeModal?(): void;
 }
 
 export interface ChatModeHandler {
@@ -171,6 +175,8 @@ export interface ChatModeHandler {
     unavailableReason(t: Translations): string;
     getIntroMessage(t: Translations): string;
     getPlaceholder(t: Translations): string;
+    /** What the Send button does now, as its tooltip. Absent = the generic "Send". */
+    getSendLabel?(t: Translations): string;
     renderContextPanel(container: HTMLElement, ctx: ModalContext): void;
     buildPrompt(query: string, history: string, ctx: ModalContext): Promise<SendResult>;
     getActionDescriptors(t: Translations): ActionDescriptor[];
