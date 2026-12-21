@@ -914,6 +914,19 @@ describe('the people list: order and edit', () => {
         expect(w.contentEl.querySelector<HTMLButtonElement>('[data-control="edit-people"]')!.disabled).toBe(false);
     });
 
+    it('a failed rename keeps what was typed in the field', async () => {
+        const { r, w } = await world(['Ida Roe']);
+        edit(w);
+        row(w, 'Ida Roe').querySelector<HTMLButtonElement>('[data-control="rename"]')!.click();
+        vi.spyOn(r.names, 'renameOrMerge').mockResolvedValue({ ok: false, error: 'meeting-people-not-saved' });
+        const f = w.contentEl.querySelector<HTMLInputElement>('[data-control="rename-field"]')!;
+        f.value = 'Ida Rowe';
+        key(f, 'Enter');
+        await settle(r);
+        expect(w.contentEl.querySelector('[role="alert"]')).not.toBeNull();
+        expect(w.contentEl.querySelector<HTMLInputElement>('[data-control="rename-field"]')!.value).toBe('Ida Rowe');
+    });
+
     it('removes a person from the list and from what is chosen', async () => {
         const { r, w } = await world(['Ida Roe', 'Lars Vik']);
         button(w, 'Ida Roe').click();
@@ -978,6 +991,18 @@ describe('a draft and the saved answer', () => {
         const again = await show(c, r, idOf(1));
         expect(slot(again, 'Speaker 1')).toBe('No name yet');
         expect(slot(again, 'Speaker 2')).toBe('Bo Lund');
+    });
+
+    it('everything cleared over a saved answer is a draft too: reopened, it is still all cleared', async () => {
+        const { c, r } = await make();
+        const w = await show(c, r, idOf(1));
+        w.contentEl.querySelector<HTMLButtonElement>('[data-control="clear-Speaker 1"]')!.click();
+        w.contentEl.querySelector<HTMLButtonElement>('[data-control="clear-Speaker 2"]')!.click();
+        w.close();
+        expect(idOf(1) in stored(c)).toBe(true);
+        const again = await show(c, r, idOf(1));
+        expect([slot(again, 'Speaker 1'), slot(again, 'Speaker 2')]).toEqual(['No name yet', 'No name yet']);
+        expect(button(again, FIRST).getAttribute('aria-pressed')).toBe('false');
     });
 
     it('choices that equal the saved answer delete an earlier draft', async () => {

@@ -126,6 +126,8 @@ export class MeetingNamesModal extends Modal {
         const same = (x: Choice, id: string | undefined): boolean => id !== undefined && x.key === `id:${id}`;
         if (saved && this.slots.size === saved.labels.filter((l) => l.personId !== undefined).length && [...this.slots].every(([l, c]) => saved.labels.some((x) => x.label === l && same(c, x.personId)))
             && this.ticked.size === 0 && saved.present.every((p) => this.present().some((c) => same(c, p.id))) && this.present().length === saved.present.length) { clearDraft(this.draftPorts(), v.meetingId); return; }
+        // Nothing chosen and nothing answered before is nothing to keep; nothing chosen over an answer is a choice, and is kept.
+        if (!saved && this.slots.size === 0 && this.ticked.size === 0) { clearDraft(this.draftPorts(), v.meetingId); return; }
         const one = (c: Choice): DraftPerson => ('id' in c.ref ? { id: c.ref.id, name: c.name } : { name: c.name });
         if (!saveDraft(this.draftPorts(), v.meetingId, v.basis.speakersSha256 ?? '', [...this.slots].map(([l, c]) => [l, one(c)]), [...this.ticked.values()].map(one))) new Notice(this.t.draftNotKept, 6000);
     }

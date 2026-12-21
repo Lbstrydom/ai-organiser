@@ -60,12 +60,11 @@ export function loadDraft(p: DraftPorts, meeting: string, sha: string): Draft | 
     return d && d.sha === sha ? d : null;
 }
 
-/** Nothing chosen is no draft. false: it could not be kept (the storage cannot be read or written). */
+/** Stored as it is, also when nothing is chosen: that is what the window showed (the caller decides when there is no draft). false: it could not be kept (the storage cannot be read or written). */
 export function saveDraft(p: DraftPorts, meeting: string, sha: string, slots: Array<[string, DraftPerson]>, ticked: DraftPerson[]): boolean {
     const all = readAll(p);
     if (all === null) return false;
-    if (slots.length === 0 && ticked.length === 0) delete all[meeting];
-    else all[meeting] = { sha, at: p.now(), slots: slots.slice(0, MAX_ITEMS), ticked: ticked.slice(0, MAX_ITEMS) };
+    all[meeting] = { sha, at: p.now(), slots: slots.slice(0, MAX_ITEMS), ticked: ticked.slice(0, MAX_ITEMS) };
     return writeAll(p, all);
 }
 

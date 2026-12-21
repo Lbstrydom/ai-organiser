@@ -18,9 +18,10 @@ describe('naming draft', () => {
         expect(loadDraft(m.p, 'm1', 'abc')).toBeNull();
         expect(m.value()).toBeNull();
     });
-    it('nothing chosen is no draft; old, garbled and surplus drafts are dropped', () => {
+    it('an empty choice is stored as it is; old, garbled and surplus drafts are dropped', () => {
         const m = make({ old: { sha: 's', at: 1, slots: [], ticked: [{ name: 'X' }] }, bad: 7 });
-        saveDraft(m.p, 'm1', 's', [], []);
+        expect(saveDraft(m.p, 'm1', 's', [], [])).toBe(true);
+        expect(loadDraft(m.p, 'm1', 's')).toEqual(expect.objectContaining({ slots: [], ticked: [] }));
         expect(loadDraft(m.p, 'old', 's')).toBeNull();
         for (let i = 0; i < 30; i++) { m.at.now += 1; saveDraft(m.p, `n${i}`, 's', [], [{ name: `P${i}` }]); }
         expect(Object.keys(m.value() as object)).toHaveLength(20);

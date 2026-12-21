@@ -35,6 +35,8 @@ export class PeopleChips {
     /** One change at a time: the number of the one in flight, and whether any is */
     private op = 0;
     private working = false;
+    /** What was typed into the field of a rename that failed: it stays for another try */
+    private attempt: string | null = null;
     private toggleEl: HTMLButtonElement | null = null;
     private filter = '';
     private shown = FIRST_PEOPLE;
@@ -84,6 +86,7 @@ export class PeopleChips {
             parts.push(listen(toggle, 'click', () => {
                 this.editing = !this.editing;
                 this.renaming = null;
+                this.attempt = null;
                 this.problem = '';
                 toggle.setAttribute('aria-pressed', String(this.editing));
                 toggle.querySelector('span')?.setText(this.editing ? t.donePeople : t.editPeople);
@@ -106,18 +109,18 @@ export class PeopleChips {
             const row = box.createDiv({ cls: 'ai-organiser-names-edit-row', attr: { role: 'listitem', 'data-control': `edit-row-${id}` } });
             if (this.renaming === id) {
                 const field = row.createEl('input', { type: 'text', cls: 'ai-organiser-names-edit-field', attr: { 'aria-label': t.newNameFor.replace('{name}', () => c.name), maxlength: '100', 'data-control': 'rename-field' } });
-                field.value = c.name;
-                const save = (): void => { if (this.working) return; void this.run(this.edit!.rename(id, field.value), null); };
+                field.value = this.attempt ?? c.name;
+                const save = (): void => { if (this.working) return; this.attempt = field.value; void this.run(this.edit!.rename(id, field.value), null); };
                 field.addEventListener('keydown', (e) => {
                     if (e.isComposing) return;
-                    if (e.key === 'Enter') { e.preventDefault(); save(); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this.renaming = null; this.drawPeople(); this.focusRow(id, 'rename'); }
+                    if (e.key === 'Enter') { e.preventDefault(); save(); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this.renaming = null; this.attempt = null; this.drawPeople(); this.focusRow(id, 'rename'); }
                 });
                 const ok = row.createEl('button', { text: t.save, attr: { type: 'button', 'data-control': 'rename-save' } });
                 ok.disabled = this.working;
                 ok.addEventListener('click', save);
                 const no = row.createEl('button', { text: t.cancel, attr: { type: 'button', 'data-control': 'rename-cancel' } });
                 no.disabled = this.working;
-                no.addEventListener('click', () => { this.renaming = null; this.drawPeople(); this.focusRow(id, 'rename'); });
+                no.addEventListener('click', () => { this.renaming = null; this.attempt = null; this.drawPeople(); this.focusRow(id, 'rename'); });
                 field.readOnly = this.working;
                 field.focus();
                 field.select();
@@ -127,7 +130,7 @@ export class PeopleChips {
             const rename = row.createEl('button', { cls: 'clickable-icon', attr: { type: 'button', 'data-control': 'rename', 'aria-label': t.renameFor.replace('{name}', () => c.name), title: t.rename } });
             rename.disabled = this.working;
             setIcon(rename, 'pencil');
-            rename.addEventListener('click', () => { this.problem = ''; this.renaming = id; this.drawPeople(); });
+            rename.addEventListener('click', () => { this.problem = ''; this.attempt = null; this.renaming = id; this.drawPeople(); });
             const remove = row.createEl('button', { cls: 'clickable-icon', attr: { type: 'button', 'data-control': 'remove', 'aria-label': t.removeFor.replace('{name}', () => c.name), title: t.remove } });
             remove.disabled = this.working;
             setIcon(remove, 'trash-2');
@@ -144,7 +147,7 @@ export class PeopleChips {
         // A completion of an earlier change does not touch what is shown now.
         if (op !== this.op) return;
         this.problem = problem ?? '';
-        if (problem === null) this.renaming = null;
+        if (problem === null) { this.renaming = null; this.attempt = null; }
         this.drawPeople();
         if (focusAfter === null && problem === null) this.peopleEl?.querySelector<HTMLElement>('[data-control="rename"]')?.focus();
         else if (problem !== null) this.peopleEl?.querySelector<HTMLElement>('[data-control="rename-field"]')?.focus();
