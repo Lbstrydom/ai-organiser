@@ -15,6 +15,7 @@ import {
 import type { AgendaPoint } from '../src/services/meetingPipeline/meetingDocs/agenda';
 import { checksum as checksumOf } from '../src/services/meetingPipeline/meetingDocs/ownedBlock';
 import { err, ok, type Result } from '../src/core/result';
+import { documentKeys, wordsOf, type ContextDocument } from '../src/services/meetingPipeline/meetingDocs/documentContext';
 import { saveDocumentFile } from '../src/services/meetingPipeline/meetingDocs/documentFileWriter';
 import { en } from '../src/i18n/en';
 import { NOTE, signal, world } from './helpers/meetingDocWorld';
@@ -44,12 +45,33 @@ describe('what the check says about an agenda', () => {
         ]);
     });
 
-    it('always lists a point nobody discussed, and leaves out a talked-about point only when a line there reads the same', () => {
+    it('leaves a point out only when a line there reads the same, whatever its state', () => {
         const note = '## Decided\n- Budget approved for the quarter\n\n## Still open\n- Hiring plan for the autumn.\n\n## Next steps\n- Parking for visitors: Pat will check\n';
         const said = reflectedLines(note);
         expect(said).toEqual(['- Budget approved for the quarter', '- Hiring plan for the autumn.']);
         const got = lines(agendaPart([pt('hiring PLAN for the  autumn', 'open'), pt('Budget approved for the quarter', 'not-discussed'), pt('Parking for visitors', 'not-discussed')]), said);
-        expect(got.slice(0, -1)).toEqual(['- Budget approved for the quarter: not discussed', '- Parking for visitors: not discussed']);
+        expect(got.slice(0, -1)).toEqual(['- Parking for visitors: not discussed']);
+    });
+
+    it('is as strict for a point nobody discussed as for any other', () => {
+        expect(lines(agendaPart([pt('Parking for visitors', 'not-discussed')]), ['- Parking for visitors'])).not.toContain('- Parking for visitors: not discussed');
+        expect(lines(agendaPart([pt('Parking for visitors', 'not-discussed')]), ['- Parking'])[0]).toBe('- Parking for visitors: not discussed');
+    });
+
+    it('reads a classic callout line as the text it holds, and still only an exact one', () => {
+        const classic = '## Actions\n\n> [!aio-decision]\n> - Approve the budget\n> [!aio-risk]\n> Hiring slips to winter\n';
+        expect(reflectedLines(classic).map((l) => l.replace(/^>\s*/, ''))).toContain('Hiring slips to winter');
+        expect(reflected('Hiring slips to winter', reflectedLines(classic))).toBe(true);
+        expect(reflected('Approve the budget', reflectedLines(classic))).toBe(true);
+        expect(reflected('Hiring slips', reflectedLines(classic))).toBe(false);
+        expect(reflected('Approve the budget', ['> - Approve the budget.'])).toBe(true);
+    });
+
+    it('keeps plus, minus, percent and digits, so a different figure is a different point', () => {
+        expect(reflected('Range -5 to +5', ['Range +5 to -5'])).toBe(false);
+        expect(reflected('Raise price by 5%', ['Raise price by 5'])).toBe(false);
+        expect(reflected('Raise price by 5%', ['- Raise price by 5%.'])).toBe(true);
+        expect(reflected('Range -5 to +5', ['- Range -5 to +5'])).toBe(true);
     });
 
     it('never takes a similar line for the point: a word that differs keeps it listed', () => {
@@ -198,6 +220,45 @@ describe('a note of an earlier version', () => {
         const got = convertEarlier(note, new Map([[A, FILE]]));
         expect(got).toContain('- Hiring plan for the autumn: not agreed\n- Parking for visitors: not discussed\n[[Meetings/Agenda (aaaaaa).md|agenda]]');
         expect(got).not.toContain('Approve the budget');
+    });
+
+    // An earlier two-document block, each part as that version wrote it
+    const C = 'cccccccccccc';
+    const twoOld = (): string => {
+        const part = (id: string, name: string, points: string): string => {
+            const body = `### [[Docs/${name}.pdf|${name}]]\n\n${points}`;
+            return `<!-- aio:meeting-doc v=1 id=${id} talk=${B} sum=${checksumOf(body.split('\n').slice(1).join('\n'))} -->\n${body}\n<!-- /aio:meeting-doc -->`;
+        };
+        const block = `<!-- aio:meeting-docs -->\n## Documents\n\nFiles that belong to this meeting. What they say was not necessarily said.\n\n${part(A, 'Agenda', '**Not discussed**\n\n- Parking for visitors')}\n\n${part(C, 'Budget', '**Still open**\n\n- Hiring plan for the autumn (20:10)')}\n<!-- /aio:meeting-docs -->`;
+        return write(fresh, briefContent, false).replace('<!-- aio:meeting-minutes -->', `${block}\n\n<!-- aio:meeting-minutes -->`);
+    };
+
+    it('is made today\'s as a whole: both parts, none of them reported changed, and the next update succeeds', () => {
+        const note = twoOld();
+        expect(earlierParts(note)?.map((p) => [p.id, p.legacy])).toEqual([[A, true], [C, true]]);
+        const got = convertEarlier(note, new Map([[A, FILE], [C, 'Meetings/Budget (cccccc).md']]));
+        if (got === null) throw new Error('not converted');
+        expect(findBlock(got.split('\n'))).toMatchObject({ state: 'ok', parts: [{ id: A, changed: false, legacy: false }, { id: C, changed: false, legacy: false }] });
+        expect(got).toContain('- Parking for visitors: not discussed');
+        expect(got).toContain('- Hiring plan for the autumn: not agreed');
+        expect(got.slice(got.indexOf(DOCS_OPEN), got.indexOf('<!-- /aio:meeting-docs -->'))).not.toContain('### ');
+        const next = addPart(got, renderPart(agendaPart([pt('Parking for visitors', 'open')])), A);
+        expect(next.ok).toBe(true);
+    });
+
+    it('keeps the rule of each part when only one is updated: the others are not taken for hand-edited', () => {
+        const note = twoOld();
+        const updated = addPart(note, renderPart(agendaPart([pt('Parking for visitors', 'open')])), A);
+        if (!updated.ok) throw new Error(updated.error);
+        // The block still has an old part, so it keeps its old fixed lines and its old part reads as its own format
+        expect(findBlock(updated.value.split('\n'))).toMatchObject({ state: 'ok', parts: [{ id: A, changed: false, legacy: false }, { id: C, changed: false, legacy: true }] });
+        // The remaining old part can still be updated, and converted later; today's part stays as it stands
+        expect(addPart(updated.value, renderPart(agendaPart([], { id: C })), C).ok).toBe(true);
+        const done = convertEarlier(updated.value, new Map());
+        if (done === null) throw new Error('not converted');
+        expect(done).toContain('- Parking for visitors: not agreed');
+        expect(done).toContain('- Hiring plan for the autumn: not agreed');
+        expect(findBlock(done.split('\n'))).toMatchObject({ state: 'ok', parts: [{ changed: false, legacy: false }, { changed: false, legacy: false }] });
     });
 
     it('is left as it is when the person changed a part', () => {
@@ -378,6 +439,26 @@ describe('the checksum of a document file', () => {
         expect(readDocumentFile(text.replace('2027', '2028'))?.whole).toBe(false);
         expect(readDocumentFile(`${text}x`)?.whole).toBe(false);
     });
+
+    it('covers the frontmatter too: an added tag or property marks the file as edited', () => {
+        const text = documentFileText(meetingId, A, 'Agenda', ['- Start'], 'Docs/agenda.pdf');
+        expect(readDocumentFile(text.replace('aio-document-id', 'tags: [x]\naio-document-id'))?.whole).toBe(false);
+        expect(readDocumentFile(text.replace('\n---\n\n#', '\nowner: me\n---\n\n#'))?.whole).toBe(false);
+        expect(readDocumentFile(text)?.whole).toBe(true);
+    });
+
+    it('is then not overwritten: the writer takes the next name', async () => {
+        const text = documentFileText(meetingId, A, 'Agenda', ['- Start'], 'Docs/agenda.pdf');
+        const files = new Map<string, string>([['Meetings/Agenda (aaaaaa).md', text.replace('aio-document-id', 'tags: [x]\naio-document-id')]]);
+        const ports = {
+            readText: async (p: string): Promise<Result<string | null>> => ok(files.get(p) ?? null),
+            create: async (p: string, t: string): Promise<Result<void>> => { files.set(p, t); return ok(undefined); },
+            rewrite: async (p: string, _b: string, t: string): Promise<Result<void>> => { files.set(p, t); return ok(undefined); },
+        };
+        const saved = await saveDocumentFile(ports, 'Meetings/talk.md', 'Agenda (aaaaaa).md', text);
+        expect(saved).toEqual({ ok: true, value: 'Meetings/Agenda (aaaaaa) (2).md' });
+        expect(files.get('Meetings/Agenda (aaaaaa).md')).toContain('tags: [x]');
+    });
 });
 
 describe('the remake command', () => {
@@ -399,5 +480,20 @@ describe('the remake command', () => {
         expect(order).toEqual(['upgrade']);
         expect(regenerate).toHaveBeenCalledTimes(1);
         vi.doUnmock('../src/services/meetingPipeline/meetingDocs/meetingDocumentsPorts');
+    });
+});
+
+describe('the fingerprint of the documents a reading used', () => {
+    const doc = (path: string, text: string): ContextDocument => ({
+        path, doc: { kind: 'pptx', places: [{ n: 1, title: 'Plan', parts: [{ kind: 'text', text }] }], pictures: [], hasNotes: false, counts: { total: 1, empty: 0, hidden: 0, shortened: 0, charts: 0, unread: 0 } } as never,
+    });
+
+    it('differs for the same words in another document, or other words at the same path', () => {
+        const one = doc('Docs/a.pptx', 'Greenwood Aquatics supplies the pump');
+        const same = doc('Docs/b.pptx', 'Greenwood Aquatics supplies the pump');
+        expect(wordsOf([one])).toEqual(wordsOf([same]));
+        expect(documentKeys([one])).not.toEqual(documentKeys([same]));
+        expect(documentKeys([one])).not.toEqual(documentKeys([doc('Docs/a.pptx', 'Greenwood Aquatics supplies the liner')]));
+        expect(documentKeys([one])).toEqual(documentKeys([doc('Docs/a.pptx', 'Greenwood Aquatics supplies the pump')]));
     });
 });

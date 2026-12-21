@@ -182,7 +182,7 @@ export function withoutDocuments(text: string): string {
 
 // ---- a note of an earlier version ---------------------------------------------------------------------------------------------
 
-export interface EarlierPart { id: string; talk: string; name: string; link?: string; body: string[] }
+export interface EarlierPart { id: string; talk: string; name: string; link?: string; body: string[]; /** Written by an earlier version (its own `###` line); false: today's, kept as it stands */ legacy: boolean }
 
 /**
  * The parts of a block written by an earlier version, with what stands in them, or null when the block is of today's version, absent or
@@ -192,7 +192,8 @@ export function earlierParts(note: string): EarlierPart[] | null {
     const lines = linesOf(note);
     const block = findBlock(lines);
     if (block.state !== 'ok' || block.parts.length === 0 || block.parts.some((p) => p.changed)) return null;
-    if (!EARLIER.some(([heading, sentence]) => lines[block.start + 1]?.trim() === heading && lines[block.start + 3]?.trim() === sentence)) return null;
+    const oldHeading = EARLIER.some(([heading, sentence]) => lines[block.start + 1]?.trim() === heading && lines[block.start + 3]?.trim() === sentence);
+    if (!oldHeading && !block.parts.some((p) => p.legacy)) return null;
     // Text of the person's between the fixed lines, the parts and the closing marker: the block is theirs too, so it is left alone.
     const fixed = new Set([block.start + 1, block.start + 3]);
     for (let i = block.start + 1; i < block.end; i++) {
@@ -201,9 +202,9 @@ export function earlierParts(note: string): EarlierPart[] | null {
     }
     return block.parts.map((p) => {
         const inside = lines.slice(p.start + 1, p.end);
-        const head = inside.findIndex((l) => l.startsWith('### '));
+        const head = p.legacy ? inside.findIndex((l) => l.startsWith('### ')) : -1;
         const link = head < 0 ? undefined : /^### \[\[([^\]|]*)\|/.exec(inside[head])?.[1];
-        return { id: p.id, talk: p.talk, name: p.name, ...(link ? { link } : {}), body: inside.filter((_, i) => i !== head) };
+        return { id: p.id, talk: p.talk, name: p.name, ...(link ? { link } : {}), body: inside.filter((_, i) => i !== head), legacy: p.legacy };
     });
 }
 
@@ -219,7 +220,9 @@ export function convertEarlier(note: string, files: ReadonlyMap<string, string>)
     const block = findBlock(lines);
     if (block.state !== 'ok') return null;
     const said = reflectedLines(note);
-    const fresh = parts.map((p) => {
+    const fresh = parts.map((p, i) => {
+        // A part of today's format in a block that still held an old one is kept as it stands.
+        if (!p.legacy) return lines.slice(block.parts[i].start, block.parts[i].end + 1).join('\n');
         const points = oldAgendaPoints(p.body);
         const places = oldPlaceCount(p.body);
         return assemblePart(p.id, p.talk, [...(points ? agendaCheckLines(points, said) : []), linkLine(documentLabel(p.name, places?.kind, places?.n), files.get(p.id))]);

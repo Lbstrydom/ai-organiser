@@ -18,7 +18,8 @@ const PAGES: Record<DocumentKind, [string, string]> = {
 };
 
 /** A line without its case, punctuation, spacing and leading bullet: two lines that read the same are the same text. */
-const plain = (text: string): string => text.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const plain = (text: string): string => text.replace(/^(?:\s*>)+/, '').replace(/^\s*(?:[-*]|\+(?=\s)|\d+[.)])\s+/, '').toLowerCase()
+    .replace(/[^\p{L}\p{N}+%-]+/gu, ' ').replace(/(^|\s)-(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim();
 
 /** Whether a line of `lines` says the point in the same words (after `plain`). No word heuristic: a point is left out only when it reads the same. */
 export function reflected(point: string, lines: readonly string[]): boolean {
@@ -47,8 +48,8 @@ export function agendaCheckLines(points: readonly AgendaPoint[], said: readonly 
         const word = NOT_SAID[p.state];
         if (word === undefined) return [];
         const point = clausePoint(p.words);
-        // A point nobody discussed is always listed; one that was talked about but not settled is left out only when Decided or Still open say it in the same words.
-        return p.state !== 'not-discussed' && reflected(point, said) ? [] : [`- ${harmless(point)}: ${word}`];
+        // A point not covered is left out only when Decided or Still open say it in the same words (every state alike).
+        return reflected(point, said) ? [] : [`- ${harmless(point)}: ${word}`];
     });
     if (missing.length > 0) return missing;
     return points.length > 0 && points.every((p) => NOT_SAID[p.state] === undefined) ? [ALL_COVERED] : [];
@@ -85,7 +86,8 @@ export function documentFileName(fileName: string, id: string): string {
 export function documentFileText(meetingId: string, id: string, title: string, body: readonly string[], source?: string): string {
     const from = source !== undefined && !/[[\]|#^\r\n<>]/.test(source) ? `Source: [[${source}]]\n\n` : '';
     const rest = `\n# ${title.replace(/[\r\n]+/g, ' ')}\n\n${from}${body.join('\n').replace(/^\n+|\n+$/g, '')}\n`;
-    return `---\naio-document-of: ${meetingId}\naio-document-id: ${id}\naio-document-sum: ${checksum(rest)}\n---\n${rest}`;
+    const head = `---\naio-document-of: ${meetingId}\naio-document-id: ${id}\n`;
+    return `${head}aio-document-sum: ${checksum(`${head}---\n${rest}`)}\n---\n${rest}`;
 }
 
 /** The properties of a document file read as frontmatter (the first block only), and whether its text still is what the app wrote. */
@@ -97,7 +99,9 @@ export function readDocumentFile(text: string): { id: string; of: string; whole:
     const of = prop('aio-document-of');
     const sum = prop('aio-document-sum');
     if (id === undefined || of === undefined || sum === undefined) return null;
-    return { id, of, whole: checksum(text.slice(m[0].length)) === sum };
+    // The sum covers the whole file but its own line: a tag or a property added to the frontmatter counts as an edit.
+    const without = text.replace(/\r\n/g, '\n').replace(/^aio-document-sum:[ \t]*\S+[ \t]*\n/m, '');
+    return { id, of, whole: checksum(without) === sum };
 }
 
 // ---- an earlier note's part -------------------------------------------------------------------------------------------------------

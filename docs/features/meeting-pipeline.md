@@ -145,6 +145,13 @@ Invariants:
   "Settled", "Still open", "Not discussed") gets its lines, any other old part (extracts, the first version's callouts) only its link, because no comparison
   is kept to make lines from; it is made again by adding the agenda to the note anew. A block the person changed is left as it is. Off: nothing is read,
   written or converted (`tests/meetingAgendaCheck.test.ts`). The Word export lists this section as the person's own text, as it did the documents part.
+  Round 3 rules: the checksum rule is chosen **per part** by its own format (an old part opens with its own `###` line; today's has none),
+  never by the block's heading, and a block with an old part keeps its old fixed lines until the last old part is converted; any update
+  converts every untouched old part in the same write, after the files are saved (a part about to be replaced keeps the file just written).
+  The "reads the same" check is exact for every state, after dropping a leading `>` (callout) and bullet and ignoring case and
+  punctuation, but **keeping `+`, `-`, `%` and digits**. A document file's `aio-document-sum` covers the whole file except its own line,
+  frontmatter included, so an added tag or property marks it edited (the writer then uses `(2)`). The reading's reuse fingerprint holds each
+  document's path, kind and a checksum of its text (`documentKeys`), not only its words.
 - **The documents block is owned** (`aio-docs` markers with a checksum per part). A broken or hand-edited block is never
   overwritten. Regenerating the summary sets the block aside and puts it back; with the setting off the writer is byte-identical.
 - **Read pictures starts ticked**: the plan's picture test passed with azure-claude, claude-sonnet-5-5 (no wrong number, 2026-12-16).

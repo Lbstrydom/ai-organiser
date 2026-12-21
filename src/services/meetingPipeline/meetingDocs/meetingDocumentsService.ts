@@ -747,7 +747,9 @@ export class MeetingDocumentsService {
                 if (!made.ok) return made;
                 if (made.value !== undefined) x.part.file = made.value;
             }
-            const earlier = await this.saveEarlier(note.value.text, run.meetingId, note.value.transcript);
+            // A part about to be replaced keeps no earlier file: the one just written is its file.
+            const replaced = new Set(parts.flatMap((x) => [x.part.id, ...(x.replaceId !== undefined ? [x.replaceId] : [])]));
+            const earlier = await this.saveEarlier(note.value.text, run.meetingId, note.value.transcript, replaced);
             if (!earlier.ok) return earlier;
             const apply = (current: string): Result<string> => {
                 // Cancel, closing or a new press may have come while the note was read.
@@ -790,9 +792,10 @@ export class MeetingDocumentsService {
     }
 
     /** The files of the documents that an earlier version of the block holds, by part id: written before the note says less. */
-    private async saveEarlier(text: string, meetingId: string, near: string): Promise<Result<Map<string, string>>> {
+    private async saveEarlier(text: string, meetingId: string, near: string, skip: ReadonlySet<string> = new Set()): Promise<Result<Map<string, string>>> {
         const files = new Map<string, string>();
         for (const part of earlierParts(text) ?? []) {
+            if (!part.legacy || skip.has(part.id)) continue;
             const made = await this.saveFile(part.name, part.id, meetingId, near, part.body, part.link);
             if (!made.ok) return made;
             if (made.value !== undefined) files.set(part.id, made.value);

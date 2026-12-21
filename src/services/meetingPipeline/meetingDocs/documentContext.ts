@@ -5,6 +5,7 @@
  */
 import type { TranscriptLine } from '../transcriptFile';
 import { placeWord } from './documentBlock';
+import { checksum } from './ownedBlock';
 import type { Place, ReadDocument } from './documentTypes';
 
 /** About 1,500 tokens: enough names and figures for a deck, small next to a transcript. */
@@ -25,6 +26,14 @@ const STOP = new Set(('about above after again against also among because been b
 /** The text of a place a person reads: its title and its parts, without pictures that were not read. */
 const placeText = (p: Place): string => [p.title, ...p.parts.map((x) => x.text)].filter((t) => t !== '').join('\n');
 const shown = (doc: ReadDocument): Place[] => doc.places.filter((p) => p.hidden !== true);
+
+/**
+ * Which documents a generation read: each one's path, its kind and a checksum of all its text. The same words in another document, or the
+ * same path with other content, give another key, so a reading made with one is never reused for the other.
+ */
+export function documentKeys(docs: readonly ContextDocument[]): string[] {
+    return docs.map((d) => `${d.path}|${d.doc.kind}|${checksum(d.doc.places.map((p) => `${p.hidden === true ? 'h' : 's'}${placeText(p)}`).join('\n\u0000'))}`);
+}
 
 // ---- the words list ---------------------------------------------------------------------------------------------------------------
 

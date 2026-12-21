@@ -75,7 +75,7 @@ function plainLines(lines: readonly string[]): Array<[number, string]> {
     return out;
 }
 
-export interface FoundPart { id: string; talk: string; sum: string; start: number; end: number; name: string; changed: boolean }
+export interface FoundPart { id: string; talk: string; sum: string; start: number; end: number; name: string; changed: boolean; /** Written by an earlier version: its own `###` line comes first (a headless kind only) */ legacy: boolean }
 export type FoundBlock =
     | { state: 'none' }
     | { state: 'broken' }
@@ -104,11 +104,16 @@ export function findOwned(kind: BlockKind, lines: readonly string[]): FoundBlock
             if (!open) return { state: 'broken' };
             const [, id, talk, sum] = open.match;
             const inside = lines.slice(open.at + 1, i);
-            const head = kind.headless === true && lines[start + 1]?.trim() === kind.heading ? -1 : inside.findIndex((l) => l.startsWith('### '));
+            // The rule follows the part's own format, never the block's heading: a headless kind's old part opens with its `###` line, today's has none.
+            const first = inside.findIndex((l) => l.trim() !== '');
+            const legacy = kind.headless === true && first >= 0 && inside[first].startsWith('### ');
+            // An oldest-format part (under an earlier heading) may carry its `###` line anywhere; today's heading never does.
+            const oldBlock = kind.headless === true && lines[start + 1]?.trim() !== kind.heading;
+            const head = kind.headless !== true || oldBlock ? inside.findIndex((l) => l.startsWith('### ')) : (legacy ? first : -1);
             const own = head >= 0 ? inside[head].slice(4) : [...inside].reverse().find((l) => /^\[\[[^\]]*\]\]$/.test(l.trim())) ?? [...inside].reverse().find((l) => l.trim() !== '') ?? '';
             const name = own.trim().replace(/^\[\[(?:[^\]|]*\|)?([^\]]*)\]\]$/, '$1').replace(/\\(.)/g, '$1').replace(/\u200b/g, '');
             if (parts.some((p) => p.id === id)) return { state: 'broken' };
-            parts.push({ id, talk, sum, start: open.at, end: i, name, changed: checksum(inside.filter((_, k) => k !== head).join('\n')) !== sum });
+            parts.push({ id, talk, sum, start: open.at, end: i, name, changed: checksum(inside.filter((_, k) => k !== head).join('\n')) !== sum, legacy: legacy || (oldBlock && head >= 0) });
             open = null;
         }
     }
@@ -187,6 +192,8 @@ const fixedSentence = (kind: BlockKind): string[] => (kind.sentence === undefine
 function renewed(kind: BlockKind, lines: string[]): string[] {
     const block = findOwned(kind, lines);
     if (block.state !== 'ok') return lines;
+    // One old part keeps the block as it is: the fixed lines are renewed together with the last of them, never ahead of it.
+    if (block.parts.some((p) => p.legacy)) return lines;
     const old = kind.earlier?.find(([heading, sentence]) => lines[block.start + 1]?.trim() === heading && lines[block.start + 3]?.trim() === sentence);
     if (!old) return lines;
     const rest = lines.slice(block.start + 4, block.end + 1);
