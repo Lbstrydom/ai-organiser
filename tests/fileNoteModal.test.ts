@@ -712,6 +712,15 @@ describe('the folder browser under Other folder', () => {
             expect(crumbs(el)).toEqual(['Top']);
         });
 
+        it('pressing the toggle while a search is typed clears it and opens the browser', () => {
+            const { el } = openWithSuggestion();
+            typeIn(el, 'acme');
+            toggleOf(el).click();
+            expect((el.querySelector('.ai-organiser-filing-search input') as HTMLInputElement).value).toBe('');
+            expect(toggleOf(el).getAttribute('aria-expanded')).toBe('true');
+            expect(crumbs(el)).toEqual(['Top']);
+        });
+
         it('opening focuses the first browser row, folding returns focus to the toggle', () => {
             const { el } = openWithSuggestion();
             document.body.appendChild(el);

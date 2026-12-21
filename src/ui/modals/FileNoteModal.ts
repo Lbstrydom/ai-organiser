@@ -81,6 +81,7 @@ export class FileNoteModal extends Modal {
     private browseAt: string | null = null;
     /** Whether the folder browser is unfolded (set when the window draws: folded unless nothing else is offered), kept while the person types a search */
     private browseOpen = false;
+    private browseOpenSet = false;
     private standing: Standing | null = null;
     private standingHost: HTMLElement | null = null;
     private input: ReturnType<typeof planInputFor> | null = null;
@@ -190,7 +191,7 @@ export class FileNoteModal extends Modal {
         // Suggestions, then the other-folder search, then the archive (first only when the note has waited long: `archiveFirst`)
         if (plan.archiveFirst) el.createDiv({ cls: 'ai-organiser-filing-row' });
         // Folded unless nothing else is offered: then the browser is the main way to file
-        this.browseOpen = plan.suggestions.length === 0 && !plan.archive;
+        if (!this.browseOpenSet) { this.browseOpen = plan.suggestions.length === 0 && !plan.archive; this.browseOpenSet = true; }
         this.folderSearch(file, el.createDiv({ cls: 'ai-organiser-filing-search' }));
         if (!plan.archiveFirst) archiveButton(el.createDiv({ cls: 'ai-organiser-filing-row' }));
         if (plan.chooseFoldersHint) this.button(el.createDiv({ cls: 'ai-organiser-filing-row' }), t.chooseFolders, () => { this.close(); this.openFolderSetup(); });
@@ -215,7 +216,7 @@ export class FileNoteModal extends Modal {
         host.createEl('h4', { text: t.otherFolder });
         const line = host.createDiv({ cls: 'ai-organiser-filing-search-line' });
         const input = line.createEl('input', { type: 'text', attr: { placeholder: t.otherFolderPlaceholder, 'aria-label': t.otherFolder } });
-        const toggle = this.button(line, '', () => { this.browseOpen = !this.browseOpen; if (this.browseOpen && input.value.trim() === '') this.focusAfter = { kind: 'first' }; show(); if (!this.browseOpen) toggle.focus(); }, 'ai-organiser-filing-search-toggle');
+        const toggle = this.button(line, '', () => { if (input.value.trim() !== '') { input.value = ''; this.browseOpen = false; } this.browseOpen = !this.browseOpen; if (this.browseOpen && input.value.trim() === '') this.focusAfter = { kind: 'first' }; show(); if (!this.browseOpen) toggle.focus(); }, 'ai-organiser-filing-search-toggle');
         const browser = host.createDiv({ cls: 'ai-organiser-filing-browser' });
         const list = host.createEl('ul', { cls: 'ai-organiser-action-rows ai-organiser-filing-search-list' });
         const all = otherFolders(this.plugin);
