@@ -322,6 +322,7 @@ function renderPlanRow(parent: HTMLElement, opts: CreatePanelOptions): void {
     addPlanPill(row, opts, 'direct', opts.t.slideCreatePlanDirect, opts.t.slideCreatePlanDirectDesc);
 }
 
+// @duplicate-justification: target=src/ui/chat/presentation/CreatePanel.ts:addSpeedPill reason=the Plan pill renders a name and a description line and persists the remembered choice; the other pills render one label
 function addPlanPill(
     row: HTMLElement,
     opts: CreatePanelOptions,

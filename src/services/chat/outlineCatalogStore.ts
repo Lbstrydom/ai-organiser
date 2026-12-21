@@ -11,8 +11,11 @@ const catalogues = new Map<string, readonly EvidenceSpan[]>();
 
 /** Remember the catalogue for the outline note at `path` (the newest few are kept). */
 export function rememberOutlineCatalogue(path: string, catalogue: readonly EvidenceSpan[]): void {
-    if (!path || !catalogue?.length) return;
+    if (!path) return;
+    // Every save replaces what was kept for the path; an outline saved without
+    // evidence must not build with an older outline's sources.
     catalogues.delete(path);
+    if (!catalogue?.length) return;
     catalogues.set(path, catalogue);
     while (catalogues.size > MAX_OUTLINES) {
         const oldest = catalogues.keys().next().value;

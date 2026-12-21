@@ -139,7 +139,7 @@ export class ChatResumePickerModal extends Modal {
 
     /** The saved presentations alone, open; choosing one resumes it, Escape keeps the current chat. */
     private async renderPresentationsOnly(contentEl: HTMLElement): Promise<void> {
-        const saved = (await this.persistenceService.listRecent(20)).filter((c) => c.mode === 'presentation');
+        const saved = await this.persistenceService.listRecent(20, undefined, 'presentation');
         if (saved.length === 0) {
             contentEl.createEl('p', { cls: 'setting-item-description', text: this.t.slideCreateNoSavedPresentations });
             return;

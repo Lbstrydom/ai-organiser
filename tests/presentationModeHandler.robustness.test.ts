@@ -2,7 +2,7 @@
  * Presentation mode: hand edits to a saved storyline note survive, a failed whole-deck
  * polish is reported as a failure, and a quality scan only writes to the deck it read.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const notices = vi.hoisted(() => [] as string[]);
 vi.mock('obsidian', async () => {
@@ -13,10 +13,15 @@ vi.mock('../src/services/chat/consultantStoryboardPipeline', async (orig) => ({
     ...(await (orig() as Promise<Record<string, unknown>>)),
     reviseStoryboard: vi.fn(),
 }));
-vi.mock('../src/services/chat/presentationHtmlService', async (orig) => ({
-    ...(await (orig() as Promise<Record<string, unknown>>)),
-    refineDeckIr: vi.fn(),
-}));
+const htmlOverride = vi.hoisted(() => ({ fn: null as null | ((...a: unknown[]) => unknown) }));
+vi.mock('../src/services/chat/presentationHtmlService', async (orig) => {
+    const actual = await (orig() as Promise<Record<string, (...a: unknown[]) => unknown>>);
+    return {
+        ...actual,
+        refineDeckIr: vi.fn(),
+        buildHtmlFromDeckIr: (...a: unknown[]) => (htmlOverride.fn ?? actual.buildHtmlFromDeckIr)(...a),
+    };
+});
 vi.mock('../src/services/chat/presentationQualityService', async (orig) => ({
     ...(await (orig() as Promise<Record<string, unknown>>)),
     runFastScan: vi.fn(),
@@ -142,8 +147,47 @@ describe('a saved outline note is the source of truth', () => {
         expect(JSON.stringify(built.value)).toContain('Regional sales');
         expect([...files.keys()]).toEqual([NOTE]);
         expect(files.get(NOTE)!.text).toBe(FIRST.replace('## First title', '## Hand-written title'));
-        expect(handler.pendingStoryline).toBeNull();
+        // The outline stays in review until the slides are committed (a cancel or failed render keeps it).
+        expect(handler.pendingStoryline).not.toBeNull();
         expect(reviseMock).not.toHaveBeenCalled();
+    });
+
+    describe('the whole chat build', () => {
+        async function chatBuild(abortFirst: boolean, render: 'ok' | 'fail' = 'ok') {
+            htmlOverride.fn = () => (render === 'ok' ? ok('<div class="deck"></div>') : err('render broke'));
+            vi.stubGlobal('window', { clearInterval: () => {}, setInterval: () => 0, setTimeout: () => 0, clearTimeout: () => {} });
+            const { handler, ctx } = await savedStoryline();
+            vi.spyOn(handler, 'createProgressController').mockReturnValue({ dispose: () => {} });
+            for (const m of ['renderProgress', 'runQualityCheck']) vi.spyOn(handler, m).mockReturnValue(undefined);
+            vi.spyOn(handler, 'startElapsedTicker').mockReturnValue(0);
+            vi.spyOn(handler, 'runBackgroundQualityScan').mockResolvedValue(undefined);
+            vi.spyOn(handler.themeResolver, 'resolve').mockResolvedValue({});
+            const abort = new AbortController();
+            if (abortFirst) abort.abort();
+            const outline = handler.pendingStoryline;
+            await handler.generateIr({
+                ctx, originalQuery: 'build', effectiveQuery: 'build', abort, llmCtx: {}, history: [], noteContent: '',
+                theme: { css: '', auditChecklist: [], promptRules: '' }, streamCb: { updateMessage: vi.fn(), onChunk: vi.fn() },
+            });
+            return { handler, outline };
+        }
+        it('leaves review once the slides are committed', async () => {
+            const { handler } = await chatBuild(false);
+            expect(handler.deck.html).toBeTruthy();
+            expect(handler.pendingStoryline).toBeNull();
+        });
+        it('keeps the outline in review when the build is cancelled before the slides exist', async () => {
+            const { handler, outline } = await chatBuild(true);
+            expect(handler.deck.html).toBeFalsy();
+            expect(handler.pendingStoryline).toBe(outline);
+        });
+        it('keeps the outline in review when the slides fail to render', async () => {
+            const { handler, outline } = await chatBuild(false, 'fail');
+            expect(handler.deck.html).toBeFalsy();
+            expect(handler.deck.lastError).toBe('render broke');
+            expect(handler.pendingStoryline).toBe(outline);
+        });
+        afterEach(() => { htmlOverride.fn = null; vi.unstubAllGlobals(); });
     });
 
     it('an approval word revises instead of building', async () => {

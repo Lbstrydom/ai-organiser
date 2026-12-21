@@ -143,8 +143,10 @@ describe('the outline catalogue store', () => {
         for (let i = 0; i < 9; i++) rememberOutlineCatalogue(`n${i}.md`, [{ id: String(i) }] as never);
         expect(outlineCatalogueFor('n0.md')).toEqual([]);
         expect(outlineCatalogueFor('n8.md')).toEqual([{ id: '8' }]);
+        rememberOutlineCatalogue('n8.md', []);
+        expect(outlineCatalogueFor('n8.md')).toEqual([]);   // a save without evidence replaces, never keeps the old
         clearOutlineCatalogues();
-        expect(outlineCatalogueFor('n8.md')).toEqual([]);
+        expect(outlineCatalogueFor('n7.md')).toEqual([]);
     });
 });
 

@@ -129,6 +129,15 @@ describe('the outline title', () => {
         expect(outlineTitle('please make me a short slide deck on onboarding new starters')).toBe('Onboarding new starters');
         expect(outlineTitle('Quarterly plan: hiring / budget?')).toBe('Quarterly plan hiring budget');
     });
+    it.each([
+        ['Create slides onboarding new starters', 'Onboarding new starters'],
+        ['Create slides forecasting revenue', 'Forecasting revenue'],
+        ['make a deck offering options', 'Offering options'],
+        ['Create a slideshow plan', 'Create a slideshow plan'],
+        ['Create slides for forecasting', 'Forecasting'],
+    ])('never cuts into the subject: %s', (input, title) => {
+        expect(outlineTitle(input)).toBe(title);
+    });
     it('keeps it short and falls back when nothing is left', () => {
         expect(outlineTitle('one two three four five six seven eight nine ten').split(' ')).toHaveLength(8);
         expect(outlineTitle('   ')).toBe('Outline');

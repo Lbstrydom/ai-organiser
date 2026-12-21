@@ -6,7 +6,7 @@
  */
 
 /** Request phrasing that says what to make, not what it is about. */
-const LEAD_IN = /^(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?(?:create|make|build|generate|draft|write|prepare|produce|put together|give me|i need|i want)\s+(?:me\s+)?(?:an?\s+|the\s+|some\s+)?(?:(?:short|quick|brief|simple|\d+[- ]slide)\s+)*(?:slide\s+deck|slides?|deck|presentation|outline|storyline|storyboard|pitch)\s*(?:on|about|for|of|covering|that\s+covers|explaining)?\s*/i;
+const LEAD_IN = /^(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?(?:create|make|build|generate|draft|write|prepare|produce|put together|give me|i need|i want)\b\s*(?:me\s+)?(?:an?\s+|the\s+|some\s+)?(?:(?:short|quick|brief|simple|\d+[- ]slide)\s+)*(?:slide\s+deck|slides?|deck|presentation|outline|storyline|storyboard|pitch)\b(?:\s+(?:on|about|for|of|covering|that\s+covers|explaining)\b)?\s*/i;
 
 const MAX_WORDS = 8;
 const MAX_CHARS = 60;

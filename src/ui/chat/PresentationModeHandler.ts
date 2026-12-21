@@ -618,6 +618,7 @@ export class PresentationModeHandler implements ChatModeHandler {
             const settings = r.ctx.fullPlugin.settings;
 
             let irResult: Result<SlideDeckIr>;
+            const fromOutline = this.pendingStoryline;
             if (this.pendingStoryline) {
                 // Outline review: each send either revises the outline (and returns
                 // early, staying in review) or, on an exact build word, builds the
@@ -699,6 +700,8 @@ export class PresentationModeHandler implements ChatModeHandler {
                 label: r.originalQuery,
                 renderedBrandEnabled: requestedBrand,
             });
+            // Built from an outline: it leaves review only now that the slides exist.
+            if (fromOutline && this.pendingStoryline === fromOutline) this.pendingStoryline = null;
 
             if (this.brandEnabled && r.theme.auditChecklist.length > 0) {
                 this.setPhase('auditing');
@@ -976,9 +979,10 @@ export class PresentationModeHandler implements ChatModeHandler {
             // Write the note copy (best-effort; the build still succeeds if it fails).
             const deck = buildDeckFromStoryboard(pending.storyboard, pending.catalog);
             if (!deck.ok) return err(t.storylineBuildFailed.replace('{error}', deck.error));
+            // The outline stays pending until the slides are committed, so a cancel or a
+            // failed render leaves it in review rather than losing it.
             await this.saveStorylineNote(r.ctx, pending).catch((e) =>
                 logger.warn('Presentation', `[storyline] provenance copy failed: ${e instanceof Error ? e.message : String(e)}`));
-            this.pendingStoryline = null;
             return ok(deck.value);
         }
 
