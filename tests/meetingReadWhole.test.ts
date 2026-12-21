@@ -308,7 +308,7 @@ describe('the record of a meeting', () => {
             decideAgain: async (_e: unknown, lines: TranscriptLine[]) => ok({ do: 'go', named: { lines: [...lines], answers: ['a1'], labels: [], present: ['Anna'] } }),
         };
         return new ProcessingRuntime(c.plugin, {
-            actions: () => ({ decided: async () => ({ ok: true, value: new Set<string>() }), relabel: async (_: string, edit: (d: unknown) => Promise<{ moved: string; result: unknown }>) => (await edit({ ok: true, value: () => new Set<string>() })).result }) as never, plaudLedger: () => ({ v: 1, entries: {}, pending: {} }) as never, sidecarFolder: () => 'AI-Organiser/Transcripts/Plaud', importFolder: () => '0 Inbox', ownsImport: () => true, emit: () => undefined,
+            actions: () => ({ rekeyCandidates: () => new Set<string>(), rekeyVerified: async () => new Set<string>(), rekeyNow: async () => ({ ok: true }), decided: async () => ({ ok: true, value: new Set<string>() }), relabel: async (_: string, edit: (d: unknown) => Promise<{ moved: string; result: unknown }>) => (await edit({ ok: true, value: () => new Set<string>() })).result }) as never, plaudLedger: () => ({ v: 1, entries: {}, pending: {} }) as never, sidecarFolder: () => 'AI-Organiser/Transcripts/Plaud', importFolder: () => '0 Inbox', ownsImport: () => true, emit: () => undefined,
             names: () => names as never,
         });
     };

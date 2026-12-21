@@ -46,7 +46,7 @@ import { dueFor, fencedLines, withoutMinutesTitle, type Layout, type MeetingActi
 import { isGlanceV2 } from './glanceSections';
 import { ADDED_PROPERTY, transcriptText as ownText, type AddedTranscript } from './addedTranscript';
 import { namesText, planConfirm, restText, wholeFixes, type Applied, type ConfirmPlan } from './confirmPlan';
-import { nameKeptActions } from './keptActionNames';
+import { nameKeptActions, type Renamed } from './keptActionNames';
 import { correctActions, correctNoteText, openActionsWith, type NoteCorrection } from './noteSpelling';
 import { editedSpellings, writtenTexts, type EditedSpelling } from './editedSpellings';
 import { kindOf } from './meetingRecord';
@@ -1016,6 +1016,17 @@ export class ProcessingRuntime {
             let bottomKept: BottomKept | undefined;
             let named = 0;
             let after: string | null = null;
+            // Decided actions that only differ by a speaker label: their record is re-keyed first (same lock), the note edit follows, and a
+            // failed edit re-keys back. Anything that does not check against the stored fingerprint keeps the label.
+            let rekey: Renamed[] = [];
+            const rekeyable = new Set<string>();
+            if (decided.ok && w.rendered !== undefined && !w.swap) {
+                const service = this.deps.actions();
+                const tried = nameKeptActions(w.baseline, answer.labels, mine, decided.value(), service.rekeyCandidates(meetingId)).renamed;
+                const checked = await service.rekeyVerified(meetingId, tried);
+                const plan = nameKeptActions(w.baseline, answer.labels, mine, decided.value(), checked).renamed;
+                if (plan.length > 0 && (await service.rekeyNow(meetingId, plan)).ok) { rekey = plan; for (const r of plan) rekeyable.add(r.blockId); }
+            }
             const edited = await applyNoteEdit(this.plugin, {
                 kind: 'composite', filePath: w.notePath, baseline: w.baseline,
                 recompute: (current) => {
@@ -1062,7 +1073,10 @@ export class ProcessingRuntime {
                     // The summary is new; open actions keep their words, so the ticked spellings are put into them here.
                     const spelled = w.fixes && w.fixes.length > 0 ? correctActions(content ?? next, w.fixes, decided.value()) : null;
                     // The kept actions of a remake: a speaker who has a name now is named in the open actions too (never a decided one).
-                    const keptNames = w.rendered !== undefined ? nameKeptActions(spelled?.text ?? content ?? next, answer.labels, mine, decided.value()) : null;
+                    const keptNames = w.rendered !== undefined ? nameKeptActions(spelled?.text ?? content ?? next, answer.labels, mine, decided.value(), rekeyable) : null;
+                    // The note must now change exactly the decided lines whose record was re-keyed, to the words it was re-keyed for.
+                    const planned = (r: readonly Renamed[]): string => JSON.stringify([...r].map((x) => [x.blockId, x.after.text, x.after.heading]).sort());
+                    if (planned(keptNames?.renamed ?? []) !== planned(rekey)) return err('plaud-process-note-changed');
                     named = keptNames ? keptNames.headings + keptNames.lines : 0;
                     const written = finish(keptNames && named > 0 ? keptNames.text : spelled?.text ?? content ?? next);
                     if (!written.ok) return written;
@@ -1071,6 +1085,8 @@ export class ProcessingRuntime {
                 },
                 // With reviewed edits off there is nothing to show, and the result of the write is needed here.
             }, this.plugin.settings.enableReviewedEdits ? {} : { review: false });
+            // The note did not change: the record goes back to the old words, so nothing is left "changed".
+            if (!edited.ok && rekey.length > 0 && !(await this.deps.actions().rekeyNow(meetingId, rekey, true)).ok) logger.warn('MeetingPipeline', 'The actions record could not be put back after a failed relabel');
             const moved = !found || (!edited.ok && edited.error === 'rejected') ? 'no' : edited.ok ? 'yes' : 'maybe';
             const kept = bottomKept ? { bottomKept } : {};
             // Nothing the person can see changed (the write id of the glance block does not count): the remake says so.

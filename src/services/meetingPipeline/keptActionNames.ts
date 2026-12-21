@@ -10,23 +10,29 @@ import { actionsSection, moveActions, parseMeetingActions, type ActionLine } fro
 import { ownerHeading } from './meetingNoteFormat';
 import { isGenericSpeaker } from './speakerLabels';
 
-export interface KeptNames { text: string; headings: number; lines: number }
+/** An action of the record whose heading or words changed: what its fingerprint is made from, before and after. */
+export interface Renamed { blockId: string; before: Pick<ActionLine, 'text' | 'due' | 'heading' | 'ownerKind'>; after: Pick<ActionLine, 'text' | 'due' | 'heading' | 'ownerKind'> }
+export interface KeptNames { text: string; headings: number; lines: number; renamed: Renamed[] }
 
 /** What is not words inside an action line: fields, links, block ids. */
 const FIXED = /\[[^\]\n]*::[^\]\n]*\]|\([\w -]+::[^)\n]*\)|!?\[\[[^\]\n]*\]\]|\]\([^)\n]*\)|(?:^|[ \t])\^[\w-]+/g;
 const ACTION = /^(\s*[-*+]\s+\[[ xX]\]\s+)(.*)$/s;
 const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-export function nameKeptActions(note: string, labels: ReadonlyArray<{ label: string; name: string }>, myNames: readonly string[], decided: ReadonlySet<string>): KeptNames {
+/**
+ * `rekeyable`: decided actions whose record is re-keyed with this change (a pure relabel, checked by the caller against the stored
+ * fingerprint): they are treated like open ones, and `renamed` lists what changed for them.
+ */
+export function nameKeptActions(note: string, labels: ReadonlyArray<{ label: string; name: string }>, myNames: readonly string[], decided: ReadonlySet<string>, rekeyable: ReadonlySet<string> = new Set()): KeptNames {
     const named = new Map<string, string>();
     for (const l of labels) {
         const name = l.name.trim();
         if (isGenericSpeaker(l.label) && name !== '' && !isGenericSpeaker(name) && !named.has(l.label.trim())) named.set(l.label.trim(), name);
     }
-    const none: KeptNames = { text: note, headings: 0, lines: 0 };
+    const none: KeptNames = { text: note, headings: 0, lines: 0, renamed: [] };
     if (named.size === 0) return none;
     const parsed = parseMeetingActions(note, myNames, false);
-    const eligible = (l: ActionLine): boolean => l.blockId !== undefined && !parsed.duplicateIds.has(l.blockId) && !decided.has(l.blockId);
+    const eligible = (l: ActionLine): boolean => l.blockId !== undefined && !parsed.duplicateIds.has(l.blockId) && (!decided.has(l.blockId) || rekeyable.has(l.blockId));
 
     // Headings: a whole heading changes only when every action under it is open, so no decided action is separated from its heading.
     // A heading nobody has yet is renamed where it stands; one that exists already is joined by moving the lines.
@@ -76,5 +82,13 @@ export function nameKeptActions(note: string, labels: ReadonlyArray<{ label: str
         words(m[2].slice(at));
         if (hit) { lines[l.line - 1] = m[1] + out; changed++; }
     }
-    return headings === 0 && changed === 0 ? none : { text: lines.join('\n'), headings, lines: changed };
+    if (headings === 0 && changed === 0) return none;
+    const out = lines.join('\n');
+    const was = new Map(parsed.lines.map((l) => [l.blockId, l]));
+    const renamed: Renamed[] = [];
+    for (const a of parseMeetingActions(out, myNames, false).lines) {
+        const b = a.blockId === undefined || !rekeyable.has(a.blockId) ? undefined : was.get(a.blockId);
+        if (b && (a.text !== b.text || a.heading !== b.heading)) renamed.push({ blockId: a.blockId!, before: { text: b.text, due: b.due, heading: b.heading, ownerKind: b.ownerKind }, after: { text: a.text, due: a.due, heading: a.heading, ownerKind: a.ownerKind } });
+    }
+    return { text: out, headings, lines: changed, renamed };
 }

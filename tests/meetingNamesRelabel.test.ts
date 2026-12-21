@@ -300,13 +300,61 @@ describe('speaker names on the actions a remake keeps', () => {
         expect(note(c).replace(/ write=[\w-]+/g, '')).toBe(was.replace(/ write=[\w-]+/g, ''));
     });
 
-    it('a decided action keeps its words and heading, so its record stays linked', async () => {
+    /** The record of one action, as the review keeps it */
+    const recordOf = (r: PlaudRuntime, text: string, c: Computer): { state: string; exportId?: string; remoteTaskId?: string; fingerprint: string } => {
+        const key = `${idOf(1)}#${idIn(note(c), text)}`;
+        const rev = r.actions.store.get().entries[key].revisions.at(-1)!;
+        return { state: rev.state, exportId: rev.exportId, remoteTaskId: rev.remoteTaskId, fingerprint: rev.fingerprint };
+    };
+    const offered = async (r: PlaudRuntime, text: string): Promise<boolean> => {
+        const m = await r.actions.open();
+        return m.ok && m.value.meetings.some((x) => x.rows.some((row) => row.line.text === text));
+    };
+
+    it('a sent action is renamed with its heading, and its record stays sent, linked and not offered again', async () => {
+        const { c, r } = await generic();
+        await r.actions.claimReviewer();
+        expect(await r.actions.send([await pick(r, 'Call the hotel')])).toEqual({ ok: true, value: { sent: 1 } });
+        // Google confirmed the create: the outbox says exported, and opening the review folds that into the record
+        for (const t of c.settings.sweepApprovals.flatMap((a) => a.tasks)) { t.state = 'exported'; t.remoteTaskId = 'g-task-1'; }
+        await r.actions.open();
+        const before = recordOf(r, 'Call the hotel', c);
+        expect(before).toMatchObject({ state: 'sent', remoteTaskId: 'g-task-1' });
+        const { done } = await correct(r, 'Bo Lund', 'Anna Holm');
+        expect(done.ok).toBe(true);
+        expect(under(note(c), 'Anna Holm')).toEqual(['Call the hotel']);
+        const after = recordOf(r, 'Call the hotel', c);
+        expect(after).toMatchObject({ state: 'sent', exportId: before.exportId, remoteTaskId: before.remoteTaskId });
+        expect(after.fingerprint).not.toBe(before.fingerprint);
+        expect(await offered(r, 'Call the hotel')).toBe(false);
+    });
+
+    it('a decided action the person edited does not check against its record and keeps its label', async () => {
         const { c, r } = await generic();
         await r.actions.claimReviewer();
         expect(await r.actions.settle([await pick(r, 'Call the hotel')], 'dismiss')).toEqual({ ok: true, value: undefined });
+        c.files.set(pathOf(c), note(c).replace('Call the hotel', 'Call the hotel today'));
         const { done } = await correct(r, 'Bo Lund', 'Anna Holm');
         expect(done.ok).toBe(true);
-        expect(under(note(c), 'Speaker 2')).toEqual(['Call the hotel']);
+        expect(under(note(c), 'Speaker 2')).toEqual(['Call the hotel today']);
+    });
+
+    it('a note edit the person declines puts the record back, so nothing is left changed', async () => {
+        const { c, r } = await generic();
+        c.settings.enableReviewedEdits = true;
+        await r.actions.claimReviewer();
+        expect(await r.actions.settle([await pick(r, 'Call the hotel')], 'dismiss')).toEqual({ ok: true, value: undefined });
+        const before = recordOf(r, 'Call the hotel', c);
+        const was = note(c);
+        review.answer = 'reject';
+        expect((await correct(r, 'Bo Lund', 'Anna Holm')).done.ok).toBe(false);
+        expect(note(c)).toBe(was);
+        expect(recordOf(r, 'Call the hotel', c).fingerprint).toBe(before.fingerprint);
+        expect(await offered(r, 'Call the hotel')).toBe(false);
+        review.answer = 'accept';
+        expect((await correct(r, 'Bo Lund', 'Anna Holm')).done.ok).toBe(true);
+        expect(under(note(c), 'Anna Holm')).toEqual(['Call the hotel']);
+        expect(await offered(r, 'Call the hotel')).toBe(false);
     });
 });
 

@@ -21,8 +21,9 @@ import { taskNoteLink } from '../filing/noteLink';
 import { commitReview, newTaskId } from '../inboxSweep/sweepCommit';
 import type { ApprovedTask } from '../inboxSweep/sweepLedger';
 import { actionFingerprint, actionsForWrite, lineKey, type ActionLine, type ParsedActions } from './meetingActions';
+import type { Renamed } from './keptActionNames';
 import { hasMeetingClaim, isMeetingNote } from './meetingClaim';
-import { appendRevision, applyResultByExportId, currentRevision, rowStatus, isFinal, reconcileQueued, type ActionKind, type Decision, type LogRecord, type MeetingActionsLedger, type Revision } from './meetingActionsLedger';
+import { appendRevision, applyResultByExportId, currentRevision, rekeyedRevision, rowStatus, isFinal, reconcileQueued, type ActionKind, type Decision, type LogRecord, type MeetingActionsLedger, type Revision } from './meetingActionsLedger';
 import { MeetingActionsLedgerStore } from './meetingActionsLedgerStore';
 import { buildReviewModel, meetingTaskWire, type ReviewMeeting, type ReviewModel, type ReviewRow, type ScannedMeeting } from './reviewModel';
 
@@ -252,6 +253,52 @@ export class MeetingActionsService {
             if (moved === 'yes' && this.reviewer() === 'none') await this.claimReviewer();
             return result;
         });
+    }
+
+    // ---- re-keying for a pure speaker relabel -----------------------------------------------------------------------------------
+    // Only inside `relabel` (the lock is held): a remake that names a speaker changes the heading and the words of actions that were
+    // already decided. Their record is keyed by a fingerprint of both, so it is re-keyed to the relabelled form, order: record first, then
+    // the note; a note edit that fails re-keys back. A crash between the two leaves the old note with the new fingerprint: those rows show
+    // "Changed since sent" (never re-sent silently), as for any edit of a decided line.
+
+    /** Decided actions of a meeting whose current revision is settled, and so could be re-keyed. */
+    rekeyCandidates(meetingId: string): Set<string> {
+        const start = lineKey(meetingId, '');
+        const ledger = this.store.get();
+        return new Set(Object.keys(ledger.entries).filter((k) => k.startsWith(start) && !ledger.quarantine.includes(k) && rekeyedRevision(ledger, k, currentRevision(ledger, k)?.fingerprint ?? '', 'x', '', '') !== null).map((k) => k.slice(start.length)));
+    }
+
+    /** The actions whose stored fingerprint is exactly the one made from the line as it was, so only the label differs. */
+    async rekeyVerified(meetingId: string, items: readonly Renamed[]): Promise<Set<string>> {
+        const ledger = this.store.get();
+        const out = new Set<string>();
+        for (const it of items) {
+            const rev = currentRevision(ledger, lineKey(meetingId, it.blockId));
+            if (rev && await actionFingerprint(it.before, rev.kind, rev.claimed === true) === rev.fingerprint) out.add(it.blockId);
+        }
+        return out;
+    }
+
+    /** Re-key every item, in one save, or none of them (the first that does not check stops it). */
+    async rekeyNow(meetingId: string, items: readonly Renamed[], back = false): Promise<Result<void>> {
+        if (items.length === 0) return ok(undefined);
+        let ledger = this.store.get();
+        const logs: LogRecord[] = [];
+        this.seq = Math.max(this.seq, ledger.lastSeq);
+        for (const it of items) {
+            const key = lineKey(meetingId, it.blockId);
+            const rev = currentRevision(ledger, key);
+            if (!rev) return err(STATUS_CHANGED);
+            const [from, to] = [back ? it.after : it.before, back ? it.before : it.after];
+            const [oldPrint, newPrint] = [await actionFingerprint(from, rev.kind, rev.claimed === true), await actionFingerprint(to, rev.kind, rev.claimed === true)];
+            const revision = rekeyedRevision(ledger, key, oldPrint, newPrint, to.text, new Date().toISOString());
+            if (!revision) return err(STATUS_CHANGED);
+            const log: LogRecord = { seq: ++this.seq, key, revision };
+            ledger = appendRevision(ledger, key, revision, log.seq);
+            logs.push(log);
+        }
+        const saved = await this.store.save(ledger, logs);
+        return saved.ok ? ok(undefined) : err(saved.error);
     }
 
     /**
