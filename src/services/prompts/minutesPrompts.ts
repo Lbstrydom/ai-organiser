@@ -177,6 +177,8 @@ export interface MinutesStylePromptOptions {
     meaning?: true;
     /** With `evidence`: what the meeting did with each matter (a decision made here or elsewhere, a point told or asked about) and its agenda point. Absent: the prompt is unchanged. */
     functions?: true;
+    /** With `evidence`: the parts of the meeting (the matters it dealt with, with their times and a short version) and the part of every item. Absent: the prompt is unchanged. */
+    parts?: true;
 }
 
 /**
@@ -265,6 +267,30 @@ A meeting informs, consults, decides and agrees on follow-up. For each item say 
 - decisions: made "here" when this meeting made it, "elsewhere" when the meeting was only told about a decision taken before or by others ("finance already approved", "the board decided"). When in doubt, "here".
 - notable_points: function "consult" when the point is a view, an objection, an option or advice that was asked for or given; "inform" when it is a fact, an update or a figure that was shared.
 - agenda_item_ref on decisions, actions, notable_points, risks and open_questions: the number of the agenda point (1 is the first) that the item belongs to, or null when it belongs to none or there is no agenda. Only a point the item is plainly about.`;
+
+/** The parts of the meeting, so the person can choose per part how fully the note tells it. Only in the whole reading, with parts on. */
+export const PARTS_SECTION = `<<< THE PARTS OF THE MEETING >>>
+
+List the parts of the meeting in "parts", in the order in which the meeting first took them up. A part is one matter the meeting dealt with: an agenda point, a report, a discussion. It is not a stretch of time: when the meeting comes back to a matter later, that is the same part with another span. Small talk before the start and after the end belongs to no part.
+- id: T1, T2, ... in that order. At most 30 parts.
+- title: the matter in a few words, as a heading.
+- spans: one to three [start, end] pairs of time stamps, copied from the transcript lines where the part begins and ends.
+- brief: one or two complete, factual sentences, at most 45 words: what the part was about and how it ended. No opinions, no advice, nothing about what someone should do.
+Every decision, action, notable point, risk, open question and deferred item has "part": the id of the part it belongs to, or "" when it belongs to none.`;
+
+/** The schema with the parts and the part of every item. Only with `parts`; the rest of the schema stays as it is. */
+function partsSchema(schema: string): string {
+    const open = schema.indexOf('{\n');
+    const parts = '  "parts": [{ "id": "T1", "title": "", "spans": [["", ""]], "brief": "" }],\n';
+    const withParts = `${schema.slice(0, open + 2)}${parts}${schema.slice(open + 2)}`;
+    return withParts
+        .replace('"id": "D1",', '"id": "D1",\n      "part": "T1",')
+        .replace('"id": "A1",', '"id": "A1",\n      "part": "T1",')
+        .replace('{ "id": "R1", ', '{ "id": "R1", "part": "T1", ')
+        .replace('{ "id": "N1", ', '{ "id": "N1", "part": "T1", ')
+        .replace('{ "id": "Q1", ', '{ "id": "Q1", "part": "T1", ')
+        .replace('{ "id": "P1", ', '{ "id": "P1", "part": "T1", ');
+}
 
 const MEANING_SECTION = `<<< WHAT THE MEETING WAS ABOUT >>>
 
@@ -651,7 +677,9 @@ MinutesJSON (valid JSON, no markdown fences, must be first in response):
     { "id": "P1", "text": "", "reason": "" }
   ]${gtdSchemaFragment}
 }`;
-    const schemaSection = options.evidence ? evidenceSchema(schemaStandard, options.meaning === true, fn) : schemaStandard;
+    const evidenceShape = options.evidence ? evidenceSchema(schemaStandard, options.meaning === true, fn) : schemaStandard;
+    const partsOn = options.evidence === true && options.parts === true;
+    const schemaSection = partsOn ? partsSchema(evidenceShape) : evidenceShape;
 
     // Self-check
     const customInstructionsCheck = customInstructions && customInstructions.trim().length > 0
@@ -719,6 +747,7 @@ the instruction.`
         options.evidence ? EVIDENCE_SECTION : '',
         options.evidence && options.meaning ? MEANING_SECTION : '',
         fn ? FUNCTIONS_SECTION : '',
+        partsOn ? PARTS_SECTION : '',
         dictionarySection,
         contextDocsSection,
         styleRefSection,

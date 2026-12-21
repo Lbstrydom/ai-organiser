@@ -5176,6 +5176,24 @@ export interface Translations {
         refreshed: string;
         settingName: string;
         settingDesc: string;
+        partsTitle: string;
+        partsHint: string;
+        partsLoading: string;
+        partsEmpty: string;
+        partsFull: string;
+        partsBrief: string;
+        partsNoShort: string;
+        partsFocus: string;
+        partsFocusHint: string;
+        partsUse: string;
+        partsBack: string;
+        partsRemake: string;
+        partsSaving: string;
+        partsStartOver: string;
+        partsTryAgain: string;
+        partsSettingName: string;
+        partsSettingDesc: string;
+        partsSettingNeeds: string;
     };
     meetingDocs: {
         title: string;

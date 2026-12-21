@@ -407,6 +407,36 @@ note's headings, first names ambiguous unless unique, dates real) and the window
   "after the meeting" inside a statement is timing and stays. A notes file that cannot be read stops the remake with the note untouched
   (`meeting-notes-remake-unreadable`). No notes file: byte-identical to before.
 
+### Full or brief by part (default off)
+
+`meetingPartCoverage` (`partCoverageOn` in `plaudGate.ts`: needs **Update this meeting note**, the whole reading, and the standard minutes
+style; guided is read as standard). A long meeting is told part by part, and the person chooses after the meeting which parts matter.
+
+- **Parts are matters, not stretches of the recording.** The whole reading lists them only while the setting is on (`PARTS_SECTION`,
+  `parts: true` on the prompt; 1–30 parts `T1…`, each with a title, up to three time spans and a short version) and gives every item the
+  part it belongs to. A topic that comes back is one part with two spans. `readParts` checks the list; a short version is one or two
+  complete sentences of at most 400 characters (`briefOf`), never cut: without one a part cannot be brief.
+- **The window** (`meetingPartsSection.ts`, a collapsed "Parts of the meeting" group under the box): one Full / Brief switch per part, all
+  Full until changed; **Focus on these…** ticks the parts that matter and makes the rest Brief (a part without a short version stays Full);
+  **Remake with these choices** saves the choices through `applyNoteEdit` (protected folders refuse) and runs the remake with the last
+  reading. The list comes from the note, else from the meeting's record on this computer (`MeetingRecords.readingParts`).
+- **The choices live in the note** as `aio-parts` (one double-quoted line per part: `"T2 brief 05:00-45:00,1:10:00-1:20:00 Budget"`), so
+  every computer and any sync service carries them. Nothing is written to the note before the person saves a choice. A value that cannot
+  be read is never rewritten by a remake; the window offers **Start over** (`meeting-parts-invalid`).
+- **Code applies the choices; no model hears them** (`partCoverage.ts` `coverageView`, on the settled reading before anything is rendered).
+  A brief part keeps a line `**Title** — short version` among the points, in meeting order, the decisions made in it, and the real
+  commitments (a named owner, clear and agreed). Its points, risks, open questions, put-off items, small follow-ups, ideas, dropped and
+  told items, and decisions only announced there are left out. The note says nothing about how it was made.
+- **A new reading finds the parts again by time** (`reconcile`): the same part shares half of the shorter one and at least 30 seconds (or all of a shorter one);
+  a part that holds full talk, or talk no brief part covered, is Full. The remake writes the list back with the new spans, and refuses the
+  whole edit when the note's choices changed meanwhile.
+- **A remake that only changes the choices reuses the reading** (`regenerate(path, request, { reuse: true })`: `take` with `done`), so a
+  five-hour recording is not read again. Any other remake reads anew, as before.
+- **Off is byte-identical**: no prompt text, no part fields, the setting left out of the inputs digest unless `true`, `aio-parts` in a note
+  is not read. `tests/meetingPartsRuntime.test.ts` pins it; `tests/meetingParts.test.ts`, `tests/partCoverage.test.ts` and
+  `tests/meetingPartsWindow.test.ts` cover the rest.
+- Not yet: prefilling the choices from the agenda (follow-up).
+
 ## Brief layout for meeting notes (default off)
 
 `meetingExecLayout` (default off; anything but `true` is off) lays out a meeting note for a quick read. The order is **Bottom line**, **Decided**, **Still open** and **Next steps** in the glance block. **Agenda**, **Worth knowing**, **Added since the meeting** and **Detailed minutes** follow in the minutes block. The layout needs Read the whole meeting at once, Minutes by what the meeting did and the standard minutes style; while one is missing, the settings say under the toggle that it has no effect yet and which one it needs (`execLayoutNeeds`). When the setting is off, no request, file or note differs (`tests/meetingExecOffPath.test.ts`).
