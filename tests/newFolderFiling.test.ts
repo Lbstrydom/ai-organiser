@@ -65,6 +65,15 @@ describe('fileIntoNewFolder', () => {
         expect(trashed).toEqual(['1 Projects/A/B', '1 Projects/A']);
     });
 
+    it('a failed move reports a folder that could not be removed', async () => {
+        const { plugin, entries } = fakePlugin(['1 Projects']);
+        fileNoteMock.mockImplementation(async () => { (entries.get('1 Projects/A') as TFolder).children.push(createTFile('1 Projects/A/x.md')); return { ok: false, error: 'filing-failed' }; });
+        const report = { left: [] as string[] };
+        const r = await fileIntoNewFolder(plugin, '1 Projects/A', '0 Inbox/a.md', report);
+        expect(r).toEqual({ ok: false, error: 'filing-failed' });
+        expect(report.left).toEqual(['1 Projects/A']);
+    });
+
     it('a failed move never removes a folder that already existed', async () => {
         const { plugin, trashed } = fakePlugin(['1 Projects', '1 Projects/A']);
         fileNoteMock.mockResolvedValue({ ok: false, error: 'filing-failed' });
@@ -78,14 +87,14 @@ describe('removeCreatedFolders', () => {
         const { plugin, trashed, entries } = fakePlugin(['1 Projects', '1 Projects/A', '1 Projects/A/B', '1 Projects/C']);
         (entries.get('1 Projects/A/B') as TFolder).children.push(createTFile('1 Projects/A/B/kept.md'));
         const removed = await removeCreatedFolders(plugin, ['1 Projects/A', '1 Projects/A/B', '1 Projects/C']);
-        // C is empty and goes; B holds a note, so A (which holds B) stays too
-        expect(removed).toEqual(['1 Projects/C']);
+        // C is empty and goes; B holds a note, so A (which holds B) stays too, and both are reported as left behind
+        expect(removed).toEqual({ removed: ['1 Projects/C'], left: ['1 Projects/A/B', '1 Projects/A'] });
         expect(trashed).toEqual(['1 Projects/C']);
     });
 
     it('never removes a protected folder', async () => {
         const { plugin, trashed } = fakePlugin(['1 Projects', '1 Projects/A'], { protectedFolders: ['1 Projects/A'] });
-        expect(await removeCreatedFolders(plugin, ['1 Projects/A'])).toEqual([]);
+        expect(await removeCreatedFolders(plugin, ['1 Projects/A'])).toEqual({ removed: [], left: ['1 Projects/A'] });
         expect(trashed).toEqual([]);
     });
 });

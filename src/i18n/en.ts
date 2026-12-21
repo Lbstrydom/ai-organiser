@@ -5543,6 +5543,7 @@ export const en: Translations = {
         noFolderMatches: "No folder matches.",
         newFolder: "New folder",
         createAndFile: "Create and file here",
+        folderLeft: "The folder {folder} could not be removed; you can delete it.",
         createAndFileIn: "Create {folder} and file here",
         undecidedOne: "1 action is not reviewed yet. It stays on your list.",
         undecidedMany: "{count} actions are not reviewed yet. They stay on your list.",

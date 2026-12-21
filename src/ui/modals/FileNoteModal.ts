@@ -8,7 +8,7 @@ import { changedCount, firstFailure } from '../../services/filing/laterNote';
 import { setLaterAndPark, undoLater } from '../../services/filing/laterFolder';
 import { otherFolders } from '../../services/filing/otherFolders';
 import { planNewFolder } from '../../services/filing/newFolder';
-import { fileIntoNewFolder, newFolderRulesFor, removeCreatedFolders } from '../../services/filing/newFolderFiling';
+import { buildPathIndex, fileIntoNewFolder, newFolderRulesFor, removeCreatedFolders, type PathIndex } from '../../services/filing/newFolderFiling';
 import { ok } from '../../core/result';
 import { readLive } from '../../services/filing/liveText';
 import { buildSnapshot } from '../../services/inboxSweep/noteSnapshot';
@@ -70,6 +70,7 @@ export class FileNoteModal extends Modal {
     private buttons: HTMLButtonElement[] = [];
     private path: string;
     private closed = false;
+    private pathIndex: PathIndex | null = null;
     private standing: Standing | null = null;
     private standingHost: HTMLElement | null = null;
     private input: ReturnType<typeof planInputFor> | null = null;
@@ -204,7 +205,9 @@ export class FileNoteModal extends Modal {
     /** Nothing in the list matches what was typed: offer the folder it would make, or say why it cannot be made. */
     private newFolderRow(file: TFile, list: HTMLElement, typed: string): void {
         const t = this.plugin.t.filing;
-        const planned = planNewFolder(typed, newFolderRulesFor(this.plugin));
+        // The vault is read once per window, on the first text that matches nothing, never per keystroke
+        this.pathIndex ??= buildPathIndex(this.plugin);
+        const planned = planNewFolder(typed, newFolderRulesFor(this.plugin, this.pathIndex));
         if (!planned.ok && planned.reason === 'new-folder-empty') { list.createEl('li', { text: t.noFolderMatches, cls: 'setting-item-description' }); return; }
         const li = list.createEl('li', { cls: 'ai-organiser-action-row ai-organiser-filing-new' });
         const text = li.createDiv({ cls: 'ai-organiser-action-row-text' });
@@ -399,6 +402,11 @@ export class FileNoteModal extends Modal {
         }
     }
 
+    /** New folders that could not be removed again: named, so the person can delete them. */
+    private sayLeft(left: readonly string[]): void {
+        if (left.length > 0) new Notice(this.plugin.t.filing.folderLeft.replace('{folder}', () => left.join(', ')), 10000);
+    }
+
     /** A failure goes to the window; a window already closed would show it to nobody, so it comes as a notice instead. */
     private say(text: string): void {
         if (this.closed) new Notice(text, 10000); else this.status?.setText(text);
@@ -416,8 +424,9 @@ export class FileNoteModal extends Modal {
         let created: string[] = [];
         const file1 = async () => {
             if (newFolderTyped === undefined) return fileNote(this.plugin, req);
-            const r = await fileIntoNewFolder(this.plugin, newFolderTyped, file.path);
-            if (!r.ok) return r;
+            const report = { left: [] as string[] };
+            const r = await fileIntoNewFolder(this.plugin, newFolderTyped, file.path, report);
+            if (!r.ok) { this.sayLeft(report.left); return r; }
             created = r.value.created;
             return ok(r.value.filed);
         };
@@ -428,7 +437,7 @@ export class FileNoteModal extends Modal {
             const undo = async (): Promise<void> => {
                 const u = await undoMove(this.plugin, receipt);
                 // Only the folders this filing made, and only while empty: a folder with anything in it stays.
-                if (created.length > 0) await removeCreatedFolders(this.plugin, created);
+                if (created.length > 0) this.sayLeft((await removeCreatedFolders(this.plugin, created)).left);
                 // A step that can work in a moment (the note is busy, its date could not be written) is offered again; a name that is taken is not.
                 if (!u.ok && u.error !== 'filing-undo-unavailable') doneNotice(formatGuidance(describeError(this.plugin.t, u.error)), undo, t.undo, undefined, t.next);
                 else new Notice(u.ok ? t.undone : formatGuidance(describeError(this.plugin.t, u.error)), 6000);

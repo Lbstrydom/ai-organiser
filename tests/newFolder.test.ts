@@ -2,14 +2,14 @@
 import { describe, it, expect } from 'vitest';
 import { planNewFolder, cleanTypedPath, type NewFolderRules } from '../src/services/filing/newFolder';
 
-const FOLDERS = new Set(['1 projects', '1 projects/scoring', '2 areas', '0 inbox', 'feeds', '1 projects/secret']);
+const FOLDERS = new Map(['1 Projects', '1 Projects/Scoring', '2 Areas', '2 Areas/Review', '0 Inbox', 'Feeds', '1 Projects/Secret'].map((p) => [p.toLowerCase(), p]));
 const rules = (over: Partial<NewFolderRules> = {}): NewFolderRules => ({
     roots: ['1 Projects', '2 Areas', '0 Inbox'],
     protectedFolders: ['1 Projects/Secret'],
     inbox: ['0 Inbox'],
     later: '2 Areas/Later',
     feeds: ['2 Areas/Feeds', '2 Areas/Feeds/News'],
-    exists: (p) => FOLDERS.has(p.toLowerCase()),
+    resolve: (p) => FOLDERS.get(p.toLowerCase()) ?? null,
     ...over,
 });
 const refusal = (typed: string, over: Partial<NewFolderRules> = {}) => { const r = planNewFolder(typed, rules(over)); return r.ok ? 'ok' : r.reason; };
@@ -35,9 +35,10 @@ describe('planNewFolder', () => {
         const r = planNewFolder('1 Projects/Scoring/Phase two/Notes', rules());
         expect(r).toEqual({ ok: true, plan: { path: '1 Projects/Scoring/Phase two/Notes', existing: '1 Projects/Scoring', fresh: 'Phase two/Notes', missing: ['1 Projects/Scoring/Phase two', '1 Projects/Scoring/Phase two/Notes'] } });
     });
-    it('plans one level straight under a root, and matches existing folders without regard to case', () => {
-        const r = planNewFolder('1 projects/scoring/Fresh', rules());
-        expect(r).toMatchObject({ ok: true, plan: { existing: '1 projects/scoring', fresh: 'Fresh', missing: ['1 projects/scoring/Fresh'] } });
+    it('existing levels take the vault’s own spelling, so a typed case never makes a second folder', () => {
+        const r = planNewFolder('1 projects/SCORING/Fresh/deeper', rules());
+        expect(r).toEqual({ ok: true, plan: { path: '1 Projects/Scoring/Fresh/deeper', existing: '1 Projects/Scoring', fresh: 'Fresh/deeper', missing: ['1 Projects/Scoring/Fresh', '1 Projects/Scoring/Fresh/deeper'] } });
+        expect(planNewFolder('1 projects/scoring', rules())).toEqual({ ok: false, reason: 'new-folder-exists' });
     });
     it('says nothing to make for empty text, or text that is only forbidden characters', () => {
         expect(refusal('')).toBe('new-folder-empty');
@@ -61,6 +62,12 @@ describe('planNewFolder', () => {
         expect(refusal('2 Areas/Later')).toBe('new-folder-off-limits');
         expect(refusal('2 Areas/Later/Sub')).toBe('new-folder-off-limits');
         expect(refusal('2 Areas/Feeds/News/Today')).toBe('new-folder-off-limits');
+    });
+    it('refuses a path that would hold a guarded folder, not only one inside it', () => {
+        expect(refusal('2 Areas/Review', { later: '2 Areas/Review/Later' })).toBe('new-folder-off-limits');
+        expect(refusal('2 Areas/Feeds', { feeds: ['2 Areas/Feeds/News'] })).toBe('new-folder-off-limits');
+        expect(refusal('1 Projects/Fresh', { protectedFolders: ['1 Projects/Fresh/Deep'] })).toBe('new-folder-off-limits');
+        expect(refusal('1 Projects/Fresh', { inbox: ['1 Projects/Fresh/In'] })).toBe('new-folder-off-limits');
     });
     it('refuses a folder that exists already', () => {
         expect(refusal('1 Projects/Scoring')).toBe('new-folder-exists');

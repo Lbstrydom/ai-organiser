@@ -13,22 +13,26 @@ import { fileNote, type Filed } from './fileNote';
 import { planNewFolder, type NewFolderRules } from './newFolder';
 
 /** The rules as the vault and the settings stand now */
-export function newFolderRulesFor(plugin: AIOrganiserPlugin): NewFolderRules {
+const lower = (p: string): string => normalisePath(p).toLowerCase();
+
+/** Every folder and file of the vault by lower-cased path, to its real path: built once, then only looked up. */
+export type PathIndex = ReadonlyMap<string, string>;
+
+export function buildPathIndex(plugin: AIOrganiserPlugin): PathIndex {
+    const index = new Map<string, string>();
+    for (const f of plugin.app.vault.getAllLoadedFiles?.() ?? []) if (f.path !== '' && f.path !== '/') index.set(lower(f.path), f.path);
+    return index;
+}
+
+export function newFolderRulesFor(plugin: AIOrganiserPlugin, index: PathIndex = buildPathIndex(plugin)): NewFolderRules {
     const s = plugin.settings;
-    const lower = (p: string): string => normalisePath(p).toLowerCase();
-    const taken = new Set<string>();
-    const refresh = (): void => {
-        taken.clear();
-        for (const f of plugin.app.vault.getAllLoadedFiles?.() ?? []) taken.add(lower(f.path));
-    };
-    refresh();
     return {
         roots: (s.paraRoots ?? []).map((r) => r.path),
         protectedFolders: s.protectedFolders ?? [],
         inbox: s.sweepInboxFolders ?? [],
         later: typeof s.laterFolder === 'string' ? s.laterFolder : '',
         feeds: feedsConfiguredPaths(s),
-        exists: (path) => taken.has(lower(path)) || plugin.app.vault.getAbstractFileByPath(normalisePath(path)) !== null,
+        resolve: (path) => index.get(lower(path)) ?? null,
     };
 }
 
@@ -38,25 +42,33 @@ export interface NewFolderFiled { filed: Filed; created: string[] }
  * Remove the folders an action created, deepest first, each only while it is still empty. Never throws; returns what was removed.
  * (`trashFile` is Obsidian's own, so a folder is recoverable.)
  */
-export async function removeCreatedFolders(plugin: AIOrganiserPlugin, created: readonly string[]): Promise<string[]> {
+export interface RemovedFolders { removed: string[]; /** Created folders still there: not empty, protected, or the trash failed */ left: string[] }
+
+export async function removeCreatedFolders(plugin: AIOrganiserPlugin, created: readonly string[]): Promise<RemovedFolders> {
     const removed: string[] = [];
+    const left: string[] = [];
     const deepestFirst = [...created].sort((a, b) => b.split('/').length - a.split('/').length);
     for (const path of deepestFirst) {
         try {
             const folder = plugin.app.vault.getAbstractFileByPath(path);
-            if (!(folder instanceof TFolder) || folder.children.length > 0) continue;
-            if (!assertWritable(plugin.settings, 'delete', { path, folder: true }).ok) continue;
+            if (folder === null) continue; // already gone: nothing is left behind
+            if (!(folder instanceof TFolder) || folder.children.length > 0 || !assertWritable(plugin.settings, 'delete', { path, folder: true }).ok) {
+                left.push(path);
+                logger.warn('Filing', `The new folder ${path} was left in place`);
+                continue;
+            }
             await plugin.app.fileManager.trashFile(folder);
             removed.push(path);
         } catch (e) {
+            left.push(path);
             logger.warn('Filing', `The new folder ${path} could not be removed`, e);
         }
     }
-    return removed;
+    return { removed, left };
 }
 
 /** Make the missing folders of `typed` and file the note into the last of them. Never rejects. */
-export async function fileIntoNewFolder(plugin: AIOrganiserPlugin, typed: string, notePath: string): Promise<Result<NewFolderFiled>> {
+export async function fileIntoNewFolder(plugin: AIOrganiserPlugin, typed: string, notePath: string, report: { left: string[] } = { left: [] }): Promise<Result<NewFolderFiled>> {
     const planned = planNewFolder(typed, newFolderRulesFor(plugin));
     if (!planned.ok) return err(planned.reason);
     const { plan } = planned;
@@ -65,7 +77,7 @@ export async function fileIntoNewFolder(plugin: AIOrganiserPlugin, typed: string
         for (const level of plan.missing) {
             if (plugin.app.vault.getAbstractFileByPath(level)) continue;
             if (!assertWritable(plugin.settings, 'create', { path: level, folder: true }).ok) {
-                await removeCreatedFolders(plugin, created);
+                report.left.push(...(await removeCreatedFolders(plugin, created)).left);
                 return err('filing-protected');
             }
             await plugin.app.vault.createFolder(level);
@@ -73,12 +85,12 @@ export async function fileIntoNewFolder(plugin: AIOrganiserPlugin, typed: string
         }
     } catch (e) {
         logger.error('Filing', 'The new folder could not be made', e);
-        await removeCreatedFolders(plugin, created);
+        report.left.push(...(await removeCreatedFolders(plugin, created)).left);
         return err('new-folder-create-failed');
     }
     const filed = await fileNote(plugin, { path: notePath, to: { type: 'move', folder: plan.path } });
     if (!filed.ok) {
-        await removeCreatedFolders(plugin, created);
+        report.left.push(...(await removeCreatedFolders(plugin, created)).left);
         return err(filed.error);
     }
     return ok({ filed: filed.value, created });

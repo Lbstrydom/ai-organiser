@@ -460,9 +460,10 @@ describe('filing into a folder that does not exist yet', () => {
         folders.forEach(add);
         const made: string[] = [];
         const trashed: string[] = [];
+        let loads = 0;
         const vault = {
             getAbstractFileByPath: (p: string) => entries.get(p) ?? null,
-            getAllLoadedFiles: () => [...entries.values()].map((e) => ({ path: (e as { path: string }).path })),
+            getAllLoadedFiles: () => { loads++; return [...entries.values()].map((e) => ({ path: (e as { path: string }).path })); },
             read: async () => noteText,
             createFolder: async (p: string) => { add(p); made.push(p); },
         };
@@ -472,7 +473,7 @@ describe('filing into a folder that does not exist yet', () => {
         modal.open();
         const el = (modal as unknown as { contentEl: HTMLElement }).contentEl;
         const type = (text: string): void => { const input = el.querySelector('.ai-organiser-filing-search input') as HTMLInputElement; input.value = text; input.dispatchEvent(new Event('input')); };
-        return { el, type, made, trashed, entries, add };
+        return { el, type, made, trashed, entries, add, loads: () => loads };
     }
     const MOVED = { ok: true, value: { kind: 'moved', receipt: { file: {}, from: '0 Inbox/Scoring workshop.md', to: '1 Projects/Scoring/Phase two/x.md', later: null, renames: 0 } } };
 
@@ -534,7 +535,8 @@ describe('filing into a folder that does not exist yet', () => {
         await vi.waitFor(() => expect(notices).toHaveLength(1));
         prepare?.(v);
         (Array.from((notices[0] as DocumentFragment).querySelectorAll('button')).find((b) => b.textContent === 'Undo') as HTMLButtonElement).click();
-        await vi.waitFor(() => expect(notices).toHaveLength(2));
+        await vi.waitFor(() => expect(notices.length).toBeGreaterThanOrEqual(2));
+        await flush();
         return v;
     }
 
@@ -547,5 +549,26 @@ describe('filing into a folder that does not exist yet', () => {
     it('Undo keeps a folder that now holds something', async () => {
         const v = await undoAfterFiling((x) => { (x.entries.get('1 Projects/A/B') as { children: unknown[] }).children.push(createTFile('1 Projects/A/B/other.md')); });
         expect(v.trashed).toEqual([]);
+        // The folders left behind are named, so the person can delete them
+        const said = notices.map((n) => (n instanceof DocumentFragment ? n.textContent : String(n))).join('|');
+        expect(said).toContain('The folder 1 Projects/A/B, 1 Projects/A could not be removed; you can delete it.');
+    });
+
+    it('a failed filing that cannot clean up says which folder is left', async () => {
+        const v = openWithVault(['1 Projects']);
+        fileNoteMock.mockImplementation(async () => { (v.entries.get('1 Projects/A') as { children: unknown[] }).children.push(createTFile('1 Projects/A/x.md')); return { ok: false, error: 'filing-failed' }; });
+        v.type('1 Projects/A');
+        named(v.el, 'Create and file here').click();
+        await vi.waitFor(() => expect(notices).toHaveLength(1));
+        expect(String(notices[0])).toContain('The folder 1 Projects/A could not be removed');
+    });
+
+    it('the vault is read once per window, not per keystroke, and the row shows the real spelling', () => {
+        const v = openWithVault(['1 Projects', '1 Projects/Scoring']);
+        v.type('1 projects/scoring/Fresh');
+        v.type('1 projects/scoring/Fresher');
+        v.type('1 projects/scoring/Freshest');
+        expect(v.el.querySelector('.ai-organiser-filing-new-path')!.textContent).toBe('1 Projects/Scoring/Freshest');
+        expect(v.loads()).toBe(1);
     });
 });

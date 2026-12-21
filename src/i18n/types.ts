@@ -4933,6 +4933,7 @@ export interface Translations {
         noFolderMatches: string;
         newFolder: string;
         createAndFile: string;
+        folderLeft: string;
         createAndFileIn: string;
         undecidedOne: string;
         undecidedMany: string;

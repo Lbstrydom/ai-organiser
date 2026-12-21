@@ -22,8 +22,8 @@ export interface NewFolderRules {
     later: string;
     /** The Feeds root and its destinations */
     feeds: readonly string[];
-    /** True when a folder or file already has this path (compared without regard to case) */
-    exists(path: string): boolean;
+    /** The vault's own spelling of a path that exists already (a folder or file, found without regard to case), or null */
+    resolve(path: string): string | null;
 }
 
 export interface NewFolderPlan {
@@ -61,20 +61,22 @@ export function planNewFolder(typed: string, rules: NewFolderRules): NewFolderRe
     const path = cleanTypedPath(typed);
     if (path === null) return { ok: false, reason: 'new-folder-invalid' };
     if (path === '') return { ok: false, reason: 'new-folder-empty' };
-    const roots = rules.roots.map(normalisePath).filter((r) => r !== '' && rules.exists(r));
+    const roots = rules.roots.map(normalisePath).filter((r) => r !== '' && rules.resolve(r) !== null);
     if (roots.length === 0) return { ok: false, reason: 'new-folder-no-roots' };
     if (!roots.some((r) => isInsideOrEqual(path, r))) return { ok: false, reason: 'new-folder-outside-roots' };
     const limits = [...rules.protectedFolders, ...rules.inbox, rules.later, ...rules.feeds].map(normalisePath).filter((p) => p !== '');
-    if (limits.some((l) => isInsideOrEqual(path, l))) return { ok: false, reason: 'new-folder-off-limits' };
-    if (rules.exists(path)) return { ok: false, reason: 'new-folder-exists' };
-    const segments = path.split('/');
+    // Inside one of them, or holding one of them: a folder made here would contain or become a place the plugin guards.
+    if (limits.some((l) => isInsideOrEqual(path, l) || isInsideOrEqual(l, path))) return { ok: false, reason: 'new-folder-off-limits' };
+    if (rules.resolve(path) !== null) return { ok: false, reason: 'new-folder-exists' };
+    // Each level that exists takes the vault's own spelling; the levels after the first missing one are new, as typed.
     const missing: string[] = [];
     let existing = '';
     let current = '';
-    for (const seg of segments) {
-        current = current ? `${current}/${seg}` : seg;
-        if (missing.length === 0 && rules.exists(current)) existing = current;
-        else missing.push(current);
+    for (const seg of path.split('/')) {
+        const next = current ? `${current}/${seg}` : seg;
+        const real = missing.length === 0 ? rules.resolve(next) : null;
+        if (real !== null) { existing = real; current = real; } else { missing.push(next); current = next; }
     }
-    return { ok: true, plan: { path, existing, fresh: missing.length > 0 ? path.slice(existing === '' ? 0 : existing.length + 1) : '', missing } };
+    const full = current;
+    return { ok: true, plan: { path: full, existing, fresh: missing.length > 0 ? full.slice(existing === '' ? 0 : existing.length + 1) : '', missing } };
 }
