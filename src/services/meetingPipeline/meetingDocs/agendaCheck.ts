@@ -74,10 +74,13 @@ export function isAgendaForCheck(v: unknown): v is AgendaForCheck {
 /** What an item the reading tied to a point says about that point; the strongest wins (`STRENGTH`). */
 const ITEM_STATE: Readonly<Record<EntryKind, AgendaState>> = {
     decision: 'settled', announced: 'settled', dropped: 'settled', action: 'taken-on', small: 'taken-on',
-    later: 'open', question: 'open', proposed: 'open', 'consult-point': 'open',
-    'inform-point': 'settled', told: 'settled', risk: 'settled', next: 'settled',
+    later: 'open', question: 'open', proposed: 'open', 'consult-point': 'open', risk: 'open',
+    'inform-point': 'settled', told: 'settled', next: 'settled',
 };
-/** A decision outweighs a promise, a promise an open question, and an open question a point that was only told: the meeting informed it. */
+/**
+ * A decision outweighs a promise, a promise an open question, and an open question a point that was only told: the meeting informed it.
+ * A risk tied to a point is open too: the point was discussed and the risk is not resolved.
+ */
 const STRENGTH: ReadonlyArray<(kind: EntryKind) => boolean> = [
     (k) => k === 'decision' || k === 'announced' || k === 'dropped', (k) => ITEM_STATE[k] === 'taken-on', (k) => ITEM_STATE[k] === 'open', () => true,
 ];

@@ -13,7 +13,8 @@ import type { Decision, Risk } from '../prompts/minutesPrompts';
 import { tellsMatter } from './execBrief';
 import type { ExecBriefV1 } from './execBriefShape';
 import { minutesRows } from './leanMinutes';
-import { reflectedLines } from './meetingDocs/agendaCheck';
+import { reflected, reflectedLines } from './meetingDocs/agendaCheck';
+import { bullet } from './execBriefRender';
 import { talkTimes, type TalkTimes } from './talkTimes';
 import { formatClock, type TranscriptLine } from './transcriptFile';
 
@@ -25,7 +26,9 @@ export interface PriorMatter { kind: PriorKind; text: string }
 
 /**
  * The matters of the previous version: every line of Decided and Still open that the brief rendered with an item id, as long as the note
- * still shows it there (a line the person took out of those sections is not brought back, even when its words stand elsewhere in the note).
+ * still shows it there exactly as it was rendered (`reflected`: case, punctuation, the bullet and a quote mark aside; signs and digits count).
+ * A line the person took out of those sections is not brought back, even when its words stand elsewhere in the note; nor is one they
+ * changed ("Do not …", "… dismissed", "Rejected alternative: …"): the line is theirs now, and the old matter is not carried over it.
  * Figures and later notes are no matters of the meeting.
  */
 export function priorMattersOf(brief: ExecBriefV1, note: string): PriorMatter[] {
@@ -33,7 +36,7 @@ export function priorMattersOf(brief: ExecBriefV1, note: string): PriorMatter[] 
     const shown = reflectedLines(note);
     for (const line of [...brief.sections.decided, ...brief.sections.open]) {
         const kind = line.id === undefined ? undefined : KIND_OF[line.id.charAt(0)];
-        if (kind === undefined || line.text.trim() === '' || !shown.some((l) => l.includes(line.text))) continue;
+        if (kind === undefined || line.text.trim() === '' || !reflected(bullet(line, false), shown)) continue;
         if (!out.some((m) => m.text === line.text)) out.push({ kind, text: line.text });
     }
     return out;

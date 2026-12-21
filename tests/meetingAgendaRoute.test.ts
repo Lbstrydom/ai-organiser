@@ -27,6 +27,16 @@ describe('what became of each point, from the reading', () => {
             { words: 'Parking', state: 'unsure' },
         ]);
     });
+    it('calls a point with a risk tied to it not agreed: it was discussed and the risk is not resolved', () => {
+        const points = meetingAgendaPoints(['Marquee', 'Hedge order', 'Pond'], [
+            { kind: 'risk', agenda: 1 }, { kind: 'inform-point', agenda: 1 },
+            { kind: 'risk', agenda: 2 }, { kind: 'decision', agenda: 2 },
+            { kind: 'inform-point', agenda: 3 },
+        ]);
+        expect(points).toEqual([
+            { words: 'Marquee', state: 'open' }, { words: 'Hedge order', state: 'settled' }, { words: 'Pond', state: 'settled' },
+        ]);
+    });
 });
 
 describe('an agenda named with the meeting, written into the Agenda check', () => {
@@ -71,6 +81,15 @@ describe('an agenda named with the meeting, written into the Agenda check', () =
         expect(w.state.files.get(NOTE)).not.toContain('Lantern budget: not agreed');
         expect((await w.service.agendaFromMeeting(NOTE, await checkOf(w, [{ words: 'Hedge order', state: 'settled' }]), signal())).ok).toBe(true);
         expect(w.state.files.get(NOTE)).toContain(`\n${ALL_COVERED}\n`);
+    });
+
+    it('never says all points were covered while a risk on one is not resolved', async () => {
+        const w = await world({ functions: () => true });
+        const points = meetingAgendaPoints(['Hedge order', 'Marquee'], [{ kind: 'decision', agenda: 1 }, { kind: 'risk', agenda: 2 }]);
+        expect((await w.service.agendaFromMeeting(NOTE, await checkOf(w, points), signal())).ok).toBe(true);
+        const note = w.state.files.get(NOTE) ?? '';
+        expect(note).toContain('- Marquee: not agreed\n');
+        expect(note).not.toContain(ALL_COVERED);
     });
 
     it('never replaces a part the person changed, and writes nothing while the documents are off', async () => {

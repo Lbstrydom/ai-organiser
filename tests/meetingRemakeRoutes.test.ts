@@ -25,6 +25,7 @@ import { ProcessingRuntime, type NamesPort, type ProcessingDeps } from '../src/s
 import type { AgendaForCheck } from '../src/services/meetingPipeline/meetingDocs/agendaCheck';
 import { ACTIONS_CHANGED } from '../src/services/meetingPipeline/meetingActionsService';
 import type { NamedLines } from '../src/services/meetingPipeline/people/namesForMeeting';
+import { MinutesService } from '../src/services/minutesService';
 import { MEETING_BRIEF_HEAD } from '../src/services/prompts/meetingBriefPrompts';
 import type { TranscriptLine } from '../src/services/meetingPipeline/transcriptFile';
 import { freeze, model, resetModel, seedMeeting } from './helpers/meetingNamesWorld';
@@ -45,6 +46,21 @@ const FIRST = { understanding: { purpose: 'Plan the garden party', subjects: [{ 
 const SECOND = { ...FIRST, risks: [] };
 const BRIEF = { title: 'Garden party plan', bullets: [], worth: [] };
 const ON = { meetingSummaryStyle: 'sections', meetingNoteFunctions: true, meetingExecLayout: true, meetingDocuments: true } as Partial<AIOrganiserSettings>;
+const ANSWER: NamedLines = { answers: ['a1'], labels: [{ label: 'Speaker 2', name: 'Anna' }], speakersSha256: 's', lines: LINES.map((l) => (l.speaker === 'Speaker 2' ? { ...l, speaker: 'Anna' } : l)), present: [] };
+const unused = (): never => { throw new Error('not used here'); };
+/** The names service as the pipeline sees it: `waitFirst` holds the meeting once before the answer counts */
+const names = (o: { waitFirst?: boolean } = {}): NamesPort => {
+    let wait = o.waitFirst === true;
+    return {
+        on: () => true, helpsSpelling: () => false, refresh: async () => undefined, answerCounts: () => null, namesStale: () => false, notePathOf: () => null,
+        decide: async () => { if (wait) { wait = false; return { do: 'wait' }; } return { do: 'go', named: ANSWER }; },
+        decideAgain: async () => ok({ do: 'go', named: ANSWER }), holdStarted: () => undefined,
+        keepReceipt: async () => ok([]), keepReceiptAgain: async () => ok([]), writeEnded: async () => undefined,
+        knownActions: () => ({ speakersOf: {}, filed: [], said: () => false }), keepActionNames: async () => ok(undefined),
+        plan: unused, phrasePeople: unused, namesOf: unused,
+    } as unknown as NamesPort;
+};
+const NAMES_GO = names();
 /** The agenda file as the read that made the points found it */
 const SOURCE = { path: 'Agendas/garden.md', sha256: 'a'.repeat(64), name: 'garden.md', pages: 1 };
 const STATES = [{ words: 'Hedge', state: 'taken-on' }, { words: 'Party place', state: 'settled' }, { words: 'Parking', state: 'unsure' }];
@@ -62,7 +78,7 @@ beforeEach(() => {
     resetModel(); freeze(); vi.useFakeTimers({ now: Date.parse('2026-12-15T10:00:00Z'), toFake: ['Date'] });
     ai.calls = [];
     found = FIRST;
-    ai.answer = (p, o) => (isWhole(o) ? reply(found) : p.startsWith(MEETING_BRIEF_HEAD) ? reply(BRIEF) : reply({ title: 'Garden party', subtitle: '', sections: [] }));
+    ai.answer = (p, o) => (isWhole(o) ? reply(found) : p.startsWith(MEETING_BRIEF_HEAD) ? reply(BRIEF) : reply({ title: 'Garden party', subtitle: 'The party is in the garden.', sections: [] }));
     model.suggest = async () => ok([{ label: 'Speaker 2', name: 'Anna', basis: 'addressed', quote: 'q', atMs: 0 }]);
 });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
@@ -101,6 +117,51 @@ describe('an agenda named with the meeting, with Add documents to this meeting o
         // The reading still got the points, so it could tie its items to them
         expect(ai.calls.filter((x) => isWhole(x.options)).at(-1)?.prompt).toContain('Party place');
     });
+    it('goes into the Agenda check in a minutes style other than the standard one', async () => {
+        // The reading as minutes of another style: the pipeline then keeps the style's own text and draws nothing from the reading
+        const made = MinutesService.prototype.generateMinutesContent;
+        vi.spyOn(MinutesService.prototype, 'generateMinutesContent').mockImplementation(async function (this: MinutesService, ...a: Parameters<typeof made>) {
+            const out = await made.apply(this, a);
+            if (out.json.metadata) out.json.metadata.style = 'detailed';
+            return out;
+        });
+        const asked: Asked = [];
+        const { c, r } = await written(portsWith(asked), { meetingExecLayout: false });
+        r.stop();
+        expect([c.journal().rec1.stage, c.journal().rec1.code]).toEqual(['written', undefined]);
+        expect(note(c)).not.toContain('<!-- aio:meeting-glance layout=brief');
+        expect(asked).toEqual([{ notePath: c.journal().rec1.notePath, check: { source: SOURCE, points: STATES } }]);
+        noAgendaOfItsOwn(note(c));
+    });
+    it('reads the note once for a remake: the making and the check of its inputs get that same text', async () => {
+        const asked: Asked = [];
+        let refuse = 1;
+        const ports: ProcessingDeps = {
+            ...portsWith(asked),
+            actions: () => ({
+                decided: async () => ok(new Set<string>()), rekeyCandidates: () => [], rekeyVerified: async () => [],
+                relabel: async (_: string, edit: (d: unknown) => Promise<{ result: unknown }>) => (refuse-- > 0 ? err(ACTIONS_CHANGED) : (await edit({ ok: true, value: () => new Set<string>() })).result),
+            }) as never,
+        };
+        const { c, r, path } = await written(ports);
+        ports.names = () => NAMES_GO;
+        const seen = { reads: 0, generate: [] as unknown[], digest: [] as unknown[] };
+        const vault = (r as unknown as { vault: { readText(p: string): Promise<unknown> } }).vault;
+        const read = vault.readText.bind(vault);
+        vault.readText = (p: string) => { if (p === path) seen.reads++; return read(p); };
+        const inner = r as unknown as Record<string, (...a: unknown[]) => unknown>;
+        const generate = inner.generate.bind(r);
+        const digest = inner.inputsDigest.bind(r);
+        inner.generate = (...a: unknown[]) => { seen.generate.push(a[9]); return generate(...a); };
+        inner.inputsDigest = (...a: unknown[]) => { seen.digest.push(a[2]); return digest(...a); };
+        const request = { moves: [], learned: [] };
+        const before = note(c);
+        expect(await r.regenerate(path, request)).toEqual({ ok: false, error: ACTIONS_CHANGED });
+        expect(seen).toEqual({ reads: 1, generate: [before], digest: [] });
+        expect((await r.regenerate(path, request)).ok).toBe(true);
+        r.stop();
+        expect(seen).toEqual({ reads: 2, generate: [before], digest: [before] });
+    });
     for (const code of ['meeting-docs-block-changed', 'meeting-agenda-changed'] as const) {
         it(`tells the person when the Agenda check could not take it (${code}), and the note stays written`, async () => {
             const { c, r, path } = await written(portsWith([], () => err(code)));
@@ -130,19 +191,6 @@ describe('an agenda named with the meeting, with Add documents to this meeting o
 });
 
 describe('the names of the speakers and the Agenda check', () => {
-    const ANSWER: NamedLines = { answers: ['a1'], labels: [{ label: 'Speaker 2', name: 'Anna' }], speakersSha256: 's', lines: LINES.map((l) => (l.speaker === 'Speaker 2' ? { ...l, speaker: 'Anna' } : l)), present: [] };
-    const unused = (): never => { throw new Error('not used here'); };
-    const names = (o: { waitFirst?: boolean } = {}): NamesPort => {
-        let wait = o.waitFirst === true;
-        return {
-            on: () => true, helpsSpelling: () => false, refresh: async () => undefined, answerCounts: () => null, namesStale: () => false, notePathOf: () => null,
-            decide: async () => { if (wait) { wait = false; return { do: 'wait' }; } return { do: 'go', named: ANSWER }; },
-            decideAgain: async () => ok({ do: 'go', named: ANSWER }), holdStarted: () => undefined,
-            keepReceipt: async () => ok([]), keepReceiptAgain: async () => ok([]), writeEnded: async () => undefined,
-            knownActions: () => ({ speakersOf: {}, filed: [], said: () => false }), keepActionNames: async () => ok(undefined),
-            plan: unused, phrasePeople: unused, namesOf: unused,
-        } as unknown as NamesPort;
-    };
 
     it('a meeting that waited for names: its first write, once they are given, puts the agenda in the Agenda check', async () => {
         const asked: Asked = [];

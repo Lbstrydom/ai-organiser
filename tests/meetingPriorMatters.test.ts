@@ -108,6 +108,21 @@ describe('the matters of the previous version', () => {
         const note = `## Decided\n\n- ${ORCHARD.text}\n\n## Still open\n\n- Risk: ${MARQUEE.text}\n- Put off: ${LANTERN.text}\n`;
         expect(priorMattersOf(brief, note)).toEqual([ORCHARD, MARQUEE, LANTERN]);
     });
+    // The person changed the line: the line is theirs, and the old matter is not carried over it
+    for (const [what, edited] of [
+        ['a negation put in front', `- Do not approve: ${ORCHARD.text}`],
+        ['a verdict put after it', `- ${ORCHARD.text} — dismissed`],
+        ['a label put in front', `- Rejected alternative: ${ORCHARD.text}`],
+    ] as const) {
+        it(`leave out a line the person changed: ${what}`, () => {
+            const note = `## Decided\n\n${edited}\n\n## Still open\n\n- Risk: ${MARQUEE.text}\n`;
+            expect(priorMattersOf(brief, note)).toEqual([MARQUEE]);
+        });
+    }
+    it('count a line the same when only case, punctuation, the bullet or a quote mark differ', () => {
+        const note = `## Decided\n\n* ${ORCHARD.text.toUpperCase()}.\n\n## Still open\n\n> - risk:  ${MARQUEE.text}!\n`;
+        expect(priorMattersOf(brief, note)).toEqual([ORCHARD, MARQUEE]);
+    });
     it('leave out a line taken out of those sections, though its words stand elsewhere in the note', () => {
         const note = `## Decided\n\n- ${ORCHARD.text}\n\n## Still open\n\n- Risk: ${MARQUEE.text}\n\n## Worth knowing\n\n- ${HEDGE.text}\n\n> ${LANTERN.text}\n`;
         expect(priorMattersOf(brief, note)).toEqual([ORCHARD, MARQUEE]);

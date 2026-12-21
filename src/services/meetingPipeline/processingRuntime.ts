@@ -843,9 +843,9 @@ export class ProcessingRuntime {
         // What generation reads besides the transcript must be what it was when the text was made: a changed note of the person's, agenda,
         // document or setting makes the text stale, however soon the person tries again.
         const keep = this.unwritten;
-        const reuse = sameText !== null && keep?.key === sameText && Date.now() < keep.until && this.added.counts(entry.meetingId, usedOf(keep.content)) && layoutOfContent(keep.content) === plan.target && keep.inputs === await this.inputsDigest(entry, signal);
+        const reuse = sameText !== null && keep?.key === sameText && Date.now() < keep.until && this.added.counts(entry.meetingId, usedOf(keep.content)) && layoutOfContent(keep.content) === plan.target && keep.inputs === await this.inputsDigest(entry, signal, text.value);
         this.partsMade.delete(entry.meetingId);
-        const made = reuse && keep ? ok(keep.content) : await this.generate(entry, named, signal, new MinutesService(this.plugin), answer?.present, true, untouched === null, plan.target, how.reuse === true);
+        const made = reuse && keep ? ok(keep.content) : await this.generate(entry, named, signal, new MinutesService(this.plugin), answer?.present, true, untouched === null, plan.target, how.reuse === true, text.value);
         if (!made.ok) return err(made.error);
         const used = usedOf(made.value);
         const added = await this.added.refresh(meeting);
@@ -1705,18 +1705,19 @@ export class ProcessingRuntime {
     }
 
     /** Everything a generation reads besides the transcript, as one digest: a text made from other inputs is not reused. */
-    private async inputsDigest(entry: JournalEntry, signal: AbortSignal): Promise<string> {
+    /** `snapshot`: the note as the remake read it, once; every input of the making is taken from it, never read again (absent: read now). */
+    private async inputsDigest(entry: JournalEntry, signal: AbortSignal, snapshot?: string): Promise<string> {
         const plugin = this.plugin;
         const records = plugin.settings.meetingReadWhole === true;
         const functions = records && entry.kind === 'meeting' && meetingFunctionsOn(plugin.settings);
         this.quiet.set(entry.notePath, (this.quiet.get(entry.notePath) ?? 0) + 1);
         try {
-            const noteNow = functions ? await this.vault.readText(entry.notePath) : null;
+            const noteNow = functions ? await this.noteNow(entry.notePath, snapshot) : null;
             const noteText = noteNow?.ok ? noteNow.value : null;
             const agenda = functions ? agendaDigest(await this.agendaOf(entry.notePath, noteText, signal)) : [];
             const documents = functions ? await this.documentsOf(entry.notePath, noteText, signal) : [];
             const read = records ? await this.notesOf(entry) : ok<MyNoteEntry[]>([]);
-            const parts = records && entry.kind === 'meeting' && partCoverageOn(plugin.settings) ? (await this.storedParts(entry.notePath)) ?? 'unreadable' : null;
+            const parts = records && entry.kind === 'meeting' && partCoverageOn(plugin.settings) ? (await this.storedParts(entry.notePath, snapshot)) ?? 'unreadable' : null;
             return await this.digestOf(agenda, documents.length > 0 ? [wordsOf(documents), documentKeys(documents)] : [], read.ok ? read.value : read.error, parts);
         } finally {
             const left = (this.quiet.get(entry.notePath) ?? 1) - 1;
@@ -1750,10 +1751,15 @@ export class ProcessingRuntime {
     }
 
     /** The parts the note keeps with the person's choices: none while there is no note yet; null when it cannot be read (which says nothing about the choices). */
-    private async storedParts(notePath: string): Promise<StoredParts | null> {
-        const r = await this.vault.readText(notePath);
+    private async storedParts(notePath: string, snapshot?: string): Promise<StoredParts | null> {
+        const r = await this.noteNow(notePath, snapshot);
         if (!r.ok) return null;
         return r.value === null ? { kind: 'absent' } : partsOf(r.value);
+    }
+
+    /** The note's text: the snapshot a remake took, when there is one, else read now. */
+    private noteNow(notePath: string, snapshot: string | undefined): Promise<Result<string | null>> {
+        return snapshot !== undefined ? Promise.resolve(ok(snapshot)) : this.vault.readText(notePath);
     }
 
     /** The first problem of a making is kept for the window; each is told once. */
@@ -1794,14 +1800,14 @@ export class ProcessingRuntime {
      * `target`: the layout a remake decided for the note (plan D6). Absent for a note written for the first time: then the brief layout
      * when it is wanted and the note as read has no Next steps heading of the person's own, else the classic one from the same reading.
      */
-    private async generate(entry: JournalEntry, named: TranscriptLine[], signal: AbortSignal, minutes: MinutesService, answered?: readonly string[], again = false, keeps = again, target?: Layout, reuseReading = false): Promise<Result<NoteContent>> {
+    private async generate(entry: JournalEntry, named: TranscriptLine[], signal: AbortSignal, minutes: MinutesService, answered?: readonly string[], again = false, keeps = again, target?: Layout, reuseReading = false, snapshot?: string): Promise<Result<NoteContent>> {
         const plugin = this.plugin;
         const { transcriptPath } = entry;
         const present = answered ?? [];
         const records = plugin.settings.meetingReadWhole === true ? new MeetingRecords(this.recordPorts()) : null;
         const functions = records !== null && entry.kind === 'meeting' && meetingFunctionsOn(plugin.settings);
         this.agendaProblems.delete(entry.notePath);
-        const noteNow = functions ? await this.vault.readText(entry.notePath) : null;
+        const noteNow = functions ? await this.noteNow(entry.notePath, snapshot) : null;
         // A note that cannot be read is no note without an agenda: stop, as any other read failure does.
         if (noteNow && !noteNow.ok) return err(noteNow.error);
         const noteText = noteNow?.ok ? noteNow.value : null;
@@ -1831,7 +1837,7 @@ export class ProcessingRuntime {
         const notes = read.value;
         // Full or brief by part: the reading lists the parts, and the note's kept choices are applied to it. Off: nothing of it is read.
         const coverage = records !== null && entry.kind === 'meeting' && partCoverageOn(plugin.settings);
-        const stored: StoredParts | null = coverage ? await this.storedParts(entry.notePath) : null;
+        const stored: StoredParts | null = coverage ? await this.storedParts(entry.notePath, snapshot) : null;
         // Choices that cannot be read now are not taken as none: the note is not made without them
         if (coverage && stored === null) return err('plaud-process-note-changed');
         this.generatedWith = { meetingId: entry.meetingId, digest: await this.digestOf(agendaDigest(agendaRead), documents.length > 0 ? [words, documentKeys(documents)] : words, notes, stored) };
@@ -1893,10 +1899,11 @@ export class ProcessingRuntime {
                         return { text: a.text, owner: a.owner ?? '', ...(due ? { due } : {}), ...(at ? { at } : {}), ...(evidence ? { evidence } : {}) };
                     });
                     const asApart = (s: SettledMinutes, appendix: boolean, kept = again): string => apartSections(s, { myNames: plugin.settings.meetingMyNames, again: kept, appendix, ...(functions ? { functions: true } : {}) });
+                    // What became of each agenda point, from the checked reading, in every minutes style: the Agenda check is the agenda's place in all of them
+                    forCheck = agendaSource && settled ? { source: agendaSource, points: meetingAgendaPoints(agenda, minutesRows(settled)) } : undefined;
                     // The standard style is our own layout. The others are a style the person chose, so they keep theirs.
                     if (settled && content.json.metadata?.style === 'standard') {
                         const lean = leanMinutes(settled, asApart(settled, true, keeps), functions ? { agenda: shownAgenda, endSeconds: ls.length > 0 ? ls[ls.length - 1].at : 0, lines: ls, myNames: plugin.settings.meetingMyNames, ...(agendaPath && !agendaInCheck ? { agendaPath } : {}), ...(documents.length > 0 ? { documents: { docs: documents, lines: ls } } : {}) } : undefined);
-                        forCheck = agendaSource ? { source: agendaSource, points: meetingAgendaPoints(agenda, minutesRows(settled)) } : undefined;
                         // The brief is made from the same checked reading; the request that read it is the same either way.
                         const brief = layout === 'brief' && functions && lean.parts ? briefInputOf(settled, lean.parts, shownAgenda, plugin.settings.meetingMyNames) : undefined;
                         if (brief) this.readingUnused.add(entry.meetingId);
