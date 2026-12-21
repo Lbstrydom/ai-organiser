@@ -5,7 +5,7 @@
  * guarded note text and folder paths are sent, never another note. No embedding call is made: similar notes come from stored embeddings
  * only. The answer is checked against the list, so the AI cannot name any other folder. Nothing here moves or creates anything.
  */
-import { TFile } from 'obsidian';
+import { TFile, TFolder } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { err, ok, type Result } from '../../core/result';
 import { isInsideOrEqual, normalisePath } from '../../core/protectedPaths';
@@ -18,7 +18,7 @@ import { editDistance, shortenLine } from '../../utils/smallHelpers';
 import { sweepPolicy } from '../inboxSweep/sweepCommit';
 import { pluginArchiveFolder } from '../inboxSweep/sweepFiling';
 import { noteFilingOn, type GateSettings } from './filingGate';
-import { otherFolders } from './otherFolders';
+import { isPluginOwned, otherFolders, pluginOwnedFolders } from './otherFolders';
 import { readLive } from './liveText';
 import { planNewFolder } from './newFolder';
 import { newFolderRulesFor } from './newFolderFiling';
@@ -60,7 +60,8 @@ export function filingTargets(plugin: AIOrganiserPlugin): string[] {
         typeof s.laterFolder === 'string' ? s.laterFolder : '',
         ...feedsConfiguredPaths(s),
     ].map(normalisePath).filter((p) => p !== '');
-    return otherFolders(plugin).filter((f) => !away.some((a) => isInsideOrEqual(f, a)));
+    const owned = pluginOwnedFolders(plugin);
+    return otherFolders(plugin).filter((f) => !away.some((a) => isInsideOrEqual(f, a)) && !isPluginOwned(f, owned));
 }
 
 /** The PARA roots the AI may be told to look in: projects, areas and reference roots that hold an allowed folder. */
@@ -123,6 +124,28 @@ export function withinBudget(folders: readonly string[]): string[] {
         chars += f.length + 1;
     }
     return out;
+}
+
+/** A folder that already has the name a new folder would get: offered as the place to file (`offer`), or, when it may not be offered, a reason to make nothing */
+export type Twin = { folder: string; offer: boolean } | null;
+
+/**
+ * The folder already there that a proposed new folder name matches, or nearly (`nearSibling`): first among `level` (the folders inside the
+ * parent), then among the folders that may be offered, then among every folder of the vault. Never a twin of any of them is made.
+ */
+export function findTwin(name: string, level: readonly string[], offerable: readonly string[], everywhere: readonly string[]): Twin {
+    const here = nearSibling(name, level);
+    if (here !== null) return { folder: here, offer: offerable.includes(here) };
+    const elsewhere = nearSibling(name, offerable);
+    if (elsewhere !== null) return { folder: elsewhere, offer: true };
+    const hidden = nearSibling(name, everywhere);
+    return hidden === null ? null : { folder: hidden, offer: false };
+}
+
+/** Every folder of the vault, compared with locally only (never sent) */
+function vaultFolders(plugin: AIOrganiserPlugin): string[] {
+    const files = plugin.app?.vault?.getAllLoadedFiles?.() ?? [];
+    return files.filter((f): f is TFolder => f instanceof TFolder && f.path !== '' && f.path !== '/').map((f) => f.path);
 }
 
 export interface CandidateInput {
@@ -226,7 +249,7 @@ const oneLine = (raw: unknown): string => (typeof raw === 'string' ? shortenLine
  * Read the AI's answer. A folder not on the list is dropped; the vault's spelling is used. A new folder is taken only when no folder was
  * picked, its parent is on the list, its name is one level, and `planNew` accepts it (returns the folder's full path, or null).
  */
-export function parseFolderAnswer(answer: string, candidates: readonly string[], planNew: (typed: string) => string | null, siblingsOf: (parent: string) => readonly string[] = () => []): Result<AiFolders> {
+export function parseFolderAnswer(answer: string, candidates: readonly string[], planNew: (typed: string) => string | null, twinOf: (name: string, parent: string) => Twin = () => null): Result<AiFolders> {
     const start = answer.indexOf('{');
     const end = answer.lastIndexOf('}');
     if (start === -1 || end <= start) return err('filing-ai-no-answer');
@@ -251,10 +274,9 @@ export function parseFolderAnswer(answer: string, candidates: readonly string[],
         const parent = typeof n.parent === 'string' ? byLower.get(normalisePath(n.parent).toLowerCase()) : undefined;
         const name = typeof n.name === 'string' ? n.name.trim() : '';
         if (parent && name !== '' && !/[\\/]/.test(name) && name.length <= 80) {
-            // A near twin of a folder already inside the parent is that folder (a pick when it was listed), never a new one.
-            const twin = nearSibling(name, siblingsOf(parent));
-            const listed = twin === null ? undefined : byLower.get(twin.toLowerCase());
-            if (listed) picks.push({ folder: listed, why: oneLine(n.why) });
+            // A folder already there with this name (inside the parent or anywhere) is where the note goes, never a twin of it.
+            const twin = twinOf(name, parent);
+            if (twin?.offer) picks.push({ folder: twin.folder, why: oneLine(n.why) });
             if (twin === null) {
                 const typed = `${parent}/${name}`;
                 const path = planNew(typed);
@@ -270,7 +292,7 @@ export function parseFolderAnswer(answer: string, candidates: readonly string[],
  * `siblings`, not only those sent), is that folder: offered as a pick when it is in `offerable`, otherwise nothing; no near twin is made.
  * Otherwise the new folder is one level inside `parent` and only when `planNew` accepts it.
  */
-export function parseNewFolderAnswer(answer: string, parent: string, siblings: readonly string[], offerable: readonly string[], planNew: (typed: string) => string | null): Result<AiFolders> {
+export function parseNewFolderAnswer(answer: string, parent: string, twinOf: (name: string, parent: string) => Twin, planNew: (typed: string) => string | null): Result<AiFolders> {
     const start = answer.indexOf('{');
     const end = answer.lastIndexOf('}');
     if (start === -1 || end <= start) return err('filing-ai-no-answer');
@@ -282,8 +304,8 @@ export function parseNewFolderAnswer(answer: string, parent: string, siblings: r
     const name = d.name.trim();
     const why = oneLine(d.why);
     if (name === '' || /[\\/]/.test(name) || name.length > 80) return ok({ picks: [], newFolder: null });
-    const twin = nearSibling(name, siblings);
-    if (twin !== null) return ok({ picks: offerable.includes(twin) ? [{ folder: twin, why }] : [], newFolder: null });
+    const twin = twinOf(name, parent);
+    if (twin !== null) return ok({ picks: twin.offer ? [{ folder: twin.folder, why }] : [], newFolder: null });
     const typed = `${parent}/${name}`;
     const path = planNew(typed);
     return ok({ picks: [], newFolder: path === null ? null : { path, typed, why } });
@@ -351,5 +373,8 @@ async function suggestUnguarded(plugin: AIOrganiserPlugin, req: AiRequest): Prom
         const planned = planNewFolder(typed, rules);
         return planned.ok && planned.plan.missing.length === 1 ? planned.plan.path : null;
     };
-    return req.kind === 'new' && scope !== null ? parseNewFolderAnswer(res.content, scope, siblings, offerable, planNew) : parseFolderAnswer(res.content, candidates, planNew, (parent) => childFolders(targets, parent));
+    const offerAnywhere = targets.filter((t) => !holdsExcludedTerm(t, policy.excludedTerms));
+    const everywhere = vaultFolders(plugin);
+    const twinOf = (name: string, parent: string): Twin => findTwin(name, childFolders(targets, parent), offerAnywhere, everywhere);
+    return req.kind === 'new' && scope !== null ? parseNewFolderAnswer(res.content, scope, twinOf, planNew) : parseFolderAnswer(res.content, candidates, planNew, twinOf);
 }

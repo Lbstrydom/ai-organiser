@@ -23,7 +23,7 @@ const fileNoteMock = vi.fn();
 vi.mock('../src/services/filing/fileNote', () => ({ fileNote: (...a: unknown[]) => fileNoteMock(...a), undoMove: vi.fn() }));
 const planInput = vi.fn();
 vi.mock('../src/services/filing/filingContext', () => ({ planInputFor: (...a: unknown[]) => planInput(...a), standingFor: async () => ({ undecided: 0, sentTasks: false }) }));
-vi.mock('../src/services/filing/otherFolders', () => ({ otherFolders: () => ['1 Projects/Scoring', '2 Areas/Partners', 'Work/Clients/Acme'] }));
+vi.mock('../src/services/filing/otherFolders', async (orig) => ({ ...(await orig<object>()), otherFolders: () => ['1 Projects/Scoring', '2 Areas/Partners', 'Work/Clients/Acme'], pluginOwnedFolders: () => [] }));
 vi.mock('../src/services/inboxSweep/sweepFiling', () => ({ filingFoldersFor: () => ['1 Projects/Scoring', '2 Areas/Partners'], pluginArchiveFolder: () => null }));
 vi.mock('../src/services/filing/laterFolder', () => ({ setLaterAndPark: vi.fn(), undoLater: vi.fn() }));
 vi.mock('../src/ui/views/processRefresh', () => ({ refreshProcessViews: vi.fn() }));
@@ -259,7 +259,7 @@ describe('Suggest a folder at the level the person is at', () => {
         named(el, '3 Reference').click();
         choose(select(el)!, '3 Reference/Markets');
         named(el, 'Suggest a new folder here').click();
-        await vi.waitFor(() => expect(el.textContent).toContain('3 Reference/Markets/Energy · Already here: Power prices'));
+        await vi.waitFor(() => expect(el.textContent).toContain('3 Reference/Markets/Energy · Already exists: Power prices'));
         ask.mockResolvedValueOnce({ ok: true, value: { picks: [], newFolder: null } });
         named(el, 'Suggest a new folder here').click();
         await vi.waitFor(() => expect(el.textContent).toContain('No new folder needed here.'));

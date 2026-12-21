@@ -5,7 +5,7 @@ vi.mock('obsidian', async () => await import('./mocks/obsidian'));
 const summarize = vi.fn();
 vi.mock('../src/services/llmFacade', () => ({ pluginContext: (p: unknown) => p, summarizeText: (...a: unknown[]) => summarize(...a) }));
 let folders: string[] = [];
-vi.mock('../src/services/filing/otherFolders', () => ({ otherFolders: () => folders }));
+vi.mock('../src/services/filing/otherFolders', async (orig) => ({ ...(await orig<object>()), otherFolders: () => folders, pluginOwnedFolders: () => ['AI-Organiser'] }));
 let live = 'A note about European datacentre sites and power prices.';
 vi.mock('../src/services/filing/liveText', () => ({ readLive: async () => live }));
 const exists = new Set<string>();
@@ -13,10 +13,10 @@ vi.mock('../src/services/filing/newFolderFiling', () => ({
     newFolderRulesFor: () => ({ roots: ['1 Projects', '2 Areas', '3 Reference'], protectedFolders: [], inbox: ['0 Inbox'], later: '', feeds: [], resolve: (p: string) => (exists.has(p.toLowerCase()) ? { path: p, folder: true } : null) }),
 }));
 
-import { createTFile } from './mocks/obsidian';
+import { createTFile, createTFolder } from './mocks/obsidian';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
 import {
-    buildFolderPrompt, candidateFolders, childFolders, nearSibling, parseNewFolderAnswer, scopeAllowed, filingAiBlocker, filingAiOn, filingTargets, noteForPrompt, parseFolderAnswer, suggestFolderWithAi,
+    buildFolderPrompt, candidateFolders, childFolders, findTwin, nearSibling, parseNewFolderAnswer, scopeAllowed, filingAiBlocker, filingAiOn, filingTargets, noteForPrompt, parseFolderAnswer, suggestFolderWithAi,
     MAX_CANDIDATES, MAX_CANDIDATE_CHARS, MAX_NOTE_CHARS, MAX_ANSWER_TOKENS,
 } from '../src/services/filing/aiFolderSuggest';
 
@@ -101,7 +101,7 @@ function plugin(over: Record<string, unknown> = {}) {
     };
     const embedding = { generateEmbedding: vi.fn() };
     const vectorStore = { getDocumentsByFile: vi.fn(async () => []), search: vi.fn(async () => []), searchByContent: vi.fn() };
-    return { settings, llmService: {}, embeddingService: embedding, vectorStore, app: { vault: { getAbstractFileByPath: (p: string) => (p === NOTE ? file : null) } } };
+    return { settings, llmService: {}, embeddingService: embedding, vectorStore, app: { vault: { getAbstractFileByPath: (p: string) => (p === NOTE ? file : null), getAllLoadedFiles: () => folders.map(createTFolder) } } };
 }
 
 beforeEach(() => {
@@ -225,12 +225,42 @@ describe('the level the person is at, and a new folder there', () => {
     it('reads the new-folder answer: a twin becomes a pick, a new name one level inside the level, anything else is none', () => {
         const kids = ['2 Areas/Infra/Sites'];
         const planNew = (typed: string) => (typed.endsWith('/Bad') ? null : typed);
-        expect(parseNewFolderAnswer('{"name":"site","why":"Same"}', '2 Areas/Infra', kids, kids, planNew)).toEqual({ ok: true, value: { picks: [{ folder: '2 Areas/Infra/Sites', why: 'Same' }], newFolder: null } });
-        expect(parseNewFolderAnswer('{"name":"Power","why":"Prices"}', '2 Areas/Infra', kids, kids, planNew)).toEqual({ ok: true, value: { picks: [], newFolder: { path: '2 Areas/Infra/Power', typed: '2 Areas/Infra/Power', why: 'Prices' } } });
-        for (const name of ['a/b', 'Bad', '']) expect(parseNewFolderAnswer(JSON.stringify({ name }), '2 Areas/Infra', kids, kids, planNew), name).toEqual({ ok: true, value: { picks: [], newFolder: null } });
+        const twins = (level: string[], offer: string[]) => (name: string) => findTwin(name, level, offer, level);
+        expect(parseNewFolderAnswer('{"name":"site","why":"Same"}', '2 Areas/Infra', twins(kids, kids), planNew)).toEqual({ ok: true, value: { picks: [{ folder: '2 Areas/Infra/Sites', why: 'Same' }], newFolder: null } });
+        expect(parseNewFolderAnswer('{"name":"Power","why":"Prices"}', '2 Areas/Infra', twins(kids, kids), planNew)).toEqual({ ok: true, value: { picks: [], newFolder: { path: '2 Areas/Infra/Power', typed: '2 Areas/Infra/Power', why: 'Prices' } } });
+        for (const name of ['a/b', 'Bad', '']) expect(parseNewFolderAnswer(JSON.stringify({ name }), '2 Areas/Infra', twins(kids, kids), planNew), name).toEqual({ ok: true, value: { picks: [], newFolder: null } });
         // A twin outside what was sent is still a twin; one that may not be offered gives nothing, never a new folder
-        expect(parseNewFolderAnswer('{"name":"Secret files"}', '2 Areas/Infra', ['2 Areas/Infra/Secret file'], [], planNew)).toEqual({ ok: true, value: { picks: [], newFolder: null } });
-        for (const bad of ['', '{}', '{"folders":[]}', 'nope']) expect(parseNewFolderAnswer(bad, '2 Areas/Infra', kids, kids, planNew)).toEqual({ ok: false, error: 'filing-ai-no-answer' });
+        expect(parseNewFolderAnswer('{"name":"Secret files"}', '2 Areas/Infra', twins(['2 Areas/Infra/Secret file'], []), planNew)).toEqual({ ok: true, value: { picks: [], newFolder: null } });
+        for (const bad of ['', '{}', '{"folders":[]}', 'nope']) expect(parseNewFolderAnswer(bad, '2 Areas/Infra', twins(kids, kids), planNew)).toEqual({ ok: false, error: 'filing-ai-no-answer' });
+    });
+
+    it('a twin is looked for in the level, then among the folders that may be offered, then anywhere; one that may not be offered makes nothing', () => {
+        const level = ['3 Reference/Business/Strategy'];
+        const offer = ['3 Reference/Business/Strategy', '3 Reference/Photography'];
+        const all = [...offer, '4 Archive/Old cameras', '4 Archive/Photography'];
+        expect(findTwin('Strategies', level, offer, all)).toEqual({ folder: '3 Reference/Business/Strategy', offer: true });
+        expect(findTwin('photography', level, offer, all)).toEqual({ folder: '3 Reference/Photography', offer: true });
+        expect(findTwin('Old camera', level, offer, all)).toEqual({ folder: '4 Archive/Old cameras', offer: false });
+        expect(findTwin('Negotiation', level, offer, all)).toBeNull();
+    });
+
+    it('a new folder named like a folder elsewhere in the vault is filed there instead, for both requests', async () => {
+        exists.clear();
+        for (const f of ['3 Reference', '3 Reference/Markets', '2 Areas', '2 Areas/Infra']) exists.add(f.toLowerCase());
+        summarize.mockResolvedValue({ success: true, content: '{"name":"Site","why":"Places"}' });
+        expect(await suggestFolderWithAi(plugin() as never, { path: NOTE, scope: '3 Reference/Markets', kind: 'new' })).toEqual({ ok: true, value: { picks: [{ folder: '2 Areas/Infra/Sites', why: 'Places' }], newFolder: null } });
+        summarize.mockResolvedValue({ success: true, content: '{"folders":[],"newFolder":{"parent":"3 Reference/Markets","name":"Sites","why":"Places"}}' });
+        expect(await suggestFolderWithAi(plugin() as never, { path: NOTE, scope: null })).toEqual({ ok: true, value: { picks: [{ folder: '2 Areas/Infra/Sites', why: 'Places' }], newFolder: null } });
+        // Only in the archive: not offered, and no twin is made either
+        summarize.mockResolvedValue({ success: true, content: '{"name":"Old","why":"x"}' });
+        expect(await suggestFolderWithAi(plugin() as never, { path: NOTE, scope: '3 Reference/Markets', kind: 'new' })).toEqual({ ok: true, value: { picks: [], newFolder: null } });
+        exists.clear();
+    });
+
+    it('the plugin\'s own folders are never a target, a level or a twin to offer', () => {
+        folders = [...FOLDERS, 'AI-Organiser', 'AI-Organiser/Plaud transcripts', 'AI-Organiser/Z test'];
+        const t = filingTargets(plugin() as never);
+        expect(t.some((f) => f.startsWith('AI-Organiser'))).toBe(false);
     });
 
     it('asks for a new folder at the chosen level only, with the folders already there, never at the top', async () => {
