@@ -5479,6 +5479,14 @@ export interface Translations {
         sameName: string;
         removeTitle: string;
         removeAsk: string;
+        editPeople: string;
+        donePeople: string;
+        renameFor: string;
+        removeFor: string;
+        newNameFor: string;
+        renamedLive: string;
+        mergedLive: string;
+        removedLive: string;
         manyFiles: string;
         ignore: string;
         ignoreDesc: string;

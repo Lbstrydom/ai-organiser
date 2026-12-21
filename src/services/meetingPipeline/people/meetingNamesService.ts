@@ -663,6 +663,24 @@ export class MeetingNamesService {
         if (clean === '') return err('meeting-people-not-saved');
         return this.store.update((c) => renamePatch(c, id, clean));
     }
+    /**
+     * Fixes how a kept person is written. A name that is already another kept person's makes the two one person (theirs stays the shown
+     * name), so a typo and its correction do not stand side by side. Written to this computer's file only; meeting notes are not touched.
+     */
+    async renameOrMerge(id: PersonId, name: string): Promise<Result<{ id: PersonId; name: string; merged: boolean }>> {
+        const clean = cleanSpeakerName(name);
+        if (clean === '') return err('meeting-people-not-saved');
+        const c0 = this.store.get();
+        const own = c0.people.get(c0.finalId(id) ?? '');
+        if (!own) return err('meeting-people-not-saved');
+        const other = [...c0.people.values()].find((p) => p.id !== own.id && sameNameKey(p.name) === sameNameKey(clean));
+        if (other) {
+            const done = await this.mergePeople(own.id, other.id);
+            return done.ok ? ok({ id: other.id, name: other.name, merged: true }) : done;
+        }
+        const done = await this.renamePerson(own.id, clean);
+        return done.ok ? ok({ id: own.id, name: clean, merged: false }) : done;
+    }
     async mergePeople(from: PersonId, into: PersonId): Promise<Result<void>> { return this.store.update((c) => mergePatch(c, from, into)); }
     /** Kept people who were not at a meeting, and whose name is nearly that of somebody who was: perhaps one person, kept twice. */
     doublesOf(meetingId: MeetingId): { from: Person; into: Person }[] {

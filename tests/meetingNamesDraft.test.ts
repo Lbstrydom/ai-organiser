@@ -1,0 +1,30 @@
+import { describe, expect, it } from 'vitest';
+import { clearDraft, loadDraft, saveDraft, type DraftPorts } from '../src/ui/modals/meetingNamesDraft';
+
+const make = (start: unknown = null): { p: DraftPorts; at: { now: number }; value: () => unknown } => {
+    let v = start;
+    const at = { now: 1_000_000_000_000 };
+    return { p: { load: () => v, save: (x) => { v = x; }, now: () => at.now }, at, value: () => v };
+};
+
+describe('naming draft', () => {
+    it('keeps a choice for its meeting and speakers only, and clears it', () => {
+        const m = make();
+        saveDraft(m.p, 'm1', 'abc', [['Speaker 1', { id: 'p1', name: 'Ida Roe' }]], [{ name: 'Lars Vik' }]);
+        expect(loadDraft(m.p, 'm1', 'abc')?.slots).toEqual([['Speaker 1', { id: 'p1', name: 'Ida Roe' }]]);
+        expect(loadDraft(m.p, 'm2', 'abc')).toBeNull();
+        expect(loadDraft(m.p, 'm1', 'other-speakers')).toBeNull();
+        clearDraft(m.p, 'm1');
+        expect(loadDraft(m.p, 'm1', 'abc')).toBeNull();
+        expect(m.value()).toBeNull();
+    });
+    it('nothing chosen is no draft; old, garbled and surplus drafts are dropped', () => {
+        const m = make({ old: { sha: 's', at: 1, slots: [], ticked: [{ name: 'X' }] }, bad: 7 });
+        saveDraft(m.p, 'm1', 's', [], []);
+        expect(loadDraft(m.p, 'old', 's')).toBeNull();
+        for (let i = 0; i < 30; i++) { m.at.now += 1; saveDraft(m.p, `n${i}`, 's', [], [{ name: `P${i}` }]); }
+        expect(Object.keys(m.value() as object)).toHaveLength(20);
+        expect(loadDraft(m.p, 'n29', 's')).not.toBeNull();
+        expect(loadDraft(m.p, 'n0', 's')).toBeNull();
+    });
+});

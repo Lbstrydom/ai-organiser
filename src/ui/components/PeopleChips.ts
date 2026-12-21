@@ -2,21 +2,36 @@
  * The people to choose from: a filter field, the people met most as buttons, and a button that adds who was typed. It knows who is offered
  * and in which order; what a click means is the window's. No number about a person is shown.
  */
+import { setIcon } from 'obsidian';
 import type { Translations } from '../../i18n/types';
 import type { MeetingNamesService, PersonRef } from '../../services/meetingPipeline/people/meetingNamesService';
 import type { Person } from '../../services/meetingPipeline/people/meetingPeople';
 import { listen } from '../utils/domUtils';
 import { nameContainer } from '../utils/domUtils';
 
-const FIRST_PEOPLE = 12;
-const MORE_PEOPLE = 24;
+const FIRST_PEOPLE = 60;
+const MORE_PEOPLE = 60;
 
 /** `add`: the button that makes a new person of what was typed */
 export interface Choice { key: string; name: string; ref: PersonRef; add?: true }
 export const chosen = (p: { id: string; name: string }): Choice => ({ key: `id:${p.id}`, name: p.name, ref: { id: p.id } });
 export const typed = (name: string): Choice => ({ key: `name:${name.trim().toLowerCase()}`, name: name.trim(), ref: { name: name.trim() } });
 
+/** What the window does for the edit mode: it owns who is ticked and in which slot, so a rename or removal is its business. A text is the problem to show. */
+export interface PeopleEditing {
+    canEdit(): boolean;
+    rename(id: string, name: string): Promise<string | null>;
+    remove(id: string): Promise<string | null>;
+}
+
+/** By the name as shown: case and accents do not decide the order, and the same name keeps the same place. */
+const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
+export const byName = (a: Choice, b: Choice): number => collator.compare(a.name, b.name) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+
 export class PeopleChips {
+    private editing = false;
+    private renaming: string | null = null;
+    private problem = '';
     private filter = '';
     private shown = FIRST_PEOPLE;
     /** The people in the order of this opening: it does not change under the pointer */
@@ -25,7 +40,7 @@ export class PeopleChips {
     private input: HTMLInputElement | null = null;
     private peopleEl: HTMLElement | null = null;
 
-    constructor(private readonly names: MeetingNamesService, private readonly t: Translations['meetingNames'], private readonly isTicked: (key: string) => boolean, private readonly onPick: (c: Choice) => void) {}
+    constructor(private readonly names: MeetingNamesService, private readonly t: Translations['meetingNames'], private readonly isTicked: (key: string) => boolean, private readonly onPick: (c: Choice) => void, private readonly edit?: PeopleEditing) {}
 
     /** The people in the order for `folder`, with `front` before them. */
     sort(folder: string | null, front: Choice[]): void {
@@ -57,31 +72,91 @@ export class PeopleChips {
             const first = this.filter.trim() === '' ? undefined : this.results()[0];
             if (first) { this.clearFilter(); this.onPick(first); this.focus(); }
         }));
+        if (this.edit?.canEdit() && this.order.length > 0) {
+            const toggle = el.createEl('button', { cls: 'ai-organiser-names-edit-toggle', attr: { type: 'button', 'data-control': 'edit-people', 'aria-pressed': String(this.editing) } });
+            setIcon(toggle, 'pencil');
+            toggle.createSpan({ text: this.editing ? t.donePeople : t.editPeople });
+            parts.push(listen(toggle, 'click', () => {
+                this.editing = !this.editing;
+                this.renaming = null;
+                this.problem = '';
+                toggle.setAttribute('aria-pressed', String(this.editing));
+                toggle.querySelector('span')?.setText(this.editing ? t.donePeople : t.editPeople);
+                this.drawPeople();
+            }));
+        }
         this.peopleEl = el.createDiv({ cls: 'ai-organiser-names-people' });
         this.drawPeople();
     }
+
+    /** One row for each kept person: the name, Rename, Remove. Rename turns the name into a field (Enter saves, Escape goes back). */
+    private drawEditing(el: HTMLElement): void {
+        const t = this.t;
+        const wanted = this.filter.trim().toLowerCase();
+        const list = this.order.filter((p) => wanted === '' || [p.name, ...p.aliases].some((n) => n.toLowerCase().includes(wanted))).map(chosen).sort(byName);
+        if (this.problem !== '') el.createEl('p', { cls: 'ai-organiser-plaud-warning', text: this.problem, attr: { role: 'alert' } });
+        const box = el.createDiv({ cls: 'ai-organiser-names-edit-list', attr: { role: 'list' } });
+        for (const c of list) {
+            const id = c.key.slice(3);
+            const row = box.createDiv({ cls: 'ai-organiser-names-edit-row', attr: { role: 'listitem', 'data-control': `edit-row-${id}` } });
+            if (this.renaming === id) {
+                const field = row.createEl('input', { type: 'text', cls: 'ai-organiser-names-edit-field', attr: { 'aria-label': t.newNameFor.replace('{name}', () => c.name), maxlength: '100', 'data-control': 'rename-field' } });
+                field.value = c.name;
+                const save = (): void => { void this.run(this.edit!.rename(id, field.value), null); };
+                field.addEventListener('keydown', (e) => {
+                    if (e.isComposing) return;
+                    if (e.key === 'Enter') { e.preventDefault(); save(); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this.renaming = null; this.drawPeople(); this.focusRow(id, 'rename'); }
+                });
+                const ok = row.createEl('button', { text: t.save, attr: { type: 'button', 'data-control': 'rename-save' } });
+                ok.addEventListener('click', save);
+                const no = row.createEl('button', { text: t.cancel, attr: { type: 'button', 'data-control': 'rename-cancel' } });
+                no.addEventListener('click', () => { this.renaming = null; this.drawPeople(); this.focusRow(id, 'rename'); });
+                field.focus();
+                field.select();
+                continue;
+            }
+            row.createSpan({ cls: 'ai-organiser-names-edit-name', text: c.name });
+            const rename = row.createEl('button', { cls: 'clickable-icon', attr: { type: 'button', 'data-control': 'rename', 'aria-label': t.renameFor.replace('{name}', () => c.name), title: t.rename } });
+            setIcon(rename, 'pencil');
+            rename.addEventListener('click', () => { this.problem = ''; this.renaming = id; this.drawPeople(); });
+            const remove = row.createEl('button', { cls: 'clickable-icon', attr: { type: 'button', 'data-control': 'remove', 'aria-label': t.removeFor.replace('{name}', () => c.name), title: t.remove } });
+            setIcon(remove, 'trash-2');
+            remove.addEventListener('click', () => { void this.run(this.edit!.remove(id), id); });
+        }
+    }
+    private async run(work: Promise<string | null>, focusAfter: string | null): Promise<void> {
+        const problem = await work;
+        this.problem = problem ?? '';
+        if (problem === null) this.renaming = null;
+        this.drawPeople();
+        if (focusAfter === null && problem === null) this.peopleEl?.querySelector<HTMLElement>('[data-control="rename"]')?.focus();
+        else if (problem !== null) this.peopleEl?.querySelector<HTMLElement>('[data-control="rename-field"]')?.focus();
+    }
+    private focusRow(id: string, control: string): void { this.peopleEl?.querySelector<HTMLElement>(`[data-control="edit-row-${CSS.escape(id)}"] [data-control="${control}"]`)?.focus(); }
 
     /** Everyone to choose from: those of this opening in their order, or what the filter finds, with Add at the end. */
     private results(): Choice[] {
         const wanted = this.filter.trim().toLowerCase();
         const all = this.order.map(chosen);
         if (wanted === '') {
-            const front = new Set(this.front.map((c) => c.key));
-            return [...this.front, ...all.filter((c) => !front.has(c.key))];
+            // One list from A to Z. A name that was typed and is not kept yet stands in it too; picking never moves anybody.
+            const have = new Set(all.map((c) => c.key));
+            return [...all, ...this.front.filter((c) => !have.has(c.key))].sort(byName);
         }
         const kept = this.order.filter((p) => [p.name, ...p.aliases].some((n) => n.toLowerCase().includes(wanted))).map(chosen);
         const added = this.front.filter((c) => c.key.startsWith('name:') && c.name.toLowerCase().includes(wanted));
         const seen = this.seen().filter((c) => c.name.toLowerCase().includes(wanted) && !added.some((a) => a.key === c.key));
         const exact = [...this.order.map((p) => p.name), ...added.map((c) => c.name), ...seen.map((c) => c.name)].some((n) => n.toLowerCase() === wanted);
-        return [...added, ...kept, ...seen, ...(exact ? [] : [{ ...typed(this.filter), add: true as const }])];
+        return [...[...added, ...kept].sort(byName), ...seen.sort(byName), ...(exact ? [] : [{ ...typed(this.filter), add: true as const }])];
     }
-    private seen(): Choice[] { return this.names.seenBefore().map(typed); }
+    private seen(): Choice[] { return this.names.seenBefore().map(typed).sort(byName); }
 
     private drawPeople(): void {
         const el = this.peopleEl;
         if (!el) return;
         const t = this.t;
         el.empty();
+        if (this.editing && this.edit?.canEdit()) { this.drawEditing(el); return; }
         const filtering = this.filter.trim() !== '';
         const all = this.results();
         const people = all.filter((c) => !c.add);
