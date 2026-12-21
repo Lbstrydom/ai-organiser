@@ -190,6 +190,15 @@ describe('a saved outline note is the source of truth', () => {
         afterEach(() => { htmlOverride.fn = null; vi.unstubAllGlobals(); });
     });
 
+    it('Create slides does nothing when the chat was cleared while the note was being read', async () => {
+        const { handler, ctx } = await savedStoryline();
+        const read = ctx.app.vault.read;
+        ctx.app.vault.read = async (f: TFile) => { handler.pendingStoryline = null; return read(f); };
+        const commit = vi.spyOn(handler, 'commitBuiltDeck');
+        await handler.buildPendingStoryboard(ctx, { notify: vi.fn(), rerenderActions: vi.fn() });
+        expect(commit).not.toHaveBeenCalled();
+    });
+
     it('an approval word revises instead of building', async () => {
         const { handler, send } = await savedStoryline();
         await send('looks good');

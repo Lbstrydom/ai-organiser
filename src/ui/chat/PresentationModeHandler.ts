@@ -1487,6 +1487,7 @@ export class PresentationModeHandler implements ChatModeHandler {
             // Edits made in the note since the last save are taken in first, never overwritten.
             const adopted = await this.adoptSavedOutlineEdits(ctx, pending);
             if (!adopted.ok) { callbacks.notify(adopted.error); return; }
+            if (this.pendingStoryline !== pending) return;   // cleared during the read
             const path = await this.saveStorylineNote(ctx, pending);
             const name = path.split('/').pop() ?? path;
             callbacks.notify(t.storylineSaved.replace('{name}', name));
@@ -1536,6 +1537,9 @@ export class PresentationModeHandler implements ChatModeHandler {
         if (this.run.isLocked()) { callbacks.notify(t.presentationBusy); return; }
         const adopted = await this.adoptSavedOutlineEdits(ctx, pending);
         if (!adopted.ok) { callbacks.notify(adopted.error); return; }
+        // The note read is async: Clear or another run may have started meanwhile.
+        if (this.pendingStoryline !== pending) return;
+        if (this.run.isLocked()) { callbacks.notify(t.presentationBusy); return; }
         const deck = buildDeckFromStoryboard(pending.storyboard, pending.catalog);
         if (!deck.ok) { callbacks.notify(t.storylineBuildFailed.replace('{error}', deck.error)); return; }
         const held = this.run.begin(() => { /* deterministic build — no thinking sink */ }, t);

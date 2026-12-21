@@ -52,6 +52,7 @@ export interface StoryboardStageResult {
  * The pre-IR stage: generate a grounded, audited storyboard and render the
  * outline `.md` the person reviews before any slide is built.
  */
+// @duplicate-justification: target=src/services/chat/consultantStoryboardPipeline.ts:reviseStoryboard reason=pre-existing pair (drafting vs revising run different generators and retry rules); merging the shared tail is out of scope for this UI cleanup
 export async function runStoryboardStage(
     context: LLMFacadeContext,
     brief: string,
