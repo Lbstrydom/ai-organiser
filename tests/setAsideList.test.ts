@@ -31,6 +31,6 @@ describe('the set-aside list on the waiting page', () => {
         const showMore = Array.from(el.querySelectorAll('button')).find((b) => b.textContent === 'Show more')!;
         showMore.click();
         expect(more).toHaveBeenCalled();
-        expect(el.textContent).toContain('25 set aside until later');
+        expect(el.textContent).toContain('Set aside until later (25)');
     });
 });

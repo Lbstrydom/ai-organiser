@@ -458,9 +458,9 @@ describe('InboxSweepReviewModal: Then (file the note)', () => {
 	const then = (el: HTMLElement) => el.querySelector<HTMLSelectElement>('.ai-organiser-sweep-filing select');
 	const choose = (el: HTMLElement, value: string) => { const s = then(el)!; s.value = value; s.dispatchEvent(new Event('change', { bubbles: true })); };
 
-	it('offers leave, then the trash, then the plugin archive (no archive root is set), then the PARA folders', async () => {
+	it('offers leave, then the plugin archive (no archive root is set), then the PARA folders, and the trash last, set apart', async () => {
 		const { el } = openWith(await withFolders());
-		expect(Array.from(then(el)!.options).map((o) => o.value)).toEqual(['', 'trash', 'move:AI-Organiser/Archive', 'move:2 Areas', 'move:2 Areas/Health']);
+		expect(Array.from(then(el)!.options).map((o) => o.value)).toEqual(['', 'move:AI-Organiser/Archive', 'move:2 Areas', 'move:2 Areas/Health', '-', 'trash']);
 	});
 
 	it('left alone, the disposition is exactly what it always was', async () => {
@@ -509,9 +509,9 @@ describe('InboxSweepReviewModal: Then (file the note)', () => {
 		expect(then(el)).toBeNull();
 	});
 
-	it('with no PARA roots: leave, trash and the plugin archive', () => {
+	it('with no PARA roots: leave, the plugin archive and the trash', () => {
 		const { el } = openWith(plugin);
-		expect(Array.from(then(el)!.options).map((o) => o.value)).toEqual(['', 'trash', 'move:AI-Organiser/Archive']);
+		expect(Array.from(then(el)!.options).map((o) => o.value)).toEqual(['', 'move:AI-Organiser/Archive', '-', 'trash']);
 	});
 });
 

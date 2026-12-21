@@ -10703,6 +10703,7 @@
 .ai-organiser-plaud-row { display: flex; align-items: flex-start; gap: var(--size-4-2); padding: var(--size-4-2) 0; border-bottom: 1px solid var(--background-modifier-border); }
 .ai-organiser-plaud-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .ai-organiser-plaud-row-actions { display: flex; flex-wrap: wrap; gap: var(--size-4-1); flex: 0 0 auto; }
+.ai-organiser-danger-zone { border-top: 1px solid var(--background-modifier-border); padding-top: var(--size-4-3); margin-top: var(--size-4-4); }
 .ai-organiser-plaud-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--size-4-2); margin-top: var(--size-4-3); }
 .ai-organiser-plaud-toggle { display: block; margin: var(--size-4-3) 0; }
 .ai-organiser-plaud-check { border: 1px solid var(--background-modifier-border); border-radius: var(--radius-s); padding: var(--size-4-2); margin: var(--size-4-2) 0; }

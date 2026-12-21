@@ -182,9 +182,10 @@ export class InboxSweepReviewModal extends Modal {
         field.createSpan({ text: t.thenLabel, cls: 'setting-item-description' });
         const select = field.createEl('select');
         select.createEl('option', { text: t.filingLeave, value: '' });
-        // The trash sits next to Leave, before the folders, so it is not lost at the end of a long folder list.
-        select.createEl('option', { text: t.filingTrash, value: 'trash' });
         for (const folder of this.folders) select.createEl('option', { text: t.filingMoveTo.replace('{folder}', folder), value: 'move:' + folder });
+        // The trash comes last, apart from the choices that keep the note, as in the filing window
+        if (this.folders.length > 0) select.createEl('option', { text: '──────────', value: '-', attr: { disabled: '' } });
+        select.createEl('option', { text: t.filingTrash, value: 'trash' });
         const hint = box.createDiv({ text: t.filingTrashHint, cls: 'setting-item-description ai-organiser-hidden' });
         this.cleanups.push(listen(select, 'change', () => {
             const v = select.value;

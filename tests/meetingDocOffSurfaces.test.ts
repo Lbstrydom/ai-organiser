@@ -14,12 +14,13 @@ describe.each([['add-meeting-documents', 'meetingDocuments'], ['add-call-transcr
 
     it('is off by default', () => expect(DEFAULT_SETTINGS[setting]).toBe(false));
 
-    it('is in neither the picker nor "Available to turn on"', () => {
+    it('is in neither the picker nor "Available to turn on"; with its setting on, search finds it as "Add to this meeting…"', () => {
         expect(picker(false, true)).not.toContain(ID);
         expect(picker(false, false)).not.toContain(ID);
-        expect(picker(true, true)).toContain(ID);
-        // "Add to this meeting…" stands for both and goes with them: with only this setting on, it is there too.
-        expect(picker(false, true)).toEqual(picker(true, true).filter((x) => x !== ID && x !== 'add-to-meeting'));
+        // One entry for adding to a meeting: the command itself stays out of search, and goes with its setting
+        expect(picker(true, true)).not.toContain(ID);
+        expect(picker(true, true)).toContain('add-to-meeting');
+        expect(picker(false, true)).toEqual(picker(true, true).filter((x) => x !== 'add-to-meeting'));
     });
 
     it('is not announced when its feature is turned on', () => {

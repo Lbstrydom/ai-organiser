@@ -5173,6 +5173,8 @@ export interface Translations {
         chooseDownloaded: string;
         downloadByMenu: string;
         suggestions: string;
+        suggestionAdd: string;
+        suggestionAddNamed: string;
         reading: string;
         slowFile: string;
         tryAgain: string;
