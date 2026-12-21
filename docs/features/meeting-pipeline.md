@@ -137,14 +137,19 @@ Invariants:
   extracts, "Possibly meant at" quotes, the coverage line) is in that file, with a `Source:` link back to the file in the vault; nothing explains itself in the note.
   A point that Decided or Still open already say (`reflected`: the exact normalised text of one line there, whatever the point's state) gets no line; when every point was settled or taken on the one line is "All agenda points were covered." (never while a point is not clear); a document that
   is no agenda has the link alone. The sidecar is written before the note edit, and a failed save changes nothing (`meeting-docs-file-not-saved`).
-  **An agenda named with the meeting goes here too** (2026-12-21): while Add documents to this meeting is on, a remake of a note whose frontmatter
-  names an agenda (`aio-agenda`) writes that agenda as its part of the Agenda check, with the same lines, file and rules (checksum, a hand-changed
-  part is refused with `meeting-docs-block-changed` and told, the file is saved first, protected folders refuse). The states come from the meeting's own
+  **An agenda named with the meeting goes here too** (2026-12-21): while Add documents to this meeting is on, every write of a note whose
+  frontmatter names an agenda (`aio-agenda`), the first write from the queue (a meeting that waited for names included) and every remake,
+  writes that agenda as its part of the Agenda check, with the same lines, file and rules (checksum, a hand-changed part is refused with
+  `meeting-docs-block-changed` and told, the file is saved first, protected folders refuse). The points are read with the file's checksum,
+  name and pages (`readAgenda`, `AgendaRead`), and the part is written only while the file still has that checksum; an agenda that
+  changed meanwhile writes nothing and is told (`meeting-agenda-changed`: make the note again). What became of each point travels with the
+  generated content (`agendaCheck` on the meeting content, kept in its sidecar), so a write of kept content (the queue after a restart, the
+  retry of a remake refused because an action was decided meanwhile) writes the same part. Points that come without their read keep the agenda line. The states come from the meeting's own
   reading, not a second call: `meetingAgendaPoints` (`agendaCheck.ts`) takes the strongest item the reading tied to each point (decided, told or
   dropped = settled; an action = taken on; put off, open or a proposal = not agreed) and calls a point no item names "not clear", never "not discussed".
   The remake then draws no agenda of its own (no `## Agenda`, "Agenda by point", `**Agenda:**` line or agenda file in the Documents line); the reading
-  still gets the points so it can tie its items to them. The part is written after the remake (`agendaFromMeeting`, `writeAgendaCheck` in the runtime);
-  a failure leaves the remade note and is told in the window. The first write from the queue and a remake with the documents off render the agenda as before.
+  still gets the points so it can tie its items to them. The part is written after the note (`agendaFromMeeting`, `writeAgendaCheck` in the runtime);
+  a failure leaves the note as written and is told. With the documents off the agenda renders as before.
   **Earlier notes** keep their markers (`aio:meeting-docs`, `aio:meeting-doc`), so they still parse. A block of an earlier version (its heading and sentence
   are `EARLIER`, and no part changed by hand) is converted by `convertEarlier`, never silently: at **Regenerate meeting summary** (`regenerateMeetingSummary`, which
   every remake button reaches, among them the one of Update this meeting note and of the parts window) through `MeetingDocumentsService.upgradeNote`, and when a
@@ -485,10 +490,12 @@ style; guided is read as standard). A long meeting is told part by part, and the
 - **"Your move" follows the actions.** Every brief write renders the Bottom line through one function (`rebuildBottom` in `execBriefFinish.ts`): the brief's bullets plus the one "Your move" made from the action lines as they stand. A first write and a remake render their own brief (`finalizeBrief`) and keep it in `<plugin>/plaud-processing/<meeting id>.briefs.json`, keyed by the write id the glance marker carries (`keepBrief`, the three newest). The store is written right after the note, so the note stays the source of truth. A write that changes actions without a remake (actions moved by a names answer, every action edit of the Update box) calls `refreshYourMove` with that store. It rebuilds the Bottom line only while the section is exactly what the stored brief rendered, apart from the "Your move" line, and never reads bullets from the note's text. A Bottom line the person changed is a hand edit, like a touched action list: it is left byte for byte, the action change is still written, and the window says "You edited the Bottom line, so Your move was not updated." The store reader returns `ok(null)` when there is no store and `err` when the store cannot be read or is invalid. Callers map `err` to "unchecked" (`refreshFromStore`). Unchecked, like a store with no brief for the note's write id, leaves the Bottom line as it is the same way, with its own notice. The write id comes from the glance marker that the fence-aware section finder found, so an example marker inside fenced code is never used. The notice is kept with the steps record, so a retry after a later step failed still shows it. A remake renders the Bottom line again from its new brief and shows it in Review changes.
 - **A remake keeps what the note it replaces showed, when the talk holds it** (`priorMatters.ts`, 2026-12-21). Every remake reads anew, so a
   second reading can pass over a decision, open question, risk, proposal or put-off item the first one gave. A remake of a brief note takes the
-  Decided and Still open lines of the stored brief its glance marker names (`glanceWriteId`), only those the note still shows (a line the person
-  took out stays out). Each one the new reading already tells (`tellsMatter` either way against every row) is left to the new reading. Any other comes
-  back, as its own kind, only when `talkTimes` finds its words in the transcript, at that time; one the transcript does not hold is dropped and never
-  invented. Too short to judge: left to the new reading. No stored brief or a store that cannot be read: the remake reads as before. Classic notes
+  Decided and Still open lines of the stored brief its glance marker names (`glanceWriteId`), only those the note still shows in those sections
+  (`reflectedLines`; a line the person took out stays out, even when its words stand elsewhere in the note). Each one the new reading already tells
+  (`tellsMatter` either way against every row) is left to the new reading. Any other comes back, as its own kind and in its own words, only when the
+  transcript holds the whole line: every clause (split at brackets, semicolons, "because", "since" and a dash) is found by itself by `talkTimes`
+  (`wholeLineAt`). One clause not found drops the whole matter; a line is never trimmed to the part found, and nothing is invented. A put-off line
+  keeps the reason it was shown with; the brief pairs a deferred item's reason with its row by the row's words, never by its place in the list. Too short to judge: left to the new reading. No stored brief or a store that cannot be read: the remake reads as before. Classic notes
   have no stored brief, so they are not covered.
 - **A remake changes the layout only when it is safe.** `planLayout` changes a note to the chosen layout only while its actions heading is unchanged. `finishLayout` writes the property, compares the action set and renders the Bottom line. `remadeNote` in `remakeActions.ts` holds the fixed order of a remake's edit, for the runtime and its tests.
 - **The Word export reads a brief note by its own sections** (`meetingDocument.ts`). Bottom line, Decided and Still open belong to the glance block. Agenda, Worth knowing, Added since the meeting and Detailed minutes belong to the minutes block. The actions are titled "Next steps". A note whose `aio-layout` property was deleted is read as a classic note, so its brief headings count as the person's own text and nothing is lost. The team copy and the review button find the actions under `## Next steps` in the same way.

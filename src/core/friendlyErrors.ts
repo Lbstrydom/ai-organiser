@@ -371,6 +371,7 @@ export const GUIDANCE_CODES = [
     'meeting-docs-agenda-not-in-vault',
     'meeting-agenda-unreadable',
     'meeting-agenda-empty',
+    'meeting-agenda-changed',
     'meeting-agenda-too-long',
     'meeting-documents-unreadable',
     'meeting-documents-too-many',

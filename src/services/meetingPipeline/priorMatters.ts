@@ -3,15 +3,18 @@
  * risk, an open question or a put-off item that the last one found: the remade note would then lose a point without a word. So the lines of
  * Decided and Still open that the previous brief rendered (and that still stand in the note) are matters the new reading must account for.
  * A matter the new reading holds, in any kind and in other words, stays as the new reading says it. A matter it lacks comes back as the
- * previous version said it, only when its own words are found plainly in one stretch of the transcript (`talkTimes`, the check the
- * pipeline already makes for items without a time); else it is dropped, because nothing the meeting did not give is written. No model call.
+ * previous version said it, only when the transcript holds the whole line: every clause of it (a reason in brackets, a "because" part)
+ * is found plainly in one stretch of the talk by itself (`talkTimes`, the check the pipeline already makes for items without a time).
+ * One clause the talk does not hold drops the whole matter: a line is never trimmed to what was found, and nothing the meeting did not give
+ * is written. No model call.
  */
 import type { SettledMinutes, SetApart } from '../minutes/minutesEvidence';
 import type { Decision, Risk } from '../prompts/minutesPrompts';
 import { tellsMatter } from './execBrief';
 import type { ExecBriefV1 } from './execBriefShape';
 import { minutesRows } from './leanMinutes';
-import { talkTimes } from './talkTimes';
+import { reflectedLines } from './meetingDocs/agendaCheck';
+import { talkTimes, type TalkTimes } from './talkTimes';
 import { formatClock, type TranscriptLine } from './transcriptFile';
 
 /** The kind a brief line was, by the letter of its id: D decided, Q question, R risk, O not agreed, P put off. */
@@ -22,13 +25,15 @@ export interface PriorMatter { kind: PriorKind; text: string }
 
 /**
  * The matters of the previous version: every line of Decided and Still open that the brief rendered with an item id, as long as the note
- * still shows its words (a line the person took out of the note is not brought back). Figures and later notes are no matters of the meeting.
+ * still shows it there (a line the person took out of those sections is not brought back, even when its words stand elsewhere in the note).
+ * Figures and later notes are no matters of the meeting.
  */
 export function priorMattersOf(brief: ExecBriefV1, note: string): PriorMatter[] {
     const out: PriorMatter[] = [];
+    const shown = reflectedLines(note);
     for (const line of [...brief.sections.decided, ...brief.sections.open]) {
         const kind = line.id === undefined ? undefined : KIND_OF[line.id.charAt(0)];
-        if (kind === undefined || line.text.trim() === '' || !note.includes(line.text)) continue;
+        if (kind === undefined || line.text.trim() === '' || !shown.some((l) => l.includes(line.text))) continue;
         if (!out.some((m) => m.text === line.text)) out.push({ kind, text: line.text });
     }
     return out;
@@ -48,14 +53,12 @@ export function carryForward(settled: SettledMinutes, prior: readonly PriorMatte
     const json = { ...settled.json, decisions: [...settled.json.decisions], risks: [...settled.json.risks] };
     const apart = { ...settled.apart, open: [...settled.apart.open], proposed: [...settled.apart.proposed], later: [...settled.apart.later] };
     const decisionTimes = { ...settled.decisionTimes };
-    // A put-off row takes its reason by its place among the reading's deferred items: one added after a list that does not line up would take another's
-    const laterLinesUp = settled.json.deferred_items.length <= settled.apart.later.length;
     const carried: PriorMatter[] = [];
     const dropped: PriorMatter[] = [];
     for (const m of prior) {
         if (held.some((h) => tellsMatter(m.text, h) || tellsMatter(h, m.text)) || judgedTooShort(m.text)) continue;
-        const at = clock.at(m.text);
-        if (at === null || (m.kind === 'later' && !laterLinesUp)) { dropped.push(m); continue; }
+        const at = wholeLineAt(m.text, clock);
+        if (at === null) { dropped.push(m); continue; }
         const time = formatClock(at);
         const item: SetApart = { text: m.text, at: time };
         if (m.kind === 'decision') {
@@ -68,12 +71,27 @@ export function carryForward(settled: SettledMinutes, prior: readonly PriorMatte
             json.risks.push(risk);
         } else if (m.kind === 'question') apart.open.push(item);
         else if (m.kind === 'proposed') apart.proposed.push(item);
+        // A put-off line keeps the reason it was shown with, in its own words: it is no deferred item of the new reading, so no reason of theirs pairs with it
         else apart.later.push(item);
         held.push(m.text);
         carried.push(m);
     }
     if (carried.length === 0) return { settled, carried, dropped };
     return { settled: { ...settled, json, apart, decisionTimes }, carried, dropped };
+}
+
+/** Where a line is split into the clauses that must each be found: brackets, semicolons, a reason, a dash between words. */
+const CLAUSE_BREAK = /[()[\];]|\s(?:because|since)\s|\s[-–—]\s/i;
+
+/**
+ * When the talk holds the whole line: the time of its first clause, when every clause of it is found by itself (`talkTimes`). A clause with
+ * no word to find it by is not found, so a line with such a clause is not held: never a line held on the strength of part of it.
+ */
+export function wholeLineAt(text: string, clock: TalkTimes): number | null {
+    const clauses = text.split(CLAUSE_BREAK).map((c) => c.replace(/^[\s,.:]+|[\s,.:]+$/g, '')).filter((c) => /[\p{L}\p{N}]/u.test(c));
+    if (clauses.length === 0) return null;
+    const times = clauses.map((c) => clock.at(c));
+    return times.every((s): s is number => s !== null) ? times[0] : null;
 }
 
 /** `tellsMatter` needs three words of substance; a matter with fewer cannot be told apart from a reworded one, so it is not carried. */

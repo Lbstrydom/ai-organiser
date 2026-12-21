@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { ok } from '../src/core/result';
-import { meetingAgendaPoints, ALL_COVERED } from '../src/services/meetingPipeline/meetingDocs/agendaCheck';
+import { meetingAgendaPoints, ALL_COVERED, type AgendaForCheck } from '../src/services/meetingPipeline/meetingDocs/agendaCheck';
 import type { AgendaPoint } from '../src/services/meetingPipeline/meetingDocs/agenda';
 import { NOTE, signal, world } from './helpers/meetingDocWorld';
 
@@ -36,10 +36,17 @@ describe('an agenda named with the meeting, written into the Agenda check', () =
         { words: 'Parking', state: 'unsure' },
         { words: 'Pond repair', state: 'not-discussed' },
     ];
+    /** What a reading made of the agenda: the points, with the read of the file they came from */
+    const checkOf = async (w: Awaited<ReturnType<typeof world>>, points: AgendaPoint[]): Promise<AgendaForCheck> => {
+        const read = await w.service.readAgenda('Docs/plan.pptx', signal());
+        if (!read.ok) throw new Error(read.error);
+        expect(read.value.source).toMatchObject({ path: 'Docs/plan.pptx', name: 'plan.pptx', pages: 1 });
+        return { source: read.value.source, points };
+    };
 
     it('gets one line per point not covered and a link to its own file, once, in the Agenda check', async () => {
         const w = await world({ functions: () => true });
-        expect(await w.service.agendaFromMeeting(NOTE, 'Docs/plan.pptx', POINTS, signal())).toEqual(ok(undefined));
+        expect(await w.service.agendaFromMeeting(NOTE, await checkOf(w, POINTS), signal())).toEqual(ok(undefined));
         const note = w.state.files.get(NOTE) ?? '';
         expect(note.match(/^## Agenda check$/gm)).toHaveLength(1);
         expect(note).not.toMatch(/^## Agenda$/m);
@@ -51,7 +58,7 @@ describe('an agenda named with the meeting, written into the Agenda check', () =
         expect(own).toContain('Source: [[Docs/plan.pptx]]');
         expect(own).toContain('**Someone will do it**\n\n- Hedge order');
         // A second remake replaces the part, never adds one
-        expect(await w.service.agendaFromMeeting(NOTE, 'Docs/plan.pptx', POINTS.slice(0, 2), signal())).toEqual(ok(undefined));
+        expect(await w.service.agendaFromMeeting(NOTE, await checkOf(w, POINTS.slice(0, 2)), signal())).toEqual(ok(undefined));
         const again = w.state.files.get(NOTE) ?? '';
         expect(again.match(/aio:meeting-doc v=1/g)).toHaveLength(1);
         expect(again).not.toContain('Parking');
@@ -60,30 +67,41 @@ describe('an agenda named with the meeting, written into the Agenda check', () =
     it('leaves out a point that Still open says in the same words, and says all were covered when every point was', async () => {
         const w = await world({ functions: () => true });
         w.state.files.set(NOTE, `${w.state.files.get(NOTE) ?? ''}\n## Still open\n\n- Lantern budget\n`);
-        expect((await w.service.agendaFromMeeting(NOTE, 'Docs/plan.pptx', POINTS.slice(0, 2), signal())).ok).toBe(true);
+        expect((await w.service.agendaFromMeeting(NOTE, await checkOf(w, POINTS.slice(0, 2)), signal())).ok).toBe(true);
         expect(w.state.files.get(NOTE)).not.toContain('Lantern budget: not agreed');
-        expect((await w.service.agendaFromMeeting(NOTE, 'Docs/plan.pptx', [{ words: 'Hedge order', state: 'settled' }], signal())).ok).toBe(true);
+        expect((await w.service.agendaFromMeeting(NOTE, await checkOf(w, [{ words: 'Hedge order', state: 'settled' }]), signal())).ok).toBe(true);
         expect(w.state.files.get(NOTE)).toContain(`\n${ALL_COVERED}\n`);
     });
 
     it('never replaces a part the person changed, and writes nothing while the documents are off', async () => {
         const w = await world({ functions: () => true });
-        expect((await w.service.agendaFromMeeting(NOTE, 'Docs/plan.pptx', POINTS, signal())).ok).toBe(true);
+        expect((await w.service.agendaFromMeeting(NOTE, await checkOf(w, POINTS), signal())).ok).toBe(true);
         const edited = (w.state.files.get(NOTE) ?? '').replace('- Parking: not clear', '- Parking: settled by email');
         w.state.files.set(NOTE, edited);
-        expect(await w.service.agendaFromMeeting(NOTE, 'Docs/plan.pptx', POINTS, signal())).toMatchObject({ ok: false, error: 'meeting-docs-block-changed' });
+        expect(await w.service.agendaFromMeeting(NOTE, await checkOf(w, POINTS), signal())).toMatchObject({ ok: false, error: 'meeting-docs-block-changed' });
         expect(w.state.files.get(NOTE)).toBe(edited);
         const off = await world({ functions: () => true, enabled: () => false });
         const before = off.state.files.get(NOTE);
-        expect(await off.service.agendaFromMeeting(NOTE, 'Docs/plan.pptx', POINTS, signal())).toEqual(ok(undefined));
+        expect(await off.service.agendaFromMeeting(NOTE, await checkOf(w, POINTS), signal())).toEqual(ok(undefined));
         expect(off.state.files.get(NOTE)).toBe(before);
     });
 
     it('is kept out like every file named with the meeting', async () => {
         const w = await world({ functions: () => true });
         const before = w.state.files.get(NOTE);
+        const check = await checkOf(w, POINTS);
         w.state.protectedFolders = ['Docs'];
-        expect(await w.service.agendaFromMeeting(NOTE, 'Docs/plan.pptx', POINTS, signal())).toMatchObject({ ok: false });
+        expect(await w.service.agendaFromMeeting(NOTE, check, signal())).toMatchObject({ ok: false });
         expect(w.state.files.get(NOTE)).toBe(before);
+    });
+
+    it('writes nothing when the agenda is no longer the file the points were made from', async () => {
+        const w = await world({ functions: () => true });
+        const before = w.state.files.get(NOTE);
+        const check = await checkOf(w, POINTS);
+        const changed = { ...check, source: { ...check.source, sha256: '0'.repeat(64) } };
+        expect(await w.service.agendaFromMeeting(NOTE, changed, signal())).toEqual({ ok: false, error: 'meeting-agenda-changed' });
+        expect(w.state.files.get(NOTE)).toBe(before);
+        expect([...w.state.files.keys()].filter((p) => p.includes('plan ('))).toEqual([]);
     });
 });

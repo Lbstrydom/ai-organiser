@@ -110,11 +110,14 @@ export interface BriefReply {
 
 /** The brief's input from a checked reading and the parts its minutes made (`checks`, `shape`, `documents`). */
 export function briefInputOf(settled: SettledMinutes, parts: { checks: string; shape: string; documents: readonly string[] }, agenda: readonly string[], reader: readonly string[]): BriefInput {
-    // What was put off is listed in the order the reading gave it (P1 is the first), with its reason
-    const reasonOf = (r: { id: string; kind: EntryKind }): string => {
-        const n = r.kind === 'later' ? /^P(\d+)$/.exec(r.id) : null;
-        const d = n ? (settled.json.deferred_items ?? [])[Number(n[1]) - 1] : undefined;
-        return d && typeof d.reason === 'string' ? plainLine(d.reason) : '';
+    // What was put off, with its reason: the deferred item whose words and reason the row reads as ("X: reason", as the reading set it
+    // apart), never the one at the same place. A row that is no deferred item of this reading (one a remake carried) has its own words.
+    const deferred = (settled.json.deferred_items ?? []).flatMap((d) => (typeof d.reason === 'string' && d.reason.trim() !== ''
+        ? [{ row: plainLine(`${String(d.text ?? '').replace(/[.\s]+$/, '')}: ${d.reason}`), reason: plainLine(d.reason) }] : []));
+    const reasonOf = (r: { id: string; kind: EntryKind; text: string }): string => {
+        if (r.kind !== 'later') return '';
+        const row = plainLine(r.text);
+        return deferred.find((d) => d.row === row)?.reason ?? '';
     };
     const rows: Row[] = minutesRows(settled).map((r: FunctionRow & { id: string; mark?: string }) => ({
         ...(reasonOf(r) !== '' ? { reason: reasonOf(r) } : {}),

@@ -21,8 +21,10 @@ vi.mock('../src/services/meetingPipeline/meetingEgress', async (orig) => {
 import { err, ok, type Result } from '../src/core/result';
 import type { AIOrganiserSettings } from '../src/core/settings';
 import { withAgendaPath } from '../src/services/meetingPipeline/agendaLink';
-import { ProcessingRuntime } from '../src/services/meetingPipeline/processingRuntime';
-import type { AgendaPoint } from '../src/services/meetingPipeline/meetingDocs/agenda';
+import { ProcessingRuntime, type NamesPort, type ProcessingDeps } from '../src/services/meetingPipeline/processingRuntime';
+import type { AgendaForCheck } from '../src/services/meetingPipeline/meetingDocs/agendaCheck';
+import { ACTIONS_CHANGED } from '../src/services/meetingPipeline/meetingActionsService';
+import type { NamedLines } from '../src/services/meetingPipeline/people/namesForMeeting';
 import { MEETING_BRIEF_HEAD } from '../src/services/prompts/meetingBriefPrompts';
 import type { TranscriptLine } from '../src/services/meetingPipeline/transcriptFile';
 import { freeze, model, resetModel, seedMeeting } from './helpers/meetingNamesWorld';
@@ -43,6 +45,17 @@ const FIRST = { understanding: { purpose: 'Plan the garden party', subjects: [{ 
 const SECOND = { ...FIRST, risks: [] };
 const BRIEF = { title: 'Garden party plan', bullets: [], worth: [] };
 const ON = { meetingSummaryStyle: 'sections', meetingNoteFunctions: true, meetingExecLayout: true, meetingDocuments: true } as Partial<AIOrganiserSettings>;
+/** The agenda file as the read that made the points found it */
+const SOURCE = { path: 'Agendas/garden.md', sha256: 'a'.repeat(64), name: 'garden.md', pages: 1 };
+const STATES = [{ words: 'Hedge', state: 'taken-on' }, { words: 'Party place', state: 'settled' }, { words: 'Parking', state: 'unsure' }];
+
+type Asked = Array<{ notePath: string; check: AgendaForCheck }>;
+/** The ports with an agenda read from its file, and an Agenda check writer that records what it was asked and answers `answer` */
+const portsWith = (asked: Asked, answer: () => Result<void> = () => ok(undefined)): ProcessingDeps => ({
+    ...agendaPorts(),
+    agendaPoints: async () => ok({ points: ['Hedge', 'Party place', 'Parking'], source: SOURCE }),
+    agendaCheck: async (notePath, check) => { asked.push({ notePath, check }); return answer(); },
+});
 
 let found: object = FIRST;
 beforeEach(() => {
@@ -54,49 +67,122 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
-async function written(agendaCheck?: (notePath: string, path: string, points: readonly AgendaPoint[]) => Promise<Result<void>>) {
-    const c = make(ON);
+async function written(ports: ProcessingDeps = agendaPorts(), over: Partial<AIOrganiserSettings> = {}) {
+    const c = make({ ...ON, ...over });
     await seedMeeting(c, 1, LINES);
     const path = c.journal().rec1.notePath;
     c.files.set(path, withAgendaPath(c.files.get(path)!, 'Agendas/garden.md')!);
-    const r = new ProcessingRuntime(c.plugin, { ...agendaPorts(), ...(agendaCheck ? { agendaCheck } : {}) });
+    const r = new ProcessingRuntime(c.plugin, ports);
     await r.start(); await rest(r);
-    expect(c.journal().rec1.stage).toBe('written');
-    return { c, r, path };
+    return { c, r, path: c.journal().rec1.notePath };
 }
+const body = (text: string): string => text.split('\n---\n')[1];
+/** The note carries the agenda only in the Agenda check: no section, line or link of its own */
+const noAgendaOfItsOwn = (text: string): void => {
+    expect(text).not.toMatch(/^## Agenda$/m);
+    expect(text).not.toContain('Agenda by point');
+    expect(text).not.toContain('**Agenda:**');
+    expect(body(text)).not.toContain('Agendas/garden.md');
+};
 
-describe('a remake of a note with an agenda named with the meeting', () => {
-    it('writes what became of each point into the Agenda check, and the note has no agenda section of its own', async () => {
-        const asked: Array<{ path: string; points: readonly AgendaPoint[] }> = [];
-        const { c, r, path } = await written(async (_note, agendaPath, points) => { asked.push({ path: agendaPath, points }); return ok(undefined); });
+describe('an agenda named with the meeting, with Add documents to this meeting on', () => {
+    it('goes into the Agenda check at the first write and at the remake, and nowhere else in the note', async () => {
+        const asked: Asked = [];
+        const { c, r, path } = await written(portsWith(asked));
+        expect(c.journal().rec1.stage).toBe('written');
+        expect(asked).toEqual([{ notePath: path, check: { source: SOURCE, points: STATES } }]);
+        noAgendaOfItsOwn(note(c));
         expect(await r.regenerate(path)).toMatchObject({ ok: true });
         r.stop();
-        expect(asked).toEqual([{ path: 'Agendas/garden.md', points: [
-            { words: 'Hedge', state: 'taken-on' }, { words: 'Party place', state: 'settled' }, { words: 'Parking', state: 'unsure' },
-        ] }]);
-        const text = note(c);
-        expect(text).not.toMatch(/^## Agenda$/m);
-        expect(text).not.toContain('Agenda by point');
-        expect(text.split('\n---\n')[1]).not.toContain('Agendas/garden.md');
+        expect(asked).toHaveLength(2);
+        expect(asked[1]).toEqual({ notePath: path, check: { source: SOURCE, points: STATES } });
+        noAgendaOfItsOwn(note(c));
         expect(r.agendaProblemOf(path)).toBeNull();
         // The reading still got the points, so it could tie its items to them
         expect(ai.calls.filter((x) => isWhole(x.options)).at(-1)?.prompt).toContain('Party place');
     });
-    it('tells the person when the Agenda check could not take it, and the remake stays written', async () => {
-        const { r, path } = await written(async () => err('meeting-docs-block-changed'));
-        expect((await r.regenerate(path)).ok).toBe(true);
-        r.stop();
-        expect(r.agendaProblemOf(path)).toBe('meeting-docs-block-changed');
-    });
+    for (const code of ['meeting-docs-block-changed', 'meeting-agenda-changed'] as const) {
+        it(`tells the person when the Agenda check could not take it (${code}), and the note stays written`, async () => {
+            const { c, r, path } = await written(portsWith([], () => err(code)));
+            expect(c.journal().rec1.stage).toBe('written');
+            expect((await r.regenerate(path)).ok).toBe(true);
+            r.stop();
+            expect(r.agendaProblemOf(path)).toBe(code);
+        });
+    }
     it('keeps the agenda section as before while the documents are off', async () => {
-        const asked: string[] = [];
-        const { c, r, path } = await written(async (_n, p) => { asked.push(p); return ok(undefined); });
-        c.plugin.settings.meetingDocuments = false;
+        const asked: Asked = [];
+        const { c, r, path } = await written(portsWith(asked), { meetingDocuments: false });
+        expect(note(c)).toMatch(/^## Agenda$/m);
         expect((await r.regenerate(path)).ok).toBe(true);
         r.stop();
         expect(asked).toEqual([]);
         expect(note(c)).toMatch(/^## Agenda$/m);
-        expect(note(c).split('\n---\n')[1]).toContain('Agendas/garden.md');
+        expect(body(note(c))).toContain('Agendas/garden.md');
+    });
+    it('keeps the agenda section when the points come without the read they were made from', async () => {
+        const asked: Asked = [];
+        const { c, r } = await written({ ...agendaPorts(), agendaCheck: async (notePath, check) => { asked.push({ notePath, check }); return ok(undefined); } });
+        r.stop();
+        expect(asked).toEqual([]);
+        expect(note(c)).toMatch(/^## Agenda$/m);
+    });
+});
+
+describe('the names of the speakers and the Agenda check', () => {
+    const ANSWER: NamedLines = { answers: ['a1'], labels: [{ label: 'Speaker 2', name: 'Anna' }], speakersSha256: 's', lines: LINES.map((l) => (l.speaker === 'Speaker 2' ? { ...l, speaker: 'Anna' } : l)), present: [] };
+    const unused = (): never => { throw new Error('not used here'); };
+    const names = (o: { waitFirst?: boolean } = {}): NamesPort => {
+        let wait = o.waitFirst === true;
+        return {
+            on: () => true, helpsSpelling: () => false, refresh: async () => undefined, answerCounts: () => null, namesStale: () => false, notePathOf: () => null,
+            decide: async () => { if (wait) { wait = false; return { do: 'wait' }; } return { do: 'go', named: ANSWER }; },
+            decideAgain: async () => ok({ do: 'go', named: ANSWER }), holdStarted: () => undefined,
+            keepReceipt: async () => ok([]), keepReceiptAgain: async () => ok([]), writeEnded: async () => undefined,
+            knownActions: () => ({ speakersOf: {}, filed: [], said: () => false }), keepActionNames: async () => ok(undefined),
+            plan: unused, phrasePeople: unused, namesOf: unused,
+        } as unknown as NamesPort;
+    };
+
+    it('a meeting that waited for names: its first write, once they are given, puts the agenda in the Agenda check', async () => {
+        const asked: Asked = [];
+        const ports: ProcessingDeps = { ...portsWith(asked), names: () => port };
+        const port = names({ waitFirst: true });
+        const { c, r } = await written(ports);
+        expect(c.journal().rec1.stage).toBe('kept-out');
+        expect(asked).toEqual([]);
+        expect((await r.release('rec1')).ok).toBe(true);
+        await rest(r);
+        r.stop();
+        expect(c.journal().rec1.stage).toBe('written');
+        expect(asked).toEqual([{ notePath: c.journal().rec1.notePath, check: { source: SOURCE, points: STATES } }]);
+        noAgendaOfItsOwn(note(c));
+    });
+
+    it('a remake refused because an action was decided meanwhile: the try that reuses its text still writes the Agenda check', async () => {
+        const asked: Asked = [];
+        let refuse = 1;
+        const ports: ProcessingDeps = {
+            ...portsWith(asked),
+            actions: () => ({
+                decided: async () => ok(new Set<string>()), rekeyCandidates: () => [], rekeyVerified: async () => [],
+                relabel: async (_: string, edit: (d: unknown) => Promise<{ result: unknown }>) => (refuse-- > 0 ? err(ACTIONS_CHANGED) : (await edit({ ok: true, value: () => new Set<string>() })).result),
+            }) as never,
+        };
+        const { c, r, path } = await written(ports);
+        expect(c.journal().rec1.stage).toBe('written');
+        expect(asked).toHaveLength(1);
+        ports.names = () => names();
+        const request = { moves: [], learned: [] };
+        expect(await r.regenerate(path, request)).toEqual({ ok: false, error: ACTIONS_CHANGED });
+        expect(asked).toHaveLength(1);
+        const readings = ai.calls.filter((x) => isWhole(x.options)).length;
+        expect((await r.regenerate(path, request)).ok).toBe(true);
+        r.stop();
+        // The text made for the refused try was used again: no new reading, and its Agenda check was written with it
+        expect(ai.calls.filter((x) => isWhole(x.options))).toHaveLength(readings);
+        expect(asked).toHaveLength(2);
+        expect(asked[1].check).toEqual({ source: SOURCE, points: STATES });
     });
 });
 
@@ -113,12 +199,13 @@ describe('a remake whose reading passes over an earlier risk', () => {
         expect(text).not.toContain('caterer');
         expect(text.split(MARQUEE)).toHaveLength(2);
     });
-    it('does not bring back a line the person took out of the note', async () => {
+    it('does not bring back a line the person took out of Still open, though its words stand elsewhere in the note', async () => {
         const { c, r, path } = await written();
-        c.files.set(path, note(c).replace(`- Risk: ${MARQUEE}\n`, ''));
+        c.files.set(path, note(c).replace(`- Risk: ${MARQUEE}\n`, '').replace('## Next steps', `> ${MARQUEE}, as I wrote to the rental firm.\n\n## Next steps`));
+        expect(note(c)).toContain(MARQUEE);
         found = SECOND;
         expect((await r.regenerate(path)).ok).toBe(true);
         r.stop();
-        expect(note(c)).not.toContain(MARQUEE);
+        expect(note(c)).not.toContain(`Risk: ${MARQUEE}`);
     });
 });

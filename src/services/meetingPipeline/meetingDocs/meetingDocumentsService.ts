@@ -25,9 +25,9 @@ import {
 import {
     combineLinks, LINK_ANSWER_TOKENS, linkPrompt, MAX_REQUESTS_PER_RUN, parseLinkAnswer, passagesOf, planRequests, renderPlace, ROW_LINK_ANSWER_TOKENS, type Link, type LinkPlan, type Passage,
 } from './documentLinks';
-import { cleanTitle, documentFileName, documentFileText, reflectedLines } from './agendaCheck';
+import { cleanTitle, documentFileName, documentFileText, reflectedLines, type AgendaForCheck, type AgendaRead } from './agendaCheck';
 import { documentListOf, MAX_MEETING_DOCUMENTS, withAgendaPath, withDocumentPaths } from '../agendaLink';
-import { AGENDA_ANSWER_TOKENS, agendaData, agendaText, MAX_AGENDA_REQUEST_CHARS, parseAgendaAnswer, talkData, type AgendaPoint, type AgendaResult } from './agenda';
+import { AGENDA_ANSWER_TOKENS, agendaData, agendaPointsOf, agendaText, MAX_AGENDA_REQUEST_CHARS, parseAgendaAnswer, talkData, type AgendaPoint, type AgendaResult } from './agenda';
 import { buildAgendaPrompt } from '../../prompts/meetingDocumentPrompts';
 import type { PictureData, Place, ReadDocument, ReadOptions, SheetFacts } from './documentTypes';
 import { actionsForWrite } from '../meetingActions';
@@ -858,25 +858,42 @@ export class MeetingDocumentsService {
     }
 
     /**
+     * The points of the agenda the note names, for the meeting's reading, with the read they came from (the file's whole checksum, its
+     * name and its pages), so its part of the Agenda check is written only from these very bytes (`agendaFromMeeting`).
+     */
+    async readAgenda(vaultPath: string, signal: AbortSignal): Promise<Result<AgendaRead>> {
+        return guard(async () => {
+            const picked = await this.readNamedFile(vaultPath, false, signal);
+            if (!picked.ok) return err(picked.error);
+            const points = agendaPointsOf(picked.value.doc);
+            if (!points.ok) return points;
+            const { name, hash, doc } = picked.value;
+            return ok({ points: points.value, source: { path: vaultPath, sha256: hash, name, pages: doc.counts.total } });
+        });
+    }
+
+    /**
      * The agenda the note names (`aio-agenda`), with what became of each point as the meeting's own reading said it, written as the agenda's
      * part of the Agenda check: the same part, file and rules as an agenda compared in this window (its id is the file's checksum, so it
-     * takes the place of an earlier check of the same file). Called after a remake was written, so the points that Decided and Still open
-     * already say are left out. Nothing is sent. The document's own file is written first; a part the person changed is never replaced.
+     * takes the place of an earlier check of the same file). Called after the note was written, so the points that Decided and Still open
+     * already say are left out. Nothing is sent. The file must still be the one the points were made from: a changed agenda writes nothing
+     * (`meeting-agenda-changed`). The document's own file is written first; a part the person changed is never replaced.
      */
-    async agendaFromMeeting(notePath: string, agendaPath: string, points: readonly AgendaPoint[], signal: AbortSignal): Promise<Result<void>> {
+    async agendaFromMeeting(notePath: string, check: AgendaForCheck, signal: AbortSignal): Promise<Result<void>> {
         return guard(async () => {
             if (!this.d.enabled()) return ok(undefined);
             const note = await this.readNote(notePath);
             if (!note.ok) return note;
-            const picked = await this.readNamedFile(agendaPath, false, signal);
+            const { source } = check;
+            const picked = await this.readNamedFile(source.path, false, signal);
             if (!picked.ok) return err(picked.error);
-            const { doc, name, hash } = picked.value;
+            if (picked.value.hash !== source.sha256) return err('meeting-agenda-changed');
             const part: DocPart = {
-                id: hex12(hash), talk: note.value.talk, kind: doc.kind, name, extracts: [], link: agendaPath,
-                agenda: { points: [...points], leftOut: 0 },
-                coverage: { compared: doc.counts.total, total: doc.counts.total, notRead: 0, hiddenLeftOut: 0 },
+                id: hex12(source.sha256), talk: note.value.talk, kind: picked.value.doc.kind, name: source.name, extracts: [], link: source.path,
+                agenda: { points: [...check.points], leftOut: 0 },
+                coverage: { compared: source.pages, total: source.pages, notRead: 0, hiddenLeftOut: 0 },
             };
-            const made = await this.saveFile(name, part.id, note.value.meetingId, note.value.transcript, documentBody(part), agendaPath);
+            const made = await this.saveFile(source.name, part.id, note.value.meetingId, note.value.transcript, documentBody(part), source.path);
             if (!made.ok) return made;
             if (made.value !== undefined) part.file = made.value;
             const earlier = await this.saveEarlier(note.value.text, note.value.meetingId, note.value.transcript, new Set([part.id]));
