@@ -91,13 +91,19 @@ const nameKey = (name: string): string => name.toLowerCase().replace(/[^\p{L}\p{
 export function nearSibling(name: string, siblings: readonly string[]): string | null {
     const key = nameKey(name);
     if (key === '') return null;
-    for (const s of siblings) {
-        const other = nameKey(s.split('/').pop() ?? '');
+    const keyed = siblings.map((s) => ({ s, other: nameKey(s.split('/').pop() ?? '') }));
+    // The same name wins; otherwise the closest within the allowance, the first of equals in name order.
+    const same = keyed.find((k) => k.other === key);
+    if (same) return same.s;
+    let best: { s: string; d: number } | null = null;
+    for (const { s, other } of keyed) {
         const short = Math.min(key.length, other.length);
         const allowed = short >= 8 ? 2 : short >= 5 ? 1 : 0;
-        if (other === key || (allowed > 0 && Math.abs(key.length - other.length) <= allowed && editDistance(key, other) <= allowed)) return s;
+        if (allowed === 0 || Math.abs(key.length - other.length) > allowed) continue;
+        const d = editDistance(key, other);
+        if (d <= allowed && (best === null || d < best.d || (d === best.d && s.localeCompare(best.s) < 0))) best = { s, d };
     }
-    return null;
+    return best?.s ?? null;
 }
 
 /** The first folders that fit the count and character budgets for folder paths sent in one request */

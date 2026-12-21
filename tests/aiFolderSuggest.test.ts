@@ -217,6 +217,9 @@ describe('the level the person is at, and a new folder there', () => {
         const kids = ['2 Areas/Infra/Sites', '2 Areas/Infra/Data Centres'];
         for (const name of ['sites', 'Site', 'data-centres', 'DataCentre', 'Data Centers']) expect(nearSibling(name, kids), name).not.toBeNull();
         for (const name of ['Power', 'Europe sites', '']) expect(nearSibling(name, kids), name).toBeNull();
+        // The same name wins over a near one, whatever the order; then the closest
+        expect(nearSibling('Team alphi', ['P/Team alpha', 'P/Team alphi'])).toBe('P/Team alphi');
+        expect(nearSibling('Team alphax', ['P/Team alpyy', 'P/Team alphx'])).toBe('P/Team alphx');
     });
 
     it('reads the new-folder answer: a twin becomes a pick, a new name one level inside the level, anything else is none', () => {
