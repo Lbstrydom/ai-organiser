@@ -26,7 +26,9 @@ vi.mock('../src/services/filing/filingContext', () => ({ planInputFor: (...a: un
 vi.mock('../src/services/filing/otherFolders', () => ({ otherFolders: () => ['1 Projects/Scoring', '2 Areas/Partners', 'Work/Clients/Acme'] }));
 vi.mock('../src/services/inboxSweep/sweepFiling', () => ({ filingFoldersFor: () => ['1 Projects/Scoring', '2 Areas/Partners'] }));
 const bringBackMock = vi.fn();
-vi.mock('../src/services/filing/laterNote', () => ({ setLater: vi.fn(async () => ({ ok: true, value: null })), bringBack: (...a: unknown[]) => bringBackMock(...a), firstFailure: (r: { errors: Array<{ error: string }> }) => r.errors[0]?.error ?? null, changedCount: (r: { items: Array<{ state: string }> }) => r.items.filter((i) => i.state === 'changed').length }));
+const setLaterAndParkMock = vi.fn(async (_p: unknown, path: string, day: string) => ({ ok: true, value: { file: {}, from: path, to: null, dayBefore: null, daySet: day } }));
+vi.mock('../src/services/filing/laterFolder', () => ({ setLaterAndPark: (...a: [unknown, string, string]) => setLaterAndParkMock(...a), undoLater: (...a: unknown[]) => bringBackMock(...a) }));
+vi.mock('../src/services/filing/laterNote', () => ({ firstFailure: (r: { errors: Array<{ error: string }> }) => r.errors[0]?.error ?? null, changedCount: (r: { items: Array<{ state: string }> }) => r.items.filter((i) => i.state === 'changed').length }));
 vi.mock('../src/ui/views/processRefresh', () => ({ refreshProcessViews: vi.fn() }));
 const reviewOpened: string[] = [];
 vi.mock('../src/ui/modals/MeetingActionsReviewModal', () => ({ MeetingActionsReviewModal: class { constructor(_a: unknown, _p: unknown, _s: unknown, private readonly path: string) {} open(): void { reviewOpened.push(this.path); } } }));
@@ -67,6 +69,30 @@ describe('the filing window', () => {
         const { el } = open();
         expect(el.textContent).toContain('1 Projects/Scoring · Its name is in the title');
         for (const label of ['File here', 'Archive', 'Tomorrow', 'Next week', 'Pick a date', 'Trash']) expect(named(el, label), label).toBeDefined();
+    });
+
+    it('Later has its own line under "Not yet: bring it back", after the Other folder search and before Trash', () => {
+        const { el } = open();
+        const heads = Array.from(el.querySelectorAll('h4')).map((h) => h.textContent);
+        expect(heads).toEqual(['Where does it go?', 'Other folder', 'Not yet: bring it back']);
+        const order = Array.from(el.querySelectorAll('h4, button')).map((n) => n.textContent);
+        const at = (label: string): number => order.indexOf(label);
+        expect(at('Other folder')).toBeLessThan(at('Not yet: bring it back'));
+        expect(at('Not yet: bring it back')).toBeLessThan(at('Tomorrow'));
+        expect(at('Pick a date')).toBeLessThan(at('Trash'));
+        // Later is no longer among the where-does-it-go choices
+        expect(at('Archive')).toBeLessThan(at('Not yet: bring it back'));
+        expect(named(el, 'Tomorrow').parentElement).not.toBe(named(el, 'Archive').parentElement);
+    });
+
+    it('Later says when the note stayed in the inbox because it could not be moved', async () => {
+        setLaterAndParkMock.mockResolvedValueOnce({ ok: true, value: { file: {}, from: 'x', to: null, dayBefore: null, daySet: '2026-12-18', parkRefused: 'filing-name-taken' } } as never);
+        const { el } = open();
+        named(el, 'Tomorrow').click();
+        await vi.waitFor(() => expect(notices).toHaveLength(1));
+        const said = (notices[0] as DocumentFragment).textContent;
+        expect(said).toContain('It stayed in the inbox.');
+        expect(said).toContain('already has a note with the same name');
     });
 
     it('with an action still to decide there is no Trash, and it says why', () => {
@@ -133,8 +159,13 @@ describe('review: failures are not hidden, and the window is clear', () => {
         const frag = notices[0] as DocumentFragment;
         (Array.from(frag.querySelectorAll('button')).find((b) => b.textContent === 'Undo') as HTMLButtonElement).click();
         await vi.waitFor(() => expect(notices).toHaveLength(2));
-        expect(String(notices[1])).not.toBe('Put back.');
-        bringBackMock.mockResolvedValue({ items: [{ path: 'x', state: 'changed' }], errors: [], warnings: [], isPartial: false });
+        // The undo went through the Later undo path with the receipt, and a failure is said with guidance (and a second Undo), never "Put back."
+        expect(bringBackMock).toHaveBeenCalledTimes(1);
+        expect(bringBackMock.mock.calls[0][1]).toMatchObject({ daySet: expect.any(String) });
+        const said = notices[1] instanceof DocumentFragment ? (notices[1] as DocumentFragment).textContent : String(notices[1]);
+        expect(said).toContain('The note could not be filed.');
+        expect(said).not.toContain('Put back.');
+        bringBackMock.mockReset();
     });
 
     it('12. Pick a date adds one row, directly under Later, however often it is clicked', () => {

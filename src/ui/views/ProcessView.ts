@@ -11,7 +11,8 @@ import { BringBackModal } from '../modals/BringBackModal';
 import { describeShortDay } from '../../services/rhythm/bringBackOn';
 import { drawSetAside } from './setAsideList';
 import { filingOrder, nextToFile } from '../../services/filing/nextNote';
-import { bringBack, firstFailure } from '../../services/filing/laterNote';
+import { firstFailure } from '../../services/filing/laterNote';
+import { bringBackNow } from '../../services/filing/laterFolder';
 import { inboxStrip } from '../../services/process/inboxStrip';
 import { isFeatureEnabled } from '../../services/featureService';
 import { renderActionRow } from '../components/ActionRow';
@@ -85,8 +86,9 @@ export class ProcessView extends ItemView {
             if (this.reviewing && (this.reviewData || this.reviewReading)) this.loadReviewData();
             this.draw(s);
         });
-        // Opening the page reads now, not after the coalescing delay.
+        // Opening the page reads now, not after the coalescing delay. It also brings due notes back from the Later folder (not on its refreshes).
         store.request({ immediate: true });
+        void this.plugin.laterReturn?.run();
         return Promise.resolve();
     }
 
@@ -268,7 +270,7 @@ export class ProcessView extends ItemView {
                 retryPage: () => { this.reviewFocus = { row: null, heading: false }; this.refresh(); },
                 openPath: (path, heading) => { void openExistingNote(this.app, path, this.plugin.t.process.noteMissing, heading); },
                 openSource: (link) => { void openLinkedNote(this.app, link, this.plugin.settings.sweepReportPath ?? '', this.plugin.t.process.noteMissing); },
-                bringNow: (path) => { void bringBack(this.plugin, [path]).then((res) => { const failed = firstFailure(res); if (failed !== null) new Notice(formatGuidance(describeError(this.plugin.t, failed)), 8000); }).finally(() => { this.refresh(); asOf(); }); },
+                bringNow: (path) => { void bringBackNow(this.plugin, [path]).then((res) => { const failed = firstFailure(res); if (failed !== null) new Notice(formatGuidance(describeError(this.plugin.t, failed)), 8000); }).finally(() => { this.refresh(); asOf(); }); },
                 later: (path) => { new BringBackModal(this.app, this.plugin, path).open(); },
                 reviewActions: (item) => { void this.go(item, 'reviewActions'); },
                 doneLine: (line, at) => {
@@ -324,7 +326,7 @@ export class ProcessView extends ItemView {
 
     private drawSetAside(el: HTMLElement, snap: WaitingSnapshot): void {
         this.cleanups.push(...drawSetAside(el, this.plugin.t.filing, snap.setAside, this.asideLimit, {
-            back: (path) => { void bringBack(this.plugin, [path]).then((r) => { const failed = firstFailure(r); if (failed !== null) new Notice(formatGuidance(describeError(this.plugin.t, failed)), 8000); }).finally(() => this.refresh()); },
+            back: (path) => { void bringBackNow(this.plugin, [path]).then((r) => { const failed = firstFailure(r); if (failed !== null) new Notice(formatGuidance(describeError(this.plugin.t, failed)), 8000); }).finally(() => this.refresh()); },
             more: () => { this.asideLimit += 20; this.draw(this.snapshot); },
         }));
     }
@@ -365,7 +367,7 @@ export class ProcessView extends ItemView {
             if (action === 'open' && item.path) { await this.openNote(item.path); return; }
             if (action === 'file' && item.path) { this.fileNote(item.path); return; }
             if (action === 'later' && item.path) { new BringBackModal(this.app, this.plugin, item.path).open(); return; }
-            if (action === 'done' && item.path) { const r = await bringBack(this.plugin, [item.path]); const failed = firstFailure(r); if (failed !== null) new Notice(formatGuidance(describeError(this.plugin.t, failed)), 8000); return; }
+            if (action === 'done' && item.path) { const r = await bringBackNow(this.plugin, [item.path]); const failed = firstFailure(r); if (failed !== null) new Notice(formatGuidance(describeError(this.plugin.t, failed)), 8000); return; }
             if (route.type === 'names') { openMeetingNames(this.plugin, route.meetingId); return; }
             if (route.type === 'command') { (this.app as App & { commands: { executeCommandById: (id: string) => void } }).commands.executeCommandById(`ai-organiser:${route.id}`); return; }
             if (route.type === 'recordings') { const m = await import('../../commands/plaudImportCommands'); await m.importPlaudMeetings(this.plugin); return; }

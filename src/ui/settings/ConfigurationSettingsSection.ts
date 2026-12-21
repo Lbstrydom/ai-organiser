@@ -1,7 +1,8 @@
 import { Setting, Notice, Modal, App, TFile } from 'obsidian';
 import { logger } from '../../utils/logger';
 import { BaseSettingSection } from './BaseSettingSection';
-import { getConfigFolderFullPath } from '../../core/settings';
+import { feedsState, getConfigFolderFullPath } from '../../core/settings';
+import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { TaxonomySuggestionService, SuggestedDiscipline, SuggestedTheme, TaxonomyChange } from '../../services/taxonomySuggestionService';
 import { withBusyIndicator } from '../../utils/busyIndicator';
 import { addFolderPicker } from './components/FolderSuggest';
@@ -882,6 +883,39 @@ export class ConfigurationSettingsSection extends BaseSettingSection {
             },
             `${pluginFolder} (default)`,
         );
+
+        // Feeds folder: one home for the newsletter, narration, Kindle and Web Reader folders (empty = they stay under the output root).
+        // An overlap with a protected folder is reverted by the save; a value that cannot be used is said and the old folders stay.
+        const feedsLine = containerEl.createDiv({ cls: 'setting-item-description', attr: { role: 'status' } });
+        const sayFeeds = (): void => {
+            const state = feedsState(this.plugin.settings);
+            feedsLine.setText('code' in state ? formatGuidance(describeError(t, state.code)) : '');
+        };
+        // Typing and picking only note the value; it is saved when the person leaves the field or presses Enter, never on every keystroke.
+        let pendingFeeds = this.plugin.settings.feedsFolder || '';
+        const commitFeeds = (): void => {
+            let sanitized = pendingFeeds.trim().replace(/\\/g, '/');
+            while (sanitized.startsWith('/')) sanitized = sanitized.slice(1);
+            while (sanitized.endsWith('/')) sanitized = sanitized.slice(0, -1);
+            if (sanitized === (this.plugin.settings.feedsFolder || '')) { sayFeeds(); return; }
+            this.plugin.settings.feedsFolder = sanitized;
+            this.plugin.saveSettings()
+                .catch((e: unknown) => { logger.warn('Settings', 'The Feeds folder could not be saved', e); new Notice(formatGuidance(describeError(t, 'setting-not-saved')), 8000); })
+                .finally(sayFeeds);
+        };
+        const feedsInput = addFolderPicker(
+            new Setting(containerEl)
+                .setName(t.settings.configuration.feedsFolder)
+                .setDesc(t.settings.configuration.feedsFolderDesc),
+            this.plugin.app,
+            () => this.plugin.settings.feedsFolder || '',
+            (value) => { pendingFeeds = value || ''; },
+            this.plugin.t.settings.configuration.feedsFolder,
+        );
+        feedsInput.inputEl.addEventListener('blur', commitFeeds);
+        feedsInput.inputEl.addEventListener('keydown', (e: KeyboardEvent) => { if (e.key === 'Enter') feedsInput.inputEl.blur(); });
+        containerEl.appendChild(feedsLine);
+        sayFeeds();
 
         // Config folder path — browse-style picker.
         addFolderPicker(
