@@ -27,6 +27,11 @@ import { MeetingActionsReviewModal } from './MeetingActionsReviewModal';
 import type { EditedSpelling } from '../../services/meetingPipeline/editedSpellings';
 import { meetingIdentityOf } from '../../services/meetingPipeline/meetingClaim';
 import { plural } from '../../utils/plural';
+import { mergeSuggestions, type Suggestion } from '../../services/filing/suggestFolders';
+import { similarNotesFor, voteFolders, type FolderVote } from '../../services/filing/similarFolders';
+import { filingAiOn, filingScopes, filingTargets, suggestFolderWithAi, type AiFolders } from '../../services/filing/aiFolderSuggest';
+
+type AiState = { state: 'idle' } | { state: 'asking' } | { state: 'done'; result: AiFolders } | { state: 'failed'; error: string };
 
 export interface FileNoteOptions {
     /** Opened from the waiting page: the notice offers Next */
@@ -95,6 +100,18 @@ export class FileNoteModal extends Modal {
     private spellingsHost: HTMLElement | null = null;
     /** Each spelling's save, kept on the window so a redraw (after Nothing to track here or Undo) shows it, not a fresh button */
     private spellingState = new Map<EditedSpelling, 'saving' | 'failed' | 'done'>();
+    // "Suggest a folder" (only with the setting on): similar notes' folders, and the AI's answer for the chosen scope
+    private votes: FolderVote[] = [];
+    private targets: string[] | null = null;
+    private suggestHost: HTMLElement | null = null;
+    private aiResults: HTMLElement | null = null;
+    private aiButton: HTMLButtonElement | null = null;
+    private aiStatus: HTMLElement | null = null;
+    private chips: Array<{ path: string | null; button: HTMLButtonElement }> = [];
+    private ai: AiState = { state: 'idle' };
+    private aiScope: string | null = null;
+    private aiSeq = 0;
+    private aiAbort: AbortController | null = null;
 
     constructor(app: App, private readonly plugin: AIOrganiserPlugin, path: string, private readonly opts: FileNoteOptions = {}) {
         super(app);
@@ -109,12 +126,14 @@ export class FileNoteModal extends Modal {
         this.input = planInputFor(this.plugin, file);
         this.plan = planFiling(this.input);
         this.draw(file);
+        if (filingAiOn(this.plugin.settings)) void this.loadSimilar(file).catch((e: unknown) => logger.warn('Filing', 'Could not find similar notes', e));
         void this.compareSpellings(file).catch((e: unknown) => logger.warn('Filing', 'Could not compare the spellings', e));
         void standingFor(this.plugin, file).then((s) => { this.standing = s; this.drawStanding(); }, (e: unknown) => { logger.warn('Filing', 'Could not read what the meeting has open', e); this.standing = { undecided: 0, sentTasks: false, unknown: true }; this.drawStanding(); });
     }
 
     onClose(): void {
         this.closed = true;
+        this.aiAbort?.abort();
         void this.settle();
         this.clearBrowser();
         for (const c of this.cleanups.splice(0)) c();
@@ -148,6 +167,7 @@ export class FileNoteModal extends Modal {
         this.busy = on;
         for (const b of this.buttons) b.disabled = on;
         this.status?.setText(on ? this.plugin.t.filing.working : '');
+        this.syncAi();
     }
 
     private draw(file: TFile): void {
@@ -156,6 +176,7 @@ export class FileNoteModal extends Modal {
         const el = this.contentEl;
         el.empty();
         this.buttons = [];
+        this.aiButton = null;
         el.createDiv({ text: file.basename, cls: 'ai-organiser-filing-title' });
         this.status = el.createDiv({ cls: 'setting-item-description', attr: { role: 'status', 'aria-live': 'polite' } });
         this.standingHost = el.createDiv();
@@ -175,18 +196,9 @@ export class FileNoteModal extends Modal {
         };
         if (plan.archiveFirst) archiveButton(el.createDiv({ cls: 'ai-organiser-filing-row' }));
 
-        if (plan.suggestions.length > 0) {
-            el.createDiv({ text: t.suggestedHeading, cls: 'setting-item-description' });
-            const list = el.createEl('ul', { cls: 'ai-organiser-action-rows' });
-            nameContainer(list, t.suggestedHeading);
-            plan.suggestions.forEach((s, i) => {
-                const row = list.createEl('li', { cls: 'ai-organiser-action-row' });
-                const text = row.createDiv({ cls: 'ai-organiser-action-row-text' });
-                text.createDiv({ text: leaf(s.folder), cls: 'ai-organiser-action-row-title' });
-                text.createDiv({ text: `${s.folder} · ${s.reason === 'project' ? t.reasonProject : s.reason === 'earlier' ? t.reasonEarlier : t.reasonTitle}`, cls: 'setting-item-description' });
-                this.button(row.createDiv({ cls: 'ai-organiser-action-row-buttons' }), t.fileHere, () => { void this.moveTo(file, s.folder); }, i === 0 ? 'mod-cta' : '').setAttribute('aria-label', t.fileHereIn.replace('{folder}', s.folder));
-            });
-        }
+        // With "Suggest a folder" on, the suggestions live in their own hosts so the similar notes and the AI's answer can arrive later.
+        if (filingAiOn(this.plugin.settings)) this.drawAiPart(file, el);
+        else this.suggestionList(file, el, plan.suggestions);
 
         // Suggestions, then the other-folder search, then the archive (first only when the note has waited long: `archiveFirst`)
         if (plan.archiveFirst) el.createDiv({ cls: 'ai-organiser-filing-row' });
@@ -209,6 +221,145 @@ export class FileNoteModal extends Modal {
         const danger = el.createDiv({ cls: 'ai-organiser-filing-row ai-organiser-filing-danger' });
         if (plan.trashOffered) this.button(danger, t.trash, () => { void this.askTrash(file); }, 'mod-warning');
         else danger.createDiv({ text: t.trashUndecided, cls: 'setting-item-description' });
+    }
+
+    /** The suggested folders as one named list, the first one the main button. Nothing when there is none. */
+    private suggestionList(file: TFile, host: HTMLElement, suggestions: readonly Suggestion[]): void {
+        const t = this.plugin.t.filing;
+        if (suggestions.length === 0) return;
+        host.createDiv({ text: t.suggestedHeading, cls: 'setting-item-description' });
+        const list = host.createEl('ul', { cls: 'ai-organiser-action-rows' });
+        nameContainer(list, t.suggestedHeading);
+        suggestions.forEach((s, i) => {
+            const why = s.reason === 'project' ? t.reasonProject : s.reason === 'earlier' ? t.reasonEarlier : s.reason === 'similar' ? t.reasonSimilar.replace('{count}', String(s.count ?? 0)) : t.reasonTitle;
+            this.suggestionRow(list, leaf(s.folder), `${s.folder} · ${why}`, t.fileHere, t.fileHereIn.replace('{folder}', s.folder), s.folder, () => { void this.moveTo(file, s.folder); }, i === 0 ? 'mod-cta' : '');
+        });
+    }
+
+    private suggestionRow(list: HTMLElement, title: string, detail: string, label: string, aria: string, folder: string, onClick: () => void, cls = ''): HTMLButtonElement {
+        const row = list.createEl('li', { cls: 'ai-organiser-action-row' });
+        const text = row.createDiv({ cls: 'ai-organiser-action-row-text' });
+        text.createDiv({ text: title, cls: 'ai-organiser-action-row-title' });
+        text.createDiv({ text: detail, cls: 'setting-item-description' });
+        const b = this.button(row.createDiv({ cls: 'ai-organiser-action-row-buttons' }), label, onClick, cls);
+        b.setAttribute('aria-label', aria);
+        if (filingAiOn(this.plugin.settings)) { b.dataset.folder = folder; b.disabled = this.busy; }
+        return b;
+    }
+
+    /** The folders a suggestion may name (read once per window) */
+    private aiTargets(): string[] {
+        this.targets ??= filingTargets(this.plugin);
+        return this.targets;
+    }
+
+    /** Folders of similar notes, from the index alone: nothing is sent. Drawn when they arrive; nothing when the note is not indexed. */
+    private async loadSimilar(file: TFile): Promise<void> {
+        if (!this.plugin.settings.enableSemanticSearch || !this.plugin.vectorStore) return;
+        const allowed = new Set(this.aiTargets());
+        const near = await similarNotesFor(this.plugin.vectorStore, file.path, allowed);
+        if (this.closed) return;
+        this.votes = voteFolders(near, allowed);
+        if (this.votes.length > 0) this.drawSuggested(file);
+    }
+
+    /** Redraw a host and put the focus back on the same folder's button when it was inside, else on `fallback`. */
+    private keepingFocus(host: HTMLElement, render: () => void, fallback: () => HTMLElement | null): void {
+        const active = activeDocument.activeElement;
+        const had = active !== null && host.contains(active);
+        const folder = had ? active.getAttribute('data-folder') : null;
+        render();
+        if (!had) return;
+        const same = folder !== null ? Array.from(host.querySelectorAll<HTMLElement>('button')).find((b) => b.dataset.folder === folder) : undefined;
+        (same ?? fallback())?.focus();
+    }
+
+    private drawSuggested(file: TFile): void {
+        const host = this.suggestHost;
+        if (!host || !this.plan) return;
+        this.keepingFocus(host, () => { host.empty(); this.suggestionList(file, host, mergeSuggestions(this.plan!.suggestions, this.votes)); }, () => this.aiButton);
+    }
+
+    /** Suggested folders (rules and similar notes), then Ask AI with its scope, its status and its answer. */
+    private drawAiPart(file: TFile, el: HTMLElement): void {
+        const t = this.plugin.t.filing;
+        this.suggestHost = el.createDiv();
+        this.drawSuggested(file);
+        const box = el.createDiv({ cls: 'ai-organiser-filing-ai' });
+        box.createDiv({ text: t.aiHeading, cls: 'setting-item-description' });
+        const row = box.createDiv({ cls: 'ai-organiser-filing-ai-row' });
+        const chips = row.createDiv({ cls: 'ai-organiser-filing-ai-chips', attr: { role: 'group' } });
+        nameContainer(chips, t.aiLookIn);
+        chips.createSpan({ text: t.aiLookIn, cls: 'setting-item-description', attr: { 'aria-hidden': 'true' } });
+        this.chips = [];
+        const scopes: Array<{ path: string | null; label: string }> = [{ path: null, label: t.aiAll }, ...filingScopes(this.plugin, this.aiTargets()).map((s) => ({ path: s.path, label: leaf(s.path) }))];
+        for (const s of scopes) this.chips.push({ path: s.path, button: this.button(chips, s.label, () => this.setScope(file, s.path), 'ai-organiser-filing-chip') });
+        this.aiButton = this.button(row, t.aiAsk, () => { void this.askAi(file); });
+        this.aiStatus = box.createDiv({ cls: 'setting-item-description', attr: { role: 'status', 'aria-live': 'polite' } });
+        this.aiResults = box.createDiv();
+        this.syncAi();
+        this.drawAiResults(file);
+    }
+
+    /** The AI controls' state: one chip pressed, the button off while asking or filing, the status line. Never redraws them. */
+    private syncAi(): void {
+        if (!this.aiButton) return;
+        const t = this.plugin.t.filing;
+        this.aiButton.disabled = this.busy || this.ai.state === 'asking';
+        for (const c of this.chips) c.button.setAttribute('aria-pressed', String(c.path === this.aiScope));
+        const text = this.ai.state === 'asking' ? t.aiAsking : this.ai.state === 'failed' ? formatGuidance(describeError(this.plugin.t, this.ai.error)) : '';
+        this.aiStatus?.setText(text);
+    }
+
+    /** A new scope ends the request for the old one: its answer is dropped and the window is ready to ask again. */
+    private setScope(file: TFile, scope: string | null): void {
+        if (scope === this.aiScope) return;
+        this.aiScope = scope;
+        this.aiAbort?.abort();
+        this.aiAbort = null;
+        this.aiSeq++;
+        this.ai = { state: 'idle' };
+        this.syncAi();
+        this.drawAiResults(file);
+    }
+
+    private async askAi(file: TFile): Promise<void> {
+        if (this.ai.state === 'asking' || !filingAiOn(this.plugin.settings)) return;
+        const seq = ++this.aiSeq;
+        const ctl = new AbortController();
+        this.aiAbort = ctl;
+        this.ai = { state: 'asking' };
+        this.syncAi();
+        this.drawAiResults(file);
+        const r = await suggestFolderWithAi(this.plugin, { path: file.path, scope: this.aiScope, signal: ctl.signal });
+        // A newer request, a new scope, a closed window or a filing that started meanwhile: this answer is not shown.
+        if (this.closed || seq !== this.aiSeq) return;
+        this.aiAbort = null;
+        this.ai = this.busy ? { state: 'idle' } : r.ok ? { state: 'done', result: r.value } : { state: 'failed', error: r.error };
+        this.syncAi();
+        this.drawAiResults(file);
+    }
+
+    private drawAiResults(file: TFile): void {
+        const host = this.aiResults;
+        if (!host) return;
+        const t = this.plugin.t.filing;
+        this.keepingFocus(host, () => {
+            host.empty();
+            if (this.ai.state !== 'done') return;
+            const { picks, newFolder } = this.ai.result;
+            if (picks.length === 0 && !newFolder) { host.createDiv({ text: t.aiNone, cls: 'setting-item-description' }); return; }
+            host.createDiv({ text: t.aiSuggested, cls: 'setting-item-description' });
+            const list = host.createEl('ul', { cls: 'ai-organiser-action-rows' });
+            nameContainer(list, t.aiSuggested);
+            for (const p of picks) {
+                this.suggestionRow(list, leaf(p.folder), p.why ? `${p.folder} · ${t.aiWhy.replace('{why}', () => p.why)}` : p.folder, t.fileHere, t.fileHereIn.replace('{folder}', p.folder), p.folder, () => { void this.moveTo(file, p.folder); });
+            }
+            if (newFolder) {
+                const title = t.aiNewFolder.replace('{folder}', () => newFolder.path);
+                this.suggestionRow(list, title, newFolder.why ? t.aiWhy.replace('{why}', () => newFolder.why) : newFolder.path, t.createAndFile, t.createAndFileIn.replace('{folder}', () => newFolder.path), newFolder.path, () => { void this.moveTo(file, newFolder.path, newFolder.typed); });
+            }
+        }, () => this.aiButton);
     }
 
     private folderSearch(file: TFile, host: HTMLElement): void {

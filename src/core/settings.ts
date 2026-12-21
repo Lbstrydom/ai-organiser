@@ -573,6 +573,8 @@ export interface AIOrganiserSettings {
     meetingActionsNoteLink: boolean;
     /** "Help me file notes": the filing window, the File step on the waiting page and links by id. Off by default; off changes nothing. */
     noteFiling: boolean;
+    /** "Suggest a folder" in the filing window: folders of similar notes, and the person's AI on a click. Off by default; off changes nothing. */
+    filingAiSuggest: boolean;
     /** "Weekly review, return dates and agendas": a return date on any note, and the page's Back today group. Off by default; off changes nothing. */
     weeklyRhythm: boolean;
     /** The folder with a note for each person (agendas of the weekly rhythm). Empty: no agendas. */
@@ -1303,6 +1305,7 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     meetingWaitingListId: '',
     meetingActionsNoteLink: true,
     noteFiling: false,
+    filingAiSuggest: false,
     weeklyRhythm: false,
     peopleNotesFolder: '',
     laterFolder: '',
@@ -1920,6 +1923,7 @@ export function migrateOldSettings(oldSettings: Record<string, unknown> | null):
         if (typeof o.meetingWaitingListId !== 'string') o.meetingWaitingListId = '';
         if (typeof o.meetingActionsNoteLink !== 'boolean') o.meetingActionsNoteLink = true;
         if (typeof o.noteFiling !== 'boolean') o.noteFiling = false;
+        if (typeof o.filingAiSuggest !== 'boolean') o.filingAiSuggest = false;
         if (typeof o.weeklyRhythm !== 'boolean') o.weeklyRhythm = false;
         if (typeof o.peopleNotesFolder !== 'string') o.peopleNotesFolder = '';
         if (typeof o.laterFolder !== 'string') o.laterFolder = '';
