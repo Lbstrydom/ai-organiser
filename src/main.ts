@@ -95,6 +95,7 @@ import { UpkeepController } from './services/upkeep/upkeepRuntime';
 import { ScopePublisher } from './services/agentConnectors/connectorScope';
 import { describeError, formatGuidance } from './core/friendlyErrors';
 import { createApplyRunner, describeFailedParts, type ApplyOutcome, type ApplyRunner } from './core/settingsApply';
+import { isLikelyLocalEndpoint } from './utils/smallHelpers';
 import { EmbeddingCooldown } from './services/embeddings/embeddingCooldown';
 import { EmbeddingQueue, GenericEmbeddingQueue } from './services/vector/embeddingQueue';
 import { PdfHandlePool } from './services/pdf/pdfHandlePool';
@@ -1020,16 +1021,6 @@ export default class AIOrganiserPlugin extends Plugin {
         return endpoint;
     }
 
-    private isLikelyLocalEndpoint(endpoint: string): boolean {
-        try {
-            const url = new URL(endpoint);
-            const host = url.hostname.toLowerCase();
-            return host === 'localhost' || host === '127.0.0.1' || host === '0.0.0.0' || host === '::1';
-        } catch {
-            return false;
-        }
-    }
-
     private async initializeLLMService(): Promise<void> {
         // H5: claim an epoch up front. If a later init starts while this one is
         // awaiting (secret lookups, profile resolution), the stale call bails
@@ -1078,7 +1069,7 @@ export default class AIOrganiserPlugin extends Plugin {
                 serviceType = 'local';
                 localEndpoint = this.settings.mobileCustomEndpoint || this.settings.localEndpoint;
                 localModel = this.settings.mobileFallbackModel || this.settings.localModel;
-            } else if (this.settings.serviceType === 'local' && this.isLikelyLocalEndpoint(this.settings.localEndpoint)) {
+            } else if (this.settings.serviceType === 'local' && isLikelyLocalEndpoint(this.settings.localEndpoint)) {
                 serviceType = 'cloud';
                 cloudType = fallbackProvider;
                 cloudModel = fallbackModel;
