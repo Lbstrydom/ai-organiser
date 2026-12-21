@@ -95,7 +95,7 @@ export function nearSibling(name: string, siblings: readonly string[]): string |
         const other = nameKey(s.split('/').pop() ?? '');
         const short = Math.min(key.length, other.length);
         const allowed = short >= 8 ? 2 : short >= 5 ? 1 : 0;
-        if (other === key || (allowed > 0 && editDistance(key, other) <= allowed)) return s;
+        if (other === key || (allowed > 0 && Math.abs(key.length - other.length) <= allowed && editDistance(key, other) <= allowed)) return s;
     }
     return null;
 }
@@ -263,9 +263,9 @@ export function parseNewFolderAnswer(answer: string, parent: string, siblings: r
     if (typeof d.name !== 'string') return err('filing-ai-no-answer');
     const name = d.name.trim();
     const why = oneLine(d.why);
+    if (name === '' || /[\\/]/.test(name) || name.length > 80) return ok({ picks: [], newFolder: null });
     const twin = nearSibling(name, siblings);
     if (twin !== null) return ok({ picks: offerable.includes(twin) ? [{ folder: twin, why }] : [], newFolder: null });
-    if (name === '' || /[\\/]/.test(name) || name.length > 80) return ok({ picks: [], newFolder: null });
     const typed = `${parent}/${name}`;
     const path = planNew(typed);
     return ok({ picks: [], newFolder: path === null ? null : { path, typed, why } });
