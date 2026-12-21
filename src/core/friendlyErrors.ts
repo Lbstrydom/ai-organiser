@@ -479,6 +479,8 @@ export const GUIDANCE_CODES = [
     'newsletter-reset-failed',
     'setting-not-saved',
     'settings-unsaved',
+    'settings-not-applied',
+    'index-rebuild-failed',
     'filing-undecided-actions',
     'filing-busy',
     // Agendas of the weekly rhythm

@@ -10,6 +10,7 @@
  * preview/iframe access, user notices) and delegates the actual export here.
  */
 
+import { getPresentationOutputFullPath } from '../../../core/settings';
 import type { ModalContext } from '../ChatModeHandler';
 import type { ExportTheme } from '../../../services/export/exportTheme';
 import type { SlideDeckIr } from '../../../services/presentationIr/slideIr';
@@ -106,8 +107,7 @@ export class PresentationExporter {
 // ── File utilities (moved verbatim from PresentationModeHandler) ─────────────
 
 function getOutputFolder(ctx: ModalContext): string {
-    const sub = ctx.plugin.settings.presentationOutputFolder || 'Presentations';
-    return `${ctx.plugin.settings.pluginFolder}/${sub}`;
+    return getPresentationOutputFullPath(ctx.plugin.settings);
 }
 
 /** Deck exports never touch a protected folder; the error says what to do. */
