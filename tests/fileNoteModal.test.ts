@@ -42,6 +42,7 @@ import { getTranslations } from '../src/i18n';
 import { flush, buttonsIn as buttons } from './helpers/testUtils';
 import { undoMove } from '../src/services/filing/fileNote';
 import { createTFolder } from './mocks/obsidian';
+import { describeError, formatGuidance } from '../src/core/friendlyErrors';
 
 type Opts = { text?: string; cls?: string; attr?: Record<string, string>; type?: string };
 const proto = HTMLElement.prototype as unknown as Record<string, unknown>;
@@ -683,9 +684,59 @@ describe('the folder browser under Other folder', () => {
             const { el, made } = vaultOpen();
             (el.querySelector('.ai-organiser-filing-new-here input') as HTMLInputElement).value = 'Scoring';
             named(el, 'Create and file here').click();
-            expect(el.querySelector('.ai-organiser-filing-new-here [role="status"]')!.textContent).not.toBe('');
+            const expected = formatGuidance(describeError(getTranslations('en'), 'new-folder-exists'));
+            expect(expected).not.toBe('');
+            expect(el.querySelector('.ai-organiser-filing-new-here [role="status"]')!.textContent).toBe(expected);
             expect(made).toEqual([]);
             expect(fileNoteMock).not.toHaveBeenCalled();
+        });
+
+        it('Enter in the name box submits, like the button', async () => {
+            fileNoteMock.mockResolvedValue(MOVED);
+            const { el, made } = vaultOpen();
+            const input = el.querySelector('.ai-organiser-filing-new-here input') as HTMLInputElement;
+            input.value = 'Phase two';
+            input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+            await vi.waitFor(() => expect(fileNoteMock).toHaveBeenCalled());
+            expect(made).toEqual(['1 Projects/Phase two']);
+        });
+    });
+    describe('redraws', () => {
+        const sizes = (modal: FileNoteModal) => { const m = modal as unknown as { cleanups: unknown[]; browserCleanups: unknown[]; buttons: unknown[] }; return [m.cleanups.length, m.browserCleanups.length, m.buttons.length]; };
+        const crumbBtn = (el: HTMLElement, i: number) => el.querySelectorAll('.ai-organiser-filing-crumb')[i] as HTMLButtonElement;
+        const openBtn = (el: HTMLElement, name: string) => row(el, name).querySelector('.ai-organiser-filing-open') as HTMLButtonElement;
+        const openModal = () => {
+            offered = TREE;
+            return open({ suggestions: undefined });
+        };
+
+        it('browsing down and up keeps the listener counts bounded', () => {
+            const { el, modal } = openModal();
+            openBtn(el, '2 Areas').click();
+            const base = sizes(modal);
+            for (let i = 0; i < 6; i++) {
+                openBtn(el, 'Partners').click();
+                crumbBtn(el, 1).click();
+            }
+            const after = sizes(modal);
+            expect(after[0]).toBe(base[0]);
+            expect(after[1]).toBe(base[1]);
+            expect(after[2]).toBe(base[2]);
+        });
+
+        it('focus goes to the new level\'s first row going down, and to the row came from going up', () => {
+            const { el } = openModal();
+            document.body.appendChild(el);
+            try {
+                openBtn(el, '2 Areas').click();
+                expect(document.activeElement).toBe(named(el, 'File in 2 Areas'));
+                openBtn(el, 'Partners').click();
+                expect(document.activeElement).toBe(named(el, 'File in Partners'));
+                crumbBtn(el, 1).click();
+                expect(document.activeElement).toBe(openBtn(el, 'Partners'));
+                crumbBtn(el, 0).click();
+                expect(document.activeElement).toBe(openBtn(el, '2 Areas'));
+            } finally { el.remove(); }
         });
     });
 });
