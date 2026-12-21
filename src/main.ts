@@ -2261,6 +2261,8 @@ export default class AIOrganiserPlugin extends Plugin {
             if (kind === 'none' || kind === 'vault') return true;
             if (kind === 'active-note') return ext === 'md';
             if (kind === 'mp3-file') return ext === 'mp3';
+            // The menu offers it only on a file with the outline fact, so here the note kind suffices.
+            if (kind === 'storyline-note') return ext === 'md';
             if (kind === 'semantic-search') return isFeatureEnabled(this.settings, 'semantic-search') && !!this.vectorStore;
             return false; // 'selection' needs an editor
         };

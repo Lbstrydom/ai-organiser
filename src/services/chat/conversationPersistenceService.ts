@@ -44,8 +44,8 @@ export class ConversationPersistenceService {
         return extractConversationState(content);
     }
 
-    /** List recent conversations sorted by updatedAt descending */
-    async listRecent(limit = 20, projectId?: string): Promise<ConversationSummary[]> {
+    /** List recent conversations sorted by updatedAt descending; `mode` filters before the limit. */
+    async listRecent(limit = 20, projectId?: string, mode?: ConversationSummary['mode']): Promise<ConversationSummary[]> {
         const rootPath = getChatRootFullPath(this.settings);
         const results: ConversationSummary[] = [];
 
@@ -57,6 +57,7 @@ export class ConversationPersistenceService {
             const state = extractConversationState(content);
             if (!state) continue;
             if (projectId !== undefined && state.projectId !== projectId) continue;
+            if (mode !== undefined && state.mode !== mode) continue;
 
             const nonSystemMsgs = state.messages.filter(m => m.role !== 'system');
             const userMsgs = nonSystemMsgs.filter(m => m.role === 'user');

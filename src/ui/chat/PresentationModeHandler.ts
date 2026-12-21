@@ -13,7 +13,7 @@
  */
 
 import { getPresentationOutputFullPath } from '../../core/settings';
-import { Notice, TFile } from 'obsidian';
+import { Notice, Platform, TFile } from 'obsidian';
 import type { Translations } from '../../i18n/types';
 import type {
     ChatModeHandler, ChatMode, ModalContext, SendResult,
@@ -35,6 +35,9 @@ import type { Result } from '../../core/result';
 import type { EvidenceSpan, ConsultantStoryboard } from '../../services/presentationIr/consultantStoryboard';
 import { validateStoryboard } from '../../services/presentationIr/consultantStoryboard';
 import { storyboardToMarkdown } from '../../services/presentationIr/dotDashSerializer';
+import { markdownToStoryboard } from '../../services/presentationIr/dotDashParser';
+import { outlineTitle } from '../../services/presentationIr/outlineTitle';
+import { rememberOutlineCatalogue, outlineCatalogueFor } from '../../services/chat/outlineCatalogStore';
 import { buildEvidenceCatalog } from '../../services/presentationIr/evidenceCatalog';
 import { runStoryboardStage, buildDeckFromStoryboard, buildDeckFromStoryline, reviseStoryboard, looksLikeBuildCommand } from '../../services/chat/consultantStoryboardPipeline';
 import { maxStoryboardSlides } from '../../services/presentationIr/storyboardService';
@@ -46,7 +49,7 @@ import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { assertWritable } from '../../core/protectedPaths';
 import type { Fidelity } from '../../services/types';
 import { buildStoryboardJudge } from '../../services/chat/consultantCriticService';
-import type { StoryboardJudge } from '../../services/chat/consultantAuditService';
+import type { StoryboardJudge, StructuralAuditResult } from '../../services/chat/consultantAuditService';
 import { resolveProviderProfile } from '../../services/providerProfile';
 import { CloudLLMService } from '../../services/cloudService';
 import { resolveStoryboardModelOverride } from './presentation/speedPillModel';
@@ -118,7 +121,17 @@ interface RoleRun {
 /** The saved storyline note no longer holds what was written to it. */
 const STORYLINE_EDITED = 'storyline-edited';
 
+/** What the chat window lends the handler (all optional, so tests can build it bare). */
+export interface PresentationHandlerHooks {
+    /** Redraw the input's placeholder and Send label (the Plan choice changes them). */
+    refreshInput?: () => void;
+    /** Show the saved presentations, from inside the create panel. */
+    openSaved?: () => void;
+}
+
 export class PresentationModeHandler implements ChatModeHandler {
+    constructor(private readonly hooks: PresentationHandlerHooks = {}) {}
+
     readonly mode: ChatMode = 'presentation';
 
     // Deck state — single source of truth (TD-SSR-02 foundation). Fields are
@@ -192,7 +205,7 @@ export class PresentationModeHandler implements ChatModeHandler {
     // module default — a shallow spread would let one handler mutate the default.
     private creationConfig: CreationConfig = structuredClone(DEFAULT_CREATION_CONFIG);
     /** The creation epoch whose `planMode` has been seeded from settings. Ensures
-     *  the per-deck Plan pill defaults from `presentationConsultantMode` ONCE per
+     *  the Plan pill defaults from the remembered `presentationPlanMode` ONCE per
      *  creation cycle, while a user pill click within the cycle is preserved. */
     private planModeSeededEpoch = -1;
     private createPanelDispose: (() => void) | null = null;
@@ -287,9 +300,17 @@ export class PresentationModeHandler implements ChatModeHandler {
         // Phase 1B F13: once a deck exists, placeholder pivots from
         // "describe" to "refine" so the textarea visibly signals the mode
         // has shifted from initial generation to iterative polish.
-        return this.deck.html
-            ? t.modals.unifiedChat.placeholderPresentationRefine
-            : t.modals.unifiedChat.placeholderPresentation;
+        const u = t.modals.unifiedChat;
+        if (this.deck.html) return u.placeholderPresentationRefine;
+        if (this.pendingStoryline) return u.placeholderPresentationOutlineReview;
+        return this.creationConfig.planMode === 'storyline' ? u.placeholderPresentationOutline : u.placeholderPresentation;
+    }
+
+    /** What Send does now: draft an outline or make the slides (before any slides exist). */
+    getSendLabel(t: Translations): string {
+        const u = t.modals.unifiedChat;
+        if (this.deck.html || this.pendingStoryline) return u.send;
+        return this.creationConfig.planMode === 'storyline' ? u.sendDraftOutline : u.sendMakeSlides;
     }
 
 
@@ -337,10 +358,10 @@ export class PresentationModeHandler implements ChatModeHandler {
         // No deck yet — render the Create panel so the user can configure
         // sources / audience / length / speed before generating.
         if (!this.deck.html) {
-            // Seed the per-deck Plan choice from the global default ONCE per creation
-            // cycle (user pill clicks within the cycle override it; a new deck re-seeds).
+            // Seed the Plan choice from the person's last choice ONCE per creation cycle
+            // (a click within the cycle stands; a new set of slides re-seeds).
             if (this.planModeSeededEpoch !== this.creationFlowEpoch) {
-                this.creationConfig.planMode = ctx.fullPlugin.settings.presentationConsultantMode ? 'storyline' : 'direct';
+                this.creationConfig.planMode = ctx.fullPlugin.settings.presentationPlanMode === 'storyline' ? 'storyline' : 'direct';
                 this.planModeSeededEpoch = this.creationFlowEpoch;
             }
             this.ensureSourceController(ctx);
@@ -352,7 +373,8 @@ export class PresentationModeHandler implements ChatModeHandler {
                     controller: this.sourceController,
                     t,
                     getConfig: () => this.creationConfig,
-                    onConfigChange: (next) => { this.creationConfig = next; },
+                    onConfigChange: (next) => this.onCreationConfigChange(ctx, next),
+                    ...(this.hooks.openSaved ? { onOpenSaved: this.hooks.openSaved } : {}),
                 });
             }
         }
@@ -399,6 +421,16 @@ export class PresentationModeHandler implements ChatModeHandler {
             const el = container.createEl('div', { cls: 'ai-organiser-pres-error' });
             el.textContent = this.deck.lastError;
         }
+    }
+
+    /** A new Plan choice is remembered for next time and changes what Send says. */
+    private onCreationConfigChange(ctx: ModalContext, next: CreationConfig): void {
+        const planChanged = next.planMode !== this.creationConfig.planMode;
+        this.creationConfig = next;
+        if (!planChanged) return;
+        ctx.fullPlugin.settings.presentationPlanMode = next.planMode;
+        void ctx.fullPlugin.saveSettings();
+        this.hooks.refreshInput?.();
     }
 
     /** F4: single source of truth for side-panel status text, maps phase
@@ -586,12 +618,17 @@ export class PresentationModeHandler implements ChatModeHandler {
             const settings = r.ctx.fullPlugin.settings;
 
             let irResult: Result<SlideDeckIr>;
+            const fromOutline = this.pendingStoryline;
             if (this.pendingStoryline) {
-                // Consultant review gate: each send either revises the storyline (and
-                // returns early, staying in review) or builds the deck. No source
-                // re-resolution / web search.
+                // Outline review: each send either revises the outline (and returns
+                // early, staying in review) or, on an exact build word, builds the
+                // slides. No source re-resolution / web search.
                 const res = await this.handlePendingStoryline(r);
-                if ('early' in res) return { finalContent: res.early };
+                if ('early' in res) {
+                    // Every early return stays in review (a failed read or revision too).
+                    if (this.pendingStoryline) this.setPhase('storyline-review');
+                    return { finalContent: res.early };
+                }
                 irResult = res;
             } else {
                 // Resolve attached sources (notes / web-search / folders) — this is
@@ -667,6 +704,8 @@ export class PresentationModeHandler implements ChatModeHandler {
                 label: r.originalQuery,
                 renderedBrandEnabled: requestedBrand,
             });
+            // Built from an outline: it leaves review only now that the slides exist.
+            if (fromOutline && this.pendingStoryline === fromOutline) this.pendingStoryline = null;
 
             if (this.brandEnabled && r.theme.auditChecklist.length > 0) {
                 this.setPhase('auditing');
@@ -691,7 +730,7 @@ export class PresentationModeHandler implements ChatModeHandler {
 
             const title = extractDeckTitle(built.value);
             const count = countSlides(built.value);
-            return { finalContent: `Created "${title}" with ${count} slides. Describe changes to refine, or export when ready.` };
+            return { finalContent: t.slidesCreated.replace('{title}', title).replace('{count}', String(count)) };
         } catch (e) {
             if (r.abort.signal.aborted) return { finalContent: t.generationCancelled };
             const msg = e instanceof Error ? e.message : String(e);
@@ -710,7 +749,7 @@ export class PresentationModeHandler implements ChatModeHandler {
         }
     }
 
-    // ── Consultant-quality pipeline (plan Cluster A + B) ─────────────────────
+    // ── Outline-first pipeline (storyboard → outline → slides) ──────────────
 
     /**
      * Resolve the storyboard-generator role (plan Cluster B) to the LLM context +
@@ -861,7 +900,7 @@ export class PresentationModeHandler implements ChatModeHandler {
             outputLanguage: settings.summaryLanguage,
             targetLength: cappedLength,
             signal: r.abort.signal,
-            deckName: r.originalQuery,
+            intro: t.outlineNoteIntro,
             modelOverride: this.resolveStoryboardModel(r, gen),
             onFidelity: (f) => { r.generatorFidelity = f; },
             judge,
@@ -871,24 +910,54 @@ export class PresentationModeHandler implements ChatModeHandler {
         });
         if (!stage.ok) return err(stage.error);
 
-        if (settings.presentationStorylineGate === 'review') {
-            // Keep the storyline IN MEMORY (conversation state) — no .md is written
-            // until the user explicitly Saves or Creates a deck. Post it in chat for
-            // conversational iteration. The 'storyboarding' phase label is cleared by
-            // the early-return path in generateIr so it doesn't linger as "Drafting…".
-            this.pendingStoryline = {
-                catalog,
-                storyboard: stage.value.storyboard,
-                storylineMarkdown: stage.value.storylineMarkdown,
-                deckName: r.originalQuery,
-            };
-            // Leave the 'storyboarding' ("Drafting storyline…") phase — the draft is
-            // done and awaiting the user's Save / Create-deck choice.
-            this.setPhase('storyline-review');
-            return { early: `${stage.value.storylineMarkdown}\n\n---\n\n${t.storylineReadyInChat}` };
+        // The outline lives IN MEMORY (conversation state) until the person Saves it or
+        // creates the slides; it is posted in the chat for review. Straight to slides is
+        // the way to skip the review, so an outline is always reviewed.
+        this.pendingStoryline = {
+            catalog,
+            storyboard: stage.value.storyboard,
+            storylineMarkdown: stage.value.storylineMarkdown,
+            deckName: outlineTitle(r.originalQuery),
+        };
+        this.setPhase('storyline-review');
+        return { early: this.outlineForChat(t, stage.value.storyboard, stage.value.audit) };
+    }
+
+    /** The outline as the chat shows it: the chat's own instructions, the same slides and checks as the note. */
+    private outlineForChat(t: Translations['modals']['unifiedChat'], storyboard: ConsultantStoryboard, audit: StructuralAuditResult, extra = ''): string {
+        return storyboardToMarkdown(storyboard, { bySlide: audit.bySlide, intro: [t.outlineChatIntro, extra].filter(Boolean).join('\n\n') });
+    }
+
+    /**
+     * The saved outline note is the source of truth once it exists: before a revision or a
+     * build, read it and take the person's edits into the working outline. `used` names the
+     * note when edits were taken; an unreadable note is an error, and nothing is built from
+     * the stale copy. A note that was moved or deleted drops the link and the chat copy stands.
+     */
+    private async adoptSavedOutlineEdits(
+        ctx: ModalContext,
+        pending: NonNullable<PresentationModeHandler['pendingStoryline']>,
+    ): Promise<Result<{ used?: string }>> {
+        if (!pending.savedNotePath) return ok({});
+        const file = ctx.app.vault.getAbstractFileByPath(pending.savedNotePath);
+        if (!(file instanceof TFile)) { pending.savedNotePath = undefined; return ok({}); }
+        const name = (file.path.split('/').pop() ?? file.path).replace(/\.md$/, '');
+        let current: string;
+        try { current = await ctx.app.vault.read(file); } catch (e) {
+            return err(ctx.plugin.t.modals.unifiedChat.outlineNoteUnreadable.replace('{name}', name).replace('{error}', e instanceof Error ? e.message : String(e)));
         }
-        // auto-build: storyboard → IR directly (no markdown round-trip).
-        return buildDeckFromStoryboard(stage.value.storyboard, catalog);
+        const normalise = (s: string): string => s.replace(/\r\n/g, '\n').trimEnd();
+        const ours = [pending.storylineMarkdown, pending.savedNoteMarkdown ?? pending.storylineMarkdown].map(normalise);
+        if (ours.includes(normalise(current))) return ok({});
+        const parsed = markdownToStoryboard(current);
+        if (!parsed.ok) {
+            return err(ctx.plugin.t.modals.unifiedChat.outlineNoteUnreadable.replace('{name}', name).replace('{error}', parsed.error));
+        }
+        pending.storyboard = parsed.value.storyboard;
+        pending.storylineMarkdown = current;
+        // The note now holds what the outline is, so a later revision may update it in place.
+        pending.savedNoteMarkdown = current;
+        return ok({ used: name });
     }
 
     /**
@@ -904,26 +973,31 @@ export class PresentationModeHandler implements ChatModeHandler {
         if (!pending) return err('no pending storyline');
         const request = r.originalQuery;
 
+        // A saved note is the source of truth: take its edits first, or stop on an unreadable note.
+        const adopted = await this.adoptSavedOutlineEdits(r.ctx, pending);
+        if (!adopted.ok) return { early: adopted.error };
+        const usedNote = adopted.value.used ? t.outlineNoteEditsUsed.replace('{name}', adopted.value.used) : '';
+
         if (looksLikeBuildCommand(request)) {
-            // BUILD from the IN-MEMORY storyboard (no file dependency — can't break
-            // if a note was moved/deleted). Write a .md provenance copy (best-effort;
-            // the build still succeeds if the copy fails). generateIr commits the deck.
+            // BUILD from the working outline (with the note's edits) and the kept catalogue.
+            // Write the note copy (best-effort; the build still succeeds if it fails).
             const deck = buildDeckFromStoryboard(pending.storyboard, pending.catalog);
             if (!deck.ok) return err(t.storylineBuildFailed.replace('{error}', deck.error));
+            // The outline stays pending until the slides are committed, so a cancel or a
+            // failed render leaves it in review rather than losing it.
             await this.saveStorylineNote(r.ctx, pending).catch((e) =>
                 logger.warn('Presentation', `[storyline] provenance copy failed: ${e instanceof Error ? e.message : String(e)}`));
-            this.pendingStoryline = null;
             return ok(deck.value);
         }
 
-        // REVISE the in-memory storyboard, re-post, and stay in review. Reviewer
-        // comments now come from the chat message itself (no .md to embed them in).
+        // REVISE the working outline, re-post, and stay in review. The change comes from
+        // the chat message; edits in a saved note were taken in above.
         this.setPhase('storyboarding');
         const gen = await this.resolveRoleRun(r, 'storyboard_generator');
         const judge = await this.buildCritic(r, pending.catalog);
         const revised = await reviseStoryboard(gen.context, pending.storyboard, request, [], pending.catalog, {
             outputLanguage: r.ctx.fullPlugin.settings.summaryLanguage,
-            deckName: pending.deckName,
+            intro: t.outlineNoteIntro,
             signal: r.abort.signal,
             modelOverride: this.resolveStoryboardModel(r, gen),
             onFidelity: (f) => { r.generatorFidelity = f; },
@@ -940,22 +1014,29 @@ export class PresentationModeHandler implements ChatModeHandler {
         // is AUXILIARY (audit M11): a vault.modify throw must NOT bubble into
         // generateIr's catch and mis-report a successful revise as a generation
         // failure — log + drop the stale link, the in-memory revision still stands.
+        // A failed sync is said in the reply: the chat shows the revision, the note does not
+        // have it yet. The next save (Save outline, a revision, Create slides) writes it.
+        let syncNote = '';
         if (pending.savedNotePath) {
             try {
                 const f = r.ctx.app.vault.getAbstractFileByPath(pending.savedNotePath);
                 if (f instanceof TFile) await this.saveStorylineNote(r.ctx, pending);
                 else pending.savedNotePath = undefined; // moved/deleted — drop the stale link
             } catch (e) {
-                logger.warn('Presentation', `[storyline] saved-note sync failed (revision still applied): ${e instanceof Error ? e.message : String(e)}`);
+                const msg = e instanceof Error ? e.message : String(e);
+                logger.warn('Presentation', `[storyline] saved-note sync failed (revision still applied): ${msg}`);
+                syncNote = t.outlineNoteSyncFailed.replace('{error}', msg);
             }
         }
-        this.setPhase('storyline-review'); // clear the transient "Drafting storyline…" label
-        return { early: `${revised.value.storylineMarkdown}\n\n---\n\n${t.storylineRevisedInChat}` };
+        this.setPhase('storyline-review'); // clear the transient "Drafting outline…" label
+        return { early: this.outlineForChat(t, revised.value.storyboard, revised.value.audit, [usedNote, syncNote].filter(Boolean).join('\n\n')) };
     }
 
-    /** Materialize / update the storyline `.md` for `pending` (the Save action, a
-     *  revision, the build provenance copy). Updates `savedNotePath` in place unless
-     *  it was edited by hand; then that note stays and a new one is written. */
+    /** Materialize / update the outline `.md` for `pending` (the Save action, a
+     *  revision, the build copy). Updates `savedNotePath` in place unless it changed since
+     *  it was read (edits are taken in before every revision and build, so only an edit made
+     *  meanwhile); then that note stays and a new one is written. The catalogue is kept in
+     *  memory for the note, so a later build from the note keeps its sources. */
     private async saveStorylineNote(
         ctx: ModalContext,
         pending: NonNullable<PresentationModeHandler['pendingStoryline']>,
@@ -967,6 +1048,7 @@ export class PresentationModeHandler implements ChatModeHandler {
             if (existing instanceof TFile) {
                 if (await this.updateStorylineNote(ctx, existing, markdown, pending.savedNoteMarkdown)) {
                     pending.savedNoteMarkdown = markdown;
+                    rememberOutlineCatalogue(existing.path, pending.catalog);
                     return existing.path;
                 }
                 editedByHand = existing.path;
@@ -975,6 +1057,7 @@ export class PresentationModeHandler implements ChatModeHandler {
         const path = await this.writeStorylineNote(ctx, markdown, pending.deckName);
         pending.savedNotePath = path;
         pending.savedNoteMarkdown = markdown;
+        rememberOutlineCatalogue(path, pending.catalog);
         if (editedByHand) {
             const fileName = (p: string): string => p.split('/').pop() ?? p;
             new Notice(ctx.plugin.t.modals.unifiedChat.storylineEditsKept
@@ -1008,16 +1091,16 @@ export class PresentationModeHandler implements ChatModeHandler {
         throw new Error(formatGuidance(describeError(ctx.plugin.t, written.error)));
     }
 
-    /** Write the dot-dash storyline `.md` to the presentation output folder + open it. */
+    /** Write the outline `.md` to the slides folder, named by the outline's short title. */
     private async writeStorylineNote(ctx: ModalContext, markdown: string, title: string): Promise<string> {
         const folder = getPresentationOutputFullPath(ctx.plugin.settings);
         // The folder setting is user text: check it before creating anything.
         this.assertStorylineWritable(ctx, 'create', `${folder}/x`);
         if (!ctx.app.vault.getAbstractFileByPath(folder)) await ctx.app.vault.createFolder(folder);
-        const safe = (title || 'Storyline').replace(/[\\/:*?"<>|#^[\]]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Storyline';
-        let path = `${folder}/${safe} — storyline.md`;
+        const safe = outlineTitle(title);
+        let path = `${folder}/${safe} — outline.md`;
         for (let i = 1; ctx.app.vault.getAbstractFileByPath(path) && i <= 999; i++) {
-            path = `${folder}/${safe} — storyline ${i}.md`;
+            path = `${folder}/${safe} — outline ${i}.md`;
         }
         this.assertStorylineWritable(ctx, 'create', path);
         await ctx.app.vault.create(path, markdown);
@@ -1355,119 +1438,97 @@ export class PresentationModeHandler implements ChatModeHandler {
         const ready = this.deck.phase === 'preview-ready';
         const locked = this.run.isLocked();
 
-        // Consultant review gate: while a storyline is pending (no deck yet), the
-        // working storyline lives in memory and NO .md has been written. The user
-        // gets two explicit choices — Save storyline (materialize a hand-editable
-        // .md) or Create deck (build slides + save a provenance copy).
+        // Outline review: the outline lives in memory until saved. Save outline (a note the
+        // person can edit; then Open note), and Create slides as the primary action.
         if (this.pendingStoryline && !hasDeck) {
+            const saved = !!this.pendingStoryline.savedNotePath;
             return [
-                {
-                    id: 'save-storyline-note',
-                    labelKey: 'Save storyline',
-                    tooltipKey: 'Save the storyline above as a Markdown note you can hand-edit (no slides yet)',
-                    isEnabled: !locked,
-                    requiresEditor: false,
-                    isDefault: false,
-                },
-                {
-                    id: 'create-deck-from-storyline',
-                    labelKey: 'Create deck',
-                    tooltipKey: 'Build the slide deck from the storyline above (also saves a Markdown copy)',
-                    isEnabled: !locked,
-                    requiresEditor: false,
-                    isDefault: true,
-                },
+                saved
+                    ? { id: 'open-outline-note', labelKey: 'actionOpenOutline', tooltipKey: 'actionOpenOutlineTooltip', isEnabled: !locked, requiresEditor: false }
+                    : { id: 'save-storyline-note', labelKey: 'actionSaveOutline', tooltipKey: 'actionSaveOutlineTooltip', isEnabled: !locked, requiresEditor: false },
+                { id: 'create-deck-from-storyline', labelKey: 'actionCreateSlides', tooltipKey: 'actionCreateSlidesTooltip', isEnabled: !locked, requiresEditor: false, isDefault: true },
             ];
         }
 
-        // Export HTML is the primary CTA: the HTML note is the editable
-        // intermediate form users iterate on via chat. PPTX is a terminal
-        // export for when they're finished refining. (User feedback 2026-04-20.)
-        // Presentation actions operate on the deck (export to file / refine /
-        // discard) — none require an open markdown editor, so requiresEditor is
-        // false (otherwise the modal disables them when no note is focused).
-        const actions: ActionDescriptor[] = [
-            {
-                id: 'export-html',
-                labelKey: 'Save as HTML note',
-                tooltipKey: 'Save as a self-contained HTML note — keep chatting to refine, then export when finished',
-                isEnabled: hasDeck && ready && !locked,
-                requiresEditor: false,
-                // NOT the CTA: the primary action is the send arrow (generate /
-                // refine). A secondary "save" shouldn't be the loudest button.
-                isDefault: false,
-            },
-            {
-                id: 'export-pptx',
-                labelKey: 'Export to PPTX',
-                tooltipKey: 'Final export to editable PowerPoint file',
-                isEnabled: hasDeck && ready && !locked,
-                requiresEditor: false,
-            },
-        ];
+        // Before slides exist there is nothing to act on: no slide actions at all.
+        if (!hasDeck) return [];
 
-        // Brand audit button only if brand is enabled
+        // One Export slides button with the two formats; Clear (the modal's own button)
+        // discards the slides, so there is no second Discard. None needs an open editor.
+        const enabled = ready && !locked;
+        const actions: ActionDescriptor[] = [{
+            id: 'export-slides',
+            labelKey: 'actionExportSlides',
+            tooltipKey: 'actionExportSlidesTooltip',
+            isEnabled: enabled,
+            requiresEditor: false,
+            menu: [
+                { id: 'export-html', labelKey: 'actionExportHtml' },
+                { id: 'export-pptx', labelKey: 'actionExportPptx' },
+            ],
+        }];
         if (this.brandEnabled && this.brandAvailable) {
-            actions.push({
-                id: 'check-brand',
-                labelKey: 'Check Brand',
-                tooltipKey: 'Run brand compliance audit and fix violations',
-                isEnabled: hasDeck && ready && !locked,
-                requiresEditor: false,
-            });
+            actions.push({ id: 'check-brand', labelKey: 'actionCheckBrand', tooltipKey: 'actionCheckBrandTooltip', isEnabled: enabled, requiresEditor: false });
         }
-
-        actions.push(
-            {
-                id: 'polish',
-                labelKey: 'Polish',
-                tooltipKey: 'Run quality checks and refine',
-                isEnabled: hasDeck && ready && !locked,
-                requiresEditor: false,
-            },
-            {
-                id: 'discard',
-                labelKey: 'Discard',
-                tooltipKey: 'Discard current presentation',
-                isEnabled: hasDeck && !locked,
-                requiresEditor: false,
-            },
-        );
-
+        actions.push({ id: 'polish', labelKey: 'actionPolish', tooltipKey: 'actionPolishTooltip', isEnabled: enabled, requiresEditor: false });
         return actions;
     }
 
     async handleAction(actionId: string, ctx: ModalContext, callbacks: ActionCallbacks): Promise<void> {
         switch (actionId) {
             case 'save-storyline-note': return this.handleSaveStorylineNote(ctx, callbacks);
+            case 'open-outline-note': return this.openOutlineNote(ctx, callbacks);
             case 'create-deck-from-storyline': return this.handleCreateDeckFromStoryline(ctx, callbacks);
             case 'export-pptx': return this.exportPptx(ctx, callbacks);
             case 'export-html': return this.exportHtmlFile(ctx, callbacks);
             case 'check-brand': return this.handleBrandAudit(ctx, callbacks);
             case 'polish': return this.handlePolish(ctx, callbacks);
-            case 'discard': return this.handleDiscard(callbacks);
         }
     }
 
-    /** "Save storyline" button (review gate): materialize the in-memory storyline
-     *  as a hand-editable `.md` (idempotent — a second Save updates the same file).
-     *  Stays in review; the create panel + actions are unchanged. */
+    /** "Save outline" (review): write the working outline as a note the person can edit
+     *  (a second save updates the same note). Stays in review; Open note replaces Save. */
     private async handleSaveStorylineNote(ctx: ModalContext, callbacks: ActionCallbacks): Promise<void> {
         const t = ctx.plugin.t.modals.unifiedChat;
         const pending = this.pendingStoryline;
         if (!pending) { callbacks.notify(t.storylineNoteRequired); return; }
         try {
+            // Edits made in the note since the last save are taken in first, never overwritten.
+            const adopted = await this.adoptSavedOutlineEdits(ctx, pending);
+            if (!adopted.ok) { callbacks.notify(adopted.error); return; }
+            if (this.pendingStoryline !== pending) return;   // cleared during the read
             const path = await this.saveStorylineNote(ctx, pending);
             const name = path.split('/').pop() ?? path;
             callbacks.notify(t.storylineSaved.replace('{name}', name));
+            callbacks.rerenderActions();
         } catch (e) {
             callbacks.notify(t.storylineWriteFailed.replace('{error}', e instanceof Error ? e.message : String(e)));
         }
     }
 
-    /** "Create deck" button (review gate): build the deck from the IN-MEMORY
-     *  storyboard (no file dependency), save a `.md` provenance copy, then re-render
-     *  the context panel so the create form is replaced by the deck preview. */
+    /** "Open note" (review, after Save outline): on desktop the note opens in its own window
+     *  beside the chat; on a phone, where the chat covers the screen, the chat closes (its
+     *  state is kept) and the note opens. Create slides from this outline builds from it later. */
+    private async openOutlineNote(ctx: ModalContext, callbacks: ActionCallbacks): Promise<void> {
+        const t = ctx.plugin.t.modals.unifiedChat;
+        const path = this.pendingStoryline?.savedNotePath;
+        const file = path ? ctx.app.vault.getAbstractFileByPath(path) : null;
+        if (!(file instanceof TFile)) {
+            if (this.pendingStoryline) this.pendingStoryline.savedNotePath = undefined;
+            callbacks.notify(t.storylineNoteRequired);
+            callbacks.rerenderActions();
+            return;
+        }
+        if (Platform.isMobile) {
+            callbacks.closeModal?.();
+            await ctx.app.workspace.getLeaf(true).openFile(file);
+            return;
+        }
+        await ctx.app.workspace.openPopoutLeaf().openFile(file);
+    }
+
+    /** "Create slides" (review): build from the working outline, with any edits in its
+     *  saved note, then re-render so the create form is replaced by the preview. */
     private async handleCreateDeckFromStoryline(ctx: ModalContext, callbacks: ActionCallbacks): Promise<void> {
         await this.buildPendingStoryboard(ctx, callbacks);
         // buildPendingStoryboard clears pendingStoryline + sets the deck on success;
@@ -1475,13 +1536,18 @@ export class PresentationModeHandler implements ChatModeHandler {
         callbacks.rerenderContext?.();
     }
 
-    /** Build the deck from the pending in-memory storyboard + commit it, then write
-     *  a `.md` provenance copy. Shares the deck-commit transaction with
-     *  `buildFromStorylineNote` via `commitBuiltDeck`. Never throws. */
+    /** Build the slides from the working outline (a saved note's edits taken in first) with
+     *  the kept catalogue, commit them, then update the note copy. Shares the commit
+     *  transaction with `buildFromStorylineNote` via `commitBuiltDeck`. Never throws. */
     private async buildPendingStoryboard(ctx: ModalContext, callbacks: ActionCallbacks): Promise<void> {
         const t = ctx.plugin.t.modals.unifiedChat;
         const pending = this.pendingStoryline;
         if (!pending) { callbacks.notify(t.storylineNoteRequired); return; }
+        if (this.run.isLocked()) { callbacks.notify(t.presentationBusy); return; }
+        const adopted = await this.adoptSavedOutlineEdits(ctx, pending);
+        if (!adopted.ok) { callbacks.notify(adopted.error); return; }
+        // The note read is async: Clear or another run may have started meanwhile.
+        if (this.pendingStoryline !== pending) return;
         if (this.run.isLocked()) { callbacks.notify(t.presentationBusy); return; }
         const deck = buildDeckFromStoryboard(pending.storyboard, pending.catalog);
         if (!deck.ok) { callbacks.notify(t.storylineBuildFailed.replace('{error}', deck.error)); return; }
@@ -1740,7 +1806,7 @@ export class PresentationModeHandler implements ChatModeHandler {
             this.pendingStoryline = {
                 catalog: Array.isArray(p.catalog) ? p.catalog as EvidenceSpan[] : [],
                 storyboard: sb.value,
-                storylineMarkdown: storyboardToMarkdown(sb.value, { deckName }),
+                storylineMarkdown: storyboardToMarkdown(sb.value),
                 deckName,
                 ...(typeof p.savedNotePath === 'string' ? { savedNotePath: p.savedNotePath } : {}),
                 ...(typeof p.savedNoteMarkdown === 'string' ? { savedNoteMarkdown: p.savedNoteMarkdown } : {}),
@@ -2084,7 +2150,7 @@ export class PresentationModeHandler implements ChatModeHandler {
             // otherwise every later Polish click silently no-ops.
             this.activePolish = null;
             logger.error('Presentation', `Polish modal failed to open: ${e instanceof Error ? e.message : String(e)}`);
-            new Notice('Could not open the polish dialog — please try again.');
+            new Notice(ctx.plugin.t.modals.unifiedChat.polishOpenFailed);
         }
     }
 
@@ -2191,16 +2257,6 @@ export class PresentationModeHandler implements ChatModeHandler {
         this.commitDeckMutation({ deckIr: refined, html, versionLabel: label, llmCtx, signal });
 
         return { ok: true };
-    }
-
-    private handleDiscard(callbacks: ActionCallbacks): void {
-        this.onClear();
-        callbacks.notify('Presentation discarded.');
-        callbacks.rerenderActions();
-        // Repaint the context panel so the dropped deck visibly returns to the
-        // create form — rerenderActions() only refreshes the toolbar, which left
-        // the stale slide preview painted (deck gone in state, still on screen).
-        callbacks.rerenderContext?.();
     }
 
     // ── Version History ─────────────────────────────────────────────────────
@@ -2410,9 +2466,9 @@ export class PresentationModeHandler implements ChatModeHandler {
      * the in-memory `pendingStoryline` gate (so it survives a modal close / reload /
      * mode switch). `buildDeckFromStoryline` is deterministic (no LLM) so this is
      * fast. Fully exception-contained — never rejects; the caller (the modal) `void`s
-     * it and re-renders. The empty catalog means grounding is advisory (the `⚠`
-     * checks were authored into the `.md`). The modal calls `renderAll()` afterwards
-     * to mount the canvas with the new deck.
+     * it and re-renders. Uses the kept evidence catalogue when there is one (grounding and
+     * sources hold); otherwise grounding is advisory. The modal calls `renderAll()`
+     * afterwards to mount the canvas with the new deck.
      */
     async buildFromStorylineNote(ctx: ModalContext, notePath: string): Promise<void> {
         const t = ctx.plugin.t.modals.unifiedChat;
@@ -2427,7 +2483,10 @@ export class PresentationModeHandler implements ChatModeHandler {
 
             const held = this.run.begin(() => { /* deterministic build — no thinking sink needed */ }, t);
             try {
-                const built = buildDeckFromStoryline(md, [], ctx.plugin.settings.summaryLanguage);
+                // The kept catalogue gives the slides their sources: this chat's, or one kept
+                // for the note earlier in this session. Without one the slides have none, as before.
+                const catalog = this.pendingStoryline?.savedNotePath === file.path ? this.pendingStoryline.catalog : outlineCatalogueFor(file.path);
+                const built = buildDeckFromStoryline(md, catalog, ctx.plugin.settings.summaryLanguage);
                 if (!built.ok) { new Notice(t.storylineParseFailed.replace('{error}', built.error)); return; }
                 if (await this.commitBuiltDeck(ctx, built.value.deck, file.basename, held)) {
                     this.pendingStoryline = null;   // Gemini-G2: resync the live chat gate

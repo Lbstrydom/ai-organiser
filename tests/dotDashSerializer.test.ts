@@ -17,11 +17,18 @@ const storyboard = sb({
 });
 
 describe('storyboardToMarkdown', () => {
-    it('renders the deck name, thesis, and a hidden review guide', () => {
-        const md = storyboardToMarkdown(storyboard, { deckName: 'Q3 Review' });
-        expect(md).toContain('# Q3 Review');
-        expect(md).toContain('> **Thesis:** Growth was regionally concentrated');
-        expect(md).toContain('Build slides from this storyline');
+    it('renders the thesis and the note guide, with no # title (the file name is the title)', () => {
+        const md = storyboardToMarkdown(storyboard);
+        expect(md.split('\n')[0]).toBe('> **Thesis:** Growth was regionally concentrated');
+        expect(md).not.toMatch(/^# /m);
+        expect(md).toContain('**Create slides from this outline**');
+        expect(md).not.toContain('comment:');
+    });
+
+    it('uses the intro it is given (the chat names the chat actions)', () => {
+        const md = storyboardToMarkdown(storyboard, { intro: '_Reply with changes, or click **Create slides**._' });
+        expect(md).toContain('_Reply with changes, or click **Create slides**._');
+        expect(md).not.toContain('Create slides from this outline');
     });
 
     it('renders each slide as a ## action title with the hidden machine anchor + dot-dash', () => {
@@ -45,20 +52,22 @@ describe('storyboardToMarkdown', () => {
         }
     });
 
-    it('shows ✓ no issues when a slide is clean', () => {
+    it('ends with a collapsed check callout saying no issues when the outline is clean', () => {
         const md = storyboardToMarkdown(storyboard);
-        expect(md).toContain('⚠ Storyline check: ✓ no issues');
+        expect(md.trimEnd().endsWith('> [!success]- Outline check\n> No issues found.')).toBe(true);
     });
 
-    it('renders audit findings inline under the slide they belong to', () => {
+    it('lists slide findings in the collapsed callout at the end, by slide number', () => {
         const bySlide = new Map<string, StructuralFinding[]>([
             ['s1', [{ slideId: 's1', dimension: 'action-title', severity: 'minor', message: 'Title may be a label.' }]],
         ]);
         const md = storyboardToMarkdown(storyboard, { bySlide });
-        expect(md).toContain('[minor/action-title] Title may be a label.');
+        const callout = md.slice(md.indexOf('> [!warning]- Outline check (1)'));
+        expect(callout).toContain('> - Slide 1: Title may be a label.');
+        expect(md.indexOf('> [!warning]-')).toBeGreaterThan(md.indexOf('> visual: bar'));
     });
 
-    it('renders deck-level findings (empty-key) above the slides', () => {
+    it('lists outline-wide findings first in the callout, after the slides', () => {
         const bySlide = new Map<string, StructuralFinding[]>([
             ['', [{ dimension: 'mece', severity: 'major', message: 'Slides 2 and 3 overlap.' }]],
         ]);
@@ -66,6 +75,7 @@ describe('storyboardToMarkdown', () => {
         const deckIdx = md.indexOf('Slides 2 and 3 overlap.');
         const firstSlideIdx = md.indexOf('## EMEA drove 60%');
         expect(deckIdx).toBeGreaterThan(-1);
-        expect(deckIdx).toBeLessThan(firstSlideIdx); // deck-level findings precede the slides
+        expect(deckIdx).toBeGreaterThan(firstSlideIdx); // the check sits at the end
+        expect(md).toContain('> - Whole outline: Slides 2 and 3 overlap.');
     });
 });

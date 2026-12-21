@@ -34,7 +34,8 @@ import type { StructuralAuditResult, StoryboardJudge } from './consultantAuditSe
 import { auditStoryboard, auditStoryboardWithJudge } from './consultantAuditService';
 
 export interface StoryboardStageOptions extends GenerateStoryboardOptions {
-    deckName?: string;
+    /** The italic line under the thesis (see `storyboardToMarkdown`); the note wording when absent. */
+    intro?: string;
     /** Optional LLM judge for the MECE/laddering residue (Cluster D critic). */
     judge?: StoryboardJudge;
 }
@@ -49,9 +50,9 @@ export interface StoryboardStageResult {
 
 /**
  * The pre-IR stage: generate a grounded, audited storyboard and render the
- * storyline `.md`. The handler writes `storylineMarkdown` to a note for sign-off
- * (gate='review'), or proceeds straight to `translateStoryboardToIr` (gate='auto-build').
+ * outline `.md` the person reviews before any slide is built.
  */
+// @duplicate-justification: target=src/services/chat/consultantStoryboardPipeline.ts:reviseStoryboard reason=pre-existing pair (drafting vs revising run different generators and retry rules); merging the shared tail is out of scope for this UI cleanup
 export async function runStoryboardStage(
     context: LLMFacadeContext,
     brief: string,
@@ -66,7 +67,7 @@ export async function runStoryboardStage(
     try {
         const grounding = selfCheckStoryboard(generated.value, catalog);
         const audit = await auditStoryboardWithJudge(generated.value, grounding, options.judge, { outputLanguage: options.outputLanguage });
-        const storylineMarkdown = storyboardToMarkdown(generated.value, { bySlide: audit.bySlide, deckName: options.deckName });
+        const storylineMarkdown = storyboardToMarkdown(generated.value, { bySlide: audit.bySlide, intro: options.intro });
         return ok({ storyboard: generated.value, grounding, audit, storylineMarkdown });
     } catch (e) {
         return err(`storyboard stage: ${e instanceof Error ? e.message : String(e)}`);
@@ -81,10 +82,10 @@ export interface DeckFromStorylineResult {
 }
 
 /**
- * After sign-off: turn the (possibly edited) storyline `.md` into a `SlideDeckIr`.
+ * After sign-off: turn the (possibly edited) outline `.md` into a `SlideDeckIr`.
  * Re-grounds + re-audits the edited storyboard (the user may have changed claims),
- * then deterministically translates. Returns the comments so the caller can route
- * them to a targeted revision instead of a full rebuild. Pure (no LLM).
+ * then deterministically translates. Pass the kept evidence catalogue when there is
+ * one, so the slides keep their sources. Pure (no LLM).
  */
 export function buildDeckFromStoryline(
     storylineMarkdown: string,
@@ -122,7 +123,7 @@ export function buildDeckFromStoryboard(storyboard: ConsultantStoryboard, catalo
 /**
  * Conversational revision step: apply the user's request (+ reviewer comments) to
  * the current storyboard, then re-ground + re-audit + re-render the storyline. The
- * caller writes the new markdown back to the note and stays in review. Same
+ * caller posts it in the chat, updates a saved note, and stays in review. Same
  * `StoryboardStageResult` shape as `runStoryboardStage`.
  */
 export async function reviseStoryboard(
@@ -138,26 +139,21 @@ export async function reviseStoryboard(
     try { // Audit H8: keep post-generate steps inside the Result boundary.
         const grounding = selfCheckStoryboard(revised.value, catalog);
         const audit = await auditStoryboardWithJudge(revised.value, grounding, options.judge, { outputLanguage: options.outputLanguage });
-        const storylineMarkdown = storyboardToMarkdown(revised.value, { bySlide: audit.bySlide, deckName: options.deckName });
+        const storylineMarkdown = storyboardToMarkdown(revised.value, { bySlide: audit.bySlide, intro: options.intro });
         return ok({ storyboard: revised.value, grounding, audit, storylineMarkdown });
     } catch (e) {
         return err(`storyboard revise: ${e instanceof Error ? e.message : String(e)}`);
     }
 }
 
-// Bare approval / build commands → commit to slides. Anything else (incl. a
-// change request like "make slide 2 a 2x2") → revise the storyline.
-// The slides matcher is anchored at the START (a leading build verb + a
-// slides/deck/presentation noun) but allows TRAILING words, so the phrase the
-// storyline note instructs — "Build slides from this storyline" — triggers a
-// build instead of being misread as a revision. `make slide 3 a 2x2` still
-// revises (no leading build verb); `create a 2x2 deck` still revises (the 2x2
-// breaks the verb→noun adjacency).
-const BUILD_SLIDES_RE = /^(build|generate|create)\s+(the\s+|a\s+|this\s+)?(slides?|deck|presentation)\b/;
-const BUILD_APPROVE_RE = /^(build|go|proceed|done|approve|ship it|go ahead|looks good|perfect|yes|ok|okay)( it)?$/;
+// Only an exact build word builds from the chat; the Create slides button is the
+// usual way. Everything else, approvals included ("yes", "looks good") and a build
+// phrase with a change after it ("create slides but drop slide 4"), is a revision,
+// so a change request is never lost to an accidental build.
+const BUILD_WORDS: ReadonlySet<string> = new Set(['build', 'build slides', 'build deck', 'create deck', 'create slides']);
 
-/** True when the message is a clear "build the slides now" / approval (not a revision request). */
+/** True only for an exact build word (the button is the usual way to build). */
 export function looksLikeBuildCommand(message: string): boolean {
     const m = message.trim().toLowerCase().replace(/[.!]+$/, '').replace(/\s+/g, ' ');
-    return BUILD_SLIDES_RE.test(m) || BUILD_APPROVE_RE.test(m);
+    return BUILD_WORDS.has(m);
 }

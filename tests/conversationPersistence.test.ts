@@ -315,6 +315,15 @@ describe('ConversationPersistenceService', () => {
             expect(results[0].projectId).toBe('proj-A');
         });
 
+        it('filters by mode before the limit, so an older presentation is still found', async () => {
+            await service.saveNow(makeState({ mode: 'presentation', updatedAt: '2026-03-13T08:00:00.000Z' }));
+            await service.saveNow(makeState({ mode: 'free', updatedAt: '2026-03-13T09:00:00.000Z' }));
+            await service.saveNow(makeState({ mode: 'research', updatedAt: '2026-03-13T10:00:00.000Z' }));
+
+            expect((await service.listRecent(1)).map((c) => c.mode)).toEqual(['research']);
+            expect((await service.listRecent(1, undefined, 'presentation')).map((c) => c.mode)).toEqual(['presentation']);
+        });
+
         it('returns empty array when no conversations exist', async () => {
             const results = await service.listRecent();
             expect(results).toEqual([]);

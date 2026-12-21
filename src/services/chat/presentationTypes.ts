@@ -380,8 +380,8 @@ export interface CreationConfig {
     length: number;
     /** Speed/quality model dispatch — 'fast' default. */
     speedTier: ModelTier;
-    /** Per-deck plan choice: 'storyline' drafts a dot-dash storyline for review/iteration
-     *  BEFORE building (consultant flow); 'direct' rolls straight into slide generation.
-     *  Seeded from `settings.presentationConsultantMode` per creation cycle; default 'direct'. */
+    /** Plan choice: 'storyline' (Outline first) drafts a dot-dash outline to review and
+     *  revise BEFORE building; 'direct' (Straight to slides) goes straight to slide generation.
+     *  Seeded from the remembered `settings.presentationPlanMode`; default 'direct'. */
     planMode: 'storyline' | 'direct';
 }

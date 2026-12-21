@@ -1,4 +1,4 @@
-import { App, ButtonComponent, Component, Editor, MarkdownRenderer, Modal, Notice, TFile, TextAreaComponent, setIcon } from 'obsidian';
+import { App, ButtonComponent, Component, Editor, MarkdownRenderer, Menu, Modal, Notice, TFile, TextAreaComponent, setIcon } from 'obsidian';
 import { logger } from '../../utils/logger';
 import { enableAutoExpand } from '../../utils/uiUtils';
 import { renderProviderBadge } from '../components/providerBadge';
@@ -220,7 +220,10 @@ export class UnifiedChatModal extends Modal {
             { mode: 'highlight', handler: new HighlightModeHandler(() => this.updateInputAndActions()), feature: CHATMODE_FEATURE['highlight'] },
             { mode: 'research', handler: researchHandler, feature: CHATMODE_FEATURE['research'] },
             { mode: 'free', handler: this.freeChatHandler, feature: CHATMODE_FEATURE['free'] },
-            { mode: 'presentation', handler: new PresentationModeHandler(), feature: CHATMODE_FEATURE['presentation'] },
+            { mode: 'presentation', handler: new PresentationModeHandler({
+                refreshInput: () => this.updateInputState(),
+                ...(this.persistenceService ? { openSaved: () => void this.openSavedPresentations() } : {}),
+            }), feature: CHATMODE_FEATURE['presentation'] },
         ];
         this.handlers = new Map<ChatMode, ChatModeHandler>(
             filterEnabledActions(modeEntries, this.plugin.settings).map((e) => [e.mode, e.handler]),
@@ -247,10 +250,11 @@ export class UnifiedChatModal extends Modal {
         // with a concurrent delete of an expired conversation.
         if (prunePromise) await prunePromise;
         let resumedMode: ChatMode | null = null;
-        // A direct build-from-storyline action (B3) bypasses the resume picker —
-        // it's a one-shot command that opens straight into presentation mode and
-        // rebuilds the deck, not a resumable session.
-        if (this.persistenceService && this.projectService && !this.options.buildStorylineNotePath) {
+        // A direct build-from-outline action (B3) bypasses the resume picker — it's a
+        // one-shot command that opens straight into slides and builds them. So does
+        // Create slides: it opens on the create panel, which offers Saved presentations.
+        const opensSlides = !!this.options.buildStorylineNotePath || this.options.initialMode === 'presentation';
+        if (this.persistenceService && this.projectService && !opensSlides) {
             const resumeResult = await this.showResumePicker();
             if (resumeResult?.action === 'resume') {
                 resumedMode = await this.resumeConversation(resumeResult.filePath);
@@ -580,10 +584,20 @@ export class UnifiedChatModal extends Modal {
         for (const descriptor of descriptors) {
             const label = (t as Record<string, string>)[descriptor.labelKey] || descriptor.labelKey;
             const tooltip = (t as Record<string, string>)[descriptor.tooltipKey] || '';
+            const choices = descriptor.menu;
             const button = new ButtonComponent(this.actionsEl)
                 .setButtonText(label)
                 .setTooltip(tooltip)
-                .onClick(() => void this.handleAction(descriptor.id));
+                .onClick((evt) => {
+                    if (!choices?.length) { void this.handleAction(descriptor.id); return; }
+                    // A button with choices (Export slides): a short menu, one action per choice.
+                    const menu = new Menu();
+                    for (const choice of choices) {
+                        const choiceLabel = (t as Record<string, string>)[choice.labelKey] || choice.labelKey;
+                        menu.addItem((item) => item.setTitle(choiceLabel).onClick(() => void this.handleAction(choice.id)));
+                    }
+                    menu.showAtMouseEvent(evt);
+                });
 
             if (descriptor.isDefault) {
                 button.setCta();
@@ -784,8 +798,12 @@ export class UnifiedChatModal extends Modal {
 
     private updateInputState(): void {
         if (!this.inputArea || !this.sendButton) return;
-        const placeholder = this.getActiveHandler().getPlaceholder(this.plugin.t);
-        this.inputArea.setPlaceholder(placeholder);
+        const handler = this.getActiveHandler();
+        this.inputArea.setPlaceholder(handler.getPlaceholder(this.plugin.t));
+        // Send says what it will do where the mode knows (slides: draft an outline or make slides).
+        const sendLabel = handler.getSendLabel?.(this.plugin.t) ?? this.plugin.t.modals.unifiedChat.send;
+        this.sendButton.setTooltip(sendLabel);
+        this.sendButton.buttonEl.setAttribute('aria-label', sendLabel);
 
         const canSend = this.canSend();
         this.inputArea.setDisabled(this.isProcessing || !canSend);
@@ -1278,6 +1296,7 @@ export class UnifiedChatModal extends Modal {
                 rerenderContext: () => this.renderContextPanel(),
                 getEditor: () => this.cachedEditor ?? null,
                 notify: (msg) => this.notify(msg),
+                closeModal: () => this.close(),
             };
             try {
                 await handler.handleAction(actionId, this.ctx, callbacks);
@@ -1619,6 +1638,24 @@ export class UnifiedChatModal extends Modal {
 
         // Strip markers from displayed text
         return content.replace(/\[MEMORY:\s*.+?\]/g, '').trim();
+    }
+
+    /** Saved presentations, from the slides create panel: resume the chosen one in place. */
+    private async openSavedPresentations(): Promise<void> {
+        if (!this.persistenceService || !this.projectService) return;
+        const modal = new ChatResumePickerModal(
+            this.app, this.persistenceService, this.projectService, this.plugin.settings,
+            this.plugin.t.modals.unifiedChat, true,
+        );
+        modal.open();
+        const result = await modal.waitForResult();
+        if (result?.action !== 'resume') return;
+        // Keep the conversation that was open, then switch to the chosen one.
+        if (this.plugin.settings.enableChatPersistence) await this.persistenceService.saveNow(this.buildConversationState());
+        const mode = await this.resumeConversation(result.filePath);
+        if (!mode) return;
+        this.activeMode = mode;
+        this.renderAll();
     }
 
     private async showResumePicker(): Promise<import('./ChatResumePickerModal').ResumePickerResult> {
