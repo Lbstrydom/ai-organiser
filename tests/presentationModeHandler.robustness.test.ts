@@ -199,6 +199,16 @@ describe('a saved outline note is the source of truth', () => {
         expect(commit).not.toHaveBeenCalled();
     });
 
+    it('says so in the chat when the note could not be updated after a revision', async () => {
+        const { ctx, files, revise } = await savedStoryline();
+        ctx.app.vault.process.mockRejectedValue(new Error('disk full'));
+        ctx.app.vault.modify.mockRejectedValue(new Error('disk full'));
+        const reply = await revise();
+        expect(reply.early).toContain('The outline note could not be updated (');
+        expect(reply.early).toContain('the next save writes this one');
+        expect(files.get(NOTE)!.text).toBe(FIRST);
+    });
+
     it('an approval word revises instead of building', async () => {
         const { handler, send } = await savedStoryline();
         await send('looks good');

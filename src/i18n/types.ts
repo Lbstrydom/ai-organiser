@@ -2962,6 +2962,7 @@ export interface Translations {
             actionPolish: string;
             actionPolishTooltip: string;
             polishOpenFailed: string;
+            outlineNoteSyncFailed: string;
             storylineWriteFailed: string;           // consultant mode: storyline note write failed
             storylineEditsKept: string;             // saved note was edited by hand: {name} kept, {newName} written
             storylineBuildFailed: string;           // consultant mode: build-from-storyline failed

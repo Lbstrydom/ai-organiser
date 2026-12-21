@@ -624,7 +624,11 @@ export class PresentationModeHandler implements ChatModeHandler {
                 // early, staying in review) or, on an exact build word, builds the
                 // slides. No source re-resolution / web search.
                 const res = await this.handlePendingStoryline(r);
-                if ('early' in res) return { finalContent: res.early };
+                if ('early' in res) {
+                    // Every early return stays in review (a failed read or revision too).
+                    if (this.pendingStoryline) this.setPhase('storyline-review');
+                    return { finalContent: res.early };
+                }
                 irResult = res;
             } else {
                 // Resolve attached sources (notes / web-search / folders) — this is
@@ -1010,17 +1014,22 @@ export class PresentationModeHandler implements ChatModeHandler {
         // is AUXILIARY (audit M11): a vault.modify throw must NOT bubble into
         // generateIr's catch and mis-report a successful revise as a generation
         // failure — log + drop the stale link, the in-memory revision still stands.
+        // A failed sync is said in the reply: the chat shows the revision, the note does not
+        // have it yet. The next save (Save outline, a revision, Create slides) writes it.
+        let syncNote = '';
         if (pending.savedNotePath) {
             try {
                 const f = r.ctx.app.vault.getAbstractFileByPath(pending.savedNotePath);
                 if (f instanceof TFile) await this.saveStorylineNote(r.ctx, pending);
                 else pending.savedNotePath = undefined; // moved/deleted — drop the stale link
             } catch (e) {
-                logger.warn('Presentation', `[storyline] saved-note sync failed (revision still applied): ${e instanceof Error ? e.message : String(e)}`);
+                const msg = e instanceof Error ? e.message : String(e);
+                logger.warn('Presentation', `[storyline] saved-note sync failed (revision still applied): ${msg}`);
+                syncNote = t.outlineNoteSyncFailed.replace('{error}', msg);
             }
         }
         this.setPhase('storyline-review'); // clear the transient "Drafting outline…" label
-        return { early: this.outlineForChat(t, revised.value.storyboard, revised.value.audit, usedNote) };
+        return { early: this.outlineForChat(t, revised.value.storyboard, revised.value.audit, [usedNote, syncNote].filter(Boolean).join('\n\n')) };
     }
 
     /** Materialize / update the outline `.md` for `pending` (the Save action, a

@@ -2972,6 +2972,7 @@ export const en: Translations = {
             actionPolish: "Polish",
             actionPolishTooltip: "Run quality checks and improve the slides",
             polishOpenFailed: "Could not open polish. Please try again.",
+            outlineNoteSyncFailed: "The outline note could not be updated ({error}). It still has the previous version; the next save writes this one.",
             storylineWriteFailed: "Could not save the outline note: {error}",
             storylineEditsKept: "The outline note \"{name}\" changed while it was being updated, so it was left as it is. The new outline was saved to \"{newName}\".",
             storylineBuildFailed: "Could not create slides from the outline: {error}",
