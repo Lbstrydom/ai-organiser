@@ -47,6 +47,8 @@ import { isGlanceV2 } from './glanceSections';
 import { ADDED_PROPERTY, transcriptText as ownText, type AddedTranscript } from './addedTranscript';
 import { namesText, planConfirm, restText, wholeFixes, type Applied, type ConfirmPlan } from './confirmPlan';
 import { correctActions, correctNoteText, openActionsWith, type NoteCorrection } from './noteSpelling';
+import { editedSpellings, writtenTexts, type EditedSpelling } from './editedSpellings';
+import { kindOf } from './meetingRecord';
 import { AddedTranscriptStore } from './addedTranscriptStore';
 import { MyNotesStore } from './noteChanges/myNotesStore';
 import { NOTES_PROPERTY, notesForReading, type MyNoteEntry } from './noteChanges/myNotes';
@@ -739,6 +741,27 @@ export class ProcessingRuntime {
      * actions the transcript yields that the note does not already have are counted, not added. With the person's answer, undecided actions
      * of a speaker who has another name now move to that person: those of `request`, or without one those that are clear.
      */
+    /**
+     * The spellings the person corrected by hand in a meeting note, compared in code with what the app first wrote and with the
+     * transcript. Nothing is sent. Empty when a part is missing, the note is not one of this computer's meetings, or it is kept out.
+     */
+    async editedSpellings(notePath: string): Promise<EditedSpelling[]> {
+        try {
+            const note = await this.vault.readText(notePath);
+            const identity = note.ok && note.value !== null ? isMeetingNote(note.value) : null;
+            const entry = identity ? this.entries().find((e) => e.meetingId === identity.meetingId) : undefined;
+            if (!note.ok || note.value === null || !entry?.transcriptPath || !this.notePathAllowed(notePath) || !this.notePathAllowed(entry.transcriptPath)) return [];
+            const file = await this.vault.readText(entry.transcriptPath);
+            const heard = file.ok && file.value !== null ? parseTranscriptFile(file.value) : null;
+            const content = heard ? await this.storedContent(entry) : null;
+            if (!heard || !content?.ok || content.value === null) return [];
+            return editedSpellings(writtenTexts(content.value), heard.lines.map((l) => l.text).join('\n'), note.value);
+        } catch (e) {
+            logger.debug('MeetingPipeline', 'Could not compare the note with what was written: ' + kindOf(e));
+            return [];
+        }
+    }
+
     async regenerate(notePath: string, request?: RelabelRequest): Promise<Result<Rewritten>> {
         const text = await this.vault.readText(notePath);
         if (!text.ok || text.value === null) return err('plaud-process-note-changed');
@@ -1375,6 +1398,31 @@ export class ProcessingRuntime {
         }
     }
 
+    /**
+     * The content a note was generated from, as stored beside the journal. `null`: none, one that is not the journal's (its hash differs) or
+     * of another shape. An error: the store could not be read, which is not the same as none, so the queue retries the read.
+     */
+    private async storedContent(entry: JournalEntry): Promise<Result<NoteContent | null>> {
+        const adapter = this.plugin.app.vault.adapter;
+        const path = this.sidecarPath(entry);
+        let text: string;
+        try {
+            if (!(await adapter.exists(path))) return ok(null);
+            text = await adapter.read(path);
+        } catch (e) {
+            logger.warn('MeetingPipeline', 'Could not read the generated content', e);
+            return err('plaud-process-generate-failed');
+        }
+        if (entry.contentSha256 && (await hashText(text)) !== entry.contentSha256) return ok(null);
+        try {
+            const parsed = JSON.parse(text) as unknown;
+            // A sidecar of another shape is regenerated, never rendered.
+            return ok(isNoteContent(parsed) ? parsed : null);
+        } catch {
+            return ok(null);
+        }
+    }
+
     private sidecarPath(entry: JournalEntry): string {
         const dir = this.plugin.manifest.dir ?? '';
         return `${dir}/plaud-processing/${entry.meetingId}.json`;
@@ -1421,26 +1469,7 @@ export class ProcessingRuntime {
                     return err('plaud-process-generate-failed');
                 }
             },
-            loadContent: async (entry) => {
-                const path = this.sidecarPath(entry);
-                let text: string;
-                try {
-                    if (!(await plugin.app.vault.adapter.exists(path))) return ok(null);
-                    text = await plugin.app.vault.adapter.read(path);
-                } catch (e) {
-                    // The store could not be read: not the same as "no content", so the generated checkpoint stays and the read is retried.
-                    logger.warn('MeetingPipeline', 'Could not read the generated content', e);
-                    return err('plaud-process-generate-failed');
-                }
-                if (entry.contentSha256 && (await hashText(text)) !== entry.contentSha256) return ok(null);
-                try {
-                    const parsed = JSON.parse(text) as unknown;
-                    // A sidecar of another shape is regenerated, never rendered.
-                    return ok(isNoteContent(parsed) ? parsed : null);
-                } catch {
-                    return ok(null);
-                }
-            },
+            loadContent: (entry) => this.storedContent(entry),
             write: async (entry, content) => {
                 const written = await this.writeNote(entry, content);
                 if (!written.ok || !written.value.writeId) return written;
