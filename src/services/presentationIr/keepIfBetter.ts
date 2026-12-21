@@ -53,6 +53,8 @@ export interface KeptSlide {
     readonly slideId: string;
     readonly reason: string;
     readonly blockingRuleIds: string[];
+    /** What each blocking finding says, in the check's own words, for the person (plan §15 P0). */
+    readonly blockingDetails: string[];
 }
 
 export interface KeepOutcome {
@@ -241,7 +243,7 @@ export function keepIfBetter(input: KeepIfBetterInput): Result<KeepOutcome> {
         const targeted = (input.targeted ?? []).filter((f) => isVerifiable(f));
         const vetoes = (f: Finding): boolean => actionsFor(f, policy, planMode).vetoAcceptance;
 
-        const kept = new Map<string, { reason: string; rules: string[] }>(); // by group index
+        const kept = new Map<string, { reason: string; rules: string[]; details?: string[] }>(); // by group index
         groups.forEach((g, gi) => {
             if (g.changed.length === 0) return; // identical either way
             const ids = new Set(g.ids);
@@ -252,10 +254,10 @@ export function keepIfBetter(input: KeepIfBetterInput): Result<KeepOutcome> {
                 // Gone is not proof: the check must have PASSED on the same subject (audit B-r2 H3).
                 return !provenFixed(f, candRun.passes);
             });
-            if (notCleared.length > 0) { kept.set(String(gi), { reason: KEEP_REASON.notCleared, rules: notCleared.map((f) => f.ruleId) }); return; }
+            if (notCleared.length > 0) { kept.set(String(gi), { reason: KEEP_REASON.notCleared, rules: notCleared.map((f) => f.ruleId), details: notCleared.map((f) => f.evidence.detail) }); return; }
             if (mine.length === 0 && !input.explicitRequest) { kept.set(String(gi), { reason: KEEP_REASON.notRequested, rules: [] }); return; }
             const fresh = candNew.filter((f) => touches(f, ids) && vetoes(f));
-            if (fresh.length > 0) { kept.set(String(gi), { reason: KEEP_REASON.newFinding, rules: fresh.map((f) => f.ruleId) }); return; }
+            if (fresh.length > 0) { kept.set(String(gi), { reason: KEEP_REASON.newFinding, rules: fresh.map((f) => f.ruleId), details: fresh.map((f) => f.evidence.detail) }); return; }
             if (input.groundingWorse?.(baseline, candidate, g.ids)) kept.set(String(gi), { reason: KEEP_REASON.groundingWorse, rules: ['grounding'] });
         });
 
@@ -272,8 +274,8 @@ export function keepIfBetter(input: KeepIfBetterInput): Result<KeepOutcome> {
             const roll = changedGroups.filter(({ g, gi }) => !kept.has(String(gi)) && fresh.some((f) => touches(f, new Set(g.ids))));
             if (roll.length === 0) break;
             for (const { g, gi } of roll) {
-                const rules = fresh.filter((f) => touches(f, new Set(g.ids))).map((f) => f.ruleId);
-                kept.set(String(gi), { reason: KEEP_REASON.rolledBack, rules });
+                const mineFresh = fresh.filter((f) => touches(f, new Set(g.ids)));
+                kept.set(String(gi), { reason: KEEP_REASON.rolledBack, rules: mineFresh.map((f) => f.ruleId), details: mineFresh.map((f) => f.evidence.detail) });
             }
             mixed = mixDeck(baseline, candidate, keptIdSet());
         }
@@ -284,7 +286,7 @@ export function keepIfBetter(input: KeepIfBetterInput): Result<KeepOutcome> {
             return ok({
                 deck: { ...candidate, slides: baseline.slides },
                 accepted: [],
-                kept: all.map((slideId) => ({ slideId, reason: KEEP_REASON.wouldEmpty, blockingRuleIds: [] })),
+                kept: all.map((slideId) => ({ slideId, reason: KEEP_REASON.wouldEmpty, blockingRuleIds: [], blockingDetails: [] })),
                 groups: groups.map((g) => g.ids),
             });
         }
@@ -292,7 +294,7 @@ export function keepIfBetter(input: KeepIfBetterInput): Result<KeepOutcome> {
         const acceptedIds: string[] = [];
         groups.forEach((g, gi) => {
             const k = kept.get(String(gi));
-            if (k) g.changed.forEach((slideId) => keptSlides.push({ slideId, reason: k.reason, blockingRuleIds: [...new Set(k.rules)] }));
+            if (k) g.changed.forEach((slideId) => keptSlides.push({ slideId, reason: k.reason, blockingRuleIds: [...new Set(k.rules)], blockingDetails: [...new Set(k.details ?? [])] }));
         });
         const keptIds = keptIdSet();
         const accepted = new Set(candidate.slides.map((s) => s.id).filter((id) => !keptIds.has(id)));

@@ -1636,6 +1636,8 @@ export const en: Translations = {
 
     // Messages and notifications
     messages: {
+        keptSlideLabel: "Slide {n}",
+        keptSlidesMore: "{count} more slides",
         openNote: "Open a note first",
         noContent: "Note is empty",
         analyzing: "Analyzing...",

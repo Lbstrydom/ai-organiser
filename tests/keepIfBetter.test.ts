@@ -47,7 +47,7 @@ describe('keepIfBetter: off', () => {
         if (!r.ok) return;
         expect(r.value.deck).toBe(candidate);
         expect(r.value.accepted).toEqual(['s1', 's2']);
-        expect(r.value.kept).toEqual([]);
+        expect(r.value.kept).toMatchObject([]);
         expect(check).not.toHaveBeenCalled();
     });
 });
@@ -61,7 +61,7 @@ describe('keepIfBetter: per group decisions', () => {
         const r = keepIfBetter({ baseline, candidate, policy: ON, planMode: 'storyline', targeted, check: fakeCheck() });
         expect(r.ok).toBe(true);
         if (!r.ok) return;
-        expect(r.value.kept).toEqual([{ slideId: 's1', reason: KEEP_REASON.newFinding, blockingRuleIds: ['X-BAD'] }]);
+        expect(r.value.kept).toMatchObject([{ slideId: 's1', reason: KEEP_REASON.newFinding, blockingRuleIds: ['X-BAD'] }]);
         expect(r.value.accepted).toContain('s2');
         expect(titleOf(r.value.deck, 's1')).toBe('Topic one');
         expect(titleOf(r.value.deck, 's2')).toBe('Revenue grew 10%');
@@ -72,7 +72,7 @@ describe('keepIfBetter: per group decisions', () => {
         const candidate = deck([{ id: 's1', title: 'Topic uno' }, { id: 's2', title: 'Topic two' }, { id: 's3', title: 'Fine' }]);
         const r = keepIfBetter({ baseline, candidate, policy: ON, planMode: 'storyline', targeted: [finding('TI-TOPIC', 's1')], check: fakeCheck() });
         if (!r.ok) throw new Error(r.error);
-        expect(r.value.kept).toEqual([{ slideId: 's1', reason: KEEP_REASON.notCleared, blockingRuleIds: ['TI-TOPIC'] }]);
+        expect(r.value.kept).toMatchObject([{ slideId: 's1', reason: KEEP_REASON.notCleared, blockingRuleIds: ['TI-TOPIC'] }]);
         expect(titleOf(r.value.deck, 's1')).toBe('Topic one');
     });
 
@@ -83,7 +83,7 @@ describe('keepIfBetter: per group decisions', () => {
         const candidate = deck([{ id: 's1', title: 'BAD claim' }, { id: 's2', title: 'Topic two' }, { id: 's3', title: 'Fine' }]);
         const r = keepIfBetter({ baseline, candidate, policy: ON, planMode: 'storyline', explicitRequest: true, check });
         if (!r.ok) throw new Error(r.error);
-        expect(r.value.kept).toEqual([]);
+        expect(r.value.kept).toMatchObject([]);
         expect(r.value.deck).toBe(candidate);
     });
 
@@ -95,7 +95,7 @@ describe('keepIfBetter: per group decisions', () => {
         expect(titleOf(yes.value.deck, 's1')).toBe('Topic one, reworded');
         const no = keepIfBetter({ baseline, candidate, policy: ON, planMode: 'storyline', check: fakeCheck() });
         if (!no.ok) throw new Error(no.error);
-        expect(no.value.kept).toEqual([{ slideId: 's1', reason: KEEP_REASON.notRequested, blockingRuleIds: [] }]);
+        expect(no.value.kept).toMatchObject([{ slideId: 's1', reason: KEEP_REASON.notRequested, blockingRuleIds: [] }]);
         expect(titleOf(no.value.deck, 's1')).toBe('Topic one');
     });
 
@@ -103,7 +103,7 @@ describe('keepIfBetter: per group decisions', () => {
         const candidate = deck([{ id: 's1', title: 'Topic one' }, { id: 's2', title: 'Topic two' }, { id: 's3', title: 'Fine' }]);
         const r = keepIfBetter({ baseline, candidate, policy: ON, planMode: 'storyline', check: fakeCheck() });
         if (!r.ok) throw new Error(r.error);
-        expect(r.value.kept).toEqual([]);
+        expect(r.value.kept).toMatchObject([]);
         expect(r.value.deck).toBe(candidate);
     });
 
@@ -111,7 +111,7 @@ describe('keepIfBetter: per group decisions', () => {
         const candidate = deck([{ id: 's1', title: 'BAD claim' }, { id: 's2', title: 'Topic two' }, { id: 's3', title: 'Fine' }]);
         const r = keepIfBetter({ baseline, candidate, policy: ON, planMode: 'direct', explicitRequest: true, check: fakeCheck() });
         if (!r.ok) throw new Error(r.error);
-        expect(r.value.kept).toEqual([]);
+        expect(r.value.kept).toMatchObject([]);
     });
 
     it('grounding that got worse keeps the group (injected predicate)', () => {
@@ -119,7 +119,7 @@ describe('keepIfBetter: per group decisions', () => {
         const groundingWorse = vi.fn((_b: SlideDeckIr, _c: SlideDeckIr, slideIds: readonly string[]) => slideIds.includes('s1'));
         const r = keepIfBetter({ baseline, candidate, policy: ON, planMode: 'storyline', explicitRequest: true, check: fakeCheck(), groundingWorse });
         if (!r.ok) throw new Error(r.error);
-        expect(r.value.kept).toEqual([{ slideId: 's1', reason: KEEP_REASON.groundingWorse, blockingRuleIds: ['grounding'] }]);
+        expect(r.value.kept).toMatchObject([{ slideId: 's1', reason: KEEP_REASON.groundingWorse, blockingRuleIds: ['grounding'] }]);
     });
 });
 
@@ -163,7 +163,7 @@ describe('keepIfBetter: dependency groups', () => {
         const r = keepIfBetter({ baseline, candidate, policy: ON, planMode: 'storyline', targeted: [finding('TI-TOPIC', 's1')], check: fakeCheck() });
         if (!r.ok) throw new Error(r.error);
         expect(r.value.groups).toEqual([['s1', 's1b'], ['s2']]);
-        expect(r.value.kept).toEqual([]);
+        expect(r.value.kept).toMatchObject([]);
         expect(ids(r.value.deck)).toEqual(['s1', 's1b', 's2']);
     });
 
@@ -213,7 +213,7 @@ describe('keepIfBetter: dependency groups', () => {
         const r = keepIfBetter({ baseline, candidate, policy: ON, planMode: 'storyline', explicitRequest: true, check });
         if (!r.ok) throw new Error(r.error);
         expect(r.value.kept.map((k) => k.slideId).sort()).toEqual(['s1', 's3']);
-        expect(r.value.kept.find((k) => k.slideId === 's1')).toEqual({ slideId: 's1', reason: KEEP_REASON.rolledBack, blockingRuleIds: ['X-VALUE'] });
+        expect(r.value.kept.find((k) => k.slideId === 's1')).toMatchObject({ slideId: 's1', reason: KEEP_REASON.rolledBack, blockingRuleIds: ['X-VALUE'] });
         expect(titleOf(r.value.deck, 's1')).toBe('One');
     });
 
@@ -307,5 +307,14 @@ describe('keepIfBetter: a vanished target is not proof (audit B-r2 H3)', () => {
         const check = vi.fn((d: SlideDeckIr): KeepCheckResult => ({ findings: d.slides[0].title === 'Topic one' ? [finding('TI-TOPIC', 's1')] : [], passes: [] }));
         const r = keepIfBetter({ baseline, candidate, policy: ON, planMode: 'storyline', targeted: [finding('TI-TOPIC', 's1')], check });
         expect(r.ok && titleOf(r.value.deck, 's1')).toBe('Topic one');
+    });
+});
+
+describe('keepIfBetter names what held a slide back (plan §15 P0)', () => {
+    it('carries each blocking finding\'s detail', () => {
+        const baseline = deck([{ id: 's1', title: 'Topic one' }]);
+        const candidate = deck([{ id: 's1', title: 'BAD claim' }]);
+        const r = keepIfBetter({ baseline, candidate, policy: ON, planMode: 'storyline', targeted: [finding('TI-TOPIC', 's1')], check: fakeCheck() });
+        expect(r.ok && r.value.kept[0].blockingDetails).toEqual(['x']);
     });
 });

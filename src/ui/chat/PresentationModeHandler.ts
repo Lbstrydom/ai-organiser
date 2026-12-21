@@ -883,7 +883,15 @@ export class PresentationModeHandler implements ChatModeHandler {
         }
         if (kept.value.kept.length > 0) {
             logger.debug('Presentation', `kept as they were: ${kept.value.kept.map((k) => `${k.slideId} (${k.reason}: ${k.blockingRuleIds.join(',')})`).join('; ')}`);
-            new Notice(formatGuidance(describeError(ctx.plugin.t, 'kept-worse')), 8000);
+            // Name each kept slide and what held it back (plan §15 P0), then the guidance.
+            const named = kept.value.kept.slice(0, 3).map((k) => {
+                const i = before.slides.findIndex((sl) => sl.id === k.slideId);
+                const title = i >= 0 ? before.slides[i].title : undefined;
+                const what = k.blockingDetails.length > 0 ? `: ${k.blockingDetails.slice(0, 2).join('; ')}` : '';
+                return `• ${ctx.plugin.t.messages.keptSlideLabel.replace('{n}', String(i + 1))}${title ? ` "${title}"` : ''}${what}`;
+            });
+            const more = kept.value.kept.length > 3 ? [`• ${ctx.plugin.t.messages.keptSlidesMore.replace('{count}', String(kept.value.kept.length - 3))}`] : [];
+            new Notice([formatGuidance(describeError(ctx.plugin.t, 'kept-worse')), ...named, ...more].join('\n'), 12000);
         }
         return kept.value.deck;
     }

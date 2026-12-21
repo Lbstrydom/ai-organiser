@@ -248,8 +248,8 @@ export function resolveReviewerFamily(role: PresentationRole, ctx: ReviewerFamil
         // In Azure mode there is no fallback to a personal key: an Azure generator gets an Azure reviewer
         // or the main provider, never a direct one (final review B HIGH). Otherwise the main provider
         // needs no key probe; any other provider needs a stored key (never a silent borrow).
-        const azureGen = AZURE_SURFACES.includes(gen.provider as AdapterType);
-        if (!azureGen && (direct === ctx.profile.provider || ctx.hasKey(direct))) candidates.push(direct);
+        const azureMode = AZURE_SURFACES.includes(gen.provider as AdapterType) || AZURE_SURFACES.includes(ctx.profile.provider as AdapterType);
+        if (!azureMode && (direct === ctx.profile.provider || ctx.hasKey(direct))) candidates.push(direct);
         const provider = candidates[0];
         if (!provider) {
             return ok(mainResolution(ctx.profile, `No ${wantClaude ? 'Claude' : 'OpenAI'} provider is configured for an independent review — it runs on the main provider.`, true));

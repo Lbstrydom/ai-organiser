@@ -101,3 +101,15 @@ describe('resolveReviewerFamily never throws (audit B-r5 H3)', () => {
         expect(() => resolveReviewerFamily('structural_critic', ctx(profile('claude', 'latest-sonnet'), [], { hasKey: boom }))).not.toThrow();
     });
 });
+
+describe('Azure mode, every direction (final review B round 2)', () => {
+    it('never picks a direct provider when the generator or the main provider is on Azure', () => {
+        const mirror = resolveReviewerFamily('structural_critic', ctx(profile('azure-openai', AZURE_DEFAULT_GPT_MODEL), ['claude'], { azureConfigured: () => false }));
+        expect(mirror.ok && mirror.value.provider).toBe('azure-openai');
+        const mainOnAzure = resolveReviewerFamily('structural_critic', ctx(profile('azure-claude', AZURE_DEFAULT_CLAUDE_MODEL), ['openai', 'claude'], {
+            azureConfigured: () => false,
+            roles: { storyboardGenerator: 'claude', independentCritic: null } as unknown as ReviewerFamilyContext['roles'],
+        }));
+        expect(mainOnAzure.ok && mainOnAzure.value.provider === 'openai').toBe(false);
+    });
+});
