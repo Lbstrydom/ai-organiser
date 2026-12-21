@@ -1,10 +1,10 @@
 {
   "version": 1,
   "synonyms": {
-    "on-track": ["on track", "on schedule", "on plan", "on time", "green"],
-    "at-risk": ["at risk", "delayed", "slipping", "behind", "amber"],
-    "off-track": ["off track", "blocked", "stalled", "late", "red"],
-    "done": ["done", "complete", "completed", "finished", "delivered", "closed"],
-    "not-started": ["not started", "pending", "yet to start", "planned"]
+    "on-track": ["on track", "on schedule", "on plan", "on time"],
+    "at-risk": ["at risk", "delayed", "slipping", "amber"],
+    "off-track": ["off track", "blocked", "stalled"],
+    "done": ["done", "complete", "completed", "finished", "delivered"],
+    "not-started": ["not started", "pending", "yet to start"]
   }
 }

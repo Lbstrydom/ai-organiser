@@ -4412,7 +4412,7 @@ export const en: Translations = {
         "attachment-empty": { message: "No text was found in this file.", nextStep: "If it is a scanned document, run text recognition on it first, or attach a different file." },
         "polish-failed": { message: "The deck could not be polished, so it is unchanged.", nextStep: "Try Polish again, or choose fewer slides to polish at once." },
         "designer-pass-skipped": { message: "The slide designer could not run, so the slides use the outline's own visuals.", nextStep: "Try again, or turn the slide designer off in the Slides settings." },
-        "kept-worse": { message: "Some slides were kept as they were because the change made them worse.", nextStep: "The list shows which and why." },
+        "kept-worse": { message: "Some slides were kept as they were because the change made them worse.", nextStep: "To change those slides anyway, ask for that slide again by name or edit it by hand." },
         "polish-unavailable": { message: "This deck was saved in an older format, so it cannot be polished.", nextStep: "Choose Discard and create the deck again to use Polish." },
         "critic-model-unavailable": { message: "The critic model you chose could not be reached, so the review ran on the main model instead.", nextStep: "Pick a critic from another provider in the presentation model settings if you want an independent review." },
         "tasks-list-auto-not-approved": { message: "Some items were not sent: their list is not accepted by your script.", nextStep: "Send your lists to the script again to send them. Nothing goes to another list in the meantime." },

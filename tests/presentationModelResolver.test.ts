@@ -42,9 +42,10 @@ describe('resolveReviewerFamily', () => {
         expect(r.ok && r.value).toMatchObject({ provider: 'azure-claude', resolvedModel: 'my-claude-deployment' });
     });
 
-    it('falls to the direct provider when the Azure sibling is not configured', () => {
+    it('never falls to a personal key in Azure mode: no Azure sibling means the main provider, flagged', () => {
         const r = resolveReviewerFamily('structural_critic', ctx(profile('azure-claude', AZURE_DEFAULT_CLAUDE_MODEL), ['openai'], { azureConfigured: () => false }));
-        expect(r.ok && r.value.provider).toBe('openai');
+        expect(r.ok && r.value.provider).toBe('azure-claude');
+        expect(r.ok && r.value.fellBackToMain).toBe(true);
     });
 
     it('no other-family provider configured → main, flagged so the handler shows critic-model-unavailable', () => {
@@ -92,8 +93,11 @@ describe('resolveReviewerFamily', () => {
 describe('resolveReviewerFamily never throws (audit B-r5 H3)', () => {
     it('turns a throwing key probe into an error result', () => {
         const boom = (): boolean => { throw new Error('keychain locked'); };
-        const roles = { storyboardGenerator: null, independentCritic: { provider: 'openai', model: '' } } as unknown as ReviewerFamilyContext['roles'];
+        const roles = { storyboardGenerator: null, independentCritic: 'openai' } as unknown as ReviewerFamilyContext['roles'];
         expect(() => resolveReviewerFamily('structural_critic', ctx(profile('claude', 'latest-sonnet'), [], { hasKey: boom, roles }))).not.toThrow();
+        const r = resolveReviewerFamily('structural_critic', ctx(profile('claude', 'latest-sonnet'), [], { hasKey: boom, roles }));
+        // Either an error, or the main provider flagged as a fallback: never the unprobed provider.
+        expect(!r.ok || (r.value.provider === 'claude' && r.value.fellBackToMain === true)).toBe(true);
         expect(() => resolveReviewerFamily('structural_critic', ctx(profile('claude', 'latest-sonnet'), [], { hasKey: boom }))).not.toThrow();
     });
 });

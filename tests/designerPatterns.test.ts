@@ -379,3 +379,25 @@ describe('audit B-r5 regressions', () => {
         expect(JSON.stringify(n.fallback)).toContain('5% — down');
     });
 });
+
+describe('final review B regressions', () => {
+    it('does not read a share or a word like "green" as a change or a status', async () => {
+        const slide: StoryboardSlide = {
+            ...base, id: 's11', role: 'proof', action_title: 'North revenue led the quarter', suggested_visual: 'bar',
+            core_message: 'North revenue share was 5% of group. South revenue grew 2%. West revenue grew 3%.',
+            visual_data: { type: 'bar', unit: 'm', items: [
+                { label: 'North revenue', value: 40, evidence_span_id: 'e1' },
+                { label: 'South revenue', value: 30, evidence_span_id: 'e1' },
+                { label: 'West revenue', value: 20, evidence_span_id: 'e1' },
+            ] },
+        };
+        const res = accept(slide, 'kpi-row', { tiles: [
+            { itemRef: 's11.r1', delta: '+5%', direction: 'up' },
+            { itemRef: 's11.r2', delta: '+2%', direction: 'up' },
+            { itemRef: 's11.r3', delta: '+3%', direction: 'up' },
+        ] });
+        expect(res).toEqual({ ok: false, error: 'unstated-change' });
+        const synonyms = (await import('../src/services/presentationIr/data/status-synonyms.json')).default.synonyms as Record<string, string[]>;
+        expect(Object.values(synonyms).flat()).not.toContain('green');
+    });
+});

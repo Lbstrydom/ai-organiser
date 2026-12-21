@@ -246,7 +246,12 @@ function changeStatement(label: string, num: string, texts: readonly string[]): 
         const down = DOWN_WORDS.test(text);
         if (up && !down) return 'up';
         if (down && !up) return 'down';
-        return 'any';
+        if (up && down) return 'any';
+        // No change wording: only a signed figure states a change; "a 5% share" does not (final review B).
+        const lower = text.toLowerCase();
+        if (lower.includes(`+${num}`)) return 'up';
+        if (lower.includes(`-${num}`) || lower.includes(`\u2212${num}`)) return 'down';
+        continue;
     }
     return null;
 }
