@@ -1,0 +1,29 @@
+{
+  "$comment": "Thresholds, severities and promotion status for the deterministic slide checks (slide-designer-framework plan §4.5 / §4.7). Every code starts 'shadow'; the owner promotes a code after labelling its hits (O8). Bump `version` when any number changes.",
+  "version": 1,
+  "titles": { "topicMaxWords": 4 },
+  "fill": { "low": 0.35, "high": 1.0 },
+  "diversity": { "minBodySlides": 5, "maxShare": 0.5 },
+  "process": { "minSteps": 3 },
+  "shareSum": { "target": 100, "tolerance": 1 },
+  "execSummary": { "minSharedContentWords": 2, "minSharedNumberOrEntity": 1 },
+  "codes": {
+    "TI-TOPIC": { "family": "slide-defect", "severity": "major", "status": "shadow", "fix": "rewrite-as-claim" },
+    "TI-UNQUANT": { "family": "slide-defect", "severity": "minor", "status": "shadow", "fix": "add-key-figure" },
+    "BODY-RESTATE": { "family": "slide-defect", "severity": "minor", "status": "shadow", "fix": "cut-to-so-what" },
+    "BODY-MULTI": { "family": "slide-defect", "severity": "major", "status": "shadow", "fix": "split" },
+    "PROCESS-AS-TEXT": { "family": "slide-defect", "severity": "minor", "status": "shadow", "fix": "use-process-or-timeline" },
+    "FILL-LOW": { "family": "slide-defect", "severity": "minor", "status": "shadow", "fix": "enrich" },
+    "FILL-HIGH": { "family": "slide-defect", "severity": "major", "status": "shadow", "fix": "split" },
+    "DIVERSITY-LOW": { "family": "slide-defect", "severity": "minor", "status": "shadow", "fix": "vary-exhibit" },
+    "X-COUNT": { "family": "slide-defect", "severity": "major", "status": "shadow", "fix": "fix-count" },
+    "X-VALUE": { "family": "slide-defect", "severity": "major", "status": "shadow", "fix": "reconcile-value" },
+    "X-PART-WHOLE": { "family": "slide-defect", "severity": "major", "status": "shadow", "fix": "reconcile-value" },
+    "X-RANK": { "family": "slide-defect", "severity": "major", "status": "shadow", "fix": "reorder-or-retitle" },
+    "V-LINE-UNORDERED": { "family": "slide-defect", "severity": "major", "status": "shadow", "fix": "use-bar" },
+    "V-SHARE-SUM": { "family": "slide-defect", "severity": "major", "status": "shadow", "fix": "fix-shares" },
+    "ES-UNMAPPED": { "family": "exec-summary", "severity": "minor", "status": "shadow", "fix": "reorder-or-retitle" },
+    "ES-NUMBER-ABSENT": { "family": "exec-summary", "severity": "major", "status": "shadow", "fix": "reconcile-value" },
+    "ES-GAP": { "family": "exec-summary", "severity": "minor", "status": "shadow", "fix": "enrich" }
+  }
+}

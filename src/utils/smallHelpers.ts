@@ -15,6 +15,16 @@ export const eolOf = (text: string): string => (text.includes('\r\n') ? '\r\n' :
 /** The text on one line, with every run of spaces and line breaks as one space. */
 export const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim();
 
+/** The text on one line and at most `max` characters, cut at a word when one is near, ending in "…" when cut. */
+// @duplicate-justification: target=src/services/meetingPipeline/people/namesForMeeting.ts:shorten reason=the meeting pipeline's private copy moves here once its open branch lands (debt filing-ai-shorten)
+export function shortenLine(text: string, max: number): string {
+    const t = oneLine(text);
+    if (t.length <= max) return t;
+    const cut = t.slice(0, max - 1);
+    const space = cut.lastIndexOf(' ');
+    return `${(space > max / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
+}
+
 /** Every string inside a value, however deeply it is held in arrays and objects, in order. */
 export function stringLeaves(value: unknown, out: string[] = []): string[] {
     if (typeof value === 'string') out.push(value);
@@ -60,4 +70,15 @@ export function oneAtATimeByKey(): <T>(key: string, job: () => Promise<T>) => Pr
         void run.catch(() => undefined).then(() => { if (tails.get(key) === run) tails.delete(key); });
         return run;
     };
+}
+
+const NAMED_ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+
+/** Text with its HTML entities (`&amp;`, `&#39;`, `&#x27;`) turned into the characters they stand for. */
+export function decodeHtmlEntities(text: string): string {
+    return text.replace(/&(?:#(\d+)|#[xX]([0-9a-fA-F]+)|([a-zA-Z]+));/g, (whole, dec: string | undefined, hex: string | undefined, name: string | undefined) => {
+        if (name) return NAMED_ENTITIES[name.toLowerCase()] ?? whole;
+        const code = dec ? parseInt(dec, 10) : parseInt(hex ?? '', 16);
+        return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+    });
 }

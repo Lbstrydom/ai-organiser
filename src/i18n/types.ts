@@ -1490,6 +1490,13 @@ export interface Translations {
         criticName: string;
         criticDesc: string;
         noKeyWarning: string;
+        designerName: string;
+        designerDesc: string;
+        frameworkHeading: string;
+        frameworkName: string;
+        frameworkDesc: string;
+        slideChecksName: string;
+        slideChecksDesc: string;
     };
     canvas: {
         settingsTitle: string;
@@ -2291,6 +2298,13 @@ export interface Translations {
             webSection: string;
             instructions: string;
             closeButton: string;
+            addToNote: string;
+            addToNoteNone: string;
+            addedToNote: string;
+            alreadyInNote: string;
+            copyLink: string;
+            copyFailed: string;
+            selectResource: string;
         };
         audioSelect: {
             title: string;
@@ -2968,6 +2982,7 @@ export interface Translations {
             storylineWriteFailed: string;           // consultant mode: storyline note write failed
             storylineEditsKept: string;             // saved note was edited by hand: {name} kept, {newName} written
             storylineBuildFailed: string;           // consultant mode: build-from-storyline failed
+            designerCallCeiling: string;            // slide designer: '{count}' = the most model calls the design step makes
             storylineReviseFailed: string;          // consultant mode: storyline revision failed
             criticSameModel: string;                // consultant mode: notice when the critic ran on the generator's model
             criticReasonUnavailable: string;       // consultant mode: why the chosen critic could not be used (unknown provider or no key)
@@ -4918,6 +4933,18 @@ export interface Translations {
         reasonProject: string;
         reasonEarlier: string;
         reasonTitle: string;
+        reasonSimilar: string;
+        aiSettingName: string;
+        aiSettingDesc: string;
+        aiHeading: string;
+        aiLookIn: string;
+        aiAll: string;
+        aiAsk: string;
+        aiAsking: string;
+        aiSuggested: string;
+        aiWhy: string;
+        aiNone: string;
+        aiNewFolder: string;
         archive: string;
         otherFolder: string;
         otherFolderPlaceholder: string;
@@ -5038,6 +5065,7 @@ export interface Translations {
         importedTwice: string;
         notAttempted: string;
         selectRow: string;
+        selectAll: string;
         showMore: string;
         hiddenHeading: string;
         ignoreLine: string;
@@ -5472,6 +5500,15 @@ export interface Translations {
         sameName: string;
         removeTitle: string;
         removeAsk: string;
+        editPeople: string;
+        draftNotKept: string;
+        donePeople: string;
+        renameFor: string;
+        removeFor: string;
+        newNameFor: string;
+        renamedLive: string;
+        mergedLive: string;
+        removedLive: string;
         manyFiles: string;
         ignore: string;
         ignoreDesc: string;

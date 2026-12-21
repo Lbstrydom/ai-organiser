@@ -178,7 +178,11 @@ export interface AIOrganiserSettings {
     // Per-role model selection for the consultant pipeline (plan Cluster B). Each value is a
     // provider id (CloudServiceType) or null = "Main" (use the configured main provider). The
     // concrete model resolves via the capability resolver + latest-* sentinel (so it can't rot).
-    presentationModelRoles: { storyboardGenerator: string | null; independentCritic: string | null };
+    presentationModelRoles: { storyboardGenerator: string | null; independentCritic: string | null; slideDesigner?: string | null };
+    // Slide designer framework (docs/features/presentation.md): the master switch (default off,
+    // byte-identical when off) and optional per-member overrides of its resolved defaults.
+    presentationDesignerFramework: boolean;
+    presentationDesignerOverrides: Record<string, unknown>;
     presentationOutputFolder: string;    // Subfolder under pluginFolder for presentation exports (HTML/PPTX)
     presentationBrandGuidelinesPath: string; // DEPRECATED (Plan B): read-only migration source for brandFolderPath; no UI
     // === BRAND FIDELITY (Plan B) ===
@@ -573,6 +577,8 @@ export interface AIOrganiserSettings {
     meetingActionsNoteLink: boolean;
     /** "Help me file notes": the filing window, the File step on the waiting page and links by id. Off by default; off changes nothing. */
     noteFiling: boolean;
+    /** "Suggest a folder" in the filing window: folders of similar notes, and the person's AI on a click. Off by default; off changes nothing. */
+    filingAiSuggest: boolean;
     /** "Weekly review, return dates and agendas": a return date on any note, and the page's Back today group. Off by default; off changes nothing. */
     weeklyRhythm: boolean;
     /** The folder with a note for each person (agendas of the weekly rhythm). Empty: no agendas. */
@@ -1042,7 +1048,9 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     aichatBrandToggleDefault: false,
     presentationGroundWebSearch: true,   // Automatic per user request; toggle gives privacy-conscious users an off switch
     presentationPlanMode: 'direct',     // New users start Straight to slides; the panel remembers the last choice
-    presentationModelRoles: { storyboardGenerator: null, independentCritic: null }, // null = "Main" for both roles
+    presentationModelRoles: { storyboardGenerator: null, independentCritic: null, slideDesigner: null }, // null = "Main" (designer: the outline writer's model)
+    presentationDesignerFramework: false,
+    presentationDesignerOverrides: {},
     presentationOutputFolder: 'Presentations',
     presentationBrandGuidelinesPath: '',
     // Brand fidelity (Plan B)
@@ -1303,6 +1311,7 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     meetingWaitingListId: '',
     meetingActionsNoteLink: true,
     noteFiling: false,
+    filingAiSuggest: false,
     weeklyRhythm: false,
     peopleNotesFolder: '',
     laterFolder: '',
@@ -1920,6 +1929,7 @@ export function migrateOldSettings(oldSettings: Record<string, unknown> | null):
         if (typeof o.meetingWaitingListId !== 'string') o.meetingWaitingListId = '';
         if (typeof o.meetingActionsNoteLink !== 'boolean') o.meetingActionsNoteLink = true;
         if (typeof o.noteFiling !== 'boolean') o.noteFiling = false;
+        if (typeof o.filingAiSuggest !== 'boolean') o.filingAiSuggest = false;
         if (typeof o.weeklyRhythm !== 'boolean') o.weeklyRhythm = false;
         if (typeof o.peopleNotesFolder !== 'string') o.peopleNotesFolder = '';
         if (typeof o.laterFolder !== 'string') o.laterFolder = '';
@@ -1973,12 +1983,16 @@ export function migrateOldSettings(oldSettings: Record<string, unknown> | null):
     // (default null = "Main"). Coerce a malformed stored value to the safe default.
     const roles = oldSettings.presentationModelRoles;
     if (!isPlainRecord(roles)) {
-        oldSettings.presentationModelRoles = { storyboardGenerator: null, independentCritic: null };
+        oldSettings.presentationModelRoles = { storyboardGenerator: null, independentCritic: null, slideDesigner: null };
     } else {
         const r = roles;
         if (typeof r.storyboardGenerator !== 'string') r.storyboardGenerator = null;
         if (typeof r.independentCritic !== 'string') r.independentCritic = null;
+        if (typeof r.slideDesigner !== 'string') r.slideDesigner = null;
     }
+    // Slide designer framework: a stored file without the keys resolves the feature off.
+    if (typeof oldSettings.presentationDesignerFramework !== 'boolean') oldSettings.presentationDesignerFramework = false;
+    if (!isPlainRecord(oldSettings.presentationDesignerOverrides)) oldSettings.presentationDesignerOverrides = {};
 
     // The retired "comprehensive" length is now "detailed". "detailed" is a current
     // value and this runs on every load, so it is never rewritten.

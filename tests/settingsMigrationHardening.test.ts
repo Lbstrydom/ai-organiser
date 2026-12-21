@@ -76,7 +76,7 @@ describe('shape and number guards', () => {
     // The canonical value each record-shaped setting must take when it is stored as an array.
     const canonical: Array<[string, (out: Stored) => unknown]> = [
         ['azureCapabilities', () => expect.any(Object)],
-        ['presentationModelRoles', () => ({ storyboardGenerator: null, independentCritic: null })],
+        ['presentationModelRoles', () => ({ storyboardGenerator: null, independentCritic: null, slideDesigner: null })],
         ['presLayout', () => ({ railCollapsed: false, railWidthPx: 360, filmstripCollapsed: false })],
         ['azureDeployments', () => DEFAULT_SETTINGS.azureDeployments],
         ['azureApiVersionOverride', () => DEFAULT_SETTINGS.azureApiVersionOverride],
@@ -91,7 +91,7 @@ describe('shape and number guards', () => {
 
     it('control: a well-formed record keeps its content', () => {
         const out = migrateOldSettings(fresh({ presentationModelRoles: { storyboardGenerator: 'm1', independentCritic: 'm2' } }))!;
-        expect(out.presentationModelRoles).toEqual({ storyboardGenerator: 'm1', independentCritic: 'm2' });
+        expect(out.presentationModelRoles).toEqual({ storyboardGenerator: 'm1', independentCritic: 'm2', slideDesigner: null });
     });
 
     it('azureCapabilities stored as an array gets its named seeds on the real object', () => {

@@ -21,6 +21,7 @@ import { buildStoryboardPrompt, buildStoryboardRepairPrompt, buildStoryboardRevi
 import type { StorylineComment } from './storyboardPrompts';
 import { getModelOutputLimit } from '../tokenLimits';
 import type { Fidelity } from '../types';
+import type { JudgementVisualsMode } from './featurePolicy';
 
 export interface GenerateStoryboardOptions {
     outputLanguage?: string;
@@ -388,13 +389,56 @@ function slideSources(slide: StoryboardSlide, catalog: readonly EvidenceSpan[]):
     return out.slice(0, MAX_SLIDE_SOURCES);
 }
 
-function slideToIr(slide: StoryboardSlide, catalog: readonly EvidenceSpan[]): SlideIr {
+/** Options of the deterministic translation; absent = today's behaviour (byte-identical). */
+export interface TranslateOptions {
+    /** Judgement visuals (Harvey ratings, 2x2 positions), plan §4.3 / O5. 'always' or absent = today's. */
+    readonly judgementVisuals?: JudgementVisualsMode;
+}
+
+/** True when every rating row / quadrant item cites an evidence span that exists in the catalog. */
+function judgementIsGrounded(v: VisualData, catalog: readonly EvidenceSpan[]): boolean {
+    const known = new Set(catalog.map((c) => c.id));
+    if (v.type === 'harvey') return v.rows.every((r) => !!r.evidence_span_id && known.has(r.evidence_span_id));
+    if (v.type === '2x2') return v.items.every((i) => !!i.evidence_span_id && known.has(i.evidence_span_id));
+    return true;
+}
+
+/** The table of the cited items a judgement visual falls back to (never an ungrounded visual). */
+function judgementFallbackTable(v: VisualData): Block | null {
+    if (v.type === 'harvey') {
+        const cols = v.columns.slice(0, 7);
+        return {
+            kind: 'table',
+            headers: ['Option', ...cols],
+            rows: capWarn(v.rows, MAX_TABLE_ROWS_OUT, 'harvey rows').map((row) => [row.label, ...row.ratings.slice(0, cols.length).map((r) => `${Math.max(0, Math.min(4, Math.round(r)))}/4`)]),
+        };
+    }
+    if (v.type === '2x2') {
+        const pos = (q: 'tl' | 'tr' | 'bl' | 'br') => {
+            const y = q.startsWith('t') ? v.y_axis.high_label : v.y_axis.low_label;
+            const x = q.endsWith('l') ? v.x_axis.low_label : v.x_axis.high_label;
+            return `${y}, ${x}`;
+        };
+        return { kind: 'table', headers: ['Item', `${v.y_axis.label} / ${v.x_axis.label}`], rows: v.items.map((it) => [it.label, pos(it.quadrant)]) };
+    }
+    return null;
+}
+
+function visualBlockFor(v: VisualData, catalog: readonly EvidenceSpan[], options: TranslateOptions): Block | null {
+    const mode = options.judgementVisuals ?? 'always';
+    if ((v.type === 'harvey' || v.type === '2x2') && (mode === 'off' || (mode === 'grounded-only' && !judgementIsGrounded(v, catalog)))) {
+        return judgementFallbackTable(v);
+    }
+    return visualDataToBlock(v);
+}
+
+function slideToIr(slide: StoryboardSlide, catalog: readonly EvidenceSpan[], options: TranslateOptions = {}): SlideIr {
     const blocks: Block[] = [];
     // Supporting line first (Gestalt: title carries the message, body supports).
     if (slide.core_message && slide.core_message !== slide.action_title) {
         blocks.push({ kind: 'paragraph', text: slide.core_message });
     }
-    const visual = visualDataToBlock(slide.visual_data);
+    const visual = visualBlockFor(slide.visual_data, catalog, options);
     if (visual) blocks.push(visual);
     // Provenance (Cluster C): renderers can surface the action title; audits/repair
     // trace a rendered slide back to its storyboard origin.
@@ -408,13 +452,13 @@ function slideToIr(slide: StoryboardSlide, catalog: readonly EvidenceSpan[]): Sl
  * Returns `Result` — `validateDeckIr` is the final gate (so a malformed mapping
  * surfaces as an err, never a broken render).
  */
-export function translateStoryboardToIr(storyboard: ConsultantStoryboard, catalog: readonly EvidenceSpan[] = []): Result<SlideDeckIr> {
+export function translateStoryboardToIr(storyboard: ConsultantStoryboard, catalog: readonly EvidenceSpan[] = [], options: TranslateOptions = {}): Result<SlideDeckIr> {
     // Pick a title-slide id that can't collide with a storyboard slide id (audit M4).
     const usedIds = new Set(storyboard.slides.map((s) => s.id));
     let titleId = 'title';
     for (let n = 1; usedIds.has(titleId); n++) titleId = `title_${n}`;
     const titleSlide: SlideIr = { id: titleId, type: 'title', title: storyboard.thesis, blocks: [] };
-    const content = storyboard.slides.map((sl) => slideToIr(sl, catalog));
+    const content = storyboard.slides.map((sl) => slideToIr(sl, catalog, options));
     const deck: SlideDeckIr = { schemaVersion: IR_SCHEMA_VERSION, slides: [titleSlide, ...content] };
     return validateDeckIr(deck);
 }

@@ -1,0 +1,13 @@
+{
+  "$comment": "Generic, claim-free slide titles (TI-TOPIC). Matched after lower-casing, stripping punctuation and a leading number/'slide' prefix. Add entries, never regexes.",
+  "version": 1,
+  "titles": [
+    "overview", "background", "key findings", "findings", "next steps", "introduction", "summary", "executive summary",
+    "agenda", "context", "conclusion", "conclusions", "appendix", "market overview", "company overview", "project overview",
+    "current state", "current situation", "situation", "key takeaways", "takeaways", "recommendations", "recommendation",
+    "results", "analysis", "discussion", "objectives", "scope", "approach", "methodology", "timeline", "roadmap",
+    "budget", "financials", "financial overview", "competitive landscape", "market analysis", "industry overview",
+    "key points", "highlights", "key highlights", "challenges", "opportunities", "risks", "questions", "q&a",
+    "thank you", "details", "update", "status", "status update", "progress", "team", "our team", "about us"
+  ]
+}

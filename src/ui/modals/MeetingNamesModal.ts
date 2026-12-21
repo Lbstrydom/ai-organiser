@@ -14,7 +14,7 @@ import { sameNameKey } from '../../services/meetingPipeline/people/meetingPeople
 import type { MeetingId } from '../../services/meetingPipeline/people/peopleFile';
 import { formatClock } from '../../services/meetingPipeline/transcriptFile';
 import { listen } from '../utils/domUtils';
-import { PeopleChips, chosen, typed, type Choice } from '../components/PeopleChips';
+import { PeopleChips, chosen, typed, type Choice, type PeopleEditing } from '../components/PeopleChips';
 import { noticeWithAction } from '../../utils/noticeUtils';
 import { playSample, renderSampleButton, sampleUrl } from '../components/playSample';
 import { confirmWithModal } from './ConfirmationModal';
@@ -35,6 +35,7 @@ import { whenReviewOpens } from '../reviewEvents';
 import { titleWithoutDay } from '../../utils/dateInTitle';
 import { unnamedLabels, joinLabels } from '../../services/meetingPipeline/people/unnamedLabels';
 import { nameContainer } from '../utils/domUtils';
+import { DRAFT_KEY, clearDraft, loadDraft, saveDraft, type DraftPorts, type DraftPerson } from './meetingNamesDraft';
 
 /** The rows this window can do something with; the others only say what they wait for. */
 const ACTIONABLE: ReadonlySet<NamesRow['state']> = new Set(['waiting', 'answer-missing', 'two-answers', 'without-names', 'rewrite', 'note-missing']);
@@ -47,6 +48,8 @@ export class MeetingNamesModal extends Modal {
     private queue: MeetingId[] = [];
     private at = 0;
     private done = 0;
+    /** Meetings whose names were settled in this window: nothing of them is kept as a draft */
+    private readonly settled = new Set<string>();
     private view: NamesView | null = null;
     private error: string | null = null;
     private problem: string | null = null;
@@ -106,7 +109,85 @@ export class MeetingNamesModal extends Modal {
             always: (from, on) => { for (const f of from === null ? this.rememberable(true).rows.flatMap((r) => (r.state === 'free' ? r.from : [])) : [from]) if (on) this.always.add(f); else this.always.delete(f); },
             redraw: () => this.render(),
         });
-        this.people = new PeopleChips(names, plugin.t.meetingNames, (k) => this.isPresent(k), (c) => this.pick(c));
+        this.people = new PeopleChips(names, plugin.t.meetingNames, (k) => this.isPresent(k), (c) => this.pick(c), this.editing());
+    }
+
+    private draftPorts(): DraftPorts {
+        const app = this.app as App & { loadLocalStorage?: (k: string) => unknown; saveLocalStorage?: (k: string, v: unknown) => void };
+        return { load: () => app.loadLocalStorage?.(DRAFT_KEY) ?? null, save: (v) => app.saveLocalStorage?.(DRAFT_KEY, v), now: () => Date.now() };
+    }
+
+    /** Closing without Confirm or Skip keeps what was chosen, on this computer only, for when the meeting is opened again. */
+    private keepDraft(): void {
+        const v = this.view;
+        if (!v || v.readOnly || this.settled.has(v.meetingId) || !v.basis.speakersSha256) return;
+        // Exactly what was answered before is not a draft.
+        const saved = v.current;
+        const same = (x: Choice, id: string | undefined): boolean => id !== undefined && x.key === `id:${id}`;
+        if (saved && this.slots.size === saved.labels.filter((l) => l.personId !== undefined).length && [...this.slots].every(([l, c]) => saved.labels.some((x) => x.label === l && same(c, x.personId)))
+            && this.ticked.size === 0 && saved.present.every((p) => this.present().some((c) => same(c, p.id))) && this.present().length === saved.present.length) { clearDraft(this.draftPorts(), v.meetingId); return; }
+        // Nothing chosen and nothing answered before is nothing to keep; nothing chosen over an answer is a choice, and is kept.
+        if (!saved && this.slots.size === 0 && this.ticked.size === 0) { clearDraft(this.draftPorts(), v.meetingId); return; }
+        const one = (c: Choice): DraftPerson => ('id' in c.ref ? { id: c.ref.id, name: c.name } : { name: c.name });
+        if (!saveDraft(this.draftPorts(), v.meetingId, v.basis.speakersSha256, [...this.slots].map(([l, c]) => [l, one(c)]), [...this.ticked.values()].map(one))) new Notice(this.t.draftNotKept, 6000);
+    }
+
+    /** The draft of this meeting, when the speakers are the same. People removed since are left out; renamed ones carry their new name. */
+    private restoreDraft(v: NamesView): void {
+        if (!v.basis.speakersSha256) return;
+        const d = loadDraft(this.draftPorts(), v.meetingId, v.basis.speakersSha256);
+        if (!d) return;
+        // The draft is what the window looked like when it was closed: a cleared assignment stays cleared.
+        this.slots = new Map();
+        this.ticked = new Map();
+        const c = this.names.store.get();
+        const back = (x: DraftPerson): Choice | null => {
+            if (x.id === undefined) return typed(x.name);
+            const id = c.finalId(x.id);
+            const p = id ? c.people.get(id) : undefined;
+            return p ? chosen(p) : null;
+        };
+        const labels = new Set(v.speakers.map((s) => s.label));
+        for (const [label, x] of d.slots) { const k = back(x); if (k && labels.has(label)) this.slots.set(label, k); }
+        for (const x of d.ticked) { const k = back(x); if (k) this.ticked.set(k.key, k); }
+        for (const k of this.slots.values()) this.ticked.delete(k.key);
+    }
+
+    /** Rename, merge and remove from the people list: the window's own choices follow the person. */
+    private editing(): PeopleEditing {
+        return {
+            canEdit: () => !this.names.health().readOnly && !this.busy,
+            rename: async (id, name) => {
+                const was = this.names.people(null).find((p) => p.id === id)?.name ?? name;
+                const r = await this.names.renameOrMerge(id, name);
+                if (!r.ok) return this.say(r.error);
+                this.follow(id, chosen(r.value));
+                this.people.sort(this.folder, this.present());
+                this.live.setText((r.value.merged ? this.t.mergedLive : this.t.renamedLive).replace('{old}', () => was).replace('{name}', () => r.value.name));
+                this.render();
+                return null;
+            },
+            remove: async (id) => {
+                const p = this.names.people(null).find((x) => x.id === id);
+                if (!p || !(await confirmWithModal(this.plugin, this.t.removeTitle.replace('{name}', () => p.name), this.t.removeAsk.replace('{name}', () => p.name))) || this.closed) return null;
+                const r = await this.names.removePerson(id);
+                if (!r.ok) return this.say(r.error);
+                for (const [l, c] of [...this.slots]) if (c.key === `id:${id}`) this.slots.delete(l);
+                this.ticked.delete(`id:${id}`);
+                this.people.sort(this.folder, this.present());
+                this.live.setText(this.t.removedLive.replace('{name}', () => p.name));
+                this.render();
+                return null;
+            },
+        };
+    }
+
+    /** The person with this id is `to` now (a new spelling, or another person after a merge): slots and ticks follow. */
+    private follow(id: string, to: Choice): void {
+        const key = `id:${id}`;
+        for (const [l, c] of [...this.slots]) if (c.key === key) this.slots.set(l, to);
+        if (this.ticked.delete(key)) this.ticked.set(to.key, to);
+        for (const [k, c] of [...this.ticked]) if (c.key === to.key && k !== to.key) { this.ticked.delete(k); this.ticked.set(to.key, to); }
     }
 
     private get t(): AIOrganiserPlugin['t']['meetingNames'] { return this.plugin.t.meetingNames; }
@@ -126,6 +207,7 @@ export class MeetingNamesModal extends Modal {
 
     onClose(): void {
         this.closed = true;
+        this.keepDraft();
         this.comparing?.abort();
         if (this.reload !== null) window.clearTimeout(this.reload);
         this.audio.pause();
@@ -342,6 +424,7 @@ export class MeetingNamesModal extends Modal {
             // A saved answer lists its speakers as present too. That is not the person saying so apart from the speaker.
             this.ticked.delete(c.key);
         }
+        this.restoreDraft(v);
         // An action that did not follow these names before was left where it is: moving it now has to be chosen.
         if (this.canAdd()) this.staying = new Set(this.names.planActions(v, v.current?.labels ?? [], this.choices())?.moves.map((m) => m.id) ?? []);
         this.people.sort(v.folder, this.present());
@@ -456,6 +539,8 @@ export class MeetingNamesModal extends Modal {
             return;
         }
         this.done++;
+        this.settled.add(v.meetingId);
+        clearDraft(this.draftPorts(), v.meetingId);
         const plan = this.planned(v, names, this.choices());
         if (r.next === 'rewrite-offered') this.rewrite(v.meetingId, plan, false, r.summaryToo === true);
         // The same names, but actions that still stand under another one: only those are moved.
@@ -520,6 +605,7 @@ export class MeetingNamesModal extends Modal {
         await this.act(async () => {
             const r = await this.names.skipAll(rows.map(({ meetingId, basis }) => ({ meetingId, basis })));
             if (!r.ok) { this.problem = r.error; return; }
+            for (const { meetingId } of rows) { this.settled.add(meetingId); clearDraft(this.draftPorts(), meetingId); }
             new Notice(r.value.changed === 0 ? plural(this.t.skippedAll, r.value.skipped)
                 : this.t.skippedSome.replace('{done}', String(r.value.skipped)).replace('{all}', String(rows.length)).replace('{left}', String(r.value.changed)) + (r.value.stopped === undefined ? '' : ` ${this.say(r.value.stopped)}`), 8000);
             this.close();
@@ -641,7 +727,6 @@ export class MeetingNamesModal extends Modal {
         if (v.differing.length > 0) this.drawDiffering(el, v);
         const panel = this.canAdd() ? this.panelState(v) : null;
         if (panel) this.panel.drawTop(el, this.parts, panel, (code) => this.say(code));
-        this.drawFolders(el, v);
         this.drawSpeakers(el, v, panel);
         if (panel) this.panel.drawChoices(el, this.parts, panel);
         el.createEl('h4', { text: v.speakers.length > 0 ? t.peopleHeading : t.whoWasThere });
@@ -700,29 +785,6 @@ export class MeetingNamesModal extends Modal {
         const spoke = new Set(a.labels.map((l) => l.name));
         const others = a.present.map((p) => p.name).filter((n) => !spoke.has(n)).sort();
         return [...v.speakers.map((s) => `${s.label}: ${a.labels.find((l) => l.label === s.label)?.name ?? s.label}`), ...(others.length > 0 ? [`${this.t.alsoThere}: ${others.join(', ')}`] : []), ...(a.kind === 'suggested' ? [this.t.wereSuggested] : [])];
-    }
-
-    private drawFolders(el: HTMLElement, v: NamesView): void {
-        if (v.folders.length === 0) return;
-        const t = this.t;
-        const row = el.createDiv({ cls: 'ai-organiser-names-folders', attr: { role: 'group' } });
-        nameContainer(row, t.whichMeeting);
-        row.createSpan({ cls: 'setting-item-description', text: t.whichMeeting });
-        const choose = (f: string | null): void => { this.folder = this.folder === f ? null : f; this.people.sort(this.folder, this.present()); this.render(); };
-        const first = v.folders.slice(0, MeetingNamesService.foldersShown);
-        const name = (f: string): string => f.slice(f.lastIndexOf('/') + 1) || '/';
-        first.forEach((f, i) => {
-            const b = this.button(row, name(f), `folder-${i}`, () => choose(f));
-            b.setAttribute('aria-pressed', String(this.folder === f));
-            b.setAttribute('title', f);
-        });
-        const others = v.folders.slice(MeetingNamesService.foldersShown);
-        if (others.length === 0) return;
-        const select = row.createEl('select', { attr: { 'data-control': 'folder-other', 'aria-label': t.otherFolder } });
-        select.createEl('option', { value: '', text: t.otherFolder });
-        for (const f of others) select.createEl('option', { value: f, text: f });
-        select.value = this.folder !== null && others.includes(this.folder) ? this.folder : '';
-        this.parts.push(listen(select, 'change', () => { this.folder = null; choose(select.value === '' ? null : select.value); }));
     }
 
     private drawSpeakers(el: HTMLElement, v: NamesView, panel: PanelState | null): void {

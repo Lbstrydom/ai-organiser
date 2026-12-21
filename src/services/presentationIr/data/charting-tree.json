@@ -1,0 +1,37 @@
+{
+  "$comment": "The charting tree as data (plan §4.2). Rows are tried in order per insight; the first whose `when` matches the DataShape decides. `when` keys: overTime, addsAndSubtracts, exactLookup (booleans); periodsGt, periodsLte, variablesGt, variablesLte, itemsGt, itemsLte, itemsGte (numbers). `kind` is a registry id; `refusal` is a stable reason and `fallback` the primitive to use instead (null = the caller uses a pattern). Every row has a concrete witness DataShape that must hit THIS row.",
+  "version": 1,
+  "rows": [
+    { "id": "comparison-exact", "insight": "comparison", "when": { "exactLookup": true }, "kind": "table", "witness": { "overTime": false, "variables": 3, "items": 6, "periods": 0, "addsAndSubtracts": false, "exactLookup": true } },
+    { "id": "comparison-many-periods", "insight": "comparison", "when": { "overTime": true, "periodsGt": 8 }, "kind": "line-chart", "witness": { "overTime": true, "variables": 1, "items": 12, "periods": 12, "addsAndSubtracts": false } },
+    { "id": "comparison-many-series", "insight": "comparison", "when": { "overTime": true, "variablesGt": 5 }, "kind": "line-chart", "witness": { "overTime": true, "variables": 6, "items": 4, "periods": 4, "addsAndSubtracts": false } },
+    { "id": "comparison-grouped-time", "insight": "comparison", "when": { "overTime": true, "variablesGt": 1 }, "refusal": "grouped-columns-unsupported", "fallback": "table", "witness": { "overTime": true, "variables": 3, "items": 4, "periods": 4, "addsAndSubtracts": false } },
+    { "id": "comparison-single-time", "insight": "comparison", "when": { "overTime": true }, "kind": "bar-chart", "witness": { "overTime": true, "variables": 1, "items": 4, "periods": 4, "addsAndSubtracts": false } },
+    { "id": "comparison-grouped", "insight": "comparison", "when": { "variablesGt": 1 }, "refusal": "grouped-columns-unsupported", "fallback": "table", "witness": { "overTime": false, "variables": 2, "items": 5, "periods": 0, "addsAndSubtracts": false } },
+    { "id": "comparison-too-many-items", "insight": "comparison", "when": { "itemsGt": 12 }, "kind": "table", "witness": { "overTime": false, "variables": 1, "items": 20, "periods": 0, "addsAndSubtracts": false } },
+    { "id": "comparison-single", "insight": "comparison", "when": {}, "kind": "bar-chart", "witness": { "overTime": false, "variables": 1, "items": 6, "periods": 0, "addsAndSubtracts": false } },
+
+    { "id": "composition-bridge", "insight": "composition", "when": { "addsAndSubtracts": true, "itemsLte": 11 }, "kind": "waterfall", "witness": { "overTime": false, "variables": 1, "items": 6, "periods": 0, "addsAndSubtracts": true } },
+    { "id": "composition-bridge-too-long", "insight": "composition", "when": { "addsAndSubtracts": true }, "kind": "table", "witness": { "overTime": false, "variables": 1, "items": 15, "periods": 0, "addsAndSubtracts": true } },
+    { "id": "composition-over-time", "insight": "composition", "when": { "overTime": true, "periodsGt": 1 }, "refusal": "stacked-area-unsupported", "fallback": "table", "witness": { "overTime": true, "variables": 3, "items": 5, "periods": 5, "addsAndSubtracts": false } },
+    { "id": "composition-stacked", "insight": "composition", "when": { "variablesGt": 1 }, "refusal": "stacked-columns-unsupported", "fallback": "table", "witness": { "overTime": false, "variables": 3, "items": 4, "periods": 0, "addsAndSubtracts": false } },
+    { "id": "composition-too-many-parts", "insight": "composition", "when": { "itemsGt": 12 }, "kind": "table", "witness": { "overTime": false, "variables": 1, "items": 16, "periods": 0, "addsAndSubtracts": false } },
+    { "id": "composition-shares", "insight": "composition", "when": {}, "kind": "bar-chart", "witness": { "overTime": false, "variables": 1, "items": 5, "periods": 0, "addsAndSubtracts": false } },
+
+    { "id": "trend-no-time", "insight": "trend", "when": { "overTime": false }, "refusal": "trend-needs-time-axis", "fallback": "table", "witness": { "overTime": false, "variables": 1, "items": 5, "periods": 0, "addsAndSubtracts": false } },
+    { "id": "trend-one-period", "insight": "trend", "when": { "periodsLte": 1 }, "refusal": "trend-needs-two-periods", "fallback": "table", "witness": { "overTime": true, "variables": 1, "items": 1, "periods": 1, "addsAndSubtracts": false } },
+    { "id": "trend-line", "insight": "trend", "when": {}, "kind": "line-chart", "witness": { "overTime": true, "variables": 2, "items": 6, "periods": 6, "addsAndSubtracts": false } },
+
+    { "id": "distribution-bins", "insight": "distribution", "when": { "itemsLte": 12 }, "kind": "bar-chart", "witness": { "overTime": false, "variables": 1, "items": 8, "periods": 0, "addsAndSubtracts": false } },
+    { "id": "distribution-too-many-bins", "insight": "distribution", "when": {}, "refusal": "too-many-bins", "fallback": "table", "witness": { "overTime": false, "variables": 1, "items": 30, "periods": 0, "addsAndSubtracts": false } },
+
+    { "id": "relationship-scatter", "insight": "relationship", "when": { "variablesLte": 2 }, "refusal": "scatter-unsupported", "fallback": "table", "witness": { "overTime": false, "variables": 2, "items": 20, "periods": 0, "addsAndSubtracts": false } },
+    { "id": "relationship-bubble", "insight": "relationship", "when": {}, "refusal": "bubble-unsupported", "fallback": "table", "witness": { "overTime": false, "variables": 3, "items": 20, "periods": 0, "addsAndSubtracts": false } },
+
+    { "id": "rank-not-a-chart", "insight": "rank", "when": {}, "refusal": "not-a-chart", "fallback": null, "witness": { "overTime": false, "variables": 1, "items": 6, "periods": 0, "addsAndSubtracts": false } },
+    { "id": "status-not-a-chart", "insight": "status", "when": {}, "refusal": "not-a-chart", "fallback": null, "witness": { "overTime": false, "variables": 1, "items": 4, "periods": 0, "addsAndSubtracts": false } },
+    { "id": "sequence-not-a-chart", "insight": "sequence", "when": {}, "refusal": "not-a-chart", "fallback": null, "witness": { "overTime": false, "variables": 1, "items": 4, "periods": 0, "addsAndSubtracts": false } },
+    { "id": "cycle-not-a-chart", "insight": "cycle", "when": {}, "refusal": "not-a-chart", "fallback": null, "witness": { "overTime": false, "variables": 1, "items": 4, "periods": 0, "addsAndSubtracts": false } },
+    { "id": "decide-not-a-chart", "insight": "decide", "when": {}, "refusal": "not-a-chart", "fallback": null, "witness": { "overTime": false, "variables": 1, "items": 3, "periods": 0, "addsAndSubtracts": false } }
+  ]
+}

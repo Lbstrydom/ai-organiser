@@ -117,7 +117,7 @@ export class SlidesSettingsSection extends BaseSettingSection {
         // Defensive: a settings object that predates this field (or a partial test
         // fixture) gets a fresh default so the dropdowns can't crash.
         if (!this.plugin.settings.presentationModelRoles) {
-            this.plugin.settings.presentationModelRoles = { storyboardGenerator: null, independentCritic: null };
+            this.plugin.settings.presentationModelRoles = { storyboardGenerator: null, independentCritic: null, slideDesigner: null };
         }
         const roles = this.plugin.settings.presentationModelRoles;
         this.roleDropdown(
@@ -130,5 +130,41 @@ export class SlidesSettingsSection extends BaseSettingSection {
             () => roles.independentCritic, (v) => { roles.independentCritic = v; },
             options, t.presentationModels.noKeyWarning,
         );
+        this.renderDesignerFramework(options);
+    }
+
+    /** The slide designer framework: its master switch, its model, and whether its checks show. */
+    private renderDesignerFramework(options: Record<string, string>): void {
+        const { containerEl, plugin } = this;
+        const m = plugin.t.presentationModels;
+        new Setting(containerEl).setName(m.frameworkHeading).setHeading();
+        new Setting(containerEl)
+            .setName(m.frameworkName)
+            .setDesc(m.frameworkDesc)
+            .addToggle((toggle) => toggle
+                .setValue(plugin.settings.presentationDesignerFramework === true)
+                .onChange((value) => {
+                    plugin.settings.presentationDesignerFramework = value;
+                    void plugin.saveSettings();
+                }));
+        const roles = plugin.settings.presentationModelRoles;
+        this.roleDropdown(
+            m.designerName, m.designerDesc,
+            () => roles.slideDesigner ?? null, (v) => { roles.slideDesigner = v; },
+            options, m.noKeyWarning,
+        );
+        const overrides = plugin.settings.presentationDesignerOverrides ?? {};
+        new Setting(containerEl)
+            .setName(m.slideChecksName)
+            .setDesc(m.slideChecksDesc)
+            .addToggle((toggle) => toggle
+                .setValue(overrides.slideChecks === 'shown')
+                .onChange((value) => {
+                    const next = { ...(plugin.settings.presentationDesignerOverrides ?? {}) };
+                    if (value) next.slideChecks = 'shown';
+                    else delete next.slideChecks;
+                    plugin.settings.presentationDesignerOverrides = next;
+                    void plugin.saveSettings();
+                }));
     }
 }

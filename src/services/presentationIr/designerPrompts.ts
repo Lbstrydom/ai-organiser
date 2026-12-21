@@ -1,0 +1,83 @@
+/**
+ * Designer pass prompts (slide-designer-framework plan §2.3 "Prompt and cache"). The
+ * instructions + the capability guide are the `stablePrefix` (byte-stable across calls:
+ * no ids, counters or dates); the slides and their menus follow the cache marker.
+ * "Told, then not trusted": every rule stated here is one code enforces on the answer.
+ */
+import type { StoryboardSlide } from './consultantStoryboard';
+import type { SlideItem } from './designerItems';
+import type { MenuEntry } from './designerMenu';
+import type { PresentationFeaturePolicy } from './featurePolicy';
+import { buildVisualSelectionGuide } from './visualSelection';
+
+/** Defang angle brackets so slide text cannot open or close a prompt section. */
+function neutralise(s: string): string {
+    return s.replace(/</g, '<\u200B');
+}
+
+export function buildDesignerStablePrefix(policy: PresentationFeaturePolicy): string {
+    return `<task>
+You are the slide designer for an approved deck outline. For each slide, choose how to SHOW its content: one entry from that slide's menu, or keep the outline's own visual. You never change the argument: the title, the points and the numbers are fixed.
+</task>
+
+<requirements>
+- Choose only an entry listed in that slide's <menu>. Anything else is refused and the slide keeps its outline visual.
+- Refer to content only by item id (itemRef). Never write new wording, new numbers, new steps or new statuses.
+- A label you give an item may only SHORTEN it: use words that already appear in the item, keep every number exactly as written.
+- Use every content item of the slide exactly once, in the outline's order. Do not drop, repeat or reorder items.
+- "split" is allowed only when the slide has more items than every menu entry can hold; name the item after which the slide splits.
+- An exhibit header (at most 60 characters) or unit and period line (at most 40) may only use numbers the slide states.
+- Prefer the entry whose "use when" matches what the slide's message is about. When nothing fits better than the outline's own visual, answer "keep".
+
+${buildVisualSelectionGuide('ir', policy)}
+</requirements>
+
+<output_format>
+Return ONLY JSON, no prose and no fences:
+{"answers":[
+ {"slideId":"<id>","outcome":"keep"},
+ {"slideId":"<id>","outcome":"visual","entryId":"<menu entry id>","exhibitHeader":"<optional>","unitPeriod":"<optional>"},
+ {"slideId":"<id>","outcome":"pattern","entryId":"<menu entry id>","slots":{"<slot>":[{"itemRef":"<item id>","label":"<optional shorter label>"}]}},
+ {"slideId":"<id>","outcome":"split","reason":"<at most 120 characters>","splitAfterItemRef":"<item id>"}
+]}
+One answer per slide given.
+</output_format>`;
+}
+
+interface BodySlide {
+    readonly slide: StoryboardSlide;
+    readonly items: readonly SlideItem[];
+    readonly menu: readonly MenuEntry[];
+}
+
+function menuLine(m: MenuEntry): string {
+    const slots = m.slots?.length ? ` slots: ${m.slots.map((s) => `${s.name} (${s.min}-${s.max}, ≤ ${s.maxChars} chars${s.from ? `, from ${s.from}` : ''})`).join('; ')}.` : '';
+    return `  - ${m.id} [${m.kind}] items ${m.minItems}-${m.maxItems} (${m.itemKind}s), labels ≤ ${m.maxLabelChars} chars. Use when: ${m.use}${m.never ? ` Never: ${m.never}` : ''}${slots}`;
+}
+
+/** The volatile part: the slides, their items and their menus (after the cache marker). */
+export function buildDesignerBody(slides: readonly BodySlide[]): string {
+    const parts = slides.map(({ slide, items, menu }) => {
+        const itemLines = items.map((i) => `  - ${i.itemId} (${i.kind}): ${neutralise(i.text)}`).join('\n');
+        return `<slide id="${neutralise(slide.id)}" outline_visual="${slide.visual_data.type}">
+<title>${neutralise(slide.action_title)}</title>
+<items>
+${itemLines || '  (none)'}
+</items>
+<menu>
+${menu.map(menuLine).join('\n')}
+</menu>
+</slide>`;
+    });
+    return `<slides>\n${parts.join('\n')}\n</slides>`;
+}
+
+/** One repair after an unreadable answer: the same slides, the bad output and the parse error. */
+export function buildDesignerRepairBody(body: string, badOutput: string, error: string): string {
+    return `${body}
+
+<repair>
+Your previous answer could not be read (${neutralise(error.slice(0, 200))}). Answer again with ONLY the JSON object of <output_format>. Previous answer, for reference:
+${neutralise(badOutput.slice(0, 4000))}
+</repair>`;
+}

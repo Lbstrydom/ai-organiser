@@ -26,7 +26,7 @@ import { validateStoryboard } from '../presentationIr/consultantStoryboard';
 import type { GroundingReport } from '../presentationIr/evidenceGrounding';
 import { selfCheckStoryboard } from '../presentationIr/evidenceGrounding';
 import { generateStoryboard, generateRevisedStoryboard, translateStoryboardToIr } from '../presentationIr/storyboardService';
-import type { GenerateStoryboardOptions } from '../presentationIr/storyboardService';
+import type { GenerateStoryboardOptions, TranslateOptions } from '../presentationIr/storyboardService';
 import type { StorylineComment } from '../presentationIr/storyboardPrompts';
 import { storyboardToMarkdown } from '../presentationIr/dotDashSerializer';
 import { markdownToStoryboard } from '../presentationIr/dotDashParser';
@@ -76,6 +76,8 @@ export async function runStoryboardStage(
 
 export interface DeckFromStorylineResult {
     readonly deck: SlideDeckIr;
+    /** The outline the deck was built from (the designer pass re-designs from it). */
+    readonly storyboard: ConsultantStoryboard;
     readonly grounding: GroundingReport;
     readonly audit: StructuralAuditResult;
     readonly comments: ReadonlyArray<{ slideId: string; comment: string }>;
@@ -91,15 +93,16 @@ export function buildDeckFromStoryline(
     storylineMarkdown: string,
     catalog: readonly EvidenceSpan[],
     outputLanguage?: string,
+    translate: TranslateOptions = {},
 ): Result<DeckFromStorylineResult> {
     try { // Gemini-gate: SYNC export honours the Result boundary (parse/ground/audit/translate can throw).
         const parsed = markdownToStoryboard(storylineMarkdown);
         if (!parsed.ok) return parsed;
         const grounding = selfCheckStoryboard(parsed.value.storyboard, catalog);
         const audit = auditStoryboard(parsed.value.storyboard, grounding, { outputLanguage });
-        const deck = translateStoryboardToIr(parsed.value.storyboard, catalog);
+        const deck = translateStoryboardToIr(parsed.value.storyboard, catalog, translate);
         if (!deck.ok) return deck;
-        return ok({ deck: deck.value, grounding, audit, comments: parsed.value.comments });
+        return ok({ deck: deck.value, storyboard: parsed.value.storyboard, grounding, audit, comments: parsed.value.comments });
     } catch (e) {
         return err(`storyboard build from note: ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -110,11 +113,11 @@ export function buildDeckFromStoryline(
  *  from a restored/persisted snapshot, not just a freshly schema-parsed LLM response,
  *  so don't trust the TS type at runtime. `translateStoryboardToIr` still applies its
  *  own `validateDeckIr` gate on the output. */
-export function buildDeckFromStoryboard(storyboard: ConsultantStoryboard, catalog: readonly EvidenceSpan[] = []): Result<SlideDeckIr> {
+export function buildDeckFromStoryboard(storyboard: ConsultantStoryboard, catalog: readonly EvidenceSpan[] = [], translate: TranslateOptions = {}): Result<SlideDeckIr> {
     try { // Gemini-gate: the SYNC exports must honour the Result boundary too (H8 completion).
         const valid = validateStoryboard(storyboard);
         if (!valid.ok) return valid;
-        return translateStoryboardToIr(valid.value, catalog);
+        return translateStoryboardToIr(valid.value, catalog, translate);
     } catch (e) {
         return err(`storyboard build: ${e instanceof Error ? e.message : String(e)}`);
     }
