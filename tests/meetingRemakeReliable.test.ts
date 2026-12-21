@@ -50,7 +50,7 @@ const MARINA: PriorMatter = { kind: 'risk', text: 'The marina owner plans to rai
 
 describe('failure (a): carry-forward brings back what the earlier note held, in its own words, when the talk holds it', () => {
     it('a line in other words than the talk, about matters the meeting came back to, is carried; one never said is dropped', () => {
-        const out = carryForward(reading(), [MEMBERS, SECOND_CRANE, TREASURER, MARINA], LINES);
+        const out = carryForward(reading(), [MEMBERS, SECOND_CRANE, TREASURER, MARINA], LINES, { talkChanged: true });
         expect(out.carried).toEqual([MEMBERS, SECOND_CRANE, TREASURER]);
         expect(out.dropped).toEqual([MARINA]);
         const rows = minutesRows(out.settled);
@@ -59,9 +59,9 @@ describe('failure (a): carry-forward brings back what the earlier note held, in 
     });
 
     it('a number said in words counts as the number ("sixty or seventy" is 60-70%), and a number never said keeps a line out', () => {
-        expect(carryForward(reading(), [SECOND_CRANE], LINES).carried).toEqual([SECOND_CRANE]);
+        expect(carryForward(reading(), [SECOND_CRANE], LINES, { talkChanged: true }).carried).toEqual([SECOND_CRANE]);
         const wrong: PriorMatter = { kind: 'later', text: 'Review crane hours in a month or two and discuss a second crane once usage reaches 80-90%.' };
-        expect(carryForward(reading(), [wrong], LINES).carried).toEqual([]);
+        expect(carryForward(reading(), [wrong], LINES, { talkChanged: true }).carried).toEqual([]);
     });
 
     it('the brief store keeps the brief of a note several remakes back, so its matters can still be carried', () => {
@@ -96,9 +96,9 @@ describe('failure (d): two readings that each pass over a different matter make 
         } as unknown as ExecBriefV1;
         const note = ['## Decided', '- One members group covers every harbour.', '## Still open', '- The shed repair may slip into January.', '## Worth knowing', '- Crane usage is about three percent of its hours.'].join('\n');
         expect(priorMattersOf(brief, note)).toEqual([{ kind: 'decision', text: 'One members group covers every harbour.' }, { kind: 'risk', text: 'The shed repair may slip into January.' }]);
-        // Moved by the person from Still open to Decided: it is theirs now, and not carried as the risk it was
+        // Moved by the person from Still open to Decided: it is theirs now, and carried where they put it, never as the risk it was
         const moved = ['## Decided', '- One members group covers every harbour.', '- The shed repair may slip into January.', '## Still open'].join('\n');
-        expect(priorMattersOf(brief, moved)).toEqual([{ kind: 'decision', text: 'One members group covers every harbour.' }]);
+        expect(priorMattersOf(brief, moved)).toEqual([{ kind: 'decision', text: 'One members group covers every harbour.' }, { kind: 'decision', text: 'The shed repair may slip into January.' }]);
     });
 });
 

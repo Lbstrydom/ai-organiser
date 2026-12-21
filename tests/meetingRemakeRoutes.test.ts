@@ -280,7 +280,7 @@ describe('the names of the speakers and the Agenda check', () => {
 });
 
 describe('a remake whose reading passes over an earlier risk', () => {
-    it('keeps the risk the transcript holds and drops the one it does not', async () => {
+    it('keeps both risks while the talk is unchanged, each once, whether the talk holds its words or not', async () => {
         const { c, r, path } = await written();
         expect(note(c)).toContain(`Risk: ${MARQUEE}`);
         expect(note(c)).toContain(`Risk: ${CATERER}`);
@@ -288,9 +288,29 @@ describe('a remake whose reading passes over an earlier risk', () => {
         expect((await r.regenerate(path)).ok).toBe(true);
         r.stop();
         const text = note(c);
+        expect(text.split(`Risk: ${MARQUEE}`)).toHaveLength(2);
+        expect(text.split(`Risk: ${CATERER}`)).toHaveLength(2);
+    });
+    it('after the talk changed (a spelling correction), keeps the risk the transcript holds and drops the one it does not', async () => {
+        const { c, r, path } = await written();
+        c.plugin.settings.meetingTranscriptCorrections = ['hall -> village hall'];
+        found = SECOND;
+        expect((await r.regenerate(path)).ok).toBe(true);
+        r.stop();
+        const text = note(c);
         expect(text).toContain(`Risk: ${MARQUEE}`);
         expect(text).not.toContain('caterer');
         expect(text.split(MARQUEE)).toHaveLength(2);
+    });
+    it('with no stored brief at all (another computer, or the store was lost), keeps every line the note shows', async () => {
+        const { c, r, path } = await written();
+        for (const k of [...c.hidden.keys()].filter((k) => k.endsWith('.briefs.json'))) c.hidden.delete(k);
+        found = SECOND;
+        expect((await r.regenerate(path)).ok).toBe(true);
+        r.stop();
+        const text = note(c);
+        expect(text.split(`Risk: ${MARQUEE}`)).toHaveLength(2);
+        expect(text.split(`Risk: ${CATERER}`)).toHaveLength(2);
     });
     it('a refused remake is not reused after the person takes a carried line out of Still open: the earlier matters are part of its inputs', async () => {
         let refuse = 1;

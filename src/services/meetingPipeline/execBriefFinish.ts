@@ -93,11 +93,16 @@ export function isExecBriefStore(v: unknown): v is ExecBriefStoreV1 {
     return isRecord(v) && v.v === 1 && typeof v.meetingId === 'string' && Array.isArray(v.briefs)
         && v.briefs.every((b) => isRecord(b) && typeof b.writeId === 'string' && b.writeId !== '' && isStoredExecBrief(b.brief));
 }
-/** The stored briefs in this text, or null when it does not parse or is not this meeting's store. */
+/**
+ * The stored briefs in this text, or null when it does not parse or is not this meeting's store. One brief that is not valid (written by
+ * another version, or damaged) is left out alone: the others still serve their notes, and the next write keeps them.
+ */
 export function parseBriefStore(text: string, meetingId: string): ExecBriefStoreV1 | null {
     try {
         const parsed: unknown = JSON.parse(text);
-        return isExecBriefStore(parsed) && parsed.meetingId === meetingId ? parsed : null;
+        if (!isRecord(parsed) || parsed.v !== 1 || parsed.meetingId !== meetingId || !Array.isArray(parsed.briefs)) return null;
+        const briefs = parsed.briefs.filter((b): b is ExecBriefStoreV1['briefs'][number] => isRecord(b) && typeof b.writeId === 'string' && b.writeId !== '' && isStoredExecBrief(b.brief));
+        return { v: 1, meetingId, briefs };
     } catch {
         return null;
     }
@@ -112,8 +117,8 @@ const storeTurns = oneAtATimeByKey();
 /**
  * Keeps `brief` under `writeId` in the meeting's store at `path`. The read, the merge and the write are one turn per store file: two writes of
  * one meeting that finish together (a remake and a names answer, two remakes) each add their brief, and neither drops the other's, so the
- * brief whose write id ends in the note is always there. Damaged content is replaced: it could serve no write. A file that only could not be
- * read this time throws and keeps its older briefs.
+ * brief whose write id ends in the note is always there. Damaged content is replaced: it could serve no write (a damaged entry alone is
+ * dropped, the others kept). A file that only could not be read this time throws and keeps its older briefs.
  */
 export function keepBriefIn(files: BriefStoreFiles, dir: string, path: string, meetingId: string, writeId: string, brief: ExecBriefV1): Promise<void> {
     return storeTurns(path, async () => {

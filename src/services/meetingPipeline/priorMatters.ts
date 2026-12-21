@@ -1,61 +1,102 @@
 /**
  * A remake accounts for what the note it replaces said (pure). Each remake reads the whole meeting anew, and one reading can pass over a
  * decision, a risk, an open question or a put-off item that the last one found: the remade note would then lose it without a word, and
- * two remakes of one recording would differ in what they hold. So the lines of Decided and Still open that the previous brief rendered (and
- * that still stand in the note) are matters the new reading must account for. Worth knowing is not: a point told is the reading's to pick,
- * and one said again in other words would stand twice.
+ * two remakes of one recording would differ in what they hold. So every line of Decided and Still open that the note still shows is a
+ * matter the new reading must account for. Worth knowing is not: a point told is the reading's to pick, and one said again in other words
+ * would stand twice.
  *
- * A matter the new reading holds, in any kind and in other words (`heldBy`), stays as the new reading says it. A matter it lacks comes back
- * as the previous version said it, only when the transcript holds the whole line: every clause of it (a reason in brackets, a "because"
- * part) is held by one stretch of the talk (`heldAt`). One clause the talk does not hold drops the whole matter: a line is never trimmed to
- * what was found, and nothing the meeting did not give is written. No model call.
+ * A matter the new reading shows in Decided or Still open (`heldBy` against those rows only; an action, a point told or a row of the
+ * detailed minutes about the same subject holds nothing) stays as the new reading says it: its wording wins. Any other comes back as the
+ * note said it. Only when the talk itself changed since the note was made (an added call transcript, spelling corrections) is each line
+ * checked against it again: every clause of it held by one stretch of the talk (`heldAt`), or the whole matter is dropped. A line is never
+ * trimmed to what was found. No model call.
  */
 import type { SettledMinutes, SetApart } from '../minutes/minutesEvidence';
 import type { Decision, Risk } from '../prompts/minutesPrompts';
-import { tellsMatter } from './execBrief';
+import { KIND_SECTION, repeatsLine, tellsMatter } from './execBrief';
 import { sameWord } from './execBriefFigure';
-import { BRIEF_HEADING, OPTIONS_LABEL, type ExecBriefV1 } from './execBriefShape';
+import { BRIEF_HEADING, OPTIONS_LABEL, type ExecBriefV1, type Line } from './execBriefShape';
 import { minutesRows } from './leanMinutes';
-import { reflected, reflectedLines } from './meetingDocs/agendaCheck';
+import { reflected } from './meetingDocs/agendaCheck';
 import { bullet } from './execBriefRender';
+import { fencedLines } from './meetingNoteFormat';
 import { heldAt, matterWordsOf } from './heldTalk';
 import { formatClock, type TranscriptLine } from './transcriptFile';
 
 /** The kind a brief line was, by the letter of its id: D decided, Q question, R risk, O not agreed, P put off. */
 export type PriorKind = 'decision' | 'question' | 'risk' | 'proposed' | 'later';
 const KIND_OF: Readonly<Record<string, PriorKind>> = { D: 'decision', Q: 'question', R: 'risk', O: 'proposed', P: 'later' };
+/** The kind a line of Still open is, by its label (`ITEM_LABEL`); a line with no label of these is an open question */
+const OPEN_LABEL: Readonly<Record<string, PriorKind>> = { 'risk': 'risk', 'put off': 'later', 'not agreed': 'proposed' };
 
 export interface PriorMatter { kind: PriorKind; text: string }
 
+/** A top line of Decided or Still open as the note shows it: its words (the bullet and a quote mark aside), and the lines indented under it */
+interface NoteLine { section: 'decided' | 'open'; text: string; under: string[] }
+
+/** A bullet of the note: how far it is indented and its words; null for any other line */
+function bulletOf(raw: string): { indent: number; text: string } | null {
+    const m = /^(\s*)(?:[-*+]|\d+[.)])\s+(.*)$/.exec(raw.replace(/^(?:\s*>)+ ?/, ''));
+    return m ? { indent: m[1].replace(/\t/g, '    ').length, text: m[2].trim() } : null;
+}
+
+/** The bullets under the note's own Decided and Still open headings (outside fenced code), each with the bullets indented under it */
+function noteLines(note: string): NoteLine[] {
+    const all = note.split(/\r?\n/);
+    const fenced = fencedLines(all);
+    const out: NoteLine[] = [];
+    let section: NoteLine['section'] | null = null;
+    all.forEach((raw, i) => {
+        if (fenced[i]) return;
+        const l = raw.trim();
+        if (/^#{1,6}\s/.test(l)) { section = l === BRIEF_HEADING.decided ? 'decided' : l === BRIEF_HEADING.open ? 'open' : null; return; }
+        if (l.startsWith('<!--')) { section = null; return; }
+        const b = section === null ? null : bulletOf(raw);
+        if (section === null || b === null || b.text === '') return;
+        if (b.indent < 2) out.push({ section, text: b.text, under: [] });
+        else out[out.length - 1]?.under.push(b.text);
+    });
+    return out;
+}
+
+/** "Label: words" split at the first colon of a short label; no label: null */
+const labelled = (text: string): { label: string; rest: string } | null => {
+    const m = /^([^:]{1,40}):(?:\s+(.*))?$/.exec(text);
+    return m ? { label: m[1].trim(), rest: (m[2] ?? '').trim() } : null;
+};
+/** An option's name, as its line under Options weighed starts: "Name: Pro: …; Con: …", or "Name:" alone */
+const optionName = (text: string): string => text.split(/:(?:\s|$)/)[0].trim();
+
 /**
- * The matters of the previous version: every line of Decided and Still open that the brief rendered with an item id, as long as the note
- * still shows it in that same section exactly as it was rendered (`reflected`: case, punctuation, the bullet and a quote mark aside; signs
- * and digits count). A line the person took out of its section is not brought back, even when its words stand elsewhere in the note; nor
- * is one they changed ("Do not …", "… dismissed", "Rejected alternative: …"): the line is theirs now, and the old matter is not carried
- * over it. Each option weighed that the note still shows under its line is a matter not agreed, by its name. Figures and later notes are
- * no matters of the meeting.
+ * The matters of the previous version, read from the note itself: every top line of Decided (a decision) and of Still open (a risk, a
+ * put-off item or a matter not agreed by its label, an open question otherwise) that the note still shows, and each option weighed under
+ * its line (a matter not agreed, by its name). The note is the source: a remake on another computer, or after its stored briefs were lost,
+ * finds them all the same. A line the person took out is gone, and is not brought back, even when its words stand elsewhere in the note; a
+ * line they changed is carried as they wrote it. Lines indented under another (a later note) are the person's own, read again from their
+ * notes at every making: no matter of the meeting.
+ *
+ * `brief`, when the one the note was written with is on file, is a hint only: a line that still reads as that brief rendered it (`reflected`:
+ * case, punctuation, the bullet and a quote mark aside) takes its kind from the brief's id and its exact words.
  */
-export function priorMattersOf(brief: ExecBriefV1, note: string): PriorMatter[] {
+export function priorMattersOf(brief: ExecBriefV1 | null | undefined, note: string): PriorMatter[] {
     const out: PriorMatter[] = [];
-    const sections = [
-        { lines: brief.sections.decided, heading: BRIEF_HEADING.decided },
-        { lines: brief.sections.open, heading: BRIEF_HEADING.open },
-    ];
-    for (const { lines, heading } of sections) {
-        // Only the lines under the section's own heading: a callout or a line elsewhere in the note is not that section
-        const shown = reflectedLines(note, [heading], false);
-        for (const line of lines) {
-            const kind = line.id === undefined ? undefined : KIND_OF[line.id.charAt(0)];
-            const add = (k: PriorKind, text: string): void => { if (!out.some((m) => m.text === text)) out.push({ kind: k, text }); };
-            // The options weighed stand under a line of their own with no id: each option the note still shows under it is a matter not agreed
-            if (line.id === undefined && line.text === '' && line.label === OPTIONS_LABEL) {
-                for (const u of line.under ?? []) if (u.label && u.label.trim() !== '' && reflected(bullet(u, false), shown)) add('proposed', u.label);
-                continue;
-            }
-            // A later note under a line is the person's own, read again from their notes at every making: it is no matter of the meeting
-            if (kind === undefined || line.text.trim() === '' || !reflected(bullet(line, false), shown)) continue;
-            add(kind, line.text);
+    const add = (kind: PriorKind, text: string): void => { if (text !== '' && !out.some((m) => m.text === text)) out.push({ kind, text }); };
+    const rendered = (lines: readonly Line[]): Array<{ shown: string; line: Line }> => lines.map((line) => ({ shown: bullet(line, false), line }));
+    const hints = brief ? { decided: rendered(brief.sections.decided), open: rendered(brief.sections.open) } : null;
+    const optionHints = brief ? rendered(brief.sections.open.filter((l) => l.label === OPTIONS_LABEL).flatMap((l) => l.under ?? [])) : [];
+    for (const line of noteLines(note)) {
+        const hint = hints?.[line.section].find((h) => reflected(h.shown, [`- ${line.text}`]))?.line;
+        const label = labelled(line.text);
+        if (line.section === 'open' && label !== null && label.label.toLowerCase() === OPTIONS_LABEL.toLowerCase() && label.rest === '') {
+            for (const u of line.under) add('proposed', optionHints.find((h) => reflected(h.shown, [`- ${u}`]))?.line.label ?? optionName(u));
+            continue;
         }
+        const hinted = hint?.id === undefined ? undefined : KIND_OF[hint.id.charAt(0)];
+        if (hint && hinted && hint.text.trim() !== '') { add(hinted, hint.text); continue; }
+        if (line.section === 'decided') { add('decision', line.text); continue; }
+        const kind = label === null ? undefined : OPEN_LABEL[label.label.toLowerCase()];
+        if (kind !== undefined && label !== null) add(kind, label.rest);
+        else add('question', line.text);
     }
     return out;
 }
@@ -83,14 +124,25 @@ export function heldBy(text: string, rows: readonly string[]): boolean {
     });
 }
 
+/** The rows of a reading that can hold a matter: those of Decided and Still open. An action, a point told or a row of the detailed minutes holds none. */
+const topRows = (settled: SettledMinutes): string[] => minutesRows(settled).filter((r) => KIND_SECTION[r.kind] === 'decided' || KIND_SECTION[r.kind] === 'open').map((r) => r.text);
+
 /**
- * The new reading with the matters of the previous version it lacks: kept when the transcript holds their words, dropped when it does not.
- * A matter the new reading holds (`heldBy`) is left to it. A matter of too few words to judge that is left to the new reading: it is never
- * added twice. Ids follow on after the reading's own.
+ * `talkChanged`: the talk the note was made from is not the talk now (an added call transcript or spelling corrections since). Only then is
+ * each earlier line checked against the talk again; unchanged, the earlier reading had the same evidence as this one, and a check by
+ * words would only lose lines it grounded already. Unknown (a note made before this was kept): unchanged.
  */
-export function carryForward(settled: SettledMinutes, prior: readonly PriorMatter[], lines: readonly TranscriptLine[]): Carried {
+export interface CarryOptions { talkChanged?: boolean }
+
+/**
+ * The new reading with the matters of the previous version it lacks, each as the note said it. A matter the new reading shows in Decided or
+ * Still open (`heldBy` against those rows) is left to it: its wording wins. A matter too short to judge that way is left to it only when one
+ * of those rows says it whole (`repeatsLine`). While the talk changed (`talkChanged`), a matter the talk no longer holds whole (`heldAt`) is
+ * dropped. A carried matter keeps the time the talk holds it at, when it does. It is never added twice. Ids follow on after the reading's own.
+ */
+export function carryForward(settled: SettledMinutes, prior: readonly PriorMatter[], lines: readonly TranscriptLine[], opts: CarryOptions = {}): Carried {
     if (prior.length === 0) return { settled, carried: [], dropped: [] };
-    const held = minutesRows(settled).map((r) => r.text);
+    const held = topRows(settled);
     const json = { ...settled.json, decisions: [...settled.json.decisions], risks: [...settled.json.risks], };
     const apart = { ...settled.apart, open: [...settled.apart.open], proposed: [...settled.apart.proposed], later: [...settled.apart.later] };
     const decisionTimes = { ...settled.decisionTimes };
@@ -98,20 +150,20 @@ export function carryForward(settled: SettledMinutes, prior: readonly PriorMatte
     const carried: PriorMatter[] = [];
     const dropped: PriorMatter[] = [];
     for (const m of prior) {
-        if (judgedTooShort(m.text) || heldBy(m.text, held)) continue;
+        if (judgedTooShort(m.text) ? held.some((h) => repeatsLine(m.text, h)) : heldBy(m.text, held)) continue;
         const at = heldAt(m.text, lines);
-        if (at === null) { dropped.push(m); continue; }
-        const time = formatClock(at);
-        const item: SetApart = { text: m.text, at: time };
+        if (at === null && opts.talkChanged === true) { dropped.push(m); continue; }
+        const time = at === null ? undefined : formatClock(at);
+        const item: SetApart = { text: m.text, ...(time !== undefined ? { at: time } : {}) };
         if (m.kind === 'decision') {
             const id = `D${nextNumber(json.decisions.map((d) => d.id), 'D')}`;
             const decision: Decision = { id, text: m.text, owner: '', due_date: '', verbatim_quote: '', confidence: 'medium', agenda_item_ref: null };
             json.decisions.push(decision);
-            decisionTimes[id] = time;
+            if (time !== undefined) decisionTimes[id] = time;
         } else if (m.kind === 'risk') {
             const risk: Risk = { id: `R${nextNumber(json.risks.map((r) => r.id), 'R')}`, text: m.text, impact: '', mitigation: '', owner: '', confidence: 'medium' };
             json.risks.push(risk);
-            riskTimes[risk.id] = time;
+            if (time !== undefined) riskTimes[risk.id] = time;
         } else if (m.kind === 'question') apart.open.push(item);
         else if (m.kind === 'proposed') apart.proposed.push(item);
         // A put-off line keeps the reason it was shown with, in its own words: it is no deferred item of the new reading, so no reason of theirs pairs with it
@@ -123,7 +175,7 @@ export function carryForward(settled: SettledMinutes, prior: readonly PriorMatte
     return { settled: { ...settled, json, apart, decisionTimes, ...(Object.keys(riskTimes).length > 0 ? { riskTimes } : {}) }, carried, dropped };
 }
 
-/** `tellsMatter` needs three words of substance; a matter with fewer cannot be told apart from a reworded one, so it is not carried. */
+/** `tellsMatter` needs three words of substance; a matter with fewer cannot be told apart from a reworded one by `heldBy`. */
 const judgedTooShort = (text: string): boolean => !tellsMatter(text, text);
 
 function nextNumber(ids: readonly string[], letter: string): number {

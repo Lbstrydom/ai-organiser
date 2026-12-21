@@ -43,6 +43,12 @@ export interface ExecBriefV1 {
     agenda?: { covered: number; total: number; none: string[] };
     detail: { header: string[]; byPoint: Line[]; alsoDiscussed: Line[]; dropped: Line[]; small: Line[]; checks: string; shape: string };
     emphasis: 'default';
+    /**
+     * What the talk the brief was made from was: a hash of every line's time and words, the added call transcript and the spelling
+     * corrections included, speaker names not. A remake whose talk hashes the same need not check the earlier lines against it again
+     * (`carryForward`). Absent in a brief made before it was kept.
+     */
+    heard?: string;
 }
 
 /** The line the write makes for the reader in the Bottom line */

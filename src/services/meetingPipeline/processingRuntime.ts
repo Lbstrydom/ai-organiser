@@ -63,7 +63,7 @@ import { ANSWER_CHANGED, MADE_FOR_OTHER_SETTINGS, PROCESSING_CONCURRENCY, Meetin
 import type { Corrected, MeetingNamesService, Rewritten } from './people/meetingNamesService';
 import { movesStillRight, planActions, type RelabelRequest } from './people/relabelActions';
 import { sameNameKey } from './people/meetingPeople';
-import { actionsForWrite, actionsHeadingFor, layoutGuard, moveActions, parseMeetingActions } from './meetingActions';
+import { actionsForWrite, actionsHeadingFor, layoutGuard, layoutOf, moveActions, parseMeetingActions } from './meetingActions';
 import { sameBodyAndIds, withoutGlanceWriteId, finishRemake, planLayout, remadeNote, renderRemake, swapActions, untouchedActions, type RemakeLayout } from './remakeActions';
 import { ACTIONS_CHANGED, type MeetingActionsService } from './meetingActionsService';
 import { participantsWith, type NamedLines } from './people/namesForMeeting';
@@ -1652,22 +1652,27 @@ export class ProcessingRuntime {
     }
 
     /**
-     * The matters the note being remade shows: the Decided and Still open lines of the brief its glance block was rendered from, while the
-     * note still shows them. None when there is no stored brief for that write, or the store cannot be read: the remake then reads as before.
+     * The matters the brief note being remade shows: its Decided and Still open lines, read from the note itself (`priorMattersOf`), so a
+     * note made on another computer, or whose stored briefs were lost, keeps them too. The stored brief its glance block was rendered from,
+     * when it is on file, is a hint: the kind and words of a line it rendered, and what the talk was (`heard`). Not a brief note: none.
      */
-    private async priorOf(meetingId: string, note: string): Promise<PriorMatter[]> {
+    private async priorOf(meetingId: string, note: string): Promise<{ matters: PriorMatter[]; heard?: string }> {
+        if (layoutOf(note) !== 'brief') return { matters: [] };
         const writeId = glanceWriteId(note);
-        if (writeId === undefined) return [];
-        const store = await this.briefStore(meetingId);
-        const stored = store.ok && store.value !== null ? store.value.briefs.find((b) => b.writeId === writeId) : undefined;
-        return stored ? priorMattersOf(stored.brief, note) : [];
+        const store = writeId === undefined ? null : await this.briefStore(meetingId);
+        const stored = store?.ok && store.value !== null ? store.value.briefs.find((b) => b.writeId === writeId) : undefined;
+        return { matters: priorMattersOf(stored?.brief ?? null, note), ...(stored?.brief.heard !== undefined ? { heard: stored.brief.heard } : {}) };
     }
 
-    /** The reading with the earlier matters it passed over but the transcript holds; those the transcript does not hold stay out. */
-    private withPrior(settled: SettledMinutes | undefined, prior: readonly PriorMatter[], lines: readonly TranscriptLine[]): SettledMinutes | undefined {
-        if (!settled || prior.length === 0) return settled;
-        const out = carryForward(settled, prior, lines);
-        if (out.carried.length > 0 || out.dropped.length > 0) logger.debug('MeetingPipeline', `The remake kept ${out.carried.length} earlier matter(s) the new reading passed over; ${out.dropped.length} the transcript does not hold were dropped`);
+    /**
+     * The reading with the earlier matters it passed over. Only when the talk changed since the note was made (`heard` on file and not the
+     * talk's now) are those the talk does not hold whole dropped; unchanged or unknown, every one is kept.
+     */
+    private withPrior(settled: SettledMinutes | undefined, prior: { matters: readonly PriorMatter[]; heard?: string }, lines: readonly TranscriptLine[], heard: string | undefined): SettledMinutes | undefined {
+        if (!settled || prior.matters.length === 0) return settled;
+        const talkChanged = prior.heard !== undefined && heard !== undefined && prior.heard !== heard;
+        const out = carryForward(settled, prior.matters, lines, { talkChanged });
+        if (out.carried.length > 0 || out.dropped.length > 0) logger.debug('MeetingPipeline', `The remake kept ${out.carried.length} earlier matter(s) the new reading passed over; ${out.dropped.length} the changed transcript does not hold were dropped`);
         return out.settled;
     }
 
@@ -1718,7 +1723,7 @@ export class ProcessingRuntime {
             const read = records ? await this.notesOf(entry) : ok<MyNoteEntry[]>([]);
             const parts = records && entry.kind === 'meeting' && partCoverageOn(plugin.settings) ? (await this.storedParts(entry.notePath, snapshot)) ?? 'unreadable' : null;
             // The earlier matters the remake would carry, as the note shows them now: a person's change to Decided or Still open makes it anew
-            const prior = functions && noteText !== null ? await this.priorOf(entry.meetingId, noteText) : [];
+            const prior = functions && noteText !== null ? (await this.priorOf(entry.meetingId, noteText)).matters : [];
             return await this.digestOf(agenda, documents.length > 0 ? [wordsOf(documents), documentKeys(documents)] : [], read.ok ? read.value : read.error, parts, prior);
         } finally {
             const left = (this.quiet.get(entry.notePath) ?? 1) - 1;
@@ -1826,7 +1831,7 @@ export class ProcessingRuntime {
         const shownAgenda = agendaInCheck ? [] : agenda;
         let forCheck: AgendaForCheck | undefined;
         // A remake of a brief note accounts for the matters the note it replaces showed (`priorMatters.ts`).
-        const prior = again && layout === 'brief' && functions && noteText !== null ? await this.priorOf(entry.meetingId, noteText) : [];
+        const prior = again && layout === 'brief' && functions && noteText !== null ? await this.priorOf(entry.meetingId, noteText) : { matters: [] };
         const documents = functions ? await this.documentsOf(entry.notePath, noteText, signal) : [];
         const words = documents.length > 0 ? wordsOf(documents) : [];
         const added = entry.kind === 'meeting' && transcriptPath
@@ -1843,7 +1848,9 @@ export class ProcessingRuntime {
         const stored: StoredParts | null = coverage ? await this.storedParts(entry.notePath, snapshot) : null;
         // Choices that cannot be read now are not taken as none: the note is not made without them
         if (coverage && stored === null) return err('plaud-process-note-changed');
-        this.generatedWith = { meetingId: entry.meetingId, digest: await this.digestOf(agendaDigest(agendaRead), documents.length > 0 ? [words, documentKeys(documents)] : words, notes, stored, prior) };
+        this.generatedWith = { meetingId: entry.meetingId, digest: await this.digestOf(agendaDigest(agendaRead), documents.length > 0 ? [words, documentKeys(documents)] : words, notes, stored, prior.matters) };
+        // What the talk is, kept with a brief so its remake knows whether the talk changed since (`ExecBriefV1.heard`); names are not part of it
+        const heard = layout === 'brief' && functions ? await hashText(JSON.stringify(lines.map((l) => [l.at, l.text]))) : undefined;
         const language = getLanguageNameForPrompt(plugin.settings.summaryLanguage) || 'American English';
         const ports: GenerateMeetingPorts = {
             callLlm: async (prompt: string, maxTokens: number, sig: AbortSignal): Promise<Result<LlmReply>> => {
@@ -1888,7 +1895,7 @@ export class ProcessingRuntime {
                             },
                         } : {}),
                     });
-                    const reading = this.withPrior(content.settled, prior, ls);
+                    const reading = this.withPrior(content.settled, prior, ls, heard);
                     // The note uses the reading without its parts; with kept choices, each part told as chosen. Off: the reading as it is.
                     // Only the standard layout is drawn from the reading by code; another style keeps its own text, so it is told in full.
                     const standard = content.json.metadata?.style === 'standard';
@@ -1910,7 +1917,7 @@ export class ProcessingRuntime {
                     if (settled && content.json.metadata?.style === 'standard') {
                         const lean = leanMinutes(settled, asApart(settled, true, keeps), functions ? { agenda: shownAgenda, endSeconds: ls.length > 0 ? ls[ls.length - 1].at : 0, lines: ls, myNames: plugin.settings.meetingMyNames, ...(agendaPath && !agendaInCheck ? { agendaPath } : {}), ...(documents.length > 0 ? { documents: { docs: documents, lines: ls } } : {}) } : undefined);
                         // The brief is made from the same checked reading; the request that read it is the same either way.
-                        const brief = layout === 'brief' && functions && lean.parts ? briefInputOf(settled, lean.parts, shownAgenda, plugin.settings.meetingMyNames) : undefined;
+                        const brief = layout === 'brief' && functions && lean.parts ? { ...briefInputOf(settled, lean.parts, shownAgenda, plugin.settings.meetingMyNames), ...(heard !== undefined ? { heard } : {}) } : undefined;
                         if (brief) this.readingUnused.add(entry.meetingId);
                         return ok({ actions, markdown: lean.render(new Set()), lean, ...(brief ? { brief } : {}) });
                     }

@@ -335,7 +335,10 @@ describe('debt C3 and audit C r2: "Your move" after actions change without a rem
         expect(refreshFromStore(before, err(BRIEF_STORE_UNREADABLE), ['Ben'])).toEqual({ text: before, kept: 'unchecked' });
         c.hidden.set(`${STORE}/${id}.briefs.json`, '{"v":1,"meetingId":"');
         expect(await r.briefStore(id)).toEqual(err(BRIEF_STORE_UNREADABLE));
+        // One brief that is not valid is left out alone: the store still reads, without it
         c.hidden.set(`${STORE}/${id}.briefs.json`, JSON.stringify({ v: 1, meetingId: id, briefs: [{ writeId: 'x', brief: { v: 9 } }] }));
+        expect(await r.briefStore(id)).toEqual(ok({ v: 1, meetingId: id, briefs: [] }));
+        c.hidden.set(`${STORE}/${id}.briefs.json`, JSON.stringify({ v: 2, meetingId: id, briefs: [] }));
         expect(await r.briefStore(id)).toEqual(err(BRIEF_STORE_UNREADABLE));
         c.hidden.delete(`${STORE}/${id}.briefs.json`);
         expect(await r.briefStore(id)).toEqual(ok(null));
