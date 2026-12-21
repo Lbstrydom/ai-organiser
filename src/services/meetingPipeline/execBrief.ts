@@ -19,7 +19,7 @@ import {
     amountCountOf, clauseAt, holdsInOrder, isHedge, labelDirection, lineWordsOf, joinDirection, quantitiesOf, readValue, sameWord, subjectCovered, subjectWordsOf,
 } from './execBriefFigure';
 import { matterWordsOf, numbersWithUnits, unitsAgree } from './heldTalk';
-import { BRIEF_HEADING, DEFAULT_EMPHASIS, WORTH_KNOWING_MAX, YOUR_MOVE_PREFIX, topIds, type BriefEmphasis, type ExecBriefV1, type Line, type SectionId } from './execBriefShape';
+import { BRIEF_HEADING, DEFAULT_EMPHASIS, OPTIONS_LABEL, WORTH_KNOWING_MAX, YOUR_MOVE_PREFIX, topIds, type BriefEmphasis, type ExecBriefV1, type Line, type SectionId } from './execBriefShape';
 import { isRecord } from '../../utils/typeGuards';
 
 export { BRIEF_HEADING, DEFAULT_EMPHASIS, WORTH_KNOWING_MAX, topIds, type BriefEmphasis, type ExecBriefV1, type Line, type SectionId };
@@ -418,7 +418,7 @@ export function buildBrief(input: BriefInput, reply: BriefReply | null): Result<
     if (options.length < BRIEF_BOUNDS.options.min) unusable += options.length;
     else {
         open.push({
-            label: 'Options weighed', text: '',
+            label: OPTIONS_LABEL, text: '',
             under: options.map((o) => ({ label: o.name, text: [...o.pros.map((p) => `Pro: ${p}`), ...o.cons.map((c) => `Con: ${c}`)].join('; ') })),
         });
     }

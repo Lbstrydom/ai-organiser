@@ -15,7 +15,7 @@ import { agendaCheckLines, meetingAgendaPoints } from '../src/services/meetingPi
 import { carryForward, priorMattersOf, type PriorMatter } from '../src/services/meetingPipeline/priorMatters';
 import { settleEvidence } from '../src/services/minutes/minutesEvidence';
 import { oneAtATimeByKey } from '../src/utils/smallHelpers';
-import { getStyleSystemPrompt } from '../src/services/prompts/minutesPrompts';
+import { AGENDA_POINTS_SECTION, getStyleSystemPrompt } from '../src/services/prompts/minutesPrompts';
 import { briefReply as reply, briefInput as input, builtBrief as built } from './helpers/briefFixtures';
 
 /** A club committee meeting about its boat shed. The shed and the crane come up again and again, as such matters do in a meeting. */
@@ -135,7 +135,7 @@ describe('failure (b): the Agenda check says what became of each point from the 
             { point: 4, discussed: false, at: '' },
             // Not a time of the transcript, a point that is not there, and a second answer for point 3: all left out
             { point: 5, discussed: true, at: '07:07' }, { point: 9, discussed: false, at: '' }, { point: 3, discussed: false, at: '' },
-        ] }, LINES, { day: '2026-12-10', agendaPoints: true } as never);
+        ] }, LINES, { day: '2026-12-10', agendaPoints: AGENDA.length });
         expect((settled as { agendaSaid?: unknown }).agendaSaid).toEqual([{ point: 3, discussed: true, at: '00:30' }, { point: 4, discussed: false }]);
     });
 
@@ -294,3 +294,80 @@ describe('audit round 2', () => {
     });
 });
 
+
+describe('audit round 3', () => {
+    it('H2: each option weighed that the note still shows is an earlier matter not agreed; a later note under a line is not', () => {
+        const brief = { sections: { decided: [{ id: 'D1', text: 'One members group covers every harbour.', under: [{ label: 'Added Monday', text: 'The keys are with the harbour master.' }] }], open: [
+            { label: 'Options weighed', text: '', under: [{ label: 'Buy a second crane', text: 'Pro: more lifts; Con: the cost' }, { label: 'Rent a mobile crane', text: 'Pro: no upkeep' }] },
+        ], worth: [] } } as unknown as ExecBriefV1;
+        const note = ['## Decided', '- One members group covers every harbour.', '  - Added Monday: The keys are with the harbour master.', '## Still open', '- Options weighed:',
+            '  - Buy a second crane: Pro: more lifts; Con: the cost'].join('\n');
+        // The option the person took out of the note is not brought back
+        expect(priorMattersOf(brief, note)).toEqual([{ kind: 'decision', text: 'One members group covers every harbour.' }, { kind: 'proposed', text: 'Buy a second crane' }]);
+    });
+
+    it('M4: a number in the talk holds a line only with a unit that agrees', () => {
+        const said = (text: string) => [{ at: 0, speaker: 'Speaker 1', text }];
+        expect(heldAt('The crane hours reached 40 hours', said('The crane hours reached 40 hours this winter.'))).toBe(0);
+        expect(heldAt('The crane hours reached 40 hours', said('The crane hours reached 40 this winter.'))).toBe(0);
+        expect(heldAt('The crane hours reached 40 hours', said('The crane hours reached 40 euros this winter.'))).toBeNull();
+        expect(heldAt('Crane usage reached 3% of hours', said('Crane usage reached 3 of the hours.'))).toBeNull();
+        expect(heldAt('Crane usage reached 3% of hours', said('Crane usage reached three percent of the hours.'))).toBe(0);
+    });
+
+    it('C2: a label never loses a word that carries its matter', () => {
+        expect(clausePoint('Budget for May')).toBe('Budget for May');
+        expect(clausePoint('Crane hand over')).toBe('Crane hand over');
+        expect(clausePoint('What the members like')).toBe('What the members like');
+        expect(clausePoint('Budget for the')).toBe('Budget');
+    });
+
+    it('C3: a negation turns a line around only in a line of the talk that says it', () => {
+        const talk = [
+            { at: 0, speaker: 'Speaker 1', text: 'We keep the old crane hook until spring.' },
+            { at: 20, speaker: 'Speaker 2', text: 'Not spring weather yet, it is cold in the shed.' },
+        ];
+        expect(heldAt('Keep the old crane hook until spring', talk)).toBe(0);
+        expect(heldAt('Do not keep the old crane hook until spring', talk)).toBeNull();
+    });
+
+    it('C4/C5: the agenda points are the meeting\'s own, and the first answer for a point is its answer', () => {
+        const settle = (agenda: string[], answers: object[]) => settleEvidence({ ...RAW, agenda, agenda_points: answers }, LINES, { day: '2026-12-10', agendaPoints: 2 }).agendaSaid ?? [];
+        // A reply that echoes a longer agenda does not make its third point one of the meeting
+        expect(settle(AGENDA, [{ point: 3, discussed: false, at: '' }, { point: 2, discussed: false, at: '' }])).toEqual([{ point: 2, discussed: false }]);
+        // A reply that echoes no agenda still has the meeting's points
+        expect(settle([], [{ point: 1, discussed: true, at: '00:30' }])).toEqual([{ point: 1, discussed: true, at: '00:30' }]);
+        // A first answer that cannot be checked is still the answer: a second one does not stand in for it
+        expect(settle([], [{ point: 1, discussed: true, at: '07:07' }, { point: 1, discussed: true, at: '00:30' }, { point: 2, discussed: 'yes' }, { point: 2, discussed: false }])).toEqual([]);
+    });
+
+    it('C8: with the Agenda check off, the prompt is byte for byte what it was', () => {
+        const base = { minutesStyle: 'standard', outputLanguage: 'English', useGTD: false, meetingContext: 'internal', outputAudience: 'internal', evidence: true, functions: true } as const;
+        const off = getStyleSystemPrompt(base as never);
+        const on = getStyleSystemPrompt({ ...base, agendaPoints: true } as never);
+        expect(off).not.toContain('agenda_points');
+        // The only difference is the section and its schema line
+        expect(on.replace(`\n\n${AGENDA_POINTS_SECTION}`, '').replace('\n  "agenda_points": [{ "point": 1, "discussed": true, "at": "" }],', '')).toBe(off);
+        // Without functions the option asks nothing
+        const plain = { ...base, functions: undefined };
+        expect(getStyleSystemPrompt({ ...plain, agendaPoints: true } as never)).toBe(getStyleSystemPrompt(plain as never));
+    });
+
+    it('C10: the brief store keeps the ten newest briefs of a meeting and lets the oldest go', async () => {
+        expect(BRIEF_STORE_KEEP).toBe(10);
+        const disk = new Map<string, string>();
+        const files = {
+            exists: async (p: string) => p === 'dir' || disk.has(p),
+            read: async (p: string) => disk.get(p) ?? '',
+            write: async (p: string, t: string) => { disk.set(p, t); },
+            mkdir: async () => undefined,
+        };
+        const b = built(input([{ id: 'D1', kind: 'decision', text: 'One members group covers every harbour.' }]), null);
+        for (let i = 0; i <= BRIEF_STORE_KEEP; i++) await keepBriefIn(files, 'dir', 'dir/m1.json', 'm1', `w${i}`, b);
+        const kept = (JSON.parse(disk.get('dir/m1.json')!) as { briefs: Array<{ writeId: string }> }).briefs.map((x) => x.writeId);
+        expect(kept).toHaveLength(10);
+        expect(kept[0]).toBe('w10');
+        expect(kept).not.toContain('w0');
+        expect(kept).toContain('w1');
+    });
+});

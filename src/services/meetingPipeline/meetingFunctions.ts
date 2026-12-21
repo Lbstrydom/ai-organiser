@@ -89,9 +89,12 @@ const pointWords = (point: string): string => plainLine(point).replace(/^\s*(?:\
 const shortPoint = (point: string): string => clausePoint(point);
 
 /** Words a label never ends on: it would read as cut off */
+/**
+ * Function words a label must not end on. Only true function words: a word that can carry the matter is never dropped ("Budget for May",
+ * "Last will", "Hand over", "What we like"), so no verb, modal or particle stands here.
+ */
 const DANGLING: ReadonlySet<string> = new Set(('a an the and or but nor of to in on at by for with from into onto as than that which who whose '
-    + 'is are was were be been being will would can could may might must shall should its their our your his her after before until while '
-    + 'including such like via per about over under between during within without').split(' '));
+    + 'its their our your his her after before until while including such via per between during within without').split(' '));
 /** The text without the words it would dangle on at its end ("Items to agree on" is "Items to agree"); the rest as it was */
 const withoutDangling = (t: string): string => {
     const words = t.split(/\s+/);

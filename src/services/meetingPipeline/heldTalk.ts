@@ -105,43 +105,49 @@ const ONE_STRETCH_SECONDS = 180;
 /** Of a clause's words (numbers apart), the part one stretch must hold */
 const HELD_PART = 0.6;
 
-interface Clause { numbers: string[]; words: string[]; negated: boolean }
+interface Clause { numbers: Array<{ n: string; unit: string }>; words: string[]; negated: boolean }
+/** One line of the talk: its words, the words a negation stands just before, and the units each of its numbers was said with */
+interface TalkLine { at: number; words: Set<string>; turned: Set<string>; units: Map<string, string[]> }
 
 
 /**
  * When the talk holds the whole line: the time of the first line of that stretch that says one of its words that is not everywhere; else
  * null. Every clause of the line (`CLAUSE_BREAK`) must be held in the same stretch of `ONE_STRETCH_SECONDS`, each by two tests apart:
- * every one of its numbers, and three in five of its other words (two at least, by stem), one of them a word that is not everywhere in
- * the talk. A clause of numbers only is held by its numbers. The speaker of a line counts as said in it. A clause that says the opposite of
- * the talk is not held: a negation just before the clause's words in a line of the stretch must stand there exactly when the clause has
- * one ("not", "no", "never", "without", "n't"; a line that opens with "no" answers what came before it). A clause with nothing to hold
+ * every one of its numbers (with a unit that agrees, when both say one: `unitsAgree`), and three in five of its other words (two at least,
+ * by stem), one of them a word that is not everywhere in the talk. A clause of numbers only is held by its numbers. The speaker of a line
+ * counts as said in it. A clause that says the opposite of the talk is not held: in the lines of the stretch that hold two of the clause's
+ * words (its numbers among them; one, for a clause of one), a negation just before one of those words must stand exactly when the clause
+ * has one ("not", "no", "never", "without", "n't"; a line that opens with "no" answers what came before it). A negation in another line
+ * of the stretch, about something else, turns nothing around. A clause with nothing to hold
  * it by is not held, so a line with one is never held; a line held only in part is not held.
  *
- * One pass over the talk: the stretch slides on, and its words, and the words a negation stands before, are counted as lines come in and
- * go out.
+ * One pass over the talk: the stretch slides on, and its words are counted as lines come in and go out; the lines themselves are read
+ * only for a stretch whose counts hold every clause.
  */
 export function heldAt(text: string, lines: readonly TranscriptLine[]): number | null {
     const clauses: Clause[] = text.split(CLAUSE_BREAK).filter((c) => /[\p{L}\p{N}]/u.test(c)).map((c) => {
         const ws = matterWordsOf(c);
-        return { numbers: ws.filter(isNumber), words: ws.filter((w) => !isNumber(w)), negated: plainWordsOf(c).some((w) => NEGATION.has(w)) };
+        const numbers = numbersWithUnits(c).filter((x, k, all) => all.findIndex((y) => y.n === x.n && y.unit === x.unit) === k);
+        return { numbers, words: ws.filter((w) => !isNumber(w)), negated: plainWordsOf(c).some((w) => NEGATION.has(w)) };
     });
     if (clauses.length === 0 || clauses.some((c) => c.numbers.length === 0 && c.words.length === 0)) return null;
-    const talk = [...lines].filter((l) => l.text.trim() !== '').sort((a, b) => a.at - b.at).map((l) => {
+    const talk: TalkLine[] = [...lines].filter((l) => l.text.trim() !== '').sort((a, b) => a.at - b.at).map((l) => {
         const seq = plainWordsOf(l.text);
         // The words a negation stands just before (a line that opens with "no" answers what came before it, and turns nothing around)
         const turned = new Set(seq.flatMap((w, at) => (NEGATION.has(w) && !(at === 0 && w === 'no') ? seq.slice(at + 1, at + 1 + NEGATION_REACH) : [])));
-        return { at: l.at, words: new Set([...seq, ...plainWordsOf(l.speaker ?? '')]), turned };
+        const units = new Map<string, string[]>();
+        for (const { n, unit } of numbersWithUnits(l.text)) units.set(n, [...(units.get(n) ?? []), unit]);
+        return { at: l.at, words: new Set([...seq, ...plainWordsOf(l.speaker ?? '')]), turned, units };
     });
     if (talk.length === 0) return null;
     const df = new Map<string, number>();
     for (const l of talk) for (const w of l.words) df.set(w, (df.get(w) ?? 0) + 1);
     const common = Math.max(3, Math.floor(talk.length * COMMON_PART));
     const inStretch = new Map<string, number>();
-    const turnedInStretch = new Map<string, number>();
     const count = (m: Map<string, number>, words: ReadonlySet<string>, by: 1 | -1): void => {
         for (const w of words) { const n = (m.get(w) ?? 0) + by; if (n > 0) m.set(w, n); else m.delete(w); }
     };
-    const add = (k: number, by: 1 | -1): void => { count(inStretch, talk[k].words, by); count(turnedInStretch, talk[k].turned, by); };
+    const add = (k: number, by: 1 | -1): void => count(inStretch, talk[k].words, by);
     let end = -1;
     for (let i = 0; i < talk.length; i++) {
         if (i > 0) add(i - 1, -1);
@@ -149,16 +155,25 @@ export function heldAt(text: string, lines: readonly TranscriptLine[]): number |
         while (end + 1 < talk.length && talk[end + 1].at <= talk[i].at + ONE_STRETCH_SECONDS) add(++end, 1);
         const found = (w: string): string | undefined => (inStretch.has(w) ? w : isNumber(w) ? undefined : [...inStretch.keys()].find((x) => sameWord(x, w)));
         const holds = (c: Clause): boolean => {
-            if (c.numbers.some((n) => !inStretch.has(n))) return false;
+            if (c.numbers.some(({ n }) => !inStretch.has(n))) return false;
             const got = c.words.map(found).filter((h): h is string => h !== undefined);
             if (c.words.length > 0 && (got.length < Math.min(2, c.words.length) || got.length < Math.ceil(c.words.length * HELD_PART) || !got.some((h) => (df.get(h) ?? 0) <= common))) return false;
-            // The talk says it the same way round: a negation just before one of the clause's words in the stretch exactly when the clause has one
-            const negatedThere = [...got, ...c.numbers].some((h) => turnedInStretch.has(h));
+            const stretch = talk.slice(i, end + 1);
+            // Each number said in the stretch with a unit that agrees: "40 hours" is not held by "40 euros"
+            if (!c.numbers.every(({ n, unit }) => stretch.some((l) => (l.units.get(n) ?? []).some((u) => unitsAgree(u, unit))))) return false;
+            // The talk says it the same way round, in the lines that say it: a negation just before one of the clause's words there exactly
+            // when the clause has one
+            const terms = [...new Set([...got, ...c.numbers.map(({ n }) => n)])];
+            const need = Math.min(2, c.words.length + c.numbers.length);
+            const negatedThere = stretch.some((l) => {
+                const hits = terms.filter((h) => l.words.has(h));
+                return hits.length >= need && hits.some((h) => l.turned.has(h));
+            });
             return negatedThere === c.negated;
         };
         if (!clauses.every(holds)) continue;
         // The time of the first line of the stretch that says a word of the line that is not everywhere, not where the stretch was begun
-        const own = clauses.flatMap((c) => [...c.numbers, ...c.words]);
+        const own = clauses.flatMap((c) => [...c.numbers.map(({ n }) => n), ...c.words]);
         const telling = (words: ReadonlySet<string>): boolean => [...words].some((x) => (df.get(x) ?? 0) <= common && own.some((w) => w === x || (!isNumber(w) && sameWord(x, w))));
         for (let k = i; k <= end; k++) if (telling(talk[k].words)) return talk[k].at;
         return talk[i].at;

@@ -1717,7 +1717,9 @@ export class ProcessingRuntime {
             const documents = functions ? await this.documentsOf(entry.notePath, noteText, signal) : [];
             const read = records ? await this.notesOf(entry) : ok<MyNoteEntry[]>([]);
             const parts = records && entry.kind === 'meeting' && partCoverageOn(plugin.settings) ? (await this.storedParts(entry.notePath, snapshot)) ?? 'unreadable' : null;
-            return await this.digestOf(agenda, documents.length > 0 ? [wordsOf(documents), documentKeys(documents)] : [], read.ok ? read.value : read.error, parts);
+            // The earlier matters the remake would carry, as the note shows them now: a person's change to Decided or Still open makes it anew
+            const prior = functions && noteText !== null ? await this.priorOf(entry.meetingId, noteText) : [];
+            return await this.digestOf(agenda, documents.length > 0 ? [wordsOf(documents), documentKeys(documents)] : [], read.ok ? read.value : read.error, parts, prior);
         } finally {
             const left = (this.quiet.get(entry.notePath) ?? 1) - 1;
             if (left > 0) this.quiet.set(entry.notePath, left); else this.quiet.delete(entry.notePath);
@@ -1726,14 +1728,16 @@ export class ProcessingRuntime {
 
     /**
      * `parts`: the parts the note keeps, only while Full or brief by part is on; null leaves the digest as it always was. The setting
-     * itself counts only while it is on, so adding it changed no digest of a note made without it.
+     * itself counts only while it is on, so adding it changed no digest of a note made without it. `prior`: the earlier matters a remake
+     * carries (`priorMattersOf`, their exact lines), only when there are some.
      */
-    private digestOf(agenda: unknown, words: unknown, notes: unknown, parts: StoredParts | 'unreadable' | null = null): Promise<string> {
+    private digestOf(agenda: unknown, words: unknown, notes: unknown, parts: StoredParts | 'unreadable' | null = null, prior: readonly PriorMatter[] = []): Promise<string> {
         // The settings a generation follows; the people the app remembers change as the meeting is named, so they are not part of it.
         const settings = Object.entries(this.plugin.settings as unknown as Record<string, unknown>)
             .filter(([k, v]) => ((k.startsWith('meeting') && k !== 'meetingKnownPeople') || k === 'summaryLanguage') && !(k === 'meetingPartCoverage' && v !== true))
             .sort(([a], [b]) => (a < b ? -1 : 1));
-        return hashText(JSON.stringify([agenda, words, notes, settings, ...(parts !== null ? [parts] : [])]));
+        // Earlier matters count only when there are some, so a note without them keeps the digest it always had
+        return hashText(JSON.stringify([agenda, words, notes, settings, ...(parts !== null ? [parts] : []), ...(prior.length > 0 ? [{ prior }] : [])]));
     }
 
     /** The parts of the meeting as its last reading on this computer gave them (the Update window lists them); null without one. */
@@ -1839,7 +1843,7 @@ export class ProcessingRuntime {
         const stored: StoredParts | null = coverage ? await this.storedParts(entry.notePath, snapshot) : null;
         // Choices that cannot be read now are not taken as none: the note is not made without them
         if (coverage && stored === null) return err('plaud-process-note-changed');
-        this.generatedWith = { meetingId: entry.meetingId, digest: await this.digestOf(agendaDigest(agendaRead), documents.length > 0 ? [words, documentKeys(documents)] : words, notes, stored) };
+        this.generatedWith = { meetingId: entry.meetingId, digest: await this.digestOf(agendaDigest(agendaRead), documents.length > 0 ? [words, documentKeys(documents)] : words, notes, stored, prior) };
         const language = getLanguageNameForPrompt(plugin.settings.summaryLanguage) || 'American English';
         const ports: GenerateMeetingPorts = {
             callLlm: async (prompt: string, maxTokens: number, sig: AbortSignal): Promise<Result<LlmReply>> => {
@@ -1871,7 +1875,7 @@ export class ProcessingRuntime {
                                 ...(functions ? { functions: true as const } : {}),
                                 ...(coverage ? { parts: true as const } : {}),
                                 // Of every agenda point, whether it was talked about and when: only where the Agenda check uses the answer
-                                ...(functions && agendaInCheck ? { agendaPoints: true as const } : {}),
+                                ...(functions && agendaInCheck && agenda.length > 0 ? { agendaPoints: agenda.length } : {}),
                                 ...(words.length > 0 ? { words } : {}),
                                 ...(notes.length > 0 ? { notes } : {}),
                                 lines: ls, confirmedSpeakers: confirmedSpeakers(ls, { answered: answered !== undefined, platform: entry.source !== undefined }), myNames: plugin.settings.meetingMyNames, meaning: true,

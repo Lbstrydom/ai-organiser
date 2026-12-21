@@ -292,6 +292,28 @@ describe('a remake whose reading passes over an earlier risk', () => {
         expect(text).not.toContain('caterer');
         expect(text.split(MARQUEE)).toHaveLength(2);
     });
+    it('a refused remake is not reused after the person takes a carried line out of Still open: the earlier matters are part of its inputs', async () => {
+        let refuse = 1;
+        const ports: ProcessingDeps = {
+            ...agendaPorts(),
+            actions: () => ({
+                decided: async () => ok(new Set<string>()), rekeyCandidates: () => [], rekeyVerified: async () => [],
+                relabel: async (_: string, edit: (d: unknown) => Promise<{ result: unknown }>) => (refuse-- > 0 ? err(ACTIONS_CHANGED) : (await edit({ ok: true, value: () => new Set<string>() })).result),
+            }) as never,
+        };
+        const { c, r, path } = await written(ports);
+        ports.names = () => names();
+        found = SECOND;
+        const request = { moves: [], learned: [] };
+        expect(await r.regenerate(path, request)).toEqual({ ok: false, error: ACTIONS_CHANGED });
+        const readings = ai.calls.filter((x) => isWhole(x.options)).length;
+        c.files.set(path, note(c).replace(`- Risk: ${MARQUEE}\n`, ''));
+        expect((await r.regenerate(path, request)).ok).toBe(true);
+        r.stop();
+        // Read anew, not the text made for the refused try, which carried the risk the person has since taken out
+        expect(ai.calls.filter((x) => isWhole(x.options)).length).toBe(readings + 1);
+        expect(note(c)).not.toContain(`Risk: ${MARQUEE}`);
+    });
     it('does not bring back a line the person took out of Still open, though its words stand elsewhere in the note', async () => {
         const { c, r, path } = await written();
         c.files.set(path, note(c).replace(`- Risk: ${MARQUEE}\n`, '').replace('## Next steps', `> ${MARQUEE}, as I wrote to the rental firm.\n\n## Next steps`));

@@ -14,7 +14,7 @@ import type { SettledMinutes, SetApart } from '../minutes/minutesEvidence';
 import type { Decision, Risk } from '../prompts/minutesPrompts';
 import { tellsMatter } from './execBrief';
 import { sameWord } from './execBriefFigure';
-import { BRIEF_HEADING, type ExecBriefV1 } from './execBriefShape';
+import { BRIEF_HEADING, OPTIONS_LABEL, type ExecBriefV1 } from './execBriefShape';
 import { minutesRows } from './leanMinutes';
 import { reflected, reflectedLines } from './meetingDocs/agendaCheck';
 import { bullet } from './execBriefRender';
@@ -32,7 +32,8 @@ export interface PriorMatter { kind: PriorKind; text: string }
  * still shows it in that same section exactly as it was rendered (`reflected`: case, punctuation, the bullet and a quote mark aside; signs
  * and digits count). A line the person took out of its section is not brought back, even when its words stand elsewhere in the note; nor
  * is one they changed ("Do not …", "… dismissed", "Rejected alternative: …"): the line is theirs now, and the old matter is not carried
- * over it. Figures and later notes are no matters of the meeting.
+ * over it. Each option weighed that the note still shows under its line is a matter not agreed, by its name. Figures and later notes are
+ * no matters of the meeting.
  */
 export function priorMattersOf(brief: ExecBriefV1, note: string): PriorMatter[] {
     const out: PriorMatter[] = [];
@@ -45,8 +46,15 @@ export function priorMattersOf(brief: ExecBriefV1, note: string): PriorMatter[] 
         const shown = reflectedLines(note, [heading], false);
         for (const line of lines) {
             const kind = line.id === undefined ? undefined : KIND_OF[line.id.charAt(0)];
+            const add = (k: PriorKind, text: string): void => { if (!out.some((m) => m.text === text)) out.push({ kind: k, text }); };
+            // The options weighed stand under a line of their own with no id: each option the note still shows under it is a matter not agreed
+            if (line.id === undefined && line.text === '' && line.label === OPTIONS_LABEL) {
+                for (const u of line.under ?? []) if (u.label && u.label.trim() !== '' && reflected(bullet(u, false), shown)) add('proposed', u.label);
+                continue;
+            }
+            // A later note under a line is the person's own, read again from their notes at every making: it is no matter of the meeting
             if (kind === undefined || line.text.trim() === '' || !reflected(bullet(line, false), shown)) continue;
-            if (!out.some((m) => m.text === line.text)) out.push({ kind, text: line.text });
+            add(kind, line.text);
         }
     }
     return out;
