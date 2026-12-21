@@ -41,6 +41,7 @@ import { rememberOutlineCatalogue, outlineCatalogueFor } from '../../services/ch
 import { buildEvidenceCatalog } from '../../services/presentationIr/evidenceCatalog';
 import { runStoryboardStage, buildDeckFromStoryline, reviseStoryboard, looksLikeBuildCommand } from '../../services/chat/consultantStoryboardPipeline';
 import { buildStorylineDeck, checkDirectDeck, type StorylineBuildResult } from '../../services/chat/slideDesignerStage';
+import { irPatternVocabulary } from '../../services/presentationIr/patternBlocks';
 import { resolvePolicy, type PresentationFeaturePolicy, type PlanMode } from '../../services/presentationIr/featurePolicy';
 import { actionsFor, type Finding } from '../../services/presentationIr/findings';
 import type { DesignerLlm } from '../../services/presentationIr/designerPass';
@@ -685,6 +686,7 @@ export class PresentationModeHandler implements ChatModeHandler {
                         audience: this.creationConfig.audience,
                         sources,
                         signal: r.abort.signal,
+                        patterns: irPatternVocabulary(this.featurePolicy(r.ctx, 'direct')),
                         // D6: a 429 backoff surfaces as a status line in the thinking sink.
                         onRetryStatus: (seconds) => this.run.setThinking(
                             r.ctx.plugin.t.llmGateway.statusRateLimited.replace('{seconds}', String(seconds)),
@@ -1220,6 +1222,7 @@ export class PresentationModeHandler implements ChatModeHandler {
             userRequest: polishRequest,
             outputLanguage: ctx.plugin.settings.summaryLanguage,
             signal: abort.signal,
+            patterns: irPatternVocabulary(this.deck.featurePolicy),
         });
         if (abort.signal.aborted || superseded()) return ok(undefined);
         if (!refined.ok) {
@@ -1262,6 +1265,7 @@ export class PresentationModeHandler implements ChatModeHandler {
                 userRequest: r.effectiveQuery,
                 outputLanguage: r.ctx.plugin.settings.summaryLanguage,
                 signal: r.abort.signal,
+                patterns: irPatternVocabulary(this.deck.featurePolicy),
                 // Mid-conversation `/search` research, if any, grounds this edit.
                 extraSources: this.midConversationSources.length > 0 ? this.midConversationSources : undefined,
             });
@@ -1363,6 +1367,7 @@ export class PresentationModeHandler implements ChatModeHandler {
                 selections: indices.map(slideIndex => ({ slideIndex, instruction })),
                 outputLanguage: r.ctx.plugin.settings.summaryLanguage,
                 signal: r.abort.signal,
+                patterns: irPatternVocabulary(this.deck.featurePolicy),
             });
             if (r.abort.signal.aborted) return { finalContent: t.generationCancelled };
             if (!refined.ok) {
@@ -2309,6 +2314,7 @@ export class PresentationModeHandler implements ChatModeHandler {
                     deckWideFindings,
                     outputLanguage: ctx.plugin.settings.summaryLanguage,
                     signal,
+                    patterns: irPatternVocabulary(this.deck.featurePolicy),
                 });
                 if (!refined.ok) {
                     const code = parseRefineErrorCode(refined.error) ?? 'unexpected-exception';

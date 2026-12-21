@@ -9,6 +9,7 @@
 
 import { z } from 'zod';
 import type { LeafBlock } from './slideIr';
+import type { PresentationFeaturePolicy } from './featurePolicy';
 
 /** Wave 1 (PR 3). Wave 2 joins in PR 7. */
 export const WAVE1_PATTERNS = [
@@ -124,10 +125,62 @@ export function isPatternId(v: unknown): v is PatternId {
     return typeof v === 'string' && (WAVE1_PATTERNS as readonly string[]).includes(v);
 }
 
+/** Keys whose string value is a closed-vocabulary word or an id, never a PatternText. */
+const NON_TEXT_KEYS = new Set(['kind', 'pattern', 'status', 'direction', 'bindingId', 'itemId', 'text']);
+
+/**
+ * The IR model may write a pattern's texts as plain strings (the direct-path vocabulary,
+ * §2.5): every string that stands where a PatternText belongs becomes `{ text }`.
+ */
+function coerceTexts(v: unknown, key?: string): unknown {
+    if (typeof v === 'string') return key !== undefined && NON_TEXT_KEYS.has(key) ? v : { text: v };
+    if (Array.isArray(v)) return v.map((x) => coerceTexts(x));
+    if (v && typeof v === 'object') {
+        const o = v as Record<string, unknown>;
+        if (typeof o.text === 'string') return v;
+        const out: Record<string, unknown> = {};
+        for (const [k, x] of Object.entries(o)) out[k] = k === 'evidenceIds' || typeof x === 'boolean' ? x : coerceTexts(x, k);
+        return out;
+    }
+    return v;
+}
+
 /** The strict pattern, or null when the block does not fit its pattern's shape. */
 export function parsePatternBlock(block: unknown): PatternBlock | null {
     const r = PatternBlockSchema.safeParse(block);
-    return r.success ? r.data : null;
+    if (r.success) return r.data;
+    const coerced = PatternBlockSchema.safeParse(coerceTexts(block));
+    return coerced.success ? coerced.data : null;
+}
+
+/**
+ * The patterns the IR model may write (§2.5), one line per pattern in the block list. Texts
+ * are plain strings here; code turns them into PatternText. Pure function of the id list,
+ * so the system prompt stays byte-stable per vocabulary.
+ */
+const PATTERN_PROMPT_LINES: Record<PatternId, string> = {
+    'key-figure': '{ "kind": "pattern", "pattern": "key-figure", "figure": { "value": string, "label": string }, "lines": string[] }   // ONE headline number; 0–3 supporting lines',
+    'kpi-row': '{ "kind": "pattern", "pattern": "kpi-row", "tiles": [ { "value": string, "label": string, "delta"?: string, "direction"?: "up"|"down"|"flat" } ] }   // 3–5 KPIs; a delta only when the input states it',
+    'chevron-process': '{ "kind": "pattern", "pattern": "chevron-process", "steps": [ { "label": string, "detail"?: string } ] }   // 3–6 ordered steps; label ≤ 24 characters',
+    'from-to': '{ "kind": "pattern", "pattern": "from-to", "header"?: { "from": string, "to": string }, "rows": [ { "from": string, "to": string } ] }   // 2–5 current → target pairs',
+    'status-cards': '{ "kind": "pattern", "pattern": "status-cards", "cards": [ { "title": string, "status"?: "on-track"|"at-risk"|"off-track"|"done"|"not-started", "note"?: string } ] }   // 2–6 workstreams; a status only when the input states it',
+    'comparison-columns': '{ "kind": "pattern", "pattern": "comparison-columns", "options": string[], "attributes": [ { "label": string, "cells": string[] } ] }   // 2–4 options × 2–6 qualitative attributes; one cell per option',
+    'options-recommendation': '{ "kind": "pattern", "pattern": "options-recommendation", "options": [ { "name": string, "points": string[], "recommended"?: true } ], "rationale"?: string }   // 2–4 options, 1–3 points each, exactly ONE recommended',
+    'pros-cons': '{ "kind": "pattern", "pattern": "pros-cons", "subject"?: string, "pros": string[], "cons": string[] }   // one option; 1–5 points per side',
+    'next-steps': '{ "kind": "pattern", "pattern": "next-steps", "steps": [ { "action": string, "owner"?: string, "date"?: string } ] }   // 2–7 actions; owner and date only when the input states them',
+};
+
+/**
+ * The patterns the IR model may write on generate, refine and polish (§2.5): every built
+ * pattern while the policy's `patterns` member is on, none otherwise. Wave 1 needs no
+ * storyboard state, so both paths get all of it; wave 2 narrows this per path (PR 7).
+ */
+export function irPatternVocabulary(policy: PresentationFeaturePolicy | null | undefined): readonly PatternId[] {
+    return policy?.patterns ? WAVE1_PATTERNS : [];
+}
+
+export function patternPromptLines(patterns: readonly PatternId[]): string[] {
+    return patterns.map((p) => `- ${PATTERN_PROMPT_LINES[p]}`);
 }
 
 // ── Text walk ───────────────────────────────────────────────────────────────

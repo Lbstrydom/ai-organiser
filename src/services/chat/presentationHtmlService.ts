@@ -31,6 +31,7 @@ import type { ExportTheme } from '../export/exportTheme';
 import type { SlideDeckIr } from '../presentationIr/slideIr';
 import { renderDeckToHtml } from '../presentationIr/irToHtml';
 import { buildIrSystemPrompt, buildIrRepairPrompt, buildIrRefinePrompt, parseIrFromResponse } from '../presentationIr/irPrompts';
+import type { PatternId } from '../presentationIr/patternBlocks';
 import { storyboardMaxTokens } from '../presentationIr/storyboardService';
 
 // ── Structured-IR Generation (Phase B) ────────────────────────────────────
@@ -49,6 +50,8 @@ export interface GenerateIrOptions {
     signal?: AbortSignal;
     /** D6: surfaces a 429 backoff ("retrying in Ns") into the run's thinking sink. */
     onRetryStatus?: (seconds: number) => void;
+    /** Pattern blocks the model may write (plan §2.5); absent or empty = today's prompt. */
+    patterns?: readonly PatternId[];
 }
 
 /**
@@ -63,7 +66,7 @@ export async function generateDeckIr(
 ): Promise<Result<SlideDeckIr>> {
     if (options.signal?.aborted) return err('Aborted');
 
-    const systemPrompt = buildIrSystemPrompt({ outputLanguage: options.outputLanguage, targetLength: options.targetLength });
+    const systemPrompt = buildIrSystemPrompt({ outputLanguage: options.outputLanguage, targetLength: options.targetLength, ...(options.patterns?.length ? { patterns: options.patterns } : {}) });
     // When the user attached sources (notes / web-search / folders), thread
     // their resolved content + audience + length through the richer creation
     // prompt; otherwise fall back to the basic note-content prompt.
@@ -163,6 +166,8 @@ export interface RefineIrOptions {
     signal?: AbortSignal;
     /** Mid-conversation web research (via `/search`) offered as reference material. */
     extraSources?: ReadonlyArray<{ ref: string; content: string }>;
+    /** Pattern blocks the model may write (plan §2.5); absent or empty = today's prompt. */
+    patterns?: readonly PatternId[];
 }
 
 /**
@@ -176,7 +181,7 @@ export async function refineDeckIr(
 ): Promise<Result<SlideDeckIr>> {
     if (options.signal?.aborted) return err('Aborted');
 
-    const systemPrompt = buildIrSystemPrompt({ outputLanguage: options.outputLanguage });
+    const systemPrompt = buildIrSystemPrompt({ outputLanguage: options.outputLanguage, ...(options.patterns?.length ? { patterns: options.patterns } : {}) });
     const userPrompt = buildIrRefinePrompt(options.currentDeck, options.userRequest, options.extraSources);
 
     // Whole-deck refine regenerates EVERY slide as one JSON response, so the output
