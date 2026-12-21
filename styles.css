@@ -10924,6 +10924,14 @@
 .ai-organiser-meeting-changes-counter { text-align: right; }
 .ai-organiser-meeting-changes-buttons { display: flex; flex-wrap: wrap; gap: var(--size-4-2); margin-top: var(--size-4-2); }
 .ai-organiser-meeting-changes-status { margin-top: var(--size-4-2); color: var(--text-muted); }
+.ai-organiser-meeting-parts { margin-top: var(--size-4-3); }
+.ai-organiser-meeting-parts-title { cursor: pointer; font-weight: var(--font-semibold); }
+.ai-organiser-meeting-parts-list { display: flex; flex-direction: column; gap: var(--size-4-2); margin-top: var(--size-4-2); }
+.ai-organiser-meeting-parts-row { display: flex; flex-direction: column; gap: var(--size-2-1); }
+.ai-organiser-meeting-parts-head { display: flex; flex-wrap: wrap; gap: var(--size-4-2); align-items: baseline; }
+.ai-organiser-meeting-parts-times { color: var(--text-muted); font-size: var(--font-ui-smaller); }
+.ai-organiser-meeting-parts-options { display: flex; gap: var(--size-4-3); }
+.ai-organiser-meeting-parts-option { display: inline-flex; gap: var(--size-2-2); align-items: center; }
 .ai-organiser-meeting-changes-info p { margin: var(--size-4-1) 0; }
 .ai-organiser-meeting-changes-group { margin-top: var(--size-4-4); }
 .ai-organiser-meeting-changes-group-head { display: flex; align-items: center; justify-content: space-between; gap: var(--size-4-2); }

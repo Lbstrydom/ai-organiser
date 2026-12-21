@@ -21,6 +21,7 @@ import { splitNote } from '../../services/meetingPipeline/noteChanges/myNotes';
 import { SAID_MAX, type End } from '../../services/meetingPipeline/noteChanges/readChanges';
 import { REPAIR_FAILED, repairAvailability, repairLayoutKey } from '../../services/meetingPipeline/layoutRepair';
 import { nameContainer } from '../utils/domUtils';
+import { MeetingPartsSection, type PartsOffer } from './meetingPartsSection';
 
 type Phase = 'write' | 'reading' | 'cards' | 'saving' | 'done';
 type Choice = 'accept' | 'skip';
@@ -75,10 +76,12 @@ export class MeetingNoteChangesModal extends Modal {
     private message = '';
 
     private remakeButton: HTMLButtonElement | null = null;
+    /** Full or brief by part, only when offered */
+    private partsSection: MeetingPartsSection | null = null;
     /** The notes file has entries, or this window saved some */
     private notesThere = false;
 
-    constructor(app: App, private readonly plugin: AIOrganiserPlugin, private readonly service: NoteChangesWindowService, private readonly notePath: string, private readonly remake?: RemakeOffer) { super(app); }
+    constructor(app: App, private readonly plugin: AIOrganiserPlugin, private readonly service: NoteChangesWindowService, private readonly notePath: string, private readonly remake?: RemakeOffer, private readonly parts?: PartsOffer) { super(app); }
 
     private get t(): AIOrganiserPlugin['t']['noteChanges'] { return this.plugin.t.noteChanges; }
 
@@ -111,6 +114,16 @@ export class MeetingNoteChangesModal extends Modal {
         this.problem = el.createEl('p', { cls: 'ai-organiser-plaud-error ai-organiser-hidden', attr: { role: 'alert' } });
         this.repairButton = this.button(el.createDiv({ cls: `${CLS}-buttons` }), t.repairLayout, () => void this.repair());
         this.repairButton.addClass('ai-organiser-hidden');
+        if (this.parts) {
+            const parts = this.parts;
+            const free = (): boolean => this.phase === 'write' || this.phase === 'done';
+            this.partsSection = new MeetingPartsSection(el, this.plugin, parts, this.notePath, () => {
+                if (!free()) return false;
+                this.close();
+                parts.remake();
+                return true;
+            }, free);
+        }
         this.cardsEl = el.createDiv({ cls: `${CLS}-cards` });
         this.footer = el.createDiv({ cls: `${CLS}-buttons` });
         this.refreshWrite();
@@ -121,6 +134,8 @@ export class MeetingNoteChangesModal extends Modal {
         this.repairAsk++;
         this.reading?.abort();
         this.stop.abort();
+        this.partsSection?.destroy();
+        this.partsSection = null;
         for (const c of this.footerCleanups.splice(0)) c();
         for (const c of this.cardCleanups.splice(0)) c();
         for (const c of this.cleanups.splice(0)) c();
@@ -502,6 +517,6 @@ export class MeetingNoteChangesModal extends Modal {
 }
 
 /** Open the window for a meeting note. */
-export function openMeetingNoteChanges(plugin: AIOrganiserPlugin, service: NoteChangesWindowService, notePath: string, remake?: RemakeOffer): void {
-    new MeetingNoteChangesModal(plugin.app, plugin, service, notePath, remake).open();
+export function openMeetingNoteChanges(plugin: AIOrganiserPlugin, service: NoteChangesWindowService, notePath: string, remake?: RemakeOffer, parts?: PartsOffer): void {
+    new MeetingNoteChangesModal(plugin.app, plugin, service, notePath, remake, parts).open();
 }

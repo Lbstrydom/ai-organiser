@@ -189,6 +189,20 @@ export class PlaudImportSettingsSection extends BaseSettingSection {
                         s.meetingNoteChanges = value;
                         await this.plugin.saveSettings();
                     }));
+            const nc = this.plugin.t.noteChanges;
+            const parts = new Setting(el)
+                .setName(nc.partsSettingName)
+                .setDesc(nc.partsSettingDesc)
+                .addToggle((toggle) => toggle
+                    .setValue(s.meetingPartCoverage)
+                    .onChange(async (value) => {
+                        s.meetingPartCoverage = value;
+                        await this.plugin.saveSettings();
+                    }));
+            // What it needs, said where it is switched on, while that is missing
+            if (!s.meetingNoteChanges || !s.meetingReadWhole || !(s.minutesStyle === undefined || s.minutesStyle === 'standard' || s.minutesStyle === 'guided')) {
+                parts.descEl.createDiv({ cls: 'setting-item-description', text: nc.partsSettingNeeds });
+            }
         }
 
         new Setting(el)
