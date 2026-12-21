@@ -91,8 +91,10 @@ function findingKey(f: Finding): string {
 
 /** An enforced code finding after the round that was not there before it. */
 function newEnforced(before: CheckResult, after: CheckResult): boolean {
-    const had = new Set(before.findings.map(findingKey));
-    return after.findings.some((f) => f.source === 'code' && f.status === 'enforced' && !had.has(findingKey(f)));
+    // Same key as keep-if-better: an escalation or a newly enforced finding is new (audit B-r3 H3).
+    const key = (f: Finding): string => `${findingKey(f)}\u0000${f.severity}\u0000${f.status}`;
+    const had = new Set(before.findings.map(key));
+    return after.findings.some((f) => f.source === 'code' && f.status === 'enforced' && !had.has(key(f)));
 }
 
 /** A finding as a line the creator can act on (data, after the cache marker). */
@@ -228,7 +230,9 @@ export async function runDeckRepair(input: DeckRepairInput): Promise<Result<{ de
             const kept = keepIfBetter({ baseline: deck, candidate, policy: input.policy, planMode: 'storyline', targeted: targets, explicitRequest: false, check: (d) => { const c = input.check(d); return { findings: [...c.findings], passes: [...c.passes] }; } });
             // `accepted` also lists slides the round never touched; only a redesigned slide kept counts (audit B-r2 M1).
             const keptIds = new Set(kept.ok ? kept.value.accepted : []);
-            const progressed = kept.ok && kept.value.deck.slides.some((sl) => keptIds.has(sl.id) && ids.has(storyboardIdOf(sl)));
+            // A kept slide counts only when it differs from the one it replaced (audit B-r3 M1/M6).
+            const before = new Map(deck.slides.map((sl) => [sl.id, JSON.stringify(sl)] as const));
+            const progressed = kept.ok && kept.value.deck.slides.some((sl) => keptIds.has(sl.id) && ids.has(storyboardIdOf(sl)) && before.get(sl.id) !== JSON.stringify(sl));
             if (!kept.ok || !progressed) { end = 'stalled'; break; }
             const after = input.check(kept.value.deck);
             last = classifyTargets(targets, after);

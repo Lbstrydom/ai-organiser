@@ -209,6 +209,14 @@ export function patternTexts(b: PatternBlock): PatternText[] {
 
 /** Every string a loose (possibly malformed) pattern block carries, in document order. */
 const LOOSE_LINES_PER_LIST = 12;
+/** The IR's longest text (slideIr MAX_TEXT); a longer line splits into its parts, then truncates (audit B-r3 H2). */
+const LOOSE_LINE_MAX = 2_048;
+
+function fitLine(parts: string[]): string[] {
+    const joined = parts.join(' — ');
+    if (joined.length <= LOOSE_LINE_MAX) return joined ? [joined] : [];
+    return parts.map((p) => (p.length <= LOOSE_LINE_MAX ? p : `${p.slice(0, LOOSE_LINE_MAX - 1)}…`));
+}
 
 /**
  * A pattern that does not fit its shape, as lines: one line per entry (a step, a card, an option),
@@ -222,20 +230,19 @@ export function looseLines(block: unknown): string[] {
         if (k === 'kind' || k === 'pattern') continue;
         const entries = Array.isArray(v) ? v : [v];
         for (const e of entries) {
-            const line = entryLine(e);
-            if (line) lines.push(line);
+            lines.push(...entryLine(e));
         }
     }
     return lines;
 }
 
-function entryLine(e: unknown): string {
-    if (!e || typeof e !== 'object' || Array.isArray(e)) return looseTexts(e).join(' — ');
+function entryLine(e: unknown): string[] {
+    if (!e || typeof e !== 'object' || Array.isArray(e)) return fitLine(looseTexts(e));
     const o = e as Record<string, unknown>;
     const parts = looseTexts(o);
     if (typeof o.status === 'string' && (STATUS_WORDS as readonly string[]).includes(o.status)) parts.push(statusLabel(o.status as StatusWord));
     if (o.recommended === true) parts.push('recommended');
-    return parts.join(' — ');
+    return fitLine(parts);
 }
 
 export function looseTexts(block: unknown): string[] {

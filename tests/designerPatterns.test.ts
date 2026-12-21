@@ -295,3 +295,34 @@ describe('KPI change for the right tile (audit B-r2 H1)', () => {
         expect(res).toEqual({ ok: false, error: 'unstated-change' });
     });
 });
+
+describe('KPI change per clause (audit B-r3 H1)', () => {
+    it('does not lend one clause\'s change to another tile in the same sentence', () => {
+        const slide: StoryboardSlide = {
+            ...base, id: 's8', role: 'proof', action_title: 'North revenue led the quarter', suggested_visual: 'bar',
+            core_message: 'North revenue grew 5%, while South revenue grew 2%. Cost fell 1%.',
+            visual_data: { type: 'bar', unit: 'm', items: [
+                { label: 'North revenue', value: 40, evidence_span_id: 'e1' },
+                { label: 'South revenue', value: 30, evidence_span_id: 'e1' },
+                { label: 'Cost', value: 20, evidence_span_id: 'e1' },
+            ] },
+        };
+        const res = accept(slide, 'kpi-row', { tiles: [
+            { itemRef: 's8.r1', delta: '+5%', direction: 'up' },
+            { itemRef: 's8.r2', delta: '+5%', direction: 'up' },
+            { itemRef: 's8.r3', delta: '-1%', direction: 'down' },
+        ] });
+        expect(res).toEqual({ ok: false, error: 'unstated-change' });
+    });
+});
+
+describe('loose fallback line length (audit B-r3 H2)', () => {
+    it('never emits a line longer than the IR allows', async () => {
+        const { normalisePatternBlock } = await import('../src/services/presentationIr/patternBlocks');
+        const long = 'x'.repeat(400);
+        const n = normalisePatternBlock({ kind: 'pattern', pattern: 'options-recommendation', options: [{ name: long, points: Array(6).fill(long) }] });
+        const items = n.fallback.flatMap((b) => (b.kind === 'bullets' ? b.items : []));
+        expect(items.length).toBe(7);
+        expect(items.every((t) => t.length <= 2048)).toBe(true);
+    });
+});

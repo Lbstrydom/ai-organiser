@@ -201,3 +201,18 @@ describe('audit B-r2 regressions', () => {
         expect(r.ok && r.value.report.end).toBe('none');
     });
 });
+
+describe('audit B-r3 regressions', () => {
+    it('does not keep a storyline revision that escalates an existing finding (H3)', async () => {
+        const target = finding({ id: 'a', subject: { slideId: 's1' } });
+        const other = finding({ id: 'b', ruleId: 'X-OTHER', predicate: 'X-OTHER', severity: 'minor', subject: { slideId: 's2' } });
+        const revised: ConsultantStoryboard = { ...storyboard(), slides: storyboard().slides.map((s) => ({ ...s, core_message: `FIXED ${s.core_message}` })) };
+        const r = await runStorylineRepair({
+            storyboard: storyboard(), policy: on, findings: [target, other], revise: async () => ok(revised),
+            check: (sb) => (sb.slides[0].core_message.startsWith('FIXED')
+                ? { findings: [{ ...other, severity: 'blocker' }], passes: [pass()] }
+                : { findings: [target, other], passes: [] }),
+        });
+        expect(r.ok && r.value.storyboard.slides[0].core_message.startsWith('FIXED')).toBe(false);
+    });
+});

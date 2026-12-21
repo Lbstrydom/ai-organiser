@@ -211,7 +211,9 @@ const DOWN_WORDS = /\b(?:down|fell|fall|falling|drop(?:ped|s)?|declined?|declini
  */
 function changeStatement(label: string, num: string, texts: readonly string[]): Direction | 'any' | null {
     const want = contentWords(label);
-    for (const text of texts) {
+    // One claim at a time: "North grew 5%, while South grew 2%" lends South nothing (audit B-r3 H1).
+    const clauses = texts.flatMap((t) => t.split(/[,;:]|\b(?:while|whereas|but|although|though)\b/i)).map((c) => c.trim()).filter(Boolean);
+    for (const text of clauses) {
         if (!numberTokens(text).map((n) => n.replace(/^-/, '')).includes(num)) continue;
         const have = contentWords(text);
         // Every word of the tile's label, so "South revenue" never borrows "North revenue grew 5%" (audit B-r2 H1).
