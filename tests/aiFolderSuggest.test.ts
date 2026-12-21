@@ -165,6 +165,13 @@ describe('suggestFolderWithAi', () => {
         expect(summarize).not.toHaveBeenCalled();
     });
 
+    it('a note moved or deleted while the folders were gathered is never sent', async () => {
+        const p = plugin({ enableSemanticSearch: true });
+        p.vectorStore.getDocumentsByFile = vi.fn(async () => { p.app.vault.getAbstractFileByPath = () => null; return []; });
+        expect(await suggestFolderWithAi(p as never, { path: NOTE, scope: null })).toEqual({ ok: false, error: 'filing-ai-kept-out' });
+        expect(summarize).not.toHaveBeenCalled();
+    });
+
     it('the scope limits the folders sent; a scope that is not offered is refused, never widened', async () => {
         await suggestFolderWithAi(plugin() as never, { path: NOTE, scope: '3 Reference' });
         const prompt = summarize.mock.calls[0][1] as string;

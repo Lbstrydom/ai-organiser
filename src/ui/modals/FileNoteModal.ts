@@ -354,7 +354,7 @@ export class FileNoteModal extends Modal {
             const list = host.createEl('ul', { cls: 'ai-organiser-action-rows' });
             nameContainer(list, t.aiSuggested);
             for (const p of picks) {
-                this.suggestionRow(list, leaf(p.folder), p.why ? `${p.folder} · ${t.aiWhy.replace('{why}', () => p.why)}` : p.folder, t.fileHere, t.fileHereIn.replace('{folder}', p.folder), p.folder, () => { void this.moveTo(file, p.folder); });
+                this.suggestionRow(list, leaf(p.folder), p.why ? `${p.folder} · ${t.aiWhy.replace('{why}', () => p.why)}` : p.folder, t.fileHere, t.fileHereIn.replace('{folder}', () => p.folder), p.folder, () => { void this.moveTo(file, p.folder); });
             }
             if (newFolder) {
                 const title = t.aiNewFolder.replace('{folder}', () => newFolder.path);
