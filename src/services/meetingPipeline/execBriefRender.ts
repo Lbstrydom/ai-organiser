@@ -18,7 +18,8 @@ export interface BriefContent { kind: 'meeting'; layout: 'brief'; brief: ExecBri
 /** The sections of the glance block; the rest stand in the minutes block, after the actions. */
 const TOP: ReadonlySet<SectionId> = new Set(['bottom', 'decided', 'open']);
 
-const bullet = (l: Line, timed: boolean): string => `- ${l.label ? `${l.label}:${l.text === '' ? '' : ' '}` : ''}${l.text}${timed && l.at ? ` (${l.at})` : ''}`;
+/** One line of a brief section as the note shows it: its label, its words and, in the detail, its time. The one rendering of a line. */
+export const bullet = (l: Line, timed: boolean): string => `- ${l.label ? `${l.label}:${l.text === '' ? '' : ' '}` : ''}${l.text}${timed && l.at ? ` (${l.at})` : ''}`;
 const withUnder = (l: Line, timed: boolean): string[] => [bullet(l, timed), ...(l.under ?? []).map((u) => `  ${bullet(u, false)}`)];
 /** A figure of Worth knowing: its value in bold, or the new value of a change */
 const figure = (l: Line): string => {

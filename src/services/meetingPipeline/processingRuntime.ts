@@ -7,6 +7,8 @@ import { Platform, TFile } from 'obsidian';
 import { agendaPathOf, documentListOf } from './agendaLink';
 import { documentKeys, wordsOf, type ContextDocument } from './meetingDocs/documentContext';
 import type { ReadDocument } from './meetingDocs/documentTypes';
+import { isAgendaForCheck, meetingAgendaPoints, type AgendaForCheck, type AgendaRead, type AgendaSource } from './meetingDocs/agendaCheck';
+import { carryForward, priorMattersOf, type PriorMatter } from './priorMatters';
 import { execLayoutOn, meetingFunctionsOn } from './meetingFunctions';
 import { getModelOutputLimit } from '../tokenLimits';
 import type AIOrganiserPlugin from '../../main';
@@ -37,7 +39,7 @@ import type { PlaudLedger } from '../plaudImport/plaudLedger';
 import { diarizationRecipient, egressMismatch, resolveMeetingEgress, transcriptionRecipient } from './meetingEgress';
 import type { Recipient } from './meetingConsent';
 import { isStoredExecBrief, briefInputOf, type BriefInput, type ExecBriefV1 } from './execBrief';
-import { BRIEF_STORE_UNREADABLE, isExecBriefStore, refreshFromStore, withStoredBrief, type BottomKept, type ExecBriefStoreV1 } from './execBriefFinish';
+import { BRIEF_STORE_UNREADABLE, glanceWriteId, isExecBriefStore, refreshFromStore, withStoredBrief, type BottomKept, type ExecBriefStoreV1 } from './execBriefFinish';
 import { generateMeetingContent, generateVoiceContent, normText, summaryBudgetChars, type GenerateMeetingPorts, type LlmReply } from './generateMeetingContent';
 import { MEETING_CSS_CLASS, replaceOwnedBlocks, writeMeetingNote, type WriterPorts } from './meetingNoteWriter';
 import { isMeetingNote } from './meetingClaim';
@@ -57,7 +59,7 @@ import { NOTES_PROPERTY, notesForReading, type MyNoteEntry } from './noteChanges
 import { renameAfterWrite, settleRenameIntent, type RenamePorts } from './meetingNoteRename';
 import { confirmedSpeakers, knownPeopleRemember, nameSpeakersInLines, namedParticipants, namingHints, transcriptPeople } from './speakerLabels';
 import { saveSettingsData } from '../../core/pluginDataStore';
-import { ANSWER_CHANGED, PROCESSING_CONCURRENCY, MeetingProcessingQueue, type NamesDecision, type QueuePorts } from './processingQueue';
+import { ANSWER_CHANGED, MADE_FOR_OTHER_SETTINGS, PROCESSING_CONCURRENCY, MeetingProcessingQueue, type NamesDecision, type QueuePorts } from './processingQueue';
 import type { Corrected, MeetingNamesService, Rewritten } from './people/meetingNamesService';
 import { movesStillRight, planActions, type RelabelRequest } from './people/relabelActions';
 import { sameNameKey } from './people/meetingPeople';
@@ -78,7 +80,7 @@ import { checkSplitCapability, cutPart, disposeSplit, prepareSplit, probeAudioDu
 import type { PartResult } from './longRecording';
 import type { StitchSegment } from './speakerStitch';
 import { apartSections } from './apartSections';
-import { leanMinutes, type LeanMinutes } from './leanMinutes';
+import { leanMinutes, minutesRows, type LeanMinutes } from './leanMinutes';
 import type { SettledMinutes } from '../minutes/minutesEvidence';
 import { MeetingRecords, clearOldWork, workFiles, type NoteState, type RecordPorts } from './meetingRecord';
 import { keepWrittenLines, linesAsWritten, readWrittenLines } from './writtenActions';
@@ -135,16 +137,26 @@ export interface ProcessingDeps {
     sameCall?: (transcript: NewTranscript) => Promise<SameCall | null>;
     /** Whoever decides on actions: a note's action headings change only inside its lock */
     actions(): MeetingActionsService;
-    /** The points of an agenda file in the vault, in its order, bounded; err when it cannot be read. Only asked with the minutes by function on. */
-    agendaPoints?(vaultPath: string, signal: AbortSignal): Promise<Result<string[]>>;
+    /**
+     * The points of an agenda file in the vault, in its order, bounded; err when it cannot be read. Only asked with the minutes by function
+     * on. With the read they came from (`AgendaRead`), the agenda can go into the Agenda check; the points alone keep the agenda line.
+     */
+    agendaPoints?(vaultPath: string, signal: AbortSignal): Promise<Result<string[] | AgendaRead>>;
     /** A document in the vault, read as text (no pictures), for the documents read with the meeting; err when it cannot be read. */
     documentRead?(vaultPath: string, signal: AbortSignal): Promise<Result<ReadDocument>>;
     /** The agenda or a document the note names gave nothing: tell the person why. */
     agendaProblem?(notePath: string, code: AgendaProblem): void;
+    /**
+     * Writes the agenda the note names, with what became of each point, as the agenda's part of the Agenda check (after the note was
+     * written). Only while Add documents to this meeting is on; err with a guidance code when it could not be written.
+     */
+    agendaCheck?(notePath: string, check: AgendaForCheck, signal: AbortSignal): Promise<Result<void>>;
 }
 
 /** Why an agenda gave no agenda line, or a document named with the meeting could not be read; each is a guidance code. */
-export type AgendaProblem = 'meeting-agenda-unreadable' | 'meeting-agenda-empty' | 'meeting-agenda-too-long' | 'meeting-documents-unreadable' | 'meeting-documents-list-invalid' | 'meeting-docs-kept-out';
+export type AgendaProblem = 'meeting-agenda-unreadable' | 'meeting-agenda-empty' | 'meeting-agenda-too-long' | 'meeting-documents-unreadable' | 'meeting-documents-list-invalid' | 'meeting-docs-kept-out'
+    /** The note's Agenda check could not show the agenda: its part was changed by hand, its file was not saved, or the agenda changed meanwhile */
+    | 'meeting-docs-block-changed' | 'meeting-docs-file-not-saved' | 'meeting-agenda-changed' | 'meeting-agenda-not-shown';
 
 const hashBytes = (b: Uint8Array): Promise<string> => sha256Hex(bufferOf(b));
 const hashText = (t: string): Promise<string> => hashBytes(new TextEncoder().encode(t));
@@ -782,7 +794,8 @@ export class ProcessingRuntime {
 
     /** `opts.reuse`: the remake only changes which parts are told in full, so the meeting's last reading serves again when nothing else changed. */
     async regenerate(notePath: string, request?: RelabelRequest, how: { reuse?: true } = {}): Promise<Result<Rewritten>> {
-        const text = await this.vault.readText(notePath);
+        // The one snapshot of the note for this remake, as the person sees it: an agenda just named through the editor is in it
+        const text = await (this.vault.readLive ?? this.vault.readText).call(this.vault, notePath);
         if (!text.ok || text.value === null) return err('plaud-process-note-changed');
         const identity = isMeetingNote(text.value);
         if (!identity) return err('plaud-process-note-changed');
@@ -831,9 +844,9 @@ export class ProcessingRuntime {
         // What generation reads besides the transcript must be what it was when the text was made: a changed note of the person's, agenda,
         // document or setting makes the text stale, however soon the person tries again.
         const keep = this.unwritten;
-        const reuse = sameText !== null && keep?.key === sameText && Date.now() < keep.until && this.added.counts(entry.meetingId, usedOf(keep.content)) && layoutOfContent(keep.content) === plan.target && keep.inputs === await this.inputsDigest(entry, signal);
+        const reuse = sameText !== null && keep?.key === sameText && Date.now() < keep.until && this.added.counts(entry.meetingId, usedOf(keep.content)) && layoutOfContent(keep.content) === plan.target && !(keep.content.kind === 'meeting' && keep.content.agendaCheck && !meetingDocumentsOn(this.plugin.settings)) && keep.inputs === await this.inputsDigest(entry, signal, text.value);
         this.partsMade.delete(entry.meetingId);
-        const made = reuse && keep ? ok(keep.content) : await this.generate(entry, named, signal, new MinutesService(this.plugin), answer?.present, true, untouched === null, plan.target, how.reuse === true);
+        const made = reuse && keep ? ok(keep.content) : await this.generate(entry, named, signal, new MinutesService(this.plugin), answer?.present, true, untouched === null, plan.target, how.reuse === true, text.value);
         if (!made.ok) return err(made.error);
         const used = usedOf(made.value);
         const added = await this.added.refresh(meeting);
@@ -859,6 +872,7 @@ export class ProcessingRuntime {
             }
             if (done.ok && layout.brief && plan.target === 'brief') await this.keepBrief(entry.meetingId, opts.writeId, layout.brief);
             if (done.ok && used !== undefined) await this.noteMade(entry, used, answer, done.value.left === undefined ? undefined : text.value);
+            if (done.ok) await this.writeAgendaCheck(notePath, made.value, signal);
             this.unwritten = !done.ok && done.error === ACTIONS_CHANGED && sameText !== null ? { key: sameText, content: made.value, until: Date.now() + UNWRITTEN_MS, inputs: reuse && keep ? keep.inputs : (this.generatedWith?.meetingId === entry.meetingId ? this.generatedWith.digest : ''), ...(layout.parts ? { parts: layout.parts } : {}) } : null;
             return done;
         }
@@ -891,6 +905,7 @@ export class ProcessingRuntime {
         }
         // The brief this remake rendered, kept for the write id its glance block now carries
         if (edited.ok && layout.brief && plan.target === 'brief') await this.keepBrief(entry.meetingId, opts.writeId, layout.brief);
+        if (edited.ok) await this.writeAgendaCheck(notePath, made.value, signal);
         return edited.ok ? ok({ newActions }) : err(edited.error);
     }
 
@@ -1524,11 +1539,15 @@ export class ProcessingRuntime {
                 }
             },
             loadContent: (entry) => this.storedContent(entry),
-            write: async (entry, content) => {
+            write: async (entry, content, signal) => {
+                // An agenda made for the Agenda check while the documents are now off would be lost: the note is made again, with the agenda in it
+                if (content.kind === 'meeting' && content.agendaCheck && !meetingDocumentsOn(plugin.settings)) return err(MADE_FOR_OTHER_SETTINGS);
                 const written = await this.writeNote(entry, content);
                 if (!written.ok || !written.value.writeId) return written;
                 await this.keepWritten(written.value, content);
                 if (content.kind === 'meeting' && content.layout === 'brief') await this.keepBrief(entry.meetingId, written.value.writeId, content.brief);
+                // The agenda named with the meeting goes into the Agenda check of the note as written, before it is renamed
+                await this.writeAgendaCheck(written.value.notePath, content, signal);
                 // The note is written and valid; renaming it to its title is a separate, fail-open step.
                 const recorded = this.deps.plaudLedger().entries[entry.plaudId];
                 const own = entry.source ?? entry.inbox;
@@ -1622,19 +1641,56 @@ export class ProcessingRuntime {
      * The note's agenda (`aio-agenda`), as points; none when it names no file. A file that cannot be read, has no points or is too long gives
      * none either, the note is still made, and the person is told why (never cut silently).
      */
-    private async agendaOf(notePath: string, note: string | null, signal: AbortSignal): Promise<string[]> {
+    private async agendaOf(notePath: string, note: string | null, signal: AbortSignal): Promise<{ points: string[]; source?: AgendaSource }> {
         const path = note !== null ? agendaPathOf(note) : null;
-        if (path === null || !this.deps.agendaPoints) return [];
+        if (path === null || !this.deps.agendaPoints) return { points: [] };
         // A reader that throws is a file that cannot be read.
-        const points: Result<string[]> = await this.deps.agendaPoints(path, signal).catch(() => err('meeting-agenda-unreadable'));
-        const problem: AgendaProblem | null = !points.ok ? (points.error === 'meeting-docs-too-much' ? 'meeting-agenda-too-long' : points.error === 'meeting-docs-kept-out' ? 'meeting-docs-kept-out' : 'meeting-agenda-unreadable')
-            : points.value.length === 0 ? 'meeting-agenda-empty' : null;
-        if (problem === null && points.ok) return points.value;
+        const read: Result<string[] | AgendaRead> = await this.deps.agendaPoints(path, signal).catch(() => err('meeting-agenda-unreadable'));
+        const points = read.ok ? (Array.isArray(read.value) ? read.value : read.value.points) : [];
+        const problem: AgendaProblem | null = !read.ok ? (read.error === 'meeting-docs-too-much' ? 'meeting-agenda-too-long' : read.error === 'meeting-docs-kept-out' ? 'meeting-docs-kept-out' : 'meeting-agenda-unreadable')
+            : points.length === 0 ? 'meeting-agenda-empty' : null;
+        if (problem === null && read.ok) return { points, ...(!Array.isArray(read.value) && read.value.source.path === path ? { source: read.value.source } : {}) };
         // A cancelled run read nothing wrong: no problem is recorded and nobody is told.
-        if (signal.aborted) return [];
+        if (signal.aborted) return { points: [] };
         logger.warn('MeetingPipeline', 'The agenda named in the note gives no agenda line', problem);
         if (problem) this.tellProblem(notePath, problem);
-        return [];
+        return { points: [] };
+    }
+
+    /**
+     * The matters the note being remade shows: the Decided and Still open lines of the brief its glance block was rendered from, while the
+     * note still shows them. None when there is no stored brief for that write, or the store cannot be read: the remake then reads as before.
+     */
+    private async priorOf(meetingId: string, note: string): Promise<PriorMatter[]> {
+        const writeId = glanceWriteId(note);
+        if (writeId === undefined) return [];
+        const store = await this.briefStore(meetingId);
+        const stored = store.ok && store.value !== null ? store.value.briefs.find((b) => b.writeId === writeId) : undefined;
+        return stored ? priorMattersOf(stored.brief, note) : [];
+    }
+
+    /** The reading with the earlier matters it passed over but the transcript holds; those the transcript does not hold stay out. */
+    private withPrior(settled: SettledMinutes | undefined, prior: readonly PriorMatter[], lines: readonly TranscriptLine[]): SettledMinutes | undefined {
+        if (!settled || prior.length === 0) return settled;
+        const out = carryForward(settled, prior, lines);
+        if (out.carried.length > 0 || out.dropped.length > 0) logger.debug('MeetingPipeline', `The remake kept ${out.carried.length} earlier matter(s) the new reading passed over; ${out.dropped.length} the transcript does not hold were dropped`);
+        return out.settled;
+    }
+
+    /**
+     * After a remake was written: the agenda it read goes into the note's Agenda check. A part that cannot be written leaves the note as the
+     * remake wrote it, and the person is told why (the window shows it instead of saying the agenda was added).
+     */
+    private async writeAgendaCheck(notePath: string, content: NoteContent, signal: AbortSignal): Promise<void> {
+        const check = content.kind === 'meeting' ? content.agendaCheck : undefined;
+        if (!check || !this.deps.agendaCheck) return;
+        // The documents were turned off while this note was made: its agenda has no place now, and that is told, never lost without a word
+        if (!meetingDocumentsOn(this.plugin.settings)) { this.tellProblem(notePath, 'meeting-agenda-not-shown'); return; }
+        const written = await this.deps.agendaCheck(notePath, check, signal).catch((): Result<void> => err('meeting-agenda-unreadable'));
+        if (written.ok) return;
+        logger.warn('MeetingPipeline', 'The agenda could not be written into the Agenda check', written.error);
+        const known: readonly AgendaProblem[] = ['meeting-docs-block-changed', 'meeting-docs-file-not-saved', 'meeting-docs-kept-out', 'meeting-agenda-changed'];
+        this.tellProblem(notePath, known.find((c) => c === written.error) ?? 'meeting-agenda-unreadable');
     }
 
     /**
@@ -1654,18 +1710,19 @@ export class ProcessingRuntime {
     }
 
     /** Everything a generation reads besides the transcript, as one digest: a text made from other inputs is not reused. */
-    private async inputsDigest(entry: JournalEntry, signal: AbortSignal): Promise<string> {
+    /** `snapshot`: the note as the remake read it, once; every input of the making is taken from it, never read again (absent: read now). */
+    private async inputsDigest(entry: JournalEntry, signal: AbortSignal, snapshot?: string): Promise<string> {
         const plugin = this.plugin;
         const records = plugin.settings.meetingReadWhole === true;
         const functions = records && entry.kind === 'meeting' && meetingFunctionsOn(plugin.settings);
         this.quiet.set(entry.notePath, (this.quiet.get(entry.notePath) ?? 0) + 1);
         try {
-            const noteNow = functions ? await this.vault.readText(entry.notePath) : null;
+            const noteNow = functions ? await this.noteNow(entry.notePath, snapshot) : null;
             const noteText = noteNow?.ok ? noteNow.value : null;
-            const agenda = functions ? await this.agendaOf(entry.notePath, noteText, signal) : [];
+            const agenda = functions ? agendaDigest(await this.agendaOf(entry.notePath, noteText, signal)) : [];
             const documents = functions ? await this.documentsOf(entry.notePath, noteText, signal) : [];
             const read = records ? await this.notesOf(entry) : ok<MyNoteEntry[]>([]);
-            const parts = records && entry.kind === 'meeting' && partCoverageOn(plugin.settings) ? (await this.storedParts(entry.notePath)) ?? 'unreadable' : null;
+            const parts = records && entry.kind === 'meeting' && partCoverageOn(plugin.settings) ? (await this.storedParts(entry.notePath, snapshot)) ?? 'unreadable' : null;
             return await this.digestOf(agenda, documents.length > 0 ? [wordsOf(documents), documentKeys(documents)] : [], read.ok ? read.value : read.error, parts);
         } finally {
             const left = (this.quiet.get(entry.notePath) ?? 1) - 1;
@@ -1699,10 +1756,15 @@ export class ProcessingRuntime {
     }
 
     /** The parts the note keeps with the person's choices: none while there is no note yet; null when it cannot be read (which says nothing about the choices). */
-    private async storedParts(notePath: string): Promise<StoredParts | null> {
-        const r = await this.vault.readText(notePath);
+    private async storedParts(notePath: string, snapshot?: string): Promise<StoredParts | null> {
+        const r = await this.noteNow(notePath, snapshot);
         if (!r.ok) return null;
         return r.value === null ? { kind: 'absent' } : partsOf(r.value);
+    }
+
+    /** The note's text: the snapshot a remake took, when there is one, else read now. */
+    private noteNow(notePath: string, snapshot: string | undefined): Promise<Result<string | null>> {
+        return snapshot !== undefined ? Promise.resolve(ok(snapshot)) : this.vault.readText(notePath);
     }
 
     /** The first problem of a making is kept for the window; each is told once. */
@@ -1743,20 +1805,30 @@ export class ProcessingRuntime {
      * `target`: the layout a remake decided for the note (plan D6). Absent for a note written for the first time: then the brief layout
      * when it is wanted and the note as read has no Next steps heading of the person's own, else the classic one from the same reading.
      */
-    private async generate(entry: JournalEntry, named: TranscriptLine[], signal: AbortSignal, minutes: MinutesService, answered?: readonly string[], again = false, keeps = again, target?: Layout, reuseReading = false): Promise<Result<NoteContent>> {
+    private async generate(entry: JournalEntry, named: TranscriptLine[], signal: AbortSignal, minutes: MinutesService, answered?: readonly string[], again = false, keeps = again, target?: Layout, reuseReading = false, snapshot?: string): Promise<Result<NoteContent>> {
         const plugin = this.plugin;
         const { transcriptPath } = entry;
         const present = answered ?? [];
         const records = plugin.settings.meetingReadWhole === true ? new MeetingRecords(this.recordPorts()) : null;
         const functions = records !== null && entry.kind === 'meeting' && meetingFunctionsOn(plugin.settings);
         this.agendaProblems.delete(entry.notePath);
-        const noteNow = functions ? await this.vault.readText(entry.notePath) : null;
+        const noteNow = functions ? await this.noteNow(entry.notePath, snapshot) : null;
         // A note that cannot be read is no note without an agenda: stop, as any other read failure does.
         if (noteNow && !noteNow.ok) return err(noteNow.error);
         const noteText = noteNow?.ok ? noteNow.value : null;
         const layout = entry.kind !== 'meeting' ? 'classic' : target ?? firstWriteLayout(plugin.settings, noteText);
-        const agenda = functions ? await this.agendaOf(entry.notePath, noteText, signal) : [];
+        const agendaRead = functions ? await this.agendaOf(entry.notePath, noteText, signal) : { points: [] };
+        const agenda = agendaRead.points;
         const agendaPath = functions && agenda.length > 0 && noteText !== null ? agendaPathOf(noteText) : null;
+        // With Add documents to this meeting on, the agenda goes into the Agenda check, its one place in the note, at the first write and
+        // at every remake: the minutes then carry no agenda line or section of their own. The reading still gets the points, so it can
+        // tie its items to them. What became of each point goes with the content (`agendaCheck`), so a write of kept content writes it too.
+        const agendaSource = agendaPath !== null && meetingDocumentsOn(plugin.settings) && this.deps.agendaCheck !== undefined ? agendaRead.source : undefined;
+        const agendaInCheck = agendaSource !== undefined;
+        const shownAgenda = agendaInCheck ? [] : agenda;
+        let forCheck: AgendaForCheck | undefined;
+        // A remake of a brief note accounts for the matters the note it replaces showed (`priorMatters.ts`).
+        const prior = again && layout === 'brief' && functions && noteText !== null ? await this.priorOf(entry.meetingId, noteText) : [];
         const documents = functions ? await this.documentsOf(entry.notePath, noteText, signal) : [];
         const words = documents.length > 0 ? wordsOf(documents) : [];
         const added = entry.kind === 'meeting' && transcriptPath
@@ -1770,10 +1842,10 @@ export class ProcessingRuntime {
         const notes = read.value;
         // Full or brief by part: the reading lists the parts, and the note's kept choices are applied to it. Off: nothing of it is read.
         const coverage = records !== null && entry.kind === 'meeting' && partCoverageOn(plugin.settings);
-        const stored: StoredParts | null = coverage ? await this.storedParts(entry.notePath) : null;
+        const stored: StoredParts | null = coverage ? await this.storedParts(entry.notePath, snapshot) : null;
         // Choices that cannot be read now are not taken as none: the note is not made without them
         if (coverage && stored === null) return err('plaud-process-note-changed');
-        this.generatedWith = { meetingId: entry.meetingId, digest: await this.digestOf(agenda, documents.length > 0 ? [words, documentKeys(documents)] : words, notes, stored) };
+        this.generatedWith = { meetingId: entry.meetingId, digest: await this.digestOf(agendaDigest(agendaRead), documents.length > 0 ? [words, documentKeys(documents)] : words, notes, stored) };
         const language = getLanguageNameForPrompt(plugin.settings.summaryLanguage) || 'American English';
         const ports: GenerateMeetingPorts = {
             callLlm: async (prompt: string, maxTokens: number, sig: AbortSignal): Promise<Result<LlmReply>> => {
@@ -1816,7 +1888,7 @@ export class ProcessingRuntime {
                             },
                         } : {}),
                     });
-                    const reading = content.settled;
+                    const reading = this.withPrior(content.settled, prior, ls);
                     // The note uses the reading without its parts; with kept choices, each part told as chosen. Off: the reading as it is.
                     // Only the standard layout is drawn from the reading by code; another style keeps its own text, so it is told in full.
                     const standard = content.json.metadata?.style === 'standard';
@@ -1832,11 +1904,13 @@ export class ProcessingRuntime {
                         return { text: a.text, owner: a.owner ?? '', ...(due ? { due } : {}), ...(at ? { at } : {}), ...(evidence ? { evidence } : {}) };
                     });
                     const asApart = (s: SettledMinutes, appendix: boolean, kept = again): string => apartSections(s, { myNames: plugin.settings.meetingMyNames, again: kept, appendix, ...(functions ? { functions: true } : {}) });
+                    // What became of each agenda point, from the checked reading, in every minutes style: the Agenda check is the agenda's place in all of them
+                    forCheck = agendaSource && settled ? { source: agendaSource, points: meetingAgendaPoints(agenda, minutesRows(settled)) } : undefined;
                     // The standard style is our own layout. The others are a style the person chose, so they keep theirs.
                     if (settled && content.json.metadata?.style === 'standard') {
-                        const lean = leanMinutes(settled, asApart(settled, true, keeps), functions ? { agenda, endSeconds: ls.length > 0 ? ls[ls.length - 1].at : 0, lines: ls, myNames: plugin.settings.meetingMyNames, ...(agendaPath ? { agendaPath } : {}), ...(documents.length > 0 ? { documents: { docs: documents, lines: ls } } : {}) } : undefined);
+                        const lean = leanMinutes(settled, asApart(settled, true, keeps), functions ? { agenda: shownAgenda, endSeconds: ls.length > 0 ? ls[ls.length - 1].at : 0, lines: ls, myNames: plugin.settings.meetingMyNames, ...(agendaPath && !agendaInCheck ? { agendaPath } : {}), ...(documents.length > 0 ? { documents: { docs: documents, lines: ls } } : {}) } : undefined);
                         // The brief is made from the same checked reading; the request that read it is the same either way.
-                        const brief = layout === 'brief' && functions && lean.parts ? briefInputOf(settled, lean.parts, agenda, plugin.settings.meetingMyNames) : undefined;
+                        const brief = layout === 'brief' && functions && lean.parts ? briefInputOf(settled, lean.parts, shownAgenda, plugin.settings.meetingMyNames) : undefined;
                         if (brief) this.readingUnused.add(entry.meetingId);
                         return ok({ actions, markdown: lean.render(new Set()), lean, ...(brief ? { brief } : {}) });
                     }
@@ -1873,7 +1947,8 @@ export class ProcessingRuntime {
         const made = await generateMeetingContent(lines, ports, signal);
         if (made.ok) this.readingUnused.delete(entry.meetingId);
         if (made.ok && records) await records.done(entry.meetingId);
-        return made.ok && used !== undefined && made.value.kind === 'meeting' ? ok({ ...made.value, added: used }) : made;
+        if (!made.ok || made.value.kind !== 'meeting') return made;
+        return ok({ ...made.value, ...(used !== undefined ? { added: used } : {}), ...(forCheck ? { agendaCheck: forCheck } : {}) });
     }
 }
 
@@ -1891,6 +1966,9 @@ function firstWriteLayout(s: Parameters<typeof execLayoutOn>[0], note: string | 
     }
     return 'brief';
 }
+
+/** What of an agenda counts for reusing a text: its points, and the file they came from when it is known (the points alone as before) */
+const agendaDigest = (read: { points: string[]; source?: AgendaSource }): unknown => (read.source ? [read.points, read.source.sha256] : read.points);
 
 const layoutOfContent = (c: NoteContent): Layout => (c.kind === 'meeting' && c.layout === 'brief' ? 'brief' : 'classic');
 
@@ -1914,6 +1992,7 @@ export function isNoteContent(v: unknown): v is NoteContent {
     const optText = (x: unknown): boolean => x === undefined || typeof x === 'string';
     // `title` arrived later: a sidecar written before it has none and is still rendered.
     if (!optText(o.title) || !optText(o.added) || !(o.lean === undefined || o.lean === true) || !(o.outline === undefined || strings(o.outline))) return false;
+    if (o.agendaCheck !== undefined && (o.kind !== 'meeting' || !isAgendaForCheck(o.agendaCheck))) return false;
     // A brief note's content is checked by its own stored validator; any other layout, or a brief with classic fields, is regenerated.
     if (o.kind === 'meeting' && o.layout !== undefined) return o.layout === 'brief' && actionsOk && isStoredExecBrief(o.brief) && o.glance === undefined && o.minutes === undefined && o.lean === undefined && o.outline === undefined;
     if (o.kind === 'meeting') {

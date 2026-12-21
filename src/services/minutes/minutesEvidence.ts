@@ -89,6 +89,8 @@ export interface SettledMinutes {
     evidence: Record<string, ActionEvidence>;
     /** The time of a decision whose words were found, by decision id */
     decisionTimes: Record<string, string>;
+    /** A risk has no time in the reading; one a remake carried keeps the time its words were found at, by the risk's own id (`priorMatters.ts`) */
+    riskTimes?: Record<string, string>;
     /** `open`: questions without an answer; `later`: what was put off */
     apart: {
         small: SetApart[]; proposed: SetApart[]; dropped: SetApart[]; open: SetApart[]; later: SetApart[];

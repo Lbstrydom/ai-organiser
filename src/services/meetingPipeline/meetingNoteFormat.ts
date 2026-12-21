@@ -6,6 +6,7 @@
  * with no owner groups. The two owned blocks may be regenerated; everything between `## Actions` and the next owned marker is the
  * person's once written.
  */
+import type { AgendaForCheck } from './meetingDocs/agendaCheck';
 import * as yaml from 'js-yaml';
 import type { ActionEvidence } from '../minutes/minutesEvidence';
 import type { AppliedNames } from './people/namesForMeeting';
@@ -114,9 +115,9 @@ export interface Glance {
 
 /** `title` is the short generated title (no date); absent in content generated before titles existed. */
 /** `glance` is the classic shape (no `schemaVersion`) or the sections shape (`schemaVersion: 2`); each renders by its own version. */
-export interface ClassicMeetingContent { kind: 'meeting'; layout?: undefined; glance: Glance | GlanceV2; actions: MeetingAction[]; minutes: string; title?: string; /** Written without the line that explains the actions: the note does not talk about itself */ lean?: true; /** Only when the person said who was there */ names?: AppliedNames; /** Hash of the file with what was added from the transcript of the call itself; absent without one */ added?: string; /** Lines under the subtitle: the agenda line and how the meeting went. Absent: none */ outline?: string[] }
+export interface ClassicMeetingContent { kind: 'meeting'; layout?: undefined; glance: Glance | GlanceV2; actions: MeetingAction[]; minutes: string; title?: string; /** Written without the line that explains the actions: the note does not talk about itself */ lean?: true; /** Only when the person said who was there */ names?: AppliedNames; /** Hash of the file with what was added from the transcript of the call itself; absent without one */ added?: string; /** Lines under the subtitle: the agenda line and how the meeting went. Absent: none */ outline?: string[]; /** The agenda named with the meeting, for its part of the Agenda check; written after the note. Absent: none */ agendaCheck?: AgendaForCheck }
 /** A meeting note in the brief layout: rendered from the stored brief alone (`execBriefRender.ts`). */
-export interface BriefMeetingContent { kind: 'meeting'; layout: 'brief'; brief: ExecBriefV1; actions: MeetingAction[]; title?: string; /** Only when the person said who was there */ names?: AppliedNames; /** As on the classic content */ added?: string }
+export interface BriefMeetingContent { kind: 'meeting'; layout: 'brief'; brief: ExecBriefV1; actions: MeetingAction[]; title?: string; /** Only when the person said who was there */ names?: AppliedNames; /** As on the classic content */ added?: string; /** As on the classic content */ agendaCheck?: AgendaForCheck }
 export type MeetingContent = ClassicMeetingContent | BriefMeetingContent;
 export interface VoiceContent { kind: 'voice'; summary: string; ideas: string[]; actions: MeetingAction[]; title?: string }
 export type NoteContent = MeetingContent | VoiceContent;
