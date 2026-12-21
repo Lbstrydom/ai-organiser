@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "visual-capabilities.schema.json",
+  "title": "Visual capability registry (slide-designer-framework plan §3, v2 schema)",
+  "description": "One entry per visual primitive: every IR block kind, every storyboard visual type, and the pattern library. Language-neutral data; checks and fallbacks are referenced by stable string ids.",
+  "type": "object",
+  "required": ["version", "entries"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "const": 1 },
+    "entries": { "type": "array", "items": { "$ref": "#/$defs/entry" } }
+  },
+  "$defs": {
+    "relationship": { "enum": ["component", "item-comparison", "time-series", "distribution", "correlation", "bridge", "ranking", "structure", "sequence", "rating", "kpi", "text"] },
+    "insight": { "enum": ["comparison", "composition", "distribution", "relationship", "trend", "rank", "status", "sequence", "cycle", "decide"] },
+    "entry": {
+      "type": "object",
+      "required": ["id", "irKind", "gate", "intendedUse", "relationships", "insights", "requiredInputs", "forbiddenInterpretations", "capacity", "fallback", "archetypes", "pickWhen", "neverReadAs", "ifItDoesNotFit"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "phase1Type": { "type": "string", "description": "The storyboard visual_data.type this primitive is chosen as, when it has one." },
+        "irKind": { "type": "string", "description": "The IR block kind, or 'pattern' for a pattern-library entry." },
+        "irStyle": { "type": "string", "description": "Optional table style (matrix-2x2, rating) when the IR kind is shared." },
+        "patternId": { "type": "string" },
+        "gate": { "enum": ["pattern", "timeline", "tree", "judgement", "none"], "description": "The policy member that must be on (isEligible)." },
+        "intendedUse": { "type": "string" },
+        "relationships": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/relationship" } },
+        "insights": { "type": "array", "items": { "$ref": "#/$defs/insight" }, "description": "Chart questions this primitive answers; each must map (insight-relationships.json) into this entry's relationships." },
+        "requiredInputs": { "type": "array", "items": { "type": "string" } },
+        "forbiddenInterpretations": { "type": "array", "items": { "type": "string" } },
+        "capacity": {
+          "type": "object",
+          "required": ["minItems", "maxItems", "maxLabelChars"],
+          "additionalProperties": false,
+          "properties": {
+            "minItems": { "type": "integer", "minimum": 0 },
+            "maxItems": { "type": "integer", "minimum": 1 },
+            "maxLabelChars": { "type": "integer", "minimum": 1 },
+            "maxSeries": { "type": "integer", "minimum": 1 }
+          }
+        },
+        "fallback": { "type": ["string", "null"], "description": "The IR kind to fall back to; null only for terminal primitives." },
+        "archetypes": { "type": "array", "items": { "type": "string" } },
+        "pickWhen": { "type": "string" },
+        "neverReadAs": { "type": "string" },
+        "ifItDoesNotFit": { "type": "string" }
+      }
+    }
+  }
+}

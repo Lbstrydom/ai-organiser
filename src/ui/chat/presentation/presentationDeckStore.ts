@@ -22,6 +22,7 @@ import {
     MAX_VERSIONS,
 } from '../../../services/chat/presentationTypes';
 import type { SlideDeckIr } from '../../../services/presentationIr/slideIr';
+import type { PresentationFeaturePolicy } from '../../../services/presentationIr/featurePolicy';
 
 export class PresentationDeckStore {
     phase: PresentationPhase = 'empty';
@@ -36,6 +37,8 @@ export class PresentationDeckStore {
     lastError: string | null = null;
     qualityResult: QualityResult | null = null;
     deckEpoch = 0;
+    /** The slide designer framework's policy, resolved once per generation (plan §2.1); null before one. */
+    featurePolicy: PresentationFeaturePolicy | null = null;
 
     /** Push the current (html, deckIr, activeSlideIndex) as a new version, cap at
      *  MAX_VERSIONS, advance the index, and bump the monotonic epoch. No-op

@@ -1,0 +1,9 @@
+{
+  "$comment": "Reviewer finding kind -> the code predicate that decides the SAME proposition (slide-designer-framework plan §2.2, arbitration rule 1). A reviewer finding is dropped only when this predicate PASSED on the same subject. Kinds not listed (title-overclaims-evidence, alternative-missing, missing-what-has-to-be-true, layout opinions) are never dropped and never auto-repaired.",
+  "version": 1,
+  "table": {
+    "figure-conflict": "X-VALUE",
+    "ranking-contradicts-values": "X-RANK",
+    "number-not-in-source": "grounding-exact"
+  }
+}

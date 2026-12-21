@@ -1490,6 +1490,13 @@ export interface Translations {
         criticName: string;
         criticDesc: string;
         noKeyWarning: string;
+        designerName: string;
+        designerDesc: string;
+        frameworkHeading: string;
+        frameworkName: string;
+        frameworkDesc: string;
+        slideChecksName: string;
+        slideChecksDesc: string;
     };
     canvas: {
         settingsTitle: string;
@@ -2975,6 +2982,7 @@ export interface Translations {
             storylineWriteFailed: string;           // consultant mode: storyline note write failed
             storylineEditsKept: string;             // saved note was edited by hand: {name} kept, {newName} written
             storylineBuildFailed: string;           // consultant mode: build-from-storyline failed
+            designerCallCeiling: string;            // slide designer: '{count}' = the most model calls the design step makes
             storylineReviseFailed: string;          // consultant mode: storyline revision failed
             criticSameModel: string;                // consultant mode: notice when the critic ran on the generator's model
             criticReasonUnavailable: string;       // consultant mode: why the chosen critic could not be used (unknown provider or no key)

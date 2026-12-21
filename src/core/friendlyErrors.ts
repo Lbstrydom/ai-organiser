@@ -463,6 +463,7 @@ export const GUIDANCE_CODES = [
     // Presentation
     'polish-failed',
     'polish-unavailable',
+    'designer-pass-skipped',
     // Translation
     'translation-truncated',
     // Visual search
