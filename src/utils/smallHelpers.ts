@@ -47,3 +47,14 @@ export function isLikelyLocalEndpoint(endpoint: string): boolean {
         return false;
     }
 }
+
+const NAMED_ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+
+/** Text with its HTML entities (`&amp;`, `&#39;`, `&#x27;`) turned into the characters they stand for. */
+export function decodeHtmlEntities(text: string): string {
+    return text.replace(/&(?:#(\d+)|#[xX]([0-9a-fA-F]+)|([a-zA-Z]+));/g, (whole, dec: string | undefined, hex: string | undefined, name: string | undefined) => {
+        if (name) return NAMED_ENTITIES[name.toLowerCase()] ?? whole;
+        const code = dec ? parseInt(dec, 10) : parseInt(hex ?? '', 16);
+        return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+    });
+}
