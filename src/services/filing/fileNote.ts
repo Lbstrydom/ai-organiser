@@ -51,7 +51,7 @@ export interface FilingDeps {
     moved(from: string, to: string): Promise<void>;
 }
 
-const REASON: Record<MoveSkipReason, FilingCode> = {
+export const REASON: Record<MoveSkipReason, FilingCode> = {
     changed: 'filing-changed', protected: 'filing-protected', 'name-taken': 'filing-name-taken', 'folder-gone': 'filing-folder-gone',
 };
 

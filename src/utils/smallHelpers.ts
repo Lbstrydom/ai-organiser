@@ -37,3 +37,13 @@ export const randomId = (): string => Array.from({ length: 6 }, () => Math.floor
 
 /** The bytes as a buffer of their own, without what else the array's buffer holds. */
 export const bufferOf = (b: Uint8Array): ArrayBuffer => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
+
+/** True for an endpoint on this machine. `URL.hostname` keeps the brackets of an IPv6 literal, so `[::1]` is what it reports. */
+export function isLikelyLocalEndpoint(endpoint: string): boolean {
+    try {
+        const host = new URL(endpoint).hostname.toLowerCase().replace(/^\[|\]$/g, '');
+        return host === 'localhost' || host === '127.0.0.1' || host === '0.0.0.0' || host === '::1';
+    } catch {
+        return false;
+    }
+}

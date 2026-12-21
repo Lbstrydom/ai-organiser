@@ -4,7 +4,8 @@ import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { fileNote, undoMove, type FileRequest, type Receipt } from '../../services/filing/fileNote';
 import { planFiling, type FilingPlan } from '../../services/filing/filingChoices';
 import { planInputFor, standingFor, type Standing } from '../../services/filing/filingContext';
-import { bringBack, changedCount, firstFailure, setLater } from '../../services/filing/laterNote';
+import { changedCount, firstFailure } from '../../services/filing/laterNote';
+import { setLaterAndPark, undoLater } from '../../services/filing/laterFolder';
 import { otherFolders } from '../../services/filing/otherFolders';
 import { readLive } from '../../services/filing/liveText';
 import { buildSnapshot } from '../../services/inboxSweep/noteSnapshot';
@@ -158,15 +159,17 @@ export class FileNoteModal extends Modal {
 
         const row = el.createDiv({ cls: 'ai-organiser-filing-row' });
         if (!plan.archiveFirst) archiveButton(row);
+        this.folderSearch(file, el.createDiv({ cls: 'ai-organiser-filing-search' }));
+        if (plan.chooseFoldersHint) this.button(el.createDiv({ cls: 'ai-organiser-filing-row' }), t.chooseFolders, () => { this.close(); this.openFolderSetup(); });
+
+        // Later is not a place for the note but a day it comes back: its own heading and line, between the folder choices and Trash.
+        el.createEl('h4', { text: t.notYetHeading });
         renderLaterChoices(el, {
             text: { later: t.later, tomorrow: t.laterTomorrow, nextWeek: t.laterNextWeek, pick: t.laterPick, pickLabel: t.laterPickLabel, pickConfirm: t.laterPickConfirm },
             choices: plan.later,
             button: (parent, label, onClick, cls) => this.button(parent, label, onClick, cls),
             onPick: (day) => { void this.later(file, day); },
         });
-
-        this.folderSearch(file, el.createDiv({ cls: 'ai-organiser-filing-search' }));
-        if (plan.chooseFoldersHint) this.button(el.createDiv({ cls: 'ai-organiser-filing-row' }), t.chooseFolders, () => { this.close(); this.openFolderSetup(); });
 
         // Set apart: Trash is the one choice that does not keep the note, and must not read as the search box's button
         const danger = el.createDiv({ cls: 'ai-organiser-filing-row ai-organiser-filing-danger' });
@@ -405,18 +408,19 @@ export class FileNoteModal extends Modal {
 
     private async later(file: TFile, day: string): Promise<void> {
         const t = this.plugin.t.filing;
-        await this.run(() => (this.held ? this.settle().then(() => setLater(this.plugin, file.path, day)) : setLater(this.plugin, file.path, day)), (before) => {
+        await this.run(() => (this.held ? this.settle().then(() => setLaterAndPark(this.plugin, file.path, day)) : setLaterAndPark(this.plugin, file.path, day)), (receipt) => {
             this.finish();
             const undo = async (): Promise<void> => {
-                const back = await bringBack(this.plugin, [file.path], before, day);
+                const back = await undoLater(this.plugin, receipt);
                 // "Put back." only when a note really changed: zero changed is not an undo.
                 const failed = firstFailure(back);
-                // A protected or deleted note, or one with a newer date, stays that way: no second Undo that can only fail again.
-                if (failed !== null && failed !== 'filing-protected' && failed !== 'protected-path' && failed !== 'filing-gone' && failed !== 'filing-undo-newer-date') doneNotice(formatGuidance(describeError(this.plugin.t, failed)), undo, t.undo, undefined, t.next);
+                // A protected or deleted note, or one with a newer date or a taken name, stays that way: no second Undo that can only fail again.
+                if (failed !== null && failed !== 'filing-protected' && failed !== 'protected-path' && failed !== 'filing-gone' && failed !== 'filing-undo-newer-date' && failed !== 'filing-undo-unavailable' && failed !== 'later-undo-taken') doneNotice(formatGuidance(describeError(this.plugin.t, failed)), undo, t.undo, undefined, t.next);
                 else new Notice(failed === null && changedCount(back) > 0 ? t.undone : formatGuidance(describeError(this.plugin.t, failed ?? 'filing-undo-unavailable')), 6000);
                 refreshProcessViews(this.app);
             };
-            doneNotice(t.filedLater.replace('{date}', describeShortDay(day, Date.now())), undo, t.undo, this.nextIfAny(), t.next);
+            const date = describeShortDay(day, Date.now());
+            doneNotice(receipt.parkRefused ? `${t.filedLaterStayed.replace('{date}', date)} ${describeError(this.plugin.t, receipt.parkRefused).message}` : t.filedLater.replace('{date}', date), undo, t.undo, this.nextIfAny(), t.next);
         });
     }
 

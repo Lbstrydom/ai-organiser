@@ -13,6 +13,7 @@ import { FEATURE_REGISTRY, type FeatureId } from './features';
 import { isResumeIntent, type ResumeIntent } from './resumeIntent';
 import { normaliseContexts } from '../services/inboxSweep/sweepContexts';
 import { isFeatureEnabled } from '../services/featureService';
+import { isInsideOrEqual, normalisePath, resolveProtectedFolders } from './protectedPaths';
 import { normaliseShareFolders } from '../services/aiWorkspaces/aiShareScope';
 import { normaliseHandbacks, type HandbackRecord } from '../services/aiWorkspaces/handbackJournal';
 import { normaliseChatMap } from '../services/aiWorkspaces/handoffMatch';
@@ -575,6 +576,12 @@ export interface AIOrganiserSettings {
     weeklyRhythm: boolean;
     /** The folder with a note for each person (agendas of the weekly rhythm). Empty: no agendas. */
     peopleNotesFolder: string;
+    /** Where an inbox note goes while it is set aside ("Later"), and comes back from on its day. Empty: the note stays where it is. Used only while the weekly rhythm is on and the folder is valid. */
+    laterFolder: string;
+    /** The computer that brings due notes back from the Later folder (compared with this computer's own id). Empty: none yet. */
+    laterDeviceId: string;
+    /** One folder that holds the newsletter, narration, Kindle and Web Reader folders, instead of the output root. Empty: they stay under the output root. */
+    feedsFolder: string;
     /** Meeting actions: the computer that records decisions (set when the person chooses "Review on this device"). */
     meetingActionsDeviceId: string;
     /** What each live pack last did, by project id. Status only: never consulted for consent. */
@@ -1297,6 +1304,9 @@ export const DEFAULT_SETTINGS: AIOrganiserSettings = {
     noteFiling: false,
     weeklyRhythm: false,
     peopleNotesFolder: '',
+    laterFolder: '',
+    laterDeviceId: '',
+    feedsFolder: '',
     meetingActionsDeviceId: '',
     aiWorkspaceLiveStatus: {},
     aiWorkspaceLiveRevocations: [],
@@ -1589,8 +1599,74 @@ export function getFlashcardFullPath(settings: AIOrganiserSettings): string {
     return resolveOutputPath(settings, settings.flashcardFolder, 'Flashcards');
 }
 
+// ── Feeds folder ───────────────────────────────────────────────────────────────────────────────
+// One optional folder for the four stream outputs (newsletter, narrations, Kindle, Web Reader), so they can live outside the inbox.
+// `feedsState` is the one resolver: the four path helpers and the settings line both read it. Off or invalid, every helper returns exactly
+// what `resolveOutputPath` gives, so an old vault is unchanged.
+
+type FeedKey = 'newsletterOutputFolder' | 'audioNarrationOutputFolder' | 'kindleOutputFolder' | 'webReaderOutputFolder';
+const FEED_DEFAULTS: Record<FeedKey, string> = {
+    newsletterOutputFolder: 'Newsletter Inbox', audioNarrationOutputFolder: 'Narrations', kindleOutputFolder: 'Kindle', webReaderOutputFolder: 'Web Reader',
+};
+
+export type FeedsState = { off: true } | { ok: true; root: string } | { ok: false; code: 'feeds-folder-invalid' };
+
+/** A feed's folder name under the output root, however its setting was written (a legacy prefix is dropped). */
+function feedRelative(settings: AIOrganiserSettings, key: FeedKey): string {
+    const legacy = resolveOutputPath(settings, settings[key], FEED_DEFAULTS[key]);
+    const root = `${getEffectiveOutputRoot(settings)}/`;
+    return legacy.startsWith(root) ? legacy.slice(root.length) : legacy.slice(legacy.lastIndexOf('/') + 1);
+}
+
+/** The configured Feeds root with its four destinations (normalised), whether or not it is valid (empty when none is set): what the output-conflict check must see. */
+export function feedsConfiguredPaths(settings: AIOrganiserSettings): string[] {
+    const raw = typeof settings.feedsFolder === 'string' ? settings.feedsFolder.trim() : '';
+    const root = normalisePath(raw);
+    if (root === '') return [];
+    return [root, ...(Object.keys(FEED_DEFAULTS) as FeedKey[]).map((k) => normalisePath(`${root}/${feedRelative(settings, k)}`))];
+}
+
+/** A feed folder name that stays inside the Feeds root: no `..`, no leading slash, no drive letter. */
+const feedNameSafe = (rel: string): boolean => rel !== '' && !rel.startsWith('/') && !/^[a-zA-Z]:/.test(rel) && !rel.replace(/\\/g, '/').split('/').includes('..');
+
+/** Off (nothing set), valid (the root), or invalid: the root and each destination must be disjoint from the inbox folders, protected folders and the Later folder. */
+export function feedsState(settings: AIOrganiserSettings): FeedsState {
+    const paths = feedsConfiguredPaths(settings);
+    if (paths.length === 0) return { off: true };
+    const raw = settings.feedsFolder.trim();
+    if (/^[a-zA-Z]:/.test(raw) || raw.split(/[\\/]/).includes('..')) return { ok: false, code: 'feeds-folder-invalid' };
+    // An inbox folder that is the vault root contains every path.
+    if ((settings.sweepInboxFolders ?? []).some((f) => normalisePath(f) === '')) return { ok: false, code: 'feeds-folder-invalid' };
+    const others = [
+        ...(settings.sweepInboxFolders ?? []).map(normalisePath),
+        ...resolveProtectedFolders(settings),
+        normalisePath(typeof settings.laterFolder === 'string' ? settings.laterFolder : ''),
+    ].filter(Boolean);
+    const root = paths[0];
+    // Each destination, once resolved, must lie strictly inside the root (a feed folder setting such as `../0 Inbox/News` would climb out of it).
+    const escapes = (Object.keys(FEED_DEFAULTS) as FeedKey[]).some((k) => {
+        const rel = feedRelative(settings, k);
+        const dest = normalisePath(`${root}/${rel}`);
+        return !feedNameSafe(rel) || !dest.toLowerCase().startsWith(`${root.toLowerCase()}/`);
+    });
+    if (escapes) return { ok: false, code: 'feeds-folder-invalid' };
+    const clash = paths.some((p) => others.some((o) => isInsideOrEqual(p, o) || isInsideOrEqual(o, p)));
+    return clash ? { ok: false, code: 'feeds-folder-invalid' } : { ok: true, root: paths[0] };
+}
+
+function feedPath(settings: AIOrganiserSettings, key: FeedKey): string {
+    const state = feedsState(settings);
+    if ('root' in state) return `${state.root}/${feedRelative(settings, key)}`;
+    return resolveOutputPath(settings, settings[key], FEED_DEFAULTS[key]);
+}
+
+/** The four feed destinations when the Feeds folder is in use (valid), else none. */
+function feedDestinations(settings: AIOrganiserSettings): string[] {
+    return 'root' in feedsState(settings) ? (Object.keys(FEED_DEFAULTS) as FeedKey[]).map((k) => feedPath(settings, k)) : [];
+}
+
 export function getAudioNarrationFullPath(settings: AIOrganiserSettings): string {
-    return resolveOutputPath(settings, settings.audioNarrationOutputFolder, 'Narrations');
+    return feedPath(settings, 'audioNarrationOutputFolder');
 }
 
 export function getChatExportFullPath(settings: AIOrganiserSettings): string {
@@ -1602,15 +1678,15 @@ export function getCanvasOutputFullPath(settings: AIOrganiserSettings): string {
 }
 
 export function getWebReaderOutputFullPath(settings: AIOrganiserSettings): string {
-    return resolveOutputPath(settings, settings.webReaderOutputFolder, 'Web Reader');
+    return feedPath(settings, 'webReaderOutputFolder');
 }
 
 export function getKindleOutputFullPath(settings: AIOrganiserSettings): string {
-    return resolveOutputPath(settings, settings.kindleOutputFolder, 'Kindle');
+    return feedPath(settings, 'kindleOutputFolder');
 }
 
 export function getNewsletterOutputFullPath(settings: AIOrganiserSettings): string {
-    return resolveOutputPath(settings, settings.newsletterOutputFolder, 'Newsletter Inbox');
+    return feedPath(settings, 'newsletterOutputFolder');
 }
 
 export function getTranscriptFullPath(settings: AIOrganiserSettings): string {
@@ -1696,7 +1772,7 @@ export const OUTPUT_ROOT_SETTING_KEYS = [
     'minutesOutputFolder', 'exportOutputFolder', 'flashcardFolder', 'chatExportFolder', 'chatRootFolder',
     'presentationOutputFolder', 'canvasOutputFolder', 'webReaderOutputFolder', 'kindleOutputFolder',
     'newsletterOutputFolder', 'notebooklmExportFolder', 'sketchOutputFolder', 'researchOutputFolder',
-    'audioNarrationOutputFolder', 'aiWorkspacePackFolder',
+    'audioNarrationOutputFolder', 'aiWorkspacePackFolder', 'feedsFolder',
 ] as const;
 
 /**
@@ -1711,7 +1787,7 @@ export function getPluginManagedFolders(settings: AIOrganiserSettings): string[]
     const packs = isFeatureEnabled(settings, 'ai-workspaces') && settings.aiWorkspacePackFolder?.trim() ? [settings.aiWorkspacePackFolder.trim()] : [];
 
     if (outputRoot === pluginFolder) {
-        return [pluginFolder, ...packs]; // Same root — just exclude pluginFolder
+        return [...new Set([pluginFolder, ...feedDestinations(settings), ...packs])]; // Same root — just exclude pluginFolder (and the Feeds folder's destinations, when one is in use)
     }
 
     // When split, exclude config root + each managed output subfolder
@@ -1732,10 +1808,17 @@ export function getPluginManagedFolders(settings: AIOrganiserSettings): string[]
         getNotebookLMExportFullPath(settings),
         getSketchOutputFullPath(settings),
         getResearchOutputFullPath(settings),
+        getPresentationOutputFullPath(settings),
         getOutputSubfolderPath(settings, DEFAULT_RECORDING_FOLDER),
         getOutputSubfolderPath(settings, SWEEP_ARCHIVE_FOLDER),
         ...packs,
     ])];
+}
+
+/** Where decks and storylines are written: a subfolder of the plugin folder, whatever the output root is. */
+export function getPresentationOutputFullPath(settings: AIOrganiserSettings): string {
+    const pluginFolder = normalizeFolderSegment(settings.pluginFolder, DEFAULT_PLUGIN_FOLDER);
+    return `${pluginFolder}/${normalizeFolderSegment(settings.presentationOutputFolder, 'Presentations')}`;
 }
 
 /** Output subfolder the inbox sweep archives into. */
@@ -1837,6 +1920,9 @@ export function migrateOldSettings(oldSettings: Record<string, unknown> | null):
         if (typeof o.noteFiling !== 'boolean') o.noteFiling = false;
         if (typeof o.weeklyRhythm !== 'boolean') o.weeklyRhythm = false;
         if (typeof o.peopleNotesFolder !== 'string') o.peopleNotesFolder = '';
+        if (typeof o.laterFolder !== 'string') o.laterFolder = '';
+        if (typeof o.laterDeviceId !== 'string') o.laterDeviceId = '';
+        if (typeof o.feedsFolder !== 'string') o.feedsFolder = '';
         if (typeof o.meetingActionsDeviceId !== 'string') o.meetingActionsDeviceId = '';
     }
 
@@ -2285,8 +2371,8 @@ export function migrateProtectedAndAttachmentSettings(old: Record<string, unknow
         : stored !== undefined && stored !== null && !(typeof stored === 'string' && stored.trim() === '');
     if (damaged) old.protectedListRejected = stored;
     else if (old.protectedListRejected === undefined) old.protectedListRejected = null;
-    // Sticky: by the next load the list reads as [], so only the user's own reconciliation clears it.
-    old.protectedListUnreadable = old.protectedListUnreadable === true || (damaged && readable.length === 0);
+    // Sticky, and set for ANY damage (even when some entries read): a partly lost list is a lost restriction. Only the user's own reconciliation clears it.
+    old.protectedListUnreadable = old.protectedListUnreadable === true || damaged;
     old.protectedFolders = readable;
     old.folderHolds = normaliseFolderHolds(old.folderHolds);
 

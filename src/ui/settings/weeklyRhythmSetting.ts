@@ -5,8 +5,11 @@ import { filingFeedActive, noteFilingOn } from '../../services/filing/filingGate
 import { countDatedNotes } from '../../services/rhythm/rhythmGate';
 import { pathExcluder, protectedTester } from '../../services/process/waitingSources';
 import { validatePeopleFolder } from '../../services/rhythm/personNotes';
+import { changeLaterFolder, claimLaterDevice, emptyLaterFolder, laterFolderState, laterOwnership, laterRescueState } from '../../services/filing/laterFolder';
+import { weeklyRhythmOn } from '../../services/rhythm/rhythmGate';
 import { reloadSelf } from '../../services/pluginLifecycle';
 import { plural } from '../../utils/plural';
+import { logger } from '../../utils/logger';
 import { saveSetting } from './saveSetting';
 
 /**
@@ -65,6 +68,8 @@ export function renderWeeklyRhythmSetting(el: HTMLElement, plugin: AIOrganiserPl
         onChange?.();
     }));
     if (plugin.settings.weeklyRhythm) renderPeopleFolderSetting(el, plugin);
+    // Also while the switch is off but a folder is still set: notes may be waiting in it, and the way to bring them back is here.
+    if (plugin.settings.weeklyRhythm || plugin.settings.laterFolder.trim() !== '') renderLaterFolderSetting(el, plugin);
 }
 
 /** The folder with a note for each person, below the switch and only while it is on. A folder that cannot hold them is said and not saved. */
@@ -90,4 +95,73 @@ function renderPeopleFolderSetting(el: HTMLElement, plugin: AIOrganiserPlugin): 
                 text.setValue(plugin.settings.peopleNotesFolder);
             });
         });
+}
+
+/** Make this computer the one that brings notes back; a failed save says so (the folder itself is already saved). */
+async function claimWithNotice(plugin: AIOrganiserPlugin): Promise<void> {
+    const r = await claimLaterDevice(plugin);
+    if (!r.ok) new Notice(formatGuidance(describeError(plugin.t, r.error)), 8000);
+}
+
+/**
+ * The Later folder, with what it is doing: why it is not used (the switch is off, or the check that fails), which computer brings notes back
+ * (with Use this computer), and, while notes wait in it, the button that brings them all back whatever the switch says.
+ */
+function renderLaterFolderSetting(el: HTMLElement, plugin: AIOrganiserPlugin): void {
+    const t = plugin.t;
+    const status = el.createDiv({ cls: 'ai-organiser-later-folder-status' });
+    const draw = (): void => {
+        status.empty();
+        const state = laterFolderState(plugin.settings);
+        if ('off' in state) return;
+        if (!state.ok) status.createDiv({ cls: 'setting-item-description', text: formatGuidance(describeError(t, state.code)), attr: { role: 'status' } });
+        else if (!weeklyRhythmOn(plugin.settings)) status.createDiv({ cls: 'setting-item-description', text: t.rhythm.laterFolderOff, attr: { role: 'status' } });
+        if (plugin.laterReturn?.isSyncUnsure()) status.createDiv({ cls: 'setting-item-description', text: t.rhythm.laterSyncUnsure, attr: { role: 'status' } });
+        const owner = laterOwnership(plugin);
+        if (state.ok) {
+            const row = new Setting(status).setDesc(owner === 'this' ? t.rhythm.laterOwnerThis : owner === 'other' ? t.rhythm.laterOwnerOther : t.rhythm.laterOwnerNone);
+            if (owner !== 'this') row.addButton((b) => b.setButtonText(t.rhythm.useThisComputer).onClick(() => {
+                void claimWithNotice(plugin).then(draw);
+            }));
+        }
+        const rescueState = laterRescueState(plugin);
+        if (rescueState.count > 0) {
+            if (rescueState.kind === 'blocked') status.createDiv({ cls: 'setting-item-description', text: formatGuidance(describeError(t, rescueState.code)), attr: { role: 'status' } });
+            else if (rescueState.kind === 'ready') {
+                const rescue = new Setting(status).setDesc(plural(t.rhythm.laterCount, rescueState.count));
+                rescue.addButton((b) => b.setButtonText(t.rhythm.bringAllBack).onClick(() => {
+                    b.setDisabled(true);
+                    void emptyLaterFolder(plugin).then((out) => {
+                        new Notice(plural(t.rhythm.emptiedDone, out.items.length) + (out.errors.length > 0 ? ` ${plural(t.rhythm.emptiedLeft, out.errors.length)} ${formatGuidance(describeError(t, out.errors[0].error))}` : ''), 10000);
+                        plugin.waitingStore?.request({ immediate: true });
+                        draw();
+                    }).catch((e: unknown) => {
+                        logger.error('Filing', 'The Later folder could not be emptied', e);
+                        b.setDisabled(false);
+                        new Notice(formatGuidance(describeError(t, 'filing-failed')), 8000);
+                    });
+                }));
+            }
+        }
+    };
+    new Setting(el)
+        .setName(t.rhythm.laterFolderName)
+        .setDesc(t.rhythm.laterFolderDesc)
+        .addText((text) => {
+            text.setPlaceholder(t.rhythm.laterFolderPlaceholder).setValue(plugin.settings.laterFolder);
+            // Saved when the person is done (leaves the field or presses Enter), not on every keystroke.
+            const commit = async (): Promise<void> => {
+                const out = await changeLaterFolder(plugin, text.getValue(), (v) => saveSetting(plugin, 'laterFolder', v));
+                if (out.kind === 'not-empty') new Notice(plural(t.rhythm.laterFolderNotEmpty, out.count).replace('{folder}', out.folder), 8000);
+                else if (out.kind === 'invalid') new Notice(formatGuidance(describeError(t, out.code)), 6000);
+                else if (out.kind === 'failed') new Notice(formatGuidance(describeError(t, 'setting-not-saved')), 8000);
+                else if (out.kind === 'saved' && out.claimFailed) new Notice(formatGuidance(describeError(t, 'later-claim-failed')), 8000);
+                if (out.kind !== 'saved' && out.kind !== 'unchanged') text.setValue(plugin.settings.laterFolder);
+                draw();
+            };
+            text.inputEl.addEventListener('blur', () => { void commit(); });
+            text.inputEl.addEventListener('keydown', (e: KeyboardEvent) => { if (e.key === 'Enter') text.inputEl.blur(); });
+        });
+    el.appendChild(status);
+    draw();
 }

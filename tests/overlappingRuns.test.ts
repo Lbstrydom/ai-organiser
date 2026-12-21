@@ -455,7 +455,7 @@ describe('every setting, saved the ordinary way', () => {
         Object.assign(plugin, {
             loadData: async () => ({ ...disk.now }),
             saveData: async (data: Record<string, unknown>) => { await tick(); if (left > 0) { left--; throw new Error('locked'); } disk.now = structuredClone(data); },
-            applySavedSettings: async () => undefined,
+            applySavedSettings: async () => ({ failed: [] }),
         });
         return { plugin, disk };
     };

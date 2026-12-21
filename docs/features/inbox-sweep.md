@@ -123,6 +123,8 @@ sweep or Plaud import on (AI workspaces alone do not offer it). One control, dra
 - **Where it shows**: the filing window (`FileNoteModal`), page rows, a **File** button beside Review actions in Reading view and Live Preview while the note
   is in an inbox folder, and the `file-note` command (search only in the menu until the menu rework). New write sites: `moveCore.ts` (manifest, guarded).
 
+With the weekly rhythm on and a **Later folder** set, Later on an inbox note also moves it out of the inbox, and a due note comes back to the first inbox folder (see weekly-rhythm.md, "Later folder and Feeds folder"). The inbox folders (`sweepInboxFolders`) are the one thing the Later folder and the Feeds folder must stay disjoint from; the Feeds folder moves the newsletter, narration, Kindle and Web Reader output out of an inbox-shaped output root.
+
 ## Settings
 
 `sweepInboxFolders`, `sweepExcludedFolders`, `sweepExcludedTags`, `sweepExcludedProperties`, `sweepExcludedTerms`, `sweepNothingToExclude`, `sweepReportPath`, `sweepMaxNotes` (20), `sweepMaxChars` (12 000), `sweepLedger`, `sweepApprovals`, `sweepReportedItems`; `tasksScriptUrl`, `tasksListId`, `tasksListName`, `tasksLastTest`. The Tasks secret is in SecretStorage (`ai-organiser-google-tasks-secret`), created when the setup script is first copied.
