@@ -267,7 +267,8 @@ export class FileNoteModal extends Modal {
         const file = this.app.vault.getAbstractFileByPath(this.path);
         const names = this.plugin.plaudImport?.names;
         const meeting = file instanceof TFile ? this.meetingOf(file) : null;
-        if (!names || !meeting) return;
+        // A note moved or no longer a meeting since the window opened: say so, like any failed save
+        if (!names || !meeting) { said.setText(this.plugin.t.filing.spellingsNotRemembered); return; }
         button.disabled = true;
         const done = await names.remember([spelling], new Set([spelling.from]), meeting.there).catch((e: unknown) => {
             logger.warn('Filing', 'Could not remember the spelling', e);

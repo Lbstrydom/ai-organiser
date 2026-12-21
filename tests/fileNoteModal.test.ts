@@ -368,6 +368,16 @@ describe('spellings corrected in a meeting note', () => {
         expect(button.disabled).toBe(false);
     });
 
+    it('a note gone since the window opened says it was not remembered', async () => {
+        const { el, remember, plugin } = openMeeting(PAIRS);
+        await flush();
+        plugin.app.vault.getAbstractFileByPath = () => null as never;
+        named(el, 'Always correct Kelvaro to Kalvero').click();
+        await flush();
+        expect(remember).not.toHaveBeenCalled();
+        expect(el.textContent).toContain('Not remembered. The note is not affected.');
+    });
+
     it('with nothing corrected the window is as it was', async () => {
         const without = open().el.innerHTML;
         const { el } = openMeeting([]);
