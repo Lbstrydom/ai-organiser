@@ -3,7 +3,7 @@
  * through `fileNote`, the same path as every other "File here". When the move fails the folders just made are removed again, and an Undo of
  * the move removes them too: only a folder this action created, and only while it is still empty.
  */
-import { TFolder } from 'obsidian';
+import { TFile, TFolder } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { assertWritable, normalisePath } from '../../core/protectedPaths';
 import { feedsConfiguredPaths } from '../../core/settings';
@@ -16,11 +16,11 @@ import { planNewFolder, type NewFolderRules } from './newFolder';
 const lower = (p: string): string => normalisePath(p).toLowerCase();
 
 /** Every folder and file of the vault by lower-cased path, to its real path: built once, then only looked up. */
-export type PathIndex = ReadonlyMap<string, string>;
+export type PathIndex = ReadonlyMap<string, { path: string; folder: boolean }>;
 
 export function buildPathIndex(plugin: AIOrganiserPlugin): PathIndex {
-    const index = new Map<string, string>();
-    for (const f of plugin.app.vault.getAllLoadedFiles?.() ?? []) if (f.path !== '' && f.path !== '/') index.set(lower(f.path), f.path);
+    const index = new Map<string, { path: string; folder: boolean }>();
+    for (const f of plugin.app.vault.getAllLoadedFiles?.() ?? []) if (f.path !== '' && f.path !== '/') index.set(lower(f.path), { path: f.path, folder: f instanceof TFolder });
     return index;
 }
 
@@ -36,7 +36,10 @@ export function newFolderRulesFor(plugin: AIOrganiserPlugin, index: PathIndex = 
     };
 }
 
-export interface NewFolderFiled { filed: Filed; created: string[] }
+/** A folder this action made: kept as the object, so it is removed only while it is still that same folder */
+export interface CreatedFolder { path: string; folder: TFolder }
+
+export interface NewFolderFiled { filed: Filed; created: CreatedFolder[] }
 
 /**
  * Remove the folders an action created, deepest first, each only while it is still empty. Never throws; returns what was removed.
@@ -44,15 +47,16 @@ export interface NewFolderFiled { filed: Filed; created: string[] }
  */
 export interface RemovedFolders { removed: string[]; /** Created folders still there: not empty, protected, or the trash failed */ left: string[] }
 
-export async function removeCreatedFolders(plugin: AIOrganiserPlugin, created: readonly string[]): Promise<RemovedFolders> {
+export async function removeCreatedFolders(plugin: AIOrganiserPlugin, created: readonly CreatedFolder[]): Promise<RemovedFolders> {
     const removed: string[] = [];
     const left: string[] = [];
-    const deepestFirst = [...created].sort((a, b) => b.split('/').length - a.split('/').length);
-    for (const path of deepestFirst) {
+    const deepestFirst = [...created].sort((a, b) => b.path.split('/').length - a.path.split('/').length);
+    for (const { path, folder: mine } of deepestFirst) {
         try {
             const folder = plugin.app.vault.getAbstractFileByPath(path);
             if (folder === null) continue; // already gone: nothing is left behind
-            if (!(folder instanceof TFolder) || folder.children.length > 0 || !assertWritable(plugin.settings, 'delete', { path, folder: true }).ok) {
+            // Only the very folder this action made, and only while empty: a folder put there since is somebody else's.
+            if (folder !== mine || !(folder instanceof TFolder) || folder.children.length > 0 || !assertWritable(plugin.settings, 'delete', { path, folder: true }).ok) {
                 left.push(path);
                 logger.warn('Filing', `The new folder ${path} was left in place`);
                 continue;
@@ -72,26 +76,31 @@ export async function fileIntoNewFolder(plugin: AIOrganiserPlugin, typed: string
     const planned = planNewFolder(typed, newFolderRulesFor(plugin));
     if (!planned.ok) return err(planned.reason);
     const { plan } = planned;
-    const created: string[] = [];
+    const created: CreatedFolder[] = [];
+    const undo = async (code: string): Promise<Result<NewFolderFiled>> => {
+        report.left.push(...(await removeCreatedFolders(plugin, created)).left);
+        return err(code);
+    };
     try {
-        for (const level of plan.missing) {
-            if (plugin.app.vault.getAbstractFileByPath(level)) continue;
-            if (!assertWritable(plugin.settings, 'create', { path: level, folder: true }).ok) {
-                report.left.push(...(await removeCreatedFolders(plugin, created)).left);
-                return err('filing-protected');
+        for (const [i, level] of plan.missing.entries()) {
+            // Something may have appeared since the plan: a folder in the middle is used (not ours), a folder at the end or any file stops it.
+            const there = plugin.app.vault.getAbstractFileByPath(level);
+            if (there instanceof TFile) return await undo('new-folder-invalid');
+            if (there instanceof TFolder) {
+                if (i === plan.missing.length - 1) return await undo('new-folder-exists');
+                continue;
             }
-            await plugin.app.vault.createFolder(level);
-            created.push(level);
+            if (!assertWritable(plugin.settings, 'create', { path: level, folder: true }).ok) return await undo('filing-protected');
+            const made: unknown = await plugin.app.vault.createFolder(level);
+            const folder = made instanceof TFolder ? made : plugin.app.vault.getAbstractFileByPath(level);
+            if (!(folder instanceof TFolder)) return await undo('new-folder-create-failed');
+            created.push({ path: level, folder });
         }
     } catch (e) {
         logger.error('Filing', 'The new folder could not be made', e);
-        report.left.push(...(await removeCreatedFolders(plugin, created)).left);
-        return err('new-folder-create-failed');
+        return await undo('new-folder-create-failed');
     }
     const filed = await fileNote(plugin, { path: notePath, to: { type: 'move', folder: plan.path } });
-    if (!filed.ok) {
-        report.left.push(...(await removeCreatedFolders(plugin, created)).left);
-        return err(filed.error);
-    }
+    if (!filed.ok) return await undo(filed.error);
     return ok({ filed: filed.value, created });
 }

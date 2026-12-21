@@ -2,14 +2,18 @@
 import { describe, it, expect } from 'vitest';
 import { planNewFolder, cleanTypedPath, type NewFolderRules } from '../src/services/filing/newFolder';
 
-const FOLDERS = new Map(['1 Projects', '1 Projects/Scoring', '2 Areas', '2 Areas/Review', '0 Inbox', 'Feeds', '1 Projects/Secret'].map((p) => [p.toLowerCase(), p]));
+const ENTRIES = new Map<string, { path: string; folder: boolean }>([
+    ...['1 Projects', '1 Projects/Scoring', '2 Areas', '2 Areas/Review', '0 Inbox', 'Feeds', '1 Projects/Secret'].map((p) => [p.toLowerCase(), { path: p, folder: true }] as const),
+    ['1 projects/notes.md', { path: '1 Projects/Notes.md', folder: false }],
+    ['9 file root', { path: '9 File root', folder: false }],
+]);
 const rules = (over: Partial<NewFolderRules> = {}): NewFolderRules => ({
     roots: ['1 Projects', '2 Areas', '0 Inbox'],
     protectedFolders: ['1 Projects/Secret'],
     inbox: ['0 Inbox'],
     later: '2 Areas/Later',
     feeds: ['2 Areas/Feeds', '2 Areas/Feeds/News'],
-    resolve: (p) => FOLDERS.get(p.toLowerCase()) ?? null,
+    resolve: (p) => ENTRIES.get(p.toLowerCase()) ?? null,
     ...over,
 });
 const refusal = (typed: string, over: Partial<NewFolderRules> = {}) => { const r = planNewFolder(typed, rules(over)); return r.ok ? 'ok' : r.reason; };
@@ -68,6 +72,21 @@ describe('planNewFolder', () => {
         expect(refusal('2 Areas/Feeds', { feeds: ['2 Areas/Feeds/News'] })).toBe('new-folder-off-limits');
         expect(refusal('1 Projects/Fresh', { protectedFolders: ['1 Projects/Fresh/Deep'] })).toBe('new-folder-off-limits');
         expect(refusal('1 Projects/Fresh', { inbox: ['1 Projects/Fresh/In'] })).toBe('new-folder-off-limits');
+    });
+    it('refuses a file as a parent level, as the full path, or as the only root', () => {
+        expect(refusal('1 Projects/Notes.md/inner')).toBe('new-folder-invalid');
+        expect(refusal('1 Projects/Notes.md')).toBe('new-folder-invalid');
+        expect(refusal('9 File root/x', { roots: ['9 File root'] })).toBe('new-folder-no-roots');
+    });
+    it('caps the typed path: 12 segments, 400 characters, 120 per segment', () => {
+        const seg = (n: number): string => 'a'.repeat(n);
+        const twelve = ['1 Projects', ...Array.from({ length: 11 }, (_, i) => `s${i}`)].join('/');
+        expect(refusal(twelve)).toBe('ok');
+        expect(refusal(`${twelve}/s12`)).toBe('new-folder-invalid');
+        expect(refusal(`1 Projects/${seg(120)}`)).toBe('ok');
+        expect(refusal(`1 Projects/${seg(121)}`)).toBe('new-folder-invalid');
+        expect(refusal(`1 Projects/${Array.from({ length: 5 }, () => seg(100)).join('/')}`)).toBe('new-folder-invalid');
+        expect(refusal('1 Projects/' + '?'.repeat(500))).toBe('new-folder-invalid');
     });
     it('refuses a folder that exists already', () => {
         expect(refusal('1 Projects/Scoring')).toBe('new-folder-exists');

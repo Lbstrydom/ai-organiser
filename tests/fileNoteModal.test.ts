@@ -463,7 +463,7 @@ describe('filing into a folder that does not exist yet', () => {
         let loads = 0;
         const vault = {
             getAbstractFileByPath: (p: string) => entries.get(p) ?? null,
-            getAllLoadedFiles: () => { loads++; return [...entries.values()].map((e) => ({ path: (e as { path: string }).path })); },
+            getAllLoadedFiles: () => { loads++; return [...entries.values()]; },
             read: async () => noteText,
             createFolder: async (p: string) => { add(p); made.push(p); },
         };

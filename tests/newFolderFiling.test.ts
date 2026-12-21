@@ -5,10 +5,11 @@ const fileNoteMock = vi.fn();
 vi.mock('../src/services/filing/fileNote', () => ({ fileNote: (...a: unknown[]) => fileNoteMock(...a) }));
 
 import { TFolder } from 'obsidian';
+import type { CreatedFolder } from '../src/services/filing/newFolderFiling';
 import { createTFolder, createTFile } from './mocks/obsidian';
 import { fileIntoNewFolder, removeCreatedFolders } from '../src/services/filing/newFolderFiling';
 
-function fakePlugin(existing: string[], over: { failAt?: string; protectedFolders?: string[] } = {}) {
+function fakePlugin(existing: string[], over: { failAt?: string; protectedFolders?: string[]; afterCreate?: (path: string, put: (p: string, e: unknown) => void) => void } = {}) {
     const entries = new Map<string, unknown>();
     const add = (path: string): TFolder => { const f = createTFolder(path); entries.set(path, f); const parent = entries.get(path.slice(0, path.lastIndexOf('/'))) as TFolder | undefined; parent?.children.push(f); return f; };
     existing.forEach(add);
@@ -19,8 +20,8 @@ function fakePlugin(existing: string[], over: { failAt?: string; protectedFolder
         app: {
             vault: {
                 getAbstractFileByPath: (p: string) => entries.get(p) ?? null,
-                getAllLoadedFiles: () => [...entries.values()].map((e) => ({ path: (e as TFolder).path })),
-                createFolder: async (p: string) => { if (p === over.failAt) throw new Error('disk'); add(p); created.push(p); },
+                getAllLoadedFiles: () => [...entries.values()],
+                createFolder: async (p: string) => { if (p === over.failAt) throw new Error('disk'); const f = add(p); created.push(p); over.afterCreate?.(p, (k, e) => { entries.set(k, e); (entries.get(k.slice(0, k.lastIndexOf('/'))) as TFolder | undefined)?.children.push(e as TFolder); }); return f; },
             },
             fileManager: { trashFile: async (f: TFolder) => { entries.delete(f.path); trashed.push(f.path); const parent = entries.get(f.path.slice(0, f.path.lastIndexOf('/'))) as TFolder | undefined; if (parent) parent.children = parent.children.filter((c) => c !== f); } },
         },
@@ -29,6 +30,7 @@ function fakePlugin(existing: string[], over: { failAt?: string; protectedFolder
 }
 
 beforeEach(() => fileNoteMock.mockReset());
+const own = (entries: Map<string, unknown>, paths: string[]): CreatedFolder[] => paths.map((path) => ({ path, folder: entries.get(path) as TFolder }));
 
 describe('fileIntoNewFolder', () => {
     it('makes exactly the missing levels, shallowest first, then files into the last', async () => {
@@ -37,7 +39,7 @@ describe('fileIntoNewFolder', () => {
         const r = await fileIntoNewFolder(plugin, '1 Projects/Scoring/Phase two/Notes', '0 Inbox/a.md');
         expect(created).toEqual(['1 Projects/Scoring/Phase two', '1 Projects/Scoring/Phase two/Notes']);
         expect(fileNoteMock.mock.calls[0][1]).toEqual({ path: '0 Inbox/a.md', to: { type: 'move', folder: '1 Projects/Scoring/Phase two/Notes' } });
-        expect(r).toMatchObject({ ok: true, value: { created } });
+        expect(r.ok && r.value.created.map((c) => c.path)).toEqual(created);
     });
 
     it('a refused path makes nothing', async () => {
@@ -86,15 +88,56 @@ describe('removeCreatedFolders', () => {
     it('removes empty folders deepest first and keeps one that holds anything', async () => {
         const { plugin, trashed, entries } = fakePlugin(['1 Projects', '1 Projects/A', '1 Projects/A/B', '1 Projects/C']);
         (entries.get('1 Projects/A/B') as TFolder).children.push(createTFile('1 Projects/A/B/kept.md'));
-        const removed = await removeCreatedFolders(plugin, ['1 Projects/A', '1 Projects/A/B', '1 Projects/C']);
+        const removed = await removeCreatedFolders(plugin, own(entries, ['1 Projects/A', '1 Projects/A/B', '1 Projects/C']));
         // C is empty and goes; B holds a note, so A (which holds B) stays too, and both are reported as left behind
         expect(removed).toEqual({ removed: ['1 Projects/C'], left: ['1 Projects/A/B', '1 Projects/A'] });
         expect(trashed).toEqual(['1 Projects/C']);
     });
 
     it('never removes a protected folder', async () => {
-        const { plugin, trashed } = fakePlugin(['1 Projects', '1 Projects/A'], { protectedFolders: ['1 Projects/A'] });
-        expect(await removeCreatedFolders(plugin, ['1 Projects/A'])).toEqual({ removed: [], left: ['1 Projects/A'] });
+        const { plugin, trashed, entries } = fakePlugin(['1 Projects', '1 Projects/A'], { protectedFolders: ['1 Projects/A'] });
+        expect(await removeCreatedFolders(plugin, own(entries, ['1 Projects/A']))).toEqual({ removed: [], left: ['1 Projects/A'] });
         expect(trashed).toEqual([]);
+    });
+
+    it('a folder that was replaced since (another object at the path) is left, not trashed', async () => {
+        const { plugin, trashed, entries } = fakePlugin(['1 Projects', '1 Projects/A']);
+        const mine = own(entries, ['1 Projects/A']);
+        entries.set('1 Projects/A', createTFolder('1 Projects/A'));
+        expect(await removeCreatedFolders(plugin, mine)).toEqual({ removed: [], left: ['1 Projects/A'] });
+        expect(trashed).toEqual([]);
+    });
+});
+
+describe('something appears while the folders are made', () => {
+    it('a folder that appears at a middle level is used and never removed as ours', async () => {
+        const p = fakePlugin(['1 Projects'], { afterCreate: (path, put) => { if (path === '1 Projects/A') put('1 Projects/A/B', createTFolder('1 Projects/A/B')); } });
+        fileNoteMock.mockResolvedValue({ ok: false, error: 'filing-failed' });
+        const r = await fileIntoNewFolder(p.plugin, '1 Projects/A/B/C', '0 Inbox/a.md');
+        expect(r).toEqual({ ok: false, error: 'filing-failed' });
+        expect(p.created).toEqual(['1 Projects/A', '1 Projects/A/B/C']);
+        expect(p.trashed).toEqual(['1 Projects/A/B/C']);
+        // A holds the foreign B, so it stays too
+    });
+
+    it('a folder that appears at the final level refuses with new-folder-exists and cleans up', async () => {
+        const p = fakePlugin(['1 Projects'], { afterCreate: (path, put) => { if (path === '1 Projects/A') put('1 Projects/A/B', createTFolder('1 Projects/A/B')); } });
+        const report = { left: [] as string[] };
+        const r = await fileIntoNewFolder(p.plugin, '1 Projects/A/B', '0 Inbox/a.md', report);
+        expect(r).toEqual({ ok: false, error: 'new-folder-exists' });
+        // A now holds somebody else's B, so it is not empty: left behind and reported, never trashed
+        expect(p.trashed).toEqual([]);
+        expect(report.left).toEqual(['1 Projects/A']);
+        expect(fileNoteMock).not.toHaveBeenCalled();
+    });
+
+    it('a file that appears anywhere refuses with new-folder-invalid and cleans up', async () => {
+        const p = fakePlugin(['1 Projects'], { afterCreate: (path, put) => { if (path === '1 Projects/A') put('1 Projects/A/B', createTFile('1 Projects/A/B')); } });
+        const report = { left: [] as string[] };
+        const r = await fileIntoNewFolder(p.plugin, '1 Projects/A/B/C', '0 Inbox/a.md', report);
+        expect(r).toEqual({ ok: false, error: 'new-folder-invalid' });
+        expect(p.trashed).toEqual([]);
+        expect(report.left).toEqual(['1 Projects/A']);
+        expect(fileNoteMock).not.toHaveBeenCalled();
     });
 });

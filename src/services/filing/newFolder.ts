@@ -22,8 +22,8 @@ export interface NewFolderRules {
     later: string;
     /** The Feeds root and its destinations */
     feeds: readonly string[];
-    /** The vault's own spelling of a path that exists already (a folder or file, found without regard to case), or null */
-    resolve(path: string): string | null;
+    /** What exists at a path (found without regard to case): the vault's own spelling and whether it is a folder (else a file), or null */
+    resolve(path: string): { path: string; folder: boolean } | null;
 }
 
 export interface NewFolderPlan {
@@ -36,6 +36,11 @@ export interface NewFolderPlan {
     /** Each level to create, shallowest first */
     missing: string[];
 }
+
+/** The most the typed path may hold: a vault is not a place for a path that long, and a long one is a typo or an attack on the file system */
+export const MAX_SEGMENTS = 12;
+export const MAX_PATH_CHARS = 400;
+export const MAX_SEGMENT_CHARS = 120;
 
 export type NewFolderResult = { ok: true; plan: NewFolderPlan } | { ok: false; reason: NewFolderRefusal };
 
@@ -58,16 +63,20 @@ export function cleanTypedPath(typed: string): string | null {
 
 export function planNewFolder(typed: string, rules: NewFolderRules): NewFolderResult {
     if (typed.trim() === '') return { ok: false, reason: 'new-folder-empty' };
+    if (typed.trim().length > MAX_PATH_CHARS) return { ok: false, reason: 'new-folder-invalid' };
     const path = cleanTypedPath(typed);
     if (path === null) return { ok: false, reason: 'new-folder-invalid' };
     if (path === '') return { ok: false, reason: 'new-folder-empty' };
-    const roots = rules.roots.map(normalisePath).filter((r) => r !== '' && rules.resolve(r) !== null);
+    const typedSegments = path.split('/');
+    if (typedSegments.length > MAX_SEGMENTS || path.length > MAX_PATH_CHARS || typedSegments.some((s) => s.length > MAX_SEGMENT_CHARS)) return { ok: false, reason: 'new-folder-invalid' };
+    const roots = rules.roots.map(normalisePath).filter((r) => r !== '' && rules.resolve(r)?.folder === true);
     if (roots.length === 0) return { ok: false, reason: 'new-folder-no-roots' };
     if (!roots.some((r) => isInsideOrEqual(path, r))) return { ok: false, reason: 'new-folder-outside-roots' };
     const limits = [...rules.protectedFolders, ...rules.inbox, rules.later, ...rules.feeds].map(normalisePath).filter((p) => p !== '');
     // Inside one of them, or holding one of them: a folder made here would contain or become a place the plugin guards.
     if (limits.some((l) => isInsideOrEqual(path, l) || isInsideOrEqual(l, path))) return { ok: false, reason: 'new-folder-off-limits' };
-    if (rules.resolve(path) !== null) return { ok: false, reason: 'new-folder-exists' };
+    const here = rules.resolve(path);
+    if (here !== null) return { ok: false, reason: here.folder ? 'new-folder-exists' : 'new-folder-invalid' };
     // Each level that exists takes the vault's own spelling; the levels after the first missing one are new, as typed.
     const missing: string[] = [];
     let existing = '';
@@ -75,7 +84,9 @@ export function planNewFolder(typed: string, rules: NewFolderRules): NewFolderRe
     for (const seg of path.split('/')) {
         const next = current ? `${current}/${seg}` : seg;
         const real = missing.length === 0 ? rules.resolve(next) : null;
-        if (real !== null) { existing = real; current = real; } else { missing.push(next); current = next; }
+        // A file where a folder level should be cannot be a parent
+        if (real !== null && !real.folder) return { ok: false, reason: 'new-folder-invalid' };
+        if (real !== null) { existing = real.path; current = real.path; } else { missing.push(next); current = next; }
     }
     const full = current;
     return { ok: true, plan: { path: full, existing, fresh: missing.length > 0 ? full.slice(existing === '' ? 0 : existing.length + 1) : '', missing } };

@@ -8,7 +8,7 @@ import { changedCount, firstFailure } from '../../services/filing/laterNote';
 import { setLaterAndPark, undoLater } from '../../services/filing/laterFolder';
 import { otherFolders } from '../../services/filing/otherFolders';
 import { planNewFolder } from '../../services/filing/newFolder';
-import { buildPathIndex, fileIntoNewFolder, newFolderRulesFor, removeCreatedFolders, type PathIndex } from '../../services/filing/newFolderFiling';
+import { buildPathIndex, fileIntoNewFolder, newFolderRulesFor, removeCreatedFolders, type CreatedFolder, type PathIndex } from '../../services/filing/newFolderFiling';
 import { ok } from '../../core/result';
 import { readLive } from '../../services/filing/liveText';
 import { buildSnapshot } from '../../services/inboxSweep/noteSnapshot';
@@ -421,7 +421,7 @@ export class FileNoteModal extends Modal {
     private async moveTo(file: TFile, folder: string, newFolderTyped?: string): Promise<void> {
         const t = this.plugin.t.filing;
         const req: FileRequest = { path: file.path, to: { type: 'move', folder } };
-        let created: string[] = [];
+        let created: CreatedFolder[] = [];
         const file1 = async () => {
             if (newFolderTyped === undefined) return fileNote(this.plugin, req);
             const report = { left: [] as string[] };
