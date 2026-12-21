@@ -22,7 +22,8 @@ import {
 } from '../../src/services/newsletter/newsletterMemoryTypes';
 
 const VAULT = 'C:/obsidian/Second Brain';
-const INBOX = `${VAULT}/0 Inbox/Newsletter Inbox`;
+// The newsletter folder sits under the Feeds folder when one is set, else under the output root.
+const INBOX = [`${VAULT}/7 Streams/Newsletter Inbox`, `${VAULT}/0 Inbox/Newsletter Inbox`].find((p) => existsSync(p)) ?? `${VAULT}/0 Inbox/Newsletter Inbox`;
 const DATA = `${VAULT}/.obsidian/plugins/ai-organiser/data.json`;
 
 function briefFor(day: string): string | null {
