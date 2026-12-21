@@ -120,7 +120,7 @@ export class MeetingNamesModal extends Modal {
     /** Closing without Confirm or Skip keeps what was chosen, on this computer only, for when the meeting is opened again. */
     private keepDraft(): void {
         const v = this.view;
-        if (!v || v.readOnly || this.settled.has(v.meetingId)) return;
+        if (!v || v.readOnly || this.settled.has(v.meetingId) || !v.basis.speakersSha256) return;
         // Exactly what was answered before is not a draft.
         const saved = v.current;
         const same = (x: Choice, id: string | undefined): boolean => id !== undefined && x.key === `id:${id}`;
@@ -129,12 +129,13 @@ export class MeetingNamesModal extends Modal {
         // Nothing chosen and nothing answered before is nothing to keep; nothing chosen over an answer is a choice, and is kept.
         if (!saved && this.slots.size === 0 && this.ticked.size === 0) { clearDraft(this.draftPorts(), v.meetingId); return; }
         const one = (c: Choice): DraftPerson => ('id' in c.ref ? { id: c.ref.id, name: c.name } : { name: c.name });
-        if (!saveDraft(this.draftPorts(), v.meetingId, v.basis.speakersSha256 ?? '', [...this.slots].map(([l, c]) => [l, one(c)]), [...this.ticked.values()].map(one))) new Notice(this.t.draftNotKept, 6000);
+        if (!saveDraft(this.draftPorts(), v.meetingId, v.basis.speakersSha256, [...this.slots].map(([l, c]) => [l, one(c)]), [...this.ticked.values()].map(one))) new Notice(this.t.draftNotKept, 6000);
     }
 
     /** The draft of this meeting, when the speakers are the same. People removed since are left out; renamed ones carry their new name. */
     private restoreDraft(v: NamesView): void {
-        const d = loadDraft(this.draftPorts(), v.meetingId, v.basis.speakersSha256 ?? '');
+        if (!v.basis.speakersSha256) return;
+        const d = loadDraft(this.draftPorts(), v.meetingId, v.basis.speakersSha256);
         if (!d) return;
         // The draft is what the window looked like when it was closed: a cleared assignment stays cleared.
         this.slots = new Map();
@@ -148,7 +149,7 @@ export class MeetingNamesModal extends Modal {
         };
         const labels = new Set(v.speakers.map((s) => s.label));
         for (const [label, x] of d.slots) { const k = back(x); if (k && labels.has(label)) this.slots.set(label, k); }
-        for (const x of d.ticked) { const k = back(x); if (k && !this.slots.has(k.key)) this.ticked.set(k.key, k); }
+        for (const x of d.ticked) { const k = back(x); if (k) this.ticked.set(k.key, k); }
         for (const k of this.slots.values()) this.ticked.delete(k.key);
     }
 

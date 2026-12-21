@@ -134,10 +134,14 @@ export class PeopleChips {
             const remove = row.createEl('button', { cls: 'clickable-icon', attr: { type: 'button', 'data-control': 'remove', 'aria-label': t.removeFor.replace('{name}', () => c.name), title: t.remove } });
             remove.disabled = this.working;
             setIcon(remove, 'trash-2');
-            remove.addEventListener('click', () => { void this.run(this.edit!.remove(id), id); });
+            remove.addEventListener('click', () => {
+                const ids = Array.from(this.peopleEl?.querySelectorAll<HTMLElement>('.ai-organiser-names-edit-row') ?? []).map((r) => r.getAttribute('data-control')?.slice('edit-row-'.length) ?? '');
+                const at = ids.indexOf(id);
+                void this.run(this.edit!.remove(id), id, ids[at + 1] ?? ids[at - 1] ?? null);
+            });
         }
     }
-    private async run(work: Promise<string | null>, focusAfter: string | null): Promise<void> {
+    private async run(work: Promise<string | null>, focusAfter: string | null, next: string | null = null): Promise<void> {
         if (this.working) return;
         const op = ++this.op;
         this.working = true;
@@ -149,7 +153,11 @@ export class PeopleChips {
         this.problem = problem ?? '';
         if (problem === null) { this.renaming = null; this.attempt = null; }
         this.drawPeople();
-        if (focusAfter === null && problem === null) this.peopleEl?.querySelector<HTMLElement>('[data-control="rename"]')?.focus();
+        if (focusAfter !== null && problem === null) {
+            // The row is gone: the next one's Rename, else the one before, else the toggle.
+            const target = next === null ? null : this.peopleEl?.querySelector<HTMLElement>(`[data-control="edit-row-${CSS.escape(next)}"] [data-control="rename"]`);
+            (target ?? this.toggleEl)?.focus();
+        } else if (focusAfter === null && problem === null) this.peopleEl?.querySelector<HTMLElement>('[data-control="rename"]')?.focus();
         else if (problem !== null) this.peopleEl?.querySelector<HTMLElement>('[data-control="rename-field"]')?.focus();
     }
     private focusRow(id: string, control: string): void { this.peopleEl?.querySelector<HTMLElement>(`[data-control="edit-row-${CSS.escape(id)}"] [data-control="${control}"]`)?.focus(); }

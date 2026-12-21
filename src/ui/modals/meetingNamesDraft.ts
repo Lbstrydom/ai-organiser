@@ -9,7 +9,7 @@ import { logger } from '../../utils/logger';
 export const DRAFT_KEY = 'ai-organiser-names-draft';
 const MAX_DRAFTS = 20;
 const MAX_AGE_MS = 30 * 86_400_000;
-const MAX_ITEMS = 64;
+const MAX_ITEMS = 500;
 
 /** A person as the window holds them: a kept one by id, or a typed name */
 export interface DraftPerson { id?: string; name: string }
@@ -64,7 +64,9 @@ export function loadDraft(p: DraftPorts, meeting: string, sha: string): Draft | 
 export function saveDraft(p: DraftPorts, meeting: string, sha: string, slots: Array<[string, DraftPerson]>, ticked: DraftPerson[]): boolean {
     const all = readAll(p);
     if (all === null) return false;
-    all[meeting] = { sha, at: p.now(), slots: slots.slice(0, MAX_ITEMS), ticked: ticked.slice(0, MAX_ITEMS) };
+    // Never a truncated draft: that would lose choices without a word.
+    if (slots.length > MAX_ITEMS || ticked.length > MAX_ITEMS) return false;
+    all[meeting] = { sha, at: p.now(), slots, ticked };
     return writeAll(p, all);
 }
 

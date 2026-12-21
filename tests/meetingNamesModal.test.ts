@@ -934,6 +934,9 @@ describe('the people list: order and edit', () => {
         row(w, 'Ida Roe').querySelector<HTMLButtonElement>('[data-control="remove"]')!.click();
         await settle(r);
         expect(r.names.people(null).map((p) => p.name)).toEqual(['Lars Vik']);
+        // The row is gone: focus goes to the next person's Rename (here the only one left).
+        expect((document.activeElement as HTMLElement).dataset.control).toBe('rename');
+        expect(document.activeElement?.getAttribute('aria-label')).toContain('Lars Vik');
         expect(slot(w, 'Speaker 1')).toBe('No name yet');
     });
 });

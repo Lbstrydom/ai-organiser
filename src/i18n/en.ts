@@ -6103,7 +6103,7 @@ export const en: Translations = {
         removeTitle: "Remove {name}?",
         removeAsk: "{name} is no longer offered or sent as a known name, on any of your computers once they have synced. Meeting notes, transcripts and the speaker names you gave in meetings stay as they are.",
         editPeople: "Edit people",
-        draftNotKept: "Your choices could not be kept on this computer. If you close this window, they are lost.",
+        draftNotKept: "Your choices for this meeting couldn't be kept.",
         donePeople: "Done editing",
         renameFor: "Rename {name}",
         removeFor: "Remove {name} from the list",

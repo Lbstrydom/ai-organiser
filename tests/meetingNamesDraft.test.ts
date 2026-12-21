@@ -40,4 +40,12 @@ describe('naming draft', () => {
         const p: DraftPorts = { load: () => null, save: () => { throw new Error('full'); }, now: () => 5 };
         expect(saveDraft(p, 'm1', 's', [], [{ name: 'X' }])).toBe(false);
     });
+    it('too many choices are refused, never cut', () => {
+        const m = make();
+        const many = Array.from({ length: 501 }, (_, i): [string, { name: string }] => [`L${i}`, { name: 'X' }]);
+        expect(saveDraft(m.p, 'm1', 's', many, [])).toBe(false);
+        expect(loadDraft(m.p, 'm1', 's')).toBeNull();
+        expect(saveDraft(m.p, 'm1', 's', many.slice(0, 500), [])).toBe(true);
+        expect(loadDraft(m.p, 'm1', 's')?.slots).toHaveLength(500);
+    });
 });
