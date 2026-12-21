@@ -5045,6 +5045,7 @@ export interface Translations {
         importedTwice: string;
         notAttempted: string;
         selectRow: string;
+        selectAll: string;
         showMore: string;
         hiddenHeading: string;
         ignoreLine: string;

@@ -5659,6 +5659,7 @@ export const en: Translations = {
         importedTwice: "Imported twice: more than one note has this recording.",
         notAttempted: "Not attempted",
         selectRow: "Select {title}",
+        selectAll: "Select all",
         showMore: "Show more",
         hiddenHeading: "Ignored ({count})",
         ignoreLine: "Ignore takes a recording off this list. Nothing changes in Plaud.",
