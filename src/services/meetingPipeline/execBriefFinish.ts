@@ -7,6 +7,7 @@ import { BRIEF_HEADING, YOUR_MOVE_PREFIX } from './execBriefShape';
 import { dayName } from './leanMinutes';
 import { layoutOf, parseMeetingActions } from './meetingActions';
 import { GLANCE_CLOSE, GLANCE_OPEN, fencedLines, plainLine, sectionEnd } from './meetingNoteFormat';
+import { oneAtATimeByKey } from '../../utils/smallHelpers';
 import { isRecord } from '../../utils/typeGuards';
 
 // ---- Your move -----------------------------------------------------------------------------------------------------------------
@@ -85,13 +86,43 @@ export function finalizeBrief(note: string, brief: unknown, myNames: readonly st
  * is used only for the write whose id the note's glance block carries.
  */
 export interface ExecBriefStoreV1 { v: 1; meetingId: string; briefs: Array<{ writeId: string; brief: ExecBriefV1 }> }
-/** Writes kept: the newest, and two before it for a note that was not replaced after all */
-export const BRIEF_STORE_KEEP = 3;
+/** Writes kept: the newest, and nine before it: a note that was not replaced after all, or one put back to an earlier version, still finds the brief its glance was written with (a remake carries its matters forward) */
+export const BRIEF_STORE_KEEP = 10;
 
 export function isExecBriefStore(v: unknown): v is ExecBriefStoreV1 {
     return isRecord(v) && v.v === 1 && typeof v.meetingId === 'string' && Array.isArray(v.briefs)
         && v.briefs.every((b) => isRecord(b) && typeof b.writeId === 'string' && b.writeId !== '' && isStoredExecBrief(b.brief));
 }
+/** The stored briefs in this text, or null when it does not parse or is not this meeting's store. */
+export function parseBriefStore(text: string, meetingId: string): ExecBriefStoreV1 | null {
+    try {
+        const parsed: unknown = JSON.parse(text);
+        return isExecBriefStore(parsed) && parsed.meetingId === meetingId ? parsed : null;
+    } catch {
+        return null;
+    }
+}
+
+/** The file access keeping a brief needs: the vault adapter's */
+export interface BriefStoreFiles {
+    exists(path: string): Promise<boolean>; read(path: string): Promise<string>; write(path: string, text: string): Promise<void>; mkdir(path: string): Promise<void>;
+}
+const storeTurns = oneAtATimeByKey();
+
+/**
+ * Keeps `brief` under `writeId` in the meeting's store at `path`. The read, the merge and the write are one turn per store file: two writes of
+ * one meeting that finish together (a remake and a names answer, two remakes) each add their brief, and neither drops the other's, so the
+ * brief whose write id ends in the note is always there. Damaged content is replaced: it could serve no write. A file that only could not be
+ * read this time throws and keeps its older briefs.
+ */
+export function keepBriefIn(files: BriefStoreFiles, dir: string, path: string, meetingId: string, writeId: string, brief: ExecBriefV1): Promise<void> {
+    return storeTurns(path, async () => {
+        if (!(await files.exists(dir))) await files.mkdir(dir);
+        const old = (await files.exists(path)) ? parseBriefStore(await files.read(path), meetingId) : null;
+        await files.write(path, JSON.stringify(withStoredBrief(old, meetingId, writeId, brief)));
+    });
+}
+
 /** The store with this write's brief first, any older entry of the same write replaced, and at most BRIEF_STORE_KEEP kept */
 export function withStoredBrief(store: ExecBriefStoreV1 | null, meetingId: string, writeId: string, brief: ExecBriefV1): ExecBriefStoreV1 {
     const old = store !== null && store.meetingId === meetingId ? store.briefs.filter((b) => b.writeId !== writeId) : [];

@@ -260,6 +260,11 @@ export interface WholeMinutesRequest {
     functions?: true;
     /** Ask for the parts of the meeting and the part of every item (see PARTS_SECTION); absent: the reading is exactly as without it */
     parts?: true;
+    /**
+     * With `functions`: how many agenda points the meeting has (the Agenda check), to ask of each whether it was talked about and when; only
+     * a point of that number is kept, whatever the reply numbers. Absent or 0: the reading is exactly as without it.
+     */
+    agendaPoints?: number;
     /** Names, terms and figures from the meeting's documents, only to spell what was said; after the cached part of the prompt */
     words?: readonly string[];
     /** The person's notes after the meeting (`myNotesSection`); absent or empty: the reading is made exactly as without them */
@@ -628,12 +633,13 @@ export class MinutesService {
             ...(whole.meaning ? { meaning: true as const } : {}),
             ...(whole.functions ? { functions: true as const } : {}),
             ...(whole.parts ? { parts: true as const } : {}),
+            ...(whole.functions && whole.agendaPoints ? { agendaPoints: true as const } : {}),
         });
         const transcript = typeof input.transcript === 'string' ? stampsFor(input.transcript).text : input.transcript;
         const user = buildMinutesUserPrompt(input.metadata, people, input.participantsRaw, transcript, contextSummary, input.dictionaryContent) + meetingCalendar(input.metadata.date) + documentWords(whole.words) + myNotesSection(whole.notes);
         const notes = whole.notes && whole.notes.length > 0 ? whole.notes : null;
         // The notes are part of what was given: a changed note reads anew. None: the input is what it always was.
-        const recordInput = JSON.stringify([system, user, serviceType, cloudServiceType, cloudModel, whole.thinking, [...(whole.confirmedSpeakers ?? [])].sort(), whole.myNames ?? [], whole.lines, ...(notes ? [notes] : [])]);
+        const recordInput = JSON.stringify([system, user, serviceType, cloudServiceType, cloudModel, whole.thinking, [...(whole.confirmedSpeakers ?? [])].sort(), whole.myNames ?? [], whole.lines, ...(notes ? [notes] : []), ...(whole.functions && whole.agendaPoints ? [{ agendaPoints: whole.agendaPoints }] : [])]);
         const kept = whole.record ? await whole.record.take(recordInput) : null;
         this.stopIfCancelled();
         if (kept) return kept;
@@ -662,6 +668,7 @@ export class MinutesService {
             day: input.metadata.date,
             ...(notes ? { notes } : {}),
             ...(whole.parts ? { parts: true as const } : {}),
+            ...(whole.functions && whole.agendaPoints ? { agendaPoints: whole.agendaPoints } : {}),
         });
         logger.debug('Minutes', 'Whole reading', settled.counts);
         this.stopIfCancelled();

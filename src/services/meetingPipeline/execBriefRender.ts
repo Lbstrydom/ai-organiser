@@ -49,8 +49,9 @@ function sectionBody(id: SectionId, b: ExecBriefV1): string[] {
         case 'detail': {
             const d = b.detail;
             const sub = (heading: string, ls: readonly Line[]): string => (ls.length === 0 ? '' : [`### ${heading}`, ...ls.flatMap((l) => withUnder(l, true))].join('\n'));
+            // No "How it went" line: the shape a brief stored before is never shown (it came and went between remakes of one recording)
             return [
-                ...d.header, d.shape,
+                ...d.header,
                 sub('Agenda by point', d.byPoint), sub('Also discussed', d.alsoDiscussed), sub('Smaller follow-ups', d.small), sub('Dropped', d.dropped),
                 d.checks.trim(),
             ].filter((x) => x !== '').join('\n\n').split('\n').filter((l, i, all) => all.length > 1 || l !== '');

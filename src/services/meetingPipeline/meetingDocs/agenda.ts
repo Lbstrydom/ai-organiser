@@ -9,8 +9,11 @@ import { escapeData, type Passage } from './documentLinks';
 import type { ReadDocument } from './documentTypes';
 import { listItems, withoutMark, type ListItem } from './listItems';
 
-/** `taken-on`: agreed that someone does it after the meeting. Apart from `settled`, because a point is not finished by promising it. */
-export type AgendaState = 'settled' | 'taken-on' | 'open' | 'not-discussed' | 'unsure';
+/**
+ * `taken-on`: agreed that someone does it after the meeting. Apart from `settled`, because a point is not finished by promising it.
+ * `discussed`: the meeting talked about it, and nothing was decided, taken on or left open about it (only from the meeting's own reading).
+ */
+export type AgendaState = 'settled' | 'taken-on' | 'discussed' | 'open' | 'not-discussed' | 'unsure';
 export interface AgendaPoint {
     /** Copied from the agenda */
     words: string;

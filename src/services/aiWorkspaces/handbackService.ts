@@ -25,6 +25,7 @@ import { freeze, prune, recoverApplying, setState, withProject, type HandbackRec
 import { handbackIdOf, itemId, parseHandoff, type HandoffItem, type HandoffParse } from './handoffParser';
 import { mappingKey, rankProjects, type MatchResult } from './handoffMatch';
 import { aiWorkspacesActive, getWorkspace } from './workspaceService';
+import { oneAtATimeByKey } from '../../utils/smallHelpers';
 
 export const DECISIONS_HEADING = 'Decisions';
 export const QUESTIONS_HEADING = 'Open questions';
@@ -52,17 +53,14 @@ export const handbackActive = (plugin: AIOrganiserPlugin): boolean =>
 
 // ─── One hand-back at a time; the journal record is always read fresh ────────────────────────────
 
-const locks = new WeakMap<object, Map<string, Promise<unknown>>>();
+/** Each plugin's own turns, one hand-back at a time (`oneAtATimeByKey`): a plugin loaded again starts with none */
+const locks = new WeakMap<object, ReturnType<typeof oneAtATimeByKey>>();
 
 /** Run `fn` after every earlier operation on the same hand-back, whatever their outcome. Other hand-backs are not held up. */
 function serial<T>(plugin: AIOrganiserPlugin, id: string, fn: () => Promise<T>): Promise<T> {
-    let byId = locks.get(plugin);
-    if (!byId) { byId = new Map(); locks.set(plugin, byId); }
-    const run = (byId.get(id) ?? Promise.resolve()).then(fn);
-    const tail = run.then(() => undefined, () => undefined);
-    byId.set(id, tail);
-    void tail.then(() => { if (byId?.get(id) === tail) byId.delete(id); });
-    return run;
+    let turns = locks.get(plugin);
+    if (!turns) { turns = oneAtATimeByKey(); locks.set(plugin, turns); }
+    return turns(id, fn);
 }
 
 /** Change one record: read it now, transform it, save it. */

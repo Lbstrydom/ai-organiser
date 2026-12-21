@@ -39,7 +39,7 @@ import type { PlaudLedger } from '../plaudImport/plaudLedger';
 import { diarizationRecipient, egressMismatch, resolveMeetingEgress, transcriptionRecipient } from './meetingEgress';
 import type { Recipient } from './meetingConsent';
 import { isStoredExecBrief, briefInputOf, type BriefInput, type ExecBriefV1 } from './execBrief';
-import { BRIEF_STORE_UNREADABLE, glanceWriteId, isExecBriefStore, refreshFromStore, withStoredBrief, type BottomKept, type ExecBriefStoreV1 } from './execBriefFinish';
+import { BRIEF_STORE_UNREADABLE, glanceWriteId, keepBriefIn, parseBriefStore, refreshFromStore, type BottomKept, type ExecBriefStoreV1 } from './execBriefFinish';
 import { generateMeetingContent, generateVoiceContent, normText, summaryBudgetChars, type GenerateMeetingPorts, type LlmReply } from './generateMeetingContent';
 import { MEETING_CSS_CLASS, replaceOwnedBlocks, writeMeetingNote, type WriterPorts } from './meetingNoteWriter';
 import { isMeetingNote } from './meetingClaim';
@@ -1455,13 +1455,7 @@ export class ProcessingRuntime {
      */
     private async keepBrief(meetingId: string, writeId: string, brief: ExecBriefV1): Promise<void> {
         try {
-            const dir = `${this.plugin.manifest.dir ?? ''}/plaud-processing`;
-            if (!(await this.plugin.app.vault.adapter.exists(dir))) await this.plugin.app.vault.adapter.mkdir(dir);
-            const path = this.briefStorePath(meetingId);
-            // Damaged content is replaced: it could serve no write. A file that only could not be read this time throws here and keeps its older briefs.
-            const old = (await this.plugin.app.vault.adapter.exists(path)) ? parseBriefStore(await this.plugin.app.vault.adapter.read(path), meetingId) : null;
-            const next = withStoredBrief(old, meetingId, writeId, brief);
-            await this.plugin.app.vault.adapter.write(path, JSON.stringify(next));
+            await keepBriefIn(this.plugin.app.vault.adapter, `${this.plugin.manifest.dir ?? ''}/plaud-processing`, this.briefStorePath(meetingId), meetingId, writeId, brief);
         } catch (e) {
             logger.warn('MeetingPipeline', 'Could not keep the brief the note was written with', e);
         }
@@ -1723,7 +1717,9 @@ export class ProcessingRuntime {
             const documents = functions ? await this.documentsOf(entry.notePath, noteText, signal) : [];
             const read = records ? await this.notesOf(entry) : ok<MyNoteEntry[]>([]);
             const parts = records && entry.kind === 'meeting' && partCoverageOn(plugin.settings) ? (await this.storedParts(entry.notePath, snapshot)) ?? 'unreadable' : null;
-            return await this.digestOf(agenda, documents.length > 0 ? [wordsOf(documents), documentKeys(documents)] : [], read.ok ? read.value : read.error, parts);
+            // The earlier matters the remake would carry, as the note shows them now: a person's change to Decided or Still open makes it anew
+            const prior = functions && noteText !== null ? await this.priorOf(entry.meetingId, noteText) : [];
+            return await this.digestOf(agenda, documents.length > 0 ? [wordsOf(documents), documentKeys(documents)] : [], read.ok ? read.value : read.error, parts, prior);
         } finally {
             const left = (this.quiet.get(entry.notePath) ?? 1) - 1;
             if (left > 0) this.quiet.set(entry.notePath, left); else this.quiet.delete(entry.notePath);
@@ -1732,14 +1728,16 @@ export class ProcessingRuntime {
 
     /**
      * `parts`: the parts the note keeps, only while Full or brief by part is on; null leaves the digest as it always was. The setting
-     * itself counts only while it is on, so adding it changed no digest of a note made without it.
+     * itself counts only while it is on, so adding it changed no digest of a note made without it. `prior`: the earlier matters a remake
+     * carries (`priorMattersOf`, their exact lines), only when there are some.
      */
-    private digestOf(agenda: unknown, words: unknown, notes: unknown, parts: StoredParts | 'unreadable' | null = null): Promise<string> {
+    private digestOf(agenda: unknown, words: unknown, notes: unknown, parts: StoredParts | 'unreadable' | null = null, prior: readonly PriorMatter[] = []): Promise<string> {
         // The settings a generation follows; the people the app remembers change as the meeting is named, so they are not part of it.
         const settings = Object.entries(this.plugin.settings as unknown as Record<string, unknown>)
             .filter(([k, v]) => ((k.startsWith('meeting') && k !== 'meetingKnownPeople') || k === 'summaryLanguage') && !(k === 'meetingPartCoverage' && v !== true))
             .sort(([a], [b]) => (a < b ? -1 : 1));
-        return hashText(JSON.stringify([agenda, words, notes, settings, ...(parts !== null ? [parts] : [])]));
+        // Earlier matters count only when there are some, so a note without them keeps the digest it always had
+        return hashText(JSON.stringify([agenda, words, notes, settings, ...(parts !== null ? [parts] : []), ...(prior.length > 0 ? [{ prior }] : [])]));
     }
 
     /** The parts of the meeting as its last reading on this computer gave them (the Update window lists them); null without one. */
@@ -1845,7 +1843,7 @@ export class ProcessingRuntime {
         const stored: StoredParts | null = coverage ? await this.storedParts(entry.notePath, snapshot) : null;
         // Choices that cannot be read now are not taken as none: the note is not made without them
         if (coverage && stored === null) return err('plaud-process-note-changed');
-        this.generatedWith = { meetingId: entry.meetingId, digest: await this.digestOf(agendaDigest(agendaRead), documents.length > 0 ? [words, documentKeys(documents)] : words, notes, stored) };
+        this.generatedWith = { meetingId: entry.meetingId, digest: await this.digestOf(agendaDigest(agendaRead), documents.length > 0 ? [words, documentKeys(documents)] : words, notes, stored, prior) };
         const language = getLanguageNameForPrompt(plugin.settings.summaryLanguage) || 'American English';
         const ports: GenerateMeetingPorts = {
             callLlm: async (prompt: string, maxTokens: number, sig: AbortSignal): Promise<Result<LlmReply>> => {
@@ -1876,6 +1874,8 @@ export class ProcessingRuntime {
                             whole: {
                                 ...(functions ? { functions: true as const } : {}),
                                 ...(coverage ? { parts: true as const } : {}),
+                                // Of every agenda point, whether it was talked about and when: only where the Agenda check uses the answer
+                                ...(functions && agendaInCheck && agenda.length > 0 ? { agendaPoints: agenda.length } : {}),
                                 ...(words.length > 0 ? { words } : {}),
                                 ...(notes.length > 0 ? { notes } : {}),
                                 lines: ls, confirmedSpeakers: confirmedSpeakers(ls, { answered: answered !== undefined, platform: entry.source !== undefined }), myNames: plugin.settings.meetingMyNames, meaning: true,
@@ -1905,7 +1905,7 @@ export class ProcessingRuntime {
                     });
                     const asApart = (s: SettledMinutes, appendix: boolean, kept = again): string => apartSections(s, { myNames: plugin.settings.meetingMyNames, again: kept, appendix, ...(functions ? { functions: true } : {}) });
                     // What became of each agenda point, from the checked reading, in every minutes style: the Agenda check is the agenda's place in all of them
-                    forCheck = agendaSource && settled ? { source: agendaSource, points: meetingAgendaPoints(agenda, minutesRows(settled)) } : undefined;
+                    forCheck = agendaSource && settled ? { source: agendaSource, points: meetingAgendaPoints(agenda, minutesRows(settled), settled.agendaSaid) } : undefined;
                     // The standard style is our own layout. The others are a style the person chose, so they keep theirs.
                     if (settled && content.json.metadata?.style === 'standard') {
                         const lean = leanMinutes(settled, asApart(settled, true, keeps), functions ? { agenda: shownAgenda, endSeconds: ls.length > 0 ? ls[ls.length - 1].at : 0, lines: ls, myNames: plugin.settings.meetingMyNames, ...(agendaPath && !agendaInCheck ? { agendaPath } : {}), ...(documents.length > 0 ? { documents: { docs: documents, lines: ls } } : {}) } : undefined);
@@ -2006,13 +2006,3 @@ export function isNoteContent(v: unknown): v is NoteContent {
 }
 
 export { MEETING_CSS_CLASS };
-
-/** The stored briefs in this text, or null when it does not parse or is not this meeting's store. */
-function parseBriefStore(text: string, meetingId: string): ExecBriefStoreV1 | null {
-    try {
-        const parsed: unknown = JSON.parse(text);
-        return isExecBriefStore(parsed) && parsed.meetingId === meetingId ? parsed : null;
-    } catch {
-        return null;
-    }
-}

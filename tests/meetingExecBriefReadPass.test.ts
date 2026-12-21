@@ -3,18 +3,12 @@
  * rule; every rule is general (no meeting's own words).
  */
 import { describe, expect, it } from 'vitest';
-import { BRIEF_BOUNDS, buildBrief, figureSaid, isExecBrief, type BriefInput, type BriefReply, type Row } from '../src/services/meetingPipeline/execBrief';
+import { BRIEF_BOUNDS, figureSaid, type Row } from '../src/services/meetingPipeline/execBrief';
 import { agendaSummary, renderBriefBody } from '../src/services/meetingPipeline/execBriefRender';
 import { clausePoint } from '../src/services/meetingPipeline/meetingFunctions';
 import type { Figure } from '../src/services/meetingPipeline/glanceSections';
-import { briefReply as reply, briefInput as input, figure as fig } from './helpers/briefFixtures';
+import { briefReply as reply, briefInput as input, builtBrief as brief, figure as fig } from './helpers/briefFixtures';
 
-const brief = (i: BriefInput, r: BriefReply | null) => {
-    const made = buildBrief(i, r);
-    if (!made.ok) throw new Error(made.error);
-    expect(isExecBrief(made.value.brief)).toBe(true);
-    return made.value.brief;
-};
 const points = (n: number): Row[] => Array.from({ length: n }, (_, i): Row => ({ id: `N${i + 1}`, kind: 'inform-point', text: `Point ${i + 1} on the plant upgrade` }));
 
 describe('rule 1: figures count inside Worth knowing, and a figure already said is dropped', () => {
@@ -78,26 +72,26 @@ describe('rule 3: an announced decision has no "Already decided" label and stand
     });
 });
 
-describe('rule 4: a long agenda point is shortened at a clause break or a whole word', () => {
+describe('rule 4: a long agenda point is shortened at a clause break or a whole word, never with "…"', () => {
     it('cuts at the first clause break that fits', () => {
-        expect(clausePoint('Budget review; including the travel and the training lines for next year and beyond')).toBe('Budget review…');
-        expect(clausePoint('Site safety - the new rules for contractors who work on the roof in winter months')).toBe('Site safety…');
-        expect(clausePoint('Hiring: where we stand with the two open roles and the agency we used before them')).toBe('Hiring…');
+        expect(clausePoint('Budget review; including the travel and the training lines for next year and beyond')).toBe('Budget review');
+        expect(clausePoint('Site safety - the new rules for contractors who work on the roof in winter months')).toBe('Site safety');
+        expect(clausePoint('Hiring: where we stand with the two open roles and the agency we used before them')).toBe('Hiring');
     });
-    it('without a clause break, at the last whole word, never inside one', () => {
+    it('without a clause break, at the last whole word, never inside one, and never on a word that leaves it hanging', () => {
         const out = clausePoint('Review of the quarterly numbers for the northern region and the plan for the next quarter');
         expect(out.length).toBeLessThanOrEqual(60);
-        expect(out).toBe('Review of the quarterly numbers for the northern region and…');
+        expect(out).toBe('Review of the quarterly numbers for the northern region');
     });
     it('a point that fits is left whole, with no "…"; a decimal or a time is no clause break', () => {
         expect(clausePoint('Pricing')).toBe('Pricing');
-        expect(clausePoint('Version 2.5 rollout at 10:30 across all of the plants in the northern region today')).toBe('Version 2.5 rollout at 10:30 across all of the plants in…');
+        expect(clausePoint('Version 2.5 rollout at 10:30 across all of the plants in the northern region today')).toBe('Version 2.5 rollout at 10:30 across all of the plants');
     });
     it('the brief uses it in Still to cover and Agenda by point', () => {
         const long = 'Budget review; including the travel and the training lines for next year and beyond';
         const b = brief(input([{ id: 'D1', kind: 'decision', text: 'Approve the plan', agenda: 1 }], { agenda: ['The plan', long] }), null);
-        expect(b.agenda && agendaSummary(b.agenda)).toBe('Agenda: 1 of 2 covered · Still to cover: Budget review…');
-        expect(b.detail.byPoint.map((l) => l.label)).toEqual(['The plan', 'Budget review…']);
+        expect(b.agenda && agendaSummary(b.agenda)).toBe('Agenda: 1 of 2 covered · Still to cover: Budget review');
+        expect(b.detail.byPoint.map((l) => l.label)).toEqual(['The plan', 'Budget review']);
     });
 });
 
@@ -173,11 +167,11 @@ describe('audit R1: a figure is said only with its subject, a bullet repeats onl
         const b = brief(input(two), reply({ bullets: [{ kind: 'upshot', text: 'Buyer pays the seller.', ids: ['D1'] }] }));
         expect(b.bottom[0].by).toBe('code');
     });
-    it('a first word longer than the limit is kept whole up to 20 more characters, else cut hard (M1)', () => {
+    it('a first word longer than the limit is kept whole, never cut inside it (M1)', () => {
         const word = 'Internationalisation'.repeat(3); // 60 characters
-        expect(clausePoint(`${word}x of everything`)).toBe(`${word}x…`);
+        expect(clausePoint(`${word}x of everything`)).toBe(`${word}x`);
         const long = 'X'.repeat(90);
-        expect(clausePoint(`${long} more`)).toBe(`${'X'.repeat(59)}…`);
+        expect(clausePoint(`${long} more`)).toBe(long);
         expect(clausePoint('Y'.repeat(70))).toBe('Y'.repeat(70));
     });
 });
