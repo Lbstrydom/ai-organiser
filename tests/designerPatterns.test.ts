@@ -47,7 +47,7 @@ const fromTo: StoryboardSlide = {
 };
 const kpis: StoryboardSlide = {
     ...base, id: 's5', role: 'proof', action_title: 'All three depots grew sales, North by 15%',
-    core_message: 'North grew 15% on last year.', suggested_visual: 'bar',
+    core_message: 'North grew 15% on last year. South grew 10%. West fell 5%.', suggested_visual: 'bar',
     visual_data: { type: 'bar', unit: 'units', items: [
         { label: 'North', value: 42, evidence_span_id: 'e1' },
         { label: 'South', value: 30, evidence_span_id: 'e1' },
@@ -86,6 +86,8 @@ describe('pattern menu entries', () => {
         expect(entryFor(fromTo, 'from-to')).toBeDefined();
         expect(entryFor(options, 'options-recommendation')).toBeDefined();
         expect(entryFor({ ...options, action_title: 'Two ways to add depot capacity' }, 'options-recommendation')).toBeUndefined();
+        // A rejected option is not the recommendation.
+        expect(entryFor({ ...options, action_title: 'Reject build a new depot' }, 'options-recommendation')).toBeUndefined();
     });
 
     it('offers a KPI row only when the slide states a change', () => {
@@ -159,12 +161,16 @@ describe('pattern acceptance', () => {
         expect(b?.pattern === 'from-to' && b.rows.map((r) => [r.from.text, r.to.text])).toEqual([['Monthly planning', 'Weekly planning'], ['Paper orders', 'Digital orders']]);
     });
 
-    it('needs a stated change on every KPI tile', () => {
-        const tile = (ref: string) => ({ itemRef: ref, delta: '+15%', direction: 'up' });
-        expect(accept(kpis, 'kpi-row', { tiles: [tile('s5.r1'), tile('s5.r2'), tile('s5.r3')] }).ok).toBe(true);
-        expect(accept(kpis, 'kpi-row', { tiles: [tile('s5.r1'), tile('s5.r2')] })).toEqual({ ok: false, error: 'missing-delta' });
-        expect(accept(kpis, 'kpi-row', { tiles: [{ ...tile('s5.r1'), delta: '+20%' }, tile('s5.r2'), tile('s5.r3')] })).toEqual({ ok: false, error: 'invented-number' });
-        expect(accept(kpis, 'kpi-row', { tiles: [{ ...tile('s5.r1'), direction: 'sideways' }, tile('s5.r2'), tile('s5.r3')] })).toEqual({ ok: false, error: 'bad-direction' });
+    it('needs a change stated for every KPI tile, in its direction', () => {
+        const tiles = [{ itemRef: 's5.r1', delta: '+15%', direction: 'up' }, { itemRef: 's5.r2', delta: '+10%', direction: 'up' }, { itemRef: 's5.r3', delta: '-5%', direction: 'down' }];
+        expect(accept(kpis, 'kpi-row', { tiles }).ok).toBe(true);
+        expect(accept(kpis, 'kpi-row', { tiles: tiles.slice(0, 2) })).toEqual({ ok: false, error: 'missing-delta' });
+        expect(accept(kpis, 'kpi-row', { tiles: [{ ...tiles[0], delta: '+20%' }, tiles[1], tiles[2]] })).toEqual({ ok: false, error: 'invented-number' });
+        expect(accept(kpis, 'kpi-row', { tiles: [{ ...tiles[0], direction: 'sideways' }, tiles[1], tiles[2]] })).toEqual({ ok: false, error: 'bad-direction' });
+        // South's change pinned on North: the number is on the slide, but not for North.
+        expect(accept(kpis, 'kpi-row', { tiles: [{ ...tiles[0], delta: '+10%' }, tiles[1], tiles[2]] })).toEqual({ ok: false, error: 'unstated-change' });
+        // West fell: an "up" arrow contradicts the wording.
+        expect(accept(kpis, 'kpi-row', { tiles: [tiles[0], tiles[1], { ...tiles[2], direction: 'up' }] })).toEqual({ ok: false, error: 'bad-direction' });
     });
 
     it('splits pros and cons using every sentence once', () => {
@@ -184,6 +190,9 @@ describe('status vocabulary', () => {
         expect(statusStated('at-risk', 'Pricing is slipping.')).toBe(true);
         expect(statusStated('done', 'Training is complete.')).toBe(true);
         expect(statusStated('done', 'Training is incomplete.')).toBe(false);
+        expect(statusStated('on-track', 'Migration is not on track.')).toBe(false);
+        expect(statusStated('on-track', 'Migration is no longer on track.')).toBe(false);
+        expect(statusStated('on-track', 'Mapping has no blockers and is on track.')).toBe(true);
     });
 });
 
@@ -224,5 +233,45 @@ describe('pattern block shape rules', () => {
         ] });
         const fb = b ? patternFallback(b) : [];
         expect(JSON.stringify(fb)).toContain('Very slow');
+    });
+});
+
+describe('round-1 audit regressions', () => {
+    it('shows a next step as written, never a shorter label', () => {
+        expect(accept(steps, 'next-steps', { steps: [{ itemRef: 's1.s1' }, { itemRef: 's1.s2', label: 'Rank depots' }] })).toEqual({ ok: false, error: 'new-wording' });
+        const res = accept(steps, 'next-steps', {});
+        expect(res.ok).toBe(true);
+        if (res.ok) {
+            const b = parsePatternBlock(res.value.block);
+            expect(b?.pattern === 'next-steps' && b.steps.map((x) => x.action.text)).toEqual(splitAll(steps.core_message));
+        }
+    });
+
+    it('recommends the chosen option, not the rejected one', async () => {
+        const { recommendedOption } = await import('../src/services/presentationIr/designerPatterns');
+        expect(recommendedOption(['Legacy platform', 'Cloud platform'], 'Reject Legacy platform and choose Cloud platform')).toBe(1);
+        expect(recommendedOption(['Legacy platform', 'Cloud platform'], 'Choose Cloud platform over Legacy platform')).toBe(1);
+        expect(recommendedOption(['Legacy platform', 'Cloud platform'], 'Legacy platform and Cloud platform both work')).toBeNull();
+    });
+});
+
+function splitAll(text: string): string[] {
+    return text.split(/(?<=\.)\s+/);
+}
+
+describe('loose pattern fallback (audit B-r1 H3/H7/H14)', () => {
+    it('keeps every entry, with its status and recommendation marks', async () => {
+        const { normalisePatternBlock } = await import('../src/services/presentationIr/patternBlocks');
+        const steps = Array.from({ length: 14 }, (_, i) => ({ action: `Action ${i + 1}`, owner: 'Ops', date: 'May' }));
+        const n = normalisePatternBlock({ kind: 'pattern', pattern: 'next-steps', steps });
+        const items = n.fallback.flatMap((b) => (b.kind === 'bullets' ? b.items : []));
+        expect(items).toHaveLength(14);
+        expect(items[13]).toBe('Action 14 — Ops — May');
+        expect(n.fallback.every((b) => b.kind !== 'bullets' || b.items.length <= 12)).toBe(true);
+        const cards = normalisePatternBlock({ kind: 'pattern', pattern: 'status-cards', stray: 1, cards: [{ title: 'Pricing', status: 'off-track' }, { title: 'Training', status: 'done' }] });
+        const text = JSON.stringify(cards.fallback);
+        expect(text).toMatch(/Pricing — Off track/i);
+        const opts = normalisePatternBlock({ kind: 'pattern', pattern: 'options-recommendation', stray: 1, options: [{ name: 'Lease', points: ['Fast'], recommended: true }, { name: 'Build', points: ['Slow'] }] });
+        expect(JSON.stringify(opts.fallback)).toContain('Lease — Fast — recommended');
     });
 });

@@ -687,7 +687,9 @@ function drawPattern(s: SlideLike, lay: PatternLayout, box: Box, st: RenderState
             }
             case 'text': {
                 const lines = it.bullets
-                    ? it.lines.map((t) => ({ text: t, options: { bullet: { indent: 18 } } }))
+                    // With `align` set on the box, pptxgenjs starts a new paragraph only when the alignment
+                    // changes, so each bullet ends its own line explicitly (audit B-r1 H1).
+                    ? it.lines.map((t, i, all) => ({ text: t, options: { bullet: { indent: 18 }, ...(i < all.length - 1 ? { breakLine: true } : {}) } }))
                     : it.lines.join('\n');
                 s.addText(lines, {
                     x, y, w: it.w, h: it.h, margin: 0, fontFace: theme.fontFace, fontSize: it.pt, bold: Boolean(it.bold),

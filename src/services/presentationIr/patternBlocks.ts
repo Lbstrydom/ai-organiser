@@ -208,6 +208,36 @@ export function patternTexts(b: PatternBlock): PatternText[] {
 }
 
 /** Every string a loose (possibly malformed) pattern block carries, in document order. */
+const LOOSE_LINES_PER_LIST = 12;
+
+/**
+ * A pattern that does not fit its shape, as lines: one line per entry (a step, a card, an option),
+ * its texts joined with its status and recommendation marks, which are facts the reader needs
+ * (audit B-r1 H7); top-level texts are lines of their own.
+ */
+export function looseLines(block: unknown): string[] {
+    if (!block || typeof block !== 'object') return [];
+    const lines: string[] = [];
+    for (const [k, v] of Object.entries(block as Record<string, unknown>)) {
+        if (k === 'kind' || k === 'pattern') continue;
+        const entries = Array.isArray(v) ? v : [v];
+        for (const e of entries) {
+            const line = entryLine(e);
+            if (line) lines.push(line);
+        }
+    }
+    return lines;
+}
+
+function entryLine(e: unknown): string {
+    if (!e || typeof e !== 'object' || Array.isArray(e)) return looseTexts(e).join(' — ');
+    const o = e as Record<string, unknown>;
+    const parts = looseTexts(o);
+    if (typeof o.status === 'string' && (STATUS_WORDS as readonly string[]).includes(o.status)) parts.push(statusLabel(o.status as StatusWord));
+    if (o.recommended === true) parts.push('recommended');
+    return parts.join(' — ');
+}
+
 export function looseTexts(block: unknown): string[] {
     const out: string[] = [];
     const walk = (v: unknown, key?: string): void => {
@@ -288,6 +318,9 @@ export function patternFallback(b: PatternBlock): LeafBlock[] {
 export function normalisePatternBlock(block: unknown): { pattern: PatternBlock | null; fallback: LeafBlock[] } {
     const strict = parsePatternBlock(block);
     if (strict) return { pattern: strict, fallback: patternFallback(strict) };
-    const texts = looseTexts(block).slice(0, 12);
-    return { pattern: null, fallback: texts.length > 0 ? [{ kind: 'bullets', items: texts }] : [] };
+    const lines = looseLines(block);
+    const fallback: LeafBlock[] = [];
+    // Lossless (audit B-r1 H3/H14): every line is kept, in bullet lists of at most 12.
+    for (let i = 0; i < lines.length; i += LOOSE_LINES_PER_LIST) fallback.push({ kind: 'bullets', items: lines.slice(i, i + LOOSE_LINES_PER_LIST) });
+    return { pattern: null, fallback };
 }

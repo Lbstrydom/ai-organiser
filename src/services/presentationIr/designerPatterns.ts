@@ -72,7 +72,22 @@ const SYNONYMS: Record<StatusWord, readonly string[]> = (() => {
 /** The status is stated in the item: the word itself or a declared synonym, as whole words. */
 export function statusStated(status: StatusWord, text: string): boolean {
     const hay = ` ${text.toLowerCase().replace(/[^a-z0-9]+/g, ' ')} `;
-    return [status.replace('-', ' '), ...SYNONYMS[status]].some((w) => hay.includes(` ${w} `));
+    return [status.replace('-', ' '), ...SYNONYMS[status]].some((w) => {
+        // A negated or qualified mention ("not on track", "no longer on track") does not state the status (audit B-r1 H6).
+        for (let at = hay.indexOf(` ${w} `); at >= 0; at = hay.indexOf(` ${w} `, at + 1)) {
+            if (!negatedBefore(hay.slice(0, at + 1))) return true;
+        }
+        return false;
+    });
+}
+
+/** Words that negate, reject or set aside what follows them. */
+const NEGATORS = new Set(['not', 'no', 'never', 'nor', 'isn', 'aren', 'wasn', 'weren', 'isnt', 'arent', 'without', 'longer', 'reject', 'rejecting', 'rejected', 'avoid', 'avoiding', 'drop', 'dropping', 'against', 'instead', 'rather', 'than', 'over', 'versus', 'vs', 'unlike', 'except']);
+
+/** True when one of the last three words before a phrase negates or sets it aside. */
+function negatedBefore(prefix: string): boolean {
+    const words = prefix.trim().split(/\s+/).filter(Boolean).slice(-3);
+    return words.some((w) => NEGATORS.has(w));
 }
 
 // ── Menu entries (eligibility by item shape) ────────────────────────────────
@@ -128,7 +143,7 @@ function shapeFor(id: PatternId, slide: StoryboardSlide, items: readonly SlideIt
         case 'options-recommendation': {
             if (!table || table.rows.length < 2 || table.rows.length > 4 || table.columns.length < 2 || table.columns.length > 4) return null;
             if (table.rows.some((row) => row[0].length > cap('options-recommendation', 'name') || row.slice(1).some((c) => c.length > cap('options-recommendation', 'point')))) return null;
-            if (!table.rows.some((row) => namedIn(row[0], slide.action_title))) return null;
+            if (recommendedOption(table.rows.map((row) => row[0]), slide.action_title) === null) return null;
             return { itemKind: 'row', count: table.rows.length, slots: [slot('recommended', 1, 1, cap('options-recommendation', 'name'), 'row')] };
         }
         case 'pros-cons':
@@ -146,6 +161,24 @@ function namedIn(name: string, title: string): boolean {
     if (want.size === 0) return false;
     const have = contentWords(title);
     return [...want].every((w) => have.has(w));
+}
+
+/**
+ * The option the title recommends: the one option named in it whose first mention is not
+ * negated or set aside ("reject X", "rather than X", "over X"); null unless exactly one
+ * qualifies (audit B-r1 H10).
+ */
+export function recommendedOption(names: readonly string[], title: string): number | null {
+    const hay = ` ${title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ')} `;
+    const hits: number[] = [];
+    names.forEach((name, i) => {
+        if (!namedIn(name, title)) return;
+        const first = [...contentWords(name)][0];
+        const words = hay.trim().split(' ');
+        const at = words.findIndex((w) => contentWords(w).has(first));
+        if (at >= 0 && !negatedBefore(words.slice(Math.max(0, at - 3), at).join(' '))) hits.push(i);
+    });
+    return hits.length === 1 ? hits[0] : null;
 }
 
 /** The menu entry for a pattern registry entry, or null when this slide's items do not fit it. */
@@ -166,6 +199,29 @@ export function buildPatternEntry(cap: VisualCapability, slide: StoryboardSlide,
         ...(cap.neverReadAs ? { never: cap.neverReadAs } : {}),
         slots: shape.slots,
     };
+}
+
+const UP_WORDS = /\b(?:up|rose|rise|rising|grew|grow|growing|growth|increase[sd]?|increasing|gain(?:ed|s)?|higher|improved?)\b/i;
+const DOWN_WORDS = /\b(?:down|fell|fall|falling|drop(?:ped|s)?|declined?|declining|decrease[sd]?|decreasing|lower|shrank|cut|loss)\b/i;
+
+/**
+ * Where the slide states a change of `num` for the item `label`: in a text naming the label (its
+ * content words) and holding the number. Returns the direction the wording gives ('up' / 'down'),
+ * 'any' when it gives none (or the sign decides it), or null when no such statement exists.
+ */
+function changeStatement(label: string, num: string, texts: readonly string[]): Direction | 'any' | null {
+    const want = contentWords(label);
+    for (const text of texts) {
+        if (!numberTokens(text).map((n) => n.replace(/^-/, '')).includes(num)) continue;
+        const have = contentWords(text);
+        if (want.size > 0 && ![...want].some((w) => have.has(w))) continue;
+        const up = UP_WORDS.test(text);
+        const down = DOWN_WORDS.test(text);
+        if (up && !down) return 'up';
+        if (down && !up) return 'down';
+        return 'any';
+    }
+    return null;
 }
 
 // ── Answer acceptance ───────────────────────────────────────────────────────
@@ -277,7 +333,7 @@ function build(id: PatternId, slots: Record<string, unknown>, slide: StoryboardS
             const aligned = alignToPool(fig, r);
             if (typeof aligned === 'string') return err(aligned);
             const row = r[0];
-            const lab = labelled({ ...row, text: row.label ?? row.text }, aligned[0], 60);
+            const lab = labelled({ ...row, text: row.label ?? row.text }, aligned[0], cap('key-figure', 'label'));
             if (!lab.ok) return lab;
             return finish({ kind: 'pattern', pattern: 'key-figure', figure: { value: txt(row, row.value ?? row.text), label: lab.value.label }, lines: s.map((x) => txt(x)) }, s.length > 0);
         }
@@ -292,9 +348,17 @@ function build(id: PatternId, slots: Record<string, unknown>, slide: StoryboardS
                 const e = aligned[k];
                 // No change for every tile -> a stat grid is the honest exhibit (§6.1).
                 if (!e?.delta) return err('missing-delta');
-                const nums = numberTokens(e.delta);
+                // The sign is the delta's own notation ("-5%" for "fell 5%"): compare magnitudes.
+                const nums = numberTokens(e.delta).map((n) => n.replace(/^-/, ''));
                 if (nums.length !== 1 || !numbers.has(nums[0]) || e.delta.length > cap('kpi-row', 'delta')) return err('invented-number');
                 if (!e.direction || !(DIRECTIONS as readonly string[]).includes(e.direction)) return err('bad-direction');
+                // The change must be stated FOR this tile: a sentence (or the title) naming the tile's label
+                // holds the number, and its wording does not point the other way (audit B-r1 H2).
+                const stated = changeStatement(row.label ?? row.text, nums[0], [slide.action_title, ...s.map((x) => x.text)]);
+                if (!stated) return err('unstated-change');
+                if (stated !== 'any' && stated !== e.direction) return err('bad-direction');
+                const sign = e.delta.trim()[0];
+                if ((sign === '-' && e.direction === 'up') || (sign === '+' && e.direction === 'down')) return err('bad-direction');
                 const lab = labelled({ ...row, text: row.label ?? row.text }, e, cap('kpi-row', 'label'));
                 if (!lab.ok) return lab;
                 out.push({ value: txt(row, row.value ?? row.text), label: lab.value.label, delta: { text: e.delta }, direction: e.direction as Direction });
@@ -362,7 +426,7 @@ function build(id: PatternId, slots: Record<string, unknown>, slide: StoryboardS
             const k = r.findIndex((x) => x.itemId === rec[0].itemRef);
             if (k < 0) return err('foreign-item');
             // The recommended option must be the slide's own recommendation (§6.1 row 7).
-            if (!namedIn(table.rows[k][0], slide.action_title)) return err('not-the-recommendation');
+            if (recommendedOption(table.rows.map((row) => row[0]), slide.action_title) !== k) return err('not-the-recommendation');
             return finish({
                 kind: 'pattern', pattern: 'options-recommendation',
                 options: table.rows.map((row, j) => ({ name: txt(r[j], row[0]), points: row.slice(1).filter((c) => c.trim() && c.trim() !== '—').map((c) => txt(r[j], c)), ...(j === k ? { recommended: true } : {}) })),
@@ -402,9 +466,11 @@ function build(id: PatternId, slots: Record<string, unknown>, slide: StoryboardS
             if (typeof aligned === 'string') return err(aligned);
             const out: PatternOf<'next-steps'>['steps'] = [];
             for (let k = 0; k < s.length; k++) {
-                const lab = labelled(s[k], aligned[k], cap('next-steps', 'action'));
-                if (!lab.ok) return lab;
-                out.push({ action: lab.value.label });
+                // An action is shown as written: a shorter label could drop a condition ("after legal approval")
+                // and the paragraph it replaces is gone (audit B-r1 H13).
+                if (aligned[k]?.label !== undefined && aligned[k]!.label !== s[k].text) return err('new-wording');
+                if (s[k].text.length > cap('next-steps', 'action')) return err('over-budget');
+                out.push({ action: txt(s[k]) });
             }
             return finish({ kind: 'pattern', pattern: 'next-steps', steps: out }, true);
         }

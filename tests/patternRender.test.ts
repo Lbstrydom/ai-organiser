@@ -217,3 +217,17 @@ describe('pattern blocks render natively (PPTX)', () => {
         expect(placedStrings(calls)).toContain('Recommended');
     });
 });
+
+describe('PPTX bullet runs (audit B-r1 H1)', () => {
+    it('ends every bullet run but the last with a line break, so each is its own paragraph', async () => {
+        const calls = await pptxCalls(deckOf(strict(fixture('options-recommendation', 'typical'))));
+        const runs = calls.filter((c) => c.method === 'addText' && Array.isArray(c.args[0]))
+            .map((c) => c.args[0] as { options?: { bullet?: unknown; breakLine?: boolean } }[])
+            .filter((r) => r.length > 1 && r.every((x) => x.options?.bullet));
+        expect(runs.length).toBeGreaterThan(0);
+        for (const r of runs) {
+            expect(r.slice(0, -1).every((x) => x.options?.breakLine === true)).toBe(true);
+            expect(r[r.length - 1].options?.breakLine).toBeUndefined();
+        }
+    });
+});

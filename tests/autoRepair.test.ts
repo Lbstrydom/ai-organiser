@@ -167,3 +167,21 @@ describe('deck rounds', () => {
         expect(ids).toContain('s2');
     });
 });
+
+describe('audit B-r1 regressions', () => {
+    it('keeps every untargeted outline slide as it was, whatever the revision did (H5)', async () => {
+        const revised: ConsultantStoryboard = { ...storyboard(), slides: [{ ...steps, core_message: `FIXED ${steps.core_message}` }, { ...other, action_title: 'Changed by the model' }] };
+        const r = await runStorylineRepair({
+            storyboard: storyboard(), policy: on, findings: [finding()], revise: async () => ok(revised),
+            check: (sb) => (sb.slides[0].core_message.startsWith('FIXED') ? { findings: [], passes: [pass()] } : { findings: [finding()], passes: [] }),
+        });
+        expect(r.ok && r.value.storyboard.slides[0].core_message.startsWith('FIXED')).toBe(true);
+        expect(r.ok && r.value.storyboard.slides[1].action_title).toBe(other.action_title);
+    });
+
+    it('needs a pass on the same occurrence to call a target resolved (H9)', () => {
+        const t = [finding({ id: 'a', subject: { slideId: 's1', occurrence: 'A' } })];
+        const res = classifyTargets(t, { findings: [], passes: [{ predicate: 'PROCESS-AS-TEXT', subject: { slideId: 's1', occurrence: 'B' } }] });
+        expect(res.unverified).toEqual(['a']);
+    });
+});

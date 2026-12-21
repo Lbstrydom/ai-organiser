@@ -276,3 +276,24 @@ describe('keepIfBetter: bounded work', () => {
         expect(r.value.kept.length).toBeGreaterThan(0);
     });
 });
+
+describe('keepIfBetter: audit B-r1 regressions', () => {
+    it('treats a finding that rose to blocker as new (H4)', () => {
+        const baseline = deck([{ id: 's1', title: 'Calm' }]);
+        const candidate = deck([{ id: 's1', title: 'Loud' }]);
+        const check = vi.fn((d: SlideDeckIr): KeepCheckResult => ({
+            findings: [{ ...finding('X-BAD', 's1'), severity: d.slides[0].title === 'Loud' ? 'blocker' : 'minor' }], passes: [],
+        }));
+        const r = keepIfBetter({ baseline, candidate, policy: ON, planMode: 'storyline', explicitRequest: true, check });
+        expect(r.ok && titleOf(r.value.deck, 's1')).toBe('Calm');
+    });
+
+    it('lets a deck-wide finding with no slide veto the change (H8)', () => {
+        const baseline = deck([{ id: 's1', title: 'Summary' }, { id: 's2', title: 'Body' }]);
+        const candidate = deck([{ id: 's2', title: 'Body' }]);
+        const deckWide: Finding = { ...finding('ES-MISSING', 's1'), subject: {} };
+        const check = vi.fn((d: SlideDeckIr): KeepCheckResult => ({ findings: d.slides.length < 2 ? [deckWide] : [], passes: [] }));
+        const r = keepIfBetter({ baseline, candidate, policy: ON, planMode: 'storyline', explicitRequest: true, check });
+        expect(r.ok && ids(r.value.deck)).toEqual(['s1', 's2']);
+    });
+});

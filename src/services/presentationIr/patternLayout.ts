@@ -103,8 +103,9 @@ function textH(text: string, w: number, pt: number): number {
 const lineH = (pt: number): number => (pt * LINE_H) / 72;
 
 /** The largest display size (descending list) whose one-line text fits `w`, or null. */
-function fitDisplay(text: string, w: number, sizes: readonly number[]): number | null {
-    for (const sz of sizes) if (text.length * (sz * DISPLAY_CHAR_EM) / 72 <= w) return sz;
+/** The largest display size the text fits at, never below the body size (a brand's floor, audit B-r1 M1). */
+function fitDisplay(text: string, w: number, sizes: readonly number[], floor: number): number | null {
+    for (const sz of sizes) if (sz >= floor && text.length * (sz * DISPLAY_CHAR_EM) / 72 <= w) return sz;
     return null;
 }
 
@@ -141,7 +142,7 @@ function keyFigure(b: Of<'key-figure'>, env: PatternEnv): PatternLayout | null {
     const { w, fonts } = env;
     const barW = 0.1; const x0 = barW + 0.25; const tw = w - x0;
     const value = b.figure.value.text; const label = b.figure.label.text;
-    const sz = fitDisplay(value, tw, [66, 54, 44, 36]);
+    const sz = fitDisplay(value, tw, [66, 54, 44, 36], fonts.body);
     if (sz === null) return null;
     const vh = lineH(sz);
     const lh = textH(label, tw, fonts.sub);
@@ -169,7 +170,7 @@ function kpiRow(b: Of<'kpi-row'>, env: PatternEnv): PatternLayout | null {
     const n = b.tiles.length;
     const tw = (w - GAP * (n - 1)) / n; const inner = tw - 2 * PAD;
     // One value size for the whole row, the largest every tile's value fits at.
-    const sizes = b.tiles.map((t) => fitDisplay(t.value.text, inner, [36, 30, 26, 22]));
+    const sizes = b.tiles.map((t) => fitDisplay(t.value.text, inner, [36, 30, 26, 22], fonts.body));
     if (sizes.some((s) => s === null)) return null;
     const sz = Math.min(...(sizes as number[]));
     const vH = lineH(sz);

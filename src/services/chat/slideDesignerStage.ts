@@ -55,19 +55,11 @@ function storyboardBudget(slide: ConsultantStoryboard['slides'][number]): number
     return slideBodyBudget(slide.visual_data.type);
 }
 
-
 /** Code checks on an outline (storyline path). Never throws; shadow findings are only logged. */
 export function checkStoryline(storyboard: ConsultantStoryboard, policy: PresentationFeaturePolicy): Finding[] {
-    if (policy.slideChecks === 'off') return [];
-    try {
-        const findings = [...runStoryboardChecks(storyboard, { budgetFor: storyboardBudget }).findings];
-        if (policy.execSummaryCheck) findings.push(...runExecSummaryCheck(storyboard).findings);
-        logCalibration(findings);
-        return findings;
-    } catch (e) {
-        logger.debug('Presentation', `slide-checks-skipped: ${e instanceof Error ? e.message : String(e)}`);
-        return [];
-    }
+    const { findings } = checkStorylineWithPasses(storyboard, policy);
+    logCalibration(findings);
+    return findings;
 }
 
 /** Outline checks with their passing verdicts, for repair verification and arbitration. Never throws. */

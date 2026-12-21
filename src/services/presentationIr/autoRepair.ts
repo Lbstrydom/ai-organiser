@@ -78,7 +78,8 @@ export function classifyTargets(targets: readonly Finding[], after: CheckResult)
         const pred = predicateOf(t);
         const still = after.findings.some((f) => predicateOf(f) === pred && f.coverage !== 'skipped' && f.coverage !== 'unmeasurable' && sameSlide(f.subject, t.subject));
         if (still) { out.unresolved.push(t.id); continue; }
-        const passed = after.passes.some((p) => p.predicate === pred && (p.subject.slideId ?? '') === (t.subject.slideId ?? ''));
+        // A pass proves the target only on the same slide AND occurrence (audit B-r1 H9).
+        const passed = after.passes.some((p) => p.predicate === pred && sameSlide(p.subject, t.subject));
         (passed ? out.resolved : out.unverified).push(t.id);
     }
     return out;
@@ -115,6 +116,13 @@ export interface StorylineRepairInput {
 
 export const STORYLINE_REPAIR_REQUEST = 'Fix only the listed findings on the named slides. Keep every other slide, title, number and source exactly as it is. If a finding cannot be fixed from the evidence, leave that slide unchanged.';
 
+/** The original outline with only the targeted slides taken from the revision (same ids, same order). */
+export function takeTargetedSlides(original: ConsultantStoryboard, revised: ConsultantStoryboard, targets: readonly Finding[]): ConsultantStoryboard {
+    const ids = new Set(targets.map((t) => t.subject.slideId).filter((x): x is string => !!x));
+    const byId = new Map(revised.slides.map((s) => [s.id, s] as const));
+    return { ...original, slides: original.slides.map((s) => (ids.has(s.id) ? byId.get(s.id) ?? s : s)) };
+}
+
 /** One storyline round. The revised outline is kept only if it resolves a target and adds no enforced finding. */
 export async function runStorylineRepair(input: StorylineRepairInput): Promise<Result<{ storyboard: ConsultantStoryboard; report: RepairReport }>> {
     const none = (end: RoundEnd, rounds = 0): RepairReport => ({ kind: 'storyline', rounds, end, resolved: [], unresolved: [], unverified: [] });
@@ -128,13 +136,16 @@ export async function runStorylineRepair(input: StorylineRepairInput): Promise<R
             logger.debug('Presentation', `storyline repair not run: ${revised.error}`);
             return ok({ storyboard: input.storyboard, report: none('stalled', 1) });
         }
+        // Only the targeted slides may change: every other slide (and the slide order) stays as it was,
+        // whatever the model returned (audit B-r1 H5).
+        const merged = takeTargetedSlides(input.storyboard, revised.value, targets);
         const before = input.check(input.storyboard);
-        const after = input.check(revised.value);
+        const after = input.check(merged);
         const cls = classifyTargets(targets, after);
         const keep = cls.resolved.length > 0 && !newEnforced(before, after);
         const end: RoundEnd = !keep ? 'stalled' : cls.unresolved.length === 0 && cls.unverified.length === 0 ? 'converged' : 'capped';
         logger.debug('Presentation', `storyline repair: ${end} resolved=${cls.resolved.length} unresolved=${cls.unresolved.length} unverified=${cls.unverified.length}`);
-        return ok({ storyboard: keep ? revised.value : input.storyboard, report: { kind: 'storyline', rounds: 1, end, ...cls } });
+        return ok({ storyboard: keep ? merged : input.storyboard, report: { kind: 'storyline', rounds: 1, end, ...cls } });
     } catch (e) {
         logger.warn('Presentation', `storyline repair failed: ${e instanceof Error ? e.message : String(e)}`);
         return err('storyline-repair-failed');

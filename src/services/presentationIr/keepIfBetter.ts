@@ -99,9 +99,14 @@ function findingKey(f: Finding): string {
     return [ruleKeyOf(f), s.slideId ?? '', [...(s.relatedSlideIds ?? [])].sort().join(','), s.occurrence ?? '', s.region ?? ''].join('\u0000');
 }
 
+/** A finding's identity for "is it new": its subject AND severity, so an escalation (minor → blocker) counts as new (audit B-r1 H4). */
+function newKey(f: Finding): string {
+    return `${findingKey(f)}\u0000${f.severity}`;
+}
+
 function countByKey(findings: readonly Finding[]): Map<string, number> {
     const m = new Map<string, number>();
-    for (const f of findings) m.set(findingKey(f), (m.get(findingKey(f)) ?? 0) + 1);
+    for (const f of findings) m.set(newKey(f), (m.get(newKey(f)) ?? 0) + 1);
     return m;
 }
 
@@ -110,7 +115,7 @@ function newFindings(before: ReadonlyMap<string, number>, after: readonly Findin
     const seen = new Map<string, number>();
     const out: Finding[] = [];
     for (const f of after) {
-        const k = findingKey(f);
+        const k = newKey(f);
         const n = (seen.get(k) ?? 0) + 1;
         seen.set(k, n);
         if (n > (before.get(k) ?? 0)) out.push(f);
@@ -195,8 +200,10 @@ function mixDeck(baseline: SlideDeckIr, candidate: SlideDeckIr, keptIds: Readonl
     return { ...candidate, slides: result };
 }
 
+/** A finding naming no slide is deck-wide: it touches every group, so a deck-wide defect vetoes every change (audit B-r1 H8). */
 function touches(f: Finding, ids: ReadonlySet<string>): boolean {
-    return slidesOf(f).some((id) => ids.has(id));
+    const slides = slidesOf(f);
+    return slides.length === 0 || slides.some((id) => ids.has(id));
 }
 
 // ── Entry point ──────────────────────────────────────────────────────────────

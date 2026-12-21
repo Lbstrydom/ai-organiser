@@ -339,7 +339,8 @@ function patternItemHtml(it: LayoutItem, theme: ExportTheme): string {
             const type = `font-size:${px}px;line-height:1.25;color:${patternColor(it.color, theme)};text-align:${it.align};${it.bold ? 'font-weight:700;' : ''}${it.numeric ? 'font-variant-numeric:tabular-nums;' : ''}`;
             const inner = it.bullets
                 ? `<ul style="margin:0;padding-left:${pxIn(0.25)}px;">${it.lines.map((l) => `<li style="margin-bottom:${pxIn(0.04)}px;">${esc(l)}</li>`).join('')}</ul>`
-                : esc(it.lines.join('\n'));
+                // One block child, so the flex box keeps the lines stacked (a bare <br> is no flex item).
+                : `<div>${it.lines.map(esc).join('<br>')}</div>`;
             return `<div style="${absBox(it.x, it.y, it.w, it.h)}box-sizing:border-box;${flex}${type}">${inner}</div>`;
         }
         case 'shape':
