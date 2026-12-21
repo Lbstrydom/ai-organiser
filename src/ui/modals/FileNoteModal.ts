@@ -1,4 +1,4 @@
-import { App, Modal, Notice, TFile } from 'obsidian';
+import { App, Modal, Notice, TFile, setIcon } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { fileNote, undoMove, type FileRequest, type Receipt } from '../../services/filing/fileNote';
@@ -7,6 +7,7 @@ import { planInputFor, standingFor, type Standing } from '../../services/filing/
 import { changedCount, firstFailure } from '../../services/filing/laterNote';
 import { setLaterAndPark, undoLater } from '../../services/filing/laterFolder';
 import { otherFolders } from '../../services/filing/otherFolders';
+import { breadcrumbs, buildFolderTree, childrenOf, nameWithin, validLevel, type FolderTree } from '../../services/filing/folderTree';
 import { planNewFolder } from '../../services/filing/newFolder';
 import { buildPathIndex, fileIntoNewFolder, newFolderRulesFor, removeCreatedFolders, type CreatedFolder, type PathIndex } from '../../services/filing/newFolderFiling';
 import { ok } from '../../core/result';
@@ -64,6 +65,11 @@ function doneNotice(text: string, undo: (() => Promise<void>) | null, undoLabel:
  */
 export class FileNoteModal extends Modal {
     private cleanups: Array<() => void> = [];
+    /** What the folder browser's current render owns (listeners, buttons): run and cleared before each redraw, so navigation never piles up in `cleanups`. */
+    private browserCleanups: Array<() => void> = [];
+    private browserButtons: HTMLButtonElement[] = [];
+    /** Where focus goes once the browser has redrawn after a chevron or crumb click */
+    private focusAfter: { kind: 'first' } | { kind: 'row'; folder: string | null } | null = null;
     private busy = false;
     private plan: FilingPlan | null = null;
     private status: HTMLElement | null = null;
@@ -71,6 +77,8 @@ export class FileNoteModal extends Modal {
     private path: string;
     private closed = false;
     private pathIndex: PathIndex | null = null;
+    /** The folder the browser is open on (null: the top), kept while the person types a search and clears it */
+    private browseAt: string | null = null;
     private standing: Standing | null = null;
     private standingHost: HTMLElement | null = null;
     private input: ReturnType<typeof planInputFor> | null = null;
@@ -105,6 +113,7 @@ export class FileNoteModal extends Modal {
     onClose(): void {
         this.closed = true;
         void this.settle();
+        this.clearBrowser();
         for (const c of this.cleanups.splice(0)) c();
         this.buttons = [];
         this.contentEl.empty();
@@ -115,6 +124,21 @@ export class FileNoteModal extends Modal {
         this.cleanups.push(listen(b, 'click', () => { if (!this.busy) onClick(); }));
         this.buttons.push(b);
         return b;
+    }
+
+    /** A button owned by the browser's current render (see `browserCleanups`) */
+    private browserButton(parent: HTMLElement, label: string, onClick: () => void, cls = ''): HTMLButtonElement {
+        const b = parent.createEl('button', { text: label, cls });
+        this.browserCleanups.push(listen(b, 'click', () => { if (!this.busy) onClick(); }));
+        this.buttons.push(b);
+        this.browserButtons.push(b);
+        return b;
+    }
+
+    private clearBrowser(): void {
+        for (const c of this.browserCleanups.splice(0)) c();
+        const gone = new Set(this.browserButtons.splice(0));
+        if (gone.size > 0) this.buttons = this.buttons.filter((b) => !gone.has(b));
     }
 
     private lock(on: boolean): void {
@@ -186,20 +210,118 @@ export class FileNoteModal extends Modal {
         const t = this.plugin.t.filing;
         host.createEl('h4', { text: t.otherFolder });
         const input = host.createEl('input', { type: 'text', attr: { placeholder: t.otherFolderPlaceholder, 'aria-label': t.otherFolder } });
-        const list = host.createEl('ul', { cls: 'ai-organiser-action-rows' });
+        const browser = host.createDiv({ cls: 'ai-organiser-filing-browser' });
+        const list = host.createEl('ul', { cls: 'ai-organiser-action-rows ai-organiser-filing-search-list' });
         const all = otherFolders(this.plugin);
+        const tree = buildFolderTree(all);
         const show = (): void => {
             list.empty();
             const q = input.value.trim().toLowerCase();
-            const hits = (q === '' ? [] : all.filter((f) => f.toLowerCase().includes(q))).slice(0, MAX_LISTED);
+            // Nothing typed: the browser, at the level it was left on. Text typed: the matching folders by full path, and no browser.
+            if (q === '') { list.hidden = true; this.drawBrowser(file, browser, tree, show); return; }
+            this.clearBrowser();
+            browser.empty();
+            list.hidden = false;
+            const hits = all.filter((f) => f.toLowerCase().includes(q)).slice(0, MAX_LISTED);
             for (const folder of hits) {
                 const li = list.createEl('li', { cls: 'ai-organiser-action-row' });
                 li.createDiv({ text: folder, cls: 'ai-organiser-action-row-title' });
                 this.button(li.createDiv({ cls: 'ai-organiser-action-row-buttons' }), t.fileHere, () => { void this.moveTo(file, folder); }).setAttribute('aria-label', t.fileHereIn.replace('{folder}', folder));
             }
-            if (q !== '' && hits.length === 0) this.newFolderRow(file, list, input.value);
+            if (hits.length === 0) this.newFolderRow(file, list, input.value);
         };
         this.cleanups.push(listen(input, 'input', show));
+        show();
+    }
+
+    /** One level of the folder tree: the way back (crumbs), File here for the folder itself, one row per child folder, and New folder here. */
+    private drawBrowser(file: TFile, host: HTMLElement, tree: FolderTree, redraw: () => void): void {
+        const t = this.plugin.t.filing;
+        this.clearBrowser();
+        host.empty();
+        const at = validLevel(tree, this.browseAt);
+        this.browseAt = at;
+        const go = (level: string | null): void => {
+            const from = this.browseAt;
+            const down = level !== null && (from === null || level.startsWith(`${from}/`));
+            // Down: the new level's first row. Up: the row of the folder came from (its ancestor directly under the new level), else the first row.
+            const under = (l: string | null): string | null => {
+                if (from === null) return null;
+                const prefix = l === null ? '' : `${l}/`;
+                if (!from.startsWith(prefix)) return null;
+                const next = from.slice(prefix.length).split('/')[0];
+                return `${prefix}${next}`;
+            };
+            this.focusAfter = down ? { kind: 'first' } : { kind: 'row', folder: under(level) };
+            this.browseAt = level;
+            redraw();
+        };
+        const firstButtons = new Map<string, HTMLButtonElement>();
+        let firstRow: HTMLButtonElement | null = null;
+
+        const nav = host.createEl('nav', { cls: 'ai-organiser-filing-crumbs', attr: { 'aria-label': t.browsePath } });
+        const crumb = (label: string, level: string | null, current: boolean): void => {
+            const b = this.browserButton(nav, label, () => go(level), 'ai-organiser-filing-crumb');
+            if (current) b.setAttribute('aria-current', 'location');
+        };
+        crumb(t.browseTop, null, at === null);
+        for (const c of breadcrumbs(tree, at)) {
+            nav.createSpan({ text: '/', cls: 'ai-organiser-filing-crumb-sep', attr: { 'aria-hidden': 'true' } });
+            crumb(c.label, c.path, c.path === at);
+        }
+
+        const rows = host.createEl('ul', { cls: 'ai-organiser-action-rows ai-organiser-filing-browse-rows' });
+        const row = (name: string, folder: string, opens: boolean, here: boolean): void => {
+            const li = rows.createEl('li', { cls: 'ai-organiser-action-row ai-organiser-filing-browse-row' });
+            li.createDiv({ text: name, cls: 'ai-organiser-action-row-title ai-organiser-filing-browse-name' });
+            const buttons = li.createDiv({ cls: 'ai-organiser-action-row-buttons' });
+            if (opens) {
+                const open = this.browserButton(buttons, '', () => go(folder), 'ai-organiser-filing-open');
+                setIcon(open, 'chevron-right');
+                open.setAttribute('aria-label', t.browseOpen.replace('{folder}', name));
+                firstButtons.set(folder, open);
+                firstRow ??= open;
+            }
+            const label = here ? t.fileHereIn.replace('{folder}', name) : t.fileHere;
+            const fileBtn = this.browserButton(buttons, label, () => { void this.moveTo(file, folder); });
+            fileBtn.setAttribute('aria-label', t.fileHereIn.replace('{folder}', folder));
+            if (!firstButtons.has(folder)) firstButtons.set(folder, fileBtn);
+            firstRow ??= fileBtn;
+        };
+        // The folder itself first: it is always offered, since a level is only ever reached through offered folders
+        if (at !== null) row(nameWithin(at, tree.parent.get(at) ?? null), at, false, true);
+        const kids = childrenOf(tree, at);
+        for (const k of kids) row(nameWithin(k, at), k, tree.children.has(k), false);
+        if (at === null && kids.length === 0) host.createDiv({ text: t.browseEmpty, cls: 'setting-item-description' });
+        if (at !== null) this.newFolderHere(file, host, at);
+        const want = this.focusAfter;
+        this.focusAfter = null;
+        if (want) (want.kind === 'row' && want.folder !== null ? firstButtons.get(want.folder) ?? firstRow : firstRow)?.focus();
+    }
+
+    /** A name only: the path is the open folder plus the name, planned by the same rules as a typed path. */
+    private newFolderHere(file: TFile, host: HTMLElement, at: string): void {
+        const t = this.plugin.t.filing;
+        const box = host.createDiv({ cls: 'ai-organiser-filing-new-here' });
+        box.createEl('h5', { text: t.newFolderHere });
+        const line = box.createDiv({ cls: 'ai-organiser-filing-new-here-line' });
+        const name = line.createEl('input', { type: 'text', attr: { placeholder: t.newFolderName, 'aria-label': t.newFolderName } });
+        const say = box.createDiv({ cls: 'setting-item-description', attr: { role: 'status' } });
+        const submit = (): void => {
+            this.pathIndex ??= buildPathIndex(this.plugin);
+            const typed = `${at}/${name.value.trim()}`;
+            const planned = planNewFolder(typed, newFolderRulesFor(this.plugin, this.pathIndex));
+            if (!planned.ok) { say.setText(formatGuidance(describeError(this.plugin.t, planned.reason))); return; }
+            say.setText('');
+            void this.moveTo(file, planned.plan.path, typed);
+        };
+        this.browserButton(line, t.createAndFile, submit, 'mod-cta');
+        this.browserCleanups.push(listen(name, 'input', () => say.setText('')));
+        this.browserCleanups.push(listen(name, 'keydown', (e) => {
+            if (e.key !== 'Enter' || this.busy) return;
+            e.preventDefault();
+            submit();
+        }));
     }
 
     /** Nothing in the list matches what was typed: offer the folder it would make, or say why it cannot be made. */
@@ -279,7 +401,7 @@ export class FileNoteModal extends Modal {
         host.empty();
         host.createEl('h4', { text: t.spellingsHeading });
         host.createDiv({ text: t.spellingsSays, cls: 'setting-item-description' });
-        const list = host.createEl('ul', { cls: 'ai-organiser-action-rows' });
+        const list = host.createEl('ul', { cls: 'ai-organiser-action-rows ai-organiser-filing-search-list' });
         nameContainer(list, t.spellingsHeading);
         // One click per spelling: the button is the choice, so nothing is chosen until it is clicked
         for (const s of this.spellings) {

@@ -10957,6 +10957,19 @@
 .ai-organiser-filing-search input { width: 100%; }
 .ai-organiser-filing-new-path { overflow-wrap: anywhere; }
 .ai-organiser-filing-new-part { font-weight: var(--font-semibold); color: var(--text-accent); text-decoration: underline dotted; }
+/* Folder browser: a crumb line, then one row per folder; the name wraps, the buttons stay on the row */
+.ai-organiser-filing-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: var(--size-2-1); margin-block: var(--size-4-2); }
+.ai-organiser-filing-crumb { background: none; box-shadow: none; padding: var(--size-2-1) var(--size-2-2); height: auto; color: var(--text-accent); }
+.ai-organiser-filing-crumb[aria-current="location"] { color: var(--text-normal); font-weight: var(--font-semibold); }
+.ai-organiser-filing-crumb-sep { color: var(--text-faint); }
+.ai-organiser-filing-browse-row { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: var(--size-4-2); }
+.ai-organiser-filing-browse-name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.ai-organiser-filing-browse-row .ai-organiser-action-row-buttons { display: flex; flex: 0 0 auto; align-items: center; gap: var(--size-2-2); }
+.ai-organiser-filing-browse-row button { flex: 0 0 auto; white-space: nowrap; }
+.ai-organiser-filing-new-here { margin-top: var(--size-4-3); }
+.ai-organiser-filing-new-here-line { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--size-4-2); }
+.ai-organiser-filing-new-here-line input { flex: 1 1 auto; min-width: 0; width: auto; }
+.ai-organiser-filing-new-here-line button { flex: 0 0 auto; white-space: nowrap; }
 .ai-organiser-filing-danger { border-top: 1px solid var(--background-modifier-border); padding-top: var(--size-4-3); margin-top: var(--size-4-4); }
 .ai-organiser-filing-notice { display: flex; flex-wrap: wrap; gap: var(--size-4-2); margin-top: var(--size-4-2); }
 .ai-organiser-filing-aside { margin: var(--size-2-1) 0; padding-inline-start: var(--size-4-4); }
@@ -10972,7 +10985,9 @@
 .is-mobile .ai-organiser-filing-notice button,
 .is-mobile .ai-organiser-filing-aside-row button,
 .is-mobile .ai-organiser-process-muted > button,
-.is-mobile .ai-organiser-filing-search .ai-organiser-action-row-buttons button { min-height: 44px; min-width: 44px; }
+.is-mobile .ai-organiser-filing-search .ai-organiser-action-row-buttons button,
+.is-mobile .ai-organiser-filing-crumb,
+.is-mobile .ai-organiser-filing-new-here-line button { min-height: 44px; min-width: 44px; }
 
 /* Last met, at the top of a person's note (drawn, never written) */
 .ai-organiser-person-meetings { margin: 0 0 var(--size-4-3); color: var(--text-muted); font-size: var(--font-ui-small); }

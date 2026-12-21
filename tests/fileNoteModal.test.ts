@@ -23,7 +23,9 @@ vi.mock('../src/services/filing/fileNote', () => ({ fileNote: (...a: unknown[]) 
 const planInput = vi.fn();
 const standing = vi.fn(async () => ({ undecided: 0, sentTasks: false }));
 vi.mock('../src/services/filing/filingContext', () => ({ planInputFor: (...a: unknown[]) => planInput(...a), standingFor: () => standing() }));
-vi.mock('../src/services/filing/otherFolders', () => ({ otherFolders: () => ['1 Projects/Scoring', '2 Areas/Partners', 'Work/Clients/Acme'] }));
+const DEFAULT_OFFERED = ['1 Projects/Scoring', '2 Areas/Partners', 'Work/Clients/Acme'];
+let offered = [...DEFAULT_OFFERED];
+vi.mock('../src/services/filing/otherFolders', () => ({ otherFolders: () => offered }));
 vi.mock('../src/services/inboxSweep/sweepFiling', () => ({ filingFoldersFor: () => ['1 Projects/Scoring', '2 Areas/Partners'] }));
 const bringBackMock = vi.fn();
 const setLaterAndParkMock = vi.fn(async (_p: unknown, path: string, day: string) => ({ ok: true, value: { file: {}, from: path, to: null, dayBefore: null, daySet: day } }));
@@ -40,6 +42,7 @@ import { getTranslations } from '../src/i18n';
 import { flush, buttonsIn as buttons } from './helpers/testUtils';
 import { undoMove } from '../src/services/filing/fileNote';
 import { createTFolder } from './mocks/obsidian';
+import { describeError, formatGuidance } from '../src/core/friendlyErrors';
 
 type Opts = { text?: string; cls?: string; attr?: Record<string, string>; type?: string };
 const proto = HTMLElement.prototype as unknown as Record<string, unknown>;
@@ -64,7 +67,7 @@ function open(over = {}, actions?: unknown) {
 }
 const named = (el: HTMLElement, label: string): HTMLButtonElement => buttons(el).find((b) => b.textContent === label)!;
 
-beforeEach(() => { fileNoteMock.mockReset(); notices.length = 0; noteText = 'text'; });
+beforeEach(() => { offered = [...DEFAULT_OFFERED]; fileNoteMock.mockReset(); notices.length = 0; noteText = 'text'; });
 
 describe('the filing window', () => {
     it('offers the suggestion with its reason, the archive, later, and trash', () => {
@@ -201,7 +204,7 @@ describe('review: failures are not hidden, and the window is clear', () => {
         expect(el.textContent).toContain('New folder');
         expect(el.textContent).not.toContain('No folder matches');
         input.value = 'acme'; input.dispatchEvent(new Event('input'));
-        expect(buttons(el).filter((b) => b.textContent === 'File here').length).toBe(fileHere.length + 1);
+        expect(buttons(el).filter((b) => b.textContent === 'File here').length).toBe(fileHere.length - 2);
         expect(fileHere.filter((b) => b.classList.contains('mod-cta'))).toHaveLength(1);
     });
 
@@ -579,5 +582,161 @@ describe('filing into a folder that does not exist yet', () => {
         v.type('1 projects/scoring/Freshest');
         expect(v.el.querySelector('.ai-organiser-filing-new-path')!.textContent).toBe('1 Projects/Scoring/Freshest');
         expect(v.loads()).toBe(1);
+    });
+});
+
+describe('the folder browser under Other folder', () => {
+    const TREE = ['10 Archive', '2 Areas', '2 Areas/Partners', '2 Areas/Partners/Acme', '2 Areas/Finance & IP', '2 Areas/Finance & IP/Tax'];
+    const MOVED = { ok: true, value: { kind: 'moved', receipt: { file: {}, from: '0 Inbox/Scoring workshop.md', to: 'x', later: null, renames: 0 } } };
+    const names = (el: HTMLElement): string[] => Array.from(el.querySelectorAll('.ai-organiser-filing-browse-name')).map((e) => e.textContent ?? '');
+    const crumbs = (el: HTMLElement): string[] => Array.from(el.querySelectorAll('.ai-organiser-filing-crumb')).map((e) => e.textContent ?? '');
+    const row = (el: HTMLElement, name: string): HTMLElement => Array.from(el.querySelectorAll<HTMLElement>('.ai-organiser-filing-browse-row')).find((r) => r.querySelector('.ai-organiser-filing-browse-name')!.textContent === name)!;
+    const typeIn = (el: HTMLElement, text: string): void => { const i = el.querySelector('.ai-organiser-filing-search > input') as HTMLInputElement; i.value = text; i.dispatchEvent(new Event('input')); };
+    const openTree = (folders = TREE) => { offered = folders; return open({ suggestions: undefined }); };
+
+    it('starts at Top with the roots, naturally sorted, each by its own name; the open control only where there are folders inside', () => {
+        const { el } = openTree();
+        expect(crumbs(el)).toEqual(['Top']);
+        expect(names(el)).toEqual(['2 Areas', '10 Archive']);
+        expect(row(el, '2 Areas').querySelector('[aria-label="Open 2 Areas"]')).not.toBeNull();
+        expect(row(el, '10 Archive').querySelector('.ai-organiser-filing-open')).toBeNull();
+        expect(el.querySelector('.ai-organiser-filing-new-here')).toBeNull();
+    });
+
+    it('opens down, files here at a level, and goes back up through the crumbs', async () => {
+        fileNoteMock.mockResolvedValue(MOVED);
+        const { el } = openTree();
+        (row(el, '2 Areas').querySelector('.ai-organiser-filing-open') as HTMLButtonElement).click();
+        expect(crumbs(el)).toEqual(['Top', '2 Areas']);
+        // The folder itself first, then its children by their own names
+        expect(names(el)).toEqual(['2 Areas', 'Finance & IP', 'Partners']);
+        expect(named(el, 'File in 2 Areas')).toBeDefined();
+        (row(el, 'Finance & IP').querySelector('.ai-organiser-filing-open') as HTMLButtonElement).click();
+        expect(crumbs(el)).toEqual(['Top', '2 Areas', 'Finance & IP']);
+        expect(named(el, 'File in Finance & IP').getAttribute('aria-label')).toBe('File in 2 Areas/Finance & IP');
+        (el.querySelectorAll('.ai-organiser-filing-crumb')[1] as HTMLButtonElement).click();
+        expect(crumbs(el)).toEqual(['Top', '2 Areas']);
+        (el.querySelectorAll('.ai-organiser-filing-crumb')[0] as HTMLButtonElement).click();
+        expect(names(el)).toEqual(['2 Areas', '10 Archive']);
+        (row(el, '2 Areas').querySelector('.ai-organiser-filing-open') as HTMLButtonElement).click();
+        (row(el, 'Partners').querySelectorAll('button')[1] as HTMLButtonElement).click();
+        await vi.waitFor(() => expect(fileNoteMock).toHaveBeenCalled());
+        expect(fileNoteMock.mock.calls[0][1].to).toEqual({ type: 'move', folder: '2 Areas/Partners' });
+    });
+
+    it('crumbs and rows are buttons', () => {
+        const { el } = openTree();
+        expect(Array.from(el.querySelectorAll('.ai-organiser-filing-crumb, .ai-organiser-filing-browse-row button')).every((b) => b.tagName === 'BUTTON')).toBe(true);
+    });
+
+    it('typing hides the browser and lists matches by full path; clearing brings it back at the same level', () => {
+        const { el } = openTree();
+        (row(el, '2 Areas').querySelector('.ai-organiser-filing-open') as HTMLButtonElement).click();
+        typeIn(el, 'acme');
+        expect(el.querySelector('.ai-organiser-filing-browser')!.children).toHaveLength(0);
+        expect(el.textContent).toContain('2 Areas/Partners/Acme');
+        typeIn(el, 'zzz');
+        expect(el.textContent).toContain('New folder');
+        typeIn(el, '');
+        expect(crumbs(el)).toEqual(['Top', '2 Areas']);
+        expect(el.querySelector('.ai-organiser-filing-search-list')!.children).toHaveLength(0);
+    });
+
+    it('a folder the list does not offer is never shown', () => {
+        const { el } = openTree(['Open', 'Open/Sub']);
+        expect(el.textContent).not.toContain('Secret');
+        (row(el, 'Open').querySelector('.ai-organiser-filing-open') as HTMLButtonElement).click();
+        expect(names(el)).toEqual(['Open', 'Sub']);
+    });
+
+    describe('New folder here', () => {
+        function vaultOpen() {
+            const file = createTFile('0 Inbox/Scoring workshop.md') as TFile & { stat: unknown };
+            file.stat = { ctime: 0, mtime: 0, size: 1 };
+            planInput.mockReturnValue({ ...INPUT, suggestions: undefined });
+            offered = ['1 Projects', '1 Projects/Scoring'];
+            const entries = new Map<string, unknown>([[file.path, file]]);
+            const made: string[] = [];
+            const add = (path: string) => { entries.set(path, createTFolder(path)); };
+            ['1 Projects', '1 Projects/Scoring'].forEach(add);
+            const vault = { getAbstractFileByPath: (p: string) => entries.get(p) ?? null, getAllLoadedFiles: () => [...entries.values()], read: async () => noteText, createFolder: async (p: string) => { add(p); made.push(p); } };
+            const plugin = { t: getTranslations('en'), settings: { paraRoots: [{ path: '1 Projects', kind: 'projects' }], protectedFolders: [], sweepInboxFolders: ['0 Inbox'], laterFolder: '', feedsFolder: '' }, app: { vault, fileManager: {} } };
+            const modal = new FileNoteModal(plugin.app as never, plugin as never, file.path, {});
+            modal.open();
+            const el = (modal as unknown as { contentEl: HTMLElement }).contentEl;
+            (row(el, '1 Projects').querySelector('.ai-organiser-filing-open') as HTMLButtonElement).click();
+            return { el, made };
+        }
+
+        it('plans <current>/<name> and files through the existing new-folder path', async () => {
+            fileNoteMock.mockResolvedValue(MOVED);
+            const { el, made } = vaultOpen();
+            const box = el.querySelector('.ai-organiser-filing-new-here')!;
+            expect(box.textContent).toContain('New folder here');
+            (box.querySelector('input') as HTMLInputElement).value = 'Phase two';
+            named(el, 'Create and file here').click();
+            await vi.waitFor(() => expect(fileNoteMock).toHaveBeenCalled());
+            expect(made).toEqual(['1 Projects/Phase two']);
+            expect(fileNoteMock.mock.calls[0][1].to).toEqual({ type: 'move', folder: '1 Projects/Phase two' });
+        });
+
+        it('a refused name says why and files nothing', () => {
+            const { el, made } = vaultOpen();
+            (el.querySelector('.ai-organiser-filing-new-here input') as HTMLInputElement).value = 'Scoring';
+            named(el, 'Create and file here').click();
+            const expected = formatGuidance(describeError(getTranslations('en'), 'new-folder-exists'));
+            expect(expected).not.toBe('');
+            expect(el.querySelector('.ai-organiser-filing-new-here [role="status"]')!.textContent).toBe(expected);
+            expect(made).toEqual([]);
+            expect(fileNoteMock).not.toHaveBeenCalled();
+        });
+
+        it('Enter in the name box submits, like the button', async () => {
+            fileNoteMock.mockResolvedValue(MOVED);
+            const { el, made } = vaultOpen();
+            const input = el.querySelector('.ai-organiser-filing-new-here input') as HTMLInputElement;
+            input.value = 'Phase two';
+            input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+            await vi.waitFor(() => expect(fileNoteMock).toHaveBeenCalled());
+            expect(made).toEqual(['1 Projects/Phase two']);
+        });
+    });
+    describe('redraws', () => {
+        const sizes = (modal: FileNoteModal) => { const m = modal as unknown as { cleanups: unknown[]; browserCleanups: unknown[]; buttons: unknown[] }; return [m.cleanups.length, m.browserCleanups.length, m.buttons.length]; };
+        const crumbBtn = (el: HTMLElement, i: number) => el.querySelectorAll('.ai-organiser-filing-crumb')[i] as HTMLButtonElement;
+        const openBtn = (el: HTMLElement, name: string) => row(el, name).querySelector('.ai-organiser-filing-open') as HTMLButtonElement;
+        const openModal = () => {
+            offered = TREE;
+            return open({ suggestions: undefined });
+        };
+
+        it('browsing down and up keeps the listener counts bounded', () => {
+            const { el, modal } = openModal();
+            openBtn(el, '2 Areas').click();
+            const base = sizes(modal);
+            for (let i = 0; i < 6; i++) {
+                openBtn(el, 'Partners').click();
+                crumbBtn(el, 1).click();
+            }
+            const after = sizes(modal);
+            expect(after[0]).toBe(base[0]);
+            expect(after[1]).toBe(base[1]);
+            expect(after[2]).toBe(base[2]);
+        });
+
+        it('focus goes to the new level\'s first row going down, and to the row came from going up', () => {
+            const { el } = openModal();
+            document.body.appendChild(el);
+            try {
+                openBtn(el, '2 Areas').click();
+                expect(document.activeElement).toBe(named(el, 'File in 2 Areas'));
+                openBtn(el, 'Partners').click();
+                expect(document.activeElement).toBe(named(el, 'File in Partners'));
+                crumbBtn(el, 1).click();
+                expect(document.activeElement).toBe(openBtn(el, 'Partners'));
+                crumbBtn(el, 0).click();
+                expect(document.activeElement).toBe(openBtn(el, '2 Areas'));
+            } finally { el.remove(); }
+        });
     });
 });
