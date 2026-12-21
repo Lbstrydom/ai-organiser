@@ -87,10 +87,13 @@ describe('an agenda against the talk', () => {
         expect([w.state.texts.length, w.state.pictures]).toEqual([1, 0]);
         expect(await w.service.add(run.value, [], {}, [], [0])).toEqual(ok({ added: 0 }));
         const note = w.state.files.get(NOTE) ?? '';
-        expect(note).toMatch(/\*\*Settled\*\*\n\n- Phased rollout option \(\d\d:\d\d\)\n\n\*\*Not discussed\*\*\n\n- Start in 2027\n/);
-        expect(note).toContain('Not read: 1 picture or chart.');
-        expect(note).not.toMatch(/Compared|compared|Read by AI/);
+        // The note keeps the point that was not covered and one link; the states with their times are in the agenda's own file
+        expect(note).toMatch(/\n- Start in 2027: not discussed\n\[\[Transcripts\/agenda \([0-9a-f]{6}\)\.md\|agenda \(1 slide\)\]\]\n/);
+        expect(note).not.toMatch(/Phased rollout|Settled|Compared|compared|Read by AI|Not read/);
+        const own = [...w.state.files.entries()].find(([path]) => path.startsWith('Transcripts/agenda ('))?.[1] ?? '';
+        expect(own).toMatch(/\*\*Settled\*\*\n\n- Phased rollout option \(\d\d:\d\d\)\n\n\*\*Not discussed\*\*\n\n- Start in 2027\n/);
+        expect(own).toContain('Not read: 1 picture or chart.');
         const opened = await w.service.open(NOTE);
-        expect(opened.ok && opened.value.sources).toMatchObject([{ name: 'agenda.pptx', changed: false }]);
+        expect(opened.ok && opened.value.sources).toMatchObject([{ name: 'agenda (1 slide)', changed: false }]);
     });
 });

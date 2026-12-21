@@ -11,7 +11,7 @@ import { isMeetingNote, meetingIdentityOf } from '../services/meetingPipeline/me
 import { writeRichClipboard } from '../ui/utils/richClipboard';
 import type AIOrganiserPlugin from '../main';
 import { actionName } from '../core/actionRegistry';
-import { describeError, formatGuidance } from '../core/friendlyErrors';
+import { describeError, formatGuidance, isGuidanceCode } from '../core/friendlyErrors';
 import { openSettingsSection } from '../utils/noticeUtils';
 import { openMeetingNames } from '../ui/modals/MeetingNamesModal';
 import { openMeetingDocuments } from '../ui/modals/MeetingDocumentsModal';
@@ -22,6 +22,7 @@ import { applyNoteEdit } from '../services/noteEdit/applyNoteEdit';
 import { err, ok } from '../core/result';
 import { openMeetingNoteChanges, type RemakeOffer } from '../ui/modals/MeetingNoteChangesModal';
 import type { NoteChangesService } from '../services/meetingPipeline/noteChanges/noteChangesService';
+import { meetingDocuments } from '../services/meetingPipeline/meetingDocs/meetingDocumentsPorts';
 import { noteChangesFor } from '../services/meetingPipeline/noteChanges/noteChangesPorts';
 import { AddTranscriptModal } from '../ui/modals/AddTranscriptModal';
 import { SameCallModal } from '../ui/modals/SameCallModal';
@@ -83,6 +84,12 @@ export async function regenerateMeetingSummary(plugin: AIOrganiserPlugin, clicke
     const file = clicked ?? plugin.app.workspace.getActiveFile();
     const runtime = plugin.plaudImport;
     if (!file || !runtime) { new Notice(plugin.t.meetingPipeline.regenerateNotMeeting, 6000); return; }
+    // With documents on, an earlier note's "documents" part is made the "Agenda check" first: each document goes into its own file, then the note
+    // changes. When that fails the person is told and nothing else is changed, the summary included.
+    if (meetingDocumentsOn(plugin.settings)) {
+        const upgraded = await meetingDocuments(plugin).upgradeNote(file.path);
+        if (!upgraded.ok) { new Notice(formatGuidance(describeError(plugin.t, isGuidanceCode(upgraded.error) ? upgraded.error : 'meeting-docs-agenda-check-not-updated')), 9000); return; }
+    }
     // Today's remake is called exactly as before; only the parts window asks to reuse the reading
     const res = how.reuse ? await runtime.processing.regenerate(file.path, undefined, how) : await runtime.processing.regenerate(file.path);
     if (!res.ok) {

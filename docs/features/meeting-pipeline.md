@@ -128,9 +128,29 @@ Invariants:
 - **Nothing is sent before Send**, the window names the recipient, and a changed recipient, transcript or privacy rule drops the run.
   Keep-out words, protected and excluded folders are checked on file paths, text and text read from pictures.
 - **Text read from a picture is labelled as such** and shown beside the picture before it can be added.
-- **The documents part reads as notes** ("Documents", behind the detailed minutes, at the end of a note without them): per place the document's
-  own lines as a list, and the times in the talk. How the comparison was made is not written; only that words were read from a picture,
-  and what was not read. The passages themselves are shown in the window. A block of an earlier version gets today's heading and place when a file is added or compared again.
+- **The documents part is the "Agenda check"** (2026-12-21; was "Documents", and before that "From the documents"). It stands after Next steps and before
+  the minutes block (`above: MINUTES_OPEN`), in the brief and the classic layout, and says only two things: for an agenda, one line per point the meeting
+  did not cover or settle ("<point>: not discussed", "<point>: not agreed", "<point>: not clear" when the one reading could not tell), taken from the
+  point-by-point agenda comparison (`agenda.ts`); and one link line per document, "<clean title> (2 pages)" (`agendaCheck.ts`: file name without extension
+  and without a copy suffix like " (1)"), to the document's **own file** beside the meeting's transcript (`Agenda (a1b2c3).md`, `aio-document-of`, written
+  by `saveDocumentFile`, the one write port, which creates it or rewrites it only while it still is the app's own). Everything else the note used to carry (page
+  extracts, "Possibly meant at" quotes, the coverage line) is in that file, with a `Source:` link back to the file in the vault; nothing explains itself in the note.
+  A point that Decided or Still open already say (`reflected`: the exact normalised text of one line there, whatever the point's state) gets no line; when every point was settled or taken on the one line is "All agenda points were covered." (never while a point is not clear); a document that
+  is no agenda has the link alone. The sidecar is written before the note edit, and a failed save changes nothing (`meeting-docs-file-not-saved`).
+  **Earlier notes** keep their markers (`aio:meeting-docs`, `aio:meeting-doc`), so they still parse. A block of an earlier version (its heading and sentence
+  are `EARLIER`, and no part changed by hand) is converted by `convertEarlier`, never silently: at **Regenerate meeting summary** (`regenerateMeetingSummary`, which
+  every remake button reaches, among them the one of Update this meeting note and of the parts window) through `MeetingDocumentsService.upgradeNote`, and when a
+  document is added in **Add documents to this meeting**. Each old part's whole body goes to its own file first; an old part of an agenda check (states under
+  "Settled", "Still open", "Not discussed") gets its lines, any other old part (extracts, the first version's callouts) only its link, because no comparison
+  is kept to make lines from; it is made again by adding the agenda to the note anew. A block the person changed is left as it is. Off: nothing is read,
+  written or converted (`tests/meetingAgendaCheck.test.ts`). The Word export lists this section as the person's own text, as it did the documents part.
+  Round 3 rules: the checksum rule is chosen **per part** by its own format (an old part opens with its own `###` line; today's has none),
+  never by the block's heading, and a block with an old part keeps its old fixed lines until the last old part is converted; any update
+  converts every untouched old part in the same write, after the files are saved (a part about to be replaced keeps the file just written).
+  The "reads the same" check is exact for every state, after dropping a leading `>` (callout) and bullet and ignoring case and
+  punctuation, but **keeping `+`, `-`, `%` and digits**. A document file's `aio-document-sum` covers the whole file except its own line,
+  frontmatter included, so an added tag or property marks it edited (the writer then uses `(2)`). The reading's reuse fingerprint holds each
+  document's path, kind and a checksum of its text (`documentKeys`), not only its words.
 - **The documents block is owned** (`aio-docs` markers with a checksum per part). A broken or hand-edited block is never
   overwritten. Regenerating the summary sets the block aside and puts it back; with the setting off the writer is byte-identical.
 - **Read pictures starts ticked**: the plan's picture test passed with azure-claude, claude-sonnet-5-5 (no wrong number, 2026-12-16).

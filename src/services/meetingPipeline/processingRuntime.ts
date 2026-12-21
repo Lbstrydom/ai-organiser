@@ -5,7 +5,7 @@
  */
 import { Platform, TFile } from 'obsidian';
 import { agendaPathOf, documentListOf } from './agendaLink';
-import { wordsOf, type ContextDocument } from './meetingDocs/documentContext';
+import { documentKeys, wordsOf, type ContextDocument } from './meetingDocs/documentContext';
 import type { ReadDocument } from './meetingDocs/documentTypes';
 import { execLayoutOn, meetingFunctionsOn } from './meetingFunctions';
 import { getModelOutputLimit } from '../tokenLimits';
@@ -51,6 +51,7 @@ import { correctActions, correctNoteText, openActionsWith, type NoteCorrection }
 import { editedSpellings, writtenTexts, type EditedSpelling } from './editedSpellings';
 import { kindOf } from './meetingRecord';
 import { AddedTranscriptStore } from './addedTranscriptStore';
+import { saveDocumentFile as saveDocumentFileVia } from './meetingDocs/documentFileWriter';
 import { MyNotesStore } from './noteChanges/myNotesStore';
 import { NOTES_PROPERTY, notesForReading, type MyNoteEntry } from './noteChanges/myNotes';
 import { renameAfterWrite, settleRenameIntent, type RenamePorts } from './meetingNoteRename';
@@ -366,6 +367,18 @@ export class ProcessingRuntime {
         allowed: (notePath, text) => exclusionReason(notePath, text, meetingGuardPolicy(this.plugin)) === null,
         sha: hashText,
     });
+
+    /** A meeting document's own file beside the transcript; never overwrites anything but the app's own unedited file (`documentFileWriter.ts`). */
+    saveDocumentFile(near: string, name: string, text: string): Promise<Result<string>> {
+        return saveDocumentFileVia({
+            readText: (path) => this.vault.readText(path),
+            create: (path, body) => this.vault.createNote(path, body),
+            rewrite: async (path, baseline, body) => {
+                const r = await applyNoteEdit(this.plugin, { kind: 'composite', filePath: path, baseline, recompute: (current) => (current === baseline ? ok({ content: body }) : err('stale')) }, { review: false });
+                return r.ok ? ok(undefined) : err(r.error);
+            },
+        }, near, name, text);
+    }
 
     /** The person's own notes about a meeting, beside its transcript (`noteChanges/myNotes.ts`). Read and written only while that is on. */
     readonly myNotes = new MyNotesStore({
@@ -1653,7 +1666,7 @@ export class ProcessingRuntime {
             const documents = functions ? await this.documentsOf(entry.notePath, noteText, signal) : [];
             const read = records ? await this.notesOf(entry) : ok<MyNoteEntry[]>([]);
             const parts = records && entry.kind === 'meeting' && partCoverageOn(plugin.settings) ? (await this.storedParts(entry.notePath)) ?? 'unreadable' : null;
-            return await this.digestOf(agenda, documents.length > 0 ? wordsOf(documents) : [], read.ok ? read.value : read.error, parts);
+            return await this.digestOf(agenda, documents.length > 0 ? [wordsOf(documents), documentKeys(documents)] : [], read.ok ? read.value : read.error, parts);
         } finally {
             const left = (this.quiet.get(entry.notePath) ?? 1) - 1;
             if (left > 0) this.quiet.set(entry.notePath, left); else this.quiet.delete(entry.notePath);
@@ -1705,7 +1718,8 @@ export class ProcessingRuntime {
      */
     private async documentsOf(notePath: string, note: string | null, signal: AbortSignal): Promise<ContextDocument[]> {
         const read = this.deps.documentRead?.bind(this.deps);
-        if (note === null || !read) return [];
+        // Off means absent: no document reaches a generation or its digest.
+        if (!meetingDocumentsOn(this.plugin.settings) || note === null || !read) return [];
         const list = documentListOf(note);
         if (list === 'none') return [];
         if (list === 'invalid') { this.tellProblem(notePath, 'meeting-documents-list-invalid'); return []; }
@@ -1759,7 +1773,7 @@ export class ProcessingRuntime {
         const stored: StoredParts | null = coverage ? await this.storedParts(entry.notePath) : null;
         // Choices that cannot be read now are not taken as none: the note is not made without them
         if (coverage && stored === null) return err('plaud-process-note-changed');
-        this.generatedWith = { meetingId: entry.meetingId, digest: await this.digestOf(agenda, words, notes, stored) };
+        this.generatedWith = { meetingId: entry.meetingId, digest: await this.digestOf(agenda, documents.length > 0 ? [words, documentKeys(documents)] : words, notes, stored) };
         const language = getLanguageNameForPrompt(plugin.settings.summaryLanguage) || 'American English';
         const ports: GenerateMeetingPorts = {
             callLlm: async (prompt: string, maxTokens: number, sig: AbortSignal): Promise<Result<LlmReply>> => {

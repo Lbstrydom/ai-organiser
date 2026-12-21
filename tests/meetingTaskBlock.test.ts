@@ -113,10 +113,10 @@ describe('the block in the note', () => {
 describe('a summary written after the block was added', () => {
     const before = `---\naio-meeting-id: ${ID}\n---\n# 2026-01-01 09.00\n\n![[a.mp3]]\n`;
     const write = (note: string, on: object) => { const r = planWrite(note, { meetingId: ID, kind: 'meeting' }, content(), { ...options('w1'), ...on }); if (r.kind !== 'write') throw new Error(r.kind); return r.text; };
-    it('puts the list before the actions and the documents behind the minutes, unchanged', () => {
+    it('puts the list before the actions and the agenda check after them, before the minutes, unchanged', () => {
         const note = good(addTaskPart(good(addPart(before, doc, A)), part(), A));
         const got = write(note, { documents: true, taskLists: true });
-        const order = ['![[a.mp3]]', '/aio:meeting-glance', TASKS_OPEN, '\n## Actions\n', '## Detailed minutes', 'aio:meeting-docs'].map((s) => got.indexOf(s));
+        const order = ['![[a.mp3]]', '/aio:meeting-glance', TASKS_OPEN, '\n## Actions\n', 'aio:meeting-docs', '## Detailed minutes'].map((s) => got.indexOf(s));
         expect(order).toEqual([...order].sort((a, b) => a - b));
         expect(order).not.toContain(-1);
         expect(got).toBe(good(addTaskPart(good(addPart(write(before, {}), doc, A)), part(), A)));

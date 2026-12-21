@@ -102,6 +102,10 @@ export function documentsPorts(plugin: AIOrganiserPlugin): DocumentsPorts {
         policy: () => meetingGuardPolicy(plugin),
         writable: (path) => assertWritable(plugin.settings, 'modify', path).ok,
         corrections: () => plugin.settings.meetingTranscriptCorrections ?? [],
+        saveDocumentFile: async (near, name, text) => {
+            const runtime = plugin.plaudImport?.processing;
+            return runtime ? runtime.saveDocumentFile(near, name, text) : err('meeting-docs-file-not-saved');
+        },
         recipient: () => describeLlm(plugin.settings),
         consentStale: async () => {
             const consent = plugin.settings.plaudAutoProcessConsent;

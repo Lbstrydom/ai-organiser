@@ -15,7 +15,7 @@ import { isMeetingNote } from '../meetingClaim';
 import { parseTranscriptFile, type TranscriptLine } from '../transcriptFile';
 import { correctLines, parseCorrections } from '../transcriptCorrections';
 import {
-    addPart, findBlock, removePart, renderPart, type DocPart, type Extract, type ExtractLine, type FoundPart, type Coverage, type SheetCoverage,
+    addPart, convertEarlier, documentBody, earlierParts, findBlock, removePart, renderPart, type DocPart, type Extract, type ExtractLine, type FoundPart, type Coverage, type SheetCoverage,
 } from './documentBlock';
 import { documentKindOf, readDocument, type ReaderPorts } from './documentReader';
 import { suggestDocuments, type DocumentSources, type SourceFile, type SuggestionCandidate } from './documentSources';
@@ -25,6 +25,7 @@ import {
 import {
     combineLinks, LINK_ANSWER_TOKENS, linkPrompt, MAX_REQUESTS_PER_RUN, parseLinkAnswer, passagesOf, planRequests, renderPlace, ROW_LINK_ANSWER_TOKENS, type Link, type LinkPlan, type Passage,
 } from './documentLinks';
+import { cleanTitle, documentFileName, documentFileText, reflectedLines } from './agendaCheck';
 import { documentListOf, MAX_MEETING_DOCUMENTS, withAgendaPath, withDocumentPaths } from '../agendaLink';
 import { AGENDA_ANSWER_TOKENS, agendaData, agendaText, MAX_AGENDA_REQUEST_CHARS, parseAgendaAnswer, talkData, type AgendaPoint, type AgendaResult } from './agenda';
 import { buildAgendaPrompt } from '../../prompts/meetingDocumentPrompts';
@@ -75,6 +76,11 @@ export interface DocumentsPorts {
     namedLines?(meetingId: string, raw: readonly TranscriptLine[]): Promise<readonly TranscriptLine[] | null>;
     /** The minutes follow what the meeting did: an agenda is then read with the meeting, not compared here. Left out: off. */
     functions?(): boolean;
+    /**
+     * Writes a document's own file beside `near` (the meeting's transcript): created, or written again while it still is the app's own.
+     * Gives the vault path. Left out: the note names the document without a link.
+     */
+    saveDocumentFile?(near: string, name: string, text: string): Promise<Result<string>>;
 }
 
 export interface ExistingSource { id: string; name: string; talk: string; changed: boolean }
@@ -735,13 +741,26 @@ export class MeetingDocumentsService {
                 const own = (links as FoundLink[]).filter((l) => l.file === file);
                 return own.length === 0 ? [] : [{ part: this.partFor(run, file, own), replaceId: replace[file] }];
             });
+            // The extracts go into the document's own file first: nothing the note used to carry is lost when the note says less.
+            for (const x of parts) {
+                const made = await this.saveFile(x.part.name, x.part.id, run.meetingId, note.value.transcript, documentBody(x.part), x.part.link);
+                if (!made.ok) return made;
+                if (made.value !== undefined) x.part.file = made.value;
+            }
+            // A part about to be replaced keeps no earlier file: the one just written is its file.
+            const replaced = new Set(parts.flatMap((x) => [x.part.id, ...(x.replaceId !== undefined ? [x.replaceId] : [])]));
+            const earlier = await this.saveEarlier(note.value.text, run.meetingId, note.value.transcript, replaced);
+            if (!earlier.ok) return earlier;
             const apply = (current: string): Result<string> => {
                 // Cancel, closing or a new press may have come while the note was read.
                 if (this.run !== run) return err('meeting-docs-run-ended');
                 if (isMeetingNote(current)?.meetingId !== run.meetingId) return err('meeting-docs-not-meeting');
-                let text = current;
+                // A block of an earlier version is made today's first, so the note never holds two kinds of part.
+                const text0 = convertEarlier(current, earlier.value) ?? current;
+                const said = reflectedLines(text0);
+                let text = text0;
                 for (const { part, replaceId } of parts) {
-                    const next = addPart(text, renderPart(part), part.id, replaceId);
+                    const next = addPart(text, renderPart(part, said), part.id, replaceId);
                     if (!next.ok) return next;
                     text = next.value;
                 }
@@ -763,6 +782,47 @@ export class MeetingDocumentsService {
             run.used = true;
             if (this.run === run) this.drop();
             return ok({ added: chosen.length, ...(lists.length > 0 ? { lists: listsAdded } : {}) });
+        });
+    }
+
+    private async saveFile(name: string, id: string, meetingId: string, near: string, body: readonly string[], source?: string): Promise<Result<string | undefined>> {
+        // Without the port the note would say less than it did and nothing would hold the rest: nothing is changed.
+        if (!this.d.saveDocumentFile) return err('meeting-docs-file-not-saved');
+        return this.d.saveDocumentFile(near, documentFileName(name, id), documentFileText(meetingId, id, cleanTitle(name), body, source));
+    }
+
+    /** The files of the documents that an earlier version of the block holds, by part id: written before the note says less. */
+    private async saveEarlier(text: string, meetingId: string, near: string, skip: ReadonlySet<string> = new Set()): Promise<Result<Map<string, string>>> {
+        const files = new Map<string, string>();
+        for (const part of earlierParts(text) ?? []) {
+            if (!part.legacy || skip.has(part.id)) continue;
+            const made = await this.saveFile(part.name, part.id, meetingId, near, part.body, part.link);
+            if (!made.ok) return made;
+            if (made.value !== undefined) files.set(part.id, made.value);
+        }
+        return ok(files);
+    }
+
+    /**
+     * Makes the block of an earlier version today's: each document's extracts go into its own file, the note keeps the agenda points that
+     * were not covered and one link. Nothing is sent and a block the person changed by hand is left as it is. Called at a remake.
+     */
+    async upgradeNote(notePath: string): Promise<Result<{ converted: number }>> {
+        return guard(async () => {
+            if (!this.d.enabled() || !this.d.writable(notePath)) return ok({ converted: 0 });
+            const text = await this.d.readText(notePath);
+            const identity = text.ok && text.value !== null ? isMeetingNote(text.value) : null;
+            if (!text.ok) return err(text.error);
+            if (text.value === null) return err('meeting-docs-not-meeting');
+            if (!identity) return ok({ converted: 0 });
+            const parts = earlierParts(text.value);
+            if (parts === null) return ok({ converted: 0 });
+            const near = this.d.journalTranscript(identity.meetingId) ?? this.d.transcriptPaths(identity.meetingId)[0] ?? notePath;
+            if (pathExclusion(near, this.d.policy()) !== null) return err('meeting-docs-kept-out');
+            const files = await this.saveEarlier(text.value, identity.meetingId, near);
+            if (!files.ok) return files;
+            const written = await this.writeNote(notePath, text.value, (current) => ok(convertEarlier(current, files.value) ?? current));
+            return written.ok ? ok({ converted: parts.length }) : written;
         });
     }
 

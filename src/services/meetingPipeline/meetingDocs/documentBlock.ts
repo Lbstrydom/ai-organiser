@@ -2,26 +2,31 @@
  * The block of a meeting note that holds what was copied from documents (pure). One outer block, one part per file. Every source
  * text is made harmless, a part the person changed by hand is never replaced or removed, and nothing outside the block is rewritten.
  */
-import type { Result } from '../../../core/result';
-import { MINUTES_CLOSE } from '../meetingNoteFormat';
+import { err, type Result } from '../../../core/result';
+import { MINUTES_OPEN } from '../meetingNoteFormat';
 import { formatClock } from '../transcriptFile';
 import type { AgendaPoint, AgendaState } from './agenda';
 import type { DocumentKind, PartKind } from './documentTypes';
 import { listItems } from './listItems';
-import { addOwnedPart, checksum, findOwned, harmless, partHeading, putOwned, removeOwnedPart, takeOwned, type BlockKind, type FoundBlock } from './ownedBlock';
+import { addOwnedPart, checksum, findOwned, harmless, linesOf, putOwned, removeOwnedPart, takeOwned, type BlockKind, type FoundBlock } from './ownedBlock';
+import { agendaCheckLines, documentLabel, linkLine, oldAgendaPoints, oldPlaceCount, reflectedLines } from './agendaCheck';
 import { countOf } from '../../../utils/smallHelpers';
 
 export { checksum, harmless, type FoundBlock, type FoundPart } from './ownedBlock';
 
 export const DOCS_OPEN = '<!-- aio:meeting-docs -->';
 export const DOCS_CLOSE = '<!-- /aio:meeting-docs -->';
-export const DOCS_HEADING = '## Documents';
-export const DOCS_SENTENCE = 'Files that belong to this meeting. What they say was not necessarily said.';
+export const DOCS_HEADING = '## Agenda check';
 const PART_CLOSE = '<!-- /aio:meeting-doc -->';
+/** The fixed lines of the earlier versions, so a block written by one is still known as the plugin's. */
+const EARLIER: ReadonlyArray<readonly [string, string]> = [
+    ['## From the documents', 'Text copied from files. It was not necessarily said in the meeting.'],
+    ['## Documents', 'Files that belong to this meeting. What they say was not necessarily said.'],
+];
 export const DOCS_BLOCK: BlockKind = {
-    open: DOCS_OPEN, close: DOCS_CLOSE, heading: DOCS_HEADING, sentence: DOCS_SENTENCE, partPrefix: '<!-- aio:meeting-doc ', partClose: PART_CLOSE,
+    open: DOCS_OPEN, close: DOCS_CLOSE, heading: DOCS_HEADING, partPrefix: '<!-- aio:meeting-doc ', partClose: PART_CLOSE,
     partOpen: /^<!-- aio:meeting-doc v=1 id=([0-9a-f]{12}) talk=([0-9a-f]{12}) sum=([0-9a-f]{12}) -->$/, changed: 'meeting-docs-block-changed',
-    earlier: [['## From the documents', 'Text copied from files. It was not necessarily said in the meeting.']], below: MINUTES_CLOSE,
+    earlier: EARLIER, above: MINUTES_OPEN, headless: true,
 };
 
 const cells = (row: string): string => row.split(' | ').map(harmless).join(' | ');
@@ -61,8 +66,10 @@ export interface DocPart {
     kind: DocumentKind;
     unnamedSections?: true;
     name: string;
-    /** The vault path, for a file that lies in the vault. */
+    /** The vault path of the file the person added, for a file that lies in the vault. */
     link?: string;
+    /** The vault path of the document's own file beside the meeting's other files; what the note links to. */
+    file?: string;
     coverage: Coverage;
     extracts: Extract[];
     /** A meeting's agenda: its points instead of extracts. */
@@ -141,22 +148,96 @@ function extractLines(p: DocPart): string[] {
     return out;
 }
 
-export function renderPart(p: DocPart): string {
+/** What the document's own file holds: everything the note used to carry for this document. */
+export function documentBody(p: DocPart): string[] {
     const covered = p.agenda ? '' : coverageLine(p.kind, p.coverage);
     const body = p.agenda ? agendaLines(p.agenda, p.coverage.notRead) : [...(covered === '' ? [] : [covered]), ...extractLines(p)];
-    const below = body.join('\n').replace(/^\n+/, '');
-    return [`<!-- aio:meeting-doc v=1 id=${p.id} talk=${p.talk} sum=${checksum(below)} -->`, partHeading(p.name, p.link), '', below, PART_CLOSE].join('\n');
+    return body.join('\n').replace(/^\n+/, '').split('\n');
+}
+
+/** The note's part of one document: the agenda points not covered (an agenda only), then one link to the document's own file. */
+export function renderPart(p: DocPart, said: readonly string[] = []): string {
+    const agenda = p.agenda ? agendaCheckLines(p.agenda.points, said) : [];
+    return assemblePart(p.id, p.talk, [...agenda, linkLine(documentLabel(p.name, p.kind, p.coverage.total), p.file)]);
+}
+
+/** The part as the note holds it: the marker with the checksum of the lines below it, so a hand-edited part is never replaced. */
+export function assemblePart(id: string, talk: string, lines: readonly string[]): string {
+    const below = lines.join('\n');
+    return [`<!-- aio:meeting-doc v=1 id=${id} talk=${talk} sum=${checksum(below)} -->`, below, PART_CLOSE].join('\n');
 }
 
 // ---- reading the block in a note ---------------------------------------------------------------------------------------------
 
 export const findBlock = (lines: readonly string[]): FoundBlock => findOwned(DOCS_BLOCK, lines);
-export const addPart = (note: string, part: string, id: string, replaceId?: string): Result<string> => addOwnedPart(DOCS_BLOCK, note, part, id, replaceId);
-export const removePart = (note: string, id: string): Result<string> => removeOwnedPart(DOCS_BLOCK, note, id);
+/**
+ * A block of an earlier version that cannot be made today's (a part was changed by hand, or the person's text stands in it) is never
+ * written into: today's part would stand in a block that keeps its old heading.
+ */
+function stuckEarlier(note: string): boolean {
+    const lines = linesOf(note);
+    const block = findBlock(lines);
+    if (block.state !== 'ok') return false;
+    const old = EARLIER.some(([heading, sentence]) => lines[block.start + 1]?.trim() === heading && lines[block.start + 3]?.trim() === sentence) || block.parts.some((p) => p.legacy);
+    return old && earlierParts(note) === null;
+}
+export const addPart = (note: string, part: string, id: string, replaceId?: string): Result<string> => (stuckEarlier(note) ? err('meeting-docs-block-changed') : addOwnedPart(DOCS_BLOCK, note, part, id, replaceId));
+export const removePart = (note: string, id: string): Result<string> => (stuckEarlier(note) ? err('meeting-docs-block-changed') : removeOwnedPart(DOCS_BLOCK, note, id));
 export const takeDocuments = (body: string): { rest: string; block: string } => takeOwned(DOCS_BLOCK, body);
 export const putDocuments = (note: string, block: string): string => putOwned(DOCS_BLOCK, note, block);
 
 /** For readers of earlier notes: what stands in the documents block was not said in the meeting. */
 export function withoutDocuments(text: string): string {
     return takeDocuments(text).rest;
+}
+
+// ---- a note of an earlier version ---------------------------------------------------------------------------------------------
+
+export interface EarlierPart { id: string; talk: string; name: string; link?: string; body: string[]; /** Written by an earlier version (its own `###` line); false: today's, kept as it stands */ legacy: boolean }
+
+/**
+ * The parts of a block written by an earlier version, with what stands in them, or null when the block is of today's version, absent or
+ * broken, or one part was changed by hand: that block is never rewritten.
+ */
+export function earlierParts(note: string): EarlierPart[] | null {
+    const lines = linesOf(note);
+    const block = findBlock(lines);
+    if (block.state !== 'ok' || block.parts.length === 0 || block.parts.some((p) => p.changed)) return null;
+    const oldHeading = EARLIER.some(([heading, sentence]) => lines[block.start + 1]?.trim() === heading && lines[block.start + 3]?.trim() === sentence);
+    if (!oldHeading && !block.parts.some((p) => p.legacy)) return null;
+    // Text of the person's between the fixed lines, the parts and the closing marker: the block is theirs too, so it is left alone.
+    const fixed = new Set([block.start + 1, block.start + 3]);
+    for (let i = block.start + 1; i < block.end; i++) {
+        if (fixed.has(i) || block.parts.some((p) => i >= p.start && i <= p.end)) continue;
+        if (lines[i].trim() !== '') return null;
+    }
+    return block.parts.map((p) => {
+        const inside = lines.slice(p.start + 1, p.end);
+        const head = p.legacy ? inside.findIndex((l) => l.startsWith('### ')) : -1;
+        const link = head < 0 ? undefined : /^### \[\[([^\]|]*)\|/.exec(inside[head])?.[1];
+        return { id: p.id, talk: p.talk, name: p.name, ...(link ? { link } : {}), body: inside.filter((_, i) => i !== head), legacy: p.legacy };
+    });
+}
+
+/**
+ * The note with the block of an earlier version made today's: one part per document with the agenda points that were not covered (when
+ * the part was an agenda check) and a link to the document's own file in `files`. The block moves to today's place. A part with no entry
+ * in `files` keeps its label without a link.
+ */
+export function convertEarlier(note: string, files: ReadonlyMap<string, string>): string | null {
+    const parts = earlierParts(note);
+    if (parts === null) return null;
+    const lines = linesOf(note);
+    const block = findBlock(lines);
+    if (block.state !== 'ok') return null;
+    const said = reflectedLines(note);
+    const fresh = parts.map((p, i) => {
+        // A part of today's format in a block that still held an old one is kept as it stands.
+        if (!p.legacy) return lines.slice(block.parts[i].start, block.parts[i].end + 1).join('\n');
+        const points = oldAgendaPoints(p.body);
+        const places = oldPlaceCount(p.body);
+        return assemblePart(p.id, p.talk, [...(points ? agendaCheckLines(points, said) : []), linkLine(documentLabel(p.name, places?.kind, places?.n), files.get(p.id))]);
+    });
+    const own = [DOCS_OPEN, DOCS_HEADING, '', ...fresh.flatMap((x, i) => (i === 0 ? [x] : ['', x])), DOCS_CLOSE];
+    return putOwned(DOCS_BLOCK, takeOwned(DOCS_BLOCK, note).rest, own.join('\n'));
 }

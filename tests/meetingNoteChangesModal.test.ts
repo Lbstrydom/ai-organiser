@@ -502,7 +502,7 @@ describe('Update this meeting note: the remake in the same window', () => {
     it('the remake it runs is today\'s regenerate of this note', async () => {
         const file = { path: 'M/board.md', extension: 'md' };
         const regenerate = vi.fn(async () => ({ ok: true, value: { newActions: 0 } }));
-        const p = { t: en, app: { vault: { getFileByPath: (path: string) => (path === file.path ? file : null) }, workspace: { getActiveFile: () => null } }, plaudImport: { processing: { regenerate } } };
+        const p = { t: en, settings: DEFAULT_SETTINGS, app: { vault: { getFileByPath: (path: string) => (path === file.path ? file : null) }, workspace: { getActiveFile: () => null } }, plaudImport: { processing: { regenerate } } };
         const o = remakeOfferFor(p as never, 'M/board.md', { hasNotes: async () => true });
         o.run();
         await flush();
