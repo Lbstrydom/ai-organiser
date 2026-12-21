@@ -37,6 +37,7 @@ export type CreatePanelT = Pick<
     | 'slideCreateSpeedLabel' | 'slideCreateSpeedFast' | 'slideCreateSpeedQuality'
     | 'slideCreateSpeedFastTooltip' | 'slideCreateSpeedQualityTooltip'
     | 'slideCreatePlanLabel' | 'slideCreatePlanStoryline' | 'slideCreatePlanDirect'
+    | 'slideCreatePlanStorylineDesc' | 'slideCreatePlanDirectDesc' | 'slideCreateSavedPresentations'
     | 'slideCreateSourcesLabel'
     | 'slideCreateSourcesAddNote' | 'slideCreateSourcesAddWeb' | 'slideCreateSourcesAddFolder'
     | 'slideCreateSourcesAutoDetected' | 'slideCreateSourcesEmpty'
@@ -65,6 +66,8 @@ export interface CreatePanelOptions {
     onConfigChange: (next: CreationConfig) => void;
     /** Optional: panel can fire validation errors as user adjusts inputs. */
     onValidationChange?: (error: string | null) => void;
+    /** Optional: show the saved presentations (a link at the foot of the panel). */
+    onOpenSaved?: () => void;
 }
 
 interface PanelState {
@@ -101,12 +104,14 @@ export function renderCreatePanel(
         unsubscribe: null,
     };
 
+    // The Plan choice comes first: it decides what Send does.
+    renderPlanRow(container, opts);
     renderAudienceRow(container, opts);
     renderLengthRow(container, opts);
     renderSpeedRow(container, opts);
-    renderPlanRow(container, opts);
     renderSourcesSection(container, opts, state);
     state.validationEl = renderValidationRow(container);
+    if (opts.onOpenSaved) renderSavedLink(container, opts.onOpenSaved, opts.t.slideCreateSavedPresentations);
 
     runValidation(opts, state);
 
@@ -304,7 +309,7 @@ function addSpeedPill(
     });
 }
 
-// ── Plan (storyline-first vs straight-to-slides) ─────────────────────────────
+// ── Plan (outline first vs straight to slides) ───────────────────────────────
 
 function renderPlanRow(parent: HTMLElement, opts: CreatePanelOptions): void {
     const row = parent.createDiv({
@@ -313,20 +318,22 @@ function renderPlanRow(parent: HTMLElement, opts: CreatePanelOptions): void {
     });
     nameContainer(row, opts.t.slideCreatePlanLabel);
     row.createSpan({ cls: 'ai-organiser-pres-create-row-label', text: opts.t.slideCreatePlanLabel });
-    addPlanPill(row, opts, 'storyline', opts.t.slideCreatePlanStoryline);
-    addPlanPill(row, opts, 'direct', opts.t.slideCreatePlanDirect);
+    addPlanPill(row, opts, 'storyline', opts.t.slideCreatePlanStoryline, opts.t.slideCreatePlanStorylineDesc);
+    addPlanPill(row, opts, 'direct', opts.t.slideCreatePlanDirect, opts.t.slideCreatePlanDirectDesc);
 }
 
+// @duplicate-justification: target=src/ui/chat/presentation/CreatePanel.ts:addSpeedPill reason=the Plan pill renders a name and a description line and persists the remembered choice; the other pills render one label
 function addPlanPill(
     row: HTMLElement,
     opts: CreatePanelOptions,
     mode: 'storyline' | 'direct',
     label: string,
+    desc: string,
 ): void {
     const isActive = opts.getConfig().planMode === mode;
+    // The option says what it does in one line under its name.
     const pill = row.createEl('button', {
-        cls: `ai-organiser-pres-create-pill${isActive ? ' is-active' : ''}`,
-        text: label,
+        cls: `ai-organiser-pres-create-pill ai-organiser-pres-create-plan-pill${isActive ? ' is-active' : ''}`,
         attr: {
             type: 'button',
             role: 'radio',
@@ -334,6 +341,8 @@ function addPlanPill(
             tabindex: isActive ? '0' : '-1',
         },
     });
+    pill.createSpan({ cls: 'ai-organiser-pres-create-plan-name', text: label });
+    pill.createSpan({ cls: 'ai-organiser-pres-create-plan-desc', text: desc });
     pill.addEventListener('click', () => {
         const cfg = opts.getConfig();
         if (cfg.planMode === mode) return;
@@ -347,6 +356,17 @@ function addPlanPill(
         pill.setAttribute('aria-checked', 'true');
         pill.setAttribute('tabindex', '0');
     });
+}
+
+// ── Saved presentations ─────────────────────────────────────────────────────
+
+function renderSavedLink(parent: HTMLElement, onOpenSaved: () => void, label: string): void {
+    const btn = parent.createEl('button', {
+        cls: 'ai-organiser-pres-create-saved',
+        text: label,
+        attr: { type: 'button' },
+    });
+    btn.addEventListener('click', () => onOpenSaved());
 }
 
 // ── Sources ─────────────────────────────────────────────────────────────────

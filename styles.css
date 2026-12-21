@@ -11059,3 +11059,34 @@
 
 /* File this note: a spelling the person corrected, with its tick */
 .ai-organiser-spelling-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--size-4-2); }
+
+/* Create panel: Plan options name what they do in one line (2026-12) */
+.ai-organiser-pres-create-plan-pill {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.1em;
+    border-radius: var(--radius-m);
+    text-align: left;
+    height: auto;
+}
+.ai-organiser-pres-create-plan-name {
+    font-weight: var(--font-semibold);
+}
+.ai-organiser-pres-create-plan-desc {
+    font-size: 0.85em;
+    color: var(--text-muted);
+}
+.ai-organiser-pres-create-pill.is-active .ai-organiser-pres-create-plan-desc {
+    color: var(--text-on-accent);
+}
+.ai-organiser-pres-create-saved {
+    align-self: flex-start;
+    background: none;
+    box-shadow: none;
+    border: none;
+    color: var(--text-accent);
+    padding: 0.2em 0;
+    font-size: 0.85em;
+    cursor: pointer;
+}

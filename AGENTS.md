@@ -368,7 +368,7 @@ Repo-wide rules that bind *every* subsystem are in
 
 | Subsystem | What it is | Read it when |
 |---|---|---|
-| Consultant-quality slides | Storyboard -> reviewable dot-dash storyline -> IR deck, with deterministic evidence grounding | Touching storyboard generation, grounding, or the storyline round-trip |
+| Consultant-quality slides | Storyboard -> reviewable dot-dash outline (saved note is the source of truth) -> IR deck, with deterministic evidence grounding | Touching storyboard generation, grounding, or the storyline round-trip |
 | AI chat + presentation builder | The chat mode, deck model, and generate -> audit -> refine pipeline | Changing deck generation or the build actions |
 | Depth controls | Speed pill + per-call `modelOverride`; the Claude-path override fix | Routing a call to a different model, or enabling thinking per-call |
 | Per-slide polish | All-or-nothing selective refine of chosen slides | Changing refine validation or the polish selector |

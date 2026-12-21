@@ -31,7 +31,7 @@ describe('runStoryboardStage', () => {
 
     it('generates → grounds → audits → renders the storyline markdown', async () => {
         vi.mocked(generateStoryboard).mockResolvedValue(ok(storyboard));
-        const r = await runStoryboardStage(ctx, 'Summarise Q3', catalog, { deckName: 'Q3' });
+        const r = await runStoryboardStage(ctx, 'Summarise Q3', catalog, {});
         expect(r.ok).toBe(true);
         if (r.ok) {
             expect(r.value.storyboard).toEqual(storyboard);
@@ -72,7 +72,7 @@ describe('buildDeckFromStoryboard (auto-build path)', () => {
 
 describe('buildDeckFromStoryline (review path)', () => {
     it('parses the edited storyline → re-grounds → re-audits → translates', () => {
-        const md = storyboardToMarkdown(storyboard, { deckName: 'Q3' });
+        const md = storyboardToMarkdown(storyboard, {});
         const r = buildDeckFromStoryline(md, catalog);
         expect(r.ok).toBe(true);
         if (r.ok) {
@@ -97,14 +97,19 @@ describe('buildDeckFromStoryline (review path)', () => {
 });
 
 describe('looksLikeBuildCommand', () => {
-    it('matches clear build/approval commands', () => {
-        for (const m of ['build', 'build it', 'Build the slides', 'generate deck', 'create the presentation', 'go', 'go ahead', 'looks good', 'proceed', 'approve', 'ship it', 'perfect', 'yes', 'OK']) {
+    it('builds only on an exact build word (the button is the usual way)', () => {
+        for (const m of ['build', 'Build.', 'create deck', 'Create slides', 'build slides', '  build   deck! ']) {
             expect(looksLikeBuildCommand(m)).toBe(true);
         }
     });
-    it('matches the instructed phrase with trailing words (the storyline note says "Build slides from this storyline")', () => {
-        for (const m of ['Build slides from this storyline', 'Build the slides from this storyline', 'create the deck now', 'generate the presentation please']) {
-            expect(looksLikeBuildCommand(m)).toBe(true);
+    it('treats approvals as a revision, never a build', () => {
+        for (const m of ['yes', 'ok', 'OK', 'okay', 'done', 'looks good', 'go ahead', 'perfect', 'approve', 'ship it', 'build it']) {
+            expect(looksLikeBuildCommand(m)).toBe(false);
+        }
+    });
+    it('treats a build phrase with a change after it as a revision', () => {
+        for (const m of ['create slides but drop slide 4', 'Build slides from this storyline', 'create deck with a 2x2 on slide 3', 'build the slides', 'generate the presentation please']) {
+            expect(looksLikeBuildCommand(m)).toBe(false);
         }
     });
     it('treats change requests as NOT build (→ revise)', () => {
@@ -127,7 +132,7 @@ describe('reviseStoryboard', () => {
             }],
         });
         vi.mocked(generateRevisedStoryboard).mockResolvedValue(ok(revised));
-        const r = await reviseStoryboard(ctx, storyboard, 'sharpen the title', [], catalog, { deckName: 'Q3' });
+        const r = await reviseStoryboard(ctx, storyboard, 'sharpen the title', [], catalog, {});
         expect(r.ok).toBe(true);
         if (r.ok) {
             expect(generateRevisedStoryboard).toHaveBeenCalledOnce();

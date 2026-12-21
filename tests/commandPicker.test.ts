@@ -204,7 +204,7 @@ describe('Command Picker — five-section layout', () => {
     });
 
     describe('requires field — every leaf has a valid kind', () => {
-        const VALID = new Set(['none', 'active-note', 'selection', 'vault', 'semantic-search', 'mp3-file']);
+        const VALID = new Set(['none', 'active-note', 'selection', 'vault', 'semantic-search', 'mp3-file', 'storyline-note']);
         it('every leaf declares a known requires value', () => {
             const cats = buildCommandCategories(mockTranslations, mockExecuteCommand);
             const leaves = cats.flatMap(c => collectLeafCommands(c.commands));

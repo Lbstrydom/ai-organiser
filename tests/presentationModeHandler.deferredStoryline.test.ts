@@ -44,7 +44,13 @@ function setPending(h: PresentationModeHandler, extra: Record<string, unknown> =
 const pending = (h: PresentationModeHandler) => (h as unknown as { pendingStoryline: unknown }).pendingStoryline;
 
 describe('deferred storyline materialization', () => {
-    it('review gate shows exactly two CTAs: Save storyline + Create deck', () => {
+    it('once the outline is saved, Open note takes the place of Save outline', () => {
+        const h = makeHandler();
+        setPending(h, { savedNotePath: 'AI-Organiser/Presentations/My Deck — outline.md' });
+        expect(h.getActionDescriptors(en).map(a => a.id)).toEqual(['open-outline-note', 'create-deck-from-storyline']);
+    });
+
+    it('review gate shows exactly two CTAs: Save outline + Create slides', () => {
         const h = makeHandler();
         setPending(h); // pending + no deck
         const actions = h.getActionDescriptors(en);
@@ -93,7 +99,7 @@ describe('deferred storyline materialization', () => {
         expect(restored.storyboard.thesis).toBe(STORYBOARD.thesis);
         expect(restored.deckName).toBe('My Deck');
         // Markdown is re-derived from the storyboard on restore.
-        expect(restored.storylineMarkdown).toContain('My Deck');
+        expect(restored.storylineMarkdown).toContain(STORYBOARD.thesis);
         // The two review CTAs are available again after restore.
         expect(b.getActionDescriptors(en).map(x => x.id)).toEqual(['save-storyline-note', 'create-deck-from-storyline']);
     });
@@ -104,7 +110,7 @@ describe('deferred storyline materialization', () => {
         const modified: string[] = [];
         const folder = { /* TFolder stand-in */ };
         const savedFile = new TFile();
-        savedFile.path = 'AI-Organiser/Presentations/My Deck — storyline.md';
+        savedFile.path = 'AI-Organiser/Presentations/My Deck — outline.md';
 
         let fileExists = false;
         const vault = {

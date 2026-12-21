@@ -15,6 +15,7 @@
 
 import type { Translations } from '../../i18n/types';
 import type { RequirementKind } from './CommandPickerModal';
+import { isStorylineNote } from '../../services/chat/storylineNote';
 
 /**
  * Minimal context the resolver needs. Built per render AND per click — no
@@ -39,6 +40,8 @@ export interface RequirementContext {
     activeFileExtension: string | null;
     /** True on Obsidian mobile, where desktop-only commands are not registered. */
     isMobile: boolean;
+    /** True when the open note is an outline note (the same test as the right-click menu's). */
+    activeIsStorylineNote?: boolean;
 }
 
 export interface RequirementState {
@@ -113,6 +116,15 @@ export function checkRequirement(
             reason: cp.requiresReasonMp3,
         };
     }
+    if (requires === 'storyline-note') {
+        if (ctx.activeIsStorylineNote) return { met: true };
+        return {
+            met: false,
+            chipIcon: 'list-tree',
+            chipText: cp.requiresChipOutline,
+            reason: cp.requiresReasonOutline,
+        };
+    }
     // Exhaustive narrowing — TS rejects this assignment if a new
     // RequirementKind value is added and not handled in the branches above.
     return assertNever(requires, cp);
@@ -149,7 +161,7 @@ export function checkLeaf(
  */
 export function buildContext(args: {
     activeFile: { extension: string } | null;
-    editor: { somethingSelected: () => boolean } | null;
+    editor: { somethingSelected: () => boolean; getValue?: () => string } | null;
     /** Pre-computed boolean — caller uses `.some()` for O(1) short-circuit
      *  rather than `.length` on `getMarkdownFiles()` (Gemini-G3). */
     hasMarkdownFiles: boolean;
@@ -165,6 +177,7 @@ export function buildContext(args: {
         semanticSearchIndexed: args.hasVectorStore,
         activeFileExtension: args.activeFile ? args.activeFile.extension.toLowerCase() : null,
         isMobile: !!args.isMobile,
+        activeIsStorylineNote: !!args.activeFile && args.activeFile.extension === 'md' && !!args.editor?.getValue && isStorylineNote(args.editor.getValue()),
     };
 }
 

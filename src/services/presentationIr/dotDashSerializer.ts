@@ -44,40 +44,43 @@ function oneLine(s: string): string {
         .trim();
 }
 
-function findingsBlock(findings: readonly StructuralFinding[]): string {
-    if (findings.length === 0) return '> ⚠ Storyline check: ✓ no issues';
-    const lines = findings.map((f) => `>   - [${f.severity}/${f.dimension}] ${oneLine(f.message)}`);
-    return ['> ⚠ Storyline check:', ...lines].join('\n');
+/** The italic line under the thesis when the caller gives none (the saved note's wording). */
+export const DEFAULT_OUTLINE_INTRO = '_Edit the titles and points below, then run **Create slides from this outline**, or click **Create slides** in the chat. To change a chart, say it in the chat (for example "make slide 3 a 2×2"). Leave the hidden lines in place: they hold the chart data._';
+
+/**
+ * Every finding in one collapsed callout at the end, so the outline itself reads cleanly.
+ * Callout lines start with `>`, so the parser never reads them as a slide's points.
+ */
+function checkCallout(storyboard: ConsultantStoryboard, bySlide: SerializeOptions['bySlide']): string {
+    const lines: string[] = [];
+    for (const f of bySlide?.get(DECK_LEVEL_KEY) ?? []) lines.push(`> - Whole outline: ${oneLine(f.message)}`);
+    storyboard.slides.forEach((slide, i) => {
+        for (const f of bySlide?.get(slide.id) ?? []) lines.push(`> - Slide ${i + 1}: ${oneLine(f.message)}`);
+    });
+    const head = lines.length ? `> [!warning]- Outline check (${lines.length})` : '> [!success]- Outline check';
+    return [head, ...(lines.length ? lines : ['> No issues found.'])].join('\n');
 }
 
 export interface SerializeOptions {
     /** Per-slide audit findings (slideId → findings), e.g. from `auditStoryboard().bySlide`. */
     bySlide?: ReadonlyMap<string, readonly StructuralFinding[]>;
-    /** Deck title for the note. */
-    deckName?: string;
+    /** The italic line under the thesis: how to work with the outline where it is shown (chat or note). */
+    intro?: string;
 }
 
 /**
  * Serialize a storyboard to the dot-dash `.md`. Pure (no fs). Round-trips with
- * `markdownToStoryboard`.
+ * `markdownToStoryboard`. No `#` title: the note's file name is its title.
  */
 export function storyboardToMarkdown(storyboard: ConsultantStoryboard, options: SerializeOptions = {}): string {
     const out: string[] = [];
-    out.push(`# ${oneLine(options.deckName ?? 'Storyline')}`);
-    out.push('');
     out.push(`> **Thesis:** ${oneLine(storyboard.thesis)}`);
     // Preserve the LLM's section groupings across the round-trip (renderer-gate MEDIUM —
     // they have no visible prose form, so they ride a hidden deck-level meta comment).
     if (storyboard.sections?.length) out.push(encodeMetaComment('aio-sections', storyboard.sections));
     out.push('');
-    out.push('_Review the storyline below. Edit the titles + supporting points directly, or leave `<!-- comment: … -->` notes, then run **Build slides from this storyline**. The hidden anchors carry the chart data — leave them in place. The `> visual:` line is display-only; to change a chart, describe it in chat (e.g. "make slide 3 a 2×2")._');
+    out.push(options.intro ?? DEFAULT_OUTLINE_INTRO);
     out.push('');
-
-    const deckFindings = options.bySlide?.get(DECK_LEVEL_KEY) ?? [];
-    if (deckFindings.length) {
-        out.push(findingsBlock(deckFindings));
-        out.push('');
-    }
 
     for (const slide of storyboard.slides) {
         out.push(`## ${oneLine(slide.action_title)}`);
@@ -85,10 +88,9 @@ export function storyboardToMarkdown(storyboard: ConsultantStoryboard, options: 
         out.push('');
         out.push(`- ${oneLine(slide.core_message)}`);
         out.push(`> visual: ${slide.suggested_visual}`);
-        const f = options.bySlide?.get(slide.id) ?? [];
-        out.push(findingsBlock(f));
         out.push('');
     }
+    out.push(checkCallout(storyboard, options.bySlide));
     return out.join('\n');
 }
 

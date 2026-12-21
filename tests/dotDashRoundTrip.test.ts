@@ -24,7 +24,7 @@ const storyboard = sb({
 
 describe('dot-dash round-trip', () => {
     it('serialize → parse preserves thesis, ids, roles, titles, messages, visual_data', () => {
-        const md = storyboardToMarkdown(storyboard, { deckName: 'Q3 Review' });
+        const md = storyboardToMarkdown(storyboard);
         const r = markdownToStoryboard(md);
         expect(r.ok).toBe(true);
         if (!r.ok) return;

@@ -55,18 +55,18 @@ describe('presentation run-lock recovery', () => {
         expect(run(h).isLocked()).toBe(false);
     });
 
-    it('a wedged lock is what disabled Discard — onClear re-enables it for the next deck', () => {
+    it('a wedged lock is what disabled the slide actions — onClear re-enables them for the next deck', () => {
         const h = makeHandler();
         run(h).lock();
-        // While locked, Discard (`hasDeck && !locked`) is disabled — the not-allowed cursor.
-        expect(h.getActionDescriptors(en).find((a) => a.id === 'discard')?.isEnabled).toBe(false);
+        // While locked, Export slides (`ready && !locked`) is disabled — the not-allowed cursor.
+        expect(h.getActionDescriptors(en).find((a) => a.id === 'export-slides')?.isEnabled).toBe(false);
 
         h.onClear(); // force-releases the lock (and clears the deck)
         expect(run(h).isLocked()).toBe(false);
 
         // A fresh deck (as a new generation would set) is now actionable again —
         // proving the lock, not the deck, was the blocker.
-        Object.assign((h as unknown as { deck: Record<string, unknown> }).deck, { html: '<deck2>' });
-        expect(h.getActionDescriptors(en).find((a) => a.id === 'discard')?.isEnabled).toBe(true);
+        Object.assign((h as unknown as { deck: Record<string, unknown> }).deck, { html: '<deck2>', phase: 'preview-ready' });
+        expect(h.getActionDescriptors(en).find((a) => a.id === 'export-slides')?.isEnabled).toBe(true);
     });
 });
