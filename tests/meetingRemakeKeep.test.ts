@@ -83,6 +83,31 @@ describe('the earlier lines come from the note itself', () => {
     });
 });
 
+describe('nesting in Decided and Still open is by indent within the section', () => {
+    it('a whole list indented by two or three spaces keeps every line', () => {
+        for (const pad of ['  ', '   ']) {
+            const note = ['## Decided', '', `${pad}- ${STARTER.text}`, '', '## Still open', '', `${pad}- Risk: ${FLOUR.text}`, `${pad}- ${OVEN.text}`].join('\n');
+            expect(priorMattersOf(null, note)).toEqual([STARTER, FLOUR, OVEN]);
+        }
+    });
+    it('a mixed list keeps the lines under their parent: options under Options weighed, a later note under its line', () => {
+        const note = [
+            '## Still open', '',
+            '  - Options weighed:',
+            `      - ${RENT.text}: Pro: covers the rush`,
+            '        - Added 2026-12-17: the rental firm is booked out',
+            '      - Bake overnight:',
+            `  - Risk: ${FLOUR.text}`,
+            '     - Added 2026-12-17: the mill confirmed the closure',
+            `  - ${OVEN.text}`,
+        ].join('\n');
+        expect(priorMattersOf(null, note)).toEqual([{ kind: 'proposed', text: RENT.text }, { kind: 'proposed', text: 'Bake overnight' }, FLOUR, OVEN]);
+        // Each section finds its own least indent
+        const two = `## Decided\n\n    - ${STARTER.text}\n\n## Still open\n\n- Risk: ${FLOUR.text}\n  - a later note\n`;
+        expect(priorMattersOf(null, two)).toEqual([STARTER, FLOUR]);
+    });
+});
+
 describe('only a Decided or Still open line of the new reading holds an earlier matter', () => {
     it('an action naming the same subject does not take the place of a Still open risk', () => {
         const fresh = reading({ actions: [{ text: 'Call the mill about flour deliveries over the holidays.', owner: 'Mira', due_date: '2026-12-18', quote: 'I will call the mill about deliveries', source_timecodes: ['07:00'], state: 'agreed', weight: 'main' }] });

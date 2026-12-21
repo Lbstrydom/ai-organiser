@@ -344,3 +344,17 @@ describe('a remake whose reading passes over an earlier risk', () => {
         expect(note(c)).not.toContain(`Risk: ${MARQUEE}`);
     });
 });
+
+describe('a new recording claimed while the names planner fails', () => {
+    it('a planner that rejects is logged, and the claim still returns its meeting id', async () => {
+        const c = make(ON);
+        const r = new ProcessingRuntime(c.plugin, { ...agendaPorts(), names: () => ({ ...NAMES_GO, plan: () => Promise.reject(new Error('planner down')) }) as unknown as NamesPort });
+        await r.start(); await rest(r);
+        const claim = { plaudId: 'e'.repeat(32), kind: 'meeting' as const, kindSource: 'guessed' as const, notePath: '0 Inbox/New.md', audioPath: 'Audio/New.mp3', audioSha256: 'b'.repeat(64), planned: { present: [{ name: 'Anna' }], recorded: '2026-12-15' } };
+        const claimed = await r.hooks()!.onImporting(claim);
+        r.stop();
+        expect(claimed.ok).toBe(true);
+        expect(claimed.ok && typeof claimed.value.meetingId).toBe('string');
+        expect(c.journal()[claim.plaudId]).toMatchObject({ stage: 'importing' });
+    });
+});

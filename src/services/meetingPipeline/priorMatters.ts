@@ -40,22 +40,46 @@ function bulletOf(raw: string): { indent: number; text: string } | null {
     return m ? { indent: m[1].replace(/\t/g, '    ').length, text: m[2].trim() } : null;
 }
 
-/** The bullets under the note's own Decided and Still open headings (outside fenced code), each with the bullets indented under it */
+/**
+ * The bullets under the note's own Decided and Still open headings (outside fenced code), each with the bullets indented under it. Nesting is
+ * by indent within the section: its least indented bullets are top lines, whatever that indent is (a list indented as a whole keeps every
+ * line), and a deeper bullet belongs to the nearest less indented one before it. A bullet with none before it is a top line.
+ */
 function noteLines(note: string): NoteLine[] {
     const all = note.split(/\r?\n/);
     const fenced = fencedLines(all);
-    const out: NoteLine[] = [];
+    const found: Array<{ section: NoteLine['section']; indent: number; text: string; run: number }> = [];
     let section: NoteLine['section'] | null = null;
+    let run = 0;
     all.forEach((raw, i) => {
         if (fenced[i]) return;
         const l = raw.trim();
-        if (/^#{1,6}\s/.test(l)) { section = l === BRIEF_HEADING.decided ? 'decided' : l === BRIEF_HEADING.open ? 'open' : null; return; }
-        if (l.startsWith('<!--')) { section = null; return; }
+        if (/^#{1,6}\s/.test(l)) { section = l === BRIEF_HEADING.decided ? 'decided' : l === BRIEF_HEADING.open ? 'open' : null; run++; return; }
+        if (l.startsWith('<!--')) { section = null; run++; return; }
         const b = section === null ? null : bulletOf(raw);
-        if (section === null || b === null || b.text === '') return;
-        if (b.indent < 2) out.push({ section, text: b.text, under: [] });
-        else out[out.length - 1]?.under.push(b.text);
+        if (section !== null && b !== null && b.text !== '') found.push({ section, indent: b.indent, text: b.text, run });
     });
+    const out: NoteLine[] = [];
+    for (const r of new Set(found.map((f) => f.run))) {
+        const its = found.filter((f) => f.run === r);
+        const least = Math.min(...its.map((f) => f.indent));
+        // Each bullet with the top line it belongs to: the nearest less indented bullet before it, up to a top line
+        const stack: Array<{ indent: number; top: NoteLine }> = [];
+        for (const f of its) {
+            while (stack.length > 0 && stack[stack.length - 1].indent >= f.indent) stack.pop();
+            if (f.indent === least || stack.length === 0) {
+                const top: NoteLine = { section: f.section, text: f.text, under: [] };
+                out.push(top);
+                stack.length = 0;
+                stack.push({ indent: f.indent, top });
+            } else {
+                const top = stack[0].top;
+                // Only a bullet right under a top line is one of its own (an option under Options weighed); deeper ones are notes about those
+                if (stack.length === 1) top.under.push(f.text);
+                stack.push({ indent: f.indent, top });
+            }
+        }
+    }
     return out;
 }
 

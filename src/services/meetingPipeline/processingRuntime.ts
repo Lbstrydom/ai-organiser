@@ -549,7 +549,10 @@ export class ProcessingRuntime {
         if (!saved.ok) return err(saved.error);
         // Help for the spelling and the naming window: without it the import goes on, and the window asks with nobody ticked.
         if (claim.planned && claim.kind === 'meeting') {
-            const planned = await this.deps.names?.().plan(meetingId, claim.planned.present, claim.planned.recorded);
+            // A planner that throws is one that could not keep it: the claim is saved, so the import still goes on
+            const { present, recorded } = claim.planned;
+            const planned = await Promise.resolve().then(() => this.deps.names?.().plan(meetingId, present, recorded))
+                .catch((e: unknown) => { logger.warn('MeetingPipeline', 'Who was there could not be kept for a new recording', e); return undefined; });
             if (planned && !planned.ok) logger.warn('MeetingPipeline', `Who was there could not be kept for a new recording (${planned.error})`);
         }
         return ok({ meetingId });
