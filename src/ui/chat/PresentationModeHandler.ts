@@ -475,6 +475,8 @@ export class PresentationModeHandler implements ChatModeHandler {
         resetActiveSlide?: boolean;
     }): void {
         if (opts.resetActiveSlide) this.deck.activeSlideIndex = 0;
+        // Slide findings describe the deck they were computed on; a refined or polished deck drops them.
+        this.slideFindings = [];
         this.deck.deckIr = opts.deckIr;
         this.deck.html = opts.html;
         this.canvas.refreshPreview();
@@ -2350,6 +2352,7 @@ export class PresentationModeHandler implements ChatModeHandler {
     private restoreVersion(index: number): void {
         if (index < 0 || index >= this.deck.versions.length) return;
         const version = this.deck.versions[index];
+        this.slideFindings = [];
         this.deck.html = version.html;
         // Restore the version's IR snapshot so the deck stays IR-backed (and
         // editable/exportable). Versions captured post-IR always carry it.

@@ -139,3 +139,13 @@ describe('audit A-r1 regressions', () => {
         expect(dedupe([reviewer(), minor]).map((f) => f.id)).toEqual(['a']);
     });
 });
+
+describe('audit A-r2 H2: cross-slide scope', () => {
+    it('keeps two conflicts on different related slides apart, and a pass on one does not dismiss the other', () => {
+        const ab = code({ id: 'ab', subject: { slideId: 'a', occurrence: 'rev', relatedSlideIds: ['b'] } });
+        const ac = code({ id: 'ac', subject: { slideId: 'a', occurrence: 'rev', relatedSlideIds: ['c'] } });
+        expect(dedupe([ab, ac])).toHaveLength(2);
+        const r = reviewer({ subject: { slideId: 'a', occurrence: 'rev', relatedSlideIds: ['c'] } });
+        expect(arbitrate([r], [{ predicate: 'X-VALUE', subject: { slideId: 'a', occurrence: 'rev', relatedSlideIds: ['b'] } }]).kept).toHaveLength(1);
+    });
+});

@@ -520,3 +520,11 @@ describe('finding contract', () => {
         expect(runIrChecks({ slides: [{ type: 'content', blocks: [null] }] } as unknown as SlideDeckIr)).toEqual({ findings: [], passes: [] });
     });
 });
+
+describe('audit A-r2 H1: identifiers never yield a number', () => {
+    it('reads no figure from inside FY24 or v2025', async () => {
+        const { NUMERIC_RE } = await import('../src/services/presentationIr/evidenceGrounding');
+        expect('FY24 and v2025'.match(NUMERIC_RE)).toBeNull();
+        expect('grew 12% in 2024'.match(NUMERIC_RE)?.map((m) => m.trim())).toEqual(['12%', '2024']);
+    });
+});

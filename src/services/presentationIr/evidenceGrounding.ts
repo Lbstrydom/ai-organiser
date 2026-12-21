@@ -50,9 +50,10 @@ export interface GroundingReport {
 //  • leading-OR-dot decimals (".5", "-.25") — renderer-gate R1
 //  • a MINUS even when a currency symbol separates it from the digits ("-$50") — R3,
 //    so a negative value keeps its sign and can't false-match a positive source
-//  • a `(?<![a-z])` lookbehind that skips letter-prefixed IDENTIFIERS ("Q3","FY24","v2") — R2
+//  • a `(?<![a-z\d])` lookbehind that skips letter-prefixed IDENTIFIERS ("Q3","FY24","v2") — R2;
+//    the digit keeps a match from restarting INSIDE one ("FY24" never yields "4")
 //  • a trailing %/percent or magnitude word/letter (the magnitudeKey gate) — R1
-export const NUMERIC_RE = /(?<![a-z])-?\s*[$€£]?\s*(?:\d[\d,]*(?:\.\d+)?|\.\d+)\s*(?:%|percent|million|billion|trillion|thousand|bn|[kmbt](?![a-z]))?/gi;
+export const NUMERIC_RE = /(?<![a-z\d])-?\s*[$€£]?\s*(?:\d[\d,]*(?:\.\d+)?|\.\d+)\s*(?:%|percent|million|billion|trillion|thousand|bn|[kmbt](?![a-z]))?/gi;
 
 /**
  * Magnitude key of a numeric token (audit, consolidated gate H1): '$50 billion' →

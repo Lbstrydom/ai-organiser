@@ -167,7 +167,13 @@ function sameSubject(a: FindingSubject, b: FindingSubject): boolean {
     return (a.slideId ?? '') === (b.slideId ?? '')
         && (a.path ?? '') === (b.path ?? '')
         && (a.occurrence ?? '') === (b.occurrence ?? '')
-        && (a.region ?? '') === (b.region ?? '');
+        && (a.region ?? '') === (b.region ?? '')
+        && relatedKey(a) === relatedKey(b);
+}
+
+/** The other slides of a cross-slide subject, order-free (audit A-r2 H2). */
+function relatedKey(s: FindingSubject): string {
+    return [...(s.relatedSlideIds ?? [])].sort().join(',');
 }
 
 export interface ArbitrationResult {
@@ -221,7 +227,7 @@ export function dedupe(findings: readonly Finding[]): Finding[] {
     for (const f of findings) {
         const ruleKey = f.source === 'reviewer' ? (verifyingPredicateFor(f.ruleId) ?? f.ruleId) : (f.predicate ?? f.ruleId);
         const s = f.subject;
-        const key = [s.slideId ?? '', s.path ?? '', s.occurrence ?? '', s.region ?? '', ruleKey].join('\u0000');
+        const key = [s.slideId ?? '', s.path ?? '', s.occurrence ?? '', s.region ?? '', relatedKey(s), ruleKey].join('\u0000');
         const at = byKey.get(key);
         if (at === undefined) { byKey.set(key, out.length); out.push(f); continue; }
         out[at] = stronger(out[at], f);
