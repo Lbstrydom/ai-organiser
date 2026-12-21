@@ -17,6 +17,7 @@
  * `sanitizePresentation → wrapInDocument → injectCSP` first (plan H1).
  */
 
+import { normalisePatternBlock } from './patternBlocks';
 import type { Result } from '../../core/result';
 import { ok, err } from '../../core/result';
 import type { ExportTheme } from '../export/exportTheme';
@@ -287,6 +288,9 @@ function renderBlock(block: Block, slideIndex: number, theme: ExportTheme, notic
     const font = cssFont(theme);
 
     switch (block.kind) {
+        case 'pattern':
+            // A pattern renders as its lossless fallback until its own layout is drawn (plan §6).
+            return normalisePatternBlock(block).fallback.map((b) => renderBlock(b, slideIndex, theme, notices)).join('');
         case 'heading': {
             const size = ptToPx(IR_RENDER_SPEC.font.headingPt(block.level));
             return `<h${block.level} style="font-size:${size}px;font-weight:700;color:${primary};margin:0;">${esc(block.text)}</h${block.level}>`;

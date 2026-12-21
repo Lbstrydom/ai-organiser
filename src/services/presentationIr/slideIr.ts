@@ -21,9 +21,12 @@
 import { z } from 'zod';
 import type { Result } from '../../core/result';
 import { ok, err } from '../../core/result';
+import { LoosePatternBlockSchema, normalisePatternBlock } from './patternBlocks';
 
 /** Bumped only on a breaking schema change. */
 export const IR_SCHEMA_VERSION = 1;
+/** A deck holding pattern blocks (plan §6) is written as v2; v1 decks load unchanged. */
+export const IR_SCHEMA_VERSION_PATTERNS = 2;
 
 // ── Size caps (memory / mobile safety — plan M3) ─────────────────────────────
 const MAX_TEXT = 2_048;            // heading / paragraph / label / cell text
@@ -197,7 +200,7 @@ const LEAF_MEMBERS = [
     headingBlock, paragraphBlock, bulletsBlock, statGridBlock, barChartBlock,
     processFlowBlock, tableBlock, imageBlock, svgBlock, calloutBlock,
     captionBlock, customBlock, waterfallBlock, lineChartBlock, pyramidBlock,
-    subheadBlock,
+    subheadBlock, LoosePatternBlockSchema,
 ] as const;
 
 export const LeafBlockSchema = z.discriminatedUnion('kind', LEAF_MEMBERS);
@@ -270,7 +273,7 @@ export const SlideIrSchema = z.object({
 });
 
 export const SlideDeckIrSchema = z.object({
-    schemaVersion: z.literal(IR_SCHEMA_VERSION),
+    schemaVersion: z.union([z.literal(IR_SCHEMA_VERSION), z.literal(IR_SCHEMA_VERSION_PATTERNS)]),
     title: text.optional(),
     slides: z.array(SlideIrSchema).min(1).max(MAX_SLIDES),
 }).strict().superRefine((deck, ctx) => {
@@ -318,6 +321,51 @@ function checkBlock(block: unknown, ctx: z.RefinementCtx, path: (string | number
         (b.left ?? []).forEach((c, i) => checkBlock(c, ctx, [...path, 'left', i]));
         (b.right ?? []).forEach((c, i) => checkBlock(c, ctx, [...path, 'right', i]));
     }
+}
+
+/**
+ * Pattern blocks degrade, never reject (plan §6): a pattern block whose shape does not fit
+ * its pattern (over or under range, unknown pattern, stray key) is replaced by its lossless
+ * fallback before strict validation. A deck without pattern blocks is returned as is, so the
+ * off path is byte-identical.
+ */
+function normalisePatterns(value: unknown): unknown {
+    if (!value || typeof value !== 'object' || !Array.isArray((value as { slides?: unknown }).slides)) return value;
+    const isPattern = (b: unknown): boolean => !!b && typeof b === 'object' && (b as { kind?: unknown }).kind === 'pattern';
+    const fixList = (blocks: unknown): unknown => {
+        if (!Array.isArray(blocks)) return blocks;
+        if (!blocks.some((b) => isPattern(b) || (b && typeof b === 'object' && (b as { kind?: unknown }).kind === 'two-column'))) return blocks;
+        let changed = false;
+        const out: unknown[] = [];
+        for (const b of blocks) {
+            if (isPattern(b)) {
+                const n = normalisePatternBlock(b);
+                if (n.pattern) out.push(n.pattern);
+                else { out.push(...n.fallback); changed = true; }
+                if (n.pattern && n.pattern !== b) changed = true;
+                continue;
+            }
+            if (b && typeof b === 'object' && (b as { kind?: unknown }).kind === 'two-column') {
+                const c = b as { left?: unknown; right?: unknown };
+                const left = fixList(c.left);
+                const right = fixList(c.right);
+                if (left !== c.left || right !== c.right) { out.push({ ...c, left, right }); changed = true; continue; }
+            }
+            out.push(b);
+        }
+        return changed ? out : blocks;
+    };
+    const deck = value as { slides: unknown[] };
+    let changed = false;
+    const slides = deck.slides.map((s) => {
+        if (!s || typeof s !== 'object') return s;
+        const blocks = (s as { blocks?: unknown }).blocks;
+        const fixed = fixList(blocks);
+        if (fixed === blocks) return s;
+        changed = true;
+        return { ...(s as object), blocks: fixed };
+    });
+    return changed ? { ...deck, slides } : value;
 }
 
 // ── Inferred types ───────────────────────────────────────────────────────────
@@ -385,7 +433,7 @@ export function validateDeckIr(value: unknown): Result<SlideDeckIr> {
     if (bytes > MAX_DECK_BYTES) {
         return err(`deck exceeds ${MAX_DECK_BYTES} byte cap (${bytes})`);
     }
-    const parsed = SlideDeckIrSchema.safeParse(value);
+    const parsed = SlideDeckIrSchema.safeParse(normalisePatterns(value));
     if (!parsed.success) {
         const first = parsed.error.issues[0];
         const path = first?.path?.join('.') ?? '';

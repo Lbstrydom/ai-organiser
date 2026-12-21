@@ -14,6 +14,7 @@
  * docs/plans/presentation-structured-ir.md
  */
 
+import { normalisePatternBlock } from './patternBlocks';
 import type { Result } from '../../core/result';
 import { ok, err } from '../../core/result';
 import { logger } from '../../utils/logger';
@@ -374,6 +375,14 @@ function clampH(natural: number, box: Box, kind: Block['kind'], slideIndex: numb
 async function renderBlock(s: SlideLike, block: Block, box: Box, slideIndex: number, st: RenderState): Promise<number> {
     const { theme } = st;
     switch (block.kind) {
+        case 'pattern': {
+            // A pattern renders as its lossless fallback until its own layout is drawn (plan §6).
+            let used = 0;
+            for (const b of normalisePatternBlock(block).fallback) {
+                used += await renderBlock(s, b, { ...box, y: box.y + used }, slideIndex, st) + IR_RENDER_SPEC.geometry.blockGapIn;
+            }
+            return Math.max(0, used - IR_RENDER_SPEC.geometry.blockGapIn);
+        }
         case 'heading': {
             const size = IR_RENDER_SPEC.font.headingPt(block.level);
             const h = clampH(estimateTextHeight(block.text, box.w, size), box, block.kind, slideIndex, st);

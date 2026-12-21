@@ -15,7 +15,7 @@ import { tryExtractJson } from '../../utils/responseParser';
 import { logger } from '../../utils/logger';
 import type { ConsultantStoryboard, EvidenceSpan, StoryboardSlide, VisualData } from './consultantStoryboard';
 import type { Block, SlideDeckIr, SlideIr } from './slideIr';
-import { validateDeckIr, IR_SCHEMA_VERSION } from './slideIr';
+import { validateDeckIr, IR_SCHEMA_VERSION_PATTERNS } from './slideIr';
 import { translateStoryboardToIr } from './storyboardService';
 import type { TranslateOptions } from './storyboardService';
 import type { PresentationFeaturePolicy } from './featurePolicy';
@@ -356,7 +356,7 @@ export function designedStoryboardToIr(
         const parent = continuationParent.get(s.id);
         return parent ? { ...s, storyboard_slide_id: parent } : s;
     });
-    const deck: SlideDeckIr = { ...base.value, slides: withParents, ...(hasPattern ? { schemaVersion: IR_SCHEMA_VERSION } : {}) };
+    const deck: SlideDeckIr = { ...base.value, slides: withParents, ...(hasPattern ? { schemaVersion: IR_SCHEMA_VERSION_PATTERNS } : {}) };
     return validateDeckIr(deck);
 }
 
