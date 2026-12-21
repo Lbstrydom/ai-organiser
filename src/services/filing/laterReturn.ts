@@ -25,6 +25,7 @@ export class LaterReturnJob {
     private saidDay = '';
     /** The synced settings could not be read, so who owns the return is not known: no run until they can be */
     private syncUnsure = false;
+    private resync: (() => Promise<void>) | null = null;
 
     constructor(private readonly plugin: AIOrganiserPlugin, private readonly clock: () => number = Date.now) {}
 
@@ -49,6 +50,11 @@ export class LaterReturnJob {
 
     setSyncUnsure(unsure: boolean): void { this.syncUnsure = unsure; }
 
+    isSyncUnsure(): boolean { return this.syncUnsure; }
+
+    /** How to read the synced settings again (the reader's `apply`): a paused job tries once before it decides to stay paused. */
+    setResync(read: (() => Promise<void>) | null): void { this.resync = read; }
+
     /** A run that failed as a whole: one notice a day, whatever the number of runs. */
     private sayFailed(): void {
         const key = '\u0000run';
@@ -59,9 +65,11 @@ export class LaterReturnJob {
 
     /** One run now. A run already in progress means this one does nothing. Never rejects. */
     async run(): Promise<void> {
-        if (this.stopped || this.running || this.syncUnsure) return;
+        if (this.stopped || this.running) return;
         this.running = true;
         try {
+            if (this.syncUnsure && this.resync) await this.resync();
+            if (this.syncUnsure) return;
             const now = this.clock();
             const today = dayString(new Date(now));
             if (this.saidDay !== today) { this.said.clear(); this.saidDay = today; }

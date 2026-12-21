@@ -4773,6 +4773,7 @@ export interface Translations {
         laterFolderDesc: string;
         laterFolderPlaceholder: string;
         laterFolderNotEmpty: string;
+        laterSyncUnsure: string;
         laterFolderOff: string;
         laterOwnerThis: string;
         laterOwnerOther: string;

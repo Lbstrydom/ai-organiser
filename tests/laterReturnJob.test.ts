@@ -160,5 +160,19 @@ describe('an unsure sync', () => {
         job.setSyncUnsure(true);
         expect(ctl.stopped()).toBe(true);
     });
+    it('a paused job reads the synced settings again before deciding: a good read resumes, a bad one keeps it paused', async () => {
+        const job = new LaterReturnJob(plugin(), () => clock);
+        job.setSyncUnsure(true);
+        const resync = vi.fn(async () => { job.setSyncUnsure(false); });
+        job.setResync(resync);
+        await job.run();
+        expect(resync).toHaveBeenCalledTimes(1);
+        expect(returnDueMock).toHaveBeenCalledTimes(1);
+        job.setSyncUnsure(true);
+        job.setResync(async () => { /* still unreadable */ });
+        await job.run();
+        expect(returnDueMock).toHaveBeenCalledTimes(1);
+        expect(job.isSyncUnsure()).toBe(true);
+    });
 });
 

@@ -1412,6 +1412,7 @@ export default class AIOrganiserPlugin extends Plugin {
         this.app.workspace.onLayoutReady(() => this.claudeImport?.start());
         this.plaudImport = createPlaudRuntime(this);
         this.laterReturn = new LaterReturnJob(this);
+        this.laterReturn.setResync(() => this.syncedLater.apply(async () => migrateOldSettings(await this.loadData())));
         this.app.workspace.onLayoutReady(() => this.laterReturn?.start());
         registerNoteLinkHandler(this);
         registerFollowRenames(this);

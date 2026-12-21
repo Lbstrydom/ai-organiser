@@ -5371,6 +5371,7 @@ export const en: Translations = {
         laterFolderDesc: "Where a note goes while it is set aside, and comes back from on its day. Leave it empty to keep set-aside notes where they are. It is used only while the weekly review is on.",
         laterFolderPlaceholder: "Later",
         laterFolderNotEmpty: "{count} note[s] [is|are] still in {folder}, so the folder was not changed. Use Bring them all back now first.",
+        laterSyncUnsure: "Notes are not coming back right now: the synced settings could not be read.",
         laterFolderOff: "The Later folder is not used while the weekly review is off.",
         laterOwnerThis: "Notes come back to the inbox on this computer.",
         laterOwnerOther: "Notes come back to the inbox on another computer.",

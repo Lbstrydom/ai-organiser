@@ -84,7 +84,7 @@ describe('reading the synced settings', () => {
         const calls: boolean[] = [];
         const reader = new SyncedLaterReader(() => t, () => ({ setSyncUnsure: (u) => { calls.push(u); } }));
         await reader.apply(async () => null);
-        await reader.apply(async () => ({ laterFolder: 'X' }));
+        await reader.apply(async () => ({ laterDeviceId: null }));
         await reader.apply(async () => ({ laterDeviceId: 5 }));
         expect(calls).toEqual([true, true, true, true, true, true]);
         expect(t.laterFolder).toBe('Later');
@@ -109,6 +109,14 @@ describe('reading the synced settings', () => {
         await Promise.all([old, newer]);
         expect(calls.slice(2)).toEqual([true, true, true]);
         expect(t.laterDeviceId).toBe('b');
+    });
+    it('a snapshot with no owner field means no owner: well-formed, not unsure', async () => {
+        const t = target();
+        const calls: boolean[] = [];
+        const reader = new SyncedLaterReader(() => t, () => ({ setSyncUnsure: (u) => { calls.push(u); } }));
+        await reader.apply(async () => ({ laterFolder: 'Parked' }));
+        expect(calls).toEqual([true, false]);
+        expect([t.laterDeviceId, t.laterFolder]).toEqual(['', 'Parked']);
     });
 });
 

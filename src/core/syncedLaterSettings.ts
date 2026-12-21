@@ -36,8 +36,9 @@ export class SyncedLaterReader {
             const disk = await read();
             if (mine !== this.generation) return;
             // Nothing, or a snapshot with no readable owner, says nothing about who owns the return: not a good read.
-            if (!disk || typeof disk.laterDeviceId !== 'string') throw new Error('The synced settings have no readable Later owner');
-            applySyncedLaterSettings(this.target(), disk);
+            // A missing owner field (an older plugin, never set) is no owner; anything else that is not text is unreadable.
+            if (!disk || (disk.laterDeviceId !== undefined && typeof disk.laterDeviceId !== 'string')) throw new Error('The synced settings have no readable Later owner');
+            applySyncedLaterSettings(this.target(), { ...disk, laterDeviceId: disk.laterDeviceId ?? '' });
             this.failing = false;
             this.job()?.setSyncUnsure(false);
         } catch (e) {

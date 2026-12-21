@@ -159,8 +159,13 @@ describe('review: failures are not hidden, and the window is clear', () => {
         const frag = notices[0] as DocumentFragment;
         (Array.from(frag.querySelectorAll('button')).find((b) => b.textContent === 'Undo') as HTMLButtonElement).click();
         await vi.waitFor(() => expect(notices).toHaveLength(2));
-        expect(String(notices[1])).not.toBe('Put back.');
-        bringBackMock.mockResolvedValue({ items: [{ path: 'x', state: 'changed' }], errors: [], warnings: [], isPartial: false });
+        // The undo went through the Later undo path with the receipt, and a failure is said with guidance (and a second Undo), never "Put back."
+        expect(bringBackMock).toHaveBeenCalledTimes(1);
+        expect(bringBackMock.mock.calls[0][1]).toMatchObject({ daySet: expect.any(String) });
+        const said = notices[1] instanceof DocumentFragment ? (notices[1] as DocumentFragment).textContent : String(notices[1]);
+        expect(said).toContain('The note could not be filed.');
+        expect(said).not.toContain('Put back.');
+        bringBackMock.mockReset();
     });
 
     it('12. Pick a date adds one row, directly under Later, however often it is clicked', () => {

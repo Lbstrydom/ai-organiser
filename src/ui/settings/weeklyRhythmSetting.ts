@@ -9,6 +9,7 @@ import { changeLaterFolder, claimLaterDevice, emptyLaterFolder, laterFolderState
 import { weeklyRhythmOn } from '../../services/rhythm/rhythmGate';
 import { reloadSelf } from '../../services/pluginLifecycle';
 import { plural } from '../../utils/plural';
+import { logger } from '../../utils/logger';
 import { saveSetting } from './saveSetting';
 
 /**
@@ -115,6 +116,7 @@ function renderLaterFolderSetting(el: HTMLElement, plugin: AIOrganiserPlugin): v
         if ('off' in state) return;
         if (!state.ok) status.createDiv({ cls: 'setting-item-description', text: formatGuidance(describeError(t, state.code)), attr: { role: 'status' } });
         else if (!weeklyRhythmOn(plugin.settings)) status.createDiv({ cls: 'setting-item-description', text: t.rhythm.laterFolderOff, attr: { role: 'status' } });
+        if (plugin.laterReturn?.isSyncUnsure()) status.createDiv({ cls: 'setting-item-description', text: t.rhythm.laterSyncUnsure, attr: { role: 'status' } });
         const owner = laterOwnership(plugin);
         if (state.ok) {
             const row = new Setting(status).setDesc(owner === 'this' ? t.rhythm.laterOwnerThis : owner === 'other' ? t.rhythm.laterOwnerOther : t.rhythm.laterOwnerNone);
@@ -133,6 +135,10 @@ function renderLaterFolderSetting(el: HTMLElement, plugin: AIOrganiserPlugin): v
                         new Notice(plural(t.rhythm.emptiedDone, out.items.length) + (out.errors.length > 0 ? ` ${plural(t.rhythm.emptiedLeft, out.errors.length)} ${formatGuidance(describeError(t, out.errors[0].error))}` : ''), 10000);
                         plugin.waitingStore?.request({ immediate: true });
                         draw();
+                    }).catch((e: unknown) => {
+                        logger.error('Filing', 'The Later folder could not be emptied', e);
+                        b.setDisabled(false);
+                        new Notice(formatGuidance(describeError(t, 'filing-failed')), 8000);
                     });
                 }));
             }

@@ -891,23 +891,29 @@ export class ConfigurationSettingsSection extends BaseSettingSection {
             const state = feedsState(this.plugin.settings);
             feedsLine.setText('code' in state ? formatGuidance(describeError(t, state.code)) : '');
         };
-        addFolderPicker(
+        // Typing and picking only note the value; it is saved when the person leaves the field or presses Enter, never on every keystroke.
+        let pendingFeeds = this.plugin.settings.feedsFolder || '';
+        const commitFeeds = (): void => {
+            let sanitized = pendingFeeds.trim().replace(/\\/g, '/');
+            while (sanitized.startsWith('/')) sanitized = sanitized.slice(1);
+            while (sanitized.endsWith('/')) sanitized = sanitized.slice(0, -1);
+            if (sanitized === (this.plugin.settings.feedsFolder || '')) { sayFeeds(); return; }
+            this.plugin.settings.feedsFolder = sanitized;
+            this.plugin.saveSettings()
+                .catch((e: unknown) => { logger.warn('Settings', 'The Feeds folder could not be saved', e); new Notice(formatGuidance(describeError(t, 'setting-not-saved')), 8000); })
+                .finally(sayFeeds);
+        };
+        const feedsInput = addFolderPicker(
             new Setting(containerEl)
                 .setName(t.settings.configuration.feedsFolder)
                 .setDesc(t.settings.configuration.feedsFolderDesc),
             this.plugin.app,
             () => this.plugin.settings.feedsFolder || '',
-            (value) => {
-                let sanitized = (value || '').trim().replace(/\\/g, '/');
-                while (sanitized.startsWith('/')) sanitized = sanitized.slice(1);
-                while (sanitized.endsWith('/')) sanitized = sanitized.slice(0, -1);
-                this.plugin.settings.feedsFolder = sanitized;
-                this.plugin.saveSettings()
-                    .catch((e: unknown) => { logger.warn('Settings', 'The Feeds folder could not be saved', e); new Notice(formatGuidance(describeError(t, 'setting-not-saved')), 8000); })
-                    .finally(sayFeeds);
-            },
+            (value) => { pendingFeeds = value || ''; },
             this.plugin.t.settings.configuration.feedsFolder,
         );
+        feedsInput.inputEl.addEventListener('blur', commitFeeds);
+        feedsInput.inputEl.addEventListener('keydown', (e: KeyboardEvent) => { if (e.key === 'Enter') feedsInput.inputEl.blur(); });
         containerEl.appendChild(feedsLine);
         sayFeeds();
 
