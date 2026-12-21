@@ -190,7 +190,7 @@ export class PlaudImportSettingsSection extends BaseSettingSection {
                         await this.plugin.saveSettings();
                     }));
             const nc = this.plugin.t.noteChanges;
-            const parts = new Setting(el)
+            new Setting(el)
                 .setName(nc.partsSettingName)
                 .setDesc(nc.partsSettingDesc)
                 .addToggle((toggle) => toggle
@@ -199,9 +199,9 @@ export class PlaudImportSettingsSection extends BaseSettingSection {
                         s.meetingPartCoverage = value;
                         await this.plugin.saveSettings();
                     }));
-            // What it needs, said where it is switched on, while that is missing
-            if (!s.meetingNoteChanges || !s.meetingReadWhole || !(s.minutesStyle === undefined || s.minutesStyle === 'standard' || s.minutesStyle === 'guided')) {
-                parts.descEl.createDiv({ cls: 'setting-item-description', text: nc.partsSettingNeeds });
+            // Turned on without what it needs, it does nothing: say so where it is switched on
+            if (s.meetingPartCoverage && (!s.meetingNoteChanges || !s.meetingReadWhole || !(s.minutesStyle === undefined || s.minutesStyle === 'standard' || s.minutesStyle === 'guided'))) {
+                el.createEl('p', { cls: 'setting-item-description', text: nc.partsSettingNeeds });
             }
         }
 

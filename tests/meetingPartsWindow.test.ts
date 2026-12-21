@@ -64,6 +64,7 @@ async function open(w: World | null): Promise<MeetingNoteChangesModal> {
     return modal;
 }
 const group = (): HTMLElement | null => document.querySelector(`details[aria-label="${t.partsTitle}"]`);
+const nameOf = (el: HTMLElement): string | null => document.getElementById(el.getAttribute('aria-labelledby') ?? '')?.textContent ?? null;
 const rows = (): HTMLElement[] => Array.from(document.querySelectorAll<HTMLElement>('[role="radiogroup"]'));
 const radio = (row: HTMLElement, label: string): HTMLInputElement => Array.from(row.querySelectorAll('label')).find((l) => l.textContent === label)!.querySelector('input')!;
 const button = (text: string): HTMLButtonElement => Array.from(document.querySelectorAll('button')).find((b) => b.textContent === text)!;
@@ -86,7 +87,7 @@ describe('the section', () => {
         await open(w);
         expect(group()).not.toBeNull();
         expect((group() as HTMLDetailsElement).open).toBe(false);
-        expect(rows().map((r) => r.getAttribute('aria-label'))).toEqual(['Opening', 'Budget', 'Garden']);
+        expect(rows().map(nameOf)).toEqual(['Opening', 'Budget', 'Garden']);
         for (const r of rows()) expect(radio(r, t.partsFull).checked).toBe(true);
         expect(radio(rows()[1], t.partsBrief).disabled).toBe(true);
         expect(rows()[1].textContent).toContain(t.partsNoShort);

@@ -6,7 +6,7 @@
 import type AIOrganiserPlugin from '../../main';
 import { describeError, formatGuidance } from '../../core/friendlyErrors';
 import { logger } from '../../utils/logger';
-import { listen } from '../utils/domUtils';
+import { listen, nameContainer } from '../utils/domUtils';
 import { formatClock } from '../../services/meetingPipeline/transcriptFile';
 import type { PartChoice, ReconciledPart } from '../../services/meetingPipeline/meetingParts';
 import { PARTS_UNREADABLE, type PartChoices, type PartsView } from '../../services/meetingPipeline/noteChanges/partChoices';
@@ -110,7 +110,8 @@ export class MeetingPartsSection {
         const t = this.t;
         const list = el.createDiv({ cls: `${CLS}-list` });
         parts.forEach((p, i) => {
-            const row = list.createDiv({ cls: `${CLS}-row`, attr: { role: 'radiogroup', 'aria-label': p.title } });
+            const row = list.createDiv({ cls: `${CLS}-row`, attr: { role: 'radiogroup' } });
+            nameContainer(row, p.title);
             const head = row.createDiv({ cls: `${CLS}-head` });
             head.createSpan({ text: p.title, cls: `${CLS}-name` });
             head.createSpan({ text: timesOf(p), cls: `${CLS}-times` });
