@@ -258,7 +258,8 @@ export class FileNoteModal extends Modal {
         if (!this.plugin.settings.enableSemanticSearch || !this.plugin.vectorStore) return;
         const allowed = new Set(this.aiTargets());
         const near = await similarNotesFor(this.plugin.vectorStore, file.path, allowed);
-        if (this.closed) return;
+        // A closed window, a filing that started, or a note that moved meanwhile: these rows would describe the old place.
+        if (this.closed || this.busy || this.app.vault.getAbstractFileByPath(this.path) !== file) return;
         this.votes = voteFolders(near, allowed);
         if (this.votes.length > 0) this.drawSuggested(file);
     }

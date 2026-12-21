@@ -8,12 +8,12 @@
 import { TFile } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { err, ok, type Result } from '../../core/result';
-import { isInsideOrEqual, normalisePath, type PROTECTION_UNREADABLE_ERROR } from '../../core/protectedPaths';
+import { isInsideOrEqual, normalisePath } from '../../core/protectedPaths';
 import { feedsConfiguredPaths } from '../../core/settings';
 import { pluginContext, summarizeText } from '../llmFacade';
 import { normaliseParaRoots } from '../projects/paraRoots';
 import { buildSnapshot } from '../inboxSweep/noteSnapshot';
-import { guardSnapshot, keepOutBlocker, policyRevisionOf, stillAllowed } from '../inboxSweep/sweepGuard';
+import { guardSnapshot, keepOutBlocker, policyRevisionOf, stillAllowed, type KeepOutBlock } from '../inboxSweep/sweepGuard';
 import { shortenLine } from '../../utils/smallHelpers';
 import { sweepPolicy } from '../inboxSweep/sweepCommit';
 import { pluginArchiveFolder } from '../inboxSweep/sweepFiling';
@@ -33,8 +33,7 @@ export const MAX_PATH_CHARS = 200;
 export const MAX_WHY_CHARS = 140;
 export const MAX_ANSWER_TOKENS = 600;
 
-export type FilingAiError = 'filing-ai-kept-out' | 'filing-ai-no-folders' | 'filing-ai-no-answer' | 'filing-ai-failed'
-    | typeof PROTECTION_UNREADABLE_ERROR | 'sweep-keepout-required' | 'sweep-property-invalid' | 'sweep-no-provider';
+export type FilingAiError = 'filing-ai-kept-out' | 'filing-ai-no-folders' | 'filing-ai-no-answer' | 'filing-ai-failed' | KeepOutBlock | 'sweep-no-provider';
 
 export interface AiPick { folder: string; why: string }
 export interface AiNewFolder { path: string; typed: string; why: string }
@@ -45,7 +44,7 @@ export const filingAiOn = (settings: GateSettings & { filingAiSuggest?: boolean 
 
 /** The sweep's own preconditions for sending a note anywhere, as its guidance codes; null when the note may be judged. */
 export function filingAiBlocker(plugin: AIOrganiserPlugin): FilingAiError | null {
-    const keepOut = keepOutBlocker(plugin.settings) as FilingAiError | null;
+    const keepOut = keepOutBlocker(plugin.settings);
     if (keepOut) return keepOut;
     if (!plugin.llmService) return 'sweep-no-provider';
     return null;

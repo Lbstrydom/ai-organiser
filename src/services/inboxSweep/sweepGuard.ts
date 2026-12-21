@@ -122,7 +122,9 @@ export interface KeepOutSettings {
  * Before any note is judged for sending: the protected list must be readable, the person must have set what to keep out (or said there is
  * nothing), and every property rule must be readable. A stable guidance code, or null. The sweep and the folder suggestion both ask this.
  */
-export function keepOutBlocker(s: KeepOutSettings): string | null {
+export type KeepOutBlock = typeof PROTECTION_UNREADABLE_ERROR | 'sweep-keepout-required' | 'sweep-property-invalid';
+
+export function keepOutBlocker(s: KeepOutSettings): KeepOutBlock | null {
     if (isProtectionPaused(s)) return PROTECTION_UNREADABLE_ERROR;
     const anyExclusion = s.sweepExcludedFolders.length + s.sweepExcludedTags.length + s.sweepExcludedProperties.length + s.sweepExcludedTerms.length > 0;
     if (!anyExclusion && !s.sweepNothingToExclude) return 'sweep-keepout-required';

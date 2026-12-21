@@ -189,6 +189,17 @@ describe('Suggest a folder on', () => {
         expect(el.textContent).not.toContain('late');
     });
 
+    it('similar notes that arrive during a filing are not drawn', async () => {
+        let give!: (v: Array<{ path: string; score: number }>) => void;
+        neighbours.mockReturnValue(new Promise((r) => { give = r; }));
+        fileNoteMock.mockReturnValue(new Promise(() => { /* still filing */ }));
+        const { el } = open({}, ON);
+        named(el, 'Archive').click();
+        give([1, 2, 3].map((i) => ({ path: `3 Reference/Markets/n${i}.md`, score: 0.8 })));
+        await later();
+        expect(el.textContent).not.toContain('similar notes are here');
+    });
+
     it('focus stays on the same folder when similar notes arrive', async () => {
         let give!: (v: Array<{ path: string; score: number }>) => void;
         neighbours.mockReturnValue(new Promise((r) => { give = r; }));
