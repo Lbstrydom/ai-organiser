@@ -5,19 +5,13 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
-    BRIEF_BOUNDS, WORTH_KNOWING_MAX, buildBrief, figureSaid, isExecBrief, isStoredExecBrief, type BriefInput, type BriefReply, type ExecBriefV1, type Row,
+    BRIEF_BOUNDS, WORTH_KNOWING_MAX, figureSaid, isStoredExecBrief, type ExecBriefV1, type Row,
 } from '../src/services/meetingPipeline/execBrief';
 import { renderBriefBody } from '../src/services/meetingPipeline/execBriefRender';
 import type { Figure } from '../src/services/meetingPipeline/glanceSections';
-import { briefReply as reply, briefInput as input, figure as fig } from './helpers/briefFixtures';
+import { briefReply as reply, briefInput as input, builtBrief as brief, figure as fig } from './helpers/briefFixtures';
 
 const change = (label: string, from: string, to: string): Figure => ({ label, from, to, at: '01:00' });
-const brief = (i: BriefInput, r: BriefReply | null): ExecBriefV1 => {
-    const made = buildBrief(i, r);
-    if (!made.ok) throw new Error(made.error);
-    expect(isExecBrief(made.value.brief)).toBe(true);
-    return made.value.brief;
-};
 const idsOf = (b: ExecBriefV1): string[] => [...b.sections.decided, ...b.sections.open, ...b.sections.worth, ...b.detail.alsoDiscussed, ...b.detail.dropped, ...b.detail.small]
     .flatMap((l) => (l.id ? [l.id] : []));
 

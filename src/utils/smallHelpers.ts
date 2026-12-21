@@ -58,6 +58,20 @@ export function isLikelyLocalEndpoint(endpoint: string): boolean {
     }
 }
 
+/**
+ * One job at a time per key: a job waits for the one before it with the same key, whatever that one's outcome, so a read-modify-write
+ * of one file never overlaps another of the same file. Make one per owner; jobs of other keys run freely.
+ */
+export function oneAtATimeByKey(): <T>(key: string, job: () => Promise<T>) => Promise<T> {
+    const tails = new Map<string, Promise<unknown>>();
+    return <T>(key: string, job: () => Promise<T>): Promise<T> => {
+        const run = (tails.get(key) ?? Promise.resolve()).catch(() => undefined).then(job);
+        tails.set(key, run);
+        void run.catch(() => undefined).then(() => { if (tails.get(key) === run) tails.delete(key); });
+        return run;
+    };
+}
+
 const NAMED_ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 
 /** Text with its HTML entities (`&amp;`, `&#39;`, `&#x27;`) turned into the characters they stand for. */

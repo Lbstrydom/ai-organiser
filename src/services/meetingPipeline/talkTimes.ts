@@ -13,7 +13,7 @@ const MIN_PART = 0.5;
 /** The best stretch must score this many times what any other place does */
 const MARGIN = 1.5;
 /** A word on more than this part of the lines is no clue to where something was said (and never fewer than 3 lines) */
-const COMMON_PART = 0.04;
+export const COMMON_PART = 0.04;
 
 const wordsOf = (text: string): string[] => (text.toLowerCase().normalize('NFKD').replace(/\p{M}+/gu, '').match(/[\p{L}\p{N}]+(?:[.,'’-][\p{L}\p{N}]+)*/gu) ?? [])
     .map((t) => t.replace(/[’']s$/, ''))

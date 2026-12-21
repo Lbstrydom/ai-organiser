@@ -27,6 +27,9 @@ export function topIds(sections: { decided: readonly Line[]; open: readonly Line
 }
 
 /** One line of a section. `under`: the later notes about this item (or the options weighed, under their line). */
+/** The label of the Still open line the options weighed stand under, one under it each (each matter not agreed, for a remake) */
+export const OPTIONS_LABEL = 'Options weighed';
+
 export interface Line { id?: string; label?: string; text: string; at?: string; under?: Line[] }
 
 /** Stored in the sidecar; renders with no transcript, no reading and no model. "Your move" is not stored: it is made at the write. */
