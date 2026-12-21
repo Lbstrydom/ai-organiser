@@ -1094,7 +1094,7 @@ export class ProcessingRuntime {
             const moved = !found || (!edited.ok && edited.error === 'rejected') ? 'no' : edited.ok ? 'yes' : 'maybe';
             const kept = bottomKept ? { bottomKept } : {};
             // Nothing the person can see changed (the write id of the glance block does not count): the remake says so.
-            const extra = { ...(named > 0 ? { named } : {}), ...(w.rendered !== undefined && !w.swap && after !== null && withoutGlanceWriteId(after) === withoutGlanceWriteId(w.baseline) ? { unchanged: true as const } : {}) };
+            const extra = { ...(named > 0 ? { named } : {}), ...(w.rendered !== undefined && after !== null && withoutGlanceWriteId(after) === withoutGlanceWriteId(w.baseline) ? { unchanged: true as const } : {}) };
             return { moved, result: edited.ok ? ok(decided.ok ? { ...(stayed > 0 ? { stayed } : {}), ...kept, ...extra } : { left: decided.error, ...kept, ...extra }) : err(edited.error) };
         });
     }

@@ -16,7 +16,8 @@ export interface Renamed { blockId: string; before: Pick<ActionLine, 'text' | 'd
 export interface KeptNames { text: string; headings: number; lines: number; renamed: Renamed[] }
 
 /** What is not words inside an action line: fields, links, block ids. */
-const FIXED = /\[[^\]\n]*::[^\]\n]*\]|\([\w -]+::[^)\n]*\)|!?\[\[[^\]\n]*\]\]|\]\([^)\n]*\)|(?:^|[ \t])\^[\w-]+/g;
+// Bounded spans, so a long run of brackets cannot make the scan quadratic
+const FIXED = /\[[^\]\n]{0,300}::[^\]\n]{0,300}\]|\([\w -]+::[^)\n]*\)|!?\[\[[^\]\n]*\]\]|\]\([^)\n]*\)|(?:^|[ \t])\^[\w-]+/g;
 const ACTION = /^(\s*[-*+]\s+\[[ xX]\]\s+)(.*)$/s;
 const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** The generic labels that have a name now: label to name, the first usable name per label. */
@@ -61,7 +62,10 @@ export function nameKeptActions(note: string, labels: ReadonlyArray<{ label: str
     let joined = 0;
     const byHeading = new Map<string, ActionLine[]>();
     for (const l of parsed.lines) { const at = byHeading.get(l.heading); if (at) at.push(l); else byHeading.set(l.heading, [l]); }
+    // Every heading of the section, also one with no action under it yet
     const headingsNow = new Set(byHeading.keys());
+    const section = actionsSection(note);
+    section?.lines.forEach((raw, i) => { const h = section.fenced[i] ? null : /^###\s+(.*?)\s*$/.exec(raw); if (h) headingsNow.add(h[1]); });
     // Which labels go to which heading: several labels confirmed to one name join under one heading, with or without one that exists.
     const target = new Map<string, string[]>();
     for (const [label, name] of named) {

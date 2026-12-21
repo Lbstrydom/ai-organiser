@@ -318,7 +318,8 @@ export class MeetingActionsService {
     rekeyCandidates(meetingId: string): Set<string> {
         const start = lineKey(meetingId, '');
         const ledger = this.store.get();
-        return new Set(Object.keys(ledger.entries).filter((k) => k.startsWith(start) && !ledger.quarantine.includes(k) && rekeyedRevision(ledger, k, currentRevision(ledger, k)?.fingerprint ?? '', 'x', '', '') !== null).map((k) => k.slice(start.length)));
+        const quarantined = new Set(ledger.quarantine);
+        return new Set(Object.keys(ledger.entries).filter((k) => k.startsWith(start) && !quarantined.has(k) && rekeyedRevision(ledger, k, currentRevision(ledger, k)?.fingerprint ?? '', 'x', '', '') !== null).map((k) => k.slice(start.length)));
     }
 
     /** The actions whose stored fingerprint is exactly the one made from the line as it was, so only the label differs. */
@@ -334,6 +335,10 @@ export class MeetingActionsService {
 
     /** Re-key every item, in one save, or none of them (the first that does not check stops it). */
     async rekeyNow(meetingId: string, items: readonly Renamed[]): Promise<Result<void>> {
+        try { return await this.rekeyUnsafe(meetingId, items); } catch (e) { return err(e instanceof Error ? e.message : 'rekey-failed'); }
+    }
+
+    private async rekeyUnsafe(meetingId: string, items: readonly Renamed[]): Promise<Result<void>> {
         if (items.length === 0) return ok(undefined);
         let ledger = this.store.get();
         const logs: LogRecord[] = [];

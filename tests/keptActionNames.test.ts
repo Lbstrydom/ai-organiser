@@ -87,6 +87,12 @@ describe('headings are planned against the final set', () => {
         expect(r.text.match(/^### /gm)).toHaveLength(1);
         expect(rows(r.text).every((l) => l.heading === 'Bo Lund')).toBe(true);
     });
+    it('and under an existing heading that has no action yet', () => {
+        const note = ['## Actions', '', '### Speaker 1', '', '- [ ] One ^aio-aaaaaa', '', '### Bo Lund', ''].join('\n');
+        const r = nameKeptActions(note, [{ label: 'Speaker 1', name: 'Bo Lund' }], ['Louis'], new Set());
+        expect(r.text.match(/^### /gm)).toHaveLength(1);
+        expect(rows(r.text)[0].heading).toBe('Bo Lund');
+    });
     it('all labels of a text are named together', () => {
         const note = ['## Actions', '', '### Speaker 1', '', '- [ ] Speaker 1 will contact Speaker 2 ^aio-aaaaaa', ''].join('\n');
         expect(nameKeptActions(note, [{ label: 'Speaker 1', name: 'Alice' }, { label: 'Speaker 2', name: 'Bob' }], ['Louis'], new Set()).text).toContain('- [ ] Alice will contact Bob');

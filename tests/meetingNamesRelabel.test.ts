@@ -366,6 +366,17 @@ describe('speaker names on the actions a remake keeps', () => {
         expect(r.actions.store.get().entries[key].revisions.at(-1)!.fingerprint).toBe(before.fingerprint);
     });
 
+    it('a remake of an unchanged reading with read-whole on says the note is up to date', async () => {
+        const c = importer({ ...SEND, meetingReadWhole: true });
+        model.actions = FOUR;
+        await seedMeeting(c, 1);
+        const r = await go(c);
+        expect((await r.names.answer(idOf(1), 'labels', named(), (await open(r)).basis)).ok).toBe(true);
+        await rest(r);
+        const done = await r.processing.regenerate(pathOf(c));
+        expect(done.ok && done.value.unchanged).toBe(true);
+    });
+
     it('a decided action the person edited does not check against its record and keeps its label', async () => {
         const { c, r } = await generic();
         await r.actions.claimReviewer();
