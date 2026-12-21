@@ -65,7 +65,7 @@ export class LaterReturnJob {
             const now = this.clock();
             const today = dayString(new Date(now));
             if (this.saidDay !== today) { this.said.clear(); this.saidDay = today; }
-            const out = await returnDue(this.plugin, now, { stopped: () => this.stopped });
+            const out = await returnDue(this.plugin, now, { stopped: () => this.stopped || this.syncUnsure });
             if (this.stopped) return;
             const t = this.plugin.t.filing;
             if (out.items.length > 0) new Notice(plural(t.laterReturned, out.items.length), 6000);

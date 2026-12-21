@@ -5,7 +5,7 @@ import { filingFeedActive, noteFilingOn } from '../../services/filing/filingGate
 import { countDatedNotes } from '../../services/rhythm/rhythmGate';
 import { pathExcluder, protectedTester } from '../../services/process/waitingSources';
 import { validatePeopleFolder } from '../../services/rhythm/personNotes';
-import { changeLaterFolder, claimLaterDevice, emptyLaterFolder, laterFolderCount, laterFolderState, laterOwnership } from '../../services/filing/laterFolder';
+import { changeLaterFolder, claimLaterDevice, emptyLaterFolder, laterFolderState, laterOwnership, laterRescueState } from '../../services/filing/laterFolder';
 import { weeklyRhythmOn } from '../../services/rhythm/rhythmGate';
 import { reloadSelf } from '../../services/pluginLifecycle';
 import { plural } from '../../utils/plural';
@@ -121,9 +121,12 @@ function renderLaterFolderSetting(el: HTMLElement, plugin: AIOrganiserPlugin): v
             if (owner !== 'this') row.addButton((b) => b.setButtonText(t.rhythm.useThisComputer).onClick(() => {
                 void claimWithNotice(plugin).then(draw);
             }));
-            const waiting = laterFolderCount(plugin);
-            if (waiting > 0) {
-                const rescue = new Setting(status).setDesc(plural(t.rhythm.laterCount, waiting));
+        }
+        const rescueState = laterRescueState(plugin);
+        if (rescueState.count > 0) {
+            if (rescueState.kind === 'blocked' && rescueState.code === 'later-folder-protected') status.createDiv({ cls: 'setting-item-description', text: formatGuidance(describeError(t, rescueState.code)), attr: { role: 'status' } });
+            else if (rescueState.kind === 'ready') {
+                const rescue = new Setting(status).setDesc(plural(t.rhythm.laterCount, rescueState.count));
                 rescue.addButton((b) => b.setButtonText(t.rhythm.bringAllBack).onClick(() => {
                     b.setDisabled(true);
                     void emptyLaterFolder(plugin).then((out) => {

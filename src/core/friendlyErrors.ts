@@ -483,6 +483,7 @@ export const GUIDANCE_CODES = [
     'later-undo-date',
     'later-return-taken',
     'later-bring-date',
+    'later-folder-protected',
     'later-return-failed',
     'later-claim-failed',
     'newsletter-reset-failed',

@@ -233,8 +233,27 @@ async function bringOneHome(plugin: AIOrganiserPlugin, file: TFile, state: { fol
 
 /** How many notes wait in the Later folder (the settings line, and the rescue button's count). */
 export function laterFolderCount(plugin: AIOrganiserPlugin): number {
-    const state = laterFolderState(plugin.settings);
-    return 'folder' in state ? getNotesInScope(plugin.app, state.folder).length : 0;
+    return laterRescueState(plugin).count;
+}
+
+export type RescueState =
+    | { kind: 'off'; count: 0 }
+    | { kind: 'ready'; folder: string; home: string; count: number }
+    | { kind: 'blocked'; code: 'later-folder-protected' | 'later-folder-no-inbox'; count: number };
+
+/**
+ * What the rescue can do, by the CONFIGURED folder and whatever else is valid, independent of why the folder stopped being usable (an inbox list
+ * that now contains it, a protected overlap elsewhere): `home` is the first inbox folder that does not overlap it. A protected Later folder is
+ * never emptied; with no usable inbox there is nowhere to go.
+ */
+export function laterRescueState(plugin: AIOrganiserPlugin): RescueState {
+    const raw = typeof plugin.settings.laterFolder === 'string' ? plugin.settings.laterFolder.trim() : '';
+    const folder = normalisePath(raw);
+    if (folder === '' || /^[a-zA-Z]:/.test(raw) || raw.split(/[\\/]/).includes('..')) return { kind: 'off', count: 0 };
+    const count = getNotesInScope(plugin.app, folder).length;
+    if (resolveProtectedFolders(plugin.settings).some((p) => clashes(folder, p))) return { kind: 'blocked', code: 'later-folder-protected', count };
+    const home = (plugin.settings.sweepInboxFolders ?? []).map(normalisePath).find((f) => f !== '' && !clashes(folder, f));
+    return home === undefined ? { kind: 'blocked', code: 'later-folder-no-inbox', count } : { kind: 'ready', folder, home, count };
 }
 
 /** The error of a run that failed as a whole (not one note): its source is empty. */
@@ -294,15 +313,16 @@ export async function returnDue(plugin: AIOrganiserPlugin, now: number = Date.no
  */
 export async function emptyLaterFolder(plugin: AIOrganiserPlugin, deps: FilingDeps = filingDeps(plugin)): Promise<BatchResult<string>> {
     const result = batch();
-    const state = laterFolderState(plugin.settings);
-    if (!('folder' in state)) return result;
+    const state = laterRescueState(plugin);
+    if (state.kind === 'blocked' && state.count > 0) { result.errors.push({ source: plugin.settings.laterFolder, error: state.code }); return finish(result); }
+    if (state.kind !== 'ready') return result;
     for (const candidate of getNotesInScope(plugin.app, state.folder)) {
         try {
             await runExclusive(async () => {
                 // Under the lock: still the note that was listed, and still inside the folder as it is configured now.
-                const now = laterFolderState(plugin.settings);
+                const now = laterRescueState(plugin);
                 const live = plugin.app.vault.getAbstractFileByPath(candidate.path);
-                if (!('folder' in now) || live !== candidate || !isInsideOrEqual(candidate.path, now.folder)) return;
+                if (now.kind !== 'ready' || live !== candidate || !isInsideOrEqual(candidate.path, now.folder)) return;
                 const moved = await moveHome(plugin, candidate, now.home, deps);
                 if (moved.ok) result.items.push(moved.value);
                 else { result.errors.push({ source: candidate.path, error: moved.error }); logger.warn('Filing', `${candidate.path} could not be brought back (${moved.error})`); }

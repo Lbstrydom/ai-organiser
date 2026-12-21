@@ -439,12 +439,36 @@ describe('the rescue', () => {
         expect(w.text('0 Inbox/a.md')).toBe(DATED(FAR));
         expect(laterFolderCount(w.plugin())).toBe(1);
     });
-    it('does nothing when the folder is no longer valid', async () => {
+    it('does not move a note when the Later folder is protected, and says so', async () => {
         w.add('Later/a.md', DATED(FAR));
         w.settings.protectedFolders = ['Later'];
         const r = await emptyLaterFolder(w.plugin());
-        expect([r.items, r.errors]).toEqual([[], []]);
+        expect([r.items, r.errors.map((e) => e.error)]).toEqual([[], ['later-folder-protected']]);
         expect(w.text('Later/a.md')).toBe(DATED(FAR));
+        expect(laterFolderCount(w.plugin())).toBe(1);
+    });
+    it('still works when another setting made the folder invalid (the inbox list now contains it): count and move by the configured path, to a home that does not overlap', async () => {
+        w.add('Later/a.md', DATED(FAR));
+        w.settings.sweepInboxFolders = ['Later/Sub', '0 Inbox'];
+        expect(laterFolderState(w.settings)).toEqual({ ok: false, code: 'later-folder-invalid' });
+        expect(laterFolderCount(w.plugin())).toBe(1);
+        const r = await emptyLaterFolder(w.plugin());
+        expect(r.items).toEqual(['0 Inbox/a.md']);
+        expect(w.text('0 Inbox/a.md')).toBe(DATED(FAR));
+    });
+    it('with no inbox folder that does not overlap there is nowhere to go', async () => {
+        w.add('Later/a.md', DATED(FAR));
+        w.settings.sweepInboxFolders = ['Later'];
+        const r = await emptyLaterFolder(w.plugin());
+        expect(r.errors.map((e) => e.error)).toEqual(['later-folder-no-inbox']);
+        expect(w.text('Later/a.md')).toBe(DATED(FAR));
+    });
+    it('clearing or changing the folder stays refused while notes remain, whatever made it invalid', async () => {
+        w.add('Later/a.md', DATED(FAR));
+        w.settings.sweepInboxFolders = ['Later', '0 Inbox'];
+        const save = vi.fn(async () => 'saved' as const);
+        expect((await changeLaterFolder(w.plugin(), '', save)).kind).toBe('not-empty');
+        expect(save).not.toHaveBeenCalled();
     });
 });
 

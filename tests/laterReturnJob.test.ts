@@ -151,4 +151,14 @@ describe('an unsure sync', () => {
         await job.run();
         expect(returnDueMock).toHaveBeenCalledTimes(1);
     });
+    it('a sync failure in the middle of a run stops the remaining notes', async () => {
+        const job = new LaterReturnJob(plugin(), () => clock);
+        let ctl!: { stopped(): boolean };
+        returnDueMock.mockImplementationOnce(async (_p: unknown, _n: unknown, c: { stopped(): boolean }) => { ctl = c; return empty(); });
+        await job.run();
+        expect(ctl.stopped()).toBe(false);
+        job.setSyncUnsure(true);
+        expect(ctl.stopped()).toBe(true);
+    });
 });
+

@@ -79,4 +79,17 @@ describe('reading the synced settings', () => {
         expect(calls).toEqual([true, true, false]);
         expect(t.laterDeviceId).toBe('b');
     });
+    it('a read with no snapshot or no readable owner is unsure and clears nothing', async () => {
+        const t = target();
+        const calls: boolean[] = [];
+        const reader = new SyncedLaterReader(() => t, () => ({ setSyncUnsure: (u) => { calls.push(u); } }));
+        await reader.apply(async () => null);
+        await reader.apply(async () => ({ laterFolder: 'X' }));
+        await reader.apply(async () => ({ laterDeviceId: 5 }));
+        expect(calls).toEqual([true, true, true]);
+        expect(t.laterFolder).toBe('Later');
+        await reader.apply(async () => ({ laterDeviceId: '' }));
+        expect(calls[3]).toBe(false);
+    });
 });
+
