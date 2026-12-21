@@ -2298,6 +2298,13 @@ export interface Translations {
             webSection: string;
             instructions: string;
             closeButton: string;
+            addToNote: string;
+            addToNoteNone: string;
+            addedToNote: string;
+            alreadyInNote: string;
+            copyLink: string;
+            copyFailed: string;
+            selectResource: string;
         };
         audioSelect: {
             title: string;

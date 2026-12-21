@@ -4,7 +4,6 @@
  * Turning the feature off or unloading aborts the running operation (the CLI child is told to stop; no write starts after that).
  */
 import { meetingDocuments } from '../meetingPipeline/meetingDocs/meetingDocumentsPorts';
-import { agendaPointsOf } from '../meetingPipeline/meetingDocs/agenda';
 import { Notice } from 'obsidian';
 import type AIOrganiserPlugin from '../../main';
 import { Result, ok, err } from '../../core/result';
@@ -141,10 +140,8 @@ export class PlaudRuntime {
                 new Notice(`${notePath.slice(notePath.lastIndexOf('/') + 1).replace(/\.md$/, '')}: ${formatGuidance(describeError(plugin.t, code))}`, 10000);
             },
             documentRead: (path, signal) => meetingDocuments(plugin).readNamed(path, true, signal),
-            agendaPoints: async (path, signal) => {
-                const doc = await meetingDocuments(plugin).readNamed(path, false, signal);
-                return doc.ok ? agendaPointsOf(doc.value) : err(doc.error);
-            },
+            agendaPoints: (path, signal) => meetingDocuments(plugin).readAgenda(path, signal),
+            agendaCheck: (notePath, check, signal) => meetingDocuments(plugin).agendaFromMeeting(notePath, check, signal),
             notePathMoved: async (id, from, to) => {
                 const moved = await this.service.moveNotePath(id, from, to);
                 if (!moved.ok) logger.warn('PlaudImport', `The import record still names the old note path (${moved.error})`);

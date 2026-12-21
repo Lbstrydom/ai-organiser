@@ -10,6 +10,7 @@ import { Result, ok, err } from '../../core/result';
 import { assertWritable } from '../../core/protectedPaths';
 import { logger } from '../../utils/logger';
 import { applyNoteEdit } from '../noteEdit/applyNoteEdit';
+import { readLive } from '../filing/liveText';
 
 export interface PlaudNoteRef {
     path: string;
@@ -25,6 +26,11 @@ export interface PlaudVaultPort {
     checkExists(path: string): Promise<Result<boolean>>;
     /** The note's text; `ok(null)` only when it is confirmed not there; an error when it exists but cannot be read */
     readText(path: string): Promise<Result<string | null>>;
+    /**
+     * The same, as the person sees it: the editor's text for a note open in one, which the file follows about two seconds later. Only for a
+     * remake's one snapshot of its note (an edit this plugin just made through the editor must be read); every other reader takes `readText`.
+     */
+    readLive?(path: string): Promise<Result<string | null>>;
     isProtected(path: string): boolean;
     /** Create the folder and any missing parents (each guarded) */
     ensureFolder(folder: string): Promise<Result<void>>;
@@ -47,6 +53,24 @@ export interface PlaudVaultPort {
 /** The Obsidian-backed port. */
 export function createPlaudVaultPort(plugin: AIOrganiserPlugin): PlaudVaultPort {
     const { app } = plugin;
+    /** A note's text by `read`; `ok(null)` only when it is confirmed not there. */
+    const readNote = async (path: string, read: (f: TFile) => Promise<string>): Promise<Result<string | null>> => {
+        const f = app.vault.getAbstractFileByPath(path);
+        if (f === null) {
+            // Not in the index is not absent: a file that synced to disk may not be indexed yet.
+            try {
+                return (await app.vault.adapter.exists(path)) ? err('plaud-note-unreadable') : ok(null);
+            } catch {
+                return err('plaud-note-unreadable');
+            }
+        }
+        if (!(f instanceof TFile)) return err('plaud-note-unreadable');
+        try {
+            return ok(await read(f));
+        } catch {
+            return err('plaud-note-unreadable');
+        }
+    };
     return {
         async exists(path) {
             if (app.vault.getAbstractFileByPath(path) !== null) return true;
@@ -65,23 +89,8 @@ export function createPlaudVaultPort(plugin: AIOrganiserPlugin): PlaudVaultPort 
                 return err('plaud-check-failed');
             }
         },
-        async readText(path) {
-            const f = app.vault.getAbstractFileByPath(path);
-            if (f === null) {
-                // Not in the index is not absent: a file that synced to disk may not be indexed yet.
-                try {
-                    return (await app.vault.adapter.exists(path)) ? err('plaud-note-unreadable') : ok(null);
-                } catch {
-                    return err('plaud-note-unreadable');
-                }
-            }
-            if (!(f instanceof TFile)) return err('plaud-note-unreadable');
-            try {
-                return ok(await app.vault.read(f));
-            } catch {
-                return err('plaud-note-unreadable');
-            }
-        },
+        readText(path) { return readNote(path, (f) => app.vault.read(f)); },
+        readLive(path) { return readNote(path, (f) => readLive(plugin, f)); },
         isProtected(path) {
             return !assertWritable(plugin.settings, 'create', path).ok;
         },

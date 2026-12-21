@@ -117,8 +117,7 @@ export function refreshYourMove(note: string, store: ExecBriefStoreV1 | null, my
     const at = bottomSection(note);
     if (at === 'none') return { text: note };
     if (at === 'invalid') return { text: note, kept: 'unchecked' };
-    // The marker the fence-aware `bottomSection` found: an example marker in fenced code is never the note's own
-    const writeId = /\bwrite=([^\s>]+)/.exec(at.lines[at.open])?.[1];
+    const writeId = writeIdAt(at);
     const stored = writeId !== undefined && store !== null ? store.briefs.find((b) => b.writeId === writeId) : undefined;
     if (!stored) return { text: note, kept: 'unchecked' };
     const bullets = stored.brief.bottom.map((b) => `- ${b.text}`);
@@ -128,6 +127,16 @@ export function refreshYourMove(note: string, store: ExecBriefStoreV1 | null, my
     const mine = found.filter((l, i) => !(i === 1 + bullets.length && l.startsWith(YOUR_MOVE_PREFIX)));
     if (mine.length !== expected.length || mine.some((l, i) => l !== expected[i])) return { text: note, kept: 'edited' };
     return { text: rebuildBottom(note, at, stored.brief.bottom.map((b) => b.text), myNames) };
+}
+
+/** The marker the fence-aware `bottomSection` found: an example marker in fenced code is never the note's own */
+const writeIdAt = (at: BottomSection): string | undefined => /\bwrite=([^\s>]+)/.exec(at.lines[at.open])?.[1];
+
+/** The write id a brief note's glance block carries: which stored brief rendered it. Undefined for any other note or a block that is not whole. */
+export function glanceWriteId(note: string): string | undefined {
+    if (layoutOf(note) !== 'brief') return undefined;
+    const at = bottomSection(note);
+    return at === 'none' || at === 'invalid' ? undefined : writeIdAt(at);
 }
 
 /**

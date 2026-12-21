@@ -197,7 +197,7 @@ describe('meeting inbox: the pipeline', () => {
         const [e] = Object.values(r.journal());
         const content = { kind: 'meeting', title: 'Budget review', glance: { purpose: 'Budget.', keyFacts: [], options: [], nextSteps: [] }, actions: [], minutes: 'M' };
         const ports = (r.runtime as unknown as { queuePorts(): QueuePorts }).queuePorts();
-        const done = await ports.write(e, content as unknown as NoteContent);
+        const done = await ports.write(e, content as unknown as NoteContent, new AbortController().signal);
         expect(done).toMatchObject({ ok: true, value: { stage: 'written', notePath: '0 Inbox/2026-12-14 Budget review.md' } });
         expect(r.files.has(e.notePath)).toBe(false);
         const note = r.files.get('0 Inbox/2026-12-14 Budget review.md')!;
